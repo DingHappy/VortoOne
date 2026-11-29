@@ -18,12 +18,44 @@ function Save-Desktop([string]$Name) {
     $bitmap.Dispose()
   }
 }
+if ($Phase -eq 'approve') {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class NativeMenu {
+  [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu, int pos);
+  [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  public static extern int GetMenuString(IntPtr menu, uint item, StringBuilder value, int max, uint flags);
+  [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int pos);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr wp, IntPtr lp);
+}
+'@
+  $check = -join (0x68c0,0x67e5,0x66f4,0x65b0 | ForEach-Object { [char]$_ })
+  $main = (Get-Process -Id $OldPid).MainWindowHandle
+  $menu = [NativeMenu]::GetMenu($main)
+  for ($j = 0; $j -lt [NativeMenu]::GetMenuItemCount($menu); $j++) {
+    $sub = [NativeMenu]::GetSubMenu($menu, $j)
+    for ($i = 0; $i -lt [NativeMenu]::GetMenuItemCount($sub); $i++) {
+      $label = [System.Text.StringBuilder]::new(256)
+      [void][NativeMenu]::GetMenuString($sub, $i, $label, 256, 0x400)
+      if ($label.ToString().Replace('&', '').StartsWith($check)) {
+        $id = [NativeMenu]::GetMenuItemID($sub, $i)
+        if ([NativeMenu]::PostMessage($main, 0x111, [UIntPtr]$id, [IntPtr]::Zero)) {
+          [Console]::Error.WriteLine('Invoked Workspace > Check for updates')
+        }
+      }
+    }
+  }
+}
 $end = [DateTime]::UtcNow.AddSeconds(125)
 do {
   foreach ($win in $root.FindAll([Windows.Automation.TreeScope]::Children, $condition)) {
     try {
       $info = $win.Current
-      if ($Phase -eq 'approve' -and $info.ProcessId -eq $OldPid -and $info.Name -eq $title) {
+      if ($Phase -eq 'approve' -and $info.ProcessId -eq $OldPid -and $info.Name -like "*$title*") {
         $nodes = $win.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
         $offer = @($nodes | Where-Object { $_.Current.Name -match 'VortoOne 0\.3\.20' })
         $button = $nodes | Where-Object {
@@ -50,4 +82,12 @@ do {
   Start-Sleep -Seconds 1
 } until ([DateTime]::UtcNow -gt $end)
 Save-Desktop "timeout-$Phase.png"
+foreach ($win in $root.FindAll([Windows.Automation.TreeScope]::Children, $condition)) {
+  if ($win.Current.ProcessId -eq $OldPid) {
+    $names = $win.FindAll([Windows.Automation.TreeScope]::Descendants, $condition) |
+      Where-Object { $_.Current.ControlType -in @([Windows.Automation.ControlType]::Button, [Windows.Automation.ControlType]::Text) } |
+      Select-Object -First 18 | ForEach-Object { $_.Current.Name }
+    [Console]::Error.WriteLine("Window: " + $win.Current.Name + " | " + ($names -join " | "))
+  }
+}
 throw "No matching VortoOne window for $Phase"

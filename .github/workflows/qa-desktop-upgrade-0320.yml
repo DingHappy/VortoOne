@@ -37,7 +37,7 @@ jobs:
         run: |
           test "$(uname -m)" = x86_64
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 openbox at-spi2-core libatk-adaptor python3-pyatspi wmctrl scrot
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 openbox at-spi2-core libatk-adaptor python3-pyatspi wmctrl scrot xdotool imagemagick tesseract-ocr fonts-noto-cjk
           installer="$RUNNER_TEMP/VortoOne_0.3.10_ubuntu-amd64.deb"
           curl -fLsS --retry 2 --max-time 160 'https://github.com/DingHappy/VortoOne/releases/download/v0.3.10/VortoOne_0.3.10_ubuntu-amd64.deb' -o "$installer"
           printf '%s  %s\n' 951c5d35e8fcc068e6b9c343cc5f2fd64648a0504d6f7df15488bd88634a0f32 "$installer" | sha256sum -c
