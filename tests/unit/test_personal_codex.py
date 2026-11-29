@@ -1,3 +1,4 @@
+import asyncio
 import json
 import subprocess
 import sys
@@ -9,14 +10,21 @@ import pytest
 from src.agents import external_workers as workers
 
 
+_SESSION = "01a22682-8efe-72d1-950b-ca8c5c60daad"
+_OTHER_SESSION = "01a22682-8efe-72d1-950b-ca8c5c60daae"
+
+
 @pytest.fixture
 def fixture(tmp_path, monkeypatch):
     monkeypatch.setattr(workers, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(workers, "_personal_codex_cached_status", None)
+    monkeypatch.setattr(workers, "_personal_codex_cached_models", None)
     monkeypatch.delenv("VORTOONE_WORKER_HOME", raising=False)
-    home, project = tmp_path / "personal-auth", tmp_path / "project"
+    home, project = tmp_path / "personal-auth", tmp_path / "workspace root" / ".vortoone" / "project"
     home.mkdir()
-    project.mkdir()
+    project.mkdir(parents=True)
+    (tmp_path / "session").write_text(_SESSION, encoding="ascii")
+    (tmp_path / "other-session").write_text(_OTHER_SESSION, encoding="ascii")
     monkeypatch.setenv("CODEX_HOME", str(home))
     for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL", "HTTPS_PROXY",
                 "GITHUB_TOKEN", "NODE_OPTIONS"):
@@ -36,11 +44,26 @@ if argv == ["--version"]:
 elif argv[0] == "login":
     assert argv[-1] == "status"
     print((runtime / "status").read_text().strip(), file=sys.stderr)
+elif argv == ["debug", "models", "--bundled"]:
+    assert os.environ["CODEX_HOME"] == os.getcwd()
+    assert Path(os.getcwd()) != runtime / "personal-auth"
+    print((runtime / "catalog").read_text())
 elif argv[0] == "exec":
     (runtime / "launch").write_text(json.dumps({
         "argv": argv, "stdin": sys.stdin.read(), "cwd": os.getcwd(), "home": os.environ["CODEX_HOME"],
     }))
-    print(json.dumps({"type": "thread.started", "thread_id": "synthetic-thread"}))
+    if (runtime / "missing-rollout").exists():
+        session = argv[argv.index("resume") + 1]
+        print("fixture-private note: no rollout found for thread id " + session, file=sys.stderr)
+        sys.exit(1)
+    if (runtime / "active-writer").exists():
+        session = (runtime / "session").read_text()
+        print("fixture-private note: thread-store conflict: thread " + session + " already has an active writer",
+              file=sys.stderr)
+        sys.exit(1)
+    thread = "synthetic-thread" if "--ephemeral" in argv else (runtime / "session").read_text()
+    if not (runtime / "no-thread").exists():
+        print(json.dumps({"type": "thread.started", "thread_id": thread}))
     print(json.dumps({"type": "item.completed", "item": {"type": "command_execution",
               "command": "fixture-private-command", "aggregated_output": "fixture-sensitive-output", "exit_code": 0}}))
     if (runtime / "fail").exists():
@@ -49,6 +72,8 @@ elif argv[0] == "exec":
         sys.exit(1)
     print(json.dumps({"type": "error", "message": "fixture-sensitive-retry"}))
     print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "Synthetic answer"}}))
+    if (runtime / "second-thread").exists():
+        print(json.dumps({"type": "thread.started", "thread_id": (runtime / "other-session").read_text()}))
     if (runtime / "incomplete").exists():
         sys.exit(0)
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 6}}))
@@ -112,7 +137,11 @@ async def test_subscription_launch_uses_scoped_profile_and_stdin(fixture, write)
     assert f'"{fixture.project.resolve()}"="{expected}"' in profile
     assert f'"{fixture.project.resolve() / ".git"}"="read"' in profile
     assert f'"{fixture.home.resolve()}"="deny"' in profile and 'network={enabled=false}' in profile
+    assert f'projects={{{json.dumps(str(fixture.project.resolve()))}={{trust_level="untrusted"}}}}' in config
     assert run.usage == {"input_tokens": 10, "output_tokens": 6}
+    assert snapshots[0].state.value == "queued"
+    assert any(snapshot.state.value == "running" for snapshot in snapshots[1:-1])
+    assert snapshots[-1].state.value == "finished"
     assert snapshots[-1].result.summary == "Synthetic answer"
     assert not any("fixture-private" in repr(event) or "fixture-sensitive" in repr(event) for event in events)
 
@@ -159,3 +188,136 @@ async def test_partial_reply_without_completed_turn_does_not_count_as_success(fi
     run = await workers.run_personal_codex("fixture only", str(fixture.project), write=False)
     assert run.started and not run.ok and run.failure_code == "incomplete_turn"
     assert "fixture-sensitive-retry" not in repr(run)
+
+
+def test_bundled_models_are_filtered_and_cached_without_personal_config(fixture):
+    catalog = fixture.root / "catalog"
+    catalog.write_text(json.dumps({"models": [
+        {"slug": "gpt-fixture", "display_name": "Fixture model", "visibility": "list",
+         "supported_reasoning_levels": [
+             {"effort": "low"}, {"effort": "xhigh"}, {"effort": "low"}, {"effort": "bad"},
+             {"effort": ["high"]}, "invalid",
+         ], "default_reasoning_level": "xhigh"},
+        {"slug": "gpt-fixture", "display_name": "Duplicate", "visibility": "list"},
+        {"slug": "gpt-hidden", "display_name": "Hidden", "visibility": "hide"},
+        {"slug": "--trust", "display_name": "Invalid", "visibility": "list"},
+        {"slug": "gpt-plain", "display_name": "Multi\nline", "visibility": "list",
+         "supported_reasoning_levels": [{"effort": "max"}], "default_reasoning_level": "low"},
+        "not a model",
+    ]}), encoding="utf-8")
+    expected = [
+        {"id": "gpt-fixture", "label": "Fixture model", "efforts": ["low", "xhigh"], "defaultEffort": "xhigh"},
+        {"id": "gpt-plain", "label": "gpt-plain", "efforts": ["max"], "defaultEffort": ""},
+    ]
+    choices = workers.personal_codex_models()
+    assert choices == expected
+    choices[0]["efforts"].append("high")
+    catalog.unlink()
+    assert workers.personal_codex_models() == expected
+
+
+@pytest.mark.parametrize("write", [False, True])
+async def test_durable_turn_records_uuid_and_resumes_exact_thread(fixture, write):
+    started = []
+    fresh = await workers.run_personal_codex("first", str(fixture.project), write=write,
+                                             persist_session=True, on_snapshot=started.append)
+    launch = json.loads((fixture.root / "launch").read_text())
+    assert fresh.ok and fresh.session_id == _SESSION
+    assert any(snapshot.ref.session_id == _SESSION for snapshot in started)
+    assert "--ephemeral" not in launch["argv"] and "resume" not in launch["argv"]
+    assert not any(flag.startswith("model_reasoning_effort=") for flag in launch["argv"])
+    resumed = await workers.run_personal_codex("follow up --last", str(fixture.project), write=write,
+                                               persist_session=True, resume_session_id=fresh.session_id,
+                                               model="gpt-fixture")
+    launch = json.loads((fixture.root / "launch").read_text())
+    argv = launch["argv"]
+    assert resumed.ok and resumed.session_id == fresh.session_id and resumed.run_id != fresh.run_id
+    assert argv[-3:] == ["resume", _SESSION, "-"]
+    assert argv[argv.index("-m") + 1] == "gpt-fixture"
+    assert all(flag in argv for flag in ('model_provider="openai"', 'approval_policy="never"', "--ignore-rules"))
+    assert all(flag not in argv for flag in ("--ephemeral", "--last", "--all"))
+    assert launch["stdin"] == "follow up --last"
+    assert launch["cwd"] == str(fixture.project.resolve())
+
+
+@pytest.mark.parametrize("session", [None, _SESSION])
+async def test_reasoning_effort_comes_from_catalog_on_fresh_and_resumed_turns(fixture, session):
+    (fixture.root / "catalog").write_text(json.dumps({"models": [
+        {"slug": "gpt-fixture", "display_name": "Fixture model", "visibility": "list",
+         "supported_reasoning_levels": [{"effort": "high"}], "default_reasoning_level": "high"},
+    ]}), encoding="utf-8")
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                           model="gpt-fixture", reasoning_effort="high",
+                                           persist_session=True, resume_session_id=session)
+    assert run.ok
+    argv = json.loads((fixture.root / "launch").read_text())["argv"]
+    i = argv.index('model_reasoning_effort="high"')
+    assert argv[i - 1] == "-c"
+    if session:
+        assert argv[i + 1:] == ["resume", session, "-"]
+    rejected = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                                model="gpt-fixture", reasoning_effort="xhigh")
+    assert not rejected.started and rejected.failure_code == "invalid_request"
+
+
+async def test_invalid_reasoning_effort_never_launches(fixture):
+    requested = 'high" --trust'
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                           reasoning_effort=requested)
+    assert not run.started and run.failure_code == "invalid_request"
+    assert requested not in run.error and not (fixture.root / "launch").exists()
+
+
+@pytest.mark.parametrize("persist,session", [(True, "--last"), (True, ""), (True, ".."), (False, _SESSION)])
+async def test_invalid_resume_does_not_launch(fixture, persist, session):
+    run = await workers.run_personal_codex("hello", str(fixture.project), write=False,
+                                           persist_session=persist, resume_session_id=session)
+    assert not run.started and run.failure_code == "invalid_request"
+    assert not (fixture.root / "launch").exists()
+
+
+@pytest.mark.parametrize("marker,expected,code", [
+    ("no-thread", None, "session_identity"),
+    ("no-thread", _SESSION, "session_identity"),
+    ("second-thread", None, "session_identity"),
+    ("second-thread", _SESSION, "session_identity"),
+    ("missing-rollout", _SESSION, "session_lost"),
+    ("active-writer", _SESSION, "session_busy"),
+    ("active-writer", _OTHER_SESSION, "process_exit"),
+    ("other-session", _OTHER_SESSION, "session_identity"),
+])
+async def test_unconfirmed_thread_does_not_return_a_reply_or_new_thread(fixture, marker, expected, code):
+    (fixture.root / marker).touch()
+    events = []
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                           persist_session=True, resume_session_id=expected, on_event=events.append)
+    assert run.started and not run.ok and run.failure_code == code
+    assert not run.session_id and not run.final_text
+    assert not any(event.data.get("session_id") == _OTHER_SESSION for event in events)
+    assert "fixture-private" not in run.error
+
+
+async def test_concurrent_resume_of_same_uuid_is_rejected_and_releases_after_exit(fixture, monkeypatch):
+    started, release = asyncio.Event(), asyncio.Event()
+    original = workers._run_worker_process
+
+    async def hold(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(workers, "_run_worker_process", hold)
+
+    async def resume():
+        return await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                                persist_session=True, resume_session_id=_SESSION)
+
+    running = asyncio.create_task(resume())
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        busy = await resume()
+        assert not busy.started and busy.failure_code == "session_busy"
+    finally:
+        release.set()
+        assert (await running).ok
+    assert (await resume()).ok

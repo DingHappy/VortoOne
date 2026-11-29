@@ -51,26 +51,68 @@ def _conversations(root: str):
     return StaffConversations(root)
 
 
-def send(root: str, member_id: str, body: str, client_id: Optional[str], *, local_owner: bool = False) -> Dict[str, Any]:
+def send(root: str, member_id: str, body: str, client_id: Optional[str], *, local_owner: bool = False,
+         codex_files: object = None, codex_session: str | None = None) -> Dict[str, Any]:
     """调用方已核对过主人证明。岗位、实例或额度不符时 StaffConversations 抛 ValueError，原样交给路由。"""
-    return views.member_owner_message(root, member_id, send_task(root, member_id, body, owner_chat=local_owner), client_id)
+    task = send_task(root, member_id, body, owner_chat=local_owner, codex_files=codex_files,
+                     codex_session=codex_session, client_id=client_id)
+    return views.member_owner_message(root, member_id, task, client_id)
 
 
 def send_task(root: str, member_id: str, body: str, via: Optional[Dict[str, Any]] = None, *,
-              owner_chat: bool = False) -> Dict[str, Any]:
+              owner_chat: bool = False, codex_files: object = None, client_id: str | None = None,
+              codex_session: str | None = None) -> Dict[str, Any]:
     """所有者交给专员一件事，返回任务。via：经哪个 AI 应用发来（/mcp 认出所有者的连接时）。岗位、实例或额度不符时 StaffConversations 抛 ValueError，原样交给路由。"""
     from src.workflow.staff.owner_confirmation import owner_route
     conversations = _conversations(root)
-    current = conversations.read(member_id, limit=1)
+    current = conversations.read(member_id, limit=1, codex_session=codex_session)
     if not current["can_dispatch"]:
         raise ValueError(current["unavailable_reason"] or "这位专员现在不能接活")
+    request_id = uuid.uuid4().hex
+    options = {}
+    if codex_files is not None:
+        from src.workflow.staff.personal_codex_attachments import attachment_ids
+
+        options = {"codex_attachment_ids": attachment_ids(codex_files), "codex_attachment_only": not body}
+        if not body:
+            body = "请阅读所附文件，并简要概述主要内容。"
+    if client_id and (codex_session is not None or codex_files is not None):
+        import hashlib
+
+        prefix = "codex-attachment" if codex_session is None else f"codex-session:{codex_session}"
+        request_id = hashlib.sha256(f"{prefix}:{client_id}".encode()).hexdigest()[:32]
     with owner_route(root):
         result = conversations.submit(member_id, {
-            "request_id": uuid.uuid4().hex, "prompt": body, "acceptance": [], "delivery": "notify",
+            "request_id": request_id, "prompt": body, "acceptance": [], "delivery": "notify",
             "member_revision": current["member"]["revision"], "role_revision": current["role"]["revision"],
             "instance": current["instance"], "identity_digest": current["identity_digest"]},
-            via=via, owner_chat=owner_chat)
+            via=via, owner_chat=owner_chat, codex_session=codex_session, **options)
     return result["task"]
+
+
+def codex_task_for_message(root: str, message_id: str) -> tuple[str, str] | None:
+    """Resolve the original projected user message to its member and task."""
+    from src.workflow.tasks.tasks import TaskLedger
+
+    try:
+        uuid.UUID(message_id)
+    except ValueError:
+        return None
+    for task in TaskLedger(root).scan().tasks:
+        dispatch = (task.collaboration or {}).get("dispatch", {})
+        member_id = dispatch.get("member")
+        if dispatch.get("personal_codex_owner") and member_id and views.message_id(task.id, "user") == message_id:
+            return member_id, task.id
+    return None
+
+
+def retry_codex_answer(root: str, member_id: str, task_id: str) -> Dict[str, Any]:
+    """Retry the task already resolved by the authenticated owner route."""
+    from src.workflow.staff.owner_confirmation import owner_route
+
+    with owner_route(root):
+        _conversations(root).retry_personal_codex(member_id, task_id)
+    return {"runs": [{"agentId": views.member_agent_id(root, member_id), "runId": task_id}]}
 
 
 def stop(root: str, task_id: str) -> bool:
@@ -110,25 +152,28 @@ def stop_routine(root: str, routine_id: str) -> bool:
 
 
 async def watch(socket, root: str, member_id: str, *, interval: float = 1.0,
-                viewer: Optional[str] = None) -> None:
+                viewer: Optional[str] = None, codex_session: str | None = None) -> None:
     """订阅了某位专员私聊的界面连接：定时看台账，把新出现的消息和运行状态的变化推过去。
 
     专员的任务没有会话事件流可附着，所以这里是轮询；连接断开或取消订阅时由调用方取消本任务。"""
-    channel = views.dm_channel_id(views.member_agent_id(root, member_id))
     agent = views.member_agent_id(root, member_id)
-    seen: set = set()
+    channel = views.staff_dm_channel_id(agent, codex_session)
+    scope = {"codex_session": codex_session} if codex_session is not None else {}
+    seen: Dict[str, Any] = {}
     active: Dict[str, Dict[str, Any]] = {}
     while True:
-        conversation = await asyncio.to_thread(views.member_conversation, root, member_id, viewer)
+        conversation = await asyncio.to_thread(views.member_conversation, root, member_id, viewer, **scope)
         messages = views.member_messages(root, member_id, conversation, viewer=viewer)
         runs = {run["runId"]: run for run in views.member_runs(root, member_id, conversation, viewer=viewer)}
         # 首次也发快照：订阅确认与历史读取之间刚完成的回复不能漏掉；客户端按消息 id 合并。
         for message in messages:
-            if message["id"] in seen:
+            message_id, receipts = message["id"], message.get("receipts")
+            if message_id in seen and seen[message_id] == receipts:
                 continue
-            seen.add(message["id"])
+            # 重试可以在两次轮询间完成。即使没观察到进行中的回合，也按原 id 更新消息回执。
+            seen[message_id] = receipts
             await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
-                channel, "message.created", messageId=message["id"], message=message,
+                channel, "message.created", messageId=message_id, message=message,
                 agentRunId=message.get("agentRunId"))))
         for run_id, run in runs.items():
             if active.get(run_id, {}).get("status") != run["status"]:
@@ -143,5 +188,5 @@ async def watch(socket, root: str, member_id: str, *, interval: float = 1.0,
                     channel, "run.finished", threadId=run["threadId"], runId=run_id, agentId=agent,
                     status=status)))
         active = runs
-        seen.intersection_update(message["id"] for message in messages)
+        seen = {message["id"]: seen[message["id"]] for message in messages}
         await asyncio.sleep(interval)

@@ -3,6 +3,11 @@ import { SKILL_ASSET_BYTES, SKILL_TEXT_BYTES, SKILL_ZIP_BYTES } from "@vortoone/
 /** Same limit as the server (`ARTIFACT_LIMITS.fileBytes`): 50 MB per file version. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / 1024 / 1024;
+/** Limits for attachments sent to the local owner's personal Codex. */
+export const PERSONAL_CODEX_ATTACHMENT_LIMIT = 3;
+export const PERSONAL_CODEX_ATTACHMENT_MB = 8;
+export const PERSONAL_CODEX_ATTACHMENT_BYTES = PERSONAL_CODEX_ATTACHMENT_MB * 1024 * 1024;
+export const isPersonalCodexAttachmentType = (name: string) => /\.(pdf|docx|txt|md)$/i.test(name);
 /** The text and scripts, and the images and other files, a skill keeps, in MB. */
 export const SKILL_TEXT_MB = SKILL_TEXT_BYTES / 1024 / 1024;
 export const SKILL_ASSET_MB = SKILL_ASSET_BYTES / 1024 / 1024;

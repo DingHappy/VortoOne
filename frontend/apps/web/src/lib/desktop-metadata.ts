@@ -1,5 +1,6 @@
 interface DesktopMetadata {
   platform?: unknown;
+  personalCodexHandoff?: unknown;
   renderer?: unknown;
   desktopSetupModelSettings?: unknown;
   desktopHomeModelSettings?: unknown;
@@ -24,6 +25,8 @@ export const NATIVE_UPDATE_CHECK_PATH = "/settings/native-check-update";
 const NATIVE_UPDATE_CHECK_AVAILABILITY = "vortoone:native-update-check-availability";
 
 /** The page and the native window can come from independently updated versions. */
+export const NATIVE_OPEN_CODEX_PATH = "/settings/native-open-codex";
+
 export function desktopMetadata(
   host: DesktopMetadataWindow | undefined = typeof window === "undefined" ? undefined : (window as DesktopMetadataWindow),
 ) {

@@ -6991,6 +6991,32 @@
     }
   },
   "personalCodex": {
+    "sessions": {
+      "title": "Codex 会话",
+      "manage": "管理 Codex 会话",
+      "switch": "切换 Codex 会话",
+      "original": "原会话",
+      "new": "新建会话",
+      "create": "创建会话",
+      "rename": "重命名会话",
+      "name": "会话名称",
+      "agent": "Codex 智能体",
+      "filter": "筛选会话",
+      "active": "活跃会话",
+      "archived": "已归档",
+      "archive": "归档会话",
+      "restore": "恢复会话",
+      "archiveHint": "归档「{{title}}」？归档后仍可查看历史或在 Codex 中打开。",
+      "actions": "「{{title}}」的操作",
+      "running": "运行中",
+      "empty": "暂无消息",
+      "noActive": "没有活跃会话。",
+      "noArchive": "没有已归档的会话。",
+      "localOnly": "请在运行个人 Codex 的 Mac 上打开此工作区。",
+      "noAgent": "添加个人 Codex 智能体后，可以在这里管理会话。",
+      "readOnly": "这条会话已归档。可在「Codex 会话」中恢复后继续聊天。",
+      "wrongConversation": "无法打开指定的 Codex 会话。"
+    },
     "title": "使用已登录的 Codex",
     "check": "检查 Codex 连接",
     "notReady": "请检查工作区电脑上的 Codex 连接。",
@@ -6999,6 +7025,54 @@
     "chatOnly": "仅聊天",
     "projectUnavailable": "该项目已取消登记。请选择其他项目或「仅聊天」。",
     "create": "创建个人智能体",
+    "handoff": {
+      "open": "在 Codex 中打开",
+      "checking": "正在检查 Codex 会话…",
+      "empty": "在这里完成一轮对话后，就可以到 Codex 中继续。",
+      "running": "Codex 正在处理这轮对话，结束后可以打开。",
+      "ready": "会话已就绪。如果 VortoOne 提示会话仍被占用，请退出 ChatGPT 桌面应用后回这里重试。",
+      "unavailable": "暂时无法获取 Codex 会话。",
+      "changed": "会话状态已变化，请核对后重试。"
+    },
+    "model": {
+      "title": "Codex 模型",
+      "label": "模型",
+      "default": "Codex CLI 默认模型",
+      "unlisted": "{{model}}（当前已保存）",
+      "nextTurn": "这个选择适用于之后从 VortoOne 发起的对话。"
+    },
+    "effort": {
+      "label": "思考强度",
+      "default": "Codex CLI 默认",
+      "selectModel": "选择一个具体模型后，即可查看可用的思考强度。",
+      "modelDefault": "此模型的默认强度为{{effort}}。",
+      "level": {
+        "none": "无",
+        "minimal": "最低",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "极高",
+        "max": "最大"
+      }
+    },
+    "usage": {
+      "title": "Codex 额度",
+      "refresh": "刷新 Codex 额度",
+      "window": "额度窗口",
+      "duration": "{{duration}}窗口",
+      "remaining": "剩余 {{percent}}",
+      "reset": "重置于 {{when}}",
+      "unavailable": "暂时无法读取 Codex 额度。"
+    },
+    "attachments": {
+      "add": "给 Codex 添加文件",
+      "transfer": "发送这条消息时，系统会将附件中提取的文字交给你已登录的 Codex。",
+      "retry": "请移除上传失败的附件并重新添加，再发送消息。",
+      "unsupported": "「{{name}}」的格式暂不支持。请选择带文字的 PDF、DOCX、TXT 或 MD 文件。",
+      "empty": "「{{name}}」是空文件。",
+      "scope": "在这条私聊中，每条消息最多可附 {{count}} 个文件，每个不超过 {{max}} MB。Codex 会读取你随消息发送的文字类附件，支持带文字的 PDF、DOCX、TXT 和 MD。"
+    },
     "status": {
       "ready": "已就绪，将使用你自己的 ChatGPT 订阅。",
       "missing": "请先在运行此工作区的电脑上安装官方 Codex CLI，再重试。",

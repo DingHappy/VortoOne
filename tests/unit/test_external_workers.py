@@ -803,7 +803,7 @@ async def test_worker_publishes_versioned_snapshots_with_host_owned_identity(fak
     owned = ExecutionRef("codex", "host/runtime", "attempt", task_id="task-1", scope="runtime")
     run = await ew.run_worker("codex", "go", str(tmp_path), write=False,
                               execution_ref=owned, on_snapshot=reports.append)
-    assert run.ok and reports[0].state == ExecutionState.UNKNOWN
+    assert run.ok and reports[0].state == ExecutionState.QUEUED
     assert any(report.state == ExecutionState.RUNNING for report in reports)
     assert reports[-1].state == ExecutionState.FINISHED
     assert reports[-1].ref.run_id == "attempt" and reports[-1].ref.task_id == "task-1"

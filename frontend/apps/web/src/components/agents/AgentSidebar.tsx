@@ -41,6 +41,7 @@ import { ModelPickerButton } from "@/components/ai/ModelPicker";
 import { stepText } from "@/components/browser/BrowserCard";
 import { useAgentComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
+import { PersonalCodexQuota } from "@/components/new-agent/PersonalCodexDialog";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { StatusLine } from "@/components/Presence";
@@ -81,6 +82,7 @@ export function AgentSidebar({ agent, onClose }: { agent: Agent; onClose?: () =>
       ) : (
         seesDetails(agent) && (
           <>
+            {agent.personalCodex && <PersonalCodexQuota agentId={agent.id} placement="sidebar" />}
             <ComputerSection agent={agent} />
             <RoutinesSection agent={agent} />
             <ThinksSection agent={agent} />

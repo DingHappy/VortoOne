@@ -258,7 +258,8 @@ async def run_external(engine: str, role: str, model: str, prompt: str, *, timeo
 
 
 async def run_developer(engine: str, model: str, prompt: str, *, timeout: float, child_id: str,
-                        workdir: str, check, execution_ref=None, on_snapshot=None, personal_codex=False) -> AcpResult:
+                        workdir: str, check, execution_ref=None, on_snapshot=None, personal_codex=False,
+                        codex_session=None, reasoning_effort: str = "") -> AcpResult:
     """Trusted one-shot binding for registered OpenCode development specialists.
 
     The original ACP assembly still owns config, environment and permission
@@ -269,7 +270,9 @@ async def run_developer(engine: str, model: str, prompt: str, *, timeout: float,
     if engine in CLI_WORKERS:
         return await run_cli_developer(engine, model, prompt, timeout=timeout, child_id=child_id, workdir=workdir,
                                        check=check, execution_ref=execution_ref, on_snapshot=on_snapshot,
-                                       personal_codex=personal_codex)
+                                       personal_codex=personal_codex,
+                                       **({"codex_session": codex_session, "reasoning_effort": reasoning_effort}
+                                          if codex_session is not None else {}))
     if engine != 'opencode':
         raise EngineUnavailable('开发成员目前只能由 OpenCode、Claude Code 或 Codex 担任')
     ref = execution_ref if execution_ref is not None else ExecutionRef(
@@ -286,11 +289,12 @@ async def run_developer(engine: str, model: str, prompt: str, *, timeout: float,
 
 
 async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: float, child_id: str, workdir: str,
-                            check=None, execution_ref=None, on_snapshot=None, personal_codex=False) -> AcpResult:
+                            check=None, execution_ref=None, on_snapshot=None, personal_codex=False,
+                            codex_session=None, reasoning_effort: str = "") -> AcpResult:
     """登记的开发 agent 用本机 Claude Code / Codex 跑一轮（主人 2026-11-16 定）。
 
     和 OpenCode 开发成员同一份合同：只在这一轮的一次性项目副本里读写；不执行命令（Claude Code 不给 Bash；
-    Codex 关不掉命令，它的命令只在它自己的沙箱里跑，写只限副本、网络关闭）；不联网、不接 MCP、不续用会话；
+    Codex 关不掉命令，它的命令只在它自己的沙箱里跑，写只限副本、网络关闭）；不联网、不接 MCP；
     交付和测试由 VortoOne 在它结束后做。CLI 没装、没登录、额度用完：如实交回不可用，不改用别的模型。
     """
     from src.agents import external_workers as workers
@@ -307,13 +311,18 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
         ref = ExecutionRef(worker, process_instance("external-cli"), new_run_id(), task_id=child_id)
     if engine == "codex":
         run = await workers.run_personal_codex(prompt, workdir, write=True, system=ROLE_PROMPTS["developer"],
-                                               timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot)
+                                               model=model, timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
+                                               reasoning_effort=reasoning_effort,
+                                               **({"persist_session": True, "resume_session_id": codex_session.thread_id()}
+                                                  if codex_session is not None else {}))
     else:
         run = await workers.run_worker(worker, prompt, workdir, write=True, system=ROLE_PROMPTS["developer"],
                                        timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
                                        commands=False, model=model)
     if check is not None:
         check()
+    if codex_session is not None and run.ok:
+        codex_session.remember(run.session_id)
     if run.failure_code == "unavailable":
         raise EngineUnavailable(run.error)
     error = run.error
@@ -348,7 +357,7 @@ def _lost_session(run, session) -> bool:
 async def run_cli_general(engine: str, model: str, prompt: str, *, system: str, web: bool, timeout: float,
                           task_id: str, check=None, execution_ref=None, on_snapshot=None,
                           session=None, context_tokens: Optional[int] = None,
-                          personal_codex=False) -> "CliGeneralResult":
+                          personal_codex=False, codex_session=None, reasoning_effort: str = "") -> "CliGeneralResult":
     """登记的通用 agent 用本机 CLI 跑一轮（简单版，主人 2026-11-16 定）：只做研究、审查、写作。
 
     CLI 在一个用完即删的空目录里跑。内置工具只开联网搜索与抓网页（岗位允许联网时），否则一样不开：
@@ -369,11 +378,15 @@ async def run_cli_general(engine: str, model: str, prompt: str, *, system: str, 
     ref = execution_ref
     if ref is None or ref.backend_id != worker:
         ref = ExecutionRef(worker, process_instance("external-cli"), new_run_id(), task_id=task_id)
-    scratch = Path(session.cwd) if session is not None else _scratch_dir(task_id)
+    scratch = (codex_session.chat_dir() if codex_session is not None
+               else Path(session.cwd) if session is not None else _scratch_dir(task_id))
     try:
         if engine == "codex":
             run = await workers.run_personal_codex(prompt, str(scratch), write=False, system=system,
-                                                   timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot)
+                                                   model=model, timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
+                                                   reasoning_effort=reasoning_effort,
+                                                   **({"persist_session": True, "resume_session_id": codex_session.thread_id()}
+                                                      if codex_session is not None else {}))
         else:
             run = await workers.run_worker(worker, prompt, str(scratch), write=False, system=system,
                                            timeout=int(timeout), execution_ref=ref, on_snapshot=on_snapshot,
@@ -382,10 +395,12 @@ async def run_cli_general(engine: str, model: str, prompt: str, *, system: str, 
                                            session=(session.id, session.resume) if session is not None else None,
                                            context_tokens=context_tokens)
     finally:
-        if session is None:
+        if session is None and codex_session is None:
             shutil.rmtree(scratch, ignore_errors=True)
     if check is not None:
         check()
+    if codex_session is not None and run.ok:
+        codex_session.remember(run.session_id)
     if run.failure_code == "unavailable":
         raise EngineUnavailable(run.error)
     error = run.error

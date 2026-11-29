@@ -127,15 +127,17 @@ def _status(task: Any, approving: Collection[str], question: Optional[Dict[str, 
 
 
 def _place(root: str, task: Any) -> Dict[str, Any]:
-    agent = views.member_agent_id(root, str(task.collaboration["dispatch"]["member"]))
-    where = task.collaboration["dispatch"].get("channel")
+    dispatch = task.collaboration["dispatch"]
+    agent = views.member_agent_id(root, str(dispatch["member"]))
+    where = dispatch.get("channel")
     if where:                                       # 团队频道里被 @ 的事：在那个话题里
         return {"runId": task.id, "agentId": agent, "channelId": where["id"], "channelKind": "channel",
                 "channelName": None, "threadId": where["thread"], "label": None, "background": False}
     # 私聊是平的：threadId 为 null
-    return {"runId": task.id, "agentId": agent, "channelId": views.dm_channel_id(agent), "channelKind": "dm",
+    return {"runId": task.id, "agentId": agent,
+            "channelId": views.staff_dm_channel_id(agent, dispatch.get("codex_session")), "channelKind": "dm",
             "channelName": None, "threadId": None, "label": None,
-            "background": bool(task.collaboration["dispatch"].get("routine"))}
+            "background": bool(dispatch.get("routine"))}
 
 
 def _main_run(run: Dict[str, Any]) -> Dict[str, Any]:

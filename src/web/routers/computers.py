@@ -58,7 +58,7 @@ def _secure(connection) -> bool:
     return loopback and connection.url.hostname in ('127.0.0.1', 'localhost', '::1')
 
 
-def _native_loopback(request: Request) -> bool:
+def _native_loopback(request: HTTPConnection) -> bool:
     def literal(value):
         if not isinstance(value, str) or '%' in value:
             return False
@@ -66,7 +66,7 @@ def _native_loopback(request: Request) -> bool:
         return address.is_loopback or bool(getattr(address, 'ipv4_mapped', None) and address.ipv4_mapped.is_loopback)
 
     try:
-        return (request.url.scheme in ('http', 'https') and literal(request.url.hostname)
+        return (request.url.scheme in ('http', 'https', 'ws', 'wss') and literal(request.url.hostname)
                 and request.client is not None and literal(request.client.host))
     except ValueError:
         return False
@@ -115,7 +115,7 @@ def has_owner_browser_session(connection: HTTPConnection) -> bool:
             and _secure(connection) and len(connection.headers.getlist('origin')) == 1 and _same_origin(connection))
 
 
-def direct_local_request(request: Request) -> bool:
+def direct_local_request(request: HTTPConnection) -> bool:
     return (_native_loopback(request)
             and not any(name == 'forwarded' or name.startswith('x-forwarded-') for name in request.headers))
 

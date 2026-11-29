@@ -23,6 +23,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictBool
+from starlette.requests import HTTPConnection
 
 from src.agents.tools.artifact_trash import ArtifactTrash, TrashConflict
 from src.gateway import app_protocol as F
@@ -57,7 +58,7 @@ _APPROVAL_BROWSER_PREVIEW = _ORG + "/approvals/{approval_id}/browser-preview"
 # 界面接口的版本是区间，不要求两边相等（HOME_AND_MEMBERS_DESIGN 第 4 节）：这个服务能给 MIN_API 到 API_CONTRACT
 # 的界面用，App 自己也声明它能用的最老的服务（packages/client/src/lib/server.ts 的 APP_API_MIN）。两段有重叠就能连，
 # 没有重叠时界面说清是哪一边要升级。加了界面要用的新东西就把 API_CONTRACT 加一；去掉老界面还在用的东西时才动 MIN_API。
-API_CONTRACT = 18
+API_CONTRACT = 19
 MIN_API = 1
 
 
@@ -1949,6 +1950,7 @@ async def dms(org_id: str, request: Request):
 class _OpenDm(BaseModel):
     agentId: str = ""
     userId: str = ""
+    sessionId: str | None = Field(default=None, max_length=36)
 
 
 @router.post(_ORG + "/dms")
@@ -1957,8 +1959,10 @@ async def open_dm(org_id: str, body: _OpenDm, request: Request):
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
+    if body.sessionId is not None and (not who.is_owner or not _local_personal_codex_owner(root, request)):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
     if body.userId:
-        if body.agentId:
+        if body.agentId or body.sessionId is not None:
             return _error(400, "invalid", "请选择一个私聊对象")
 
         def open_person(direct, actor):
@@ -1972,6 +1976,8 @@ async def open_dm(org_id: str, body: _OpenDm, request: Request):
         if dm is None:
             return _error(404, "not_found", "没有这个角色")
         return {"channelId": dm["channelId"], "dm": dm}
+    if body.sessionId is not None:
+        return await _lifecycle(request, lambda: _open_codex_dm(root, body.agentId, body.sessionId))
     if body.agentId == views.main_agent_id(root):
         dm = views.main_dm(root)
     else:
@@ -1979,6 +1985,8 @@ async def open_dm(org_id: str, body: _OpenDm, request: Request):
         if member_id is None:
             return _error(404, "not_found", "没有这个角色")
         dm = views.member_dm(root, member_id)
+        if dm["with"].get("personalCodex") and _local_personal_codex_owner(root, request):
+            return await _lifecycle(request, lambda: _open_codex_dm(root, body.agentId))
     return {"channelId": dm["channelId"], "dm": dm}
 
 
@@ -1992,6 +2000,31 @@ def _member_channel(org_id: str, channel_id: str) -> tuple[str, str] | None:
     root = _root(org_id)
     member_id = views.member_for_channel(root, channel_id)
     return (root, member_id) if member_id else None
+
+
+_CODEX_DM = re.compile(r"codexdm_([0-9a-f-]{36})_([0-9a-f-]{36})\Z")
+
+
+async def _codex_channel(org_id: str, channel_id: str, connection: HTTPConnection):
+    """Session-specific DMs stay local and owner-only, including realtime subscriptions."""
+    if not channel_id.startswith("codexdm_"):
+        return None
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, connection):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    match = _CODEX_DM.fullmatch(channel_id)
+    if not match:
+        return _error(404, "not_found", "没有这个会话")
+
+    def resolve():
+        member, sessions = _personal_codex_sessions(root, match[1])
+        session = sessions.session(match[2])
+        return root, member["id"], session.id
+
+    try:
+        return await asyncio.to_thread(resolve)
+    except (OSError, ValueError):
+        return _error(404, "not_found", "没有这个会话")
 
 
 _NEEDS_OWNER = "专员对话需要主人证明：先登录，并从本服务自己的页面发起"
@@ -2669,6 +2702,13 @@ async def mark_team_thread_read(org_id: str, thread_id: str, request: Request):
 
 @router.get(_ORG + "/channels/{channel_id}/members")
 async def channel_members(org_id: str, channel_id: str, request: Request):
+    codex = await _codex_channel(org_id, channel_id, request)
+    if isinstance(codex, Response):
+        return codex
+    if codex:
+        root, member, _ = codex
+        return _no_store({"members": [{"type": "person", "id": views.owner_id(root)},
+                                      {"type": "agent", "id": views.member_agent_id(root, member)}]})
     if app_issue_chat.is_channel(channel_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: {
             "members": chat.members(actor, channel_id)})
@@ -2698,6 +2738,13 @@ async def channel_members(org_id: str, channel_id: str, request: Request):
 @router.get(_ORG + "/channels/{channel_id}/messages")
 async def channel_messages(org_id: str, channel_id: str, request: Request, before: str = "", limit: int = 100,
                            threadId: str = ""):  # noqa: N803 —— 界面的查询参数名
+    codex = await _codex_channel(org_id, channel_id, request)
+    if isinstance(codex, Response):
+        return codex
+    if codex:
+        root, member, session_id = codex
+        return await _lifecycle(request, lambda: _no_store({"messages": [] if threadId else views.member_messages(
+            root, member, before=before, limit=limit, codex_session=session_id)}))
     if app_issue_chat.is_channel(channel_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: {
             "messages": chat.messages(actor, channel_id, before=before, limit=limit, thread=threadId or None)})
@@ -2816,18 +2863,22 @@ class _Post(BaseModel):
 async def post_message(org_id: str, channel_id: str, body: _Post, request: Request):
     """主人在私聊里发一条：交给主要聊天开一个回合（前面还有回合就排队）。应答是这条消息本身，
     助理的回复之后经实时连接或下一次读取出现。"""
+    codex = await _codex_channel(org_id, channel_id, request)
+    if isinstance(codex, Response):
+        return codex
     team_channel = is_team_channel(channel_id)
     person_dm = is_person_dm(channel_id)
     task_channel = app_issue_chat.is_channel(channel_id)
     human_channel = team_channel or person_dm or task_channel
     root = None if human_channel else _main_channel(org_id, channel_id)
-    member = _member_channel(org_id, channel_id) if root is None and not human_channel else None
+    member = codex[:2] if codex else (_member_channel(org_id, channel_id) if root is None and not human_channel else None)
     if not human_channel and root is None and member is None:
         return _error(404, "not_found", "没有这个对话")
     text = body.body.strip()
     extra = dict(body.model_extra or {})
     wanted_media = extra.pop("media", None)
-    if not text and not wanted_media:
+    codex_files = extra.get("attachments") if member and extra.get("attachments") not in (None, []) else None
+    if not text and not wanted_media and codex_files is None:
         return _error(400, "empty_message", "消息不能为空")
     if len(text) > 20000:
         return _error(413, "message_too_long", "消息太长")
@@ -2866,11 +2917,12 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         return posted
     if body.threadId:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")
-    answer = await _as_member(request, org_id, channel_id,
-                              lambda root, staff, who: app_members.member_send(root, who, staff, text, client_id),
-                              dispatch=True)
-    if answer is not None:
-        return answer
+    if codex_files is None and not codex:
+        answer = await _as_member(request, org_id, channel_id,
+                                  lambda root, staff, who: app_members.member_send(root, who, staff, text, client_id),
+                                  dispatch=True)
+        if answer is not None:
+            return answer
     if member:
         if len(text) > 4000:
             return _error(413, "message_too_long", "交给专员的一件事最多 4000 字")
@@ -2878,6 +2930,8 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             return _error(403, "owner_proof_required", _NEEDS_OWNER)
         from src.web.routers.computers import direct_local_request, has_computer_owner_proof
         local_owner = direct_local_request(request) and has_computer_owner_proof(request)
+        if codex_files is not None and not local_owner:
+            return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上上传并发送附件")
         if not local_owner:
             from src.workflow.staff.registry import StaffRegistry
             staff = _staff_read(lambda: StaffRegistry(member[0]).member(member[1]))
@@ -2887,7 +2941,9 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
                 return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
         # 执行池只能在事件循环线程里登记任务（见 _as_member 的 dispatch）
         await _dispatch_ready(member[0])
-        return _staff_read(lambda: app_staff.send(member[0], member[1], text, client_id, local_owner=local_owner))
+        return _staff_read(lambda: app_staff.send(member[0], member[1], text, client_id, local_owner=local_owner,
+                                                codex_session=codex[2] if codex else None,
+                                                codex_files=codex_files))
     try:
         from src.web.routers.computers import (
             has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
@@ -2903,6 +2959,13 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
 
 @router.get(_ORG + "/channels/{channel_id}/active-runs")
 async def channel_active_runs(org_id: str, channel_id: str, request: Request):
+    codex = await _codex_channel(org_id, channel_id, request)
+    if isinstance(codex, Response):
+        return codex
+    if codex:
+        root, member, session_id = codex
+        return await _lifecycle(request, lambda: _no_store({"runs": views.member_runs(
+            root, member, codex_session=session_id)}))
     if app_issue_chat.is_channel(channel_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: chat.active_runs(actor, channel_id))
     if is_person_dm(channel_id):
@@ -3541,6 +3604,9 @@ async def decide_many(org_id: str, body: _DecideMany, request: Request):
 
 @router.get(_ORG + "/channels/{channel_id}/pins")
 async def channel_pins(org_id: str, channel_id: str, request: Request):
+    codex = await _codex_channel(org_id, channel_id, request)
+    if codex is not None:
+        return codex if isinstance(codex, Response) else _no_store({"pins": []})
     if is_person_dm(channel_id):
         return await _person_dm_call(request, org_id, lambda direct, actor:
                                      _person_dm_empty(direct, actor, channel_id, {"pins": []}))
@@ -3631,6 +3697,9 @@ async def team_channel_board(org_id: str, channel_id: str, request: Request, lim
 
 @router.get(_ORG + "/channels/{channel_id}/threads")
 async def channel_threads(org_id: str, channel_id: str, request: Request, tab: str = "all", limit: int = 100):
+    codex = await _codex_channel(org_id, channel_id, request)
+    if codex is not None:
+        return codex if isinstance(codex, Response) else _no_store({"threads": [], "nextCursor": None})
     if is_person_dm(channel_id):
         return await _person_dm_call(request, org_id, lambda direct, actor:
                                      _person_dm_empty(direct, actor, channel_id, {"threads": [], "nextCursor": None}))
@@ -8354,7 +8423,15 @@ async def _message_unavailable(request: Request, org_id: str, code: str, message
 
 @router.post(_ORG + "/messages/{message_id}/answer-now")
 async def answer_message_now(org_id: str, message_id: str, request: Request):
-    """没接模型时消息不会发出、也不会存下等着回答：没有可以「立即回答」的。"""
+    """本机所有者可以重试个人 Codex 未能取得会话的原消息。"""
+    root = _root(org_id)
+    if app_staff.owner_proof(request) and _local_personal_codex_owner(root, request):
+        target = _staff_read(lambda: app_staff.codex_task_for_message(root, message_id))
+        if isinstance(target, JSONResponse):
+            return target
+        if target is not None:
+            await _dispatch_ready(root)
+            return _staff_read(lambda: app_staff.retry_codex_answer(root, *target))
     return await _message_unavailable(request, org_id, "message.nothing_waiting",
                                       "没接模型时消息不会发出，没有等待回答的消息；接上模型后请重新发送")
 
@@ -9094,6 +9171,204 @@ async def create_personal_codex_agent(org_id: str, request: Request, body: _Pers
     return await _lifecycle(request, run)
 
 
+def _local_personal_codex_owner(root: str, request: HTTPConnection) -> bool:
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof
+
+    return (direct_local_request(request) and member_auth.principal(request, root).is_owner
+            and has_computer_owner_proof(request))
+
+
+def _personal_codex_member(root: str, agent_id: str):
+    from src.workflow.staff.initiators import require_personal_codex_owner
+    from src.workflow.staff.registry import StaffRegistry
+    from src.workflow.staff.roles import personal_codex_role
+
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        raise ValueError("没有这个个人 Codex")
+    registry = StaffRegistry(root)
+    member = registry.member(staff_id)
+    role = registry.role(member["role"])
+    if member["engine"] != "codex" or member["status"] != "active" or not personal_codex_role(role):
+        raise ValueError("没有这个个人 Codex")
+    return member, require_personal_codex_owner(root, role)
+
+
+def _personal_codex_sessions(root: str, agent_id: str):
+    from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions
+
+    member, owner = _personal_codex_member(root, agent_id)
+    return member, PersonalCodexSessions(root, member["id"], owner)
+
+
+def _open_codex_dm(root: str, agent_id: str, session_id: str | None = None) -> JSONResponse:
+    member, sessions = _personal_codex_sessions(root, agent_id)
+    session = sessions.session() if session_id is None else sessions.session(session_id)
+    dm = views.member_dm(root, member["id"], codex_session=session.id)
+    return _no_store({"channelId": dm["channelId"], "dm": dm, "codexSession": session.view()})
+
+
+_CODEX_SESSIONS = _ORG + "/personal-codex-agent/{agent_id}/sessions"
+
+
+class _NewCodexSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(min_length=1, max_length=80)
+
+
+class _EditCodexSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    archived: bool | None = None
+
+
+@router.get(_CODEX_SESSIONS)
+async def list_codex_sessions(org_id: str, agent_id: str, request: Request):
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        return _no_store({"sessions": sessions.list()})
+
+    return await _lifecycle(request, run)
+
+
+@router.post(_CODEX_SESSIONS)
+async def create_codex_session(org_id: str, agent_id: str, body: _NewCodexSession, request: Request):
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        return JSONResponse(sessions.create(body.title), status_code=201, headers={"Cache-Control": "no-store"})
+
+    return await _lifecycle(request, run)
+
+
+@router.patch(_CODEX_SESSIONS + "/{session_id}")
+async def edit_codex_session(org_id: str, agent_id: str, session_id: str, body: _EditCodexSession, request: Request):
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    if (body.title is None) == (body.archived is None):
+        return _error(400, "invalid", "每次只修改会话名称或归档状态")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        if body.title is not None:
+            return _no_store(sessions.rename(session_id, body.title))
+        return _no_store(sessions.archive(session_id, body.archived))
+
+    return await _lifecycle(request, run)
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/session")
+async def personal_codex_session(org_id: str, agent_id: str, request: Request, sessionId: str = "default"):
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        session = sessions.session(sessionId)
+        # Check the lease before reading the ID so an in-flight turn does not show as ready.
+        running = session.running()
+        return _no_store({"threadId": session.thread_id(), "running": running})
+
+    return await _lifecycle(request, run)
+
+
+class _PersonalCodexModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    model: str = Field(max_length=80)
+    effort: str = Field(default="", max_length=12)
+
+
+async def _personal_codex_model(org_id: str, agent_id: str, request: Request,
+                               choice: _PersonalCodexModel | None = None):
+    from src.agents.external_workers import personal_codex_models
+    from src.workflow.staff import agent_lifecycle
+
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    who = member_auth.principal(request, root)
+
+    def run():
+        member, sessions = _personal_codex_sessions(root, agent_id)
+        models = personal_codex_models()
+        if choice is not None:
+            selected = next((row for row in models if row["id"] == choice.model), None)
+            if choice.model and selected is None:
+                raise ValueError("请选择本机 Codex CLI 提供的模型")
+            if choice.effort and (selected is None or choice.effort not in selected["efforts"]):
+                raise ValueError("请选择该模型支持的推理强度")
+            with sessions.reserve_model_update():
+                agent_lifecycle.update(root, who, member["id"],
+                                       {"model": choice.model, "reasoning_effort": choice.effort},
+                                       personal_codex_model=True)
+            return _no_store({"model": choice.model, "effort": choice.effort, "models": models})
+        return _no_store({"model": member["model"], "effort": member.get("reasoning_effort", ""), "models": models})
+
+    return await _lifecycle(request, run)
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/model")
+async def get_personal_codex_model(org_id: str, agent_id: str, request: Request):
+    return await _personal_codex_model(org_id, agent_id, request)
+
+
+@router.put(_ORG + "/personal-codex-agent/{agent_id}/model")
+async def set_personal_codex_model(org_id: str, agent_id: str, request: Request, body: _PersonalCodexModel):
+    return await _personal_codex_model(org_id, agent_id, request, body)
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/usage")
+async def get_personal_codex_usage(org_id: str, agent_id: str, request: Request):
+    from src.agents.personal_codex_usage import personal_codex_usage
+
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _personal_codex_member(root, agent_id)
+        return _no_store(personal_codex_usage())
+
+    return await _lifecycle(request, run)
+
+
+@router.post(_ORG + "/personal-codex-agent/{agent_id}/attachments", status_code=201)
+async def upload_personal_codex_attachment(org_id: str, agent_id: str, request: Request, response: Response,
+                                          sessionId: str = "default"):
+    from src.agents.personal_codex_document import MAX_CODEX_DOCUMENT_BYTES, validate_codex_document
+
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def save(title, content):
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        session = sessions.session(sessionId, writable=True)
+        validate_codex_document(content.name, content.data)
+        return views.upload_artifact(root, title, content, codex_dm_scope=session.key)
+
+    try:
+        title, content = await app_artifact_upload.read_form(request)
+        if not isinstance(content, app_artifact_upload.FileUpload):
+            return _error(415, "artifact.upload_format", "个人 Codex 的私聊支持 PDF、DOCX、TXT 和 Markdown")
+        if len(content.data) > MAX_CODEX_DOCUMENT_BYTES:
+            return _error(413, "artifact.upload_too_large", "单个 Codex 私聊附件最大 8 MiB")
+        saved = await _lifecycle(request, lambda: save(title, content))
+    except app_artifact_upload.UploadError as error:
+        return _error(error.status, error.code, str(error))
+    response.headers["Cache-Control"] = "no-store"
+    return saved
+
+
 @router.post(_ORG + "/agents")
 async def agent_create(org_id: str, request: Request):
     from src.workflow.staff import agent_lifecycle
@@ -9425,7 +9700,17 @@ async def app_socket(websocket: WebSocket):
                 await websocket.send_json(F.make_app_frame(F.PONG))
             elif kind == "subscribe":
                 channel = str(frame.get("channelId") or "")
-                if app_channels.is_streamed_channel(channel):
+                if channel.startswith("codexdm_"):
+                    codex = await _codex_channel(views.home_id(root), channel, websocket)
+                    if isinstance(codex, Response):
+                        code = "owner_proof_required" if codex.status_code == 403 else "not_found"
+                        await websocket.send_json(F.make_app_frame(F.ERROR, code=code, channelId=channel))
+                    else:
+                        if channel not in watches:
+                            watches[channel] = asyncio.create_task(app_staff.watch(
+                                websocket, root, codex[1], codex_session=codex[2]))
+                        await websocket.send_json(F.make_app_frame(F.SUBSCRIBED, channelId=channel))
+                elif app_channels.is_streamed_channel(channel):
                     if not team_session_valid():
                         await websocket.send_json(F.make_app_frame(F.ERROR, code="owner_proof_required", channelId=channel))
                     else:

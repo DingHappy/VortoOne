@@ -416,18 +416,31 @@ class CollaborationService:
             task = self._load(task_id, expected_round)
             if task.status not in {"done", "failed", "interrupted", "cancelled"}:
                 raise CollaborationConflict("任务仍在执行，不能启动后续轮次")
-            if task.collaboration["review"] == "accepted":
-                raise CollaborationConflict("任务已验收；新的工作请创建新任务")
-            if expected_round >= _MAX_ROUNDS:
-                raise CollaborationConflict("已达到 3 轮执行上限，请交由用户决策")
-            if has_dependencies(task):
-                validate_consumed(task, self.ledger)
-            reserve(task, self.ledger, expected_round + 1)
-            task.collaboration["round"] += 1
-            task.collaboration["review"] = "not_submitted"
-            task.status, task.result, task.error = "queued", "", ""
-            self._message(task, "followup", task.owner_session, message)
-            return self._save(task)
+            return self._next_round(task, "followup", message)
+
+    def retry(self, task_id: str, expected_round: int) -> BackgroundTask:
+        """Start a new ledger round for a failed attempt without adding user input."""
+        self._round(expected_round)
+        with _LOCK:
+            task = self._load(task_id, expected_round)
+            if task.status != "failed":
+                raise CollaborationConflict("只能重试未完成的任务")
+            return self._next_round(task, "retried", "主人重试原消息")
+
+    def _next_round(self, task: BackgroundTask, kind: str, message: str) -> BackgroundTask:
+        number = task.collaboration["round"]
+        if task.collaboration["review"] == "accepted":
+            raise CollaborationConflict("任务已验收；新的工作请创建新任务")
+        if number >= _MAX_ROUNDS:
+            raise CollaborationConflict("已达到 3 轮执行上限，请交由用户决策")
+        if has_dependencies(task):
+            validate_consumed(task, self.ledger)
+        reserve(task, self.ledger, number + 1)
+        task.collaboration["round"] = number + 1
+        task.collaboration["review"] = "not_submitted"
+        task.status, task.result, task.error = "queued", "", ""
+        self._message(task, kind, task.owner_session, message)
+        return self._save(task)
 
     def release_dependencies(self, task_id: str, expected_round: int) -> tuple[BackgroundTask, bool]:
         """Persist a single explicit release; failed requirements never start work."""

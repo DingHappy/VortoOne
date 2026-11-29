@@ -45,20 +45,30 @@ def require_personal_codex_owner(root, role) -> dict:
     return binding
 
 
-def require_personal_codex_dispatch(root, task, staff_member, role) -> None:
+def is_personal_codex_retry(task) -> bool:
+    state = task.collaboration
+    return bool(state.get('dispatch', {}).get('personal_codex_owner')) and any(
+        item.get('kind') == 'retried' and item.get('round') == state.get('round')
+        for item in state.get('messages', []))
+
+
+def require_personal_codex_dispatch(root, task, staff_member, role):
     """The private-chat admission must still be valid when queued work starts."""
     if staff_member.get('engine') != 'codex':
-        return
+        return None
     from src.gateway.main_conversation import main_chat_key
+    from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions, task_codex_session
 
     dispatch = task.collaboration.get('dispatch') or {}
     binding = dispatch.get('personal_codex_owner')
     if (dispatch.get('source') != 'staff' or dispatch.get('member') != staff_member['id']
-            or dispatch.get('delivery') != 'notify' or task.collaboration.get('round') != 1
+            or dispatch.get('delivery') != 'notify'
+            or (task.collaboration.get('round') != 1 and (role.get('project_binding') or not is_personal_codex_retry(task)))
             or any(key in dispatch for key in ('initiator', 'via', 'channel', 'routine', 'mission', 'notes', 'materials'))
             or task.owner_session != main_chat_key(root)
             or binding != role.get('personal_codex_owner') or binding != personal_codex_owner_binding(root)):
         raise MemberAccessChanged(PERSONAL_CODEX_PRIVATE)
+    return PersonalCodexSessions(root, staff_member['id'], binding).session(task_codex_session(dispatch), writable=True)
 
 
 def record(member_id: str) -> dict:

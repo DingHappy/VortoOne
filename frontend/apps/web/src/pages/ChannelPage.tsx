@@ -120,6 +120,7 @@ import {
 import { firstUnreadId, opensAtLastRead, unreadThreadRootId } from "@vortoone/client/lib/chat-look";
 import { choiceReplyLine } from "@vortoone/client/lib/choices";
 import { draftKeyOf } from "@vortoone/client/lib/composer-drafts";
+import { DEFAULT_CODEX_SESSION } from "@vortoone/client/lib/personal-codex-sessions";
 import { type ConsultPairItem, consultsForLine } from "@vortoone/client/lib/consult-group";
 import { consultationsOf } from "@vortoone/client/lib/consultations";
 import { deviceWaitOf } from "@vortoone/client/lib/devices";
@@ -137,7 +138,18 @@ import {
   sendNeedsEdit,
 } from "@vortoone/client/lib/errors";
 import { everyoneWord, isEveryoneMention, mentionsReader, offersEveryone } from "@vortoone/client/lib/everyone";
-import { fileIcon, fitsUpload, formatBytes, MAX_UPLOAD_MB, previewKind } from "@vortoone/client/lib/files";
+import {
+  fileIcon,
+  fitsUpload,
+  formatBytes,
+  isPersonalCodexAttachmentType,
+  MAX_UPLOAD_MB,
+  PERSONAL_CODEX_ATTACHMENT_BYTES,
+  PERSONAL_CODEX_ATTACHMENT_LIMIT,
+  PERSONAL_CODEX_ATTACHMENT_MB,
+  previewKind,
+} from "@vortoone/client/lib/files";
+import { isLoopback } from "@vortoone/client/lib/server";
 import { dayLabel, formatClock, formatFullDate, formatTime } from "@vortoone/client/lib/format";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { useHeldWhile } from "@vortoone/client/lib/hold";
@@ -492,6 +504,7 @@ export interface ChannelChrome {
   composerTarget?: string;
   /** A DM with this agent: it answers every message (optimistic "pensando…" is allowed). */
   dmAgentId?: string;
+  codexSessionId?: string;
   /** A DM with this person: their face on my latest message once they read it. */
   dmPersonId?: string;
   /** The agent won't answer me: the composer is off and says why ("O Theo só responde a Walter."). */
@@ -882,6 +895,13 @@ function ChannelView({
   const isMember = channel.isMember;
   // Older servers allow administrators to read without joining. Team homes return their access explicitly.
   const teamChannel = channel.canRead !== undefined;
+  const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
+  const personalCodex = dmAgent?.personalCodex === true;
+  const personalCodexAttachmentAgent =
+    personalCodex && !thread && org.role === "owner" && desktopPlatform() === "mac" && isLoopback(window.location.origin)
+      ? dmAgent.id
+      : undefined;
+  const canAttachFiles = !chrome?.locked && !teamChannel && (!personalCodex || Boolean(personalCodexAttachmentAgent));
   const readable = channel.canRead ?? (isMember || (!chrome && can(org, "administrator")));
   const members = useChannelMembers(org.id, channel.id, readable);
   const teamAssistant = teamChannel && org.teamChannels === true;
@@ -929,7 +949,8 @@ function ChannelView({
   const arriving = arrival.show && !thread;
   const sendTyping = useTypingSender(channel.id, thread?.id);
   // ⌘K "Pedir a um agente" leaves the text for this DM's composer.
-  const draftKey = chrome?.dmAgentId ? `agent:${chrome.dmAgentId}` : null;
+  const draftKey = chrome?.dmAgentId && (!chrome.codexSessionId || chrome.codexSessionId === DEFAULT_CODEX_SESSION)
+    ? `agent:${chrome.dmAgentId}` : null;
   // What I typed and didn't send stays in this browser: switching conversations or reloading keeps it.
   const [draft, setDraft] = useComposerDraft(
     me.user.id,
@@ -1884,7 +1905,6 @@ function ChannelView({
 
   // `[[` in the composer links wiki pages.
   const wikiPages = useWikiTree(org.id);
-  const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
   const look = useConversationLook(
     Boolean(chrome?.dmAgentId || chrome?.dmPersonId || thread?.channelKind === "dm"),
     dmAgent ? colorOf(dmAgent) : undefined,
@@ -2134,11 +2154,27 @@ function ChannelView({
       urls.clear();
     };
   }, []);
+  const attachmentLimit = personalCodexAttachmentAgent ? PERSONAL_CODEX_ATTACHMENT_LIMIT : MAX_ATTACHMENTS;
   const addFiles = (list: File[]) => {
-    const room = MAX_ATTACHMENTS - files.length;
-    if (list.length > room) toast.show(t("channel.tooManyFiles", { max: MAX_ATTACHMENTS }), "error");
-    for (const file of list.slice(0, Math.max(0, room))) {
-      if (!fitsUpload(file)) {
+    if (!canAttachFiles) return;
+    const picked = personalCodexAttachmentAgent
+      ? list.filter((file) => {
+          if (!isPersonalCodexAttachmentType(file.name)) {
+            toast.show(t("personalCodex.attachments.unsupported", { name: file.name }), "error");
+          } else if (file.size > PERSONAL_CODEX_ATTACHMENT_BYTES) {
+            toast.show(t("files.tooLarge", { name: file.name, max: PERSONAL_CODEX_ATTACHMENT_MB }), "error");
+          } else if (file.size === 0) {
+            toast.show(t("personalCodex.attachments.empty", { name: file.name }), "error");
+          } else {
+            return true;
+          }
+          return false;
+        })
+      : list;
+    const room = attachmentLimit - files.length;
+    if (picked.length > room) toast.show(t("channel.tooManyFiles", { max: attachmentLimit }), "error");
+    for (const file of picked.slice(0, Math.max(0, room))) {
+      if (!personalCodexAttachmentAgent && !fitsUpload(file)) {
         toast.show(t("files.tooLarge", { name: file.name, max: MAX_UPLOAD_MB }), "error");
         continue;
       }
@@ -2151,8 +2187,10 @@ function ChannelView({
         ...prev,
         { key, name: file.name, icon: fileIcon(file.name, file.type), size: file.size, preview, status: "uploading" },
       ]);
-      api.artifacts
-        .upload(org.id, file, { channelId: channel.id })
+      const upload = personalCodexAttachmentAgent
+        ? api.agents.uploadPersonalCodexAttachment(org.id, personalCodexAttachmentAgent, file, chrome?.codexSessionId)
+        : api.artifacts.upload(org.id, file, { channelId: channel.id });
+      void upload
         .then((saved) => update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } }))
         .catch((error) => {
           update({ status: "failed" });
@@ -2168,6 +2206,8 @@ function ChannelView({
   };
   const attached = files.flatMap((f) => (f.status === "done" && f.ref ? [f.ref] : []));
   const uploading = files.some((f) => f.status === "uploading");
+  const personalCodexUploadFailed =
+    Boolean(personalCodexAttachmentAgent) && files.some((f) => f.status === "failed");
   const showsAssignmentRecommendation =
     teamChannel &&
     !thread &&
@@ -2182,7 +2222,7 @@ function ChannelView({
   // A key pasted in the message: nothing goes out until the person chooses (`KeyGuardDialog`).
   const [keyAsk, setKeyAsk] = useState<{ text: string; key: string; interrupt?: boolean } | null>(null);
   const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
-    if (uploading || (!text && attached.length === 0)) return;
+    if (uploading || personalCodexUploadFailed || (!text && attached.length === 0)) return;
     const key = opts?.keyChecked ? null : looksLikeApiKey(text);
     if (key) {
       setKeyAsk({ text, key, interrupt: opts?.interrupt });
@@ -2944,15 +2984,15 @@ function ChannelView({
                                       ))
                                     : undefined
                                 }
-                                onFiles={chrome?.locked || teamChannel ? undefined : addFiles}
+                                onFiles={canAttachFiles ? addFiles : undefined}
                                 canSendEmpty={attached.length > 0}
-                                sendBlocked={uploading || tooLongToSend(draft)}
+                                sendBlocked={uploading || personalCodexUploadFailed || tooLongToSend(draft)}
                                 notice={
                                   tooLongToSend(draft) ? (
                                     <LongDraftNotice
                                       length={draft.trim().length}
                                       onAsFile={
-                                        chrome?.locked || teamChannel || files.length >= MAX_ATTACHMENTS ? undefined : draftAsFile
+                                        canAttachFiles && !personalCodex && files.length < attachmentLimit ? draftAsFile : undefined
                                       }
                                     />
                                   ) : undefined
@@ -2989,7 +3029,7 @@ function ChannelView({
                                 }
                                 sendLabel={t("channel.send")}
                                 sendText={t("channel.send")}
-                                attachLabel={t("channel.attach")}
+                                attachLabel={personalCodexAttachmentAgent ? t("personalCodex.attachments.add") : t("channel.attach")}
                                 pills={composerPills}
                                 links={{
                                   listLabel: t("wiki.editor.suggest"),
@@ -3042,6 +3082,11 @@ function ChannelView({
                               />
                               {chrome?.composerNote && !chrome.locked && (
                                 <p className="ac-composer__hint">{chrome.composerNote}</p>
+                              )}
+                              {personalCodexAttachmentAgent && files.length > 0 && !chrome?.locked && (
+                                <p className="ac-composer__hint" role="status">
+                                  {t(personalCodexUploadFailed ? "personalCodex.attachments.retry" : "personalCodex.attachments.transfer")}
+                                </p>
                               )}
                               {chrome?.locked && (
                                 <p className="ac-composer__hint">

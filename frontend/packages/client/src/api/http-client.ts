@@ -200,7 +200,11 @@ import type {
   PendingReturn,
   PeopleUsage,
   Person,
+  PersonalCodexModel,
+  PersonalCodexSession,
+  PersonalCodexSessionSummary,
   PersonalCodexStatus,
+  PersonalCodexUsage,
   PersonLimits,
   PersonUsage,
   PhoneDevice,
@@ -288,6 +292,8 @@ const filterQuery = (f: SearchFilterInput | undefined) =>
 
 const pageBody = (to: PageTarget) => (typeof to === "string" ? { url: to } : to);
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
+const codexAgent = (orgId: string, agentId: string) => `${org(orgId)}/personal-codex-agent/${enc(agentId)}`;
+const codexSessionQuery = (sessionId?: string) => sessionId === undefined ? "" : `?sessionId=${enc(sessionId)}`;
 /** The most agents one `POST …/agent-setup` takes (the server's `SETUP_AGENTS_MAX`). */
 const SETUP_AGENTS_PER_CALL = 200;
 
@@ -867,6 +873,29 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       personalCodexStatus: (orgId) => request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent`),
       createPersonalCodex: (orgId, input) =>
         request<Agent>(`${org(orgId)}/personal-codex-agent`, { json: input }),
+      personalCodexSession: (orgId, agentId, sessionId) =>
+        request<PersonalCodexSession>(`${codexAgent(orgId, agentId)}/session${codexSessionQuery(sessionId)}`),
+      personalCodexSessions: async (orgId, agentId) =>
+        (await request<{ sessions: PersonalCodexSessionSummary[] }>(`${codexAgent(orgId, agentId)}/sessions`)).sessions,
+      createPersonalCodexSession: (orgId, agentId, title) =>
+        request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions`, { json: { title } }),
+      updatePersonalCodexSession: (orgId, agentId, sessionId, change) =>
+        request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`, {
+          method: "PATCH", json: change,
+        }),
+      personalCodexModel: (orgId, agentId) =>
+        request<PersonalCodexModel>(`${org(orgId)}/personal-codex-agent/${enc(agentId)}/model`),
+      setPersonalCodexModel: (orgId, agentId, choice) =>
+        request<PersonalCodexModel>(`${org(orgId)}/personal-codex-agent/${enc(agentId)}/model`, {
+          method: "PUT", json: choice,
+        }),
+      personalCodexUsage: (orgId, agentId) =>
+        request<PersonalCodexUsage>(`${org(orgId)}/personal-codex-agent/${enc(agentId)}/usage`),
+      uploadPersonalCodexAttachment: (orgId, agentId, file, sessionId) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return files.upload<ArtifactDetail>(`${codexAgent(orgId, agentId)}/attachments${codexSessionQuery(sessionId)}`, form);
+      },
       proposal: (orgId, messageId) => request<AgentProposal>(`${org(orgId)}/agent-proposals/${enc(messageId)}`),
       denyProposal: (orgId, messageId) =>
         request<AgentProposal>(`${org(orgId)}/agent-proposals/${enc(messageId)}/deny`, { json: {} }),

@@ -140,6 +140,81 @@ fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
     show(app, "model-settings", "model-settings.html", "配置模型", 620.0, 690.0)
 }
 
+#[cfg(target_os = "macos")]
+const OPEN_PERSONAL_CODEX_PREFIX: &str = "/settings/native-open-codex/";
+
+#[cfg(target_os = "macos")]
+fn personal_codex_thread<'a>(
+    source: &'a tauri::Url,
+    target: &'a tauri::Url,
+    live_origin: &str,
+    managed_origin: &str,
+) -> Option<(&'a str, &'a str, Option<&'a str>, &'a str)> {
+    let (org, page) = source.path().strip_prefix("/org/")?.split_once('/')?;
+    if !places::is_loopback(managed_origin)
+        || live_origin != managed_origin
+        || places::origin(source.as_str()).as_deref() != Some(managed_origin)
+        || places::origin(target.as_str()).as_deref() != Some(managed_origin)
+        || target.query().is_some()
+        || target.fragment().is_some()
+    {
+        return None;
+    }
+    let uuid = |value: &str| value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        });
+    if !uuid(org) { return None; }
+    let matches_query = |key: &str, value: &str, allows_missing: bool| {
+        let mut matches = source.query_pairs().filter(|(name, _)| name.as_ref() == key);
+        let matched = matches.next().map_or(allows_missing, |(_, actual)| actual.as_ref() == value);
+        matched && matches.next().is_none()
+    };
+    let mut segments = target.path().strip_prefix(OPEN_PERSONAL_CODEX_PREFIX)?.split('/');
+    let first = segments.next()?;
+    let Some(session) = segments.next() else {
+        // Older web bundles only know the original conversation's handoff route.
+        let agent = page.strip_prefix("dm/agent/")?;
+        return (uuid(agent) && uuid(first) && matches_query("sessionId", "default", true))
+            .then_some((org, agent, None, first));
+    };
+    let thread = segments.next()?;
+    if segments.next().is_some() || !uuid(first) || (session != "default" && !uuid(session)) || !uuid(thread) {
+        return None;
+    }
+    let agent = first;
+    let source_allowed = if page == "codex-sessions" {
+        matches_query("agentId", agent, true)
+    } else {
+        page.strip_prefix("dm/agent/") == Some(agent)
+            && matches_query("sessionId", session, session == "default")
+    };
+    source_allowed.then_some((org, agent, Some(session), thread))
+}
+
+#[cfg(target_os = "macos")]
+fn open_personal_codex(app: &tauri::AppHandle, target: &tauri::Url) {
+    let Some(port) = app.state::<backend::Backend>().local_port() else { return; };
+    let managed = backend::origin(port);
+    let Some(live) = app.get_webview_window(LIVE) else { return; };
+    let Ok(source) = live.url() else { return; };
+    let Some((org, agent, session, thread)) =
+        personal_codex_thread(&source, target, &app.state::<LiveAddress>().origin(), &managed)
+    else { return; };
+    let Ok(data) = app.path().app_data_dir() else { return; };
+    let Ok(token) = std::fs::read_to_string(data.join(places::OWNER_KEY_FILE)) else { return; };
+    let token = token.trim();
+    if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !backend::ready_codex_thread(port, token, org, agent, session, thread)
+    {
+        return;
+    }
+    if let Err(error) = tauri_plugin_opener::open_url(format!("codex://threads/{thread}"), None::<&str>) {
+        eprintln!("无法在 Codex 中打开会话: {error}");
+    }
+}
+
 fn setup_model_navigation(source: &tauri::Url, target: &tauri::Url, live_origin: &str, managed_origin: &str) -> bool {
     let workspace_home = source.path().strip_prefix("/org/")
         .and_then(|path| path.split_once('/'))
@@ -355,6 +430,15 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
             .center()
             // 窗口只在后端自己的地址里走；外部链接交给系统浏览器
             .on_navigation(move |target| {
+                #[cfg(target_os = "macos")]
+                if target.path().starts_with(OPEN_PERSONAL_CODEX_PREFIX) {
+                    if address.allows(target) {
+                        let app = setup_handle.clone();
+                        let target = target.clone();
+                        tauri::async_runtime::spawn_blocking(move || open_personal_codex(&app, &target));
+                    }
+                    return false;
+                }
                 if target.path() == NATIVE_UPDATE_CHECK_PATH {
                     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                     if address.allows(target) {
@@ -742,6 +826,41 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn personal_codex_handoff_keeps_the_original_route_and_checks_the_explicit_session() {
+        let origin = "http://127.0.0.1:4321";
+        let org = "00000000-0000-0000-0000-000000000001";
+        let agent = "00000000-0000-0000-0000-000000000002";
+        let session = "00000000-0000-0000-0000-000000000003";
+        let thread = "00000000-0000-0000-0000-000000000004";
+        let dm = format!("{origin}/org/{org}/dm/agent/{agent}");
+        let manager = format!("{origin}/org/{org}/codex-sessions");
+        let legacy: tauri::Url = format!("{origin}{OPEN_PERSONAL_CODEX_PREFIX}{thread}").parse().unwrap();
+        let handoff: tauri::Url = format!("{origin}{OPEN_PERSONAL_CODEX_PREFIX}{agent}/{session}/{thread}")
+            .parse().unwrap();
+        let original: tauri::Url = dm.parse().unwrap();
+        let selected: tauri::Url = format!("{dm}?sessionId={session}").parse().unwrap();
+        let list: tauri::Url = format!("{manager}?agentId={agent}").parse().unwrap();
+        assert_eq!(personal_codex_thread(&original, &legacy, origin, origin), Some((org, agent, None, thread)));
+        assert_eq!(personal_codex_thread(&selected, &handoff, origin, origin), Some((org, agent, Some(session), thread)));
+        assert_eq!(personal_codex_thread(&list, &handoff, origin, origin), Some((org, agent, Some(session), thread)));
+        assert!(personal_codex_thread(&selected, &legacy, origin, origin).is_none());
+        for wrong in [
+            dm.clone(),
+            format!("{dm}?sessionId={session}&sessionId=default"),
+            format!("{dm}?sessionId={thread}"),
+            format!("{manager}?agentId={thread}"),
+            format!("{manager}?agentId={agent}&agentId={thread}"),
+            format!("{origin}/org/{org}/home"),
+        ] {
+            assert!(personal_codex_thread(&wrong.parse().unwrap(), &handoff, origin, origin).is_none());
+        }
+        let spoof: tauri::Url = format!("{handoff}?sessionId=default").parse().unwrap();
+        assert!(personal_codex_thread(&selected, &spoof, origin, origin).is_none());
+        assert!(personal_codex_thread(&selected, &handoff, "http://127.0.0.1:4322", origin).is_none());
+    }
+
     use super::*;
 
     #[test]
