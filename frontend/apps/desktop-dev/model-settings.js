@@ -514,7 +514,7 @@ fetchModels.addEventListener("click", async () => {
   if (!lookup.models?.length) service.manualOpen = true;
   renderModelPicker(service);
   if (lookup.state === "ready" && lookup.models.length && document.activeElement === fetchModels) {
-    element("model-options-field").scrollIntoView({ block: "nearest" });
+    element("model-options-title").scrollIntoView({ block: "nearest" });
   }
 });
 

@@ -889,7 +889,16 @@
   },
   "onboarding": {
     "desktopSetup": {
-      "modelTestFailed": "模型未通过连接测试。请检查服务地址、模型 ID 和 API Key 后重试。",
+      "modelTestFailed": "模型服务没有返回可用回复。请重试，或选择支持对话的模型。",
+      "modelTestAuth": "模型服务拒绝访问。请检查 API Key 是否有效，以及它是否有权使用这个模型。",
+      "modelTestEndpoint": "服务找不到对话接口或模型。请核对服务地址和模型 ID。",
+      "modelTestRateLimit": "模型服务限制了这次请求。请检查套餐额度，或稍后重试。",
+      "modelTestUnavailable": "模型服务暂时不可用。请稍后重试。",
+      "modelTestTimeout": "等待模型回复超时。请稍后重试。",
+      "modelTestNetwork": "无法连接模型服务。请检查网络和服务地址。",
+      "testModelConnection": "测试连接",
+      "testingModelConnection": "正在测试已保存的默认模型…",
+      "modelTestConnected": "模型连接成功",
       "businessHint": "简单介绍一下这个工作区的用途。",
       "agentsHint": "这些智能体已经在工作区里。完成设置后，你可以继续添加。",
       "modelTitle": "配置模型",

@@ -929,7 +929,16 @@ export const ptBR = {
   },
   onboarding: {
     desktopSetup: {
-      modelTestFailed: "O modelo não respondeu ao teste. Confira o endpoint, o ID do modelo e a chave de API e tente de novo.",
+      modelTestFailed: "O serviço não retornou uma resposta válida. Tente de novo ou escolha um modelo que aceite conversas.",
+      modelTestAuth: "O serviço recusou o acesso. Confira a chave de API e se ela tem permissão para usar este modelo.",
+      modelTestEndpoint: "O serviço não encontrou o endpoint de conversa ou o modelo. Confira o endereço e o ID do modelo.",
+      modelTestRateLimit: "O serviço limitou a solicitação. Confira sua cota ou tente novamente em instantes.",
+      modelTestUnavailable: "O serviço de modelos está indisponível no momento. Tente novamente em instantes.",
+      modelTestTimeout: "O serviço de modelos demorou demais para responder. Tente novamente em instantes.",
+      modelTestNetwork: "Não foi possível acessar o serviço de modelos. Confira a conexão e o endereço do serviço.",
+      testModelConnection: "Testar conexão",
+      testingModelConnection: "Testando o modelo padrão salvo…",
+      modelTestConnected: "Modelo conectado",
       businessHint: "Descreva para que você vai usar seu workspace.",
       agentsHint: "Estes agentes já estão no seu workspace. Você pode adicionar mais depois da configuração.",
       modelTitle: "Configurar um modelo",

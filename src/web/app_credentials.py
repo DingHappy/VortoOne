@@ -196,12 +196,68 @@ def desktop_model_probe_target() -> tuple[str, str, str] | None:
         model = config.model.strip()
         if not model:
             return None
-        if not key:
-            direct = keyless_loopback_base(base)
-            if direct is None:
-                return None
-            base = direct
+        if not key and keyless_loopback_base(base) is None:
+            return None
         return base, key, model
+
+
+async def check_desktop_model(base_url: str, key: str, model: str) -> str | None:
+    """Test a short chat reply and return only a safe setup error code on failure."""
+    from urllib.parse import urlsplit
+
+    import httpx
+
+    from src.llm.providers import keyless_loopback_base, local_model_endpoint
+
+    original = urlsplit(base_url)
+    if original.path.rstrip("/").endswith("/chat/completions"):
+        return "setup_model_probe_endpoint"
+    direct = keyless_loopback_base(base_url) if not key else None
+    headers = _headers(key)
+    extensions = {}
+    if direct and direct != base_url:
+        headers["Host"] = original.netloc
+        if original.scheme == "https":
+            extensions["sni_hostname"] = original.hostname
+
+    body: Dict[str, Any] = {"model": model, "messages": [
+        {"role": "user", "content": "Reply with OK."},
+    ]}
+    # MiMo's completion budget includes thinking tokens. This probe only needs a short reply.
+    if original.hostname in {"api.xiaomimimo.com", "token-plan-cn.xiaomimimo.com",
+                             "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com"}:
+        body["max_completion_tokens"] = 128
+        body["thinking"] = {"type": "disabled"}
+    else:
+        body["max_tokens"] = 512
+    try:
+        async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False,
+                                    trust_env=not local_model_endpoint(base_url)) as client:
+            response = await client.post(f"{direct or base_url}/chat/completions", headers=headers,
+                                         extensions=extensions, json=body)
+        status = response.status_code
+        if status in (401, 403):
+            return "setup_model_probe_auth"
+        if response.is_redirect or status == 404:
+            return "setup_model_probe_endpoint"
+        if status == 429:
+            return "setup_model_probe_rate_limit"
+        if response.is_server_error:
+            return "setup_model_probe_unavailable"
+        if response.is_success:
+            choice = response.json()["choices"][0]
+            content = choice["message"].get("content")
+            if isinstance(content, str) and content.strip() and choice.get("finish_reason") != "content_filter":
+                return None
+    except httpx.TimeoutException:
+        return "setup_model_probe_timeout"
+    except httpx.HTTPError:
+        return "setup_model_probe_network"
+    except httpx.InvalidURL:
+        return "setup_model_probe_endpoint"
+    except (ValueError, AttributeError, IndexError, KeyError, TypeError):
+        pass
+    return "setup_model_probe_failed"
 
 
 async def check_model(base_url: str, key: str, model: str, *, trust_env: bool = True) -> Dict[str, Any]:
