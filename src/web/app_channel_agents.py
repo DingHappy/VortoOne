@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 
 from src.web import app_channels
 from src.web import app_views as views
+from src.workflow.board.channel_tasks import sync_message_task, task_origin
 from src.workflow.members.channels import MAIN_CHANNEL_AGENT
 from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, is_private_channel_draft
 
@@ -265,14 +266,12 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
 def on_update(root: str, task: Any) -> None:
     """任务状态变化的回调（同步，可能在台账锁内）：结束了就排一次异步交回，不在锁里写频道。"""
     dispatch = (task.collaboration or {}).get("dispatch") or {}
-    from src.web import app_channel_tasks
-
-    if app_channel_tasks.task_origin(task):
+    if task_origin(task):
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        loop.create_task(asyncio.to_thread(app_channel_tasks.sync, root, task))
+        loop.create_task(asyncio.to_thread(sync_message_task, root, task))
         return
     if not dispatch.get("channel") or dispatch.get("mission") or task.status not in _TERMINAL:
         return                                  # Mission 的一步由 app_missions 交回并接着派下一步
@@ -302,11 +301,9 @@ def sweep(root: str) -> None:
         if (task.status in _TERMINAL and not task.collaboration["dispatch"].get("mission")
                 and not relay_task(task.id)):
             deliver(root, task)
-    from src.web import app_channel_tasks
-
     for task in TaskLedger(root).list():
-        if app_channel_tasks.task_origin(task):
-            app_channel_tasks.sync(root, task)
+        if task_origin(task):
+            sync_message_task(root, task)
         elif is_private_channel_draft(task) and task.status in _TERMINAL:
             _complete_recommendation(root, task)
 

@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from src.agents.principal import Principal
 from src.web import app_views as views
+from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, BoardError, NotFound
 
 MAX_HANDOFF = 4000
@@ -31,14 +32,6 @@ def _keys(root: str, who: Principal) -> set:
 def can_edit(root: str, who: Principal) -> bool:
     """「编辑资料」（界面键 edit_wiki，内核 material.edit，成员默认有）。"""
     return who.is_owner or "edit_wiki" in _keys(root, who)
-
-
-def message_channel(issue: Dict[str, Any]) -> str | None:
-    from src.workflow.members.channels import is_team_channel
-
-    source = issue.get("source") or {}
-    channel_id = source.get("channelId") if source.get("type") == "message" else None
-    return channel_id if isinstance(channel_id, str) and is_team_channel(channel_id) else None
 
 
 def can_see(issue: Dict[str, Any], who: Principal, *, readable_channel: str | None = None) -> bool:
@@ -111,14 +104,14 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
                              "status": child["status"], "assignee": child["assignee"]}
                             for child in board.children(issue["id"]) if can_see(child, who)]
         if channel_id := message_channel(issue):
-            from src.web import app_channel_tasks, app_channels
+            from src.web import app_channels
 
             source = issue["source"]
             message_id = source.get("messageId")
             source_message = app_channels.channels(board.root).history.work_sources(channel_id, [message_id]).get(message_id)
             if source_message is not None:
                 row["source"] = {**source, "threadId": source_message["thread"]}
-            dispatch = app_channel_tasks.dispatch_view(board, issue, include_result=True)
+            dispatch = dispatch_view(board, issue, include_result=True)
             if dispatch is not None:
                 row["channelDispatch"] = dispatch
     return row

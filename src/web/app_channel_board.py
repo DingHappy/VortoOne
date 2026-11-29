@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import re
 
-from src.web import app_board, app_channel_agents, app_channel_tasks, app_views as views
+from src.web import app_board, app_channel_agents, app_views as views
+from src.workflow.board.channel_tasks import dispatch_view
 from src.workflow.board.store import Board, STAGES
 from src.workflow.members.mission_drafts import MissionDrafts
 from src.workflow.members.registry import Missing
@@ -106,7 +107,7 @@ def read(root, service, actor, channel_id, *, limit):
             assignee = issue.get("assignee") or {}
             source = issue["source"]
             job = issue.get("_channel_task")
-            run = app_channel_tasks.dispatch_view(board, issue, submission=job, include_result=True) if job else None
+            run = dispatch_view(board, issue, submission=job, include_result=True) if job else None
             state = run["state"] if run and job["follow_dispatch"] else issue["status"]
             preview = run.get("result", "")[:500] if run else ""
             links = _links(sources, source.get("threadId"), source.get("messageId"))

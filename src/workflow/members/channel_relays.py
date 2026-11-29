@@ -8,6 +8,7 @@ from hashlib import sha256
 
 from src.workflow.members.mission_drafts import _has_table
 from src.workflow.members.registry import Missing, Refused
+from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
 _TASK = re.compile(r"task-[0-9a-f]{32}-continuation\Z")
 _SCHEMA = """
@@ -92,6 +93,19 @@ class ChannelRelays:
                 return []
             return [dict(row) for row in conn.execute(
                 "SELECT * FROM channel_continuations WHERE stage IN ('deciding', 'queued') ORDER BY rowid")]
+
+    def launch(self, row, actor, source, start):
+        """Recheck the original context and enqueue one task for this continuation."""
+        with TASK_STATE_LOCK:
+            if self.get(row["source_task"]) != row or row["stage"] != "queued":
+                return
+            if TaskLedger(self.channels.registry.root).load(row["next_task"]) is not None:
+                return
+            since, request, joined = self.context(actor, source)
+            if (since != row["enabled_since"] or request_hash(request) != row["request_hash"]
+                    or row["next_handle"] not in joined):
+                raise Refused("自动接续设置或频道成员已变化")
+            start()
 
     def context(self, actor, source):
         from src.agents import identity_groups as rules

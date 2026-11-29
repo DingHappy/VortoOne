@@ -12,7 +12,7 @@ from src.web import app_channel_agents, app_channels, app_members, app_views as 
 from src.workflow.home_identity import ensure_home_identity
 from src.workflow.members.channel_relays import ChannelRelays, relay_task, request_hash
 from src.workflow.members.registry import Missing, Refused
-from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
+from src.workflow.tasks.tasks import TaskLedger
 
 _LOG = logging.getLogger(__name__)
 _ACTIVE: set[tuple[str, str]] = set()
@@ -65,12 +65,8 @@ def _launch(root, service, store, task, row, actor, request, roster):
     args = {"member": handle, "prompt": prompt, "delivery": "notify"}
     expected = staff.assignment(args)
     staff.executable(expected[1])
-    with TASK_STATE_LOCK:
-        if TaskLedger(root).load(row["next_task"]) is not None:
-            return
-        since, current_request, joined = store.context(actor, where)
-        if since != row["enabled_since"] or request_hash(current_request) != row["request_hash"] or handle not in joined:
-            raise Refused("自动接续设置或频道成员已变化")
+
+    def start():
         if not append_audit(root, {
             "category": "decision", "decision": "allowed", "operation": "频道任务自动接续",
             "decision_source": "user" if actor.is_owner else "member", "operation_kind": "execute",
@@ -82,6 +78,8 @@ def _launch(root, service, store, task, row, actor, request, roster):
               f"自动接续 · {target['name']}（{expected[1]['title']}）已接手\n{row['instruction']}")
         staff.assign(task.owner_session, args, expected=expected, task_id=row["next_task"],
                      initiator=actor.id if actor.is_member else None, channel=where)
+
+    store.launch(row, actor, where, start)
 
 
 async def consider(root, task):
