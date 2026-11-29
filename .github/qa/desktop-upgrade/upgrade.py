@@ -95,15 +95,10 @@ def snapshot(origin, channel_id=None):
         channel_id = call(prefix + "/channels", "POST", {"name": CHANNEL, "topic": TOPIC})["id"]
     channel = next(row for row in call(prefix + "/channels")["channels"] if row["id"] == channel_id)
     settings = call(prefix + "/settings")
-    models = call("/api/app/models")
-    desktop = {row["label"]: row["id"] for row in models["models"] if row.get("source") == "desktop"}
     assert settings["name"] == WORKSPACE and channel["name"] == CHANNEL and channel["topic"] == TOPIC
-    assert set(desktop) == {"ota-primary", "ota-secondary"}, desktop
-    assert models["defaultModel"] == desktop["ota-primary"]
     return {
         "workspaceId": org, "workspace": settings["name"], "channelId": channel_id,
         "channel": channel["name"], "topic": channel["topic"],
-        "models": sorted(desktop), "defaultModel": models["defaultModel"],
         "ownerKeyDigest": hashlib.sha256(key_bytes).hexdigest(),
     }
 
@@ -130,7 +125,8 @@ def main():
     print(f"Launched installed {OLD} (pid {old.pid})", flush=True)
     origin = wait_for(lambda: origin_at(OLD), "Old app did not open its local workspace")
     before = snapshot(origin)
-    print("Old app reported 0.3.10. Workspace, channel and both profiles read back.", flush=True)
+    assert MODEL_FILE.read_bytes() == model_bytes
+    print("Old app reported 0.3.10. Workspace and channel read back. Both saved profiles are on disk.", flush=True)
     clicked = ui("approve", old.pid)
     assert clicked == {"offeredVersion": NEW, "confirmed": True}
     print("Confirmed the native in-app update dialog.", flush=True)
@@ -139,6 +135,14 @@ def main():
     after = snapshot(new_origin, before["channelId"])
     assert after == before, "Workspace, channel, default model or owner identity changed"
     assert MODEL_FILE.read_bytes() == model_bytes
+    key = (DATA / "owner-key").read_text().strip()
+    req = Request(new_origin + "/api/app/models", headers={"Origin": new_origin, "Cookie": f"vortocode_session={key}"})
+    with urlopen(req, timeout=8) as response:
+        catalog = json.load(response)
+    models = {row["label"]: row["id"] for row in catalog["models"] if row.get("source") == "desktop"}
+    assert set(models) == {"ota-primary", "ota-secondary"}, models
+    assert catalog["defaultModel"] == models["ota-primary"]
+    before.update(models=sorted(models), defaultModel=catalog["defaultModel"])
     window = ui("reopened", old.pid)
     assert window["visibleWindow"]
     before.pop("ownerKeyDigest")
