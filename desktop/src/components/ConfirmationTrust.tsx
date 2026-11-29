@@ -25,7 +25,7 @@ export function ConfirmationTrust({ trust, busy, connected, tainted, onChange }:
       </button>
     </div>}
     <small>{target ? "保存用于本工作区后续操作；本次仍需点击允许。" : "本次仍需单独确认。"}
-      {trust.supervised ? " 写入、执行和外发始终逐次审批。" : " 硬拦截不受授权级别影响。"}
+      {trust.supervised ? " 外发与不可撤销的操作始终逐次审批。" : " 硬拦截不受授权级别影响。"}
       {tainted ? " 本轮已读不可信内容，提升档位也不会免确认。" : ""}
     </small>
   </aside>;

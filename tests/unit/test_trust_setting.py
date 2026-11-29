@@ -67,7 +67,7 @@ def test_api_stores_the_choice_but_reports_the_clamped_effect(client):
     assert client.get("/api/trust").json()["level"] == FULL
 
 
-def test_desktop_project_supervision_clamps_historical_full(tmp_path, monkeypatch):
+def test_desktop_project_session_honours_full(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     monkeypatch.chdir(tmp_path)
@@ -77,9 +77,24 @@ def test_desktop_project_supervision_clamps_historical_full(tmp_path, monkeypatc
 
     client = TestClient(app)
     body = client.put("/api/trust", json={"level": FULL}).json()
-    assert body["ceiling"] == READS and body["effective"] == READS
+    assert body["ceiling"] == FULL and body["effective"] == FULL
     assert body["level"] == FULL and body["capability_profile"] == "local"
-    assert body["supervised"] and body["levels"] == [ASK, READS]
+    assert body["supervised"] and body["levels"] == [ASK, READS, FULL]
+
+
+def test_desktop_general_session_stays_capped_at_reads(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
+    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
+    from src.web.server import app
+
+    response = TestClient(app).put("/api/trust", json={"level": FULL})
+    if response.status_code == 409:          # General 不提供工作区档位：同样不会放开写与执行
+        return
+    body = response.json()
+    assert body["ceiling"] == READS and body["effective"] == READS
 
 
 def test_change_is_audited(client, tmp_path):

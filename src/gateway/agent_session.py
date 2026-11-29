@@ -152,11 +152,9 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
     profile = capability_profile or ("local" if kind == "cli" else "external")
     capabilities = SessionCapabilities.for_profile(profile, repo_root)
     if allow_local_files and kind == "web":
-        # Desktop supervision is independent of the capability profile.  Historical FULL
-        # remains stored, but cannot preauthorize writes/execution/delivery in this entrypoint.
-        from src.agents.trust import resolve
-        selected_trust = trust_level
-        trust_level = lambda: resolve(selected_trust() if callable(selected_trust) else selected_trust, "external")
+        # Desktop 不接受端自报的 --yes 式放行：免确认只来自主人选的档位，由内核按能力档案夹上限
+        # （local 项目会话最高 FULL，General/external 最高 READS）。外发、不可逆、浏览器操作在任何
+        # 档位都问，污点回合一切免确认失效，敏感文件与危险命令硬拦不受档位影响。
         auto_approve = False
     # confirm 缺省 → **fail-closed**：`can_ask_human` 随之为 False，gate 的 decide() 直接判 DENY，
     # 既不会去问、也不会把 None 塞给工具让它在调用时 TypeError。

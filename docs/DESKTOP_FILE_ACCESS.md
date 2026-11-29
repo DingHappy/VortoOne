@@ -23,11 +23,21 @@
 ## 0.1.7 确认卡与监管
 
 确认卡可保存“读取与事项免确认”，不再需要转到设置；本次仍需点允许，保存失败不批准。
-新版Desktop默认监管：只提供ask/reads；历史full保存记录保留，effective=reads，不能
-免写入、执行和外发审批。GET /api/trust新增可选supervised=true，仅表示新版Desktop
-原装配的此监管合同，capability_profile与权限审批上限分开，原local profile不再意味免确认。
 
-所有Desktop shell命令（包括只读）仍问人；原已识别危险命令硬拒绝。已识别敏感参数的
-项目文件工具与本机只读入口硬拦截，原项目路径围栏、deny与沙箱保留。不是完整风险识别器，
-不覆盖任意脚本或第三方工具隐含副作用；提高档位不能取消这些闸门，不授予新的provider权限。
+> 2026-11-29 主人修订：原监管把 Desktop 项目会话的档位夹到 reads、所有 shell 命令（含只读）都问人，
+> 一次改动加测试要点十几张卡。下面是修订后的合同，替代原「只提供 ask/reads、effective=reads」的规则。
+
+Desktop 项目会话（local 档案）提供 ask/reads/full 三档，按主人选的档位生效；General 仍是 external，
+最高 reads。端自报的 auto_approve 照旧不作数。full 下写文件与执行免确认；对外发送、不可撤销的操作、
+替主人在浏览器里操作在任何档位都逐次确认；污点回合一切免确认失效。
+
+只读命令（`git status`、`ls`、`cat src/x.py` 等）在 reads 及以上免确认，但另要求每个字面操作数都在
+项目目录内、不指向敏感文件：`cat .env`、`cat ~/.ssh/...`、绝对路径或 `..` 出项目、通配符、`printenv`、
+`git show HEAD:.env` 仍按执行问人。这是保守的字面检查，`grep -r` 递归读到的文件不逐个核对。原已识别
+危险命令硬拒绝；已识别敏感参数的项目文件工具与本机只读入口硬拦截，原项目路径围栏、deny 与沙箱保留，
+提高档位不能取消这些闸门。
+
+确认卡上的「本轮同类允许」在 local 档案下也覆盖写文件和执行命令，额度、期限与失效条件同
+[本轮同类授权](BOUNDED_TURN_APPROVAL.md)。
+
 非Desktop CLI/Web旧合同不改，旧runtime的确认卡不得伪装新监管。
