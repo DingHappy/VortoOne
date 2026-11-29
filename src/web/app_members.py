@@ -652,7 +652,7 @@ def agent_member_policy(root: str, actor: Principal, staff_id: str,
 
 def member_agent_detail(root: str, actor: Principal, agent_id: str) -> Optional[Dict[str, Any]]:
     """成员看到的 agent 资料：没有用量、运行次数这些所有者的数字。"""
-    agent = next((row for row in directory_agents(root, actor) if row["id"] == agent_id), None)
+    agent = next((row for row in roster(root, actor) if row["id"] == agent_id), None)
     if agent is None:
         return None
     return {**{key: agent[key] for key in ("id", "name", "handle", "role", "instructions", "model",
@@ -666,7 +666,25 @@ def member_dms(root: str, actor: Principal) -> List[Dict[str, Any]]:
     return [{"channelId": views.dm_channel_id(agent["id"]),
              "with": {"type": "agent", "id": agent["id"], "name": agent["name"], "handle": agent["handle"]},
              "openedAt": agent["createdAt"], "lastMessage": None, "unread": 0}
-            for agent in member_agents(root, actor)]
+            for agent in member_agents(root, actor)] + _own_assistant(root, actor, "dm_entry")
+
+
+def roster(root: str, actor: Principal) -> List[Dict[str, Any]]:
+    """「agent」列表：团队名册，成员的再加上他自己的私人助理（排在最后）。团队图（team_directory）不含它。"""
+    return directory_agents(root, actor) + _own_assistant(root, actor, "agent_entry")
+
+
+def _own_assistant(root: str, actor: Principal, which: str) -> List[Dict[str, Any]]:
+    """成员自己的私人助理（ADR-032）：只出现在他本人的名册和私聊列表里。个人空间读不出来就不列。"""
+    from src.web import app_member_assistant
+    from src.workflow.members.personal_space import SpaceUnavailable
+    from src.workflow.members.registry import is_member_id
+    if not actor.is_member or not is_member_id(actor.id):
+        return []
+    try:
+        return [getattr(app_member_assistant, which)(root, actor.id)]
+    except (SpaceUnavailable, OSError):
+        return []
 
 
 def member_overview(root: str, actor: Principal) -> Dict[str, Any]:

@@ -1,0 +1,281 @@
+"""成员自己的私人助理：界面那一侧（ADR-032 第 3c 步）。
+
+会话由 ``build_session(member_space=...)`` 装配（3b），这里只负责把它接到成员的界面上：
+
+- 名册与私聊：成员的 agent 列表和私聊列表里多一个「我的助理」，只有他自己看得到。
+- 收发：消息存在他个人空间里的会话记录（``SessionTable`` 按个人空间根目录存盘），一次只跑一个回合。
+  不经过所有者的主会话桥与 realtime 路径——那条路默认「当前目录就是会话根目录」，会装出所有者的会话。
+- 确认：回合里要问人时，在他自己的私聊里出一张确认卡，也出现在他的审批页和收件箱「等你处理」里；
+  只有他本人能批（``principal.may_approve`` 按个人空间判定），5 分钟没人批按拒绝。
+- 档位：按人存在他的个人空间（``gateway.trust_setting``），内核再按 external 档案封顶。
+- 用量：记到 ``personal:<成员 id>`` 名下，算进他的月度用量；到了所有者设的上限就不开回合。
+
+进程重启时，进行中的回合与待批的确认不恢复（与主会话里重启前的确认一样作废），聊天记录保留。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+from src.gateway import app_protocol as F
+from src.gateway.sessions import SessionTable
+from src.web import app_views as views
+from src.workflow.members.registry import is_member_id
+
+logger = logging.getLogger(__name__)
+
+HANDLE = "personal"
+NAME = "我的助理"
+_TABLE = SessionTable(max_sessions=50)
+_LOCKS: Dict[str, asyncio.Lock] = {}
+_PENDING: Dict[str, Dict[str, Dict[str, Any]]] = {}     # 成员 → 确认 id → 等他决定的那一条
+_RUNS: Dict[str, Dict[str, Dict[str, Any]]] = {}        # 成员 → 回合号 → 运行状态
+_TASKS: set = set()
+
+
+class Unavailable(RuntimeError):
+    """这一回合开不了（没接模型、用量到上限）。消息原样给到界面。"""
+
+
+# ── 身份与名册 ────────────────────────────────────────────────────────────────
+
+def agent_id(root: str, member_id: str) -> str:
+    return views._id("agent", HANDLE, os.path.realpath(root), member_id)
+
+
+def channel_id(root: str, member_id: str) -> str:
+    return views.dm_channel_id(agent_id(root, member_id))
+
+
+def is_own_channel(root: str, who, channel: str) -> bool:
+    """这条私聊是不是调用人自己的私人助理。所有者、未登记的账号都不是。"""
+    return bool(who is not None and who.is_member and is_member_id(who.id) and channel == channel_id(root, who.id))
+
+
+def _personal_root(root: str, member_id: str) -> str:
+    from src.workflow.members.personal_space import space_root
+    return space_root(root, member_id)
+
+
+def agent_entry(root: str, member_id: str) -> Dict[str, Any]:
+    from src.gateway.main_conversation import main_model_available
+    created = views._iso(os.stat(_personal_root(root, member_id)).st_mtime)
+    return {"id": agent_id(root, member_id), "name": NAME, "handle": HANDLE, "role": "私人助理",
+            "instructions": "", "model": "", "ownerUserId": member_id,
+            "hasCredential": views.model_connected() or main_model_available(root), "createdAt": created,
+            "audienceMode": "people", "canTalk": True, "seesDetails": True, "channelJoinable": False,
+            "canManageMemberActionLevels": False, "supportsMemberPolicy": False, "canManageMemberPolicy": False}
+
+
+def dm_entry(root: str, member_id: str) -> Dict[str, Any]:
+    agent = agent_entry(root, member_id)
+    last = (messages(root, member_id, limit=1) or [None])[-1]
+    return {"channelId": channel_id(root, member_id),
+            "with": {"type": "agent", "id": agent["id"], "name": agent["name"], "handle": agent["handle"]},
+            "openedAt": agent["createdAt"],
+            "lastMessage": None if last is None else {
+                "id": last["id"], "body": last["body"][:400], "createdAt": last["createdAt"],
+                "authorType": last["author"]["type"]},
+            "unread": 0}
+
+
+# ── 会话 ──────────────────────────────────────────────────────────────────────
+
+def _key(member_id: str) -> str:
+    return f"sid-member-{member_id}"       # sid- 前缀：会话表腾位置前会先存盘
+
+
+def _factory(root: str, member_id: str):
+    def build():
+        from src.gateway.agent_session import MemberSpace, build_session
+        from src.gateway.trust_setting import get_trust_level
+        personal = _personal_root(root, member_id)
+
+        async def confirm(message, kind=None):
+            return await _ask(root, member_id, str(message), kind)
+
+        return build_session(personal, kind="web", confirm=confirm, can_ask_human=True,
+                             member_space=MemberSpace(root, member_id),
+                             trust_level=lambda: get_trust_level(personal))
+    return build
+
+
+def _session(root: str, member_id: str) -> Dict[str, Any]:
+    return _TABLE.get(_key(member_id), repo_root=_personal_root(root, member_id), factory=_factory(root, member_id))
+
+
+def _transcript(root: str, member_id: str) -> List[Dict[str, Any]]:
+    live = _TABLE.peek(_key(member_id))
+    if live is not None:
+        return [item for item in live.get("transcript") or [] if isinstance(item, dict)]
+    from src.gateway.session_store import load_session
+    data = load_session(_personal_root(root, member_id), _key(member_id)) or {}
+    return [item for item in data.get("transcript") or [] if isinstance(item, dict)]
+
+
+def _row(root: str, member_id: str, message: str, *, mine: bool, body: str, created: str,
+         run_id: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
+    author = {"type": "person", "id": member_id} if mine else {"type": "agent", "id": agent_id(root, member_id)}
+    return {"id": message, "channelId": channel_id(root, member_id), "threadId": None, "author": author,
+            "body": body, "mentionedAgentIds": [], "agentRunId": None if mine else run_id,
+            "createdAt": created, **extra}
+
+
+def messages(root: str, member_id: str, *, before: str = "", limit: int = 100) -> List[Dict[str, Any]]:
+    from src.gateway.transcript_order import transcript_sequences
+    items = _transcript(root, member_id)
+    rows = [_row(root, member_id, mid, mine=item.get("role") == "user", body=str(item.get("text") or ""),
+                 created=views._iso(item.get("at")), run_id=str(item.get("rid") or "") or None, sequence=sequence)
+            for item, mid, sequence in zip(items, views._message_ids(items), transcript_sequences(items))]
+    if not before:
+        rows += [_row(root, member_id, views.approval_card_id(cid), mine=False, body="",
+                      created=views._iso(item["created"]), run_id=item.get("rid"), meta={"approvalId": cid})
+                 for cid, item in (_PENDING.get(member_id) or {}).items()]
+    else:
+        cutoff = views._iso(before)
+        rows = [row for row in rows if row["createdAt"] < cutoff]
+    return rows[-max(1, min(int(limit), 400)):]
+
+
+def runs(root: str, member_id: str) -> List[Dict[str, Any]]:
+    waiting = {item.get("rid") for item in (_PENDING.get(member_id) or {}).values()}
+    return [{"runId": rid, "agentId": agent_id(root, member_id), "channelId": channel_id(root, member_id),
+             "threadId": None, "triggerMessageId": views.message_id(rid, "user"),
+             "status": "waiting_approval" if rid in waiting else "running",
+             "startedAt": run["startedAt"], "createdAt": run["startedAt"]}
+            for rid, run in (_RUNS.get(member_id) or {}).items()]
+
+
+async def post(root: str, member_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:
+    """成员在自己助理的私聊里发一条：记下来，排一个回合（前面有回合就等它跑完）。"""
+    from src.gateway.main_conversation import main_model_available
+    from src.workflow.usage_month import check_member
+    if not views.model_connected() and not main_model_available(root):
+        raise Unavailable("还没有连接模型，没法回复")
+    try:
+        await asyncio.to_thread(check_member, root, member_id)
+    except ValueError as error:
+        raise Unavailable(str(error)) from error
+    rid = uuid.uuid4().hex
+    sess = await asyncio.to_thread(_session, root, member_id)
+    sess["transcript"].append({"role": "user", "text": text, "at": time.time(), "rid": rid})
+    await asyncio.to_thread(_TABLE.persist, _key(member_id), _personal_root(root, member_id))
+    task = asyncio.create_task(_turn(root, member_id, rid, text))
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    row = next((row for row in messages(root, member_id, limit=400) if row["id"] == views.message_id(rid, "user")),
+               None) or _row(root, member_id, views.message_id(rid, "user"), mine=True, body=text,
+                             created=views.now_iso())
+    return {**row, **({"clientId": client_id} if client_id else {})}
+
+
+async def _turn(root: str, member_id: str, rid: str, text: str) -> None:
+    from src.llm.usage_ledger import usage_source
+    async with _LOCKS.setdefault(member_id, asyncio.Lock()):
+        _RUNS.setdefault(member_id, {})[rid] = {"startedAt": views.now_iso()}
+        reply = ""
+        try:
+            sess = await asyncio.to_thread(_session, root, member_id)
+            with usage_source(f"personal:{member_id}"):
+                reply = await sess["agent"].run_turn(text, mode="build")
+            reply = str(reply or "").strip() or "（没有回复）"
+        except Exception:  # noqa: BLE001 —— 一轮失败不能拖垮服务；成员看到一句如实的说明
+            logger.exception("成员私人助理的回合失败")
+            reply = "这一轮没能完成，请稍后再试。"
+        finally:
+            for item in list((_PENDING.get(member_id) or {}).values()):
+                if item.get("rid") == rid and not item["future"].done():
+                    item["future"].set_result(False)          # 回合结束还没批：作废
+            live = _TABLE.peek(_key(member_id))
+            if live is not None:
+                live["transcript"].append({"role": "assistant", "text": reply, "at": time.time(), "rid": rid})
+                await asyncio.to_thread(_TABLE.persist, _key(member_id), _personal_root(root, member_id))
+            (_RUNS.get(member_id) or {}).pop(rid, None)
+
+
+# ── 确认 ──────────────────────────────────────────────────────────────────────
+
+async def _ask(root: str, member_id: str, message: str, kind: Optional[str]) -> bool:
+    from src.agents.taint import is_tainted
+    cid = uuid.uuid4().hex
+    running = list((_RUNS.get(member_id) or {}))
+    future = asyncio.get_running_loop().create_future()
+    _PENDING.setdefault(member_id, {})[cid] = {
+        "id": cid, "text": message, "operation_kind": kind or "write", "created": time.time(),
+        "tainted": is_tainted(), "rid": running[-1] if running else None, "future": future}
+    try:
+        return bool(await asyncio.wait_for(future, views.CONFIRM_SECONDS))
+    except asyncio.TimeoutError:
+        return False
+    finally:
+        (_PENDING.get(member_id) or {}).pop(cid, None)
+
+
+def _approval(root: str, member_id: str, item: Dict[str, Any], *, status: str = "pending") -> Dict[str, Any]:
+    view = views.approval(root, item, status=status)
+    return {**view, "agentId": agent_id(root, member_id), "channelId": channel_id(root, member_id),
+            "messageId": views.approval_card_id(item["id"]),
+            "decidedByUserId": member_id if status != "pending" else None}
+
+
+def approvals(root: str, member_id: str) -> List[Dict[str, Any]]:
+    """等这个成员自己决定的确认（只有他自己的私人助理里的）。"""
+    return [_approval(root, member_id, item) for item in (_PENDING.get(member_id) or {}).values()]
+
+
+def owns_approval(member_id: str, approval_id: str) -> bool:
+    return approval_id in (_PENDING.get(member_id) or {})
+
+
+def decide(root: str, who, approval_id: str, approve: bool) -> Optional[Dict[str, Any]]:
+    """成员批自己私人助理里的一条确认。不是他的、已经不在等的返回 None。"""
+    from src.agents.principal import Principal, may_approve
+    if who is None or not who.is_member or not is_member_id(who.id):
+        return None
+    item = (_PENDING.get(who.id) or {}).get(approval_id)
+    actor = Principal(who.kind, who.id, who.home)
+    if item is None or item["future"].done() or not may_approve(actor, actor, space=who.id):
+        return None
+    item["future"].set_result(bool(approve))
+    return _approval(root, who.id, item, status="approved" if approve else "refused")
+
+
+# ── 实时 ──────────────────────────────────────────────────────────────────────
+
+async def watch(socket, root: str, member_id: str, *, interval: float = 1.0) -> None:
+    """订阅了自己助理私聊的界面连接：定时看记录，把新消息和运行状态的变化推过去（与专员私聊同一种做法）。"""
+    channel, agent = channel_id(root, member_id), agent_id(root, member_id)
+    seen: set = set()
+    active: Dict[str, str] = {}
+    while True:
+        rows = await asyncio.to_thread(messages, root, member_id, limit=400)
+        for row in rows:
+            if row["id"] in seen:
+                continue
+            seen.add(row["id"])
+            await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
+                channel, "message.created", messageId=row["id"], message=row, agentRunId=row.get("agentRunId"))))
+        current = {run["runId"]: run for run in runs(root, member_id)}
+        for run_id, run in current.items():
+            if active.get(run_id) != run["status"]:
+                await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
+                    channel, "agent.run", threadId=None, runId=run_id, agentId=agent, status=run["status"],
+                    triggerMessageId=run["triggerMessageId"], startedAt=run["startedAt"])))
+        for run_id in set(active) - set(current):
+            await socket.send_json(F.make_app_frame(F.EVENT, channelId=channel, event=F.channel_event(
+                channel, "run.finished", threadId=None, runId=run_id, agentId=agent, status="done")))
+        active = {run_id: run["status"] for run_id, run in current.items()}
+        seen &= {row["id"] for row in rows}
+        await asyncio.sleep(interval)
+
+
+def reset() -> None:
+    """测试用：丢掉进程内的会话、确认和运行状态。"""
+    _TABLE.data.clear()
+    _LOCKS.clear()
+    _PENDING.clear()
+    _RUNS.clear()

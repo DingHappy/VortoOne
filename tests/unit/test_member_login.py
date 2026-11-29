@@ -441,7 +441,8 @@ def test_every_allow_listed_route_exists(home):
 def test_a_member_cookie_is_never_the_owner(home):
     browser = _join(home)
     assert browser.get("/api/auth/status").json()["authed"] is False
-    assert browser.get(f"{home['base']}/agents").json()["agents"] == []       # 只列他用得了的，主助理不在内
+    # 只列他用得了的，主助理不在内；只有他自己的私人助理（ADR-032）
+    assert [a["handle"] for a in browser.get(f"{home['base']}/agents").json()["agents"]] == ["personal"]
     assert browser.patch(f"{home['base']}/routines/r1", json={"active": False}).status_code == 403
     assert browser.post(f"{home['base']}/roles", json={"name": "我想当管理员",
                                                        "permissions": ["administrator"]}).status_code == 403

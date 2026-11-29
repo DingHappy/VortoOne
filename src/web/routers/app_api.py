@@ -35,6 +35,7 @@ from src.web import app_channel_agents
 from src.web import app_issue_chat
 from src.web import app_views as views
 from src.web import app_waiting
+from src.web import app_member_assistant
 from src.web import (
     app_board, app_calendar, app_channels, app_covers, app_feedback, app_gifs, app_members, app_notice_inbox,
     app_org_logo,
@@ -1878,7 +1879,7 @@ async def agents(org_id: str, request: Request):
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
-    return await _members_call(lambda: {"agents": app_members.directory_agents(root, who)})
+    return await _members_call(lambda: {"agents": app_members.roster(root, who)})
 
 
 @router.get(_ORG + "/agent-status")
@@ -2742,6 +2743,23 @@ async def channel_members(org_id: str, channel_id: str, request: Request):
     return {"members": views.channel_members(root)}
 
 
+def _own_assistant(request: Request, org_id: str, channel_id: str):
+    """调用人是成员、这条私聊是他自己的私人助理时给 (家, 调用人)；否则 None（ADR-032）。"""
+    root = _root(org_id)
+    who = _who(request, root)
+    return (root, who) if app_member_assistant.is_own_channel(root, who, channel_id) else None
+
+
+async def _own_assistant_call(action):
+    from src.workflow.members.personal_space import SpaceUnavailable
+    try:
+        return await action()
+    except app_member_assistant.Unavailable as error:
+        return _error(409, "unavailable", str(error))
+    except (SpaceUnavailable, OSError):
+        return _error(409, "unavailable", "你的个人空间暂时读不出来")
+
+
 @router.get(_ORG + "/channels/{channel_id}/messages")
 async def channel_messages(org_id: str, channel_id: str, request: Request, before: str = "", limit: int = 100,
                            threadId: str = ""):  # noqa: N803 —— 界面的查询参数名
@@ -2752,6 +2770,13 @@ async def channel_messages(org_id: str, channel_id: str, request: Request, befor
         root, member, session_id = codex
         return await _lifecycle(request, lambda: _no_store({"messages": [] if threadId else views.member_messages(
             root, member, before=before, limit=limit, codex_session=session_id)}))
+    own = _own_assistant(request, org_id, channel_id)
+    if own:
+        async def read():
+            rows = [] if threadId else await asyncio.to_thread(
+                app_member_assistant.messages, own[0], own[1].id, before=before, limit=limit)
+            return _no_store({"messages": rows})
+        return await _own_assistant_call(read)
     if app_issue_chat.is_channel(channel_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: {
             "messages": chat.messages(actor, channel_id, before=before, limit=limit, thread=threadId or None)})
@@ -2873,6 +2898,17 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
         return codex
+    own = None if codex else _own_assistant(request, org_id, channel_id)
+    if own:
+        text = body.body.strip()
+        if body.model_extra or body.threadId or body.openThread:
+            return _error(422, "message.media_off", "和你的助理私聊目前只支持文字")
+        if not text:
+            return _error(400, "empty_message", "消息不能为空")
+        if len(text) > 20000:
+            return _error(413, "message_too_long", "消息太长")
+        return await _own_assistant_call(lambda: app_member_assistant.post(
+            own[0], own[1].id, text, (body.clientId or "")[:120] or None))
     team_channel = is_team_channel(channel_id)
     person_dm = is_person_dm(channel_id)
     task_channel = app_issue_chat.is_channel(channel_id)
@@ -2973,6 +3009,9 @@ async def channel_active_runs(org_id: str, channel_id: str, request: Request):
         root, member, session_id = codex
         return await _lifecycle(request, lambda: _no_store({"runs": views.member_runs(
             root, member, codex_session=session_id)}))
+    own = _own_assistant(request, org_id, channel_id)
+    if own:
+        return {"runs": app_member_assistant.runs(own[0], own[1].id)}
     if app_issue_chat.is_channel(channel_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: chat.active_runs(actor, channel_id))
     if is_person_dm(channel_id):
@@ -3220,6 +3259,11 @@ async def approval(org_id: str, approval_id: str, request: Request, response: Re
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
     if not who.is_owner:
+        mine = next((item for item in app_member_assistant.approvals(root, who.id)
+                     if item["id"] == approval_id), None) if is_member_id(who.id) else None
+        if mine is not None:                  # 他自己的私人助理在等他决定的（ADR-032）
+            response.headers["Cache-Control"] = "no-store"
+            return mine
         value = app_covers.covering(root, who)
         bridge = existing_bridge(root)
         pending = bridge.pending(approval_id) if bridge and value else None
@@ -3509,6 +3553,9 @@ async def _decide(org_id: str, approval_id: str, approve: bool, request: Request
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
     if not who.is_owner:
+        if is_member_id(who.id) and app_member_assistant.owns_approval(who.id, approval_id):
+            decided = app_member_assistant.decide(root, who, approval_id, approve)
+            return decided if decided is not None else _error(409, "approval_decided", "这个确认已经不在等待")
         return await _decide_covering(root, who, approval_id, approve)
     if approval_id.startswith(views.STAFF_PROPOSAL_PREFIX):
         return await _decide_staff_proposal(root, approval_id, approve, request)
