@@ -14,7 +14,7 @@ const profileLimit = 20;
 
 const form = element("model-form");
 const formFooter = form.querySelector("footer");
-const fields = { baseUrl: element("base-url"), model: element("model"), apiKey: element("api-key") };
+const fields = { baseUrl: element("base-url"), apiKey: element("api-key") };
 const clearKey = element("clear-key");
 const keyState = element("key-state");
 const providers = element("providers");
@@ -24,17 +24,18 @@ const providerButtons = new Map();
 const serviceFields = element("model-fields");
 const serviceTitle = element("selected-service-title");
 const fetchModels = element("fetch-models");
-const modelSelect = element("model-select");
-const modelEntryMode = element("model-entry-mode");
 const modelListStatus = element("model-list-status");
+const modelOptions = element("model-options");
+const manualModel = element("model");
+const toggleManualModel = element("toggle-manual-model");
+const defaultModel = element("default-model");
 const profileList = element("profiles");
 const savedModels = element("saved-models");
 const status = element("status");
 const save = element("save");
 const add = element("add");
-const setDefault = element("set-default");
 const remove = element("remove");
-const profiles = new Map();
+const services = new Map();
 
 let selectedId;
 let defaultId;
@@ -69,35 +70,57 @@ function serviceLabel(value) {
   return preset.id === "custom" && keyOrigin(value) ? new URL(value.trim()).host : preset.label;
 }
 
+function serviceDisplayLabel(service) {
+  const label = serviceLabel(service.baseUrl) || "新服务";
+  const matching = [...services.values()]
+    .filter((item) => (serviceLabel(item.baseUrl) || "新服务") === label)
+    .sort((first, second) => first.id.localeCompare(second.id));
+  return matching.length > 1 ? `配置 ${matching.indexOf(service) + 1} · ${label}` : label;
+}
+
 function writeStatus(message = "", error = false) {
   status.textContent = message;
   status.dataset.error = String(error);
 }
 
-function newDraft() {
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  const profile = { id, baseUrl: "", model: "", apiKey: "", clearKey: false, preset: "", manualModel: true };
-  profiles.set(id, profile);
-  defaultId ??= id;
-  return profile;
+function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function canKeepKey(profile) {
-  return !!profile.originalOrigin && profile.originalOrigin === keyOrigin(profile.baseUrl);
+function createService(id = newId(), baseUrl = "", hasKey = false, credentialId = null) {
+  const service = {
+    id, baseUrl, apiKey: "", clearKey: false, hasKey, credentialId,
+    originalOrigin: credentialId ? keyOrigin(baseUrl) : null,
+    preset: credentialId ? matchingPreset(baseUrl).id : "",
+    models: new Map(),
+    manualOpen: false,
+    manualValue: "",
+  };
+  services.set(id, service);
+  return service;
 }
 
-function updateKeyField(profile) {
-  const saved = canKeepKey(profile);
-  const local = keylessLocal(profile.baseUrl);
+function credentialProfileId(service) {
+  return service.originalOrigin && service.originalOrigin === keyOrigin(service.baseUrl)
+    ? service.credentialId : null;
+}
+
+function canKeepKey(service) {
+  return service.hasKey && credentialProfileId(service) !== null;
+}
+
+function updateKeyField(service) {
+  const saved = canKeepKey(service);
+  const local = keylessLocal(service.baseUrl);
   element("clear-key-label").hidden = !saved || !local;
-  clearKey.checked = profile.clearKey;
+  clearKey.checked = service.clearKey;
   clearKey.disabled = saving || !saved || !local;
-  fields.apiKey.disabled = saving || profile.clearKey;
+  fields.apiKey.disabled = saving || service.clearKey;
   fields.apiKey.setAttribute("aria-required", String(!local && !saved));
   fields.apiKey.placeholder = saved ? "留空保留已保存的密钥" : local ? "无需鉴权时可留空" : "填写此服务的 API Key";
-  keyState.textContent = profile.clearKey ? "保存时会清除此模型的密钥。"
-    : saved ? "此模型已有密钥。填写新密钥可替换。"
-    : profile.originalOrigin ? "服务地址已变更。旧密钥不会发送到新地址。"
+  keyState.textContent = service.clearKey ? "保存时会清除此服务的密钥。"
+    : saved ? "此服务已有密钥。填写新密钥可替换。"
+    : service.hasKey ? "服务地址已变更。旧密钥不会发送到新地址。"
     : "";
 }
 
@@ -105,7 +128,7 @@ function normalizedSearch(value) {
   return value.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 }
 
-function renderCatalog(profile) {
+function renderCatalog(service) {
   const query = normalizedSearch(providerSearch.value);
   const visibleGroups = new Set();
   for (const preset of presets) {
@@ -115,7 +138,7 @@ function renderCatalog(profile) {
         && [preset.id, preset.label, preset.base, preset.aliases].some((part) => normalizedSearch(part).includes(query)));
     const button = providerButtons.get(preset.id);
     button.hidden = !match;
-    if (profile.preset === preset.id) button.setAttribute("aria-current", "true");
+    if (service.preset === preset.id) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
     if (match && !isCustom) visibleGroups.add(preset.group);
   }
@@ -127,70 +150,118 @@ function renderCatalog(profile) {
   }
 }
 
-function modelOptions(profile) {
-  return profile.lookup?.models ?? [];
+function selectedModels(service) {
+  return [...service.models.values()].filter((model) => model.selected);
 }
 
-function resetLookup(profile) {
-  profile.lookup = undefined;
-  profile.manualModel = true;
+function allSelectedModels() {
+  return [...services.values()].flatMap((service) => selectedModels(service).map((model) => ({ service, model })));
 }
 
-function renderModelPicker(profile) {
-  const models = modelOptions(profile);
-  const showSelect = models.length > 0 && !profile.manualModel;
-  element("manual-model-field").hidden = showSelect;
-  element("model-select-field").hidden = !showSelect;
-  modelEntryMode.hidden = models.length === 0;
-  modelEntryMode.textContent = showSelect ? "手动填写模型 ID" : "从列表选模型";
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "请选择模型";
-  modelSelect.replaceChildren(placeholder);
-  if (showSelect) {
-    for (const id of models) {
-      const option = document.createElement("option");
-      option.value = id;
-      option.textContent = id;
-      modelSelect.append(option);
-    }
+function updateModelSelection(service) {
+  element("model-selection-status").textContent = `已勾选 ${selectedModels(service).length} 个模型`;
+  renderDefaultPicker();
+  renderProfiles();
+  updateAddButton();
+}
+
+function selectModel(service, model, selected) {
+  if (selected && !model.selected && allSelectedModels().length >= profileLimit) {
+    writeStatus(`最多可配置 ${profileLimit} 个模型，请先取消勾选其他模型。`, true);
+    return false;
   }
-  modelSelect.value = models.includes(profile.model.trim()) ? profile.model.trim() : "";
-  const lookup = profile.lookup;
+  if (!model.id) {
+    model.id = newId();
+    service.models.set(model.id, model);
+  }
+  model.selected = selected;
+  writeStatus();
+  updateModelSelection(service);
+  return true;
+}
+
+function renderModelOptions(service) {
+  const models = [...service.models.values()];
+  const known = new Set(models.map(({ model }) => model));
+  for (const model of service.lookup?.models ?? []) {
+    if (!known.has(model)) models.push({ model, selected: false });
+  }
+  element("model-options-field").hidden = models.length === 0;
+  modelOptions.replaceChildren();
+  for (const model of models) {
+    const row = document.createElement("li");
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    const name = document.createElement("span");
+    label.className = "model-option";
+    checkbox.type = "checkbox";
+    checkbox.checked = model.selected;
+    name.textContent = model.model;
+    label.append(checkbox, name);
+    row.append(label);
+    checkbox.addEventListener("change", () => {
+      if (!selectModel(service, model, checkbox.checked)) checkbox.checked = model.selected;
+    });
+    modelOptions.append(row);
+  }
+  element("model-selection-status").textContent = `已勾选 ${selectedModels(service).length} 个模型`;
+}
+
+function renderModelPicker(service) {
+  const lookup = service.lookup;
   const pending = lookup?.state === "loading";
-  fetchModels.disabled = saving;
   fetchModels.setAttribute("aria-disabled", String(saving || pending));
   fetchModels.textContent = pending ? "正在获取…" : "获取模型";
   modelListStatus.dataset.error = String(lookup?.state === "error");
-  const message = lookup?.message ?? "可以获取服务的模型列表，也可以直接填写模型 ID。";
+  const message = lookup?.message ?? "获取服务的模型列表，或手动添加模型 ID。";
   if (modelListStatus.textContent !== message) modelListStatus.textContent = message;
+  element("manual-model-field").hidden = !service.manualOpen;
+  toggleManualModel.setAttribute("aria-expanded", String(service.manualOpen));
+  toggleManualModel.textContent = service.manualOpen ? "收起手动添加" : "手动添加模型 ID";
+  renderModelOptions(service);
+}
+
+function renderDefaultPicker() {
+  const models = allSelectedModels();
+  if (models.length === 1) defaultId = models[0].model.id;
+  else if (!models.some(({ model }) => model.id === defaultId)) defaultId = null;
+  element("default-model-field").hidden = browsing || models.length === 0;
+  defaultModel.disabled = saving;
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "选择默认模型";
+  placeholder.disabled = true;
+  defaultModel.replaceChildren(placeholder);
+  for (const { service, model } of models) {
+    const option = document.createElement("option");
+    option.value = model.id;
+    option.textContent = `${model.model} · ${serviceDisplayLabel(service)}`;
+    defaultModel.append(option);
+  }
+  defaultModel.value = defaultId ?? "";
 }
 
 function renderProfiles() {
-  savedModels.hidden = !hadSavedProfiles && profiles.size === 1;
+  savedModels.hidden = !hadSavedProfiles && services.size === 1;
   profileList.replaceChildren();
-  let index = 0;
-  for (const profile of profiles.values()) {
-    index += 1;
+  for (const service of services.values()) {
     const row = document.createElement("li");
     const button = document.createElement("button");
+    const title = document.createElement("span");
+    const summary = document.createElement("span");
+    const models = selectedModels(service);
     button.type = "button";
     button.className = "profile";
     button.disabled = saving;
-    if (profile.id === selectedId) button.setAttribute("aria-current", "true");
-    const title = document.createElement("span");
+    if (service.id === selectedId) button.setAttribute("aria-current", "true");
     title.className = "profile-name";
-    title.textContent = [profile.model.trim() || `模型 ${index}`, serviceLabel(profile.baseUrl)].filter(Boolean).join(" · ");
-    title.title = title.textContent;
-    button.append(title);
-    if (profile.id === defaultId) {
-      const badge = document.createElement("span");
-      badge.className = "profile-default";
-      badge.textContent = "默认";
-      button.append(badge);
-    }
+    title.textContent = serviceDisplayLabel(service);
+    title.title = service.baseUrl;
+    summary.className = "profile-default";
+    summary.textContent = `${models.length} 个模型${models.some(({ id }) => id === defaultId) ? " · 含默认" : ""}`;
+    button.append(title, summary);
     button.addEventListener("click", () => {
-      selectProfile(profile.id);
+      selectService(service.id);
       profileList.querySelector('[aria-current="true"]')?.focus();
     });
     row.append(button);
@@ -198,98 +269,94 @@ function renderProfiles() {
   }
 }
 
-function updateControls(profile) {
+function updateAddButton() {
+  const atLimit = allSelectedModels().length >= profileLimit;
+  add.disabled = saving || browsing || atLimit;
+  add.textContent = atLimit ? `最多可配置 ${profileLimit} 个模型` : "添加服务";
+}
+
+function updateControls(service) {
   providers.hidden = !browsing;
   providers.disabled = saving;
   serviceFields.hidden = browsing;
   serviceFields.disabled = saving;
-  serviceTitle.textContent = presets.find((preset) => preset.id === profile.preset)?.label ?? "";
-  element("back-to-service").hidden = !profile.preset;
+  serviceTitle.textContent = presets.find((preset) => preset.id === service.preset)?.label ?? "";
+  element("back-to-service").hidden = !service.preset;
   formFooter.hidden = browsing;
-  element("model-actions").hidden = profile.id === defaultId;
-  setDefault.hidden = browsing;
-  setDefault.disabled = saving || browsing;
-  remove.textContent = profile.preset ? "移除模型" : "取消添加";
+  element("model-actions").hidden = services.size === 1;
+  remove.textContent = service.credentialId ? "移除此服务" : "取消添加";
   remove.disabled = saving;
-  const atLimit = profiles.size >= profileLimit;
-  add.disabled = saving || browsing || atLimit;
-  add.textContent = atLimit ? `最多可配置 ${profileLimit} 个模型` : "添加另一个模型";
   save.disabled = saving || browsing;
-  renderCatalog(profile);
-  renderModelPicker(profile);
-  updateKeyField(profile);
+  updateAddButton();
+  renderCatalog(service);
+  renderModelPicker(service);
+  renderDefaultPicker();
+  updateKeyField(service);
 }
 
-function selectProfile(id) {
-  const previous = profiles.get(selectedId);
-  if (selectedId !== id && previous?.lookup?.state === "loading") resetLookup(previous);
+function selectService(id) {
+  const previous = services.get(selectedId);
+  if (selectedId !== id && previous?.lookup?.state === "loading") previous.lookup = undefined;
   selectedId = id;
-  const profile = profiles.get(id);
-  browsing = !profile.preset;
+  const service = services.get(id);
+  browsing = !service.preset;
   for (const [key, input] of Object.entries(fields)) {
-    input.value = profile[key];
+    input.value = service[key];
     input.removeAttribute("aria-invalid");
   }
-  modelSelect.removeAttribute("aria-invalid");
+  manualModel.value = service.manualValue;
+  manualModel.removeAttribute("aria-invalid");
   writeStatus();
+  updateControls(service);
   renderProfiles();
-  updateControls(profile);
 }
 
 function browseProviders() {
-  const profile = profiles.get(selectedId);
-  if (profile.lookup?.state === "loading") resetLookup(profile);
+  const service = services.get(selectedId);
+  if (service.lookup?.state === "loading") service.lookup = undefined;
   browsing = true;
   writeStatus();
-  updateControls(profile);
+  updateControls(service);
   providerSearch.focus();
 }
 
-function changeAddress(profile, next) {
-  const currentOrigin = keyOrigin(profile.baseUrl);
+function changeAddress(service, next) {
+  const currentOrigin = keyOrigin(service.baseUrl);
   const changedOrigin = !currentOrigin || currentOrigin !== keyOrigin(next);
   if (changedOrigin) {
-    profile.apiKey = "";
+    service.apiKey = "";
     fields.apiKey.value = "";
-    profile.clearKey = false;
+    service.clearKey = false;
   }
-  if (profile.baseUrl.trim() !== next.trim()) resetLookup(profile);
-  profile.baseUrl = next;
+  if (service.baseUrl.trim() !== next.trim()) service.lookup = undefined;
+  service.baseUrl = next;
   return changedOrigin;
 }
 
-function connectionIssue(profile) {
-  if (!keyOrigin(profile.baseUrl)) return [fields.baseUrl, "请填写完整的 HTTP 或 HTTPS 地址，地址不能包含账号、密码、查询参数或片段。"];
-  if (!keylessLocal(profile.baseUrl) && !canKeepKey(profile) && !profile.apiKey.trim()) {
-    return [fields.apiKey, "请填写此模型的 API Key。"];
+function connectionIssue(service) {
+  if (!keyOrigin(service.baseUrl)) return [fields.baseUrl, "请填写完整的 HTTP 或 HTTPS 地址，地址不能包含账号、密码、查询参数或片段。"];
+  if (!keylessLocal(service.baseUrl) && !canKeepKey(service) && !service.apiKey.trim()) {
+    return [fields.apiKey, "请填写此服务的 API Key。"];
   }
-  return null;
-}
-
-function issue(profile) {
-  if (!profile.preset) return [null, "请选择服务。"];
-  const problem = connectionIssue(profile);
-  if (problem) return problem;
-  const model = profile.model.trim();
-  if (!profile.manualModel && !modelOptions(profile).includes(model)) return [modelSelect, "请从服务返回的列表中选择模型。"];
-  if (!model) return [fields.model, "请填写模型服务提供的模型 ID。"];
   return null;
 }
 
 function showIssue([field, message]) {
   writeStatus(message, true);
-  if (!field) {
-    providerSearch.focus();
-    return;
-  }
   field.setAttribute("aria-invalid", "true");
   field.focus();
 }
 
-function validate(profile) {
-  const problem = issue(profile);
+function validate(service) {
+  const models = selectedModels(service);
+  const problem = !service.preset ? [providerSearch, "请选择服务。"]
+    : connectionIssue(service) ?? (
+      !models.length || models.some(({ model }) => !model.trim())
+        ? [fetchModels, "请勾选至少一个有效模型，或手动添加模型 ID。"]
+        : null
+    );
   if (!problem) return true;
-  if (profile.id !== selectedId || (browsing && profile.preset)) selectProfile(profile.id);
+  if (service.id !== selectedId || (browsing && service.preset)) selectService(service.id);
   showIssue(problem);
   return false;
 }
@@ -307,12 +374,15 @@ for (const preset of presets) {
   button.setAttribute("aria-label", preset.label);
   button.setAttribute("aria-describedby", hint.id);
   button.addEventListener("click", () => {
-    const profile = profiles.get(selectedId);
-    if (preset.id !== profile.preset) {
-      if (changeAddress(profile, preset.base)) profile.model = "";
-      profile.preset = preset.id;
+    const service = services.get(selectedId);
+    if (preset.id !== service.preset) {
+      if (changeAddress(service, preset.base)) {
+        service.models.clear();
+        service.manualValue = "";
+      }
+      service.preset = preset.id;
     }
-    selectProfile(profile.id);
+    selectService(service.id);
     serviceTitle.focus();
   });
   button.append(text, hint);
@@ -320,152 +390,194 @@ for (const preset of presets) {
   element(`${preset.group}-presets`).append(button);
 }
 
-providerSearch.addEventListener("input", () => renderCatalog(profiles.get(selectedId)));
+providerSearch.addEventListener("input", () => renderCatalog(services.get(selectedId)));
 providerSearch.addEventListener("keydown", (event) => {
   if (event.key === "Enter") event.preventDefault();
 });
 for (const button of serviceFilters) {
   button.addEventListener("click", () => {
     serviceFilter = button.dataset.serviceFilter;
-    renderCatalog(profiles.get(selectedId));
+    renderCatalog(services.get(selectedId));
   });
 }
 element("change-service").addEventListener("click", browseProviders);
 element("back-to-service").addEventListener("click", () => {
-  selectProfile(selectedId);
+  selectService(selectedId);
   element("change-service").focus();
 });
 
 fields.baseUrl.addEventListener("input", () => {
-  const profile = profiles.get(selectedId);
-  const hadTemporaryKey = !!profile.apiKey;
-  const changedOrigin = changeAddress(profile, fields.baseUrl.value);
+  const service = services.get(selectedId);
+  const hadTemporaryKey = !!service.apiKey;
+  const changedOrigin = changeAddress(service, fields.baseUrl.value);
   fields.baseUrl.removeAttribute("aria-invalid");
   writeStatus(hadTemporaryKey && changedOrigin ? "服务地址已变更，请重新填写 API Key。" : "");
   renderProfiles();
-  renderModelPicker(profile);
-  updateKeyField(profile);
+  renderDefaultPicker();
+  renderModelPicker(service);
+  updateKeyField(service);
 });
 
-function changeModel(value) {
-  profiles.get(selectedId).model = value;
-  fields.model.value = value;
-  fields.model.removeAttribute("aria-invalid");
-  modelSelect.removeAttribute("aria-invalid");
-  writeStatus();
-  renderProfiles();
+function addManualModel(service) {
+  const name = service.manualValue.trim();
+  if (!name || new TextEncoder().encode(name).length > 256) {
+    service.manualOpen = true;
+    renderModelPicker(service);
+    showIssue([manualModel, "请填写有效的模型 ID。"]);
+    return false;
+  }
+  const model = [...service.models.values()].find(({ model }) => model === name)
+    ?? { model: name, selected: false };
+  if (!selectModel(service, model, true)) return false;
+  service.manualValue = "";
+  manualModel.value = "";
+  manualModel.removeAttribute("aria-invalid");
+  renderModelOptions(service);
+  return true;
 }
 
-fields.model.addEventListener("input", () => changeModel(fields.model.value));
-modelSelect.addEventListener("change", () => changeModel(modelSelect.value));
-modelEntryMode.addEventListener("click", () => {
-  const profile = profiles.get(selectedId);
-  profile.manualModel = !profile.manualModel;
-  fields.model.removeAttribute("aria-invalid");
-  modelSelect.removeAttribute("aria-invalid");
-  writeStatus();
-  renderModelPicker(profile);
-  (profile.manualModel ? fields.model : modelSelect).focus();
+manualModel.addEventListener("input", () => {
+  services.get(selectedId).manualValue = manualModel.value;
+  manualModel.removeAttribute("aria-invalid");
 });
+manualModel.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  if (!saving) addManualModel(services.get(selectedId));
+});
+element("add-manual-model").addEventListener("click", () => {
+  if (addManualModel(services.get(selectedId))) manualModel.focus();
+});
+toggleManualModel.addEventListener("click", () => {
+  const service = services.get(selectedId);
+  service.manualOpen = !service.manualOpen;
+  renderModelPicker(service);
+  if (service.manualOpen) manualModel.focus();
+});
+defaultModel.addEventListener("change", () => {
+  defaultId = defaultModel.value || null;
+  defaultModel.removeAttribute("aria-invalid");
+  writeStatus();
+  renderProfiles();
+});
+
 fields.apiKey.addEventListener("input", () => {
-  const profile = profiles.get(selectedId);
-  profile.apiKey = fields.apiKey.value;
-  resetLookup(profile);
-  renderModelPicker(profile);
+  const service = services.get(selectedId);
+  service.apiKey = fields.apiKey.value;
+  service.lookup = undefined;
+  renderModelPicker(service);
   fields.apiKey.removeAttribute("aria-invalid");
   writeStatus();
 });
 clearKey.addEventListener("change", () => {
-  const profile = profiles.get(selectedId);
-  profile.clearKey = clearKey.checked;
-  profile.apiKey = "";
+  const service = services.get(selectedId);
+  service.clearKey = clearKey.checked;
+  service.apiKey = "";
   fields.apiKey.value = "";
-  resetLookup(profile);
-  renderModelPicker(profile);
-  updateKeyField(profile);
+  service.lookup = undefined;
+  renderModelPicker(service);
+  updateKeyField(service);
 });
 
 fetchModels.addEventListener("click", async () => {
-  const profile = profiles.get(selectedId);
-  if (saving || browsing || profile.lookup?.state === "loading") return;
-  const problem = connectionIssue(profile);
+  const service = services.get(selectedId);
+  if (saving || browsing || service.lookup?.state === "loading") return;
+  const problem = connectionIssue(service);
   if (problem) {
     showIssue(problem);
     return;
   }
   writeStatus();
-  const pending = { state: "loading", message: "正在读取服务的模型列表…" };
-  profile.lookup = pending;
-  profile.manualModel = true;
-  renderModelPicker(profile);
+  const pending = { state: "loading", message: "正在读取服务的模型列表…", models: service.lookup?.models };
+  service.lookup = pending;
+  renderModelPicker(service);
   let lookup;
   try {
     const { models } = await invoke("model_settings_list_models", { input: {
-      id: profile.id, baseUrl: profile.baseUrl.trim(), apiKey: profile.apiKey, clearKey: profile.clearKey,
+      id: credentialProfileId(service) ?? service.id,
+      baseUrl: service.baseUrl.trim(),
+      apiKey: service.apiKey,
+      clearKey: service.clearKey,
     } });
     lookup = {
       state: "ready", models,
-      message: models.length ? `已获取 ${models.length} 个模型。` : "服务没有返回模型。你可以手动填写模型 ID。",
+      message: models.length ? `已获取 ${models.length} 个模型。` : "服务没有返回模型。你可以手动添加模型 ID。",
     };
   } catch (error) {
     lookup = {
-      state: "error",
-      message: typeof error === "string" ? error : "无法获取模型列表。你可以重试或手动填写模型 ID。",
+      state: "error", models: pending.models,
+      message: typeof error === "string" ? error : "无法获取模型列表。你可以重试或手动添加模型 ID。",
     };
   }
-  if (selectedId !== profile.id || profile.lookup !== pending) return;
-  profile.lookup = lookup;
-  const model = profile.model.trim();
-  profile.manualModel = !lookup.models?.length || (!!model && !lookup.models.includes(model));
-  renderModelPicker(profile);
+  if (selectedId !== service.id || service.lookup !== pending) return;
+  service.lookup = lookup;
+  if (!lookup.models?.length) service.manualOpen = true;
+  renderModelPicker(service);
+  if (lookup.state === "ready" && lookup.models.length && document.activeElement === fetchModels) {
+    element("model-options-field").scrollIntoView({ block: "nearest" });
+  }
 });
 
 add.addEventListener("click", () => {
-  if (validate(profiles.get(selectedId))) {
-    providerSearch.value = "";
-    serviceFilter = "all";
-    selectProfile(newDraft().id);
-    providerSearch.focus();
-  }
+  const service = services.get(selectedId);
+  if (service.manualValue.trim() && !addManualModel(service)) return;
+  if (!validate(service)) return;
+  providerSearch.value = "";
+  serviceFilter = "all";
+  selectService(createService().id);
+  providerSearch.focus();
 });
-setDefault.addEventListener("click", () => {
-  const selected = profiles.get(selectedId);
-  if (!validate(selected)) return;
-  defaultId = selected.id;
-  renderProfiles();
-  updateControls(selected);
-  profileList.querySelector('[aria-current="true"]')?.focus();
-  writeStatus("已选择默认模型，保存后生效。");
-});
+
 remove.addEventListener("click", () => {
-  if (selectedId === defaultId) return;
-  profiles.delete(selectedId);
-  selectProfile(defaultId);
-  if (savedModels.hidden) element("change-service").focus();
-  else profileList.querySelector('[aria-current="true"]')?.focus();
-  writeStatus("已移除这条配置，保存后生效。");
+  if (services.size === 1) return;
+  const stored = services.get(selectedId).credentialId;
+  services.delete(selectedId);
+  const fallback = allSelectedModels().find(({ model }) => model.id === defaultId)?.service ?? services.values().next().value;
+  selectService(fallback.id);
+  profileList.querySelector('[aria-current="true"]')?.focus();
+  writeStatus(stored ? "已移除此服务，保存后生效。" : "已取消添加服务。");
 });
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (saving || browsing || ![...profiles.values()].every(validate)) return;
+  if (saving || browsing) return;
+  const selected = services.get(selectedId);
+  if (selected.manualValue.trim() && !addManualModel(selected)) return;
+  for (const service of services.values()) {
+    if (!validate(service)) return;
+    if (service.manualValue.trim()) {
+      selectService(service.id);
+      service.manualOpen = true;
+      renderModelPicker(service);
+      showIssue([manualModel, "请添加已填写的模型 ID，或清空后再保存。"]);
+      return;
+    }
+  }
+  if (!defaultId) {
+    showIssue([defaultModel, "请选择一个本机默认模型。"]);
+    return;
+  }
+
   saving = true;
-  const selected = profiles.get(selectedId);
-  if (selected.lookup?.state === "loading") resetLookup(selected);
+  if (selected.lookup?.state === "loading") selected.lookup = undefined;
   renderProfiles();
   updateControls(selected);
   writeStatus("正在保存模型配置…");
   try {
     await invoke("model_settings_save", { input: {
-      profiles: [...profiles.values()].map(({ id, baseUrl, model, apiKey, clearKey }) => ({
-        id, baseUrl: baseUrl.trim(), model: model.trim(), apiKey, clearKey,
+      services: [...services.values()].map((service) => ({
+        baseUrl: service.baseUrl.trim(),
+        apiKey: service.apiKey,
+        clearKey: service.clearKey,
+        credentialProfileId: credentialProfileId(service),
+        models: selectedModels(service).map(({ id, model }) => ({ id, model: model.trim() })),
       })),
       defaultId,
     } });
   } catch (error) {
     saving = false;
+    updateControls(selected);
     renderProfiles();
-    updateControls(profiles.get(selectedId));
     writeStatus(typeof error === "string" ? error : "保存失败，请重试。", true);
     save.focus();
   }
@@ -478,16 +590,16 @@ async function load() {
   loading.textContent = "正在读取模型配置…";
   try {
     const current = await invoke("model_settings_get");
+    services.clear();
     hadSavedProfiles = current.profiles.length > 0;
     defaultId = current.defaultId;
-    for (const { id, baseUrl, model, hasKey } of current.profiles) {
-      profiles.set(id, {
-        id, baseUrl, model, apiKey: "", clearKey: false,
-        preset: matchingPreset(baseUrl).id, originalOrigin: hasKey ? keyOrigin(baseUrl) : null, manualModel: true,
-      });
+    for (const { id, serviceId = id, baseUrl, model, hasKey } of current.profiles) {
+      const service = services.get(serviceId) ?? createService(serviceId, baseUrl, hasKey, serviceId);
+      if (model.trim()) service.models.set(id, { id, model, selected: true });
     }
-    const first = hadSavedProfiles ? profiles.get(defaultId) : newDraft();
-    selectProfile(first.id);
+    const first = allSelectedModels().find(({ model }) => model.id === defaultId)?.service
+      ?? services.get(defaultId) ?? services.values().next().value ?? createService();
+    selectService(first.id);
     loading.hidden = true;
     form.hidden = false;
   } catch {
