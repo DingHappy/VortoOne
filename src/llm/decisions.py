@@ -7,8 +7,10 @@
 
 - ``mode()``：``VORTOONE_DECISIONS_MODE`` 是 ``shadow`` 才算打开，其余（含没配）一律关闭。现在只有影子运行：
   模型照常给出判断，调用方只记下来和规则对比，**不改变任何实际行为**。按决策点真正生效是以后的事。
-- ``configured_client()``：``VORTOONE_MODEL_ROLES`` 里登记的 ``decide`` 角色（例如 ``decide=openai:gpt-6-luna``）。
-  端点不探测是否支持 ``/v1/decisions``：没登记、凭据缺一、模式关着都是 None，不改用默认付费模型。
+- ``configured_client(root)``：先看 ``VORTOONE_MODEL_ROLES`` 里登记的 ``decide`` 角色（例如 ``decide=openai:gpt-6-luna``）；
+  没登记就用所有者在 VortoOne「AI 密钥」里存的 OpenAI Decisions API 密钥（宿主经 ``set_saved_key_source`` 登记读法，
+  直连 ``https://api.openai.com/v1``，``gpt-6-luna``）。端点不探测是否支持 ``/v1/decisions``；
+  两样都没有、模式关着都是 None，不改用默认付费模型。
 - ``DecisionsClient.decide``：一次请求、零重试、短超时。失败、拒答、超时、返回格式不对都给 None（或该题的 None），
   由调用方回到规则结果。用量按 ``decisions`` 来源记账。
 
@@ -19,11 +21,13 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
 ROLE = "decide"
+OPENAI_BASE = "https://api.openai.com/v1"
+OPENAI_MODEL = "gpt-6-luna"
 SHADOW = "shadow"
 OFF = "off"
 TIMEOUT_SECONDS = 2.0
@@ -125,7 +129,8 @@ class DecisionsClient:
         import aiohttp
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         timeout = aiohttp.ClientTimeout(total=self.timeout)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        # 不读环境里的代理（trust_env=False，aiohttp 的默认值）：与频道推荐那一路的 Decisions 调用一致
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=False) as session:
             async with session.post(self._url(), json=body, headers=headers) as response:
                 if response.status != 200:
                     logger.info("决策模型返回 %s，回到规则结果", response.status)
@@ -166,15 +171,31 @@ def _record_usage(data: Mapping[str, Any], model: str) -> None:
         logger.warning("决策模型的用量没能记账")
 
 
-def configured_client() -> Optional[DecisionsClient]:
-    """模式打开、登记了 decide 角色且凭据齐全才有；否则 None（调用方只用规则）。"""
+_saved_key_source: Optional[Callable[[str], Optional[str]]] = None
+
+
+def set_saved_key_source(source: Optional[Callable[[str], Optional[str]]]) -> None:
+    """宿主登记「这个家在 VortoOne 里存的 Decisions API 密钥」怎么读（这一层不反向导入宿主）。"""
+    global _saved_key_source
+    _saved_key_source = source
+
+
+def configured_client(root: Optional[str] = None) -> Optional[DecisionsClient]:
+    """模式打开，并且登记了 decide 角色或存了 Decisions 密钥才有；否则 None（调用方只用规则）。"""
     if mode() != SHADOW:
         return None
     from src.llm.providers import resolve
     target = resolve(ROLE)
-    if target is None:
+    if target is not None:
+        return DecisionsClient(target.provider.base_url, target.provider.api_key, target.model)
+    if root is None or _saved_key_source is None:
         return None
-    return DecisionsClient(target.provider.base_url, target.provider.api_key, target.model)
+    try:
+        key = _saved_key_source(root)
+    except Exception:  # noqa: BLE001 —— 读不出存的密钥：当作没有
+        logger.warning("读不出存的 Decisions 密钥，只用规则")
+        return None
+    return DecisionsClient(OPENAI_BASE, key, OPENAI_MODEL) if key else None
 
 
 def dumps_answers(answers: Optional[Mapping[str, Optional[Answer]]]) -> Optional[Dict[str, Any]]:

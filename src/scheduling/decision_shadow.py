@@ -77,7 +77,7 @@ async def shadow_notice(root: str, task: Any, text: str) -> Optional[Dict[str, A
     rule, floor = rule_level(task)
     if floor:
         return None
-    client = configured_client()
+    client = configured_client(root)
     if client is None:
         return None
     with _LOCK:

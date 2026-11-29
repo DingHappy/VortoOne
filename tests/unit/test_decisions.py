@@ -127,3 +127,48 @@ async def test_the_owner_push_is_unchanged_whatever_the_model_does(tmp_path, mon
         for _ in range(5):
             await asyncio.sleep(0)
     assert len(sent) == 2 and all("交回了汇报" in text for text in sent)
+
+
+def test_the_key_saved_in_vortoone_is_used_when_no_role_is_set(monkeypatch, tmp_path):
+    monkeypatch.delenv("VORTOONE_MODEL_ROLES", raising=False)
+    previous = D._saved_key_source
+    try:
+        D.set_saved_key_source(lambda root: "sk-saved-in-vortoone" if root == str(tmp_path) else None)
+        monkeypatch.setenv("VORTOONE_DECISIONS_MODE", "")
+        assert D.configured_client(str(tmp_path)) is None                 # 模式关着：存了也不用
+        monkeypatch.setenv("VORTOONE_DECISIONS_MODE", "shadow")
+        client = D.configured_client(str(tmp_path))
+        assert (client.base_url, client.model, client.api_key) == (D.OPENAI_BASE, "gpt-6-luna", "sk-saved-in-vortoone")
+        assert D.configured_client(str(tmp_path / "other")) is None        # 别的家没存
+        assert D.configured_client() is None                               # 不知道是哪个家
+    finally:
+        D.set_saved_key_source(previous)
+
+
+def test_a_decide_role_takes_precedence_over_the_saved_key(monkeypatch, tmp_path, decide_role):
+    monkeypatch.setenv("VORTOONE_DECISIONS_MODE", "shadow")
+    previous = D._saved_key_source
+    try:
+        D.set_saved_key_source(lambda root: "sk-saved")
+        assert D.configured_client(str(tmp_path)).base_url == "http://127.0.0.1:9/v1"
+    finally:
+        D.set_saved_key_source(previous)
+
+
+def test_saving_the_key_through_vortoone_reaches_the_decision_model(monkeypatch, tmp_path):
+    import tests.unit.test_member_agents as fixtures
+    from fastapi.testclient import TestClient
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)                       # 存到这次测试自己的家，不碰仓库里的 .vortoone
+    monkeypatch.delenv("VORTOONE_MODEL_ROLES", raising=False)
+    monkeypatch.setenv("VORTOONE_DECISIONS_MODE", "shadow")
+    monkeypatch.setenv("VORTOONE_API_TOKEN", fixtures.TOKEN)
+    owner = TestClient(app, headers={"Authorization": f"Bearer {fixtures.TOKEN}", **fixtures.ORIGIN})
+    org = owner.get("/api/app/me").json()["organizations"][0]["id"]
+    import os
+    assert D.configured_client(os.getcwd()) is None
+    saved = owner.put(f"/api/app/organizations/{org}/credentials/decisions-backup", json={"apiKey": "sk-test-decisions"})
+    assert saved.status_code == 200, saved.text
+    client = D.configured_client(os.getcwd())
+    assert client is not None and client.api_key == "sk-test-decisions" and client.model == "gpt-6-luna"

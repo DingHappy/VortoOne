@@ -37,6 +37,7 @@ from src.web import app_views as views
 from src.web import app_waiting
 from src.web import app_member_assistant
 from src.web import app_member_briefs
+from src.llm import decisions as _decisions
 from src.web import (
     app_board, app_calendar, app_channels, app_covers, app_feedback, app_gifs, app_members, app_notice_inbox,
     app_org_logo,
@@ -55,6 +56,13 @@ from src.workflow.wiki import MAX_BODY, Wiki, WikiError, WikiReader
 
 router = APIRouter(tags=["app"])
 app_member_briefs.register()      # 成员早晚报的整理函数登记给调度层（调度层不反向导入 Web）
+# 决策模型可以用所有者在「AI 密钥」里存的 OpenAI Decisions 密钥（llm 层不反向导入 Web）
+def _saved_decisions_key(root: str):
+    from src.web import app_credentials
+    return app_credentials.decisions_backup_key(root)
+
+
+_decisions.set_saved_key_source(_saved_decisions_key)
 
 _ORG = "/api/app/organizations/{org_id}"
 _THREAD = _ORG + "/threads/{thread_id}"
