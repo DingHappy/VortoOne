@@ -248,6 +248,8 @@ OpenAI 的 Decisions API（`POST /v1/decisions`，目前只支持 `gpt-6-luna`�
 
 **3a 的落地情况：** `agents/principal.py` 新增 `OWNER_SPACE`、`current_space`、`owns_space`、`may_write_personal_memory`；`set_principal` 多一个 `space` 参数；`pre_authorized_for` 与 `may_approve` 按空间判定；确认门和记忆写入策略都读当前空间；`MainAgent.space` 由宿主设定，默认是所有者的。这一步只有内核规则，没有接入任何会话，所以成员现在还用不上。
 
+**3b 的落地情况：** `workflow/members/personal_space.py` 给出每个成员的个人空间根目录 `<家的状态目录>/members/spaces/<成员 id>/`（只认成员 id，不认符号链接）。`build_session` 多一个 `member_space` 参数：根目录必须是这个成员自己的个人空间；能力档案固定 `external`，不开本机文件；发起人是这个成员，个人空间也是他的；工具按白名单只给记忆（不含仓库记忆）和个人目标；不带所有者的全局指令（`~/.vortoone/AGENTS.md`）、人设、插件、hook，也不开浏览器、安卓和桌面操作；系统提示是一段专门的说明，写明他碰不到所有者和其他成员的资料。还没有界面入口（3c）。被移出空间后个人空间资料的删除时机仍待确认。
+
 步 1、2 和步 4 不依赖成员登录以外的新能力，可以先做。步 3 牵涉存储和安全边界，按 ADR-032 实现，动手前仍需核对第 4 节与 ADR-019 的契约测试。
 
 ## 8. 不做的事
