@@ -646,7 +646,7 @@ PATROLS: List[Patrol] = [
     Patrol("plugins", "日程与新邮件提醒", "日程开始前、刚收到的私人邮件，推到手机",
            _patrol_plugins, visible=_has_reminder_plugins, timeout_seconds=60),
     Patrol("member_briefs", "成员的早晚报", "和你的早晚报同一时间，给每个成员整理一份放进他自己的收件箱（不推手机）",
-           _patrol_member_briefs, visible=lambda _root: False, timeout_seconds=60),
+           _patrol_member_briefs, visible=lambda _root: False, timeout_seconds=600),
 ]
 
 

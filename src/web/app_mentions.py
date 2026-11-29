@@ -1,7 +1,10 @@
-"""收件箱的「@我」（ADR-032 第 2 步补完）：团队频道里别人 @ 了你的那些消息。
+"""收件箱的「@我」（ADR-032 第 2 步补完）：团队频道里别人 @ 了你的那些消息，以及别人发给你还没读的私聊。
 
 - 只认登记过的用户名，按整词匹配 ``@用户名``：用户名在家里唯一（``profile_preferences`` 的登记），
   所以不是按名字相似去猜；用户名前后是字母、数字、``_``、``-``、``.`` 的不算（``me@x.com`` 不是 @me）。
+- ``@所有人`` 这类群体提及（各语言的词与界面 ``everyone.ts`` 一致）也算，但只在发的人持有「提及所有人」
+  权限时才算：没有这个权限的人打 ``@所有人``，不会出现在任何人的「@我」里。
+- 成员之间的私聊：有他没读的消息就出一条（界面把私聊算在「@我」里）；读了私聊就不再出现。
 - 只看他此刻已加入、没归档的频道（频道自己的 ``search`` 定的范围），离开频道就不再出现。
 - 自己发的不算；只看最近 ``DAYS`` 天、最多 ``LIMIT`` 条。
 - 已读：在收件箱里标过，或者他在那个频道里读到过这条之后（频道的读到位置）。
@@ -24,6 +27,11 @@ from src.workflow.members.registry import is_member_id
 
 DAYS = 14
 LIMIT = 50
+SCAN = 200            # 一次最多看最近这么多条带 @ 的消息，再在代码里按整词筛
+# 与 frontend/packages/i18n/src/everyone.ts 的 EVERYONE_WORD 一致：任何语言的词对任何人都有效
+EVERYONE_WORDS = ("everyone", "todos", "tous", "alle", "tutti", "iedereen", "全員", "모두", "所有人", "semua",
+                  "herkes", "wszyscy", "все")
+MENTION_EVERYONE = "chat.mention_everyone"
 _STATUS_FIELDS = ("readAt", "doneAt", "snoozedUntil")
 _LOCK = threading.Lock()
 
@@ -49,8 +57,28 @@ def handle_of(root: str, who) -> Optional[str]:
     return (profile_preferences(root).get(who.id) or {}).get("handle") or ("owner" if who.is_owner else who.id)
 
 
-def _token(handle: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w.\-])@" + re.escape(handle) + r"(?![\w\-])", re.IGNORECASE)
+def _token(*words: str) -> re.Pattern[str]:
+    alternatives = "|".join(re.escape(word) for word in words)
+    return re.compile(r"(?<![\w.\-])@(?:" + alternatives + r")(?![\w\-])", re.IGNORECASE)
+
+
+def _may_mention_everyone(root: str):
+    """发消息的人有没有「提及所有人」权限：所有者有；成员按他现在的身份组算。读不出登记就当没有。"""
+    from src.agents import identity_groups as rules
+    from src.workflow.members.registry import MemberRegistry
+    owner = views.owner_id(root)
+    try:
+        state = MemberRegistry(root).snapshot()
+        posts = MemberRegistry._posts(state)
+    except (ValueError, OSError):
+        return lambda person: person == owner
+
+    def allowed(person: str) -> bool:
+        if person == owner:
+            return True
+        member = state["members"].get(person)
+        return member is not None and rules.has(MENTION_EVERYONE, member.get("groups") or [], posts)
+    return allowed
 
 
 def _path(root: str, person: str) -> Path:
@@ -104,18 +132,24 @@ def items(root: str, who) -> List[Dict[str, Any]]:
     service = app_channels.channels(root)
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     try:
-        hits = service.search(who, "@" + handle, after=since, limit=LIMIT)
+        hits = service.search(who, "@", after=since, limit=SCAN)
         read_up_to = {row["id"]: row.get("lastReadAt") for row in service.list(who)}
+        dms = app_channels.person_dms(root).list(who)
     except Exception as error:  # noqa: BLE001 —— 频道读不出来：整块报不可用，不当成没人 @ 你
         raise MentionsUnavailable("团队频道暂时读不出来") from error
-    token = _token(handle)
+    direct, everyone = _token(handle), _token(*EVERYONE_WORDS)
+    may_mention_everyone = _may_mention_everyone(root)
     with _LOCK:
         status = _read_status(root, person)
     rows = []
     for hit in hits:
         message = hit["message"]
         author = message.get("author") or {}
-        if author == {"type": "person", "id": who.id} or not token.search(str(message.get("body") or "")):
+        body = str(message.get("body") or "")
+        if author == {"type": "person", "id": who.id}:
+            continue
+        group = author.get("type") == "person" and everyone.search(body) and may_mention_everyone(author.get("id"))
+        if not direct.search(body) and not group:
             continue
         stamp = str(message.get("createdAt") or "")
         seen = read_up_to.get(message["channelId"])
@@ -130,6 +164,22 @@ def items(root: str, who) -> List[Dict[str, Any]]:
                                 "title": hit.get("channelName") or ""},
                      "readAt": read, "doneAt": mark.get("doneAt"), "snoozedUntil": mark.get("snoozedUntil"),
                      "createdAt": stamp, "updatedAt": stamp, "_message": message["id"]})
+        if len(rows) >= LIMIT:
+            break
+    for dm in dms:
+        last = dm.get("lastMessage")
+        if not dm.get("unread") or not last:
+            continue                                   # 私聊：只有他还没读的才出现
+        mark = status.get(last["id"], {})
+        stamp = str(last.get("createdAt") or "")
+        rows.append({"id": notice_id(last["id"]), "kind": "dm", "waiting": False,
+                     "actors": [{"type": "person", "id": dm["with"]["id"]}], "count": int(dm["unread"]),
+                     "source": {"channelId": dm["channelId"], "messageId": last["id"]},
+                     "latest": {"text": " ".join(str(last.get("body") or "").split())[:200],
+                                "title": dm["with"].get("name") or ""},
+                     "readAt": mark.get("readAt"), "doneAt": mark.get("doneAt"),
+                     "snoozedUntil": mark.get("snoozedUntil"), "createdAt": stamp, "updatedAt": stamp,
+                     "_message": last["id"]})
     return rows
 
 

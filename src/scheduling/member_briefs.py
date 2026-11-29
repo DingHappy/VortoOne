@@ -8,13 +8,14 @@
 """
 from __future__ import annotations
 
+import inspect
 import logging
 from datetime import datetime
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-Composer = Callable[[str, str, str], Optional[str]]      # (家, 成员 id, 「早报」/「晚报」) → 正文
+Composer = Callable[[str, str, str], Any]      # (家, 成员 id, 「早报」/「晚报」) → 正文（可以是协程）
 _composer: Optional[Composer] = None
 
 
@@ -53,10 +54,15 @@ async def patrol(ctx) -> None:
             logger.warning("成员登记读不出来，这一次不发成员的%s", label)
             return
         for member_id in members:
+            brief_key = f"brief:{key}"
             try:
+                if member_inbox.has(ctx.root, member_id, brief_key):
+                    continue                    # 上一轮已经给过他（巡检中途被打断时不重复调模型）
                 text = composer(ctx.root, member_id, label)
+                if inspect.isawaitable(text):
+                    text = await text
                 if text:
-                    member_inbox.record(ctx.root, member_id, key=f"brief:{key}", text=text, task="brief",
+                    member_inbox.record(ctx.root, member_id, key=brief_key, text=text, task="brief",
                                         agent=member_inbox.OWN_ASSISTANT)
             except Exception as error:  # noqa: BLE001 —— 一个人的失败不挡住别人
                 logger.warning("成员的%s没能整理：%s", label, type(error).__name__)

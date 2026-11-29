@@ -100,6 +100,11 @@ def record(root: str, member_id: str, *, key: str, text: str, task: str, agent: 
         return True
 
 
+def has(root: str, member_id: str, key: str) -> bool:
+    with _LOCK:
+        return any(row["key"] == key for row in _load(_path(root, member_id)))
+
+
 def rows(root: str, member_id: str) -> List[Dict[str, Any]]:
     with _LOCK:
         return [dict(row) for row in _load(_path(root, member_id))]
