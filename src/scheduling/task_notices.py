@@ -310,6 +310,14 @@ def notify_transition(root: str, task: Any, *, notify: Optional[Notify] = None) 
             await notify(text)
         except Exception as error:  # noqa: BLE001 —— 推送是旁路，不影响任务状态
             logger.warning("子任务通知未送出：%s", type(error).__name__)
+        # 决策模型的影子运行（ADR-032）：推送已按规则发出，这里只问模型、记下对比，不改变任何推送
+        from src.llm.decisions import SHADOW, mode
+        if mode() == SHADOW:
+            try:
+                from src.scheduling.decision_shadow import shadow_notice
+                await shadow_notice(root, task, text)
+            except Exception as error:  # noqa: BLE001 —— 影子记录失败不影响任何事
+                logger.info("决策模型影子记录跳过：%s", type(error).__name__)
 
     loop.create_task(deliver())
     return True
