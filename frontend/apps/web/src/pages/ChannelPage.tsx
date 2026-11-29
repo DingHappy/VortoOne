@@ -46,6 +46,8 @@ import {
   useApprovals,
   useCachedMessages,
   useCardApprovals,
+  useChannelBoard,
+  useChannelMessageTaskCandidates,
   useChannelCategories,
   useChannelMembers,
   useChannels,
@@ -99,7 +101,10 @@ import { looksLikeApiKey } from "@vortoone/client/lib/api-key-text";
 import { approvalCardItems, asOfNow, cardDeadline } from "@vortoone/client/lib/approval-card";
 import { artifactRefs } from "@vortoone/client/lib/artifacts";
 import { canTalk, unavailableNotice } from "@vortoone/client/lib/audience";
-import { accessInput, accessOf, accessValid, type ChannelAccess } from "@vortoone/client/lib/channel-access";
+import {
+  accessInput, accessOf, accessValid, channelAliasAgent, isMainChannelAgent, type ChannelAccess,
+} from "@vortoone/client/lib/channel-access";
+import { channelTitle, validChannelTitle } from "@vortoone/client/lib/channel-name";
 import { channelRefsOf } from "@vortoone/client/lib/channel-refs";
 import {
   entersWithMotion,
@@ -225,10 +230,12 @@ import {
   OPEN_LAYER,
   PixelSpinner,
   SavedNote,
+  SettingRow,
   Skeleton,
   SkeletonConversationRows,
   SkeletonGroup,
   Spinner,
+  Switch,
   skeletonOnScreen,
   type VoiceNotice,
 } from "@vortoone/ui";
@@ -236,6 +243,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Children,
+  type ComponentProps,
   createContext,
   Fragment,
   memo,
@@ -244,6 +252,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -293,8 +302,10 @@ import { requestBrowserCard } from "@/components/browser/open";
 import { ChannelAssigneeRecommendation } from "@/components/ChannelAssigneeRecommendation";
 import { CategorySelect } from "@/components/ChannelCategoryDialogs";
 import { ChannelHeader } from "@/components/ChannelHeader";
+import { ChannelMessageTaskDialog } from "@/components/ChannelMessageTaskDialog";
 import { ChannelPermissions } from "@/components/ChannelPermissions";
 import { ChannelPinnedBar } from "@/components/ChannelPins";
+import { ChannelTaskBoard } from "@/components/ChannelTaskBoard";
 import { InlineProposal, MemoryChangeCard, QuestionCard, SecretCard } from "@/components/ChatCards";
 import {
   AppViaTag,
@@ -364,7 +375,7 @@ import {
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
-import { CHANNEL_NAME, ChannelAccessChoice, toChannelName } from "@/components/NewChannelDialog";
+import { ChannelAccessChoice } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
@@ -809,6 +820,60 @@ export function ChannelSkeleton({
   );
 }
 
+function ChannelBoardPanel({
+  orgId,
+  channelId,
+  viewerId,
+  ...panelProps
+}: Omit<ComponentProps<typeof ChannelTaskBoard>, "items" | "hasMore" | "loading" | "refreshing" | "error" | "onRefresh"> & {
+  orgId: string;
+  channelId: string;
+  viewerId: string;
+}) {
+  const board = useChannelBoard(orgId, channelId, viewerId);
+  const data = board.isError ? undefined : board.data;
+  return (
+    <ChannelTaskBoard
+      {...panelProps}
+      items={data?.items}
+      hasMore={data?.hasMore}
+      loading={board.isPending}
+      refreshing={board.isFetching}
+      error={board.isError}
+      onRefresh={() => void board.refetch()}
+    />
+  );
+}
+
+function MessageTaskConversion({
+  orgId,
+  viewerId,
+  message,
+  ...dialogProps
+}: Omit<ComponentProps<typeof ChannelMessageTaskDialog>, "candidates" | "candidatesError" | "onRetryCandidates" | "onCreate"> & {
+  orgId: string;
+  viewerId: string;
+  message: MessageType;
+}) {
+  const api = useApi();
+  const cache = useQueryClient();
+  const candidates = useChannelMessageTaskCandidates(orgId, message.channelId, message.id, viewerId);
+  return (
+    <ChannelMessageTaskDialog
+      {...dialogProps}
+      candidates={candidates.isError ? undefined : candidates.data?.candidates}
+      candidatesError={candidates.isError}
+      onRetryCandidates={() => void candidates.refetch()}
+      onCreate={async (input) => {
+        const result = await api.chat.createTaskFromMessage(orgId, message.channelId, message.id, input);
+        void cache.invalidateQueries({ queryKey: keys.channelBoard(orgId, message.channelId, viewerId) });
+        void cache.invalidateQueries({ queryKey: keys.issues(orgId) });
+        return result;
+      }}
+    />
+  );
+}
+
 function ChannelView({
   channel,
   chrome,
@@ -839,6 +904,11 @@ function ChannelView({
   const canAttachFiles = !chrome?.locked && !teamChannel && (!personalCodex || Boolean(personalCodexAttachmentAgent));
   const readable = channel.canRead ?? (isMember || (!chrome && can(org, "administrator")));
   const members = useChannelMembers(org.id, channel.id, readable);
+  const teamAssistant = teamChannel && org.teamChannels === true;
+  const needsPublicRoster = teamAssistant && isMember && org.role !== "owner" && members.data?.some(
+    (member) => member.type === "agent" && !dir.agentById.has(member.id),
+  );
+  const publicRoster = useRoster(org.id, channel.id, Boolean(needsPublicRoster));
   const channelMessages = useMessages(org.id, channel.id, readable);
   // A DM with a person: their face on my latest message once they read it (live: `channel.read`).
   const reads = useDmReads(org.id, channel.id, Boolean(chrome?.dmPersonId) && isMember);
@@ -1021,9 +1091,17 @@ function ChannelView({
   const consultId = consult?.id ?? null;
   // A DM with an agent: its tasks (ADR 0128), from the pill in the header; one panel too, any other one closes it.
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const canOpenBoard = teamChannel && !chrome && !thread && readable;
+  const [taskMessage, setTaskMessage] = useState<MessageType | null>(null);
+  const canConvertMessage = teamChannel && isMember && readable && !adjustThreadId && !org.deletion
+    && channel.can?.post !== false && can(org, "edit_wiki") && (thread ? thread.channelKind === "channel" : !chrome);
   useEffect(() => {
     if (panel || profile || searchOpen) setTasksOpen(false);
   }, [panel, profile, searchOpen]);
+  useEffect(() => {
+    if (panel || profile || searchOpen || !canOpenBoard) setBoardOpen(false);
+  }, [panel, profile, searchOpen, canOpenBoard]);
   const toggleTasks = useCallback(() => {
     if (profileKeeps()) return;
     setPanel(null);
@@ -1149,10 +1227,23 @@ function ChannelView({
         .filter((a): a is Agent => Boolean(a)),
     [members.data, dir.agentById],
   );
+  const rosterAssistant = needsPublicRoster ? publicRoster.data?.find((member) =>
+    isMainChannelAgent(member) && members.data?.some((enrolled) => enrolled.type === "agent" && enrolled.id === member.id),
+  ) : undefined;
+  const mainAssistant = useMemo(() => {
+    if (!teamAssistant) return undefined;
+    return channelAgents.find(isMainChannelAgent) ?? (rosterAssistant && {
+      id: rosterAssistant.id, name: rosterAssistant.name, handle: rosterAssistant.handle ?? "assistant", channelJoinable: true,
+    });
+  }, [teamAssistant, channelAgents, rosterAssistant]);
+  const channelSpecialists = useMemo(
+    () => teamAssistant ? channelAgents.filter((agent) => !isMainChannelAgent(agent)) : channelAgents,
+    [teamAssistant, channelAgents],
+  );
   // What the channel suggests or picks for me goes to an agent that answers me (`canTalk`: who manages agents can't
   // talk to a locked one either), one people can read: a handle that is an id only when every agent's is.
   const queueMachine = useAgentsMachineId(useMemo(() => channelAgents.map((a) => a.id), [channelAgents]));
-  const talkable = channelAgents.filter(canTalk);
+  const talkable = channelSpecialists.filter(canTalk);
   const suggestedAgent = talkable.find((a) => !isIdHandle(a.handle)) ?? talkable[0];
   const channelPeople = useMemo(
     () =>
@@ -1166,8 +1257,11 @@ function ChannelView({
   /** Agents of this channel the text mentions (instant "pensando…" before the server answers). */
   const mentioned = (body: string) =>
     tokenizeBody(body)
-      .flatMap((tok) => (tok.type === "mention" ? [dir.agentByHandle.get(tok.handle.toLowerCase())] : []))
-      .filter((a): a is Agent => Boolean(a && canTalk(a) && channelAgents.some((c) => c.id === a.id)))
+      .flatMap((tok) => tok.type === "mention" ? [
+        (teamAssistant && channelAliasAgent(tok.handle, channelAgents)) || dir.agentByHandle.get(tok.handle.toLowerCase()),
+      ] : [])
+      .filter((a): a is Agent => Boolean(a && canTalk(a) && channelAgents.some((c) => c.id === a.id)
+        && (!teamAssistant || !isMainChannelAgent(a) || org.role === "owner")))
       .map((a) => a.id);
 
   const toast = useToast();
@@ -1336,8 +1430,9 @@ function ChannelView({
       byId: new Map(threadList.filter((x) => x.state !== "archived").map((x) => [x.id, x])),
       open: panel?.id ?? null,
       lines: threadLines,
+      showAgentReplyPreview: teamChannel && readable,
     };
-  }, [thread, threadList, threadLines, panel?.id]);
+  }, [thread, threadList, threadLines, panel?.id, teamChannel, readable]);
   // Messages that are a thread's context and still in the channel: the gutter mark.
   const contextMarkIds = useMemo(
     () => (thread ? NO_MARKS : contextMarks(threadList, [...older, ...(channelMessages.data ?? [])], channel.id)),
@@ -1902,7 +1997,7 @@ function ChannelView({
     if (!cmd) return false;
     setDraft("");
     if (cmd.command === "mission") {
-      const named = mentioned(cmd.arg)[0];
+      const named = mentioned(cmd.arg).find((id) => talkable.some((agent) => agent.id === id));
       const agentId = named ?? dmAgent?.id ?? (talkable.length === 1 ? talkable[0]?.id : undefined);
       if (!agentId) {
         setMissionDraft(cmd.arg);
@@ -2370,7 +2465,7 @@ function ChannelView({
 
   // The rows read these through context: the value stays the same object across renders (a keystroke
   // in the composer must not redraw every message); each call reaches this render's handlers.
-  const latestActions = useRef<Required<ChannelActions>>(null as never);
+  const latestActions = useRef<Required<Omit<ChannelActions, "mainAssistant">>>(null as never);
   latestActions.current = {
     insertMention: (handle) => {
       setDraft((d) => `${d.trim() ? `${d.trim()} ` : ""}@${handle} `);
@@ -2397,7 +2492,7 @@ function ChannelView({
       if (stick.current && Date.now() >= autoScrollUntil.current) follow();
     },
     letGo,
-    channelAgents,
+    channelAgents: channelSpecialists,
     // "Responder": in a thread view the next message answers this one (there are no threads in a thread); in a
     // channel, the message's thread opens in the panel (a reply there starts it).
     reply: thread
@@ -2416,6 +2511,7 @@ function ChannelView({
       setSearchOpen(false);
       setPanel({ id, reply: false, focus });
     },
+    taskFromMessage: (message) => setTaskMessage(message),
     openConsultation: (id, group) => setConsult({ id, group }),
     seeRequest: (id) => seeAsk(id),
     requestCorrection: (message, text) => {
@@ -2449,8 +2545,10 @@ function ChannelView({
       fillComposer: (text) => now().fillComposer(text),
       followBottom: () => now().followBottom(),
       letGo: () => now().letGo(),
-      channelAgents,
+      channelAgents: channelSpecialists,
+      mainAssistant,
       reply: replies ? (message) => now().reply(message) : undefined,
+      taskFromMessage: canConvertMessage ? (message) => now().taskFromMessage(message) : undefined,
       // A thread view has no panel: its links go to the thread's page.
       openThread: inThread ? undefined : (id, focus) => now().openThread(id, focus),
       openConsultation: (id, group) => now().openConsultation(id, group),
@@ -2459,7 +2557,7 @@ function ChannelView({
       jumpTo: (messageId) => now().jumpTo(messageId),
       replyToMission: (missionId, label) => now().replyToMission(missionId, label),
     };
-  }, [channelAgents, inThread, replies]);
+  }, [channelSpecialists, mainAssistant, inThread, replies, canConvertMessage]);
 
   // A DM with an agent (not one of its threads): its side column.
   const agentDm = Boolean(chrome?.dmAgentId) && !thread;
@@ -2475,8 +2573,15 @@ function ChannelView({
     setAgentPlace(null);
     setSearchOpen(true);
   };
+  const toggleBoard = () => {
+    if (profileKeeps()) return;
+    setPanel(null);
+    setAgentPlace(null);
+    setSearchOpen(false);
+    setBoardOpen((open) => !open);
+  };
   // Anything open in the column's place: its toggle closes that and shows the column.
-  const paneOpen = Boolean(panel || profile || searchOpen || tasksOpen);
+  const paneOpen = Boolean(panel || profile || searchOpen || tasksOpen || boardOpen);
   const toggleColumn = (column: { open: boolean; toggle: () => void }) => {
     if (!paneOpen) return column.toggle();
     if (profileKeeps()) return;
@@ -2484,6 +2589,7 @@ function ChannelView({
     setAgentPlace(null);
     setSearchOpen(false);
     setTasksOpen(false);
+    setBoardOpen(false);
     if (!column.open) column.toggle();
   };
   const side: DmSideControl | null =
@@ -2526,13 +2632,14 @@ function ChannelView({
                     channel={channel}
                     isMember={readable}
                     queueMachine={queueMachine}
-                    people={channelPeople}
-                    agents={channelAgents}
+                    memberCount={channelPeople.length + channelAgents.length + Number(Boolean(rosterAssistant))}
                     membersOpen={!paneOpen && membersColumn.open}
                     onMembers={() => toggleColumn(membersColumn)}
                     onDetails={() => setDetailsOpen(true)}
                     onSearch={openSearch}
                     searching={searchOpen}
+                    boardOpen={boardOpen}
+                    onBoard={canOpenBoard ? toggleBoard : undefined}
                   />
                 )}
                 {/* Under the header: the conversation, and the members beside it (the header spans both, as Discord's). */}
@@ -3084,6 +3191,27 @@ function ChannelView({
                         />
                       )}
                     </SidePanel>
+                  ) : boardOpen && canOpenBoard ? (
+                    <ChannelBoardPanel
+                      orgId={org.id}
+                      channelId={channel.id}
+                      channelName={channel.name}
+                      viewerId={me.user.id}
+                      onClose={() => setBoardOpen(false)}
+                      onOpenThread={(id) => {
+                        setBoardOpen(false);
+                        actions.openThread?.(id);
+                      }}
+                      onOpenTask={(number) => {
+                        setBoardOpen(false);
+                        void navigateTo({ to: "/org/$orgId/issues/$number", params: { orgId: org.id, number: String(number) } });
+                      }}
+                      onOpenMessage={(id, threadId) => {
+                        setBoardOpen(false);
+                        if (threadId) actions.openThread?.(threadId, id);
+                        else jumpTo(id);
+                      }}
+                    />
                   ) : (
                     side &&
                     dmAgent &&
@@ -3098,12 +3226,32 @@ function ChannelView({
                         channel={channel}
                         people={channelPeople}
                         agents={channelAgents}
+                        rosterAssistant={rosterAssistant ? mainAssistant : undefined}
                         {...(addsMembers ? { onAdd: addMembers } : {})}
                       />
                     )
                   )}
                 </div>
               </Tag>
+              {taskMessage && canConvertMessage && (
+                <MessageTaskConversion
+                  key={taskMessage.id}
+                  orgId={org.id}
+                  viewerId={me.user.id}
+                  message={taskMessage}
+                  source={{ authorName: dir.authorName(taskMessage.author), text: taskMessage.body }}
+                  onClose={() => setTaskMessage(null)}
+                  onCreated={({ issue }) => {
+                    setTaskMessage(null);
+                    toast.show(t("issues.form.created", { number: issue.number }));
+                    if (canOpenBoard) setBoardOpen(true);
+                  }}
+                  onOpenTask={(number) => {
+                    setTaskMessage(null);
+                    void navigateTo({ to: "/org/$orgId/issues/$number", params: { orgId: org.id, number: String(number) } });
+                  }}
+                />
+              )}
               {consultId && (
                 /* Rows from more than the two people of a DM: they keep their names there too. */
                 <MessageLookContext.Provider value={namedLook}>
@@ -3144,6 +3292,7 @@ function ChannelView({
                   isMember={readable}
                   people={channelPeople}
                   agents={channelAgents}
+                  rosterAssistant={rosterAssistant ? mainAssistant : undefined}
                   onDetails={() => {
                     membersColumn.closeSheet();
                     setDetailsOpen(true);
@@ -4338,16 +4487,40 @@ export const TimelineMessage = memo(function TimelineMessage({
   const actions = useChannelActions();
   const pushAsk = useContext(PushAskContext);
   const threadsView = useChannelThreadsView();
+  const messageLook = useContext(MessageLookContext);
   const threadLine = threadsView?.lines.get(m.id);
+  const latestAgentReply = threadsView?.showAgentReplyPreview && threadLine?.thread.channelKind === "channel"
+    ? threadLine.thread.latestAgentReply
+    : undefined;
+  const excerpt = latestAgentReply ? plainLine(latestAgentReply.text) : "";
+  const agentReplyPreview = latestAgentReply && excerpt ? {
+    ...latestAgentReply,
+    text: excerpt,
+    name: (actions?.mainAssistant?.id === latestAgentReply.authorId ? actions.mainAssistant.name : undefined)
+      ?? dir.authorName({ type: "agent", id: latestAgentReply.authorId }),
+  } : undefined;
+  const previewInBubble = !live && messageLook?.style === "bubbles" && Boolean(agentReplyPreview);
+  const threadReply = threadLine && (
+    <ThreadReplyLine
+      thread={threadLine.thread}
+      count={threadLine.count}
+      preview={agentReplyPreview}
+      bubble={previewInBubble}
+    />
+  );
   const [active, setActive] = useState(false);
   const agent = m.author.type === "agent" ? dir.agentById.get(m.author.id ?? "") : undefined;
   const person = m.author.type === "person" ? dir.memberById.get(m.author.id ?? "") : undefined;
+  const rosterAuthor = m.author.type === "agent" && actions?.mainAssistant?.id === m.author.id
+    ? actions?.mainAssistant : undefined;
+  const rosterOnlyAuthor = org.teamChannels === true && m.author.type === "agent" && m.channelId.startsWith("ch_")
+    && !dir.anyAgent(m.author.id ?? "");
   // An agent's message that mentions agents has one too: whom it handed work to, and who it only mentioned (ADR 0089).
   const receipted = (m.author.type === "person" || m.mentionedAgentIds.length > 0) && !m.local;
   // Mine in a DM between people: the slot of their face, from the moment it is sent, so it never rewraps a line.
   const own = m.author.type === "person" && m.author.id === me.user.id;
   const seenSlot = dmPersonId !== undefined && own;
-  const name = dir.authorName(m.author);
+  const name = rosterAuthor?.name ?? dir.authorName(m.author);
   // What a routine found, told by its agent (`meta.routine`): a tag that opens the routine, and the report
   // it answers on demand (that report's own line folds into this message).
   const routine = routineReplyOf(m);
@@ -4420,7 +4593,13 @@ export const TimelineMessage = memo(function TimelineMessage({
           @{everyoneWord(i18n.language)}
         </Mention>
       );
-    const a = dir.agentByHandle.get(handle.toLowerCase());
+    const aliasAgent = actions?.mainAssistant
+      ? channelAliasAgent(handle, [...actions.channelAgents, actions.mainAssistant])
+      : undefined;
+    if (aliasAgent?.channelJoinable && !dir.agentById.has(aliasAgent.id)) {
+      return <Mention key={key}>@{aliasAgent.name}</Mention>;
+    }
+    const a = aliasAgent ? dir.agentById.get(aliasAgent.id) : dir.agentByHandle.get(handle.toLowerCase());
     const p = a ? undefined : dir.memberByHandle.get(handle.toLowerCase());
     if (!a && !p) return `@${handle}`;
     const isMe = !!p && p.userId === me.user.id;
@@ -4621,7 +4800,9 @@ export const TimelineMessage = memo(function TimelineMessage({
         onFocus={feedback ? () => setActive(true) : undefined}
         onContextMenu={live || readOnly ? undefined : menu.onContextMenu}
         avatar={
-          m.author.id ? (
+          rosterOnlyAuthor && m.author.id ? (
+            <AgentAvatar agentId={m.author.id} name={name} />
+          ) : m.author.id ? (
             <ProfileTrigger
               actor={{ type: m.author.type, id: m.author.id }}
               label={t("profile.of", { name })}
@@ -4651,7 +4832,7 @@ export const TimelineMessage = memo(function TimelineMessage({
           )
         }
         author={
-          m.author.id ? (
+          m.author.id && !rosterOnlyAuthor ? (
             <>
               <ProfileTrigger
                 actor={{ type: m.author.type, id: m.author.id }}
@@ -4955,7 +5136,7 @@ export const TimelineMessage = memo(function TimelineMessage({
               />
             )}
             {/* A "Responder" thread went on from here: its line (opens the panel). */}
-            {threadLine && <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />}
+            {!previewInBubble && threadReply}
             {feedback && (
               <MessageFeedback
                 messageId={m.id}
@@ -4974,6 +5155,11 @@ export const TimelineMessage = memo(function TimelineMessage({
           </Parts>
         )}
       </Message>
+      {previewInBubble && (
+        <div className="thread-line-row">
+          <Parts resetKey={m}>{threadReply}</Parts>
+        </div>
+      )}
     </>
   );
 });
@@ -5072,6 +5258,7 @@ function ChannelDetails({
   const routing = useAiStatus(org.id, open).data?.routing;
   const update = useUpdateChannel(org.id, channel.id);
   const editable = managesChannel(channel, me.user.id, org);
+  const autoContinueId = useId();
   const toast = useToast();
   const categories = useChannelCategories(org.id);
   const place = usePlaceChannel(org.id);
@@ -5113,10 +5300,15 @@ function ChannelDetails({
   const [removing, setRemoving] = useState<{ kind: "person" | "agent"; id: string; name: string } | null>(null);
   // The last description sent: blur and close both save, and closing with the X does both.
   const sentTopic = useRef<string | null>(null);
+  const sentName = useRef<string | null>(null);
+  const nameComposing = useRef(false);
+  const teamChannels = org.teamChannels === true;
   useEffect(() => {
     if (!open) return;
     setName(channel.name);
     setNameError(undefined);
+    sentName.current = null;
+    nameComposing.current = false;
   }, [open, channel.name]);
   useEffect(() => {
     if (!open) return;
@@ -5143,24 +5335,29 @@ function ChannelDetails({
     );
   };
   const saveName = () => {
-    if (!editable || name === channel.name) return;
-    if (!name) {
+    if (!editable || nameComposing.current) return;
+    const title = channelTitle(name, teamChannels);
+    if (title === channel.name || !title) {
       setName(channel.name);
       return;
     }
-    if (!CHANNEL_NAME.test(name)) {
-      setNameError(t("newChannel.nameInvalid"));
+    if (!validChannelTitle(title, teamChannels)) {
+      setNameError(t(teamChannels ? "newChannel.titleInvalid" : "newChannel.nameInvalid"));
       return;
     }
+    if (sentName.current === title) return;
+    sentName.current = title;
     update.mutate(
-      { name },
+      { name: title },
       {
         onSuccess: () => {
           setNameError(undefined);
           setSaved(true);
         },
-        onError: (e) =>
-          setNameError(e instanceof ApiError && e.status === 409 ? t("channel.nameTaken", { name }) : errorText(t, e)),
+        onError: (e) => {
+          if (sentName.current === title) sentName.current = null;
+          setNameError(e instanceof ApiError && e.status === 409 ? t("channel.nameTaken", { name: title }) : errorText(t, e));
+        },
       },
     );
   };
@@ -5209,16 +5406,22 @@ function ChannelDetails({
     onOpenChange(false);
   };
   const needle = q.trim().toLowerCase();
-  const all = (roster.data ?? []).map((m) => ({
-    key: `${m.type}-${m.id}`,
-    kind: m.type,
-    id: m.id,
-    name: m.name,
-    handle: m.handle ?? "",
-    email: m.type === "person" ? (dir.memberById.get(m.id)?.email ?? "") : "",
-    autoReply: Boolean(m.autoReply),
-    setsReply: m.type === "agent" && setsAutoReply(channel, dir.agentById.get(m.id), me.user.id, org),
-  }));
+  const all = (roster.data ?? []).map((m) => {
+    const agent = m.type === "agent" ? dir.agentById.get(m.id) : undefined;
+    const main = teamChannels && m.type === "agent" && (isMainChannelAgent(m) || isMainChannelAgent(agent));
+    return {
+      key: `${m.type}-${m.id}`,
+      kind: m.type,
+      id: m.id,
+      name: m.name,
+      handle: m.handle ?? "",
+      email: m.type === "person" ? (dir.memberById.get(m.id)?.email ?? "") : "",
+      autoReply: Boolean(m.autoReply),
+      main,
+      setsReply: m.type === "agent" && !main && setsAutoReply(channel, agent, me.user.id, org),
+      removesAgent: editable && (!main || org.role === "owner"),
+    };
+  });
   const shown = all.filter((r) => !needle || `${r.name} ${r.handle} ${r.email}`.toLowerCase().includes(needle));
   const agents = shown.filter((r) => r.kind === "agent");
   const people = shown.filter((r) => r.kind === "person");
@@ -5246,20 +5449,24 @@ function ChannelDetails({
       {agents.length > 0 && group(t("channelMembers.agents"), agentCount)}
       {agents.map((r) => (
         <div key={r.key} className="member-row">
-          <OpensAgent agentId={r.id} onOpen={leave}>
+          {r.main && org.role !== "owner" ? (
             <ActorAvatar actor={{ type: "agent", id: r.id }} size="sm" name={r.name} />
-          </OpensAgent>
+          ) : (
+            <OpensAgent agentId={r.id} onOpen={leave}>
+              <ActorAvatar actor={{ type: "agent", id: r.id }} size="sm" name={r.name} />
+            </OpensAgent>
+          )}
           <span className="list-col">
             <span style={{ fontWeight: 600 }}>{r.name}</span>
             <span className="small muted">
-              {!r.autoReply
+              {r.main ? t("channelMembers.mainAssistantMention") : !r.autoReply
                 ? t("channelMembers.mentionLine", { handle: r.handle })
                 : !picksForMe(routing)
                   ? t(replyAloneKey(routing), agentGrammar(r.name))
                   : t("channelMembers.aloneLine", agentGrammar(r.name))}
             </span>
           </span>
-          {r.setsReply && (
+          {(r.setsReply || r.removesAgent) && (
             <Menu
               align="end"
               label={t("channelMembers.actions", { name: r.name })}
@@ -5274,7 +5481,7 @@ function ChannelDetails({
                 />
               }
             >
-              <MenuRadioGroup
+              {r.setsReply && <MenuRadioGroup
                 label={t("channelMembers.replyHeading", agentGrammar(r.name))}
                 value={r.autoReply ? "alone" : "mention"}
                 onValueChange={(v) => autoReply.mutate({ agentId: r.id, on: v === "alone" })}
@@ -5300,10 +5507,10 @@ function ChannelDetails({
                     ),
                   },
                 ]}
-              />
-              {editable && (
+              />}
+              {r.removesAgent && (
                 <>
-                  <MenuSeparator />
+                  {r.setsReply && <MenuSeparator />}
                   <MenuItem icon="close" danger onSelect={() => setRemoving({ kind: "agent", id: r.id, name: r.name })}>
                     {t("channelMembers.remove")}
                   </MenuItem>
@@ -5445,7 +5652,7 @@ function ChannelDetails({
                     id="channel-edit-name"
                     hint={{
                       name: t("common.about", { label: t("channel.nameLabel") }),
-                      text: channel.name === "general" ? t("channel.generalName") : t("channel.nameHelp"),
+                      text: t(channel.name === "general" ? "channel.generalName" : teamChannels ? "newChannel.titleHelp" : "channel.nameHelp"),
                     }}
                     error={nameError}
                   >
@@ -5454,12 +5661,14 @@ function ChannelDetails({
                       value={name}
                       disabled={channel.name === "general"}
                       onChange={(e) => {
-                        setName(toChannelName(e.target.value));
+                        setName(e.target.value);
                         setNameError(undefined);
                       }}
+                      onCompositionStart={() => { nameComposing.current = true; }}
+                      onCompositionEnd={() => { nameComposing.current = false; }}
                       onBlur={saveName}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") e.currentTarget.blur();
+                        if (e.key === "Enter" && !nameComposing.current && !composes(e.nativeEvent)) e.currentTarget.blur();
                       }}
                       autoComplete="off"
                     />
@@ -5476,6 +5685,24 @@ function ChannelDetails({
                       maxLength={250}
                     />
                   </Field>
+                  {org.role === "owner" && typeof channel.autoContinue === "boolean" && (
+                    <SettingRow
+                      title={t("channelRelay.autoContinue")}
+                      htmlFor={autoContinueId}
+                      status={<span id={`${autoContinueId}-description`}>{t("channelRelay.autoContinueHelp")}</span>}
+                    >
+                      <Switch
+                        id={autoContinueId}
+                        aria-describedby={`${autoContinueId}-description`}
+                        checked={channel.autoContinue}
+                        disabled={update.isPending}
+                        onCheckedChange={(autoContinue) => update.mutate({ autoContinue }, {
+                          onSuccess: () => setSaved(true),
+                          onError: (error) => toast.show(errorText(t, error), "error"),
+                        })}
+                      />
+                    </SettingRow>
+                  )}
                   {!org.teamChannels && <Field label={t("channelCategories.category")} id="channel-edit-category">
                     <CategorySelect value={channel.categoryId ?? null} onChange={moveTo} canCreate={editable} />
                   </Field>}
@@ -5612,8 +5839,8 @@ function AddMembersDialog({
     },
   });
   // Who was in before Adicionar, also while it closes: the ones being added keep their rows.
-  const rows = useMemberRows(q, useHeldWhile(exclude, add.isPending || !open), undefined,
-    { channel: true, peopleOnly: org.teamChannels });
+  const rows = useMemberRows(q, useHeldWhile(exclude, add.isPending || !open), undefined, { channel: true });
+  const searchLabel = t(org.teamChannels && org.role !== "owner" ? "newChannel.membersSearchPeople" : "channelMembers.addSearch");
   // An address nobody here has: invite them to the workspace and this channel (ADR 0090).
   const offer = useInviteOffer(q);
   const invite = org.teamChannels ? null : offer;
@@ -5632,8 +5859,8 @@ function AddMembersDialog({
         <DialogSearchList
           query={q}
           onQueryChange={setQ}
-          searchLabel={t("channelMembers.addSearch")}
-          searchPlaceholder={t("channelMembers.addSearch")}
+          searchLabel={searchLabel}
+          searchPlaceholder={searchLabel}
           isEmpty={false}
           emptyText=""
         >

@@ -877,6 +877,7 @@ html:not([data-pointer]) .thread-line:focus-visible {
 /* In a narrow column (the thread panel, a phone) the line never runs past its plate: the time gives way first, then
    the count, each ending in "…"; the faces and what it needs keep their width. */
 .thread-line > b,
+.thread-line__summary > b,
 .thread-line__when,
 .thread-line__when > time,
 .thread-line__when > .thread-line__held {
@@ -945,6 +946,99 @@ html:not([data-pointer]) .thread-line:focus-visible {
 .thread-line__when {
   display: inline-flex;
   gap: inherit;
+}
+
+.thread-line--preview {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  inline-size: min(100%, 24rem);
+  gap: 5px;
+  padding-block: 6px;
+  background: var(--plate-soft);
+  text-align: start;
+}
+.thread-line--preview:hover {
+  background: var(--plate);
+}
+.ac-msg--own .thread-line.thread-line--preview {
+  max-width: 100%;
+}
+.thread-line__summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.thread-line__arrow {
+  flex: none;
+  margin-inline-start: auto;
+}
+.thread-line__preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.thread-line__preview-copy {
+  min-width: 0;
+  line-height: 1.4;
+}
+.thread-line__preview-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thread-line__excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A team channel's excerpt stands on the agent's side of the bubble timeline. */
+.thread-line-row {
+  display: flex;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  margin-block: 4px 6px;
+}
+.thread-line--bubble {
+  grid-template-columns: var(--name-face) minmax(0, 1fr);
+  align-items: start;
+  inline-size: auto;
+  max-inline-size: min(100%, 28rem);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.thread-line--bubble,
+.thread-line--bubble:hover,
+.thread-line--bubble[aria-pressed="true"] {
+  background: none;
+}
+.thread-line__bubble-avatar {
+  display: grid;
+  place-items: start center;
+  padding-block-start: 2px;
+}
+.thread-line__bubble-body {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--msg-bubble);
+}
+.thread-line--bubble:is(:hover, [aria-pressed="true"]) .thread-line__bubble-body {
+  background: color-mix(in srgb, var(--ink) 9%, var(--msg-bubble));
+}
+.thread-line--bubble .thread-line__excerpt {
+  color: var(--ink2);
+}
+.thread-line--bubble .thread-line__summary {
+  flex-wrap: wrap;
+  row-gap: 3px;
 }
 
 /*

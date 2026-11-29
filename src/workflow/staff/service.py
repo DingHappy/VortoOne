@@ -225,6 +225,10 @@ class StaffService:
         return await self.actions.request(task, role, member, call, budget)
 
     def check(self, member, role, *, task=None):
+        if task is not None and task.collaboration.get("dispatch", {}).get("channel"):
+            from src.workflow.members.channel_relays import check_task_access, relay_task
+            if relay_task(task.id):
+                check_task_access(self.root, task, member)
         if member['engine'] == 'codex' and task is not None:
             from src.workflow.staff.initiators import require_personal_codex_dispatch
             require_personal_codex_dispatch(self.root, task, member, role)
@@ -339,6 +343,11 @@ class StaffService:
         # 普通频道任务绑定消息/话题；确认的草稿只绑定频道，交付给自己的确认记录。
         private_draft = isinstance(channel, dict) and channel.get('privateDraft') is True
         channel_fields = {'id', 'actorId', 'privateDraft'} if private_draft else {'id', 'thread', 'message'}
+        if private_draft and 'issueId' in channel:
+            value = channel['issueId']
+            if not isinstance(value, str) or len(value) != 32 or any(char not in '0123456789abcdef' for char in value):
+                raise ValueError('频道任务卡标识无效')
+            channel_fields.add('issueId')
         if private_draft and initiator is None:
             channel_fields.add('ownerIdentity')
         if channel is not None and (not isinstance(channel, dict) or set(channel) != channel_fields

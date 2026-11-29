@@ -18,6 +18,7 @@ from src.workflow.members.registry import Damaged, Missing
 OWNER_KEY = "owner"
 # 频道里 agent 发的消息：作者记成 "agent:<界面上的 agent id>"。人的键（成员 id、owner）不会以它开头。
 AGENT_AUTHOR = "agent:"
+AGENT_REPLY_PREVIEW_LENGTH = 500
 
 
 def _card_title(card: dict) -> str:
@@ -386,6 +387,7 @@ class ChannelHistory:
             mode = "rw" if write else "ro"
             with closing(sqlite3.connect(self.path.resolve().as_uri() + f"?mode={mode}", uri=True)) as conn, conn:
                 conn.row_factory = sqlite3.Row
+                conn.create_function("has_text", 1, lambda text: bool(text.strip()), deterministic=True)
                 if write:
                     conn.execute("PRAGMA foreign_keys = ON")
                     conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA + "COMMIT;")
@@ -402,6 +404,24 @@ class ChannelHistory:
         if not _visible(row):
             raise Missing("没有这条消息")
         return row
+
+    def work_sources(self, channel, message_ids):
+        """Read only visible source messages in this channel, including old histories without tombstones."""
+        ids = tuple(dict.fromkeys(message_id for message_id in message_ids if message_id))
+        if not ids:
+            return {}
+        found = {}
+        with self.database() as conn:
+            if conn is None:
+                return found
+            visible = _visible_sql(conn)
+            for offset in range(0, len(ids), 200):
+                batch = ids[offset:offset + 200]
+                marks = ",".join("?" for _ in batch)
+                rows = conn.execute(f"SELECT id, body, thread FROM messages m WHERE channel = ? "
+                                    f"AND id IN ({marks}){visible}", (channel, *batch))
+                found.update((row["id"], row) for row in rows)
+        return found
 
     @staticmethod
     def _has_reactions(conn):
@@ -492,6 +512,14 @@ class ChannelHistory:
         return [self.author(row["author"]) for row in conn.execute(
             "SELECT author FROM messages WHERE channel = ? AND thread = ? GROUP BY author "
             "ORDER BY min(sequence) LIMIT 5", (channel, root_id))]
+
+    def has_client_message(self, channel, actor, client) -> bool:
+        """Whether this author has already delivered the message with the given retry key."""
+        with self.database() as conn:
+            return conn is not None and conn.execute(
+                "SELECT 1 FROM messages WHERE channel = ? AND author = ? AND client = ?",
+                (channel, actor, client),
+            ).fetchone() is not None
 
     def append(self, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None):
         media = check_media(media)
@@ -739,13 +767,30 @@ class ChannelHistory:
         reply_count, opened = conn.execute(
             "SELECT count(*), min(CASE WHEN opened = 1 THEN created END) FROM messages "
             "WHERE channel = ? AND thread = ?", (channel, root["id"])).fetchone()
-        latest = conn.execute("SELECT * FROM messages WHERE channel = ? AND thread = ? ORDER BY created DESC LIMIT 1",
-                              (channel, root["id"])).fetchone()
+        # Both lookups use the thread index. Moved channel context predates the root,
+        # and old histories without tombstones keep the same visibility they had before migration.
+        visible = " AND m.removed = 0" if "removed" in root.keys() else ""
+        latest = conn.execute(
+            "SELECT last.author, last.body, last.created, preview.author AS preview_author, "
+            "preview.body AS preview_body FROM messages last LEFT JOIN messages preview ON preview.sequence = ("
+            "  SELECT m.sequence FROM messages m WHERE m.channel = :channel AND m.thread = :thread "
+            "  AND m.created >= :created AND m.sequence > :sequence AND m.author GLOB :agent "
+            "  AND has_text(m.body)" + visible + " ORDER BY m.created DESC, m.sequence DESC LIMIT 1"
+            ") WHERE last.channel = :channel AND last.thread = :thread ORDER BY last.created DESC LIMIT 1",
+            {"channel": channel, "thread": root["id"], "created": root["created"], "sequence": root["sequence"],
+             "agent": AGENT_AUTHOR + "?*"},
+        ).fetchone()
         authors = conn.execute("SELECT DISTINCT author FROM messages WHERE channel = ? AND thread = ? LIMIT 32",
                                (channel, root["id"])).fetchall()
         participants = dict.fromkeys([root["author"], *(row["author"] for row in authors)])
         state = channel_threads.read(conn, root["id"])
         context = _context(root)
+        preview = {}
+        if latest and latest["preview_author"]:
+            text = latest["preview_body"].strip()
+            preview["latestAgentReply"] = {"authorId": self.author(latest["preview_author"])["id"],
+                                           "text": text[:AGENT_REPLY_PREVIEW_LENGTH],
+                                           "truncated": len(text) > AGENT_REPLY_PREVIEW_LENGTH}
         return {"id": root["id"], "channelId": channel, "channelName": title, "channelKind": "channel",
                 "title": state.title, "rootText": root["body"], "rootAuthor": actor(root), "state": state.state,
                 "createdBy": self.person_id(root["author"]),
@@ -758,6 +803,7 @@ class ChannelHistory:
                 "participants": [self.author(person) for person in participants],
                 "working": False, "needsYou": False, "openedByReplyAt": opened,
                 "suggestedResolved": False, "canManage": can_manage and (reply_count > 0 or context is not None),
+                **preview,
                 **thread_reads.info(conn, channel, root, reader, archived=bool(state.archived_at))}
 
     def thread_page(self, titles, *, tab, limit, can_manage, reader_for, cursor="", query="", person=""):

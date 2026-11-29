@@ -177,6 +177,8 @@ export interface ComposerProps {
   pills?: ReactNode;
   /** The send button's tooltip, with the key hint ("Enviar ↵"). */
   sendText?: string;
+  /** A secondary action next to Send, for an alternative use of the draft. */
+  draftAction?: ReactNode;
   /** Formatting (bold, italic, lists…) in a bar that floats over selected text, and its ⌘/Ctrl shortcuts, writing Markdown. */
   format?: ComposerFormatLabels;
   /** The emoji button: the picker inserts at the caret. `button` names it ("Emoji"). */
@@ -287,23 +289,28 @@ export function ComposerFile({
 }
 
 /**
- * The formatting buttons, floating over the text selected in the box (`range`, null while nothing is): inside the
- * composer's card and placed from it, so it goes where the card goes, right after the text box for the Tab key. One tab stop, arrows move between them (toolbar pattern). Not in the page until the first selection, kept
- * after it to fade out.
+ * Formatting floats above the selection, or above its button when opened on purpose. The toolbar has one tab stop
+ * and uses arrows between buttons. It stays mounted after its first opening so it can fade out.
  */
 function FormatBar({
+  id,
   labels,
   onFormat,
   range,
+  pinned,
+  trigger,
   value,
   field,
   card,
   barRef,
   onLeave,
 }: {
+  id: string;
   labels: ComposerFormatLabels;
   onFormat: (kind: FormatKind) => void;
   range: [number, number] | null;
+  pinned: boolean;
+  trigger: RefObject<HTMLButtonElement | null>;
   /** The box's text: the bar moves as the words do. */
   value: string;
   field: RefObject<HTMLTextAreaElement | null>;
@@ -314,7 +321,7 @@ function FormatBar({
 }) {
   const [focus, setFocus] = useState(0);
   const used = useRef(false);
-  const open = range !== null;
+  const open = pinned || range !== null;
   if (open) used.current = true;
   const start = range?.[0] ?? 0;
   const end = range?.[1] ?? 0;
@@ -328,10 +335,12 @@ function FormatBar({
       const column = card.current?.getBoundingClientRect();
       const origin = el?.offsetParent?.getBoundingClientRect();
       if (!el || !text || !column || !origin) return;
+      const anchor = pinned ? trigger.current?.getBoundingClientRect() : selectionRect(text, start, end);
+      if (!anchor) return;
       el.style.maxWidth = `min(${column.width}px, 100vw - ${2 * EDGE_ROOM}px)`;
       // Its layout size: the entrance's transform would measure it smaller.
       const size = { width: el.offsetWidth, height: el.offsetHeight };
-      const to = placeOverSelection(selectionRect(text, start, end), size, column, window.innerWidth);
+      const to = placeOverSelection(anchor, size, column, window.innerWidth);
       el.style.left = `${to.left - origin.left}px`;
       el.style.top = `${to.top - origin.top}px`;
     };
@@ -342,7 +351,10 @@ function FormatBar({
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
-  }, [open, start, end, value, field, card, barRef]);
+  }, [open, pinned, start, end, value, field, card, barRef, trigger]);
+  useLayoutEffect(() => {
+    if (pinned) barRef.current?.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus();
+  }, [pinned, barRef]);
   if (!used.current) return null;
   const move = (i: number) => {
     const next = (i + FORMAT_KINDS.length) % FORMAT_KINDS.length;
@@ -352,10 +364,12 @@ function FormatBar({
   return (
     <div
       ref={barRef}
+      id={id}
       className="ac-formatbar"
       role="toolbar"
       aria-label={labels.toolbar}
       data-open={open || undefined}
+      data-esc-layer={open ? "" : undefined}
       aria-hidden={!open || undefined}
       inert={!open}
       // Keep the text box's focus and selection, also on the room between the buttons.
@@ -476,6 +490,7 @@ export function Composer({
   channels,
   pills,
   sendText,
+  draftAction,
   format,
   emoji,
   pickerTabs,
@@ -506,10 +521,27 @@ export function Composer({
   const box = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLDivElement>(null);
+  const formatTrigger = useRef<HTMLButtonElement>(null);
+  const formatId = useId();
+  const [formatPinned, setFormatPinned] = useState(false);
   // The text selected in the box, while the box (or the formatting bar over it) has the focus.
   const [selected, setSelected] = useState<[number, number] | null>(null);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
+  const compositionFrame = useRef<number | null>(null);
   const notePicked = (start: number, end: number) =>
     setSelected((was) => (start === end ? null : was?.[0] === start && was[1] === end ? was : [start, end]));
+  const closeFormat = () => {
+    setSelected(null);
+    setFormatPinned(false);
+  };
+  const leaveFormat = (to: EventTarget | null) => {
+    if (to !== ref.current && to !== formatTrigger.current && !(to instanceof Node && bar.current?.contains(to)))
+      closeFormat();
+  };
+  useEffect(() => () => {
+    if (compositionFrame.current !== null) cancelAnimationFrame(compositionFrame.current);
+  }, []);
   const listId = useId();
   useImperativeHandle(textareaRef, () => ref.current as HTMLTextAreaElement, []);
   // The "@…" being typed, and the one the person closed with Esc.
@@ -564,7 +596,9 @@ export function Composer({
     return { start: el?.selectionStart ?? value.length, end: el?.selectionEnd ?? value.length };
   };
   const applyKind = (kind: FormatKind) => {
+    if (composing.current) return;
     const { start, end } = selection();
+    setFormatPinned(false);
     edit(applyFormat(value, start, end, kind, { link: format?.linkText }));
   };
   const insertEmoji = (e: string) => {
@@ -603,7 +637,8 @@ export function Composer({
   const isSlash = slashItems.length > 0;
   const isLink = !isSlash && linkItems.length > 0;
   const isChannel = !isSlash && !isLink && channelItems.length > 0;
-  const open = items.length > 0;
+  const open = !composingText && items.length > 0;
+  const showFormat = !recording && !open && !composingText;
   const current = Math.min(active, Math.max(0, items.length - 1));
 
   const track = (text: string, caret: number) => {
@@ -709,10 +744,18 @@ export function Composer({
     );
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // WebKit can dispatch the candidate-confirming Enter after compositionend with keyCode 229.
+    if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     // A layer above already closed on this Esc: the suggestions, or a card that opened under the pointer and left the
     // focus here. It is spent: it stops no agent, and the page's own Esc (an inbox reply closes on it) never sees it.
     if (e.key === "Escape" && e.defaultPrevented) {
       e.stopPropagation();
+      return;
+    }
+    if (e.key === "Escape" && formatPinned) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFormat();
       return;
     }
     const kind = format ? formatShortcut(e) : null;
@@ -753,7 +796,7 @@ export function Composer({
       return;
     }
     // On-screen keyboards: Enter is a new line; the send button sends.
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !onScreenKeyboard()) {
+    if (e.key === "Enter" && !e.shiftKey && !onScreenKeyboard()) {
       e.preventDefault();
       send(e.metaKey || e.ctrlKey);
     }
@@ -793,21 +836,41 @@ export function Composer({
       placeholder={shownPlaceholder}
       value={value}
       disabled={disabled}
+      onCompositionStart={() => {
+        if (compositionFrame.current !== null) cancelAnimationFrame(compositionFrame.current);
+        compositionFrame.current = null;
+        composing.current = true;
+        setComposingText(true);
+        closeFormat();
+      }}
+      onCompositionEnd={(e) => {
+        const el = e.currentTarget;
+        if (compositionFrame.current !== null) cancelAnimationFrame(compositionFrame.current);
+        // The native marked range can outlive compositionend. Refresh suggestions from the settled caret only.
+        compositionFrame.current = requestAnimationFrame(() => {
+          compositionFrame.current = null;
+          composing.current = false;
+          setComposingText(false);
+          if (document.activeElement === el) track(el.value, el.selectionStart);
+        });
+      }}
       onChange={(e) => {
         if (dismissed === -1 && !e.target.value.startsWith("/")) setDismissed(null);
         onChange(e.target.value);
+        closeFormat();
+        if (composing.current || (e.nativeEvent as InputEvent).isComposing) return;
         track(e.target.value, e.target.selectionStart ?? e.target.value.length);
-        notePicked(e.target.selectionStart ?? 0, e.target.selectionEnd ?? 0);
       }}
       onSelect={(e) => {
+        if (composing.current) return;
         track(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
         notePicked(e.currentTarget.selectionStart ?? 0, e.currentTarget.selectionEnd ?? 0);
       }}
-      onFocus={(e) => notePicked(e.currentTarget.selectionStart ?? 0, e.currentTarget.selectionEnd ?? 0)}
-      // To the formatting bar (the Tab key): the selection is still what it formats.
-      onBlur={(e) => {
-        if (!(e.relatedTarget instanceof Node && bar.current?.contains(e.relatedTarget))) setSelected(null);
+      onFocus={(e) => {
+        if (!composing.current) notePicked(e.currentTarget.selectionStart ?? 0, e.currentTarget.selectionEnd ?? 0);
       }}
+      // Reaching a format control by keyboard keeps the original selection.
+      onBlur={(e) => leaveFormat(e.relatedTarget)}
       onKeyDown={onKeyDown}
       onPaste={(e) => {
         const pasted = files(e.clipboardData?.files);
@@ -950,22 +1013,55 @@ export function Composer({
                     trigger={<Button variant="ghost" iconOnly size="sm" icon="smile" aria-label={emoji.button} />}
                   />
                 )}
+                {format && !recording && (
+                  <Button
+                    ref={formatTrigger}
+                    variant="ghost"
+                    iconOnly
+                    size="sm"
+                    className="ac-composer__format-trigger"
+                    aria-label={format.toolbar}
+                    title={format.toolbar}
+                    aria-expanded={showFormat && formatPinned}
+                    aria-controls={showFormat && formatPinned ? formatId : undefined}
+                    disabled={disabled || !showFormat}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onBlur={(e) => leaveFormat(e.relatedTarget)}
+                    onClick={() => {
+                      if (composing.current) return;
+                      if (formatPinned) {
+                        formatTrigger.current?.focus();
+                        closeFormat();
+                      } else setFormatPinned(true);
+                    }}
+                  >
+                    <span className="ac-composer__format-glyph" aria-hidden="true">
+                      Aa
+                    </span>
+                  </Button>
+                )}
               </div>
               <div className="ac-composer__text">
                 {textarea}
                 {format && !disabled && (
                   <FormatBar
+                    id={formatId}
                     labels={format}
                     onFormat={applyKind}
-                    range={recording || open ? null : selected}
+                    range={showFormat ? selected : null}
+                    pinned={showFormat && formatPinned}
+                    trigger={formatTrigger}
                     value={value}
                     field={ref}
                     card={box}
                     barRef={bar}
                     onLeave={(to, back) => {
-                      if (back) ref.current?.focus();
-                      else if (to !== ref.current && !(to instanceof Node && bar.current?.contains(to)))
-                        setSelected(null);
+                      if (!back) {
+                        leaveFormat(to);
+                        return;
+                      }
+                      (formatPinned ? formatTrigger.current : ref.current)?.focus();
+                      closeFormat();
                     }}
                   />
                 )}
@@ -1001,6 +1097,7 @@ export function Composer({
                 )}
               </div>
               <div className="ac-composer__tools">
+                {!recording && draftAction}
                 {hasMic && (
                   <Button
                     variant="ghost"

@@ -139,7 +139,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
         "instructions": profile.get("soul", ""), "model": model_override(root), "ownerUserId": owner,
         "hasCredential": model_connected() or main_model_available(root), "createdAt": created,
         "audienceMode": "everyone",
-        "canTalk": True, "seesDetails": True,
+        "canTalk": True, "seesDetails": True, "channelJoinable": True,
     }]
     staff = _staff(root)
     titles = {str(role.get("id")): str(role.get("title") or role.get("id")) for role in staff.get("roles") or []}
@@ -295,6 +295,7 @@ def me(root: str) -> Dict[str, Any]:
                            **({"mode": mode} if mode else {}),
                            **display, "permissions": list(OWNER_PERMISSIONS),
                            "routineProposalReview": requires_auth, "teamChannels": requires_auth,
+                           "initialChannelAgents": requires_auth,
                            "channelCategories": requires_auth}],
     }
 

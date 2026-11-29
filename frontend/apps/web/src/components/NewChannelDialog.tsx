@@ -1,10 +1,12 @@
-import { keys, type OrgRole, useChannels, useRoles } from "@vortoone/client";
+import { keys, type OrgRole, useAgents, useChannels, useRoles } from "@vortoone/client";
 import {
   accessInput,
   accessValid,
+  isMainChannelAgent,
   type ChannelAccess,
   type ChannelAccessMode,
 } from "@vortoone/client/lib/channel-access";
+import { channelTitle, validChannelTitle } from "@vortoone/client/lib/channel-name";
 import { useHeldWhile } from "@vortoone/client/lib/hold";
 import { can } from "@vortoone/client/lib/permissions";
 import { errorText } from "@vortoone/client/lib/errors";
@@ -26,10 +28,11 @@ import {
 } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { usePersonalView } from "@/hooks/usePersonalView";
+import { composes } from "@/lib/keys";
 import { CategorySelect } from "./ChannelCategoryDialogs";
 import { memberOf, PeoplePicker, type PickKey } from "./MemberPicker";
 import { useOrg } from "./org-context";
@@ -216,25 +219,6 @@ function ChannelRolesDialog({
   );
 }
 
-/** Same rule as the backend (CHANNEL_NAME_PATTERN): lower case, digits, - or _. */
-export const CHANNEL_NAME = /^[a-z0-9][a-z0-9_-]{0,79}$/;
-
-/** What people type → a channel name ("Marketing Brasil" → "marketing-brasil"). */
-export const toChannelName = (value: string) =>
-  value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9_-]/g, "")
-    .slice(0, 80);
-
-export function channelNameError(name: string, taken: Set<string>): "invalid" | "taken" | null {
-  if (!CHANNEL_NAME.test(name)) return "invalid";
-  if (taken.has(name)) return "taken";
-  return null;
-}
-
 /**
  * "Criar canal", in one column: name, topic, sidebar category, who can join, then the initial members (people and
  * agents: search and a list that scrolls in its own box). The footer, with the count and Criar, stays in view. A
@@ -261,7 +245,13 @@ export function NewChannelDialog({
   const navigate = useNavigate();
   const channels = useChannels(org.id);
   const { solo } = usePersonalView();
-  const [name, setName] = useState("");
+  const [draftName, setDraftName] = useState("");
+  const nameComposing = useRef(false);
+  const teamChannels = org.teamChannels === true;
+  const canAddInitialAgents = teamChannels && org.role === "owner" && org.initialChannelAgents === true;
+  const mainCanJoin = useAgents(org.id, open && canAddInitialAgents).data?.some(isMainChannelAgent) === true;
+  const peopleOnly = teamChannels && !canAddInitialAgents;
+  const name = channelTitle(draftName, teamChannels);
   const [topic, setTopic] = useState("");
   const [access, setAccess] = useState<ChannelAccess>(
     roleIds?.length ? { mode: "roles", roleIds } : { mode: "public", roleIds: [] },
@@ -271,16 +261,22 @@ export function NewChannelDialog({
   const [touched, setTouched] = useState(false);
   const create = useMutation({
     mutationFn: async () => {
+      const initialMembers = [...selected].map(memberOf);
       const channel = await api.chat.createChannel(org.id, {
         name,
         topic: topic.trim() || undefined,
         ...accessInput(access),
-        ...(org.teamChannels
-          ? { userIds: [...selected].filter((key) => key.startsWith("person:")).map((key) => key.slice(7)) }
+        ...(teamChannels
+          ? {
+              userIds: initialMembers.flatMap(({ userId }) => userId ? [userId] : []),
+              ...(canAddInitialAgents
+                ? { agentIds: initialMembers.flatMap(({ agentId }) => agentId ? [agentId] : []) }
+                : {}),
+            }
           : categoryId ? { categoryId } : {}),
       });
-      if (!org.teamChannels) {
-        for (const key of selected) await api.chat.addMember(org.id, channel.id, memberOf(key));
+      if (!teamChannels) {
+        for (const member of initialMembers) await api.chat.addMember(org.id, channel.id, member);
       }
       return channel;
     },
@@ -294,7 +290,8 @@ export function NewChannelDialog({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cargos it opens with are read once per opening
   useEffect(() => {
     if (!open) return;
-    setName("");
+    setDraftName("");
+    nameComposing.current = false;
     setTopic("");
     setAccess(roleIds?.length ? { mode: "roles", roleIds } : { mode: "public", roleIds: [] });
     setCategoryId(category);
@@ -302,8 +299,12 @@ export function NewChannelDialog({
     setTouched(false);
     create.reset();
   }, [open, category, create.reset]);
-  const taken = useHeldWhile(new Set((channels.data ?? []).map((c) => c.name)), create.isPending || create.isSuccess);
-  const error = channelNameError(name, taken);
+  const taken = useHeldWhile(
+    new Set((channels.data ?? []).map((c) => c.name.toLowerCase())),
+    create.isPending || create.isSuccess,
+  );
+  const invalid = !validChannelTitle(name, teamChannels);
+  const duplicate = taken.has(name.toLowerCase());
 
   return (
     <Dialog
@@ -316,8 +317,9 @@ export function NewChannelDialog({
         style={{ display: "contents" }}
         onSubmit={(e) => {
           e.preventDefault();
+          if (nameComposing.current) return;
           setTouched(true);
-          if (!error && accessValid(access)) create.mutate();
+          if (!invalid && !duplicate && accessValid(access)) create.mutate();
         }}
       >
         <Locked when={create.isPending}>
@@ -325,21 +327,26 @@ export function NewChannelDialog({
             <Field
               label={t("newChannel.name")}
               id="ch-name"
-              example={t("newChannel.nameHelp", { name: name || "canal" })}
+              example={teamChannels ? t("newChannel.titleHelp") : t("newChannel.nameHelp", { name: name || "canal" })}
               error={
-                touched || (name && error === "taken")
-                  ? error === "invalid"
-                    ? t("newChannel.nameInvalid")
-                    : error === "taken"
+                touched || (name && duplicate)
+                  ? invalid
+                    ? t(teamChannels ? "newChannel.titleInvalid" : "newChannel.nameInvalid")
+                    : duplicate
                       ? t(modeKey(org, "newChannel.nameTaken"), { name })
                       : undefined
                   : undefined
               }
             >
               <Input
-                value={name}
-                onChange={(e) => setName(toChannelName(e.target.value))}
-                placeholder={t(modeKey(org, "newChannel.namePlaceholder"))}
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onCompositionStart={() => { nameComposing.current = true; }}
+                onCompositionEnd={() => { nameComposing.current = false; }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !nameComposing.current && composes(e.nativeEvent)) e.preventDefault();
+                }}
+                placeholder={t(teamChannels ? "newChannel.titlePlaceholder" : modeKey(org, "newChannel.namePlaceholder"))}
                 autoFocus
               />
             </Field>
@@ -366,12 +373,15 @@ export function NewChannelDialog({
             )}
             <PeoplePicker
               label={t(modeKey(org, "newChannel.members"))}
-              searchLabel={t("newChannel.membersSearch")}
-              emptyText={(q) => t("newChannel.membersEmpty", { q })}
+              searchLabel={t(peopleOnly ? "newChannel.membersSearchPeople" : "newChannel.membersSearch")}
+              hint={canAddInitialAgents
+                ? t(mainCanJoin ? "newChannel.membersMainAssistantHint" : "newChannel.membersAgentsHint")
+                : undefined}
+              emptyText={(q) => q.trim() ? t("newChannel.membersEmpty", { q: q.trim() }) : t("newChannel.membersNone")}
               selected={selected}
               onChange={setSelected}
               channel
-              peopleOnly={org.teamChannels}
+              peopleOnly={peopleOnly}
             />
             {create.isError && <p role="alert" className="ac-field__error">{errorText(t, create.error)}</p>}
           </DialogBody>
@@ -379,7 +389,7 @@ export function NewChannelDialog({
         <DialogFooter bar note={t("newChannel.selected", { count: selected.size })}>
           <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
           <Button type="submit" variant="primary" disabled={create.isPending} loading={create.isPending}>
-            {t("newChannel.create", { name: name || "canal" })}
+            {name ? t("newChannel.create", { name }) : t(modeKey(org, "newChannel.title"))}
           </Button>
         </DialogFooter>
       </form>

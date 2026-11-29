@@ -7325,6 +7325,16 @@ html:not([data-pointer]) .ac-react:focus-visible {
 .ac-composer__tools:empty {
   display: none;
 }
+.ac-composer__format-trigger[aria-expanded="true"] {
+  background: var(--plate);
+  color: var(--ink);
+}
+.ac-composer__format-glyph {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
 /* In the column the height comes from the text (Composer measures it); `flex: 1` from the row layout above would
    pin it to its minimum. */
 .ac-composer textarea {

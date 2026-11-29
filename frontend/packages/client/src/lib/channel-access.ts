@@ -1,4 +1,4 @@
-import type { ChannelInput } from "../api/types";
+import type { Agent, ChannelInput } from "../api/types";
 
 /** Who may join a channel (ADR 0125): anyone in the workspace, only who is added, or the people of some roles. */
 export type ChannelAccessMode = "public" | "private" | "roles";
@@ -31,3 +31,22 @@ export const accessInput = (a: ChannelAccess): Pick<ChannelInput, "visibility" |
  */
 export const joinable = (c: Visible & { isMember: boolean }) =>
   !c.isMember && (c.visibility === "public" || limited(c) || c.seenAsAdmin === true);
+
+type ChannelAgent = Pick<Agent, "handle" | "channelJoinable">;
+
+export const isMainChannelAgent = (agent: Pick<Agent, "channelJoinable"> | undefined) =>
+  agent?.channelJoinable === true;
+
+export const mainChannelMentionAliases = ["assistant", "VortoOne"] as const;
+
+/** A joined specialist's exact handle takes precedence over a main-assistant alias. */
+export function channelAliasAgent<A extends ChannelAgent>(handle: string, enrolled: readonly A[]): A | undefined {
+  const key = handle.toLowerCase();
+  if (!mainChannelMentionAliases.some((alias) => alias.toLowerCase() === key)) return undefined;
+  return enrolled.find((agent) => !isMainChannelAgent(agent) && agent.handle.toLowerCase() === key)
+    ?? enrolled.find(isMainChannelAgent);
+}
+
+export function mainChannelMentionHandle(enrolled: readonly ChannelAgent[]): string | undefined {
+  return mainChannelMentionAliases.find((handle) => isMainChannelAgent(channelAliasAgent(handle, enrolled)));
+}
