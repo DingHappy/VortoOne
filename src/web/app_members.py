@@ -250,9 +250,11 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     """移出空间，账号和登录一并作废。先删登记：登记里没有他，他的会话就已经不算成员了。"""
     from src.workflow.ai_apps.store import AiApps
     from src.workflow.members.accounts import MemberAccounts
+    from src.web import app_member_assistant
     MemberRegistry(root).remove_member(actor, member_id)
     MemberAccounts(root).remove_member(member_id)
     AiApps(root).disconnect_person(member_id)        # 他连上来的 AI 应用和个人令牌一并作废
+    app_member_assistant.forget(member_id)           # 他的私人助理会话不再留在内存里，等他决定的确认作废
 
 
 def finish_due_deletions(root: str) -> int:
@@ -260,6 +262,9 @@ def finish_due_deletions(root: str) -> int:
     from src.agents.principal import MEMBER
     from src.workflow.ai_apps.store import AiApps
     from src.workflow.members.accounts import MemberAccounts
+
+    from src.web import app_member_assistant
+    from src.workflow.members import personal_space
 
     accounts, done = MemberAccounts(root), 0
     for account_id, member_id in accounts.due_deletions():
@@ -269,8 +274,11 @@ def finish_due_deletions(root: str) -> int:
             except Missing:
                 pass                                   # 已经被移出了
             AiApps(root).disconnect_person(member_id)
+            app_member_assistant.forget(member_id)
+            personal_space.purge(root, member_id)      # 自己注销的已经等过 7 天：个人空间直接删
         accounts.drop_account(account_id)
         done += 1
+    personal_space.purge_due(root)                     # 被移出满 7 天的个人空间（同一轮每小时清理）
     return done
 
 
