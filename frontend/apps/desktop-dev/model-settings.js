@@ -4,6 +4,7 @@ const presets = [
   { id: "openai", group: "cloud", label: "OpenAI", base: "https://api.openai.com/v1", aliases: "OpenAI API platform.openai.com GPT" },
   { id: "deepseek", group: "cloud", label: "DeepSeek", base: "https://api.deepseek.com/v1", aliases: "深度求索 platform.deepseek.com" },
   { id: "xiaomi-mimo", group: "cloud", label: "小米 MiMo", base: "https://api.xiaomimimo.com/v1", aliases: "Xiaomi MiMo 米莫 platform.xiaomimimo.com" },
+  { id: "xiaomi-mimo-token-plan", group: "cloud", label: "小米 MiMo Token Plan", base: "https://token-plan-cn.xiaomimimo.com/v1", aliases: "Xiaomi MiMo 米莫 套餐 订阅 platform.xiaomimimo.com" },
   { id: "ollama", group: "local", label: "Ollama", base: "http://127.0.0.1:11434/v1", aliases: "ollama.com localhost" },
   { id: "lm-studio", group: "local", label: "LM Studio", base: "http://127.0.0.1:1234/v1", aliases: "lmstudio.ai localhost" },
   { id: "omlx", group: "local", label: "oMLX", base: "http://127.0.0.1:8000/v1", aliases: "MLX 苹果芯片 localhost" },
