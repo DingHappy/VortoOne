@@ -11971,6 +11971,8 @@ export const ptBR = {
     auto: {
       label: "Automático",
       hint: "Escolhe o modelo e o esforço para cada tarefa",
+      desktopDefault: "Seguir o modelo padrão ({{model}})",
+      desktopHint: "Usa o padrão local definido na configuração de modelos",
     },
     sub: "Quem escreve as respostas do {{name}}. Vale para todas as conversas.",
     sub_female: "Quem escreve as respostas da {{name}}. Vale para todas as conversas.",

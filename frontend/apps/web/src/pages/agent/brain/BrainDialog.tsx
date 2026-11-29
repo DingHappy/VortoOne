@@ -21,7 +21,7 @@ import { brainTool, installableCli } from "@vortoone/client/lib/machines";
 import { type AiChoice, planMark } from "@vortoone/client/lib/no-ai";
 import { usageWhen } from "@vortoone/client/lib/plan-usage";
 import { geminiPersonal, isPlanId, planFreeHint, signInProviderOf } from "@vortoone/client/lib/plans";
-import { AUTO, isAuto, modelOnKey, providerLabel } from "@vortoone/client/lib/providers";
+import { AUTO, apiDefaultModelLabel, isAuto, modelOnKey, providerLabel } from "@vortoone/client/lib/providers";
 import { sceneTeam } from "@vortoone/client/lib/right-hand";
 import {
   AvatarStack,
@@ -418,18 +418,23 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
       : null;
 
   // ── the model ──
-  const modelValue = modelPick ?? (s.kind === "model" ? saved.model : s.shownModel || AUTO);
-  const modelSaved = s.kind === "model" ? saved.model : s.shownModel || AUTO;
+  const modelSaved = (s.kind === "model" ? s.modelNow : s.shownModel) || AUTO;
+  const modelValue = modelPick ?? modelSaved;
   const cursorPlanSays = s.kind === "cursor" && s.planModels.some((m) => m.inPlan);
-  const autoPick: PickOption = { value: AUTO, label: t("brain.auto.label"), description: t("brain.auto.hint") };
+  const desktopDefault = s.kind === "model" ? s.desktopDefault : undefined;
+  const autoPick: PickOption = {
+    value: AUTO,
+    label: apiDefaultModelLabel(t, desktopDefault),
+    description: t(desktopDefault ? "brain.auto.desktopHint" : "brain.auto.hint"),
+  };
   const modelOptions: PickOption[] =
     s.kind === "model"
       ? [
           autoPick,
           // The model it has stays a choice when its list is out of reach (OpenRouter's) or no longer has it.
-          ...(isAuto(saved.model) || s.keyModels.some((o) => o.value === saved.model)
+          ...(isAuto(modelSaved) || s.keyModels.some((o) => o.value === modelSaved)
             ? []
-            : [{ value: saved.model, label: saved.model }]),
+            : [{ value: modelSaved, label: modelSaved }]),
           ...s.keyModels.map((o) => ({
             value: o.value,
             label: o.label,

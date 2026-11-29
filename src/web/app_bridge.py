@@ -169,9 +169,10 @@ class MainChatBridge:
                    rid: Optional[str] = None) -> Dict[str, Any]:
         from src.gateway.computer_browser_preview import browser_previews
         from src.gateway.computer_file_authority import OwnerTurn
+        from src.gateway.main_conversation import main_model_available
         from src.gateway.task_browser import task_browser_grant
         from src.web.routers import realtime
-        if not views.model_connected():
+        if not views.model_connected() and not main_model_available(self.root):
             raise NoModel()
         rid = rid or uuid.uuid4().hex          # 语音消息事先定好回合号，好把语音条记到这条消息上
         if client_id:

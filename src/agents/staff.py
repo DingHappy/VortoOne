@@ -188,8 +188,11 @@ def build_staff_member(root, role, member, *, check, llm=None, agent_factory=Non
     # Host limits cannot be expanded by environment defaults or model settings.
     agent.max_steps = agent.build_max_steps = role['max_steps']
     agent.build_auto_continues = 0
-    if member['model'] and llm is None:
-        agent.set_model(member['model'])
+    if llm is None:
+        from src.llm.desktop_models import assigned
+        model = assigned(member['model'])
+        if model:
+            agent.set_model(model)
     if principal is not None:
         agent.principal, agent.member_allowed = principal, tuple(member_allowed)
     return agent
@@ -386,6 +389,7 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
 async def _execute_channel_draft(task, role, member, check, service):
     """Prepare text for the confirmation receipt using only the confirmed draft."""
     from src.llm.background import background_client
+    from src.llm.desktop_models import assigned
     from src.llm.providers import chat_target
     from src.workflow.staff.budgets import StaffBudgetedLLM
 
@@ -394,7 +398,7 @@ async def _execute_channel_draft(task, role, member, check, service):
     client = background_client()
     client.config.max_retries = 0
     try:
-        model = member['model']
+        model = assigned(member['model'])
         target = chat_target(model)
         if target is not None:
             provider, model = target

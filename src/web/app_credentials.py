@@ -397,7 +397,9 @@ def _registered() -> Dict[str, Tuple[str, str]]:
 def apply(root: str) -> None:
     """把记录里的端点登记进进程环境：每个有效的一个供应商；默认的那个换掉服务的默认端点。"""
     global _SERVER_ENV
-    from src.llm import endpoints
+    from src.llm import desktop_models, endpoints
+    from src.llm.providers import LOCAL_MODEL_PLACEHOLDER
+    _, local_models = desktop_models.saved()
     with _LOCK, endpoints.LOCK:     # 整批一起改：任何客户端都读不到「新地址 + 旧 key」
         try:
             data = _read(root)
@@ -433,8 +435,9 @@ def apply(root: str) -> None:
             _SERVER_ENV = None
         after = _registered()
         active = (os.environ.get("OPENAI_API_BASE", ""), os.environ.get("OPENAI_API_KEY", ""))
+        desktop_pairs = [(item.base_url, item.api_key or LOCAL_MODEL_PLACEHOLDER) for item in local_models]
         endpoints.replaced([(pair, after.get(name)) for name, pair in before.items() if after.get(name) != pair],
-                           [*after.values(), active])
+                           [*after.values(), *desktop_pairs, active])
         if tuple(os.environ.get(k) for k in _DEFAULT_KEYS) != default_before:
             endpoints.default_changed()
     from src.llm.providers import reset_cache
@@ -606,12 +609,25 @@ def default_id(root: str) -> Optional[str]:
 
 
 def models(root: str) -> Dict[str, Any]:
-    """界面的模型列表：每个有效端点的模型（id 是 custom:<密钥>:<模型>），默认是默认端点挑出来的那个。"""
+    """The model catalog for this workspace and its bundled desktop runtime."""
+    from src.llm import desktop_models
+
+    local_default, local_models = desktop_models.saved()
     try:
         data = _read(root)
     except CredentialError:
         data = {"credentials": [], "default": None}
-    rows = []
+    rows = [{
+        "id": item.choice,
+        "label": item.model,
+        "provider": "custom",
+        "source": "desktop",
+        "inputUsdPerMTok": 0.0,
+        "outputUsdPerMTok": 0.0,
+        "available": True,
+        "unpriced": True,
+        "endpoint": {"credentialId": f"desktop-{item.profile_id}", "name": item.service},
+    } for item in local_models]
     for item in data["credentials"]:
         if not _active(item):
             continue
@@ -624,4 +640,5 @@ def models(root: str) -> Dict[str, Any]:
                          **({} if prices else {"unpriced": True})})
     default = next((x for x in data["credentials"] if x["id"] == data.get("default") and _active(x)), None)
     best = best_model(default["endpoint"]["models"]) if default else None
-    return {"models": rows, "defaultModel": f"custom:{default['id']}:{best}" if default and best else ""}
+    default_model = f"custom:{default['id']}:{best}" if default and best else ""
+    return {"models": rows, "defaultModel": local_default.choice if local_default else default_model}

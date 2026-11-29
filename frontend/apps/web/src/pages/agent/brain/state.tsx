@@ -46,7 +46,16 @@ import {
   planModel as planModelOf,
   planOf,
 } from "@vortoone/client/lib/plans";
-import { apiProviderOf, isAuto, keyLine, keySource, modelChoices } from "@vortoone/client/lib/providers";
+import {
+  apiDefaultModelLabel,
+  apiModelOrDefault,
+  apiProviderOf,
+  desktopDefaultModel,
+  isAuto,
+  keyLine,
+  keySource,
+  modelChoices,
+} from "@vortoone/client/lib/providers";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Icon, type IconName, ProviderLogo, planState } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
@@ -100,7 +109,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const setupQ = useComputerSetup(org.id);
   const computerSetup = setupView(setupQ.data, setupQ.dataUpdatedAt);
   const hold = planHoldOf(edition, org.standing);
-  const models = useModels();
+  const models = useModels(true);
   const credentials = useCredentials(org.id, canDo(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
   const settings = useSettings(org.id);
@@ -288,11 +297,13 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // The workspace's keys, for whoever may pick one (admins); anyone else gets the API as the agent has it.
   const all = models.data?.models ?? [];
-  const apiProvider = apiProviderOf(saved.model, all);
+  const apiModel = apiModelOrDefault(saved.model);
+  const apiProvider = apiProviderOf(apiModel, all);
   const keyMark = (provider: string | undefined) =>
     provider ? <ProviderLogo id={provider} size="xs" /> : <Icon name="key" size={20} className="arrival-have__mark" />;
   const keysGroup = { key: "keys", label: t("connectAi.chat.keys") };
   const keyCurrent = saved.key ?? DEFAULT_KEY;
+  const desktopDefault = keyCurrent === DEFAULT_KEY ? desktopDefaultModel(models.data) : undefined;
   const keyRow = (keyId: string | undefined, title: string, about: string | undefined, provider?: string): BrainRow => {
     const current = kind === "model" && (keyId === undefined || keyId === keyCurrent);
     return {
@@ -412,11 +423,11 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     i18n.language,
     modelChoices(all, credentials.data ?? [], platform.data ?? false),
   );
-  const modelNow = kind === "model" ? saved.model : view.effectiveModel;
+  const modelNow = kind === "model" ? apiModel : view.effectiveModel;
   const modelName = isAuto(modelNow)
-    ? t("brain.auto.label")
+    ? apiDefaultModelLabel(t, kind === "model" ? desktopDefault : undefined)
     : kind === "model"
-      ? (all.find((m) => m.id === saved.model)?.label ?? saved.model)
+      ? (all.find((m) => m.id === apiModel)?.label ?? apiModel)
       : (planModels.find((m) => m.value === shownModel)?.label ?? view.effectiveModel ?? "");
   const modelMaker =
     kind === "model"
@@ -430,9 +441,9 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   // The context limits worth offering with the model chosen: under its window ("Automático": any of its line).
   const contextOptions = contextChoices(
     kind === "model"
-      ? isAuto(saved.model)
+      ? isAuto(apiModel)
         ? undefined
-        : all.find((m) => m.id === saved.model)
+        : all.find((m) => m.id === apiModel)
       : isAuto(view.effectiveModel)
         ? undefined
         : plan
@@ -475,6 +486,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     planModels,
     shownModel,
     keyModels,
+    desktopDefault,
     modelNow,
     modelName,
     modelMaker,

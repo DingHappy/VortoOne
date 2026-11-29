@@ -19,6 +19,7 @@ pub const CONFIG_FILE: &str = "backend.json";
 pub const BUNDLED_RUNTIME: &str = if cfg!(windows) { "vortocode-runtime.exe" } else { "vortocode-runtime" };
 const START_WITHIN: Duration = Duration::from_secs(90);
 const IO_WAIT: Duration = Duration::from_secs(5);
+const DESKTOP_MODEL_SETTINGS_FILE: &str = "VORTOONE_DESKTOP_MODEL_SETTINGS_FILE";
 /// 模型凭据等只从这些前缀里取，免得把配置文件当成往后端塞任意环境变量的口子。
 const ENV_PREFIXES: [&str; 3] = ["OPENAI_", "VORTOONE_MODEL", "VORTOONE_LLM_"];
 const MODEL_NAMES: [&str; 4] = [
@@ -383,15 +384,14 @@ fn native_request(
 }
 
 pub fn runtime_command(program: &Path) -> Command {
-    let command = Command::new(program);
+    let mut command = Command::new(program);
+    command.env_remove(DESKTOP_MODEL_SETTINGS_FILE);
     #[cfg(windows)]
-    let command = {
+    {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let mut command = command;
         command.creation_flags(CREATE_NO_WINDOW);
-        command
-    };
+    }
     command
 }
 
@@ -427,6 +427,10 @@ pub fn bundled_command(
     command.env_remove("PYTHONPATH").env_remove("PYTHONHOME");
     let mut command = configure(command, env_file, home, ui, token);
     set_bundled_desktop(&mut command, version);
+    // The bundled sidecar reads the catalogue from the path selected by the launcher.
+    if let Some(path) = env_file.filter(|path| path.is_absolute()) {
+        command.env(DESKTOP_MODEL_SETTINGS_FILE, path);
+    }
     command
 }
 
@@ -459,6 +463,7 @@ fn configure(
     // 经 Tailscale 对外的地址（外壳打开「让别的设备连进来」时写下）：链接、二维码和 AI 应用报这个地址
     command.env_remove("VORTOONE_BUNDLED_DESKTOP");
     command.env_remove("VORTOONE_BUNDLED_DESKTOP_VERSION");
+    command.env_remove(DESKTOP_MODEL_SETTINGS_FILE);
     command.env_remove("VORTOONE_PUBLIC_URL");
     if let Some(url) = public_url(&home.with_file_name(crate::places::PUBLIC_URL_FILE)) {
         command.env("VORTOONE_PUBLIC_URL", url);
@@ -894,9 +899,13 @@ Authorization: Bearer hidden
 
     #[test]
     fn bundled_backend_uses_its_own_executable_without_a_python_or_source_path() {
+        let env_file = std::env::temp_dir().join(format!(
+            "vortoone-model-settings-command-test-{}.env",
+            new_token().unwrap(),
+        ));
         let command = bundled_command(
             Path::new("/App/runtime/vortocode-runtime"),
-            None,
+            Some(&env_file),
             Path::new("/profile"),
             Path::new("/App/web"),
             4321,
@@ -915,6 +924,10 @@ Authorization: Bearer hidden
         assert!(env[std::ffi::OsStr::new("PYTHONPATH")].is_none());
         assert!(env[std::ffi::OsStr::new("PYTHONHOME")].is_none());
         assert_eq!(
+            env[std::ffi::OsStr::new(DESKTOP_MODEL_SETTINGS_FILE)],
+            Some(env_file.as_os_str()),
+        );
+        assert_eq!(
             env[std::ffi::OsStr::new("VORTOONE_BUNDLED_DESKTOP_VERSION")],
             Some(std::ffi::OsStr::new("0.3.0-dev.24")),
         );
@@ -922,7 +935,7 @@ Authorization: Bearer hidden
 
     #[test]
     fn only_model_settings_pass_from_the_env_file() {
-        let text = "# c\nOPENAI_API_KEY=\"k1\"\nexport OPENAI_API_BASE='http://x/v1'\nPATH=/evil\nVORTOONE_API_TOKEN=mine\nVORTOONE_ENABLE_SHELL=1\nVORTOONE_MODEL=m\nDEFAULT_MODEL=chosen\nLLM_MODEL_CHEAP=small\nLLM_MODEL_BALANCED=medium\nLLM_MODEL_POWERFUL=large\nLLM_MODEL_OTHER=no\nnot a line\n";
+        let text = "# c\nOPENAI_API_KEY=\"k1\"\nexport OPENAI_API_BASE='http://x/v1'\nPATH=/evil\nVORTOONE_API_TOKEN=mine\nVORTOONE_ENABLE_SHELL=1\nVORTOONE_MODEL=m\nDEFAULT_MODEL=chosen\nLLM_MODEL_CHEAP=small\nLLM_MODEL_BALANCED=medium\nLLM_MODEL_POWERFUL=large\nLLM_MODEL_OTHER=no\nVORTOONE_DESKTOP_MODEL_SETTINGS_FILE=/wrong.env\nnot a line\n";
         assert_eq!(
             allowed_env(text),
             vec![
@@ -965,6 +978,7 @@ Authorization: Bearer hidden
             .collect();
         assert_eq!(env["VORTOONE_API_TOKEN"].as_deref(), Some("tok"));
         assert_eq!(env["VORTOONE_BUNDLED_DESKTOP_VERSION"], None);
+        assert_eq!(env[DESKTOP_MODEL_SETTINGS_FILE], None);
         assert_eq!(env["VORTOONE_WORKSPACE_SCOPE"].as_deref(), Some("general"));
         assert_eq!(env["VORTOONE_ENABLE_BROWSER_CONTROL"].as_deref(), Some("0"));
         assert_eq!(env["VORTOONE_APP_UI_DIR"].as_deref(), Some("/ui"));

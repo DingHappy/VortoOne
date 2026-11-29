@@ -12030,6 +12030,8 @@ export const en = {
     auto: {
       label: "Automatic",
       hint: "Picks the model and the effort for each task",
+      desktopDefault: "Follow default model ({{model}})",
+      desktopHint: "Uses the local default from Model Settings",
     },
     sub: "Who writes {{name}}'s answers. It applies to every conversation.",
     /** What thinks on a plan, everywhere (`thinksWith`): the model by the plan that pays; `plan` is a coding plan's name. */

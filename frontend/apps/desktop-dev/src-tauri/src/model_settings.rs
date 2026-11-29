@@ -80,7 +80,7 @@ struct ProfileInput {
     clear_key: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
 struct Profile {
     id: String,
     base_url: String,
@@ -648,13 +648,15 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
         .position(|profile| profile.id == input.default_id)
         .ok_or("请选择一个默认模型。")?;
     let primary = profiles.remove(index);
-    let active_changed = previous != Some(target)
-        || current.profiles.first().is_none_or(|old| {
-            old.base_url != primary.base_url
-                || old.model != primary.model
-                || old.api_key != primary.api_key
-                || old.custom_headers != primary.custom_headers
+    let profiles_unchanged = current
+        .profiles
+        .split_first()
+        .is_some_and(|(default, additional)| {
+            default == &primary
+                && additional.len() == profiles.len()
+                && profiles.iter().all(|profile| additional.contains(profile))
         });
+    let settings_changed = previous != Some(target) || !profiles_unchanged;
     let mut env: BTreeMap<_, _> = current.env.into_iter().collect();
     // These two legacy names are aliases for the default, not separate settings.
     env.remove("OPENAI_MODEL");
@@ -691,7 +693,7 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
         text.push_str(&format!("{key}={}\n", quote(&value)));
     }
     atomic_write(target, &text)?;
-    Ok(active_changed)
+    Ok(settings_changed)
 }
 
 fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
@@ -782,13 +784,13 @@ pub fn model_settings_save(
     let guard = MODEL_SETTINGS_WRITE
         .lock()
         .map_err(|_| "模型配置暂时不可用，请重试。")?;
-    let active_changed = save(
+    let settings_changed = save(
         &data.join("model.env"),
         env_file(&config, &data).as_deref(),
         input,
     )?;
     drop(guard);
-    if active_changed {
+    if settings_changed {
         crate::connect(app);
     }
     let _ = window.close();
@@ -1035,7 +1037,7 @@ mod tests {
         ));
         assert_eq!(env["OPENAI_API_KEY"], "key-one");
         assert_eq!(env["OPENAI_CUSTOM_HEADERS"], "x-gateway-token:legacy-token");
-        assert!(!save(
+        assert!(save(
             &target,
             Some(&target),
             settings(LEGACY_PROFILE_ID, inputs("key-two-replaced"))
@@ -1066,6 +1068,23 @@ mod tests {
             "x-gateway-token:legacy-token"
         );
         assert_eq!(values(&target)["OPENAI_API_KEY"], "key-one");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reconnects_for_profile_removal_and_default_id_but_not_a_noop() {
+        let root = test_root("profile-identity");
+        let target = root.join("model.env");
+        let address = "https://provider.example.test/v1";
+        let input = |default, ids: &[&str]| {
+            let profiles = ids.iter().map(|id| profile(id, address, "same-model", "same-key"));
+            settings(default, profiles.collect())
+        };
+        assert!(save(&target, None, input("a", &["a", "b", "c"])).unwrap());
+        assert!(!save(&target, Some(&target), input("a", &["a", "c", "b"])).unwrap());
+        assert!(save(&target, Some(&target), input("b", &["a", "b", "c"])).unwrap());
+        assert!(save(&target, Some(&target), input("b", &["a", "b"])).unwrap());
+        assert!(!save(&target, Some(&target), input("b", &["a", "b"])).unwrap());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1113,7 +1132,7 @@ mod tests {
                 ),
             ],
         );
-        assert!(!save(&target, Some(&target), with_extra).unwrap());
+        assert!(save(&target, Some(&target), with_extra).unwrap());
         let view =
             serde_json::to_value(ModelSettings::read(Some(&target)).unwrap().view()).unwrap();
         assert_eq!(view["defaultId"], LEGACY_PROFILE_ID);

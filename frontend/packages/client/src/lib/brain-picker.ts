@@ -34,7 +34,7 @@ import {
   planModelValue,
   planOf,
 } from "./plans";
-import { AUTO, apiProviderOf, isAuto, type ModelChoice, providerLabel } from "./providers";
+import { AUTO, apiDefaultModelLabel, apiProviderOf, isAuto, type ModelChoice, providerLabel } from "./providers";
 import { isRightHand } from "./right-hand";
 
 /*
@@ -84,9 +84,11 @@ export interface BrainPickOption {
 const CLAUDE_FAMILIES = ["sonnet", "opus", "haiku"] as const;
 const claudeFamily = (model: Model) =>
   model.provider === "anthropic" ? CLAUDE_FAMILIES.find((f) => model.id.toLowerCase().includes(f)) : undefined;
-const freeModel = (model: Model) => model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0;
+const freeModel = (model: Model) =>
+  model.source !== "desktop" && model.inputUsdPerMTok === 0 && model.outputUsdPerMTok === 0;
 
 export function modelDescription(t: TFunction, locale: string, model: Model) {
+  if (model.source === "desktop") return undefined;
   const family = claudeFamily(model);
   if (family) return t(`newAgent.modelDesc.${family}`);
   if (freeModel(model)) return t("newAgent.modelDesc.free");
@@ -538,6 +540,7 @@ export interface PickerTile {
   accounts: PickerAccount[];
   /** API tiles: the provider. */
   provider?: string;
+  desktopDefault?: Model;
   /** The agent thinks with it now. */
   current: boolean;
 }
@@ -573,6 +576,7 @@ export function modelPickerTiles(
   api: [string, ModelChoice[]][],
   apiModel: string | null,
   models: readonly Model[],
+  desktopDefault?: Model,
 ): PickerTile[] {
   const runs = (k: MachineAccountKind) => view.options.some((o) => o.kind === k && (o.available || view.brain === k));
   const byChoice = new Map<PlanChoice, PickerAccount[]>();
@@ -612,7 +616,11 @@ export function modelPickerTiles(
       },
     ];
   });
-  const currentProvider = view.brain === "model" ? apiProviderOf(apiModel, models) : undefined;
+  const desktopModel = isAuto(apiModel)
+    ? desktopDefault
+    : models.find((m) => m.source === "desktop" && m.id === apiModel);
+  const currentProvider =
+    view.brain === "model" ? (desktopModel?.endpoint?.name ?? apiProviderOf(apiModel, models)) : undefined;
   const keys = api.flatMap(([provider, list]): PickerTile[] =>
     list.some((c) => c.available) || provider === currentProvider
       ? [
@@ -623,6 +631,7 @@ export function modelPickerTiles(
             kind: "model",
             accounts: [],
             provider,
+            ...(desktopDefault && list.some(({ model }) => model.source === "desktop") ? { desktopDefault } : {}),
             current: provider === currentProvider,
           },
         ]
@@ -651,8 +660,8 @@ export function modelPickerModels(
     return [
       {
         value: AUTO,
-        label: t("brain.auto.label"),
-        sub: t("brain.auto.hint"),
+        label: apiDefaultModelLabel(t, tile.desktopDefault),
+        sub: t(tile.desktopDefault ? "brain.auto.desktopHint" : "brain.auto.hint"),
         auto: true,
         checked: tile.current && isAuto(apiModel),
         refused: false,

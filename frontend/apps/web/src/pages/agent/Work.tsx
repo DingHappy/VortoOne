@@ -35,7 +35,13 @@ import {
 } from "@vortoone/client/lib/no-ai";
 import { can as canDo } from "@vortoone/client/lib/permissions";
 import { brainModelChoice, brainModelChoices, isPlanId, planOf } from "@vortoone/client/lib/plans";
-import { apiProviderOf, isAuto } from "@vortoone/client/lib/providers";
+import {
+  apiDefaultModelLabel,
+  apiModelOrDefault,
+  apiProviderOf,
+  desktopDefaultModel,
+  isAuto,
+} from "@vortoone/client/lib/providers";
 import { cleanSite, SITE } from "@vortoone/client/lib/sites";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -181,10 +187,11 @@ export function WorkCard({
       ? "key"
       : planOfAccount({ kind, provider: agent.brain?.provider ?? null });
   // The model's maker; on Automático, the maker the server says its models come from.
-  const keyProvider = apiProviderOf(saved.model, models.data?.models ?? []) ?? agent.brain?.maker;
-  const orgModel = isAuto(saved.model)
-    ? t("brain.auto.label")
-    : (models.data?.models.find((m) => m.id === saved.model)?.label ?? saved.model);
+  const apiModel = apiModelOrDefault(saved.model);
+  const keyProvider = apiProviderOf(apiModel, models.data?.models ?? []) ?? agent.brain?.maker;
+  const orgModel = isAuto(apiModel)
+    ? apiDefaultModelLabel(t, desktopDefaultModel(models.data))
+    : (models.data?.models.find((m) => m.id === apiModel)?.label ?? apiModel);
   const shownPlanModel = view ? view.effectiveModel : (agent.brain?.model ?? null);
   const plan = isPlanId(ai) ? planOf(ai) : undefined;
   const effectiveChoice = view?.effectiveModel ? brainModelChoice(kind, plan, view.effectiveModel) : null;

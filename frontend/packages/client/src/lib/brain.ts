@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { Agent, AgentBrainLine, AiStatus, BrainKind, BrainOption, Model } from "../api/types";
 import { type PlanChoice, planLabel, planOfAccount } from "./no-ai";
-import { apiModelName, apiProviderOf, autoMakerOf, isAuto } from "./providers";
+import { apiDefaultModelLabel, apiModelName, apiModelOrDefault, apiProviderOf, autoMakerOf, isAuto } from "./providers";
 
 /*
  * The engine an agent thinks and works with, as its icon draws it
@@ -82,18 +82,24 @@ export function agentThinks(
     owner,
     agents,
     models = [],
+    desktopDefault,
     status,
   }: {
     owner?: string | null;
     agents?: readonly { brain?: Pick<AgentBrainLine, "computer"> | null }[];
     models?: readonly Model[];
+    desktopDefault?: Model;
     status?: Pick<AiStatus, "agents">;
   },
 ) {
   const maker = autoMakerOf(status, agent.id);
-  const model = apiModelName(t, agent.model, models.find((m) => m.id === agent.model)?.label, maker);
+  const apiModel = apiModelOrDefault(agent.model);
+  const model =
+    isAuto(apiModel) && desktopDefault
+      ? apiDefaultModelLabel(t, desktopDefault)
+      : apiModelName(t, apiModel, models.find((m) => m.id === apiModel)?.label, maker);
   const thinks = brainLine(t, agent.brain, model, { owner, ...(agents ? { agents } : {}) });
-  return { ...thinks, mark: thinks.mark ?? maker ?? apiProviderOf(agent.model, models) ?? null };
+  return { ...thinks, mark: thinks.mark ?? maker ?? apiProviderOf(apiModel, models) ?? null };
 }
 
 export function brainLine(
