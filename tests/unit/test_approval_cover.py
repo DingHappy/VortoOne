@@ -43,6 +43,7 @@ ROWS = [
 def covered(home, monkeypatch):
     bridge = FakeBridge(home["root"], [dict(row) for row in ROWS])
     monkeypatch.setattr("src.web.routers.app_api.existing_bridge", lambda root: bridge)
+    monkeypatch.setattr("src.web.app_waiting.existing_bridge", lambda root: bridge)   # 待批清单在这里组装
     home["bridge"] = bridge
     home["member"] = _join(home)
     return home

@@ -34,6 +34,7 @@ from src.web import app_artifacts
 from src.web import app_channel_agents
 from src.web import app_issue_chat
 from src.web import app_views as views
+from src.web import app_waiting
 from src.web import (
     app_board, app_calendar, app_channels, app_covers, app_feedback, app_gifs, app_members, app_notice_inbox,
     app_org_logo,
@@ -663,14 +664,14 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
     return JSONResponse(view, headers={"Cache-Control": "no-store"})
 
 
-def _workspace_unread_counts(root: str, actor) -> list[dict[str, Any]]:
+def _workspace_unread_counts(root: str, actor, waiting=()) -> list[dict[str, Any]]:
     service = app_channels.channels(root)
     unread = sum(row.get("unreadCount", 0) for row in service.list(actor) if not row.get("muted"))
     unread += service.unread_thread_count(actor)
     if actor.is_owner:
-        notices = app_notice_inbox.count(root)
+        notices = app_notice_inbox.count(root, waiting=waiting)
     elif actor.is_member and is_member_id(actor.id):
-        notices = app_notice_inbox.count(root, member_id=actor.id)      # 他自己的收件箱（ADR-032）
+        notices = app_notice_inbox.count(root, member_id=actor.id, waiting=waiting)   # 他自己的收件箱（ADR-032）
     else:
         notices = {"unread": 0, "waiting": 0}
     return [{"orgId": views.home_id(root), "unread": unread + notices["unread"], "waiting": notices["waiting"]}]
@@ -694,7 +695,7 @@ async def device_accounts(request: Request, response: Response):
     unread = []
     if profile["organizations"]:
         try:
-            unread = await asyncio.to_thread(_workspace_unread_counts, root, actor)
+            unread = await asyncio.to_thread(_workspace_unread_counts, root, actor, await _waiting_for(root, actor))
         except (Refused, Damaged, app_notice_inbox.InboxUnavailable, HomeMaintenanceError, OSError):
             # An unavailable badge should not prevent the client from reading the active account.
             pass
@@ -714,7 +715,8 @@ async def workspace_unread(request: Request, response: Response):
         return _error(403, "owner_proof_required", "读取工作区未读数需要已认证的同源会话")
 
     try:
-        return {"organizations": await asyncio.to_thread(_workspace_unread_counts, root, who)}
+        waiting = await _waiting_for(root, who)
+        return {"organizations": await asyncio.to_thread(_workspace_unread_counts, root, who, waiting)}
     except Refused:
         return {"organizations": []}
     except (Damaged, app_notice_inbox.InboxUnavailable, HomeMaintenanceError, OSError):
@@ -3128,38 +3130,10 @@ async def approvals(org_id: str, request: Request, response: Response, status: s
     who = _who(request, root)
     if who is None:
         return _error(403, "forbidden", _NOT_MEMBER)
-    bridge = existing_bridge(root)
+    live = app_waiting.live_approvals(root, who)
     if not who.is_owner:
-        # 成员只在替所有者代批时看得到，而且只看能代批的那些
-        value = app_covers.covering(root, who)
-        if value is None or bridge is None:
-            return {"approvals": []}
-        return {"approvals": [app_covers.mark(views.approval(root, item), root, who.id)
-                              for item in app_covers.visible(root, bridge.pending_confirmations(), value,
-                                                             _needs_owner_file_proof)]}
-    live = [views.approval(root, item) for item in bridge.pending_confirmations()] if bridge else []
-    return {"approvals": live + [views.staff_action_approval(root, task, card) for task, card in _staff_actions(root)]
-            + await asyncio.to_thread(_staff_proposal_approvals, root)}
-
-
-def _staff_actions(root: str) -> List[Any]:
-    """agent 在后台等批准的那一步：（任务, 审批卡）。执行池没连上或台账读不出来时不列。
-    只列这个进程里真的还有人在等的卡（重启前的卡显示为中断，批了也没人接着做）。"""
-    from src.scheduling.staff_runner import get_staff_service
-    from src.workflow.tasks.tasks import TaskLedger
-    try:
-        actions = get_staff_service(root).actions
-        rows = []
-        for task in TaskLedger(root).list(limit=500):
-            card = (task.collaboration or {}).get("approval") or {}
-            if task.status != "blocked" or card.get("status") != "pending":
-                continue
-            card = actions.view(task.id)
-            if card["status"] == "pending":
-                rows.append((task, card))
-        return rows
-    except (ValueError, OSError):
-        return []
+        return {"approvals": live}
+    return {"approvals": live + await asyncio.to_thread(_staff_proposal_approvals, root)}
 
 
 def _staff_action(root: str, approval_id: str):
@@ -3197,17 +3171,10 @@ async def _decide_staff_action(root: str, approval_id: str, approve: bool, reque
     return views.staff_action_approval(root, task, card, status="approved" if approve else "denied")
 
 
-def _needs_owner_file_proof(confirmation_id: str) -> bool:
-    from src.web.routers import realtime
-    return realtime.requires_owner_confirmation(confirmation_id)
-
-
-def _staff_proposal_approvals(root: str) -> List[Dict[str, Any]]:
-    """待批的专员提议（助理提的、旧版 Desktop 里提的）。登记处读不出来时不列，审批页照常显示实时确认。"""
-    try:
-        return [views.staff_proposal_approval(root, item) for item in views.pending_staff_proposals(root)]
-    except (ValueError, OSError):
-        return []
+# 待批清单的组装移到了 web/app_waiting.py（收件箱的「等你处理」读同一份），这里沿用原名字
+_staff_actions = app_waiting.staff_actions
+_needs_owner_file_proof = app_waiting.needs_owner_file_proof
+_staff_proposal_approvals = app_waiting.staff_proposal_approvals
 
 
 def _staff_proposal(root: str, approval_id: str):
@@ -4103,8 +4070,10 @@ async def stale_notices(body: _PushStale, request: Request):
     root = os.getcwd()
     who = member_auth.principal(request, root)
     try:
+        waiting = await _waiting_for(root, who)
         stale = await asyncio.to_thread(app_notice_inbox.stale, root, body.ids, owner=who.is_owner,
-                                        member_id=who.id if who.is_member and is_member_id(who.id) else None)
+                                        member_id=who.id if who.is_member and is_member_id(who.id) else None,
+                                        waiting=waiting)
     except (OSError, ValueError):
         return _error(503, "unavailable", "通知记录暂时读不出来")
     return _no_store({"stale": stale})
@@ -7010,10 +6979,17 @@ class _InboxFilter(BaseModel):
     filter: app_notice_inbox.NoticeFilter = "all"
 
 
+async def _waiting_for(root: str, who) -> List[Dict[str, Any]]:
+    """此刻等这个人决定的审批：所有者是全部待批（含专员提议），成员只有替所有者代批的那些。"""
+    live = app_waiting.live_approvals(root, who)
+    return live + await asyncio.to_thread(_staff_proposal_approvals, root) if who.is_owner else live
+
+
 async def _notifications_call(request: Request, org_id: str, action, *, write=False):
     """收件箱按调用人分流（ADR-032）：所有者读原台账，成员只读写他自己的那一份。
 
-    ``action(root, member_id)``：所有者时 member_id 是 None。成员在登记处被移出后立即读不到。"""
+    ``action(root, member_id, waiting)``：所有者时 member_id 是 None。成员在登记处被移出后立即读不到。
+    ``waiting`` 是此刻等这个人决定的审批（与审批页同一份，``app_waiting``），在事件循环里现算。"""
     from src.utils.home_maintenance import HomeMaintenanceError
 
     root = _root(org_id)
@@ -7022,12 +6998,13 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
         return _error(403, "owner_proof_required", "更新通知需要已认证的同源会话")
     if not who.is_owner and not who.is_member:
         return _error(403, "forbidden", "收件箱需要已认证的空间成员")
+    waiting = await _waiting_for(root, who)
 
     def run():
         if who.is_owner:
-            return action(root, None)
+            return action(root, None, waiting)
         with MemberRegistry(root).while_member_active(who):
-            return action(root, who.id)
+            return action(root, who.id, waiting)
 
     try:
         return await asyncio.to_thread(run)
@@ -7109,43 +7086,44 @@ async def notifications(
     cursor: int = Query(0, ge=0),
     limit: int = 50,
 ):
-    return await _notifications_call(request, org_id, lambda root, member: app_notice_inbox.page(
-        root, filter_name or "all", cursor, max(1, min(limit, 100)), member_id=member))
+    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.page(
+        root, filter_name or "all", cursor, max(1, min(limit, 100)), member_id=member, waiting=waiting))
 
 
 @router.get(_INBOX + "/count")
 async def notifications_count(org_id: str, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member:
-        app_notice_inbox.count(root, member_id=member))
+    return await _notifications_call(request, org_id, lambda root, member, waiting:
+        app_notice_inbox.count(root, member_id=member, waiting=waiting))
 
 
 @router.post(_INBOX + "/{notice_id}/read")
 async def read_notice(org_id: str, notice_id: str, body: _ReadNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member:
-        app_notice_inbox.set_status(root, notice_id, "read", body.read, member_id=member), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.set_status(
+        root, notice_id, "read", body.read, member_id=member, waiting=waiting), write=True)
 
 
 @router.post(_INBOX + "/{notice_id}/done")
 async def done_notice(org_id: str, notice_id: str, body: _DoneNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member:
-        app_notice_inbox.set_status(root, notice_id, "done", body.done, member_id=member), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.set_status(
+        root, notice_id, "done", body.done, member_id=member, waiting=waiting), write=True)
 
 
 @router.post(_INBOX + "/{notice_id}/snooze")
 async def snooze_notice(org_id: str, notice_id: str, body: _SnoozeNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member: app_notice_inbox.set_status(
-        root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.set_status(
+        root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member, waiting=waiting),
+        write=True)
 
 
 @router.post(_INBOX + "/read-all")
 async def read_all_notices(org_id: str, body: _InboxFilter, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member:
+    return await _notifications_call(request, org_id, lambda root, member, _waiting:
         app_notice_inbox.clear(root, body.filter, done=False, member_id=member), write=True)
 
 
 @router.post(_INBOX + "/done-all")
 async def done_all_notices(org_id: str, body: _InboxFilter, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member:
+    return await _notifications_call(request, org_id, lambda root, member, _waiting:
         app_notice_inbox.clear(root, body.filter, done=True, member_id=member), write=True)
 
 
