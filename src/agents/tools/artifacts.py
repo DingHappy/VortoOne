@@ -198,7 +198,8 @@ class ArtifactStore:
         with self._stage_upload() as (destination, aid):
             return self._publish_at(destination, aid, title, html, "html")
 
-    def publish_file(self, title: str, name: str, content_type: str, data: bytes) -> dict:
+    def publish_file(self, title: str, name: str, content_type: str, data: bytes, *,
+                     codex_dm_scope: str = "") -> dict:
         """Keep the owner's original file bytes separate from renderable HTML."""
         size = len(data)
         if size > max_bytes():
@@ -211,6 +212,8 @@ class ArtifactStore:
                 "name": name, "content_type": content_type, "sha256": sha256(data).hexdigest(),
                 "versions": [{"v": 1, "ts": now, "bytes": size}],
             }
+            if codex_dm_scope:
+                meta["codex_dm_scope"] = codex_dm_scope
             destination.mkdir(mode=0o700)
             (destination / "upload.bin").write_bytes(data)
             (destination / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

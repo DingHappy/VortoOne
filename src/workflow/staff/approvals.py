@@ -66,7 +66,8 @@ class StaffApprovals:
             normalized = self.registry.validate_role(bind(data))
             return {'kind': kind, 'data': normalized, 'previous': previous}
         if kind == 'member':
-            if set(data) - {'id', 'name', 'role', 'engine', 'model', 'department', 'limits', 'revision'}:
+            if set(data) - {'id', 'name', 'role', 'engine', 'model', 'reasoning_effort',
+                            'department', 'limits', 'revision'}:
                 raise ValueError('专员提议不能附带权限、状态或批准记录')
             previous = next((x for x in self.registry.members() if x['id'] == data.get('id')), None)
             if previous and (previous['status'] == 'retired' or data.get('revision') != previous['revision']):
@@ -312,7 +313,8 @@ class StaffApprovals:
                 snapshot = item['snapshot']
                 kind, data = snapshot['kind'], snapshot['data']
                 if kind == 'member':
-                    allowed = {'id', 'name', 'role', 'engine', 'model', 'department', 'limits', 'revision'}
+                    allowed = {'id', 'name', 'role', 'engine', 'model', 'reasoning_effort',
+                               'department', 'limits', 'revision'}
                     data = {key: value for key, value in data.items() if key in allowed}
                 elif kind == 'role' and data.get('builtin'):
                     data = ({'id': data['id'], 'install': True} if snapshot['previous'] is None else

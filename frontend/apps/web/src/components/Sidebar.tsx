@@ -160,6 +160,7 @@ import { ChangeAvatarDialog } from "./AvatarBuilder";
 import { FeedbackMark } from "./arrival/FeedbackDialog";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
+import { isLocalCodexOwner } from "./new-agent/PersonalCodexSessions";
 import { DeleteAccountDialog } from "./DeleteAccount";
 import { MenuEntries } from "./DesktopMenus";
 import { useAgentMenu, useChannelMenu, usePersonMenu } from "./entity-menus";
@@ -276,6 +277,7 @@ export function Sidebar() {
   const orgId = org.id;
   const personal = isPersonal(org);
   const dir = useDirectory(orgId);
+  const codexSessions = isLocalCodexOwner(org.role) && dir.agents.some((agent) => agent.personalCodex);
   // No one else is a member (yet, or while the list loads): a personal workspace then lists no people and no #general.
   const alone = !dir.members.some((m) => m.userId !== me.user.id);
   const channels = useChannels(orgId);
@@ -666,7 +668,8 @@ export function Sidebar() {
           <span className="sidebar__item-label">{t("shell.home")}</span>
         </Link>
         <ToolList items={listed} row={toolRow} />
-        <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)} />
+        <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)}
+          codexSessions={codexSessions} />
       </div>
     ),
     channels: channelsShown && (
@@ -995,7 +998,8 @@ export function Sidebar() {
       {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to… and every tool not in sight. */}
       {personal && (
         <div className="sidebar__end">
-          <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)} home />
+          <MoreTools items={inMore} row={toolRow} countOf={countOf} onCustomize={() => setCustomizing(true)}
+            codexSessions={codexSessions} home />
         </div>
       )}
 
@@ -1689,6 +1693,7 @@ function MoreTools({
   countOf,
   onCustomize,
   home = false,
+  codexSessions,
 }: {
   items: SidebarItem[];
   row: (id: SidebarItem) => ReactNode;
@@ -1696,6 +1701,7 @@ function MoreTools({
   onCustomize: () => void;
   /** At a personal workspace's end (ADR 0159): Início and Go to… open its list, and it opens upward. */
   home?: boolean;
+  codexSessions: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -1769,6 +1775,13 @@ function MoreTools({
             {countOf(id)}
           </Link>
         ))}
+        {codexSessions && (
+          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }}
+            className="ac-menu__item sidebar__more-item" onClick={() => setOpen(false)}>
+            <Icon name="message" />
+            <span className="ac-menu__label">{t("personalCodex.sessions.title")}</span>
+          </Link>
+        )}
         <div className="ac-menu__separator" aria-hidden="true" />
         <button
           type="button"
@@ -1785,7 +1798,15 @@ function MoreTools({
         </button>
       </Popover>
       {/* Proposals in More are a tab of Aprovações: its row lights up for them. */}
-      <div className="sidebar__more-active">{items.filter((id) => id !== "proposals").map(row)}</div>
+      <div className="sidebar__more-active">
+        {items.filter((id) => id !== "proposals").map(row)}
+        {codexSessions && (
+          <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} className="sidebar__item">
+            <Icon name="message" />
+            <span className="sidebar__item-label">{t("personalCodex.sessions.title")}</span>
+          </Link>
+        )}
+      </div>
     </>
   );
 }

@@ -30,7 +30,8 @@ VortoOne 仍是中介：拆解、worktree 隔离、自测重试、逐件与集�
 - 不继承个人配置里的 hooks / 插件 / 记忆 / 通知 / MCP / 权限放宽，只透传「用哪个模型、哪家服务」：
   Codex 用 `--ignore-user-config` 再按白名单回填 model / model_provider；Claude 只加载 local 级
   settings，再从用户 settings.json 回填 `model` 与 `env`（第三方模型通常配在这里）。
-- 不存会话：Codex `--ephemeral`、Claude `--no-session-persistence`（每次都是新会话，不续用）。
+- 流水线不存会话：Codex `--ephemeral`、Claude `--no-session-persistence`。本机个人 Codex 的
+  私聊可由可信调用方明确请求保存和续接。
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TypedDict
 
 from src.agents.backends.entry import ExecutionBinding, OneShotRequest, execute_once
 from src.agents.backends.execution import (
@@ -89,6 +90,9 @@ def model_args(worker: str, model: str) -> list[str]:
         raise ValueError(f"模型名称无效：{model!r}")
     return ["-m", model] if worker == "codex" else ["--model", model]
 _TAIL = 2000
+PERSONAL_CODEX_SESSION_BUSY_MESSAGE = (
+    "另一个 Codex 进程仍在使用这条会话。若已关窗口，请完全退出 ChatGPT 桌面应用，再回 VortoOne 重试"
+)
 
 
 class ExternalWorkerError(RuntimeError):
@@ -132,7 +136,7 @@ class WorkerRun:
         state = ((ExecutionState.CANCELLED if self.exit_code is not None else ExecutionState.UNKNOWN) if self.cancel_requested
                  else ExecutionState.FINISHED if not self.error and self.exit_code == 0
                  else ExecutionState.FAILED if self.exit_code is not None or (self.error and not self.started)
-                 else ExecutionState.RUNNING if self.started else ExecutionState.UNKNOWN)
+                 else ExecutionState.RUNNING if self.started else ExecutionState.QUEUED)
         ref = ExecutionRef(self.worker, self.instance_id, self.run_id, session_id=self.session_id,
                            task_id=self.task_id, scope=self.identity_scope)
         error = (ExecutionFailure("rate_limited" if self.rate_limited else self.failure_code or "backend_error",
@@ -614,7 +618,8 @@ async def run_worker(worker: str, prompt: str, cwd: str, *, write: bool, system:
 async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, str], prompt: str,
                               cwd: str, *, system: str, publish: Callable[[], None], timeout: Optional[int],
                               on_event: Optional[Callable[[WorkerEvent], Any]],
-                              private_diagnostics: bool = False) -> WorkerRun:
+                              private_diagnostics: bool = False,
+                              durable_codex_session: str | None = None) -> WorkerRun:
     worker = run.worker
     parse = _PARSERS[worker]
     proc = await asyncio.create_subprocess_exec(
@@ -646,6 +651,21 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
             if not isinstance(obj, dict):
                 continue
             kind = obj.get("type")
+            if durable_codex_session is not None:
+                if kind == "thread.started":
+                    observed = obj.get("thread_id")
+                    expected = durable_codex_session or run.session_id
+                    if (not isinstance(observed, str) or not _SESSION_ID.fullmatch(observed)
+                            or (expected and observed != expected)):
+                        run.session_id = run.final_text = ""
+                        run.events.clear()
+                        run.error = "本机 Codex 返回的会话身份无法确认"
+                        run.failure_code = "session_identity"
+                        _kill_group(proc)
+                        return
+                elif not run.session_id and kind not in ("error", "turn.failed"):
+                    # Do not publish task output before the official CLI identifies its session.
+                    continue
             if private_diagnostics and kind == "turn.completed":
                 codex_turn_completed = True
             for event in parse(obj):
@@ -695,6 +715,8 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
         run.cancel_requested = True
         run.error, run.failure_code = "已请求取消本机 CLI", "cancel_requested"
         _kill_group(proc)
+        if durable_codex_session is not None:
+            await proc.wait()
         raise
     except OSError:
         if not private_diagnostics:
@@ -714,6 +736,14 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
             run.exit_code = proc.returncode
             run.observed_at = time.time()
             publish()
+    stderr_tail = b"".join(stderr_chunks).decode("utf-8", "replace").strip()[-_TAIL:] if run.exit_code else ""
+    if durable_codex_session is not None and not run.session_id and not run.error:
+        if durable_codex_session and f"no rollout found for thread id {durable_codex_session}" in stderr_tail:
+            run.error, run.failure_code = "本机 Codex 已找不到这段会话", "session_lost"
+        elif durable_codex_session and f"thread {durable_codex_session} already has an active writer" in stderr_tail:
+            run.error, run.failure_code = PERSONAL_CODEX_SESSION_BUSY_MESSAGE, "session_busy"
+        elif run.exit_code == 0:
+            run.error, run.failure_code = "本机 Codex 没有返回可确认的会话身份", "session_identity"
     if private_diagnostics and not run.error and (run.exit_code != 0 or not codex_turn_completed):
         if pending_codex_error is not None:
             fold_event(run, pending_codex_error)
@@ -721,11 +751,10 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
             run.error = "本机 Codex 没有完成这一轮"
         run.failure_code = "process_exit" if run.exit_code != 0 else "incomplete_turn"
     if not run.error and run.exit_code != 0:
-        tail = b"".join(stderr_chunks).decode("utf-8", "replace").strip()[-_TAIL:]
         if private_diagnostics:
-            fold_event(run, _personal_codex_error(tail))
+            fold_event(run, _personal_codex_error(stderr_tail))
         else:
-            run.error = f"{worker} 退出码 {run.exit_code}" + (f"：{tail}" if tail else "")
+            run.error = f"{worker} 退出码 {run.exit_code}" + (f"：{stderr_tail}" if stderr_tail else "")
         run.failure_code = "process_exit"
     run.observed_at = time.time()
     publish()
@@ -738,12 +767,24 @@ _PERSONAL_CODEX_VERSION = re.compile(r"codex-cli 0\.(\d+)\.\d+")
 _PERSONAL_CODEX_PROFILE = "vortoone_personal_project"
 _PERSONAL_CODEX_PROBE_TIMEOUT = 8
 _PERSONAL_CODEX_STATUS_LOCK = threading.Lock()
+_PERSONAL_CODEX_MODELS_LOCK = threading.Lock()
+_PERSONAL_CODEX_SESSIONS_LOCK = threading.Lock()
+_personal_codex_resuming: set[str] = set()
 _personal_codex_cached_status: tuple[tuple[str, str], float, str] | None = None
+_PERSONAL_CODEX_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"})
+_personal_codex_cached_models: tuple[str, float, dict[str, tuple[str, tuple[str, ...], str]]] | None = None
 _PERSONAL_CODEX_ERRORS = {
     "missing": "这台 Mac 上还没有安装官方 Codex CLI",
     "signed_out": "请在这台 Mac 的官方 Codex 中用 ChatGPT 账号登录",
     "unsupported": "这台电脑无法验证 Codex 的本机项目隔离，请更新官方 Codex CLI",
 }
+
+
+class PersonalCodexModel(TypedDict):
+    id: str
+    label: str
+    efforts: list[str]
+    defaultEffort: str
 
 
 def _personal_codex_env(home: Path) -> dict[str, str]:
@@ -813,6 +854,53 @@ def personal_codex_status() -> str:
         return status
 
 
+def personal_codex_models() -> list[PersonalCodexModel]:
+    """List the official CLI's bundled model choices without using personal config or auth."""
+    if sys.platform != "darwin" or worker_home() is not None:
+        return []
+    binary = _personal_codex_binary()
+    if binary is None:
+        return []
+    global _personal_codex_cached_models
+    with _PERSONAL_CODEX_MODELS_LOCK:
+        cached = _personal_codex_cached_models
+        if cached and cached[0] == binary and time.monotonic() < cached[1]:
+            choices = cached[2]
+        else:
+            try:
+                with tempfile.TemporaryDirectory(prefix="vortoone-codex-models-") as folder:
+                    scratch = Path(folder).resolve()
+                    result = _personal_codex_check(
+                        [binary, "debug", "models", "--bundled"], scratch, _personal_codex_env(scratch)
+                    )
+                if result.returncode != 0:
+                    return []
+                catalog = json.loads(result.stdout)
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                return []
+            if not isinstance(catalog, dict) or not isinstance(catalog.get("models"), list):
+                return []
+            choices = {}
+            for entry in catalog["models"]:
+                if not isinstance(entry, dict) or entry.get("visibility") != "list":
+                    continue
+                slug, label = entry.get("slug"), entry.get("display_name")
+                if not isinstance(slug, str) or not _MODEL.fullmatch(slug):
+                    continue
+                valid_label = isinstance(label, str) and 0 < len(label) <= 120 and label.isprintable()
+                levels = entry.get("supported_reasoning_levels")
+                efforts = tuple(dict.fromkeys(
+                    level["effort"] for level in levels
+                    if isinstance(level, dict) and isinstance(level.get("effort"), str)
+                    and level["effort"] in _PERSONAL_CODEX_EFFORTS
+                )) if isinstance(levels, list) else ()
+                default = entry.get("default_reasoning_level")
+                choices.setdefault(slug, (label if valid_label else slug, efforts, default if default in efforts else ""))
+            _personal_codex_cached_models = (binary, time.monotonic() + 60, choices)
+    return [{"id": slug, "label": label, "efforts": list(efforts), "defaultEffort": default}
+            for slug, (label, efforts, default) in choices.items()]
+
+
 def _personal_codex_permissions(cwd: Path, home: Path, write: bool) -> list[str]:
     scope = json.dumps(str(cwd), ensure_ascii=False)
     private = json.dumps(str(home), ensure_ascii=False)
@@ -820,7 +908,8 @@ def _personal_codex_permissions(cwd: Path, home: Path, write: bool) -> list[str]
     access = "write" if write else "read"
     filesystem = f'{{":minimal"="read",{scope}="{access}",{git_metadata}="read",{private}="deny"}}'
     return ["-c", f'permissions.{_PERSONAL_CODEX_PROFILE}={{filesystem={filesystem},network={{enabled=false}}}}',
-            "-c", f'projects.{scope}.trust_level="untrusted"',
+            # Codex splits override keys on dots even inside a quoted path.
+            "-c", f'projects={{{scope}={{trust_level="untrusted"}}}}',
             "-c", f'default_permissions="{_PERSONAL_CODEX_PROFILE}"']
 
 
@@ -861,16 +950,30 @@ def _personal_codex_error(text: str) -> WorkerEvent:
 
 
 async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str = "", model: str = "",
+                             reasoning_effort: str = "",
                              timeout: Optional[int] = None, execution_ref: ExecutionRef | None = None,
                              on_snapshot: Optional[Callable[[ExecutionSnapshot], Any]] = None,
-                             on_event: Optional[Callable[[WorkerEvent], Any]] = None) -> WorkerRun:
-    """Run official Codex once in a caller-authorized fresh checkout or empty chat directory."""
+                             on_event: Optional[Callable[[WorkerEvent], Any]] = None,
+                             persist_session: bool = False,
+                             resume_session_id: str | None = None) -> WorkerRun:
+    """Run official Codex in a caller-authorized checkout or empty chat directory.
+
+    Persistent sessions are opt-in. The caller must authorize the previous
+    CLI-generated UUID and provide the original chat directory. Resume never starts a fresh chat.
+    """
     run, publish = _worker_run("codex", execution_ref, on_snapshot)
 
-    def refused(status: str, code: str = "unavailable") -> WorkerRun:
-        run.error, run.failure_code = _PERSONAL_CODEX_ERRORS[status], code
+    def refused(message: str, code: str = "unavailable") -> WorkerRun:
+        run.error, run.failure_code = _PERSONAL_CODEX_ERRORS.get(message, message), code
         publish()
         return run
+
+    if resume_session_id is not None and (
+        not persist_session or not isinstance(resume_session_id, str) or not _SESSION_ID.fullmatch(resume_session_id)
+    ):
+        return refused("本机 Codex 会话请求无效", "invalid_request")
+    if not isinstance(reasoning_effort, str) or (reasoning_effort and reasoning_effort not in _PERSONAL_CODEX_EFFORTS):
+        return refused("本机 Codex 的推理强度无效", "invalid_request")
 
     if sys.platform != "darwin" or worker_home() is not None:
         return refused("unsupported")
@@ -887,6 +990,11 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         run.error, run.failure_code = "本机 Codex 的工作目录或模型无效", "invalid_request"
         publish()
         return run
+    if reasoning_effort and model:
+        catalog = await asyncio.to_thread(personal_codex_models)
+        selected = next((entry for entry in catalog if entry["id"] == model), None)
+        if selected is not None and reasoning_effort not in selected["efforts"]:
+            return refused("本机 Codex 的所选模型不支持该推理强度", "invalid_request")
     config = _personal_codex_permissions(workdir, home, write)
     if not await asyncio.to_thread(_personal_codex_isolated, binary, workdir, config, write):
         return refused("unsupported")
@@ -902,17 +1010,34 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         'check_for_update_on_startup=false', 'analytics.enabled=false', 'features.system_proxy_fallback=false',
     )
     # Ignore personal model/auth overrides; the official client alone handles its existing ChatGPT credentials.
-    argv = [binary, "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--json",
+    argv = [binary, "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--json",
             "--skip-git-repo-check", "-C", str(workdir), *config, *model_flags]
     for setting in settings:
         argv.extend(("-c", setting))
+    if reasoning_effort:
+        argv.extend(("-c", f'model_reasoning_effort="{reasoning_effort}"'))
+    if not persist_session:
+        argv.append("--ephemeral")
+    if resume_session_id is not None:
+        with _PERSONAL_CODEX_SESSIONS_LOCK:
+            busy = resume_session_id in _personal_codex_resuming
+            if not busy:
+                _personal_codex_resuming.add(resume_session_id)
+        if busy:
+            return refused("本机 Codex 的这段会话已有一轮在运行", "session_busy")
+        argv.extend(("resume", resume_session_id))
     argv.append("-")
     try:
         return await _run_worker_process(run, argv, _personal_codex_env(home), prompt, str(workdir),
                                          system=system, publish=publish, timeout=timeout, on_event=on_event,
-                                         private_diagnostics=True)
+                                         private_diagnostics=True,
+                                         durable_codex_session=(resume_session_id or "") if persist_session else None)
     except OSError:
         return refused("unsupported")
+    finally:
+        if resume_session_id is not None:
+            with _PERSONAL_CODEX_SESSIONS_LOCK:
+                _personal_codex_resuming.remove(resume_session_id)
 
 
 def describe_event(worker: str, event: WorkerEvent) -> str:

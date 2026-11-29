@@ -50,12 +50,13 @@ def _eligible(task: Dict[str, Any], current: str, now: float) -> bool:
 
 
 def earlier_conversation(root: str, member_id: str, viewer: Optional[str], current_task: str, *,
-                         now: Optional[float] = None) -> str:
+                         now: Optional[float] = None, codex_session: str | None = None) -> str:
     """这个人和这个 agent 最近几件事（一天以内，最多 6 件、8000 字）；没有就返回空串。"""
     from src.workflow.staff.conversations import StaffConversations
     moment = time.time() if now is None else now
     try:
-        tasks = StaffConversations(root).read(member_id, limit=EARLIER_TASKS * 2 + 1, initiator=viewer)["tasks"]
+        scope = {"codex_session": codex_session} if codex_session is not None else {}
+        tasks = StaffConversations(root).read(member_id, limit=EARLIER_TASKS * 2 + 1, initiator=viewer, **scope)["tasks"]
     except (ValueError, OSError):
         return ""
     picked = [t for t in tasks if _eligible(t, current_task, moment)][:EARLIER_TASKS]

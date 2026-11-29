@@ -256,10 +256,10 @@ def collect_diff(worktree, *, personal: bool = False) -> str:
         if personal:
             require_personal_git(worktree)
             personal_git(worktree, "-c", f"core.excludesFile={excludes}", "add", "-A")
-            return personal_git(worktree, "diff", "--cached", "--no-ext-diff", "--no-textconv").stdout
+            return personal_git(worktree, "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv").stdout
         # `git add` 默认跳过被忽略的未跟踪文件；用 -c 注入 excludesFile 即兜底忽略上面这些。
         _git(worktree, "-c", f"core.excludesFile={excludes}", "add", "-A")
-        return _git(worktree, "diff", "--cached").stdout
+        return _git(worktree, "diff", "--cached", "--binary").stdout
     finally:
         Path(excludes).unlink(missing_ok=True)
 

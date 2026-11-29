@@ -170,7 +170,8 @@ def create_personal_codex(root: str, actor: Principal, *, name: str, handle: str
     return handle
 
 
-def update(root: str, actor: Principal, staff_id: str, change: Mapping[str, Any]) -> None:
+def update(root: str, actor: Principal, staff_id: str, change: Mapping[str, Any], *,
+           personal_codex_model: bool = False) -> None:
     """改名字、角色、说明、模型、外观、受众。改说明和角色是给它的岗位提一个新版本，改名字和模型是给专员提一个新版本，都当场批准。"""
     from src.workflow.members.registry import MemberRegistry
     from src.workflow.staff.owner_confirmation import owner_route
@@ -187,7 +188,12 @@ def update(root: str, actor: Principal, staff_id: str, change: Mapping[str, Any]
     if "appearance" in change:
         check_look(change["appearance"])
     role = registry.role(member["role"])
-    if member["engine"] == "codex" and set(change) & {"audience", "role", "instructions", "model"}:
+    if personal_codex_model:
+        from src.workflow.staff.initiators import require_personal_codex_owner
+        if member["engine"] != "codex" or set(change) != {"model", "reasoning_effort"}:
+            raise ValueError("这里只能修改个人 Codex 的模型和推理强度")
+        require_personal_codex_owner(root, role)
+    elif member["engine"] == "codex" and set(change) & {"audience", "role", "instructions", "model"}:
         raise ValueError("个人 Codex 的受众、岗位与订阅在创建时绑定")
     with owner_route(root):
         if "instructions" in change or "role" in change:
@@ -205,11 +211,16 @@ def update(root: str, actor: Principal, staff_id: str, change: Mapping[str, Any]
                 member = registry.member(staff_id)
         if "name" in change or "model" in change:
             data = {key: member[key] for key in ("id", "name", "role", "engine", "model", "limits", "revision")}
+            if "reasoning_effort" in member:
+                data["reasoning_effort"] = member["reasoning_effort"]
             if "name" in change:
                 data["name"] = _text(change["name"], "名字", MAX_NAME, required=True)
             if "model" in change:
                 data["model"] = _model(change["model"])
-            if data["name"] != member["name"] or data["model"] != member["model"]:
+            if personal_codex_model:
+                data["reasoning_effort"] = change["reasoning_effort"]
+            if (data["name"] != member["name"] or data["model"] != member["model"]
+                    or data.get("reasoning_effort", "") != member.get("reasoning_effort", "")):
                 _approve(root, "member", data, "所有者在界面里改 agent 的名字或模型")
     if "appearance" in change:
         AgentProfiles(root).update(staff_id, appearance=check_look(change["appearance"]))

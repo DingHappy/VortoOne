@@ -1,8 +1,10 @@
 import type { SearchHit, SearchKind, SearchSort } from "@vortoone/client";
 import { useChannels, useDms, useSearch } from "@vortoone/client";
+import { personalCodexDmForChannel } from "@vortoone/client/lib/personal-codex-sessions";
 import {
   formatSearch,
   hasSearch,
+  inDmOnly,
   parseSearch,
   rememberSearch,
   type SearchChip,
@@ -52,6 +54,9 @@ export function hitLink(
   if (!channelId) return null;
   const m = hit.kind === "message" ? (hit.messageId ?? undefined) : undefined;
   const search = m ? { m } : {};
+  const codex = personalCodexDmForChannel(channelId);
+  if (codex) return linkOptions({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId: codex.agentId },
+    search: { ...search, sessionId: codex.sessionId } });
   if (m && hit.threadId && hit.threadId !== m)
     return linkOptions({ to: "/org/$orgId/threads/$threadId", params: { orgId, threadId: hit.threadId }, search });
   if (dm?.type === "agent")
@@ -64,7 +69,7 @@ export function hitLink(
  * The workspace search (`GET …/search`, ADR 0123): words and filter chips, recent searches, the kind and sort, the
  * search as you type and its hits. The search page and the channel header's field each hold one.
  */
-export function useWorkspaceSearch(lazy = false) {
+export function useWorkspaceSearch(lazy = false, scope?: SearchPlace) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const channels = useChannels(org.id);
@@ -72,11 +77,11 @@ export function useWorkspaceSearch(lazy = false) {
   const dir = useDirectory(org.id);
   const words = useMemo(() => searchWords(t), [t]);
   const places = useMemo<SearchPlace[]>(
-    () => [
+    () => scope ? [scope] : [
       ...(channels.data ?? []).filter((c) => c.isMember).map((c) => ({ id: c.id, name: c.name })),
       ...(dms.data ?? []).map((d) => ({ id: d.channelId, name: d.with.name, dm: true })),
     ],
-    [channels.data, dms.data],
+    [channels.data, dms.data, scope],
   );
   const directory = useMemo<SearchDirectory>(
     () => ({
@@ -97,7 +102,8 @@ export function useWorkspaceSearch(lazy = false) {
     else storage.remove(recentKey);
   };
 
-  const [chips, setChips] = useState<SearchChip[]>([]);
+  const [picked, setChips] = useState<SearchChip[]>([]);
+  const chips = scope ? inDmOnly(picked, scope) : picked;
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<SearchFilter>("all");
@@ -175,8 +181,8 @@ interface HeaderSearch extends WorkspaceSearch {
 const HeaderSearchContext = createContext<HeaderSearch | null>(null);
 
 /** The channel header's search, held by the workspace so its query outlives a channel switch ("Ir para"). */
-export function HeaderSearchProvider({ children }: { children: ReactNode }) {
-  const search = useWorkspaceSearch(true);
+export function HeaderSearchProvider({ children, scope }: { children: ReactNode; scope?: SearchPlace }) {
+  const search = useWorkspaceSearch(true, scope);
   const field = useRef<{ focus: () => void } | null>(null);
   const carry = useRef<CarriedSearch | null>(null);
   return <HeaderSearchContext.Provider value={{ ...search, field, carry }}>{children}</HeaderSearchContext.Provider>;

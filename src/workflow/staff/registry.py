@@ -322,7 +322,7 @@ class StaffRegistry:
 
     def validate_member(self, data: dict, *, new: bool = False) -> dict:
         from datetime import datetime, timezone
-        fields = {'id', 'name', 'role', 'engine', 'model', 'department', 'status', 'limits',
+        fields = {'id', 'name', 'role', 'engine', 'model', 'reasoning_effort', 'department', 'status', 'limits',
                   'created_by', 'approved_at', 'revision'}
         if not isinstance(data, dict) or set(data) - fields:
             raise ValueError('专员包含未知字段或权限字段')
@@ -352,6 +352,12 @@ class StaffRegistry:
                 raise ValueError(CODEX_UNCONFINED)
         if not isinstance(item.get('model', ''), str) or len(item.get('model', '')) > 160:
             raise ValueError('模型名称无效')
+        if 'reasoning_effort' in item:
+            from src.agents.external_workers import _PERSONAL_CODEX_EFFORTS
+            effort = item['reasoning_effort']
+            if (item['engine'] != 'codex' or not isinstance(effort, str)
+                    or (effort and (not item.get('model') or effort not in _PERSONAL_CODEX_EFFORTS))):
+                raise ValueError('个人 Codex 的推理强度无效')
         from src.workflow.staff.departments import Departments
         department = Departments(self).membership(item['id'])
         if item.get('department', '') not in {'', department}:

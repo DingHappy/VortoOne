@@ -327,7 +327,8 @@ class StaffService:
             return self.assign(owner, args, initiator=initiator, channel=channel, task_id=task_id)
 
     def assign(self, owner, args, *, expected=None, task_id=None, routine=None, after=None, initiator=None,
-               via=None, channel=None, mission=None, owner_chat=False):
+               via=None, channel=None, mission=None, owner_chat=False, codex_attachment_ids=None,
+               codex_attachment_only=False, codex_session=None):
         """initiator：发起这件事的成员 id（例行工作沿用登记的发起人）。执行时据此收窄权限。
 
         via：这件事经哪个 AI 应用发来（``{"kind": "ai_app", "grant", "name"}``，只由 web 层的 /mcp 填）。
@@ -369,16 +370,28 @@ class StaffService:
                 if args.get('delivery') != 'review' or len(args.get('acceptance') or []) != 1:
                     raise ValueError('私有频道草稿须有一项待审核的分工')
             codex_owner = None
+            codex_attachments = None
+            session = None
             if member['engine'] == 'codex':
                 from src.gateway.main_conversation import main_chat_key
                 from src.workflow.staff.initiators import PERSONAL_CODEX_PRIVATE, require_personal_codex_owner
                 from src.workflow.staff.owner_confirmation import require_owner_route
+                from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions
 
                 if (owner_chat is not True or any(value is not None for value in (routine, initiator, via, channel, mission))
                         or owner != main_chat_key(self.root) or args.get('delivery') != 'notify' or args.get('acceptance')):
                     raise ValueError(PERSONAL_CODEX_PRIVATE)
                 require_owner_route(self.root)
                 codex_owner = require_personal_codex_owner(self.root, role)
+                session = PersonalCodexSessions(self.root, member['id'], codex_owner).session(codex_session, writable=True)
+                if codex_attachment_ids is not None:
+                    from src.workflow.staff.personal_codex_attachments import pin_attachments
+                    codex_attachments = pin_attachments(self.root, member['id'], codex_owner, codex_attachment_ids,
+                                                       codex_session=session.id)
+            elif codex_session is not None:
+                raise ValueError('这个智能体没有个人 Codex 会话')
+            elif codex_attachment_ids is not None:
+                raise ValueError('这个私聊暂不支持发送附件')
             started_by = None
             if initiator is not None:
                 from src.workflow.staff.initiators import record
@@ -402,7 +415,9 @@ class StaffService:
                           **({'via': dict(via)} if via is not None else {}),
                           **({'channel': dict(channel)} if channel is not None else {}),
                           **({'mission': mission} if mission is not None else {}),
-                          **({'personal_codex_owner': codex_owner} if codex_owner is not None else {}),
+                          **({'personal_codex_owner': codex_owner, 'codex_session': session.id} if session else {}),
+                          **({'codex_attachments': codex_attachments, 'codex_attachment_only': codex_attachment_only}
+                             if codex_attachments else {}),
                           'delivery': args.get('delivery', 'review'), 'max_steps': role['max_steps'],
                           'timeout_seconds': role['timeout_seconds'], **({'routine': routine} if routine else {})})
             from src.workflow.staff.recovery import seed_queue_proof
@@ -494,9 +509,13 @@ class StaffService:
             current = work.abort(task.id, number, cancelled=cancelled, error=error)
             if after is not None:
                 after(current)
+        def failed(error):
+            reason = str(error).strip()[:240]
+            if member['engine'] != 'codex' or type(error) is not ValueError or not reason:
+                reason = f'专员执行失败：{type(error).__name__}: {reason}'
+            stopped(error=reason)
         queued = self.runner.enqueue_existing(task.id, execute, admission=admission,
-            on_cancel=lambda: stopped(cancelled=True),
-            on_failure=lambda error: stopped(error=f'专员执行失败：{type(error).__name__}: {str(error)[:240]}'))
+            on_cancel=lambda: stopped(cancelled=True), on_failure=failed)
         if not queued:
             raise ValueError('任务未能排入执行池')
 

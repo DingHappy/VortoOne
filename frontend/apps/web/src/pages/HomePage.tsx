@@ -46,6 +46,7 @@ import { OnboardingModelDialog } from "@/components/ai/OnboardingModelDialog";
 import { useConnectAi } from "@/components/ConnectAi";
 import { useFirstRun } from "@/components/FirstRun";
 import { useMissionsWaitingYou } from "@/components/missions/MissionWaiting";
+import { PersonalCodexQuota } from "@/components/new-agent/PersonalCodexDialog";
 import { NoAiBanner } from "@/components/NoAi";
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { Face, Headline, SystemFace } from "@/components/NotificationParts";
@@ -107,6 +108,8 @@ export function HomePage() {
     .filter((a) => listsAgent(org, a) && canTalk(a))
     .sort((a, b) => (lastTalk.get(b.id) ?? "").localeCompare(lastTalk.get(a.id) ?? ""));
 
+  const personalCodex = askable.find((agent) => agent.personalCodex);
+
   // The right hand's first-run checklist (ADR 0155 §6), while a row is left: one line back to it, never a second list.
   const lodi = dir.agents.find(isRightHand);
   const firstRun = useFirstRun(lodi);
@@ -160,6 +163,8 @@ export function HomePage() {
           <AskAgent agents={askable} composer={composer} />
         </div>
       )}
+
+      {personalCodex && !org.deletion && <PersonalCodexQuota agentId={personalCodex.id} placement="home" />}
 
       <HomeMural
         orgId={org.id}

@@ -1,0 +1,71 @@
+.codex-sessions__filters {
+  display: flex;
+  gap: var(--space-2);
+  margin-block: var(--space-3) var(--space-2);
+}
+
+.codex-sessions__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.codex-sessions__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-inline-end: var(--space-3);
+}
+
+.codex-sessions__row + .codex-sessions__row {
+  border-block-start: 1px solid var(--line);
+}
+
+.codex-sessions__open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  color: inherit;
+  text-decoration: none;
+}
+
+.codex-sessions__open > svg {
+  flex: none;
+}
+
+.codex-sessions__open:hover .codex-sessions__name {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.codex-sessions__text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.codex-sessions__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.codex-sessions__meta,
+.codex-sessions__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.codex-sessions__meta {
+  flex-wrap: wrap;
+}
+
+.codex-sessions__actions {
+  flex: none;
+}

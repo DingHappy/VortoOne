@@ -327,6 +327,19 @@ pub fn native_pair(
         Some(&serde_json::json!({"connector_id":connector_id,"name":name})),
     )
 }
+#[cfg(target_os = "macos")]
+pub fn ready_codex_thread(port: u16, token: &str, org: &str, agent: &str, session: Option<&str>, thread: &str) -> bool {
+    let mut path = format!("/api/app/organizations/{org}/personal-codex-agent/{agent}/session");
+    if let Some(session) = session {
+        path.push_str("?sessionId=");
+        path.push_str(session);
+    }
+    let Ok((200, body)) = request(port, "GET", &path, Some(token)) else { return false; };
+    serde_json::from_str::<serde_json::Value>(&body).ok().is_some_and(|value| {
+        value["threadId"].as_str() == Some(thread) && value["running"].as_bool() == Some(false)
+    })
+}
+
 fn native_request(
     port: u16,
     method: &str,

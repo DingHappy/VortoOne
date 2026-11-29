@@ -67,6 +67,10 @@ def member_prompt(task: Any) -> str:
     number = int(task.collaboration.get("round") or 1)
     if number <= 1:
         return base
+    if dispatch.get('personal_codex_owner'):
+        from src.workflow.staff.initiators import is_personal_codex_retry
+        if is_personal_codex_retry(task):
+            return base
     if dispatch.get('staff_roster') and task.collaboration.get('output'):
         reference = task.collaboration['output']
         import json
@@ -128,7 +132,8 @@ async def _run_external(work: Any, child: Any, number: int, dispatch: dict, engi
     return work.finish(child.id, number, text, error=error, tainted=tainted)
 
 
-def continued_branch(root: str, repo_root: str, member_id: str, viewer: Optional[str], current_task: str) -> str:
+def continued_branch(root: str, repo_root: str, member_id: str, viewer: Optional[str], current_task: str, *,
+                     codex_session: str | None = None) -> str:
     """私聊里这个人上一件交回的分支，能接着改就返回它（还在、还没合进项目），否则空串。
 
     只看最近一件交回了分支的：它被删了（表示不要）或已经合进项目，就从项目最新的代码开始，不再往前找。"""
@@ -137,7 +142,8 @@ def continued_branch(root: str, repo_root: str, member_id: str, viewer: Optional
     if not repo_root:
         return ""
     try:
-        tasks = StaffConversations(root).read(member_id, limit=20, initiator=viewer)["tasks"]
+        scope = {"codex_session": codex_session} if codex_session is not None else {}
+        tasks = StaffConversations(root).read(member_id, limit=20, initiator=viewer, **scope)["tasks"]
     except (ValueError, OSError):
         return ""
     for task in tasks:                                   # 新的在前
@@ -167,62 +173,83 @@ async def _run_developer(service: Any, root: Any, work: Any, child: Any, number:
 
 async def execute_development(work, child, dispatch, engine, project, tainted, *, record_delivery,
                               check=None, run_external=None, run_tests=None, execution_ref=None, on_snapshot=None,
-                              execute_backend=None, continue_from: str = "", lead: str = ""):
+                              execute_backend=None, continue_from: str = "", lead: str = "",
+                              codex_session=None):
     """Shared isolated-copy execution; no coordinator or second task is required.
 
     continue_from：私聊里接着上一件交回的分支改（第一轮才用；返工轮用本任务自己的上一轮分支）。
     lead：放在要求前面的开头（之前的对话）。"""
     from src.agents import team_delivery, team_engines
+    from src.utils.async_ops import await_thread
+
     number = child.collaboration['round']
     repo_root = str(project.get("repo_root") or "")
     if not repo_root:
         return work.finish(child.id, number, "", error="小组没有登记项目，开发成员无处可改", tainted=tainted)
     runner = run_external or team_engines.run_external
-    path = None
+    base = _previous_branch(child) or (continue_from if number == 1 else "")
+    continuing = bool(continue_from and number == 1 and base == continue_from)
+    personal = engine == "codex"
+    copy_options = {"codex_session": codex_session} if codex_session is not None else {}
+    delivery = {}
+
+    def save_delivery():
+        if continuing and delivery.get("branch"):
+            delivery["continues"] = continue_from
+        record_delivery(delivery)
+
     try:
         if check is not None:
             check()
-        base = _previous_branch(child) or (continue_from if number == 1 else "")
-        path = await asyncio.to_thread(team_delivery.prepare, repo_root, child.id, number, base,
-                                       **({"run_hooks": False} if engine == "codex" else {}))
-        prompt = lead + external_developer_prompt(child, work)
-        if continue_from and number == 1 and base == continue_from:
-            prompt = (lead + f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
-                      + external_developer_prompt(child, work))
-        options = {'check': check} if check is not None else {}
-        if execution_ref is not None:
-            options.update(execution_ref=execution_ref, on_snapshot=on_snapshot)
-        if execute_backend is not None:
-            result = await execute_backend(prompt,
-                timeout=dispatch["timeout_seconds"], child_id=child.id, workdir=str(path), **options)
-        else:
-            result = await runner(engine, "developer", dispatch.get("model", ""), prompt,
-                timeout=dispatch["timeout_seconds"], child_id=child.id, workdir=str(path), **options)
-        tainted = tainted or result.networked
-        if check is not None:
-            check()
+        async with team_delivery.worktree_copy(repo_root, child.id, number, base, personal=personal,
+                                               **copy_options) as path:
+            prompt = lead
+            if continuing:
+                prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
+            prompt += external_developer_prompt(child, work)
+            options = {'check': check} if check is not None else {}
+            if execution_ref is not None:
+                options.update(execution_ref=execution_ref, on_snapshot=on_snapshot)
+            if execute_backend is not None:
+                result = await execute_backend(prompt,
+                    timeout=dispatch["timeout_seconds"], child_id=child.id, workdir=str(path), **options)
+            else:
+                result = await runner(engine, "developer", dispatch.get("model", ""), prompt,
+                    timeout=dispatch["timeout_seconds"], child_id=child.id, workdir=str(path), **options)
+            tainted = tainted or result.networked
+            if check is not None:
+                check()
+            if not result.error:
+                diff, delivery = await await_thread(team_delivery.collect_round, repo_root, path, number=number,
+                                                    run_tests=run_tests, verify=not personal)
+                if diff and codex_session is not None and codex_session.delivered(diff):
+                    diff, delivery = "", {"round": number, "files": []}
+                if diff:
+                    if check is not None:
+                        check()
+                    await await_thread(team_delivery.land_round, repo_root, diff, delivery, child_id=child.id,
+                                       objective=child.prompt, personal=personal)
+                    if codex_session is not None and delivery.get("branch"):
+                        codex_session.remember_delivery(diff, delivery)
         if result.error:
             return work.finish(child.id, number, str(result.text or ""), tainted=tainted,
                                error=f"{team_engines.ENGINE_LABELS.get(engine, engine)}：{result.error}")
-        delivery = await asyncio.to_thread(team_delivery.finish_round, repo_root, path, child_id=child.id,
-                                           number=number, objective=child.prompt, run_tests=run_tests,
-                                           **({"verify": False} if engine == "codex" else {}))
-        if continue_from and number == 1 and base == continue_from and delivery.get("branch"):
-            delivery["continues"] = continue_from
-        record_delivery(delivery)
+        save_delivery()
         text = (str(result.text or "").strip() + "\n\n" + team_delivery.describe(delivery, project.get("name", ""))).strip()
         return work.finish(child.id, number, text, error=delivery.get("error", ""), tainted=tainted)
     except team_engines.EngineUnavailable as error:
         return work.finish(child.id, number, "", error=str(error)[:300], tainted=tainted)
     except asyncio.CancelledError:
-        work.finish(child.id, number, "", cancelled=True, tainted=tainted)
+        branch = delivery.get("branch")
+        error = ""
+        if branch:
+            # Git had already started publishing. The thread has finished and the local branch is real.
+            save_delivery()
+            error = f"任务已停止。停止生效前已生成本地分支 {branch}，可自行检查。"
+        work.finish(child.id, number, "", error=error, cancelled=True, tainted=tainted)
         raise
     except Exception as error:  # noqa: BLE001
         return work.finish(child.id, number, "", error=f"{type(error).__name__}: {str(error)[:300]}", tainted=tainted)
-    finally:
-        if path is not None:
-            await asyncio.to_thread(team_delivery.cleanup, repo_root, path,
-                                    **({"personal": True} if engine == "codex" else {}))
 
 
 def external_developer_prompt(child, work):

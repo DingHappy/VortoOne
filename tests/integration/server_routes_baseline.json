@@ -4180,6 +4180,54 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/attachments",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/model",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/model",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/session",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/usage",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/permissions/{row}",
     "methods": [
       "PUT"

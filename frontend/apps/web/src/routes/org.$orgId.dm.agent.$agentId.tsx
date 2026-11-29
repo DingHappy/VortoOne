@@ -1,4 +1,5 @@
 import { isPaidReturn } from "@vortoone/client/lib/billing";
+import { codexSessionSearch } from "@vortoone/client/lib/personal-codex-sessions";
 import { createFileRoute } from "@tanstack/react-router";
 import { agentPanelSearch, threadSearch } from "@/lib/open-param";
 import { DmPage } from "@/pages/DmPage";
@@ -10,14 +11,19 @@ export const Route = createFileRoute("/org/$orgId/dm/agent/$agentId")({
   // is the one in its panel, `?agent=` the agent's page there instead.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { m?: string; paid?: true } & ReturnType<typeof threadSearch> & ReturnType<typeof agentPanelSearch> => ({
+  ): { m?: string; paid?: true; sessionId?: string } & ReturnType<typeof threadSearch> & ReturnType<typeof agentPanelSearch> => ({
     ...threadSearch(search),
     ...agentPanelSearch(search),
+    ...codexSessionSearch(search.sessionId),
     ...(typeof search.m === "string" && search.m ? { m: search.m } : {}),
     ...(isPaidReturn(search) ? { paid: true as const } : {}),
   }),
   component: function AgentDm() {
     const { agentId } = Route.useParams();
-    return <DmPage key={agentId} target={{ agentId }} focusMessageId={Route.useSearch().m} />;
+    const { m, sessionId } = Route.useSearch();
+    return (
+      <DmPage key={JSON.stringify([agentId, sessionId])} target={{ agentId, ...(sessionId !== undefined ? { sessionId } : {}) }}
+        focusMessageId={m} />
+    );
   },
 });

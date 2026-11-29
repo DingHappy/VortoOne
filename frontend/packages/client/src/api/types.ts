@@ -891,6 +891,8 @@ export interface Agent {
   brain?: AgentBrainLine;
   /** Uses the owner's existing official Codex sign-in on the workspace service computer. */
   personalCodex?: boolean;
+  /** Registered project inherited by the owner's local Codex conversations. */
+  personalCodexProject?: string;
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null or absent for the others. */
   builtin?: "right_hand" | null;
   /** Responde a (ADR 0148 addendum): the agent it reports to; null or absent = its owner, else its setor's lead. */
@@ -1081,6 +1083,39 @@ export interface AgentLookInput {
 export interface PersonalCodexStatus {
   status: "ready" | "missing" | "signed_out" | "unsupported";
   projects: string[];
+}
+
+export interface PersonalCodexSession {
+  threadId: string | null;
+  running?: boolean;
+}
+
+export interface PersonalCodexSessionSummary extends PersonalCodexSession {
+  id: string;
+  title: string;
+  archived: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface PersonalCodexModelChoice {
+  /** Empty means Codex chooses its default model. */
+  model: string;
+  /** Empty leaves reasoning effort to the Codex CLI. */
+  effort: string;
+}
+
+export interface PersonalCodexModel extends PersonalCodexModelChoice {
+  models: { id: string; label: string; efforts: string[]; defaultEffort?: string }[];
+}
+
+export interface PersonalCodexUsage {
+  windows: {
+    durationMinutes: number | null;
+    remainingPercent: number;
+    /** Unix time in seconds. */
+    resetsAt: number | null;
+  }[];
 }
 
 export interface PersonalCodexAgentInput {
@@ -3496,7 +3531,13 @@ export interface MemoryUpdate {
 }
 
 /** Who a direct message is with. */
-export type DmTarget = { agentId: string } | { userId: string };
+export type DmTarget = { agentId: string; sessionId?: string } | { userId: string };
+
+export interface OpenedDm {
+  channelId: string;
+  dm?: DirectMessage;
+  codexSession?: PersonalCodexSessionSummary;
+}
 
 /** A direct conversation (`GET …/dms`). */
 /** Where another person of a DM stopped reading ("Visto"). */

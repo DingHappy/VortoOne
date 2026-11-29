@@ -14,8 +14,11 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from src.utils.async_ops import await_thread
 from src.utils.state_dir import state_dir
 
 _OUTPUT_TAIL = 1500
@@ -34,14 +37,27 @@ def _git(cwd: Any, *args: str, check: bool = True, stdin: Optional[str] = None) 
 
 
 def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "", *,
-            run_hooks: bool = True) -> Path:
-    """建本轮的一次性 worktree（基于项目当前 HEAD）；返工轮先放上上一轮分支的改动。"""
+            run_hooks: bool = True, codex_session=None) -> Path:
+    """Prepare an isolated copy. Private Codex sessions retain theirs for handoff."""
     from src.agents.worktree import checkout_personal_worktree, personal_git, require_personal_git
     from src.utils.state_dir import ensure_state_gitignore
     if not run_hooks:
         require_personal_git(repo_root)
     ensure_state_gitignore(repo_root)
-    path = state_dir(repo_root) / "worktrees" / f"team-{child_id}-r{number}"
+    name = f"personal-codex-{codex_session.key}" if codex_session is not None else f"team-{child_id}-r{number}"
+    path = state_dir(repo_root) / "worktrees" / name
+    if codex_session is not None and (path.exists() or path.is_symlink()):
+        if path.is_symlink() or not path.is_dir():
+            raise ValueError("个人 Codex 的项目副本已改变，未使用该目录")
+        require_personal_git(path)
+        common_dir = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+        if (Path(personal_git(path, "rev-parse", "--show-toplevel").stdout.strip()).resolve() != path.resolve()
+                or personal_git(path, *common_dir).stdout != personal_git(repo_root, *common_dir).stdout):
+            raise ValueError("个人 Codex 的项目副本已改变，未使用该目录")
+        _refresh_codex_copy(repo_root, path, codex_session)
+        return path
+    if codex_session is not None and codex_session.thread_id() is not None:
+        raise ValueError("个人 Codex 的项目副本已移除。请先恢复副本，再继续原会话")
     if path.exists():
         cleanup(repo_root, path, personal=not run_hooks)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -64,6 +80,28 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
     return path
 
 
+def _refresh_codex_copy(repo_root, path, session) -> None:
+    """Honor merged or dropped handoffs. Preserve edits made in Codex outside VortoOne."""
+    from src.agents.worktree import collect_diff, personal_git
+
+    record = session.delivery()
+    if not record:
+        return
+    branch, delivered_head = record["branch"], record["head"]
+    current = personal_git(repo_root, "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
+    if current.returncode == 0 and current.stdout.strip() != delivered_head:
+        raise ValueError("个人 Codex 的交付分支已更新，请先在 Codex 核对项目副本")
+    included = personal_git(repo_root, "merge-base", "--is-ancestor", delivered_head, "HEAD", check=False)
+    if current.returncode == 0 and included.returncode != 0:
+        return
+    detached = personal_git(path, "symbolic-ref", "-q", "HEAD", check=False).returncode == 1
+    if not detached or not session.delivered(collect_diff(path, personal=True)):
+        raise ValueError("项目交付已合并或移除，副本还保留改动，请先在 Codex 核对")
+    latest = personal_git(repo_root, "rev-parse", "HEAD").stdout.strip()
+    personal_git(path, "reset", "--merge", latest)
+    session.forget_delivery()
+
+
 def continuable(repo_root: str, branch: str) -> bool:
     """私聊里上一件交回的分支能不能接着改：分支还在（删掉表示不要了），且还没合进项目当前的代码。"""
     if not isinstance(branch, str) or not branch.startswith("vorto/team-"):
@@ -77,6 +115,25 @@ def continuable(repo_root: str, branch: str) -> bool:
 def cleanup(repo_root: str, path: Any, *, personal: bool = False) -> None:
     from src.agents.worktree import remove_worktree
     remove_worktree(repo_root, path, **({"personal": True} if personal else {}))
+
+
+@asynccontextmanager
+async def worktree_copy(repo_root: str, child_id: str, number: int, previous_branch: str, *,
+                        personal: bool, codex_session=None):
+    path = None
+
+    def create():
+        nonlocal path
+        # Take ownership even if the caller is cancelled while the thread is creating it.
+        path = prepare(repo_root, child_id, number, previous_branch, run_hooks=not personal,
+                       **({"codex_session": codex_session} if codex_session is not None else {}))
+
+    try:
+        await await_thread(create)
+        yield path
+    finally:
+        if path is not None and (codex_session is None or codex_session.thread_id() is None):
+            await await_thread(cleanup, repo_root, path, personal=personal)
 
 
 def _verify_command(repo_root: str, files: List[str]) -> Optional[List[str]]:
@@ -121,13 +178,13 @@ def _verify(repo_root: str, path: Any, cmd: List[str], run_tests: Any = None) ->
     return judged
 
 
-def finish_round(repo_root: str, path: Any, *, child_id: str, number: int, objective: str,
-                 run_tests: Any = None, verify: bool = True) -> Dict[str, Any]:
-    """收集改动、跑验证、落分支。返回交付记录（不抛：失败写在 ``error`` 里）。"""
+def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = None,
+                  verify: bool = True) -> tuple[str, Dict[str, Any]]:
+    """Collect and verify a patch before publishing its branch."""
     from src.agents import worktree
     diff = worktree.collect_diff(path, **({"personal": True} if not verify else {}))
     if not diff.strip():
-        return {"round": number, "files": [], **({"error": "成员没有改动任何文件"} if verify else {})}
+        return "", {"round": number, "files": [], **({"error": "成员没有改动任何文件"} if verify else {})}
     files = list(dict.fromkeys(worktree.diff_paths(diff)))
     delivery: Dict[str, Any] = {"round": number, "files": files}
     cmd = _verify_command(repo_root, files) if verify else None
@@ -144,15 +201,31 @@ def finish_round(repo_root: str, path: Any, *, child_id: str, number: int, objec
             delivery["preexisting_failures"] = len(preexisting)
         if outcome.get("flaky"):
             delivery["flaky"] = len(outcome["flaky"])
-    branch = branch_name(child_id, number)
-    message = f"team({child_id}): 第 {number} 轮\n\n{objective[:500]}"
+    return diff, delivery
+
+
+def land_round(repo_root: str, diff: str, delivery: Dict[str, Any], *, child_id: str, objective: str,
+               personal: bool) -> None:
+    """Publish the branch and record its outcome even if the caller is waiting on cancellation."""
+    from src.agents import worktree
+
+    branch = branch_name(child_id, delivery["round"])
+    message = f"team({child_id}): 第 {delivery['round']} 轮\n\n{objective[:500]}"
     landed = worktree.apply_diff_to_branch(repo_root, branch, diff, message,
-                                           **({"run_hooks": False} if not verify else {}))
+                                           **({"run_hooks": False} if personal else {}))
     if not landed.get("ok"):
         delivery["error"] = f"改动没能落到分支：{landed.get('error')}"
-        return delivery
+        return
     delivery["branch"] = branch
     delivery['head'] = _git(repo_root, 'rev-parse', '--verify', f'refs/heads/{branch}').stdout.strip()
+
+
+def finish_round(repo_root: str, path: Any, *, child_id: str, number: int, objective: str,
+                 run_tests: Any = None, verify: bool = True) -> Dict[str, Any]:
+    """收集改动、跑验证、落分支。交付失败记录在 ``error``。"""
+    diff, delivery = collect_round(repo_root, path, number=number, run_tests=run_tests, verify=verify)
+    if diff:
+        land_round(repo_root, diff, delivery, child_id=child_id, objective=objective, personal=not verify)
     return delivery
 
 

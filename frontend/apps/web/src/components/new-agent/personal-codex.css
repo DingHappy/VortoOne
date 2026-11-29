@@ -1,0 +1,94 @@
+.personal-codex-handoff {
+  flex: none;
+}
+
+.personal-codex-session-picker.ac-btn {
+  min-width: 0;
+  max-width: clamp(5rem, 15vw, 11rem);
+}
+
+.personal-codex-session-picker__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personal-codex-handoff__button.ac-btn[aria-disabled="true"] {
+  background: transparent;
+  cursor: default;
+  transform: none;
+}
+
+.personal-codex-usage {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--line);
+}
+
+.personal-codex-usage__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.personal-codex-usage__title,
+.personal-codex-usage p {
+  margin: 0;
+}
+
+.personal-codex-usage__title {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.personal-codex-usage__windows {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personal-codex-usage__window {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--plate-soft);
+  overflow-wrap: anywhere;
+}
+
+.personal-codex-usage__window time {
+  flex-basis: 100%;
+}
+
+.personal-codex-usage--home {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+}
+
+.personal-codex-usage--home .personal-codex-usage__windows {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.personal-codex-usage--sidebar {
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+@media (max-width: 560px) {
+  .personal-codex-handoff__button.ac-btn {
+    width: var(--control-h-sm);
+    padding-inline: 0;
+  }
+
+  .personal-codex-handoff__label,
+  .personal-codex-session-picker__title,
+  .personal-codex-model-trigger .mp-label__text {
+    display: none;
+  }
+}

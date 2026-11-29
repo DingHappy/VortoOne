@@ -262,7 +262,12 @@ import type {
   PeopleUsage,
   Person,
   PersonalCodexAgentInput,
+  PersonalCodexModel,
+  PersonalCodexModelChoice,
+  PersonalCodexSession,
+  PersonalCodexSessionSummary,
   PersonalCodexStatus,
+  PersonalCodexUsage,
   PersonalTokenInput,
   PersonLimits,
   PersonUsage,
@@ -749,6 +754,17 @@ export interface ApiClient {
     create(orgId: string, input: AgentInput): Promise<Agent>;
     personalCodexStatus(orgId: string): Promise<PersonalCodexStatus>;
     createPersonalCodex(orgId: string, input: PersonalCodexAgentInput): Promise<Agent>;
+    personalCodexSession(orgId: string, agentId: string, sessionId?: string): Promise<PersonalCodexSession>;
+    personalCodexSessions(orgId: string, agentId: string): Promise<PersonalCodexSessionSummary[]>;
+    createPersonalCodexSession(orgId: string, agentId: string, title: string): Promise<PersonalCodexSessionSummary>;
+    updatePersonalCodexSession(
+      orgId: string, agentId: string, sessionId: string,
+      change: { title: string } | { archived: boolean },
+    ): Promise<PersonalCodexSessionSummary>;
+    personalCodexModel(orgId: string, agentId: string): Promise<PersonalCodexModel>;
+    setPersonalCodexModel(orgId: string, agentId: string, choice: PersonalCodexModelChoice): Promise<PersonalCodexModel>;
+    personalCodexUsage(orgId: string, agentId: string): Promise<PersonalCodexUsage>;
+    uploadPersonalCodexAttachment(orgId: string, agentId: string, file: File, sessionId?: string): Promise<ArtifactDetail>;
     /** An agent's proposal of a new agent, by its card's message (ADR 0081). */
     proposal(orgId: string, messageId: string): Promise<AgentProposal>;
     /**
@@ -1401,7 +1417,7 @@ export interface ApiClient {
      * The DM channel with a person or an agent, created on first use; `dm`: it as the list has it (none from an older
      * server, or while it isn't in the list yet).
      */
-    open(orgId: string, target: DmTarget): Promise<{ channelId: string; dm?: DirectMessage }>;
+    open(orgId: string, target: DmTarget): Promise<OpenedDm>;
     /** Marks a channel or DM read up to now. */
     markRead(orgId: string, channelId: string): Promise<void>;
     /** Where the other people of a DM stopped reading ("Visto"); empty for any other channel. */

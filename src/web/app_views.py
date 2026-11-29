@@ -82,6 +82,14 @@ def dm_channel_id(agent_id: str) -> str:
     return _id("dm", agent_id)
 
 
+def staff_dm_channel_id(agent_id: str, session_id: str | None = None) -> str:
+    from src.workflow.staff.personal_codex_sessions import DEFAULT_CODEX_SESSION
+
+    if session_id in (None, DEFAULT_CODEX_SESSION):
+        return dm_channel_id(agent_id)
+    return f"codexdm_{agent_id}_{session_id}"
+
+
 def _profile(root: str) -> Dict[str, str]:
     from src.memory import assistant_profile
     return assistant_profile.load_profile(root)
@@ -167,6 +175,8 @@ def agents(root: str) -> List[Dict[str, Any]]:
             row.update(brain={"kind": "codex", "model": row["model"] or None},
                        personalCodex=True, hasCredential=False,
                        audience={**private, "consultable": False}, audienceMode=private["mode"])
+            if role and role.get("project"):
+                row["personalCodexProject"] = role["project"]
         if extra.get("appearance"):
             row["appearance"] = dict(extra["appearance"])
         setup = extra.get("setup")
@@ -818,29 +828,38 @@ def member_for_channel(root: str, channel_id: str) -> Optional[str]:
     return None
 
 
-def member_conversation(root: str, member_id: str, viewer: Optional[str] = None) -> Dict[str, Any]:
+def member_conversation(root: str, member_id: str, viewer: Optional[str] = None, *,
+                        codex_session: str | None = None) -> Dict[str, Any]:
     """viewer：看的人。None 是所有者，只看所有者自己交代的事；成员 id 只看那个成员发起的事。
     同一个 agent 的私聊，每个人看到的是自己和它之间的那一份。"""
     from src.workflow.staff.conversations import StaffConversations
-    return StaffConversations(root).read(member_id, limit=50, initiator=viewer)
+    return StaffConversations(root).read(member_id, limit=50, initiator=viewer, codex_session=codex_session)
 
 
 def _member_message(root: str, member_id: str, mid: str, *, from_owner: bool, body: str, created: str,
-                    task_id: str, viewer: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
+                    task_id: str, viewer: Optional[str] = None, number: int = 1,
+                    codex_session: str | None = None, **extra: Any) -> Dict[str, Any]:
     agent = member_agent_id(root, member_id)
     person = viewer or owner_id(root)
-    return {"id": mid, "channelId": dm_channel_id(agent), "threadId": None,
+    return {"id": mid, "channelId": staff_dm_channel_id(agent, codex_session), "threadId": None,
             "author": {"type": "person" if from_owner else "agent", "id": person if from_owner else agent},
             "body": body, "mentionedAgentIds": [], "agentRunId": None if from_owner else task_id,
-            "createdAt": created, **extra}
+            # Ledger timestamps have second precision. The timeline breaks same-second ties by sequence.
+            "createdAt": created, "sequence": (number - 1) * 2 + (1 if from_owner else 2), **extra}
 
 
 def member_owner_message(root: str, member_id: str, task: Dict[str, Any],
                          client_id: Optional[str] = None, viewer: Optional[str] = None) -> Dict[str, Any]:
     extra = {"clientId": client_id} if client_id else {}
+    dispatch = (task.get("collaboration") or {}).get("dispatch") or {}
+    documents = dispatch.get("codex_attachments") if dispatch.get("personal_codex_owner") and viewer is None else None
+    if documents:
+        extra["meta"] = {"artifacts": [{"id": item["id"], "version": item["version"], "title": item["name"]}
+                                       for item in documents]}
     return _member_message(root, member_id, message_id(task["id"], "user"), from_owner=True,
-                           body=str(task.get("prompt") or ""), created=_iso(task.get("created")),
-                           task_id=task["id"], viewer=viewer, **extra)
+                           body="" if documents and dispatch.get("codex_attachment_only") else str(task.get("prompt") or ""),
+                           created=_iso(task.get("created")),
+                           task_id=task["id"], viewer=viewer, codex_session=dispatch.get("codex_session"), **extra)
 
 
 def staff_question(root: str, member_id: str, task: Dict[str, Any], item: Dict[str, Any],
@@ -869,22 +888,36 @@ def _round_result(status: str, result: str, error: str) -> str:
     return "这件事没有完成" + (f"：{error.strip()}" if error.strip() else f"（状态：{status or '未知'}）。")
 
 
+def _member_task_error(task: Dict[str, Any], error: str | None = None) -> str:
+    error = str(task.get("error") or "") if error is None else error
+    dispatch = (task.get("collaboration") or {}).get("dispatch") or {}
+    if dispatch.get("personal_codex_owner"):
+        # Older personal Codex failures stored Python's exception name in the task.
+        error = error.removeprefix("专员执行失败：ValueError: ")
+    return error
+
+
 def _earlier_rounds(root: str, member_id: str, task: Dict[str, Any], asked: Dict[int, Dict[str, Any]],
                     viewer: Optional[str]) -> List[Dict[str, Any]]:
     """上一轮交回的结果和接着交代的话（回答问题、返工意见），让多轮的一件事在私聊里看得全。"""
     collaboration = task.get("collaboration") or {}
+    dispatch = collaboration.get("dispatch") or {}
+    personal_codex = bool(dispatch.get("personal_codex_owner"))
     messages = [m for m in collaboration.get("messages") or [] if isinstance(m, dict)]
     rows = []
     for number in range(1, int(collaboration.get("round") or 1)):
         ended = next((m for m in reversed(messages) if m.get("round") == number
                       and m.get("kind") in {"submitted", "failed", "interrupted", "cancelled"}), None)
         if ended is not None:
-            carrier = message_id(task["id"], "assistant", number)
+            carrier = message_id(task["id"], "assistant", 0 if personal_codex and number == 1 else number)
             extra = ({"meta": {"question": staff_question(root, member_id, task, asked[number], carrier)}}
                      if number in asked else {})
+            result = str(ended.get("body") or "")
+            error = _member_task_error(task, result) if personal_codex and ended["kind"] == "failed" else ""
             rows.append(_member_message(root, member_id, carrier, from_owner=False,
-                                        body=_round_result(str(ended.get("kind")), str(ended.get("body") or ""), ""),
-                                        created=_iso(ended.get("created")), task_id=task["id"], viewer=viewer, **extra))
+                                        body=_round_result(ended["kind"], result, error),
+                                        created=_iso(ended.get("created")), task_id=task["id"], viewer=viewer,
+                                        number=number, codex_session=dispatch.get("codex_session"), **extra))
         followup = next((m for m in messages if m.get("round") == number + 1 and m.get("kind") == "followup"), None)
         if followup is not None:
             item = asked.get(number)
@@ -896,34 +929,50 @@ def _earlier_rounds(root: str, member_id: str, task: Dict[str, Any], asked: Dict
                 body = str(followup.get("body") or "")
             rows.append(_member_message(root, member_id, message_id(task["id"], "user", number + 1), from_owner=True,
                                         body=body, created=_iso(followup.get("created")), task_id=task["id"],
-                                        viewer=viewer))
+                                        viewer=viewer, number=number + 1, codex_session=dispatch.get("codex_session")))
     return rows
 
 
 def member_messages(root: str, member_id: str, conversation: Optional[Dict[str, Any]] = None, *,
-                    before: str = "", limit: int = 100, viewer: Optional[str] = None) -> List[Dict[str, Any]]:
+                    before: str = "", limit: int = 100, viewer: Optional[str] = None,
+                    codex_session: str | None = None) -> List[Dict[str, Any]]:
     """每件事：交代的话；每轮交回的结果，以及接着交代的话（回答问题、返工意见）。进行中的那一轮还没有结果。
     专员这一轮问了问题的，问题卡片跟在那一轮的结果上。"""
+    from src.workflow.staff.conversations import codex_session_was_busy
     from src.workflow.staff.questions import recorded
-    conversation = conversation or member_conversation(root, member_id, viewer)
+    conversation = conversation or member_conversation(root, member_id, viewer, codex_session=codex_session)
+    role = conversation.get("role") or {}
     rows: List[Dict[str, Any]] = []
     for task in reversed(conversation["tasks"]):          # 台账给的是新的在前
-        rows.append(member_owner_message(root, member_id, task, viewer=viewer))
-        asked = {int(item["round"]): item for item in recorded(task.get("collaboration") or {})
+        collaboration = task.get("collaboration") or {}
+        dispatch = collaboration.get("dispatch") or {}
+        status = str(task.get("status") or "")
+        original = member_owner_message(root, member_id, task, viewer=viewer)
+        if viewer is None and dispatch.get("personal_codex_owner") and not role.get("project_binding"):
+            # Live events can be missed while the app is closed. Rehydrate the original message's receipt.
+            if status in ACTIVE_TASK or status == "done" or (
+                    status == "failed" and codex_session_was_busy(str(task.get("error") or ""))):
+                agent_id = member_agent_id(root, member_id)
+                original["receipts"] = {"seenBy": [agent_id], "pickedBy": [agent_id],
+                                        "handled": [{"agentId": agent_id, "runId": task["id"],
+                                                     "status": "running" if status == "blocked" else status}]}
+        rows.append(original)
+        asked = {int(item["round"]): item for item in recorded(collaboration)
                  if isinstance(item.get("round"), int)}
         rows.extend(_earlier_rounds(root, member_id, task, asked, viewer))
-        status = str(task.get("status") or "")
         if status in ACTIVE_TASK:
             continue
-        carrier = message_id(task["id"], "assistant")
-        number = int((task.get("collaboration") or {}).get("round") or 1)
+        number = int(collaboration.get("round") or 1)
+        personal_codex = bool(collaboration.get("dispatch", {}).get("personal_codex_owner"))
+        carrier = message_id(task["id"], "assistant", number if personal_codex and number > 1 else 0)
         extra = ({"meta": {"question": staff_question(root, member_id, task, asked[number], carrier)}}
                  if number in asked else {})
         rows.append(_member_message(root, member_id, carrier, from_owner=False,
-                                    body=_round_result(status, str(task.get("result") or ""),
-                                                       str(task.get("error") or "")),
+                                    body=_round_result(status, str(task.get("result") or ""), _member_task_error(task)),
                                     created=_iso(task.get("updated") or task.get("created")),
-                                    task_id=task["id"], viewer=viewer, **extra))
+                                    task_id=task["id"], viewer=viewer, number=number,
+                                    codex_session=dispatch.get("codex_session"), **extra))
+    rows.sort(key=lambda row: (row["createdAt"], row["sequence"], row["id"]))
     if before:
         cutoff = _iso(before)
         rows = [row for row in rows if row["createdAt"] < cutoff]
@@ -931,10 +980,11 @@ def member_messages(root: str, member_id: str, conversation: Optional[Dict[str, 
 
 
 def member_runs(root: str, member_id: str, conversation: Optional[Dict[str, Any]] = None,
-                viewer: Optional[str] = None) -> List[Dict[str, Any]]:
-    conversation = conversation or member_conversation(root, member_id, viewer)
+                viewer: Optional[str] = None, *, codex_session: str | None = None) -> List[Dict[str, Any]]:
+    conversation = conversation or member_conversation(root, member_id, viewer, codex_session=codex_session)
     agent = member_agent_id(root, member_id)
-    return [{"runId": task["id"], "agentId": agent, "channelId": dm_channel_id(agent),
+    return [{"runId": task["id"], "agentId": agent, "channelId": staff_dm_channel_id(
+                 agent, (task.get("collaboration") or {}).get("dispatch", {}).get("codex_session")),
              "threadId": message_id(task["id"], "user"), "triggerMessageId": message_id(task["id"], "user"),
              # 停下来等批准的也是在办（blocked），不是还没开始
              "status": "running" if task.get("status") in {"running", "blocked"} else "queued",
@@ -942,10 +992,11 @@ def member_runs(root: str, member_id: str, conversation: Optional[Dict[str, Any]
             for task in conversation["tasks"] if task.get("status") in ACTIVE_TASK]
 
 
-def member_dm(root: str, member_id: str) -> Dict[str, Any]:
+def member_dm(root: str, member_id: str, *, codex_session: str | None = None) -> Dict[str, Any]:
     agent = next(a for a in agents(root) if a["id"] == member_agent_id(root, member_id))
-    return {"channelId": dm_channel_id(agent["id"]),
-            "with": {"type": "agent", "id": agent["id"], "name": agent["name"], "handle": agent["handle"]},
+    return {"channelId": staff_dm_channel_id(agent["id"], codex_session),
+            "with": {"type": "agent", "id": agent["id"], "name": agent["name"], "handle": agent["handle"],
+                     **({"personalCodex": True} if agent.get("personalCodex") else {})},
             "openedAt": agent["createdAt"], "lastMessage": None, "unread": 0}
 
 
@@ -1429,7 +1480,8 @@ def append_structured_artifact(root: str, artifact_id: str, base_version: int, c
     return _structured_artifact(_artifact(root, meta, desktop_upload=True), content, meta["version"])
 
 
-def upload_artifact(root: str, title: str, content: str | FileUpload | dict) -> Dict[str, Any]:
+def upload_artifact(root: str, title: str, content: str | FileUpload | dict, *,
+                    codex_dm_scope: str = "") -> Dict[str, Any]:
     from src.agents.tools.artifacts import ArtifactStore
     from src.utils.home_maintenance import home_maintenance
     from src.utils.state_dir import ensure_state_gitignore
@@ -1441,7 +1493,8 @@ def upload_artifact(root: str, title: str, content: str | FileUpload | dict) -> 
             meta = store.publish_structured(title, content)
             return _structured_artifact(_artifact(root, meta, desktop_upload=True), content, meta["version"])
         if isinstance(content, FileUpload):
-            meta = store.publish_file(title, content.name, content.content_type, content.data)
+            options = {"codex_dm_scope": codex_dm_scope} if codex_dm_scope else {}
+            meta = store.publish_file(title, content.name, content.content_type, content.data, **options)
             return uploaded_file_detail(root, meta, meta, 1, content.data)
         meta = store.publish_new(title, content)
     return _artifact_content(_artifact(root, meta, desktop_upload=True), content, 1, versioned=False)
