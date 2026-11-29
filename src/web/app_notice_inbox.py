@@ -153,7 +153,7 @@ def _select(items, filter_name: NoticeFilter, now: datetime):
     if filter_name == "waiting":
         return [item for item in items if item["waiting"] and _visible(item, stamp)]
     if filter_name == "mentions":
-        return [item for item in items if item["kind"] == "mention" and _visible(item, stamp)]
+        return [item for item in items if item["kind"] in ("mention", "dm") and _visible(item, stamp)]
     if filter_name not in {"all", "unread"}:
         # 「回应」还没有按人的结构化记录，不按文字猜
         return []

@@ -68,3 +68,53 @@ async def test_nothing_happens_without_a_registered_composer(home, monkeypatch):
         assert _briefs(ana, home) == []
     finally:
         app_member_briefs.register()
+
+
+class _LLM:
+    def __init__(self, reply=None, error=None):
+        self.reply, self.error, self.calls, self.sources = reply, error, [], []
+
+    async def chat(self, messages, **kwargs):
+        from src.llm.usage_ledger import _source
+        self.calls.append(messages)
+        self.sources.append(_source.get())
+        if self.error:
+            raise self.error
+        return {"content": self.reply}
+
+
+def _with_news(home, member_id):
+    member_inbox.record(home["root"], member_id, key="t1:1:done", text="🧩 你交给 agent 的「整理纪要」交回了汇报。",
+                        task="t1", agent=home["staff"]["id"])
+
+
+async def test_the_members_own_assistant_writes_it_and_pays_for_it(home):
+    ana = _join(home)
+    _with_news(home, ana.member_id)
+    llm = _LLM(reply="早上好，纪要整理好了，记得去看看。")
+    text = await app_member_briefs.compose(home["root"], ana.member_id, "早报", llm=llm)
+    assert text == "🗒 早报\n早上好，纪要整理好了，记得去看看。"
+    assert "整理纪要" in llm.calls[0][1]["content"] and llm.sources == [f"personal:{ana.member_id}"]
+
+
+async def test_model_errors_and_the_monthly_limit_fall_back_to_the_facts(home, monkeypatch):
+    ana = _join(home)
+    _with_news(home, ana.member_id)
+    broken = _LLM(error=RuntimeError("relay down"))
+    text = await app_member_briefs.compose(home["root"], ana.member_id, "早报", llm=broken)
+    assert text.startswith("🗒 早报\n· ") and "整理纪要" in text
+
+    def over(_root, _member):
+        raise ValueError("你这个月的用量到上限了")
+    monkeypatch.setattr("src.workflow.usage_month.check_member", over)
+    idle = _LLM(reply="不该调用")
+    assert (await app_member_briefs.compose(home["root"], ana.member_id, "早报", llm=idle)).startswith("🗒 早报\n· ")
+    assert idle.calls == []
+
+
+async def test_quiet_days_do_not_call_the_model(home):
+    ana = _join(home)
+    idle = _LLM(reply="不该调用")
+    assert await app_member_briefs.compose(home["root"], ana.member_id, "早报", llm=idle) == "🗒 早报：今天没有需要你处理的事。"
+    assert await app_member_briefs.compose(home["root"], ana.member_id, "晚报", llm=idle) == ""
+    assert idle.calls == []
