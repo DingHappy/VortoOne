@@ -36,6 +36,17 @@ def _categories(client, url):
     return response.json()["categories"]
 
 
+def test_channel_title_can_be_created_and_renamed_in_chinese(home):
+    owner = home["owner"]
+    url = _create(home, "  #项目 进展 UI  ")
+    channel_id = url.rsplit("/", 1)[1]
+    assert _list(home, owner)[channel_id]["name"] == "项目 进展 UI"
+
+    renamed = owner.patch(url, json={"name": "产品讨论💡"})
+    assert renamed.status_code == 200, renamed.text
+    assert (renamed.json()["id"], renamed.json()["name"]) == (channel_id, "产品讨论💡")
+
+
 def test_channel_categories_create_rename_reorder_and_keep_history_on_delete(home):
     owner = TestClient(home["app"], headers=ORIGIN)
     assert owner.post("/api/auth/login", json={"token": TOKEN}).status_code == 200
@@ -309,6 +320,54 @@ def test_agent_message_card_uses_only_the_visible_channel_roster(home):
     assert alice.get(url).json() == {**card, "author": ""}
     assert owner.delete(lifecycle, params={"purge": "true"}).status_code == 204
     assert alice.get(url).json() == {**card, "author": ""}
+
+
+def test_new_channel_can_start_with_people_and_agents(home):
+    owner, member = home["owner"], _join(home)
+    base, agent_id = home["base"], home["agent"]["id"]
+    main_id = home["main"]["id"]
+    response = owner.post(f"{base}/channels", json={
+        "name": "private-project", "visibility": "private",
+        "userIds": [member.member_id], "agentIds": [agent_id, main_id],
+    })
+    assert response.status_code == 201, response.text
+    path = f"{base}/channels/{response.json()['id']}"
+    roster = member.get(f"{path}/roster")
+    assert roster.status_code == 200, roster.text
+    rows = roster.json()["members"]
+    assert len(rows) == 4
+    assert any(row["type"] == "person" and row["id"] == member.member_id for row in rows)
+    assert {(row["id"], row["autoReply"]) for row in rows if row["type"] == "agent"} == {
+        (agent_id, False), (main_id, False),
+    }
+    assert owner.get(f"{base}/agents/{agent_id}/channels").json()["channels"][0]["id"] == response.json()["id"]
+
+
+def test_initial_channel_agent_errors_leave_no_partial_channel(home):
+    from src.web.app_views import member_agent_id
+    from src.workflow.staff.registry import StaffRegistry
+
+    owner, member = home["owner"], _join(home)
+    base, agent_id = home["base"], home["agent"]["id"]
+    paused = StaffRegistry(home["root"]).register_member({
+        "id": "paused-agent", "name": "暂停专员", "role": home["staff"]["role"], "engine": "vortocode",
+        "status": "paused",
+    })
+    paused_id = member_agent_id(home["root"], paused["id"])
+    original = _list(home, owner)
+    valid = {"name": "first-room", "userIds": [member.member_id], "agentIds": [agent_id]}
+    invalid_cases = (
+        (member, valid, 403, "forbidden"),
+        (owner, {**valid, "agentIds": [agent_id, agent_id]}, 422, "invalid"),
+        (owner, {**valid, "agentIds": [agent_id, member.member_id]}, 404, "not_found"),
+        (owner, {**valid, "agentIds": [agent_id, paused_id]}, 409, "agent_channels.unsupported"),
+        (owner, {**valid, "userIds": [member.member_id, agent_id]}, 404, "not_found"),
+    )
+    for client, body, status, code in invalid_cases:
+        response = client.post(f"{base}/channels", json=body)
+        assert response.status_code == status, response.text
+        assert response.json()["error"]["code"] == code
+        assert _list(home, owner) == original
 
 
 def test_department_requires_membership_and_rechecks_roles_and_cleans_removed_targets(home):

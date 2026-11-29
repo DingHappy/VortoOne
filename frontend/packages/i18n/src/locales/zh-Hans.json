@@ -2353,6 +2353,68 @@
     },
     "working_other": "{{count}} 个智能体正在工作"
   },
+  "channelMessageTask": {
+    "action": "转为任务",
+    "source": "原消息",
+    "noSourceText": "这条消息没有文字内容",
+    "description": "说明（可选）",
+    "descriptionPlaceholder": "留空时使用原消息正文。",
+    "channelAudience": "频道成员",
+    "agentProgress": "智能体进度",
+    "visibility": "能查看此频道的成员也能查看任务。",
+    "agentNote": "创建任务后，VortoOne 会尝试让 {{name}} 开始处理。",
+    "createdTitle": "任务已创建",
+    "done": "完成",
+    "candidates": {
+      "person": "成员",
+      "agent": "智能体",
+      "choose": "选择负责人",
+      "search": "搜索负责人",
+      "noMatches": "没有匹配的负责人",
+      "empty": "这个频道暂时没有可选的负责人。",
+      "loadFailed": "暂时无法加载可选的负责人。"
+    },
+    "dispatch": {
+      "todo": "智能体已排队，等待开始。",
+      "in_progress": "智能体已开始处理。",
+      "done": "智能体已完成这项工作。",
+      "failed": "智能体未能完成工作，可以打开任务继续处理。",
+      "canceled": "智能体执行已取消，可以打开任务继续处理。",
+      "notStarted": "智能体暂未启动，任务已保存。"
+    }
+  },
+  "channelRelay": {
+    "autoContinue": "自动接续",
+    "autoContinueHelp": "智能体交付后，频道会判断是否还有下一步。有合适的接手人时自动接续，并在原话题留记录。"
+  },
+  "channelBoard": {
+    "title": "频道看板",
+    "refresh": "刷新看板",
+    "emptyTitle": "这个频道还没有任务",
+    "emptyBody": "在这个频道派发的任务和启动的智能体工作会显示在这里。",
+    "recentOnly": "这里显示近期任务。",
+    "group": {
+      "pending": "待处理",
+      "running": "进行中",
+      "finished": "已结束"
+    },
+    "status": {
+      "todo": "待办",
+      "in_progress": "进行中",
+      "in_review": "待审核",
+      "paused": "已暂停",
+      "done": "已完成",
+      "failed": "执行失败",
+      "canceled": "已取消"
+    },
+    "assignee": "由 {{name}} 接手",
+    "unassigned": "未分配负责人",
+    "privateDraft": "仅你可见",
+    "openTask": "打开任务",
+    "openThread": "打开原话题",
+    "openMessage": "跳到原消息",
+    "openItem": "{{action}}，{{title}}"
+  },
   "channel": {
     "recommendation": {
       "dispatch": {
@@ -3796,6 +3858,9 @@
     "namePlaceholderPersonal": "例如 trip",
     "nameHelp": "小写字母、数字和连字符。显示为 #{{name}}。",
     "nameInvalid": "请使用小写字母、数字和连字符，以字母或数字开头。",
+    "titlePlaceholder": "例如 项目讨论",
+    "titleHelp": "支持中文等语言，最多 80 个字符，请在一行内输入。",
+    "titleInvalid": "请输入 1 至 80 个字符，不能包含换行或控制字符。",
     "nameTaken": "已经有一个 #{{name}} 频道了。",
     "nameTakenPersonal": "已经有名为 #{{name}} 的群组对话。",
     "topic": "描述",
@@ -3824,7 +3889,11 @@
     "members": "初始成员",
     "membersPersonal": "参与的人",
     "membersSearch": "搜索成员或智能体",
+    "membersSearchPeople": "搜索成员",
     "membersEmpty": "没有找到“{{q}}”。",
+    "membersNone": "当前没有可添加的成员",
+    "membersAgentsHint": "这里可以添加专员智能体。主助理仍在自己的对话中。",
+    "membersMainAssistantHint": "可以添加专员智能体或主助理。工作区所有者 @ 主助理时，它才会回复。",
     "selected_other": "已选 {{count}} 个",
     "create": "创建 #{{name}}"
   },
@@ -3908,6 +3977,7 @@
     "aloneLine": "会主动加入对话",
     "aloneLine_female": "会主动加入对话",
     "mentionLine": "等待有人输入 @{{handle}}",
+    "mainAssistantMention": "当工作区所有者 @ 主助理时回复",
     "readOnly": "只有频道创建者和管理员可以更改成员。",
     "people": "成员",
     "agents": "智能体"
@@ -9417,6 +9487,7 @@
       "openShort": "打开",
       "reply": "回复",
       "replies_other": "{{count}} 条回复",
+      "latestAgentReply": "最新 AI 回复预览",
       "closed_other": "话题已关闭 · {{title}} · {{count}} 条消息",
       "archived_other": "这里没有显示 {{count}} 个已归档的话题",
       "see": "查看"

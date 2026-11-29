@@ -316,6 +316,8 @@ export interface OrgSummary {
   routineProposalReview?: boolean;
   /** This home stores authenticated team channels and their human messages. */
   teamChannels?: boolean;
+  /** This server lets the owner enroll eligible agents when creating a team channel. */
+  initialChannelAgents?: boolean;
   /** Their highest role's position (0 the top), null with none: they manage the roles and people below it. */
   rank?: number | null;
   /** The workspace logo (`/api/app/org-logos/…`); null or absent = the agent mark. */
@@ -878,6 +880,10 @@ export interface Agent {
   audienceMode?: AudienceMode;
   canManageMemberActionLevels?: boolean;
   canManageMemberPolicy?: boolean;
+  /** The agent's execution mode is supported in a team channel. */
+  supportsMemberPolicy?: boolean;
+  /** This workspace's main assistant can join team channels by explicit enrollment. */
+  channelJoinable?: boolean;
   /** Whether I can talk to it (absent = yes). */
   canTalk?: boolean;
   /**
@@ -1332,6 +1338,8 @@ export interface Channel {
   id: string;
   name: string;
   topic: string;
+  /** Whether this team channel may continue completed agent work in the original thread. */
+  autoContinue?: boolean;
   visibility: "public" | "private";
   /** Private and limited to these roles (departments, ADR 0125): their people see it and may join. Empty or absent: public or invite only. */
   audienceRoleIds?: string[];
@@ -1384,6 +1392,8 @@ export interface ChannelOverride {
 /** Who may join a channel, on creating it or changing it later. */
 export interface ChannelInput {
   topic?: string;
+  /** Workspace owners can change this for a team channel. */
+  autoContinue?: boolean;
   visibility?: "public" | "private";
   /** Private only: limits it to people holding one of these roles (ADR 0125); empty: invite only. */
   audienceRoleIds?: string[];
@@ -2974,6 +2984,7 @@ export interface RosterMember {
   id: string;
   name: string;
   handle: string | null;
+  channelJoinable?: boolean;
   /** Agents: answers without a mention here. */
   autoReply: boolean | null;
   joinedAt: string;
@@ -2995,6 +3006,51 @@ export interface ChannelRecommendationDispatch {
   issueId?: string;
   issueNumber?: number;
   result?: string;
+}
+
+export interface ChannelBoardItem {
+  id: string;
+  title: string;
+  state: "todo" | "in_progress" | "in_review" | "done" | "failed" | "paused" | "canceled";
+  kind: "run" | "mission" | "assignment";
+  updatedAt: string;
+  assigneeName?: string;
+  threadId?: string;
+  messageId?: string;
+  issueId?: string;
+  issueNumber?: number;
+  resultPreview?: string;
+}
+
+export interface ChannelBoard {
+  items: ChannelBoardItem[];
+  hasMore: boolean;
+}
+
+export interface ChannelMessageTaskCandidate {
+  type: "person" | "agent";
+  id: string;
+  name: string;
+}
+
+export interface ChannelMessageTaskInput {
+  clientId: string;
+  title: string;
+  description?: string;
+  criteria?: string[];
+  assignee: Pick<ChannelMessageTaskCandidate, "type" | "id">;
+}
+
+export interface ChannelMessageTaskDispatch {
+  taskId?: string;
+  state: "todo" | "in_progress" | "done" | "failed" | "canceled";
+  errorCode?: "dispatch_failed";
+  result?: string;
+}
+
+export interface ChannelMessageTaskResult {
+  issue: Issue;
+  dispatch?: ChannelMessageTaskDispatch;
 }
 
 /** `budget.warning` (80%) / `budget.exhausted` (100%), sent to the agent's owner. */
@@ -3972,7 +4028,7 @@ export interface Issue {
   /** Where it came from: "a partir de uma mensagem no #produto". */
   source:
     | { type: "manual" }
-    | { type: "message"; channelId: string; messageId: string }
+    | { type: "message"; channelId: string; messageId: string; threadId?: string | null }
     | { type: "agent"; agentId: string }
     | { type: "webhook"; provider: string };
   /** The channel it lives in (from a message, or chosen). */
@@ -3991,6 +4047,8 @@ export interface Issue {
   blocked?: { reason: string; since: string; text?: string } | null;
   /** The agent's background work this card tracks: its plan, last update and line (ADR 0121). */
   backgroundWork?: WorkView | null;
+  /** Execution of a task from a channel message. The result is included on authorized detail reads. */
+  channelDispatch?: ChannelMessageTaskDispatch;
   /** Its conversation (ADR 0145), once opened or written: a thread of its own channel. */
   conversation?: IssueConversation | null;
   /** The issue this one is a sub-issue of. */
@@ -5737,6 +5795,8 @@ export interface ThreadInfo {
     mediaKind?: MediaKind | null;
     createdAt: string;
   } | null;
+  /** Latest visible agent reply in a team channel thread, bounded by the server. */
+  latestAgentReply?: { authorId: string; text: string; truncated: boolean };
   participants: ThreadActor[];
   /** An agent run is queued or running in this thread, or one a run here handed work to is. */
   working: boolean;

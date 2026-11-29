@@ -101,6 +101,10 @@ import type {
   CalendarEventPatch,
   CalendarRange,
   Channel,
+  ChannelBoard,
+  ChannelMessageTaskCandidate,
+  ChannelMessageTaskInput,
+  ChannelMessageTaskResult,
   ChannelCard,
   ChannelCategory,
   ChannelInput,
@@ -943,9 +947,23 @@ export interface ApiClient {
   };
   chat: {
     channels(orgId: string): Promise<Channel[]>;
+    /** Recent work associated with this channel and visible to the current viewer. */
+    board(orgId: string, channelId: string, signal?: AbortSignal): Promise<ChannelBoard>;
+    messageTaskCandidates(
+      orgId: string,
+      channelId: string,
+      messageId: string,
+      signal?: AbortSignal,
+    ): Promise<{ candidates: ChannelMessageTaskCandidate[] }>;
+    createTaskFromMessage(
+      orgId: string,
+      channelId: string,
+      messageId: string,
+      input: ChannelMessageTaskInput,
+    ): Promise<ChannelMessageTaskResult>;
     createChannel(
       orgId: string,
-      input: ChannelInput & { name: string; categoryId?: string | null; userIds?: string[] },
+      input: ChannelInput & { name: string; categoryId?: string | null; userIds?: string[]; agentIds?: string[] },
     ): Promise<Channel>;
     /** The sidebar's categories, in order (ADR 0080). */
     categories(orgId: string): Promise<ChannelCategory[]>;

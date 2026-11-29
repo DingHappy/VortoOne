@@ -78,6 +78,17 @@ CREATE TABLE IF NOT EXISTS channel_recommendation_dispatches (
     plan TEXT NOT NULL,
     receipt TEXT
 );
+CREATE TABLE IF NOT EXISTS channel_message_tasks (
+    actor_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    issue_id TEXT NOT NULL UNIQUE,
+    task_id TEXT UNIQUE,
+    state TEXT NOT NULL DEFAULT 'todo',
+    submitted INTEGER NOT NULL DEFAULT 0,
+    follow_dispatch INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (actor_id, client_id)
+);
 """
 
 
@@ -135,6 +146,7 @@ def _url(value: Any) -> Optional[str]:
 
 class Board:
     def __init__(self, root: str):
+        self.root = root
         self.path = state_dir(root) / "board.sqlite3"
 
     # ── 连接 ──────────────────────────────────────────────────────────────────
@@ -279,7 +291,7 @@ class Board:
         return result
 
     def _insert_issue(self, conn, author: Dict[str, str], body: Dict[str, Any], audience: Dict[str, Any],
-                      stage: str = "todo") -> Dict[str, Any]:
+                      stage: str = "todo", *, source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         title = _text(body.get("title"), MAX_TITLE, "标题", required=True)
         description = _text(body.get("description") or "", MAX_DESCRIPTION, "说明")
         priority = body.get("priority") or "normal"
@@ -291,19 +303,63 @@ class Board:
         rank = conn.execute("SELECT coalesce(max(board_rank), 0) + 1 FROM issues").fetchone()[0]
         conn.execute(
             "INSERT INTO issues(id, number, title, description, status, column_id, board_rank, priority, project_id,"
-            " assignee, labels, due_date, criteria, created_by, audience, github_url, parent_id, created, updated)"
-            " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " assignee, labels, due_date, criteria, created_by, audience, github_url, parent_id, created, updated,"
+            " source, channel_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (issue_id, number, title, description, stage, self._column_for(conn, stage), rank, priority,
              self._check_project(conn, body.get("projectId")), json.dumps(assignee) if assignee else None,
              json.dumps(_labels(body.get("labels") or [])), _due(body.get("dueDate")),
              json.dumps(self._criteria(body.get("criteria") or [])), json.dumps(author), json.dumps(audience),
-             _url(body.get("githubUrl")), body.get("parentIssueId"), now, now))
+             _url(body.get("githubUrl")), body.get("parentIssueId"), now, now,
+             json.dumps(source or {"type": "manual"}), (source or {}).get("channelId")))
         self._event(conn, issue_id, author, "created", "created this task")
         return self._row(conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone())
 
     def create(self, author: Dict[str, str], body: Dict[str, Any], *, audience: Dict[str, Any]) -> Dict[str, Any]:
         with self._db() as conn:
             return self._insert_issue(conn, author, body, audience)
+
+    def create_from_message(self, author, body, source, *, client_id, fingerprint):
+        """Create the issue and reserve its submission together, including concurrent retries."""
+        with self._db() as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            saved = conn.execute("SELECT * FROM channel_message_tasks WHERE actor_id = ? AND client_id = ?",
+                                 (author["id"], client_id)).fetchone()
+            if saved is not None:
+                if saved["fingerprint"] != fingerprint:
+                    raise BoardError("同一次提交的任务内容发生变化")
+                row = conn.execute("SELECT * FROM issues WHERE id = ?", (saved["issue_id"],)).fetchone()
+                if row is None:
+                    raise NotFound("这个任务已被删除")
+                return self._row(row), dict(saved)
+            audience = {"mode": "people", "userIds": [], "channelId": source["channelId"]}
+            issue = self._insert_issue(conn, author, body, audience, source=source)
+            task_id = "task-" + issue["id"][:24] if body["assignee"]["type"] == "agent" else None
+            conn.execute("INSERT INTO channel_message_tasks(actor_id, client_id, fingerprint, issue_id, task_id) "
+                         "VALUES (?, ?, ?, ?, ?)", (author["id"], client_id, fingerprint, issue["id"], task_id))
+            return issue, dict(conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?",
+                                            (issue["id"],)).fetchone())
+
+    def message_task(self, issue_id):
+        with self._db() as conn:
+            row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def message_task_progress(self, issue_id, task_id, state):
+        """Record the real run without resetting a later explicit board move or reassignment."""
+        with self._db() as conn:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            found = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ? AND task_id = ?",
+                                 (issue_id, task_id)).fetchone()
+            if found is None:
+                return
+            conn.execute("UPDATE channel_message_tasks SET state = ?, submitted = 1 WHERE issue_id = ?",
+                         (state, issue_id))
+            if found["follow_dispatch"]:
+                stage = state if state in STAGES else "todo"
+                conn.execute("UPDATE issues SET status = ?, column_id = ?, updated = ? WHERE id = ? AND status != ?",
+                             (stage, self._column_for(conn, stage), _now(), issue_id, stage))
 
     def channel_dispatch(self, dispatch_id: str) -> tuple[dict, dict | None] | None:
         if not self.path.is_file():
@@ -314,6 +370,60 @@ class Board:
         if row is None:
             return None
         return json.loads(row["plan"]), json.loads(row["receipt"]) if row["receipt"] else None
+
+    def channel_work(self, channel_id, *, actor_id, actor_kind, can_see, limit):
+        """Read channel-linked issues and the viewer's own receipt metadata without opening a writer."""
+        if self.path.is_symlink():
+            raise BoardError("看板记录不能是符号链接")
+        if not self.path.is_file():
+            return [], {}
+        try:
+            with _LOCK, closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
+                conn.row_factory = sqlite3.Row
+                has_dispatches = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                                              "AND name = 'channel_recommendation_dispatches'").fetchone()
+                dispatch_filter = "json_extract(plan, '$.channel') = :channel"
+                linked = (" OR id IN (SELECT json_extract(receipt, '$.issueId') "
+                          "FROM channel_recommendation_dispatches WHERE " + dispatch_filter + ")"
+                          if has_dispatches else "")
+                rows = conn.execute("SELECT * FROM issues WHERE channel_id = :channel" + linked
+                                    + " ORDER BY status IN ('todo', 'in_progress', 'in_review') DESC, "
+                                    "updated DESC, id DESC", {"channel": channel_id})
+                issues = []
+                for row in rows:
+                    issue = self._row(row)
+                    if can_see(issue):
+                        issues.append(issue)
+                        if len(issues) == limit:
+                            break
+                has_message_tasks = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                                                 "AND name = 'channel_message_tasks'").fetchone()
+                if issues and has_message_tasks:
+                    marks = ",".join("?" for _ in issues)
+                    jobs = {row["issue_id"]: dict(row) for row in conn.execute(
+                        f"SELECT * FROM channel_message_tasks WHERE task_id IS NOT NULL AND issue_id IN ({marks})",
+                        [issue["id"] for issue in issues])}
+                    for issue in issues:
+                        if issue["id"] in jobs:
+                            issue["_channel_task"] = jobs[issue["id"]]
+                receipts = {}
+                if has_dispatches:
+                    rows = conn.execute(
+                        "SELECT id, COALESCE(json_extract(plan, '$.assistant.work'), "
+                        "json_extract(plan, '$.primary.work')) AS title, json_extract(receipt, '$.status') AS status, "
+                        "json_extract(receipt, '$.issueId') AS issue_id, "
+                        "CASE WHEN json_extract(receipt, '$.status') = 'agent_completed' "
+                        "AND json_extract(receipt, '$.issueId') IS NULL "
+                        "THEN substr(json_extract(receipt, '$.result'), 1, 500) END AS preview "
+                        "FROM channel_recommendation_dispatches WHERE " + dispatch_filter
+                        + " AND json_extract(plan, '$.actor.id') = :actor "
+                        "AND json_extract(plan, '$.actor.kind') = :kind",
+                        {"channel": channel_id, "actor": actor_id, "kind": actor_kind},
+                    )
+                    receipts = {row["id"]: dict(row) for row in rows}
+                return issues, receipts
+        except sqlite3.Error as error:
+            raise OSError("频道看板记录不可用") from error
 
     def reserve_channel_dispatch(self, dispatch_id: str, plan: dict) -> None:
         with self._db() as conn:
@@ -399,6 +509,8 @@ class Board:
             changes["updated"] = _now()
             assignments = ", ".join(f"{key} = ?" for key in changes)
             conn.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*changes.values(), issue_id))
+            if stage is not None or ("assignee" in patch and patch["assignee"] != current["assignee"]):
+                conn.execute("UPDATE channel_message_tasks SET follow_dispatch = 0 WHERE issue_id = ?", (issue_id,))
             for event, text, params in events:
                 self._event(conn, issue_id, author, event, text,
                             {key: str(value) for key, value in params.items()})

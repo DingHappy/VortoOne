@@ -147,6 +147,15 @@ export function useMessageMenu(
           toast.show(t("contextMenu.linkCopied")),
         ),
     };
+    const task: MenuEntry[] = !options.readOnly && actions?.taskFromMessage
+      ? [{
+          kind: "item",
+          id: "message-task",
+          label: t("channelMessageTask.action"),
+          icon: "issues",
+          run: () => actions.taskFromMessage?.(message),
+        }]
+      : [];
     const wiki = (text: string): MenuEntry => ({
       kind: "item",
       id: "wiki",
@@ -155,7 +164,7 @@ export function useMessageMenu(
       run: () => setSaving(text),
     });
     if (selected) {
-      return [copy(selected, "copy", t("contextMenu.copy")), ...reply, { kind: "separator" }, copyLink, wiki(selected)];
+      return [copy(selected, "copy", t("contextMenu.copy")), ...reply, { kind: "separator" }, copyLink, ...task, wiki(selected)];
     }
     // A file with no words has no text to copy or save.
     const words = message.body.trim() !== "" && !voiceOf(message.meta);
@@ -199,6 +208,7 @@ export function useMessageMenu(
       ...(words ? [copy(message.body, "copy-text", t("contextMenu.copyText"))] : []),
       copyLink,
       { kind: "separator" },
+      ...task,
       ...(pinEntry ? [pinEntry] : []),
       ...(chart
         ? ([

@@ -48,6 +48,10 @@ export const keys = {
   idRef: (orgId: string, id: string) => ["org", orgId, "ref", id] as const,
   channelCategories: (orgId: string) => ["org", orgId, "channel-categories"] as const,
   channelMembers: (orgId: string, channelId: string) => ["org", orgId, "channel", channelId, "members"] as const,
+  channelBoard: (orgId: string, channelId: string, viewerId: string) =>
+    ["org", orgId, "channel", channelId, "board", viewerId] as const,
+  channelMessageTaskCandidates: (orgId: string, channelId: string, messageId: string, viewerId: string) =>
+    ["org", orgId, "channel", channelId, "message", messageId, "task-candidates", viewerId] as const,
   channelPermissions: (orgId: string, channelId: string) =>
     ["org", orgId, "channel", channelId, "permissions"] as const,
   messages: (orgId: string, channelId: string) => ["org", orgId, "channel", channelId, "messages"] as const,

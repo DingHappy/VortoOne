@@ -205,7 +205,10 @@ def _validate(
     return result
 
 
-async def _infer_recommendation(request: dict[str, Any]) -> Any:
+async def infer_channel_json(
+    request: dict[str, Any], *, instructions: str, usage_label: str, max_tokens: int = 700,
+) -> Any:
+    """Ask the configured workspace model for one JSON response, without tools."""
     from src.llm import endpoints
     from src.llm.client import LLMClient
     from src.llm.providers import default_chat_ready
@@ -218,11 +221,11 @@ async def _infer_recommendation(request: dict[str, Any]) -> Any:
         client.config.max_retries = 0
 
     try:
-        with usage_source("频道推荐"):
+        with usage_source(usage_label):
             reply = await client.chat([
-                {"role": "system", "content": _INSTRUCTIONS},
+                {"role": "system", "content": instructions},
                 {"role": "user", "content": json.dumps(request, ensure_ascii=False)},
-            ], temperature=0.1, max_tokens=700)
+            ], temperature=0.1, max_tokens=max_tokens)
     finally:
         await client.close()
 
@@ -235,6 +238,10 @@ async def _infer_recommendation(request: dict[str, Any]) -> Any:
         return json.loads(fenced.group(1) if fenced else content)
     except (ValueError, RecursionError):
         return None
+
+
+async def _infer_recommendation(request: dict[str, Any]) -> Any:
+    return await infer_channel_json(request, instructions=_INSTRUCTIONS, usage_label="频道推荐")
 
 
 def _primary_outage(error: Exception) -> bool:

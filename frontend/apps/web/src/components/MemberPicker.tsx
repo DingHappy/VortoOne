@@ -1,4 +1,5 @@
 import { listsAgent } from "@vortoone/client/lib/audience";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { joinsChannels } from "@vortoone/client/lib/right-hand";
 import { Checkbox, InfoHint, SearchField, Token, TokenList } from "@vortoone/ui";
 import { useState } from "react";
@@ -20,7 +21,7 @@ export interface PickRow {
 /**
  * People and agents of the org as pickable rows, minus `exclude`, filtered by `query`. Agents only as far as my lists
  * show them (`listsAgent`), plus the ones in `keep` (already picked), so they can still be taken out. For a channel
- * (`channel`), only the agents that join channels (`joinsChannels`).
+ * (`channel`), team workspaces use the server's agent eligibility and owner's enrollment permission.
  */
 export function useMemberRows(
   query: string,
@@ -42,8 +43,13 @@ export function useMemberRows(
         sub: m.email,
       })),
     ...dir.agents
-      .filter((a) => !peopleOnly && (!channel || joinsChannels(a)) &&
-        (listsAgent(org, a) || keep?.has(`agent:${a.id}`)))
+      .filter((a) => {
+        if (peopleOnly || (!listsAgent(org, a) && !keep?.has(`agent:${a.id}`))) return false;
+        if (!channel) return true;
+        return org.teamChannels
+          ? org.role === "owner" && (isMainChannelAgent(a) || (a.supportsMemberPolicy === true && a.canTalk === true))
+          : joinsChannels(a);
+      })
       .map((a) => ({
         key: `agent:${a.id}` as PickKey,
         kind: "agent" as const,

@@ -1,0 +1,125 @@
+"""A read-only index of work explicitly associated with a team channel."""
+from __future__ import annotations
+
+import re
+
+from src.web import app_board, app_channel_agents, app_channel_tasks, app_views as views
+from src.workflow.board.store import Board, STAGES
+from src.workflow.members.mission_drafts import MissionDrafts
+from src.workflow.members.registry import Missing
+from src.workflow.staff.registry import StaffRegistry
+from src.workflow.tasks.tasks import TaskLedger, is_private_channel_draft
+
+_RECENT_TASKS = 500  # Same retained window as the general staff work view.
+_TASK_STATES = {"queued": "todo", "running": "in_progress", "blocked": "paused", "paused": "paused",
+                "done": "done", "failed": "failed", "interrupted": "failed", "cancelled": "canceled"}
+_MISSION_STATES = {"proposed": "todo", "active": "in_progress", "paused": "paused",
+                   "awaiting_close": "in_review", "done": "done", "canceled": "canceled"}
+_OPEN_STATES = {"todo", "in_progress", "in_review", "paused"}
+_LEADING_MENTIONS = re.compile(r"^(?:@[A-Za-z0-9][A-Za-z0-9_-]*[\s,:，：]*)+")
+
+
+def _title(body, fallback):
+    body = _LEADING_MENTIONS.sub("", app_channel_agents.clean(body, 500))
+    return body[:120].strip() or fallback
+
+
+def _item(identifier, title, state, kind, updated, *, assignee=None, **links):
+    return {"id": identifier, "title": title, "state": state, "kind": kind, "updatedAt": views._iso(updated),
+            **({"assigneeName": assignee} if assignee else {}),
+            **{key: value for key, value in links.items() if value is not None}}
+
+
+def _links(sources, thread_id=None, message_id=None):
+    thread = sources.get(thread_id)
+    return {"threadId": thread_id if thread is not None and thread["thread"] is None else None,
+            "messageId": message_id if message_id in sources else None}
+
+
+def read(root, service, actor, channel_id, *, limit):
+    people = {(person["type"], person["id"]): person["name"] for person in service.roster(actor, channel_id)}
+    staff = {person["id"]: person["name"] for person in StaffRegistry(root).members()}
+    people.update({("agent", views.member_agent_id(root, key)): name for key, name in staff.items()})
+
+    limit_with_extra = limit + 1
+    missions = MissionDrafts(service).channel_work(actor, channel_id, limit=limit_with_extra)
+    board = Board(root)
+    issues, receipts = board.channel_work(
+        channel_id, actor_id=actor.id, actor_kind=actor.kind,
+        can_see=lambda issue: app_board.can_see(issue, actor, readable_channel=channel_id), limit=limit_with_extra,
+    )
+    tasks = TaskLedger(root).list(limit=_RECENT_TASKS)
+    runs = []
+    source_ids = [row["thread_id"] for row in missions]
+    for issue in issues:
+        source_ids.extend((issue["source"].get("threadId"), issue["source"].get("messageId")))
+    for task in tasks:
+        dispatch = task.collaboration.get("dispatch") if isinstance(task.collaboration, dict) else None
+        where = dispatch.get("channel") if isinstance(dispatch, dict) else None
+        if (task.kind != "delegation" or not isinstance(where, dict) or where.get("id") != channel_id
+                or dispatch.get("source") != "staff" or not isinstance(dispatch.get("member"), str)
+                or dispatch.get("mission") or not isinstance(task.status, str) or task.status not in _TASK_STATES):
+            continue
+        if is_private_channel_draft(task):
+            if "issueId" in where:
+                continue  # The work is represented exactly once by the linked issue.
+            source = dispatch.get("initiator")
+            if source is not None and not isinstance(source, dict):
+                continue
+            initiator = source.get("id") if source else None
+            if where.get("actorId") != actor.id or initiator != (actor.id if actor.is_member else None):
+                continue
+        else:
+            if "privateDraft" in where or "actorId" in where or not all(
+                isinstance(where.get(key), str) and where[key] for key in ("thread", "message")
+            ):
+                continue
+            source_ids.extend((where.get("thread"), where.get("message")))
+        runs.append((task, dispatch, where))
+
+    sources = service.history.work_sources(channel_id, source_ids)
+    items = []
+    for task, dispatch, where in runs:
+        assignee = staff.get(dispatch.get("member"))
+        state = _TASK_STATES[task.status]
+        if is_private_channel_draft(task):
+            receipt = receipts.get(task.id, {})
+            if receipt.get("issue_id"):
+                continue  # The real issue carries the current review and completion state.
+            if receipt.get("status") == "agent_failed" and state != "canceled":
+                state = "failed"
+            title = _title(receipt.get("title"), "智能体草稿")
+            items.append(_item(task.id, title, state, "assignment", task.updated or task.created,
+                               assignee=assignee, resultPreview=receipt.get("preview") or None))
+        else:
+            trigger = sources.get(where.get("message")) or sources.get(where.get("thread"))
+            title = _title(trigger["body"] if trigger is not None else "", "频道智能体任务")
+            items.append(_item(task.id, title, state, "run", task.updated or task.created, assignee=assignee,
+                               **_links(sources, where.get("thread"), where.get("message"))))
+    for row in missions:
+        state = _MISSION_STATES.get(row["current_status"])
+        if state is not None:
+            items.append(_item(row["id"], row["title"], state, "mission", row["updated"],
+                               assignee=staff.get(row["staff_id"]), **_links(sources, row["thread_id"])))
+    for issue in issues:
+        if issue["status"] in STAGES:
+            assignee = issue.get("assignee") or {}
+            source = issue["source"]
+            job = issue.get("_channel_task")
+            run = app_channel_tasks.dispatch_view(board, issue, submission=job, include_result=True) if job else None
+            state = run["state"] if run and job["follow_dispatch"] else issue["status"]
+            preview = run.get("result", "")[:500] if run else ""
+            links = _links(sources, source.get("threadId"), source.get("messageId"))
+            if source.get("type") == "message":
+                original = sources.get(source.get("messageId"))
+                links = {"messageId": original["id"], "threadId": original["thread"]} if original is not None else {}
+            items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
+                               assignee=people.get((assignee.get("type"), assignee.get("id"))),
+                               issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,
+                               **links))
+
+    # Access might have changed while reading the independent stores.
+    if not service.can_read(actor, channel_id):
+        raise Missing("没有这个频道")
+    items.sort(key=lambda item: (item["state"] in _OPEN_STATES, item["updatedAt"], item["id"]), reverse=True)
+    return {"items": items[:limit], "hasMore": len(items) > limit}

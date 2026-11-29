@@ -15,13 +15,14 @@ from typing import Any, Dict, List
 
 from src.web import app_channels
 from src.web import app_views as views
+from src.workflow.members.channels import MAIN_CHANNEL_AGENT
 from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, is_private_channel_draft
 
 MAX_CALLS = 3
 CONTEXT_MESSAGES = 12
 CONTEXT_CHARS = 3000
 EACH_CHARS = 500
-_MENTION = re.compile(r"(?<![\w@])@([a-z0-9][a-z0-9_-]{1,31})(?![\w-])")
+_MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9_-]{1,31})(?![\w-])")
 _BOUNDARY = re.compile(r"</?\s*vortocode_[a-z_]*\s*>", re.IGNORECASE)
 TERMINAL = _TERMINAL = {"done", "failed", "interrupted", "cancelled"}
 log = logging.getLogger(__name__)
@@ -34,8 +35,12 @@ def _clean(text: Any, limit: int) -> str:
 
 def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str]:
     here = service.agents_here(actor, channel_id)
+    main = MAIN_CHANNEL_AGENT in here and actor.is_owner and actor.id == views.owner_id(root)
     found: List[str] = []
     for handle in _MENTION.findall(body or ""):
+        if main and handle not in here:
+            if handle == views.MAIN_AGENT_HANDLE or (handle.lower() == "vortoone" and "vortoone" not in here):
+                handle = MAIN_CHANNEL_AGENT
         if handle in here and handle not in found:
             found.append(handle)
     return found[:MAX_CALLS]
@@ -209,13 +214,20 @@ def choices(service, card: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": card["id"], "answer": shown}
 
 
-def call(root: str, service, actor, channel_id: str, message: Dict[str, Any]) -> None:
+def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
+         handles: List[str] | None = None) -> None:
     """人刚发的一条：叫到的 agent 各接一件。要在事件循环线程里调用（派活要把任务登记进执行池）。
     接不了的，agent 在话题里说一句为什么，不静默吞掉。"""
     from src.workflow.members.registry import Damaged, Missing, Refused
-    staff_ids = mentioned(root, service, actor, channel_id, message.get("body") or "")
+    if handles is None:
+        handles = mentioned(root, service, actor, channel_id, message.get("body") or "")
     thread = message["threadId"] or message["id"]
-    for staff in staff_ids:
+    for staff in handles:
+        if staff == MAIN_CHANNEL_AGENT:
+            from src.web import app_main_channel_agent
+            if staff in mentioned(root, service, actor, channel_id, message.get("body") or ""):
+                app_main_channel_agent.schedule(root, service, actor, channel_id, message, thread)
+            continue
         try:
             _start(root, service, actor, channel_id, message, thread, staff)
         except (ValueError, Refused, Missing, Damaged, OSError) as error:
@@ -232,7 +244,7 @@ def _say(root: str, channel_id: str, staff: str, thread: str, text: str, client:
         return None
 
 
-def deliver(root: str, task: Any) -> None:
+def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     """一件频道里的事结束了：在原来的话题里交回（同一件事只发一次）。"""
     dispatch = (task.collaboration or {}).get("dispatch") or {}
     where = dispatch.get("channel")
@@ -246,21 +258,34 @@ def deliver(root: str, task: Any) -> None:
         text = "没能完成：" + (" ".join(str(task.error or "执行中断").split())[:300])
     round_number = (task.collaboration or {}).get("round") or 1
     # 做完了：这件事发的投票、选择卡跟着回答一起出现；没做完的不发卡片
-    _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
-         cards_of=task.id if task.status == "done" else None)
+    return _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
+                cards_of=task.id if task.status == "done" else None)
 
 
 def on_update(root: str, task: Any) -> None:
     """任务状态变化的回调（同步，可能在台账锁内）：结束了就排一次异步交回，不在锁里写频道。"""
     dispatch = (task.collaboration or {}).get("dispatch") or {}
+    from src.web import app_channel_tasks
+
+    if app_channel_tasks.task_origin(task):
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(asyncio.to_thread(app_channel_tasks.sync, root, task))
+        return
     if not dispatch.get("channel") or dispatch.get("mission") or task.status not in _TERMINAL:
         return                                  # Mission 的一步由 app_missions 交回并接着派下一步
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return                                  # 没有事件循环（离线脚本）：重启时 sweep 会补上
-    complete = _complete_recommendation if is_private_channel_draft(task) else deliver
-    loop.create_task(asyncio.to_thread(complete, root, task))
+    if is_private_channel_draft(task):
+        loop.create_task(asyncio.to_thread(_complete_recommendation, root, task))
+    else:
+        from src.web import app_channel_relays
+
+        loop.create_task(app_channel_relays.complete(root, task))
 
 
 def _complete_recommendation(root: str, task: BackgroundTask) -> None:
@@ -271,11 +296,18 @@ def _complete_recommendation(root: str, task: BackgroundTask) -> None:
 
 def sweep(root: str) -> None:
     """启动时补发：重启前结束、还没交回的回答。已发过的同一条不会重复。"""
+    from src.workflow.members.channel_relays import relay_task
+
     for task in _channel_tasks(root):
-        if task.status in _TERMINAL and not task.collaboration["dispatch"].get("mission"):
+        if (task.status in _TERMINAL and not task.collaboration["dispatch"].get("mission")
+                and not relay_task(task.id)):
             deliver(root, task)
+    from src.web import app_channel_tasks
+
     for task in TaskLedger(root).list():
-        if is_private_channel_draft(task) and task.status in _TERMINAL:
+        if app_channel_tasks.task_origin(task):
+            app_channel_tasks.sync(root, task)
+        elif is_private_channel_draft(task) and task.status in _TERMINAL:
             _complete_recommendation(root, task)
 
 

@@ -1,5 +1,6 @@
 import type { ChannelMember } from "@vortoone/client";
 import { canTalk } from "@vortoone/client/lib/audience";
+import { isMainChannelAgent, mainChannelMentionHandle } from "@vortoone/client/lib/channel-access";
 import { everyoneSuggestion } from "@vortoone/client/lib/everyone";
 import { mentionReaches } from "@vortoone/client/lib/right-hand";
 import { Avatar, type ComposerSuggestion, Icon } from "@vortoone/ui";
@@ -32,23 +33,30 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
       const sections = Boolean(members) && kind === "channel";
       const inChannel = (type: "person" | "agent", id: string) =>
         !members || members.some((m) => m.type === type && m.id === id);
+      const teamChannel = org.teamChannels === true && kind === "channel";
+      const mainHandle = teamChannel && org.role === "owner" && members
+        ? mainChannelMentionHandle(dir.agents.filter((a) => inChannel("agent", a.id)))
+        : undefined;
       const rows: Row[] = [
         // Agents that don't answer me aren't offered (the server would skip them anyway).
-        ...dir.agents.filter(canTalk).map((a) => {
+        ...dir.agents.filter(canTalk).flatMap((a) => {
+          const main = teamChannel && isMainChannelAgent(a);
+          if (main && (!mainHandle || !inChannel("agent", a.id))) return [];
+          const handle = main ? mainHandle ?? a.handle : a.handle;
           const here = inChannel("agent", a.id) || mentionReaches(a, kind);
-          return {
+          return [{
             key: `agent:${a.id}`,
-            insert: a.handle,
+            insert: handle,
             label: a.name,
-            description: [`@${a.handle}`, a.role ? t("issues.agentRole", { role: a.role }) : null]
+            description: [`@${handle}`, a.role ? t("issues.agentRole", { role: a.role }) : null]
               .filter(Boolean)
               .join(" · "),
             leading: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
             note: here || !sections ? undefined : t("mentions.notInChannel"),
             inChannel: here,
-            rank: fold(a.name).startsWith(q) || fold(a.handle).startsWith(q) ? 0 : 1,
-            hay: `${fold(a.name)} ${fold(a.handle)}`,
-          };
+            rank: fold(a.name).startsWith(q) || fold(handle).startsWith(q) ? 0 : 1,
+            hay: `${fold(a.name)} ${fold(handle)}${main ? " vortoone" : ""}`,
+          }];
         }),
         ...dir.members
           .filter((m) => m.userId !== me.user.id)
@@ -88,6 +96,6 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
       };
       return [everyoneRow, ...listed];
     },
-    [dir, members, kind, me.user.id, t, everyone, i18n.language],
+    [dir, members, kind, org.role, org.teamChannels, me.user.id, t, everyone, i18n.language],
   );
 }

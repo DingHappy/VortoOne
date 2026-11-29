@@ -219,3 +219,22 @@ class MissionDrafts:
                 [*arguments, *wanted, limit]
             )
             return [dict(row) for row in rows], counts
+
+    def channel_work(self, actor, channel_id, *, limit):
+        """Read recent visible missions, with one entry for each mission rather than its steps."""
+        with self.channels.registry._locked_state() as state, self.channels.history.database() as conn:
+            if not self._can_read(state, actor, channel_id):
+                raise Missing("没有这个频道")
+            if not _has_table(conn, "mission_drafts"):
+                return []
+            step_activity = (
+                "COALESCE((SELECT max(COALESCE(step.finished, step.created)) FROM mission_steps step "
+                "WHERE step.mission_id = drafts.id), '')" if _has_table(conn, "mission_steps") else "''"
+            )
+            return [dict(row) for row in conn.execute(
+                _draft_rows(conn) + "SELECT id, thread_id, staff_id, title, current_status, "
+                "max(created, COALESCE(started_at, ''), COALESCE(paused_at, ''), COALESCE(closed_at, ''), "
+                + step_activity + ") AS updated FROM drafts WHERE channel_id = ? "
+                "ORDER BY current_status IN ('proposed', 'active', 'paused', 'awaiting_close') DESC, "
+                "updated DESC, id DESC LIMIT ?", (channel_id, limit),
+            )]

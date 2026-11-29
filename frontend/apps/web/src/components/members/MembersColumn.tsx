@@ -47,6 +47,7 @@ interface Lists {
   channelId: string;
   people: Member[];
   agents: Agent[];
+  rosterAssistant?: Pick<Agent, "id" | "name" | "handle">;
   /** Who manages the channel: "Adicionar pessoa ou agente" at the bottom, the channel details' add flow. */
   onAdd?: () => void;
 }
@@ -154,6 +155,8 @@ export function MembersSheet({
             channelId={channel.id}
             people={lists.people.filter((m) => matches(m.name, m.handle))}
             agents={lists.agents.filter((a) => matches(a.name, a.handle))}
+            rosterAssistant={lists.rosterAssistant && matches(lists.rosterAssistant.name, lists.rosterAssistant.handle)
+              ? lists.rosterAssistant : undefined}
             {...(lists.onAdd ? { onAdd: lists.onAdd } : {})}
           />
         </div>
@@ -163,7 +166,7 @@ export function MembersSheet({
 }
 
 // The right hand (ADR 0137) is in no channel and isn't listed as a member: an @mention reaches it anywhere.
-function MembersList({ channelId, people, agents, onAdd }: Lists) {
+function MembersList({ channelId, people, agents, rosterAssistant, onAdd }: Lists) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const presences = usePresences();
@@ -188,10 +191,13 @@ function MembersList({ channelId, people, agents, onAdd }: Lists) {
     busy: (id) => busy.has(id),
     agentOff: (id) => off(id, heard.has(id)),
   });
+  if (rosterAssistant && !groups.some((group) => group.key === "agents")) {
+    groups.push({ key: "agents", rows: [] });
+  }
   // ↑/↓ move between the rows (each row is a button).
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".members-side__row")];
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".members-side__row:not([data-roster-only])")];
     const at = rows.indexOf(document.activeElement as HTMLElement);
     if (at < 0) return;
     rows[Math.min(rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
@@ -209,6 +215,7 @@ function MembersList({ channelId, people, agents, onAdd }: Lists) {
       <h2 className="members-side__title">{t("members.title")}</h2>
       {groups.map((g) => {
         const label = g.role?.name ?? name(g.key);
+        const assistant = g.key === "agents" ? rosterAssistant : undefined;
         // ponytail: every row is in the DOM (offline capped at 100); virtualize if a channel reaches thousands.
         const rows = g.key === "offline" && !allOffline ? g.rows.slice(0, OFFLINE_CAP) : g.rows;
         return (
@@ -222,8 +229,21 @@ function MembersList({ channelId, people, agents, onAdd }: Lists) {
             <h2 className="members-side__head">
               {g.key === "owner" && <RoleMark color="violet" icon="audienceOwner" size={16} />}
               {g.role && <RoleMark color={g.role.color} icon={g.role.icon} size={16} />}
-              {t("members.column.group", { name: label, count: g.rows.length })}
+              {t("members.column.group", { name: label, count: g.rows.length + Number(Boolean(assistant)) })}
             </h2>
+            {assistant && (
+              <div className="members-side__row" data-roster-only>
+                <span className="members-side__inner">
+                  <AgentAvatar agentId={assistant.id} size="sm" name={assistant.name} />
+                  <span className="members-side__text">
+                    <span className="members-side__name">
+                      <span className="members-side__label">{assistant.name}</span>
+                    </span>
+                    <span className="members-side__line">{t("channelMembers.mainAssistantMention")}</span>
+                  </span>
+                </span>
+              </div>
+            )}
             {/* A row that fails to draw is one quiet row: the rest of the list and the channel stay. */}
             {rows.map((r) =>
               r.kind === "person" ? (
