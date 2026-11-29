@@ -129,8 +129,9 @@ class DecisionsClient:
         import aiohttp
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         timeout = aiohttp.ClientTimeout(total=self.timeout)
-        # 不读环境里的代理（trust_env=False，aiohttp 的默认值）：与频道推荐那一路的 Decisions 调用一致
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=False) as session:
+        # 读服务环境里的代理（trust_env=True）：常开的电脑上 api.openai.com 只能经代理到达，直连会超时
+        # （2026-11-30 在 97 上实测）；登记在 NO_PROXY 里的端点（如中转站）照旧直连。
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
             async with session.post(self._url(), json=body, headers=headers) as response:
                 if response.status != 200:
                     logger.info("决策模型返回 %s，回到规则结果", response.status)

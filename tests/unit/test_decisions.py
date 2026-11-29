@@ -55,6 +55,8 @@ def test_answers_are_matched_by_name_and_validated():
 
 
 async def test_one_request_against_a_real_http_endpoint(monkeypatch):
+    for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)       # 本机测试服务：不经过开发机上配的代理
     seen = {}
 
     async def handler(request):
@@ -77,6 +79,8 @@ async def test_one_request_against_a_real_http_endpoint(monkeypatch):
 
 
 async def test_failures_fall_back_to_none(monkeypatch):
+    for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
     client = D.DecisionsClient("http://127.0.0.1:9/v1", "k", "m", timeout=0.2)    # 没有服务在听
     question = [D.Choice("level", "x", ("a", "b"))]
     assert await client.decide("一条", question) is None
