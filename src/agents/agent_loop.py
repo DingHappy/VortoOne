@@ -520,6 +520,9 @@ class MainAgent:
         # 这位 agent 的回合由谁发起（ADR-019）。宿主装配后设定；None = 没申报，按没有真人发起。
         self.principal = None
         self.member_allowed: tuple = ()
+        # 这个会话用的是谁的个人空间（ADR-032）；宿主装配成员的私人助理时改成他的成员 id
+        from src.agents.principal import OWNER_SPACE
+        self.space: str = OWNER_SPACE
         self._confirm_gate = confirm_gate
         self._supervised = bool(supervised)
         from src.agents.mcp_session import McpAttachment
@@ -1722,7 +1725,8 @@ class MainAgent:
         if "<vortocode_untrusted_memory>" in str(user_text):
             mark_tainted()
         from src.agents.principal import NOBODY, reset_principal, set_principal
-        principal_token = set_principal(self.principal or NOBODY, member_allowed=self.member_allowed)
+        principal_token = set_principal(self.principal or NOBODY, member_allowed=self.member_allowed,
+                                        space=self.space)
         try:
             await self._fire_hook("agent_start", {"text": str(user_text)[:500], "mode": mode})
             text = await self._run_turn_body(

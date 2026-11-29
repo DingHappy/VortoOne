@@ -11,6 +11,12 @@
 - 成员回合的有效权限 = 角色的权限 ∩ 发起人的权限；角色打开「代成员办事」时只用角色的。
 - 成员回合里写及以上默认要问人。所有者可以按角色放行，但只限写与执行；对外发送、不可逆、交互
   始终要问，污点回合里放行失效。
+
+个人空间（ADR-032）：每个人有自己的一份个人空间（记忆、事项、聊天）。宿主装配会话时连同发起人
+一起申报「这个会话用的是谁的个人空间」：所有者的是 ``OWNER_SPACE``，成员的是他的成员 id。没申报
+就是所有者的那一份，所以只有所有者一个人时行为不变。规矩只有一条：**在自己的个人空间里，自己
+就是资源的主人**——成员能写自己的记忆、按自己的档位免问、批准自己会话里的操作；碰团队的东西
+仍按上面的规矩走，所有者的授权照旧不借给成员。谁都进不了别人的个人空间。
 """
 
 from __future__ import annotations
@@ -52,7 +58,10 @@ class Principal:
 
 NOBODY = Principal()
 
-_current: contextvars.ContextVar[tuple] = contextvars.ContextVar("vortoone_principal", default=(NOBODY, frozenset()))
+OWNER_SPACE = "owner"          # 所有者的个人空间；成员的个人空间用他的成员 id 标识
+
+_current: contextvars.ContextVar[tuple] = contextvars.ContextVar(
+    "vortoone_principal", default=(NOBODY, frozenset(), OWNER_SPACE))
 
 
 def current_principal() -> Principal:
@@ -64,13 +73,22 @@ def current_member_allowance() -> FrozenSet[str]:
     return _current.get()[1]
 
 
-def set_principal(principal: Principal, *, member_allowed: Iterable[str] = ()) -> contextvars.Token:
+def current_space() -> str:
+    """这一回合用的是谁的个人空间；没申报就是所有者的。"""
+    return _current.get()[2]
+
+
+def set_principal(principal: Principal, *, member_allowed: Iterable[str] = (),
+                  space: str = OWNER_SPACE) -> contextvars.Token:
     """回合开始时由宿主调用一次；返回的 token 交给 ``reset_principal`` 在回合结束时还原。
 
-    member_allowed 与发起人一起申报、一起失效：它是「这个角色对成员放行了哪几类」，由上层查好传入。"""
+    member_allowed 与发起人一起申报、一起失效：它是「这个角色对成员放行了哪几类」，由上层查好传入。
+    space 是这个会话的个人空间（见模块说明），同样由宿主申报，回合内不变。"""
     if not isinstance(principal, Principal):
         raise TypeError("发起人必须是 Principal")
-    return _current.set((principal, frozenset(str(kind) for kind in member_allowed or ())))
+    if not isinstance(space, str) or not space:
+        raise ValueError("个人空间必须写明是谁的")
+    return _current.set((principal, frozenset(str(kind) for kind in member_allowed or ()), space))
 
 
 def reset_principal(token: contextvars.Token) -> None:
@@ -130,24 +148,43 @@ def may_address_main_assistant(principal: Principal) -> bool:
     return not principal.is_member
 
 
+def owns_space(principal: Principal, space: str) -> bool:
+    """这个人是不是这份个人空间的主人。系统回合（定时、巡视）只算在所有者的那一份里。"""
+    if space == OWNER_SPACE:
+        return not principal.is_member
+    return principal.is_member and principal.id == space
+
+
 def may_write_owner_memory(principal: Principal) -> bool:
     """成员的发言不能写进主人的个人记忆。"""
-    return not principal.is_member
+    return owns_space(principal, OWNER_SPACE)
+
+
+def may_write_personal_memory(principal: Principal, space: str) -> bool:
+    """个人记忆只能写进自己的那一份：所有者写所有者的，成员写他自己的，谁都写不进别人的。"""
+    return owns_space(principal, space)
 
 
 def pre_authorized_for(principal: Principal, kind: str, *, owner_pre_authorized: bool,
-                       member_allowed: Iterable[str] = (), tainted: bool = False) -> bool:
+                       member_allowed: Iterable[str] = (), tainted: bool = False,
+                       space: str = OWNER_SPACE) -> bool:
     """这次操作在发起人这一维上算不算已经授权免问。结果交给 ``gate.decide`` 的 ``pre_authorized``。
 
-    - 所有者、系统回合：原样用现有的预授权（档位、始终允许、--yes），本函数不改变它。
-    - 成员：主人给自己的预授权不借给他。只认所有者对这个角色登记的「成员放行」，且只对写与执行
-      生效；读直接放行（读不读得到由有效权限决定）。污点回合一律不算（decide 里污点本来也一票否决，
-      这里再挡一次，是为了调用方单独用本函数时也不出错）。
+    ``owner_pre_authorized`` 是这个会话自己的预授权（档位、始终允许、--yes）：所有者的会话里是所有者
+    的档位，成员自己个人空间的会话里是成员自己的档位（由宿主按他的办事级别封顶后传入）。
+
+    - 所有者、系统回合：原样用这份预授权，本函数不改变它。
+    - 成员在自己的个人空间里：他就是资源的主人，用他自己的这份预授权。
+    - 成员在别处（团队 agent 的回合）：主人给自己的预授权不借给他。只认所有者对这个角色登记的
+      「成员放行」，且只对写与执行生效；读直接放行（读不读得到由有效权限决定）。
+    - 成员回合在污点下一律不算（decide 里污点本来也一票否决，这里再挡一次，是为了调用方单独用本函数时也不出错）。
     """
     if not principal.is_member:
         return owner_pre_authorized
     if tainted:
         return False
+    if owns_space(principal, space):
+        return owner_pre_authorized
     if kind == READ:           # 读不读得到由有效权限决定（工具本身给不给），到了这里就不再问
         return True
     if kind == INTERNAL:       # 任务内部协作：由宿主按任务范围检查，与是谁发起无关，沿用现有判定
@@ -155,12 +192,19 @@ def pre_authorized_for(principal: Principal, kind: str, *, owner_pre_authorized:
     return kind in ALLOWABLE and kind in _set(member_allowed)
 
 
-def may_approve(approver: Principal, initiator: Principal, *, holds_approval: bool = False) -> bool:
+def may_approve(approver: Principal, initiator: Principal, *, holds_approval: bool = False,
+                space: str = OWNER_SPACE) -> bool:
     """approver 的批准对 initiator 发起的这次操作作不作数。
 
-    所有者的批准总是作数。成员的批准只有在他持有对应范围的审批权限时才作数——包括他批自己发起的
-    操作。系统不能批准任何东西。
+    所有者的会话里（``space`` 是所有者的）：所有者的批准总是作数；成员的批准只有在他持有对应范围的
+    审批权限时才作数——包括他批自己发起的操作。
+
+    成员自己的个人空间里：只有他本人批自己发起的操作作数（他就是资源的主人，设计 7.6 第 1 条）；
+    所有者和别的成员都不作数——个人空间对其他人不可见（7.6 第 2 条）。系统不能批准任何东西。
     """
+    if space != OWNER_SPACE:
+        same = approver.kind == initiator.kind and approver.id == initiator.id
+        return same and owns_space(approver, space)
     if approver.is_owner:
         return True
     return approver.is_member and holds_approval

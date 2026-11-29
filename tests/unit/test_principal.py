@@ -299,3 +299,96 @@ async def test_turn_restores_caller_authority_when_interrupted(monkeypatch, fail
         assert (P.current_principal(), P.current_member_allowance()) == (ANN, frozenset({"write"}))
     finally:
         P.reset_principal(parent)
+
+
+# ── 个人空间（ADR-032）：在自己的个人空间里，自己就是资源的主人 ─────────────────
+
+BEN = P.Principal(P.MEMBER, "ben", "home")
+
+
+def test_each_space_has_exactly_one_master():
+    assert P.owns_space(OWNER, P.OWNER_SPACE) and P.owns_space(P.NOBODY, P.OWNER_SPACE)
+    assert not P.owns_space(ANN, P.OWNER_SPACE)
+    assert P.owns_space(ANN, "ann") and not P.owns_space(BEN, "ann")
+    # 所有者和系统回合都进不了成员的个人空间
+    assert not P.owns_space(OWNER, "ann") and not P.owns_space(P.NOBODY, "ann")
+    with pytest.raises(ValueError):
+        P.set_principal(ANN, space="")
+
+
+def test_undeclared_space_is_the_owners_so_single_owner_behaviour_is_unchanged():
+    assert P.current_space() == P.OWNER_SPACE
+    token = P.set_principal(ANN)
+    try:
+        assert P.current_space() == P.OWNER_SPACE
+    finally:
+        P.reset_principal(token)
+
+
+def test_a_member_uses_their_own_standing_only_in_their_own_space():
+    for kind in ("read", "own_data", "draft", "write"):
+        assert P.pre_authorized_for(ANN, kind, owner_pre_authorized=True, space="ann") is True
+        # 和所有者在自己空间里一样：完全按自己的档位，「问我」档连读也问
+        assert P.pre_authorized_for(ANN, kind, owner_pre_authorized=False, space="ann") is False
+    # 在别人的空间（所有者的、别的成员的）里仍按「成员放行」那套，所有者的授权照旧不借
+    for space in (P.OWNER_SPACE, "ben"):
+        assert P.pre_authorized_for(ANN, "own_data", owner_pre_authorized=True, space=space) is False
+    # 污点下自己的档位也不算
+    assert P.pre_authorized_for(ANN, "own_data", owner_pre_authorized=True, space="ann", tainted=True) is False
+    # 所有者不受影响
+    assert P.pre_authorized_for(OWNER, "write", owner_pre_authorized=True, space=P.OWNER_SPACE) is True
+
+
+def test_only_the_member_approves_inside_their_own_space():
+    assert P.may_approve(ANN, ANN, space="ann") is True
+    assert P.may_approve(OWNER, ANN, space="ann") is False         # 个人空间对所有者也不可见
+    assert P.may_approve(BEN, ANN, space="ann") is False
+    assert P.may_approve(BEN, BEN, space="ann") is False           # 别人的空间里批自己的也不行
+    assert P.may_approve(P.NOBODY, ANN, space="ann") is False
+    # 所有者的空间照旧：所有者作数，成员要有审批权限
+    assert P.may_approve(OWNER, ANN) is True
+    assert P.may_approve(ANN, ANN) is False and P.may_approve(ANN, ANN, holds_approval=True) is True
+
+
+def _memory_outcome(who, space):
+    from src.memory.write_policy import MemoryWritePolicy, MemoryWriteRequest
+
+    token = P.set_principal(who, space=space)
+    try:
+        return MemoryWritePolicy().evaluate(MemoryWriteRequest("我喜欢早上开会", "web")).outcome
+    finally:
+        P.reset_principal(token)
+
+
+def test_personal_memory_is_written_only_into_ones_own_space():
+    assert _memory_outcome(OWNER, P.OWNER_SPACE) == "durable"
+    assert _memory_outcome(ANN, "ann") == "durable"
+    assert _memory_outcome(ANN, P.OWNER_SPACE) == "reject"           # 成员的发言不进主人的记忆（ADR-019）
+    assert _memory_outcome(ANN, "ben") == "reject"
+    assert _memory_outcome(OWNER, "ann") == "reject"                 # 所有者也写不进成员的
+    assert _memory_outcome(P.NOBODY, "ann") == "reject"
+
+
+async def _space_gate(principal, space, kind, *, trust="reads"):
+    from src.agents.gate import make_confirm_gate
+    asked = []
+
+    async def ask(message, *args, **kwargs):
+        asked.append(message)
+        return False
+
+    gate = make_confirm_gate(ask, can_ask_human=True, trust_level=trust, capability_profile="external")
+    token = P.set_principal(principal, space=space)
+    try:
+        return await gate("记下一条事项", kind=kind), len(asked)
+    finally:
+        P.reset_principal(token)
+
+
+async def test_the_gate_honours_a_members_own_level_in_their_own_space():
+    assert await _space_gate(ANN, "ann", "own_data") == (True, 0)      # 自己的档位：自己的事项免问
+    assert await _space_gate(ANN, P.OWNER_SPACE, "own_data") == (False, 1)
+    assert await _space_gate(ANN, "ann", "own_data", trust="ask") == (False, 1)
+    assert await _space_gate(ANN, "ann", "deliver") == (False, 1)      # 对外发送在任何档位都问
+    # external 档案的上限是 READS：在自己空间里选了完全信任也拿不到写文件的免问
+    assert await _space_gate(ANN, "ann", "write", trust="full") == (False, 1)

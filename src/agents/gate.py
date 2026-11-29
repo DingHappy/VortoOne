@@ -151,7 +151,8 @@ def make_confirm_gate(
                     _task_authorized: bool = False, _protective_authorized: bool = False) -> bool:
         operation = str(message)                   # 原始操作文案（端展示"拒了什么"用这个）
         tainted = is_tainted()
-        from src.agents.principal import current_member_allowance, current_principal, pre_authorized_for
+        from src.agents.principal import (current_member_allowance, current_principal, current_space,
+                                          pre_authorized_for)
         from src.agents.scoped_approval import consume_scope, make_offer, offering
         principal = current_principal()
         may_use_host_scope = not principal.is_member
@@ -162,8 +163,10 @@ def make_confirm_gate(
         protective = (may_use_host_scope and _protective_authorized and can_ask_human and capability_profile != "unattended"
                       and kind in {"write", "execute"})
         # ADR-019：成员不继承所有者的授权档位、任务授权或回合授权。
+        # ADR-032：成员在自己的个人空间里用他自己的档位（宿主装配时传入的 trust_level 就是他的）。
         standing = pre_authorized_for(principal, kind or "write", owner_pre_authorized=pre_authorized(_level(), kind),
-                                      member_allowed=current_member_allowance(), tainted=tainted)
+                                      member_allowed=current_member_allowance(), tainted=tainted,
+                                      space=current_space())
         verdict = decide(tainted=tainted, pre_authorized=not force_prompt and (protective or task_authorized or scoped or standing),
                          can_ask_human=can_ask_human)
         from src.agents.confirmation_context import approval_context, presenting_approval, record_approval_outcome
