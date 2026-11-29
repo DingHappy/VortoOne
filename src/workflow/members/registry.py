@@ -631,11 +631,16 @@ class MemberRegistry:
                 channel["overrides"] = [item for item in channel["overrides"]
                                         if item["target"] != {"type": "person", "id": str(member_id)}]
         # 他的收件箱一并删掉（ADR-032）：登记已经保存，删不掉只记日志，下次移出或清理时再删
-        from src.workflow.members import member_inbox
+        from src.workflow.members import member_inbox, personal_space
         try:
             member_inbox.discard(self.root, str(member_id))
         except (OSError, ValueError):
             _LOG.warning("移出成员后没能删掉他的收件箱")
+        # 个人空间保留 7 天再删（主人 2026-11-30 定），这期间不再给这个 id 建
+        try:
+            personal_space.schedule_deletion(self.root, str(member_id))
+        except (OSError, ValueError):
+            _LOG.warning("移出成员后没能登记删除他的个人空间")
 
     def request_agent_creation(self, actor: Principal) -> None:
         """Deliver an inbox request without creating a role, changing an identity group, or granting anything."""

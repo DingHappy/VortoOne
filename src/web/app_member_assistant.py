@@ -283,10 +283,11 @@ async def _ask(root: str, member_id: str, message: str, kind: Optional[str]) -> 
     from src.agents.taint import is_tainted
     cid = uuid.uuid4().hex
     running = list((_RUNS.get(member_id) or {}))
-    future = asyncio.get_running_loop().create_future()
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
     _PENDING.setdefault(member_id, {})[cid] = {
         "id": cid, "text": message, "operation_kind": kind or "write", "created": time.time(),
-        "tainted": is_tainted(), "rid": running[-1] if running else None, "future": future}
+        "tainted": is_tainted(), "rid": running[-1] if running else None, "future": future, "loop": loop}
     try:
         return bool(await asyncio.wait_for(future, views.CONFIRM_SECONDS))
     except asyncio.TimeoutError:
@@ -351,6 +352,21 @@ async def watch(socket, root: str, member_id: str, *, interval: float = 1.0) -> 
         active = {run_id: run["status"] for run_id, run in current.items()}
         seen &= {row["id"] for row in rows}
         await asyncio.sleep(interval)
+
+
+def forget(member_id: str) -> None:
+    """成员被移出空间：丢掉进程里他的会话，等他决定的确认按拒绝作废。正在跑的回合跑完不再存盘。"""
+    def refuse(future):
+        if not future.done():
+            future.set_result(False)
+
+    for item in list((_PENDING.get(member_id) or {}).values()):
+        try:
+            # 移出可能在工作线程里做：交回确认所在的事件循环去作废，不跨线程直接改 future
+            item["loop"].call_soon_threadsafe(refuse, item["future"])
+        except RuntimeError:
+            pass                                   # 那个事件循环已经关了：回合也就不在了
+    _TABLE.data.pop(_key(member_id), None)
 
 
 def reset() -> None:
