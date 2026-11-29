@@ -258,6 +258,10 @@ def client_for_spec(spec: str) -> Optional[Any]:
     不带 provider 前缀（只写模型名）返回 None——那种情况调用方用 `set_model()` 就够了，端点不变。
     端点没登记/没凭据同样返回 None 并记警告，绝不借别家的 key。
     """
+    from src.llm import desktop_models
+    if desktop_models.is_desktop_choice(spec):
+        desktop_target = chat_target(spec)
+        return _client(*desktop_target) if desktop_target is not None else None
     provider_name, sep, model = _custom_spec(spec).partition(":")
     provider_name, model = provider_name.strip().lower(), model.strip()
     if not sep or not provider_name or not model:
@@ -277,6 +281,13 @@ def chat_target(spec: str) -> Optional[Tuple[ProviderSpec, str]]:
     不是这种形状（或供应商没登记）返回 None，调用方把整串当默认端点上的模型名——
     有些模型名本身就带冒号（如 `qwen2.5:7b`），不能见冒号就拆。
     """
+    from src.llm import desktop_models
+    if desktop_models.is_desktop_choice(spec):
+        profile = desktop_models.resolve(spec)
+        if profile is None:
+            return None
+        key = _provider_key(profile.base_url, profile.api_key)
+        return ProviderSpec(profile.choice, profile.base_url, key), profile.model
     provider_name, sep, model = _custom_spec(spec).partition(":")
     provider_name, model = provider_name.strip().lower(), model.strip()
     if not sep or not model or provider_name in ("", DEFAULT_PROVIDER):

@@ -1107,6 +1107,22 @@ class MainConversationBusy(RuntimeError):
     """主要聊天里前面的回合一直没结束，外部入口这一轮没能排上。"""
 
 
+def _apply_main_model(root: str, agent) -> bool:
+    from src.gateway.main_conversation import main_model
+    from src.workflow.desktop_setup import enabled
+
+    if not enabled() or not hasattr(agent, "set_model"):
+        return False
+    selected = main_model(root)
+    if selected:
+        agent.set_model(selected)
+    elif getattr(agent, "_desktop_main_model_applied", False):
+        from src.llm.client import LLMConfig
+        agent.set_model(LLMConfig().model)
+    agent._desktop_main_model_applied = bool(selected)
+    return bool(selected)
+
+
 async def _run_main_conversation_turn(*, key: str, source: str, user_text: str, rid: str, run,
                                       activities: Optional[List[Dict[str, Any]]] = None, agent=None) -> str:
     """外部入口的一个回合：拿主要聊天的最新历史跑完，历史交回、记进对话、推给正在看的 Desktop。
@@ -1135,6 +1151,7 @@ async def _run_main_conversation_turn(*, key: str, source: str, user_text: str, 
             history_before_turn = list(sess["transcript"])
             history_before_turn[-1] = dict(request)
             await _publish_session_event(key, P.make_event(P.AGENT_HISTORY, items=history_before_turn))
+            _apply_main_model(os.getcwd(), agent)
             history, reply = await run(list(previous_history))
             sess["agent"].history = list(history)
             if agent is not None:
@@ -1276,7 +1293,12 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
                 P.AGENT_ERROR, text=f"待运行队列已满（最多 {_MAX_PROMPT_QUEUE} 条）", rid=rid))
         return
     from src.llm.providers import default_chat_ready
-    if not default_chat_ready():
+    ready = default_chat_ready()
+    if not ready and os.getenv("VORTOONE_BUNDLED_DESKTOP") == "1":
+        from src.gateway.main_conversation import main_chat_key, main_model_available
+        root = os.getcwd()
+        ready = main_chat_key(root) == key and main_model_available(root)
+    if not ready:
         if owner_turn is not None:
             discard_prompt(item["id"])
         await websocket.send_json(P.make_event(
@@ -1620,6 +1642,11 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
     choice = resolve_turn_model(
         clean_model_request(model), text, mode=mode, has_media=bool(images or audio),
         context_count=len(context_items or []))
+    if os.getenv("VORTOONE_BUNDLED_DESKTOP") == "1" and (choice is None or choice.tier != "manual"):
+        from src.gateway.main_conversation import main_chat_key
+        root = os.getcwd()
+        if main_chat_key(root) == _session_key(websocket) and _apply_main_model(root, agent):
+            choice = None
     if choice is not None and hasattr(agent, "set_model"):
         agent.set_model(choice.model)
         q.put_nowait(P.make_event(

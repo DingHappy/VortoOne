@@ -1,6 +1,7 @@
 import type { Agent } from "@vortoone/client";
 import { useAiStatus, useModels } from "@vortoone/client";
 import { agentThinks } from "@vortoone/client/lib/brain";
+import { desktopDefaultModel } from "@vortoone/client/lib/providers";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -18,6 +19,7 @@ export function useAgentThinks(agent: Agent | undefined) {
     owner: owner?.name.split(" ")[0],
     agents: dir.agents,
     models: models.data?.models ?? [],
+    desktopDefault: desktopDefaultModel(models.data),
     ...(status ? { status } : {}),
   });
 }

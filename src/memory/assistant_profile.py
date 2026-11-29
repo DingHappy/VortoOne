@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any, Dict, List
 from src.utils.state_dir import state_dir
@@ -20,6 +21,7 @@ MAX_SOUL = 2000
 BRIEF_ITEMS = 30
 BRIEF_CHARS = 2000
 DEFAULT_NAME = "VortoOne"
+_PROFILE_LOCK = threading.Lock()
 
 
 def _state(root: str) -> Path:
@@ -30,16 +32,43 @@ def _db_path(root: str) -> Path:
     return _state(root) / "sessions.db"
 
 
-def load_profile(root: str) -> Dict[str, str]:
-    name = ""
+def _assistant_metadata(path: Path) -> Dict[str, Any]:
     try:
-        data = json.loads((_state(root) / "assistant.json").read_text(encoding="utf-8"))
-        name = str(data.get("name") or "").strip() if isinstance(data, dict) else ""
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        pass
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_profile(root: str) -> Dict[str, str]:
+    state = _state(root)
+    name = str(_assistant_metadata(state / "assistant.json").get("name") or "").strip()
     return {"name": name[:MAX_NAME] or DEFAULT_NAME,
-            "soul": _read(_state(root) / "SOUL.md")[:MAX_SOUL],
-            "about_you": _read(_state(root) / "persona.md")[:MAX_ABOUT]}
+            "soul": _read(state / "SOUL.md")[:MAX_SOUL],
+            "about_you": _read(state / "persona.md")[:MAX_ABOUT]}
+
+
+def model_override(root: str) -> str:
+    """The main assistant's saved model identifier, or empty for the existing default."""
+    from src.workflow.desktop_setup import enabled
+    if not enabled():
+        return ""
+    value = _assistant_metadata(_state(root) / "assistant.json").get("model")
+    return value if isinstance(value, str) else ""
+
+
+def save_model_override(root: str, model: str) -> None:
+    path = _state(root) / "assistant.json"
+    with _PROFILE_LOCK:
+        data = _assistant_metadata(path)
+        if model:
+            data["model"] = model
+        elif "model" in data:
+            del data["model"]
+        else:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write(path, json.dumps(data, ensure_ascii=False))
 
 
 MAX_CONTEXT = 2000
@@ -101,9 +130,11 @@ def save_profile(root: str, *, name: str | None = None, about_you: str | None = 
     state.mkdir(parents=True, exist_ok=True)
     if name is not None:
         clean = " ".join(str(name).split())[:MAX_NAME]
-        tmp = state / "assistant.json.tmp"
-        tmp.write_text(json.dumps({"name": clean}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, state / "assistant.json")
+        path = state / "assistant.json"
+        with _PROFILE_LOCK:
+            data = _assistant_metadata(path)
+            data["name"] = clean
+            _write(path, json.dumps(data, ensure_ascii=False))
     if about_you is not None:
         _write(state / "persona.md", str(about_you)[:MAX_ABOUT])
     if soul is not None:

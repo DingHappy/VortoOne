@@ -22,7 +22,7 @@ import {
 import { can } from "@vortoone/client/lib/permissions";
 import { modelStandInKey, planMeterText } from "@vortoone/client/lib/plan-usage";
 import { planOf } from "@vortoone/client/lib/plans";
-import { modelChoices } from "@vortoone/client/lib/providers";
+import { apiModelOrDefault, desktopDefaultModel, modelChoices } from "@vortoone/client/lib/providers";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
 import {
   BrainIcon,
@@ -192,17 +192,18 @@ function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; 
   const update = useUpdateAgent(org.id, agent.id);
   const connect = useConnectAi();
   const openPanel = useOpenAgentPanel();
-  const models = useModels();
+  const models = useModels(true);
   const credentials = useCredentials(org.id, can(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
   const all = models.data?.models ?? [];
   const choices = modelChoices(all, credentials.data ?? view.keys ?? [], platform.data ?? false);
-  const tiles = modelPickerTiles(t, view, agent.ownerUserId, choices, agent.model, all);
-  const [tileKey, setTileKey] = useState(() => (tiles.find((x) => x.current) ?? tiles[0])?.key);
-  const tile = tiles.find((x) => x.key === tileKey) ?? tiles[0];
+  const apiModel = apiModelOrDefault(agent.model);
+  const tiles = modelPickerTiles(t, view, agent.ownerUserId, choices, apiModel, all, desktopDefaultModel(models.data));
+  const [tileKey, setTileKey] = useState<string>();
+  const tile = tiles.find((x) => x.key === tileKey) ?? tiles.find((x) => x.current) ?? tiles[0];
   const [accountId, setAccountId] = useState<string | null | undefined>(undefined);
   const account = tile?.accounts.find((a) => a.id === accountId) ?? tile?.accounts[0];
-  const rows = tile ? modelPickerModels(t, i18n.language, view, tile, account, choices, agent.model) : [];
+  const rows = tile ? modelPickerModels(t, i18n.language, view, tile, account, choices, apiModel) : [];
   const [q, setQ] = useState("");
   const shown = q.trim() ? rows.filter((r) => r.label.toLowerCase().includes(q.trim().toLowerCase())) : rows;
   const [busy, setBusy] = useState(false);

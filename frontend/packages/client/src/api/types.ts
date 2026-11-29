@@ -1299,6 +1299,7 @@ export interface Model {
   id: string;
   label: string;
   provider: string;
+  source?: "desktop";
   /** Its context window in tokens: which context limits are worth offering with it. */
   contextWindow?: number;
   inputUsdPerMTok: number;

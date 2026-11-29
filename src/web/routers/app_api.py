@@ -922,7 +922,7 @@ async def set_work_area(body: Dict[str, Any], request: Request):
 
 @router.get("/api/app/models")
 async def models():
-    """所有者加的模型端点上的模型（见 app_credentials.models）；没加过就是空的，agent 用服务配置的默认模型。"""
+    """List the workspace's available endpoint models without returning credentials."""
     from src.web import app_credentials
     return await asyncio.to_thread(app_credentials.models, os.getcwd())
 
@@ -5614,12 +5614,12 @@ async def mission_draft_summary(org_id: str, mission_id: str, request: Request):
 @router.get(_ORG + "/missions/{mission_id}/brain")
 async def mission_draft_brain(org_id: str, mission_id: str, request: Request):
     def read(drafts, actor):
-        from src.llm import endpoints
+        from src.llm import desktop_models, endpoints
         from src.llm.client import LLMConfig
         from src.llm.providers import DEFAULT_PROVIDER, chat_target, providers
         from src.memory.write_policy import redact_secret_like
 
-        configured = drafts.assigned_model(actor, mission_id)
+        configured = desktop_models.assigned(drafts.assigned_model(actor, mission_id))
         with endpoints.LOCK:
             target = chat_target(configured)
             if target is not None:
@@ -9022,7 +9022,31 @@ async def agent_create(org_id: str, request: Request):
 @router.patch(_ORG + "/agents/{agent_id}")
 async def agent_update(org_id: str, agent_id: str, request: Request):
     from src.workflow.staff import agent_lifecycle
+    from src.workflow.desktop_setup import enabled
     root, body = _root(org_id), await _body(request)
+    if enabled() and agent_id == views.main_agent_id(root) and "model" in body:
+        from src.llm.providers import chat_target
+        from src.memory.assistant_profile import save_model_override
+        from src.web import app_credentials
+
+        def update_main():
+            if not member_auth.principal(request, root).is_owner:
+                raise agent_lifecycle.NotAllowed("管理 agent 需要所有者")
+            raw = body["model"]
+            if set(body) != {"model"} or (raw is not None and not isinstance(raw, str)):
+                raise ValueError("这里只能选择主助理的模型")
+            model = (raw or "").strip()
+            if model.lower() in {"auto", "default"}:
+                model = ""
+            if model and (
+                not any(row["id"] == model and row.get("available") for row in app_credentials.models(root)["models"])
+                or chat_target(model) is None
+            ):
+                raise ValueError("请选择已配置且可用的模型")
+            save_model_override(root, model)
+            return next(agent for agent in views.agents(root) if agent["id"] == agent_id)
+
+        return await _lifecycle(request, update_main)
     staff_id = _staff_of(root, agent_id)
     if staff_id is None:
         return _error(404, "not_found", "没有这个角色")
@@ -9096,11 +9120,13 @@ def _agent(org_id: str, agent_id: str):
 
 
 @router.get(_ORG + "/agents/{agent_id}/brain")
-async def agent_brain(org_id: str, agent_id: str):
+async def agent_brain(org_id: str, agent_id: str, request: Request):
     agent = _agent(org_id, agent_id)
     if agent is None:
         return _error(404, "not_found", "没有这个角色")
-    return await asyncio.to_thread(views.agent_brain, _root(org_id), agent)
+    root = _root(org_id)
+    can_manage = app_staff.owner_proof(request) and member_auth.principal(request, root).is_owner
+    return await asyncio.to_thread(views.agent_brain, root, agent, can_manage=can_manage)
 
 
 @router.get(_ORG + "/agents/{agent_id}/access")

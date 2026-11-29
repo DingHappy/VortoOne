@@ -46,6 +46,21 @@ def _path(root: str) -> Path:
     return state_dir(root) / "main_chat.json"
 
 
+def main_model(root: str) -> str:
+    """The bundled main assistant's selected model or the saved Desktop default."""
+    from src.llm.desktop_models import assigned
+    from src.memory.assistant_profile import model_override
+
+    return assigned(model_override(root))
+
+
+def main_model_available(root: str) -> bool:
+    from src.llm.providers import chat_target
+
+    model = main_model(root)
+    return bool(model and chat_target(model) is not None)
+
+
 def main_chat_key(root: str) -> Optional[str]:
     """登记的主要聊天会话键（``sid-…``）；没登记或文件坏了返回 None。"""
     try:

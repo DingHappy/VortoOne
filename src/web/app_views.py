@@ -119,6 +119,8 @@ def _staff(root: str) -> Dict[str, Any]:
 
 def agents(root: str) -> List[Dict[str, Any]]:
     """主助理加未退役的专员。暂停中的专员不能对话。"""
+    from src.gateway.main_conversation import main_model_available
+    from src.memory.assistant_profile import model_override
     from src.workflow.staff.initiators import member_policy_supported
 
     profile = _profile(root)
@@ -126,8 +128,9 @@ def agents(root: str) -> List[Dict[str, Any]]:
     created = _home_created(root)
     rows: List[Dict[str, Any]] = [{
         "id": main_agent_id(root), "name": profile["name"], "handle": MAIN_AGENT_HANDLE, "role": "主助理",
-        "instructions": profile.get("soul", ""), "model": "", "ownerUserId": owner,
-        "hasCredential": model_connected(), "createdAt": created, "audienceMode": "everyone",
+        "instructions": profile.get("soul", ""), "model": model_override(root), "ownerUserId": owner,
+        "hasCredential": model_connected() or main_model_available(root), "createdAt": created,
+        "audienceMode": "everyone",
         "canTalk": True, "seesDetails": True,
     }]
     staff = _staff(root)
@@ -233,7 +236,16 @@ def ai_status(root: str, shown: Optional[set[str]] = None) -> Dict[str, Any]:
         reasons = {"missing": "cli_missing", "signed_out": "not_signed_in", "unsupported": "cli_failed"}
         codex_state = {"state": "ready"} if status == "ready" else {
             "state": "no_ai", "reason": reasons.get(status, "cli_failed")}
-    states = [{"agentId": row["id"], **(codex_state if row["id"] in codex_agents else state)} for row in rows]
+    main = main_agent_id(root)
+    states = []
+    for row in rows:
+        agent_id = row["id"]
+        agent_state = state
+        if agent_id in codex_agents:
+            agent_state = codex_state
+        elif agent_id == main and row["hasCredential"]:
+            agent_state = {"state": "ready"}
+        states.append({"agentId": agent_id, **agent_state})
     return {"any": any(item["state"] == "ready" for item in states), "apiKey": ready, "agents": states}
 
 
@@ -1442,18 +1454,40 @@ def _member_of(root: str, agent_id: str) -> Optional[Dict[str, Any]]:
                  if member_agent_id(root, str(m.get("id"))) == agent_id), None)
 
 
-def agent_brain(root: str, agent: Dict[str, Any]) -> Dict[str, Any]:
-    """这个角色的只读模型配置。个人 Codex 的登录由本机官方 CLI 管理。"""
+def agent_brain(root: str, agent: Dict[str, Any], *, can_manage: bool = False) -> Dict[str, Any]:
+    """Return the agent model and whether the owner can choose it here."""
+    from src.workflow.desktop_setup import enabled
+
     engine = agent.get("brain", {}).get("kind", "model")
+    model = agent["model"] or None
+    effective = model
+    options = []
+    default = None
+    can_edit = can_manage and enabled() and agent["id"] == main_agent_id(root)
     if engine == "codex":
         from src.agents.external_workers import personal_codex_status
         ready = personal_codex_status() == "ready"
     else:
         ready = model_connected()
-    return {"agentId": agent["id"], "brain": engine, "model": agent["model"] or None,
-            "effectiveModel": agent["model"] or None, "fallback": False, "extraUsage": False, "computer": None,
-            "options": [{"kind": engine, "available": ready, "models": [], "defaultModel": None}],
-            "machines": [], "canEdit": False, "account": None, "effort": None, "speed": "standard",
+    if can_edit:
+        from src.llm import desktop_models
+        from src.llm.providers import chat_target
+        from src.web import app_credentials
+
+        catalog = app_credentials.models(root)
+        options = [{"value": row["id"], "label": row["label"]}
+                   for row in catalog["models"] if row.get("available")]
+        default = catalog["defaultModel"] or None
+        selected = desktop_models.assigned(model)
+        if selected:
+            ready = chat_target(selected) is not None
+            effective = selected if ready else None
+        elif ready:
+            effective = default
+    return {"agentId": agent["id"], "brain": engine, "model": model,
+            "effectiveModel": effective, "fallback": False, "extraUsage": False, "computer": None,
+            "options": [{"kind": engine, "available": ready, "models": options, "defaultModel": default}],
+            "machines": [], "canEdit": can_edit, "account": None, "effort": None, "speed": "standard",
             "accounts": [], "canManageAccounts": False, "accountsSupported": False, "onlyOwner": False,
             "canUsePlans": False, "ownSignIn": False, "ownUsage": {}}
 

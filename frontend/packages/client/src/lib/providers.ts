@@ -257,6 +257,14 @@ export const usableModels = (choices: ReturnType<typeof modelChoices>) =>
 export const AUTO = "auto";
 export const isAuto = (value: string | null | undefined) => value === AUTO;
 
+export const apiModelOrDefault = (value: string | null | undefined) => (value?.trim() ? value : AUTO);
+
+export const desktopDefaultModel = (catalog: { models: readonly Model[]; defaultModel: string } | undefined) =>
+  catalog?.models.find((model) => model.source === "desktop" && model.id === catalog.defaultModel);
+
+export const apiDefaultModelLabel = (t: TFunction, desktopDefault?: Model) =>
+  desktopDefault ? t("brain.auto.desktopDefault", { model: desktopDefault.label }) : t("brain.auto.label");
+
 /** A workspace key runs this agent model: Automático (it follows the key), or one of the key's provider's. */
 export const keyRuns = (
   key: Pick<Credential, "id" | "provider">,
