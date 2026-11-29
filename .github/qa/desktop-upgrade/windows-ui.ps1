@@ -30,6 +30,9 @@ public static class NativeMenu {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   public static extern int GetMenuString(IntPtr menu, uint item, StringBuilder value, int max, uint flags);
   [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int pos);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr wp, IntPtr lp);
 }
 '@
@@ -62,11 +65,30 @@ do {
           $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
           $_.Current.Name.Replace('&', '') -eq $approve
         } | Select-Object -First 1
-        if ($offer.Count -gt 0 -and $button) {
-          Save-Desktop 'before-update.png'
-          $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-          '{"offeredVersion":"0.3.20","confirmed":true}'
-          exit 0
+        if ($offer.Count -gt 0) {
+          $dialog = [IntPtr]$info.NativeWindowHandle
+          [void][NativeMenu]::BringWindowToTop($dialog)
+          [void][NativeMenu]::SetForegroundWindow($dialog)
+          if ($button) {
+            Save-Desktop 'before-update.png'
+            $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            '{"offeredVersion":"0.3.20","confirmed":true}'
+            exit 0
+          }
+          # rfd uses 1000 for its custom affirmative action and IDOK (1)
+          # with the standard Win32 MessageBox fallback.
+          foreach ($buttonId in @(1000, 1)) {
+            $nativeButton = [NativeMenu]::GetDlgItem($dialog, $buttonId)
+            if ($nativeButton -ne [IntPtr]::Zero) {
+              Start-Sleep -Milliseconds 250
+              Save-Desktop 'before-update.png'
+              if ([NativeMenu]::PostMessage($dialog, 0x111, [UIntPtr]$buttonId, $nativeButton)) {
+                [Console]::Error.WriteLine("Confirmed native update button $buttonId")
+                '{"offeredVersion":"0.3.20","confirmed":true}'
+                exit 0
+              }
+            }
+          }
         }
       }
       if ($Phase -eq 'reopened' -and $info.ProcessId -ne $OldPid -and $info.Name -like '*VortoOne*' -and -not $info.IsOffscreen) {
