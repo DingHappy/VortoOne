@@ -9,7 +9,7 @@ it("offers only higher levels within the ceiling, with independent approval",()=
   const html=render(base);
   expect(html).toContain("保存授权级别");expect(html).toContain('value="reads"');
   expect(html).not.toContain('value="full"');expect(html).toContain("本次仍需点击允许");
-  expect(html).toContain("写入、执行和外发始终逐次审批");
+  expect(html).toContain("外发与不可撤销的操作始终逐次审批");
 });
 it("current maximum and missing status never offer a false upgrade",()=>{
   expect(render({...base,level:"reads",effective:"reads"})).not.toContain("保存授权级别");

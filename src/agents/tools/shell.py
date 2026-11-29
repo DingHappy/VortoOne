@@ -22,10 +22,15 @@ def build_command_tool(repo_root: str, confirm) -> list[Tool]:
     """
     from src.agents.trust import EXECUTE, READ
 
+    def _command_kind(command: str) -> str:
+        from src.agents.shell import is_project_read_only, is_read_only
+        if getattr(confirm, "supervised", False):
+            return READ if is_project_read_only(command, repo_root) else EXECUTE
+        return READ if is_read_only(command) else EXECUTE
+
     def classify(args):
-        from src.agents.shell import is_read_only
         command = str(args.get("command") or args.get("cmd") or "")
-        return EXECUTE if getattr(confirm, "supervised", False) or not is_read_only(command) else READ
+        return _command_kind(command)
 
     background_sources: dict[str, dict] = {}
 
@@ -39,7 +44,7 @@ def build_command_tool(repo_root: str, confirm) -> list[Tool]:
     async def _run(args: dict) -> object:
         import asyncio
         from src.sandbox.policy import resolve_sandbox
-        from src.agents.shell import (is_dangerous, is_read_only, run_command,
+        from src.agents.shell import (is_dangerous, run_command,
                                       run_command_background)
         cmd = str(args.get("command") or args.get("cmd") or "").strip()
         if not cmd:
@@ -57,7 +62,8 @@ def build_command_tool(repo_root: str, confirm) -> list[Tool]:
         # 否则新加的确认点又会漏（此前 9 个确认点里只有 2 个记得加）。
         # 申报操作类别，好让授权档位分得开读和执行：`cat src/x.py` 和 `rm -rf build/` 不该
         # 一个待遇。判不出来按执行面算（fail-closed），见 src/agents/shell.py:is_read_only。
-        kind = EXECUTE if getattr(confirm, "supervised", False) else READ if is_read_only(cmd) else EXECUTE
+        # 监管（Desktop）下另要求操作数不出项目、不碰敏感文件，免得 `cat ~/.ssh/...` 绕开文件工具的硬拦。
+        kind = _command_kind(cmd)
         async def apply():
             from src.workflow.review.change_sources import capture_workspace_state
             before_state = capture_workspace_state(repo_root)

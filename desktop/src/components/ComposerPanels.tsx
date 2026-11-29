@@ -12,6 +12,8 @@ import { ConfirmationReply } from "./ConfirmationReply";
 import { ConfirmationTrust } from "./ConfirmationTrust";
 import { WEBSITE_CONFIRMATION_COPY, websiteConfirmation } from "../lib/websiteConfirmation";
 
+const SCOPE_KIND_LABELS: Record<string, string> = { own_data: "你的事项", draft: "本地草稿", write: "写文件", execute: "执行命令" };
+
 /** Runtime 请求确认。钉在输入框上方、不随对话流滚动：长回合一滚就看不见，用户只看到转圈（2026-09-17）。 */
 export function ConfirmCard({ confirm, trust, trustBusy, connected, onTrust, onCheck, onAnswer }: {
   confirm: PendingConfirmation;
@@ -62,12 +64,13 @@ export function ConfirmCard({ confirm, trust, trustBusy, connected, onTrust, onC
           allowLabel={websiteCopy?.allow ?? (plan ? "授权继续" : "允许一次")}
           denyLabel={websiteCopy?.deny}
           onCheck={onCheck} onAnswer={onAnswer} />
-        {confirm.tainted === false && confirm.risk === "normal" && ["own_data", "draft"].includes(confirm.operation_kind ?? "") && confirm.scope_options?.includes("turn")
+        {confirm.tainted === false && ((confirm.risk === "normal" && ["own_data", "draft"].includes(confirm.operation_kind ?? ""))
+          || ["write", "execute"].includes(confirm.operation_kind ?? "")) && confirm.scope_options?.includes("turn")
           && confirm.scope_limits && Number.isInteger(confirm.scope_limits.max_actions) && confirm.scope_limits.max_actions > 0 && confirm.scope_limits.max_actions <= 10
           && Number.isInteger(confirm.scope_limits.ttl_seconds) && confirm.scope_limits.ttl_seconds > 0 && confirm.scope_limits.ttl_seconds <= 600 && <div>
           <button disabled={!connected || (confirm.responseState !== undefined && confirm.responseState !== "idle")}
             onClick={() => onAnswer(true, "turn")}>本轮同类允许（最多 {confirm.scope_limits.max_actions} 次）</button>
-          <small>含本次，仅覆盖{confirm.operation_kind === "own_data" ? "你的事项" : "本地草稿"}类操作。从本轮开始最多 {Math.ceil(confirm.scope_limits.ttl_seconds / 60)} 分钟，回合结束或读过外部内容后失效。</small>
+          <small>含本次，仅覆盖{SCOPE_KIND_LABELS[confirm.operation_kind ?? ""] ?? "同"}类操作。从本轮开始最多 {Math.ceil(confirm.scope_limits.ttl_seconds / 60)} 分钟，回合结束或读过外部内容后失效。</small>
         </div>}
       </div>
     </section>

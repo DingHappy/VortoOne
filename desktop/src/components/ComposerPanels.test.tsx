@@ -26,6 +26,11 @@ it("offers bounded approval only for a clean server-authorized low-risk category
       trust={null} trustBusy={false} connected={connected} onTrust={noop} onCheck={noop} onAnswer={noop} />);
   expect(render()).toContain("本轮同类允许"); expect(render()).toContain("含本次，仅覆盖你的事项类操作");
   expect(render({operation_kind:"draft"})).toContain("仅覆盖本地草稿类操作");
+  // 写文件与执行在 Desktop 项目会话里由服务端决定是否给「本轮」；风险标为 high 也照样显示
+  expect(render({operation_kind:"write",risk:"high"})).toContain("仅覆盖写文件类操作");
+  expect(render({operation_kind:"execute",risk:"high"})).toContain("仅覆盖执行命令类操作");
+  expect(render({operation_kind:"write",risk:"high",scope_options:["once"]})).not.toContain("本轮同类允许");
+  expect(render({operation_kind:"execute",tainted:true})).not.toContain("本轮同类允许");
   for (const patch of [{tainted:true}, {tainted:undefined}, {risk:"high"}, {operation_kind:"deliver"}, {operation_kind:"read"},
     {scope_options:["once"]}, {scope_limits:undefined}, {scope_limits:{max_actions:11,ttl_seconds:600}},
     {scope_limits:{max_actions:10,ttl_seconds:601}}, {scope_limits:{max_actions:0,ttl_seconds:600}}]) {

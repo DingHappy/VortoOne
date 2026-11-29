@@ -7,6 +7,9 @@ import threading
 import time
 
 KINDS = frozenset({"own_data", "draft"})
+# 写文件与执行只在 local 档案（Desktop 项目会话）里可选「本轮同类允许」；外部、手机、成员会话不给。
+# 上限、有效期、污点失效与低风险类别相同；危险命令硬拒与敏感文件拦截在确认门之前，不受影响。
+HOST_KINDS = frozenset({"write", "execute"})
 MAX_ACTIONS = 10
 TTL_SECONDS = 600
 
@@ -20,7 +23,7 @@ class TurnScope:
 
     def eligible(self, kind):
         with self.lock:
-            return (self.active and not self.tainted and isinstance(kind, str) and kind in KINDS and self.grants.get(kind, 1) > 0
+            return (self.active and not self.tainted and isinstance(kind, str) and kind in KINDS | HOST_KINDS and self.grants.get(kind, 1) > 0
                     and 0 <= self.clock() - self.born < TTL_SECONDS)
 
     def consume(self, kind):
@@ -118,6 +121,7 @@ def current_offer():
 def make_offer(kind, *, enabled, profile, can_ask):
     state = _CURRENT.get()
     if (enabled and can_ask and isinstance(profile, str) and profile in {"local", "external", "owner_device"}
+            and (kind not in HOST_KINDS or profile == "local")
             and state is not None and state.eligible(kind)):
         return ScopeOffer(state, kind)
     return None

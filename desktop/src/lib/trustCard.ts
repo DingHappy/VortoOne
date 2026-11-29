@@ -56,7 +56,7 @@ export function trustCard(trust: TrustStatus | null | undefined): TrustCard | nu
           : undefined,
       };
     }),
-    note: (trust.supervised ? "监管已开启：写入、执行与外发始终需逐次确认；路径、敏感文件与危险命令拦截不受档位影响。 " : "") + (trust.local_file_reads
+    note: (trust.supervised ? "外发、不可撤销的操作和替你在浏览器里点击始终逐次确认；项目路径、敏感文件与危险命令拦截不受档位影响。 " : "") + (trust.local_file_reads
       ? "可按完整路径读取项目外的普通文本：每次确认或读取与事项免确认。授权按当前工作区保存，General 单独保存；不包含跨目录写入、执行或敏感文件。 " : "") + (trust.level !== trust.effective
       ? `已选「${TRUST_LABELS[trust.level]?.title ?? trust.level}」，但这个会话最高只到「${TRUST_LABELS[trust.effective].title}」，按后者执行。`
       : "读过本机文件、网页、搜索或 MCP 内容的那一轮，无论哪一档都会重新向你确认（防提示注入）。"),

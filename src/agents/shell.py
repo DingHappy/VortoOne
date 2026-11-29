@@ -220,6 +220,55 @@ def is_read_only(cmd: str) -> bool:
     return bool(segments) and all(_segment_is_read_only(seg) for seg in segments)
 
 
+# 监管（Desktop）下只读命令免确认的额外条件：不能借 `cat` 绕开文件工具的项目围栏与敏感文件硬拦。
+# 打印环境变量的命令会把密钥带进上下文，不算项目内只读。
+_ENV_DUMP_EXES = frozenset({"printenv"})
+_GLOB_CHARS = ("*", "?", "[", "{")
+
+
+def _operand_within_project(token: str, root) -> bool:
+    from src.utils.paths import is_sensitive_repo_path
+
+    value = token.split("=", 1)[1] if token.startswith("-") and "=" in token else token
+    if token.startswith("-") and "=" not in token:
+        return True                        # 纯开关（-n、--stat）不是路径
+    if not value:
+        return True
+    if "~" in value or any(ch in value for ch in _GLOB_CHARS):
+        return False                       # 主目录与通配展开后指向哪里判不准：按执行面算
+    try:
+        resolved = (root / value).resolve()
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        return False
+    # `git show HEAD:.env` 这类「版本:路径」写法，冒号后面才是文件
+    return not any(is_sensitive_repo_path(part, str(root)) for part in {value, value.rsplit(":", 1)[-1]} if part)
+
+
+def is_project_read_only(cmd: str, repo_root: str) -> bool:
+    """只读，且每个操作数都落在项目目录内、不指向敏感文件。判不出来一律 False。
+
+    这是对字面操作数的保守检查，不是完整的读取范围证明：`grep -r` 递归读到的文件不逐个核对。
+    """
+    if not is_read_only(cmd):
+        return False
+    from pathlib import Path
+
+    try:
+        root = Path(repo_root).resolve()
+    except OSError:
+        return False
+    for seg in (s.strip() for s in _SHELL_SPLIT.split(_normalize(cmd).strip())):
+        if not seg:
+            continue
+        base, args = _exe_and_args(_tokens(seg))
+        if base in _ENV_DUMP_EXES:
+            return False
+        if not all(_operand_within_project(arg, root) for arg in args):
+            return False
+    return True
+
+
 # ---------------------------------------------------------------- 后台/长驻命令
 # run_command 阻塞到结束，起不了 dev server / watcher / tail -f 再继续对话。这里加**后台**执行：
 # Popen 起进程 → 后台线程把输出汇进环形缓冲 → agent 用 read_output 取增量、stop_command 收摊。

@@ -192,22 +192,48 @@ async def test_original_permission_deny_still_blocks_cross_file_read(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_desktop_supervision_never_preapproves_side_effects_even_with_legacy_full(tmp_path):
-    from src.agents.trust import WRITE, EXECUTE, DELIVER, READ
+async def test_desktop_project_full_preapproves_writes_but_never_delivery(tmp_path):
+    from src.agents.trust import WRITE, EXECUTE, DELIVER, IRREVERSIBLE, INTERACT, READ
     decisions = []
     asked = []
     async def ask(message):
         asked.append(message)
         return False
     agent = build_session(str(tmp_path), kind="web", workspace_scope="project", capability_profile="local",
-        allow_local_files=True, trust_level="full", auto_approve=True, confirm=ask, can_ask_human=True,
+        allow_local_files=True, trust_level="full", confirm=ask, can_ask_human=True,
         on_decision=lambda operation, allowed, tainted: decisions.append((operation, allowed)))
-    assert await agent._confirm_gate("read", READ)
-    for category in [WRITE, EXECUTE, DELIVER, None]:
+    for category in [READ, WRITE, EXECUTE, None]:
+        assert await agent._confirm_gate("allowed", category)
+    for category in [DELIVER, IRREVERSIBLE, INTERACT]:
         assert not await agent._confirm_gate("protected", category)
-    assert len(asked) == 4 and len(decisions) == 5
+    assert len(asked) == 3 and len(decisions) == 7
+    # 端自报的 auto_approve 不作数：授权只来自主人选的档位
+    reads = build_session(str(tmp_path), kind="web", workspace_scope="project", capability_profile="local",
+        allow_local_files=True, trust_level="reads", auto_approve=True, confirm=ask, can_ask_human=True)
+    assert not await reads._confirm_gate("write", WRITE) and len(asked) == 4
+    # 非 local（General/external）档案仍最高只免读
+    general = build_session(str(tmp_path), kind="web", allow_local_files=True, trust_level="full",
+        confirm=ask, can_ask_human=True)
+    assert not await general._confirm_gate("write", WRITE) and len(asked) == 5
     no_human = build_session(str(tmp_path),kind="web",allow_local_files=True,trust_level="full",auto_approve=True)
     assert not await no_human._confirm_gate("execute", EXECUTE)
+
+
+@pytest.mark.asyncio
+async def test_desktop_project_full_is_void_in_a_tainted_turn(tmp_path):
+    from src.agents.taint import mark_tainted, reset_taint
+    from src.agents.trust import WRITE
+    asked = []
+    async def ask(message):
+        asked.append(message)
+        return False
+    agent = build_session(str(tmp_path), kind="web", workspace_scope="project", capability_profile="local",
+        allow_local_files=True, trust_level="full", confirm=ask, can_ask_human=True)
+    reset_taint(); mark_tainted()
+    try:
+        assert not await agent._confirm_gate("write after reading the web", WRITE) and len(asked) == 1
+    finally:
+        reset_taint()
 
 
 @pytest.mark.asyncio
@@ -230,7 +256,12 @@ async def test_supervised_project_sensitive_tools_cannot_be_unlocked(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_supervision_confirms_even_read_only_shell(tmp_path, monkeypatch):
+@pytest.mark.parametrize("command,asks", [
+    ("pwd", False), ("git status", False), ("cat src/a.py", False), ("ls -la src", False),
+    ("cat .env", True), ("cat ~/.ssh/id_rsa", True), ("cat /etc/passwd", True), ("cat ../other/x", True),
+    ("ls *", True), ("printenv", True), ("git show HEAD:.env", True), ("echo hi > out.txt", True),
+])
+async def test_supervision_skips_confirmation_only_for_project_read_only_shell(tmp_path, monkeypatch, command, asks):
     from types import SimpleNamespace
     from src.agents.tools.shell import build_command_tool
     from src.sandbox import policy as sandbox
@@ -242,5 +273,8 @@ async def test_supervision_confirms_even_read_only_shell(tmp_path, monkeypatch):
     gate = make_confirm_gate(ask,can_ask_human=True,trust_level="reads",capability_profile="local")
     gate.supervised = True
     monkeypatch.setattr(sandbox,"resolve_sandbox",lambda:SimpleNamespace(allowed=True,reason="fixture",isolated=True))
-    result = await build_command_tool(str(tmp_path),gate)[0].handler({"command":"pwd"})
-    assert len(asked) == 1 and result.status == "blocked" and "未获授权" in result.text
+    tool = build_command_tool(str(tmp_path),gate)[0]
+    assert tool.classify({"command": command}) == ("execute" if asks else "read")
+    if asks:
+        result = await tool.handler({"command": command})
+        assert len(asked) == 1 and result.status == "blocked" and "未获授权" in result.text

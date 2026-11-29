@@ -45,7 +45,47 @@ async def test_any_taint_revokes_grants_even_if_a_nested_caller_resets_taint(mar
     assert calls[0] is not None and calls[-1] is None
 
 
-@pytest.mark.parametrize("kind", ["read", "write", "execute", "deliver", "interact", "irreversible", None, "future"])
+@pytest.mark.parametrize("kind", ["write", "execute"])
+async def test_local_project_can_scope_writes_and_execution_for_one_turn(kind):
+    reset_taint()
+    asked = []
+    async def ask(*_args):
+        asked.append(current_offer())
+        return ApprovalDecision(True, "turn") if asked[-1] is not None else True
+    gate = make_confirm_gate(ask, can_ask_human=True, capability_profile="local", enable_turn_scope=True)
+    with turn_approval_scope():
+        assert all([await gate(f"op {i}", kind) for i in range(12)])
+    # 第 1 次问人并建立范围，之后 9 次免确认，用完再问（不补充）
+    assert len(asked) == 3 and asked[0] is not None and asked[1] is None
+
+
+@pytest.mark.parametrize("profile", ["external", "owner_device", "researcher", "unattended", None])
+@pytest.mark.parametrize("kind", ["write", "execute"])
+async def test_writes_and_execution_are_not_scoped_outside_the_local_profile(profile, kind):
+    reset_taint()
+    async def ask(*_args):
+        assert current_offer() is None
+        return ApprovalDecision(True, "turn")
+    gate = make_confirm_gate(ask, can_ask_human=True, capability_profile=profile, enable_turn_scope=True)
+    with turn_approval_scope():
+        assert not await gate("op", kind)
+
+
+async def test_taint_revokes_a_scoped_write_grant():
+    reset_taint()
+    asked = []
+    async def ask(*_args):
+        asked.append(1)
+        return ApprovalDecision(True, "turn")
+    gate = make_confirm_gate(ask, can_ask_human=True, capability_profile="local", enable_turn_scope=True)
+    with turn_approval_scope():
+        assert await gate("first", "write")
+        assert await gate("second", "write") and len(asked) == 1
+        mark_tainted()
+        assert not await gate("after taint", "write") and len(asked) == 2
+
+
+@pytest.mark.parametrize("kind", ["read", "deliver", "interact", "irreversible", None, "future"])
 async def test_other_categories_cannot_request_or_reuse_the_scope(kind):
     reset_taint()
     async def ask(*_args):
