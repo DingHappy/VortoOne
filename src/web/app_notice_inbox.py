@@ -1,4 +1,7 @@
-"""The owner's Desktop inbox over the scheduler ledger and member requests."""
+"""Desktop 收件箱：所有者的读通知台账与成员申请，成员的读他自己的收件箱（ADR-032）。
+
+两边返回同一种条目形状，筛选、计数、已读/完成/推迟的规则共用；数据来源各自独立，
+成员这一路只碰 ``workflow/members/member_inbox`` 里属于他本人的那一份。"""
 
 from __future__ import annotations
 
@@ -15,7 +18,8 @@ from src.scheduling.notices import MAX_NOTICES, load_notices
 from src.utils.home_maintenance import home_maintenance
 from src.utils.state_dir import ensure_state_gitignore, state_dir
 from src.web import app_channels
-from src.web.app_views import _id, _iso, dm_channel_id, main_agent_id, owner_connection
+from src.web.app_views import (_id, _iso, dm_channel_id, main_agent_id, member_agent_id, owner_connection,
+                               staff_dm_channel_id)
 from src.workflow.members.registry import Damaged, MAX_CHANNEL_AGENT_ASKS, MAX_MEMBERS, MemberRegistry
 
 NoticeFilter = Literal["all", "mentions", "waiting", "unread", "reactions", "done"]
@@ -158,8 +162,34 @@ def _counts(items, now: datetime):
             "mentions": 0, "waiting": 0, "reactions": 0}
 
 
-def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int):
-    _, items, _, _ = _snapshot(root)
+def _member_item(root, member_id, row):
+    agent = member_agent_id(root, row["agent"])
+    # 从频道里派出的不带频道链接：离开频道后点进去也读不到，不在收件箱里留入口
+    source = {} if row["inChannel"] else {"channelId": staff_dm_channel_id(agent, row["codexSession"])}
+    return {"id": _id("member-notice", member_id, row["id"]), "kind": "agent_reply", "waiting": False,
+            "actors": [{"type": "agent", "id": agent}], "count": 1, "source": source,
+            "latest": {"text": row["text"]}, "readAt": row["readAt"], "doneAt": row["doneAt"],
+            "snoozedUntil": row["snoozedUntil"], "createdAt": row["ts"], "updatedAt": row["ts"]}
+
+
+def _member_rows(root, member_id):
+    from src.workflow.members import member_inbox
+    try:
+        return member_inbox.rows(root, member_id)
+    except member_inbox.InboxDamaged as error:
+        raise InboxUnavailable("收件箱不可用") from error
+
+
+def _items(root, member_id):
+    if member_id is None:
+        return _snapshot(root)[1]
+    items = (_member_item(root, member_id, row) for row in _member_rows(root, member_id))
+    return dict(sorted(((item["id"], item) for item in items), key=lambda entry: entry[1]["createdAt"],
+                       reverse=True))
+
+
+def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int, *, member_id: str | None = None):
+    items = _items(root, member_id)
     now = datetime.now(timezone.utc)
     shown = _select(items.values(), filter_name, now)
     end = cursor + limit
@@ -167,8 +197,8 @@ def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int):
             "nextCursor": str(end) if end < len(shown) else None}
 
 
-def count(root: str):
-    _, items, _, _ = _snapshot(root)
+def count(root: str, *, member_id: str | None = None):
+    items = _items(root, member_id)
     counts = _counts(items.values(), datetime.now(timezone.utc))
     return {key: counts[key] for key in ("unread", "waiting")}
 
@@ -188,7 +218,31 @@ def _write(root, path, values):
         temporary.unlink(missing_ok=True)
 
 
-def _change(root, apply):
+def _member_change(root, member_id, apply):
+    from src.workflow.members import member_inbox
+
+    def run(rows):
+        items = {}
+        for row in rows:
+            item = _member_item(root, member_id, row)
+            items[item["id"]] = (item, row)
+        ordered = dict(sorted(((key, pair[0]) for key, pair in items.items()),
+                              key=lambda entry: entry[1]["createdAt"], reverse=True))
+        result = apply(ordered, datetime.now(timezone.utc))
+        for item, row in items.values():
+            row.update({field: item[field] for field in _STATUS_FIELDS})
+        return result
+
+    with home_maintenance(root):
+        try:
+            return member_inbox.change(root, member_id, run)
+        except member_inbox.InboxDamaged as error:
+            raise InboxUnavailable("收件箱不可用") from error
+
+
+def _change(root, apply, member_id=None):
+    if member_id is not None:
+        return _member_change(root, member_id, apply)
     with _LOCK, home_maintenance(root):
         path, items, previous, default_reads = _snapshot(root)
         now = datetime.now(timezone.utc)
@@ -210,7 +264,8 @@ def _done(item, done: bool, now: str):
         _read(item, True, now)
 
 
-def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze"], value: bool | str | None):
+def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze"], value: bool | str | None, *,
+               member_id: str | None = None):
     def apply(items, now):
         item = items.get(notice_id)
         if item is None:
@@ -222,10 +277,10 @@ def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze
         else:
             item["snoozedUntil"] = value
         return item
-    return _change(root, apply)
+    return _change(root, apply, member_id)
 
 
-def clear(root: str, filter_name: NoticeFilter, *, done: bool):
+def clear(root: str, filter_name: NoticeFilter, *, done: bool, member_id: str | None = None):
     def apply(items, now):
         stamp = _format_date(now)
         changed = []
@@ -238,16 +293,16 @@ def clear(root: str, filter_name: NoticeFilter, *, done: bool):
                 continue
             changed.append(item["id"])
         return {"ids": changed}
-    return _change(root, apply)
+    return _change(root, apply, member_id)
 
 
-def stale(root: str, ids, *, owner: bool) -> list:
+def stale(root: str, ids, *, owner: bool, member_id: str | None = None) -> list:
     """这些通知里已经不是「开着、未读」的（读过、完成、推迟或没有了）：浏览器据此关掉还挂着的通知。
-    成员这里没有通知，给的都算。"""
+    成员只按他自己的收件箱算；认不出是哪个成员的，给的都算。"""
     wanted = [str(item) for item in ids]
-    if not owner:
+    if not owner and member_id is None:
         return wanted
-    _, items, _, _ = _snapshot(root)
+    items = _items(root, None if owner else member_id)
     now = _format_date(datetime.now(timezone.utc))
     return [notice_id for notice_id in wanted
             if notice_id not in items or items[notice_id]["readAt"] is not None or not _visible(items[notice_id], now)]

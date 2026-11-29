@@ -58,6 +58,11 @@ MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.com
     ("PATCH", _ORG + r"/me/sidebar"),
     ("PUT", _ORG + r"/me/status"),
     ("GET", _ORG + r"/notification-prefs"),
+    # 收件箱：成员只读写他自己的那一份（ADR-032，web/app_notice_inbox.py 按调用人分流）
+    ("GET", _ORG + r"/notifications"),
+    ("GET", _ORG + r"/notifications/count"),
+    ("POST", _ORG + r"/notifications/[^/]+/(?:read|done|snooze)"),
+    ("POST", _ORG + r"/notifications/(?:read-all|done-all)"),
     ("GET", _ORG + r"/github-app"),                        # 成员只看当前安装功能是否可用
     ("PUT", _ORG + r"/me/avatar"),
     ("DELETE", _ORG + r"/me/avatar"),
@@ -290,9 +295,6 @@ _EMPTY_ANSWERS: Tuple[Tuple[str, Any], ...] = (
     (_ORG + r"/agents/[^/]+/skills", {"skills": []}),
     (_ORG + r"/skills", {"skills": []}),
     (_ORG + r"/routines", {"routines": []}),
-    (_ORG + r"/notifications", {"items": [], "counts": {"all": 0, "mentions": 0, "waiting": 0, "unread": 0,
-                                                       "reactions": 0}, "nextCursor": None}),
-    (_ORG + r"/notifications/count", {"unread": 0, "waiting": 0}),
     (_ORG + r"/runs", {"runs": []}),
     (_ORG + r"/active-runs", {"runs": []}),
     (_ORG + r"/usage", {"usage": []}),

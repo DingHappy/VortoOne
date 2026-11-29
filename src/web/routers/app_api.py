@@ -46,7 +46,7 @@ from src.workflow.members.channels import (
     MAIN_CHANNEL_AGENT, ChannelAgentAskConflict, ChannelCategoryNameConflict, TeamChannels, is_team_channel,
 )
 from src.workflow.members.direct_messages import is_person_dm
-from src.workflow.members.registry import Damaged, MAX_GROUPS, MAX_MEMBERS, MemberRegistry, Refused
+from src.workflow.members.registry import Damaged, MAX_GROUPS, MAX_MEMBERS, MemberRegistry, Refused, is_member_id
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, Wiki, WikiError, WikiReader
 
@@ -667,7 +667,12 @@ def _workspace_unread_counts(root: str, actor) -> list[dict[str, Any]]:
     service = app_channels.channels(root)
     unread = sum(row.get("unreadCount", 0) for row in service.list(actor) if not row.get("muted"))
     unread += service.unread_thread_count(actor)
-    notices = app_notice_inbox.count(root) if actor.is_owner else {"unread": 0, "waiting": 0}
+    if actor.is_owner:
+        notices = app_notice_inbox.count(root)
+    elif actor.is_member and is_member_id(actor.id):
+        notices = app_notice_inbox.count(root, member_id=actor.id)      # 他自己的收件箱（ADR-032）
+    else:
+        notices = {"unread": 0, "waiting": 0}
     return [{"orgId": views.home_id(root), "unread": unread + notices["unread"], "waiting": notices["waiting"]}]
 
 
@@ -4096,9 +4101,10 @@ class _PushStale(BaseModel):
 async def stale_notices(body: _PushStale, request: Request):
     """这些通知里已经读过、完成、推迟或没有了的：浏览器据此关掉还挂着的通知。"""
     root = os.getcwd()
-    owner = member_auth.principal(request, root).is_owner
+    who = member_auth.principal(request, root)
     try:
-        stale = await asyncio.to_thread(app_notice_inbox.stale, root, body.ids, owner=owner)
+        stale = await asyncio.to_thread(app_notice_inbox.stale, root, body.ids, owner=who.is_owner,
+                                        member_id=who.id if who.is_member and is_member_id(who.id) else None)
     except (OSError, ValueError):
         return _error(503, "unavailable", "通知记录暂时读不出来")
     return _no_store({"stale": stale})
@@ -7005,15 +7011,30 @@ class _InboxFilter(BaseModel):
 
 
 async def _notifications_call(request: Request, org_id: str, action, *, write=False):
+    """收件箱按调用人分流（ADR-032）：所有者读原台账，成员只读写他自己的那一份。
+
+    ``action(root, member_id)``：所有者时 member_id 是 None。成员在登记处被移出后立即读不到。"""
     from src.utils.home_maintenance import HomeMaintenanceError
 
     root = _root(org_id)
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "这些通知属于所有者")
-    if write and (not views.owner_connection() or not app_staff.owner_proof(request)):
+    who = member_auth.principal(request, root)
+    if who.is_owner and write and (not views.owner_connection() or not app_staff.owner_proof(request)):
         return _error(403, "owner_proof_required", "更新通知需要已认证的同源会话")
+    if not who.is_owner and not who.is_member:
+        return _error(403, "forbidden", "收件箱需要已认证的空间成员")
+
+    def run():
+        if who.is_owner:
+            return action(root, None)
+        with MemberRegistry(root).while_member_active(who):
+            return action(root, who.id)
+
     try:
-        return await asyncio.to_thread(action, root)
+        return await asyncio.to_thread(run)
+    except Refused:
+        return _error(403, "forbidden", "只有在册成员能查看自己的收件箱")
+    except Damaged:
+        return _error(409, "unavailable", "成员登记暂时读不出来")
     except app_notice_inbox.NoticeMissing as error:
         return _error(404, "not_found", str(error))
     except (app_notice_inbox.InboxUnavailable, HomeMaintenanceError, OSError):
@@ -7088,43 +7109,44 @@ async def notifications(
     cursor: int = Query(0, ge=0),
     limit: int = 50,
 ):
-    return await _notifications_call(request, org_id, lambda root:
-        app_notice_inbox.page(root, filter_name or "all", cursor, max(1, min(limit, 100))))
+    return await _notifications_call(request, org_id, lambda root, member: app_notice_inbox.page(
+        root, filter_name or "all", cursor, max(1, min(limit, 100)), member_id=member))
 
 
 @router.get(_INBOX + "/count")
 async def notifications_count(org_id: str, request: Request):
-    return await _notifications_call(request, org_id, app_notice_inbox.count)
+    return await _notifications_call(request, org_id, lambda root, member:
+        app_notice_inbox.count(root, member_id=member))
 
 
 @router.post(_INBOX + "/{notice_id}/read")
 async def read_notice(org_id: str, notice_id: str, body: _ReadNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root:
-        app_notice_inbox.set_status(root, notice_id, "read", body.read), write=True)
+    return await _notifications_call(request, org_id, lambda root, member:
+        app_notice_inbox.set_status(root, notice_id, "read", body.read, member_id=member), write=True)
 
 
 @router.post(_INBOX + "/{notice_id}/done")
 async def done_notice(org_id: str, notice_id: str, body: _DoneNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root:
-        app_notice_inbox.set_status(root, notice_id, "done", body.done), write=True)
+    return await _notifications_call(request, org_id, lambda root, member:
+        app_notice_inbox.set_status(root, notice_id, "done", body.done, member_id=member), write=True)
 
 
 @router.post(_INBOX + "/{notice_id}/snooze")
 async def snooze_notice(org_id: str, notice_id: str, body: _SnoozeNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root:
-        app_notice_inbox.set_status(root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until)), write=True)
+    return await _notifications_call(request, org_id, lambda root, member: app_notice_inbox.set_status(
+        root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member), write=True)
 
 
 @router.post(_INBOX + "/read-all")
 async def read_all_notices(org_id: str, body: _InboxFilter, request: Request):
-    return await _notifications_call(request, org_id, lambda root:
-        app_notice_inbox.clear(root, body.filter, done=False), write=True)
+    return await _notifications_call(request, org_id, lambda root, member:
+        app_notice_inbox.clear(root, body.filter, done=False, member_id=member), write=True)
 
 
 @router.post(_INBOX + "/done-all")
 async def done_all_notices(org_id: str, body: _InboxFilter, request: Request):
-    return await _notifications_call(request, org_id, lambda root:
-        app_notice_inbox.clear(root, body.filter, done=True), write=True)
+    return await _notifications_call(request, org_id, lambda root, member:
+        app_notice_inbox.clear(root, body.filter, done=True, member_id=member), write=True)
 
 
 @router.get(_ORG + "/runs")

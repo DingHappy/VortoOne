@@ -630,6 +630,12 @@ class MemberRegistry:
                 channel["joined"].pop(str(member_id), None)
                 channel["overrides"] = [item for item in channel["overrides"]
                                         if item["target"] != {"type": "person", "id": str(member_id)}]
+        # 他的收件箱一并删掉（ADR-032）：登记已经保存，删不掉只记日志，下次移出或清理时再删
+        from src.workflow.members import member_inbox
+        try:
+            member_inbox.discard(self.root, str(member_id))
+        except (OSError, ValueError):
+            _LOG.warning("移出成员后没能删掉他的收件箱")
 
     def request_agent_creation(self, actor: Principal) -> None:
         """Deliver an inbox request without creating a role, changing an identity group, or granting anything."""
