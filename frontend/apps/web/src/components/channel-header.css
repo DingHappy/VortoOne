@@ -100,6 +100,21 @@
   width: 20px;
   height: 20px;
 }
+.channel__board-toggle > span {
+  display: none;
+}
+@media (min-width: 760px) {
+  .channel__board-toggle.ac-btn {
+    display: inline-flex;
+    width: auto;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+  .channel__board-toggle > span {
+    display: inline;
+    white-space: nowrap;
+  }
+}
 .channel__icon.ac-btn:hover,
 .channel__icon.ac-btn[aria-pressed="true"],
 .channel__icon.ac-btn[aria-expanded="true"] {

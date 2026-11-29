@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from src.agents.principal import Principal
 from src.web import app_views as views
+from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, BoardError, NotFound
 
 MAX_HANDOFF = 4000
@@ -33,7 +34,14 @@ def can_edit(root: str, who: Principal) -> bool:
     return who.is_owner or "edit_wiki" in _keys(root, who)
 
 
-def can_see(issue: Dict[str, Any], who: Principal) -> bool:
+def can_see(issue: Dict[str, Any], who: Principal, *, readable_channel: str | None = None) -> bool:
+    channel_id = message_channel(issue)
+    if channel_id is not None:
+        if readable_channel is not None:
+            return readable_channel == channel_id
+        from src.web import app_channels
+
+        return bool(who.home and app_channels.channels(who.home).can_read(who, channel_id))
     if who.is_owner:
         return True
     audience = issue.get("audience") or {}
@@ -95,6 +103,17 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
         row["subIssues"] = [{"id": child["id"], "number": child["number"], "title": child["title"],
                              "status": child["status"], "assignee": child["assignee"]}
                             for child in board.children(issue["id"]) if can_see(child, who)]
+        if channel_id := message_channel(issue):
+            from src.web import app_channels
+
+            source = issue["source"]
+            message_id = source.get("messageId")
+            source_message = app_channels.channels(board.root).history.work_sources(channel_id, [message_id]).get(message_id)
+            if source_message is not None:
+                row["source"] = {**source, "threadId": source_message["thread"]}
+            dispatch = dispatch_view(board, issue, include_result=True)
+            if dispatch is not None:
+                row["channelDispatch"] = dispatch
     return row
 
 
@@ -159,8 +178,12 @@ def delete(root: str, who: Principal, issue_id: str) -> None:
 
 
 def set_audience(root: str, who: Principal, issue_id: str, choice: Any) -> Dict[str, Any]:
+    from src.workflow.members.registry import Refused
+
     board = Board(root)
-    _visible(root, who, board.issue(issue_id))
+    issue = _visible(root, who, board.issue(issue_id))
+    if message_channel(issue):
+        raise Refused("从频道消息创建的任务始终跟随来源频道的可见范围")
     return _view(board, board.set_audience(issue_id, audience_of(choice, who, root)), who, detail=True)
 
 
@@ -202,6 +225,8 @@ def ask_agent(root: str, who: Principal, issue_id: str, agent_id: Any, *, owner_
     from src.workflow.members.registry import Refused
     board = Board(root)
     issue = _visible(root, who, board.issue(issue_id))
+    if message_channel(issue):
+        raise Refused("频道消息任务只使用频道内确认的分派入口")
     if not isinstance(agent_id, str):
         raise BoardError("要选一位 agent")
     staff_id = staff_of(root, agent_id)

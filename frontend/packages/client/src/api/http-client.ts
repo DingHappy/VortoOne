@@ -71,6 +71,9 @@ import type {
   CalendarEvent,
   CalendarRange,
   Channel,
+  ChannelBoard,
+  ChannelMessageTaskCandidate,
+  ChannelMessageTaskResult,
   ChannelCard,
   ChannelCategory,
   ChannelMember,
@@ -1134,6 +1137,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<void>(`${org(orgId)}/channels/${enc(channelId)}/delete`, { json: { name } }),
       roster: async (orgId, channelId) =>
         (await request<{ members: RosterMember[] }>(`${org(orgId)}/channels/${enc(channelId)}/roster`)).members,
+      board: (orgId, channelId, signal) =>
+        request<ChannelBoard>(`${org(orgId)}/channels/${enc(channelId)}/board`, { signal }),
+      messageTaskCandidates: (orgId, channelId, messageId, signal) =>
+        request<{ candidates: ChannelMessageTaskCandidate[] }>(
+          `${org(orgId)}/channels/${enc(channelId)}/messages/${enc(messageId)}/task`, { signal },
+        ),
+      createTaskFromMessage: (orgId, channelId, messageId, input) =>
+        request<ChannelMessageTaskResult>(
+          `${org(orgId)}/channels/${enc(channelId)}/messages/${enc(messageId)}/task`, { json: input },
+        ),
       recommendation: (orgId, channelId, text) =>
         request<ChannelRecommendation>(`${org(orgId)}/channels/${enc(channelId)}/recommendation`, { json: { text } }),
       confirmRecommendation: (orgId, channelId, confirmationToken) =>

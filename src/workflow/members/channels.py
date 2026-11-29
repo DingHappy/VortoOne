@@ -21,6 +21,9 @@ from src.workflow.members.thread_reads import ThreadReader
 
 TEAM_CHANNEL_ID_PATTERN = r"ch_[a-f0-9]{32}"
 CHANNEL_CATEGORY_ID_PATTERN = r"cat_[a-f0-9]{32}"
+# A legacy specialist can have the handle "assistant". Keep the main assistant's
+# enrollment separate from any existing specialist's channel membership.
+MAIN_CHANNEL_AGENT = "@assistant"
 _ID = re.compile(TEAM_CHANNEL_ID_PATTERN)
 _CATEGORY_ID = re.compile(CHANNEL_CATEGORY_ID_PATTERN)
 CATEGORY_NAME_MAX = 40
@@ -112,6 +115,7 @@ class TeamChannels:
                 "visibility": "public" if channel["kind"] == "public" else "private",
                 "audienceRoleIds": channel["audience_roles"], "department": channel["kind"] == "department",
                 "categoryId": channel.get("category_id"), "position": position,
+                "autoContinue": channel.get("auto_continue", False),
                 "isMember": access.joined,
                 "canRead": access.joined, "seenAsAdmin": access.privileged and not access.joined,
                 "createdAt": channel["created"], "createdByUserId": self.history.person_id(channel["creator"]),
@@ -308,12 +312,14 @@ class TeamChannels:
             raise Refused("只能添加持有此频道所需身份组的成员")
         channel["joined"].setdefault(person, joined_at)
 
-    def create(self, actor, name, topic, visibility, roles, initial_people, *, category_id=None):
+    def create(self, actor, name, topic, visibility, roles, initial_people, *, category_id=None, initial_agents=()):
         title, metadata = normalize_channel(name, topic, name_limit=80)
         with self.registry._change() as state:
             owner, held = MemberRegistry._actor(state, actor)
             if not rules.has("chat.create_channel", held, MemberRegistry._posts(state), owner=owner):
                 raise Refused("没有创建频道的权限")
+            if initial_agents:
+                self._require_owner(state, actor)
             self._check_channel_category(state, actor, category_id)
             self._unique_name(state, actor, title)
             kind, audience = self._audience(state, visibility, roles)
@@ -326,12 +332,25 @@ class TeamChannels:
             self._add_person(state, channel, person, stamp)
             for person in initial_people:
                 self._add_person(state, channel, self._person_key(person), stamp)
+            if initial_agents:
+                channel["agents"] = dict.fromkeys(initial_agents, stamp)
             state["channels"][channel_id] = channel
             return self._describe(channel, self._access(state, actor, channel), self._position(state, actor, channel))
 
     def update(self, actor, channel_id, change):
         with self.registry._change() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, permission="manage_channels")
+            if "autoContinue" in change:
+                if not actor.is_owner or actor.id != self.owner_id:
+                    raise Refused("只有工作区所有者能更改频道自动接力")
+                enabled = change["autoContinue"]
+                if type(enabled) is not bool:
+                    raise ValueError("频道自动接力设置无效")
+                if enabled and not channel.get("auto_continue"):
+                    channel["auto_continue_since"] = _stamp(datetime.now(timezone.utc))
+                if not enabled:
+                    channel.pop("auto_continue_since", None)
+                channel["auto_continue"] = enabled
             title, metadata = normalize_channel(change.get("name", channel["title"]),
                                                 change.get("topic", channel["channel"]["topic"]), name_limit=80)
             self._unique_name(state, actor, title, excluding=channel_id)
@@ -645,7 +664,8 @@ class TeamChannels:
             agent = (agents or {}).get(staff)
             if agent is not None:                   # 已删掉、调用方不认得的 agent 不列出
                 people.append({"type": "agent", "id": agent["id"], "name": agent["name"], "handle": agent["handle"],
-                               "autoReply": False, "joinedAt": joined_at})
+                               "autoReply": False, "joinedAt": joined_at,
+                               **({"channelJoinable": True} if staff == MAIN_CHANNEL_AGENT else {})})
         return people
 
     def _people(self, state, channel):
@@ -1003,6 +1023,15 @@ def check_channels(state):
                 or any(not isinstance(key, str) or not isinstance(value, str)
                        for key, value in channel.get("agents", {}).items())):
             raise Damaged("频道权限记录无效")
+        auto_continue = channel.get("auto_continue", False)
+        auto_continue_since = channel.get("auto_continue_since")
+        try:
+            marker_valid = isinstance(auto_continue_since, str) and _before(auto_continue_since) == auto_continue_since
+        except (OverflowError, ValueError):
+            marker_valid = False
+        if type(auto_continue) is not bool or (auto_continue is True and not marker_valid) or (
+                auto_continue is False and auto_continue_since is not None):
+            raise Damaged("频道自动接力记录无效")
         category_id = channel.get("category_id")
         if category_id is not None and (not isinstance(category_id, str) or category_id not in category_ids):
             raise Damaged("频道分组引用无效")
