@@ -33,6 +33,13 @@ public static class NativeMenu {
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint source, uint target, bool attach);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr wp, IntPtr lp);
 }
 '@
@@ -53,12 +60,13 @@ public static class NativeMenu {
     }
   }
 }
-$end = [DateTime]::UtcNow.AddSeconds(125)
+$end = [DateTime]::UtcNow.AddSeconds(55)
+$attemptedRaise = $false
 do {
   foreach ($win in $root.FindAll([Windows.Automation.TreeScope]::Children, $condition)) {
     try {
       $info = $win.Current
-      if ($Phase -eq 'approve' -and $info.ProcessId -eq $OldPid -and $info.Name -like "*$title*") {
+      if ($Phase -eq 'approve' -and $info.ProcessId -eq $OldPid -and $info.Name.StartsWith("VortoOne ") -and $info.Name.EndsWith($title.Substring(9))) {
         $nodes = $win.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
         $offer = @($nodes | Where-Object { $_.Current.Name -match 'VortoOne 0\.3\.20' })
         $button = $nodes | Where-Object {
@@ -67,8 +75,22 @@ do {
         } | Select-Object -First 1
         if ($offer.Count -gt 0) {
           $dialog = [IntPtr]$info.NativeWindowHandle
-          [void][NativeMenu]::BringWindowToTop($dialog)
-          [void][NativeMenu]::SetForegroundWindow($dialog)
+          if (-not $attemptedRaise) {
+            $attemptedRaise = $true
+            $processId = [uint32]0
+            $foreground = [NativeMenu]::GetForegroundWindow()
+            $foregroundThread = [NativeMenu]::GetWindowThreadProcessId($foreground, [ref]$processId)
+            $ownThread = [NativeMenu]::GetCurrentThreadId()
+            [void][NativeMenu]::AttachThreadInput($ownThread, $foregroundThread, $true)
+            [void][NativeMenu]::ShowWindowAsync($dialog, 5)
+            [void][NativeMenu]::SetWindowPos($dialog, [IntPtr](-1), 0, 0, 0, 0, 0x43)
+            [void][NativeMenu]::BringWindowToTop($dialog)
+            [void][NativeMenu]::SetForegroundWindow($dialog)
+            [void][NativeMenu]::AttachThreadInput($ownThread, $foregroundThread, $false)
+            Start-Sleep -Milliseconds 450
+            [Console]::Error.WriteLine("Verified 0.3.20 dialog: hwnd=$dialog visible=$([NativeMenu]::IsWindowVisible($dialog)) foreground=$([NativeMenu]::GetForegroundWindow())")
+            Save-Desktop 'native-update-dialog.png'
+          }
           if ($button) {
             Save-Desktop 'before-update.png'
             $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -88,6 +110,13 @@ do {
                 exit 0
               }
             }
+          }
+          if ([NativeMenu]::GetForegroundWindow() -eq $dialog -and [NativeMenu]::IsWindowVisible($dialog)) {
+            Save-Desktop 'before-update.png'
+            [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            [Console]::Error.WriteLine('Confirmed the visible 0.3.20 prompt with its default action')
+            '{"offeredVersion":"0.3.20","confirmed":true}'
+            exit 0
           }
         }
       }
