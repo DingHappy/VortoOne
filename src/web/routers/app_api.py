@@ -43,7 +43,7 @@ from src.web.app_bridge import NoModel, existing_bridge, main_chat_bridge
 from src.workflow.members.channel_history import REACTION_MAX_LENGTH
 from src.workflow.members.channel_threads import ThreadArchived, ThreadInUse, ThreadRangeUnavailable
 from src.workflow.members.channels import (
-    ChannelAgentAskConflict, ChannelCategoryNameConflict, TeamChannels, is_team_channel,
+    MAIN_CHANNEL_AGENT, ChannelAgentAskConflict, ChannelCategoryNameConflict, TeamChannels, is_team_channel,
 )
 from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import Damaged, MAX_GROUPS, MAX_MEMBERS, MemberRegistry, Refused
@@ -58,7 +58,7 @@ _APPROVAL_BROWSER_PREVIEW = _ORG + "/approvals/{approval_id}/browser-preview"
 # 界面接口的版本是区间，不要求两边相等（HOME_AND_MEMBERS_DESIGN 第 4 节）：这个服务能给 MIN_API 到 API_CONTRACT
 # 的界面用，App 自己也声明它能用的最老的服务（packages/client/src/lib/server.ts 的 APP_API_MIN）。两段有重叠就能连，
 # 没有重叠时界面说清是哪一边要升级。加了界面要用的新东西就把 API_CONTRACT 加一；去掉老界面还在用的东西时才动 MIN_API。
-API_CONTRACT = 19
+API_CONTRACT = 20
 MIN_API = 1
 
 
@@ -2053,8 +2053,14 @@ async def _call_channel_agents(request: Request, org_id: str, channel_id: str, m
     if actor is None:
         return
     try:
-        await _dispatch_ready(root)
-        app_channel_agents.call(root, app_channels.channels(root), actor, channel_id, message)
+        service = app_channels.channels(root)
+        handles = app_channel_agents.mentioned(root, service, actor, channel_id, message.get("body") or "")
+        if MAIN_CHANNEL_AGENT in handles:
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=[MAIN_CHANNEL_AGENT])
+        staff = [handle for handle in handles if handle != MAIN_CHANNEL_AGENT]
+        if staff:
+            await _dispatch_ready(root)
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff)
     except Exception:  # noqa: BLE001 —— 消息已存好，叫 agent 失败不能让发消息报错
         logging.getLogger(__name__).warning("频道里叫 agent 失败", exc_info=True)
 
@@ -2169,6 +2175,7 @@ class _TeamChannelChange(BaseModel):
     topic: str | None = None
     visibility: str | None = None
     audienceRoleIds: list[str] | None = Field(default=None, max_length=64)
+    autoContinue: StrictBool | None = None
 
 
 class _TeamChannelCreate(BaseModel):
@@ -2178,6 +2185,7 @@ class _TeamChannelCreate(BaseModel):
     visibility: str = "public"
     audienceRoleIds: list[str] = Field(default_factory=list, max_length=64)
     userIds: list[str] = Field(default_factory=list, max_length=500)
+    agentIds: list[str] = Field(default_factory=list, max_length=500)
     categoryId: str | None = None
 
 
@@ -2224,19 +2232,29 @@ class _AgentChannels(BaseModel):
 
 
 _AUTO_REPLY_OFF = "不 @ 也回答第一期不做：频道里的 agent 只在被 @ 时回答"
-_AGENT_NOT_IN_CHANNELS = "这个 agent 不能进团队频道：主助理、用本机 CLI 或连着登记项目的 agent 第一期只在私聊里"
+_AGENT_NOT_IN_CHANNELS = "这个 agent 不能进团队频道：用本机 CLI 或连着登记项目的 agent 只在私聊里"
 
 
-def _channel_agent(root: str, agent_id: str):
-    """(专员 id, 错误)：主助理和不能进频道的回 409，不认识的回 404。"""
+def _channel_agent(root: str, agent_id: str, *, agents_by_id=None, include_main: bool = False):
+    """Resolve channel eligibility. The main assistant requires explicit owner enrollment."""
     if agent_id == views.main_agent_id(root):
-        return None, _error(409, "agent_channels.unsupported", _AGENT_NOT_IN_CHANNELS)
-    row = next((row for row in app_channels.channel_agents(root).values() if row["id"] == agent_id), None)
+        if include_main:
+            return MAIN_CHANNEL_AGENT, None
+        return None, _error(409, "agent_channels.unsupported", "主助理只能由所有者手动添加到频道")
+    if agents_by_id is None:
+        agents_by_id = {row["id"]: row for row in app_channels.channel_agents(root).values()}
+    row = agents_by_id.get(agent_id)
     if row is None:
         return None, _error(404, "not_found", "没有这个 agent")
     if not row["joinable"]:
         return None, _error(409, "agent_channels.unsupported", _AGENT_NOT_IN_CHANNELS)
     return row["handle"], None
+
+
+def _channel_member_handle(root: str, agent_id: str) -> Optional[str]:
+    if agent_id == views.main_agent_id(root):
+        return MAIN_CHANNEL_AGENT
+    return _staff_of(root, agent_id)      # 删掉的专员也能从频道拿出来
 
 
 class _ChannelOverrideTarget(BaseModel):
@@ -2296,8 +2314,24 @@ async def place_channel_category(org_id: str, category_id: str, body: _CategoryP
 
 @router.post(_ORG + "/channels", status_code=201)
 async def create_team_channel(org_id: str, body: _TeamChannelCreate, request: Request):
-    return await _team_call(request, org_id, lambda service, actor: service.create(
-        actor, body.name, body.topic, body.visibility, body.audienceRoleIds, body.userIds, category_id=body.categoryId))
+    def create(service, actor):
+        staff_ids = []
+        if body.agentIds:
+            if not actor.is_owner:
+                raise Refused("只有所有者能把 agent 放进或移出频道")
+            if len(set(body.agentIds)) != len(body.agentIds):
+                return _error(422, "invalid", "初始智能体不能重复")
+            root = _root(org_id)
+            agents_by_id = {row["id"]: row for row in app_channels.channel_agents(root).values()}
+            for agent_id in body.agentIds:
+                staff_id, refused = _channel_agent(root, agent_id, agents_by_id=agents_by_id, include_main=True)
+                if refused is not None:
+                    return refused
+                staff_ids.append(staff_id)
+        return service.create(actor, body.name, body.topic, body.visibility, body.audienceRoleIds, body.userIds,
+                              category_id=body.categoryId, initial_agents=staff_ids)
+
+    return await _team_call(request, org_id, create)
 
 
 @router.put(_ORG + "/channels/{channel_id}/place", status_code=204)
@@ -2317,7 +2351,7 @@ async def update_team_channel(org_id: str, channel_id: str, body: _TeamChannelCh
 @router.get(_ORG + "/channels/{channel_id}/card")
 async def team_channel_card(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor: service.card(
-        actor, channel_id, agents=app_channels.channel_agents(_root(org_id))), channel_id=channel_id))
+        actor, channel_id, agents=app_channels.channel_agents(_root(org_id), include_main=True)), channel_id=channel_id))
 
 
 @router.delete(_ORG + "/channels/{channel_id}", status_code=204)
@@ -2408,7 +2442,7 @@ async def add_team_channel_member(org_id: str, channel_id: str, body: _ChannelPe
             _team_receipt(lambda: service.set_person(actor, channel_id, body.userId, True)), channel_id=channel_id))
     if not is_team_channel(channel_id):
         return _error(404, "not_found", "没有这个频道")
-    staff, refused = await asyncio.to_thread(_channel_agent, _root(org_id), body.agentId)
+    staff, refused = await asyncio.to_thread(_channel_agent, _root(org_id), body.agentId, include_main=True)
     if refused is not None:
         return refused
     return _team_response(await _team_call(request, org_id, lambda service, actor:
@@ -2417,7 +2451,7 @@ async def add_team_channel_member(org_id: str, channel_id: str, body: _ChannelPe
 
 @router.delete(_ORG + "/channels/{channel_id}/members/agents/{agent_id}", status_code=204)
 async def remove_team_channel_agent(org_id: str, channel_id: str, agent_id: str, request: Request):
-    staff = await asyncio.to_thread(_staff_of, _root(org_id), agent_id)      # 删掉的 agent 也能拿出来
+    staff = await asyncio.to_thread(_channel_member_handle, _root(org_id), agent_id)
     if staff is None:
         return _error(404, "not_found", "没有这个 agent")
     return _team_response(await _team_call(request, org_id, lambda service, actor:
@@ -2427,7 +2461,7 @@ async def remove_team_channel_agent(org_id: str, channel_id: str, agent_id: str,
 @router.patch(_ORG + "/channels/{channel_id}/members/agents/{agent_id}", status_code=204)
 async def set_team_channel_agent(org_id: str, channel_id: str, agent_id: str, body: _AgentAutoReply,
                                  request: Request):
-    staff = await asyncio.to_thread(_staff_of, _root(org_id), agent_id)
+    staff = await asyncio.to_thread(_channel_member_handle, _root(org_id), agent_id)
 
     def change(service, actor):
         if staff is None or not service.has_agent(actor, channel_id, staff):
@@ -2447,7 +2481,7 @@ async def remove_team_channel_member(org_id: str, channel_id: str, person_id: st
 @router.get(_ORG + "/channels/{channel_id}/roster")
 async def team_channel_roster(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
-        {"members": service.roster(actor, channel_id, agents=app_channels.channel_agents(_root(org_id)))},
+        {"members": service.roster(actor, channel_id, agents=app_channels.channel_agents(_root(org_id), include_main=True))},
         channel_id=channel_id))
 
 
@@ -2518,7 +2552,7 @@ async def id_ref(org_id: str, ref_id: str, request: Request):
             pass
         try:
             card = app_channels.channels(root).message_details(
-                who, ref_id, load_agents=lambda: app_channels.channel_agents(root))
+                who, ref_id, load_agents=lambda: app_channels.channel_agents(root, include_main=True))
             return {"kind": "message", "message": card}
         except (Missing, Refused, Damaged, LookupError, ValueError, OSError):
             pass
@@ -2541,7 +2575,7 @@ async def id_ref(org_id: str, ref_id: str, request: Request):
 @router.get(_ORG + "/messages/{message_id}/card")
 async def team_message_card(org_id: str, message_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor: service.message_details(
-        actor, message_id, load_agents=lambda: app_channels.channel_agents(_root(org_id))))
+        actor, message_id, load_agents=lambda: app_channels.channel_agents(_root(org_id), include_main=True)))
 
 
 class _MessageReaction(BaseModel):
@@ -2683,7 +2717,7 @@ async def channel_members(org_id: str, channel_id: str, request: Request):
                                      {"members": direct.roster(actor, channel_id)})
     team = await _team_call(request, org_id, lambda service, actor: {"members": [
         {"type": person["type"], "id": person["id"]}
-        for person in service.roster(actor, channel_id, agents=app_channels.channel_agents(_root(org_id)))]},
+        for person in service.roster(actor, channel_id, agents=app_channels.channel_agents(_root(org_id), include_main=True))]},
         channel_id=channel_id)
     if team is not None:
         return team
@@ -3594,6 +3628,71 @@ async def set_team_channel_pin(org_id: str, channel_id: str, message_id: str, re
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         service.set_pin(actor, channel_id, message_id, request.method == "POST") or Response(status_code=204),
         channel_id=channel_id))
+
+
+class _ChannelTaskAssignee(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["person", "agent"]
+    id: str = Field(min_length=1, max_length=128)
+
+
+class _ChannelTaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    clientId: str = Field(min_length=1, max_length=100)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=20000)
+    criteria: List[str] = Field(default_factory=list, max_length=30)
+    assignee: _ChannelTaskAssignee
+
+
+_CHANNEL_MESSAGE_TASK = _ORG + "/channels/{channel_id}/messages/{message_id}/task"
+
+
+@router.get(_CHANNEL_MESSAGE_TASK)
+async def channel_task_candidates(org_id: str, channel_id: str, message_id: str, request: Request):
+    from src.web import app_channel_tasks
+
+    root = _root(org_id)
+    result = _team_response(await _team_call(request, org_id, lambda service, actor:
+        app_channel_tasks.candidates(root, service, actor, channel_id, message_id), channel_id=channel_id))
+    return result if isinstance(result, Response) else JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post(_CHANNEL_MESSAGE_TASK, status_code=201)
+async def create_channel_task(org_id: str, channel_id: str, message_id: str, body: _ChannelTaskCreate, request: Request):
+    from src.web import app_channel_tasks
+
+    root = _root(org_id)
+    client_id = body.clientId.strip()
+    if not client_id or "\0" in client_id:
+        return _error(400, "invalid", "提交标识无效")
+    reserved = _team_response(await _team_call(request, org_id, lambda service, actor: (
+        service, actor, *app_channel_tasks.reserve(root, service, actor, channel_id, message_id,
+                                                   client_id, body.model_dump(exclude={"clientId"})),
+    ), channel_id=channel_id))
+    if isinstance(reserved, Response):
+        return reserved
+    service, actor, issue, submission = reserved
+    if submission["task_id"]:
+        app_channel_tasks.launch(root, service, actor, issue, submission)
+    view = await _team_call(request, org_id, lambda _, actor:
+        app_board.get(root, actor, issue["number"]), channel_id=channel_id)
+    if isinstance(view, Response):
+        return view
+    dispatch = view.get("channelDispatch")
+    result = {"issue": view, **({"dispatch": {key: value for key, value in dispatch.items() if key != "result"}}
+                               if dispatch is not None else {})}
+    return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@router.get(_ORG + "/channels/{channel_id}/board")
+async def team_channel_board(org_id: str, channel_id: str, request: Request, limit: int = Query(60, ge=1, le=100)):
+    from src.web import app_channel_board
+
+    root = _root(org_id)
+    result = _team_response(await _team_call(request, org_id, lambda service, actor:
+        app_channel_board.read(root, service, actor, channel_id, limit=limit), channel_id=channel_id))
+    return result if isinstance(result, Response) else JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.get(_ORG + "/channels/{channel_id}/threads")
@@ -7279,9 +7378,7 @@ async def learned_skills(org_id: str, agent_id: str):
 @router.get(_ORG + "/agents/{agent_id}/channels")
 async def agent_channels(org_id: str, agent_id: str, request: Request):
     root = _root(org_id)
-    if agent_id == views.main_agent_id(root):
-        return {"channels": []}
-    staff = await asyncio.to_thread(_staff_of, root, agent_id)
+    staff = await asyncio.to_thread(_channel_member_handle, root, agent_id)
     if staff is None or _agent(org_id, agent_id) is None:
         return _error(404, "not_found", "没有这个角色")
     return await _team_call(request, org_id, lambda service, actor: {"channels": service.agent_channels(actor, staff)},
@@ -7302,21 +7399,14 @@ async def set_agent_channels(org_id: str, agent_id: str, request: Request):
     wanted = [entry.channelId for entry in body.channels]
     if any(not is_team_channel(channel_id) for channel_id in wanted):
         return _error(404, "not_found", "没有这个频道")
-    main = agent_id == views.main_agent_id(root)
-    if not wanted:              # 拿出所有频道：主助理本来就不在，不能再进的 agent 也要能拿出来
-        staff = None if main else await asyncio.to_thread(_staff_of, root, agent_id)
-        if not main and staff is None:
+    if wanted:
+        staff, refused = await asyncio.to_thread(_channel_agent, root, agent_id, include_main=True)
+        if refused is not None:
+            return refused
+    else:                       # 不能再进频道的专员也要能移出频道
+        staff = await asyncio.to_thread(_channel_member_handle, root, agent_id)
+        if staff is None:
             return _error(404, "not_found", "没有这个角色")
-
-        def clear(service, actor):
-            service.require_owner(actor)
-            if staff is not None:
-                service.replace_agent_channels(actor, staff, [])
-            return {"channels": []}
-        return await _team_call(request, org_id, clear)
-    staff, refused = await asyncio.to_thread(_channel_agent, root, agent_id)
-    if refused is not None:
-        return refused
 
     def replace(service, actor):
         service.replace_agent_channels(actor, staff, wanted)

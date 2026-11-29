@@ -13,7 +13,7 @@ import { formatTime, relativeTime } from "@vortoone/client/lib/format";
 import { threadMessageCount, threadTitle } from "@vortoone/client/lib/threads";
 import { AvatarStack, Button, CountBadge, Icon, Popover } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentSpinner } from "@/components/AgentAvatar";
 import { actorKey, useActors } from "@/components/actors";
@@ -39,6 +39,7 @@ export interface ChannelThreadsView {
   open: string | null;
   /** "Responder" threads by the message their line sits under, with how many replies went to the panel. */
   lines: Map<string, { thread: ThreadInfo; count: number }>;
+  showAgentReplyPreview: boolean;
 }
 
 export const ChannelThreadsContext = createContext<ChannelThreadsView | null>(null);
@@ -53,6 +54,8 @@ function OpenThread({
   reply,
   pressed,
   className,
+  label,
+  describedBy,
   children,
 }: {
   threadId: string;
@@ -60,13 +63,22 @@ function OpenThread({
   /** Open in the panel right now. */
   pressed?: boolean;
   className?: string;
+  label?: string;
+  describedBy?: string;
   children: ReactNode;
 }) {
   const { org } = useOrg();
   const actions = useChannelActions();
   if (actions?.openThread) {
     return (
-      <button type="button" className={className} aria-pressed={pressed} onClick={() => actions.openThread?.(threadId)}>
+      <button
+        type="button"
+        className={className}
+        aria-pressed={pressed}
+        aria-label={label}
+        aria-describedby={describedBy}
+        onClick={() => actions.openThread?.(threadId)}
+      >
         {children}
       </button>
     );
@@ -74,6 +86,8 @@ function OpenThread({
   return (
     <Link
       className={className}
+      aria-label={label}
+      aria-describedby={describedBy}
       to="/org/$orgId/threads/$threadId"
       params={{ orgId: org.id, threadId }}
       search={reply ? { reply: true } : undefined}
@@ -89,9 +103,22 @@ function OpenThread({
  * work handed off from it included) and for how long, else the last reply's time. Opens the thread in the panel beside
  * the channel; pressed while open there.
  */
-export function ThreadReplyLine({ thread, count }: { thread: ThreadInfo; count: number }) {
+export function ThreadReplyLine({
+  thread,
+  count,
+  preview,
+  bubble = false,
+}: {
+  thread: ThreadInfo;
+  count: number;
+  /** The last agent reply's plain-text excerpt and display name. */
+  preview?: NonNullable<ThreadInfo["latestAgentReply"]> & { name: string };
+  /** In a bubble timeline the reply is a row on the agent's side. */
+  bubble?: boolean;
+}) {
   const { t } = useTranslation();
   const view = useChannelThreadsView();
+  const previewId = useId();
   // A run in the thread right now (the list's `working` lags until it refetches): its agent's orbit.
   const liveAgent = useStreams(
     (s) => runsInChannel(s, thread.channelId).find((r) => r.threadId === thread.id && r.status !== "failed")?.agentId,
@@ -101,27 +128,72 @@ export function ThreadReplyLine({ thread, count }: { thread: ThreadInfo; count: 
   const at = thread.lastMessage?.createdAt ?? thread.lastActivityAt;
   const replies = t("threads.line.replies", { count });
   const open = view?.open === thread.id;
+  const summary = (
+    <ThreadLineBody
+      people={people}
+      label={replies}
+      work={
+        state
+          ? {
+              state,
+              // A return says when it comes ("Retorno às 00:32"), never for how long.
+              since:
+                state === "later" || (state === "working" && liveAgent && !thread.working)
+                  ? null
+                  : (thread.since ?? null),
+              agentId: thread.worker ?? liveAgent ?? null,
+              laterAt: thread.laterAt ?? null,
+            }
+          : null
+      }
+      at={at}
+    />
+  );
+  const avatar = preview && (
+    <span className={bubble ? "thread-line__bubble-avatar" : undefined} aria-hidden="true">
+      <ActorAvatar actor={{ type: "agent", id: preview.authorId }} name={preview.name} size={bubble ? "sm" : "xs"} framed />
+    </span>
+  );
+  const previewCopy = preview && (
+    <span className="thread-line__preview-copy" id={previewId}>
+      <span className="ac-visually-hidden">{t("threads.line.latestAgentReply")}</span>
+      <b className="thread-line__preview-name">{preview.name}</b>
+      <span className="thread-line__excerpt">{preview.text}{preview.truncated && !preview.text.endsWith("…") ? "…" : ""}</span>
+    </span>
+  );
+  const previewSummary = (
+    <span className="thread-line__summary">
+      {summary}
+      <Icon name="chevronRight" size={14} className="thread-line__arrow" aria-hidden="true" />
+    </span>
+  );
   return (
-    <OpenThread threadId={thread.id} className="thread-line" pressed={open}>
-      <ThreadLineBody
-        people={people}
-        label={replies}
-        work={
-          state
-            ? {
-                state,
-                // A return says when it comes ("Retorno às 00:32"), never for how long.
-                since:
-                  state === "later" || (state === "working" && liveAgent && !thread.working)
-                    ? null
-                    : (thread.since ?? null),
-                agentId: thread.worker ?? liveAgent ?? null,
-                laterAt: thread.laterAt ?? null,
-              }
-            : null
-        }
-        at={at}
-      />
+    <OpenThread
+      threadId={thread.id}
+      className={preview ? `thread-line thread-line--preview${bubble ? " thread-line--bubble" : ""}` : "thread-line"}
+      pressed={open}
+      label={preview ? `${t("threads.line.open")} · ${replies}` : undefined}
+      describedBy={preview ? previewId : undefined}
+    >
+      {!preview
+        ? summary
+        : bubble ? (
+          <>
+            {avatar}
+            <span className="thread-line__bubble-body">
+              {previewCopy}
+              {previewSummary}
+            </span>
+          </>
+        ) : (
+          <>
+            {previewSummary}
+            <span className="thread-line__preview">
+              {avatar}
+              {previewCopy}
+            </span>
+          </>
+        )}
     </OpenThread>
   );
 }

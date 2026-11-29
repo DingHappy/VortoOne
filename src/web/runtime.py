@@ -84,7 +84,7 @@ async def runtime_lifespan():
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.scheduling.assistant_watch import watch_enabled, watch_loop
         watch, stop = None, asyncio.Event()
-        # 常驻助理（General + 配了通知转发地址）：跟进派出去的活、推送变化、早晚汇报
+        # 有通知通道的常驻助理（General）：跟进派出去的活、推送变化、早晚汇报
         if current_workspace_scope() == GENERAL and watch_enabled():
             watch = asyncio.create_task(watch_loop(os.getcwd(), stop))
         # Mac 上的本机引擎：Desktop 注入了常驻助理的地址和令牌，就看着 Codex、把进度报过去
@@ -93,7 +93,7 @@ async def runtime_lifespan():
         # 成员注销自己的账号，7 天到期后真正移出：启动时一次，之后每小时一次
         deletions = asyncio.create_task(_finish_account_deletions(os.getcwd(), stop))
         # 任务上下文（ADR-014）：常驻助理开的大任务，成员交回就叫醒协调人；启动时恢复被打断的回合
-        team_runner = None
+        team_runner, continuations = None, None
         if current_workspace_scope() == GENERAL:
             from src.scheduling.task_notices import notify_transition
             from src.scheduling.team_runner import TeamRunner, set_team_runner
@@ -101,7 +101,7 @@ async def runtime_lifespan():
             team_runner = TeamRunner(root, get_runner(), on_update=lambda task: notify_transition(root, task))
             set_team_runner(team_runner)
             from src.scheduling.staff_runner import set_staff_service
-            from src.web import app_channel_agents, app_missions
+            from src.web import app_channel_agents, app_channel_relays, app_missions
 
             def staff_update(task):
                 notify_transition(root, task)
@@ -112,6 +112,7 @@ async def runtime_lifespan():
                 await asyncio.to_thread(app_channel_agents.sweep, root)    # 重启前结束、还没交回的补上
             except Exception:  # noqa: BLE001 —— 补发失败不挡服务启动
                 logging.getLogger(__name__).warning("频道回答补发失败", exc_info=True)
+            continuations = asyncio.create_task(app_channel_relays.sweep(root))
             try:
                 await app_missions.sweep(root)                 # Mission 重启前结束、还没处理的一步
             except Exception:  # noqa: BLE001
@@ -140,7 +141,7 @@ async def runtime_lifespan():
                 set_wiki_tools(None)
                 await team_runner.close()
             stop.set()
-            for task in (watch, observer, deletions):
+            for task in (watch, observer, deletions, continuations):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

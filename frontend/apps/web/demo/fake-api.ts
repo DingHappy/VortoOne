@@ -3179,6 +3179,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     chat: {
       channels: async () => state.channels,
+      board: async (_orgId, channelId) => {
+        const channel = state.channels.find((item) => item.id === channelId);
+        if (!channel || !channel.isMember) throw new ApiError(404, "not_found", "Channel not found");
+        return { items: [], hasMore: false };
+      },
+      messageTaskCandidates: async () => ({ candidates: [] }),
+      createTaskFromMessage: async () => {
+        throw new ApiError(501, "unavailable", "Message conversion is unavailable in this preview");
+      },
       createChannel: async (orgId, input) => {
         log("chat.createChannel", orgId, input);
         if (state.channels.some((c) => c.name === input.name))

@@ -8,14 +8,14 @@ from fastapi import WebSocketDisconnect
 
 from src.gateway import app_protocol as F
 from src.web import app_views as views
-from src.workflow.members.channels import TeamChannels, is_team_channel
+from src.workflow.members.channels import MAIN_CHANNEL_AGENT, TeamChannels, is_team_channel
 from src.workflow.members.direct_messages import DirectMessages, is_person_dm
 from src.workflow.members.registry import Damaged, Missing, Refused
 
 
 def channels(root: str) -> TeamChannels:
-    owner = views.person(root)
-    return TeamChannels(root, owner["userId"], owner["name"])
+    # A team channel only needs the owner's identity and display name.
+    return TeamChannels(root, views.owner_id(root), views._owner_card(root)["name"])
 
 
 def person_dms(root: str) -> DirectMessages:
@@ -34,15 +34,21 @@ def is_streamed_channel(channel_id: str) -> bool:
     return is_team_channel(channel_id) or is_person_dm(channel_id) or is_channel(channel_id)
 
 
-def channel_agents(root: str) -> dict:
-    """团队里的 agent（专员 id → 界面资料），归档、删掉的和主助理不在里面。
-
-    joinable：能不能放进频道。第一期只要自有框架、不连登记项目的（和成员能用的 agent 同一条判据）：
-    本机 CLI 没有确认门，开发 agent 要在项目副本里跑。主助理连着主要聊天，不进频道。"""
-    return {row["handle"]: {"id": row["id"], "name": row["name"], "handle": row["handle"],
-                            "duties": row.get("instructions") or row.get("role") or "",
-                            "joinable": bool(row.get("supportsMemberPolicy")) and bool(row.get("canTalk"))}
-            for row in views.agents(root) if row["id"] != views.main_agent_id(root)}
+def channel_agents(root: str, *, include_main: bool = False) -> dict:
+    """Return roster metadata. Specialist routing and recommendations leave out the main assistant."""
+    main_id = views.main_agent_id(root)
+    agents = {}
+    for row in views.agents(root):
+        if row["id"] == main_id:
+            if include_main:
+                agents[MAIN_CHANNEL_AGENT] = {"id": main_id, "name": row["name"], "handle": views.MAIN_AGENT_HANDLE,
+                                              "duties": "", "joinable": True}
+            continue
+        agents[row["handle"]] = {"id": row["id"], "name": row["name"], "handle": row["handle"],
+                                 "role": row.get("role") or "",
+                                 "duties": row.get("instructions") or row.get("role") or "",
+                                 "joinable": bool(row.get("supportsMemberPolicy")) and bool(row.get("canTalk"))}
+    return agents
 
 
 async def subscribe(socket, service, actor, channel_id, *, session_valid, interval=1.0):

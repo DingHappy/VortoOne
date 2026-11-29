@@ -1,0 +1,31 @@
+.channel-message-task__source {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--plate-soft);
+  overflow-wrap: anywhere;
+}
+
+.channel-message-task__source figcaption {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.channel-message-task__source blockquote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink2);
+  white-space: pre-wrap;
+}
+
+.channel-message-task__candidate-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

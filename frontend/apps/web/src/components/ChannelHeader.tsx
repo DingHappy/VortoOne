@@ -1,4 +1,4 @@
-import type { Agent, Channel, Member } from "@vortoone/client";
+import type { Channel } from "@vortoone/client";
 import { Icon } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
 import { ChannelPinsButton } from "@/components/ChannelPins";
@@ -18,20 +18,20 @@ export function ChannelHeader({
   channel,
   isMember,
   queueMachine,
-  people,
-  agents,
+  memberCount,
   onDetails,
   onSearch,
   searching,
   membersOpen,
   onMembers,
+  boardOpen,
+  onBoard,
 }: {
   channel: Channel;
   isMember: boolean;
   /** The computer the channel's agents share: who waits in line for it shows first. */
   queueMachine: string | null;
-  people: Member[];
-  agents: Agent[];
+  memberCount: number;
   /** The cog: the channel's details dialog (description, members, archive…). */
   onDetails: () => void;
   /** Enter in the search: its results in the panel. */
@@ -41,11 +41,12 @@ export function ChannelHeader({
   /** The members column (a sheet on a phone) is showing. */
   membersOpen: boolean;
   onMembers: () => void;
+  boardOpen: boolean;
+  onBoard?: () => void;
 }) {
   const { t } = useTranslation();
   const channelEntries = useChannelMenu();
   const settings = t("shell.sidebarMenu.channelSettings");
-  const total = people.length + agents.length;
   return (
     <header className="channel__header">
       <NavToggle />
@@ -63,6 +64,19 @@ export function ChannelHeader({
         </div>
         <div className="channel__acts">
           <QueueButton machineId={queueMachine} />
+          {onBoard && (
+            <button
+              type="button"
+              className="ac-btn ac-btn--ghost ac-btn--icon channel__icon channel__board-toggle"
+              aria-label={t("channelBoard.title")}
+              aria-pressed={boardOpen}
+              title={t("channelBoard.title")}
+              onClick={onBoard}
+            >
+              <Icon name="list" />
+              <span>{t("channelBoard.title")}</span>
+            </button>
+          )}
           {isMember && <ChannelThreadsButton channelId={channel.id} channelName={channel.name} />}
           {isMember && <ChannelPinsButton channelId={channel.id} channelName={channel.name} />}
           <button
@@ -74,11 +88,11 @@ export function ChannelHeader({
           >
             <Icon name="cog" />
           </button>
-          {total > 0 && (
+          {memberCount > 0 && (
             <button
               type="button"
               className="ac-btn ac-btn--ghost ac-btn--icon channel__icon channel__members-toggle"
-              aria-label={t("channel.membersButton", { count: total })}
+              aria-label={t("channel.membersButton", { count: memberCount })}
               aria-pressed={membersOpen}
               title={t(membersOpen ? "channel.header.hideMembers" : "channel.header.showMembers")}
               onClick={onMembers}

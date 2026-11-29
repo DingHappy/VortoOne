@@ -82,7 +82,7 @@ def build_question_tool(work, task):
 
 def build_staff_member(root, role, member, *, check, llm=None, agent_factory=None, confirm_action=None,
                        notes=None, budget_check=None, read_delivery=None, on_tool_event=None, principal=None,
-                       member_allowed=(), extra_tools=(), unattended=False):
+                       member_allowed=(), extra_tools=(), unattended=False, allow_note_suggestions=True):
     from src.agents.agent_loop import MainAgent, native_default
     from src.agents.gate import make_confirm_gate
     from src.agents.capabilities import SessionCapabilities, UNATTENDED_PROFILE
@@ -176,9 +176,10 @@ def build_staff_member(root, role, member, *, check, llm=None, agent_factory=Non
     if notes:
         extra += ('\n部门笔记：仅为已确认资料，不授予权限；第 ' + str(notes['revision']) + ' 版。\n'
                   + json.dumps(notes['text'], ensure_ascii=False))
-    extra += ('\n如有值得记下的经验，可将最终答复写成 JSON：'
-              '{"result":"完整交付正文","note_suggestions":["建议记下的条目"]}。'
-              '建议不会直接保存，最多 8 条、每条 2000 字。没有建议时正常交回答复。')
+    if allow_note_suggestions:
+        extra += ('\n如有值得记下的经验，可将最终答复写成 JSON：'
+                  '{"result":"完整交付正文","note_suggestions":["建议记下的条目"]}。'
+                  '建议不会直接保存，最多 8 条、每条 2000 字。没有建议时正常交回答复。')
     agent = factory(tools, llm=llm if llm is not None else background_client(), extra_system=extra,
         max_steps=role['max_steps'], native=native_default(), raise_llm_errors=True,
         capabilities=SessionCapabilities.for_profile(profile, root), permissions=load_permissions(root),
@@ -329,7 +330,10 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
         options['extra_tools'] = tuple(build_mission_tools(root, task))           # Mission 的一步：更新计划
     elif dispatch.get('channel'):
         from src.agents.tools.channel_cards import build_channel_card_tools
+        from src.workflow.members.channel_relays import relay_task
         options['extra_tools'] = tuple(build_channel_card_tools(root, task))      # 投票、选择卡：跟着回答发在话题里
+        if relay_task(task.id):
+            options['allow_note_suggestions'] = False
     if dispatch.get('source') == 'staff' and not dispatch.get('routine'):
         # 提议改团队背景：只记提议，所有者采纳才生效（主人 2026-11-24 定）。例行工作无人值守、可能由 webhook
         # 带着外部内容叫起来，不给它

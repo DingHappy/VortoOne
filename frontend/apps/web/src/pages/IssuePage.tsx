@@ -135,14 +135,20 @@ function useIssueSource(i: Issue) {
   const channels = useChannels(org.id);
   switch (i.source.type) {
     case "message": {
-      const { channelId } = i.source;
+      const { channelId, messageId, threadId } = i.source;
       const channel = channels.data?.find((c) => c.id === channelId);
       return (
         <Trans
           i18nKey="issues.fromMessage"
           values={{ channel: channel?.name ?? "" }}
           components={[
-            <Link key="l" to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId }} className="ac-link" />,
+            threadId ? (
+              <Link key="l" to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId }}
+                search={{ m: messageId }} className="ac-link" />
+            ) : (
+              <Link key="l" to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId }}
+                search={{ m: messageId }} className="ac-link" />
+            ),
           ]}
         />
       );
@@ -320,7 +326,13 @@ export function IssueDetails({
         <TabPanel value="details">
           <WorkBox issue={i} />
           <IssueWorkBlock issue={i} />
-          {i.assignee?.type !== "agent" && isOpen(i) && <AskAgent issue={i} />}
+          {!i.audience?.channelId && i.assignee?.type !== "agent" && isOpen(i) && <AskAgent issue={i} />}
+          {i.channelDispatch && (
+            <DetailsSection title={t("channelMessageTask.agentProgress")}>
+              <p className="small muted">{t(`channelBoard.status.${i.channelDispatch.state}`)}</p>
+              {i.channelDispatch.result && <p className="issue-channel-result">{i.channelDispatch.result}</p>}
+            </DetailsSection>
+          )}
           <DetailsSection title={t("issues.description")}>
             <IssueDescription issue={i} hasFiles={createdFiles.length > 0} onSaved={flashSaved} />
             {createdFiles.length > 0 && (
@@ -977,7 +989,11 @@ function PropsLine({ issue: i }: { issue: Issue }) {
       {whoSees &&
         prop(
           t("whoSees.label"),
-          <WhoSeesButton select value={i.audience ?? { mode: "everyone" }} onClick={() => setChoosing(true)} />,
+          i.audience?.channelId ? (
+            <span className="ac-iconline"><Icon name="members" size={16} />{t("channelMessageTask.channelAudience")}</span>
+          ) : (
+            <WhoSeesButton select value={i.audience ?? { mode: "everyone" }} onClick={() => setChoosing(true)} />
+          ),
         )}
       {choosing && <IssueWhoSeesDialog issue={i} onClose={() => setChoosing(false)} />}
       <span className="ac-props__sep" aria-hidden="true" />

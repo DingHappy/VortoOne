@@ -1343,6 +1343,27 @@ export const useChannelMembers = (orgId: string, channelId: string, enabled = tr
   return useQuery({ ...channelMembersQuery(api, orgId, channelId), enabled });
 };
 
+export const useChannelBoard = (orgId: string, channelId: string, viewerId: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.channelBoard(orgId, channelId, viewerId),
+    queryFn: ({ signal }) => api.chat.board(orgId, channelId, signal),
+    gcTime: 0,
+    retry: false,
+    refetchInterval: (query) => (query.state.status === "error" ? false : 10_000),
+  });
+};
+
+export const useChannelMessageTaskCandidates = (orgId: string, channelId: string, messageId: string, viewerId: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.channelMessageTaskCandidates(orgId, channelId, messageId, viewerId),
+    queryFn: ({ signal }) => api.chat.messageTaskCandidates(orgId, channelId, messageId, signal),
+    gcTime: 0,
+    retry: false,
+  });
+};
+
 /** Messages per page: the latest page, then older pages on scroll-up. */
 export const MESSAGES_PAGE = 100;
 /** A thread's root and replies, in one read. */
@@ -4342,7 +4363,13 @@ export const useIssue = (orgId: string, number: number, enabled = true) => {
     enabled,
     queryKey: keys.issue(orgId, number),
     queryFn: () => api.issues.get(orgId, number),
-    refetchInterval: (query) => (query.state.data?.work && query.state.data.work.state !== "stalled" ? 10_000 : false),
+    refetchInterval: ({ state: { data, status } }) => {
+      if (status === "error") return false;
+      const dispatch = data?.channelDispatch?.state;
+      return dispatch === "todo" || dispatch === "in_progress" || (data?.work && data.work.state !== "stalled")
+        ? 10_000
+        : false;
+    },
   });
 };
 

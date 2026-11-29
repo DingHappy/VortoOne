@@ -1,9 +1,4 @@
-"""agent 进团队频道：名册（主人 2026-11-22 定）。
-
-- 只有所有者能把 agent 放进 / 拿出频道；
-- 主助理和用本机 CLI 的 agent 第一期不进频道；
-- 不 @ 也回答（autoReply）第一期不做，如实拒绝，不假装保存。
-"""
+"""Only owners can enroll agents, and main assistant enrollment is explicit."""
 from fastapi.testclient import TestClient
 
 from src.workflow.members.registry import MemberRegistry
@@ -54,14 +49,79 @@ def test_only_the_owner_may_bring_an_agent_in_or_take_it_out(home):
     assert _agents(owner, channel) == [(agent, False)]
 
 
-def test_the_main_assistant_and_unknown_agents_stay_out(home):
+def test_unknown_agents_stay_out(home):
     owner = home["owner"]
     channel = _create(home, "ops")
-    main = owner.post(f"{channel}/members", json={"agentId": home["main"]["id"]})
-    assert main.status_code == 409 and main.json()["error"]["code"] == "agent_channels.unsupported"
     assert owner.post(f"{channel}/members", json={"agentId": "agent-nobody"}).status_code == 404
     assert owner.post(f"{channel}/members", json={"agentId": home["agent"]["id"], "userId": "x"}).status_code == 422
     assert _agents(owner, channel) == []
+
+
+def test_the_owner_enrolls_the_main_assistant_without_exposing_private_metadata(home):
+    from src.memory.assistant_profile import save_profile
+    from src.web import app_channels
+    from src.workflow.members.channels import MAIN_CHANNEL_AGENT
+
+    owner, member = home["owner"], _join(home)
+    root, main = home["root"], home["main"]["id"]
+    save_profile(root, name="VortoOne", soul="PRIVATE-SOUL-FIXTURE")
+    channel = _create(home, "ops", visibility="private", people=[member.member_id])
+    channel_id = channel.rsplit("/", 1)[1]
+    channel_path = f"{home['base']}/agents/{main}/channels"
+    assert home["main"]["channelJoinable"] is True
+    assert _agents(member, channel) == []
+    assert member.post(f"{channel}/members", json={"agentId": main}).status_code == 403
+    assert owner.post(f"{channel}/members", json={"agentId": main}).status_code == 204
+    assert owner.post(f"{channel}/members", json={"agentId": main}).status_code == 204
+    [row] = [m for m in _roster(member, channel) if m["type"] == "agent"]
+    assert (row["id"], row["name"], row["handle"]) == (main, "VortoOne", "assistant")
+    assert row["autoReply"] is False and row["channelJoinable"] is True
+    assert "PRIVATE-SOUL-FIXTURE" not in str(row)
+    assert all(agent["id"] != main for agent in app_channels.channel_agents(root).values())
+    assert app_channels.channel_agents(root, include_main=True)[MAIN_CHANNEL_AGENT]["duties"] == ""
+    assert main not in {agent["id"] for agent in member.get(f"{home['base']}/agents").json()["agents"]}
+    assert {"type": "agent", "id": main} in member.get(f"{channel}/members").json()["members"]
+    assert member.get(f"{channel}/card").json()["agents"] == 1
+
+    posted = owner.post(f"{channel}/messages", json={"body": "话题内容"})
+    assert posted.status_code == 200, posted.text
+    message = app_channels.channels(root).post_as_agent(
+        channel_id, MAIN_CHANNEL_AGENT, main, "频道回复", thread=posted.json()["id"], client="main-roster-test",
+    )
+    details = member.get(f"{home['base']}/messages/{message['id']}/card")
+    assert details.status_code == 200 and details.json()["author"] == "VortoOne"
+    assert owner.get(channel_path).json()["channels"] == [{"id": channel_id, "name": "ops", "autoReply": False}]
+    assert member.get(channel_path).status_code in {401, 403, 404}
+    revoked = owner.patch(f"{channel}/members/agents/{main}", json={"autoReply": True})
+    assert revoked.status_code == 409 and revoked.json()["error"]["code"] == "agent_channels.auto_reply_unavailable"
+    assert member.delete(f"{channel}/members/agents/{main}").status_code == 403
+    assert owner.delete(f"{channel}/members/agents/{main}").status_code == 204
+    assert _agents(member, channel) == []
+
+
+def test_a_legacy_specialist_handle_cannot_enroll_the_main_assistant(home):
+    from src.web import app_channels, app_views
+    from src.workflow.members.channels import MAIN_CHANNEL_AGENT
+    from src.workflow.staff.registry import StaffRegistry
+
+    owner, root = home["owner"], home["root"]
+    legacy = StaffRegistry(root).register_member({
+        "id": "assistant", "name": "旧专员", "role": home["staff"]["role"], "engine": "vortocode",
+    })
+    public_id = app_views.member_agent_id(root, legacy["id"])
+    main = home["main"]["id"]
+    channel = _create(home, "legacy-assistant")
+    channel_id = channel.rsplit("/", 1)[1]
+    service = app_channels.channels(root)
+    assert owner.post(f"{channel}/members", json={"agentId": public_id}).status_code == 204
+    assert _agents(owner, channel) == [(public_id, False)]
+    assert service.agents_here(OWNER_P, channel_id) == {legacy["id"]}
+
+    assert owner.post(f"{channel}/members", json={"agentId": main}).status_code == 204
+    assert service.agents_here(OWNER_P, channel_id) == {legacy["id"], MAIN_CHANNEL_AGENT}
+    assert set(_agents(owner, channel)) == {(public_id, False), (main, False)}
+    assert owner.delete(f"{channel}/members/agents/{main}").status_code == 204
+    assert _agents(owner, channel) == [(public_id, False)]
 
 
 def test_an_agent_on_its_owners_cli_stays_out(home):
@@ -102,9 +162,13 @@ def test_the_agent_page_replaces_its_channels_all_or_nothing(home):
     assert sorted(c["name"] for c in owner.get(url).json()["channels"]) == ["one", "two"]   # 失败的两次什么都没改
     assert owner.put(url, json={"channels": [{"channelId": ids[1]}]}).json()["channels"][0]["name"] == "two"
     assert _agents(owner, first) == []
-    main = owner.put(f"{home['base']}/agents/{home['main']['id']}/channels", json={"channels": [{"channelId": ids[0]}]})
-    assert main.status_code == 409
-    assert owner.put(f"{home['base']}/agents/{home['main']['id']}/channels", json={"channels": []}).status_code == 200
+    main_id = home["main"]["id"]
+    main_url = f"{home['base']}/agents/{main_id}/channels"
+    main = owner.put(main_url, json={"channels": [{"channelId": ids[0]}]})
+    assert main.status_code == 200 and main.json()["channels"][0]["id"] == ids[0]
+    assert _agents(owner, first) == [(main_id, False)]
+    assert owner.put(main_url, json={"channels": []}).json() == {"channels": []}
+    assert _agents(owner, first) == []
 
 
 def test_archived_channels_take_no_agents_and_a_deleted_agent_leaves_every_list(home):
