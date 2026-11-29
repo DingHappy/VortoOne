@@ -148,8 +148,9 @@ class MemoryWritePolicy:
             return MemoryWriteDecision("reject", "", ("empty",))
         if len(content) > MAX_MEMORY_CONTENT:
             return MemoryWriteDecision("reject", "", ("too_long",))
-        from src.agents.principal import current_principal, may_write_owner_memory
-        if not may_write_owner_memory(current_principal()):   # 成员的发言不进主人的个人记忆（ADR-019）
+        from src.agents.principal import current_principal, current_space, may_write_personal_memory
+        # 个人记忆只写进自己的那一份（ADR-019、ADR-032）：成员的发言不进主人的记忆，谁都写不进别人的
+        if not may_write_personal_memory(current_principal(), current_space()):
             return MemoryWriteDecision("reject", "", ("member_initiated",))
 
         redacted, secret_reasons = redact_secret_like(content)
