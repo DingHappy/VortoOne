@@ -43,13 +43,31 @@ struct ProfileView {
     base_url: String,
     model: String,
     has_key: bool,
+    service_id: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInput {
-    profiles: Vec<ProfileInput>,
+    services: Option<Vec<ServiceInput>>,
+    profiles: Option<Vec<ProfileInput>>,
     default_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceInput {
+    base_url: String,
+    api_key: String,
+    clear_key: bool,
+    credential_profile_id: Option<String>,
+    models: Vec<ServiceModelInput>,
+}
+
+#[derive(Deserialize)]
+struct ServiceModelInput {
+    id: String,
+    model: String,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +154,18 @@ impl ModelSettings {
                     base_url: profile.base_url.clone(),
                     model: profile.model.clone(),
                     has_key: !profile.api_key.trim().is_empty(),
+                    service_id: self
+                        .profiles
+                        .iter()
+                        .filter(|other| {
+                            other.base_url == profile.base_url
+                                && other.api_key == profile.api_key
+                                && other.custom_headers == profile.custom_headers
+                        })
+                        .map(|other| &other.id)
+                        .min()
+                        .unwrap_or(&profile.id)
+                        .clone(),
                 })
                 .collect(),
         }
@@ -294,18 +324,19 @@ fn profile_api_key<'a>(
     Ok("")
 }
 
-fn validated_profile(input: ProfileInput, previous: &[Profile]) -> Result<Profile, String> {
+fn validated_service(input: ServiceInput, previous: &[Profile]) -> Result<Vec<Profile>, String> {
     let base = input.base_url.trim();
-    let model = input.model.trim();
-    if [base, model, &input.api_key]
+    let invalid = "请填写有效的地址、模型名和 API Key，内容不能换行。";
+    if [base, &input.api_key]
         .iter()
         .any(|v| v.contains(['\r', '\n', '\0']))
         || base.len() > 2048
-        || model.is_empty()
-        || model.len() > 256
         || input.api_key.len() > 16384
     {
-        return Err("请填写有效的地址、模型名和 API Key，内容不能换行。".into());
+        return Err(invalid.into());
+    }
+    if input.models.is_empty() {
+        return Err("请为每个模型服务选择至少一个模型。".into());
     }
     let url: tauri::Url = base.parse().map_err(|_| "请填写完整的模型服务地址。")?;
     if !matches!(url.scheme(), "http" | "https")
@@ -317,15 +348,31 @@ fn validated_profile(input: ProfileInput, previous: &[Profile]) -> Result<Profil
     {
         return Err("模型地址应使用 http 或 https，并且不包含账号、密码或查询参数。".into());
     }
-    let previous = profile_at_origin(&input.id, base, previous);
-    let key = profile_api_key(base, &input.api_key, input.clear_key, previous)?.to_owned();
-    Ok(Profile {
-        id: input.id,
-        base_url: base.into(),
-        model: model.into(),
-        api_key: key,
-        custom_headers: previous.and_then(|profile| profile.custom_headers.clone()),
-    })
+    let credential = match input.credential_profile_id.as_deref() {
+        Some(id) if previous.iter().any(|profile| profile.id == id) => {
+            profile_at_origin(id, base, previous)
+        }
+        Some(_) => return Err("模型服务的已保存配置已变更，请重新打开设置。".into()),
+        None => None,
+    };
+    let key = profile_api_key(base, &input.api_key, input.clear_key, credential)?;
+    input
+        .models
+        .into_iter()
+        .map(|entry| {
+            let model = entry.model.trim();
+            if model.is_empty() || model.len() > 256 || model.contains(['\r', '\n', '\0']) {
+                return Err(invalid.into());
+            }
+            Ok(Profile {
+                id: entry.id,
+                base_url: base.into(),
+                model: model.into(),
+                api_key: key.into(),
+                custom_headers: credential.and_then(|profile| profile.custom_headers.clone()),
+            })
+        })
+        .collect()
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -565,15 +612,37 @@ mod model_list {
 
 fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<bool, String> {
     let current = ModelSettings::read(previous)?;
+    let services = match (input.services, input.profiles) {
+        (Some(services), None) => services,
+        (None, Some(profiles)) => profiles
+            .into_iter()
+            .map(|profile| ServiceInput {
+                base_url: profile.base_url,
+                api_key: profile.api_key,
+                clear_key: profile.clear_key,
+                credential_profile_id: current
+                    .profiles
+                    .iter()
+                    .any(|saved| saved.id == profile.id)
+                    .then(|| profile.id.clone()),
+                models: vec![ServiceModelInput {
+                    id: profile.id,
+                    model: profile.model,
+                }],
+            })
+            .collect(),
+        _ => return Err("模型列表无效，请重新打开设置。".into()),
+    };
     validate_ids(
-        input.profiles.iter().map(|profile| profile.id.as_str()),
+        services
+            .iter()
+            .flat_map(|service| service.models.iter().map(|entry| entry.id.as_str())),
         &input.default_id,
     )?;
-    let mut profiles: Vec<_> = input
-        .profiles
-        .into_iter()
-        .map(|profile| validated_profile(profile, &current.profiles))
-        .collect::<Result<_, _>>()?;
+    let mut profiles = Vec::new();
+    for service in services {
+        profiles.extend(validated_service(service, &current.profiles)?);
+    }
     let index = profiles
         .iter()
         .position(|profile| profile.id == input.default_id)
@@ -743,7 +812,8 @@ mod tests {
     fn settings(default: &str, profiles: Vec<ProfileInput>) -> ModelInput {
         ModelInput {
             default_id: default.into(),
-            profiles,
+            services: None,
+            profiles: Some(profiles),
         }
     }
 
@@ -996,6 +1066,141 @@ mod tests {
             "x-gateway-token:legacy-token"
         );
         assert_eq!(values(&target)["OPENAI_API_KEY"], "key-one");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn grouped_services_preserve_the_default_and_reuse_only_one_saved_credential_group() {
+        use serde_json::json;
+
+        let root = test_root("grouped-services");
+        let target = root.join("model.env");
+        let base = "https://group.example.test/v1";
+        let headers = "x-gateway-token:header-secret";
+        fs::write(
+            &target,
+            format!("OPENAI_API_BASE={base}\nDEFAULT_MODEL=original\nOPENAI_API_KEY=secret-one\nOPENAI_CUSTOM_HEADERS={headers}\n"),
+        )
+        .unwrap();
+        let service = |url: &str, key: &str, reference: Option<&str>, models: &[(&str, &str)]| {
+            json!({
+                "baseUrl": url,
+                "apiKey": key,
+                "clearKey": false,
+                "credentialProfileId": reference,
+                "models": models.iter().map(|(id, model)| json!({"id": id, "model": model})).collect::<Vec<_>>(),
+            })
+        };
+        let request = |default: &str, services: Vec<serde_json::Value>| {
+            serde_json::from_value(json!({"defaultId": default, "services": services})).unwrap()
+        };
+        let with_extra = request(
+            LEGACY_PROFILE_ID,
+            vec![
+                service(
+                    base,
+                    "",
+                    Some(LEGACY_PROFILE_ID),
+                    &[(LEGACY_PROFILE_ID, "original"), ("extra", "new-model")],
+                ),
+                service(base, "secret-two", None, &[("other-key", "another-model")]),
+                service(base, "secret-one", None, &[("other-headers", "no-header")]),
+                service(
+                    "https://group.example.test/v1/",
+                    "secret-one",
+                    None,
+                    &[("other-address", "raw-trailing-slash")],
+                ),
+            ],
+        );
+        assert!(!save(&target, Some(&target), with_extra).unwrap());
+        let view =
+            serde_json::to_value(ModelSettings::read(Some(&target)).unwrap().view()).unwrap();
+        assert_eq!(view["defaultId"], LEGACY_PROFILE_ID);
+        assert_eq!(view["profiles"][1]["serviceId"], LEGACY_PROFILE_ID);
+        assert_eq!(view["profiles"][2]["serviceId"], "other-key");
+        assert_eq!(view["profiles"][3]["serviceId"], "other-headers");
+        assert_eq!(view["profiles"][4]["serviceId"], "other-address");
+        assert!(!view.to_string().contains("secret"));
+        assert_eq!(values(&target)["DEFAULT_MODEL"], "original");
+        let mut reordered = ModelSettings::read(Some(&target)).unwrap();
+        reordered.profiles.swap(0, 1);
+        let view = reordered.view();
+        assert_eq!(view.profiles[0].id, "extra");
+        assert_eq!(view.profiles[0].service_id, LEGACY_PROFILE_ID);
+
+        // The pre-save representative is a credential reference even when it is removed.
+        let without_original = request(
+            "extra",
+            vec![
+                service(base, "", Some(LEGACY_PROFILE_ID), &[("extra", "new-model")]),
+                service(
+                    base,
+                    "",
+                    Some("other-key"),
+                    &[("other-key", "another-model")],
+                ),
+                service(
+                    base,
+                    "",
+                    Some("other-headers"),
+                    &[("other-headers", "no-header")],
+                ),
+                service(
+                    "https://group.example.test/v1/",
+                    "",
+                    Some("other-address"),
+                    &[("other-address", "raw-trailing-slash")],
+                ),
+            ],
+        );
+        assert!(save(&target, Some(&target), without_original).unwrap());
+        let saved = ModelSettings::read(Some(&target)).unwrap();
+        assert_eq!(saved.profiles.len(), 4);
+        assert_eq!(saved.profiles[0].id, "extra");
+        assert_eq!(saved.profiles[0].api_key, "secret-one");
+        assert_eq!(saved.profiles[1].api_key, "secret-two");
+        assert_eq!(values(&target)["OPENAI_CUSTOM_HEADERS"], headers);
+        assert_eq!(values(&target)["DEFAULT_MODEL"], "new-model");
+
+        let with_new_key = request(
+            "extra",
+            vec![
+                service(
+                    base,
+                    "replacement-key",
+                    Some("extra"),
+                    &[("extra", "new-model"), ("more", "extra-model")],
+                ),
+                service(
+                    base,
+                    "",
+                    Some("other-key"),
+                    &[("other-key", "another-model")],
+                ),
+            ],
+        );
+        assert!(save(&target, Some(&target), with_new_key).unwrap());
+        let saved = ModelSettings::read(Some(&target)).unwrap();
+        assert_eq!(saved.profiles[0].api_key, "replacement-key");
+        assert_eq!(saved.profiles[1].api_key, "replacement-key");
+        assert_eq!(saved.profiles[2].api_key, "secret-two");
+        assert_eq!(values(&target)["OPENAI_CUSTOM_HEADERS"], headers);
+
+        let before = fs::read(&target).unwrap();
+        let cross_origin = request(
+            "extra",
+            vec![service(
+                "https://different.example.test/v1",
+                "",
+                Some("extra"),
+                &[("extra", "new-model")],
+            )],
+        );
+        assert!(save(&target, Some(&target), cross_origin)
+            .unwrap_err()
+            .contains("API Key"));
+        assert_eq!(fs::read(&target).unwrap(), before);
         fs::remove_dir_all(root).unwrap();
     }
 
