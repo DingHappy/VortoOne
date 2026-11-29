@@ -268,6 +268,9 @@ import type {
   PersonalCodexSession,
   PersonalCodexSessionSummary,
   PersonalCodexStatus,
+  PersonalOpenCodeSession,
+  PersonalOpenCodeStatus,
+  PersonalOpenCodeTurn,
   PersonalCodexUsage,
   PersonalTokenInput,
   PersonLimits,
@@ -397,6 +400,15 @@ export interface OpenedWorkspace {
 }
 
 export interface ApiClient {
+  personalOpenCode: {
+    status(orgId: string): Promise<PersonalOpenCodeStatus>;
+    sessions(orgId: string): Promise<PersonalOpenCodeSession[]>;
+    create(orgId: string, title: string): Promise<PersonalOpenCodeSession>;
+    session(orgId: string, sessionId: string): Promise<PersonalOpenCodeSession>;
+    rename(orgId: string, sessionId: string, title: string): Promise<PersonalOpenCodeSession>;
+    messages(orgId: string, sessionId: string): Promise<PersonalOpenCodeTurn>;
+    send(orgId: string, sessionId: string, input: { body: string; clientId: string }): Promise<PersonalOpenCodeTurn>;
+  };
   system: {
     health(): Promise<Health>;
     instance(): Promise<Instance>;

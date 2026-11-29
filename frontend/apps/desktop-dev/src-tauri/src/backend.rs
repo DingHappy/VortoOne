@@ -294,6 +294,23 @@ fn request(
     parse_response(&raw).ok_or_else(|| "后端应答无法解析".to_string())
 }
 
+#[cfg(target_os = "macos")]
+pub fn ready_opencode_session(
+    port: u16, token: &str, org: &str, session: &str, native: &str, require_desktop_ready: bool,
+) -> Option<PathBuf> {
+    let path = format!("/api/app/organizations/{org}/personal-opencode/sessions/{session}");
+    let (200, body) = request(port, "GET", &path, Some(token)).ok()? else { return None; };
+    let row: serde_json::Value = serde_json::from_str(&body).ok()?;
+    if row["id"].as_str() != Some(session)
+        || row["nativeId"].as_str() != Some(native)
+        || row["running"].as_bool() != Some(false)
+        || (require_desktop_ready && row["desktopReady"].as_bool() != Some(true))
+    {
+        return None;
+    }
+    Some(PathBuf::from(row["cwd"].as_str()?))
+}
+
 pub fn parse_response(raw: &str) -> Option<(u16, String)> {
     let status = raw.split_whitespace().nth(1)?.parse().ok()?;
     let body = raw.split_once("\r\n\r\n").map(|(_, body)| body).unwrap_or("");

@@ -201,6 +201,9 @@ import type {
   PersonalCodexSession,
   PersonalCodexSessionSummary,
   PersonalCodexStatus,
+  PersonalOpenCodeSession,
+  PersonalOpenCodeStatus,
+  PersonalOpenCodeTurn,
   PersonalCodexUsage,
   PersonLimits,
   PersonUsage,
@@ -289,6 +292,8 @@ const filterQuery = (f: SearchFilterInput | undefined) =>
 
 const pageBody = (to: PageTarget) => (typeof to === "string" ? { url: to } : to);
 const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
+const openCode = (orgId: string) => `${org(orgId)}/personal-opencode`;
+const openCodeSession = (orgId: string, sessionId: string) => `${openCode(orgId)}/sessions/${enc(sessionId)}`;
 const codexAgent = (orgId: string, agentId: string) => `${org(orgId)}/personal-codex-agent/${enc(agentId)}`;
 const codexSessionQuery = (sessionId?: string) => sessionId === undefined ? "" : `?sessionId=${enc(sessionId)}`;
 /** The most agents one `POST …/agent-setup` takes (the server's `SETUP_AGENTS_MAX`). */
@@ -349,6 +354,20 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
   };
 
   return {
+    personalOpenCode: {
+      status: (orgId) => request<PersonalOpenCodeStatus>(openCode(orgId)),
+      sessions: async (orgId) =>
+        (await request<{ sessions: PersonalOpenCodeSession[] }>(`${openCode(orgId)}/sessions`)).sessions,
+      create: (orgId, title) =>
+        request<PersonalOpenCodeSession>(`${openCode(orgId)}/sessions`, { json: { title } }),
+      session: (orgId, sessionId) => request<PersonalOpenCodeSession>(openCodeSession(orgId, sessionId)),
+      rename: (orgId, sessionId, title) =>
+        request<PersonalOpenCodeSession>(openCodeSession(orgId, sessionId), { method: "PATCH", json: { title } }),
+      messages: (orgId, sessionId) =>
+        request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`),
+      send: (orgId, sessionId, input) =>
+        request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`, { json: input }),
+    },
     actions: {
       undo: (orgId, actionId) => request<AgentAction>(`${org(orgId)}/actions/${enc(actionId)}/undo`, { json: {} }),
       redo: (orgId, actionId) => request<AgentAction>(`${org(orgId)}/actions/${enc(actionId)}/redo`, { json: {} }),

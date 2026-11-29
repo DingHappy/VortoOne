@@ -4,6 +4,8 @@ interface DesktopMetadata {
   renderer?: unknown;
   desktopSetupModelSettings?: unknown;
   desktopHomeModelSettings?: unknown;
+  personalOpenCodeHandoff?: unknown;
+  personalOpenCodeDesktopHandoff?: unknown;
   system?: unknown;
   connectorReturn?: unknown;
   workspaces?: unknown;
@@ -26,6 +28,8 @@ const NATIVE_UPDATE_CHECK_AVAILABILITY = "vortoone:native-update-check-availabil
 
 /** The page and the native window can come from independently updated versions. */
 export const NATIVE_OPEN_CODEX_PATH = "/settings/native-open-codex";
+export const NATIVE_OPEN_OPENCODE_PATH = "/settings/native-open-opencode";
+export const NATIVE_OPEN_OPENCODE_DESKTOP_PATH = "/settings/native-open-opencode-desktop";
 
 export function desktopMetadata(
   host: DesktopMetadataWindow | undefined = typeof window === "undefined" ? undefined : (window as DesktopMetadataWindow),

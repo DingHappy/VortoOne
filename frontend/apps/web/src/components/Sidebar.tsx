@@ -160,6 +160,7 @@ import { ChangeAvatarDialog } from "./AvatarBuilder";
 import { FeedbackMark } from "./arrival/FeedbackDialog";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
+import { desktopMetadata } from "@/lib/desktop-metadata";
 import { isLocalCodexOwner } from "./new-agent/PersonalCodexSessions";
 import { DeleteAccountDialog } from "./DeleteAccount";
 import { MenuEntries } from "./DesktopMenus";
@@ -277,7 +278,8 @@ export function Sidebar() {
   const orgId = org.id;
   const personal = isPersonal(org);
   const dir = useDirectory(orgId);
-  const codexSessions = isLocalCodexOwner(org.role) && dir.agents.some((agent) => agent.personalCodex);
+  const codexSessions = isLocalCodexOwner(org.role) &&
+    (desktopMetadata()?.personalOpenCodeHandoff === true || dir.agents.some((agent) => agent.personalCodex));
   // No one else is a member (yet, or while the list loads): a personal workspace then lists no people and no #general.
   const alone = !dir.members.some((m) => m.userId !== me.user.id);
   const channels = useChannels(orgId);
@@ -1779,7 +1781,7 @@ function MoreTools({
           <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }}
             className="ac-menu__item sidebar__more-item" onClick={() => setOpen(false)}>
             <Icon name="message" />
-            <span className="ac-menu__label">{t("personalCodex.sessions.title")}</span>
+            <span className="ac-menu__label">{t("personalSessions.title")}</span>
           </Link>
         )}
         <div className="ac-menu__separator" aria-hidden="true" />
@@ -1803,7 +1805,7 @@ function MoreTools({
         {codexSessions && (
           <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} className="sidebar__item">
             <Icon name="message" />
-            <span className="sidebar__item-label">{t("personalCodex.sessions.title")}</span>
+            <span className="sidebar__item-label">{t("personalSessions.title")}</span>
           </Link>
         )}
       </div>

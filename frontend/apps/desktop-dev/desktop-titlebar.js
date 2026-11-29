@@ -5,4 +5,6 @@ window.__agentesDesktop = window.__vortooneDesktop = Object.freeze({
   renderer: "gpu",
   desktopSetupModelSettings: true,
   desktopHomeModelSettings: true,
+  personalOpenCodeHandoff: platform === "mac",
+  personalOpenCodeDesktopHandoff: desktopOpenCode,
 });
