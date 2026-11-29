@@ -6990,6 +6990,33 @@
       }
     }
   },
+  "personalSessions": {
+    "title": "工作会话",
+    "runtimePicker": "会话服务"
+  },
+  "personalOpenCode": {
+    "title": "OpenCode 会话",
+    "status": {
+      "missing": "这台 Mac 上未安装 OpenCode。",
+      "unsupported": "请在本机 Mac 客户端中使用 OpenCode 会话。",
+      "unconfigured": "请在本机 OpenCode 配置中设置默认模型。"
+    },
+    "empty": "还没有 OpenCode 会话",
+    "select": "选择一个 OpenCode 会话继续",
+    "start": "发送一条消息，开始这个 OpenCode 会话",
+    "compose": "给 OpenCode 发消息",
+    "send": "发送",
+    "pending": "OpenCode 正在处理…",
+    "failed": "OpenCode 未能完成本轮。",
+    "open": "在终端打开 OpenCode",
+    "openHint": "在终端打开此 OpenCode 会话",
+    "openDesktop": "在 OpenCode 桌面版打开",
+    "openDesktopHint": "在 OpenCode 桌面版继续这条会话",
+    "openDesktopUnavailable": "OpenCode 桌面版无法定位这条会话。你可以在终端打开。",
+    "syncUnavailable": "暂时无法同步 OpenCode 的历史消息。",
+    "openAfterMessage": "先发送一条消息来启动 OpenCode 会话。",
+    "openUnavailable": "无法打开此 OpenCode 会话。请在会话空闲时重试。"
+  },
   "personalCodex": {
     "sessions": {
       "title": "Codex 会话",

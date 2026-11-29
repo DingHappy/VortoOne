@@ -1096,6 +1096,38 @@ export interface PersonalCodexSession {
   running?: boolean;
 }
 
+export interface PersonalOpenCodeStatus {
+  status: "ready" | "missing" | "unsupported" | "unconfigured";
+  version?: string;
+  model?: string;
+}
+
+export interface PersonalOpenCodeSession {
+  id: string;
+  title: string;
+  nativeId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  running: boolean;
+  /** The local desktop client can identify this exact native session by its workspace. */
+  desktopReady?: boolean;
+}
+
+export interface PersonalOpenCodeMessage {
+  id: string;
+  role: "user" | "assistant";
+  body: string;
+  createdAt: string;
+  status?: "running" | "failed" | "done";
+}
+
+export interface PersonalOpenCodeTurn {
+  session: PersonalOpenCodeSession;
+  messages: PersonalOpenCodeMessage[];
+  /** Whether the bound native session's history was available for this response. */
+  historySynced?: boolean;
+}
+
 export interface PersonalCodexSessionSummary extends PersonalCodexSession {
   id: string;
   title: string;

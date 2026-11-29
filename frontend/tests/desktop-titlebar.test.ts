@@ -11,19 +11,23 @@ for (const platform of ["mac", "windows", "linux"]) {
       renderer: string;
       desktopSetupModelSettings: boolean;
       desktopHomeModelSettings: boolean;
+      personalOpenCodeHandoff: boolean;
+      personalOpenCodeDesktopHandoff: boolean;
       personalCodexHandoff: boolean;
     };
     const window: { __vortooneDesktop?: Appearance; __agentesDesktop?: Appearance } = {};
     const script = readFileSync(new URL("../apps/desktop-dev/desktop-titlebar.js", import.meta.url), "utf8");
-    runInNewContext(script, { window, platform });
+    runInNewContext(script, { window, platform, desktopOpenCode: platform === "mac" });
     assert.equal(window.__vortooneDesktop?.platform, platform);
     assert.equal(window.__vortooneDesktop?.renderer, "gpu");
     assert.equal(window.__vortooneDesktop?.desktopSetupModelSettings, true);
     assert.equal(window.__vortooneDesktop?.desktopHomeModelSettings, true);
     assert.equal(window.__vortooneDesktop?.personalCodexHandoff, platform === "mac");
+    assert.equal(window.__vortooneDesktop?.personalOpenCodeHandoff, platform === "mac");
+    assert.equal(window.__vortooneDesktop?.personalOpenCodeDesktopHandoff, platform === "mac");
     assert.equal(Object.isFrozen(window.__vortooneDesktop), true);
     assert.deepEqual(Object.keys(window.__vortooneDesktop!).sort(), [
-      "desktopHomeModelSettings", "desktopSetupModelSettings", "personalCodexHandoff", "platform", "renderer",
+      "desktopHomeModelSettings", "desktopSetupModelSettings", "personalCodexHandoff", "personalOpenCodeDesktopHandoff", "personalOpenCodeHandoff", "platform", "renderer",
     ]);
     assert.equal(window.__agentesDesktop, window.__vortooneDesktop);
   });
@@ -39,4 +43,13 @@ test("the current marker wins when both names are present", () => {
   const legacy = { files: true };
   const current = { platform: "mac" };
   assert.equal(desktopMetadata({ __vortooneDesktop: current, __agentesDesktop: legacy }), current);
+});
+
+test("a Mac without a supported OpenCode app still offers the terminal handoff", () => {
+  const window: NonNullable<Parameters<typeof desktopMetadata>[0]> = {};
+  const script = readFileSync(new URL("../apps/desktop-dev/desktop-titlebar.js", import.meta.url), "utf8");
+  runInNewContext(script, { window, platform: "mac", desktopOpenCode: false });
+  const capabilities = desktopMetadata(window);
+  assert.equal(capabilities?.personalOpenCodeHandoff, true);
+  assert.equal(capabilities?.personalOpenCodeDesktopHandoff, false);
 });

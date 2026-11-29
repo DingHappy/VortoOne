@@ -15,10 +15,15 @@ import { isLocalCodexOwner, usePersonalCodexSessions } from "@/components/new-ag
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { OpenCodeSessionsPanel } from "./OpenCodeSessionsPanel";
 import { SessionTitleDialog } from "./SessionTitleDialog";
 import "./codex-sessions.css";
 
-export function CodexSessionsPage({ agentId }: { agentId?: string }) {
+export function CodexSessionsPage({ agentId, backend, sessionId }: {
+  agentId?: string;
+  backend?: "opencode";
+  sessionId?: string;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
@@ -28,17 +33,31 @@ export function CodexSessionsPage({ agentId }: { agentId?: string }) {
   if (!isLocalCodexOwner(org.role)) {
     return <div className="page page--mid"><EmptyState icon="lock">{t("personalCodex.sessions.localOnly")}</EmptyState></div>;
   }
+  const runtimePicker = (
+    <div className="codex-sessions__providers" role="group" aria-label={t("personalSessions.runtimePicker")}>
+      <Button size="sm" variant={backend ? "ghost" : "default"} aria-pressed={!backend} onClick={() => {
+        if (backend) void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId: org.id }, search: {} });
+      }}>Codex</Button>
+      <Button size="sm" variant={backend ? "default" : "ghost"} aria-pressed={Boolean(backend)} onClick={() => {
+        if (!backend) void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId: org.id },
+          search: { backend: "opencode" } });
+      }}>OpenCode</Button>
+    </div>
+  );
+  if (backend === "opencode") {
+    return <OpenCodeSessionsPanel key={org.id} sessionId={sessionId} runtimePicker={runtimePicker} />;
+  }
   if (directory.loading || !selected) {
     return (
       <div className="page page--list codex-sessions">
-        <PageHeader title={t("personalCodex.sessions.title")} />
+        <PageHeader title={t("personalSessions.title")} actions={runtimePicker} />
         {directory.loading ? <LoadingList /> :
           <EmptyState icon="agent">{t("personalCodex.sessions.noAgent")}</EmptyState>}
       </div>
     );
   }
   return (
-    <SessionList key={selected.id} agent={selected} agentPicker={agents.length > 1 ? (
+    <SessionList key={selected.id} agent={selected} runtimePicker={runtimePicker} agentPicker={agents.length > 1 ? (
       <Select aria-label={t("personalCodex.sessions.agent")} value={selected.id}
         options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
         onValueChange={(id) => void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId: org.id },
@@ -47,9 +66,10 @@ export function CodexSessionsPage({ agentId }: { agentId?: string }) {
   );
 }
 
-function SessionList({ agent, agentPicker }: {
+function SessionList({ agent, agentPicker, runtimePicker }: {
   agent: Agent;
   agentPicker?: ReactNode;
+  runtimePicker: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -79,8 +99,8 @@ function SessionList({ agent, agentPicker }: {
     .sort((a, b) => (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? ""));
   return (
     <div className="page page--list codex-sessions">
-      <PageHeader title={t("personalCodex.sessions.title")} actions={
-        <>{agentPicker}<Button variant="primary" icon="plus" disabled={!query.isSuccess}
+      <PageHeader title={t("personalSessions.title")} actions={
+        <>{runtimePicker}{agentPicker}<Button variant="primary" icon="plus" disabled={!query.isSuccess}
           onClick={() => setEditing("new")}>{t("personalCodex.sessions.new")}</Button></>
       } />
       {query.isPending && <LoadingList />}

@@ -7558,6 +7558,33 @@ export const ptBR = {
       },
     },
   },
+  personalSessions: {
+    title: "Sessões de trabalho",
+    runtimePicker: "Provedor da sessão",
+  },
+  personalOpenCode: {
+    title: "Sessões do OpenCode",
+    status: {
+      missing: "O OpenCode não está instalado neste Mac.",
+      unsupported: "As sessões do OpenCode estão disponíveis no app local para Mac.",
+      unconfigured: "Defina um modelo padrão na configuração local do OpenCode.",
+    },
+    empty: "Nenhuma sessão do OpenCode",
+    select: "Selecione uma sessão do OpenCode para continuar",
+    start: "Envie uma mensagem para iniciar esta sessão do OpenCode",
+    compose: "Mensagem para o OpenCode",
+    send: "Enviar",
+    pending: "O OpenCode está trabalhando…",
+    failed: "O OpenCode não conseguiu concluir esta resposta.",
+    open: "Abrir OpenCode no Terminal",
+    openHint: "Abrir esta sessão no OpenCode no Terminal",
+    openDesktop: "Abrir no OpenCode para desktop",
+    openDesktopHint: "Continuar esta sessão no OpenCode para desktop",
+    openDesktopUnavailable: "O OpenCode para desktop não encontrou esta sessão. Você pode abri-la no Terminal.",
+    syncUnavailable: "O histórico do OpenCode está temporariamente indisponível.",
+    openAfterMessage: "Envie uma mensagem para iniciar a sessão do OpenCode.",
+    openUnavailable: "Não foi possível abrir esta sessão no OpenCode. Tente novamente quando estiver ociosa.",
+  },
   personalCodex: {
     sessions: {
       title: "Sessões do Codex",

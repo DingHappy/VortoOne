@@ -58,7 +58,7 @@ _APPROVAL_BROWSER_PREVIEW = _ORG + "/approvals/{approval_id}/browser-preview"
 # 界面接口的版本是区间，不要求两边相等（HOME_AND_MEMBERS_DESIGN 第 4 节）：这个服务能给 MIN_API 到 API_CONTRACT
 # 的界面用，App 自己也声明它能用的最老的服务（packages/client/src/lib/server.ts 的 APP_API_MIN）。两段有重叠就能连，
 # 没有重叠时界面说清是哪一边要升级。加了界面要用的新东西就把 API_CONTRACT 加一；去掉老界面还在用的东西时才动 MIN_API。
-API_CONTRACT = 19
+API_CONTRACT = 20
 MIN_API = 1
 
 
@@ -9367,6 +9367,86 @@ async def upload_personal_codex_attachment(org_id: str, agent_id: str, request: 
         return _error(error.status, error.code, str(error))
     response.headers["Cache-Control"] = "no-store"
     return saved
+
+
+_OPENCODE = _ORG + "/personal-opencode"
+_OPENCODE_SESSION = _OPENCODE + "/sessions/{session_id}"
+
+
+class _OpenCodeTitle(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(min_length=1, max_length=80)
+
+
+class _OpenCodeMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    body: str = Field(min_length=1, max_length=20000)
+    clientId: str = Field(min_length=1, max_length=120)
+
+
+async def _opencode_call(org_id: str, request: Request, action):
+    from src.workflow.staff.personal_opencode_sessions import OpenCodeSessions
+
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 OpenCode 的 Mac 上打开本机工作区")
+    try:
+        return await _lifecycle(request, lambda: _no_store(action(OpenCodeSessions(root))))
+    except sqlite3.Error:
+        return _error(409, "unavailable", "OpenCode 会话存储暂时无法读取")
+
+
+@router.get(_OPENCODE)
+async def personal_opencode_availability(org_id: str, request: Request):
+    from src.agents.personal_opencode import personal_opencode_status
+
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 OpenCode 的 Mac 上打开本机工作区")
+    return _no_store({"status": await asyncio.to_thread(personal_opencode_status)})
+
+
+@router.get(_OPENCODE + "/sessions")
+async def list_opencode_sessions(org_id: str, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: {"sessions": sessions.list()})
+
+
+@router.post(_OPENCODE + "/sessions")
+async def create_opencode_session(org_id: str, body: _OpenCodeTitle, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.create(body.title))
+
+
+@router.get(_OPENCODE_SESSION)
+async def get_opencode_session(org_id: str, session_id: str, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.session(session_id, desktop_check=True))
+
+
+@router.patch(_OPENCODE_SESSION)
+async def rename_opencode_session(org_id: str, session_id: str, body: _OpenCodeTitle, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.rename(session_id, body.title))
+
+
+@router.get(_OPENCODE_SESSION + "/messages")
+async def get_opencode_messages(org_id: str, session_id: str, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.history(session_id))
+
+
+@router.post(_OPENCODE_SESSION + "/messages")
+async def send_opencode_message(org_id: str, session_id: str, body: _OpenCodeMessage, request: Request):
+    from src.workflow.staff.personal_opencode_sessions import OpenCodeBusy, OpenCodeSessions
+
+    root = _root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 OpenCode 的 Mac 上打开本机工作区")
+    try:
+        sessions = OpenCodeSessions(root)
+        return _no_store(await sessions.send(session_id, body.clientId, body.body))
+    except OpenCodeBusy as error:
+        return _error(409, "staff_unavailable", str(error))
+    except ValueError as error:
+        return _error(422, "invalid", str(error))
+    except (OSError, sqlite3.Error):
+        return _error(409, "unavailable", "OpenCode 会话存储暂时无法写入")
 
 
 @router.post(_ORG + "/agents")

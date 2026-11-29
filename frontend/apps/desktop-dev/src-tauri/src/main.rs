@@ -5,6 +5,8 @@ mod places;
 mod reach;
 mod shell;
 mod model_settings;
+#[cfg(target_os = "macos")]
+mod opencode_handoff;
 mod connector;
 mod connector_secrets;
 #[cfg(target_os = "linux")]
@@ -398,8 +400,12 @@ fn desktop_titlebar_script() -> String {
     } else {
         std::env::consts::OS
     };
+    #[cfg(target_os = "macos")]
+    let desktop_opencode = opencode_handoff::desktop_available();
+    #[cfg(not(target_os = "macos"))]
+    let desktop_opencode = false;
     let script = include_str!("../../desktop-titlebar.js");
-    format!("((platform) => {{\n{script}\n}})({platform:?});")
+    format!("((platform, desktopOpenCode) => {{\n{script}\n}})({platform:?}, {desktop_opencode});")
 }
 
 /// 主窗口打开 url（本机服务的交接登录地址，或别处服务的页面）。已开着就原地导航。
@@ -430,6 +436,15 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
             .center()
             // 窗口只在后端自己的地址里走；外部链接交给系统浏览器
             .on_navigation(move |target| {
+                #[cfg(target_os = "macos")]
+                if opencode_handoff::is_handoff_path(target.path()) {
+                    if address.allows(target) {
+                        let app = setup_handle.clone();
+                        let target = target.clone();
+                        tauri::async_runtime::spawn_blocking(move || opencode_handoff::open(&app, &target));
+                    }
+                    return false;
+                }
                 #[cfg(target_os = "macos")]
                 if target.path().starts_with(OPEN_PERSONAL_CODEX_PREFIX) {
                     if address.allows(target) {
@@ -882,7 +897,9 @@ mod tests {
         let expected = "linux";
         #[cfg(target_os = "windows")]
         let expected = "windows";
-        assert!(desktop_titlebar_script().ends_with(&format!("}})({expected:?});")));
+        let script = desktop_titlebar_script();
+        assert!(script.ends_with(&format!("}})({expected:?}, false);"))
+            || (cfg!(target_os = "macos") && script.ends_with(&format!("}})({expected:?}, true);"))));
     }
 
     #[test]

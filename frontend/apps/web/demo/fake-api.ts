@@ -2263,6 +2263,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return structuredClone(state.agentGroups);
       },
     },
+    personalOpenCode: {
+      status: async () => ({ status: "unsupported" }),
+      sessions: async () => [],
+      create: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
+      session: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
+      rename: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
+      messages: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
+      send: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
+    },
     agents: {
       personalCodexStatus: async () => {
         throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");

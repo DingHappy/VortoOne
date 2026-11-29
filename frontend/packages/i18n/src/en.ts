@@ -7618,6 +7618,33 @@ export const en = {
       },
     },
   },
+  personalSessions: {
+    title: "Work sessions",
+    runtimePicker: "Session provider",
+  },
+  personalOpenCode: {
+    title: "OpenCode sessions",
+    status: {
+      missing: "OpenCode is not installed on this Mac.",
+      unsupported: "OpenCode sessions are available in the local Mac app.",
+      unconfigured: "Set a default model in your local OpenCode configuration.",
+    },
+    empty: "No OpenCode sessions yet",
+    select: "Select an OpenCode session to continue",
+    start: "Send a message to start this OpenCode session",
+    compose: "Message OpenCode",
+    send: "Send",
+    pending: "OpenCode is working…",
+    syncUnavailable: "OpenCode history is temporarily unavailable.",
+    failed: "OpenCode couldn’t complete this turn.",
+    open: "Open OpenCode in Terminal",
+    openHint: "Open this session in OpenCode in Terminal",
+    openDesktop: "Open in OpenCode Desktop",
+    openDesktopHint: "Continue this session in OpenCode Desktop",
+    openDesktopUnavailable: "OpenCode Desktop couldn’t locate this session. You can open it in Terminal.",
+    openAfterMessage: "Send a message first to start the OpenCode session.",
+    openUnavailable: "This session couldn’t be opened in OpenCode. Try again when it is idle.",
+  },
   personalCodex: {
     sessions: {
       title: "Codex sessions",
