@@ -101,8 +101,7 @@ async def test_members_see_only_their_own_task_status(scripted):
     ana, lee = _join(home), _join(home, "lee@example.com", "小李")
     from src.web import app_members
     from src.agents.principal import MEMBER, Principal
-    from src.web.app_bridge import main_chat_bridge
-    await main_chat_bridge(home["root"])
+    # 主要聊天已由 home 夹具登记；这里不开桥——桥是进程级的，会附着到 realtime 上影响后面的测试
     mine = app_members.member_send_task(home["root"], Principal(MEMBER, lee.member_id, home["root"]),
                                         home["staff"]["id"], "小李的事")
     ana_view = json.loads(await assistant._session(home["root"], ana.member_id)["agent"].tools["my_agent_tasks"].handler({}))
