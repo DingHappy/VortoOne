@@ -953,7 +953,16 @@ export const en = {
   },
   onboarding: {
     desktopSetup: {
-      modelTestFailed: "The model did not respond to the test. Check the endpoint, model ID and API key, then try again.",
+      modelTestFailed: "The model service did not return a usable reply. Try again or choose a model that supports chat.",
+      modelTestAuth: "The model service denied access. Check the API key and its permission to use this model.",
+      modelTestEndpoint: "The service could not find the chat endpoint or model. Check the service address and model ID.",
+      modelTestRateLimit: "The model service limited the request. Check the available quota or try again shortly.",
+      modelTestUnavailable: "The model service is temporarily unavailable. Try again shortly.",
+      modelTestTimeout: "The model service took too long to reply. Try again shortly.",
+      modelTestNetwork: "Could not reach the model service. Check your connection and the service address.",
+      testModelConnection: "Test connection",
+      testingModelConnection: "Testing the saved default model…",
+      modelTestConnected: "Model connected",
       businessHint: "Describe what your workspace will be used for.",
       agentsHint: "These agents are in your workspace. You can add more after setup.",
       modelTitle: "Set up a model",

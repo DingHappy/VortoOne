@@ -58,6 +58,7 @@ import { agentLine, useAgentPresence } from "@/hooks/usePresence";
 import { TYPED_VALUES } from "@/i18n";
 import { desktopMetadata, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
 import { lookOf } from "@/lib/look";
+import { useToast } from "@/lib/toast";
 import "./home.css";
 // Its "Para você" draws the inbox's rows (Face, SystemFace, the calm card).
 import "./notifications.css";
@@ -245,8 +246,10 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const status = useAiStatus(org.id);
+  const configured = status.data?.apiKey === true;
   const connect = useConnectAi();
   const qc = useQueryClient();
+  const toast = useToast();
   const deferred = me.desktopModelDeferred && org.role === "owner";
   const auth = useAuthConfig();
   const setup = useComputerSetup(org.id, deferred || status.data?.any === false);
@@ -264,6 +267,7 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
       await request("/api/app/desktop-setup", { method: "PATCH", json: { step: "model" } });
       await qc.refetchQueries({ queryKey: keys.me, exact: true });
     },
+    onSuccess: () => toast.show(t("onboarding.desktopSetup.modelTestConnected")),
   });
   return (
     <>
@@ -272,17 +276,23 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
           <div>
             <span className="noai-banner__text ac-iconline" role="status">
               <Icon name="plug" size={16} />
-              <b>{t(status.data?.apiKey ? "noAi.banner.modelUntested" : "noAi.banner.org")}</b>
+              <b>{t(testModel.isPending
+                ? "onboarding.desktopSetup.testingModelConnection"
+                : configured ? "noAi.banner.modelUntested" : "noAi.banner.org")}</b>
             </span>
             {testModel.isError && <p className="ac-field__error" role="alert">{errorText(t, testModel.error)}</p>}
           </div>
           <div className="home-ai-setup__actions">
-            <Button size="sm" disabled={testModel.isPending} onClick={openModel ?? (() => connect?.open({}))}>
-              {t("noAi.banner.resumeAction")}
+            <Button size="sm" disabled={testModel.isPending} onClick={() => {
+              testModel.reset();
+              if (openModel) openModel();
+              else connect?.open({});
+            }}>
+              {t(configured && native ? "onboarding.desktopSetup.manageModels" : "noAi.banner.resumeAction")}
             </Button>
-            {status.data?.apiKey && (
+            {configured && (
               <Button size="sm" variant="primary" loading={testModel.isPending} onClick={() => testModel.mutate()}>
-                {t("onboarding.flow.ai.model.connect")}
+                {t("onboarding.desktopSetup.testModelConnection")}
               </Button>
             )}
           </div>

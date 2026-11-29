@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from src.web.auth import SESSION_COOKIE
@@ -60,11 +61,10 @@ def configured_model(monkeypatch):
     monkeypatch.setenv("OPENAI_API_BASE", "http://localhost:11434/v1")
     calls = []
 
-    async def probe(base, key, model, *, trust_env):
-        calls.append((base, key, model, trust_env))
-        return {"model": model, "check": "ok"}
+    async def probe(base, key, model):
+        calls.append((base, key, model))
 
-    monkeypatch.setattr(app_credentials, "check_model", probe)
+    monkeypatch.setattr(app_credentials, "check_desktop_model", probe)
     return calls
 
 
@@ -157,7 +157,7 @@ def test_team_guide_restarts_at_model_and_finishes_with_editable_settings(instal
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "setup_model_required"
     calls = configured_model(monkeypatch)
     advance(again, "model", "presets")
-    assert calls == [("http://127.0.0.1:11434/v1", "", "synthetic-model", False)]
+    assert calls == [("http://localhost:11434/v1", "", "synthetic-model")]
     assert "rightHandId" not in advance(again, "presets", "done")
 
     final = spawn()
@@ -277,15 +277,15 @@ def test_failed_model_test_can_be_deferred_and_retried_from_home(installed, monk
     monkeypatch.setenv("OPENAI_API_KEY", exposed_key)
     calls = []
 
-    async def probe(base, key, model, *, trust_env):
-        calls.append((base, key, model, trust_env))
-        return {"check": "failed", "error": key}
+    async def probe(base, key, model):
+        calls.append((base, key, model))
+        return "setup_model_probe_failed"
 
-    monkeypatch.setattr(app_credentials, "check_model", probe)
+    monkeypatch.setattr(app_credentials, "check_desktop_model", probe)
     refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
     assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_failed"
     assert exposed_key not in refused.text and json.loads(marker.read_text())["step"] == "model"
-    assert calls == [("https://models.example.test/v1", exposed_key, "synthetic-model", True)]
+    assert calls == [("https://models.example.test/v1", exposed_key, "synthetic-model")]
     advance(browser, "model", "done", skipModel=True)
     assert len(calls) == 1 and browser.get("/api/app/me").json()["desktopModelDeferred"] is True
     assert browser.patch(ROUTE, json={"step": "model"}).status_code == 403
@@ -297,12 +297,114 @@ def test_failed_model_test_can_be_deferred_and_retried_from_home(installed, monk
     retry_calls = configured_model(monkeypatch)
     done = advance(browser, "model", "done")
     assert done["modelConfigured"] is True and "rightHandId" not in done
-    assert retry_calls == [("http://127.0.0.1:11434/v1", "", "synthetic-model", False)]
+    assert retry_calls == [("http://localhost:11434/v1", "", "synthetic-model")]
     profile = browser.get("/api/app/me").json()
     assert "desktopSetup" not in profile and "desktopModelDeferred" not in profile
     assert json.loads(marker.read_text()) == {"step": "done", "mode": "personal"}
     duplicate = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
     assert duplicate.status_code == 409 and len(retry_calls) == 1
+
+
+def _mock_model_http(monkeypatch, handler, *, trust_env):
+    client = httpx.AsyncClient
+
+    def mocked_client(**options):
+        assert options["trust_env"] is trust_env and options["follow_redirects"] is False
+        return client(transport=httpx.MockTransport(handler), **options)
+
+    monkeypatch.setattr(httpx, "AsyncClient", mocked_client)
+
+
+@pytest.mark.parametrize(("base", "key", "request_url", "token_field"), [
+    ("https://token-plan-cn.xiaomimimo.com/v1/", "tp-synthetic",
+     "https://token-plan-cn.xiaomimimo.com/v1/chat/completions", "max_completion_tokens"),
+    ("https://example.test/team/v1", "sk-synthetic", "https://example.test/team/v1/chat/completions", "max_tokens"),
+    ("https://localhost:11434/v1", "", "https://127.0.0.1:11434/v1/chat/completions", "max_tokens"),
+])
+def test_saved_default_gets_a_plain_chat_probe(installed, monkeypatch, base, key, request_url, token_field):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", base)
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    calls = []
+
+    def complete(request):
+        calls.append(request)
+        assert str(request.url) == request_url
+        assert request.headers.get("Authorization") == (f"Bearer {key}" if key else None)
+        if not key:
+            assert request.headers["Host"] == "localhost:11434"
+            assert request.extensions["sni_hostname"] == "localhost"
+        body = json.loads(request.content)
+        assert body["model"] == "chosen-model" and body["messages"][0]["role"] == "user"
+        assert "tools" not in body
+        if token_field == "max_completion_tokens":
+            assert body[token_field] == 128 and body["thinking"] == {"type": "disabled"}
+        else:
+            assert body[token_field] == 512 and "thinking" not in body
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=bool(key))
+    advance(browser, "model", "presets")
+    assert len(calls) == 1 and json.loads(marker.read_text())["step"] == "presets"
+
+
+@pytest.mark.parametrize(("upstream", "reason"), [
+    (401, "auth"), (403, "auth"), (302, "endpoint"), (404, "endpoint"),
+    (429, "rate_limit"), (503, "unavailable"), ("timeout", "timeout"),
+    ("network", "network"), ("unexpected", "failed"), ("reasoning_only", "failed"),
+])
+def test_probe_errors_are_safe_and_never_advance_setup(installed, monkeypatch, upstream, reason):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    key = "sk-upstream-echo-fixture"
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", "https://example.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    calls = []
+
+    def refuse(request):
+        calls.append(request)
+        if upstream == "timeout":
+            raise httpx.ReadTimeout(key, request=request)
+        if upstream == "network":
+            raise httpx.ConnectError(key, request=request)
+        if upstream == "unexpected":
+            return httpx.Response(200, json={"error": key})
+        if upstream == "reasoning_only":
+            return httpx.Response(200, json={"choices": [
+                {"message": {"content": None, "reasoning_content": key}, "finish_reason": "length"},
+            ]})
+        return httpx.Response(upstream, json={"error": key}, headers={"Location": "https://other.example.test/"})
+
+    _mock_model_http(monkeypatch, refuse, trust_env=True)
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == f"setup_model_probe_{reason}"
+    assert key not in refused.text and "other.example.test" not in refused.text
+    assert len(calls) == 1 and json.loads(marker.read_text())["step"] == "model"
+
+
+def test_full_chat_url_is_reported_as_invalid_base(installed, monkeypatch):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", "https://example.test/v1/chat/completions/")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
+
+    def unexpected(_request):
+        pytest.fail("A full chat URL must not be invoked as the base URL.")
+
+    _mock_model_http(monkeypatch, unexpected, trust_env=True)
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_endpoint"
+    assert json.loads(marker.read_text())["step"] == "model"
 
 
 def test_probe_result_cannot_advance_using_a_different_saved_model(installed, monkeypatch):
@@ -314,11 +416,10 @@ def test_probe_result_cannot_advance_using_a_different_saved_model(installed, mo
     advance(browser, "purpose", "model", mode="personal")
     configured_model(monkeypatch)
 
-    async def changed(base, key, model, *, trust_env):
+    async def changed(base, key, model):
         monkeypatch.setenv("DEFAULT_MODEL", "another-model")
-        return {"check": "ok"}
 
-    monkeypatch.setattr(app_credentials, "check_model", changed)
+    monkeypatch.setattr(app_credentials, "check_desktop_model", changed)
     refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "setup_changed"
     assert json.loads(marker.read_text())["step"] == "model"

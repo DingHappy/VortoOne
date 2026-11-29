@@ -591,6 +591,17 @@ class _LocalSetupAnswer(BaseModel):
     skipModel: bool = False
 
 
+_DESKTOP_MODEL_PROBE_MESSAGES = {
+    "setup_model_probe_auth": "模型服务拒绝了身份验证，请检查 API Key、套餐和地址是否匹配",
+    "setup_model_probe_endpoint": "找不到模型或接口，请检查模型 ID 和 OpenAI 兼容服务地址",
+    "setup_model_probe_rate_limit": "模型服务暂时限制请求，请检查用量或稍后重试",
+    "setup_model_probe_unavailable": "模型服务暂时不可用，请稍后重试",
+    "setup_model_probe_timeout": "等待模型回复超时，请检查网络后重试",
+    "setup_model_probe_network": "无法连接模型服务，请检查网络和服务地址",
+    "setup_model_probe_failed": "模型未返回有效的聊天回复，请检查服务地址和模型 ID 后重试",
+}
+
+
 @router.patch("/api/app/desktop-setup")
 async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
     from src.utils.home_maintenance import HomeMaintenanceError
@@ -615,12 +626,16 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
                 return _error(404, "not_found", "本机引导不可用")
             if desktop_setup.current_step(state, views.model_connected()) != "model" and not state.get("modelDeferred"):
                 raise desktop_setup.SetupChanged
-            target = app_credentials.desktop_model_probe_target()
-            if target is None:
-                raise desktop_setup.ModelRequired
-            checked = await app_credentials.check_model(*target, trust_env=bool(target[1]))
-            if checked.get("check") not in {"ok", "no_tools"}:
-                return _error(502, "setup_model_probe_failed", "模型未通过连接测试，请检查地址、模型和 API Key 后重试")
+            try:
+                target = app_credentials.desktop_model_probe_target()
+            except ValueError:
+                code = "setup_model_probe_endpoint"
+            else:
+                if target is None:
+                    raise desktop_setup.ModelRequired
+                code = await app_credentials.check_desktop_model(*target)
+            if code is not None:
+                return _error(502, code, _DESKTOP_MODEL_PROBE_MESSAGES[code])
 
         def model_configured() -> bool:
             if target is not None and app_credentials.desktop_model_probe_target() != target:

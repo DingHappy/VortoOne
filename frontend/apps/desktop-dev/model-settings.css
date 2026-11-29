@@ -16,13 +16,36 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-main { max-width: 640px; margin: 0 auto; padding: 28px 28px 0; }
+main {
+  --gutter: 28px;
+  display: flex;
+  flex-direction: column;
+  block-size: 100vh;
+  block-size: 100dvh;
+  max-width: 640px;
+  margin: 0 auto;
+}
+main > header { padding: 28px var(--gutter) 0; }
 h1 { margin: 0; font-size: 27px; letter-spacing: -.02em; }
 h2, legend { font-size: 14px; font-weight: 650; }
 h2 { margin: 0 0 8px; }
 p { line-height: 1.5; }
 .intro { margin: 6px 0 20px; color: var(--muted); }
 #loading { color: var(--muted); }
+#loading, #retry { margin-inline: var(--gutter); }
+#retry { align-self: flex-start; }
+#model-form {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  flex: 1;
+  min-block-size: 0;
+}
+.form-content {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 0 var(--gutter) 12px;
+  scroll-padding-block: 4px;
+}
 
 fieldset { min-inline-size: 0; padding: 0; border: 0; margin: 0; }
 legend { padding: 0; }
@@ -88,7 +111,7 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
 }
 
 #saved-models { margin-bottom: 18px; }
-.profiles { display: grid; gap: 6px; max-height: 140px; overflow: auto; margin: 0; padding: 3px; list-style: none; }
+.profiles { display: grid; gap: 6px; margin: 0; padding: 3px; list-style: none; }
 .profile {
   display: flex;
   align-items: center;
@@ -128,7 +151,6 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
 #model-list-status { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 #model-list-status[data-error="true"] { color: var(--danger); }
 #manual-model-field, #model-options-field { margin-top: 12px; }
-#model-options-field { scroll-margin-block-end: 72px; }
 .manual-model-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -148,8 +170,6 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
 .model-options {
   display: grid;
   gap: 4px;
-  max-block-size: 176px;
-  overflow: auto;
   margin: 0;
   padding: 3px;
   list-style: none;
@@ -180,9 +200,7 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px 12px;
-  margin-top: 15px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  margin-bottom: 8px;
 }
 .default-model-field > label { margin: 0; font-weight: 650; }
 .default-model-field > select { overflow: hidden; text-overflow: ellipsis; }
@@ -201,27 +219,27 @@ button {
 button.secondary { border-color: var(--line); background: var(--surface); color: var(--fg); }
 button.remove { color: var(--danger); }
 button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: default; }
-#status { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+#status { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 #status:empty { margin: 0; }
 #status[data-error="true"] { color: var(--danger); }
 
 footer {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
   padding: 11px 0 16px;
-  margin-top: 5px;
-  background: var(--bg);
+  margin-inline: var(--gutter);
   border-top: 1px solid var(--line);
 }
+.form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 440px) {
-  main { padding: 20px 16px 0; }
+  main { --gutter: 16px; }
+  main > header { padding-block-start: 20px; }
 }
 @media (max-width: 390px) {
   .preset-options, .manual-model-entry, .default-model-field { grid-template-columns: minmax(0, 1fr); }
   .manual-model-entry > button { justify-self: end; }
+}
+@media (max-height: 380px) {
+  main > header { padding-block-start: 12px; }
+  .intro { margin-bottom: 8px; }
+  footer { padding-block: 6px; }
 }
