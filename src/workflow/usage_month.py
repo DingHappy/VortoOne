@@ -53,6 +53,7 @@ def entries(root: str, since: date, until: Optional[date] = None) -> List[Entry]
     """since 到 until（含）每天、每个来源一条。"""
     from src.llm.prices import cost, price_table
     from src.llm.usage_ledger import day_usage
+    from src.workflow.members.registry import is_member_id
     from src.workflow.tasks.tasks import TaskLedger
     until = until or datetime.now(timezone.utc).date()
     prices = price_table(root)
@@ -71,6 +72,8 @@ def entries(root: str, since: date, until: Optional[date] = None) -> List[Entry]
                     who[task] = initiator["id"] if isinstance(initiator, dict) and initiator.get("kind") == "member" \
                         and isinstance(initiator.get("id"), str) else OWNER
                 person = who[task]
+            elif parts[0] == "personal" and len(parts) == 2 and is_member_id(parts[1]):
+                agent, person = "personal", parts[1]      # 成员自己的私人助理（ADR-032）：记在他名下
             models = bucket.get("models") if isinstance(bucket.get("models"), dict) else None
             spent, unpriced, unpriced_calls = 0.0, 0, 0
             for model, row in (models or {"": bucket}).items():

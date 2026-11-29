@@ -70,9 +70,12 @@ async def _finish(pool, task_id):
 def test_a_member_sees_the_agents_they_can_use_and_never_the_main_assistant(home):
     member = _join(home)
     listed = member.get(f"{home['base']}/agents").json()["agents"]
-    assert [a["id"] for a in listed] == [home["agent"]["id"]]
+    # 他自己的私人助理（ADR-032）排在最后，其余只有他用得了的团队 agent
+    assert [a["id"] for a in listed if a["handle"] != "personal"] == [home["agent"]["id"]]
+    assert listed[-1]["handle"] == "personal" and listed[-1]["ownerUserId"] == member.member_id
     assert listed[0]["seesDetails"] is False
-    assert [d["with"]["id"] for d in member.get(f"{home['base']}/dms").json()["dms"]] == [home["agent"]["id"]]
+    assert [d["with"]["id"] for d in member.get(f"{home['base']}/dms").json()["dms"]
+            if d["with"]["handle"] != "personal"] == [home["agent"]["id"]]
     statuses = member.get(f"{home['base']}/agent-status").json()["agents"]
     assert [row["agentId"] for row in statuses] == [home["agent"]["id"]]
     assert [row["agentId"] for row in member.get(f"{home['base']}/ai-status").json()["agents"]] == [home["agent"]["id"]]
@@ -195,7 +198,7 @@ def test_screen_status_checks_live_computer_clearance_and_agent_visibility(home)
 def test_none_on_an_agent_hides_it(home):
     member = _join(home)
     MemberRegistry(home["root"]).set_act_level_on(OWNER_P, home["staff"]["id"], member.member_id, "none")
-    assert member.get(f"{home['base']}/agents").json()["agents"] == []
+    assert [a for a in member.get(f"{home['base']}/agents").json()["agents"] if a["handle"] != "personal"] == []
     assert member.get(f"{home['base']}/agents/{home['agent']['id']}").status_code == 404
     assert member.get(f"{home['base']}/channels/{home['channel']}/messages").status_code == 404
     sent = member.post(f"{home['base']}/channels/{home['channel']}/messages", json={"body": "帮我看看"})
@@ -250,11 +253,12 @@ def test_owner_can_disable_and_restore_member_conversations_through_role_setting
     assert member.get(agents_url).json()["agents"]
 
     assert home["owner"].patch(everyone_url, json={"actLevel": "none"}).status_code == 204
-    assert member.get(agents_url).json()["agents"] == []
+    assert [a for a in member.get(agents_url).json()["agents"] if a["handle"] != "personal"] == []
     sent = member.post(f"{home['base']}/channels/{home['channel']}/messages", json={"body": "帮我看看"})
     assert sent.status_code == 404 and not home["pool"].jobs
     assert home["owner"].patch(everyone_url, json={"actLevel": "read"}).status_code == 204
-    assert [agent["id"] for agent in member.get(agents_url).json()["agents"]] == [home["agent"]["id"]]
+    assert [agent["id"] for agent in member.get(agents_url).json()["agents"]
+            if agent["handle"] != "personal"] == [home["agent"]["id"]]
 
 
 def test_per_agent_action_level_controls_only_the_selected_member_and_agent(home):

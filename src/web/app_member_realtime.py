@@ -1,4 +1,4 @@
-"""成员的界面实时连接：仅订阅已加入的团队频道和本人发起的专员对话。
+"""成员的界面实时连接：仅订阅已加入的团队频道、本人发起的专员对话和他自己的私人助理。
 
 不接主人的主会话桥，不接全空间广播。会话和办事级别在每轮以及每次推送前重读，撤销立即收口。
 """
@@ -13,7 +13,8 @@ from fastapi import WebSocketDisconnect
 
 from src.agents.principal import MEMBER, Principal
 from src.gateway import app_protocol as F
-from src.web import app_channels, app_members, app_presence, app_staff, app_views as views, member_auth
+from src.web import (app_channels, app_member_assistant, app_members, app_presence, app_staff,
+                     app_views as views, member_auth)
 
 
 def identity(socket, root: str) -> Optional[Tuple[str, str]]:
@@ -36,6 +37,8 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
     def permitted(channel: str) -> Optional[str]:
         if not session_valid():
             return None
+        if app_member_assistant.is_own_channel(root, actor, channel):
+            return app_member_assistant.HANDLE
         try:
             staff = views.member_for_channel(root, channel)
             if staff and app_members.member_staff(root, actor, views.member_agent_id(root, staff)) == staff:
@@ -48,6 +51,14 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
         async def send_json(self, frame):
             # to_thread 读取后再查一次，不能把读盘期间已撤销的内容推给旧订阅。
             if not permitted(frame["channelId"]):
+                await socket.close(code=1008)
+                raise WebSocketDisconnect(code=1008)
+            await socket.send_json(F.make_app_frame(F.EVENT, channelId=frame["channelId"], event=frame["event"]))
+
+    class OwnSocket:
+        async def send_json(self, frame):
+            # 自己的私人助理：会话换人或退出就停，不把内容推给旧连接
+            if not session_valid() or not permitted(frame["channelId"]):
                 await socket.close(code=1008)
                 raise WebSocketDisconnect(code=1008)
             await socket.send_json(F.make_app_frame(F.EVENT, channelId=frame["channelId"], event=frame["event"]))
@@ -85,6 +96,13 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
             if kind == "ping":
                 await socket.send_json(F.make_app_frame(F.PONG))
             elif kind == "subscribe":
+                if app_member_assistant.is_own_channel(root, actor, channel):
+                    # 他自己的私人助理（ADR-032）：只要会话还是他本人就推，换人或退出立即停
+                    await socket.send_json(F.make_app_frame(F.SUBSCRIBED, channelId=channel))
+                    if channel not in watches:
+                        watches[channel] = asyncio.create_task(app_member_assistant.watch(
+                            OwnSocket(), root, actor.id, interval=interval))
+                    continue
                 if app_channels.is_streamed_channel(channel):
                     await app_channels.subscribe_channel(socket, root, actor, channel, watches,
                                                          session_valid=session_valid, interval=interval)

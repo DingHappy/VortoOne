@@ -1,7 +1,7 @@
 """此刻在等这个人决定的审批（ADR-032 第 2 步「今日要点」的「等你处理」）。
 
-审批页（``GET …/approvals``）和收件箱的「等你处理」读同一份：所有者看全部待批，成员只在替所有者代批时
-看到能代批的那些。收件箱不另存一份待批清单，每次按当前状态现算，批完或过期就自然消失，不会漏也不会过时。
+审批页（``GET …/approvals``）和收件箱的「等你处理」读同一份：所有者看全部待批；成员看他自己私人助理里
+等他决定的，加上替所有者代批时能代批的那些。收件箱不另存一份待批清单，每次按当前状态现算，批完或过期就自然消失，不会漏也不会过时。
 
 ``live_approvals`` 读会话侧的内存记录，要在事件循环线程里调；``staff_proposal_approvals`` 读登记文件，
 可以放进线程。从 ``routers/app_api.py`` 原样移过来，路由那边沿用原名字。
@@ -52,11 +52,15 @@ def live_approvals(root: str, who) -> List[Dict[str, Any]]:
     """会话里等着的确认，加上 agent 后台等批准的那一步。专员提议另由 ``staff_proposal_approvals`` 给（只给所有者）。"""
     bridge = existing_bridge(root)
     if not who.is_owner:
-        # 成员只在替所有者代批时看得到，而且只看能代批的那些
+        # 成员：他自己的私人助理在等他决定的（ADR-032），加上替所有者代批时能代批的那些
+        from src.web import app_member_assistant
+        from src.workflow.members.registry import is_member_id
+        own = app_member_assistant.approvals(root, who.id) if who.is_member and is_member_id(who.id) else []
         value = app_covers.covering(root, who)
         if value is None or bridge is None:
-            return []
-        return [app_covers.mark(views.approval(root, item), root, who.id)
-                for item in app_covers.visible(root, bridge.pending_confirmations(), value, needs_owner_file_proof)]
+            return own
+        return own + [app_covers.mark(views.approval(root, item), root, who.id)
+                      for item in app_covers.visible(root, bridge.pending_confirmations(), value,
+                                                     needs_owner_file_proof)]
     live = [views.approval(root, item) for item in bridge.pending_confirmations()] if bridge else []
     return live + [views.staff_action_approval(root, task, card) for task, card in staff_actions(root)]

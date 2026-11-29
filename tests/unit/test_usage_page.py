@@ -124,3 +124,22 @@ def test_composio_and_an_empty_queue(priced):
     assert queue["rows"] == [] and queue["reason"] is None
     assert owner.post(f"{base}/agents/{priced['agent']['id']}/usage-queue/cancel").json() == {"canceled": 0, "skipped": 0}
     assert owner.get(f"{base}/agents/nope/usage-queue").status_code == 404
+
+
+def test_a_members_private_assistant_counts_toward_their_own_month(priced, monkeypatch):
+    """ADR-032：成员私人助理的用量记在 personal:<成员 id> 名下，算进他的月度用量，到上限就不开回合。"""
+    from src.web import app_member_assistant
+
+    monkeypatch.setattr("src.web.app_views.model_connected", lambda: True)
+    owner, base = priced["owner"], priced["base"]
+    member = _join(priced)
+    ledger.record(1_000_000, 0, source=f"personal:{member.member_id}", model=PRICED, today=date.today())  # 1 美元
+    people = {row["userId"]: row for row in owner.get(f"{base}/usage/people").json()["people"]}
+    owner_id = next(uid for uid, row in people.items() if row["owner"])
+    assert people[member.member_id]["costUsd"] == pytest.approx(1.0)
+    assert people[owner_id]["costUsd"] == pytest.approx(0.0)
+    assert owner.get(f"{base}/usage/report").status_code == 200
+    assert owner.put(f"{base}/usage/limits", json={"defaultUsd": 0.5, "onLimit": "block"}).status_code == 200
+    channel = app_member_assistant.channel_id(priced["root"], member.member_id)
+    refused = member.post(f"{base}/channels/{channel}/messages", json={"body": "在吗"})
+    assert refused.status_code == 409 and "上限" in refused.text
