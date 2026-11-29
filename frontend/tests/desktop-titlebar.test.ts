@@ -11,6 +11,7 @@ for (const platform of ["mac", "windows", "linux"]) {
       renderer: string;
       desktopSetupModelSettings: boolean;
       desktopHomeModelSettings: boolean;
+      personalCodexHandoff: boolean;
     };
     const window: { __vortooneDesktop?: Appearance; __agentesDesktop?: Appearance } = {};
     const script = readFileSync(new URL("../apps/desktop-dev/desktop-titlebar.js", import.meta.url), "utf8");
@@ -19,9 +20,10 @@ for (const platform of ["mac", "windows", "linux"]) {
     assert.equal(window.__vortooneDesktop?.renderer, "gpu");
     assert.equal(window.__vortooneDesktop?.desktopSetupModelSettings, true);
     assert.equal(window.__vortooneDesktop?.desktopHomeModelSettings, true);
+    assert.equal(window.__vortooneDesktop?.personalCodexHandoff, platform === "mac");
     assert.equal(Object.isFrozen(window.__vortooneDesktop), true);
     assert.deepEqual(Object.keys(window.__vortooneDesktop!).sort(), [
-      "desktopHomeModelSettings", "desktopSetupModelSettings", "platform", "renderer",
+      "desktopHomeModelSettings", "desktopSetupModelSettings", "personalCodexHandoff", "platform", "renderer",
     ]);
     assert.equal(window.__agentesDesktop, window.__vortooneDesktop);
   });
