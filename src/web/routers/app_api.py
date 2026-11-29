@@ -7035,8 +7035,9 @@ async def _waiting_for(root: str, who) -> List[Dict[str, Any]]:
 async def _notifications_call(request: Request, org_id: str, action, *, write=False):
     """收件箱按调用人分流（ADR-032）：所有者读原台账，成员只读写他自己的那一份。
 
-    ``action(root, member_id, waiting)``：所有者时 member_id 是 None。成员在登记处被移出后立即读不到。
-    ``waiting`` 是此刻等这个人决定的审批（与审批页同一份，``app_waiting``），在事件循环里现算。"""
+    ``action(root, member_id, extra)``：所有者时 member_id 是 None。成员在登记处被移出后立即读不到。
+    ``extra`` 里是现算的两样：``waiting`` 此刻等这个人决定的审批（与审批页同一份，``app_waiting``，在事件循环里算）；
+    ``mentions`` 团队频道里 @ 他的消息（``app_mentions``），连同存它们已读/完成状态的 ``save_mentions``。"""
     from src.utils.home_maintenance import HomeMaintenanceError
 
     root = _root(org_id)
@@ -7048,10 +7049,17 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
     waiting = await _waiting_for(root, who)
 
     def run():
+        from src.web import app_mentions
+        try:
+            mentions = app_mentions.items(root, who)
+        except app_mentions.MentionsUnavailable:
+            mentions = []                     # 频道读不出来时收件箱其余部分照常；「@我」这次是空的
+        extra = {"waiting": waiting, "mentions": mentions,
+                 "save_mentions": lambda changed: app_mentions.save(root, who, changed)}
         if who.is_owner:
-            return action(root, None, waiting)
+            return action(root, None, extra)
         with MemberRegistry(root).while_member_active(who):
-            return action(root, who.id, waiting)
+            return action(root, who.id, extra)
 
     try:
         return await asyncio.to_thread(run)
@@ -7133,45 +7141,48 @@ async def notifications(
     cursor: int = Query(0, ge=0),
     limit: int = 50,
 ):
-    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.page(
-        root, filter_name or "all", cursor, max(1, min(limit, 100)), member_id=member, waiting=waiting))
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.page(
+        root, filter_name or "all", cursor, max(1, min(limit, 100)), member_id=member, waiting=extra["waiting"],
+        mentions=extra["mentions"]))
 
 
 @router.get(_INBOX + "/count")
 async def notifications_count(org_id: str, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member, waiting:
-        app_notice_inbox.count(root, member_id=member, waiting=waiting))
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.count(
+        root, member_id=member, waiting=extra["waiting"], mentions=extra["mentions"]))
 
 
 @router.post(_INBOX + "/{notice_id}/read")
 async def read_notice(org_id: str, notice_id: str, body: _ReadNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.set_status(
-        root, notice_id, "read", body.read, member_id=member, waiting=waiting), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
+        root, notice_id, "read", body.read, member_id=member, **extra), write=True)
 
 
 @router.post(_INBOX + "/{notice_id}/done")
 async def done_notice(org_id: str, notice_id: str, body: _DoneNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.set_status(
-        root, notice_id, "done", body.done, member_id=member, waiting=waiting), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
+        root, notice_id, "done", body.done, member_id=member, **extra), write=True)
 
 
 @router.post(_INBOX + "/{notice_id}/snooze")
 async def snooze_notice(org_id: str, notice_id: str, body: _SnoozeNotice, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member, waiting: app_notice_inbox.set_status(
-        root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member, waiting=waiting),
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
+        root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member, **extra),
         write=True)
 
 
 @router.post(_INBOX + "/read-all")
 async def read_all_notices(org_id: str, body: _InboxFilter, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member, _waiting:
-        app_notice_inbox.clear(root, body.filter, done=False, member_id=member), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.clear(
+        root, body.filter, done=False, member_id=member, mentions=extra["mentions"],
+        save_mentions=extra["save_mentions"]), write=True)
 
 
 @router.post(_INBOX + "/done-all")
 async def done_all_notices(org_id: str, body: _InboxFilter, request: Request):
-    return await _notifications_call(request, org_id, lambda root, member, _waiting:
-        app_notice_inbox.clear(root, body.filter, done=True, member_id=member), write=True)
+    return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.clear(
+        root, body.filter, done=True, member_id=member, mentions=extra["mentions"],
+        save_mentions=extra["save_mentions"]), write=True)
 
 
 @router.get(_ORG + "/runs")
