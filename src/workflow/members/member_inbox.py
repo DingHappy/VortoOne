@@ -23,6 +23,7 @@ from src.utils.state_dir import ensure_state_gitignore, state_dir
 from src.workflow.members.registry import is_member_id
 
 MAX_ITEMS = 200
+OWN_ASSISTANT = "personal"     # agent 字段写这个：这条是他自己的私人助理发的（如早晚报），不是哪个团队 agent
 _STATUS_FIELDS = ("readAt", "doneAt", "snoozedUntil")
 _FIELDS = {"id", "key", "ts", "text", "task", "agent", "codexSession", "inChannel", *_STATUS_FIELDS}
 _LOCK = threading.Lock()

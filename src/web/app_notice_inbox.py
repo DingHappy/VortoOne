@@ -190,9 +190,15 @@ def _with_waiting(items, waiting, mentions=()):
 
 
 def _member_item(root, member_id, row):
-    agent = member_agent_id(root, row["agent"])
-    # 从频道里派出的不带频道链接：离开频道后点进去也读不到，不在收件箱里留入口
-    source = {} if row["inChannel"] else {"channelId": staff_dm_channel_id(agent, row["codexSession"])}
+    from src.workflow.members.member_inbox import OWN_ASSISTANT
+    if row["agent"] == OWN_ASSISTANT:          # 他自己的私人助理发的（早晚报）：点开回到和它的私聊
+        from src.web import app_member_assistant
+        agent = app_member_assistant.agent_id(root, member_id)
+        source = {"channelId": app_member_assistant.channel_id(root, member_id)}
+    else:
+        agent = member_agent_id(root, row["agent"])
+        # 从频道里派出的不带频道链接：离开频道后点进去也读不到，不在收件箱里留入口
+        source = {} if row["inChannel"] else {"channelId": staff_dm_channel_id(agent, row["codexSession"])}
     return {"id": _id("member-notice", member_id, row["id"]), "kind": "agent_reply", "waiting": False,
             "actors": [{"type": "agent", "id": agent}], "count": 1, "source": source,
             "latest": {"text": row["text"]}, "readAt": row["readAt"], "doneAt": row["doneAt"],

@@ -627,6 +627,11 @@ def _has_reminder_plugins(_root: str) -> bool:
     return any(plugin.reminders is not None for plugin in enabled_plugins())
 
 
+async def _patrol_member_briefs(ctx: PatrolContext) -> None:
+    from src.scheduling.member_briefs import patrol
+    await patrol(ctx)
+
+
 PATROLS: List[Patrol] = [
     Patrol("ops", "运维心跳", "家里其它机器的定时活（备份、恢复演练）报失败或该报没报时推一条",
            _patrol_ops, visible=_has_ops),
@@ -640,6 +645,8 @@ PATROLS: List[Patrol] = [
            visible=lambda _root: False),
     Patrol("plugins", "日程与新邮件提醒", "日程开始前、刚收到的私人邮件，推到手机",
            _patrol_plugins, visible=_has_reminder_plugins, timeout_seconds=60),
+    Patrol("member_briefs", "成员的早晚报", "和你的早晚报同一时间，给每个成员整理一份放进他自己的收件箱（不推手机）",
+           _patrol_member_briefs, visible=lambda _root: False, timeout_seconds=60),
 ]
 
 
