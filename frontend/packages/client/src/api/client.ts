@@ -144,6 +144,7 @@ import type {
   DirectMessage,
   DmRead,
   DmTarget,
+  OpenedDm,
   EmailChange,
   EndpointCheck,
   EndpointModel,
