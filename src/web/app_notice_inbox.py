@@ -150,16 +150,38 @@ def _select(items, filter_name: NoticeFilter, now: datetime):
         oldest = _format_date(now - timedelta(days=30))
         return sorted((item for item in items if (item["doneAt"] or "") >= oldest),
                       key=lambda item: item["doneAt"], reverse=True)
+    if filter_name == "waiting":
+        return [item for item in items if item["waiting"] and _visible(item, stamp)]
     if filter_name not in {"all", "unread"}:
-        # Background notices and admin requests do not contribute to these filters.
+        # 「@我」「回应」还没有按人的结构化记录，不按文字猜（ADR-032 第 2 步只做「等你处理」）
         return []
     return [item for item in items if _visible(item, stamp)
             and (filter_name == "all" or item["readAt"] is None)]
 
 
 def _counts(items, now: datetime):
+    items = list(items)
     return {"all": len(_select(items, "all", now)), "unread": len(_select(items, "unread", now)),
-            "mentions": 0, "waiting": 0, "reactions": 0}
+            "mentions": 0, "waiting": len(_select(items, "waiting", now)), "reactions": 0}
+
+
+def _waiting_item(approval):
+    """一条此刻等这个人决定的审批（``app_waiting`` 现算）。它没有已读、完成、推迟这些状态：
+    批完或过期就从清单里消失。记成已读，免得「未读」和「等你处理」把同一件事算两遍。"""
+    stamp = approval["createdAt"]
+    latest = {"title": approval["title"], "expiresAt": approval["expiresAt"]}
+    source = {"approvalId": approval["id"], "channelId": approval["channelId"]}
+    return {"id": _id("waiting-approval", approval["id"]), "kind": "approval", "waiting": True,
+            "actors": [{"type": "agent", "id": approval["agentId"]}], "count": 1, "source": source,
+            "latest": latest, "readAt": stamp, "doneAt": None, "snoozedUntil": None,
+            "createdAt": stamp, "updatedAt": stamp}
+
+
+def _with_waiting(items, waiting):
+    """等你处理的排在前面，其余按时间新的在前（与界面的排序一致）。"""
+    merged = {**{item["id"]: item for item in map(_waiting_item, waiting or ())}, **items}
+    ordered = sorted(merged.items(), key=lambda entry: entry[1]["createdAt"], reverse=True)
+    return dict(sorted(ordered, key=lambda entry: not entry[1]["waiting"]))
 
 
 def _member_item(root, member_id, row):
@@ -188,8 +210,9 @@ def _items(root, member_id):
                        reverse=True))
 
 
-def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int, *, member_id: str | None = None):
-    items = _items(root, member_id)
+def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int, *, member_id: str | None = None,
+         waiting=()):
+    items = _with_waiting(_items(root, member_id), waiting)
     now = datetime.now(timezone.utc)
     shown = _select(items.values(), filter_name, now)
     end = cursor + limit
@@ -197,8 +220,8 @@ def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int, *, membe
             "nextCursor": str(end) if end < len(shown) else None}
 
 
-def count(root: str, *, member_id: str | None = None):
-    items = _items(root, member_id)
+def count(root: str, *, member_id: str | None = None, waiting=()):
+    items = _with_waiting(_items(root, member_id), waiting)
     counts = _counts(items.values(), datetime.now(timezone.utc))
     return {key: counts[key] for key in ("unread", "waiting")}
 
@@ -265,7 +288,13 @@ def _done(item, done: bool, now: str):
 
 
 def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze"], value: bool | str | None, *,
-               member_id: str | None = None):
+               member_id: str | None = None, waiting=()):
+    pending = {item["id"]: item for item in map(_waiting_item, waiting or ())}
+    if notice_id in pending:
+        if field == "read":
+            return pending[notice_id]          # 等你处理的事一直算已读，标不标都一样
+        raise ValueError("等你处理的事要在审批里批准或拒绝，不能标记完成或推迟")
+
     def apply(items, now):
         item = items.get(notice_id)
         if item is None:
@@ -296,13 +325,13 @@ def clear(root: str, filter_name: NoticeFilter, *, done: bool, member_id: str | 
     return _change(root, apply, member_id)
 
 
-def stale(root: str, ids, *, owner: bool, member_id: str | None = None) -> list:
+def stale(root: str, ids, *, owner: bool, member_id: str | None = None, waiting=()) -> list:
     """这些通知里已经不是「开着、未读」的（读过、完成、推迟或没有了）：浏览器据此关掉还挂着的通知。
     成员只按他自己的收件箱算；认不出是哪个成员的，给的都算。"""
     wanted = [str(item) for item in ids]
     if not owner and member_id is None:
         return wanted
-    items = _items(root, None if owner else member_id)
+    items = _with_waiting(_items(root, None if owner else member_id), waiting)
     now = _format_date(datetime.now(timezone.utc))
     return [notice_id for notice_id in wanted
             if notice_id not in items or items[notice_id]["readAt"] is not None or not _visible(items[notice_id], now)]
