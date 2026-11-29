@@ -876,3 +876,33 @@ async def test_runtime_task_scope_does_not_authorize_outbound_or_tainted_write(e
     assert (await runtime.execute('write_file', {'path': 'a'}, 'build')).status == 'blocked'
     assert not ran
     taint.reset_taint()
+
+
+@pytest.mark.parametrize("verdict, saved", [(gate.DENY, False), (gate.ALLOW, True)])
+async def test_member_assistant_consumes_the_single_kernel_decision(tmp_path, monkeypatch, verdict, saved):
+    """能力矩阵的一行：成员自己的私人助理（ADR-032）。换掉内核判定，它写不写自己的记忆必须跟着变；
+    发起人和个人空间都是这个成员，所有者的发起人身份不会出现在它的回合里。"""
+    from src.gateway.agent_session import MemberSpace, build_session
+    from src.workflow.members.personal_space import space_root
+
+    member_id = "m_cccccccccccc"
+    seen = []
+
+    async def human(*_args, **_kwargs):
+        seen.append((current_principal(), _current_space()))
+        return False                                   # 真去问人就拒：放行只能来自被换掉的判定
+
+    def _current_space():
+        from src.agents.principal import current_space
+        return current_space()
+
+    monkeypatch.setattr(gate, "decide", lambda **_kw: verdict)
+    agent = build_session(space_root(str(tmp_path), member_id), kind="web", confirm=human, can_ask_human=True,
+                          llm=object(), member_space=MemberSpace(str(tmp_path), member_id))
+    token = set_principal(agent.principal, space=agent.space)
+    try:
+        result = await agent._run_tools([("save_memory", {"content": "周五下班前交周报"})], "build", lambda _: None)
+    finally:
+        reset_principal(token)
+    assert result[0][1].startswith("已记住") is saved
+    assert all(who == Principal(MEMBER, member_id, str(tmp_path)) and space == member_id for who, space in seen)
