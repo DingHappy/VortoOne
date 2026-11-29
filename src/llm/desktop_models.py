@@ -50,7 +50,10 @@ def _profile(item: object) -> DesktopModel | None:
     if not isinstance(item, dict):
         return None
     identity, base, model, key = (item.get(name) for name in ("id", "base_url", "model", "api_key"))
-    if not all(isinstance(value, str) for value in (identity, base, model, key)):
+    if not (
+        isinstance(identity, str) and isinstance(base, str)
+        and isinstance(model, str) and isinstance(key, str)
+    ):
         return None
     if not _PROFILE_ID.fullmatch(identity) or not model.strip() or len(model.encode()) > 256:
         return None

@@ -260,8 +260,8 @@ def client_for_spec(spec: str) -> Optional[Any]:
     """
     from src.llm import desktop_models
     if desktop_models.is_desktop_choice(spec):
-        target = chat_target(spec)
-        return _client(*target) if target is not None else None
+        desktop_target = chat_target(spec)
+        return _client(*desktop_target) if desktop_target is not None else None
     provider_name, sep, model = _custom_spec(spec).partition(":")
     provider_name, model = provider_name.strip().lower(), model.strip()
     if not sep or not provider_name or not model:
