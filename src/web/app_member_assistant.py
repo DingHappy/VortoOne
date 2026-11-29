@@ -9,6 +9,8 @@
   只有他本人能批（``principal.may_approve`` 按个人空间判定），5 分钟没人批按拒绝。
 - 档位：按人存在他的个人空间（``gateway.trust_setting``），内核再按 external 档案封顶。
 - 用量：记到 ``personal:<成员 id>`` 名下，算进他的月度用量；到了所有者设的上限就不开回合。
+- 团队与联网（3d）：能把事交给他用得了的团队 agent（与他在 agent 私聊里派活同一套受众、办事级别、审计与
+  发起人记录，结果回到他的收件箱），每次交出去前先问他；办事级别不是「不能对话」时才给联网检索。
 
 进程重启时，进行中的回合与待批的确认不恢复（与主会话里重启前的确认一样作废），聊天记录保留。
 """
@@ -99,8 +101,86 @@ def _factory(root: str, member_id: str):
             return await _ask(root, member_id, str(message), kind)
 
         return build_session(personal, kind="web", confirm=confirm, can_ask_human=True,
-                             member_space=MemberSpace(root, member_id),
+                             member_space=MemberSpace(root, member_id, web=_may_browse(root, member_id),
+                                                      tool_factories=(_team_tools(root, member_id),)),
                              trust_level=lambda: get_trust_level(personal))
+    return build
+
+
+def _may_browse(root: str, member_id: str) -> bool:
+    """办事级别不是「不能对话」才联网。装配时读一次：级别改了，下次装配会话时生效。"""
+    from src.workflow.members.registry import MemberRegistry
+    try:
+        return MemberRegistry(root).standing(member_id)["act"] != "none"
+    except (LookupError, ValueError, OSError):
+        return False
+
+
+def _team_tools(root: str, member_id: str):
+    """给团队 agent 派活的三件工具。判定全部复用他在 agent 私聊里派活的那一条（``member_send_task``）。"""
+    def build(confirm):
+        import json
+        from src.agents.principal import MEMBER, Principal
+        from src.agents.tool import Tool
+        actor = Principal(MEMBER, member_id, root)
+
+        def usable():
+            from src.web import app_members
+            return {agent["handle"]: agent for agent in app_members.member_agents(root, actor)}
+
+        async def team_agents(_args: dict) -> str:
+            agents = await asyncio.to_thread(usable)
+            return json.dumps([{"agent": handle, "name": agent["name"], "role": agent["role"]}
+                               for handle, agent in agents.items()], ensure_ascii=False)
+
+        async def prepare_assign(args: dict):
+            """先核对再问人：交给谁、交什么都清楚了才出确认卡；交不了的直接说，不让他白批一次。"""
+            from src.agents.tool import PreparedToolCall
+            handle, text = str(args.get("agent") or "").strip(), str(args.get("task") or "").strip()
+            if not handle or not text:
+                return "需要写明交给哪个 agent（agent）和要做的事（task）。"
+            if len(text) > 4000:
+                return "交给 agent 的一件事最多 4000 字。"
+            agents = await asyncio.to_thread(usable)
+            if handle not in agents:
+                return f"没有你能用的 agent「{handle}」；先用 team_agents 看看。"
+
+            async def send():
+                from src.web import app_members
+                from src.web.app_bridge import main_chat_bridge
+                from src.workflow.members.registry import Refused
+                if not views.main_chat_key(root):
+                    await main_chat_bridge(root)    # 执行池要用主要聊天的会话当发起身份，与私聊派活一致
+                try:
+                    # 执行池只能在事件循环所在的线程里登记任务：就地调用，不挪到工作线程
+                    task = app_members.member_send_task(root, actor, handle, text)
+                except (Refused, ValueError, OSError) as error:
+                    return f"没有交出去：{error}"
+                return f"已交给 {handle}，任务 {task['id']}。结果会进你的收件箱，也能在和它的私聊里看。"
+
+            return PreparedToolCall(send, f"把这件事交给「{agents[handle]['name']}」？\n\n{text}",
+                                    operation_kind="execute", denied_result="你没有确认，这件事没有交出去。")
+
+        async def my_tasks(_args: dict) -> str:
+            from src.workflow.tasks.tasks import TaskLedger
+            from src.scheduling.recipients import member_initiator
+
+            def read():
+                return [{"task": task.id, "agent": (task.collaboration.get("dispatch") or {}).get("member"),
+                         "status": task.status}
+                        for task in TaskLedger(root).list(limit=200)
+                        if isinstance(getattr(task, "collaboration", None), dict) and member_initiator(task) == member_id]
+            return json.dumps(await asyncio.to_thread(read), ensure_ascii=False)
+
+        return [
+            Tool("team_agents", "列出你能交派事情的团队 agent（名字、职责）。", {}, team_agents,
+                 read_only=True, operation_kind="read", confirm=confirm),
+            Tool.prepared("assign_to_agent", "把一件事交给一个团队 agent。交出去前会先问你。",
+                          {"agent": "team_agents 里的 agent 标识", "task": "要它做的事，写清楚要交回什么（最多 4000 字）"},
+                          prepare_assign, read_only=False, operation_kind="execute", confirm=confirm),
+            Tool("my_agent_tasks", "查你交给团队 agent 的事现在的状态（只有状态，结果去收件箱或私聊里看）。", {},
+                 my_tasks, read_only=True, operation_kind="read", confirm=confirm),
+        ]
     return build
 
 
