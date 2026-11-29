@@ -36,6 +36,7 @@ from src.web import app_issue_chat
 from src.web import app_views as views
 from src.web import app_waiting
 from src.web import app_member_assistant
+from src.web import app_member_briefs
 from src.web import (
     app_board, app_calendar, app_channels, app_covers, app_feedback, app_gifs, app_members, app_notice_inbox,
     app_org_logo,
@@ -53,6 +54,7 @@ from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_r
 from src.workflow.wiki import MAX_BODY, Wiki, WikiError, WikiReader
 
 router = APIRouter(tags=["app"])
+app_member_briefs.register()      # 成员早晚报的整理函数登记给调度层（调度层不反向导入 Web）
 
 _ORG = "/api/app/organizations/{org_id}"
 _THREAD = _ORG + "/threads/{thread_id}"
