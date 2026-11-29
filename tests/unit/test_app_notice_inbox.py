@@ -318,10 +318,16 @@ def test_notice_routes_refuse_other_actors_and_invalid_inputs(home):
 
     anonymous = TestClient(home["app"])
     assert anonymous.get(url).status_code == 401
-    for tail, body in (("read-all", {}), ("done-all", {}), (f"{added}/done", {"done": True}),
-                       (f"{added}/read", {"read": False}), (f"{added}/snooze", {"until": None})):
-        assert member.post(f"{url}/{tail}", json=body).status_code == 403
+    before = owner.get(url).json()
+    # 成员读写的是他自己的收件箱（ADR-032）：清空只清自己的，所有者的通知在他那里不存在
+    for tail in ("read-all", "done-all"):
+        assert member.post(f"{url}/{tail}", json={}).json() == {"ids": []}
+        assert anonymous.post(f"{url}/{tail}", json={}).status_code == 401
+    for tail, body in ((f"{added}/done", {"done": True}), (f"{added}/read", {"read": False}),
+                       (f"{added}/snooze", {"until": None})):
+        assert member.post(f"{url}/{tail}", json=body).status_code == 404
         assert anonymous.post(f"{url}/{tail}", json=body).status_code == 401
+    assert owner.get(url).json() == before
 
     browser = TestClient(home["app"])
     assert browser.post("/api/auth/login", json={"token": TOKEN}).status_code == 200

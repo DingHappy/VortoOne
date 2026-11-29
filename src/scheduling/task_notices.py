@@ -20,6 +20,7 @@ import logging
 import threading
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Tuple
+from src.scheduling.recipients import member_initiator, task_recipients
 from src.utils.state_dir import state_dir
 
 logger = logging.getLogger(__name__)
@@ -59,8 +60,8 @@ def _key(task: Any) -> Optional[str]:
     legacy = (task.collaboration.get('dispatch', {}).get('routine') or {}).get('legacy')
     if legacy and task.status == 'done' and legacy['announce'] != 'im':
         return None
-    if task.collaboration.get('dispatch', {}).get('initiator') and task.status != 'blocked':
-        return None        # 成员发起的事：卡住要所有者处理（等批准、额度）时才提醒，做完不往主人这边推
+    if not task_recipients(task).owner:
+        return None        # 成员发起的事：卡住要所有者处理（等批准、额度）时才提醒，做完只送发起人本人
     quota = task.collaboration.get('quota') or {}
     if task.status == 'blocked' and quota.get('status') == 'waiting':
         return f"quota:{quota.get('scope')}:{task.collaboration.get('dispatch', {}).get('department', '')}:{quota.get('day')}"
@@ -184,10 +185,96 @@ def _post_chat_note(root: str, task: Any, loop: asyncio.AbstractEventLoop) -> No
     loop.create_task(post())
 
 
-def notify_transition(root: str, task: Any, *, notify: Optional[Notify] = None) -> bool:
-    """任务状态更新时调用（同步，可在锁内）。该推就排一次异步投递并返回 True。
+_MEMBER_LABELS = {"done": "已完成", "failed": "失败了", "interrupted": "中断了", "blocked": "有问题等回答"}
 
+
+def _member_key(task: Any) -> Optional[str]:
+    """发给成员发起人的那条的去重键；不该发返回 None。与所有者那条分开算。"""
+    from src.workflow.tasks.team import is_team_child
+    from src.workflow.tasks.tasks import is_private_channel_draft
+
+    if member_initiator(task) is None or is_private_channel_draft(task) or is_team_child(task):
+        return None
+    if getattr(task, "kind", "") == "team" or task.status not in _MEMBER_LABELS:
+        return None
+    quota = task.collaboration.get('quota') or {}
+    if task.status == 'blocked' and quota.get('status') == 'waiting':
+        return f"quota:{task.id}:{quota.get('scope')}:{quota.get('day')}"
+    approval = task.collaboration.get('approval') or {}
+    if task.status == 'blocked' and approval:
+        return (f"{task.id}:approval:{approval['payload']['id']}" if approval.get('status') == 'pending' else None)
+    return f"{task.id}:{task.collaboration.get('round', 0)}:{task.status}"
+
+
+def member_message(task: Any) -> Optional[str]:
+    """给成员发起人看的那句话，全由代码拼。
+
+    读过外部内容的、从频道里派出的不带标题：前者的标题可能带着外部文字，后者的原文是频道里别人说的，
+    他离开频道以后不该还能从收件箱里读到。"""
+    if _member_key(task) is None:
+        return None
+    dispatch = task.collaboration.get("dispatch", {})
+    quota = task.collaboration.get('quota') or {}
+    if task.status == 'blocked' and quota.get('status') == 'waiting':
+        label = "因额度用完暂停了，等所有者处理"
+    elif task.status == 'blocked' and task.collaboration.get('approval'):
+        label = "在等所有者批准其中一步"
+    elif task.status == "done" and dispatch.get("delivery") == "notify":
+        label = "交回了汇报"
+    else:
+        label = _MEMBER_LABELS[task.status]
+    title = " ".join(str(task.prompt or "").split())[:30]
+    if task.collaboration.get("tainted") or dispatch.get("channel") or not title:
+        where = "在频道里交给 agent 的一件事" if dispatch.get("channel") else "交给 agent 的一件事"
+        suffix = "（它读过外部内容，结果要核对）" if task.collaboration.get("tainted") else ""
+        return f"🧩 你{where}{label}{suffix}。"
+    return f"🧩 你交给 agent 的「{title}」{label}。"
+
+
+def _record_member_notice(root: str, task: Any) -> bool:
+    """记进成员发起人自己的收件箱（只在本地记，不依赖 IM 或推送有没有配）。"""
+    key, text = _member_key(task), member_message(task)
+    if key is None or text is None:
+        return False
+    from src.workflow.members import member_inbox
+
+    dispatch = task.collaboration.get("dispatch", {})
+    agent = dispatch.get("member")
+    if not isinstance(agent, str) or not agent:
+        return False                       # 成员能派的只有登记的 agent；没有 agent 的记录不是这条路来的
+    from src.workflow.members.registry import MemberRegistry
+
+    member_id = member_initiator(task)
+    registry = MemberRegistry(root)
+
+    def enrolled() -> bool:
+        return member_id in registry.snapshot()["members"]
+
+    try:
+        if not enrolled():
+            return False                   # 已被移出空间的人不再收到
+        recorded = member_inbox.record(root, member_id, key=key, text=text, task=task.id,
+                                       agent=agent, in_channel=bool(dispatch.get("channel")),
+                                       codex_session=dispatch.get("codex_session"))
+        # 不拿登记处的文件锁（这里可能在别的锁里被调用）；记完再核对一次，
+        # 移出恰好发生在中间时把刚长出来的收件箱删掉，不留给已离开的人
+        if recorded and not enrolled():
+            member_inbox.discard(root, member_id)
+            return False
+        return recorded
+    except (OSError, ValueError) as error:
+        logger.warning("成员收件箱没能记下这条通知：%s", type(error).__name__)
+        return False
+
+
+def notify_transition(root: str, task: Any, *, notify: Optional[Notify] = None) -> bool:
+    """任务状态更新时调用（同步，可在锁内）。该推所有者就排一次异步投递并返回 True。
+
+    收件人由 ``recipients.task_recipients`` 定：成员发起的事先记进发起人自己的收件箱，
+    这一路与所有者的推送分开，返回值只说所有者那一路。
     任务小组还会在主要聊天里写一条（``team_chat_note``）：主人只面对主 agent，交付要出现在对话里。"""
+    if getattr(task, "collaboration", None) and isinstance(task.collaboration, dict):
+        _record_member_notice(root, task)
     key = _key(task)
     text = message(task, root=root)
     if key is None or text is None:
