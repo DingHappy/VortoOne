@@ -138,7 +138,7 @@ class DirectMessages:
             peer = self._peer(row, viewer)
             message = self.history.append(channel_id, viewer, text, client_id, None, reply_to, False)
         if peer != OWNER_KEY:
-            inbox_events.notify_member(self.registry.root, peer)
+            inbox_events.notify_member(self.registry.root, peer, channel_id=channel_id)
         return message
 
     def mark_read(self, actor, channel_id):

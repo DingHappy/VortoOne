@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 _LOCK = threading.Lock()
 _SUBSCRIBERS: Dict[Tuple[str, str], Set["InboxSubscription"]] = {}
@@ -28,23 +28,39 @@ def _canonical_root(root: str) -> str:
 class InboxSubscription:
     """单个成员实时连接的收件箱唤醒句柄，退出时务必 ``close()`` 或用 ``with`` 块释放。"""
 
-    def __init__(self, root_key: str, member_id: str, loop: asyncio.AbstractEventLoop) -> None:
+    def __init__(
+        self,
+        root_key: str,
+        member_id: str,
+        loop: asyncio.AbstractEventLoop,
+        *,
+        is_channel_watched: Optional[Callable[[str], bool]] = None,
+    ) -> None:
         self.root_key = root_key
         self.member_id = member_id
         self._loop = loop
         self._event = asyncio.Event()
+        self._is_channel_watched = is_channel_watched
         self._closed = False
 
     def clear(self) -> None:
         """在读取收件箱之前清掉旧信号，确保读盘期间新到的事件不会被吞掉。"""
         self._event.clear()
 
-    def signal(self) -> bool:
+    def _wake_on_loop(self, channel_id: Optional[str]) -> None:
+        if self._closed:
+            return
+        if channel_id is not None and self._is_channel_watched is not None:
+            if self._is_channel_watched(channel_id):
+                return
+        self._event.set()
+
+    def signal(self, *, channel_id: Optional[str] = None) -> bool:
         """跨线程安全地唤醒订阅方；事件循环已关闭时返回 False 供清理。"""
         if self._closed or self._loop.is_closed():
             return False
         try:
-            self._loop.call_soon_threadsafe(self._event.set)
+            self._loop.call_soon_threadsafe(self._wake_on_loop, channel_id)
         except RuntimeError:
             return False
         return True
@@ -81,23 +97,28 @@ class InboxSubscription:
         self.close()
 
 
-def subscribe(root: str, member_id: str) -> InboxSubscription:
+def subscribe(
+    root: str,
+    member_id: str,
+    *,
+    is_channel_watched: Optional[Callable[[str], bool]] = None,
+) -> InboxSubscription:
     """在当前事件循环上登记一位成员的收件箱实时唤醒。"""
     loop = asyncio.get_running_loop()
     root_key = _canonical_root(root)
     member = str(member_id or "").strip()
-    sub = InboxSubscription(root_key, member, loop)
+    sub = InboxSubscription(root_key, member, loop, is_channel_watched=is_channel_watched)
     if member:
         with _LOCK:
             _SUBSCRIBERS.setdefault((root_key, member), set()).add(sub)
     return sub
 
 
-def _deliver(targets: List[InboxSubscription]) -> int:
+def _deliver(targets: List[InboxSubscription], *, channel_id: Optional[str] = None) -> int:
     delivered = 0
     dead: List[InboxSubscription] = []
     for sub in targets:
-        if sub.signal():
+        if sub.signal(channel_id=channel_id):
             delivered += 1
         else:
             dead.append(sub)
@@ -106,7 +127,7 @@ def _deliver(targets: List[InboxSubscription]) -> int:
     return delivered
 
 
-def notify_member(root: str, member_id: str) -> int:
+def notify_member(root: str, member_id: str, *, channel_id: Optional[str] = None) -> int:
     """立即唤醒指定成员在本工作区上的所有在线实时连接。"""
     member = str(member_id or "").strip()
     if not member:
@@ -114,10 +135,10 @@ def notify_member(root: str, member_id: str) -> int:
     key = (_canonical_root(root), member)
     with _LOCK:
         targets = list(_SUBSCRIBERS.get(key) or ())
-    return _deliver(targets) if targets else 0
+    return _deliver(targets, channel_id=channel_id) if targets else 0
 
 
-def notify_members(root: str, member_ids: Iterable[str]) -> int:
+def notify_members(root: str, member_ids: Iterable[str], *, channel_id: Optional[str] = None) -> int:
     """批量唤醒多位指定成员（自动去重）。"""
     unique = {str(mid or "").strip() for mid in member_ids}
     unique.discard("")
@@ -130,7 +151,7 @@ def notify_members(root: str, member_ids: Iterable[str]) -> int:
             bucket = _SUBSCRIBERS.get((root_key, member))
             if bucket:
                 targets.extend(bucket)
-    return _deliver(targets) if targets else 0
+    return _deliver(targets, channel_id=channel_id) if targets else 0
 
 
 def notify_workspace(root: str, *, exclude: Optional[str] = None) -> int:

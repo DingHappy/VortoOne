@@ -125,7 +125,7 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
 
     await socket.accept()
     watches = {}
-    inbox_sub = inbox_events.subscribe(root, actor.id)
+    inbox_sub = inbox_events.subscribe(root, actor.id, is_channel_watched=watches.__contains__)
     inbox = asyncio.create_task(watch_inbox())
     pending_receive: Optional[asyncio.Task[str]] = None
     presence = app_presence.connected(root, actor.id)

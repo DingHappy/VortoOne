@@ -487,7 +487,7 @@ class TeamChannels:
             if "@" in str(text or ""):
                 recipients = [person for person in channel["joined"] if person != OWNER_KEY]
         if recipients:
-            inbox_events.notify_members(self.registry.root, recipients)
+            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
         return message
 
     # ── agent 在频道里发的投票和选择卡 ──
@@ -804,7 +804,7 @@ class TeamChannels:
                 recipients = [person for person in channel["joined"]
                               if person != OWNER_KEY and person != author_key]
         if recipients:
-            inbox_events.notify_members(self.registry.root, recipients)
+            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
         return message
 
     def check_thread_voice(self, actor, channel_id, thread, reply_to, client, existing_clip):
