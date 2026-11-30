@@ -112,21 +112,7 @@ export function releaseDmg({ app, dmg, version, profile }) {
   return { dmg, sha256: digest };
 }
 
-function main() {
-  const desktop = dirname(dirname(fileURLToPath(import.meta.url)));
-  const version = JSON.parse(readFileSync(join(desktop, "src-tauri", "tauri.conf.json"), "utf8")).version;
-  const bundle = join(desktop, "src-tauri", "target", "release", "bundle");
-  const profile = process.env.VORTOONE_NOTARY_PROFILE || "vortocode-notary";
-  const app = join(bundle, "macos", "VortoOne.app");
-  const { dmg, sha256 } = releaseDmg({ app, dmg: join(bundle, "dmg", dmgAssetName(version)), version, profile });
-  console.log(`${dmg}\nsha256 ${sha256}`);
-}
-
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  try {
-    main();
-  } catch (error) {
-    console.error(`生成发版 DMG 失败：${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  }
+  console.error("请通过 node frontend/scripts/bundle-desktop-stable-macos.mjs <发布说明文件> 生成正式版 DMG");
+  process.exit(1);
 }

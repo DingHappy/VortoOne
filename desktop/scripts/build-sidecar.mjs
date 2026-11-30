@@ -18,7 +18,7 @@ import { ensureSidecarEnvironment } from "./sidecar-environment.mjs";
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(desktopRoot, "..");
-const tauriRoot = join(desktopRoot, "src-tauri");
+const targetRoot = join(desktopRoot, "target");
 
 function output(command, args) {
   const result = spawnSync(command, args, {
@@ -45,17 +45,17 @@ const targetTriple = output("rustc", ["--print", "host-tuple"]);
 const extension = process.platform === "win32" ? ".exe" : "";
 // onedir：可执行文件 + _internal/ 放在固定目录，作为 Tauri resources 打进 App。
 // 不用 one-file——它每次启动都要把整个 Python 环境解压到临时目录，实测多花 3–4 秒（首次近 10 秒）。
-const binaryDir = join(tauriRoot, "binaries");
+const binaryDir = join(targetRoot, "binaries");
 const runtimeDir = join(binaryDir, RUNTIME_DIR_NAME);
 const executableName = runtimeExecutableName();
 const binaryName = `${RUNTIME_DIR_NAME}/${executableName}`;
 const executablePath = join(runtimeDir, executableName);
 // 旧版 one-file 产物；换成 onedir 后清掉，免得被误当成当前 runtime。
 const legacyBinaryPath = join(binaryDir, `vortocode-runtime-${targetTriple}${extension}`);
-const buildRoot = join(tauriRoot, "target", "sidecar", targetTriple);
+const buildRoot = join(targetRoot, "sidecar", targetTriple);
 const manifestPath = join(buildRoot, "manifest.json");
 const inventoryPath = join(buildRoot, "third-party-inventory.json");
-const noticesPath = join(tauriRoot, "resources", "THIRD_PARTY_NOTICES.txt");
+const noticesPath = join(targetRoot, "resources", "THIRD_PARTY_NOTICES.txt");
 const sidecarEnvironment = ensureSidecarEnvironment(targetTriple);
 const { pyinstallerVersion, python } = sidecarEnvironment;
 const pythonVersion = `${sidecarEnvironment.pythonDetails.implementation} ${sidecarEnvironment.pythonDetails.version}`;
@@ -79,7 +79,6 @@ const inputs = [
   join(desktopRoot, "requirements-runtime.lock"),
   join(desktopRoot, "runtime_entry.py"),
   join(desktopRoot, "local_resident_config.py"),
-  join(desktopRoot, "scripts", "python-tooling.mjs"),
   join(desktopRoot, "scripts", "generate_third_party_notices.py"),
   join(desktopRoot, "scripts", "managed-python.mjs"),
   join(desktopRoot, "scripts", "sidecar-environment.mjs"),
@@ -181,7 +180,7 @@ const builtExecutable = join(builtDir, executableName);
 if (!existsSync(builtExecutable) || treeSize(builtDir) < 1024 * 1024) {
   throw new Error(`PyInstaller did not produce a valid sidecar at ${builtDir}`);
 }
-// dist 与 binaries 同在 src-tauri 下：整目录 rename，不逐个复制。
+// dist 与 binaries 同在 desktop/target 下：整目录 rename，不逐个复制。
 rmSync(runtimeDir, { recursive: true, force: true });
 renameSync(builtDir, runtimeDir);
 rmSync(legacyBinaryPath, { force: true });

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""从 design/ 下的两份定义生成两端的设计变量和共享文案（docs/DESIGN_SYSTEM.md 第 5、7 节，ADR-017）。
+"""从 design/ 下的两份定义生成 iOS（MobileCore）的设计变量和共享文案（docs/DESIGN_SYSTEM.md，ADR-017）。
 
-- design/tokens.json → Desktop 的 desktop/src/styles/tokens.css（--vc-* CSS 变量，浅色 + 两份深色块）
-  和 iPhone 的 mobile/ios/Packages/MobileCore/Sources/MobileCore/DesignTokens.swift
-- design/copy.json → Desktop 的 desktop/src/lib/copy.generated.ts 和 iPhone 的 MobileCore/Copy.swift
+- design/tokens.json → iPhone 的 mobile/ios/Packages/MobileCore/Sources/MobileCore/DesignTokens.swift
+- design/copy.json → iPhone 的 mobile/ios/Packages/MobileCore/Sources/MobileCore/Copy.swift
+
+注：0.3.x 桌面端与 Web 已收敛到 frontend/packages/ui/src/styles/tokens.css（及 desktop-dev/native-theme.css），
+根目录旧版 v0.2 desktop/src/ 已退役，不再生成 desktop/src/styles/tokens.css 与 copy.generated.ts。
 
 改变量或文案只改 JSON，然后运行 ``python scripts/design_tokens.py``。
 ``--check`` 只比对不写入：生成结果和仓库里的文件不一致时退出码为 1（测试与 CI 用）。
@@ -18,21 +20,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "design" / "tokens.json"
-CSS_OUT = ROOT / "desktop" / "src" / "styles" / "tokens.css"
 SWIFT_OUT = ROOT / "mobile" / "ios" / "Packages" / "MobileCore" / "Sources" / "MobileCore" / "DesignTokens.swift"
 COPY_SOURCE = ROOT / "design" / "copy.json"
-COPY_TS_OUT = ROOT / "desktop" / "src" / "lib" / "copy.generated.ts"
 COPY_SWIFT_OUT = SWIFT_OUT.with_name("Copy.swift")
 
-CSS_HEADER = """/* ── 设计变量（docs/DESIGN_SYSTEM.md 第 5 节）──────────────────────────────
-   由 design/tokens.json 生成（python scripts/design_tokens.py），不要手改；iPhone 用同一份生成 DesignTokens.swift。
-   新写和迁移过的界面只用这里的 --vc-* 变量，不写死颜色、字号、圆角。
-   颜色按用途命名，深色模式按同一组用途重新取值：跟随系统时走 prefers-color-scheme，
-   用户手动选了浅色/深色时由 <html data-theme> 决定（见 lib/theme.ts）。
-   旧样式里的 --n*、--surface-* 等变量在对应界面迁移完之前保持不动。 */
-"""
-
-# Swift 侧按分组输出成枚举；Desktop 专用的布局宽度、字体栈、阴影和渐变不进手机端。
+# Swift 侧按分组输出成枚举；桌面端专用的布局宽度、字体栈、阴影和渐变不进手机端。
 SWIFT_NUMERIC_GROUPS = {
     "字号": ("VCFontSize", "size-"),
     "字重": ("VCFontWeight", "weight-"),
@@ -64,25 +56,6 @@ def _light(value) -> str:
     return value["light"] if isinstance(value, dict) else value
 
 
-def render_css(data: dict) -> str:
-    lines = [CSS_HEADER, ":root {"]
-    for index, group in enumerate(data["groups"]):
-        if index:
-            lines.append("")
-        lines.append(f"  /* {group['title']} */")
-        for name, value in group["tokens"].items():
-            lines.append(f"  --vc-{name}: {_light(value)};")
-    lines.append("}")
-    dark = [(name, value["dark"]) for group in data["groups"]
-            for name, value in group["tokens"].items() if isinstance(value, dict)]
-    lines += ["", "@media (prefers-color-scheme: dark) {", '  :root:not([data-theme="light"]) {']
-    lines += [f"    --vc-{name}: {value};" for name, value in dark]
-    lines += ["  }", "}", "", ':root[data-theme="dark"] {']
-    lines += [f"  --vc-{name}: {value};" for name, value in dark]
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
 def _rgba(value: str) -> tuple[float, float, float, float] | None:
     if m := _HEX.match(value):
         raw = m.group(1)
@@ -108,8 +81,8 @@ def _rgba_swift(c: tuple[float, float, float, float]) -> str:
 def render_swift(data: dict) -> str:
     out = [
         "// 由 design/tokens.json 生成（python scripts/design_tokens.py），不要手改。",
-        "// 和 Desktop 的 desktop/src/styles/tokens.css 出自同一份定义（ADR-017）。",
-        "// 只有纯色、字号、字重、间距、圆角和控件尺寸；Desktop 专用的布局宽度、字体栈、阴影、渐变不在这里。",
+        "// 唯一数据源在 design/tokens.json（ADR-017）；0.3.x 桌面端与 Web 使用 frontend/packages/ui/src/styles/tokens.css。",
+        "// 只有纯色、字号、字重、间距、圆角和控件尺寸；桌面端专用的布局宽度、字体栈、阴影、渐变不在这里。",
         "",
         "/// 一个颜色在浅色和深色下的取值（sRGB，0–1）。SwiftUI 的 `Color` 见 DesignTokens+SwiftUI.swift。",
         "public struct RGBA: Sendable, Equatable {",
@@ -195,38 +168,10 @@ def _quote(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
 
-def render_copy_ts(data: dict) -> str:
-    out = [
-        "// 由 design/copy.json 生成（python scripts/design_tokens.py），不要手改。",
-        "// iPhone 用同一份生成 MobileCore/Copy.swift（ADR-017）。",
-        "",
-        "export const COPY = {",
-    ]
-    for group in data["groups"]:
-        out.append(f"  /** {group['title']} */")
-        out.append(f"  {group['name']}: {{")
-        out += [f"    {key}: {_quote(text)}," for key, text in group["strings"].items()]
-        out.append("  },")
-    out += ["} as const;", "", "/** 字段缺失（missing）或值不认识（unknown）时显示的词。 */", "export const COPY_FALLBACK = {"]
-    for group in data["groups"]:
-        fallback = group.get("fallback")
-        if fallback:
-            missing = fallback["missing"]
-            out.append(f"  {group['name']}: {{ missing: {_quote(missing)}, unknown: {_quote(fallback.get('unknown', missing))} }},")
-    out += ["} as const;", "",
-            "/** 按服务端字段值取文案：不是字符串算缺失，不认识的值用 unknown。 */",
-            "export function copyLabel(group: keyof typeof COPY_FALLBACK, value: unknown): string {",
-            "  const table: Record<string, string> = COPY[group];",
-            "  if (typeof value !== \"string\") return COPY_FALLBACK[group].missing;",
-            "  return Object.prototype.hasOwnProperty.call(table, value) ? table[value] : COPY_FALLBACK[group].unknown;",
-            "}"]
-    return "\n".join(out) + "\n"
-
-
 def render_copy_swift(data: dict) -> str:
     out = [
         "// 由 design/copy.json 生成（python scripts/design_tokens.py），不要手改。",
-        "// Desktop 用同一份生成 desktop/src/lib/copy.generated.ts（ADR-017）。",
+        "// 唯一数据源在 design/copy.json（ADR-017）。",
         "",
         "public enum VCCopy {",
     ]
@@ -260,8 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="只比对，不写文件")
     args = parser.parse_args(argv)
     data, copy = load(), load_copy()
-    outputs = {CSS_OUT: render_css(data), SWIFT_OUT: render_swift(data),
-               COPY_TS_OUT: render_copy_ts(copy), COPY_SWIFT_OUT: render_copy_swift(copy)}
+    outputs = {SWIFT_OUT: render_swift(data), COPY_SWIFT_OUT: render_copy_swift(copy)}
     stale = [path for path, text in outputs.items()
              if not path.is_file() or path.read_text(encoding="utf-8") != text]
     if args.check:

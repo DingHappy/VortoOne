@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { ensureManagedPython } from "./managed-python.mjs";
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const tauriRoot = join(desktopRoot, "src-tauri");
+const targetRoot = join(desktopRoot, "target");
 const lockPath = join(desktopRoot, "requirements-runtime.lock");
 
 function run(command, args, options = {}) {
@@ -141,7 +141,7 @@ export function ensureSidecarEnvironment(targetTriple) {
     provenance: bootstrapProvenance,
     python: bootstrapPython,
   } = resolveBootstrapPython(targetTriple);
-  const environmentRoot = join(tauriRoot, "target", "sidecar-python", targetTriple);
+  const environmentRoot = join(targetRoot, "sidecar-python", targetTriple);
   const manifestPath = join(environmentRoot, ".vortocode-runtime-env.json");
   const expected = {
     bootstrapArchiveSha256: bootstrapProvenance.archiveSha256 || null,

@@ -310,25 +310,7 @@ async function main() {
     await publishMirror(candidate, () => requirePublicStable(candidate));
     return;
   }
-  if (args.length) throw new Error("用法：node desktop/scripts/oss-release.mjs [--stable [--sign-portable | --stage <空目录>]]");
-  const version = JSON.parse(readFileSync(join(desktop, "src-tauri", "tauri.conf.json"), "utf8")).version;
-  const bundle = join(desktop, "src-tauri", "target", "release", "bundle");
-  const uploads = releaseUploads(version, bundle);
-  const manifestPath = join(bundle, "updater", "oss", "latest.json");
-  for (const path of [...uploads.map(([local]) => local), manifestPath]) {
-    if (!existsSync(path)) throw new Error(`没有 ${path}：先运行 npm run release:dmg 和 release:updater`);
-  }
-  const bytes = readFileSync(manifestPath);
-  const manifest = JSON.parse(bytes.toString("utf8"));
-  const assetUrl = `${mirrorAssetBase(version)}/${updaterAssetName(version)}`;
-  if (manifest.version !== version || Object.values(manifest.platforms || {})[0]?.url !== assetUrl) {
-    throw new Error(`${manifestPath} 不是 ${version} 的镜像清单：重新运行 npm run release:updater`);
-  }
-  await publishMirror({
-    version,
-    uploads: uploads.map(([local, key, type]) => ({ key, type, bytes: readFileSync(local) })),
-    manifest: bytes,
-  });
+  throw new Error("用法：node desktop/scripts/oss-release.mjs --stable [--sign-portable | --stage <空目录>]");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { attachedDevice, developerIdAuthority, dmgAssetName, notarizationOutcome } from "./release-dmg.mjs";
 
-const DMG = "/repo/desktop/src-tauri/target/release/bundle/dmg/VortoOne_0.2.20_aarch64.dmg";
+const DMG = "/repo/frontend/apps/desktop-dev/src-tauri/target/release/channel/stable/macos-arm64/VortoOne_0.3.20_aarch64.dmg";
 
 // 形状取自真机 `hdiutil info`：块之间用等号行分隔，一个映像会派生出好几个 /dev/disk。
 const info = `framework       : 683.160.3

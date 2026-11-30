@@ -1,6 +1,6 @@
 // 由 design/tokens.json 生成（python scripts/design_tokens.py），不要手改。
-// 和 Desktop 的 desktop/src/styles/tokens.css 出自同一份定义（ADR-017）。
-// 只有纯色、字号、字重、间距、圆角和控件尺寸；Desktop 专用的布局宽度、字体栈、阴影、渐变不在这里。
+// 唯一数据源在 design/tokens.json（ADR-017）；0.3.x 桌面端与 Web 使用 frontend/packages/ui/src/styles/tokens.css。
+// 只有纯色、字号、字重、间距、圆角和控件尺寸；桌面端专用的布局宽度、字体栈、阴影、渐变不在这里。
 
 /// 一个颜色在浅色和深色下的取值（sRGB，0–1）。SwiftUI 的 `Color` 见 DesignTokens+SwiftUI.swift。
 public struct RGBA: Sendable, Equatable {

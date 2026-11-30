@@ -67,12 +67,11 @@ jobs:
           desktop=true
           if [ -n "$base" ] && files="$(git diff --name-only "$base"...HEAD 2>/dev/null)" && [ -n "$files" ]; then
             if ! printf '%s\n' "$files" | grep -qv '^desktop/' \
-               && ! printf '%s\n' "$files" | grep -qx 'desktop/runtime_entry.py'; then
+               && ! printf '%s\n' "$files" | grep -qE '^desktop/(runtime_entry|local_resident_config)\.py$'; then
               python=false
             fi
-            # vitest 配置读 src/gateway/protocol.py 的协议版本做漂移守卫，改它也要跑 desktop 关。
             if ! printf '%s\n' "$files" | grep -q '^desktop/' \
-               && ! printf '%s\n' "$files" | grep -qx 'src/gateway/protocol.py'; then
+               && ! printf '%s\n' "$files" | grep -qx 'frontend/apps/desktop-dev/src-tauri/tauri.stable.conf.json'; then
               desktop=false
             fi
           fi
@@ -191,30 +190,21 @@ jobs:
               ;;
           esac
 
-  # Desktop 前端的离线子集，与本地门禁 desktop 段同口径：tsc（类型）+ vitest（纯逻辑与静态渲染）。
-  # 刻意不跑 `npm run check`：那条链里 sidecar:build 要下载 python-build-standalone，打包正确性
-  # （vite build / sidecar / bundle 冒烟 / cargo）属发布前检查。npm ci 按 package-lock 装，装包时
-  # 不执行依赖的安装脚本——这里只需要类型检查和单测，不需要任何原生构建步骤。
+  # 根目录 desktop/ 已退役旧版 v0.2 前端/Rust，仅保留 0.3.x 桌面端复用的 Python 运行时与发版辅助脚本。
+  # 保留 job 名称 `desktop` 以满足仓库分支保护的必需检查，并运行零依赖的离线 node:test 脚本单测。
   desktop:
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
     runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: desktop
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Set up Node
         uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - name: Install dependencies (lockfile, no install scripts)
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: TypeScript
-        run: npx --no-install tsc --noEmit
-      - name: Vitest
-        run: npx --no-install vitest run
+      - name: Desktop packaging and release script tests
+        run: node --test desktop/scripts/*.test.mjs
 
   # Separate client gate inside the monorepo; no Desktop/native packaging required.
   mobile-client:

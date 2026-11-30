@@ -1,7 +1,7 @@
 <div align="center">
 
 <h1>
-  <img src="desktop/app-icon.svg" alt="VortoOne 应用标志" width="96" height="96" align="middle">
+  <img src="design/app-icon.svg" alt="VortoOne 应用标志" width="96" height="96" align="middle">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="design/vortoone-wordmark-dark.svg">
     <img src="design/vortoone-wordmark.svg" alt="VortoOne" width="330" align="middle">
@@ -153,7 +153,7 @@ flowchart LR
 
 | 层 | 位置 | 做什么 |
 | --- | --- | --- |
-| 入口 | `desktop/` `frontend/` `mobile/` `src/im/` | 公开稳定版 Desktop、新桌面 Dev、手机、Telegram；共用 Python runtime，版本与数据按通道隔离 |
+| 入口 | `frontend/` `desktop/` `mobile/` `src/im/` | 0.3.x 桌面端（正式版与 Dev 同源按通道隔离）、共享随包 Python 运行时/发版脚本、手机、Telegram |
 | Gateway | `src/gateway/` | 会话装配、主要对话、回合排队、事件回放、审计 |
 | 主 Agent | `src/agents/` | 模型回合、工具运行层、安全内核，以及外部框架适配（ACP） |
 | 任务与小组 | `src/workflow/` | 任务台账、协作、任务小组、目标。模型不保存状态，模型不可用时你照样能查看和停止 |
