@@ -1964,6 +1964,10 @@
     "on": "Activé",
     "failed": "Impossible d'enregistrer. Réessayez.",
     "loadFailed": "Impossible de charger vos choix pour le moment.",
+    "quietTitle": "Heures calmes",
+    "quietHelp": "Les nouvelles ordinaires attendent et arrivent en une seule notification à la fin. Ce qui vous attend arrive tout de suite. Selon l’horloge de ce serveur.",
+    "quietFrom": "De",
+    "quietTo": "À",
     "category": {
       "waiting": {
         "title": "Vous attend",
@@ -1996,6 +2000,10 @@
       "reactions": {
         "title": "Réactions",
         "help": "Quand quelqu'un réagit à l'un de vos messages"
+      },
+      "briefs": {
+        "title": "Points de votre assistant",
+        "help": "Les points du matin et du soir rédigés par votre propre assistant"
       }
     }
   },

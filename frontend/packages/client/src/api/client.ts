@@ -256,6 +256,7 @@ import type {
   NewAgentSetup,
   NoticeCategory,
   NoticePrefs,
+  QuietHours,
   NotificationCount,
   NotificationFilter,
   NotificationPage,
@@ -1828,6 +1829,8 @@ export interface ApiClient {
     /** What reaches my devices as a notification in this workspace (ADR 0071 §8). */
     prefs(orgId: string): Promise<NoticePrefs>;
     setPref(orgId: string, category: NoticeCategory, on: boolean): Promise<NoticePrefs>;
+    /** ADR-033: a member's own quiet hours (`null` turns them off). */
+    setQuiet(orgId: string, quiet: QuietHours | null): Promise<NoticePrefs>;
     /** "Pedir a um admin": an inbox row for whoever may do it (`admin_ask`); how many it reached. */
     askAdmins(orgId: string, ask: AdminAsk): Promise<{ sent: number }>;
     /** ADR-033: a member's own phones, and adding one by scanning a code here. */

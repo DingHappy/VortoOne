@@ -1964,6 +1964,10 @@
     "on": "Attive",
     "failed": "Impossibile salvare. Riprova.",
     "loadFailed": "Impossibile caricare le tue scelte adesso.",
+    "quietTitle": "Ore silenziose",
+    "quietHelp": "Le novità normali aspettano e arrivano in un’unica notifica alla fine. Ciò che aspetta te arriva subito. Usa l’orologio di questo server.",
+    "quietFrom": "Dalle",
+    "quietTo": "Alle",
     "category": {
       "waiting": {
         "title": "Ti aspetta",
@@ -1996,6 +2000,10 @@
       "reactions": {
         "title": "Reazioni",
         "help": "Quando qualcuno reagisce a un tuo messaggio"
+      },
+      "briefs": {
+        "title": "Riepiloghi del tuo assistente",
+        "help": "I riepiloghi del mattino e della sera scritti dal tuo assistente"
       }
     }
   },

@@ -2031,6 +2031,10 @@ export const ptBR = {
     on: "Ligado",
     failed: "Não deu para salvar. Tente de novo.",
     loadFailed: "Não deu para carregar suas escolhas agora.",
+    quietTitle: "Horário silencioso",
+    quietHelp: "Notícias comuns esperam e chegam numa só notificação quando ele termina. O que espera por você chega na hora. Usa o relógio deste servidor.",
+    quietFrom: "De",
+    quietTo: "Até",
     category: {
       waiting: {
         title: "Esperando você",
@@ -2043,6 +2047,7 @@ export const ptBR = {
       routines: { title: "Rotinas e missões", help: "Quando param, falham ou esperam o computador" },
       computers: { title: "Computadores", help: "Um computador novo entrou ou o do workspace ficou pronto" },
       reactions: { title: "Reações", help: "Quando reagem a uma mensagem sua" },
+      briefs: { title: "Resumos do seu assistente", help: "Os resumos da manhã e da noite que seu assistente escreve" },
     },
   },
   webPushAsk: {

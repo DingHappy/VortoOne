@@ -1912,6 +1912,10 @@
     "on": "An",
     "failed": "Das konnte nicht gespeichert werden. Versuch es noch einmal.",
     "loadFailed": "Deine Auswahl konnte gerade nicht geladen werden.",
+    "quietTitle": "Ruhezeiten",
+    "quietHelp": "Gewöhnliche Neuigkeiten warten und kommen am Ende als eine Mitteilung. Was auf dich wartet, kommt sofort. Nach der Uhr dieses Servers.",
+    "quietFrom": "Von",
+    "quietTo": "Bis",
     "category": {
       "waiting": {
         "title": "Wartet auf dich",
@@ -1944,6 +1948,10 @@
       "reactions": {
         "title": "Reaktionen",
         "help": "Wenn jemand auf eine Nachricht von dir reagiert"
+      },
+      "briefs": {
+        "title": "Briefings deines Assistenten",
+        "help": "Die Morgen- und Abendbriefings deines eigenen Assistenten"
       }
     }
   },

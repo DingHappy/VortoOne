@@ -2138,6 +2138,10 @@ export const en = {
     on: "On",
     failed: "Couldn't save that. Try again.",
     loadFailed: "Couldn't load your choices right now.",
+    quietTitle: "Quiet hours",
+    quietHelp: "Ordinary news waits and arrives as one push when they end. What waits for you still arrives at once. Uses this server's clock.",
+    quietFrom: "From",
+    quietTo: "To",
     category: {
       waiting: {
         title: "Waiting for you",
@@ -2150,6 +2154,7 @@ export const en = {
       routines: { title: "Routines and missions", help: "When they stop, fail or wait for their computer" },
       computers: { title: "Computers", help: "A new computer joined or the workspace's one is ready" },
       reactions: { title: "Reactions", help: "When someone reacts to a message of yours" },
+      briefs: { title: "Your assistant's briefings", help: "The morning and evening briefings your own assistant writes" },
     },
   },
   webPushAsk: {

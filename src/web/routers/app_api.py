@@ -37,6 +37,7 @@ from src.web import app_views as views
 from src.web import app_waiting
 from src.web import app_member_assistant
 from src.web import app_member_briefs
+from src.web import app_member_push
 from src.llm import decisions as _decisions
 from src.web import (
     app_board, app_calendar, app_channels, app_covers, app_feedback, app_gifs, app_members, app_notice_inbox,
@@ -56,6 +57,7 @@ from src.workflow.wiki import MAX_BODY, Wiki, WikiError, WikiReader
 
 router = APIRouter(tags=["app"])
 app_member_briefs.register()      # 成员早晚报的整理函数登记给调度层（调度层不反向导入 Web）
+app_member_push.register()        # 成员手机推送的候选读法登记给调度层（ADR-033）
 # 决策模型可以用所有者在「AI 密钥」里存的 OpenAI Decisions 密钥（llm 层不反向导入 Web）
 def _saved_decisions_key(root: str):
     from src.web import app_credentials
@@ -7091,8 +7093,32 @@ class _NoticePreferenceChange(BaseModel):
     on: bool
 
 
+async def _member_notification_preferences(root: str, who, body: Optional[Dict[str, Any]], refused):
+    """成员自己的手机推送设置（ADR-033 第 5 条）。成员还不能登记手机的服务上照旧给空的。"""
+    from src.gateway import mobile_push
+    from src.gateway.mobile_devices import MobileStoreError
+    from src.web import app_member_devices, app_member_push
+    from src.workflow.members.personal_space import SpaceUnavailable
+    from src.workflow.members.phone_push_prefs import PrefsDamaged
+    if not mobile_push.configured() or app_member_devices.phone_origin() is None or not is_member_id(who.id):
+        if body is not None:
+            return refused(409, "unavailable", "此工作区还不能给成员的手机推送")
+        return {"categories": [], "phones": 0}
+    try:
+        if body is None:
+            return await asyncio.to_thread(app_member_push.preferences, root, who.id)
+        return await asyncio.to_thread(app_member_push.change, root, who, body)
+    except Refused:
+        return refused(403, "forbidden", _NOT_MEMBER)
+    except (PrefsDamaged, SpaceUnavailable, MobileStoreError, OSError):
+        return refused(409, "unavailable", "无法读取或保存你的手机通知设置")
+    except ValueError as error:
+        return refused(400, "invalid", str(error))
+
+
 async def _notification_preferences(
     org_id: str, request: Request, response: Response, change: _NoticePreferenceChange | None = None,
+    member_body: Optional[Dict[str, Any]] = None, member_change: bool = False,
 ):
     from src.gateway import mobile_push
     from src.gateway.mobile_devices import MobileDevices, MobileStoreError
@@ -7107,9 +7133,14 @@ async def _notification_preferences(
     response.headers["Cache-Control"] = "no-store"
     if who is None or (who.is_owner and not app_staff.owner_proof(request)):
         return refused(403, "forbidden", "通知设置需要已认证的空间成员")
-    if change is not None and not who.is_owner:
-        return refused(403, "forbidden", "只有所有者能更新手机通知设置")
-    if not who.is_owner or not mobile_push.configured():
+    if not who.is_owner:
+        return await _member_notification_preferences(root, who, member_body if member_change else None, refused)
+    if member_change:
+        try:
+            change = _NoticePreferenceChange.model_validate(member_body)
+        except ValueError:
+            return refused(422, "invalid", "只能开关这台服务器会推的类别")
+    if not mobile_push.configured():
         if change is not None:
             return refused(409, "unavailable", "此工作区尚未配置手机推送")
         return {"categories": [], "phones": 0}
@@ -7139,8 +7170,11 @@ async def notification_preferences(org_id: str, request: Request, response: Resp
 
 
 @router.put(_ORG + "/notification-prefs")
-async def set_notification_preference(org_id: str, body: _NoticePreferenceChange, request: Request, response: Response):
-    return await _notification_preferences(org_id, request, response, body)
+async def set_notification_preference(org_id: str, request: Request, response: Response):
+    body = await _body(request)
+    if not isinstance(body, dict):
+        return _error(422, "invalid", "需要 JSON 对象")
+    return await _notification_preferences(org_id, request, response, member_body=body, member_change=True)
 
 
 @router.get(_INBOX)

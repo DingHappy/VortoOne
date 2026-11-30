@@ -2015,6 +2015,10 @@
     "on": "Włączone",
     "failed": "Nie udało się tego zapisać. Spróbuj ponownie.",
     "loadFailed": "Nie udało się teraz wczytać twoich wyborów.",
+    "quietTitle": "Godziny ciszy",
+    "quietHelp": "Zwykłe wiadomości czekają i przychodzą na koniec jako jedno powiadomienie. To, co czeka na Ciebie, przychodzi od razu. Według zegara tego serwera.",
+    "quietFrom": "Od",
+    "quietTo": "Do",
     "category": {
       "waiting": {
         "title": "Czeka na ciebie",
@@ -2047,6 +2051,10 @@
       "reactions": {
         "title": "Reakcje",
         "help": "Gdy ktoś zareaguje na twoją wiadomość"
+      },
+      "briefs": {
+        "title": "Podsumowania asystenta",
+        "help": "Poranne i wieczorne podsumowania pisane przez Twojego asystenta"
       }
     }
   },

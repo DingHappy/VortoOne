@@ -1912,6 +1912,10 @@
     "on": "Aan",
     "failed": "Kon dat niet opslaan. Probeer het opnieuw.",
     "loadFailed": "Kon je keuzes nu niet laden.",
+    "quietTitle": "Stille uren",
+    "quietHelp": "Gewoon nieuws wacht en komt aan het eind als één melding. Wat op jou wacht komt meteen. Volgens de klok van deze server.",
+    "quietFrom": "Van",
+    "quietTo": "Tot",
     "category": {
       "waiting": {
         "title": "Wacht op jou",
@@ -1944,6 +1948,10 @@
       "reactions": {
         "title": "Reacties",
         "help": "Als iemand reageert op een bericht van jou"
+      },
+      "briefs": {
+        "title": "Briefings van je assistent",
+        "help": "De ochtend- en avondbriefings die je eigen assistent schrijft"
       }
     }
   },

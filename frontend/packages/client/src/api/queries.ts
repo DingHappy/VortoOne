@@ -150,6 +150,7 @@ import type {
   MyPhones,
   NoticeCategory,
   NoticePrefs,
+  QuietHours,
   NotificationCount,
   NotificationFeedback,
   NotificationEvent,
@@ -5966,6 +5967,17 @@ export function useRevokeMemberPhone(orgId: string, userId: string) {
   return useMutation({
     mutationFn: (phoneId: string) => api.notifications.revokeMemberPhone(orgId, userId, phoneId),
     onSuccess: (next) => qc.setQueryData<MemberPhone[]>(keys.memberPhones(orgId, userId), next),
+    meta: { silent: true },
+  });
+}
+
+/** ADR-033: a member's own quiet hours; the answer replaces what's shown. */
+export function useSetQuietHours(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (quiet: QuietHours | null) => api.notifications.setQuiet(orgId, quiet),
+    onSuccess: (next) => qc.setQueryData<NoticePrefs>(keys.noticePrefs(orgId), next),
     meta: { silent: true },
   });
 }
