@@ -169,6 +169,12 @@ export function createFakeNotifications(
       inbox.prefs.categories = inbox.prefs.categories.map((c) => (c.id === category ? { ...c, on } : c));
       return structuredClone(inbox.prefs);
     },
+    setQuiet: async (orgId, quiet) => {
+      log("notifications.setQuiet", orgId, quiet);
+      inbox.prefs ??= structuredClone(DEFAULT_PREFS);
+      inbox.prefs.quiet = quiet;
+      return structuredClone(inbox.prefs);
+    },
     askAdmins: async (orgId, ask) => {
       log("notifications.askAdmins", orgId, ask);
       return { sent: 1 };

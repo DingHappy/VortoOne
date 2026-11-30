@@ -51,7 +51,8 @@ def test_only_owner_sees_configured_active_push_destinations(home, monkeypatch):
     assert configured.json() == {"categories": _DEFAULT_CATEGORIES, "phones": 2}
     assert member.get(path).json() == {"categories": [], "phones": 0}
 
-    assert member.put(path, json={"category": "replies", "on": False}).status_code == 403
+    # 成员改的是他自己的那份（ADR-033）；这台服务没打开成员手机，所以如实说还不能用，也碰不到所有者的
+    assert member.put(path, json={"category": "replies", "on": False}).status_code == 409
     assert store.push_preferences() == _ALL_ON
     store.revoke(second)
     assert owner.get(path).json() == {"categories": _DEFAULT_CATEGORIES, "phones": 1}

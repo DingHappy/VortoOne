@@ -7341,13 +7341,23 @@ export type NoticeCategory =
   | "tasks"
   | "routines"
   | "computers"
-  | "reactions";
+  | "reactions"
+  /** ADR-033: a member's own assistant's morning and evening briefings. */
+  | "briefs";
+
+/** ADR-033: a member's quiet hours on this server's clock (`HH:MM`, may cross midnight). */
+export interface QuietHours {
+  start: string;
+  end: string;
+}
 
 export interface NoticePrefs {
   /** Every category, in the order the settings show them. */
   categories: { id: NoticeCategory; on: boolean }[];
   /** My phones that get pushes (the phone app). */
   phones: number;
+  /** A member's own quiet hours (`null`: none); absent for the owner, whose are set on the server. */
+  quiet?: QuietHours | null;
 }
 
 /** ADR-033: one of my phones (a member's own register; the owner's phones sign in with their account). */

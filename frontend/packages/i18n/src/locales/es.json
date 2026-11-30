@@ -1963,6 +1963,10 @@
     "on": "Activado",
     "failed": "No se pudo guardar. Inténtalo de nuevo.",
     "loadFailed": "No se pudieron cargar tus opciones ahora.",
+    "quietTitle": "Horas de silencio",
+    "quietHelp": "Las novedades normales esperan y llegan en una sola notificación al terminar. Lo que te espera llega al momento. Usa el reloj de este servidor.",
+    "quietFrom": "Desde",
+    "quietTo": "Hasta",
     "category": {
       "waiting": {
         "title": "Te esperan",
@@ -1995,6 +1999,10 @@
       "reactions": {
         "title": "Reacciones",
         "help": "Cuando alguien reacciona a un mensaje tuyo"
+      },
+      "briefs": {
+        "title": "Resúmenes de tu asistente",
+        "help": "Los resúmenes de mañana y noche que escribe tu propio asistente"
       }
     }
   },

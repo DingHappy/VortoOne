@@ -1862,6 +1862,10 @@
     "on": "Aktif",
     "failed": "Tidak bisa menyimpan. Coba lagi.",
     "loadFailed": "Tidak bisa memuat pilihanmu saat ini.",
+    "quietTitle": "Jam tenang",
+    "quietHelp": "Kabar biasa ditahan lalu datang sebagai satu notifikasi saat selesai. Yang menunggu Anda tetap datang seketika. Memakai jam server ini.",
+    "quietFrom": "Dari",
+    "quietTo": "Sampai",
     "category": {
       "waiting": {
         "title": "Menunggumu",
@@ -1894,6 +1898,10 @@
       "reactions": {
         "title": "Reaksi",
         "help": "Saat seseorang bereaksi pada pesanmu"
+      },
+      "briefs": {
+        "title": "Ringkasan asisten Anda",
+        "help": "Ringkasan pagi dan malam yang ditulis asisten Anda sendiri"
       }
     }
   },

@@ -58,6 +58,7 @@ MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.com
     ("PATCH", _ORG + r"/me/sidebar"),
     ("PUT", _ORG + r"/me/status"),
     ("GET", _ORG + r"/notification-prefs"),
+    ("PUT", _ORG + r"/notification-prefs"),                # 成员改自己的手机推送设置（ADR-033），只写他自己的
     # 收件箱：成员只读写他自己的那一份（ADR-032，web/app_notice_inbox.py 按调用人分流）
     ("GET", _ORG + r"/notifications"),
     ("GET", _ORG + r"/notifications/count"),

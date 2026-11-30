@@ -1,5 +1,11 @@
-import { type NoticeCategory, useNoticePrefs, useSetNoticePref } from "@vortoone/client";
-import { Button, Card, CardHeader, Chip, Icon, type IconName, InfoHint, Switch } from "@vortoone/ui";
+import {
+  type NoticeCategory,
+  type QuietHours,
+  useNoticePrefs,
+  useSetNoticePref,
+  useSetQuietHours,
+} from "@vortoone/client";
+import { Button, Card, CardHeader, Chip, Icon, type IconName, InfoHint, Select, Switch } from "@vortoone/ui";
 import { cloneElement, isValidElement, type ReactElement, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingLine } from "@/components/Loading";
@@ -19,7 +25,15 @@ const ICONS: Record<NoticeCategory, IconName> = {
   routines: "routines",
   computers: "computer",
   reactions: "smile",
+  briefs: "note",
 };
+
+/** Every half hour, for the quiet hours' two selects. */
+const HALF_HOURS = Array.from({ length: 48 }, (_, n) => {
+  const value = `${String(Math.floor(n / 2)).padStart(2, "0")}:${n % 2 ? "30" : "00"}`;
+  return { value, label: value };
+});
+const QUIET_DEFAULT: QuietHours = { start: "22:00", end: "08:00" };
 
 /**
  * Configurações › Notificações (ADR 0071 §8): where notifications reach me (this browser, my phone, the Mac app),
@@ -125,6 +139,7 @@ export function NoticePrefsSection() {
                 }
               />
             ))}
+            {member && prefs.data.quiet !== undefined && <QuietRow quiet={prefs.data.quiet} />}
           </div>
         ) : prefs.isError ? (
           <p className="muted">{t("noticePrefs.loadFailed")}</p>
@@ -133,6 +148,59 @@ export function NoticePrefsSection() {
         )}
       </Card>
     </>
+  );
+}
+
+/** ADR-033: a member's own quiet hours — off, or from one half hour to another (may cross midnight). */
+function QuietRow({ quiet }: { quiet: QuietHours | null }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const set = useSetQuietHours(org.id);
+  const save = (next: QuietHours | null) =>
+    set.mutate(next, { onError: () => toast.show(t("noticePrefs.failed"), "error") });
+  const toggle = (
+    <Switch
+      checked={quiet !== null}
+      disabled={set.isPending}
+      onCheckedChange={(on) => save(on ? QUIET_DEFAULT : null)}
+      aria-label={t("noticePrefs.quietTitle")}
+    />
+  );
+  if (quiet === null)
+    return (
+      <PrefRow
+        id="notice-quiet"
+        icon="clock"
+        label={t("noticePrefs.quietTitle")}
+        hint={t("noticePrefs.quietHelp")}
+        control={toggle}
+      />
+    );
+  return (
+    <PrefRow
+      id="notice-quiet"
+      icon="clock"
+      label={t("noticePrefs.quietTitle")}
+      hint={t("noticePrefs.quietHelp")}
+      actions={
+        <>
+          <Select
+            value={quiet.start}
+            onValueChange={(start) => save({ ...quiet, start })}
+            aria-label={t("noticePrefs.quietFrom")}
+            options={HALF_HOURS}
+          />
+          <Select
+            value={quiet.end}
+            onValueChange={(end) => save({ ...quiet, end })}
+            aria-label={t("noticePrefs.quietTo")}
+            options={HALF_HOURS}
+          />
+          {toggle}
+        </>
+      }
+    />
   );
 }
 

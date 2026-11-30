@@ -1912,6 +1912,10 @@
     "on": "Açık",
     "failed": "Kaydedilemedi. Tekrar deneyin.",
     "loadFailed": "Seçimleriniz şu an yüklenemedi.",
+    "quietTitle": "Sessiz saatler",
+    "quietHelp": "Sıradan haberler bekletilir ve bitince tek bildirim olarak gelir. Sizi bekleyenler hemen gelir. Bu sunucunun saatine göre.",
+    "quietFrom": "Başlangıç",
+    "quietTo": "Bitiş",
     "category": {
       "waiting": {
         "title": "Sizi bekliyor",
@@ -1944,6 +1948,10 @@
       "reactions": {
         "title": "Tepkiler",
         "help": "Biri mesajınıza tepki verdiğinde"
+      },
+      "briefs": {
+        "title": "Asistanınızın özetleri",
+        "help": "Kendi asistanınızın yazdığı sabah ve akşam özetleri"
       }
     }
   },
