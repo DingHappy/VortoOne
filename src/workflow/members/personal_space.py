@@ -7,20 +7,16 @@
 - 「对其他人不可见」指在产品里：管理这台机器的人能直接读磁盘，界面要如实说明（第一期不加密）。
 - 成员被移出空间后，这份资料保留 ``KEEP_DAYS`` 天再整个删掉（主人 2026-11-30 定：照成员自注销的 7 天规则）；
   这期间不会再给这个成员 id 建个人空间。成员自己注销的，注销那 7 天已经等过，移出时直接删。
-  到期删除由服务每小时那一轮清理做（与注销到期移出同一处）。
+  到期删除由服务每小时那一轮清理做（与注销到期移出同一处），统一清掉个人空间、收件箱、@我状态与手机登记。
 """
 from __future__ import annotations
 
-import json
-import os
-import shutil
-import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from src.utils.state_dir import state_dir
+from src.workflow.members import person_store as store
 from src.workflow.members.registry import is_member_id
 
 
@@ -33,7 +29,7 @@ class SpaceUnavailable(ValueError):
 
 
 def _spaces(home: str) -> Path:
-    return state_dir(home) / "members" / "spaces"
+    return store.spaces_root(home)
 
 
 def _pending_path(home: str) -> Path:
@@ -41,15 +37,16 @@ def _pending_path(home: str) -> Path:
 
 
 def _read_pending(home: str) -> Dict[str, str]:
-    path = _pending_path(home)
-    if path.is_symlink():
-        raise SpaceUnavailable("待删记录路径无效")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (UnicodeError, ValueError) as error:
-        raise SpaceUnavailable("待删记录损坏") from error
+        data = store.read_private_json(
+            _pending_path(home),
+            default={},
+            ancestors=(store.members_root(home), _spaces(home)),
+            invalid_path_message="待删记录路径无效",
+            damaged_message="待删记录损坏",
+        )
+    except store.PersonStoreError as error:
+        raise SpaceUnavailable(str(error)) from error
     if not isinstance(data, dict) or any(not is_member_id(key) or not isinstance(value, str)
                                          for key, value in data.items()):
         raise SpaceUnavailable("待删记录无效")
@@ -57,18 +54,18 @@ def _read_pending(home: str) -> Dict[str, str]:
 
 
 def _write_pending(home: str, data: Dict[str, str]) -> None:
-    path = _pending_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
-    temporary = Path(name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            json.dump(data, output)
-            output.flush()
-            os.fsync(output.fileno())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+        store.write_private_json(
+            home,
+            _pending_path(home),
+            data,
+            prefix=".pending-",
+            ancestors=(store.members_root(home), _spaces(home)),
+            ensure_ascii=True,
+            invalid_path_message="待删记录路径无效",
+        )
+    except store.PersonStoreError as error:
+        raise SpaceUnavailable(str(error)) from error
 
 
 def space_root(home: str, member_id: str) -> str:
@@ -78,16 +75,15 @@ def space_root(home: str, member_id: str) -> str:
     with _LOCK:
         if member_id in _read_pending(home):
             raise SpaceUnavailable("这个成员已被移出空间")
-    spaces = state_dir(home) / "members" / "spaces"
-    for part in (state_dir(home) / "members", spaces):
-        if part.is_symlink():
-            raise SpaceUnavailable("个人空间路径无效")
-    root = spaces / member_id
-    if root.is_symlink():
-        raise SpaceUnavailable("个人空间路径无效")
-    root.mkdir(parents=True, exist_ok=True)
-    if Path(root).resolve().parent != spaces.resolve():
-        raise SpaceUnavailable("个人空间路径无效")
+    try:
+        root = store.ensure_private_dir(
+            home,
+            store.member_space_dir(home, member_id),
+            ancestors=(store.members_root(home), _spaces(home)),
+            message="个人空间路径无效",
+        )
+    except store.PersonStoreError as error:
+        raise SpaceUnavailable(str(error)) from error
     return str(root)
 
 
@@ -103,27 +99,16 @@ def schedule_deletion(home: str, member_id: str, *, now: Optional[datetime] = No
 
 
 def purge(home: str, member_id: str) -> bool:
-    """现在就删掉这个成员的个人空间和他按人存的「@我」状态。返回删没删到东西。"""
+    """现在就删掉这个成员的全部按人存储（个人空间、收件箱、@我状态及手机登记）。返回删没删到东西。"""
     if not is_member_id(member_id):
         raise SpaceUnavailable("不是成员 id")
-    root = _spaces(home) / member_id
-    mentions = state_dir(home) / "members" / "inbox" / f"{member_id}.mentions.json"
-    removed = False
     with _LOCK:
-        if root.is_symlink():
-            root.unlink()                     # 只删链接本身，不跟进去删别处
-            removed = True
-        elif root.exists():
-            shutil.rmtree(root)
-            removed = True
-        if mentions.exists() and not mentions.is_symlink():
-            mentions.unlink()
         # 待删记录留着：挡住给这个 id 重建个人空间（登记处已经没有这个人，这个 id 也不会再用）
-    return removed
+        return store.purge_member_artifacts(home, member_id, include_devices=True)
 
 
 def purge_due(home: str, *, now: Optional[datetime] = None) -> List[str]:
-    """删掉移出满 KEEP_DAYS 天的个人空间。返回这次删了谁。"""
+    """删掉移出满 KEEP_DAYS 天的成员按人数据（含未开个人空间但留有手机或 @我 状态的成员）。返回这次删了谁。"""
     moment = now or datetime.now(timezone.utc)
     with _LOCK:
         pending = _read_pending(home)
@@ -135,7 +120,7 @@ def purge_due(home: str, *, now: Optional[datetime] = None) -> List[str]:
             continue
         if removed_at.tzinfo is None:
             removed_at = removed_at.replace(tzinfo=timezone.utc)
-        if moment - removed_at >= timedelta(days=KEEP_DAYS) and (_spaces(home) / member_id).exists():
+        if moment - removed_at >= timedelta(days=KEEP_DAYS) and store.has_member_artifacts(home, member_id):
             purge(home, member_id)
             due.append(member_id)
     return due

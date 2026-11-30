@@ -7,15 +7,13 @@
 """
 from __future__ import annotations
 
-import json
-import os
 import re
-import tempfile
 import threading
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
 from src.utils.state_dir import state_dir
+from src.workflow.members import person_store as store
 from src.workflow.members.personal_space import space_root
 
 CATEGORIES: Tuple[str, ...] = ("replies", "mentions", "briefs")
@@ -47,31 +45,33 @@ def _check(data: Any) -> Dict[str, Any]:
 
 def _load(root: str, member_id: str) -> Dict[str, Any]:
     path = _path(root, member_id)
-    if path.is_symlink():
-        raise PrefsDamaged("推送设置读不出来")
     try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return {"off": list(DEFAULT_OFF), "quiet": None}
-    except OSError as error:
+        data = store.read_private_json(
+            path,
+            default={"off": list(DEFAULT_OFF), "quiet": None},
+            ancestors=(path.parent,),
+            invalid_path_message="推送设置读不出来",
+            damaged_message="推送设置读不出来",
+        )
+    except store.PersonStoreError as error:
         raise PrefsDamaged("推送设置读不出来") from error
-    try:
-        return _check(json.loads(raw))
-    except ValueError as error:
-        raise PrefsDamaged("推送设置读不出来") from error
+    return _check(data)
 
 
 def _save(root: str, member_id: str, data: Dict[str, Any]) -> None:
     path = _path(root, member_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".phone-push-", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        store.write_private_json(
+            space_root(root, member_id),
+            path,
+            data,
+            prefix=".phone-push-",
+            ancestors=(path.parent,),
+            ensure_ascii=True,
+            invalid_path_message="推送设置读不出来",
+        )
+    except store.PersonStoreError as error:
+        raise PrefsDamaged("推送设置读不出来") from error
 
 
 def view(root: str, member_id: str) -> Dict[str, Any]:
