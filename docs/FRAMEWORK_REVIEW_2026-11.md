@@ -1124,7 +1124,7 @@ Android 没有提到，暂按不做记录。
 
 ### 11.3 花费仍然没有总闸（P1，第 6.1 条复查）
 
-`workflow/usage_month.py` 只给成员设每月上限，所有者和后台任务不设上限，只在某天用量暴涨时提醒一次。后台任务失控时，能拦住它的只有模型中转站那边的额度。
+`workflow/usage_month.py` 只给成员设每月上限，所有者和后台任务原不设上限，只在某天用量暴涨时提醒一次。现已在 `src/llm/spending_cap.py` 补齐基于跨进程持久 `usage_ledger` 的全局与后台硬上限总闸（`VORTOONE_DAILY_TOKEN_LIMIT` / `VORTOONE_DAILY_USD_LIMIT` / `VORTOONE_MONTHLY_USD_LIMIT` / `VORTOONE_BG_DAILY_TOKEN_LIMIT` / `VORTOONE_BG_DAILY_USD_LIMIT`），在 `LLMClient._prepare_request` 发请求前拦截，后台触顶时仍保留前台交互通道排障，配置无效或台账损坏时 fail-closed；默认不设，由常驻主机按需开启。
 
 ### 11.4 状态是 JSON 文件，一致性靠写代码时小心（P2，已核对）
 
