@@ -16241,12 +16241,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions 备用",
-      "description": "频道「推荐接手人」的可选备用。仅在主模型不可用时，将当前草稿和推荐所需的候选信息发给 OpenAI。",
-      "enabled": "备用已启用",
-      "disabled": "备用未启用",
-      "disable": "停用备用",
-      "disableDescription": "停用会移除备用密钥。频道接手建议将使用主模型。",
+      "title": "OpenAI Decisions",
+      "description": "存了密钥后，频道「推荐接手人」先用 OpenAI Decisions，它不可用时改用主模型；决策模型的影子运行也用它。会把草稿、推荐所需的候选信息和要提醒的通知短句发给 OpenAI。",
+      "enabled": "已启用",
+      "disabled": "未启用",
+      "disable": "停用",
+      "disableDescription": "停用会移除密钥。频道接手建议改用主模型，决策模型的影子运行也会停止。",
       "projectKey": "专用 OpenAI 项目 API 密钥",
       "invalidKey": "请输入 1–400 个可见 ASCII 字符，不含空格。"
     },

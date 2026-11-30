@@ -16820,12 +16820,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions de respaldo",
-      "description": "Opcional para recomendar responsables en los canales. Si el modelo principal no está disponible, se envían a OpenAI el borrador y la información relevante de los candidatos.",
-      "enabled": "Respaldo activado",
-      "disabled": "Respaldo desactivado",
-      "disable": "Desactivar respaldo",
-      "disableDescription": "Esto elimina la clave de respaldo. Las recomendaciones de los canales usarán el modelo principal.",
+      "title": "OpenAI Decisions",
+      "description": "Con una clave guardada, las recomendaciones de responsables en los canales usan primero OpenAI Decisions y, si no está disponible, el modelo principal; el modo sombra del modelo de decisiones también la usa. Se envían a OpenAI el borrador, la información necesaria de los candidatos y el texto breve de los avisos.",
+      "enabled": "Activado",
+      "disabled": "No activado",
+      "disable": "Desactivar",
+      "disableDescription": "Esto elimina la clave. Las recomendaciones en los canales usarán el modelo principal y se detendrá el modo sombra del modelo de decisiones.",
       "projectKey": "Clave de API dedicada de un proyecto de OpenAI",
       "invalidKey": "Usa de 1 a 400 caracteres ASCII visibles, sin espacios."
     },

@@ -17418,12 +17418,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "Zapasowy OpenAI Decisions",
-      "description": "Opcjonalnie do rekomendowania wykonawców w kanałach. Gdy główny model jest niedostępny, szkic i potrzebne informacje o kandydatach są wysyłane do OpenAI.",
-      "enabled": "Opcja zapasowa włączona",
-      "disabled": "Opcja zapasowa wyłączona",
-      "disable": "Wyłącz opcję zapasową",
-      "disableDescription": "To usunie klucz zapasowy. Rekomendacje na kanałach będą korzystać z głównego modelu.",
+      "title": "OpenAI Decisions",
+      "description": "Po zapisaniu klucza rekomendacje wykonawców w kanałach najpierw korzystają z OpenAI Decisions, a gdy jest niedostępny — z głównego modelu; używa go też tryb cienia modelu decyzyjnego. Do OpenAI trafiają szkic, potrzebne informacje o kandydatach i krótki tekst powiadomień.",
+      "enabled": "Włączone",
+      "disabled": "Wyłączone",
+      "disable": "Wyłącz",
+      "disableDescription": "Klucz zostanie usunięty. Rekomendacje w kanałach będą korzystać z głównego modelu, a tryb cienia modelu decyzyjnego się zatrzyma.",
       "projectKey": "Dedykowany klucz API projektu OpenAI",
       "invalidKey": "Użyj od 1 do 400 widocznych znaków ASCII bez spacji."
     },

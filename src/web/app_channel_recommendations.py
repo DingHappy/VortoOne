@@ -244,21 +244,6 @@ async def _infer_recommendation(request: dict[str, Any]) -> Any:
     return await infer_channel_json(request, instructions=_INSTRUCTIONS, usage_label="频道推荐")
 
 
-def _primary_outage(error: Exception) -> bool:
-    from aiohttp import ClientConnectionError
-
-    if isinstance(error, (RecommendationPrimaryUnavailable, asyncio.TimeoutError, ConnectionError, ClientConnectionError)):
-        return True
-    status = getattr(error, "status_code", None)
-    if isinstance(status, int) and (status == 408 or 500 <= status <= 599):
-        return True
-    try:
-        from openai import APIConnectionError
-    except ImportError:
-        return False
-    return isinstance(error, APIConnectionError)
-
-
 async def recommend_channel_assignee(
     draft: str, candidates: list[dict[str, Any]], *, authoritative_owner_id: str | None = None,
     decisions_api_key: str | None = None,
@@ -273,16 +258,19 @@ async def recommend_channel_assignee(
 
     request = {"draft": draft, "candidates": [entry.copy() for entry in eligible],
                "authoritativeOwnerId": authoritative_owner_id}
-    timeout = _MODEL_TIMEOUT_SECONDS - (_DECISIONS_TIMEOUT_SECONDS if decisions_api_key else 0)
-    try:
-        answer = await asyncio.wait_for((model or _infer_recommendation)(request), timeout=timeout)
-    except Exception as error:
-        if not decisions_api_key or not _primary_outage(error):
-            raise RecommendationUnavailable(_UNAVAILABLE) from None
+    # 所有者存了 OpenAI Decisions 密钥：先问 Decisions（主人 2026-11-30 定：频道推荐直接用它）；
+    # 它不可用（请求失败、超时）才改用主模型。没存密钥就只用主模型，和原来一样。
+    if decisions_api_key:
         from src.web import app_channel_decisions
         try:
             answer = await asyncio.wait_for(
                 app_channel_decisions.infer_recommendation(request, decisions_api_key), timeout=_DECISIONS_TIMEOUT_SECONDS)
+            return _validate(answer, eligible, authoritative_owner_id)
         except (app_channel_decisions.RecommendationDecisionsUnavailable, asyncio.TimeoutError):
-            raise RecommendationUnavailable(_UNAVAILABLE) from None
+            pass
+    timeout = _MODEL_TIMEOUT_SECONDS - (_DECISIONS_TIMEOUT_SECONDS if decisions_api_key else 0)
+    try:
+        answer = await asyncio.wait_for((model or _infer_recommendation)(request), timeout=timeout)
+    except Exception:
+        raise RecommendationUnavailable(_UNAVAILABLE) from None
     return _validate(answer, eligible, authoritative_owner_id)

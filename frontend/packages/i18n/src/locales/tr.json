@@ -16309,12 +16309,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions yedeği",
-      "description": "Kanallardaki sorumlu önerileri için isteğe bağlıdır. Birincil model kullanılamadığında taslak ve ilgili aday bilgileri OpenAI’ye gönderilir.",
-      "enabled": "Yedek açık",
-      "disabled": "Yedek kapalı",
-      "disable": "Yedeği kapat",
-      "disableDescription": "Yedek anahtar kaldırılır. Kanal önerileri birincil modeli kullanır.",
+      "title": "OpenAI Decisions",
+      "description": "Anahtar kaydedildiğinde kanallardaki sorumlu önerileri önce OpenAI Decisions'ı kullanır, kullanılamazsa birincil modele geçer; karar modelinin gölge çalışması da onu kullanır. Taslak, gerekli aday bilgileri ve bildirimlerin kısa metni OpenAI'ye gönderilir.",
+      "enabled": "Etkin",
+      "disabled": "Etkin değil",
+      "disable": "Kapat",
+      "disableDescription": "Anahtar kaldırılır. Kanal önerileri birincil modeli kullanır ve karar modelinin gölge çalışması durur.",
       "projectKey": "OpenAI projesine özel API anahtarı",
       "invalidKey": "Boşluk içermeyen 1–400 görünür ASCII karakteri kullanın."
     },

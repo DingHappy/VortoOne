@@ -1,4 +1,6 @@
-"""Recommendation fallback with the real API paths and a fake Decisions transport."""
+"""频道推荐用 OpenAI Decisions（主人 2026-11-30 定：存了密钥就先用它，它不可用或没存才用主模型）。
+
+真实接口路径，Decisions 的传输是假的。"""
 
 import json
 from contextlib import asynccontextmanager
@@ -75,14 +77,14 @@ def _mock_decisions(monkeypatch, kind, participants, *, status=200, confidence=0
 
     @asynccontextmanager
     async def session(*, trust_env, **options):
-        assert trust_env is False
+        assert trust_env is True          # 读服务的代理设置：常开的电脑上 OpenAI 只能经代理到达
         yield SimpleNamespace(post=post)
 
     monkeypatch.setattr(app_channel_decisions.aiohttp, "ClientSession", session)
     return sent
 
 
-@pytest.mark.parametrize("backup", [False, True], ids=["primary", "backup"])
+@pytest.mark.parametrize("backup", [False, True], ids=["main-model", "decisions"])
 @pytest.mark.parametrize(
     ("draft", "kind", "primary", "assistant", "human_review"),
     [
@@ -126,8 +128,6 @@ def test_decisions_fallback_preserves_the_existing_chinese_cases(
 
     async def model(request):
         requests.append(request)
-        if backup:
-            _outage()
         result = {"kind": kind, "humanReview": human_review, "reason": "依据草稿安排工作。"}
         for slot, key in (("primary", primary), ("assistant", assistant)):
             if key:
@@ -163,32 +163,36 @@ def test_decisions_fallback_preserves_the_existing_chinese_cases(
             assert participant["work"].strip()
         else:
             assert participant is None
-    [primary_request] = requests
-    assert primary_request["draft"] == draft
     if backup:
+        assert requests == []                        # 存了密钥：Decisions 给出了，主模型不再问
         [relayed] = sent
         assert relayed["draft"] == draft
         assert all("id" not in candidate for candidate in relayed["candidates"])
         serialized = json.dumps(relayed)
-        assert all(candidate["id"] not in serialized for candidate in primary_request["candidates"])
+        assert all(target["id"] not in serialized for target in targets.values())
+    else:
+        [primary_request] = requests
+        assert primary_request["draft"] == draft
     assert member.get(history_url).json()["messages"] == messages
     assert member.get(issues_url).json()["issues"] == issues
     assert not preview["pool"].jobs
 
 
 @pytest.mark.parametrize("kind", ["clarify", "none"])
-def test_configured_backup_is_not_used_for_an_intentional_primary_result(
-    preview, monkeypatch, kind
-):
+def test_an_unavailable_decisions_call_falls_back_to_the_main_model(preview, monkeypatch, kind):
+    asked = []
+
     async def model(request):
+        asked.append(request)
         return {"kind": kind, "reason": "先明确这件事的目标。", "humanReview": False}
 
     monkeypatch.setattr(app_channel_recommendations, "_infer_recommendation", model)
-    _forbid_relay(monkeypatch)
+    sent = _mock_decisions(monkeypatch, "agent", {"agent": "工程助手"}, status=503)
     _configure_backup(preview)
     response = preview["member"].post(preview["url"], json={"text": "这个还得再看看。"})
     assert response.status_code == 200, response.text
     assert response.json()["kind"] == kind
+    assert len(sent) == 1 and len(asked) == 1         # 先问了 Decisions，它不可用，再问主模型
     assert not preview["pool"].jobs
 
 
@@ -213,9 +217,9 @@ def test_primary_timeout_without_backup_does_not_relay(preview, monkeypatch, cle
 @pytest.mark.parametrize(
     ("status", "confidence", "expected_status"),
     [(503, 0.95, 503), (200, "unknown", 200)],
-    ids=["decisions-http-failure", "malformed-confidence"],
+    ids=["decisions-and-main-model-both-down", "malformed-confidence"],
 )
-def test_failed_or_invalid_backup_never_recommends_an_assignee(
+def test_failed_or_invalid_decisions_never_recommends_an_assignee(
     preview,
     monkeypatch,
     status,
@@ -245,12 +249,12 @@ def test_failed_or_invalid_backup_never_recommends_an_assignee(
 
 
 @pytest.mark.parametrize("status", [401, 429])
-def test_primary_authorization_and_rate_limits_do_not_relay_the_draft(preview, monkeypatch, status):
+def test_main_model_errors_after_decisions_fails_report_unavailable(preview, monkeypatch, status):
     async def model(request):
         raise ProviderHTTPError(status, "synthetic primary response")
 
     monkeypatch.setattr(app_channel_recommendations, "_infer_recommendation", model)
-    _forbid_relay(monkeypatch)
+    _mock_decisions(monkeypatch, "agent", {"agent": "工程助手"}, status=503)
     _configure_backup(preview)
     response = preview["member"].post(preview["url"], json={"text": "列出两个定位步骤。"})
     assert response.status_code == 503, response.text

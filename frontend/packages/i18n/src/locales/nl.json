@@ -16436,12 +16436,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions als reserve",
-      "description": "Optioneel voor het aanbevelen van verantwoordelijken in kanalen. Als het hoofdmodel niet beschikbaar is, gaan het concept en relevante kandidaat-informatie naar OpenAI.",
-      "enabled": "Reserve ingeschakeld",
-      "disabled": "Reserve uitgeschakeld",
-      "disable": "Reserve uitschakelen",
-      "disableDescription": "Dit verwijdert de reservesleutel. Kanaalaanbevelingen gebruiken het hoofdmodel.",
+      "title": "OpenAI Decisions",
+      "description": "Met een opgeslagen sleutel gebruiken aanbevelingen voor verantwoordelijken in kanalen eerst OpenAI Decisions en, als dat niet beschikbaar is, het hoofdmodel; ook de schaduwmodus van het beslismodel gebruikt hem. Het concept, de nodige kandidaatinformatie en korte meldingsteksten worden naar OpenAI gestuurd.",
+      "enabled": "Ingeschakeld",
+      "disabled": "Niet ingeschakeld",
+      "disable": "Uitschakelen",
+      "disableDescription": "Hiermee wordt de sleutel verwijderd. Aanbevelingen in kanalen gebruiken het hoofdmodel en de schaduwmodus van het beslismodel stopt.",
       "projectKey": "Aparte API-sleutel voor een OpenAI-project",
       "invalidKey": "Gebruik 1–400 zichtbare ASCII-tekens zonder spaties."
     },

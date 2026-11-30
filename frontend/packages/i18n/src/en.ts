@@ -17002,13 +17002,13 @@ export const en = {
   },
   settings: {
     decisionsBackup: {
-      title: "OpenAI Decisions backup",
+      title: "OpenAI Decisions",
       description:
-        "Optional for channel assignee recommendations. VortoOne sends the draft and relevant candidate information to OpenAI only if the primary model is unavailable.",
-      enabled: "Backup enabled",
-      disabled: "Backup disabled",
-      disable: "Disable backup",
-      disableDescription: "This removes the backup key. Channel recommendations will use the primary model.",
+        "When a key is saved, channel assignee recommendations use OpenAI Decisions first and fall back to the primary model if it is unavailable; the decision model's shadow run uses it too. VortoOne sends the draft, the candidate information needed, and the short text of notices to OpenAI.",
+      enabled: "Enabled",
+      disabled: "Not enabled",
+      disable: "Turn off",
+      disableDescription: "This removes the key. Channel recommendations will use the primary model, and the decision model's shadow run stops.",
       projectKey: "Dedicated OpenAI project API key",
       invalidKey: "Use 1–400 visible ASCII characters without spaces.",
     },

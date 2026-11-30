@@ -115,7 +115,8 @@ async def _post_decisions(payload: dict[str, Any], api_key: str) -> Any:
     if not api_key or not api_key.isascii() or any(not 33 <= ord(char) <= 126 for char in api_key):
         raise RecommendationDecisionsUnavailable("Decisions credential unavailable")
     try:
-        async with aiohttp.ClientSession(timeout=_TIMEOUT, trust_env=False) as session:
+        # 读服务环境里的代理：常开的电脑上 api.openai.com 只能经代理到达，直连会超时（2026-11-30 在 97 上实测）
+        async with aiohttp.ClientSession(timeout=_TIMEOUT, trust_env=True) as session:
             async with session.post(_URL, json=payload, headers={"Authorization": f"Bearer {api_key}"},
                                     allow_redirects=False) as response:
                 if response.status != 200:

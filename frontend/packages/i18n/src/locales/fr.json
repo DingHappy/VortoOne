@@ -16891,12 +16891,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions en secours",
-      "description": "Facultatif pour recommander un responsable dans les canaux. Si le modèle principal est indisponible, le brouillon et les informations utiles sur les candidats sont envoyés à OpenAI.",
-      "enabled": "Secours activé",
-      "disabled": "Secours désactivé",
-      "disable": "Désactiver le secours",
-      "disableDescription": "La clé de secours sera supprimée. Les recommandations des canaux utiliseront le modèle principal.",
+      "title": "OpenAI Decisions",
+      "description": "Avec une clé enregistrée, les recommandations de responsable dans les canaux utilisent d'abord OpenAI Decisions, puis le modèle principal s'il est indisponible ; le mode fantôme du modèle de décision l'utilise aussi. Le brouillon, les informations utiles sur les candidats et le texte court des notifications sont envoyés à OpenAI.",
+      "enabled": "Activé",
+      "disabled": "Non activé",
+      "disable": "Désactiver",
+      "disableDescription": "Cela supprime la clé. Les recommandations dans les canaux utiliseront le modèle principal et le mode fantôme du modèle de décision s'arrêtera.",
       "projectKey": "Clé API dédiée à un projet OpenAI",
       "invalidKey": "Utilisez 1 à 400 caractères ASCII visibles, sans espaces."
     },
