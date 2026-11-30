@@ -1,4 +1,10 @@
-"""Owner administration only. Mobile grants never authenticate these Desktop routes."""
+"""测试用的旧 /api/staff 薄层。
+
+旧 v0.2 Desktop 的 /api/staff 接口已随它停发删除（ADR-015 W2，2026-11-30）。这些接口只是专员逻辑
+（提议审批、动作卡、成员对话、恢复、例行、部门笔记、额度）的一层薄包装，底下的逻辑新版 Desktop 仍在用。
+为了让原有测试继续断这些逻辑的行为，这里把同样的薄层原样留在测试里，挂在一个只给测试用的应用上：
+``app`` 先过同一个鉴权中间件，``/api/staff`` 由这里处理，其余请求转给真实服务。产品里不再有这组接口。
+"""
 import os
 from typing import Literal
 
@@ -260,7 +266,6 @@ def _owner_write():
 @router.get('/api/staff/routines')
 def routine_list(migration_timezone: str = ''):
     from datetime import datetime, timezone
-    from src.scheduling.owner_timezone import host_timezone_name
     from src.scheduling.routine_schedule import RoutineSchedule
     from src.workflow.staff.routines import Routines
     from src.workflow.staff.routine_migration import RoutineMigration
@@ -276,7 +281,7 @@ def routine_list(migration_timezone: str = ''):
                 'next': following.isoformat() if following and item['enabled'] and not item['retired'] and not item['state'].get('error') else None,
                 'last_delivery': {'id': previous.id, 'status': previous.status, 'created': previous.created,
                                   'result': previous.result, 'error': previous.error} if previous else None})
-        return {'revision': value['revision'], 'timezone': value['timezone'], 'host_timezone': host_timezone_name(),
+        return {'revision': value['revision'], 'timezone': value['timezone'],
                 'items': items, 'migrations': value['migrations'],
                 'migration': RoutineMigration(os.getcwd()).plan(migration_timezone) if migration_timezone else None,
                 'scheduler_enabled': os.getenv('VORTOONE_CRON', '').lower() in {'1', 'true', 'yes', 'on'}}
@@ -369,3 +374,17 @@ def configure_budgets(body: Budgets):
         {'daily_tokens': body.daily_tokens, 'task_tokens': body.task_tokens}, body.revision))
     _wake_limits()
     return result
+
+
+def _app():
+    from fastapi import FastAPI
+    from src.web.auth import auth_middleware
+    from src.web.server import app as real
+    harness = FastAPI()
+    harness.middleware("http")(auth_middleware)
+    harness.include_router(router)
+    harness.mount("/", real)
+    return harness
+
+
+app = _app()

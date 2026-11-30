@@ -21,7 +21,7 @@ OWNER_P = Principal(OWNER, "owner")
 def home(tmp_path, monkeypatch):
     from src.gateway.main_conversation import claim_main_chat
     from src.web import app_bridge
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     monkeypatch.chdir(tmp_path)
     for name in ("VORTOCODE_API_TOKEN", "AUTODEV_API_TOKEN", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)

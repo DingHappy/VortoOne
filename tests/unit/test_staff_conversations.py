@@ -10,7 +10,7 @@ from tests.unit.test_staff_contract import staff_setup
 def workspace(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from src.gateway.main_conversation import claim_main_chat
-    from src.web.server import app
+    from tests.unit.staff_harness import app
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-owner')

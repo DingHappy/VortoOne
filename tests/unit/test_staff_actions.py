@@ -354,7 +354,7 @@ async def test_waiting_does_not_spend_the_registered_execution_budget(monkeypatc
 
 async def test_action_routes_authenticate_owner_and_do_not_accept_model_authority(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     service, member, waiting, _, invoked, _, _ = live_staff(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-owner-fixture')

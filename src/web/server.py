@@ -87,7 +87,6 @@ from src.web.routers.mobile_owner import router as mobile_owner_router
 from src.web.routers.mobile_member import router as mobile_member_router
 from src.web.routers.app_relay import router as app_relay_router
 from src.web.routers.timeline import router as timeline_router
-from src.web.routers.staff import router as staff_router
 from src.web.routers.app_api import router as app_api_router, install_error_handler as _install_app_errors
 from src.web.routers.ai_apps import router as ai_apps_router
 from src.web.routers.computers import router as computers_router
@@ -98,7 +97,7 @@ for _router in (
     artifacts_router, auth_router, tasks_router, delegations_router, task_inbox_router, hooks_router, pipelines_router, resident_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
     codex_router, mobile_router, mobile_pages_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
     mobile_member_router,
-    app_relay_router, timeline_router, staff_router, app_api_router,
+    app_relay_router, timeline_router, app_api_router,
     ai_apps_router, computers_router, desktop_releases_router,
 ):
     app.include_router(_router)

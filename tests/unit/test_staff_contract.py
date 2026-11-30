@@ -741,7 +741,7 @@ async def test_high_privilege_proposal_remains_pending_after_normal_confirmation
 
 def test_staff_admin_routes_reject_device_credentials_and_enforce_owner_and_revision(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     from src.workflow.staff.approvals import StaffApprovals
     registry, member, pool, service = staff_setup(tmp_path)
     monkeypatch.chdir(tmp_path)
@@ -781,13 +781,6 @@ async def test_low_risk_proposal_stays_pending_after_shared_confirmation_on_all_
     assert 'reader' not in {x['id'] for x in StaffRegistry(str(tmp_path)).roles()}
     from src.workflow.staff.approvals import StaffApprovals
     assert StaffApprovals(str(tmp_path)).list()[0]['status'] == 'pending'
-
-
-def test_staff_api_is_available_in_general_without_a_project():
-    from src.gateway.workspace_scope import http_workspace_requirement
-    for path in ['/api/staff', '/api/staff/members/reader/status',
-                 '/api/staff/proposals/fixture/decision']:
-        assert http_workspace_requirement(path, 'general') is None
 
 
 def test_failed_receipt_never_grants_and_failed_final_save_replays_exact_target(tmp_path, monkeypatch):
