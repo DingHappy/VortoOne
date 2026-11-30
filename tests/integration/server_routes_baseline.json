@@ -1656,12 +1656,6 @@
     ]
   },
   {
-    "path": "/api/assistant/memories/{memory_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
     "path": "/api/assistant/profile",
     "methods": [
       "GET"
@@ -1677,78 +1671,6 @@
     "path": "/api/assistant/schedule",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/phone-chats",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/transcript/{sid}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/connectors",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/connectors/{name}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/assistant/plugins",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/plugins/{name}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/assistant/plugins/{name}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/plugins/{name}/check",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/connectors/{name}/authorize",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/avatar",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/avatar",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/avatar",
-    "methods": [
-      "DELETE"
     ]
   },
   {
@@ -1863,30 +1785,6 @@
     "path": "/api/assistant/app-relay/timeline",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills/{skill_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills/{skill_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills/{skill_id}/enabled",
-    "methods": [
-      "PUT"
     ]
   },
   {
@@ -2185,36 +2083,6 @@
   },
   {
     "path": "/static/mobile/{asset:path}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/skill-proposals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills/{skill_id}/proposal",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills/{skill_id}/proposal",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/skills/{skill_id}/proposal",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/memory-snapshot",
     "methods": [
       "GET"
     ]

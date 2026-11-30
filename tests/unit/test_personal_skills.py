@@ -163,7 +163,7 @@ def test_personal_tools_only_in_interactive_assistant_scope(tmp_path, kind, scop
 @pytest.mark.asyncio
 async def test_api_requires_general_scope_and_exact_preview_revision(tmp_path, monkeypatch):
     from fastapi import HTTPException
-    from src.web.routers import assistant
+    from tests.unit import assistant_harness as assistant
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
     with pytest.raises(HTTPException) as denied:

@@ -47,7 +47,7 @@ def test_profile_and_memory_routes(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    from src.web.server import app
+    from tests.unit.assistant_harness import app
 
     client = TestClient(app)
     assert client.get("/api/assistant/profile").json()["name"] == "VortoOne"
@@ -114,7 +114,7 @@ def test_avatar_routes(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    from src.web.server import app
+    from tests.unit.assistant_harness import app
 
     client = TestClient(app)
     assert client.get("/api/assistant/avatar").json() == {"avatar": None}
