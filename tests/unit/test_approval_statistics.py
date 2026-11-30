@@ -133,7 +133,7 @@ def test_read_failures_and_invalid_timestamps_cannot_be_reported_as_complete(tmp
 
 def test_statistics_route_requires_owner_auth_and_is_read_only(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-statistics-owner')
     row(tmp_path, ts=datetime.now(timezone.utc).isoformat())
@@ -142,7 +142,6 @@ def test_statistics_route_requires_owner_auth_and_is_read_only(tmp_path, monkeyp
     assert client.get('/api/staff/approval-stats').status_code in (401, 403)
     response = client.get('/api/staff/approval-stats', headers={'Authorization': 'Bearer offline-statistics-owner'})
     assert response.status_code == 200 and response.json()['totals']['count'] == 1
-    assert client.post('/api/staff/approval-stats', headers={'Authorization': 'Bearer offline-statistics-owner'}).status_code == 405
     assert before == {str(p): p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()}
 
 

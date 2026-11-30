@@ -2310,90 +2310,6 @@
     ]
   },
   {
-    "path": "/api/staff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/members/{member_id}/status",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/staff/proposals/{proposal_id}/decision",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/approval-stats",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/actions/{task_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/actions/{task_id}/{action_id}/decision",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/departments/{department_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/departments/{department_id}/notes/decision",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/budgets",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/staff/routines",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/routines",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/staff/development-proposals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/recovery",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/recovery/decision",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/mobile/native/staff/actions",
     "methods": [
       "GET"
@@ -2413,30 +2329,6 @@
   },
   {
     "path": "/api/assistant/app-relay/staff-action",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/member-proposals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/members/{member_id}/conversation",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/staff/members/{member_id}/conversation",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/staff/members/{member_id}/tasks/{task_id}/review",
     "methods": [
       "POST"
     ]
