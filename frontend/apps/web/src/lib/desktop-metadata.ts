@@ -12,6 +12,7 @@ interface DesktopMetadata {
   servers?: unknown;
   appIcon?: unknown;
   files?: unknown;
+  contextMenu?: unknown;
 }
 
 interface DesktopMetadataWindow {

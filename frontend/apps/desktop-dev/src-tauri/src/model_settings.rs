@@ -718,6 +718,7 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
         let mut file = options.open(&temporary)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
+        drop(file);
         fs::rename(&temporary, target)
     })();
     if result.is_err() {
@@ -727,7 +728,11 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == "model-settings" && crate::packaged_url(url) && url.path() == "/model-settings.html"
+    label == "model-settings"
+        && crate::packaged_url(url)
+        && url.path() == "/model-settings.html"
+        && url.query().is_none()
+        && url.fragment().is_none()
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {

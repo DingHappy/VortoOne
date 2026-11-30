@@ -36,14 +36,16 @@ export function elapsedClock(ms: number): string {
 
 /** The last part of a path, for showing a folder by its name. */
 export function baseName(path: string): string {
-  const parts = path.replace(/\/+$/, "").split("/");
+  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   return parts[parts.length - 1] || path;
 }
 
-/** `/Users/ana/Documents/x` → `~/Documents/x` when we know the home prefix. */
+/** `/Users/ana/Documents/x`, `/home/ana/x`, or `C:\Users\ana\x` → `~/…` when we know the home prefix. */
 export function shortPath(path: string): string {
-  const m = /^\/Users\/[^/]+(\/.*)?$/.exec(path);
-  return m ? `~${m[1] ?? ""}` : path;
+  const unix = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(path);
+  if (unix) return `~${unix[1] ?? ""}`;
+  const win = /^[A-Za-z]:\\Users\\[^\\]+(\\.*)?$/.exec(path);
+  return win ? `~${win[1] ?? ""}` : path;
 }
 
 /** A folder as the person knows it: iCloud Drive by that name, its folders after "›", else `shortPath`. */

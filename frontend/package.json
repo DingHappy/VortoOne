@@ -13,7 +13,7 @@
     "build:preview": "node scripts/build-desktop-preview.mjs",
     "preview": "npm run preview --workspace @vortoone/web",
     "typecheck": "npm run typecheck --workspace @vortoone/web && npm run typecheck --workspace @vortoone/desktop && npm run runtime:typecheck",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts apps/desktop-dev/computers.test.mjs",
     "brand:generate": "node scripts/generate-brand.mjs",
     "check": "npm run typecheck && npm test && npm run build",
     "desktop:dev": "npm run dev --workspace @vortoone/desktop -- --port 1421",

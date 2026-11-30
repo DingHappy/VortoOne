@@ -50,8 +50,8 @@ export interface ServerWorkspaces {
 export type ServerKind = "cloud" | "here" | "tailnet" | "own";
 
 export function serverKind(server: string): ServerKind {
-  if (server === CLOUD_SERVER) return "cloud";
   if (isLoopback(server)) return "here";
+  if (CLOUD_SERVER && server === CLOUD_SERVER) return "cloud";
   return isTailnet(server) ? "tailnet" : "own";
 }
 
@@ -59,7 +59,8 @@ export function serverKind(server: string): ServerKind {
 export const appServer = (input: string) => normalizeServer(input, { allowHttp: "loopback" });
 
 /** How a server reads in the app: "VortoOne" for the Cloud, its host otherwise. */
-export const serverName = (server: string) => (server === CLOUD_SERVER ? "VortoOne" : serverHost(server));
+export const serverName = (server: string) =>
+  !isLoopback(server) && CLOUD_SERVER && server === CLOUD_SERVER ? "VortoOne" : serverHost(server);
 
 /** The server a home is paired with, as an origin. */
 export const homeServer = (h: Home) => (h.status?.server ? appServer(h.status.server) : null);

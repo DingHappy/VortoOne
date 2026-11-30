@@ -685,9 +685,11 @@ fn save_token(path: &Path, token: &str) -> Result<(), &'static str> {
 #[cfg(target_os = "macos")]
 mod keychain {
     use super::{Path, STORE_ERROR};
-    use crate::connector_secrets::{SecretRef, SecretStore, Storage, SystemStore};
+    use crate::connector_secrets::{
+        SecretRef, SecretStore, Storage, SystemStore, DEV_CHANNEL, STABLE_CHANNEL,
+    };
 
-    fn store(path: &Path) -> Result<(SystemStore, SecretRef), &'static str> {
+    fn store(path: &Path, channel: &'static str) -> Result<(SystemStore, SecretRef), &'static str> {
         let directory = path.parent().ok_or(STORE_ERROR)?.to_owned();
         // The nil namespace is reserved for rollout credentials. Preserve the
         // original enrollment slot and separate proof keys from bearer tokens.
@@ -699,7 +701,7 @@ mod keychain {
             _ => return Err(STORE_ERROR),
         };
         Ok((
-            SystemStore { directory },
+            SystemStore { directory, channel },
             SecretRef {
                 home: nil.into(),
                 connector: slot.into(),
@@ -708,21 +710,38 @@ mod keychain {
     }
 
     pub fn get(path: &Path) -> Result<String, &'static str> {
-        let (store, key) = store(path)?;
-        store.get(&key, Storage::Keychain).map_err(|_| STORE_ERROR)
+        let (primary, key) = store(path, STABLE_CHANNEL)?;
+        if let Ok(secret) = primary.get(&key, Storage::Keychain) {
+            return Ok(secret);
+        }
+        // Read-compat for 0.3.20 stable builds that wrote rollout secrets under DEV_CHANNEL.
+        let (legacy, legacy_key) = store(path, DEV_CHANNEL)?;
+        let secret = legacy.get(&legacy_key, Storage::Keychain).map_err(|_| STORE_ERROR)?;
+        if primary.put(&key, Storage::Keychain, &secret).is_ok() {
+            let _ = legacy.delete(&legacy_key, Storage::Keychain);
+        }
+        Ok(secret)
     }
 
     pub fn put(path: &Path, token: &str) -> Result<(), &'static str> {
-        let (store, key) = store(path)?;
-        store
+        let (primary, key) = store(path, STABLE_CHANNEL)?;
+        primary
             .put(&key, Storage::Keychain, token)
-            .map_err(|_| STORE_ERROR)
+            .map_err(|_| STORE_ERROR)?;
+        if let Ok((legacy, legacy_key)) = store(path, DEV_CHANNEL) {
+            let _ = legacy.delete(&legacy_key, Storage::Keychain);
+        }
+        Ok(())
     }
 
     pub fn delete(path: &Path) -> Result<(), &'static str> {
-        let (store, key) = store(path)?;
-        store
+        let (primary, key) = store(path, STABLE_CHANNEL)?;
+        primary
             .delete(&key, Storage::Keychain)
+            .map_err(|_| STORE_ERROR)?;
+        let (legacy, legacy_key) = store(path, DEV_CHANNEL)?;
+        legacy
+            .delete(&legacy_key, Storage::Keychain)
             .map_err(|_| STORE_ERROR)
     }
 }

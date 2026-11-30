@@ -3,7 +3,7 @@ import { Button, Chip, InfoHint, Switch } from "@vortoone/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
-import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines } from "../../control/version";
+import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines, SITE_URL } from "../../control/version";
 import { type UpdateCheck, useAppInfo, useLocalServer, usePref } from "../../hooks";
 import { CardTitle, hintFor, PrefCard, PrefHead, PrefRow } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
@@ -17,14 +17,19 @@ import { clock } from "../../ui/time";
 export function Updates({ update }: { update: UpdateCheck }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
+  const info = useAppInfo();
   const toast = useToast();
   const { latest, available, required } = update.state;
   const [installing, setInstalling] = useState(false);
+  const [nativeChecking, setNativeChecking] = useState(false);
   const [progress, setProgress] = useState<{ got: number; total: number | null } | null>(null);
   const [manual, setManual] = useState(false);
   const local = useLocalServer();
   const [autoPref, setAutoPref] = usePref<boolean | null>(AUTO_UPDATE_PREF, null);
-  const graphics = useAppInfo()?.graphics;
+  const graphics = info?.graphics;
+  const usesFeed = Boolean(SITE_URL);
+  const nativeUpdater = info?.capabilities?.nativeUpdater === true;
+  const versionsWindow = info?.capabilities?.versionsWindow === true;
   useEffect(() => host.onUpdateProgress((got, total) => setProgress({ got, total })), [host]);
 
   const install = async () => {
@@ -57,6 +62,24 @@ export function Updates({ update }: { update: UpdateCheck }) {
   };
 
   const checkNow = async () => {
+    if (!usesFeed) {
+      if (nativeUpdater && host.checkNativeUpdate) {
+        setNativeChecking(true);
+        try {
+          const handled = await host.checkNativeUpdate();
+          if (!handled) toast(t("desktop.prefs.updates.checkFailed"), "alert");
+        } catch {
+          toast(t("desktop.prefs.updates.checkFailed"), "alert");
+        } finally {
+          setNativeChecking(false);
+        }
+        return;
+      }
+      if (versionsWindow && host.openVersions) {
+        await host.openVersions().catch(() => toast(t("desktop.common.error"), "alert"));
+        return;
+      }
+    }
     const result = await update.check();
     if (!result) toast(t("desktop.prefs.updates.checkFailed"), "alert");
     else if (!result.available) toast(t("desktop.prefs.updates.latestAlready"));
@@ -78,56 +101,73 @@ export function Updates({ update }: { update: UpdateCheck }) {
                 <Chip icon="download" tone="waiting">
                   {t("desktop.prefs.updates.newer", { version: latest.version })}
                 </Chip>
-              ) : (
+              ) : usesFeed ? (
                 <Chip icon="check" tone="done">
                   {t("desktop.prefs.updates.upToDate")}
                 </Chip>
-              )}
+              ) : null}
               {local.run && (
                 <InfoHint name={t("common.about", { label: t("desktop.prefs.updates.title") })}>
                   {t("desktop.server.updatesWithApp")}
                 </InfoHint>
               )}
             </span>
-            <small className="dk-help">
-              {update.checkedAt
-                ? t("desktop.prefs.updates.lastCheck", {
-                    time: clock(new Date(update.checkedAt).toISOString(), i18n.language),
-                  })
-                : t("desktop.prefs.updates.neverChecked")}
-            </small>
+            {usesFeed && (
+              <small className="dk-help">
+                {update.checkedAt
+                  ? t("desktop.prefs.updates.lastCheck", {
+                      time: clock(new Date(update.checkedAt).toISOString(), i18n.language),
+                    })
+                  : t("desktop.prefs.updates.neverChecked")}
+              </small>
+            )}
           </span>
-          <Button size="sm" loading={update.checking} onClick={() => void checkNow()}>
-            {t("desktop.prefs.updates.checkNow")}
-          </Button>
+          {(usesFeed || nativeUpdater || versionsWindow) && (
+            <Button size="sm" loading={update.checking || nativeChecking} onClick={() => void checkNow()}>
+              {t("desktop.prefs.updates.checkNow")}
+            </Button>
+          )}
+          {!usesFeed && nativeUpdater && versionsWindow && host.openVersions && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void host.openVersions?.().catch(() => toast(t("desktop.common.error"), "alert"))}
+            >
+              {t("desktop.prefs.updates.title")}
+            </Button>
+          )}
         </div>
       </PrefCard>
-      <PrefCard>
-        <PrefRow
-          htmlFor="auto-update"
-          title={t("desktop.prefs.updates.autoInstall")}
-          hint={hintFor(t, t("desktop.prefs.updates.autoInstall"), t("desktop.prefs.updates.autoInstallDesc"))}
-          end={
-            <Switch
-              id="auto-update"
-              aria-describedby="auto-update-hint"
-              checked={autoUpdateOn(autoPref, local.run)}
-              onCheckedChange={setAutoPref}
+      {(usesFeed || graphics) && (
+        <PrefCard>
+          {usesFeed && (
+            <PrefRow
+              htmlFor="auto-update"
+              title={t("desktop.prefs.updates.autoInstall")}
+              hint={hintFor(t, t("desktop.prefs.updates.autoInstall"), t("desktop.prefs.updates.autoInstallDesc"))}
+              end={
+                <Switch
+                  id="auto-update"
+                  aria-describedby="auto-update-hint"
+                  checked={autoUpdateOn(autoPref, local.run)}
+                  onCheckedChange={setAutoPref}
+                />
+              }
             />
-          }
-        />
-        {graphics && (
-          <PrefRow
-            title={t("desktop.prefs.updates.systemDetails")}
-            desc={graphics}
-            end={
-              <Button size="sm" icon="copy" onClick={() => void copyGraphics(graphics)}>
-                {t("desktop.common.copy")}
-              </Button>
-            }
-          />
-        )}
-      </PrefCard>
+          )}
+          {graphics && (
+            <PrefRow
+              title={t("desktop.prefs.updates.systemDetails")}
+              desc={graphics}
+              end={
+                <Button size="sm" icon="copy" onClick={() => void copyGraphics(graphics)}>
+                  {t("desktop.common.copy")}
+                </Button>
+              }
+            />
+          )}
+        </PrefCard>
+      )}
 
       {available && latest && (
         <>

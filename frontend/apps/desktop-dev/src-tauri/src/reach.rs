@@ -45,14 +45,34 @@ impl Problem {
 }
 
 pub fn has_app() -> bool {
-    Path::new("/Applications/Tailscale.app").is_dir()
+    #[cfg(target_os = "macos")]
+    {
+        Path::new("/Applications/Tailscale.app").is_dir()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
-/// Tailscale 的命令行：PATH 里的，或 Mac App 里自带的那一个。
+/// Tailscale 的命令行：PATH 里的，或平台默认安装位置里的那一个。
 pub fn cli() -> Option<PathBuf> {
-    crate::places::find_command("tailscale", std::env::var_os("HOME").as_deref().map(Path::new)).or_else(|| {
-        let bundled = PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale");
-        bundled.is_file().then_some(bundled)
+    let home = crate::places::home_dir();
+    crate::places::find_command("tailscale", home.as_deref()).or_else(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let bundled = PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale");
+            bundled.is_file().then_some(bundled)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let bundled = PathBuf::from(r"C:\Program Files\Tailscale\tailscale.exe");
+            bundled.is_file().then_some(bundled)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            None
+        }
     })
 }
 
@@ -60,19 +80,29 @@ fn command(cli: &Path) -> Command {
     let mut command = Command::new(cli);
     // Mac App 里的那个程序没有终端时会当成要开窗口：明说要命令行
     command.env("TAILSCALE_BE_CLI", "1").stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     command
 }
 
-/// 跑一次，限时；返回（成没成，输出）。输出在另一个线程里读，免得输出多了把管道塞满、程序退不出。
-fn run(args: &[&str], limit: Duration) -> Option<(bool, String)> {
+/// 跑一次，限时；返回（成没成，stdout，stderr）。stdout 和 stderr 分线程并发读取，避免管道写满死锁，
+/// 也避免 stderr 告警污染 JSON 输出。
+fn run(args: &[&str], limit: Duration) -> Option<(bool, String, String)> {
     let mut child = command(&cli()?).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     let (mut out, mut err) = (child.stdout.take()?, child.stderr.take()?);
-    let reader = std::thread::spawn(move || {
+    let out_reader = std::thread::spawn(move || {
         let mut text = String::new();
         let _ = out.read_to_string(&mut text);
-        let mut more = String::new();
-        let _ = err.read_to_string(&mut more);
-        text + &more
+        text
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = err.read_to_string(&mut text);
+        text
     });
     let started = Instant::now();
     let ok = loop {
@@ -82,15 +112,17 @@ fn run(args: &[&str], limit: Duration) -> Option<(bool, String)> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = out_reader.join();
+                let _ = err_reader.join();
                 return None;
             }
         }
     };
-    Some((ok, reader.join().unwrap_or_default()))
+    Some((ok, out_reader.join().unwrap_or_default(), err_reader.join().unwrap_or_default()))
 }
 
 pub fn status_json() -> Option<Value> {
-    run(&["status", "--json"], STATUS_WAIT).and_then(|(_, out)| serde_json::from_str(&out).ok())
+    run(&["status", "--json"], STATUS_WAIT).and_then(|(_, out, _)| serde_json::from_str(&out).ok())
 }
 
 /// 这台电脑在 tailnet 里的名字（`box.tail1234.ts.net`）；没连上是 None。
@@ -153,7 +185,7 @@ pub fn serve(port: u16, asks: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool) 
     let Some(cli) = cli() else { return Err(Problem::NotConnected { app: has_app() }) };
     let Some(device) = status_json().as_ref().and_then(device) else { return Err(Problem::NotConnected { app: has_app() }) };
     let target = format!("http://127.0.0.1:{port}");
-    let current = run(&["serve", "status", "--json"], STATUS_WAIT).and_then(|(_, out)| serde_json::from_str(&out).ok());
+    let current = run(&["serve", "status", "--json"], STATUS_WAIT).and_then(|(_, out, _)| serde_json::from_str(&out).ok());
     let https = https_port(current.as_ref(), &device, &target).ok_or(Problem::Serve)?;
     let flag = format!("--https={https}");
     let mut child = command(&cli)
@@ -205,9 +237,16 @@ pub fn serve(port: u16, asks: &mut dyn FnMut(&str), stopped: &dyn Fn() -> bool) 
     }
 }
 
+fn unserve_port(public_url: &str) -> u16 {
+    tauri::Url::parse(public_url.trim())
+        .ok()
+        .and_then(|url| url.port())
+        .unwrap_or(443)
+}
+
 /// 不再分享 `public_url`（只关我们开的那个端口）。
 pub fn unserve(public_url: &str) {
-    let https = public_url.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(443);
+    let https = unserve_port(public_url);
     let _ = run(&["serve", &format!("--https={https}"), "off"], SERVE_WAIT);
 }
 
@@ -262,6 +301,10 @@ mod tests {
         assert_eq!(https_port(Some(&both), "box.ts.net", target), None);
         assert_eq!(public_url("box.ts.net", 443), "https://box.ts.net");
         assert_eq!(public_url("box.ts.net", 8443), "https://box.ts.net:8443");
+        assert_eq!(unserve_port("https://box.ts.net"), 443);
+        assert_eq!(unserve_port("https://box.ts.net/"), 443);
+        assert_eq!(unserve_port("https://box.ts.net:8443"), 8443);
+        assert_eq!(unserve_port("https://box.ts.net:8443/"), 8443);
     }
 
     #[test]

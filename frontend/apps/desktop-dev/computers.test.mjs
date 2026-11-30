@@ -288,3 +288,31 @@ test("a connect link only fills in the home and the code; pairing still waits fo
   await ui.element("pair-form").fire("submit");
   assert.equal(ui.calls.filter((call) => call.name === "computer_pair_confirm").length, 1);
 });
+
+test("unchanged polling ticks keep existing connection DOM nodes intact to preserve focus", async () => {
+  let state = "online";
+  const ui = await page(async (name) => {
+    if (name === "computers_get") {
+      return {
+        computers: [{
+          registrationId: HOME,
+          homeInstanceId: HOME,
+          name: "This Mac",
+          origin: "https://home.example",
+          state,
+          secretStorage: "keychain",
+          enabled: true,
+        }],
+      };
+    }
+    throw new Error(`unexpected host command ${name}`);
+  });
+  const firstCard = ui.element("connections").children[0];
+  assert.match(text(firstCard), /此应用独立的系统钥匙串项/);
+  await ui.timers[0]();
+  assert.equal(ui.element("connections").children[0], firstCard);
+  state = "disconnected";
+  await ui.timers[0]();
+  assert.notEqual(ui.element("connections").children[0], firstCard);
+  assert.match(text(ui.element("connections").children[0]), /当前未连接/);
+});

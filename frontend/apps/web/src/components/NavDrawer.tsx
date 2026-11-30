@@ -14,6 +14,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { inDesktopApp } from "@/lib/desktop";
 import { openPalette } from "./CommandMenu";
 import { useOrg } from "./org-context";
 import { MyFace, OrgMark } from "./ProfilePhoto";
@@ -226,7 +227,7 @@ export function ShellBar() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const drawer = useNavDrawer();
-  if (!drawer?.compact) return null;
+  if (!drawer?.compact || inDesktopApp()) return null;
   return (
     <header className="shell__bar">
       <NavToggle />

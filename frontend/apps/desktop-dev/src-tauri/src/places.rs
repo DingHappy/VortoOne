@@ -131,7 +131,7 @@ pub struct LocalState {
 
 impl Default for LocalState {
     fn default() -> Self {
-        LocalState { installed: false, run: false, held: false, held_until: None, url: None, nightly: true,
+        LocalState { installed: false, run: false, held: false, held_until: None, url: None, nightly: false,
                      copy_to: None, erased: None, owner_name: None, owner_email: None, public_url: None,
                      reach_port: None }
     }
@@ -282,6 +282,13 @@ pub struct Tool {
     pub install: &'static str,
 }
 
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+#[cfg(target_os = "macos")]
 const BROWSERS: [&str; 4] = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -289,14 +296,44 @@ const BROWSERS: [&str; 4] = [
     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 ];
 
+#[cfg(target_os = "windows")]
+const BROWSERS: [&str; 4] = [
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+];
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const BROWSERS: [&str; 4] = [
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/microsoft-edge",
+];
+
 /// 在 PATH 和几个常见位置里找一个命令。App 从 Finder 打开时 PATH 很短，所以另看用户目录和 Homebrew。
 pub fn find_command(name: &str, home: Option<&Path>) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    #[cfg(not(windows))]
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
     if let Some(home) = home {
         dirs.extend([".local/bin", ".claude/local", ".opencode/bin", ".npm-global/bin"].map(|d| home.join(d)));
     }
-    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
+    let candidates: Vec<String> = if cfg!(windows) && !name.ends_with(".exe") {
+        vec![format!("{name}.exe"), name.to_string()]
+    } else {
+        vec![name.to_string()]
+    };
+    for dir in dirs {
+        for candidate in &candidates {
+            let path = dir.join(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 pub fn tools(home: Option<&Path>) -> Vec<Tool> {
@@ -304,19 +341,44 @@ pub fn tools(home: Option<&Path>) -> Vec<Tool> {
         .or_else(|| BROWSERS.iter().find(|p| Path::new(p).is_file()).map(|p| p.to_string()));
     let command = |name: &str| find_command(name, home).map(|p| p.display().to_string());
     // macOS 的 /usr/bin/git 在没装命令行工具时只是个提示安装的壳：要看命令行工具在不在
-    let git = command("git").filter(|p| p != "/usr/bin/git" || Path::new("/Library/Developer/CommandLineTools/usr/bin/git").is_file()
-                                           || Path::new("/Applications/Xcode.app").is_dir());
+    let git = command("git").filter(|p| {
+        !cfg!(target_os = "macos")
+            || p != "/usr/bin/git"
+            || Path::new("/Library/Developer/CommandLineTools/usr/bin/git").is_file()
+            || Path::new("/Applications/Xcode.app").is_dir()
+    });
+    let git_install = if cfg!(target_os = "macos") {
+        "在终端运行 xcode-select --install"
+    } else if cfg!(target_os = "windows") {
+        "从 git-scm.com 下载安装 Git for Windows"
+    } else {
+        "用系统包管理器安装 git（如 sudo apt install git）"
+    };
+    let tailscale = command("tailscale").or_else(|| {
+        #[cfg(target_os = "macos")]
+        {
+            Path::new("/Applications/Tailscale.app").is_dir().then(|| "/Applications/Tailscale.app".into())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let exe = Path::new(r"C:\Program Files\Tailscale\tailscale.exe");
+            exe.is_file().then(|| exe.display().to_string())
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            None
+        }
+    });
     vec![
         Tool { id: "browser", name: "Chrome 一类浏览器", path: browser, needed_for: "agent 操作网页",
                install: "装 Google Chrome（或 Chromium、Edge、Brave）" },
         Tool { id: "git", name: "git", path: git, needed_for: "开发 agent 在项目副本里改代码",
-               install: "在终端运行 xcode-select --install" },
+               install: git_install },
         Tool { id: "claude", name: "Claude Code", path: command("claude"), needed_for: "agent 用 Claude Code 当执行引擎",
                install: "按 Anthropic 的说明安装，并运行 claude 登录" },
         Tool { id: "opencode", name: "OpenCode", path: command("opencode"), needed_for: "开发 agent 用 OpenCode 当执行引擎",
                install: "按 opencode.ai 的说明安装" },
-        Tool { id: "tailscale", name: "Tailscale", path: command("tailscale")
-                   .or_else(|| Path::new("/Applications/Tailscale.app").is_dir().then(|| "/Applications/Tailscale.app".into())),
+        Tool { id: "tailscale", name: "Tailscale", path: tailscale,
                needed_for: "手机和别的电脑连进这台电脑上的服务", install: "从 tailscale.com 下载安装并登录" },
     ]
 }

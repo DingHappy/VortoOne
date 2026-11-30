@@ -6,7 +6,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const CHANNEL: &str = "com.vorto.vortoone.dev";
+pub const DEV_CHANNEL: &str = "com.vorto.vortoone.dev";
+pub const STABLE_CHANNEL: &str = "com.vorto.vortoone";
+
+pub fn supported_channel(identifier: &str) -> Result<&'static str, String> {
+    match identifier {
+        STABLE_CHANNEL => Ok(STABLE_CHANNEL),
+        DEV_CHANNEL => Ok(DEV_CHANNEL),
+        _ => Err("应用通道与本机秘密存储不一致，未启动电脑连接".into()),
+    }
+}
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -28,8 +37,9 @@ impl SecretRef {
         }
         Ok(format!("{}:{}", self.home, self.connector))
     }
-    pub fn namespace(&self) -> Result<String, String> {
-        Ok(format!("{CHANNEL}:{}", self.account()?))
+    pub fn namespace(&self, channel: &str) -> Result<String, String> {
+        let channel = supported_channel(channel)?;
+        Ok(format!("{channel}:{}", self.account()?))
     }
 }
 
@@ -48,6 +58,7 @@ pub trait SecretStore {
 
 pub struct SystemStore {
     pub directory: PathBuf,
+    pub channel: &'static str,
 }
 
 pub fn private_dir(path: &Path) -> Result<(), String> {
@@ -63,7 +74,15 @@ pub fn private_dir(path: &Path) -> Result<(), String> {
             builder.recursive(true).mode(0o700);
             builder.create(path).map_err(|_| "无法创建本机私有目录")?;
         }
-        #[cfg(not(unix))]
+        #[cfg(target_os = "windows")]
+        {
+            fs::create_dir_all(path).map_err(|_| "无法创建本机私有目录")?;
+            let meta = fs::symlink_metadata(path).map_err(|_| "本机私有目录无效")?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err("本机私有目录无效".into());
+            }
+        }
+        #[cfg(not(any(unix, target_os = "windows")))]
         {
             return Err("此系统还没有可验证的私有文件存储".into());
         }
@@ -101,8 +120,11 @@ pub fn atomic_private_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let mut file = options.open(&temporary)?;
         file.write_all(bytes)?;
         file.sync_all()?;
+        drop(file);
         fs::rename(&temporary, path)?;
-        fs::File::open(parent)?.sync_all()
+        #[cfg(unix)]
+        fs::File::open(parent)?.sync_all()?;
+        Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -116,7 +138,12 @@ fn valid_secret(secret: &str) -> bool {
 
 impl SystemStore {
     fn file(&self, key: &SecretRef) -> Result<PathBuf, String> {
-        Ok(self.directory.join(format!("{}.secret", key.namespace()?)))
+        let ns = key.namespace(self.channel)?;
+        #[cfg(target_os = "windows")]
+        let filename = format!("{}.secret", ns.replace(':', "_"));
+        #[cfg(not(target_os = "windows"))]
+        let filename = format!("{ns}.secret");
+        Ok(self.directory.join(filename))
     }
 }
 
@@ -125,16 +152,28 @@ impl SecretStore for SystemStore {
         if !valid_secret(secret) {
             return Err("电脑凭据无效".into());
         }
+        let channel = supported_channel(self.channel)?;
         match storage {
-            Storage::Keychain => keychain::put(&key.account()?, secret),
+            Storage::Keychain => keychain::put(channel, &key.account()?, secret),
+            #[cfg(target_os = "windows")]
+            Storage::PrivateFile => {
+                let protected = windows_dpapi::protect(secret.as_bytes())?;
+                atomic_private_write(&self.file(key)?, &protected)
+            }
+            #[cfg(not(target_os = "windows"))]
             Storage::PrivateFile => atomic_private_write(&self.file(key)?, secret.as_bytes()),
         }
     }
     fn get(&self, key: &SecretRef, storage: Storage) -> Result<String, String> {
+        let channel = supported_channel(self.channel)?;
         let secret = match storage {
-            Storage::Keychain => keychain::get(&key.account()?)?,
+            Storage::Keychain => keychain::get(channel, &key.account()?)?,
             Storage::PrivateFile => {
                 let path = self.file(key)?;
+                let link_meta = fs::symlink_metadata(&path).map_err(|_| "无法读取电脑凭据")?;
+                if link_meta.file_type().is_symlink() || !link_meta.is_file() {
+                    return Err("电脑凭据文件无效".into());
+                }
                 let mut options = fs::OpenOptions::new();
                 options.read(true);
                 #[cfg(unix)]
@@ -142,9 +181,13 @@ impl SecretStore for SystemStore {
                     use std::os::unix::fs::OpenOptionsExt;
                     options.custom_flags(libc::O_NOFOLLOW);
                 }
-                let mut file = options.open(path).map_err(|_| "无法读取电脑凭据")?;
+                let mut file = options.open(&path).map_err(|_| "无法读取电脑凭据")?;
                 let meta = file.metadata().map_err(|_| "无法核对电脑凭据")?;
-                if !meta.is_file() || meta.len() > 512 {
+                #[cfg(target_os = "windows")]
+                let max_len = 4096u64;
+                #[cfg(not(target_os = "windows"))]
+                let max_len = 512u64;
+                if !meta.is_file() || meta.len() > max_len {
                     return Err("电脑凭据文件无效".into());
                 }
                 #[cfg(unix)]
@@ -154,10 +197,21 @@ impl SecretStore for SystemStore {
                         return Err("电脑凭据权限无效".into());
                     }
                 }
-                let mut text = String::new();
-                file.read_to_string(&mut text)
-                    .map_err(|_| "无法读取电脑凭据")?;
-                text
+                #[cfg(target_os = "windows")]
+                {
+                    let mut raw = Vec::new();
+                    file.read_to_end(&mut raw)
+                        .map_err(|_| "无法读取电脑凭据")?;
+                    let plain = windows_dpapi::unprotect(&raw)?;
+                    String::from_utf8(plain).map_err(|_| "电脑凭据无效")?
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let mut text = String::new();
+                    file.read_to_string(&mut text)
+                        .map_err(|_| "无法读取电脑凭据")?;
+                    text
+                }
             }
         };
         if valid_secret(&secret) {
@@ -167,12 +221,17 @@ impl SecretStore for SystemStore {
         }
     }
     fn delete(&self, key: &SecretRef, storage: Storage) -> Result<(), String> {
+        let channel = supported_channel(self.channel)?;
         match storage {
-            Storage::Keychain => keychain::delete(&key.account()?),
+            Storage::Keychain => keychain::delete(channel, &key.account()?),
             Storage::PrivateFile => match fs::remove_file(self.file(key)?) {
-                Ok(()) => fs::File::open(&self.directory)
-                    .and_then(|file| file.sync_all())
-                    .map_err(|_| "无法确认电脑凭据已删除".into()),
+                Ok(()) => {
+                    #[cfg(unix)]
+                    fs::File::open(&self.directory)
+                        .and_then(|file| file.sync_all())
+                        .map_err(|_| "无法确认电脑凭据已删除".to_string())?;
+                    Ok(())
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(_) => Err("电脑连接已停用，但凭据尚未删除，请重试移除".into()),
             },
@@ -180,15 +239,76 @@ impl SecretStore for SystemStore {
     }
 }
 
+#[cfg(target_os = "windows")]
+mod windows_dpapi {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{
+            CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        },
+    };
+
+    fn run(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
+        let mut input = bytes.to_vec();
+        let input_blob = CRYPT_INTEGER_BLOB {
+            cbData: u32::try_from(input.len()).map_err(|_| "电脑凭据无效")?,
+            pbData: input.as_mut_ptr(),
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: null_mut(),
+        };
+        unsafe {
+            let ok = if encrypt {
+                CryptProtectData(
+                    &input_blob,
+                    null(),
+                    null(),
+                    null(),
+                    null(),
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
+            } else {
+                CryptUnprotectData(
+                    &input_blob,
+                    null_mut(),
+                    null(),
+                    null(),
+                    null(),
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
+            };
+            if ok == 0 || output.pbData.is_null() {
+                return Err("无法访问 Windows 凭据保护服务".into());
+            }
+            let result =
+                std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+            LocalFree(output.pbData.cast());
+            Ok(result)
+        }
+    }
+
+    pub fn protect(bytes: &[u8]) -> Result<Vec<u8>, String> {
+        run(bytes, true)
+    }
+
+    pub fn unprotect(bytes: &[u8]) -> Result<Vec<u8>, String> {
+        run(bytes, false)
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 mod keychain {
-    pub fn put(_: &str, _: &str) -> Result<(), String> {
+    pub fn put(_: &str, _: &str, _: &str) -> Result<(), String> {
         Err("此系统的秘密存储尚未就绪".into())
     }
-    pub fn get(_: &str) -> Result<String, String> {
+    pub fn get(_: &str, _: &str) -> Result<String, String> {
         Err("此系统的秘密存储尚未就绪".into())
     }
-    pub fn delete(_: &str) -> Result<(), String> {
+    pub fn delete(_: &str, _: &str) -> Result<(), String> {
         Err("此系统的秘密存储尚未就绪".into())
     }
 }
@@ -252,8 +372,8 @@ mod keychain {
             }
         }
     }
-    fn string(text: &str) -> Owned {
-        Owned(unsafe {
+    fn string(text: &str) -> Result<Owned, String> {
+        let raw = unsafe {
             CFStringCreateWithBytes(
                 ptr::null(),
                 text.as_ptr(),
@@ -261,49 +381,62 @@ mod keychain {
                 0x08000100,
                 0,
             )
-        })
+        };
+        if raw.is_null() {
+            return Err("无法构造系统钥匙串属性".into());
+        }
+        Ok(Owned(raw))
     }
-    fn dict() -> Owned {
-        Owned(unsafe {
+    fn dict() -> Result<Owned, String> {
+        let raw = unsafe {
             CFDictionaryCreateMutable(
                 ptr::null(),
                 0,
                 &kCFTypeDictionaryKeyCallBacks,
                 &kCFTypeDictionaryValueCallBacks,
             )
-        })
+        };
+        if raw.is_null() {
+            return Err("无法构造系统钥匙串查询".into());
+        }
+        Ok(Owned(raw))
     }
     fn set(dict: &Owned, key: Ref, value: Ref) {
         unsafe {
             CFDictionarySetValue(dict.0 as *mut c_void, key, value);
         }
     }
-    fn query(account: &str) -> Owned {
-        let query = dict();
-        let service = string(&format!("{}.computer-connector", super::CHANNEL));
-        let account = string(account);
+    fn query(channel: &str, account: &str) -> Result<Owned, String> {
+        let query = dict()?;
+        let service = string(&format!("{channel}.computer-connector"))?;
+        let account = string(account)?;
         unsafe {
             set(&query, kSecClass, kSecClassGenericPassword);
             set(&query, kSecAttrService, service.0);
             set(&query, kSecAttrAccount, account.0);
             set(&query, kSecAttrSynchronizable, kCFBooleanFalse);
         }
-        query
+        Ok(query)
     }
-    pub fn put(account: &str, secret: &str) -> Result<(), String> {
-        let query = query(account);
-        let data =
-            Owned(unsafe { CFDataCreate(ptr::null(), secret.as_ptr(), secret.len() as isize) });
+    pub fn put(channel: &str, account: &str, secret: &str) -> Result<(), String> {
+        let query = query(channel, account)?;
+        let raw_data =
+            unsafe { CFDataCreate(ptr::null(), secret.as_ptr(), secret.len() as isize) };
+        if raw_data.is_null() {
+            return Err("无法编码电脑凭据".into());
+        }
+        let data = Owned(raw_data);
         unsafe {
             set(&query, kSecValueData, data.0);
-            // macOS login keychain works for this independently signed Dev shell.
+            // macOS login keychain works for this independently signed shell.
             // kSecAttrAccessible is a Data Protection/synchronizable-keychain
             // attribute on macOS; do not silently require unavailable entitlements.
             let status = SecItemAdd(query.0, ptr::null_mut());
             if status == -25299 {
-                let attrs = dict();
+                let attrs = dict()?;
                 set(&attrs, kSecValueData, data.0);
-                return if SecItemUpdate(self::query(account).0, attrs.0) == 0 {
+                let update_query = self::query(channel, account)?;
+                return if SecItemUpdate(update_query.0, attrs.0) == 0 {
                     Ok(())
                 } else {
                     Err("无法更新系统钥匙串中的电脑凭据".into())
@@ -316,8 +449,8 @@ mod keychain {
             }
         }
     }
-    pub fn get(account: &str) -> Result<String, String> {
-        let query = query(account);
+    pub fn get(channel: &str, account: &str) -> Result<String, String> {
+        let query = query(channel, account)?;
         let mut raw = ptr::null();
         unsafe {
             set(&query, kSecReturnData, kCFBooleanTrue);
@@ -336,8 +469,8 @@ mod keychain {
             .map_err(|_| "系统钥匙串中的电脑凭据无效".into())
         }
     }
-    pub fn delete(account: &str) -> Result<(), String> {
-        let status = unsafe { SecItemDelete(query(account).0) };
+    pub fn delete(channel: &str, account: &str) -> Result<(), String> {
+        let status = unsafe { SecItemDelete(query(channel, account)?.0) };
         if status == 0 || status == -25300 {
             Ok(())
         } else {
@@ -347,38 +480,43 @@ mod keychain {
     #[test]
     fn native_query_is_channel_scoped_and_not_synchronizable_without_accessing_keychain() {
         let account = "11111111111141118111111111111111:22222222222242228222222222222222";
-        let query = query(account);
-        let expected_service = string("com.vorto.vortoone.dev.computer-connector");
-        let expected_account = string(account);
-        unsafe {
-            assert_ne!(
-                CFEqual(
-                    CFDictionaryGetValue(query.0, kSecClass),
-                    kSecClassGenericPassword
-                ),
-                0
-            );
-            assert_ne!(
-                CFEqual(
-                    CFDictionaryGetValue(query.0, kSecAttrService),
-                    expected_service.0
-                ),
-                0
-            );
-            assert_ne!(
-                CFEqual(
-                    CFDictionaryGetValue(query.0, kSecAttrAccount),
-                    expected_account.0
-                ),
-                0
-            );
-            assert_ne!(
-                CFEqual(
-                    CFDictionaryGetValue(query.0, kSecAttrSynchronizable),
-                    kCFBooleanFalse
-                ),
-                0
-            );
+        for (channel, expected) in [
+            (super::DEV_CHANNEL, "com.vorto.vortoone.dev.computer-connector"),
+            (super::STABLE_CHANNEL, "com.vorto.vortoone.computer-connector"),
+        ] {
+            let query = query(channel, account).unwrap();
+            let expected_service = string(expected).unwrap();
+            let expected_account = string(account).unwrap();
+            unsafe {
+                assert_ne!(
+                    CFEqual(
+                        CFDictionaryGetValue(query.0, kSecClass),
+                        kSecClassGenericPassword
+                    ),
+                    0
+                );
+                assert_ne!(
+                    CFEqual(
+                        CFDictionaryGetValue(query.0, kSecAttrService),
+                        expected_service.0
+                    ),
+                    0
+                );
+                assert_ne!(
+                    CFEqual(
+                        CFDictionaryGetValue(query.0, kSecAttrAccount),
+                        expected_account.0
+                    ),
+                    0
+                );
+                assert_ne!(
+                    CFEqual(
+                        CFDictionaryGetValue(query.0, kSecAttrSynchronizable),
+                        kCFBooleanFalse
+                    ),
+                    0
+                );
+            }
         }
     }
 }
@@ -396,10 +534,19 @@ mod tests {
     fn namespaces_include_channel_and_both_identities() {
         let key = key();
         assert_eq!(
-            key.namespace().unwrap(),
+            key.namespace(DEV_CHANNEL).unwrap(),
             format!("com.vorto.vortoone.dev:{}:{}", key.home, key.connector)
         );
-        assert!(!key.namespace().unwrap().starts_with("com.vorto.vortoone:"));
+        assert_eq!(
+            key.namespace(STABLE_CHANNEL).unwrap(),
+            format!("com.vorto.vortoone:{}:{}", key.home, key.connector)
+        );
+        assert_ne!(
+            key.namespace(DEV_CHANNEL).unwrap(),
+            key.namespace(STABLE_CHANNEL).unwrap()
+        );
+        assert!(supported_channel("com.evil.other").is_err());
+        assert!(key.namespace("com.evil.other").is_err());
         assert!(SecretRef {
             home: "../outside".into(),
             ..key
@@ -413,6 +560,7 @@ mod tests {
             std::env::temp_dir().join(format!("vortoone-computer-secret-{}", random_id().unwrap()));
         let store = SystemStore {
             directory: root.clone(),
+            channel: DEV_CHANNEL,
         };
         let secret = "test-only-computer-secret-0123456789";
         store.put(&key(), Storage::PrivateFile, secret).unwrap();
@@ -428,6 +576,12 @@ mod tests {
             fs::remove_file(&path).unwrap();
             symlink(root.join("absent"), &path).unwrap();
             assert!(store.get(&key(), Storage::PrivateFile).is_err());
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let path = store.file(&key()).unwrap();
+            let raw = fs::read(&path).unwrap();
+            assert!(!raw.windows(secret.len()).any(|bytes| bytes == secret.as_bytes()));
         }
         store.delete(&key(), Storage::PrivateFile).unwrap();
         store.delete(&key(), Storage::PrivateFile).unwrap();

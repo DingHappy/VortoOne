@@ -161,8 +161,8 @@ html[data-desktop] .shell {
 html[data-desktop] :is(.sidebar__jump-row, .sidebar__head-collapse, .sidebar__org--person .sidebar__agora) {
   display: none;
 }
-/* Sign-in: the logo clears the window's buttons. */
-html[data-desktop] .auth__logo {
+/* Sign-in: the logo clears the Mac window's buttons (Windows/Linux keep the system title bar above). */
+html[data-desktop="mac"]:not([data-fullscreen]) .auth__logo {
   top: calc(var(--titlebar-h) + 16px);
 }
 /* Onboarding and a new agent: the rail's logo starts under the Mac's buttons (Windows and Linux keep the
