@@ -66,8 +66,7 @@ async def test_generation_changes_on_restart_but_existing_instance_is_preserved(
         pass
     runner = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
     kwargs = dict(runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                  make_run_manager=lambda: SimpleNamespace(recover=lambda: [], shutdown=shutdown),
-                  make_terminal_manager=lambda: SimpleNamespace(shutdown=lambda: None), register_im_worker=lambda worker: None)
+                  register_im_worker=lambda worker: None)
     stamps = []
     for _ in range(2):
         async with runtime_lifespan(tmp_path, **kwargs):

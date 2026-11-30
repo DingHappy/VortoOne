@@ -43,7 +43,7 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
 
 ### M3 成员的设备单独登记，不和所有者的混在一本里
 
-每个成员一份：`<状态目录>/members/devices/<成员 id>.json`，结构沿用现有设备登记（凭据摘要、公钥、推送令牌、到期时间、撤销时间）。
+每个成员一份：`<状态目录>/members/devices/<成员 id>/`（里面一份 `grants.json`），结构沿用现有设备登记（凭据摘要、公钥、推送令牌、到期时间、撤销时间）。
 
 - 推送分成两个入口：`push_owner` 不变，只读所有者那一本；新增 `push_member(root, member_id, text, category)`，只读这个成员那一本。代码里不存在一个「推给所有人」的函数。
 - 每人最多 5 台；凭据 30 天到期，App 每次启动续期；30 天没重新登记推送就不推（同所有者）。
@@ -81,7 +81,7 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
    │ ① 添加手机：拿配对编号            │ ② 扫码，自己生成凭据与钥匙
    │ ③ 核对码一致，批准                │
    ▼                                 ▼
- 主服务：members/devices/<id>.json ◀── 手机入口（公网 HTTPS，新增 /api/mobile/member/*）
+ 主服务：members/devices/<id>/ ◀────── 手机入口（公网 HTTPS，新增 /api/mobile/member/*）
    ▲                                      │ 读：只读这个成员的收件箱
    │ push_member(member_id)               │ 写：只有标已读、登记推送、退出
    │
@@ -102,6 +102,36 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
 | 4 | iOS App：首次打开选「我是所有者」或「我是成员（扫码）」；成员模式只有收件箱和设置 | 真机：成员手机锁屏收到加密推送、点开看到自己的那一条；同一台手机换身份后不再收到原身份的推送 |
 
 前三步不需要 iPhone，可以先合并上线（没有成员手机登记时什么都不发生）；第 4 步要改 App 并发 TestFlight，需要真机验收。
+
+### 步 1 的落地情况（2026-11-30，#1192）
+
+- 成员的手机登记在 `gateway/member_devices.py`（`MemberDevices`），每人一本：`<状态目录>/members/devices/<成员 id>/grants.json`，凭据范围 `member:inbox`，同时有效最多 5 台。
+- 成员在「设置 › 通知 › 手机 › 管理」里添加：开放 5 分钟的配对窗口，二维码里是 `{v, origin, member, window}`；手机开始配对时窗口 id 要对得上，批准时核对码要一致，只认他自己的 Desktop 会话。
+- 所有者在成员列表的菜单里点「手机」：看名字、登记时间、最近一次登记推送的时间，可以撤销；看不到核对码。
+- 移出成员时手机立刻撤销；个人空间到期删除时登记一并删除。
+- 添加要等 `VORTOONE_MEMBER_PHONES=1` 并配好 `VORTOONE_MOBILE_PUBLIC_ORIGIN` 才开放（手机 App 支持成员登录之后再打开）。
+
+### 步 2 的落地情况（2026-11-30）
+
+- `gateway/mobile_push.py:push_member`：只读这个成员自己那本登记，送达方式与所有者相同（正文端到端加密）。
+- 推什么由助理巡检里新加的「成员的手机推送」决定（`scheduling/member_push.py`，每分钟一轮）。候选由 Web 层按他 Desktop 上的同一份收件箱算出（`app_notice_inbox.push_candidates`）：
+  - 必须提醒：等他批准的、他发起的任务卡住（含额度用完、等所有者批准）、失败或中断。立即推，不看开关和安静时段。
+  - 可开关：`replies`（任务结果）、`mentions`（@他和私信）、`briefs`（早晚报，默认关）。
+  - 安静时段里普通消息攒着，结束后合成一条；一轮超过 3 条普通消息合成一条。
+  - 他的手机第一次出现时只记现状；已读的不推；推之前再核对一次在册。
+- 正文：任务结果用收件箱里代码拼好的那句；@他只说「有人在频道里 @了你」，私信只说「某某给你发了私信」，不放消息原文；早晚报只说「你的私人助理发来了早报/晚报」。
+- 设置存在他自己的个人空间里（`workflow/members/phone_push_prefs.py`），在「设置 › 通知」里改；成员还不能登记手机的服务上，这一页对成员照旧是空的。
+- 同一个推送令牌只挂在一个人名下：随步 3 补上（见下）。
+
+### 步 3 的落地情况（2026-11-30）
+
+- 手机入口新增 `/api/mobile/member/*`（`web/routers/mobile_member.py`，手机网关和主服务都挂载）：
+  - 配对：`pairing/start`（带二维码里的成员 id 和窗口 id）、`pairing/status`、`pairing/cancel`。
+  - 之后每个请求带 `Authorization: Bearer <设备凭据>` 和 `X-VortoOne-Member: <成员 id>`；成员 id 只用来找到他那一本登记，凭据要在那一本里有效，每次核对在册。
+  - `GET inbox`（他自己的收件箱，不含等他批准的：网关进程读不到助理会话里的待批准，在 Desktop 上处理，推送会提醒）、`POST inbox/read`、`POST push`、`GET devices`、`POST logout`（撤销这台手机）。
+- 一个推送令牌只挂在一个人名下（`member_devices.claim_push_token`）：成员登记推送时从所有者和其他成员名下摘掉；所有者的手机登记推送（`/api/mobile/native/push`）时从所有成员名下摘掉。
+- 路由登记进 `MOBILE_SELF_AUTHENTICATED`、General 范围的放行规则和路由契约基线；`deploy/Caddyfile.mobile-proxy` 的放行名单加了这 8 个路径。线上 Caddy 要单独改（改前先问所有者）。
+- 发布脚本的路由检查只覆盖 `/api/mobile/native/`，没把成员路由加进去：线上 Caddy 改好之前，这几个路径在公网上本来就是 404。
 
 ## 5. 不做的事
 

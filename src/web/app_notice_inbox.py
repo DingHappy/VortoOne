@@ -396,3 +396,45 @@ def give_feedback(root: str, notice_id: str, value):
         raise NoticeMissing("这条通知不能给提醒反馈")
     item["feedback"] = app_notice_feedback.record(root, notice_id, value, item["latest"]["text"])
     return item
+
+
+_URGENT_STATUSES = ("blocked", "failed", "interrupted")
+
+
+def _member_row_push(row):
+    """成员收件箱里的一条该怎么推：(类别, 是否必须提醒, 推送正文)。正文只用代码拼好的那句（ADR-033 第 7 条）。"""
+    from src.workflow.members.member_inbox import OWN_ASSISTANT
+    if row["agent"] == OWN_ASSISTANT:
+        first = str(row["text"]).split("\n", 1)[0]
+        label = next((name for name in ("早报", "晚报") if name in first), "一份汇报")
+        return "briefs", False, f"你的私人助理发来了{label}"
+    key = str(row.get("key") or "")
+    urgent = key.startswith("quota:") or ":approval:" in key or key.rsplit(":", 1)[-1] in _URGENT_STATUSES
+    return "replies", urgent, str(row["text"])
+
+
+def push_candidates(root, member_id, *, waiting=(), mentions=()):
+    """成员手机推送要看的：他此刻还没读、没处理的几条，各带类别和是否必须提醒。
+
+    返回 ``[{"id", "category", "urgent", "text"}]``，``id`` 与收件箱里的条目 id 一致。等他批准的都是必须提醒；
+    @他和私信只说「谁找你」，不放消息原文（那是别人写的，锁屏上不该出现）。"""
+    out = []
+    for approval in waiting or ():
+        out.append({"id": _id("waiting-approval", approval["id"]), "category": "waiting", "urgent": True,
+                    "text": "有一件事在等你批准，打开 VortoOne 查看"})
+    for row in _member_rows(root, member_id):
+        if row["readAt"] is not None or row["doneAt"] is not None:
+            continue
+        category, urgent, text = _member_row_push(row)
+        out.append({"id": _id("member-notice", member_id, row["id"]), "category": category, "urgent": urgent,
+                    "text": text})
+    for item in mentions or ():
+        if item.get("readAt") is not None or item.get("doneAt"):
+            continue
+        if item.get("kind") == "dm":
+            name = str((item.get("latest") or {}).get("title") or "").strip()[:40]
+            text = f"{name} 给你发了私信" if name else "有人给你发了私信"
+        else:
+            text = "有人在频道里 @了你"
+        out.append({"id": item["id"], "category": "mentions", "urgent": False, "text": text})
+    return out

@@ -49,7 +49,7 @@ https://{$VORTOCODE_HTTPS_HOST}:18443 {
 
 	@mobile_get {
 		method GET
-		path /mobile /mobile/ /api/mobile/browser/status /api/mobile/browser/bootstrap /api/mobile/browser/snapshot /api/mobile/account/callback /api/mobile/native/authorize /api/mobile/native/bootstrap /api/mobile/native/snapshot /api/mobile/native/decisions /api/mobile/native/changes /api/mobile/native/chat /api/mobile/native/chat/turn /api/mobile/native/dispatches /api/mobile/native/timeline /api/mobile/native/access /api/mobile/native/teams /api/mobile/native/team /api/mobile/native/side-chats /api/mobile/native/side-chat /api/mobile/native/staff/actions
+		path /mobile /mobile/ /api/mobile/browser/status /api/mobile/browser/bootstrap /api/mobile/browser/snapshot /api/mobile/account/callback /api/mobile/native/authorize /api/mobile/native/bootstrap /api/mobile/native/snapshot /api/mobile/native/decisions /api/mobile/native/changes /api/mobile/native/chat /api/mobile/native/chat/turn /api/mobile/native/dispatches /api/mobile/native/timeline /api/mobile/native/access /api/mobile/native/teams /api/mobile/native/team /api/mobile/native/side-chats /api/mobile/native/side-chat /api/mobile/native/staff/actions /api/mobile/member/inbox /api/mobile/member/devices
 	}
 	handle @mobile_get {
 		import mobile_backend
@@ -63,7 +63,7 @@ https://{$VORTOCODE_HTTPS_HOST}:18443 {
 	}
 	@mobile_post {
 		method POST
-		path /api/mobile/account/login /api/mobile/browser/logout /api/mobile/native/exchange /api/mobile/native/logout /api/mobile/native/keys /api/mobile/native/decide /api/mobile/native/capture /api/mobile/native/undo /api/mobile/native/push /api/mobile/native/chat/send /api/mobile/native/chat/card /api/mobile/native/dispatch /api/mobile/native/goal-advance/resume /api/mobile/native/team/message /api/mobile/native/team/decide /api/mobile/native/team/stop /api/mobile/native/staff/action
+		path /api/mobile/account/login /api/mobile/browser/logout /api/mobile/native/exchange /api/mobile/native/logout /api/mobile/native/keys /api/mobile/native/decide /api/mobile/native/capture /api/mobile/native/undo /api/mobile/native/push /api/mobile/native/chat/send /api/mobile/native/chat/card /api/mobile/native/dispatch /api/mobile/native/goal-advance/resume /api/mobile/native/team/message /api/mobile/native/team/decide /api/mobile/native/team/stop /api/mobile/native/staff/action /api/mobile/member/pairing/start /api/mobile/member/pairing/status /api/mobile/member/pairing/cancel /api/mobile/member/inbox/read /api/mobile/member/push /api/mobile/member/logout
 	}
 	handle @mobile_post {
 		import mobile_backend

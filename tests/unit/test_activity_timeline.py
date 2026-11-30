@@ -74,22 +74,6 @@ def test_expired_pause_disappears_and_resume_clears_it(world):
     assert not any(i["kind"] == "paused" for i in timeline.build(root, now=NOW)["items"])
 
 
-def test_desktop_routes(world, monkeypatch):
-    root, goal = world
-    monkeypatch.chdir(root)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-    # 路由按真实当前时间判断暂停是否过期，暂停期限要相对真实时间给，测试才不随日期失效
-    goal_advancer._save_paused(root, {goal["id"]: (datetime.now(timezone.utc) + timedelta(hours=10)).isoformat()})
-    from src.web.server import app
-    client = TestClient(app)
-    data = client.get("/api/assistant/timeline", params={"limit": 20}).json()
-    assert {item["kind"] for item in data["items"]} >= {"notice", "paused"}
-    assert client.get("/api/assistant/timeline", params={"limit": 999}).status_code == 400
-    assert client.post("/api/assistant/goal-advance/resume", json={"goal_id": goal["id"]}).status_code == 200
-    assert client.post("/api/assistant/goal-advance/resume", json={"goal_id": goal["id"]}).status_code == 404
-
-
 def test_phone_reads_the_same_line_and_resumes_with_a_signature(owner):  # noqa: F811
     client, headers, device_id, root = owner
     assert client.get("/api/mobile/native/timeline", headers=headers).status_code == 403   # 钥匙还没信任

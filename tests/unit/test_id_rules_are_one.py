@@ -88,8 +88,6 @@ def test_sanitize_callers_delegate_rather_than_reimplement(monkeypatch, module, 
 
 @pytest.mark.parametrize("module, cls, prefix", [
     ("src.workflow.workbench.runs", "RunLedger", "run"),
-    ("src.workflow.workbench.terminals", None, "term"),
-    ("src.workflow.review.review_threads", None, "review"),
 ])
 def test_validate_callers_delegate(monkeypatch, module, cls, prefix):
     import importlib

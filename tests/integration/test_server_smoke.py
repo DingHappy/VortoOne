@@ -65,7 +65,6 @@ CORE_OK = [
     "/api/status",
     "/api/health",
     "/api/health/quick",
-    "/api/extensions/inspect",
 ]
 
 

@@ -198,7 +198,7 @@ def prompt_for_checklist(doc: Checklist) -> str:
 def record_heartbeat_ledger(
     repo_root: str, *, outcome: str, doc: Checklist, notified: bool,
 ) -> bool:
-    """往 Journal 落一行心跳台账（走 audit event 行 → `build_daily_journal` 的 timeline）。
+    """往审计日志落一行心跳台账（audit event 行）。
 
     **只记确定性元数据**（结果分类、检查单路径与条目数、有没有通知过），不记模型正文——正文来自
     可能被污染的检查单驱动的回合，进不了长期台账。台账写失败绝不影响值班本身（同 audit 的约定）。

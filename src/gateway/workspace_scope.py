@@ -58,8 +58,6 @@ _GENERAL_HTTP_PREFIXES = (
     "/api/teams",               # 任务小组（ADR-014 S3）：读小组视图，主人点验收 / 回话 / 停止；不碰项目文件、Shell、Git
     "/api/assistant/",          # 常驻助理的名字/关于你/长期记忆（查看与删除）
     "/api/im/",                 # IM 桥状态与同机转发通知：常驻助理持有 Telegram 时 8080 经这里转发（真机曾被挡）
-    "/api/extensions/catalog",  # 精选目录：MCP 只写本范围的 config/mcp.yaml；技能安装另需项目（见下）
-    "/api/extensions/mcp/servers",  # MCP 服务清单与开关：只读写本范围的 config/mcp.yaml，不碰项目文件/Shell/Git
     "/api/ops/heartbeat",       # 运维心跳报到：只写报到状态、推一条通知，专用令牌（routers/ops_heartbeat.py）
     "/api/ops/notice",          # 运维消息：推一条通知（限每天条数），同一专用令牌
     "/api/voice/",              # 小智语音端点：只读今日事项/任务单 + 记一张待确认提议，专用令牌（routers/voice.py）
@@ -82,6 +80,8 @@ _GENERAL_HTTP_PATTERNS = (
     re.compile(r"/api/mobile/(v1/(bootstrap|snapshot)"
                r"|pairing/(start|status|cancel)|pairing-window|pairings(?:/[a-f0-9]{32}/decision)?"
                r"|devices(?:/[a-f0-9]{32})?"
+               # 成员的手机（ADR-033）：配对、读写他自己的收件箱和手机登记，不碰项目文件、Shell 或 Git
+               r"|member/(pairing/(start|status|cancel)|inbox|inbox/read|push|devices|logout)"
                r"|browser/(status|bootstrap|snapshot|logout)"
                r"|account/(login|callback|registration|connect)"
                r"|native/(authorize|exchange|bootstrap|snapshot|logout"
@@ -97,7 +97,6 @@ _GENERAL_HTTP_PATTERNS = (
                r"|timeline|access|goal-advance/resume"
                # 任务小组（群聊、回话、验收 / 退回、停止）与旁聊（只读），都转给常驻助理（ADR-017 M3）
                r"|teams|team|team/(message|decide|stop)|side-chats|side-chat))"),
-    re.compile(r"/api/runtime-activity"),  # 只读进程活动计数，不授予任务、文件或命令能力。
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )
 _PROJECT_HTTP_PREFIXES = (
@@ -124,15 +123,13 @@ def http_workspace_requirement(path: str, scope: str | None = None) -> str | Non
     if active != GENERAL:
         return None
     normalized = "/" + str(path or "").lstrip("/")
-    if normalized == "/api/trust" and os.getenv("VORTOONE_DESKTOP_SIDECAR") == "1":
-        return None  # Desktop General can select read approval without gaining a project.
     from src.gateway.computer_protocol import DOWNLOAD_PREFIX, TRANSFER_PATH
     if normalized in ("/api/computers/identity", "/api/computers/pair", "/api/computers/native-pair",
                       "/api/computers/ws", TRANSFER_PATH):
         return None  # These routes authenticate each computer directly.
     if re.fullmatch(re.escape(DOWNLOAD_PREFIX) + r"[a-f0-9]{32}", normalized):
         return None  # The download route requires home ownership.
-    if normalized in ("/", "/mobile", "/mobile/", "/mobile/manage", "/ws", "/api/extensions/mcp", "/api/extensions/mcp/connect"):
+    if normalized in ("/", "/mobile", "/mobile/", "/mobile/manage", "/ws"):
         return None
     if any(normalized == prefix.rstrip("/") or normalized.startswith(prefix)
            for prefix in _GENERAL_HTTP_PREFIXES):

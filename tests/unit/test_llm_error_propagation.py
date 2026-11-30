@@ -9,7 +9,6 @@
 """
 
 from tests.tool_authorization import authorized_tools
-import os
 import subprocess
 
 import pytest
@@ -244,13 +243,3 @@ def test_run_tests_marks_sandbox_env(tmp_path, monkeypatch):
     assert seen["env"].get("VORTOONE_IN_SANDBOX") == "1"
 
 
-def test_sandboxed_terminal_tests_skip_themselves():
-    """反向钉死：标记置位时，terminal 用例必须跳过而不是失败。"""
-    import subprocess
-    import sys
-    r = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "tests/unit/test_gateway_terminals.py",
-         "--collect-only", "-q"],
-        capture_output=True, text=True,
-        env={**os.environ, "VORTOONE_IN_SANDBOX": "1"})
-    assert r.returncode == 0, r.stdout + r.stderr

@@ -167,21 +167,3 @@ async def test_run_manager_rejects_dangerous_command_before_spawn(tmp_path, monk
     assert spawned == []
 
 
-def test_run_rest_validation_and_listing(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_ENABLE_SHELL", "1")  # 过执行闸，专测校验/列举逻辑
-    from fastapi.testclient import TestClient
-    from src.web.routers import runs as runs_router
-    from src.web.server import app
-
-    manager = RunManager(str(tmp_path), poll_interval=0.01)
-    monkeypatch.setattr(runs_router, "_RUN_MANAGER", manager)
-    client = TestClient(app)
-
-    assert client.post("/api/runs", json={}).status_code == 400
-    assert client.post("/api/runs", json={"command": "echo ok", "kind": "unknown"}).status_code == 400
-    record = manager.ledger.create("pytest -q", "test")
-    listing = client.get("/api/runs").json()["runs"]
-    assert listing[0]["id"] == record.id
-    assert client.get(f"/api/runs/{record.id}").status_code == 200
-    assert client.get("/api/runs/run-nope").status_code == 404

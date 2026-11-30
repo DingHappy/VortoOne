@@ -183,13 +183,3 @@ async def test_desktop_dispatch_has_one_history_row_despite_the_original_audit(t
     assert row["record_type"] == "dispatch" and row["approval_outcome"] == "approved"
 
 
-async def test_desktop_codex_rejection_has_one_history_row_despite_the_original_audit(tmp_path, monkeypatch):
-    from src.gateway.audit import list_audit
-    from src.web.routers import codex
-    root = str(tmp_path); _seed(root)
-    monkeypatch.setattr(codex, "_general_root", lambda: root)
-    action = watch.propose_action(root, thread="登录", kind="message", text="test")
-    denied = await codex.cancel_codex_action(action["id"])
-    assert denied["status"] == "cancelled" and len(list_audit(root)) == 1
-    [row] = snapshot(root)["history"]["entries"]
-    assert row["record_type"] == "codex_action" and row["approval_outcome"] == "denied"

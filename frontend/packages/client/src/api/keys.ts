@@ -232,6 +232,8 @@ export const keys = {
   /** "Esperando você": under the notifications prefix, so whatever refreshes the inbox refreshes it. */
   waiting: (orgId: string) => ["org", orgId, "notifications", "waiting"] as const,
   noticePrefs: (orgId: string) => ["org", orgId, "notice-prefs"] as const,
+  myPhones: (orgId: string) => ["org", orgId, "my-phones"] as const,
+  memberPhones: (orgId: string, userId: string) => ["org", orgId, "member-phones", userId] as const,
   sidebarItems: (orgId: string) => ["org", orgId, "sidebar-items"] as const,
   sidebarOrder: (orgId: string) => ["org", orgId, "sidebar-order"] as const,
   issuesView: (orgId: string) => ["org", orgId, "issues-view"] as const,

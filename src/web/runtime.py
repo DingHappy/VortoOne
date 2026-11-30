@@ -70,8 +70,6 @@ async def runtime_lifespan():
     from src.gateway.runtime import runtime_lifespan as host
     from src.web.routers.tasks import get_runner, scheduler_loop, register_im_worker
     from src.web.task_dispatch import get_dispatch_service
-    from src.web.routers.runs import get_run_manager
-    from src.web.routers.terminals import get_terminal_manager
     from src.web.routers.realtime import session_actors
     # 所有者在新界面里加的模型端点：在恢复任务、接 IM 之前登记。晚了的话，恢复的任务会找不到它点名的端点，
     # 先建好的会话也会拿着服务配置的默认端点。
@@ -79,7 +77,6 @@ async def runtime_lifespan():
     apply_credentials(os.getcwd())
     async with host(os.getcwd(), runner=get_runner(), scheduler=scheduler_loop,
                     audit_dependencies=lambda: get_dispatch_service().audit_dependencies(),
-                    make_run_manager=get_run_manager, make_terminal_manager=get_terminal_manager,
                     register_im_worker=register_im_worker, session_actors=session_actors()):
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.scheduling.assistant_watch import watch_enabled, watch_loop

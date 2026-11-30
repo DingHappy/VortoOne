@@ -58,6 +58,7 @@ MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.com
     ("PATCH", _ORG + r"/me/sidebar"),
     ("PUT", _ORG + r"/me/status"),
     ("GET", _ORG + r"/notification-prefs"),
+    ("PUT", _ORG + r"/notification-prefs"),                # 成员改自己的手机推送设置（ADR-033），只写他自己的
     # 收件箱：成员只读写他自己的那一份（ADR-032，web/app_notice_inbox.py 按调用人分流）
     ("GET", _ORG + r"/notifications"),
     ("GET", _ORG + r"/notifications/count"),
@@ -110,6 +111,10 @@ MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.com
 
     ("GET", _ORG + r"/me/assistant-trust"),               # 他自己私人助理的授权档位（ADR-032 A6）
     ("PUT", _ORG + r"/me/assistant-trust"),
+    ("GET", _ORG + r"/me/phones"),                        # 他自己的手机（ADR-033），只读写他自己那一本
+    ("POST", _ORG + r"/me/phones/pairing"),
+    ("POST", _ORG + r"/me/phones/pairings/[^/]+"),
+    ("DELETE", _ORG + r"/me/phones/[^/]+"),
     ("GET", _ORG + r"/me/right-hand-approvals"),          # 关着的状态，成员也照实给
     ("PUT", _ORG + r"/me/right-hand-approvals"),
 

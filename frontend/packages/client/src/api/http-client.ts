@@ -163,6 +163,7 @@ import type {
   MailProviders,
   Me,
   Member,
+  MemberPhone,
   MemberRoutineProposal,
   Memory,
   Message,
@@ -185,6 +186,7 @@ import type {
   MissionSummary,
   Model,
   MoveAgentsResult,
+  MyPhones,
   MySuggestion,
   NewAgentSetup,
   NoticePrefs,
@@ -1986,7 +1988,23 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       prefs: (orgId) => request<NoticePrefs>(`${org(orgId)}/notification-prefs`),
       setPref: (orgId, category, on) =>
         request<NoticePrefs>(`${org(orgId)}/notification-prefs`, { method: "PUT", json: { category, on } }),
+      setQuiet: (orgId, quiet) =>
+        request<NoticePrefs>(`${org(orgId)}/notification-prefs`, { method: "PUT", json: { quiet } }),
       askAdmins: (orgId, ask) => request<{ sent: number }>(`${org(orgId)}/admin-asks`, { json: ask }),
+      myPhones: (orgId) => request<MyPhones>(`${org(orgId)}/me/phones`),
+      setPhonePairing: (orgId, open) => request<MyPhones>(`${org(orgId)}/me/phones/pairing`, { json: { open } }),
+      decidePhonePairing: (orgId, requestId, code, approve) =>
+        request<MyPhones>(`${org(orgId)}/me/phones/pairings/${enc(requestId)}`, { json: { code, approve } }),
+      removeMyPhone: (orgId, phoneId) =>
+        request<MyPhones>(`${org(orgId)}/me/phones/${enc(phoneId)}`, { method: "DELETE" }),
+      memberPhones: async (orgId, userId) =>
+        (await request<{ phones: MemberPhone[] }>(`${org(orgId)}/members/${enc(userId)}/phones`)).phones,
+      revokeMemberPhone: async (orgId, userId, phoneId) =>
+        (
+          await request<{ phones: MemberPhone[] }>(`${org(orgId)}/members/${enc(userId)}/phones/${enc(phoneId)}`, {
+            method: "DELETE",
+          })
+        ).phones,
     },
     calendar: {
       range: (orgId, from, to) => request<CalendarRange>(`${org(orgId)}/calendar`, { query: { from, to } }),

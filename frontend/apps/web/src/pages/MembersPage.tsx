@@ -57,6 +57,7 @@ import { useFilterCopy } from "@/components/filters";
 import { useCopied } from "@/components/invite/copied";
 import { State, Who, whenWords } from "@/components/invite/InviteRows";
 import { LoadingList } from "@/components/Loading";
+import { MemberPhonesDialog } from "@/components/MemberPhones";
 import { CreateAgentLink } from "@/components/new-agent/NewAgentDialog";
 import { useOrg } from "@/components/org-context";
 import { ProfileTrigger } from "@/components/ProfileCard";
@@ -99,6 +100,8 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
   // On a server that sends no email, an owner makes the link for a member who forgot their password (ADR 0158).
   const makesPasswordLinks = org.role === "owner" && authConfig.data !== undefined && !authConfig.data.passwordReset;
   const [passwordLinkFor, setPasswordLinkFor] = useState<{ userId: string; name: string } | null>(null);
+  // ADR-033 §4: the owner sees a member's phones and can take one away; nobody else can.
+  const [phonesOf, setPhonesOf] = useState<{ userId: string; name: string } | null>(null);
   // A person's ⋯ › Cargos: each tick saves; a cargo that takes a mailbox from an agent asks first (`mail`).
   const api = useApi();
   const [giving, setGiving] = useState(false);
@@ -186,6 +189,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
               const gives = manage && (m.role !== "owner" || org.role === "owner") && orgRoles.some((r) => r.givable);
               const ownRoles = personal && isMe && m.role === "owner";
               const linksPassword = !isMe && makesPasswordLinks;
+              const seesPhones = org.role === "owner" && m.role !== "owner";
               // The row's own menu: of the person's right-click menu, what acts on them here.
               const acts = personEntries(m).filter(
                 (e): e is MenuItemEntry => e.kind === "item" && (e.id === "dm" || e.id === "remove"),
@@ -242,7 +246,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                     </span>
                   </span>
                   <span className="members-person__menu ac-captail ac-captop">
-                    {(acts.length > 0 || gives || linksPassword) && (
+                    {(acts.length > 0 || gives || linksPassword || seesPhones) && (
                       <Menu
                         align="end"
                         label={t("members.moreOf", { name: m.name })}
@@ -267,6 +271,11 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                             />
                           </MenuSub>
                         )}
+                        {seesPhones && (
+                          <MenuItem icon="phone" onSelect={() => setPhonesOf({ userId: m.userId, name: m.name })}>
+                            {t("memberPhones.menu")}
+                          </MenuItem>
+                        )}
                         {linksPassword && (
                           <MenuItem
                             icon="key"
@@ -276,7 +285,9 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                             {t("members.passwordLink.item")}
                           </MenuItem>
                         )}
-                        {out.length > 0 && (acts.length > out.length || gives || linksPassword) && <MenuSeparator />}
+                        {out.length > 0 && (acts.length > out.length || gives || linksPassword || seesPhones) && (
+                          <MenuSeparator />
+                        )}
                         <MenuEntries entries={out} />
                       </Menu>
                     )}
@@ -286,6 +297,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
             })}
           </List>
           <PasswordLinkDialog person={passwordLinkFor} onClose={() => setPasswordLinkFor(null)} />
+          <MemberPhonesDialog person={phonesOf} onClose={() => setPhonesOf(null)} />
           <Dialog
             open={mail !== null}
             onOpenChange={(open) => {

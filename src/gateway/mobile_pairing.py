@@ -14,7 +14,6 @@ import uuid
 
 from src.gateway.mobile_devices import (
     MAX_DEVICES,
-    SCOPE,
     MobileDevices,
     MobileStoreError,
     _ID,
@@ -33,6 +32,9 @@ class PairingDenied(ValueError):
 
 
 class MobilePairing(MobileDevices):
+    # 同时有效（没撤销、没到期）的设备最多几台；None 表示只受 MAX_DEVICES 限制。
+    max_active: int | None = None
+
     def _load(self) -> dict | None:
         data = super()._load()
         if data is None:
@@ -100,7 +102,7 @@ class MobilePairing(MobileDevices):
             "code": item["code"][:4] + "-" + item["code"][4:],
             "expires_at": item["expires_at"],
             "status": state,
-            "scopes": [SCOPE],
+            "scopes": [self.scope],
             "device": self.public(device) if state == "approved" and device else None,
         }
 
@@ -257,11 +259,16 @@ class MobilePairing(MobileDevices):
                 if len(data["devices"]) >= MAX_DEVICES:
                     raise ValueError("设备授权记录已达上限")
                 now = int(self.clock())
+                if self.max_active is not None and sum(
+                    device["revoked_at"] is None and now < device["expires_at"]
+                    for device in data["devices"]
+                ) >= self.max_active:
+                    raise ValueError(f"最多同时登记 {self.max_active} 台手机，请先移除一台")
                 data["devices"].append(
                     {
                         "id": item["id"],
                         "name": item["name"],
-                        "scope": SCOPE,
+                        "scope": self.scope,
                         "digest": item["digest"],
                         "created_at": now,
                         "expires_at": now + ttl_days * 86400,

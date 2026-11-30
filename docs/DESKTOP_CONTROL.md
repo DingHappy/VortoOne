@@ -25,6 +25,7 @@ noVNC 保留为可选的实时画面、人工操作、登录、验证码和故�
 
 已接入的只读状态合同：
 
+- （2026-11-30：这张状态卡和 `src/computer/status.py` 随 v0.2 Desktop 的 `/api/resident/projects` 一起删除，ADR-015 W2；下面是当时的合同。）
 - `src/computer/status.py` 只检查当前运行端固定私有目录里的桌面组件，不跟随
   `VORTOONE_DESKTOP_TARGET`、项目参数或本地控制器去 SSH 抓图。检查有超时，失败/过期
   不报就绪，只返回服务、控制权、查看器数量及密码库元数据。

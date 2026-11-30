@@ -1924,6 +1924,33 @@
       "undoSettings": "Deshacer devuelve la configuración. Vale hasta {{until}}."
     }
   },
+  "memberPhones": {
+    "title": "Mis teléfonos",
+    "hint": "Teléfonos que reciben tus notificaciones. Solo tú puedes añadirlos o quitarlos.",
+    "manage": "Gestionar",
+    "none": "Aún no hay teléfonos",
+    "added": "Añadido el {{when}}",
+    "remove": "Quitar",
+    "add": "Añadir teléfono",
+    "full": "Puedes tener hasta {{count}} teléfonos. Quita uno primero.",
+    "qr": "Código para añadir un teléfono",
+    "scan": "En la app VortoOne del teléfono, elige «Soy miembro» y escanea este código.",
+    "validFor": "Válido durante {{time}}",
+    "asking": "{{name}} quiere añadirse",
+    "code": "Código de verificación {{code}}",
+    "codeHint": "Aprueba solo si tu teléfono muestra el mismo código.",
+    "approve": "Aprobar",
+    "reject": "Rechazar",
+    "notYet": "La app aún no puede iniciar sesión con una cuenta de miembro. Cuando pueda, añadirás tu teléfono aquí.",
+    "failed": "No funcionó. Inténtalo de nuevo.",
+    "loadFailed": "No se pudieron cargar los teléfonos.",
+    "menu": "Teléfonos",
+    "ownerTitle": "Teléfonos de {{name}}",
+    "ownerHint": "Ves el nombre y las fechas de cada teléfono, nunca lo que recibe.",
+    "ownerNone": "Sin teléfonos",
+    "lastPush": "último registro {{when}}",
+    "revoke": "Revocar"
+  },
   "noticePrefs": {
     "whereTitle": "Dónde llegan",
     "whatTitle": "Qué te notifica",
@@ -1936,6 +1963,10 @@
     "on": "Activado",
     "failed": "No se pudo guardar. Inténtalo de nuevo.",
     "loadFailed": "No se pudieron cargar tus opciones ahora.",
+    "quietTitle": "Horas de silencio",
+    "quietHelp": "Las novedades normales esperan y llegan en una sola notificación al terminar. Lo que te espera llega al momento. Usa el reloj de este servidor.",
+    "quietFrom": "Desde",
+    "quietTo": "Hasta",
     "category": {
       "waiting": {
         "title": "Te esperan",
@@ -1968,6 +1999,10 @@
       "reactions": {
         "title": "Reacciones",
         "help": "Cuando alguien reacciona a un mensaje tuyo"
+      },
+      "briefs": {
+        "title": "Resúmenes de tu asistente",
+        "help": "Los resúmenes de mañana y noche que escribe tu propio asistente"
       }
     }
   },

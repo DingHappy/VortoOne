@@ -398,20 +398,6 @@ async def test_parent_reads_and_answers_development_under_shared_pool(tmp_path, 
     assert executions == [task.id] and runner.get(task.id).status == "done"
 
 
-def test_blocked_development_projections_keep_exact_question(tmp_path):
-    from src.workflow.tasks.decisions import build_decision_queue
-    from src.workflow.tasks.runtime_inbox import build_runtime_inbox
-    from src.workflow.tasks.worktree_sessions import task_session_view
-    runner, service, task, plan, qid = blocked(tmp_path)
-    view = task_session_view(str(tmp_path), task, worktrees=[])
-    assert view["questions"][0]["id"] == qid and not view["can_resume"] and not view["can_pause"]
-    assert view["session"] == "sid-owner" and view["handoff"]["handling"] is None
-    decisions = build_decision_queue(tasks=[task])
-    assert len(decisions) == 1 and qid in decisions[0]["id"] and decisions[0]["tainted"]
-    inbox = build_runtime_inbox(scope="project", tasks=[task])
-    assert inbox["counts"]["tasks_attention"] == 1 and inbox["tasks"][0]["detail"] == "目标环境？"
-
-
 @pytest.mark.asyncio
 async def test_failed_blocked_save_keeps_interrupted_evidence_without_success_event(tmp_path, monkeypatch):
     runner, service, task, plan = fixture(tmp_path)

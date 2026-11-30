@@ -1823,6 +1823,33 @@
       "undoSettings": "Membatalkan akan mengembalikan pengaturan. Berlaku hingga {{until}}."
     }
   },
+  "memberPhones": {
+    "title": "Ponsel saya",
+    "hint": "Ponsel yang menerima notifikasi Anda. Hanya Anda yang bisa menambah atau menghapusnya.",
+    "manage": "Kelola",
+    "none": "Belum ada ponsel",
+    "added": "Ditambahkan {{when}}",
+    "remove": "Hapus",
+    "add": "Tambah ponsel",
+    "full": "Anda bisa punya hingga {{count}} ponsel. Hapus satu dulu.",
+    "qr": "Kode untuk menambah ponsel",
+    "scan": "Di aplikasi VortoOne di ponsel, pilih “Saya anggota” lalu pindai kode ini.",
+    "validFor": "Berlaku {{time}}",
+    "asking": "{{name}} ingin ditambahkan",
+    "code": "Kode cek {{code}}",
+    "codeHint": "Setujui hanya jika ponsel Anda menampilkan kode yang sama.",
+    "approve": "Setujui",
+    "reject": "Tolak",
+    "notYet": "Aplikasi ponsel belum bisa masuk dengan akun anggota. Setelah bisa, tambahkan ponsel Anda di sini.",
+    "failed": "Gagal. Coba lagi.",
+    "loadFailed": "Ponsel tidak dapat dimuat.",
+    "menu": "Ponsel",
+    "ownerTitle": "Ponsel {{name}}",
+    "ownerHint": "Anda melihat nama dan tanggal tiap ponsel, tidak pernah isi yang diterimanya.",
+    "ownerNone": "Tidak ada ponsel",
+    "lastPush": "terakhir terhubung {{when}}",
+    "revoke": "Cabut"
+  },
   "noticePrefs": {
     "whereTitle": "Ke mana notifikasi dikirim",
     "whatTitle": "Apa yang memberimu notifikasi",
@@ -1835,6 +1862,10 @@
     "on": "Aktif",
     "failed": "Tidak bisa menyimpan. Coba lagi.",
     "loadFailed": "Tidak bisa memuat pilihanmu saat ini.",
+    "quietTitle": "Jam tenang",
+    "quietHelp": "Kabar biasa ditahan lalu datang sebagai satu notifikasi saat selesai. Yang menunggu Anda tetap datang seketika. Memakai jam server ini.",
+    "quietFrom": "Dari",
+    "quietTo": "Sampai",
     "category": {
       "waiting": {
         "title": "Menunggumu",
@@ -1867,6 +1898,10 @@
       "reactions": {
         "title": "Reaksi",
         "help": "Saat seseorang bereaksi pada pesanmu"
+      },
+      "briefs": {
+        "title": "Ringkasan asisten Anda",
+        "help": "Ringkasan pagi dan malam yang ditulis asisten Anda sendiri"
       }
     }
   },

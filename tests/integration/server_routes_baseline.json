@@ -6,18 +6,6 @@
     ]
   },
   {
-    "path": "/api/agent/activity",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/agent/activity/{sid}/{rid}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/agent/sessions",
     "methods": [
       "GET"
@@ -39,12 +27,6 @@
     "path": "/api/agent/sessions/{sid}",
     "methods": [
       "PATCH"
-    ]
-  },
-  {
-    "path": "/api/agent/sessions/{sid}/hook-issues/{issue_id}/ack",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -1368,12 +1350,6 @@
     ]
   },
   {
-    "path": "/api/audit",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/auth/login",
     "methods": [
       "POST"
@@ -1395,30 +1371,6 @@
     "path": "/api/auth/status",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/cron",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/cron/{name}/run",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/decisions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/decisions/{decision_id}/dismiss",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -1566,174 +1518,6 @@
     ]
   },
   {
-    "path": "/api/dev-plans",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/dev-plans/{plan_id}/graph",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/inspect",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/connect",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/delivery",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/delivery/checks/{check_id}/log",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/isolated-deliveries",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/isolated-deliveries/{delivery_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/isolated-deliveries/{delivery_id}/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review/action",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments/{comment_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments/{comment_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/git/review/commit",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/review/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review/pr",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/goals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/criteria/{criterion_id}/evidence",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/criteria/{criterion_id}/verifier",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/run",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/verify",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/health",
     "methods": [
       "GET"
@@ -1762,49 +1546,7 @@
     ]
   },
   {
-    "path": "/api/hooks/trust",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/im/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/journal",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/journal/continuation",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/journal/days",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/journal/notes",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/journal/snapshot",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/journal/weekly",
     "methods": [
       "GET"
     ]
@@ -1846,48 +1588,6 @@
     ]
   },
   {
-    "path": "/api/repo-memory",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/repo-memory",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/runs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/runs",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/runs/{run_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/runs/{run_id}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/runtime-inbox",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/status",
     "methods": [
       "GET"
@@ -1897,12 +1597,6 @@
     "path": "/api/task-inbox",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/task-inbox/{task_id}/acknowledge",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -2020,54 +1714,6 @@
     ]
   },
   {
-    "path": "/api/terminals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/terminals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/input",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/output",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/resize",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/stop",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/trust",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/trust",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/worktrees",
     "methods": [
       "GET"
@@ -2130,12 +1776,6 @@
     ]
   },
   {
-    "path": "/api/resident/projects",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/codex/actions",
     "methods": [
       "GET"
@@ -2143,12 +1783,6 @@
   },
   {
     "path": "/api/codex/actions/{action_id}/approve",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/codex/actions/{action_id}/cancel",
     "methods": [
       "POST"
     ]
@@ -2178,37 +1812,7 @@
     ]
   },
   {
-    "path": "/api/dispatches",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/dispatches/{dispatch_id}/approve",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/dispatches/{dispatch_id}/answer",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/dispatches/{dispatch_id}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/dispatches/{dispatch_id}/confirm_goal",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/dispatches/{dispatch_id}/open_pr",
     "methods": [
       "POST"
     ]
@@ -2316,18 +1920,6 @@
     ]
   },
   {
-    "path": "/api/cron/{name}/enabled",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/cron/{name}/history",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/assistant/avatar",
     "methods": [
       "GET"
@@ -2370,55 +1962,55 @@
     ]
   },
   {
-    "path": "/api/assistant/goals/{goal_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals/{goal_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals/{goal_id}/criteria/{criterion_id}/evidence",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals/{goal_id}/follow-up",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals/{goal_id}/follow-up/acknowledge",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/undo",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/undo/{op_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/assistant/timeline",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/assistant/goal-advance/resume",
+    "path": "/api/mobile/member/pairing/start",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/status",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/cancel",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/inbox",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/inbox/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/devices",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/logout",
     "methods": [
       "POST"
     ]
@@ -2520,78 +2112,6 @@
     ]
   },
   {
-    "path": "/api/extensions/mcp/servers",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers/{name}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers/{name}/enabled",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers/{name}/test",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills/{scope}/{skill_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills/{scope}/{skill_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills/{scope}/{skill_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/extensions/catalog",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/catalog/mcp/{item_id}/install",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/extensions/catalog/skills/{item_id}/install",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/ops/heartbeat",
     "methods": [
       "POST"
@@ -2607,12 +2127,6 @@
     "path": "/api/ops/notice",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/runtime-activity",
-    "methods": [
-      "GET"
     ]
   },
   {
@@ -5839,6 +5353,42 @@
     "path": "/api/app/organizations/{org_id}/me/assistant-trust",
     "methods": [
       "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones/pairing",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones/pairings/{request_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones/{device_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/phones",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/phones/{device_id}",
+    "methods": [
+      "DELETE"
     ]
   },
   {

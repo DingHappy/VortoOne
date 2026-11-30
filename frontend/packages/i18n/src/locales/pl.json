@@ -1976,6 +1976,33 @@
       "undoSettings": "Cofnięcie przywraca ustawienia. Możliwe do {{until}}."
     }
   },
+  "memberPhones": {
+    "title": "Moje telefony",
+    "hint": "Telefony, które dostają Twoje powiadomienia. Tylko Ty możesz je dodawać i usuwać.",
+    "manage": "Zarządzaj",
+    "none": "Brak telefonów",
+    "added": "Dodano {{when}}",
+    "remove": "Usuń",
+    "add": "Dodaj telefon",
+    "full": "Możesz mieć do {{count}} telefonów. Najpierw usuń jeden.",
+    "qr": "Kod do dodania telefonu",
+    "scan": "W aplikacji VortoOne na telefonie wybierz „Jestem członkiem” i zeskanuj ten kod.",
+    "validFor": "Ważny przez {{time}}",
+    "asking": "{{name}} prosi o dodanie",
+    "code": "Kod weryfikacyjny {{code}}",
+    "codeHint": "Zatwierdź tylko, jeśli telefon pokazuje ten sam kod.",
+    "approve": "Zatwierdź",
+    "reject": "Odrzuć",
+    "notYet": "Aplikacja na telefon nie może jeszcze logować się kontem członka. Gdy będzie mogła, dodasz tu swój telefon.",
+    "failed": "Nie udało się. Spróbuj ponownie.",
+    "loadFailed": "Nie udało się wczytać telefonów.",
+    "menu": "Telefony",
+    "ownerTitle": "Telefony: {{name}}",
+    "ownerHint": "Widzisz nazwę i daty każdego telefonu, nigdy tego, co otrzymuje.",
+    "ownerNone": "Brak telefonów",
+    "lastPush": "ostatnio zgłoszony {{when}}",
+    "revoke": "Odbierz dostęp"
+  },
   "noticePrefs": {
     "whereTitle": "Gdzie trafiają",
     "whatTitle": "O czym cię powiadamiać",
@@ -1988,6 +2015,10 @@
     "on": "Włączone",
     "failed": "Nie udało się tego zapisać. Spróbuj ponownie.",
     "loadFailed": "Nie udało się teraz wczytać twoich wyborów.",
+    "quietTitle": "Godziny ciszy",
+    "quietHelp": "Zwykłe wiadomości czekają i przychodzą na koniec jako jedno powiadomienie. To, co czeka na Ciebie, przychodzi od razu. Według zegara tego serwera.",
+    "quietFrom": "Od",
+    "quietTo": "Do",
     "category": {
       "waiting": {
         "title": "Czeka na ciebie",
@@ -2020,6 +2051,10 @@
       "reactions": {
         "title": "Reakcje",
         "help": "Gdy ktoś zareaguje na twoją wiadomość"
+      },
+      "briefs": {
+        "title": "Podsumowania asystenta",
+        "help": "Poranne i wieczorne podsumowania pisane przez Twojego asystenta"
       }
     }
   },

@@ -7,6 +7,8 @@
 import type {
   ApiClient,
   AppNotification,
+  MemberPhone,
+  MyPhones,
   NoticePrefs,
   NotificationCounts,
   NotificationFilter,
@@ -18,7 +20,13 @@ export interface FakeInbox {
   items: AppNotification[];
   /** The person's choices (`/notification-prefs`); the server's defaults when absent. */
   prefs?: NoticePrefs;
+  /** A member's own phones (`/me/phones`, ADR-033); none, and adding not open yet, when absent. */
+  phones?: MyPhones;
+  /** What the owner sees of each member's phones (`/members/{id}/phones`). */
+  memberPhones?: Record<string, MemberPhone[]>;
 }
+
+const NO_PHONES: MyPhones = { devices: [], max: 5, pairing: { available: false, open: null, requests: [] } };
 
 const DEFAULT_PREFS: NoticePrefs = {
   categories: [
@@ -161,9 +169,61 @@ export function createFakeNotifications(
       inbox.prefs.categories = inbox.prefs.categories.map((c) => (c.id === category ? { ...c, on } : c));
       return structuredClone(inbox.prefs);
     },
+    setQuiet: async (orgId, quiet) => {
+      log("notifications.setQuiet", orgId, quiet);
+      inbox.prefs ??= structuredClone(DEFAULT_PREFS);
+      inbox.prefs.quiet = quiet;
+      return structuredClone(inbox.prefs);
+    },
     askAdmins: async (orgId, ask) => {
       log("notifications.askAdmins", orgId, ask);
       return { sent: 1 };
+    },
+    myPhones: async (orgId) => {
+      log("notifications.myPhones", orgId);
+      inbox.phones ??= structuredClone(NO_PHONES);
+      return structuredClone(inbox.phones);
+    },
+    setPhonePairing: async (orgId, open) => {
+      log("notifications.setPhonePairing", orgId, open);
+      inbox.phones ??= structuredClone(NO_PHONES);
+      inbox.phones.pairing.open = open
+        ? { qr: JSON.stringify({ v: 1, demo: true }), expiresAt: new Date(Date.now() + 300_000).toISOString() }
+        : null;
+      if (!open) inbox.phones.pairing.requests = [];
+      return structuredClone(inbox.phones);
+    },
+    decidePhonePairing: async (orgId, requestId, code, approve) => {
+      log("notifications.decidePhonePairing", orgId, requestId, code, approve);
+      inbox.phones ??= structuredClone(NO_PHONES);
+      const request = inbox.phones.pairing.requests.find((r) => r.id === requestId);
+      if (!request) throw new MockNotFoundError("pairing");
+      inbox.phones.pairing.requests = inbox.phones.pairing.requests.filter((r) => r.id !== requestId);
+      if (approve)
+        inbox.phones.devices.push({
+          id: request.id,
+          name: request.name,
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+          pushOn: false,
+        });
+      return structuredClone(inbox.phones);
+    },
+    removeMyPhone: async (orgId, phoneId) => {
+      log("notifications.removeMyPhone", orgId, phoneId);
+      inbox.phones ??= structuredClone(NO_PHONES);
+      inbox.phones.devices = inbox.phones.devices.filter((d) => d.id !== phoneId);
+      return structuredClone(inbox.phones);
+    },
+    memberPhones: async (orgId, userId) => {
+      log("notifications.memberPhones", orgId, userId);
+      return structuredClone(inbox.memberPhones?.[userId] ?? []);
+    },
+    revokeMemberPhone: async (orgId, userId, phoneId) => {
+      log("notifications.revokeMemberPhone", orgId, userId, phoneId);
+      inbox.memberPhones ??= {};
+      inbox.memberPhones[userId] = (inbox.memberPhones[userId] ?? []).filter((p) => p.id !== phoneId);
+      return structuredClone(inbox.memberPhones[userId]);
     },
   };
 }
