@@ -1808,6 +1808,16 @@
       "privacy": "Deze server heeft geen privacypagina"
     }
   },
+  "assistantTrust": {
+    "title": "Wanneer mijn assistent eerst vraagt",
+    "subtitle": "Alleen je eigen assistent: de hoofdassistent van de eigenaar, of de persoonlijke van een lid.",
+    "level": "Eerst vragen bij",
+    "ask": "Elke stap",
+    "reads": "Lezen en eigen items zonder vragen",
+    "full": "Ook bestanden wijzigen en opdrachten uitvoeren zonder vragen",
+    "always": "Verzenden, onomkeerbare stappen en browseracties vragen altijd, net als alles na het lezen van externe inhoud.",
+    "failed": "Kon niet worden opgeslagen"
+  },
   "approvalCover": {
     "title": "Wie keurt voor mij goed",
     "subtitle": "Beslist namens jou wat aan jou gevraagd wordt, en nooit wat die persoon zelf vroeg.",

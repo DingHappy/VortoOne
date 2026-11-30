@@ -219,6 +219,7 @@ import type {
   Reminder,
   RemovalPreview,
   RightHandApprovals,
+  AssistantTrust,
   RoleMailLoss,
   RosterMember,
   Routine,
@@ -1262,6 +1263,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       setCover: (orgId, input) =>
         request<ApprovalCovers>(`${org(orgId)}/me/approval-cover`, { method: "PUT", json: input }),
       endCover: (orgId, userId) => request<void>(`${org(orgId)}/approval-covers/${enc(userId)}`, { method: "DELETE" }),
+      assistantTrust: (orgId) => request<AssistantTrust>(`${org(orgId)}/me/assistant-trust`),
+      setAssistantTrust: (orgId, level) =>
+        request<AssistantTrust>(`${org(orgId)}/me/assistant-trust`, { method: "PUT", json: { level } }),
       rightHand: (orgId) => request<RightHandApprovals>(`${org(orgId)}/me/right-hand-approvals`),
       setRightHand: (orgId, input) =>
         request<RightHandApprovals>(`${org(orgId)}/me/right-hand-approvals`, { method: "PUT", json: input }),

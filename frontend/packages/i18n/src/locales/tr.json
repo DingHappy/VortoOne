@@ -1808,6 +1808,16 @@
       "privacy": "Bu sunucunun gizlilik sayfası yok"
     }
   },
+  "assistantTrust": {
+    "title": "Asistanım ne zaman önce sorar",
+    "subtitle": "Yalnızca kendi asistanınız: sahip için ana asistan, üye için kişisel asistan.",
+    "level": "Önce sor",
+    "ask": "Her adımda",
+    "reads": "Okuma ve kendi işlerim sormadan",
+    "full": "Dosya düzenleme ve komut çalıştırma da sormadan",
+    "always": "Gönderme, geri alınamayan adımlar ve tarayıcı işlemleri her zaman sorar; dış içerik okunduktan sonra da her şey sorulur.",
+    "failed": "Ayar kaydedilemedi"
+  },
   "approvalCover": {
     "title": "Benim yerime kim onaylar",
     "subtitle": "Sizden istenenlere sizin adınıza karar verir, o kişinin kendi isteklerine asla.",

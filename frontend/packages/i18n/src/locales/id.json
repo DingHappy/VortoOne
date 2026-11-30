@@ -1758,6 +1758,16 @@
       "privacy": "Server ini tidak punya halaman privasi"
     }
   },
+  "assistantTrust": {
+    "title": "Kapan asisten saya bertanya dulu",
+    "subtitle": "Hanya asisten Anda sendiri: asisten utama pemilik, atau asisten pribadi anggota.",
+    "level": "Tanya saya sebelum",
+    "ask": "Setiap langkah",
+    "reads": "Membaca dan urusan saya sendiri tanpa bertanya",
+    "full": "Mengubah file dan menjalankan perintah juga tanpa bertanya",
+    "always": "Mengirim, langkah yang tak bisa dibatalkan, dan aksi browser selalu bertanya, begitu juga semua setelah membaca konten luar.",
+    "failed": "Pengaturan tidak bisa disimpan"
+  },
   "approvalCover": {
     "title": "Siapa yang menyetujui untukku",
     "subtitle": "Memutuskan atas namamu apa yang diminta darimu, dan tidak pernah apa yang orang itu minta sendiri.",

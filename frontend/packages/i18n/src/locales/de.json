@@ -1808,6 +1808,16 @@
       "privacy": "Dieser Server hat keine Datenschutzseite"
     }
   },
+  "assistantTrust": {
+    "title": "Wann mein Assistent zuerst fragt",
+    "subtitle": "Nur dein eigener Assistent: beim Eigentümer der Hauptassistent, bei Mitgliedern der persönliche.",
+    "level": "Vorher fragen bei",
+    "ask": "Jedem Schritt",
+    "reads": "Lesen und eigene Einträge ohne Nachfrage",
+    "full": "Auch Dateien ändern und Befehle ausführen ohne Nachfrage",
+    "always": "Senden, Unumkehrbares und Browseraktionen fragen immer, ebenso alles nach dem Lesen fremder Inhalte.",
+    "failed": "Einstellung konnte nicht gespeichert werden"
+  },
   "approvalCover": {
     "title": "Wer für mich freigibt",
     "subtitle": "Entscheidet in deinem Namen, was von dir erbeten wird, und nie, was diese Person selbst angefragt hat.",

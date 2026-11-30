@@ -1,10 +1,12 @@
-import type { ApprovalCoverInput, RightHandApprovals, RightHandApprovalsInput } from "@vortoone/client";
+import type { ApprovalCoverInput, AssistantTrustLevel, RightHandApprovals, RightHandApprovalsInput } from "@vortoone/client";
 import {
   useApprovalCovers,
+  useAssistantTrust,
   useDeclineApprovalCover,
   useMe,
   useRightHandApprovals,
   useSetApprovalCover,
+  useSetAssistantTrust,
   useSetRightHandApprovals,
 } from "@vortoone/client";
 import { coveringLine } from "@vortoone/client/lib/approval-words";
@@ -37,6 +39,56 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
+
+/**
+ * ADR-032 A6: when my own assistant asks me first. The owner sets the main assistant's, a member their private
+ * assistant's; only the levels the kernel allows for that session are offered. Sending, irreversible steps and
+ * browser actions always ask, and so does any turn that read outside content: the hint says so.
+ */
+function AssistantTrustCard() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const trust = useAssistantTrust(org.id);
+  const set = useSetAssistantTrust(org.id);
+  if (!trust.data) return trust.isError ? <p className="muted">{t("assistantTrust.failed")}</p> : <LoadingLine />;
+  const labels: Record<AssistantTrustLevel, string> = {
+    ask: t("assistantTrust.ask"),
+    reads: t("assistantTrust.reads"),
+    full: t("assistantTrust.full"),
+  };
+  return (
+    <Card aria-labelledby="assistant-trust-title">
+      <CardHeader
+        id="assistant-trust-title"
+        icon="shield"
+        title={t("assistantTrust.title")}
+        subtitle={t("assistantTrust.subtitle")}
+      />
+      <div className="settings-rows">
+        <PrefRow
+          id="assistant-trust-level"
+          icon="lock"
+          label={t("assistantTrust.level")}
+          hint={t("assistantTrust.always")}
+          control={
+            <Select
+              value={trust.data.level}
+              onValueChange={(level) =>
+                set.mutate(level as AssistantTrustLevel, {
+                  onError: () => toast.show(t("assistantTrust.failed"), "error"),
+                })
+              }
+              aria-label={t("assistantTrust.level")}
+              align="end"
+              options={trust.data.levels.map((level) => ({ value: level, label: labels[level] }))}
+            />
+          }
+        />
+      </div>
+    </Card>
+  );
+}
 
 /** "Ninguém" in the person list (Radix lists take no empty value). */
 const NOBODY = "none";
@@ -85,6 +137,7 @@ export function ApprovalsSection() {
 
   return (
     <>
+      <AssistantTrustCard />
       {(!solo || cover) && (
         <Card aria-labelledby="cover-title">
           <CardHeader

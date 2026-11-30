@@ -1860,6 +1860,16 @@
       "privacy": "Ce serveur n'a pas de page de confidentialité"
     }
   },
+  "assistantTrust": {
+    "title": "Quand mon assistant me demande d'abord",
+    "subtitle": "Seulement votre propre assistant : le principal du propriétaire, ou le personnel d'un membre.",
+    "level": "Me demander avant",
+    "ask": "Chaque étape",
+    "reads": "Lire et mes propres éléments sans demander",
+    "full": "Modifier des fichiers et lancer des commandes aussi sans demander",
+    "always": "Envoyer, les étapes irréversibles et les actions du navigateur demandent toujours, comme tout ce qui suit la lecture de contenu externe.",
+    "failed": "Impossible d'enregistrer"
+  },
   "approvalCover": {
     "title": "Qui approuve pour moi",
     "subtitle": "Décide en votre nom ce qu’on vous demande, et jamais ce que cette personne a demandé elle-même.",

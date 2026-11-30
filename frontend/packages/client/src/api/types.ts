@@ -7041,6 +7041,19 @@ export interface RightHandApprovals {
   used: { decisionsToday: number; newAgentsToday: number; monthNanoUsd: number };
 }
 
+/** ADR-032 A6: how often my own assistant asks me first (the owner's main assistant, a member's private one). */
+export type AssistantTrustLevel = "ask" | "reads" | "full";
+
+export interface AssistantTrust {
+  /** What I chose. */
+  level: AssistantTrustLevel;
+  /** What applies after the kernel's ceiling for this session. */
+  effective: AssistantTrustLevel;
+  ceiling: AssistantTrustLevel;
+  /** What I may choose here (up to the ceiling). */
+  levels: AssistantTrustLevel[];
+}
+
 export type RightHandApprovalsInput = Partial<
   Pick<RightHandApprovals, "enabled" | "newAgents" | "agentChanges" | "budgetCapNanoUsd" | "guidance">
 >;

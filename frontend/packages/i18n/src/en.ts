@@ -2032,6 +2032,16 @@ export const en = {
     },
   },
   /** Configurações › Você › Aprovações: who approves for me, and whom I approve for (ADR 0139). */
+  assistantTrust: {
+    title: "When my assistant asks me first",
+    subtitle: "Only your own assistant: the owner's main assistant, or a member's private one.",
+    level: "Ask me before",
+    ask: "Every step",
+    reads: "Reading and my own items need no ask",
+    full: "Editing files and running commands need no ask too",
+    always: "Sending, irreversible steps and browser actions always ask, and so does anything after it reads outside content.",
+    failed: "Couldn't save this setting",
+  },
   approvalCover: {
     title: "Who approves for me",
     subtitle: "Decides in your name what is asked of you, and never what that person asked for.",

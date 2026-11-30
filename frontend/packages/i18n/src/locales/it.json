@@ -1860,6 +1860,16 @@
       "privacy": "Questo server non ha una pagina sulla privacy"
     }
   },
+  "assistantTrust": {
+    "title": "Quando il mio assistente mi chiede prima",
+    "subtitle": "Solo il tuo assistente: quello principale del proprietario o quello personale di un membro.",
+    "level": "Chiedimi prima di",
+    "ask": "Ogni passo",
+    "reads": "Leggere e le mie cose senza chiedere",
+    "full": "Anche modificare file ed eseguire comandi senza chiedere",
+    "always": "Invii, passi irreversibili e azioni nel browser chiedono sempre, e così tutto dopo aver letto contenuti esterni.",
+    "failed": "Impossibile salvare"
+  },
   "approvalCover": {
     "title": "Chi approva per me",
     "subtitle": "Decide a tuo nome ciò che chiedono a te, e mai ciò che quella persona ha chiesto.",

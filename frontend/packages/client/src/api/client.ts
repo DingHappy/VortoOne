@@ -295,6 +295,8 @@ import type {
   RemovalPreview,
   RightHandApprovals,
   RightHandApprovalsInput,
+  AssistantTrust,
+  AssistantTrustLevel,
   Role,
   RoleInput,
   RoleMailLoss,
@@ -1123,6 +1125,9 @@ export interface ApiClient {
     setCover(orgId: string, input: ApprovalCoverInput): Promise<ApprovalCovers>;
     /** Ends `userId`'s cover: mine, the one I give them ("Não quero cobrir"), or any as an admin. */
     endCover(orgId: string, userId: string): Promise<void>;
+    /** ADR-032 A6: when my own assistant asks me first. */
+    assistantTrust(orgId: string): Promise<AssistantTrust>;
+    setAssistantTrust(orgId: string, level: AssistantTrustLevel): Promise<AssistantTrust>;
     /** What the right hand may approve for me (ADR 0139 §2). */
     rightHand(orgId: string): Promise<RightHandApprovals>;
     setRightHand(orgId: string, input: RightHandApprovalsInput): Promise<RightHandApprovals>;
