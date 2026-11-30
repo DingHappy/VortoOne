@@ -39,7 +39,7 @@ import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Button, Composer, EmptyState, GroupHeading, Icon, PageHeader, Select } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { OnboardingModelDialog } from "@/components/ai/OnboardingModelDialog";
@@ -260,6 +260,14 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
   const setup = useComputerSetup(org.id, deferred || status.data?.any === false);
   const [modelOpen, setModelOpen] = useState(false);
   const native = me.desktopManaged && org.role === "owner" && desktopMetadata()?.desktopHomeModelSettings === true;
+  useEffect(() => {
+    if (!deferred || !native) return;
+    const refresh = () => {
+      void status.refetch();
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [deferred, native, status.refetch]);
   const selfHosted = computerEdition(setup.data, auth.data?.workspaceComputer) === "selfhost";
   const openModel = native
     ? () => window.location.assign(NATIVE_MODEL_SETTINGS_PATH)

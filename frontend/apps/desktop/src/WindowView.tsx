@@ -78,7 +78,15 @@ function Welcome() {
     setIphone(true);
   });
   const hide = () => void host.hideWindow("welcome").catch(() => {});
-  if (iphone) return <IphoneSetup onClose={hide} />;
+  if (iphone)
+    return (
+      <IphoneSetup
+        onClose={() => {
+          setIphone(false);
+          hide();
+        }}
+      />
+    );
   if (prepare)
     return (
       <Framed>

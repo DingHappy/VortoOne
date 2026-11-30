@@ -34,7 +34,7 @@ export function DesktopHandoverPage({ to }: { to?: string }) {
         storage.remove(STORAGE_KEYS.signedOut);
         notedSignInOnThisMac();
         const back = takeReturnOnThisMac();
-        window.location.assign(to ?? back ?? "/");
+        window.location.replace(to ?? back ?? "/");
       } else setFailed(true);
     });
   }, [auth, to]);

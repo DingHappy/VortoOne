@@ -59,7 +59,7 @@ import { useSignInAgain } from "@/hooks/useSignInAgain";
 import { localePatch, rememberLocale } from "@/i18n";
 import { picksAppIcon } from "@/lib/app-icon";
 import { type MenuLook, menuLook, onMenuLookChange, setMenuLook } from "@/lib/context-menu";
-import { inDesktopApp } from "@/lib/desktop";
+import { desktopMetadata } from "@/lib/desktop-metadata";
 import { useOpenParam } from "@/lib/open-param";
 import { ownPlanLines, planMeterText } from "@/lib/plan-usage";
 import { onSoundChoiceChange, type SoundChoice, setSoundChoice, soundChoice } from "@/lib/sounds";
@@ -268,7 +268,7 @@ export function AccountSection() {
               />
             }
           />
-          {inDesktopApp() && (
+          {desktopMetadata()?.contextMenu === true && (
             <PrefRow
               id="account-look"
               icon="pointer"

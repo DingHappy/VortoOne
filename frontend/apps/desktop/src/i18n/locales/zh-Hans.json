@@ -320,7 +320,7 @@
     "hereOnly": "在这里运行 · 仅限这台 {{device}}",
     "hereTailnet": "在这里运行 · 在你的 Tailscale 网络上",
     "open": "打开",
-    "openNow": "立即打开",
+    "openNow": "当前已打开",
     "add": "添加服务器…",
     "manage": "管理服务器…",
     "more": "{{host}} 的更多选项",

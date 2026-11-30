@@ -94,6 +94,8 @@ export function createTauriHost(): Host {
     notify: (title, body) => invoke<void>("notify", { title, body }),
     installUpdate: () => invoke<boolean>("update_install"),
     cancelUpdate: () => invoke<void>("update_cancel"),
+    openVersions: () => invoke<void>("open_versions"),
+    checkNativeUpdate: () => invoke<boolean>("check_native_update"),
     onUpdateProgress: (cb) => subscribe<[number, number | null]>("update://progress", ([got, total]) => cb(got, total)),
     setNotch: (on) => invoke<void>("notch_set", { on }),
     notchInfo: () => invoke<NotchInfo | null>("notch_info"),

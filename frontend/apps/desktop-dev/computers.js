@@ -99,6 +99,8 @@ async function takePairLink() {
   status.textContent = "已从「连接电脑」的链接填好家的地址。填上电脑名称，核对家的身份；配对码会在核对后填好，确认仍要你来点。";
 }
 
+let lastRenderedSignature = null;
+
 async function refresh() {
   if (reading || busy) return;
   await takePairLink();
@@ -107,13 +109,16 @@ async function refresh() {
     const answer = await invoke("computers_get");
     const records = Array.isArray(answer) ? answer : answer.computers;
     element("auto-status").textContent = answer.autoPairing?.message || "";
+    const signature = JSON.stringify(records);
+    if (signature === lastRenderedSignature) return;
+    lastRenderedSignature = signature;
     const list = element("connections");
     list.replaceChildren();
     if (!records.length) list.append(node("p", "尚未向任何家登记这台电脑。", "muted"));
     for (const record of records) {
       const card = node("article", "", "connection");
       card.append(node("h3", record.name), node("span", states[record.state] || "状态未知", "badge"), node("p", record.origin), node("p", `家身份：${record.homeInstanceId}`, "identity"));
-      card.append(node("p", record.enabled === false ? "本机配对已停用；移除这条记录可重试清理残留凭据。" : record.secretStorage === "private_file" ? "降级存储：本机私有文件（0700 目录 / 0600 文件）" : "凭据保存在此开发版独立的系统钥匙串项中。", "muted"));
+      card.append(node("p", record.enabled === false ? "本机配对已停用；移除这条记录可重试清理残留凭据。" : record.secretStorage === "private_file" ? "降级存储：本机私有文件（0700 目录 / 0600 文件）" : "凭据保存在此应用独立的系统钥匙串项中。", "muted"));
       if (record.enabled === true) {
         const configure = node("button", "本机文件夹", "secondary");
         configure.type = "button";
