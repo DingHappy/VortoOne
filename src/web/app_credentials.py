@@ -397,8 +397,9 @@ def _registered() -> Dict[str, Tuple[str, str]]:
 def apply(root: str) -> None:
     """把记录里的端点登记进进程环境：每个有效的一个供应商；默认的那个换掉服务的默认端点。"""
     global _SERVER_ENV
-    from src.llm import desktop_models, endpoints
+    from src.llm import desktop_models, endpoints, spending_cap
     from src.llm.providers import LOCAL_MODEL_PLACEHOLDER
+    spending_cap.set_price_root(root)
     _, local_models = desktop_models.saved()
     with _LOCK, endpoints.LOCK:     # 整批一起改：任何客户端都读不到「新地址 + 旧 key」
         try:

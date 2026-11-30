@@ -70,6 +70,11 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_MODEL_PRICES` | — | 每百万 token 的运行方单价（JSON）。不设则费用保持未知。 | `llm/observations.py` |
 | `VORTOONE_COST_BUDGET` | — | 总费用预算，超限告警（去重）。 | `models/cost.py` |
 | `VORTOONE_USAGE_DIR` | `~/.vortoone/usage` | 每日用量台账目录（同机多进程共用，写时加锁）。 | `llm/usage_ledger.py` |
+| `VORTOONE_DAILY_TOKEN_LIMIT` | 不限 | 全局每日总 token 硬上限（覆盖所有者与后台任务，无单价也生效；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
+| `VORTOONE_DAILY_USD_LIMIT` | 不限 | 全局每日美元费用硬上限（按已配置单价折算，本机回环免费模型不触发；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
+| `VORTOONE_MONTHLY_USD_LIMIT` | 不限 | 全局自然月美元费用硬上限（本月 1 日至今，本机回环免费模型不触发；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
+| `VORTOONE_BG_DAILY_TOKEN_LIMIT` | 不限 | 后台/自动任务每日 token 独立硬上限（触顶仅熔断后台调用，保留交互对话排障）。 | `llm/spending_cap.py` |
+| `VORTOONE_BG_DAILY_USD_LIMIT` | 不限 | 后台/自动任务每日美元费用独立硬上限（触顶仅熔断后台调用，本机回环模型不触发）。 | `llm/spending_cap.py` |
 
 ## Agent 循环与工具限额
 

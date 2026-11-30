@@ -51,6 +51,11 @@ def usage_source(label: str) -> Iterator[None]:
         _source.reset(token)
 
 
+def current_source() -> str:
+    """当前上下文的模型调用来源标签（未标时返回默认「对话」）。"""
+    return _source.get() or DEFAULT_SOURCE
+
+
 def _path() -> Path:
     return Path(os.getenv("VORTOONE_USAGE_DIR") or home_state_dir() / "usage") / "daily.json"
 

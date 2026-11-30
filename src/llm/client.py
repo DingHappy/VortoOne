@@ -616,9 +616,10 @@ class LLMClient:
             self._default_model = model
             self._move(target.base_url, target.api_key)
 
-    def _prepare_request(self, model: Optional[str] = None) -> None:
-        """每个请求发出之前：端点还有效才发，绝不改发给另一家。"""
+    def _prepare_request(self, model: Optional[str] = None, *, check_cap: bool = True) -> None:
+        """每个请求发出之前：端点还有效才发，绝不改发给另一家；并核对全局/后台花费总闸。"""
         from src.llm import endpoints
+        from src.llm.spending_cap import check_spending_cap
         self._follow_default()
         requested = model or self.config.model
         if endpoints.is_endpoint_model(requested):
@@ -628,6 +629,8 @@ class LLMClient:
         now = endpoints.resolve(pair)
         if now != pair:
             self._move(*now)
+        if check_cap:
+            check_spending_cap(base_url=self.config.base_url)
 
     def use_endpoint(self, base_url: str, api_key: str) -> None:
         """换到另一个端点（另一家供应商）。旧连接池在下次取客户端时关闭。
@@ -1102,7 +1105,7 @@ class LLMClient:
         """
         import aiohttp
 
-        self._prepare_request()
+        self._prepare_request(check_cap=False)
         headers = {}
         if self.config.api_key:
             headers["Authorization"] = f"Bearer {self.config.api_key}"
