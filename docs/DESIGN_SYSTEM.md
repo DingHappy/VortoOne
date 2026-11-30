@@ -1,5 +1,7 @@
 # Desktop 设计规范
 
+> **0.3.x 现状说明**：本文记录信息呈现与交互原则及早期 v0.2 布局约定。当前 0.3.x 真正发版的桌面端架构（`frontend/apps/desktop-dev` + `frontend/apps/desktop` + `frontend/apps/web`）、宿主契约边界与旧 `desktop/` 退役清单见 [DESKTOP_ARCHITECTURE.md](DESKTOP_ARCHITECTURE.md)；当前视觉 token 的单一事实来源为 `frontend/packages/ui/src/styles/tokens.css`（原生窗口通过 `frontend/apps/desktop-dev/native-theme.css` 与之对齐）。
+
 2026-11-14 主人确认统一 Desktop 界面布局与操作形式，沿用现有许可。
 迁移顺序与验证边界见 [前端改版](FRONTEND_REDESIGN.md)。角色直接列在侧栏，总助手与登记角色共用资料弹层；不另设专员展示页。设置在主区打开，采用紧凑分组、横向分类、简短说明和
 按需详情；各项保存位置及失效状态仍明确展示。下文的权限、会话归属和注意力规则继续保留。

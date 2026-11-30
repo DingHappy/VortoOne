@@ -53,6 +53,8 @@ export interface HostCapabilities {
   jev?: boolean;
   nativeUpdater?: boolean;
   versionsWindow?: boolean;
+  modelSettingsWindow?: boolean;
+  computersWindow?: boolean;
   pickFolder?: boolean;
 }
 
@@ -177,6 +179,10 @@ export interface Host {
   cancelUpdate(): Promise<void>;
   /** Opens the native Version Manager window when supported by the host. */
   openVersions?(): Promise<void>;
+  /** Opens the native Model Settings window when supported by the host. */
+  openModelSettings?(): Promise<void>;
+  /** Opens the native Connected Computers window when supported by the host. */
+  openComputers?(): Promise<void>;
   /** Triggers the host's native signed update check; resolves true when handled natively. */
   checkNativeUpdate?(): Promise<boolean>;
   /** The download's bytes so far, and its size when the server says it. */

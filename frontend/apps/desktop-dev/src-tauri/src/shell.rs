@@ -879,6 +879,18 @@ pub fn open_versions(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Res
 }
 
 #[tauri::command]
+pub fn open_model_settings(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
+    check(&window)?;
+    crate::show_model_settings(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_computers(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
+    check(&window)?;
+    crate::connector::open(&app)
+}
+
+#[tauri::command]
 pub fn check_native_update(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<bool, String> {
     check(&window)?;
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -913,6 +925,8 @@ pub fn app_info(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<V
             "jev": false,
             "nativeUpdater": native_updater,
             "versionsWindow": true,
+            "modelSettingsWindow": true,
+            "computersWindow": true,
             "pickFolder": true,
         }
     }))

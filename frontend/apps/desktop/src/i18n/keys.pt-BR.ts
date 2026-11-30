@@ -638,6 +638,12 @@ export const desktopPtBR = {
       menuBarTitle: "Mostrar na barra de menus",
       notchTitle: "Mostrar os agentes no notch",
       notchDesc: "Em MacBooks com notch: quem está trabalhando aparece em volta da câmera.",
+      desktopTools: "Este computador",
+      modelsTitle: "Configuração de modelos",
+      modelsDesc: "Configure provedores de IA locais ou na nuvem e o modelo padrão deste backend.",
+      computersTitle: "Computadores conectados",
+      computersDesc: "Emparelhe este computador com casas, gerencie pastas e configure o navegador de tarefas.",
+      openWindow: "Abrir",
     },
     thisMac: {
       agents: "Agentes",

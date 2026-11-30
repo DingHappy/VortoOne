@@ -219,14 +219,31 @@ fn open_in_desktop(cwd: &Path) -> io::Result<()> {
     }
 }
 
+fn find_opencode_in(candidates: &[PathBuf]) -> Option<PathBuf> {
+    candidates.iter().find(|path| {
+        fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }).cloned()
+}
+
+fn find_opencode_cli(home: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates = vec![
+        PathBuf::from("/opt/homebrew/bin/opencode"),
+        PathBuf::from("/usr/local/bin/opencode"),
+    ];
+    if let Some(home) = home {
+        candidates.push(home.join(".opencode/bin/opencode"));
+        candidates.push(home.join(".local/bin/opencode"));
+    }
+    find_opencode_in(&candidates)
+}
+
 fn open_in_terminal(data: &Path, cwd: &Path, native: &str) -> io::Result<()> {
-    let executable = ["/opt/homebrew/bin/opencode", "/usr/local/bin/opencode"]
-        .into_iter()
-        .find(|path| {
-            fs::metadata(path)
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
+    let executable = find_opencode_cli(places::home_dir().as_deref())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "找不到 OpenCode CLI"))?;
+    let executable = executable
+        .to_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "OpenCode CLI 路径无效"))?;
     let cwd = cwd
         .to_str()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "工作目录无效"))?;
@@ -399,5 +416,38 @@ mod tests {
     #[test]
     fn terminal_arguments_quote_the_entire_word() {
         assert_eq!(shell_word("x y'$(z)"), "'x y'\"'\"'$(z)'");
+    }
+
+    #[test]
+    fn opencode_cli_discovery_includes_user_opencode_bin_when_executable() {
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).unwrap();
+        let home = std::env::temp_dir().join(format!(
+            "vortoone-opencode-home-{:x}",
+            u128::from_ne_bytes(random)
+        ));
+        let bin_dir = home.join(".opencode/bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let cli = bin_dir.join("opencode");
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o755)
+            .open(&cli)
+            .unwrap();
+        let found = find_opencode_in(&[home.join(".opencode/bin/opencode")]);
+        let found_non_exec = {
+            let non_exec = bin_dir.join("opencode-nonexec");
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o644)
+                .open(&non_exec)
+                .unwrap();
+            find_opencode_in(&[non_exec])
+        };
+        let _ = fs::remove_dir_all(&home);
+        assert_eq!(found, Some(cli));
+        assert_eq!(found_non_exec, None);
     }
 }

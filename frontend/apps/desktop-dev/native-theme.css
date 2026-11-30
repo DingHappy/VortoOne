@@ -1,0 +1,33 @@
+/* Shared native window tokens aligned with @vortoone/ui (tokens.css).
+ * Uses @media (prefers-color-scheme: dark) instead of light-dark() for macOS 13.0–14.4 compatibility.
+ */
+:root {
+  color-scheme: light dark;
+  --v-bg: #fbfbfa;
+  --v-surface: #ffffff;
+  --v-side: #f6f9fd;
+  --v-ink: #151514;
+  --v-muted: #5c5c58;
+  --v-line: rgba(23, 23, 22, 0.12);
+  --v-accent: #0063d1;
+  --v-accent-soft: #e3eefd;
+  --v-on-accent: #ffffff;
+  --v-danger: #b42a20;
+  --v-track: #e6e7e3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --v-bg: #0f0f0e;
+    --v-surface: #1c1c1b;
+    --v-side: #0b0d11;
+    --v-ink: #efefec;
+    --v-muted: #a3a39e;
+    --v-line: rgba(255, 255, 255, 0.14);
+    --v-accent: #5aa8ff;
+    --v-accent-soft: #11253f;
+    --v-on-accent: #00203f;
+    --v-danger: #f08a80;
+    --v-track: #2c2d30;
+  }
+}
