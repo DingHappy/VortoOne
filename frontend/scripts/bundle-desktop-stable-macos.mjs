@@ -19,9 +19,7 @@ const tauri = join(appRoot, "src-tauri");
 const sidecar = join(repo, "desktop", "src-tauri");
 const target = join(tauri, "target");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
-const config = checkStableConfig(
-  readJson(join(tauri, "tauri.stable.conf.json")), readJson(join(sidecar, "tauri.conf.json")),
-);
+const config = checkStableConfig(readJson(join(tauri, "tauri.stable.conf.json")));
 const run = (command, args, options = {}) => execFileSync(command, args, {
   cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options,
 });

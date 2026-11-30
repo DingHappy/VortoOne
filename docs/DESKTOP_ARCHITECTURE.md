@@ -55,13 +55,12 @@
    - `desktop/requirements-runtime.in` / `desktop/requirements-runtime.lock`
    - `desktop/scripts/build-sidecar.mjs`、`managed-python.mjs`、`oss-release.mjs`、`updater-release.mjs`
    - 建议迁至仓库根 `packaging/desktop-runtime/` 或 `frontend/scripts/runtime/`，并同步更新 `tests/unit/test_desktop_runtime_entry.py` 与 workflow paths。
-2. **迁移图标与签名配置**：
-   - `desktop/src-tauri/icons/*`（被 `frontend/apps/desktop-dev/src-tauri/tauri.conf.json` 与 `tauri.stable.conf.json` 引用）
-   - macOS entitlements / notarization 脚本
-3. **解除基线校验耦合**：
-   - `frontend/scripts/prepare-desktop-dev.mjs` 已改用 `tauri.stable.conf.json` 输出展示版本号，但 `checkDevConfig` / `checkStableConfig`（及 `frontend/tests/desktop-dev.test.ts`）仍读取 `desktop/src-tauri/tauri.conf.json` 校验 `identifier` 与 `updater.pubkey`。待将已发布身份常量固化到 `desktop-dev-model.mjs` 后，即可完全移除对 `desktop/src-tauri/tauri.conf.json` 的引用。
-4. **移除退役代码与旧 CI 关卡**：
-   - 删除 `desktop/src/`、`desktop/src-tauri/` 及旧 `CI/desktop` 关卡（`ci-local.sh` 中的旧 `desktop` 段与 `.github/workflows/ci.yml` 对应 job）。
+2. **已完成解耦的资产（不再依赖旧 `desktop/src-tauri/`）**：
+   - 应用图标已迁入 `frontend/apps/desktop-dev/src-tauri/icons/`；
+   - `SidecarEntitlements.plist` 已迁入 `frontend/apps/desktop-dev/src-tauri/SidecarEntitlements.plist`；
+   - 正式版身份与签名更新信任根已固化到 `frontend/scripts/desktop-dev-model.mjs::PUBLISHED_STABLE_CHANNEL`，`frontend/` 内所有打包脚本与单测已完全停止读取 `desktop/src-tauri/tauri.conf.json`。
+3. **移除退役代码与旧 CI 关卡**：
+   - 完成第 1 步共享 Python 运行时脚本迁移后，即可删除 `desktop/src/`、`desktop/src-tauri/` 及旧 `CI/desktop` 关卡（`ci-local.sh` 中的旧 `desktop` 段与 `.github/workflows/ci.yml` 对应 job）。
 
 ---
 

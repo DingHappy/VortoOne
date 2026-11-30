@@ -46,11 +46,7 @@ fn stamp() -> String {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    WINDOWS.contains(&label)
-        && crate::packaged_url(url)
-        && url.path() == format!("/{PAGE}")
-        && url.query().is_none()
-        && url.fragment().is_none()
+    WINDOWS.contains(&label) && crate::packaged_page(url, PAGE)
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {

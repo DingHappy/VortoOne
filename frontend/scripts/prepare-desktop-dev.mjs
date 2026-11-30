@@ -7,17 +7,14 @@ import { runNpm } from "./run-npm.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const stableChannel = process.argv.includes("--stable");
 const native = new URL("../apps/desktop-dev/src-tauri/", import.meta.url);
-const previous = JSON.parse(
-  await readFile(new URL("../../desktop/src-tauri/tauri.conf.json", import.meta.url)),
-);
 const stableConfig = JSON.parse(
   await readFile(new URL("tauri.stable.conf.json", native)),
 );
 const config = stableChannel
   ? stableConfig
   : JSON.parse(await readFile(new URL("tauri.conf.json", native)));
-if (stableChannel) checkStableConfig(config, previous);
-else checkDevConfig(config, previous);
+if (stableChannel) checkStableConfig(config);
+else checkDevConfig(config);
 
 if (!process.argv.includes("--skip-build")) {
   if (!stableChannel) runNpm(["run", "build:preview"], root);

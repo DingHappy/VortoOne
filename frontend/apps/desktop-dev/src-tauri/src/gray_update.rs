@@ -171,7 +171,12 @@ async fn response_bytes_with_progress(
         return Err(error);
     }
     let total = total.filter(|size| *size > 0);
-    let mut bytes = Vec::new();
+    // Pre-allocate modestly when Content-Length is known to avoid repeated reallocations
+    // without letting an untrusted/spoofed header force a huge upfront allocation.
+    let initial_cap = total
+        .and_then(|size| usize::try_from(size.min(16 * 1024 * 1024)).ok())
+        .map_or(0, |size| size.min(max));
+    let mut bytes = Vec::with_capacity(initial_cap);
     on_progress(0, total);
     while let Some(chunk) = response.chunk().await.map_err(|_| error)? {
         if chunk.len() > max - bytes.len() {
@@ -370,14 +375,7 @@ fn download_url_valid(url: &Url, version: &str, suffix: &str) -> bool {
 }
 
 fn trusted_window(label: &str, url: &Url, expected: (&str, &str)) -> bool {
-    label == expected.0
-        && crate::packaged_url(url)
-        && url.path().strip_prefix('/') == Some(expected.1)
-        && url.query().is_none()
-        && url.fragment().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none()
+    label == expected.0 && crate::packaged_page(url, expected.1)
 }
 
 fn check_window(window: &WebviewWindow, expected: (&str, &str)) -> Result<(), &'static str> {
@@ -456,7 +454,7 @@ pub async fn gray_update_machine_code(
 }
 
 #[tauri::command]
-pub fn gray_update_status(
+pub async fn gray_update_status(
     window: WebviewWindow,
     app: AppHandle,
 ) -> Result<GrayStatus, &'static str> {
@@ -466,7 +464,9 @@ pub fn gray_update_status(
         VERSIONS
     };
     check_window(&window, expected)?;
-    status(&app)
+    tauri::async_runtime::spawn_blocking(move || status(&app))
+        .await
+        .map_err(|_| STORE_ERROR)?
 }
 
 #[tauri::command]

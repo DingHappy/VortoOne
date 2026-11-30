@@ -728,11 +728,7 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == "model-settings"
-        && crate::packaged_url(url)
-        && url.path() == "/model-settings.html"
-        && url.query().is_none()
-        && url.fragment().is_none()
+    label == "model-settings" && crate::packaged_page(url, "model-settings.html")
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
