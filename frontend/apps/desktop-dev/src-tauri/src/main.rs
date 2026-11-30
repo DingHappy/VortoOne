@@ -91,9 +91,45 @@ impl LiveAddress {
 }
 
 fn packaged_url(url: &tauri::Url) -> bool {
-    (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
-        || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"))
-        || url.as_str() == "about:blank"
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && ((url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+            || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost")))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NewWindowAction {
+    OpenExternal,
+    NavigateLive,
+    Deny,
+}
+
+fn is_native_action_path(path: &str) -> bool {
+    path == SETUP_MODEL_PATH
+        || path == NATIVE_UPDATE_CHECK_PATH
+        || path.starts_with("/settings/native-open-codex/")
+        || path.starts_with("/settings/native-open-opencode/")
+        || path.starts_with("/settings/native-open-opencode-desktop/")
+}
+
+fn classify_new_window(target: &tauri::Url, address: &LiveAddress) -> NewWindowAction {
+    if address.allows(target) {
+        return if is_native_action_path(target.path()) {
+            NewWindowAction::Deny
+        } else {
+            NewWindowAction::NavigateLive
+        };
+    }
+    if matches!(target.scheme(), "https" | "http" | "mailto" | "tel")
+        && !target.as_str().chars().any(char::is_control)
+    {
+        return NewWindowAction::OpenExternal;
+    }
+    NewWindowAction::Deny
 }
 
 fn show(
@@ -280,9 +316,10 @@ fn advertise_native_update(window: &tauri::WebviewWindow, page: &tauri::Url) {
     let app = window.app_handle();
     let Some(managed) = native_update_origin_for(app) else { return; };
     if native_update_origin(page, &app.state::<LiveAddress>().origin(), &managed) {
+        let Ok(origin_json) = serde_json::to_string(&managed) else { return; };
         // The WebView may navigate again before evaluation reaches the document.
         let _ = window.eval(format!(
-            "if (window.location.origin === {managed:?}) {{
+            "if (window.location.origin === {origin_json}) {{
                 window.__vortooneNativeUpdateCheck = true;
                 window.dispatchEvent(new Event('vortoone:native-update-check-availability'));
             }}"
@@ -405,7 +442,8 @@ fn desktop_titlebar_script() -> String {
     #[cfg(not(target_os = "macos"))]
     let desktop_opencode = false;
     let script = include_str!("../../desktop-titlebar.js");
-    format!("((platform, desktopOpenCode) => {{\n{script}\n}})({platform:?}, {desktop_opencode});")
+    let platform_json = serde_json::to_string(platform).unwrap_or_else(|_| "\"mac\"".into());
+    format!("((platform, desktopOpenCode) => {{\n{script}\n}})({platform_json}, {desktop_opencode});")
 }
 
 /// 主窗口打开 url（本机服务的交接登录地址，或别处服务的页面）。已开着就原地导航。
@@ -427,6 +465,8 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
             return;
         }
         let download_address = address.clone();
+        let new_window_address = address.clone();
+        let new_window_handle = handle.clone();
         let setup_handle = handle.clone();
         let builder = desktop_window(&handle, LIVE, WebviewUrl::External(url))
             .title(&handle.package_info().name)
@@ -479,7 +519,23 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
                 }
                 false
             })
-            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .on_new_window(move |target, _| {
+                match classify_new_window(&target, &new_window_address) {
+                    NewWindowAction::OpenExternal => {
+                        let _ = tauri_plugin_opener::open_url(target.as_str(), None::<&str>);
+                    }
+                    NewWindowAction::NavigateLive => {
+                        let app = new_window_handle.clone();
+                        let _ = new_window_handle.run_on_main_thread(move || {
+                            if let Some(window) = app.get_webview_window(LIVE) {
+                                let _ = window.navigate(target);
+                            }
+                        });
+                    }
+                    NewWindowAction::Deny => {}
+                }
+                NewWindowResponse::Deny
+            })
             .on_download(move |window, event| match event {
                 DownloadEvent::Requested { url, destination } => {
                     download_address.allows(&url) && computer_download(&url)
@@ -647,6 +703,7 @@ fn main() {
             shell::this_mac_listening, shell::notify_site_set, shell::local_server_reach_stop, shell::local_server_usage,
             shell::local_server_sync, shell::open_system_settings, shell::privacy_open, shell::setup_state_set,
             shell::autostart_set, shell::network_ask, shell::runner_add, shell::pair_link_info, shell::site_fetch,
+            shell::open_versions, shell::check_native_update,
         ])
         // macOS：关掉主窗口或欢迎窗口只是藏起来，App 和本机服务照常在 Dock 里；点 Dock 图标再打开，⌘Q 才退出
         .on_window_event(|window, event| {
@@ -1054,12 +1111,53 @@ mod tests {
         for url in [
             "https://github.com/DingHappy/VortoOne",
             "https://tauri.localhost/index.html",
+            "http://tauri.localhost:8080/index.html",
+            "tauri://localhost:8080/index.html",
+            "tauri://user@localhost/index.html",
+            "http://user:pass@tauri.localhost/index.html",
             "http://tauri.localhost.evil/",
             "tauri://remote/index.html",
             "file:///etc/passwd",
             "javascript:alert(1)",
         ] {
             assert!(!packaged_url(&url.parse().unwrap()), "{url}");
+        }
+    }
+
+    #[test]
+    fn new_window_links_route_external_to_browser_and_block_native_triggers() {
+        let address = LiveAddress::default();
+        address.set(4321);
+        for external in [
+            "https://vortoone.com/docs/",
+            "http://example.com/guide",
+            "mailto:support@vortoone.com",
+            "tel:+1234567890",
+        ] {
+            assert_eq!(
+                classify_new_window(&external.parse().unwrap(), &address),
+                NewWindowAction::OpenExternal,
+                "{external}"
+            );
+        }
+        assert_eq!(
+            classify_new_window(&"http://127.0.0.1:4321/org/123/home".parse().unwrap(), &address),
+            NewWindowAction::NavigateLive
+        );
+        for denied in [
+            "http://127.0.0.1:4321/onboarding/native-model-settings",
+            "http://127.0.0.1:4321/settings/native-check-update",
+            "http://127.0.0.1:4321/settings/native-open-codex/abc",
+            "http://127.0.0.1:4321/settings/native-open-opencode/abc",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "vortoone://connect?server=https://evil.example",
+        ] {
+            assert_eq!(
+                classify_new_window(&denied.parse().unwrap(), &address),
+                NewWindowAction::Deny,
+                "{denied}"
+            );
         }
     }
 }

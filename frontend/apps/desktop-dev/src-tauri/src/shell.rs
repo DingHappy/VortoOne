@@ -46,7 +46,11 @@ fn stamp() -> String {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    WINDOWS.contains(&label) && crate::packaged_url(url) && url.path() == format!("/{PAGE}")
+    WINDOWS.contains(&label)
+        && crate::packaged_url(url)
+        && url.path() == format!("/{PAGE}")
+        && url.query().is_none()
+        && url.fragment().is_none()
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -460,7 +464,7 @@ fn restore(app: &tauri::AppHandle, file: &str) -> Result<(), String> {
         return Err("只能从这里的备份恢复".into());
     }
     if !ask(app, "恢复这份家的备份", "恢复聊天、设置等家数据；备份中的额外文件另存保留，供你找回。当前家数据会在旁边保留。\n\n恢复后，已连接的电脑需要重新配对。", "确认恢复") {
-        return Err("已取消恢复".into());
+        return Err("cancelled".into());
     }
     let was_running = phase(app) == "running";
     stop_local(app);
@@ -469,29 +473,37 @@ fn restore(app: &tauri::AppHandle, file: &str) -> Result<(), String> {
     restored
 }
 
-fn erase(app: &tauri::AppHandle) -> Result<String, String> {
-    let (config, data) = dirs(app)?;
-    let mut local = places::read_local(&config, &data);
-    app.state::<backend::Backend>().stop();
-    let target = data.join(format!("erased-{}", stamp()));
-    std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-    for name in ["home", places::OWNER_KEY_FILE, "backend.port"] {
-        if data.join(name).exists() {
-            std::fs::rename(data.join(name), target.join(name)).map_err(|e| e.to_string())?;
-        }
-    }
-    let mut list = places::read_servers(&config);
-    if let Some(url) = local.url.as_deref() { list.remove(url); }
-    places::write_servers(&config, &list)?;
-    local = places::LocalState { erased: Some(target.display().to_string()), ..places::LocalState::default() };
-    places::write_local(&config, &local)?;
-    app.state::<crate::LiveAddress>().clear();
+fn destroy_live_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window(crate::LIVE) {
-        // This window belongs to the erased home. The normal close request only hides it on macOS.
+        // The normal close request only hides LIVE on macOS; destroy it when its home is gone/removed.
         if window.destroy().is_err() {
             let _ = window.hide();
         }
     }
+}
+
+fn erase(app: &tauri::AppHandle) -> Result<String, String> {
+    let (config, data) = dirs(app)?;
+    let mut local = places::read_local(&config, &data);
+    app.state::<backend::Backend>().stop();
+    if let Some(public) = local.public_url.as_deref() {
+        reach::unserve(public);
+    }
+    let target = data.join(format!("erased-{}", stamp()));
+    std::fs::create_dir_all(&target).map_err(|_| "move".to_string())?;
+    for name in ["home", places::OWNER_KEY_FILE, "backend.port", places::PUBLIC_URL_FILE] {
+        if data.join(name).exists() {
+            std::fs::rename(data.join(name), target.join(name)).map_err(|_| "move".to_string())?;
+        }
+    }
+    let mut list = places::read_servers(&config);
+    if let Some(url) = local.url.as_deref() { list.remove(url); }
+    if let Some(public) = local.public_url.as_deref() { list.remove(public); }
+    places::write_servers(&config, &list)?;
+    local = places::LocalState { erased: Some(target.display().to_string()), ..places::LocalState::default() };
+    places::write_local(&config, &local)?;
+    app.state::<crate::LiveAddress>().clear();
+    destroy_live_window(app);
     set_phase(app, "off");
     if let Ok(mut mode) = app.state::<ShellState>().welcome_mode.lock() { *mode = Some("owner".into()); }
     open_welcome_after_erase(app)?;
@@ -561,12 +573,18 @@ pub fn move_out(app: tauri::AppHandle) {
                 let moved = std::fs::create_dir_all(&aside).and_then(|_| std::fs::rename(data.join("home"), aside.join("home")));
                 let mut list = places::read_servers(&config);
                 let mut local = places::read_local(&config, &data);
+                if let Some(public) = local.public_url.as_deref() {
+                    reach::unserve(public);
+                    list.remove(public);
+                }
+                let _ = write_public(&data, None);
                 if let Some(url) = local.url.as_deref() { list.remove(url); }
                 local = places::LocalState { erased: Some(aside.display().to_string()), owner_name: local.owner_name,
                                              owner_email: local.owner_email, ..places::LocalState::default() };
                 let _ = places::write_servers(&config, &list);
                 let _ = places::write_local(&config, &local);
-                if let Some(live) = app.get_webview_window(crate::LIVE) { let _ = live.close(); }
+                app.state::<crate::LiveAddress>().clear();
+                destroy_live_window(&app);
                 set_phase(&app, "off");
                 let note = if moved.is_ok() { format!("这里的数据留在 {}。", aside.display()) } else { String::new() };
                 tell(&app, "搬家", &format!("搬家包在 {target}。\n\n在新的地方打开 {}，用菜单「{} → 从搬家包导入…」导入它。{note}", app.package_info().name, crate::desktop_menu_name(app.config())), false);
@@ -650,8 +668,8 @@ pub fn server_remove(window: tauri::WebviewWindow, app: tauri::AppHandle, server
     list.remove(&server);
     places::write_servers(&config, &list)?;
     if places::origin(&server).is_some_and(|o| o == app.state::<crate::LiveAddress>().origin()) {
-        if let Some(live) = app.get_webview_window(crate::LIVE) { let _ = live.close(); }
-        app.state::<crate::LiveAddress>().set_origin("", 0);
+        app.state::<crate::LiveAddress>().clear();
+        destroy_live_window(&app);
     }
     Ok(())
 }
@@ -795,11 +813,47 @@ pub fn link_take(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<
     Ok(app.state::<ShellState>().link.lock().ok().and_then(|mut link| link.take()))
 }
 
+fn own_server_path(parsed: &tauri::Url, live_origin: &str, local: &places::LocalState) -> Option<String> {
+    let target_origin = places::origin(parsed.as_str())?;
+    let matches_live = !live_origin.is_empty() && target_origin == live_origin;
+    let matches_local = local.is_public(&target_origin)
+        && !live_origin.is_empty()
+        && places::is_loopback(live_origin);
+    if !matches_live && !matches_local {
+        return None;
+    }
+    let mut path = parsed.path().to_string();
+    if let Some(query) = parsed.query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    if let Some(fragment) = parsed.fragment() {
+        path.push('#');
+        path.push_str(fragment);
+    }
+    page_path(Some(&path)).ok()
+}
+
 #[tauri::command]
-pub fn open_external(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+pub fn open_external(window: tauri::WebviewWindow, app: tauri::AppHandle, url: String) -> Result<(), String> {
     check(&window)?;
     let parsed: tauri::Url = url.parse().map_err(|_| "地址不对".to_string())?;
     if !matches!(parsed.scheme(), "https" | "http") { return Err("只能打开网页地址".into()); }
+    let live_origin = app.state::<crate::LiveAddress>().origin();
+    let local = dirs(&app).map(|(c, d)| places::read_local(&c, &d)).unwrap_or_default();
+    if let Some(path) = own_server_path(&parsed, &live_origin, &local) {
+        if let Some(live) = app.get_webview_window(crate::LIVE) {
+            let _ = live.show();
+            let _ = live.unminimize();
+            let _ = live.set_focus();
+            if let Ok(path_json) = serde_json::to_string(&path) {
+                let _ = live.eval(format!(
+                    "if (typeof window.__vortooneNavigate === 'function') window.__vortooneNavigate({path_json}); else window.location.assign({path_json});"
+                ));
+            }
+            return Ok(());
+        }
+    }
     tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -819,10 +873,49 @@ pub fn hide_window(window: tauri::WebviewWindow, app: tauri::AppHandle, name: St
 }
 
 #[tauri::command]
+pub fn open_versions(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
+    check(&window)?;
+    crate::show_versions(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn check_native_update(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<bool, String> {
+    check(&window)?;
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    if crate::is_stable_channel(app.config()) && crate::stable_update::supported() {
+        crate::stable_update::check(app, true);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+#[tauri::command]
 pub fn app_info(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Value, String> {
     check(&window)?;
-    Ok(json!({"version": app.package_info().version.to_string(), "os": std::env::consts::OS,
-              "arch": std::env::consts::ARCH, "system": Value::Null, "graphics": Value::Null}))
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    let native_updater = crate::is_stable_channel(app.config()) && crate::stable_update::supported();
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    let native_updater = false;
+    Ok(json!({
+        "version": app.package_info().version.to_string(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "system": Value::Null,
+        "graphics": Value::Null,
+        "capabilities": {
+            "autostart": false,
+            "tray": false,
+            "siteNotify": false,
+            "localUsage": false,
+            "nightlyBackups": false,
+            "awake": false,
+            "localEmailRequired": false,
+            "jev": false,
+            "nativeUpdater": native_updater,
+            "versionsWindow": true,
+            "pickFolder": true,
+        }
+    }))
 }
 
 #[tauri::command]
@@ -923,9 +1016,11 @@ pub fn local_server_reach_stop(window: tauri::WebviewWindow, app: tauri::AppHand
 }
 
 #[tauri::command]
-pub fn local_server_backup(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<String, String> {
+pub async fn local_server_backup(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<String, String> {
     check(&window)?;
-    backup(&app)
+    tauri::async_runtime::spawn_blocking(move || backup(&app))
+        .await
+        .map_err(|_| "备份没有完成".to_string())?
 }
 
 #[tauri::command]
@@ -959,7 +1054,7 @@ pub fn local_server_erase(window: tauri::WebviewWindow, app: tauri::AppHandle) -
 pub fn local_server_diagnostics(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<String, String> {
     check(&window)?;
     let (_, data) = dirs(&app)?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = places::home_dir();
     let log = std::fs::read_to_string(data.join("backend.log")).unwrap_or_default();
     let tail: Vec<&str> = log.lines().rev().take(40).collect();
     Ok(format!("{} {} · {} {}\n状态：{}\n\n这台电脑上的环境：\n{}\n\n后端日志（末尾）：\n{}",
@@ -978,12 +1073,13 @@ pub async fn tailscale_status(window: tauri::WebviewWindow) -> Result<Value, Str
 #[tauri::command]
 pub fn tailscale_open(window: tauri::WebviewWindow, page: Option<String>) -> Result<(), String> {
     check(&window)?;
+    #[cfg(target_os = "macos")]
+    if matches!(page.as_deref(), Some("app") | None) && reach::has_app() {
+        Command::new("open").arg("-a").arg("Tailscale").status().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
     let url = match page.as_deref() {
         Some("https") => "https://login.tailscale.com/admin/dns",
-        Some("app") | None if reach::has_app() => {
-            Command::new("open").arg("-a").arg("Tailscale").status().map_err(|e| e.to_string())?;
-            return Ok(());
-        }
         _ => "https://tailscale.com/download",
     };
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
@@ -996,14 +1092,75 @@ pub fn keep_running(window: tauri::WebviewWindow) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn reveal_folder(window: tauri::WebviewWindow, app: tauri::AppHandle, path: String) -> Result<(), String> {
+pub async fn pick_folder(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Option<String>, String> {
     check(&window)?;
-    // 只在 Finder 里显示 App 自己的数据目录里的东西
-    let data = dirs(&app)?.1.canonicalize().map_err(|e| e.to_string())?;
-    let target = Path::new(&path).canonicalize().map_err(|_| "没有这个文件夹".to_string())?;
-    if !target.starts_with(&data) { return Err("只能显示 App 自己的数据".into()); }
-    Command::new("open").arg("-R").arg(&target).status().map_err(|e| e.to_string())?;
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        Ok(app
+            .dialog()
+            .file()
+            .blocking_pick_folder()
+            .and_then(|folder| folder.into_path().ok())
+            .map(|path| path.display().to_string()))
+    })
+    .await
+    .map_err(|_| "无法选择文件夹".to_string())?
+}
+
+fn reveal_in_file_manager(target: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg("-R").arg(target).status().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let raw = target.display().to_string();
+        let display = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+        let mut command = Command::new("explorer");
+        if target.is_file() {
+            command.arg(format!("/select,{display}"));
+        } else {
+            command.arg(display);
+        }
+        command.status().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let dir = if target.is_file() {
+            target.parent().unwrap_or(target)
+        } else {
+            target
+        };
+        Command::new("xdg-open").arg(dir).status().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub async fn reveal_folder(window: tauri::WebviewWindow, app: tauri::AppHandle, path: String) -> Result<(), String> {
+    check(&window)?;
+    let (_, data_dir) = dirs(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // 只在文件管理器里显示 App 自己的数据目录里的文件或文件夹
+        let data = data_dir.canonicalize().map_err(|e| e.to_string())?;
+        let requested = PathBuf::from(&path);
+        let resolved = if requested.exists() {
+            requested
+        } else if requested.file_name().and_then(|n| n.to_str()) == Some("logs")
+            && data.join("backend.log").is_file()
+        {
+            data.join("backend.log")
+        } else {
+            return Err("没有这个文件夹".to_string());
+        };
+        let target = resolved.canonicalize().map_err(|_| "没有这个文件夹".to_string())?;
+        if !target.starts_with(&data) { return Err("只能显示 App 自己的数据".into()); }
+        reveal_in_file_manager(&target)
+    })
+    .await
+    .map_err(|_| "无法打开文件夹".to_string())?
 }
 
 #[tauri::command]
@@ -1029,7 +1186,6 @@ macro_rules! absent {
 
 absent! {
     runners_list => Ok(json!([])),
-    pick_folder => Ok(Value::Null),
     setup_state_get => Ok(Value::Null),
     notch_info => Ok(Value::Null),
     notch_place => Ok(Value::Null),
@@ -1088,10 +1244,42 @@ mod tests {
         for (label, url) in [("welcome", "tauri://localhost/shell/index.html"), ("prefs", "http://tauri.localhost/shell/index.html")] {
             assert!(trusted(label, &url.parse().unwrap()), "{label} {url}");
         }
-        for (label, url) in [("live", "tauri://localhost/shell/index.html"), ("welcome", "http://127.0.0.1:4321/shell/index.html"),
-                             ("welcome", "tauri://localhost/model-settings.html"), ("prefs", "https://evil.example/shell/index.html")] {
+        for (label, url) in [
+            ("live", "tauri://localhost/shell/index.html"),
+            ("welcome", "http://127.0.0.1:4321/shell/index.html"),
+            ("welcome", "tauri://localhost/model-settings.html"),
+            ("prefs", "https://evil.example/shell/index.html"),
+            ("prefs", "tauri://localhost/shell/index.html?x=1"),
+            ("prefs", "http://tauri.localhost:8080/shell/index.html"),
+            ("welcome", "tauri://localhost/shell/index.html#frag"),
+        ] {
             assert!(!trusted(label, &url.parse().unwrap()), "{label} {url}");
         }
+    }
+
+    #[test]
+    fn own_server_external_links_route_to_live_window_only_for_active_home() {
+        let local = places::LocalState {
+            installed: true,
+            public_url: Some("https://box.tail1.ts.net".into()),
+            ..places::LocalState::default()
+        };
+        assert_eq!(
+            own_server_path(&"http://127.0.0.1:4321/?open=phone".parse().unwrap(), "http://127.0.0.1:4321", &local).as_deref(),
+            Some("/?open=phone")
+        );
+        assert_eq!(
+            own_server_path(&"https://box.tail1.ts.net/?open=phone".parse().unwrap(), "http://127.0.0.1:4321", &local).as_deref(),
+            Some("/?open=phone")
+        );
+        assert_eq!(
+            own_server_path(&"https://vortoone.com/docs/".parse().unwrap(), "http://127.0.0.1:4321", &local),
+            None
+        );
+        assert_eq!(
+            own_server_path(&"http://127.0.0.1:4322/?open=phone".parse().unwrap(), "http://127.0.0.1:4321", &local),
+            None
+        );
     }
 
     #[test]

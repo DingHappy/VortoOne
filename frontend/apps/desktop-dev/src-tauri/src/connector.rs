@@ -195,20 +195,23 @@ fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
     }
 }
 
+fn channel(app: &tauri::AppHandle) -> Result<&'static str, String> {
+    secrets::supported_channel(&app.config().identifier)
+}
+
 fn directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    if app.config().identifier != secrets::CHANNEL {
-        return Err("应用通道与本机秘密存储不一致，未启动电脑连接".into());
-    }
+    channel(app)?;
     Ok(app
         .path()
         .app_data_dir()
         .map_err(|_| "无法找到本机配置")?
         .join("computer-connections"))
 }
-fn store(directory: &Path) -> SystemStore {
-    SystemStore {
+fn store(app: &tauri::AppHandle, directory: &Path) -> Result<SystemStore, String> {
+    Ok(SystemStore {
         directory: directory.join("secrets"),
-    }
+        channel: channel(app)?,
+    })
 }
 
 fn clean_origin(raw: &str, trusted_local_origin: Option<&str>) -> Result<(String, bool), String> {
@@ -286,8 +289,20 @@ impl WorkerSource {
         };
         command
             .env_clear()
-            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
             .env("PYTHONNOUSERSITE", "1");
+        #[cfg(not(windows))]
+        command.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        #[cfg(windows)]
+        {
+            for name in ["SystemRoot", "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PATHEXT"] {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
+            }
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                command.env("PATH", PathBuf::from(root).join("System32"));
+            }
+        }
         if let Self::Source(_, source) = self {
             command.env("PYTHONPATH", source);
         }
@@ -618,10 +633,12 @@ fn remove_local(
     if config.auto_pair_blocked.len() >= 256 && !config.auto_pair_blocked.contains_key(home) {
         return Err("本机停用记录已满，请先手工整理电脑配置".into());
     }
-    config
+    let mut disabled = config.clone();
+    disabled
         .auto_pair_blocked
         .insert(home.into(), "removed".into());
-    let record = disable_pair(directory, config, home)?;
+    let record = disable_pair(directory, &mut disabled, home)?;
+    *config = disabled;
     stop()?;
     secrets.delete(&record.key(), record.storage)?;
     let mut candidate = config.clone();
@@ -745,7 +762,7 @@ fn connect_registration(
         }
     }
     let (_, loopback) = clean_origin(&record.origin, local_proof(app).as_deref())?;
-    let token = store(directory).get(&record.key(), record.storage)?;
+    let token = store(app, directory)?.get(&record.key(), record.storage)?;
     let mut request = record.request(token, loopback);
     if let Some(path) = source.desktop_capture().as_deref().and_then(Path::to_str) {
         request["desktop_capture"] = json!(path);
@@ -838,8 +855,8 @@ fn connect_registration(
                     }
                     return;
                 }
-                let deleted = store(&directory)
-                    .delete(&record.key(), record.storage)
+                let deleted = store(&handle, &directory)
+                    .and_then(|secrets| secrets.delete(&record.key(), record.storage))
                     .is_ok();
                 let slot = inner.slots.get_mut(&record.home_instance_id).unwrap();
                 slot.state = "revoked".into();
@@ -1169,7 +1186,16 @@ fn auto_pair_local(app: &tauri::AppHandle, directory: &Path) {
             return;
         }
     };
-    let secrets = store(directory);
+    let Ok(secrets) = store(app, directory) else {
+        auto_note(
+            &manager,
+            directory,
+            Some((home, "secret_storage")),
+            "secret_storage",
+            "应用通道与本机秘密存储不一致，自动配对未启用。",
+        );
+        return;
+    };
     if let Err(message) = native_secret(&secrets, &record, &token) {
         auto_note(
             &manager,
@@ -1688,7 +1714,7 @@ pub async fn computer_pair_confirm(
         let grant = exchange(&source, &directory, &request)?;
         let connector_id = request["connector_id"].as_str().ok_or("电脑身份无效")?;
         let (mut record, token) = grant_record(&grant, &preview, connector_id, name)?;
-        let secrets = store(&directory);
+        let secrets = store(&app, &directory)?;
         if secrets.put(&record.key(), Storage::Keychain, &token).is_err() {
             if !ask(&app, "系统秘密存储不可用", "电脑凭据尚未保存到系统钥匙串。是否明确改为本机私有文件？\n\n这是降级存储：目录权限 0700、文件权限 0600；凭据不进入家的备份。取消后不会启动连接，家中刚创建的登记可在家里移除。".into(), "使用私有文件") {
                 return Err("凭据未保存，连接未启动；请在家中移除本次登记后重试".into());
@@ -1777,11 +1803,12 @@ pub async fn computer_remove(
         if !ask(&app, "移除这台电脑的连接", format!("家：{}\n电脑：{}\n\n立即停止这台电脑向这个家的连接，并删除本机保存的电脑凭据。家里的登记可由所有者另行移除。", record.origin, record.name), "停止并移除") { return Err("已取消移除".into()); }
         let mut inner = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?;
         let mut candidate = inner.config.take().unwrap();
-        let result = remove_local(&directory, &mut candidate, &registration_id, &store(&directory), || {
+        let secrets = store(&app, &directory)?;
+        let result = remove_local(&directory, &mut candidate, &registration_id, &secrets, || {
             if let Some(slot) = inner.slots.get_mut(&registration_id) {
                 slot.generation = 0;
                 slot.state = "revoked".into();
-                slot.browser_share = None;
+                slot.clear_shares();
                 if let Some(mut process) = slot.process.take() { process.stop()?; }
             }
             Ok(())
