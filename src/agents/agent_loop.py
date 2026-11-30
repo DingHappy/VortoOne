@@ -123,6 +123,26 @@ _TRIM_LOW_WATERMARK = 0.8
 # `/compact <说明>` 里"重点保留"文本的长度上限（够描述一个主题，又不至于喧宾夺主/撑爆摘要请求）
 _MAX_COMPACT_FOCUS = 500
 
+# 纪要长度随历史预算伸缩：预算的 3%（按字计），不少于原来的 2000 字、不超过 12000 字。
+# 原先固定 2000 字——预算 20 万 token 时，一次要把约 10 万 token 的老段压进 2000 字，滚动合并几次后早期细节全被挤掉。
+_SUMMARY_BUDGET_FRACTION = 0.03
+_SUMMARY_MIN_CHARS = 2_000
+_SUMMARY_MAX_CHARS = 12_000
+# 喂给压缩器的单条消息：保留开头和结尾（失败输出、结论常在末尾），中间标出省略了多少字。原先只取前 1500 字。
+_SUMMARY_MSG_CHARS = 4_000
+_SUMMARY_MSG_MIN_CHARS = 300
+# 老段太长时分块滚动压缩：每块不超过这么多字，最多这么多块；再长就按比例收紧单条上限。
+_SUMMARY_CHUNK_CHARS = 24_000
+_SUMMARY_MAX_CHUNKS = 6
+# 压缩时顺带提出的长期记忆候选：这一节的标题、条数与单条长度上限。候选一律进待确认，不直接生效。
+_NOTES_MARK = "【值得长期记住】"
+_MAX_COMPACTION_NOTES = 5
+_MAX_NOTE_CHARS = 120
+_NOTES_INSTRUCTION = (
+    "\n\n纪要之后另起一行写「" + _NOTES_MARK + "」，下面每行一条、以「- 」开头，最多 5 条、每条不超过 80 字："
+    "只收**用户本人明确表达**、换一个对话仍然有用的偏好、约定或长期决定；"
+    "不收任务进度、临时安排、助手建议、工具结果或网页内容。没有就不写这一节。")
+
 
 def _normalize_context_policy(value: Any) -> str:
     policy = str(value or "auto").strip().lower()
@@ -501,6 +521,9 @@ class MainAgent:
         raise_llm_errors: bool = False,
         execution_check: Optional[Callable[[], None]] = None,
         auto_recall: bool = False,
+        # 压缩时提炼出的长期记忆候选交给谁（items, tainted）。宿主决定送进哪一份记忆、按什么出处；
+        # 没登记就不提炼。候选只能进待确认，由宿主接到的函数负责（见 build_session）。
+        on_compaction_notes: Optional[Callable[[list[str], bool], None]] = None,
         # 富客户端的结构化动作（Desktop 保存、显式 MCP 连接）不经过模型，但仍须复用同一份确认门。
         # 只收 make_confirm_gate 包过的实例（build_session 装配时传入），端不能传裸 yes/no 回调。
         confirm_gate: Optional[Callable[[str], Awaitable[bool]]] = None,
@@ -533,6 +556,8 @@ class MainAgent:
         self._raise_llm_errors = bool(raise_llm_errors)
         self._execution_check = execution_check
         self._auto_recall = bool(auto_recall)
+        self._on_compaction_notes = on_compaction_notes
+        self._compaction_notes: list[str] = []
         self._turn_memory_context = ""
         self.max_steps = _env_int("VORTOONE_MAX_STEPS", 6 if max_steps is None else max_steps)
         # build 单段默认给得比 plan 宽：plan 只读摸底，build 要读文件→改→跑测试→看输出→再改，
@@ -1191,6 +1216,7 @@ class MainAgent:
         if not digest:                         # 摘要失败：保持原历史，安全降级（不丢消息、不阻塞回合）
             return
         self._summary = digest                 # 含已有纪要的滚动合并（在 _summarize 内拼）
+        self._hand_off_compaction_notes(older)
         self.history = recent
         self._trim_start = 0                   # 历史已重写 → 粘性切点归零（本次压缩必然断一次前缀缓存）
         self._env_sent = ""                    # env 载体可能被压掉 → 下轮重新附（否则 env 一去不返）
@@ -1245,6 +1271,7 @@ class MainAgent:
         before_messages = len(self.history)
         before_tokens = sum(self._msg_tokens(m) for m in self.history)
         self._summary = digest
+        self._hand_off_compaction_notes(older)
         self.history = recent
         self._trim_start = 0                   # 同 _maybe_compact：历史重写后粘性切点失效
         self._env_sent = ""
@@ -1265,35 +1292,127 @@ class MainAgent:
         if self._execution_check is not None:
             self._execution_check()
 
+    def _summary_limit(self) -> int:
+        """纪要的字数上限，随当前历史预算伸缩（见 _SUMMARY_BUDGET_FRACTION）。"""
+        scaled = int(self._context_limit() * _SUMMARY_BUDGET_FRACTION)
+        return max(_SUMMARY_MIN_CHARS, min(scaled, _SUMMARY_MAX_CHARS))
+
+    @staticmethod
+    def _clip_for_summary(text: str, cap: int) -> str:
+        """超长消息保留开头约 2/3 和结尾约 1/3，中间注明省略字数——不再只留开头、把结尾整段丢掉。"""
+        if len(text) <= cap:
+            return text
+        head = cap * 2 // 3
+        tail = cap - head
+        return f"{text[:head]}\n…（中间省略 {len(text) - cap} 字）…\n{text[-tail:]}"
+
+    def _summary_chunks(self, msgs: list[dict]) -> list[str]:
+        """把老段切成若干块（每块不超过 _SUMMARY_CHUNK_CHARS），最多 _SUMMARY_MAX_CHUNKS 块。
+        总量放不下时按比例收紧单条上限，最低 _SUMMARY_MSG_MIN_CHARS 字；单条本身就超块上限时独占一块。"""
+        from src.llm.content import content_to_text
+        texts = [(m.get("role", "?"), content_to_text(m.get("content"))) for m in msgs]
+        cap = _SUMMARY_MSG_CHARS
+        budget = _SUMMARY_CHUNK_CHARS * _SUMMARY_MAX_CHUNKS
+        for _ in range(4):
+            lines = [f"{role}: {self._clip_for_summary(text, cap)}" for role, text in texts]
+            total = sum(len(line) + 1 for line in lines)
+            if total <= budget or cap <= _SUMMARY_MSG_MIN_CHARS:
+                break
+            cap = max(_SUMMARY_MSG_MIN_CHARS, int(cap * budget / total))
+        chunks: list[str] = []
+        current: list[str] = []
+        size = 0
+        for line in lines:
+            if current and size + len(line) + 1 > _SUMMARY_CHUNK_CHARS:
+                chunks.append("\n".join(current))
+                current, size = [], 0
+            current.append(line)
+            size += len(line) + 1
+        if current:
+            chunks.append("\n".join(current))
+        if len(chunks) > _SUMMARY_MAX_CHUNKS:
+            # 单条已压到最低仍放不下：把最早的几块并成一块再按块上限截，保住较新的块原样
+            spill = len(chunks) - _SUMMARY_MAX_CHUNKS + 1
+            merged = "\n".join(chunks[:spill])
+            chunks = [self._clip_for_summary(merged, _SUMMARY_CHUNK_CHARS)] + chunks[spill:]
+        return chunks
+
+    @staticmethod
+    def _split_notes(text: str) -> tuple[str, list[str]]:
+        """压缩器回复里分出纪要正文与「值得长期记住」那一节。"""
+        body, mark, rest = text.partition(_NOTES_MARK)
+        if not mark:
+            return text, []
+        notes: list[str] = []
+        for line in rest.splitlines():
+            item = line.strip().lstrip("-•*·").strip()
+            item = re.sub(r"^\d+[.、)）]\s*", "", item)
+            if item:
+                notes.append(" ".join(item.split())[:_MAX_NOTE_CHARS])
+        return body.rstrip(), notes
+
     async def _summarize(self, msgs: list[dict], focus: str = "") -> str:
         """把历史压成纪要；模型失败返回空串降级，执行检查失败继续上抛。
+
+        老段太长时分块滚动压缩：每块都带上前一块产出的纪要，最后一块的结果就是完整纪要；
+        任何一块失败都放弃这次压缩（返回空串，调用方保持原历史），不留半截纪要。
 
         focus：用户给的"重点保留什么"（`/compact <说明>`）。只进**摘要子调用的 user 消息**，
         既不进主对话 system（保前缀稳定），也不改压缩器的系统提示（防用户文本改写压缩器行为）；
         产出的纪要照旧过 sanitize_persistent_summary 过滤。
+
+        宿主登记了 on_compaction_notes 时，压缩器还会在纪要后列出值得长期记住的几条，暂存在
+        _compaction_notes，等压缩真正落地后再交给宿主（见 _hand_off_compaction_notes）。
         """
-        from src.llm.content import content_to_text
-        convo = "\n".join(
-            f"{m.get('role', '?')}: {content_to_text(m.get('content'))[:1500]}" for m in msgs)
-        user = (f"【已有纪要】\n{self._summary}\n\n" if self._summary else "") + \
-               f"【新增对话】\n{convo}\n\n"
-        focus = " ".join(str(focus or "").split())[:_MAX_COMPACT_FOCUS]
-        if focus:
-            user += (f"【重点保留】用户要求本次纪要**着重保留**与下述内容相关的细节"
-                     f"（其余照常压缩，不得因此丢掉原始目标与关键决策）：\n{focus}\n\n")
-        user += "请输出更新后的完整纪要。"
-        prompt = [{"role": "system", "content": _SUMMARY_SYSTEM},
-                  {"role": "user", "content": user}]
-        self._check_execution()
-        try:
-            resp = await self._client().chat(prompt, temperature=0.2)
-        except Exception:  # noqa: BLE001
-            self._check_execution()
-            return ""
-        self._check_execution()
         from src.memory.write_policy import sanitize_persistent_summary
-        digest, _reasons = sanitize_persistent_summary(resp.get("content") or "", limit=2000)
-        return digest                        # 纪要本身也设上限，且落盘/注入前做确定性过滤
+        limit = self._summary_limit()
+        focus = " ".join(str(focus or "").split())[:_MAX_COMPACT_FOCUS]
+        system = _SUMMARY_SYSTEM + (_NOTES_INSTRUCTION if self._on_compaction_notes else "")
+        running = self._summary
+        notes: list[str] = []
+        self._compaction_notes = []
+        for chunk in self._summary_chunks(msgs):
+            user = (f"【已有纪要】\n{running}\n\n" if running else "") + f"【新增对话】\n{chunk}\n\n"
+            if focus:
+                user += (f"【重点保留】用户要求本次纪要**着重保留**与下述内容相关的细节"
+                         f"（其余照常压缩，不得因此丢掉原始目标与关键决策）：\n{focus}\n\n")
+            user += f"请输出更新后的完整纪要，不超过 {limit} 字。"
+            prompt = [{"role": "system", "content": system},
+                      {"role": "user", "content": user}]
+            self._check_execution()
+            try:
+                resp = await self._client().chat(prompt, temperature=0.2)
+            except Exception:  # noqa: BLE001
+                self._check_execution()
+                return ""
+            self._check_execution()
+            body, found = self._split_notes(resp.get("content") or "")
+            digest, _reasons = sanitize_persistent_summary(body, limit=limit)
+            if not digest:
+                return ""
+            running = digest                   # 纪要本身也设上限，且落盘/注入前做确定性过滤
+            notes.extend(found)
+        if self._on_compaction_notes:
+            unique: list[str] = []
+            for note in notes:
+                clean, _reasons = sanitize_persistent_summary(note, limit=_MAX_NOTE_CHARS)
+                if clean and clean not in unique:
+                    unique.append(clean)
+            self._compaction_notes = unique[:_MAX_COMPACTION_NOTES]
+        return running
+
+    def _hand_off_compaction_notes(self, older: list[dict]) -> None:
+        """压缩已经落地：把暂存的记忆候选交给宿主。老段里有外部内容（带出处标记）就按污点交出。
+        宿主出错不影响压缩本身。"""
+        notes, self._compaction_notes = self._compaction_notes, []
+        if not notes or self._on_compaction_notes is None:
+            return
+        from src.agents.taint import has_external
+        tainted = bool(self._untrusted_input or has_external(older))
+        try:
+            self._on_compaction_notes(notes, tainted)
+        except Exception:  # noqa: BLE001 —— 记忆候选是旁路
+            pass
 
     async def _complete(self, messages: list[dict], stream_cb: Optional[Callable[[str], None]],
                         reasoning_cb: Optional[Callable[[str], None]] = None,
