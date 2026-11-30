@@ -15818,12 +15818,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions の予備設定",
-      "description": "チャンネルでの担当候補の提案に使う任意の設定です。メインモデルが利用できない場合は、下書きと候補者に関する必要な情報が OpenAI に送信されます。",
-      "enabled": "予備設定は有効",
-      "disabled": "予備設定は無効",
-      "disable": "予備設定を無効にする",
-      "disableDescription": "予備キーが削除されます。チャンネルでの担当候補の提案にはメインモデルが使われます。",
+      "title": "OpenAI Decisions",
+      "description": "キーを保存すると、チャンネルの担当候補の提案はまず OpenAI Decisions を使い、利用できないときはメインモデルに切り替えます。判断モデルのシャドー実行にも使います。下書き、候補者に関する必要な情報、通知の短い文が OpenAI に送信されます。",
+      "enabled": "有効",
+      "disabled": "無効",
+      "disable": "無効にする",
+      "disableDescription": "キーが削除されます。チャンネルの提案はメインモデルを使い、判断モデルのシャドー実行も止まります。",
       "projectKey": "OpenAI プロジェクト専用の API キー",
       "invalidKey": "空白を含まない、表示可能な ASCII 文字を 1～400 文字入力してください。"
     },

@@ -16372,12 +16372,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions als Ersatz",
-      "description": "Optional für Empfehlungen zur Zuständigkeit im Kanal. Ist das Hauptmodell nicht verfügbar, werden der Entwurf und relevante Angaben zu den Kandidaten an OpenAI gesendet.",
-      "enabled": "Ersatz aktiviert",
-      "disabled": "Ersatz deaktiviert",
-      "disable": "Ersatz deaktivieren",
-      "disableDescription": "Der Ersatzschlüssel wird entfernt. Empfehlungen im Kanal verwenden das Hauptmodell.",
+      "title": "OpenAI Decisions",
+      "description": "Mit gespeichertem Schlüssel nutzen Empfehlungen zur Zuständigkeit im Kanal zuerst OpenAI Decisions und bei Nichtverfügbarkeit das Hauptmodell; auch der Schattenbetrieb des Entscheidungsmodells nutzt ihn. Der Entwurf, die nötigen Angaben zu den Kandidaten und kurze Benachrichtigungstexte werden an OpenAI gesendet.",
+      "enabled": "Aktiviert",
+      "disabled": "Nicht aktiviert",
+      "disable": "Deaktivieren",
+      "disableDescription": "Dadurch wird der Schlüssel entfernt. Empfehlungen im Kanal nutzen das Hauptmodell, und der Schattenbetrieb des Entscheidungsmodells endet.",
       "projectKey": "Dedizierter API-Schlüssel eines OpenAI-Projekts",
       "invalidKey": "Verwende 1–400 sichtbare ASCII-Zeichen ohne Leerzeichen."
     },

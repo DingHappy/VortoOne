@@ -15810,12 +15810,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "OpenAI Decisions 예비 설정",
-      "description": "채널 담당자 추천에 사용하는 선택 설정입니다. 기본 모델을 사용할 수 없으면 초안과 관련 후보 정보가 OpenAI로 전송됩니다.",
-      "enabled": "예비 설정 켜짐",
-      "disabled": "예비 설정 꺼짐",
-      "disable": "예비 설정 끄기",
-      "disableDescription": "예비 키가 삭제됩니다. 채널 추천에는 기본 모델이 사용됩니다.",
+      "title": "OpenAI Decisions",
+      "description": "키를 저장하면 채널 담당자 추천은 먼저 OpenAI Decisions를 쓰고, 사용할 수 없으면 기본 모델로 바뀝니다. 판단 모델의 섀도 실행에도 쓰입니다. 초안, 필요한 후보 정보, 알림의 짧은 문장이 OpenAI로 전송됩니다.",
+      "enabled": "켜짐",
+      "disabled": "꺼짐",
+      "disable": "끄기",
+      "disableDescription": "키가 삭제됩니다. 채널 추천은 기본 모델을 쓰고, 판단 모델의 섀도 실행도 멈춥니다.",
       "projectKey": "OpenAI 프로젝트 전용 API 키",
       "invalidKey": "공백 없이 표시 가능한 ASCII 문자 1~400자를 사용하세요."
     },

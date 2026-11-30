@@ -249,6 +249,7 @@ OpenAI 的 Decisions API（`POST /v1/decisions`，目前只支持 `gpt-6-luna`�
 - `llm/decisions.py`：判定接口与 Decisions API 适配。选择题、是非题两种；一次请求、零重试、2 秒超时；失败、拒答、超时、格式不对、选项不在题目里、概率越界，都回到规则结果。输入超过 4000 字直接不问，不截断。用量按 `decisions` 来源记账。
 - 开关：`VORTOONE_DECISIONS_MODE=shadow`，再加上下面两样之一才打开：`VORTOONE_MODEL_ROLES` 里登记的 `decide` 角色（例如 `decide=openai:gpt-6-luna`，配套 `VORTOONE_PROVIDER_OPENAI_BASE/KEY`），或者所有者在 VortoOne「AI 密钥」里存的 OpenAI Decisions API 密钥（频道推荐那一路已经在用的同一把，直连 `api.openai.com`，`gpt-6-luna`）。角色优先。其余一律关闭，也不改用默认付费模型。端点是否支持 `/v1/decisions` 不探测，按登记为准；中转站（`token.vortotech.com`）实测不转发这条路径。请求读服务环境里的代理：常开的电脑上 `api.openai.com` 直连会超时，只能经代理到达。
 - 现在只有影子运行，接了一个决策点：后台任务通知的提醒级别。规则照旧（所有要推的都立即推）；待批准、额度、失败、中断是底线，不问模型；只有普通结果才问。只问所有者那一路，成员的事项不送（A9 的成员开关还没有）。送进去的只是推到手机上的那一句通知。每天最多 50 次。对比记在 `<状态目录>/logs/decision_shadow.jsonl`，只写不读，不影响任何推送。
+- 频道「推荐接手人」（#1159）也改成先用这把 Decisions 密钥（主人 2026-11-30 定：「没有 decision 采用主模型」）：存了密钥就先问 Decisions（6 秒），它请求失败或超时才改用主模型；没存密钥只用主模型。原先只在主模型故障时才用它。两处 Decisions 调用都读服务的代理设置。设置页卡片的说明（14 种语言）改成如实写出两种用法和送给 OpenAI 的内容。
 - 还没做：按决策点真正生效（要先有摘要这个去处，见步 6）、反馈标注、其余决策点。
 
 ### 步 6 的落地情况（2026-11-30）

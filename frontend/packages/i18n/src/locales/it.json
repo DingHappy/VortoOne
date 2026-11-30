@@ -16903,12 +16903,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "Riserva OpenAI Decisions",
-      "description": "Facoltativa per suggerire un responsabile nei canali. Se il modello principale non è disponibile, la bozza e le informazioni rilevanti sui candidati vengono inviate a OpenAI.",
-      "enabled": "Riserva attiva",
-      "disabled": "Riserva disattivata",
-      "disable": "Disattiva la riserva",
-      "disableDescription": "La chiave di riserva verrà rimossa. Per i suggerimenti nei canali verrà usato il modello principale.",
+      "title": "OpenAI Decisions",
+      "description": "Con una chiave salvata, i suggerimenti del responsabile nei canali usano prima OpenAI Decisions e, se non è disponibile, il modello principale; anche la modalità ombra del modello decisionale la usa. Vengono inviati a OpenAI la bozza, le informazioni necessarie sui candidati e il testo breve delle notifiche.",
+      "enabled": "Attivo",
+      "disabled": "Non attivo",
+      "disable": "Disattiva",
+      "disableDescription": "La chiave verrà rimossa. I suggerimenti nei canali useranno il modello principale e la modalità ombra del modello decisionale si fermerà.",
       "projectKey": "Chiave API dedicata a un progetto OpenAI",
       "invalidKey": "Usa da 1 a 400 caratteri ASCII visibili, senza spazi."
     },

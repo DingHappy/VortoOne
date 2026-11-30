@@ -16841,12 +16841,12 @@ export const ptBR = {
   },
   settings: {
     decisionsBackup: {
-      title: "OpenAI Decisions como alternativa",
-      description: "Opcional para sugerir responsáveis no canal. Se o modelo principal estiver indisponível, o rascunho e as informações relevantes sobre os candidatos serão enviados à OpenAI.",
-      enabled: "Alternativa ativada",
-      disabled: "Alternativa desativada",
-      disable: "Desativar alternativa",
-      disableDescription: "Isso remove a chave da alternativa. As sugestões nos canais usarão o modelo principal.",
+      title: "OpenAI Decisions",
+      description: "Com uma chave salva, as sugestões de responsáveis no canal usam primeiro o OpenAI Decisions e, se ele estiver indisponível, o modelo principal; o modo sombra do modelo de decisões também a usa. O rascunho, as informações necessárias sobre os candidatos e o texto curto dos avisos são enviados à OpenAI.",
+      enabled: "Ativado",
+      disabled: "Desativado",
+      disable: "Desativar",
+      disableDescription: "Isso remove a chave. As sugestões nos canais usarão o modelo principal, e o modo sombra do modelo de decisões para.",
       projectKey: "Chave de API dedicada de um projeto OpenAI",
       invalidKey: "Use de 1 a 400 caracteres ASCII visíveis, sem espaços.",
     },

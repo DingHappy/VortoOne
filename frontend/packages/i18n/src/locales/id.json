@@ -15872,12 +15872,12 @@
   },
   "settings": {
     "decisionsBackup": {
-      "title": "Cadangan OpenAI Decisions",
-      "description": "Opsional untuk rekomendasi penanggung jawab di kanal. Jika model utama tidak tersedia, draf dan informasi kandidat yang relevan dikirim ke OpenAI.",
-      "enabled": "Cadangan aktif",
-      "disabled": "Cadangan nonaktif",
-      "disable": "Nonaktifkan cadangan",
-      "disableDescription": "Kunci cadangan akan dihapus. Rekomendasi di kanal akan menggunakan model utama.",
+      "title": "OpenAI Decisions",
+      "description": "Jika kunci disimpan, rekomendasi penanggung jawab di kanal memakai OpenAI Decisions lebih dulu dan beralih ke model utama bila tidak tersedia; mode bayangan model keputusan juga memakainya. Draf, informasi kandidat yang diperlukan, dan teks singkat notifikasi dikirim ke OpenAI.",
+      "enabled": "Aktif",
+      "disabled": "Tidak aktif",
+      "disable": "Nonaktifkan",
+      "disableDescription": "Ini menghapus kunci. Rekomendasi di kanal akan memakai model utama, dan mode bayangan model keputusan berhenti.",
       "projectKey": "Kunci API khusus proyek OpenAI",
       "invalidKey": "Gunakan 1–400 karakter ASCII yang terlihat, tanpa spasi."
     },
