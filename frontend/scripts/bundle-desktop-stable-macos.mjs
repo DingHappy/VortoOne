@@ -16,7 +16,7 @@ const frontend = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const appRoot = join(frontend, "apps", "desktop-dev");
 const tauri = join(appRoot, "src-tauri");
-const sidecar = join(repo, "desktop", "src-tauri");
+const sidecar = join(repo, "desktop", "target");
 const target = join(tauri, "target");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const config = checkStableConfig(readJson(join(tauri, "tauri.stable.conf.json")));
@@ -41,7 +41,7 @@ for (const name of Object.keys(env)) {
   if (name.startsWith("APPLE_")) delete env[name];
 }
 run(process.execPath, [join(repo, "desktop", "scripts", "build-sidecar.mjs")], { env, stdio: "inherit" });
-const runtime = readJson(join(sidecar, "target", "sidecar", "aarch64-apple-darwin", "manifest.json"));
+const runtime = readJson(join(sidecar, "sidecar", "aarch64-apple-darwin", "manifest.json"));
 if (runtime.runtimeEnvironment !== "managed" || !runtime.pythonProvenance?.verifiedArchive) {
   throw new Error("Stable macOS requires the pinned and verified sidecar");
 }

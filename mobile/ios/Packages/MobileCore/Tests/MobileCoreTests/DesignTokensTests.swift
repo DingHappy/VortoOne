@@ -1,7 +1,7 @@
 import XCTest
 @testable import MobileCore
 
-/// 抽查生成的变量和 Desktop 的 tokens.css 同值；完整一致性由 tests/unit/test_design_tokens.py 检查生成结果。
+/// 抽查生成的变量与 design/tokens.json 同值；完整一致性由 tests/unit/test_design_tokens.py 检查生成结果。
 final class DesignTokensTests: XCTestCase {
     func testSharedColorsMatchDesktopValues() {
         // --vc-bg: #fafaf9 / #1a1a19
