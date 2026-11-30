@@ -28,6 +28,7 @@ import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MemoryCandidatesCard } from "@/components/MemoryCandidates";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingPage } from "@/components/Loading";
@@ -156,6 +157,9 @@ export function NoMemories({
   );
 }
 
+/** A member's own assistant's handle (ADR-032; `app_member_assistant.HANDLE`). */
+const OWN_ASSISTANT_HANDLE = "personal";
+
 function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -196,6 +200,9 @@ function MemoryView({ agent, item }: { agent: Agent; item?: string }) {
           )
         }
       />
+
+      {/* What my own assistant proposed to remember: the owner's right hand, or a member's own assistant. */}
+      {(org.role === "owner" ? isRightHand(agent) : agent.handle === OWN_ASSISTANT_HANDLE) && <MemoryCandidatesCard />}
 
       <div className="tabs-bar">
         <Tabs

@@ -300,6 +300,8 @@ import type {
   RightHandApprovalsInput,
   AssistantTrust,
   AssistantTrustLevel,
+  MemoryCandidates,
+  PhoneKeys,
   Role,
   RoleInput,
   RoleMailLoss,
@@ -1131,6 +1133,17 @@ export interface ApiClient {
     /** ADR-032 A6: when my own assistant asks me first. */
     assistantTrust(orgId: string): Promise<AssistantTrust>;
     setAssistantTrust(orgId: string, level: AssistantTrustLevel): Promise<AssistantTrust>;
+    /** New phones asking for write keys, and the trusted ones (owner only). */
+    phoneKeys(orgId: string): Promise<PhoneKeys>;
+    decidePhoneKey(orgId: string, deviceId: string, approve: boolean): Promise<PhoneKeys>;
+    removeTrustedPhone(orgId: string, code: string): Promise<PhoneKeys>;
+    /** What my own assistant proposed to remember. */
+    memoryCandidates(orgId: string): Promise<MemoryCandidates>;
+    decideMemoryCandidate(
+      orgId: string,
+      candidateId: string,
+      input: { approve: boolean; replace?: string[] },
+    ): Promise<MemoryCandidates>;
     /** What the right hand may approve for me (ADR 0139 §2). */
     rightHand(orgId: string): Promise<RightHandApprovals>;
     setRightHand(orgId: string, input: RightHandApprovalsInput): Promise<RightHandApprovals>;

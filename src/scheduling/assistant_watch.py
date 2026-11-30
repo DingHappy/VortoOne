@@ -594,7 +594,7 @@ async def _patrol_phone_keys(ctx: PatrolContext) -> None:
     for item in requests["pending"]:
         if item["device_id"] in told["pending"]:
             continue
-        text = (f"📱 有一台手机申请手机写入权限（核对码 {item['code']}）。是你本人在登录，就在 Desktop 助理面板里"
+        text = (f"📱 有一台手机申请手机写入权限（核对码 {item['code']}）。是你本人在登录，就在 Desktop 的「设置 › 通知 › 手机」里"
                 "对一下核对码再批准；不是你，请拒绝，并尽快修改 VortoOne 账号密码。")
         if await _notify_accepted(ctx.notify, text):
             told["pending"] = (told["pending"] + [item["device_id"]])[-50:]
@@ -602,7 +602,7 @@ async def _patrol_phone_keys(ctx: PatrolContext) -> None:
         if entry["code"] in told["trusted"]:
             continue
         text = (f"📱 一台手机已获得手机写入权限（核对码 {entry['code']}）：可以在手机上批准、随手记和撤销。"
-                "不是你操作的，请在 Desktop 助理面板里移除它。")
+                "不是你操作的，请在 Desktop 的「设置 › 通知 › 手机」里移除它。")
         if await _notify_accepted(ctx.notify, text):
             told["trusted"] = (told["trusted"] + [entry["code"]])[-50:]
 

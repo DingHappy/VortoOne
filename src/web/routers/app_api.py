@@ -7552,6 +7552,93 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
     return await _phones_call(lambda: app_member_devices.revoke_member_phone(root, user_id, device_id))
 
 
+# ── 等你确认：手机钥匙申请、记忆候选（旧 v0.2 Desktop 停发后迁到这里，ADR-015 W2）────────────────
+
+async def _review_call(fn):
+    from src.web.app_review_queue import ReviewError
+    from src.workflow.members.personal_space import SpaceUnavailable
+    try:
+        return _no_store(await asyncio.to_thread(fn))
+    except ReviewError as error:
+        return _error(error.status, error.code, str(error))
+    except Refused:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    except (SpaceUnavailable, OSError):
+        return _error(503, "unavailable", "暂时读不出来，请稍后重试")
+
+
+class _PhoneKeyDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    approve: bool
+
+
+@router.get(_ORG + "/me/phone-keys")
+async def phone_key_requests(org_id: str, request: Request):
+    """新手机的签名钥匙等所有者批准；已信任的手机可以移除。只有所有者。"""
+    from src.web import app_review_queue
+    root = _root(org_id)
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有所有者能管理手机钥匙")
+    return await _review_call(lambda: app_review_queue.phone_keys(root))
+
+
+@router.post(_ORG + "/me/phone-keys/{device_id}")
+async def decide_phone_key_request(org_id: str, device_id: str, body: _PhoneKeyDecision, request: Request):
+    from src.web import app_review_queue
+    root = _root(org_id)
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有所有者能批准手机钥匙")
+    return await _review_call(lambda: app_review_queue.decide_phone_key(root, device_id, body.approve))
+
+
+@router.delete(_ORG + "/me/phone-keys/trusted/{code}")
+async def remove_trusted_phone_key(org_id: str, code: str, request: Request):
+    from src.web import app_review_queue
+    root = _root(org_id)
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有所有者能移除信任的手机")
+    return await _review_call(lambda: app_review_queue.remove_trusted_phone(root, code))
+
+
+class _MemoryCandidateDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    approve: bool
+    replace: List[str] = Field(default_factory=list, max_length=5)
+
+
+@router.get(_ORG + "/me/memory-candidates")
+async def memory_candidates(org_id: str, request: Request):
+    """助理提的记忆候选，等这个人自己确认：所有者看主助理的，成员看自己私人助理的。"""
+    from src.web import app_review_queue
+    root = _root(org_id)
+    who = _who(request, root)
+    if who is None or (not who.is_owner and not is_member_id(who.id)):
+        return _error(403, "forbidden", _NOT_MEMBER)
+    return await _review_call(lambda: app_review_queue.memory_candidates(root, who))
+
+
+@router.post(_ORG + "/me/memory-candidates/{candidate_id}")
+async def decide_memory_candidate(org_id: str, candidate_id: str, body: _MemoryCandidateDecision, request: Request):
+    from src.web import app_review_queue
+    root = _root(org_id)
+    who = _who(request, root)
+    if who is None or (not who.is_owner and not is_member_id(who.id)):
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if who.is_owner and not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "确认记忆需要已认证的同源会话")
+
+    def run():
+        if who.is_owner:
+            return app_review_queue.decide_memory_candidate(root, who, candidate_id, body.approve, body.replace)
+        with MemberRegistry(root).while_member_active(who):
+            return app_review_queue.decide_memory_candidate(root, who, candidate_id, body.approve, body.replace)
+
+    return await _review_call(run)
+
+
 @router.get(_ORG + "/me/right-hand-approvals")
 async def right_hand_approvals(org_id: str, request: Request):
     root = _root(org_id)

@@ -7054,6 +7054,45 @@ export interface AssistantTrust {
   levels: AssistantTrustLevel[];
 }
 
+/** A new phone asking for write keys, or a phone already trusted (owner only). Only the check code, never the keys. */
+export interface PhoneKeyRequest {
+  deviceId: string;
+  name: string;
+  /** Unix seconds. */
+  requestedAt: number;
+  /** "ABCD-1234": the same code the phone shows. */
+  code: string;
+}
+
+export interface TrustedPhone {
+  code: string;
+  name: string;
+  /** Unix seconds. */
+  approvedAt: number;
+}
+
+export interface PhoneKeys {
+  pending: PhoneKeyRequest[];
+  trusted: TrustedPhone[];
+}
+
+/** Something my own assistant proposed to remember; nothing takes effect until I approve it. */
+export interface MemoryCandidate {
+  id: string;
+  text: string;
+  createdAt: string;
+  /** Came from a turn that read outside content: worth a closer look. */
+  fromOutside: boolean;
+  /** Older memories it may update; approving can replace any of these (and only these). */
+  related: { id: string; text: string }[];
+}
+
+export interface MemoryCandidates {
+  candidates: MemoryCandidate[];
+  /** After a decision: which old memories were replaced. */
+  replaced?: string[];
+}
+
 export type RightHandApprovalsInput = Partial<
   Pick<RightHandApprovals, "enabled" | "newAgents" | "agentChanges" | "budgetCapNanoUsd" | "guidance">
 >;

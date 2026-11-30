@@ -10,6 +10,7 @@ from src.scheduling import assistant_watch
 from src.scheduling.patrols import PatrolContext
 from tests.unit.test_mobile_owner import Key, bind, owner, signed  # noqa: F401 —— 复用写入夹具
 from tests.unit.test_mobile_browser import native_handoff, setup  # noqa: F401
+from tests.unit.test_member_agents import home  # noqa: F401 - pytest fixture
 
 
 def keys():
@@ -95,26 +96,27 @@ def test_pending_phone_cannot_write_through_the_gateway(owner, tmp_path):  # noq
     assert allowed.status_code == 200
 
 
-def test_desktop_routes_list_decide_and_remove(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    from src.web.server import app
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-    store = MobileDevices(str(tmp_path))
+def test_desktop_routes_list_decide_and_remove(home):
+    """新版 Desktop（0.3.x）上批准、拒绝、移除；只有所有者。旧 v0.2 的 /api/assistant/phone-keys 已删除。"""
+    from src.gateway.audit import audit_snapshot
+    from tests.unit.test_member_agents import _join
+    owner, url = home["owner"], f"{home['base']}/me/phone-keys"
+    store = MobileDevices(home["root"])
     mine = keys()
     store.bind_keys(device(store), *mine)
     stranger = device(store)
     store.bind_keys(stranger, *keys())
-    client = TestClient(app)
-    listed = client.get("/api/assistant/phone-keys").json()
-    assert [item["device_id"] for item in listed["pending"]] == [stranger]
+    listed = owner.get(url).json()
+    assert [item["deviceId"] for item in listed["pending"]] == [stranger]
     assert "device" not in str(listed["trusted"])                         # 只给核对码，不外传公钥
-    assert client.post(f"/api/assistant/phone-keys/{stranger}", json={"approve": False}).status_code == 200
-    assert client.post(f"/api/assistant/phone-keys/{stranger}", json={"approve": True}).status_code == 404
-    assert client.post(f"/api/assistant/phone-keys/{stranger}", json={"approve": "yes"}).status_code == 422
-    assert client.delete(f"/api/assistant/phone-keys/trusted/{key_code(*mine)}").status_code == 200
-    assert client.delete("/api/assistant/phone-keys/trusted/nope").status_code == 404
+    assert _join(home).get(url).status_code == 403                        # 成员看不到、批不了
+    assert owner.post(f"{url}/{stranger}", json={"approve": False}).json()["pending"] == []
+    assert owner.post(f"{url}/{stranger}", json={"approve": True}).status_code == 404
+    assert owner.post(f"{url}/{stranger}", json={"approve": "yes"}).status_code == 422
+    assert owner.delete(f"{url}/trusted/{key_code(*mine)}").json()["trusted"] == []
+    assert owner.delete(f"{url}/trusted/nope").status_code == 404
+    events = [e.get("event") for e in audit_snapshot(home["root"])["entries"]]
+    assert "phone_key_decided" in events and "phone_key_removed" in events
 
 
 async def test_patrol_tells_the_owner_once_per_request_and_per_trusted_phone(tmp_path):

@@ -222,6 +222,8 @@ import type {
   RemovalPreview,
   RightHandApprovals,
   AssistantTrust,
+  MemoryCandidates,
+  PhoneKeys,
   RoleMailLoss,
   RosterMember,
   Routine,
@@ -1268,6 +1270,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       assistantTrust: (orgId) => request<AssistantTrust>(`${org(orgId)}/me/assistant-trust`),
       setAssistantTrust: (orgId, level) =>
         request<AssistantTrust>(`${org(orgId)}/me/assistant-trust`, { method: "PUT", json: { level } }),
+      phoneKeys: (orgId) => request<PhoneKeys>(`${org(orgId)}/me/phone-keys`),
+      decidePhoneKey: (orgId, deviceId, approve) =>
+        request<PhoneKeys>(`${org(orgId)}/me/phone-keys/${enc(deviceId)}`, { json: { approve } }),
+      removeTrustedPhone: (orgId, code) =>
+        request<PhoneKeys>(`${org(orgId)}/me/phone-keys/trusted/${enc(code)}`, { method: "DELETE" }),
+      memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
+      decideMemoryCandidate: (orgId, candidateId, input) =>
+        request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {
+          json: { approve: input.approve, replace: input.replace ?? [] },
+        }),
       rightHand: (orgId) => request<RightHandApprovals>(`${org(orgId)}/me/right-hand-approvals`),
       setRightHand: (orgId, input) =>
         request<RightHandApprovals>(`${org(orgId)}/me/right-hand-approvals`, { method: "PUT", json: input }),

@@ -273,27 +273,6 @@ async def transcript(sid: str, limit: int = 400):
             "transcript": items[-max(1, min(int(limit), 400)):]}
 
 
-@router.get("/api/assistant/memory-proposals")
-async def memory_proposals():
-    """聊天里提炼出的「关于你」候选，等你确认。"""
-    return {"proposals": assistant_profile.list_memory_proposals(os.getcwd())}
-
-
-@router.post("/api/assistant/memory-proposals/{proposal_id}")
-async def decide_memory_proposal(proposal_id: str, body: dict):
-    action = str((body or {}).get("action") or "")
-    if action not in ("approve", "reject"):
-        raise HTTPException(status_code=400, detail="action 只能是 approve 或 reject")
-    replace = (body or {}).get("replace") or []
-    if not isinstance(replace, list) or len(replace) > 5:
-        raise HTTPException(status_code=400, detail="replace 必须是最多 5 个记忆 id 的列表")
-    result = assistant_profile.review_memory_proposal(os.getcwd(), proposal_id, action == "approve",
-                                                      replace=[str(item) for item in replace])
-    if not result.get("ok"):
-        raise HTTPException(status_code=409, detail=str(result.get("error") or "无法处理这条候选"))
-    return result
-
-
 @router.get("/api/assistant/connectors")
 async def connectors_status():
     """本机凭据可用性与设备授权状态；不代表 MCP 已连接，不含令牌。"""
