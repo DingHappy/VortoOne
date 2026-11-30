@@ -38,15 +38,6 @@ app.middleware("http")(auth_middleware)
 
 
 @app.middleware("http")
-async def runtime_activity_middleware(request, call_next):
-    if request.method in {"GET", "HEAD", "OPTIONS"}:
-        return await call_next(request)
-    from src.gateway.runtime_activity import track_runtime_write
-    with track_runtime_write():
-        return await call_next(request)
-
-
-@app.middleware("http")
 async def workspace_scope_middleware(request, call_next):
     """General 的 REST 面同样无目录；不能只缩 Agent 工具、却让侧栏 API 偷跑 Shell/Git。"""
     from src.gateway.workspace_scope import http_workspace_requirement
@@ -72,7 +63,6 @@ async def workspace_scope_middleware(request, call_next):
 
 # 按域拆分的路由
 from src.web.routers.pages import router as pages_router
-from src.web.routers.git import router as git_router
 from src.web.routers.context import router as context_router
 from src.web.routers.ops import router as ops_router
 from src.web.routers.realtime import router as realtime_router
@@ -81,15 +71,10 @@ from src.web.routers.auth_routes import router as auth_router
 from src.web.routers.tasks import router as tasks_router
 from src.web.routers.delegations import router as delegations_router
 from src.web.routers.task_inbox import router as task_inbox_router
-from src.web.routers.goals import router as goals_router
-from src.web.routers.runs import router as runs_router
-from src.web.routers.terminals import router as terminals_router
 from src.web.routers.decisions import router as decisions_router
 from src.web.routers.journal import router as journal_router
 from src.web.routers.hooks import router as hooks_router
-from src.web.routers.extensions import router as extensions_router
 from src.web.routers.cron import router as cron_router
-from src.web.routers.dev_plans import router as dev_plans_router
 from src.web.routers.pipelines import router as pipelines_router
 from src.web.routers.trust import router as trust_router
 from src.web.routers.resident import router as resident_router
@@ -116,10 +101,10 @@ from src.web.routers.computers import router as computers_router
 from src.web.routers.desktop_releases import router as desktop_releases_router
 
 for _router in (
-    pages_router, git_router, context_router,
+    pages_router, context_router,
     ops_router, realtime_router,
-    artifacts_router, auth_router, tasks_router, delegations_router, task_inbox_router, goals_router, runs_router, terminals_router, decisions_router,
-    journal_router, hooks_router, extensions_router, cron_router, dev_plans_router,
+    artifacts_router, auth_router, tasks_router, delegations_router, task_inbox_router, decisions_router,
+    journal_router, hooks_router, cron_router,
     pipelines_router, trust_router, resident_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
     codex_router, mobile_router, mobile_pages_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
     mobile_member_router,

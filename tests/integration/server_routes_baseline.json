@@ -1566,174 +1566,6 @@
     ]
   },
   {
-    "path": "/api/dev-plans",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/dev-plans/{plan_id}/graph",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/inspect",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/connect",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/delivery",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/delivery/checks/{check_id}/log",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/isolated-deliveries",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/isolated-deliveries/{delivery_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/isolated-deliveries/{delivery_id}/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review/action",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments/{comment_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/git/review/comments/{comment_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/git/review/commit",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/git/review/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/git/review/pr",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/goals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/criteria/{criterion_id}/evidence",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/criteria/{criterion_id}/verifier",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/run",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/goals/{goal_id}/verify",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/health",
     "methods": [
       "GET"
@@ -1853,30 +1685,6 @@
   },
   {
     "path": "/api/repo-memory",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/runs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/runs",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/runs/{run_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/runs/{run_id}/cancel",
     "methods": [
       "POST"
     ]
@@ -2017,42 +1825,6 @@
     "path": "/api/teams/{team_id}/transcript",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/terminals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/terminals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/input",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/output",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/resize",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/terminals/{terminal_id}/stop",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -2568,78 +2340,6 @@
     ]
   },
   {
-    "path": "/api/extensions/mcp/servers",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers/{name}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers/{name}/enabled",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/extensions/mcp/servers/{name}/test",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills/{scope}/{skill_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills/{scope}/{skill_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/skills/{scope}/{skill_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/extensions/catalog",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/extensions/catalog/mcp/{item_id}/install",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/extensions/catalog/skills/{item_id}/install",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/ops/heartbeat",
     "methods": [
       "POST"
@@ -2655,12 +2355,6 @@
     "path": "/api/ops/notice",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/runtime-activity",
-    "methods": [
-      "GET"
     ]
   },
   {

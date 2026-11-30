@@ -66,13 +66,6 @@ async def test_failed_retry_retains_prior_tools_and_redacts_error(monkeypatch):
     assert 'secret' not in snapshot(a)['detail']
 
 
-def test_general_rest_exception_is_exact_and_does_not_expose_project_inspection():
-    from src.gateway.workspace_scope import http_workspace_requirement
-    assert http_workspace_requirement('/api/extensions/mcp','general') is None
-    assert http_workspace_requirement('/api/extensions/mcp/connect','general') is None
-    assert http_workspace_requirement('/api/extensions/inspect','general')=='project'
-    assert http_workspace_requirement('/api/extensions/mcp/anything','general')=='project'
-
 @pytest.mark.asyncio
 async def test_failed_retry_preserves_catalogue_observation_time(monkeypatch):
     import src.agents.mcp_tools as module
