@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 from src.gateway import app_protocol as F
 from src.gateway import protocol as P
 from src.web import app_views as views
+from src.workflow.members import inbox_events
 
 if TYPE_CHECKING:
     from src.gateway.computer_browser_preview import BrowserPreview
@@ -143,6 +144,7 @@ class MainChatBridge:
         self.announced.add(card["id"])
         await self._emit("message.created", messageId=card["id"], message=card, agentRunId=rid or None)
         await self._emit("approval.created", approval=views.approval(self.root, self.confirms[cid]))
+        inbox_events.notify_workspace(self.root)
 
     async def _confirm_closed(self, event: Dict[str, Any]) -> None:
         cid = str(event.get("id") or "")
@@ -161,6 +163,7 @@ class MainChatBridge:
             status = "canceled"
         await self._emit("approval.decided",
                          approval=views.approval(self.root, pending, status=status, decided=decision is not None))
+        inbox_events.notify_workspace(self.root)
 
     # ── 界面 → 会话 ───────────────────────────────────────────────────────────
 

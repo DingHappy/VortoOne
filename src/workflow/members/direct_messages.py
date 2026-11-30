@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from src.agents import identity_groups as rules
+from src.workflow.members import inbox_events
 from src.workflow.members.channel_history import OWNER_KEY, ChannelHistory, _stamp
 from src.workflow.members.registry import MemberRegistry, Missing, Refused
 
@@ -130,15 +131,21 @@ class DirectMessages:
                                          limit=max(1, min(200, limit)), after=after)
 
     def send(self, actor, channel_id, text, *, client_id, reply_to):
-        with self._access(actor, channel_id) as (conn, state, viewer, _row):
+        with self._access(actor, channel_id) as (conn, state, viewer, row):
             self._require_speak(state, actor)
             if reply_to:
                 self.history.find(conn, channel_id, reply_to)
-            return self.history.append(channel_id, viewer, text, client_id, None, reply_to, False)
+            peer = self._peer(row, viewer)
+            message = self.history.append(channel_id, viewer, text, client_id, None, reply_to, False)
+        if peer != OWNER_KEY:
+            inbox_events.notify_member(self.registry.root, peer)
+        return message
 
     def mark_read(self, actor, channel_id):
         with self._access(actor, channel_id) as (_, _, viewer, _row):
             self.history.mark_read(channel_id, viewer)
+        if viewer != OWNER_KEY:
+            inbox_events.notify_member(self.registry.root, viewer)
 
     def reads(self, actor, channel_id):
         with self._access(actor, channel_id) as (conn, _, viewer, row):

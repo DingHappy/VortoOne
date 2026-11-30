@@ -7,7 +7,7 @@ import pytest
 from src.gateway import app_protocol as F
 from src.gateway.protocol import ProtocolError
 from src.web import app_member_realtime
-from src.workflow.members import member_inbox
+from src.workflow.members import inbox_events, member_inbox
 from tests.unit.test_member_agents import ORIGIN, _join, home  # noqa: F401 - pytest fixture
 
 
@@ -50,3 +50,89 @@ def test_frames_are_validated():
         with pytest.raises(ProtocolError):
             bad()
     json.dumps(F.user_event("notification.upserted", notification={"id": "n"}, alert=True))
+
+
+def test_inbox_record_and_read_all_push_immediately_without_polling(home, monkeypatch):
+    """不缩短轮询间隔（保持 60s 兜底），新条目和已读变更仍通过按人事件通道即时到达。"""
+    monkeypatch.setattr(app_member_realtime, "INBOX_POLL_SECONDS", 60.0)
+    ana = _join(home)
+    org = home["base"].rsplit("/", 1)[1]
+    with ana.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        time.sleep(0.15)  # 等初始快照建立
+        started = time.monotonic()
+        _record(home, ana.member_id, "instant-1", "🧩 即时推送测试条目。")
+        event = _until(socket, "notification.upserted", seconds=2.0)
+        assert time.monotonic() - started < 2.0
+        assert event["notification"]["latest"]["text"] == "🧩 即时推送测试条目。"
+        counts = _until(socket, "notification.counts", seconds=2.0)
+        assert counts["unread"] == 1
+
+        # 另一端把收件箱全部标为已读：立即同步 unread=0
+        read_started = time.monotonic()
+        assert ana.post(f"{home['base']}/notifications/read-all", json={"filter": "all"}).status_code == 200
+        cleared = _until(socket, "notification.counts", seconds=2.0)
+        assert time.monotonic() - read_started < 2.0
+        assert cleared["unread"] == 0
+    assert inbox_events.active_subscriber_count(home["root"], ana.member_id) == 0
+
+
+def test_inbox_push_is_isolated_per_member_and_cleans_up_subscribers(home, monkeypatch):
+    """只唤醒目标成员本人，绝不串推到别的成员；断连后订阅表归零无泄漏。"""
+    monkeypatch.setattr(app_member_realtime, "INBOX_POLL_SECONDS", 60.0)
+    ana = _join(home, email="ana@example.com", name="Ana")
+    bob = _join(home, email="bob@example.com", name="Bob")
+    org = home["base"].rsplit("/", 1)[1]
+    with (ana.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as ana_ws,
+          bob.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as bob_ws):
+        assert ana_ws.receive_json()["type"] == "ready"
+        assert bob_ws.receive_json()["type"] == "ready"
+        time.sleep(0.15)
+        assert inbox_events.active_subscriber_count(home["root"]) >= 2
+
+        _record(home, bob.member_id, "bob-only", "🧩 只给 Bob 的一条通知。")
+        bob_event = _until(bob_ws, "notification.upserted", seconds=2.0)
+        assert bob_event["notification"]["latest"]["text"] == "🧩 只给 Bob 的一条通知。"
+
+        # Ana 的连接只收到自己发出的 ping -> pong，没有串进 Bob 的通知
+        ana_ws.send_json({"type": "ping"})
+        assert ana_ws.receive_json()["type"] == "pong"
+    assert inbox_events.active_subscriber_count(home["root"]) == 0
+
+
+def test_person_dm_and_channel_mention_push_immediately_without_polling(home, monkeypatch):
+    """成员间私聊与团队频道 @提及 也走按人实时唤醒，无需等待兜底轮询。"""
+    monkeypatch.setattr(app_member_realtime, "INBOX_POLL_SECONDS", 60.0)
+    owner = home["owner"]
+    ana = _join(home, email="ana-mention@example.com", name="Ana")
+    org = home["base"].rsplit("/", 1)[1]
+
+    # 打开所有者 -> Ana 的私聊通道，并创建一个 Ana 加入的公开频道
+    dm_resp = owner.post(f"{home['base']}/dms", json={"userId": ana.member_id})
+    assert dm_resp.status_code == 200
+    dm_channel = dm_resp.json()["channelId"]
+
+    ch_resp = owner.post(f"{home['base']}/channels", json={
+        "name": "即时提醒频道",
+        "visibility": "public",
+        "userIds": [ana.member_id],
+    })
+    assert ch_resp.status_code == 201
+    team_channel = ch_resp.json()["id"]
+
+    with ana.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as socket:
+        assert socket.receive_json()["type"] == "ready"
+        time.sleep(0.15)
+
+        # 1. 私聊新消息立即推到收件箱
+        assert owner.post(f"{home['base']}/channels/{dm_channel}/messages",
+                          json={"body": "私聊即时测试"}).status_code in (200, 201)
+        dm_event = _until(socket, "notification.upserted", seconds=2.0)
+        assert dm_event["notification"]["source"]["channelId"] == dm_channel
+
+        # 2. 频道 @提及 立即推到收件箱
+        assert owner.post(f"{home['base']}/channels/{team_channel}/messages",
+                          json={"body": f"麻烦 @{ana.member_id} 看一下这个"}).status_code in (200, 201)
+        mention_event = _until(socket, "notification.upserted", seconds=2.0)
+        assert mention_event["notification"]["source"]["channelId"] == team_channel
+    assert inbox_events.active_subscriber_count(home["root"], ana.member_id) == 0

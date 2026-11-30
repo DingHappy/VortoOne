@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TypeVar
 
+from src.workflow.members import inbox_events
 from src.workflow.members import person_store as store
 
 MAX_ITEMS = 200
@@ -100,7 +101,8 @@ def record(root: str, member_id: str, *, key: str, text: str, task: str, agent: 
                      "agent": agent, "codexSession": codex_session, "inChannel": in_channel,
                      "readAt": None, "doneAt": None, "snoozedUntil": None})
         _save(root, path, rows[-MAX_ITEMS:])
-        return True
+    inbox_events.notify_member(root, member_id)
+    return True
 
 
 def has(root: str, member_id: str, key: str) -> bool:
@@ -116,6 +118,7 @@ def rows(root: str, member_id: str) -> List[Dict[str, Any]]:
 def change(root: str, member_id: str, apply: Callable[[List[Dict[str, Any]]], T]) -> T:
     """在锁内改已读/完成/推迟三个状态；其余字段改了也不会写回。"""
     path = _path(root, member_id)
+    changed_flag = False
     with _LOCK:
         current = _load(root, path)
         working = [dict(row) for row in current]
@@ -124,7 +127,10 @@ def change(root: str, member_id: str, apply: Callable[[List[Dict[str, Any]]], T]
                    for row, changed in zip(current, working)]
         if updated != current:
             _save(root, path, updated)
-        return result
+            changed_flag = True
+    if changed_flag:
+        inbox_events.notify_member(root, member_id)
+    return result
 
 
 def discard(root: str, member_id: str) -> None:
@@ -135,3 +141,4 @@ def discard(root: str, member_id: str) -> None:
         except store.PersonStoreError as error:
             raise InboxDamaged(str(error)) from error
         path.unlink(missing_ok=True)
+    inbox_events.notify_member(root, member_id)
