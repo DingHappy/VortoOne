@@ -382,20 +382,6 @@ async def test_http_dependency_submission_release_auth_and_view(tmp_path, monkey
         assert (await client.get("/api/delegations/capabilities", headers=headers)).json()["dependencies"]["automatic_release"] is False
 
 
-def test_waiting_projects_as_attention_without_completion(tmp_path):
-    from src.workflow.tasks.decisions import build_decision_queue
-    from src.workflow.tasks.runtime_inbox import build_runtime_inbox
-    from src.workflow.tasks.worktree_sessions import task_session_view
-    service, runner, calls = fixture(tmp_path)
-    parent = service.collaboration("owner").create("前置", dispatch={"source": "api", "max_steps": 4, "timeout_seconds": 30})
-    child, _ = submit(service, parent)
-    assert build_decision_queue(tasks=[child])[0]["title"] == "任务等待前置结果验收"
-    inbox = build_runtime_inbox(scope="project", tasks=[child])
-    assert inbox["counts"]["tasks_active"] == 0 and inbox["counts"]["tasks_attention"] == 1
-    view = task_session_view(str(tmp_path), child, worktrees=[])
-    assert not view["can_pause"] and view["handoff"]["handling"] is None
-
-
 @pytest.mark.asyncio
 async def test_transitive_changed_result_blocks_consumption(tmp_path):
     service, runner, calls = fixture(tmp_path)

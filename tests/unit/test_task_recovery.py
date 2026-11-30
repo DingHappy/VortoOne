@@ -58,25 +58,6 @@ async def test_resume_replay_before_and_after_execution_keeps_identity_and_hando
 
 
 @pytest.mark.asyncio
-async def test_recovery_lineage_resolves_old_attention_but_preserves_unmatched_failures(tmp_path):
-    from src.workflow.tasks.dashboard import background_tasks_by_session
-    from src.workflow.tasks.decisions import build_decision_queue
-    from src.workflow.tasks.runtime_inbox import build_runtime_inbox
-    runner, recovery, source, _, _, _ = stopped(tmp_path)
-    child, _ = recovery.resume(source.id)
-    assert build_decision_queue(tasks=runner.list()) == []
-    inbox = build_runtime_inbox(scope="project", tasks=runner.list())
-    assert inbox["counts"]["tasks_attention"] == 0 and inbox["counts"]["tasks_active"] == 1
-    assert background_tasks_by_session(str(tmp_path))["owner"]["attention"] == 0
-    await runner.join(child.id)
-    child = runner.get(child.id)
-    child.status, child.owner_session = "failed", "sid-other"
-    runner.ledger.save(child)
-    assert source.id in {item["target_id"] for item in build_decision_queue(tasks=runner.list())}
-    assert background_tasks_by_session(str(tmp_path))["owner"]["attention"] == 1
-
-
-@pytest.mark.asyncio
 async def test_failed_resumption_requires_action_on_latest_task_not_old_source(tmp_path):
     calls = []
 

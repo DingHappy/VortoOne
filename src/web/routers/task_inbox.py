@@ -45,11 +45,3 @@ async def pending(session: str = Query(min_length=1, max_length=124), limit: int
         raise _http_error(error) from error
 
 
-@router.post("/{task_id}/acknowledge")
-async def acknowledge(task_id: str, body: Acknowledgement):
-    if not body.note.strip():
-        raise HTTPException(status_code=400, detail="请填写具体处理说明")
-    try:
-        return _inbox(body.session).acknowledge(task_id, body.revision, body.note)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error

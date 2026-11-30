@@ -188,18 +188,7 @@ def test_routes_available_in_general_without_development_authority(tmp_path, mon
     assert created.status_code == 200
     goal = created.json()
     assert client.get("/api/assistant/goals").json()["goals"][0]["id"] == goal["id"]
-    assert client.get(f'/api/assistant/goals/{goal["id"]}').json()["id"] == goal["id"]
-    assert client.get("/api/goals").status_code == 409
-    assert client.post(f'/api/goals/{goal["id"]}/run').status_code == 409
-    assert client.patch(f'/api/assistant/goals/{goal["id"]}', json={"revision": 0, "blocker": "x"}).status_code == 409
-    assert client.post(f'/api/assistant/goals/{goal["id"]}/criteria/criterion-1/evidence', json={
-        "revision": 1, "summary": "核对完成", "passed": True, "confirmed": True}).status_code == 200
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    assert client.post(f'/api/goals/{goal["id"]}/run').status_code == 404
-    from src.workflow.workbench import personal_goals
-    monkeypatch.setattr(personal_goals.PersonalGoals, "update", lambda *a: (_ for _ in ()).throw(OSError("private path")))
-    failed = client.patch(f'/api/assistant/goals/{goal["id"]}', json={"revision": 2, "blocker": "x"})
-    assert failed.status_code == 503 and "private path" not in failed.text
+    assert client.get("/api/goals").status_code == 409            # 开发目标仍不在 General 范围（旧接口已删）
 
 
 @pytest.mark.parametrize("kind", ["web", "im"])

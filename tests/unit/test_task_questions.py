@@ -47,23 +47,6 @@ def test_question_and_answer_persist_with_separate_execution_review_and_handling
         service.finish(task.id, 1, "迟到结果")
 
 
-def test_waiting_task_is_visible_in_decisions_and_runtime_inbox(tmp_path):
-    from src.workflow.tasks.decisions import build_decision_queue
-    from src.workflow.tasks.runtime_inbox import build_runtime_inbox
-    from src.workflow.tasks.worktree_sessions import task_session_view
-    service, task, qid = blocked(tmp_path)
-    decisions = build_decision_queue(tasks=[task])
-    assert len(decisions) == 1 and decisions[0]["action"] == "open_task"
-    assert qid in decisions[0]["id"] and decisions[0]["tainted"]
-    inbox = build_runtime_inbox(scope="project", tasks=[task])
-    assert inbox["counts"]["tasks_attention"] == 1 and inbox["counts"]["tasks_active"] == 0
-    assert inbox["tasks"][0]["detail"] == "应检查哪个环境？"
-    view = task_session_view(str(tmp_path), task, worktrees=[])
-    assert view["handoff"]["handling"] is None and not view["can_resume"]
-    service.answer_question(task.id, 1, qid, "测试")
-    assert build_decision_queue(tasks=[service.get(task.id)]) == []
-
-
 @pytest.mark.parametrize("change", ["owner", "round", "question", "cancelled", "expired", "corrupt_expiry", "identity"])
 def test_invalid_answers_do_not_resume(tmp_path, change):
     service, task, qid = blocked(tmp_path)

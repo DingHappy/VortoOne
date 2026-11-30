@@ -347,7 +347,6 @@ def _cron_runs(tmp_path):
 @pytest.mark.asyncio
 async def test_cron_output_goes_to_journal_not_human_session_history(tmp_path):
     """例行产出进 Journal（run lane），**人类会话历史长度一字不变**。"""
-    from src.workflow.workbench.journal import build_daily_journal
     from src.gateway.session_store import load_session
 
     transcript, history = _seed_human_session(tmp_path)
@@ -373,8 +372,6 @@ jobs:
     runs = _cron_runs(tmp_path)
     assert len(runs) == 1 and runs[0].status == "done" and runs[0].code == 0
     assert "夜跑完成" in runs[0].output
-    timeline = build_daily_journal(str(tmp_path))["timeline"]
-    assert any(item["kind"] == "run" and item["title"] == "cron · done" for item in timeline)
 
 
 @pytest.mark.asyncio

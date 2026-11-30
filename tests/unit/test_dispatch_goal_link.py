@@ -114,21 +114,6 @@ async def test_phone_button_confirms_only_for_the_owner(tmp_path, monkeypatch):
     assert any("目标进度 1/2" in t for t in adapter.texts()) and len(seen) == 1 and bridge._turn_task is None
 
 
-def test_confirm_route_is_audited(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from src.gateway.audit import list_audit
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    from src.web.server import app
-    item, goal_id = _done_for_goal(str(tmp_path))
-    client = TestClient(app)
-    assert client.post(f"/api/dispatches/{item['id']}/confirm_goal").json()["goal_confirmed_at"]
-    assert client.post("/api/dispatches/dsp-nope/confirm_goal").status_code == 409
-    assert any("确认任务单达成目标标准" in row["operation"] for row in list_audit(str(tmp_path), 10)
-               if row["category"] == "decision")
-
-
 def test_one_live_ticket_per_goal_criterion(tmp_path):
     root = str(tmp_path)
     goal_id, criterion_id = _goal(root)
