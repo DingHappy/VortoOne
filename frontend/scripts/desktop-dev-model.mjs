@@ -5,6 +5,21 @@ import { join } from "node:path";
 export const DEV_ID = "com.vorto.vortoone.dev";
 export const DEV_NAME = "VortoOne Dev";
 export const RELEASES = "https://github.com/DingHappy/VortoOne/releases";
+/** Immutable identity and signed updater trust root for the published VortoOne stable channel. */
+export const PUBLISHED_STABLE_CHANNEL = Object.freeze({
+  identifier: "com.vorto.vortoone",
+  productName: "VortoOne",
+  plugins: Object.freeze({
+    updater: Object.freeze({
+      pubkey:
+        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE3Q0NGMEQ3ODhCMUNDMjkKUldRcHpMR0kxL0RNRjV3bVQ5VXJvb0lDYys3QkVVM2RCVmJ6VS9uMjdXVjBRSXdaampZbFAra0wK",
+      endpoints: Object.freeze([
+        "https://vorto.oss-cn-hangzhou.aliyuncs.com/vortoone/desktop/latest.json",
+        "https://github.com/DingHappy/VortoOne/releases/latest/download/latest.json",
+      ]),
+    }),
+  }),
+});
 /** Base UI resources. The trusted bundle command adds the pinned onedir backend and its notices at build time. */
 export const UI_RESOURCES = { "../../web/dist": "web" };
 
@@ -31,7 +46,7 @@ export function nextDevelopmentVersion(current, next) {
   throw new Error("Development version must increase");
 }
 
-export function checkDevConfig(config, stable) {
+export function checkDevConfig(config, stable = PUBLISHED_STABLE_CHANNEL) {
   if (config.identifier !== DEV_ID || config.productName !== DEV_NAME)
     throw new Error(
       "Development app must use its independent name and identifier",
@@ -55,7 +70,7 @@ export function checkDevConfig(config, stable) {
   return config;
 }
 
-export function checkStableConfig(config, previous) {
+export function checkStableConfig(config, previous = PUBLISHED_STABLE_CHANNEL) {
   if (config.identifier !== previous.identifier || config.productName !== previous.productName ||
       config.identifier === DEV_ID || config.productName === DEV_NAME ||
       config.mainBinaryName !== "vortoone")

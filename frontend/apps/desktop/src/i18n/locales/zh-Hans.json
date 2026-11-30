@@ -320,7 +320,7 @@
     "hereOnly": "在这里运行 · 仅限这台 {{device}}",
     "hereTailnet": "在这里运行 · 在你的 Tailscale 网络上",
     "open": "打开",
-    "openNow": "立即打开",
+    "openNow": "当前已打开",
     "add": "添加服务器…",
     "manage": "管理服务器…",
     "more": "{{host}} 的更多选项",
@@ -587,7 +587,13 @@
       "notifyBrowserDesc": "请求已经会发送到你的手机和网站。开启后这里也会通知你。",
       "menuBarTitle": "在菜单栏中显示",
       "notchTitle": "在刘海中显示智能体",
-      "notchDesc": "在带刘海的 MacBook 上：正在工作的智能体会显示在摄像头周围。"
+      "notchDesc": "在带刘海的 MacBook 上：正在工作的智能体会显示在摄像头周围。",
+      "desktopTools": "本机桌面配置",
+      "modelsTitle": "模型配置",
+      "modelsDesc": "管理本机后端使用的云端或本地模型服务与默认模型。",
+      "computersTitle": "连接的电脑",
+      "computersDesc": "配对本机到工作区、管理本机文件夹授权与任务专用浏览器。",
+      "openWindow": "打开"
     },
     "thisMac": {
       "agents": "智能体",

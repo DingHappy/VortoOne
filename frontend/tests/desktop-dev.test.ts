@@ -6,6 +6,7 @@ import {
   checkStableConfig,
   devReleaseNotes,
   nextDevelopmentVersion,
+  PUBLISHED_STABLE_CHANNEL,
 } from "../scripts/desktop-dev-model.mjs";
 
 const config = JSON.parse(
@@ -16,7 +17,7 @@ const config = JSON.parse(
 );
 const stable = JSON.parse(
   readFileSync(
-    new URL("../../desktop/src-tauri/tauri.conf.json", import.meta.url),
+    new URL("../apps/desktop-dev/src-tauri/tauri.stable.conf.json", import.meta.url),
     "utf8",
   ),
 );
@@ -78,14 +79,11 @@ test("development release notes identify fixtures, the stable version and the ex
 });
 
 test("stable builds use the released identity and updater trust while keeping a separate binary", () => {
-  const release = JSON.parse(readFileSync(
-    new URL("../apps/desktop-dev/src-tauri/tauri.stable.conf.json", import.meta.url),
-    "utf8",
-  ));
-  assert.equal(checkStableConfig(release, stable).identifier, stable.identifier);
+  const release = stable;
+  assert.equal(checkStableConfig(release).identifier, PUBLISHED_STABLE_CHANNEL.identifier);
   assert.equal(release.mainBinaryName, "vortoone");
-  assert.equal(release.plugins.updater.pubkey, stable.plugins.updater.pubkey);
-  assert.deepEqual(release.plugins.updater.endpoints, stable.plugins.updater.endpoints);
+  assert.equal(release.plugins.updater.pubkey, PUBLISHED_STABLE_CHANNEL.plugins.updater.pubkey);
+  assert.deepEqual(release.plugins.updater.endpoints, PUBLISHED_STABLE_CHANNEL.plugins.updater.endpoints);
   assert.equal(release.plugins.updater.requireSignedVersion, true);
   for (const patch of [
     { identifier: config.identifier },
@@ -96,6 +94,6 @@ test("stable builds use the released identity and updater trust while keeping a 
     { plugins: { updater: { ...release.plugins.updater, requireSignedVersion: false } } },
     { plugins: { updater: { ...release.plugins.updater, endpoints: ["https://example.com"] } } },
   ]) {
-    assert.throws(() => checkStableConfig({ ...release, ...patch }, stable));
+    assert.throws(() => checkStableConfig({ ...release, ...patch }));
   }
 });

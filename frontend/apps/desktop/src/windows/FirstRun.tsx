@@ -67,7 +67,8 @@ import {
 } from "../control/local-server";
 import { parsePairLink } from "../control/pair";
 import { serverKind, serverName } from "../control/server";
-import { readPref, useOnShown, useTailnet, writePref } from "../hooks";
+import { readPref, useAppInfo, useOnShown, useTailnet, writePref } from "../hooks";
+import { hostSupports } from "../host/types";
 import { type AppLocale, detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../i18n";
 import { BrandFace, CommandCopy } from "../ui/bits";
 import { CopyDetails, ReachProblem, ReachProgress, ReachRow, ServerTile } from "../ui/here";
@@ -204,10 +205,16 @@ export function FirstRun() {
   useEffect(takeMode, [takeMode]);
 
   useEffect(() => {
+    let live = true;
     void host
       .localServer()
-      .then(setLocal)
+      .then((s) => live && setLocal(s))
       .catch(() => {});
+    const off = host.onLocalServer(setLocal);
+    return () => {
+      live = false;
+      off();
+    };
   }, [host]);
   const own = ownAddresses(local?.run || local?.installed === "terminal" ? local : null);
 
@@ -501,15 +508,17 @@ function Install({ onBack }: { onBack: () => void }) {
       <BackLink label={t("desktop.place.title")} onClick={onBack} />
       <h1 className="dk-fr__h1sm">{guide.title}</h1>
       <p className="dk-lead">{guide.summary}</p>
-      <Button icon="external" onClick={() => void openGuide()}>
-        {t("desktop.connect.installGuide")}
-      </Button>
+      <div className="dk-fr__acts">
+        <Button icon="external" onClick={() => void openGuide()}>
+          {t("desktop.connect.installGuide")}
+        </Button>
+        <Button onClick={onBack}>{t("desktop.place.haveOneLink")}</Button>
+      </div>
       {failed && (
         <p className="dk-help" role="alert">
           {t("desktop.common.error")}
         </p>
       )}
-      <Button onClick={onBack}>{t("desktop.place.haveOneLink")}</Button>
     </>
   );
 }
@@ -797,6 +806,9 @@ function RunHere({
 }) {
   const { t } = useTranslation();
   const host = useHost();
+  const info = useAppInfo();
+  const emailRequired = hostSupports(info, "localEmailRequired");
+  const canUsage = hostSupports(info, "localUsage");
   const [status, setStatus] = useState<LocalServerStatus | null>(null);
   // A server (a Docker install) answering on this computer when the app doesn't run one: checked once.
   const [answering, setAnswering] = useState<string | null | undefined>(undefined);
@@ -977,7 +989,7 @@ function RunHere({
   }
 
   const nameOk = name.trim().length > 0;
-  const emailOk = isEmail(email);
+  const emailOk = emailRequired ? isEmail(email) : !email.trim() || isEmail(email);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!view.ask || (nameOk && emailOk)) void start();
@@ -1026,14 +1038,16 @@ function RunHere({
         )}
         <div className="dk-card">
           <ReachRow tailnet={tailnet} on={reach} onChange={setReach} />
-          <PrefRow
-            title={t("desktop.here.usage")}
-            hint={hintFor(t, t("desktop.here.usage"), t("desktop.here.usageText"))}
-            htmlFor="here-usage"
-            end={
-              <Switch id="here-usage" aria-describedby="here-usage-hint" checked={usage} onCheckedChange={setUsage} />
-            }
-          />
+          {canUsage && (
+            <PrefRow
+              title={t("desktop.here.usage")}
+              hint={hintFor(t, t("desktop.here.usage"), t("desktop.here.usageText"))}
+              htmlFor="here-usage"
+              end={
+                <Switch id="here-usage" aria-describedby="here-usage-hint" checked={usage} onCheckedChange={setUsage} />
+              }
+            />
+          )}
         </div>
         <p className="dk-fr__rest">
           <Avatar

@@ -2,6 +2,7 @@ import { Button, Icon, Kbd, modKey } from "@vortoone/ui";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { desktopPlatform } from "@/lib/desktop";
 import { AgoraButton } from "./Agora";
 import { openPalette } from "./CommandMenu";
 import { useNavDrawer } from "./NavDrawer";
@@ -29,21 +30,32 @@ export function DesktopTitleBar() {
     ? t(drawer.open ? "shell.closeNav" : "shell.openNav")
     : t(collapsed ? "shell.expandNav" : "shell.collapseNav");
 
-  // ⌘[ and ⌘], as in every Mac app.
+  const mac = desktopPlatform() !== "windows" && desktopPlatform() !== "linux";
+  const backHint = mac ? "⌘[" : "Alt+←";
+  const forwardHint = mac ? "⌘]" : "Alt+→";
+
+  // ⌘[ and ⌘] on macOS; Alt+Left and Alt+Right on Windows/Linux.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
-      if (e.key === "[") router.history.back();
-      else if (e.key === "]") router.history.forward();
-      else return;
+      if (mac) {
+        if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+        if (e.key === "[") router.history.back();
+        else if (e.key === "]") router.history.forward();
+        else return;
+      } else {
+        if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        if (e.key === "ArrowLeft") router.history.back();
+        else if (e.key === "ArrowRight") router.history.forward();
+        else return;
+      }
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  }, [router, mac]);
 
   return (
-    <header className="titlebar" data-tauri-drag-region="deep">
+    <header className="titlebar" data-tauri-drag-region={mac ? "deep" : undefined}>
       {/* Over the sidebar, the workspace's sky goes on up behind the window's buttons (one sky with its header). */}
       <WorkspaceSky part="bar" rail={collapsed} />
       <nav className="titlebar__nav">
@@ -64,7 +76,7 @@ export function DesktopTitleBar() {
           iconOnly
           icon="chevronLeft"
           aria-label={t("shell.titleBar.back")}
-          title={`${t("shell.titleBar.back")} (⌘[)`}
+          title={`${t("shell.titleBar.back")} (${backHint})`}
           onClick={() => router.history.back()}
         />
         <Button
@@ -73,7 +85,7 @@ export function DesktopTitleBar() {
           iconOnly
           icon="chevronRight"
           aria-label={t("shell.titleBar.forward")}
-          title={`${t("shell.titleBar.forward")} (⌘])`}
+          title={`${t("shell.titleBar.forward")} (${forwardHint})`}
           onClick={() => router.history.forward()}
         />
       </nav>

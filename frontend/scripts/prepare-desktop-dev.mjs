@@ -7,14 +7,14 @@ import { runNpm } from "./run-npm.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const stableChannel = process.argv.includes("--stable");
 const native = new URL("../apps/desktop-dev/src-tauri/", import.meta.url);
-const previous = JSON.parse(
-  await readFile(new URL("../../desktop/src-tauri/tauri.conf.json", import.meta.url)),
+const stableConfig = JSON.parse(
+  await readFile(new URL("tauri.stable.conf.json", native)),
 );
-const config = JSON.parse(await readFile(new URL(
-  stableChannel ? "tauri.stable.conf.json" : "tauri.conf.json", native,
-)));
-if (stableChannel) checkStableConfig(config, previous);
-else checkDevConfig(config, previous);
+const config = stableChannel
+  ? stableConfig
+  : JSON.parse(await readFile(new URL("tauri.conf.json", native)));
+if (stableChannel) checkStableConfig(config);
+else checkDevConfig(config);
 
 if (!process.argv.includes("--skip-build")) {
   if (!stableChannel) runNpm(["run", "build:preview"], root);
@@ -34,6 +34,7 @@ await cp(new URL("../apps/desktop/dist-live/", import.meta.url), new URL("shell/
   recursive: true,
 });
 for (const name of [
+  "native-theme.css",
   "model-settings.html", "model-settings.css", "model-settings.js", "starting.html", "starting.css",
   "computers.html", "computers.css", "computers.js",
 ]) {
@@ -57,7 +58,7 @@ const info = {
     : "bundled Python backend with local persistent data; separate preview fixtures",
   updates: stableChannel ? "signed-native" : "manual-development-draft",
   stable: {
-    version: stableChannel ? config.version : previous.version,
+    version: stableConfig.version,
     url: "https://github.com/DingHappy/VortoOne/releases/latest",
   },
 };
@@ -68,7 +69,7 @@ const pageTitle = `${escape(config.productName)} · 版本管理`;
 const versionDetails = stableChannel
   ? `<section><h2>当前版本</h2><strong>${escape(config.productName)} ${escape(config.version)}</strong></section>`
   : `<p>稳定使用与开发验收，分别管理。</p>
-<section><h2>公开稳定版</h2><strong>VortoOne ${escape(previous.version)}</strong><p>已发布的正式桌面 App，继续使用现有自动更新。</p></section>
+<section><h2>公开稳定版</h2><strong>VortoOne ${escape(stableConfig.version)}</strong><p>已发布的正式桌面 App，继续使用现有自动更新。</p></section>
 <section><h2>当前开发版</h2><strong>VortoOne Dev ${escape(config.version)}</strong><p>内置 Python 后端 · 本机持久数据 · 安装后即可配置模型</p><p>通过独立开发安装包更新；发布草稿由你管理。</p></section>
 <p>在菜单「开发版」中打开公开稳定版下载或 GitHub 发布管理。</p>`;
 if (stableChannel) {

@@ -65,6 +65,9 @@ fn computer_download(url: &tauri::Url) -> bool {
 }
 #[derive(Default)]
 struct ConnectionGate(std::sync::Mutex<()>);
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct LiveFullscreen(std::sync::atomic::AtomicBool);
 /// 主窗口现在打开的服务（scheme://host[:port]）。导航闸据此放行：只在这个服务自己的页面里走，别的交给系统浏览器。
 /// 本机服务另记端口，盯授权请求的线程据此知道后端换没换。
 #[derive(Clone, Default)]
@@ -91,9 +94,62 @@ impl LiveAddress {
 }
 
 fn packaged_url(url: &tauri::Url) -> bool {
-    (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
-        || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"))
-        || url.as_str() == "about:blank"
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && ((url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+            || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost")))
+}
+
+/// 严格校验打包静态页来源：必须是无端口/无凭据的打包 URL、精确匹配目标路径、且无 query/fragment。
+pub(crate) fn packaged_page(url: &tauri::Url, expected_path: &str) -> bool {
+    packaged_url(url)
+        && url.path().strip_prefix('/') == Some(expected_path.trim_start_matches('/'))
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NewWindowAction {
+    OpenExternal,
+    NavigateLive,
+    Deny,
+}
+
+fn is_native_action_path(path: &str) -> bool {
+    path == SETUP_MODEL_PATH
+        || path == NATIVE_UPDATE_CHECK_PATH
+        || path.starts_with("/settings/native-open-codex/")
+        || path.starts_with("/settings/native-open-opencode/")
+        || path.starts_with("/settings/native-open-opencode-desktop/")
+}
+
+fn is_browser_sign_in(target: &tauri::Url, address: &LiveAddress) -> bool {
+    address.allows(target)
+        && target.path() == BROWSER_SIGN_IN_PATH
+        && target.fragment().is_none()
+}
+
+fn classify_new_window(target: &tauri::Url, address: &LiveAddress) -> NewWindowAction {
+    if is_browser_sign_in(target, address) {
+        return NewWindowAction::OpenExternal;
+    }
+    if address.allows(target) {
+        return if is_native_action_path(target.path()) {
+            NewWindowAction::Deny
+        } else {
+            NewWindowAction::NavigateLive
+        };
+    }
+    if matches!(target.scheme(), "https" | "http" | "mailto" | "tel")
+        && !target.as_str().chars().any(char::is_control)
+    {
+        return NewWindowAction::OpenExternal;
+    }
+    NewWindowAction::Deny
 }
 
 fn show(
@@ -137,6 +193,8 @@ fn show_versions(app: &tauri::AppHandle) -> tauri::Result<()> {
 const LIVE: &str = "live";
 const SETUP_MODEL_PATH: &str = "/onboarding/native-model-settings";
 const NATIVE_UPDATE_CHECK_PATH: &str = "/settings/native-check-update";
+const BROWSER_SIGN_IN_PATH: &str = "/desktop/sign-in";
+const SIGNED_IN_PATH: &str = "/desktop/signed-in";
 
 fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
     show(app, "model-settings", "model-settings.html", "配置模型", 620.0, 690.0)
@@ -218,10 +276,10 @@ fn open_personal_codex(app: &tauri::AppHandle, target: &tauri::Url) {
 }
 
 fn setup_model_navigation(source: &tauri::Url, target: &tauri::Url, live_origin: &str, managed_origin: &str) -> bool {
-    let workspace_home = source.path().strip_prefix("/org/")
+    let workspace_page = source.path().strip_prefix("/org/")
         .and_then(|path| path.split_once('/'))
-        .is_some_and(|(org, page)| !org.is_empty() && page == "home");
-    (source.path() == "/onboarding" || workspace_home)
+        .is_some_and(|(org, page)| !org.is_empty() && matches!(page, "home" | "settings/usage"));
+    (source.path() == "/onboarding" || workspace_page)
         && target.path() == SETUP_MODEL_PATH
         && target.query().is_none() && target.fragment().is_none()
         && live_origin == managed_origin
@@ -280,9 +338,10 @@ fn advertise_native_update(window: &tauri::WebviewWindow, page: &tauri::Url) {
     let app = window.app_handle();
     let Some(managed) = native_update_origin_for(app) else { return; };
     if native_update_origin(page, &app.state::<LiveAddress>().origin(), &managed) {
+        let Ok(origin_json) = serde_json::to_string(&managed) else { return; };
         // The WebView may navigate again before evaluation reaches the document.
         let _ = window.eval(format!(
-            "if (window.location.origin === {managed:?}) {{
+            "if (window.location.origin === {origin_json}) {{
                 window.__vortooneNativeUpdateCheck = true;
                 window.dispatchEvent(new Event('vortoone:native-update-check-availability'));
             }}"
@@ -394,6 +453,22 @@ fn start_backend_now(app: &tauri::AppHandle, open_workspace: bool) -> Result<(),
     outcome
 }
 
+#[cfg(target_os = "macos")]
+fn sync_live_fullscreen(window: &tauri::WebviewWindow, force: bool) {
+    if window.label() != LIVE {
+        return;
+    }
+    let Ok(fullscreen) = window.is_fullscreen() else { return; };
+    let state = window.app_handle().state::<LiveFullscreen>();
+    let previous = state.0.swap(fullscreen, std::sync::atomic::Ordering::Relaxed);
+    if force || previous != fullscreen {
+        let flag = if fullscreen { "true" } else { "false" };
+        let _ = window.eval(format!(
+            "document.documentElement?.toggleAttribute('data-fullscreen', {flag});"
+        ));
+    }
+}
+
 fn desktop_titlebar_script() -> String {
     let platform = if cfg!(target_os = "macos") {
         "mac"
@@ -405,7 +480,8 @@ fn desktop_titlebar_script() -> String {
     #[cfg(not(target_os = "macos"))]
     let desktop_opencode = false;
     let script = include_str!("../../desktop-titlebar.js");
-    format!("((platform, desktopOpenCode) => {{\n{script}\n}})({platform:?}, {desktop_opencode});")
+    let platform_json = serde_json::to_string(platform).unwrap_or_else(|_| "\"mac\"".into());
+    format!("((platform, desktopOpenCode) => {{\n{script}\n}})({platform_json}, {desktop_opencode});")
 }
 
 /// 主窗口打开 url（本机服务的交接登录地址，或别处服务的页面）。已开着就原地导航。
@@ -427,6 +503,8 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
             return;
         }
         let download_address = address.clone();
+        let new_window_address = address.clone();
+        let new_window_handle = handle.clone();
         let setup_handle = handle.clone();
         let builder = desktop_window(&handle, LIVE, WebviewUrl::External(url))
             .title(&handle.package_info().name)
@@ -471,7 +549,21 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
                     tauri::async_runtime::spawn_blocking(move || open_setup_model_settings(&app, &target));
                     return false;
                 }
+                if is_browser_sign_in(target, &address) {
+                    let _ = tauri_plugin_opener::open_url(target.as_str(), None::<&str>);
+                    return false;
+                }
                 if address.allows(target) {
+                    if target.path() == SIGNED_IN_PATH {
+                        let app = setup_handle.clone();
+                        let _ = setup_handle.run_on_main_thread(move || {
+                            if let Some(window) = app.get_webview_window(LIVE) {
+                                let _ = window.show();
+                                let _ = window.unminimize();
+                                let _ = window.set_focus();
+                            }
+                        });
+                    }
                     return true;
                 }
                 if matches!(target.scheme(), "https" | "http") {
@@ -479,7 +571,23 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
                 }
                 false
             })
-            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .on_new_window(move |target, _| {
+                match classify_new_window(&target, &new_window_address) {
+                    NewWindowAction::OpenExternal => {
+                        let _ = tauri_plugin_opener::open_url(target.as_str(), None::<&str>);
+                    }
+                    NewWindowAction::NavigateLive => {
+                        let app = new_window_handle.clone();
+                        let _ = new_window_handle.run_on_main_thread(move || {
+                            if let Some(window) = app.get_webview_window(LIVE) {
+                                let _ = window.navigate(target);
+                            }
+                        });
+                    }
+                    NewWindowAction::Deny => {}
+                }
+                NewWindowResponse::Deny
+            })
             .on_download(move |window, event| match event {
                 DownloadEvent::Requested { url, destination } => {
                     download_address.allows(&url) && computer_download(&url)
@@ -493,6 +601,8 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
         let builder = builder.on_page_load(|window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 advertise_native_update(&window, payload.url());
+                #[cfg(target_os = "macos")]
+                sync_live_fullscreen(&window, true);
             }
         });
         #[cfg(target_os = "macos")]
@@ -603,6 +713,8 @@ fn main() {
     } else {
         builder
     };
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(LiveFullscreen::default());
     builder
         .manage(backend::Backend::default())
         .manage(ConnectionGate::default())
@@ -647,15 +759,21 @@ fn main() {
             shell::this_mac_listening, shell::notify_site_set, shell::local_server_reach_stop, shell::local_server_usage,
             shell::local_server_sync, shell::open_system_settings, shell::privacy_open, shell::setup_state_set,
             shell::autostart_set, shell::network_ask, shell::runner_add, shell::pair_link_info, shell::site_fetch,
+            shell::open_versions, shell::open_model_settings, shell::open_computers, shell::check_native_update,
         ])
         // macOS：关掉主窗口或欢迎窗口只是藏起来，App 和本机服务照常在 Dock 里；点 Dock 图标再打开，⌘Q 才退出
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if hides_on_close(window.label()) {
-                    api.prevent_close();
-                    let _ = window.hide();
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } if hides_on_close(window.label()) => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            #[cfg(target_os = "macos")]
+            tauri::WindowEvent::Resized(_) if window.label() == LIVE => {
+                if let Some(live) = window.app_handle().get_webview_window(LIVE) {
+                    sync_live_fullscreen(&live, false);
                 }
             }
+            _ => {}
         })
         .setup(|app| {
             let stable = is_stable_channel(app.config());
@@ -954,10 +1072,14 @@ mod tests {
         assert!(setup_model_navigation(&page, &command, managed, managed));
         let home = format!("{managed}/org/123/home").parse().unwrap();
         assert!(setup_model_navigation(&home, &command, managed, managed));
+        let usage = format!("{managed}/org/123/settings/usage").parse().unwrap();
+        assert!(setup_model_navigation(&usage, &command, managed, managed));
         for wrong_page in [
             format!("{managed}/settings"),
             format!("{managed}/org//home"),
+            format!("{managed}/org//settings/usage"),
             format!("{managed}/org/123/home/extra"),
+            format!("{managed}/org/123/settings/usage/extra"),
             format!("{managed}/org/123/dm/agent/456"),
             "http://127.0.0.1:4322/org/123/home".to_string(),
         ] {
@@ -1054,12 +1176,83 @@ mod tests {
         for url in [
             "https://github.com/DingHappy/VortoOne",
             "https://tauri.localhost/index.html",
+            "http://tauri.localhost:8080/index.html",
+            "tauri://localhost:8080/index.html",
+            "tauri://user@localhost/index.html",
+            "http://user:pass@tauri.localhost/index.html",
             "http://tauri.localhost.evil/",
             "tauri://remote/index.html",
             "file:///etc/passwd",
             "javascript:alert(1)",
         ] {
             assert!(!packaged_url(&url.parse().unwrap()), "{url}");
+        }
+        assert!(packaged_page(&"tauri://localhost/shell/index.html".parse().unwrap(), "shell/index.html"));
+        assert!(packaged_page(&"http://tauri.localhost/computers.html".parse().unwrap(), "/computers.html"));
+        for bad in [
+            "about:blank",
+            "tauri://localhost/shell/index.html?x=1",
+            "tauri://localhost/shell/index.html#frag",
+            "http://tauri.localhost:8080/shell/index.html",
+            "tauri://user@localhost/shell/index.html",
+        ] {
+            assert!(!packaged_page(&bad.parse().unwrap(), "shell/index.html"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn new_window_links_route_external_to_browser_and_block_native_triggers() {
+        let address = LiveAddress::default();
+        address.set(4321);
+        for external in [
+            "https://vortoone.com/docs/",
+            "http://example.com/guide",
+            "mailto:support@vortoone.com",
+            "tel:+1234567890",
+        ] {
+            assert_eq!(
+                classify_new_window(&external.parse().unwrap(), &address),
+                NewWindowAction::OpenExternal,
+                "{external}"
+            );
+        }
+        assert_eq!(
+            classify_new_window(&"http://127.0.0.1:4321/org/123/home".parse().unwrap(), &address),
+            NewWindowAction::NavigateLive
+        );
+        assert!(is_browser_sign_in(
+            &"http://127.0.0.1:4321/desktop/sign-in?provider=google&request=abc".parse().unwrap(),
+            &address
+        ));
+        assert_eq!(
+            classify_new_window(
+                &"http://127.0.0.1:4321/desktop/sign-in?provider=google&request=abc".parse().unwrap(),
+                &address
+            ),
+            NewWindowAction::OpenExternal
+        );
+        assert!(!is_browser_sign_in(
+            &"http://127.0.0.1:4322/desktop/sign-in?provider=google&request=abc".parse().unwrap(),
+            &address
+        ));
+        assert!(!is_browser_sign_in(
+            &"http://127.0.0.1:4321/desktop/sign-in#frag".parse().unwrap(),
+            &address
+        ));
+        for denied in [
+            "http://127.0.0.1:4321/onboarding/native-model-settings",
+            "http://127.0.0.1:4321/settings/native-check-update",
+            "http://127.0.0.1:4321/settings/native-open-codex/abc",
+            "http://127.0.0.1:4321/settings/native-open-opencode/abc",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "vortoone://connect?server=https://evil.example",
+        ] {
+            assert_eq!(
+                classify_new_window(&denied.parse().unwrap(), &address),
+                NewWindowAction::Deny,
+                "{denied}"
+            );
         }
     }
 }

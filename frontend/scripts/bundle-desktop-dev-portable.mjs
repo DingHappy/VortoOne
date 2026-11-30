@@ -12,10 +12,9 @@ const sidecarTauri = join(repo, "desktop", "src-tauri");
 const readConfig = (path) => JSON.parse(readFileSync(path, "utf8"));
 const stable = process.argv.includes("--stable");
 const development = readConfig(join(tauri, "tauri.conf.json"));
-const legacy = readConfig(join(sidecarTauri, "tauri.conf.json"));
-checkDevConfig(development, legacy);
+checkDevConfig(development);
 const stableConfig = stable
-  ? checkStableConfig(readConfig(join(tauri, "tauri.stable.conf.json")), legacy)
+  ? checkStableConfig(readConfig(join(tauri, "tauri.stable.conf.json")))
   : null;
 const config = stableConfig || development;
 const target = {

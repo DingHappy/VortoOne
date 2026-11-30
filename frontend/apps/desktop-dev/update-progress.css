@@ -1,21 +1,12 @@
-:root {
-  color-scheme: light dark;
-  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --surface: #f7f8fa;
-  --text: #20222a;
-  --subtle: #575e6c;
-  --track: #dfe2ee;
-  --accent: #5549bc;
-}
+@import "./native-theme.css";
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface: #1c1d21;
-    --text: #f1f2f6;
-    --subtle: #b2b7c3;
-    --track: #3d404c;
-    --accent: #c0b7ff;
-  }
+:root {
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --surface: var(--v-bg);
+  --text: var(--v-ink);
+  --subtle: var(--v-muted);
+  --track: var(--v-track);
+  --accent: var(--v-accent);
 }
 
 * { box-sizing: border-box; }

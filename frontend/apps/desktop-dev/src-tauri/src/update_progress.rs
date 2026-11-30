@@ -73,13 +73,7 @@ struct LocalWindow {
 }
 
 fn progress_url(url: &Url) -> bool {
-    crate::packaged_url(url)
-        && url.path().strip_prefix('/') == Some(PAGE)
-        && url.query().is_none()
-        && url.fragment().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none()
+    crate::packaged_page(url, PAGE)
 }
 
 impl LocalWindow {

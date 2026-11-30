@@ -718,6 +718,7 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
         let mut file = options.open(&temporary)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
+        drop(file);
         fs::rename(&temporary, target)
     })();
     if result.is_err() {
@@ -727,7 +728,7 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == "model-settings" && crate::packaged_url(url) && url.path() == "/model-settings.html"
+    label == "model-settings" && crate::packaged_page(url, "model-settings.html")
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -742,14 +743,18 @@ fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn model_settings_get(
+pub async fn model_settings_get(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
 ) -> Result<ModelView, String> {
     check(&window)?;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    Ok(ModelSettings::read(env_file(&config, &data).as_deref())?.view())
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(ModelSettings::read(env_file(&config, &data).as_deref())?.view())
+    })
+    .await
+    .map_err(|_| "暂时无法读取模型配置。".to_string())?
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -773,7 +778,7 @@ pub async fn model_settings_list_models(
 }
 
 #[tauri::command]
-pub fn model_settings_save(
+pub async fn model_settings_save(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     input: ModelInput,
@@ -781,15 +786,20 @@ pub fn model_settings_save(
     check(&window)?;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let guard = MODEL_SETTINGS_WRITE
-        .lock()
-        .map_err(|_| "模型配置暂时不可用，请重试。")?;
-    let settings_changed = save(
-        &data.join("model.env"),
-        env_file(&config, &data).as_deref(),
-        input,
-    )?;
-    drop(guard);
+    let settings_changed = tauri::async_runtime::spawn_blocking(move || {
+        let guard = MODEL_SETTINGS_WRITE
+            .lock()
+            .map_err(|_| "模型配置暂时不可用，请重试。".to_string())?;
+        let changed = save(
+            &data.join("model.env"),
+            env_file(&config, &data).as_deref(),
+            input,
+        )?;
+        drop(guard);
+        Ok::<bool, String>(changed)
+    })
+    .await
+    .map_err(|_| "模型配置保存未完成，请重试。".to_string())??;
     if settings_changed {
         crate::connect(app);
     }

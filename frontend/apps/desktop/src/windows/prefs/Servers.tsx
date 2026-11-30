@@ -31,7 +31,8 @@ import {
   serverName,
 } from "../../control/server";
 import { pairedHomes } from "../../control/store";
-import { useLocalServer, useOnShown, usePending, useTailnet } from "../../hooks";
+import { useAppInfo, useLocalServer, useOnShown, usePending, useTailnet } from "../../hooks";
+import { hostSupports } from "../../host/types";
 import { OrgTile } from "../../ui/bits";
 import { CopyDetails, ReachProblem, ReachProgress, ReachRow, ServerTile } from "../../ui/here";
 import { CardTitle, hintFor, PrefCard, PrefHead, PrefRow } from "../../ui/settings";
@@ -355,6 +356,10 @@ function StoppedHere({ local }: { local: LocalServerStatus }) {
 function HereServer({ local, current }: { local: LocalServerStatus; current: string | null }) {
   const { t, i18n } = useTranslation();
   const host = useHost();
+  const info = useAppInfo();
+  const canUsage = hostSupports(info, "localUsage");
+  const canJev = hostSupports(info, "jev");
+  const canNightly = hostSupports(info, "nightlyBackups");
   const toast = useToast();
   const tailnet = useTailnet();
   const [reaching, setReaching] = useState(false);
@@ -406,7 +411,9 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
         const at = backups.files.find((f) => f.path === file)?.at;
         toast(t("desktop.server.restored", { time: at ? backupTime(at) : "" }), "check");
       } catch (e) {
-        toast(t(e === "start" ? "desktop.server.restoreFailed" : "desktop.server.restoreUnreadable"), "alert");
+        if (e !== "cancelled") {
+          toast(t(e === "start" ? "desktop.server.restoreFailed" : "desktop.server.restoreUnreadable"), "alert");
+        }
       } finally {
         setRestoring(null);
       }
@@ -459,7 +466,7 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
           title={t("desktop.server.address")}
           desc={<span className="dk-path">{address}</span>}
           end={
-            current === address ? (
+            current === address || (local.reach && local.url !== null && current === local.url) ? (
               <Chip icon="check" tone="done">
                 {t("desktop.servers.openNow")}
               </Chip>
@@ -524,68 +531,87 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
             </Button>
           }
         />
-        <PrefRow
-          title={t("desktop.here.usage")}
-          hint={hintFor(
-            t,
-            t("desktop.here.usage"),
-            t("common.joinSentences", { a: t("desktop.here.usageText"), b: t("desktop.server.usageRestart") }),
-          )}
-          htmlFor="here-usage-prefs"
-          end={
-            <Switch
-              id="here-usage-prefs"
-              aria-describedby="here-usage-prefs-hint"
-              checked={local.usage}
-              disabled={busy !== null}
-              onCheckedChange={(on) => void act("usage", () => host.setLocalUsage(on))}
-            />
-          }
-        />
+        {canUsage && (
+          <PrefRow
+            title={t("desktop.here.usage")}
+            hint={hintFor(
+              t,
+              t("desktop.here.usage"),
+              t("common.joinSentences", { a: t("desktop.here.usageText"), b: t("desktop.server.usageRestart") }),
+            )}
+            htmlFor="here-usage-prefs"
+            end={
+              <Switch
+                id="here-usage-prefs"
+                aria-describedby="here-usage-prefs-hint"
+                checked={local.usage}
+                disabled={busy !== null}
+                onCheckedChange={(on) => void act("usage", () => host.setLocalUsage(on))}
+              />
+            }
+          />
+        )}
         {/* Only the way there, no state: Jev's key is the server's, its owner sets it on the web, and the app has no
             session there to read it with. */}
-        <PrefRow
-          title={t("desktop.server.jev")}
-          hint={hintFor(t, t("desktop.server.jev"), t("desktop.server.jevText"))}
-          end={
-            <Button
-              size="sm"
-              disabled={!running}
-              onClick={() => void host.openExternal(`${address}/?open=jev`).catch(() => {})}
-            >
-              {t("desktop.servers.open")}
-            </Button>
-          }
-        />
+        {canJev && (
+          <PrefRow
+            title={t("desktop.server.jev")}
+            hint={hintFor(t, t("desktop.server.jev"), t("desktop.server.jevText"))}
+            end={
+              <Button
+                size="sm"
+                disabled={!running}
+                onClick={() => void host.openExternal(`${address}/?open=jev`).catch(() => {})}
+              >
+                {t("desktop.servers.open")}
+              </Button>
+            }
+          />
+        )}
         {local.version && <PrefRow desc={t("desktop.server.version", { version: local.version })} />}
       </PrefCard>
       <CardTitle>{t("desktop.server.backups")}</CardTitle>
       <PrefCard>
-        <PrefRow
-          title={t("desktop.server.nightly")}
-          htmlFor="here-nightly"
-          desc={
-            backups.problem === "backup" ? (
-              <span className="dk-state-waiting">{t("desktop.server.backupFailed")}</span>
-            ) : lastBackup ? (
-              t(backups.nightly ? "desktop.server.nightlyLast" : "desktop.server.lastBackup", {
-                at: nightlyAt,
-                time: backupTime(lastBackup.at),
-              })
-            ) : backups.nightly ? (
-              t("desktop.server.nightlyNone", { at: nightlyAt })
-            ) : (
-              t("desktop.server.noBackup")
-            )
-          }
-          end={
-            <Switch
-              id="here-nightly"
-              checked={backups.nightly}
-              onCheckedChange={(on) => setBackups(on, backups.copyTo)}
-            />
-          }
-        />
+        {canNightly ? (
+          <PrefRow
+            title={t("desktop.server.nightly")}
+            htmlFor="here-nightly"
+            desc={
+              backups.problem === "backup" ? (
+                <span className="dk-state-waiting">{t("desktop.server.backupFailed")}</span>
+              ) : lastBackup ? (
+                t(backups.nightly ? "desktop.server.nightlyLast" : "desktop.server.lastBackup", {
+                  at: nightlyAt,
+                  time: backupTime(lastBackup.at),
+                })
+              ) : backups.nightly ? (
+                t("desktop.server.nightlyNone", { at: nightlyAt })
+              ) : (
+                t("desktop.server.noBackup")
+              )
+            }
+            end={
+              <Switch
+                id="here-nightly"
+                checked={backups.nightly}
+                onCheckedChange={(on) => setBackups(on, backups.copyTo)}
+              />
+            }
+          />
+        ) : (
+          <PrefRow
+            title={t("desktop.server.backups")}
+            desc={
+              backups.problem === "backup" ? (
+                <span className="dk-state-waiting">{t("desktop.server.backupFailed")}</span>
+              ) : lastBackup ? (
+                t("desktop.server.lastBackup", { time: backupTime(lastBackup.at) })
+              ) : (
+                t("desktop.server.noBackup")
+              )
+            }
+          />
+        )}
         <PrefRow
           title={t("desktop.server.copyTo")}
           hint={hintFor(t, t("desktop.server.copyTo"), t("desktop.server.copyToText"))}
@@ -893,19 +919,24 @@ function EraseHere({ local, disabled }: { local: LocalServerStatus; disabled: bo
 function KeepItRunning({ awake }: { awake: boolean }) {
   const { t } = useTranslation();
   const host = useHost();
+  const info = useAppInfo();
+  const canAutostart = hostSupports(info, "autostart");
+  const canAwake = hostSupports(info, "awake");
   const toast = useToast();
   const [login, setLogin] = useState<boolean | null>(null);
   const [keep, setKeep] = useState<KeepRunning>({ autoLogin: null, autoRestart: null });
   const read = useCallback(() => {
-    void host
-      .autostart()
-      .then(setLogin)
-      .catch(() => {});
+    if (canAutostart) {
+      void host
+        .autostart()
+        .then(setLogin)
+        .catch(() => {});
+    }
     void host
       .keepRunning()
       .then(setKeep)
       .catch(() => {});
-  }, [host]);
+  }, [host, canAutostart]);
   useEffect(() => {
     read();
     window.addEventListener("focus", read);
@@ -915,7 +946,7 @@ function KeepItRunning({ awake }: { awake: boolean }) {
   const rows: { key: string; ok: boolean | null; title: string; hint?: string; fix?: ReactNode }[] = [
     {
       key: "login",
-      ok: login,
+      ok: canAutostart ? login : null,
       title: t("desktop.server.keepLogin"),
       fix: (
         <Button
@@ -955,7 +986,7 @@ function KeepItRunning({ awake }: { awake: boolean }) {
     },
     {
       key: "awake",
-      ok: host.platform === "mac" ? awake : null,
+      ok: host.platform === "mac" && canAwake ? awake : null,
       title: t("desktop.server.keepAwake"),
       hint: t("desktop.server.keepAwakeText"),
     },

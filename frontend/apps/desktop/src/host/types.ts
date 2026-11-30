@@ -42,6 +42,22 @@ export interface NotchInfo {
   height: number;
 }
 
+export interface HostCapabilities {
+  autostart?: boolean;
+  tray?: boolean;
+  siteNotify?: boolean;
+  localUsage?: boolean;
+  nightlyBackups?: boolean;
+  awake?: boolean;
+  localEmailRequired?: boolean;
+  jev?: boolean;
+  nativeUpdater?: boolean;
+  versionsWindow?: boolean;
+  modelSettingsWindow?: boolean;
+  computersWindow?: boolean;
+  pickFolder?: boolean;
+}
+
 export interface AppInfo {
   version: string;
   /** Rust's name: `macos`, `windows` or `linux`. */
@@ -52,6 +68,12 @@ export interface AppInfo {
   system?: string | null;
   /** Linux: how it draws the app, one line to copy ("Ubuntu 26.04 LTS · wayland (GNOME) · WebKitGTK 2.50.4 · …"). */
   graphics?: string | null;
+  /** Explicit host capability flags; absent in preview/older shells, where controls fall back to their defaults. */
+  capabilities?: HostCapabilities;
+}
+
+export function hostSupports(info: AppInfo | null, capability: keyof HostCapabilities): boolean {
+  return info?.capabilities?.[capability] !== false;
 }
 
 /** A server's answer to `siteFetch`: its status and body as text. */
@@ -155,6 +177,14 @@ export interface Host {
   installUpdate(): Promise<boolean>;
   /** Drops the download under way: nothing is installed until it is whole. */
   cancelUpdate(): Promise<void>;
+  /** Opens the native Version Manager window when supported by the host. */
+  openVersions?(): Promise<void>;
+  /** Opens the native Model Settings window when supported by the host. */
+  openModelSettings?(): Promise<void>;
+  /** Opens the native Connected Computers window when supported by the host. */
+  openComputers?(): Promise<void>;
+  /** Triggers the host's native signed update check; resolves true when handled natively. */
+  checkNativeUpdate?(): Promise<boolean>;
   /** The download's bytes so far, and its size when the server says it. */
   onUpdateProgress(cb: (got: number, total: number | null) => void): () => void;
   /** Creates (on) or destroys (off) the notch window. */

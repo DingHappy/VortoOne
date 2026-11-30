@@ -114,6 +114,7 @@ import { useCentreCurrent } from "@/hooks/useCentreCurrent";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { desktopMetadata, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
 import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { InvitesPage } from "./InvitesPage";
@@ -1212,14 +1213,35 @@ export function KeyDialog({
  */
 function UsageSection() {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const usesApi = useWorkspaceUsesApi(org.id);
   const allowed = can(org, "view_usage") && usesApi;
   const report = useUsageReport(org.id, allowed);
   // Calls, not money: every member sees them.
   const composio = useComposioUsage(org.id);
+  const nativeModelSettings =
+    me.desktopManaged && org.role === "owner" && desktopMetadata()?.desktopHomeModelSettings === true;
   return (
     <>
+      {nativeModelSettings && (
+        <Card aria-labelledby="sec-native-models">
+          <CardHeader
+            id="sec-native-models"
+            icon="settings"
+            title={t("onboarding.desktopSetup.manageModels")}
+            subtitle={t("onboarding.desktopSetup.modelSettingsLead")}
+            action={
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => window.location.assign(NATIVE_MODEL_SETTINGS_PATH)}
+              >
+                {t("onboarding.desktopSetup.manageModels")}
+              </Button>
+            }
+          />
+        </Card>
+      )}
       <PlanUsageCards />
       {composio.data && showsComposioUsage(composio.data) && (
         <Card>

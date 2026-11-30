@@ -141,9 +141,10 @@ export function BrandFace({ size = "sm", state }: { size?: "xs" | "sm" | "md" | 
   return <Avatar kind="agent" name="VortoOne" size={size} appearance={{ color: "sky" }} state={state} />;
 }
 
-/** This Mac's portrait: the screen lit, dimmed (paused) or dark (offline). */
+/** This computer's portrait: the screen lit, dimmed (paused) or dark (offline). */
 export function MacPortrait({ state, size = 48 }: { state: ComputerState; size?: 48 | 96 | 144 }) {
-  return <ComputerPortrait kind="mac" state={state} size={size} />;
+  const { platform } = useHost();
+  return <ComputerPortrait kind={platform} state={state} size={size} />;
 }
 
 /** A number with − and + (custom, never a native input). */

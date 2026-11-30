@@ -10,7 +10,8 @@ import { SITE_NOTIFY_PREF } from "../../control/notify";
 import { unpairedWorkspaces } from "../../control/pair";
 import { type Home, orgName, pairedHomes } from "../../control/store";
 import { macStateOf } from "../../control/tray";
-import { useLocalServer, usePref, useWorkspaces } from "../../hooks";
+import { useAppInfo, useLocalServer, usePref, useWorkspaces } from "../../hooks";
+import { hostSupports } from "../../host/types";
 import { detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../../i18n";
 import { MacPortrait } from "../../ui/bits";
 import { CardTitle, hintFor, PrefCard, PrefHead, PrefRow } from "../../ui/settings";
@@ -29,6 +30,12 @@ export function General() {
   const offers = unpairedWorkspaces(useWorkspaces(), snap);
   const agentsCard = works || offers.length > 0;
   const mac = host.platform === "mac";
+  const info = useAppInfo();
+  const canAutostart = hostSupports(info, "autostart");
+  const canTray = hostSupports(info, "tray");
+  const canSiteNotify = hostSupports(info, "siteNotify");
+  const canModelSettings = info?.capabilities?.modelSettingsWindow === true && typeof host.openModelSettings === "function";
+  const canComputers = info?.capabilities?.computersWindow === true && typeof host.openComputers === "function";
   const local = useLocalServer();
   const current = homes.find((h) => h.status?.machine)?.status?.machine?.name ?? "";
   const [name, setName] = useState(current);
@@ -46,8 +53,9 @@ export function General() {
   const [busy, setBusy] = useState(false);
   const iconShown = menuBarShown(menuBar, works || local.run);
   useEffect(() => {
+    if (!canTray) return;
     void host.setTrayVisible(iconShown).catch(() => {});
-  }, [host, iconShown]);
+  }, [host, iconShown, canTray]);
 
   // The name arrives with the first status.
   useEffect(() => {
@@ -57,11 +65,12 @@ export function General() {
   // Pairing turns it on: read again when a workspace joins.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the count is the trigger
   useEffect(() => {
+    if (!canAutostart) return;
     host
       .autostart()
       .then(setLaunch)
       .catch(() => setLaunch(false));
-  }, [host, homes.length]);
+  }, [host, homes.length, canAutostart]);
 
   const saveName = async () => {
     const clean = name.trim();
@@ -187,23 +196,25 @@ export function General() {
             />
           }
         />
-        {!agentsCard && launchRow}
-        <PrefRow
-          title={t("desktop.prefs.general.notifySiteTitle")}
-          hint={hintFor(t, t("desktop.prefs.general.notifySiteTitle"), t("desktop.prefs.general.notifySiteDesc"))}
-          htmlFor="notify-site"
-          end={
-            <Switch
-              id="notify-site"
-              aria-describedby="notify-site-hint"
-              checked={notifySite}
-              onCheckedChange={(on) => {
-                setNotifySite(on);
-                void host.setSiteNotify(on).catch(() => {});
-              }}
-            />
-          }
-        />
+        {!agentsCard && canAutostart && launchRow}
+        {canSiteNotify && (
+          <PrefRow
+            title={t("desktop.prefs.general.notifySiteTitle")}
+            hint={hintFor(t, t("desktop.prefs.general.notifySiteTitle"), t("desktop.prefs.general.notifySiteDesc"))}
+            htmlFor="notify-site"
+            end={
+              <Switch
+                id="notify-site"
+                aria-describedby="notify-site-hint"
+                checked={notifySite}
+                onCheckedChange={(on) => {
+                  setNotifySite(on);
+                  void host.setSiteNotify(on).catch(() => {});
+                }}
+              />
+            }
+          />
+        )}
         {works && (
           <>
             <PrefRow
@@ -230,7 +241,7 @@ export function General() {
             />
           </>
         )}
-        {mac && (
+        {mac && canTray && (
           <PrefRow
             title={t("desktop.prefs.general.menuBarTitle")}
             htmlFor="menu-bar"
@@ -259,6 +270,42 @@ export function General() {
           />
         )}
       </PrefCard>
+
+      {(canModelSettings || canComputers) && (
+        <>
+          <CardTitle>{t("desktop.prefs.general.desktopTools")}</CardTitle>
+          <PrefCard>
+            {canModelSettings && (
+              <PrefRow
+                title={t("desktop.prefs.general.modelsTitle")}
+                desc={t("desktop.prefs.general.modelsDesc")}
+                end={
+                  <Button
+                    size="sm"
+                    onClick={() => void host.openModelSettings?.().catch(() => toast(t("desktop.common.error"), "alert"))}
+                  >
+                    {t("desktop.prefs.general.openWindow")}
+                  </Button>
+                }
+              />
+            )}
+            {canComputers && (
+              <PrefRow
+                title={t("desktop.prefs.general.computersTitle")}
+                desc={t("desktop.prefs.general.computersDesc")}
+                end={
+                  <Button
+                    size="sm"
+                    onClick={() => void host.openComputers?.().catch(() => toast(t("desktop.common.error"), "alert"))}
+                  >
+                    {t("desktop.prefs.general.openWindow")}
+                  </Button>
+                }
+              />
+            )}
+          </PrefCard>
+        </>
+      )}
 
       <Dialog
         open={!!leaving}

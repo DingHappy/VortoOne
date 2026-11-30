@@ -5,10 +5,11 @@
 # 工作流已 `gh workflow disable CI` 暂停。**关掉 CI 而不给替代品，等于没有门禁**——
 # 合并前在本地跑这个，至少保证进 main 的东西过了同样的检查。
 #
-#   ./scripts/ci-local.sh            # 全跑（含 desktop 段，默认）
-#   ./scripts/ci-local.sh quick      # 跳过 integration/live 与 desktop，快一半
-#   SKIP_DESKTOP=1 ./scripts/ci-local.sh   # 跳过 desktop 段（逃生口）
-#   ./scripts/ci-local.sh changed    # 按本分支改动挑关：只改 desktop/ 不跑 python 段，反之亦然
+#   ./scripts/ci-local.sh            # 全跑（含 desktop 与 frontend 段，默认）
+#   ./scripts/ci-local.sh quick      # 跳过 integration/live、desktop 与 frontend，快一半
+#   SKIP_DESKTOP=1 ./scripts/ci-local.sh   # 跳过旧 desktop/ 段（逃生口）
+#   SKIP_FRONTEND=1 ./scripts/ci-local.sh  # 跳过 frontend/（含 desktop-dev）段（逃生口）
+#   ./scripts/ci-local.sh changed    # 按本分支改动挑关：只改 desktop/ 或 frontend/ 不跑 python 段，反之亦然
 #
 # 自建 runner 就绪后（装机见 docs/OPS.md）：
 #   设仓库变量 CI_RUNNER=self-hosted → gh workflow enable CI → 手动 workflow_dispatch 验一次
@@ -21,19 +22,21 @@ MODE="${1:-full}"
 FAILED=()
 SKIPPED=()
 
-# changed 模式：相对 main 的合并基点（含未提交改动）判断改了哪一侧。判不出来就两侧都跑——
+# changed 模式：相对 main 的合并基点（含未提交改动）判断改了哪一侧。判不出来就全跑——
 # 宁可多跑，不可漏跑。desktop/runtime_entry.py 归 python 侧：它的测试在 pytest 里。
 RUN_PY=1
 RUN_DESKTOP=1
+RUN_FRONTEND=1
 if [ "$MODE" = "changed" ]; then
-  _base="$(git merge-base HEAD main 2>/dev/null)"
+  _base="$(git merge-base HEAD main 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null)"
   if [ -n "$_base" ]; then
     _changed="$( { git diff --name-only "$_base"; git ls-files --others --exclude-standard; } | sort -u)"
     if [ -n "$_changed" ]; then
-      printf '%s\n' "$_changed" | grep -qv '^desktop/' \
+      printf '%s\n' "$_changed" | grep -qvE '^(desktop|frontend)/' \
         || printf '%s\n' "$_changed" | grep -qx 'desktop/runtime_entry.py' \
         || RUN_PY=0
       printf '%s\n' "$_changed" | grep -q '^desktop/' || RUN_DESKTOP=0
+      printf '%s\n' "$_changed" | grep -qE '^(frontend/|\.github/workflows/frontend\.yml$)' || RUN_FRONTEND=0
     fi
   fi
   MODE=full
@@ -123,7 +126,7 @@ run_python_gate "pytest（e2e 交付链路 canary）" pytest python3 -m pytest t
 if [ "$RUN_PY" = "1" ]; then
   run_python_section
 else
-  skip_gate "python（ruff/mypy/pytest）" "changed 模式：本分支只改了 desktop/"
+  skip_gate "python（ruff/mypy/pytest）" "changed 模式：本分支只改了 desktop/ 或 frontend/"
 fi
 
 # ─────────────────────────────────────────────────────────────
@@ -242,6 +245,83 @@ run_desktop_section() {
 }
 
 run_desktop_section
+
+# ─────────────────────────────────────────────────────────────
+# frontend 段（新桌面端外壳 @vortoone/web + @vortoone/desktop + desktop-dev Rust 宿主）
+# 同样只跑离线、确定性检查，避免本门禁依赖外网。
+# ─────────────────────────────────────────────────────────────
+frontend_typecheck_gate() { ( cd frontend && npm run typecheck ); }
+frontend_test_gate() { ( cd frontend && npm test ); }
+
+frontend_desktop_dev_rust_gate() {
+  local out status
+  out="$( cd frontend \
+          && cargo test --offline --locked --manifest-path apps/desktop-dev/src-tauri/Cargo.toml --quiet 2>&1 )"
+  status=$?
+  printf '%s\n' "$out"
+  if [ $status -ne 0 ] \
+     && printf '%s' "$out" | grep -qE 'attempting to make an HTTP request|offline mode \(via'; then
+    return 111
+  fi
+  return $status
+}
+
+_frontend_desktop_dev_inputs_missing() {
+  [ -f frontend/apps/web/dist/index.html ] || { echo "frontend/apps/web/dist/index.html"; return; }
+  [ -f frontend/apps/desktop-dev/dist/shell/index.html ] || { echo "frontend/apps/desktop-dev/dist/shell/index.html"; return; }
+  echo ""
+}
+
+run_frontend_section() {
+  if [ "$RUN_FRONTEND" != "1" ]; then
+    skip_gate "frontend" "changed 模式：本分支没改 frontend/"
+    return
+  fi
+  if [ -n "${SKIP_FRONTEND:-}" ]; then
+    skip_gate "frontend" "SKIP_FRONTEND=1 显式跳过"
+    return
+  fi
+  if [ "$MODE" = "quick" ]; then
+    skip_gate "frontend" "quick 模式不含 frontend（单独验：cd frontend && npm run typecheck && npm test）"
+    return
+  fi
+  if [ ! -d frontend ]; then
+    skip_gate "frontend" "没有 frontend/ 目录"
+    return
+  fi
+
+  if ! command -v npm >/dev/null 2>&1; then
+    skip_gate "frontend · typecheck + tests" "没装 node/npm——装了再跑，或 SKIP_FRONTEND=1"
+  elif [ ! -d frontend/node_modules ]; then
+    skip_gate "frontend · typecheck + tests" "frontend/node_modules 缺失——先 cd frontend && npm ci --ignore-scripts（需联网）"
+  else
+    run_gate "frontend · typecheck" frontend_typecheck_gate
+    run_gate "frontend · tests（含 computers.test.mjs）" frontend_test_gate
+  fi
+
+  _missing_fe="$(_frontend_desktop_dev_inputs_missing)"
+  if [ -n "$_missing_fe" ]; then
+    skip_gate "frontend · desktop-dev cargo" \
+      "打包资源缺失（${_missing_fe}）——先 cd frontend && node scripts/prepare-desktop-dev.mjs"
+    return
+  fi
+  if ! command -v cargo >/dev/null 2>&1; then
+    skip_gate "frontend · desktop-dev cargo" "没装 cargo——装 Rust 工具链再跑，或 SKIP_FRONTEND=1"
+    return
+  fi
+  echo ""
+  echo "──────── frontend · desktop-dev cargo（单测） ────────"
+  frontend_desktop_dev_rust_gate
+  case $? in
+    0)   echo "✓ frontend · desktop-dev cargo（单测）" ;;
+    111) SKIPPED+=("frontend · desktop-dev cargo —— crate 依赖未缓存，--offline 取不到；先联网跑一次 cd frontend && cargo fetch --manifest-path apps/desktop-dev/src-tauri/Cargo.toml")
+         echo "⚠️  跳过：crate 依赖未缓存（--offline 取不到）——先联网 cargo fetch 一次" ;;
+    *)   echo "✗ frontend · desktop-dev cargo（单测）"
+         FAILED+=("frontend · desktop-dev cargo（单测）") ;;
+  esac
+}
+
+run_frontend_section
 
 echo ""
 if [ ${#SKIPPED[@]} -ne 0 ]; then
