@@ -20063,5 +20063,26 @@
       "alwaysOn": "Bundan sonra bu tür bildirimler sormadan gider.",
       "askFirst": "Göndermeden önce sor"
     }
+  },
+  "phoneKeys": {
+    "title": "Telefon anahtarları",
+    "asking": "{{name}} yazma anahtarı istiyor",
+    "code": "Kod {{code}} · {{when}}",
+    "codeHint": "Yalnızca telefonunuz aynı kodu gösteriyorsa onaylayın. Siz değilseniz reddedin ve VortoOne parolanızı değiştirin.",
+    "approve": "Onayla",
+    "reject": "Reddet",
+    "trusted": "Güvenilir · kod {{code}} · {{when}} tarihinden beri",
+    "remove": "Kaldır",
+    "failed": "Telefon anahtarları güncellenemedi"
+  },
+  "memoryCandidates": {
+    "title": "Onayınızı bekliyor ({{count}})",
+    "hint": "Asistanınız bunları konuşmada fark etti. Siz saklamadıkça hiçbir şey hatırlanmaz.",
+    "fromOutside": "Dış içerikten",
+    "related": "Şu eski anıları da değiştir:",
+    "keep": "Hatırla",
+    "keepReplace": "Hatırla ve değiştir",
+    "drop": "Hatırlama",
+    "failed": "Bu karar kaydedilemedi"
   }
 }

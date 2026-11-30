@@ -2032,6 +2032,27 @@ export const en = {
     },
   },
   /** Configurações › Você › Aprovações: who approves for me, and whom I approve for (ADR 0139). */
+  phoneKeys: {
+    title: "Phone keys",
+    asking: "{{name}} asks for write keys",
+    code: "Check code {{code}} · {{when}}",
+    codeHint: "Approve only if your phone shows the same code. If it isn't you, reject it and change your VortoOne password.",
+    approve: "Approve",
+    reject: "Reject",
+    trusted: "Trusted · code {{code}} · since {{when}}",
+    remove: "Remove",
+    failed: "Couldn't update the phone keys",
+  },
+  memoryCandidates: {
+    title: "Waiting for you to confirm ({{count}})",
+    hint: "Your assistant noticed these in conversation. Nothing is remembered until you keep it.",
+    fromOutside: "From outside content",
+    related: "Also replace these older memories:",
+    keep: "Remember",
+    keepReplace: "Remember and replace",
+    drop: "Don't remember",
+    failed: "Couldn't save this decision",
+  },
   assistantTrust: {
     title: "When my assistant asks me first",
     subtitle: "Only your own assistant: the owner's main assistant, or a member's private one.",

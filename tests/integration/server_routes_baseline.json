@@ -1866,18 +1866,6 @@
     ]
   },
   {
-    "path": "/api/assistant/memory-proposals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/memory-proposals/{proposal_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/assistant/connectors",
     "methods": [
       "GET"
@@ -2013,24 +2001,6 @@
     "path": "/api/mobile/member/logout",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/phone-keys",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/phone-keys/{device_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/phone-keys/trusted/{code}",
-    "methods": [
-      "DELETE"
     ]
   },
   {
@@ -5377,6 +5347,36 @@
     "path": "/api/app/organizations/{org_id}/me/phones/{device_id}",
     "methods": [
       "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/memory-candidates",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/memory-candidates/{candidate_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phone-keys",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phone-keys/trusted/{code}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phone-keys/{device_id}",
+    "methods": [
+      "POST"
     ]
   },
   {

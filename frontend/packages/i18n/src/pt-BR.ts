@@ -1924,6 +1924,27 @@ export const ptBR = {
     },
   },
   /** Configurações › Você › Aprovações: who approves for me, and whom I approve for (ADR 0139). */
+  phoneKeys: {
+    title: "Chaves do celular",
+    asking: "{{name}} pede chaves de escrita",
+    code: "Código {{code}} · {{when}}",
+    codeHint: "Aprove só se o celular mostrar o mesmo código. Se não foi você, recuse e troque a senha do VortoOne.",
+    approve: "Aprovar",
+    reject: "Recusar",
+    trusted: "Confiável · código {{code}} · desde {{when}}",
+    remove: "Remover",
+    failed: "Não foi possível atualizar as chaves do celular",
+  },
+  memoryCandidates: {
+    title: "Esperando sua confirmação ({{count}})",
+    hint: "Seu assistente percebeu isto na conversa. Nada é lembrado até você manter.",
+    fromOutside: "De conteúdo externo",
+    related: "Substituir também estas memórias antigas:",
+    keep: "Lembrar",
+    keepReplace: "Lembrar e substituir",
+    drop: "Não lembrar",
+    failed: "Não foi possível salvar esta decisão",
+  },
   assistantTrust: {
     title: "Quando meu assistente me pergunta antes",
     subtitle: "Só o seu próprio assistente: o principal do dono, ou o particular de um membro.",

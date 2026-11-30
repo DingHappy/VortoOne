@@ -19509,5 +19509,26 @@
       "alwaysOn": "이제부터 이런 보고는 묻지 않고 보내요.",
       "askFirst": "보내기 전에 묻기"
     }
+  },
+  "phoneKeys": {
+    "title": "휴대폰 키",
+    "asking": "{{name}}이(가) 쓰기 키를 요청합니다",
+    "code": "확인 코드 {{code}} · {{when}}",
+    "codeHint": "휴대폰에 같은 코드가 보일 때만 승인하세요. 본인이 아니라면 거절하고 VortoOne 비밀번호를 바꾸세요.",
+    "approve": "승인",
+    "reject": "거절",
+    "trusted": "신뢰함 · 코드 {{code}} · {{when}}부터",
+    "remove": "제거",
+    "failed": "휴대폰 키를 업데이트하지 못했습니다"
+  },
+  "memoryCandidates": {
+    "title": "확인 대기 중 ({{count}})",
+    "hint": "어시스턴트가 대화에서 알아챈 내용입니다. 남기기 전까지는 기억하지 않습니다.",
+    "fromOutside": "외부 콘텐츠에서",
+    "related": "다음 이전 기억도 바꾸기:",
+    "keep": "기억하기",
+    "keepReplace": "기억하고 바꾸기",
+    "drop": "기억하지 않기",
+    "failed": "이 결정을 저장하지 못했습니다"
   }
 }

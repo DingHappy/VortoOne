@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { LoadingLine } from "@/components/Loading";
 import { MyPhonesDialog } from "@/components/MemberPhones";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
+import { PhoneKeysCard } from "@/components/PhoneKeys";
 import { useOrg } from "@/components/org-context";
 import { useBrowserNotices } from "@/components/WebPush";
 import { inDesktopApp } from "@/lib/desktop";
@@ -113,6 +114,8 @@ export function NoticePrefsSection() {
         <OpenOnPhoneDialog open={phoneCode} onClose={() => setPhoneCode(false)} />
         <MyPhonesDialog open={myPhones} onClose={() => setMyPhones(false)} />
       </Card>
+
+      {!member && <PhoneKeysCard />}
 
       <Card aria-labelledby="notice-what">
         <CardHeader id="notice-what" icon="preference" title={t("noticePrefs.whatTitle")} />

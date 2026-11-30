@@ -19619,5 +19619,26 @@
       "alwaysOn": "Mulai sekarang, laporan seperti ini dikirim tanpa bertanya.",
       "askFirst": "Tanya dulu sebelum mengirim"
     }
+  },
+  "phoneKeys": {
+    "title": "Kunci ponsel",
+    "asking": "{{name}} meminta kunci tulis",
+    "code": "Kode {{code}} · {{when}}",
+    "codeHint": "Setujui hanya jika ponsel Anda menampilkan kode yang sama. Jika bukan Anda, tolak dan ganti kata sandi VortoOne.",
+    "approve": "Setujui",
+    "reject": "Tolak",
+    "trusted": "Tepercaya · kode {{code}} · sejak {{when}}",
+    "remove": "Hapus",
+    "failed": "Tidak dapat memperbarui kunci ponsel"
+  },
+  "memoryCandidates": {
+    "title": "Menunggu konfirmasi Anda ({{count}})",
+    "hint": "Asisten Anda menangkap ini dalam percakapan. Tidak ada yang diingat sampai Anda menyimpannya.",
+    "fromOutside": "Dari konten luar",
+    "related": "Ganti juga ingatan lama ini:",
+    "keep": "Ingat",
+    "keepReplace": "Ingat dan ganti",
+    "drop": "Jangan ingat",
+    "failed": "Tidak dapat menyimpan keputusan ini"
   }
 }

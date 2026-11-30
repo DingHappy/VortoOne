@@ -20686,5 +20686,26 @@
       "alwaysOn": "De ahora en adelante, informes como este salen sin preguntar.",
       "askFirst": "Preguntar antes de enviar"
     }
+  },
+  "phoneKeys": {
+    "title": "Llaves del teléfono",
+    "asking": "{{name}} pide llaves de escritura",
+    "code": "Código {{code}} · {{when}}",
+    "codeHint": "Aprueba solo si tu teléfono muestra el mismo código. Si no fuiste tú, recházalo y cambia tu contraseña de VortoOne.",
+    "approve": "Aprobar",
+    "reject": "Rechazar",
+    "trusted": "De confianza · código {{code}} · desde {{when}}",
+    "remove": "Quitar",
+    "failed": "No se pudieron actualizar las llaves del teléfono"
+  },
+  "memoryCandidates": {
+    "title": "Esperando tu confirmación ({{count}})",
+    "hint": "Tu asistente notó esto en la conversación. No se recuerda nada hasta que lo conserves.",
+    "fromOutside": "De contenido externo",
+    "related": "Reemplazar también estos recuerdos anteriores:",
+    "keep": "Recordar",
+    "keepReplace": "Recordar y reemplazar",
+    "drop": "No recordar",
+    "failed": "No se pudo guardar esta decisión"
   }
 }

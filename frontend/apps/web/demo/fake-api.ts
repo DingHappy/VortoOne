@@ -84,6 +84,8 @@ import type {
   ReactionCount,
   RightHandApprovals,
   AssistantTrust,
+  MemoryCandidate,
+  PhoneKeys,
   Role,
   RoleMailLoss,
   Run,
@@ -267,6 +269,8 @@ export interface FakeState {
   rightHandApprovals?: RightHandApprovals;
   /** When my own assistant asks me first (ADR-032 A6); unset: ask, up to reads. */
   assistantTrust?: AssistantTrust;
+  phoneKeys?: PhoneKeys;
+  memoryCandidates?: MemoryCandidate[];
   /** How many of the newest the unfiltered list returns (the server's window); all when unset. */
   approvalsWindow?: number;
   /** What each agent runs without asking ("Aprovar sempre"), by agent id; unset = none. */
@@ -3644,6 +3648,45 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const before = state.assistantTrust ?? { level: "ask", effective: "ask", ceiling: "reads", levels: ["ask", "reads"] };
         state.assistantTrust = { ...before, level, effective: level };
         return structuredClone(state.assistantTrust);
+      },
+      phoneKeys: async (orgId) => {
+        log("approvals.phoneKeys", orgId);
+        return structuredClone(state.phoneKeys ?? { pending: [], trusted: [] });
+      },
+      decidePhoneKey: async (orgId, deviceId, approve) => {
+        log("approvals.decidePhoneKey", orgId, deviceId, approve);
+        const now = state.phoneKeys ?? { pending: [], trusted: [] };
+        const asked = now.pending.find((p) => p.deviceId === deviceId);
+        if (!asked) throw new ApiError(404, "not_found", "No such request");
+        state.phoneKeys = {
+          pending: now.pending.filter((p) => p.deviceId !== deviceId),
+          trusted: approve
+            ? [...now.trusted, { code: asked.code, name: asked.name, approvedAt: Math.floor(Date.now() / 1000) }]
+            : now.trusted,
+        };
+        return structuredClone(state.phoneKeys);
+      },
+      removeTrustedPhone: async (orgId, code) => {
+        log("approvals.removeTrustedPhone", orgId, code);
+        const now = state.phoneKeys ?? { pending: [], trusted: [] };
+        state.phoneKeys = { ...now, trusted: now.trusted.filter((t) => t.code !== code) };
+        return structuredClone(state.phoneKeys);
+      },
+      memoryCandidates: async (orgId) => {
+        log("approvals.memoryCandidates", orgId);
+        return { candidates: structuredClone(state.memoryCandidates ?? []) };
+      },
+      decideMemoryCandidate: async (orgId, candidateId, input) => {
+        log("approvals.decideMemoryCandidate", orgId, candidateId, input);
+        const list = state.memoryCandidates ?? [];
+        const one = list.find((c) => c.id === candidateId);
+        if (!one) throw new ApiError(409, "conflict", "Already decided");
+        const allowed = new Set(one.related.map((r) => r.id));
+        state.memoryCandidates = list.filter((c) => c.id !== candidateId);
+        return {
+          candidates: structuredClone(state.memoryCandidates),
+          replaced: input.approve ? (input.replace ?? []).filter((id) => allowed.has(id)) : [],
+        };
       },
       rightHand: async (orgId) => {
         log("approvals.rightHand", orgId);

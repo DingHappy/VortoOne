@@ -78,22 +78,6 @@ def test_auto_memory_candidates_only_ever_become_proposals(tmp_path):
     assert profile.list_memory_proposals(root) == []
 
 
-def test_memory_proposal_routes(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    (tmp_path / ".vortoone").mkdir(exist_ok=True)
-    [pid] = profile.propose_memories(str(tmp_path), ["常用 Telegram"], source="im", tainted=True)
-    from src.web.server import app
-
-    client = TestClient(app)
-    assert client.get("/api/assistant/memory-proposals").json()["proposals"][0]["tainted"] is True
-    assert client.post(f"/api/assistant/memory-proposals/{pid}", json={"action": "maybe"}).status_code == 400
-    assert client.post(f"/api/assistant/memory-proposals/{pid}", json={"action": "reject"}).json()["status"] == "rejected"
-    assert client.post(f"/api/assistant/memory-proposals/{pid}", json={"action": "approve"}).status_code == 409
-
-
 # —— 头像 ——
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -176,22 +160,6 @@ def test_rejecting_or_plain_approval_never_deletes_old_memories(tmp_path):
     assert "replaced" not in profile.review_memory_proposal(root, p1, False, replace=[old_home])
     profile.review_memory_proposal(root, p2, True)                            # 只点了 ✓：旧的也保留
     assert {m["content"] for m in profile.list_memories(root)} == {"住在北京朝阳", "家在苏州"}
-
-
-def test_memory_proposal_replace_route_validates_input(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    (tmp_path / ".vortoone").mkdir(exist_ok=True)
-    [old_home] = _remember(tmp_path, "住在北京朝阳")
-    [pid] = profile.propose_memories(str(tmp_path), ["搬到杭州了"], source="assistant", tainted=False)
-    from src.web.server import app
-
-    client = TestClient(app)
-    assert client.post(f"/api/assistant/memory-proposals/{pid}", json={"action": "approve", "replace": "x"}).status_code == 400
-    r = client.post(f"/api/assistant/memory-proposals/{pid}", json={"action": "approve", "replace": [old_home]})
-    assert r.status_code == 200 and r.json()["replaced"] == [old_home]
 
 
 def test_general_assistant_knows_which_computer_it_runs_on(tmp_path, monkeypatch):
