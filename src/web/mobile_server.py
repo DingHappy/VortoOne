@@ -56,8 +56,9 @@ def create_app() -> FastAPI:
     from src.web.routers.mobile_browser import router as browser
     from src.web.routers.mobile_native import router as native
     from src.web.routers.mobile_owner import router as owner
+    from src.web.routers.mobile_member import router as member
 
-    for router in (mobile, pages, account, browser, native, owner):
+    for router in (mobile, pages, account, browser, native, owner, member):
         app.include_router(router)
 
     @app.get("/api/health/quick")

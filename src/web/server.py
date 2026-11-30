@@ -104,6 +104,7 @@ from src.web.routers.account_access import router as account_access_router
 from src.web.routers.mobile_browser import router as mobile_browser_router
 from src.web.routers.mobile_native import router as mobile_native_router
 from src.web.routers.mobile_owner import router as mobile_owner_router
+from src.web.routers.mobile_member import router as mobile_member_router
 from src.web.routers.phone_keys import router as phone_keys_router
 from src.web.routers.app_relay import router as app_relay_router
 from src.web.routers.timeline import router as timeline_router
@@ -121,6 +122,7 @@ for _router in (
     journal_router, hooks_router, extensions_router, cron_router, dev_plans_router,
     pipelines_router, trust_router, resident_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
     codex_router, mobile_router, mobile_pages_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
+    mobile_member_router,
     phone_keys_router, app_relay_router, timeline_router, teams_router, staff_router, app_api_router,
     ai_apps_router, computers_router, desktop_releases_router,
 ):
