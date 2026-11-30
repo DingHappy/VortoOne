@@ -30,9 +30,9 @@ const appRoot = join(root, "apps/desktop-dev");
 const tauri = join(appRoot, "src-tauri");
 const config = JSON.parse(readFileSync(join(tauri, "tauri.conf.json")));
 const stable = JSON.parse(
-  readFileSync(join(repo, "desktop/src-tauri/tauri.conf.json")),
+  readFileSync(join(tauri, "tauri.stable.conf.json")),
 );
-checkDevConfig(config, stable);
+checkDevConfig(config);
 const app = join(tauri, "target/release/bundle/macos", `${DEV_NAME}.app`);
 const out = join(tauri, "target/release/channel");
 const target = join("/Applications", `${DEV_NAME}.app`);

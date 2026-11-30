@@ -104,6 +104,14 @@ fn packaged_url(url: &tauri::Url) -> bool {
             || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost")))
 }
 
+/// 严格校验打包静态页来源：必须是无端口/无凭据的打包 URL、精确匹配目标路径、且无 query/fragment。
+pub(crate) fn packaged_page(url: &tauri::Url, expected_path: &str) -> bool {
+    packaged_url(url)
+        && url.path().strip_prefix('/') == Some(expected_path.trim_start_matches('/'))
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum NewWindowAction {
     OpenExternal,
@@ -1178,6 +1186,17 @@ mod tests {
             "javascript:alert(1)",
         ] {
             assert!(!packaged_url(&url.parse().unwrap()), "{url}");
+        }
+        assert!(packaged_page(&"tauri://localhost/shell/index.html".parse().unwrap(), "shell/index.html"));
+        assert!(packaged_page(&"http://tauri.localhost/computers.html".parse().unwrap(), "/computers.html"));
+        for bad in [
+            "about:blank",
+            "tauri://localhost/shell/index.html?x=1",
+            "tauri://localhost/shell/index.html#frag",
+            "http://tauri.localhost:8080/shell/index.html",
+            "tauri://user@localhost/shell/index.html",
+        ] {
+            assert!(!packaged_page(&bad.parse().unwrap(), "shell/index.html"), "{bad}");
         }
     }
 

@@ -11,7 +11,7 @@ export function signRuntime(app, identity, repo) {
   const sign = (path, extra = []) => execFileSync("codesign", ["--force", "--options", "runtime", "--timestamp",
     ...extra, "--sign", identity, path], {stdio: "pipe"});
   for (const binary of machOFiles(runtime).filter((path) => path !== executable)) sign(binary);
-  sign(executable, ["--entitlements", join(repo, "desktop/src-tauri/SidecarEntitlements.plist")]);
+  sign(executable, ["--entitlements", join(repo, "frontend/apps/desktop-dev/src-tauri/SidecarEntitlements.plist")]);
   sign(app);
   execFileSync("codesign", ["--verify", "--deep", "--strict", app], {stdio: "pipe"});
 }

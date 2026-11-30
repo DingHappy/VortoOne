@@ -178,11 +178,7 @@ pub struct PairPreview {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == WINDOW
-        && crate::packaged_url(url)
-        && url.path() == PAGE
-        && url.query().is_none()
-        && url.fragment().is_none()
+    label == WINDOW && crate::packaged_page(url, PAGE)
 }
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
     if trusted(
@@ -818,7 +814,9 @@ fn connect_registration(
             if let Some((kind, share)) = frame.as_ref().ok()
                 .and_then(|value| accepted_screen_share(value, &record))
             {
-                let slot = inner.slots.get_mut(&record.home_instance_id).unwrap();
+                let Some(slot) = inner.slots.get_mut(&record.home_instance_id) else {
+                    return;
+                };
                 let current_session = slot.screen(kind).map_or(
                     share.state == ScreenShareState::Idle,
                     |current| current.generation == share.generation && match share.state {
@@ -840,37 +838,40 @@ fn connect_registration(
             };
             if state == "revoked" {
                 // Persist the local tombstone before this credential could be used on restart.
-                if disable_pair(
-                    &directory,
-                    inner.config.as_mut().unwrap(),
-                    &record.home_instance_id,
-                )
-                .is_err()
-                {
-                    let slot = inner.slots.get_mut(&record.home_instance_id).unwrap();
-                    slot.state = "error".into();
-                    slot.clear_shares();
-                    if let Some(mut process) = slot.process.take() {
-                        let _ = process.stop();
+                let disabled = inner
+                    .config
+                    .as_mut()
+                    .ok_or_else(|| "电脑配置不可用".to_string())
+                    .and_then(|config| disable_pair(&directory, config, &record.home_instance_id));
+                if disabled.is_err() {
+                    if let Some(slot) = inner.slots.get_mut(&record.home_instance_id) {
+                        slot.state = "error".into();
+                        slot.clear_shares();
+                        if let Some(mut process) = slot.process.take() {
+                            let _ = process.stop();
+                        }
                     }
                     return;
                 }
                 let deleted = store(&handle, &directory)
                     .and_then(|secrets| secrets.delete(&record.key(), record.storage))
                     .is_ok();
-                let slot = inner.slots.get_mut(&record.home_instance_id).unwrap();
-                slot.state = "revoked".into();
-                slot.clear_shares();
-                if let Some(mut process) = slot.process.take() {
-                    if deleted {
-                        let _ = process.confirm_revocation();
-                    } else {
-                        let _ = process.stop();
+                if let Some(slot) = inner.slots.get_mut(&record.home_instance_id) {
+                    slot.state = "revoked".into();
+                    slot.clear_shares();
+                    if let Some(mut process) = slot.process.take() {
+                        if deleted {
+                            let _ = process.confirm_revocation();
+                        } else {
+                            let _ = process.stop();
+                        }
                     }
                 }
                 return;
             }
-            let slot = inner.slots.get_mut(&record.home_instance_id).unwrap();
+            let Some(slot) = inner.slots.get_mut(&record.home_instance_id) else {
+                return;
+            };
             slot.state = state.into();
             if state != "online" {
                 slot.clear_shares();
@@ -965,7 +966,8 @@ fn auto_note(
     if let Ok(mut inner) = manager.inner.lock() {
         let saved = block
             .map(|(home, reason)| {
-                block_auto(directory, inner.config.as_mut().unwrap(), home, reason)
+                let config = inner.config.as_mut().ok_or_else(|| "本机电脑配置不可用".to_string())?;
+                block_auto(directory, config, home, reason)
             })
             .transpose();
         inner.auto_pairing = Some(AutoPairingView {
@@ -1056,12 +1058,16 @@ fn auto_pair_local(app: &tauri::AppHandle, directory: &Path) {
             return;
         }
     };
-    let home = identity["home_instance_id"].as_str().unwrap();
+    let Some(home) = identity["home_instance_id"].as_str() else {
+        return;
+    };
     {
         let Ok(inner) = manager.inner.lock() else {
             return;
         };
-        let config = inner.config.as_ref().unwrap();
+        let Some(config) = inner.config.as_ref() else {
+            return;
+        };
         if config
             .registrations
             .iter()
@@ -1163,10 +1169,10 @@ fn auto_pair_local(app: &tauri::AppHandle, directory: &Path) {
         );
         return;
     }
-    grant
-        .as_object_mut()
-        .unwrap()
-        .insert("type".into(), json!("paired"));
+    let Some(grant_obj) = grant.as_object_mut() else {
+        return;
+    };
+    grant_obj.insert("type".into(), json!("paired"));
     let preview = Preview {
         origin,
         home: home.into(),
@@ -1219,7 +1225,8 @@ fn auto_pair_local(app: &tauri::AppHandle, directory: &Path) {
     }
     let saved = (|| {
         let mut inner = manager.inner.lock().map_err(|_| "本机电脑状态不可用")?;
-        accept_registration(directory, inner.config.as_mut().unwrap(), record)?;
+        let config = inner.config.as_mut().ok_or("本机电脑配置不可用")?;
+        accept_registration(directory, config, record)?;
         inner.auto_pairing = Some(AutoPairingView {
             state: "paired".into(),
             message: "已通过本机启动通道登记这台电脑；全部执行能力仍未就绪。".into(),
@@ -1663,11 +1670,13 @@ async fn change_screen_share(
         }
         slot.process.as_mut().ok_or("电脑连接已停止")?
             .share_screen(&connection_generation, kind, share, task_code.as_deref(), allow_control, allow_login)?;
-        slot.screen_slot(kind).as_mut().unwrap().state = match (share, kind, allow_control) {
-            (true, ScreenKind::Desktop, true) => ScreenShareState::StartingWithControl,
-            (true, _, _) => ScreenShareState::Starting,
-            (false, _, _) => ScreenShareState::Stopping,
-        };
+        if let Some(current) = slot.screen_slot(kind).as_mut() {
+            current.state = match (share, kind, allow_control) {
+                (true, ScreenKind::Desktop, true) => ScreenShareState::StartingWithControl,
+                (true, _, _) => ScreenShareState::Starting,
+                (false, _, _) => ScreenShareState::Stopping,
+            };
+        }
         Ok(())
     }).await.map_err(|_| "画面分享操作未完成")?
 }
@@ -1703,7 +1712,14 @@ pub async fn computer_pair_confirm(
         if !valid_name(&name) || code.len() != 12 || !code.bytes().all(|c| matches!(c, b'A'..=b'Z' | b'2'..=b'7')) { return Err("请填写电脑名称和 12 位配对码".into()); }
         let (_, loopback) = clean_origin(&preview.origin, local_proof(&app).as_deref())?;
         if loopback != preview.loopback { return Err("本机服务已变化，请重新核对".into()); }
-        let config = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?.config.as_ref().unwrap().clone();
+        let config = manager
+            .inner
+            .lock()
+            .map_err(|_| "电脑配置忙，请重试")?
+            .config
+            .as_ref()
+            .ok_or("电脑配置不可用")?
+            .clone();
         if config.registrations.iter().any(|record| record.home_instance_id == preview.home) { return Err("此家已有本机配对，请先移除旧配对".into()); }
         if config.registrations.len() >= MAX_RECORDS { return Err("本机配对数量已达上限，请先移除旧配对".into()); }
         if !ask(&app, "确认连接这台电脑", format!("家：{}\n家身份：{}\n电脑名称：{}\n\n配对只登记身份并保持主动连接。文件夹须在本机另行选择并授权。", preview.origin, preview.home, name), "确认配对") {
@@ -1725,7 +1741,11 @@ pub async fn computer_pair_confirm(
         // A revocation watcher may have disabled another registration while the native
         // keychain dialog was open. Merge into the latest state, never the old snapshot.
         let mut inner = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?;
-        if let Err(error) = accept_registration(&directory, inner.config.as_mut().unwrap(), record.clone()) { let _ = secrets.delete(&record.key(), record.storage); return Err(error); }
+        let Some(config) = inner.config.as_mut() else {
+            let _ = secrets.delete(&record.key(), record.storage);
+            return Err("电脑配置不可用".into());
+        };
+        if let Err(error) = accept_registration(&directory, config, record.clone()) { let _ = secrets.delete(&record.key(), record.storage); return Err(error); }
         drop(inner);
         if connect_registration(&app, &record, &source, &directory).is_err() {
             if let Ok(mut inner) = manager.inner.lock() {
@@ -1797,12 +1817,22 @@ pub async fn computer_remove(
         let _gate = manager.gate.lock().map_err(|_| "电脑配置忙，请重试")?;
         let directory = directory(&app)?;
         manager.ensure(&directory)?;
-        let record = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?.config.as_ref().unwrap().registrations.iter()
+        let record = manager
+            .inner
+            .lock()
+            .map_err(|_| "电脑配置忙，请重试")?
+            .config
+            .as_ref()
+            .ok_or("电脑配置不可用")?
+            .registrations
+            .iter()
             .find(|record| record.home_instance_id == registration_id).cloned();
         let Some(record) = record else { return Ok(()); };
         if !ask(&app, "移除这台电脑的连接", format!("家：{}\n电脑：{}\n\n立即停止这台电脑向这个家的连接，并删除本机保存的电脑凭据。家里的登记可由所有者另行移除。", record.origin, record.name), "停止并移除") { return Err("已取消移除".into()); }
         let mut inner = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?;
-        let mut candidate = inner.config.take().unwrap();
+        let Some(mut candidate) = inner.config.take() else {
+            return Err("电脑配置不可用".into());
+        };
         let secrets = store(&app, &directory)?;
         let result = remove_local(&directory, &mut candidate, &registration_id, &secrets, || {
             if let Some(slot) = inner.slots.get_mut(&registration_id) {
