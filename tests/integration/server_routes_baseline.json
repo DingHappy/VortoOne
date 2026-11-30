@@ -2196,6 +2196,54 @@
     ]
   },
   {
+    "path": "/api/mobile/member/pairing/start",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/status",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/cancel",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/inbox",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/inbox/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/devices",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/logout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/assistant/phone-keys",
     "methods": [
       "GET"

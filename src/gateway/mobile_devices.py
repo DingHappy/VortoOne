@@ -477,6 +477,21 @@ class MobileDevices:
         keep = set(newest.values())
         return [target for index, target in enumerate(live) if index in keep]
 
+    def drop_push_token(self, token: str) -> bool:
+        """这个推送令牌登记到别人名下了（同一台手机换了身份）：从这本登记里摘掉。返回摘没摘。"""
+        if self._load() is None:
+            return False
+        with self._lock():
+            data = self._load()
+            changed = False
+            for item in data["devices"] if data else []:
+                if (item.get("push") or {}).get("token") == token:
+                    del item["push"]
+                    changed = True
+            if changed:
+                self._save(data)
+            return changed
+
     def forget_push(self, device_id: str, token: str) -> None:
         """APNs 说这个令牌已失效：清掉登记（只清同一个令牌，App 期间换了新令牌就不动）。"""
         with self._lock():
