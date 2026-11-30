@@ -19,16 +19,8 @@ from src.workflow.members.owner_account import OwnerAccount
 def _runtime_options():
     async def shutdown():
         pass
-    class RunManager:
-        def recover(self):
-            return []
-        async def shutdown(self):
-            pass
-    class TerminalManager:
-        def shutdown(self):
-            pass
     return dict(runner=SimpleNamespace(recover=lambda: [], shutdown=shutdown), scheduler=None,
-                audit_dependencies=lambda: {}, make_run_manager=RunManager, make_terminal_manager=TerminalManager,
+                audit_dependencies=lambda: {},
                 register_im_worker=lambda worker: None)
 
 

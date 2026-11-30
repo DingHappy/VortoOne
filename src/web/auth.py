@@ -99,6 +99,11 @@ _EXEMPT_EXACT = {"/", "/review", "/mobile", "/mobile/", "/mobile/manage",
 # 账号登录 Cookie 或原生会话）。只放精确的 (方法, 路径)，绝不按 /api/mobile 前缀放行；
 # 设备管理、配对审批与账号登记始终只认管理员。tests/unit/test_mobile_auth_exemptions.py 钉住。
 MOBILE_SELF_AUTHENTICATED = frozenset({
+    # 成员的手机（ADR-033）：配对凭据证明；之后是成员手机凭据，只在他自己那本登记里认
+    ("POST", "/api/mobile/member/pairing/start"), ("POST", "/api/mobile/member/pairing/status"),
+    ("POST", "/api/mobile/member/pairing/cancel"), ("GET", "/api/mobile/member/inbox"),
+    ("POST", "/api/mobile/member/inbox/read"), ("POST", "/api/mobile/member/push"),
+    ("GET", "/api/mobile/member/devices"), ("POST", "/api/mobile/member/logout"),
     # 已配对设备的只读概览（设备令牌）
     ("GET", "/api/mobile/v1/bootstrap"), ("GET", "/api/mobile/v1/snapshot"),
     # 配对：限时窗口 + 每次请求的凭据证明

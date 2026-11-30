@@ -59,16 +59,3 @@ def test_detail_preserves_recorded_time_duration_and_missing_status_without_infe
                                   'recorded_at': '2026-10-24T09:00:00+00:00', 'duration_ms': 1250}
 
 
-def test_http_detail_reads_only_existing_archive_without_starting_a_session(tmp_path, monkeypatch):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from src.web.routers.realtime import router
-    monkeypatch.chdir(tmp_path)
-    save_session(str(tmp_path),'sid-chat',[{'role':'user','rid':'r','text':'hello'}],[],[])
-    app=FastAPI(); app.include_router(router)
-    with TestClient(app) as client:
-        response=client.get('/api/agent/activity/chat/r')
-        assert response.status_code==200 and response.json()['request']=='hello'
-        assert response.json()['source']=='session_archive'
-        assert client.get('/api/agent/activity/chat/other').status_code==404
-        assert client.get('/api/agent/activity/other/r').status_code==404

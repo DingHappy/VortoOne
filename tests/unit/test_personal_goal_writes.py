@@ -3,7 +3,6 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException
 
 from src.agents import trust, undo_log
 from src.agents.gate import make_confirm_gate
@@ -123,21 +122,6 @@ async def test_unattended_session_cannot_create_goals(tmp_path):
 
 def test_without_a_confirm_gate_only_the_read_tool_is_offered(tmp_path):
     assert [tool.name for tool in build_personal_goal_tools(str(tmp_path))] == ["personal_goals"]
-
-
-async def test_undo_api_lists_and_undoes_changes(tmp_path, monkeypatch):
-    from src.web.routers import personal_goals as routes
-    monkeypatch.chdir(tmp_path)
-    await _create(_tools(str(tmp_path), _desktop_gate([])))
-    [op] = (await routes.list_assistant_changes())["ops"]
-    assert "payload" not in op
-    assert (await routes.undo_assistant_change(op["id"]))["ok"] is True
-    with pytest.raises(HTTPException) as again:
-        await routes.undo_assistant_change(op["id"])
-    assert again.value.status_code == 409
-    with pytest.raises(HTTPException) as bogus:
-        await routes.undo_assistant_change("../../etc")
-    assert bogus.value.status_code == 404
 
 
 async def test_evening_report_lists_todays_changes_with_their_undo_state(tmp_path):

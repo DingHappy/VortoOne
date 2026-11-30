@@ -301,30 +301,6 @@ async def test_background_pr_failure_lands_on_the_card(tmp_path):
         dispatch.begin_open_pr(root, (await _sent(root))[0]["id"])
 
 
-def test_card_routes_answer_and_open_pr_are_audited(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from src.gateway.audit import list_audit
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    from src.web.server import app
-    seen = []
-
-    async def fake_answer(root, dispatch_id, answer, **_kw):
-        seen.append((dispatch_id, answer))
-        return {"id": dispatch_id, "title": "改登录超时", "project": "VortoCode", "status": "running"}
-    monkeypatch.setattr(dispatch, "answer_question", fake_answer)
-    monkeypatch.setattr(dispatch, "begin_open_pr", lambda root, dispatch_id: {
-        "id": dispatch_id, "title": "改登录超时", "project": "VortoCode", "pr_state": "opening"})
-    client = TestClient(app)
-    assert client.post("/api/dispatches/dsp-1/answer", json={"answer": "30 秒"}).json()["status"] == "running"
-    assert client.post("/api/dispatches/dsp-1/answer", json={"answer": ""}).status_code == 422
-    assert client.post("/api/dispatches/dsp-1/open_pr").json()["pr_state"] == "opening"
-    assert seen == [("dsp-1", "30 秒")]
-    operations = [item["operation"] for item in list_audit(str(tmp_path), 10) if item["category"] == "decision"]
-    assert any("回答任务单的问题" in op for op in operations) and any("开 draft PR" in op for op in operations)
-
-
 async def test_answers_become_project_experience_for_later_dispatches(tmp_path):
     root = str(tmp_path)
     entry, remote = await _sent(root, remote_status="blocked", questions=[QUESTION])

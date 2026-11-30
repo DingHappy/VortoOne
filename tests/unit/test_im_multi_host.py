@@ -2,7 +2,6 @@
 import asyncio
 import json
 import os
-from types import SimpleNamespace
 
 import pytest
 
@@ -362,17 +361,14 @@ async def test_runtime_lifespan_consumes_config_and_owns_the_whole_host(tmp_path
     runner = FakeRunner()
     runner.recover = lambda: []
     runner.shutdown = shutdown
-    runs = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
-    terminal = SimpleNamespace(shutdown=lambda: stopped.append("terminal"))
     async with runtime_lifespan(root, runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                               make_run_manager=lambda: runs, make_terminal_manager=lambda: terminal,
                                register_im_worker=lambda _worker: pytest.fail("research host claimed developer worker")):
         assert len(im_registry.entries()) == 4
         with pytest.raises(RuntimeError, match="Another Runtime"):
             ProcessLease(root / ".vortoone" / "runtime.lock").acquire()
         assert await im_runtime.notify_owner("one precise owner", relay=False)
     assert not im_registry.entries() and all(adapter.closed for adapter in adapters)
-    assert stopped.count("shutdown") == 2 and "terminal" in stopped
+    assert stopped.count("shutdown") == 1
     with ProcessLease(root / ".vortoone" / "runtime.lock"):
         pass
 

@@ -1873,6 +1873,33 @@
       "undoSettings": "Rückgängig stellt die Einstellungen wieder her. Möglich bis {{until}}."
     }
   },
+  "memberPhones": {
+    "title": "Meine Handys",
+    "hint": "Handys, die deine Benachrichtigungen bekommen. Nur du kannst sie hinzufügen oder entfernen.",
+    "manage": "Verwalten",
+    "none": "Noch keine Handys",
+    "added": "Hinzugefügt am {{when}}",
+    "remove": "Entfernen",
+    "add": "Handy hinzufügen",
+    "full": "Du kannst bis zu {{count}} Handys haben. Entferne zuerst eines.",
+    "qr": "Code zum Hinzufügen eines Handys",
+    "scan": "Wähle in der VortoOne-App auf deinem Handy „Ich bin Mitglied“ und scanne diesen Code.",
+    "validFor": "Gültig für {{time}}",
+    "asking": "{{name}} möchte hinzugefügt werden",
+    "code": "Prüfcode {{code}}",
+    "codeHint": "Bestätige nur, wenn dein Handy denselben Code zeigt.",
+    "approve": "Bestätigen",
+    "reject": "Ablehnen",
+    "notYet": "Die Handy-App kann sich noch nicht mit einem Mitgliedskonto anmelden. Sobald sie es kann, fügst du dein Handy hier hinzu.",
+    "failed": "Das hat nicht geklappt. Versuche es noch einmal.",
+    "loadFailed": "Die Handys konnten nicht geladen werden.",
+    "menu": "Handys",
+    "ownerTitle": "Handys von {{name}}",
+    "ownerHint": "Du siehst Name und Daten jedes Handys, nie, was es empfängt.",
+    "ownerNone": "Keine Handys",
+    "lastPush": "zuletzt gemeldet {{when}}",
+    "revoke": "Widerrufen"
+  },
   "noticePrefs": {
     "whereTitle": "Wo sie ankommen",
     "whatTitle": "Worüber du benachrichtigt wirst",
@@ -1885,6 +1912,10 @@
     "on": "An",
     "failed": "Das konnte nicht gespeichert werden. Versuch es noch einmal.",
     "loadFailed": "Deine Auswahl konnte gerade nicht geladen werden.",
+    "quietTitle": "Ruhezeiten",
+    "quietHelp": "Gewöhnliche Neuigkeiten warten und kommen am Ende als eine Mitteilung. Was auf dich wartet, kommt sofort. Nach der Uhr dieses Servers.",
+    "quietFrom": "Von",
+    "quietTo": "Bis",
     "category": {
       "waiting": {
         "title": "Wartet auf dich",
@@ -1917,6 +1948,10 @@
       "reactions": {
         "title": "Reaktionen",
         "help": "Wenn jemand auf eine Nachricht von dir reagiert"
+      },
+      "briefs": {
+        "title": "Briefings deines Assistenten",
+        "help": "Die Morgen- und Abendbriefings deines eigenen Assistenten"
       }
     }
   },

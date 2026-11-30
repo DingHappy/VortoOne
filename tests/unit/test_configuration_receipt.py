@@ -63,12 +63,9 @@ async def test_lifecycle_receipt_is_ready_only_after_startup_and_removed_on_erro
         assert configuration_receipt() is None
         return []
     runner = SimpleNamespace(recover=recover, shutdown=shutdown)
-    manager = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
-    terminal = SimpleNamespace(shutdown=lambda: None)
     with pytest.raises(ValueError, match="after startup"):
         async with runtime_lifespan(tmp_path, runner=runner, scheduler=None,
-                audit_dependencies=lambda: {}, make_run_manager=lambda: manager,
-                make_terminal_manager=lambda: terminal, register_im_worker=lambda worker: None):
+                audit_dependencies=lambda: {}, register_im_worker=lambda worker: None):
             assert configuration_receipt()["revision"] == "rev"
             raise ValueError("after startup")
     assert configuration_receipt() is None

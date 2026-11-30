@@ -36,22 +36,3 @@ async def hook_status():
     return _status()
 
 
-@router.put("/api/hooks/trust")
-async def hook_trust(body: dict):
-    """Grant/revoke folder trust from an explicit Desktop/TUI action."""
-    value = (body or {}).get("trusted")
-    if not isinstance(value, bool):
-        raise HTTPException(status_code=400, detail="trusted 必须是布尔值")
-    trusted = value
-    from src.hooks.trust import set_project_trusted
-
-    if not set_project_trusted(os.getcwd(), trusted):
-        raise HTTPException(status_code=400, detail="Hook 信任只能写入现有 Git 项目")
-    reloaded = _reload_live_agents()
-    from src.gateway.audit import record_event_audit
-
-    record_event_audit(
-        os.getcwd(), session="runtime", mode="settings", event="hook_trust_changed",
-        data={"trusted": trusted, "sessions_reloaded": reloaded},
-    )
-    return {**_status(), "sessions_reloaded": reloaded}

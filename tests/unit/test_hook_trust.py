@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 
-from fastapi.testclient import TestClient
 
 
 def _repo(tmp_path):
@@ -97,30 +96,3 @@ def test_hook_preview_normalizes_single_event_and_invalid_timeout(tmp_path, monk
     assert preview["hooks"][0]["timeout"] == 5
 
 
-def test_hook_trust_api_hot_reloads_live_agents(tmp_path, monkeypatch):
-    root = _repo(tmp_path)
-    monkeypatch.chdir(root)
-    monkeypatch.setenv("VORTOONE_HOOK_TRUST_STORE", str(tmp_path / "trust.json"))
-    from src.web.routers import realtime
-    from src.web.server import app
-
-    class Agent:
-        _hook_system = None
-
-        def set_hook_system(self, hooks):
-            self._hook_system = hooks
-
-    realtime._SESSIONS["sid-hook-test"] = {"agent": Agent(), "last": 0.0}
-    try:
-        client = TestClient(app)
-        before = client.get("/api/hooks")
-        assert before.status_code == 200 and before.json()["trusted"] is False
-        enabled = client.put("/api/hooks/trust", json={"trusted": True})
-        assert enabled.status_code == 200 and enabled.json()["active"] is True
-        assert enabled.json()["sessions_reloaded"] >= 1
-        assert realtime._SESSIONS["sid-hook-test"]["agent"]._hook_system is not None
-        disabled = client.put("/api/hooks/trust", json={"trusted": False})
-        assert disabled.status_code == 200 and disabled.json()["active"] is False
-        assert realtime._SESSIONS["sid-hook-test"]["agent"]._hook_system is None
-    finally:
-        realtime._SESSIONS.pop("sid-hook-test", None)

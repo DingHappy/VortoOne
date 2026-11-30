@@ -1,33 +1,8 @@
 """Project instruction discovery and runtime loading must share the project boundary."""
-from pathlib import Path
 
 import pytest
 
 from src.agents.project import find_instructions_file, load_project_instructions
-from src.workflow.workbench.extensions_inspect import inspect_extensions
-
-
-@pytest.mark.parametrize("source", ["AGENTS.md", "CLAUDE.md", "VORTO.md", ".vortoone/AGENTS.md"])
-def test_external_rule_target_is_never_read(tmp_path, monkeypatch, source):
-    root = tmp_path / "project"
-    root.mkdir()
-    outside = tmp_path / "outside.md"
-    outside.write_text("SYNTHETIC_OUTSIDE_RULE_MARKER")
-    candidate = root / source
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    candidate.symlink_to(outside)
-    original = Path.read_text
-    reads = []
-    def observed(path, *args, **kwargs):
-        if path.resolve() == outside:
-            reads.append(path)
-        return original(path, *args, **kwargs)
-    monkeypatch.setattr(Path, "read_text", observed)
-    assert find_instructions_file(str(root)) is None
-    assert load_project_instructions(str(root)) == ""
-    rule = next(item for item in inspect_extensions(str(root))["items"] if item["kind"] == "rules")
-    assert rule["status"] == "blocked"
-    assert not reads
 
 
 def test_external_parent_directory_is_rejected(tmp_path):

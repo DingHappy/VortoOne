@@ -49,7 +49,7 @@ def scheduling_scope_error() -> str:
 
 @asynccontextmanager
 async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
-                           make_run_manager, make_terminal_manager, register_im_worker, session_actors=None):
+                           register_im_worker, session_actors=None):
     """Recover before serving; startup failures release all owned resources."""
     lease = RuntimeLease(root)
     import asyncio
@@ -60,8 +60,6 @@ async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
     im_task = None
     im_adapter = None
     im_host = None
-    run_manager = None
-    terminal_manager = None
     receipt_started = False
     execution_identity = None
     try:
@@ -99,11 +97,6 @@ async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
                 raise RuntimeError(refusal)
             sched_task = asyncio.create_task(scheduler(stop_event))
             print("  ⏰ cron/heartbeat 调度循环已启动（opt-in）")
-        run_manager = make_run_manager()
-        recovered_runs = run_manager.recover()
-        if recovered_runs:
-            print(f"  ↻ 恢复 {len(recovered_runs)} 个中断的 Desktop 运行记录")
-        terminal_manager = make_terminal_manager()
         im_channel = os.getenv("VORTOONE_IM", "").strip().lower()
         if os.getenv("VORTOONE_IM_BINDINGS_FILE", "").strip():
             from src.gateway.im_host import start_host
@@ -131,10 +124,6 @@ async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
             if owned:
                 cleanup.push_async_callback(shutdown_browsers)
                 cleanup.push_async_callback(shutdown_android_sessions)
-            if terminal_manager is not None:
-                cleanup.callback(terminal_manager.shutdown)
-            if run_manager is not None:
-                cleanup.push_async_callback(run_manager.shutdown)
             if im_host is not None:
                 cleanup.push_async_callback(im_host.close)
             if im_adapter is not None:

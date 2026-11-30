@@ -72,7 +72,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **工具工厂/能力装配**：`agents/main_agent.py`、`delegation.py`、`dev_tools.py`、`task_questions.py`、`dispatch.py`、`pipeline_exec.py`、`dev_policy.py`、`agents/tools/*` 等可在函数内组合 `workflow` / `scheduling` 的公开 API，不向 `gateway` 或前端反向取业务能力。媒体发送通过下层注册钩子接线。
 - `agents/mcp_session.py` 是现有会话装配例外，仍使用 `gateway.workspace_scope` 的作用域规范化；因此本轮没有声称整个 `agents/` 都不得导入 `gateway`，也没有加条件不成立的全包断言。安全核心名单不因该例外放宽。
 - `gateway/`：只管会话装配与传输——`agent_session`/`session`/`sessions`/`session_actor`/事件流/`protocol`/`client`/`runtime`/`audit`/IM 内嵌服务。
-- `workflow/tasks`：后台任务台账与协作（委派/依赖/续跑/提问/看板投影）；`workflow/review`：Git 评审与交付；`workflow/workbench`：Desktop 工作台（目标/命令运行/终端/日志）；`workflow/pipeline`：非代码流水线。
+- `workflow/tasks`：后台任务台账与协作（委派/依赖/续跑/提问/看板投影）；`workflow/review`：Git 评审与交付；`workflow/workbench`：开发目标、命令运行与日志（工作台的接口与终端已随旧 Desktop 删除，ADR-015 W2）；`workflow/pipeline`：非代码流水线。
 - `scheduling/`：cron/heartbeat/自愈/通知台账/中转巡检。
 - `sandbox/`：OS 沙箱**策略** `policy.py`（seatbelt/bwrap 决策、写路径白名单、子进程密钥剥离——安全内核，被 shell/hooks/skills/MCP 共用）。代码片段执行入口 `runner.py`/`docker_sandbox.py` 只有 TUI 在用，2026-10 已删除。
 - 内核**不得导入** `web/`（制品工具已下沉为 `agents/tools/artifacts.py`，cron 排期计算在 `scheduling/cron.py:next_due`）。新业务模块别再往 `gateway/` 塞。
@@ -80,7 +80,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **宿主机命令执行开关全仓唯一一份**：`sandbox/policy.py:shell_enabled`（Web 的 `require_shell`、cron 的 command 作业都只认它，均函数内导入以便统一打桩）。别在别处再读 `VORTOONE_ENABLE_SHELL`。
 - 外层（web/im/cli/gateway/agents）只用 `workflow` 的**公开名字**：不导入下划线私有函数，也不拿台账锁 `TASK_STATE_LOCK` 自己拼锁内读写——要在锁内完成的操作由 workflow 提供成一个函数（如 `snapshot_runtime_inbox`、`audit_owner_dependencies`）。`tests/unit/test_workflow_boundary.py` 钉住。刻意**不**在 `workflow/__init__` 堆再导出：只改 import 路径不改依赖，不算解耦。
 
-**隔离 dev 流水线（护城河）**：`dev_auto` → `decompose` 拆无依赖并行批 → 每件在一次性 git **worktree**（`src/agents/worktree.py`）里 implement+自测 → 逐件+集成验证（`verify_profiles.py`/`subagent_verifier.py`）→ 落 `vorto/*` 分支 → 开 PR。计划落 `.vortoone/dev_plans/<id>.json`（write-ahead，可 `dev_resume` 续跑），并由 `src/workflow/tasks/dev_graph.py` 投影成 DAG 供 `GET /api/dev-plans/{id}/graph` 与 Desktop 依赖图视图消费（**纯投影零新状态**）。各阶段 token 用量经 `src/llm/client.py` 的 `usage_scope()` 分段计量，记 INFO 日志（模型分层的数据地基）。**全程不碰 main / 主工作区**，委派需人工确认。`.vortoone/` 是 gitignored（本地经验：`memory/repo.md`、`agents/*.md` 自定义角色、`artifacts/` 制品）。
+**隔离 dev 流水线（护城河）**：`dev_auto` → `decompose` 拆无依赖并行批 → 每件在一次性 git **worktree**（`src/agents/worktree.py`）里 implement+自测 → 逐件+集成验证（`verify_profiles.py`/`subagent_verifier.py`）→ 落 `vorto/*` 分支 → 开 PR。计划落 `.vortoone/dev_plans/<id>.json`（write-ahead，可 `dev_resume` 续跑）。各阶段 token 用量经 `src/llm/client.py` 的 `usage_scope()` 分段计量，记 INFO 日志（模型分层的数据地基）。**全程不碰 main / 主工作区**，委派需人工确认。`.vortoone/` 是 gitignored（本地经验：`memory/repo.md`、`agents/*.md` 自定义角色、`artifacts/` 制品）。
 
 **LLM 接入**：自有 Agent 的模型调用统一经 `src/llm/`，连接配置的云端或本机 OpenAI 兼容端点；可使用自建 One API 中转，也可直连兼容服务。角色端点不借用其它 provider 的密钥。默认走**原生 function-calling**，模型不支持则**自动回退提示式协议**；`VORTOONE_NATIVE_TOOLS=0` 强制提示式。外部 CLI 则继续使用其受限透传的原生模型配置。
 
@@ -89,7 +89,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **结果配对**：`agents/tool_results.py` 是无执行能力的纯编解码层，遵守下层依赖边界。工具结果按版本、名称、字符长度和调用顺序读取；不要靠正文标题切分，也不要把无法配对的整批内容冒充第一项的结果。折叠与原生协议转换共用此合同，见 `docs/TOOL_RUNTIME.md`。
 
 - **本机工具参数合同**：显式 `Tool.argument_schema` 与 `required_args` 由 ToolRuntime 在授权/Hook/handler 前校验，声明与提示式目录复用同一合同；写文件必须显式提供正文，空字符串可用、省略不可用。它只校验文档规定的本机子集，不要把完整外部 `input_schema` 当作已完成本地 JSON Schema 校验，见 `docs/TOOL_RUNTIME.md`。
-- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`、隔离 dev 流水线）里加，对外入口只做 Desktop + 无头 CLI（+ 钉钉远程派活）。**主人终端（2026-11-02 起，ADR-011/012）**：Desktop 与 iOS App 同构、对话为中心、向 Muse 一类的个人 Agent 应用靠拢；App 已有签名写入、新手机批准与加密推送，手机对话按 ADR-012 的阶段 A 接入（前提：历史污点、`owner_device` 档案）。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及流水线审批台 `/review`（IM 通知里的审批链接指向它）和制品查看页 `/artifact/<id>`。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）。
+- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`、隔离 dev 流水线）里加，对外入口只做 Desktop + 无头 CLI（+ 钉钉远程派活）。**主人终端（2026-11-02 起，ADR-011/012）**：Desktop 与 iOS App 同构、对话为中心、向 Muse 一类的个人 Agent 应用靠拢；App 已有签名写入、新手机批准与加密推送，手机对话按 ADR-012 的阶段 A 接入（前提：历史污点、`owner_device` 档案）。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及流水线审批台 `/review`（IM 通知里的审批链接指向它）和制品查看页 `/artifact/<id>`。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30 起按 ADR-015 W2 分批删除只有已停发的旧 Desktop（根目录 `desktop/`，v0.2）调用的接口，0.3.x 正式版的界面在 `frontend/`。
 - **任务协作高级功能已冻结（2026-10-22，ADR-008）**：`workflow/tasks` 下的 `task_scan`、`task_dependents`、`task_dependencies`、`task_chain_budget`、`continuations`、`check_reports`、`model_evidence`、`model_comparison`、`runtime_inbox`、`dashboard` 不加新功能，只修安全问题和明确的 bug。隔离开发流水线和助理派活照常维护。新需求先看能不能放进常驻助理或 Codex 监管。
 - **改 Web/安全/Agent 前后必跑测试**。`tests/integration/` 是**路由契约安全网**：冻结 API 路由集合 + WS + 鉴权/执行闸/路径穿越。新增 API 路由要同步更新 `tests/integration/server_routes_baseline.json` 基线，否则契约测试红。
 - 修 bug 尽量补回归测试（见 `tests/unit/test_bugfix_regressions.py`）。

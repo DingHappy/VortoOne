@@ -47,34 +47,3 @@ def test_followups_are_not_in_needs_you(tmp_path):
     assert attention_items(str(tmp_path)) == []                     # 建议不挡事，不占早报和语音
 
 
-def test_desktop_routes_start_and_dismiss(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    import src.web.routers.tasks as task_routes
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    monkeypatch.delenv("VORTOONE_WORKSPACE_SCOPE", raising=False)
-    submitted = []
-
-    class Runner:
-        ledger = type("L", (), {"repo_root": str(tmp_path)})()
-
-        async def submit(self, prompt, *, kind, owner_session=""):
-            submitted.append((prompt, kind, owner_session))
-            return type("T", (), {"id": "task-9", "status": "queued"})()
-
-    monkeypatch.setattr(task_routes, "get_runner", lambda: Runner())
-    keep = followups.add(str(tmp_path), title="补时区测试", source="修登录")
-    drop = followups.add(str(tmp_path), title="不值得做的", source="修登录")
-    from src.web.server import app
-    client = TestClient(app)
-
-    decisions = client.get("/api/decisions").json()["decisions"]
-    assert {item["id"] for item in decisions} >= {f"followup:{keep['id']}", f"followup:{drop['id']}"}
-    assert client.post(f"/api/decisions/followup:{drop['id']}/dismiss").json()["ok"] is True
-
-    started = client.post(f"/api/followups/{keep['id']}/start", json={"session": "sid-abc"}).json()
-    assert started == {"id": "task-9", "status": "queued", "followup": keep["id"]}
-    assert submitted[0][1] == "dev" and "补时区测试" in submitted[0][0] and submitted[0][2] == "sid-abc"
-    assert client.post(f"/api/followups/{keep['id']}/start", json={}).status_code == 404      # 不会重复启动
-    assert followups.list_open(str(tmp_path)) == []

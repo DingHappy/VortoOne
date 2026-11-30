@@ -31,10 +31,29 @@ class Client:
         pytest.fail("Connecting a catalogue must not execute any tool")
 
 
+async def _connect(record, agent, actors, key="sid-fixture"):
+    """会话里手动连接 MCP 的那一层（原 Desktop 插件页的接口已随旧 Desktop 删除，ADR-015 W2）。
+    这里只把 connect_agent 的结果和错误换成同样的状态码，断言针对的是 connect_agent 本身的防线。"""
+    import os
+    from src.gateway.workspace_scope import current_workspace_scope
+    from src.web.routers.realtime import _SESSIONS, turn_bindings
+    if actors.busy(key):
+        raise HTTPException(409, "请等待当前任务结束后连接 MCP。")
+    try:
+        return await connect_agent(agent, os.getcwd(), confirm=turn_bindings(agent).ask,
+                                   workspace_scope=current_workspace_scope(),
+                                   current=lambda: _SESSIONS.get(key) is record and record.get("agent") is agent
+                                   and not actors.busy(key))
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    except Exception:
+        raise HTTPException(409, "MCP 未更新") from None
+
+
 @pytest.fixture
 def configured(tmp_path, monkeypatch):
     from src.agents import mcp_tools
-    from src.web.routers import extensions, realtime
+    from src.web.routers import realtime
     root = tmp_path / "managed"
     (root / "config").mkdir(parents=True)
     (root / "config/mcp.yaml").write_text(
@@ -54,7 +73,6 @@ def configured(tmp_path, monkeypatch):
     record = {"agent": agent}
     actors = SimpleNamespace(busy=lambda _: False)
     monkeypatch.setattr(realtime, "_SESSIONS", {"sid-fixture": record})
-    monkeypatch.setattr(extensions, "_mcp_session", lambda _: ("sid-fixture", record, agent, actors))
     clients, requests = [], []
     def create(*args, **kwargs):
         requests.append(kwargs)
@@ -63,7 +81,7 @@ def configured(tmp_path, monkeypatch):
         return client
     monkeypatch.setattr("src.tools.manager.create_mcp_client", create)
     return SimpleNamespace(root=root, agent=agent, record=record, actors=actors, clients=clients,
-                           requests=requests, secret=secret, route=extensions.connect_session_mcp)
+                           requests=requests, secret=secret, route=lambda _session: _connect(record, agent, actors))
 
 
 async def test_manual_general_connection_loads_named_credential_and_keeps_readonly_filter(configured):

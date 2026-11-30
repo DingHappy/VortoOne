@@ -37,72 +37,6 @@ def test_unknown_level_is_stored_as_ask(tmp_path):
     assert stored == {"level": ASK}
 
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("VORTOONE_DESKTOP_SIDECAR", raising=False)
-    from src.web.server import app
-
-    return TestClient(app)
-
-
-def test_api_reports_level_and_ceiling(client):
-    body = client.get("/api/trust").json()
-    assert body["level"] == ASK
-    assert body["levels"] == [ASK, READS, FULL]
-    assert body["ceiling"] == READS          # 非 Desktop sidecar → external 档案
-
-
-def test_api_rejects_unknown_level(client):
-    assert client.put("/api/trust", json={"level": "banana"}).status_code == 400
-    assert client.put("/api/trust", json={}).status_code == 400
-
-
-def test_api_stores_the_choice_but_reports_the_clamped_effect(client):
-    body = client.put("/api/trust", json={"level": FULL}).json()
-    assert body["level"] == FULL              # 用户选的原样记下来
-    assert body["effective"] == READS         # 但这个会话真正生效的是被上限夹过的那档
-    assert client.get("/api/trust").json()["level"] == FULL
-
-
-def test_desktop_project_session_honours_full(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    from src.web.server import app
-
-    client = TestClient(app)
-    body = client.put("/api/trust", json={"level": FULL}).json()
-    assert body["ceiling"] == FULL and body["effective"] == FULL
-    assert body["level"] == FULL and body["capability_profile"] == "local"
-    assert body["supervised"] and body["levels"] == [ASK, READS, FULL]
-
-
-def test_desktop_general_session_stays_capped_at_reads(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-    from src.web.server import app
-
-    response = TestClient(app).put("/api/trust", json={"level": FULL})
-    if response.status_code == 409:          # General 不提供工作区档位：同样不会放开写与执行
-        return
-    body = response.json()
-    assert body["ceiling"] == READS and body["effective"] == READS
-
-
-def test_change_is_audited(client, tmp_path):
-    client.put("/api/trust", json={"level": READS})
-    audit = (tmp_path / ".vortoone" / "audit.log").read_text(encoding="utf-8")
-    assert "trust_level_changed" in audit
-
-
 async def test_gate_follows_a_live_level_change(tmp_path):
     """档位改了，正在跑的会话下一次判定就按新档走（gate 接受读取函数）。"""
     from src.agents import trust
@@ -125,18 +59,36 @@ async def test_gate_follows_a_live_level_change(tmp_path):
     assert len(asked) == 1                    # 改成完全信任后不再问，且没有重建会话
 
 
-def test_desktop_general_can_choose_read_approval_without_project(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    from src.web.server import app
 
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
+
+# 主人的授权档位现在只经新版 Desktop 的「我的助理什么时候先问我」改（web/app_assistant_trust.py）；
+# 旧 Desktop 的 /api/trust 已随 v0.2 删除（ADR-015 W2）。上限仍按会话的能力档案算。
+def _owner():
+    from src.agents.principal import OWNER, Principal
+    return Principal(OWNER, "owner", "")
+
+
+def test_owner_outside_a_desktop_project_is_capped_at_reads(tmp_path, monkeypatch):
+    from src.web import app_assistant_trust
+    monkeypatch.delenv("VORTOONE_DESKTOP_SIDECAR", raising=False)
+    body = app_assistant_trust.status(str(tmp_path), _owner())
+    assert body["level"] == ASK and body["ceiling"] == READS and body["levels"] == [ASK, READS]
+    with pytest.raises(ValueError):
+        app_assistant_trust.change(str(tmp_path), _owner(), FULL)
+
+
+def test_desktop_project_session_honours_full(tmp_path, monkeypatch):
+    from src.web import app_assistant_trust
     monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
-    client = TestClient(app)
-    status = client.put("/api/trust", json={"level": READS}).json()
-    assert status["effective"] == READS and status["local_file_reads"] is True
-    assert status["ceiling"] == READS and status["workspace_scope"] == "general"
-    assert client.get("/api/trust").json()["level"] == READS
-    assert client.get("/api/editor/files").status_code == 409
-    monkeypatch.delenv("VORTOONE_DESKTOP_SIDECAR")
-    assert client.get("/api/trust").status_code == 409
+    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
+    body = app_assistant_trust.change(str(tmp_path), _owner(), FULL)
+    assert body["ceiling"] == FULL and body["effective"] == FULL and body["level"] == FULL
+
+
+def test_desktop_general_session_stays_capped_at_reads(tmp_path, monkeypatch):
+    from src.web import app_assistant_trust
+    monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
+    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
+    assert app_assistant_trust.status(str(tmp_path), _owner())["ceiling"] == READS
+    with pytest.raises(ValueError):
+        app_assistant_trust.change(str(tmp_path), _owner(), FULL)

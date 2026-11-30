@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -20,6 +21,8 @@ from src.web import app_prefs
 from src.web import app_views as views
 from src.workflow.members.profile_preferences import profile_preferences, save_profile
 from src.workflow.members.registry import JoinSuggestionConflict, MemberRegistry, Missing, Refused
+
+logger = logging.getLogger(__name__)
 
 # 界面的权限键 → 内核的权限项
 _KEYS: Dict[str, str] = {
@@ -255,6 +258,26 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     MemberAccounts(root).remove_member(member_id)
     AiApps(root).disconnect_person(member_id)        # 他连上来的 AI 应用和个人令牌一并作废
     app_member_assistant.forget(member_id)           # 他的私人助理会话不再留在内存里，等他决定的确认作废
+    _revoke_phones(root, member_id)                  # 他的手机立刻撤销，不等 7 天保留期（ADR-033 第 4 条）
+
+
+def _revoke_phones(root: str, member_id: str) -> None:
+    from src.gateway.member_devices import MemberDevices
+    from src.gateway.mobile_devices import MobileStoreError
+    try:
+        MemberDevices(root, member_id).revoke_all()
+    except (MobileStoreError, OSError, ValueError):
+        # 登记读不出来时撤不了；他已不在册，手机入口每次都核对在册，读不到他的任何东西
+        logger.warning("移出成员时没能撤销他的手机登记")
+
+
+def _delete_phones(root: str, member_ids) -> None:
+    from src.gateway.member_devices import delete_store
+    for member_id in member_ids:
+        try:
+            delete_store(root, member_id)
+        except (OSError, ValueError):
+            logger.warning("删不掉已移出成员的手机登记，下一轮再试")
 
 
 def finish_due_deletions(root: str) -> int:
@@ -276,9 +299,10 @@ def finish_due_deletions(root: str) -> int:
             AiApps(root).disconnect_person(member_id)
             app_member_assistant.forget(member_id)
             personal_space.purge(root, member_id)      # 自己注销的已经等过 7 天：个人空间直接删
+            _delete_phones(root, [member_id])          # 手机登记一并删
         accounts.drop_account(account_id)
         done += 1
-    personal_space.purge_due(root)                     # 被移出满 7 天的个人空间（同一轮每小时清理）
+    _delete_phones(root, personal_space.purge_due(root))  # 被移出满 7 天的个人空间和手机登记（同一轮每小时清理）
     return done
 
 

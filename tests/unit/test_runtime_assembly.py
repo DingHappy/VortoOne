@@ -107,7 +107,6 @@ async def test_lifecycle_rejects_a_runner_from_another_workspace(tmp_path):
     with pytest.raises(RuntimeError, match="different workspace"):
         async with runtime_lifespan(
                 wrong, runner=services.runner, scheduler=None, audit_dependencies=lambda: {},
-                make_run_manager=lambda: None, make_terminal_manager=lambda: None,
                 register_im_worker=lambda worker: None):
             pytest.fail("A mismatched runner must not start")
     assert not wrong.exists()

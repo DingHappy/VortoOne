@@ -2,9 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.gateway.audit import record_tool_audit
 from src.workflow.tasks.decisions import DecisionStore, build_decision_queue
 
 
@@ -74,30 +72,6 @@ def test_decision_queue_aggregates_actionable_runtime_state(tmp_path):
     filtered = build_decision_queue(tasks=[task], dismissed=store.dismissed())
     assert filtered == []
     assert store.dismiss("confirm:confirm-1") is False
-
-
-def test_decision_and_audit_rest_endpoints(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    record_tool_audit(
-        str(tmp_path), session="desktop", mode="plan", name="read_file",
-        args={"path": "README.md"}, result="ok",
-    )
-    from src.workflow.workbench.goals import GoalLedger
-    from src.web.server import app
-
-    goal = GoalLedger(str(tmp_path)).create("修复回归", ["测试通过"])
-    goal.status = "blocked"
-    goal.blocker = "pytest 失败"
-    GoalLedger(str(tmp_path)).save(goal)
-
-    client = TestClient(app)
-    decisions = client.get("/api/decisions").json()["decisions"]
-    assert decisions[0]["id"].startswith(f"goal:{goal.id}:")
-    audit = client.get("/api/audit?limit=10").json()["entries"]
-    assert audit[0]["tool"] == "read_file"
-    response = client.post(f"/api/decisions/{decisions[0]['id']}/dismiss")
-    assert response.status_code == 200
-    assert client.get("/api/decisions").json()["decisions"] == []
 
 
 def test_paused_task_survives_restart_unwoken_but_visible(tmp_path):

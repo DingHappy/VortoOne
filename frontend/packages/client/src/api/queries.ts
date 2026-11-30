@@ -144,10 +144,13 @@ import type {
   MailAccountUpdate,
   MailImapInput,
   Me,
+  MemberPhone,
   Message,
   MoveAgentsInput,
+  MyPhones,
   NoticeCategory,
   NoticePrefs,
+  QuietHours,
   NotificationCount,
   NotificationFeedback,
   NotificationEvent,
@@ -5906,6 +5909,78 @@ export const useNoticePrefs = (orgId: string) => {
   const api = useApi();
   return useQuery({ queryKey: keys.noticePrefs(orgId), queryFn: () => api.notifications.prefs(orgId) });
 };
+
+/**
+ * ADR-033: a member's own phones. While the pairing window is open it's asked every 2 s, so a phone that scanned the
+ * code shows up here with its check code; closed, it's a plain read.
+ */
+export const useMyPhones = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.myPhones(orgId),
+    queryFn: () => api.notifications.myPhones(orgId),
+    enabled,
+    refetchInterval: (q) => (q.state.data?.pairing.open ? 2000 : false),
+  });
+};
+
+function usePhonesChange<Input>(orgId: string, run: (input: Input) => Promise<MyPhones>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: (next) => qc.setQueryData<MyPhones>(keys.myPhones(orgId), next),
+    meta: { silent: true },
+  });
+}
+
+/** Opens (a new QR) or closes the window a phone pairs in. */
+export function useOpenPhonePairing(orgId: string) {
+  const api = useApi();
+  return usePhonesChange(orgId, (open: boolean) => api.notifications.setPhonePairing(orgId, open));
+}
+
+export function useDecidePhonePairing(orgId: string) {
+  const api = useApi();
+  return usePhonesChange(orgId, ({ id, code, approve }: { id: string; code: string; approve: boolean }) =>
+    api.notifications.decidePhonePairing(orgId, id, code, approve),
+  );
+}
+
+export function useRevokeMyPhone(orgId: string) {
+  const api = useApi();
+  return usePhonesChange(orgId, (phoneId: string) => api.notifications.removeMyPhone(orgId, phoneId));
+}
+
+/** The owner: one member's phones. */
+export const useMemberPhones = (orgId: string, userId: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.memberPhones(orgId, userId ?? ""),
+    queryFn: () => api.notifications.memberPhones(orgId, userId ?? ""),
+    enabled: userId !== null,
+  });
+};
+
+export function useRevokeMemberPhone(orgId: string, userId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (phoneId: string) => api.notifications.revokeMemberPhone(orgId, userId, phoneId),
+    onSuccess: (next) => qc.setQueryData<MemberPhone[]>(keys.memberPhones(orgId, userId), next),
+    meta: { silent: true },
+  });
+}
+
+/** ADR-033: a member's own quiet hours; the answer replaces what's shown. */
+export function useSetQuietHours(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (quiet: QuietHours | null) => api.notifications.setQuiet(orgId, quiet),
+    onSuccess: (next) => qc.setQueryData<NoticePrefs>(keys.noticePrefs(orgId), next),
+    meta: { silent: true },
+  });
+}
 
 /** One category on or off: the switch moves at once, and goes back if the server refuses. */
 export function useSetNoticePref(orgId: string) {

@@ -235,37 +235,6 @@ def test_api_dashboard_promotes_failed_background_work(client):
     assert row["background_tasks"]["attention"] == 1
 
 
-def test_api_dashboard_promotes_and_acknowledges_hook_failure(client):
-    c, root = client
-    activities = [{
-        "type": "agent_hook", "id": "hook-failed-1", "name": "format",
-        "event": "post_tool_use", "tool": "edit_file", "status": "failed",
-        "summary": "Hook 失败但已隔离 · format", "error": "exit 1",
-        "recorded_at": "2026-07-17T01:00:00Z",
-    }]
-    ss.save_session(
-        str(root), "sid-hook-owner", [{"role": "user", "text": "格式化"}], [], None,
-        activities=activities,
-    )
-
-    row = c.get("/api/agent/sessions").json()["sessions"][0]
-    assert row["sid"] == "hook-owner" and row["status"] == "failed"
-    assert row["hook_issues"]["count"] == 1
-    assert row["hook_issues"]["latest"]["id"] == "hook-failed-1"
-
-    acknowledged = c.post(
-        "/api/agent/sessions/hook-owner/hook-issues/hook-failed-1/ack",
-    )
-    assert acknowledged.status_code == 200
-    assert acknowledged.json()["hook_issues"]["count"] == 0
-    assert "hook_issue_acks" not in (root / ".vortoone" / "web_sessions" / "hook-owner.json").read_text()
-    refreshed = c.get("/api/agent/sessions").json()["sessions"][0]
-    assert refreshed["status"] == "inactive" and refreshed["hook_issues"]["count"] == 0
-    assert c.post(
-        "/api/agent/sessions/hook-owner/hook-issues/hook-failed-1/ack",
-    ).status_code == 404
-
-
 def test_api_session_dashboard_marks_stopped_queue_as_queued(client):
     c, root = client
     from src.web.routers import realtime

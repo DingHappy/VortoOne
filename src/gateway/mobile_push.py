@@ -158,3 +158,31 @@ async def push_owner(root: str, text: str, *, category: PushCategory | None = No
             store.forget_push(device_id, registration["token"])
         delivered = delivered or result == "ok"
     return delivered
+
+
+async def push_member(root: str, member_id: str, text: str) -> bool:
+    """推给这个成员自己登记的手机（ADR-033 第 3 条），只读他那一本登记，不碰所有者的。
+
+    推哪几类、安静时段由调用方（``scheduling/member_push.py``）按他自己的设置判定；这里只管送达。
+    有一台送达（APNs 受理）就算 True；不代表他已读。"""
+    if not configured():
+        return False
+    from src.gateway.member_devices import MemberDevices
+
+    try:
+        store = MemberDevices(root, member_id)
+        targets = store.push_targets()
+    except Exception as error:  # noqa: BLE001 —— 读不到登记就不推，不影响别人
+        logger.warning("读取成员的推送登记失败：%s", type(error).__name__)
+        return False
+    delivered = False
+    for device_id, registration in targets:
+        try:
+            result = await send(registration, text)
+        except Exception as error:  # noqa: BLE001 —— 单台设备失败不拖累其它设备
+            logger.warning("APNs 推送异常：%s", type(error).__name__)
+            continue
+        if result == "gone":
+            store.forget_push(device_id, registration["token"])
+        delivered = delivered or result == "ok"
+    return delivered

@@ -632,6 +632,11 @@ async def _patrol_member_briefs(ctx: PatrolContext) -> None:
     await patrol(ctx)
 
 
+async def _patrol_member_push(ctx: PatrolContext) -> None:
+    from src.scheduling.member_push import patrol
+    await patrol(ctx)
+
+
 PATROLS: List[Patrol] = [
     Patrol("ops", "运维心跳", "家里其它机器的定时活（备份、恢复演练）报失败或该报没报时推一条",
            _patrol_ops, visible=_has_ops),
@@ -647,6 +652,8 @@ PATROLS: List[Patrol] = [
            _patrol_plugins, visible=_has_reminder_plugins, timeout_seconds=60),
     Patrol("member_briefs", "成员的早晚报", "和你的早晚报同一时间，给每个成员整理一份放进他自己的收件箱（不推手机）",
            _patrol_member_briefs, visible=lambda _root: False, timeout_seconds=600),
+    Patrol("member_push", "成员的手机推送", "成员登记了手机时，把他收件箱里新的几条按他自己的设置推到他的手机",
+           _patrol_member_push, visible=lambda _root: False, timeout_seconds=60),
 ]
 
 

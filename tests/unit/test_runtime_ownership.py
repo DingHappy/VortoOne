@@ -85,7 +85,6 @@ async def test_startup_failure_releases_workspace_before_retry(tmp_path, monkeyp
         raise ValueError("broken ledger")
     runner = SimpleNamespace(recover=recover, shutdown=shutdown)
     kwargs = dict(runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                  make_run_manager=lambda: None, make_terminal_manager=lambda: None,
                   register_im_worker=lambda worker: None)
     with pytest.raises(ValueError, match="broken ledger"):
         async with runtime_lifespan(tmp_path, **kwargs):
@@ -143,19 +142,14 @@ async def test_failed_im_startup_cleans_managers_and_workspace(tmp_path, monkeyp
     calls = []
     async def shutdown():
         calls.append("runner stopped")
-    async def stop_runs():
-        calls.append("runs stopped")
     runner = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
-    runs = SimpleNamespace(recover=lambda: [], shutdown=stop_runs)
-    terminals = SimpleNamespace(shutdown=lambda: calls.append("terminals stopped"))
     from src.gateway.im_service import IMConfigError
     with pytest.raises(IMConfigError):
         async with runtime_lifespan(
                 tmp_path, runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                make_run_manager=lambda: runs, make_terminal_manager=lambda: terminals,
                 register_im_worker=lambda worker: None):
             pytest.fail("Invalid explicit IM configuration must prevent startup")
-    assert calls == ["runner stopped", "runs stopped", "terminals stopped"]
+    assert calls == ["runner stopped"]
     with ProcessLease(tmp_path / ".vortoone" / "runtime.lock"):
         pass
 
@@ -205,18 +199,17 @@ async def test_cleanup_failure_still_closes_other_managers_and_releases_lock(tmp
     calls = []
     async def shutdown():
         calls.append("runner stopped")
-    async def stop_runs():
-        raise ValueError("run shutdown failed")
+        raise ValueError("runner shutdown failed")
+    async def browsers():
+        calls.append("browsers stopped")
+    monkeypatch.setattr("src.agents.tools.website_browser.shutdown_browsers", browsers)
     runner = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
-    runs = SimpleNamespace(recover=lambda: [], shutdown=stop_runs)
-    terminals = SimpleNamespace(shutdown=lambda: calls.append("terminals stopped"))
-    with pytest.raises(ValueError, match="run shutdown failed"):
+    with pytest.raises(ValueError, match="runner shutdown failed"):
         async with runtime_lifespan(
                 tmp_path, runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                make_run_manager=lambda: runs, make_terminal_manager=lambda: terminals,
                 register_im_worker=lambda worker: None):
             pass
-    assert calls == ["runner stopped", "terminals stopped"]
+    assert sorted(calls) == ["browsers stopped", "runner stopped"]
     with ProcessLease(tmp_path / ".vortoone" / "runtime.lock"):
         pass
 

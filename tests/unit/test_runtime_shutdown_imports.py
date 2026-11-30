@@ -31,16 +31,12 @@ async def main(root):
     calls = []
     async def runner_shutdown():
         calls.append("runner")
-    async def runs_shutdown():
-        calls.append("runs")
     runner = SimpleNamespace(recover=lambda: [], shutdown=runner_shutdown)
     finder = ReplacedBundle()
     error = None
     try:
         async with runtime_lifespan(
                 root, runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                make_run_manager=lambda: SimpleNamespace(recover=lambda: [], shutdown=runs_shutdown),
-                make_terminal_manager=lambda: SimpleNamespace(shutdown=lambda: calls.append("terminals")),
                 register_im_worker=lambda worker: None):
             sys.meta_path.insert(0, finder)
     except BaseException as exc:  # noqa: BLE001 - 原样报告给外层断言
@@ -71,5 +67,5 @@ def test_shutdown_runs_every_cleanup_after_the_installed_bundle_was_replaced(tmp
     result = json.loads(done.stdout.strip().splitlines()[-1])
     assert result["error"] is None
     assert result["blocked"] == []          # 退出路径没有去载入任何新模块
-    assert sorted(result["calls"]) == ["runner", "runs", "terminals"]
+    assert result["calls"] == ["runner"]
     assert result["released"] is True
