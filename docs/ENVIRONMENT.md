@@ -40,6 +40,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_MOBILE_STATE_ROOT` | — | 独立手机网关必填的绝对状态根目录，必须与进程当前工作目录一致。读取原助手资料、主聊天登记和目标，不启动执行内核。 | `web/mobile_server.py` |
 | `VORTOONE_MOBILE_RELEASE` | `dev` | 独立网关发布标识，限定小写字母、数字、点、下划线与连字符，用于健康检查核对；标识本身不证明源码、部署或验收完成。 | `web/mobile_server.py` |
 | `VORTOONE_MOBILE_WRITES` | 关 | 设为 `1` 才开放原生 App 的写入（绑定钥匙、随手记、批准 / 拒绝 Codex 动作、撤销）。每个写请求还要设备签名，批准只认需要生物识别的钥匙。写入走公网 HTTPS 入口时，第一台手机之后的新手机钥匙要在 Desktop 上批准（ADR-011 修订）。 | `web/routers/mobile_owner.py` |
+| `VORTOONE_MEMBER_PHONES` | 关 | 设为 `1` 才让成员在自己的 Desktop 上添加手机（开放配对窗口、显示二维码，ADR-033）；还要 `VORTOONE_MOBILE_PUBLIC_ORIGIN` 配好。手机 App 支持成员登录、手机入口放行成员路由之后再打开。没打开时成员仍能看到、移除已登记的手机。 | `web/app_member_devices.py` |
 | `VORTOONE_APP_RELAY_TOKEN` | — | 手机 App 对话的本机转发令牌（ADR-012）。常驻助理与手机网关**设同一个值**；助理上的 `/api/assistant/app-relay/*` 只认它、只收回环来源，不收主 API 令牌，它也进不了别的接口。不设 = 手机对话未开通。 | `web/routers/app_relay.py`、`gateway/app_relay_client.py` |
 | `VORTOONE_APP_RELAY_URL` | — | 手机网关转发对话到常驻助理的地址，只接受回环 `http://127.0.0.1:<端口>` / `http://localhost:<端口>`（令牌不会被错发到别的机器）。只在手机网关上设。 | `gateway/app_relay_client.py` |
 | `VORTOONE_APNS_KEY_FILE` | — | APNs 认证私钥（.p8）的路径。与下面三项都设了才给主人的 App 推送；只从文件读、不缓存私钥、不进日志。 | `gateway/mobile_push.py` |

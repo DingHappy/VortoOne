@@ -1925,6 +1925,33 @@
       "undoSettings": "Annuler rétablit les réglages. Possible jusqu'à {{until}}."
     }
   },
+  "memberPhones": {
+    "title": "Mes téléphones",
+    "hint": "Les téléphones qui reçoivent vos notifications. Vous seul pouvez en ajouter ou en retirer.",
+    "manage": "Gérer",
+    "none": "Aucun téléphone pour l’instant",
+    "added": "Ajouté le {{when}}",
+    "remove": "Retirer",
+    "add": "Ajouter un téléphone",
+    "full": "Vous pouvez avoir jusqu’à {{count}} téléphones. Retirez-en un d’abord.",
+    "qr": "Code pour ajouter un téléphone",
+    "scan": "Dans l’app VortoOne du téléphone, choisissez « Je suis membre » et scannez ce code.",
+    "validFor": "Valable {{time}}",
+    "asking": "{{name}} demande à être ajouté",
+    "code": "Code de vérification {{code}}",
+    "codeHint": "N’approuvez que si votre téléphone affiche le même code.",
+    "approve": "Approuver",
+    "reject": "Refuser",
+    "notYet": "L’app ne peut pas encore se connecter avec un compte membre. Dès que possible, vous ajouterez votre téléphone ici.",
+    "failed": "Ça n’a pas marché. Réessayez.",
+    "loadFailed": "Impossible de charger les téléphones.",
+    "menu": "Téléphones",
+    "ownerTitle": "Téléphones de {{name}}",
+    "ownerHint": "Vous voyez le nom et les dates de chaque téléphone, jamais ce qu’il reçoit.",
+    "ownerNone": "Aucun téléphone",
+    "lastPush": "dernier contact {{when}}",
+    "revoke": "Révoquer"
+  },
   "noticePrefs": {
     "whereTitle": "Où elles arrivent",
     "whatTitle": "Ce qui vous notifie",

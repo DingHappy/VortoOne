@@ -3,6 +3,7 @@ import { Button, Card, CardHeader, Chip, Icon, type IconName, InfoHint, Switch }
 import { cloneElement, isValidElement, type ReactElement, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingLine } from "@/components/Loading";
+import { MyPhonesDialog } from "@/components/MemberPhones";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { useOrg } from "@/components/org-context";
 import { useBrowserNotices } from "@/components/WebPush";
@@ -34,6 +35,9 @@ export function NoticePrefsSection() {
   const browser = useBrowserNotices();
   const phones = prefs.data?.phones ?? 0;
   const [phoneCode, setPhoneCode] = useState(false);
+  const [myPhones, setMyPhones] = useState(false);
+  // A member adds their own phones here (ADR-033); the owner's phone signs in with their account.
+  const member = org.role !== "owner";
 
   return (
     <>
@@ -57,28 +61,43 @@ export function NoticePrefsSection() {
               }
             />
           )}
-          <PrefRow
-            id="notice-phone"
-            icon="phone"
-            label={t("noticePrefs.phone")}
-            hint={phones > 0 ? t("noticePrefs.phoneOn") : undefined}
-            status={phones > 0 ? undefined : t("noticePrefs.phoneOff")}
-            control={
-              prefs.data &&
-              (phones > 0 ? (
-                <Chip icon="check" tone="done">
-                  {t("noticePrefs.on")}
-                </Chip>
-              ) : (
-                <Button size="sm" icon="phone" onClick={() => setPhoneCode(true)}>
-                  {t("shell.openOnPhone")}
+          {member ? (
+            <PrefRow
+              id="notice-phone"
+              icon="phone"
+              label={t("noticePrefs.phone")}
+              hint={t("memberPhones.hint")}
+              control={
+                <Button size="sm" icon="phone" onClick={() => setMyPhones(true)}>
+                  {t("memberPhones.manage")}
                 </Button>
-              ))
-            }
-          />
+              }
+            />
+          ) : (
+            <PrefRow
+              id="notice-phone"
+              icon="phone"
+              label={t("noticePrefs.phone")}
+              hint={phones > 0 ? t("noticePrefs.phoneOn") : undefined}
+              status={phones > 0 ? undefined : t("noticePrefs.phoneOff")}
+              control={
+                prefs.data &&
+                (phones > 0 ? (
+                  <Chip icon="check" tone="done">
+                    {t("noticePrefs.on")}
+                  </Chip>
+                ) : (
+                  <Button size="sm" icon="phone" onClick={() => setPhoneCode(true)}>
+                    {t("shell.openOnPhone")}
+                  </Button>
+                ))
+              }
+            />
+          )}
           <PrefRow id="notice-mac" icon="computerMac" label={t("noticePrefs.mac")} hint={t("noticePrefs.macHelp")} />
         </div>
         <OpenOnPhoneDialog open={phoneCode} onClose={() => setPhoneCode(false)} />
+        <MyPhonesDialog open={myPhones} onClose={() => setMyPhones(false)} />
       </Card>
 
       <Card aria-labelledby="notice-what">

@@ -43,7 +43,7 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
 
 ### M3 成员的设备单独登记，不和所有者的混在一本里
 
-每个成员一份：`<状态目录>/members/devices/<成员 id>.json`，结构沿用现有设备登记（凭据摘要、公钥、推送令牌、到期时间、撤销时间）。
+每个成员一份：`<状态目录>/members/devices/<成员 id>/`（里面一份 `grants.json`），结构沿用现有设备登记（凭据摘要、公钥、推送令牌、到期时间、撤销时间）。
 
 - 推送分成两个入口：`push_owner` 不变，只读所有者那一本；新增 `push_member(root, member_id, text, category)`，只读这个成员那一本。代码里不存在一个「推给所有人」的函数。
 - 每人最多 5 台；凭据 30 天到期，App 每次启动续期；30 天没重新登记推送就不推（同所有者）。
@@ -81,7 +81,7 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
    │ ① 添加手机：拿配对编号            │ ② 扫码，自己生成凭据与钥匙
    │ ③ 核对码一致，批准                │
    ▼                                 ▼
- 主服务：members/devices/<id>.json ◀── 手机入口（公网 HTTPS，新增 /api/mobile/member/*）
+ 主服务：members/devices/<id>/ ◀────── 手机入口（公网 HTTPS，新增 /api/mobile/member/*）
    ▲                                      │ 读：只读这个成员的收件箱
    │ push_member(member_id)               │ 写：只有标已读、登记推送、退出
    │
