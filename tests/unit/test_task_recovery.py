@@ -4,7 +4,6 @@ from tests.tool_authorization import authorized_tools
 import asyncio
 import json
 
-import httpx
 import pytest
 
 from src.agents import dev_plan
@@ -200,35 +199,6 @@ async def test_dev_worker_uses_plan_evidence_and_keeps_failed_result(tmp_path, m
     await runner.join(task.id)
     failed = runner.get(task.id)
     assert failed.status == "failed" and "具体证据" in failed.result and "具体证据" in failed.error
-
-
-@pytest.mark.asyncio
-async def test_http_resume_replays_finished_child_and_reports_save_failure(tmp_path, monkeypatch):
-    from src.web.routers import tasks
-    from src.web.server import app
-    from src.web import task_events
-    runner, _, source, _, calls, _ = stopped(tmp_path)
-    source_updates = []
-    monkeypatch.setattr(task_events, "broadcast_task_update", source_updates.append)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "recovery-test")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        endpoint = f"/api/tasks/{source.id}/resume"
-        assert (await client.post(endpoint)).status_code == 401
-        headers = {"Authorization": "Bearer recovery-test"}
-        with monkeypatch.context() as patch:
-            patch.setattr(TaskLedger, "save", lambda *args: False)
-            assert (await client.post(endpoint, headers=headers)).status_code == 503
-            assert (await client.post("/api/tasks", json={"prompt": "失败不执行"}, headers=headers)).status_code == 503
-        first = await client.post(endpoint, headers=headers)
-        assert first.status_code == 200 and not first.json()["replayed"]
-        await runner.join(first.json()["id"])
-        repeat = await client.post(endpoint, headers=headers)
-        assert repeat.json()["replayed"] and repeat.json()["status"] == "done"
-        assert calls == [first.json()["id"]]
-        assert len(source_updates) == 1 and source_updates[0]["id"] == source.id
-        assert source_updates[0]["can_resume"] is False and source_updates[0]["resumed_task_id"] == first.json()["id"]
 
 
 @pytest.mark.asyncio

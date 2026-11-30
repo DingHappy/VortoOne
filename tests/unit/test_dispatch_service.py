@@ -3,7 +3,6 @@
 from tests.tool_authorization import authorized_tools
 import asyncio
 
-import httpx
 import pytest
 
 from src.workflow.tasks.errors import CollaborationConflict
@@ -168,50 +167,6 @@ async def test_real_executor_caps_role_and_environment_budget_and_inherits_untru
     assert seen[0].max_steps == 2
     assert SENSITIVE_FILES not in seen[0]._capabilities.allowed
     assert not any(name.startswith("dev_") or name == "task" for name in seen[0].tools)
-
-
-@pytest.mark.asyncio
-async def test_http_submit_query_review_followup_and_validation(tmp_path, monkeypatch):
-    from src.web.routers import delegations
-    from src.web.server import app
-
-    service, runner = make_service(tmp_path)
-    monkeypatch.setattr(delegations, "get_dispatch_service", lambda: service)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
-    monkeypatch.delenv("AUTODEV_API_TOKEN", raising=False)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        payload = {"session": "owner", "request_id": "req", "prompt": "分析模块"}
-        response = await client.post("/api/delegations", json=payload)
-        assert response.status_code == 202
-        tid = response.json()["id"]
-        await runner.join(tid)
-        assert (await client.post("/api/delegations", json=payload)).json()["replayed"]
-        assert (await client.get(f"/api/delegations/{tid}", params={"session": "owner"})).json()["review"] == "pending"
-        assert (await client.get(f"/api/delegations/{tid}", params={"session": "other"})).status_code == 404
-        assert len((await client.get("/api/delegations", params={"session": "owner"})).json()["tasks"]) == 1
-        review = {"session": "owner", "round": 1, "verdict": "rework", "note": "缺少说明"}
-        assert (await client.post(f"/api/delegations/{tid}/review", json=review)).status_code == 200
-        followup = {"session": "owner", "round": 1, "message": "补充说明"}
-        assert (await client.post(f"/api/delegations/{tid}/followup", json=followup)).status_code == 202
-        await runner.join(tid)
-        assert (await client.post(f"/api/delegations/{tid}/followup", json=followup)).status_code == 409
-        for invalid in ({**payload, "max_steps": True}, {**payload, "session": "../../x"},
-                        {**payload, "prompt": ""}, {**payload, "acceptance": [""]},
-                        {**payload, "capabilities": ["host_process"]}):
-            assert (await client.post("/api/delegations", json=invalid)).status_code in {400, 422}
-        assert (await client.post("/api/delegations", json={**payload, "prompt": "different"})).status_code == 409
-        monkeypatch.setenv("VORTOONE_API_TOKEN", "test-admin-secret")
-        assert (await client.get("/api/delegations/capabilities")).status_code == 401
-        headers = {"Authorization": "Bearer test-admin-secret"}
-        caps = await client.get("/api/delegations/capabilities", headers=headers)
-        assert caps.status_code == 200
-        check = caps.json()["automatic_check"]
-        assert check["available"] is False and "count_input_tokens" in check["missing"]
-        assert check["limits"]["tokens"] == 8000 and check["reason"]
-        monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-        assert (await client.post("/api/delegations", headers=headers, json=payload)).status_code == 409
 
 
 def test_development_delivery_and_unknown_roles_rejected(tmp_path):

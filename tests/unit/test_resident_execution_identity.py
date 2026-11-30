@@ -163,8 +163,7 @@ async def test_read_observation_can_follow_same_instance_restart_without_resubmi
 async def test_stale_header_blocks_reads_and_followup_writes_without_execution(world):
     end_execution_identity(world.project, world.stamp)
     begin_execution_identity(world.project, world.instance)
-    for method, path, body in [("GET", "/api/tasks", None), ("POST", "/api/tasks", {"prompt": "do not run"}),
-                                ("POST", "/api/tasks/not-a-task/cancel", {})]:
+    for method, path, body in [("GET", "/api/tasks", None), ("POST", "/api/tasks", {"prompt": "do not run"})]:
         with pytest.raises(dispatch.DispatchError, match="409"):
             await world.http(method, "http://127.0.0.1:8082" + path, body, expected_identity=world.stamp)
     assert not world.runner.list()

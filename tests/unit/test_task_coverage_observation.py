@@ -198,28 +198,3 @@ def test_invalid_scope_rejected_before_any_checkpoint_write(tmp_path, change):
     assert before == {path.name: path.read_bytes() for path in service.runner.ledger._dir().parent.joinpath("task_scans").glob("*.json")}
 
 
-@pytest.mark.asyncio
-async def test_http_auth_strict_contract_and_unchanged_automatic_boundaries(tmp_path, monkeypatch):
-    import httpx
-    from src.web.server import app
-    service, source, _, _ = fixture(tmp_path, children=0)
-    finish(service, source)
-    monkeypatch.setattr("src.web.routers.delegations.get_dispatch_service", lambda: service)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "observation-local")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    body = {"session": "owner", **contract(service, source)}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        url = f"/api/delegations/{source.id}/coverage-observations"
-        assert (await client.post(url, json=body)).status_code == 401
-        client.headers["Authorization"] = "Bearer observation-local"
-        for changed in ({**body, "checkpoints": []}, {**body, "extra": True},
-                        {**body, "checkpoints": [{**body["checkpoints"][0], "sequence": True}]}):
-            assert (await client.post(url, json=changed)).status_code == 422
-        result = await client.post(url, json=body)
-        assert result.status_code == 200 and result.json()["observed"] == 1
-        monkeypatch.chdir(tmp_path)
-        caps = (await client.get("/api/delegations/capabilities")).json()
-        assert caps["dependencies"]["paged_coverage"]["external_observation"]["explicit"]
-        assert not caps["automatic_check"]["available"] and not caps["dependencies"]["automatic_release"]
-        monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-        assert (await client.post(url, json=body)).status_code == 409

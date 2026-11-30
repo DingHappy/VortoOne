@@ -164,29 +164,3 @@ def test_cli_offline_scope_checks_without_repo_provider_or_log_setup(tmp_path, m
     assert exit.value.code == 1 and json.loads(capsys.readouterr().out)["state"] == "unknown"
 
 
-@pytest.mark.asyncio
-async def test_raw_http_auth_precision_stream_budget_and_scope(tmp_path, monkeypatch):
-    import httpx
-    from src.web.server import app
-    service, source, a, _, raw, _ = file_fixture(tmp_path)
-    monkeypatch.setattr("src.web.routers.delegations.get_dispatch_service", lambda: service)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "file-local")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    url = f"/api/delegations/{source.id}/coverage-archives/{a['archive_id']}/verify-file"
-    params = {"session": "owner", "round": 1, "archive_digest": a["archive_digest"], "file_digest": hashlib.sha256(raw).hexdigest()}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        assert (await client.post(url, params=params, content=raw)).status_code == 401
-        client.headers.update({"Authorization": "Bearer file-local", "Content-Type": "application/json"})
-        result = await client.post(url, params=params, content=raw)
-        assert result.status_code == 200 and result.json()["file_digest"] == hashlib.sha256(raw).hexdigest()
-        assert (await client.post(url, params={**params, "extra": True}, content=raw)).status_code == 422
-        assert (await client.post(url, params=[*params.items(), ("session", "other")], content=raw)).status_code == 422
-        assert (await client.post(url, params={**params, "session": "other"}, content=raw)).status_code == 409
-        assert (await client.post(url, params=params, content=raw, headers={"Content-Type": "text/plain"})).status_code == 415
-        assert (await client.post(url, params=params, content=raw, headers={"Content-Length": str(MAX_ARCHIVE_BYTES + 1)})).status_code == 413
-        async def chunks():
-            yield b" " * MAX_ARCHIVE_BYTES
-            yield b"extra"
-        assert (await client.post(url, params=params, content=chunks())).status_code == 413
-        monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-        assert (await client.post(url, params=params, content=raw)).status_code == 409

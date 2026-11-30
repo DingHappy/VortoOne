@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.workflow.tasks.errors import CollaborationConflict
@@ -235,123 +235,6 @@ async def reconcile_dependents(task_id: str, body: RoundAction):
         raise _http_error(error) from error
 
 
-@router.post("/{task_id}/dependency-scans", status_code=202)
-async def dependency_scan(task_id: str, body: CoveragePage):
-    try:
-        return get_dispatch_service().dependency_scan(task_id=task_id, round_number=body.round,
-                                                     **body.model_dump(exclude={"round"}))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.get("/{task_id}/dependency-scans")
-async def latest_dependency_scan(task_id: str, session: str = Query(min_length=1, max_length=124),
-                                 round: int = Query(ge=1, le=3)):
-    try:
-        return get_dispatch_service().dependency_scan_status(session, task_id, round)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.get("/{task_id}/dependency-scans/{scan_id}")
-async def dependency_scan_status(task_id: str, scan_id: str, session: str = Query(min_length=1, max_length=124),
-                                 round: int = Query(ge=1, le=3)):
-    try:
-        return get_dispatch_service().dependency_scan_status(session, task_id, round, scan_id)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.get("/{task_id}/coverage-records")
-async def coverage_records(task_id: str, session: str = Query(min_length=1, max_length=124),
-                           offset: int = Query(default=0, ge=0, le=128), retirement_offset: int = Query(default=0, ge=0, le=128)):
-    try:
-        return get_dispatch_service().coverage_records(session, task_id, offset=offset, retirement_offset=retirement_offset)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/dependency-scans/{scan_id}/archive")
-async def archive_coverage(task_id: str, scan_id: str, body: CoverageArchive):
-    try:
-        return get_dispatch_service().archive_coverage(body.session, task_id, body.round, scan_id,
-                                                       **body.model_dump(exclude={"session", "round"}))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/coverage-observations")
-async def observe_coverage(task_id: str, body: CoverageObservation):
-    try:
-        return get_dispatch_service().observe_coverage(body.session, task_id, **body.model_dump(exclude={"session"}))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/dependency-scans/{scan_id}/release")
-async def release_coverage(task_id: str, scan_id: str, body: CoverageRelease):
-    try:
-        return get_dispatch_service().release_coverage(body.session, task_id, body.round, scan_id,
-                                                       **body.model_dump(exclude={"session", "round"}))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.get("/{task_id}/dependency-scans/{scan_id}/retirement")
-async def coverage_retirement(task_id: str, scan_id: str, session: str = Query(min_length=1, max_length=124),
-                              round: int = Query(ge=1, le=3)):
-    try:
-        return get_dispatch_service().coverage_retirement(session, task_id, round, scan_id)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.get("/{task_id}/coverage-archives/{archive_id}/export")
-async def export_coverage(task_id: str, archive_id: str, session: str = Query(min_length=1, max_length=124),
-                          round: int = Query(ge=1, le=3)):
-    try:
-        return get_dispatch_service().export_coverage(session, task_id, round, archive_id)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.get("/{task_id}/coverage-archives/{archive_id}/verify")
-async def verify_stored_coverage(task_id: str, archive_id: str, session: str = Query(min_length=1, max_length=124),
-                                round: int = Query(ge=1, le=3)):
-    from src.workflow.tasks.task_scan import archive_view
-    try:
-        return archive_view(get_dispatch_service().export_coverage(session, task_id, round, archive_id))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/coverage-archives/{archive_id}/verify")
-async def verify_exported_coverage(task_id: str, archive_id: str, body: CoverageVerify):
-    from src.workflow.tasks.task_scan import archive_view
-    try:
-        return archive_view(get_dispatch_service().export_coverage(body.session, task_id, body.round,
-                                                                    archive_id, body.artifact))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/coverage-archives/{archive_id}/verify-file")
-async def verify_coverage_file(task_id: str, archive_id: str, request: Request,
-                               session: str = Query(min_length=1, max_length=124), round: int = Query(ge=1, le=3),
-                               archive_digest: str = Query(pattern=r"^[a-f0-9]{64}$"),
-                               file_digest: str = Query(pattern=r"^[a-f0-9]{64}$")):
-    from src.workflow.tasks.task_scan import MAX_ARCHIVE_BYTES
-    if (set(request.query_params) != {"session", "round", "archive_digest", "file_digest"}
-            or len(request.query_params.multi_items()) != 4):
-        raise HTTPException(422, "文件核验参数缺失、重复或包含额外字段")
-    payload = await _read_coverage_bytes(request, MAX_ARCHIVE_BYTES)
-    try:
-        return get_dispatch_service().verify_coverage_file(session, task_id, round, archive_id,
-            archive_digest=archive_digest, file_digest=file_digest, payload=payload)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
 async def _read_coverage_bytes(request, maximum):
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(415, "文件回验需要原始 application/json 正文")
@@ -371,31 +254,6 @@ async def _read_coverage_bytes(request, maximum):
             raise HTTPException(413, f"历史文件超过 {maximum} 字节上限")
         payload.extend(chunk)
     return bytes(payload)
-
-
-@router.post("/{task_id}/coverage-archives/{archive_id}/verify-preservation")
-async def verify_coverage_preservation(task_id: str, archive_id: str, request: Request,
-        session: str = Query(min_length=1, max_length=124), round: int = Query(ge=1, le=3),
-        archive_digest: str = Query(pattern=r"^[a-f0-9]{64}$"), file_digest: str = Query(pattern=r"^[a-f0-9]{64}$"),
-        receipt_file_digest: str = Query(pattern=r"^[a-f0-9]{64}$")):
-    from src.workflow.tasks.task_scan import MAX_PRESERVATION_REQUEST_BYTES
-    fields = {"session", "round", "archive_digest", "file_digest", "receipt_file_digest"}
-    if set(request.query_params) != fields or len(request.query_params.multi_items()) != len(fields):
-        raise HTTPException(422, "保存凭据核对参数缺失、重复或包含额外字段")
-    payload = await _read_coverage_bytes(request, MAX_PRESERVATION_REQUEST_BYTES)
-    try:
-        return get_dispatch_service().verify_coverage_preservation(session, task_id, round, archive_id,
-            archive_digest=archive_digest, file_digest=file_digest, receipt_file_digest=receipt_file_digest, payload=payload)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/followup", status_code=202)
-async def followup(task_id: str, body: Followup):
-    try:
-        return _view(get_dispatch_service().followup(body.session, task_id, body.round, body.message))
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
 
 
 @router.post("/{task_id}/cancel")
@@ -425,10 +283,3 @@ async def answer_question(task_id: str, body: QuestionAnswer):
         raise _http_error(error) from error
 
 
-@router.post("/{task_id}/reconcile", status_code=202)
-async def reconcile_dependencies(task_id: str, body: RoundAction):
-    try:
-        task, changed, stopped = get_dispatch_service().reconcile_dependencies(body.session, task_id, body.round)
-        return {**_view(task), "invalidation_recorded": changed, "stop_requested": stopped}
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
