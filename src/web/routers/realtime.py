@@ -856,14 +856,6 @@ def _touch_session(sess: Dict[str, Any]) -> None:
 
 # ---- 多会话管理 API（供 agent.html 的会话侧栏：列表/删除/重命名；新建=前端换 sid 隐式创建）----
 
-@router.get("/api/agent/activity")
-async def agent_activity(limit: int = 100):
-    """助理模式的动态流：跨会话最近的回合，每轮一条（标题、一句结果、时间、工具数）。只读。"""
-    import os
-    from src.gateway.turn_digest import recent_turns
-    return {"turns": recent_turns(os.getcwd(), limit)}
-
-
 @router.get("/api/agent/sessions")
 async def agent_sessions_list():
     """返回磁盘会话与当前进程实时状态合并后的权威 Dashboard 快照。"""
@@ -892,16 +884,6 @@ def agent_channel_create(body: ChannelCreate):
         raise HTTPException(status_code=409, detail="频道正在创建，请稍后重试") from error
     except OSError as error:
         raise HTTPException(status_code=503, detail="频道尚未保存，请稍后重试") from error
-
-
-@router.get("/api/agent/activity/{sid}/{rid}")
-async def agent_activity_detail(sid: str, rid: str):
-    import os
-    from src.gateway.turn_digest import read_turn_detail
-    detail = read_turn_detail(os.getcwd(), sid, rid)
-    if detail is None:
-        raise HTTPException(status_code=404, detail="未找到该回合的已保存记录")
-    return detail
 
 
 def _session_dashboard_snapshot(repo_root: str) -> list[Dict[str, Any]]:
@@ -951,34 +933,6 @@ async def agent_sessions_rename(sid: str, request: Request):
     if not title:
         return {"ok": False, "error": "title required"}
     return {"ok": rename_session(os.getcwd(), sid, title)}
-
-
-@router.post("/api/agent/sessions/{sid}/hook-issues/{issue_id}/ack")
-async def acknowledge_session_hook_issue(sid: str, issue_id: str):
-    """Hide one reviewed Hook failure from the actionable Dashboard queue."""
-    import os
-    from pathlib import Path
-    from src.workflow.workbench.hook_issues import (
-        acknowledge_hook_issue, hook_issue_snapshot, load_hook_issue_acks,
-    )
-    from src.gateway.session_store import load_session
-
-    key = f"sid-{sid}"
-    target = str(issue_id or "").strip()[:160]
-    sess = _SESSIONS.get(key)
-    if isinstance(sess, dict):
-        session_root = str(Path(str(sess.get("repo_root") or os.getcwd())).resolve())
-        if session_root != str(Path(os.getcwd()).resolve()):
-            raise HTTPException(status_code=404, detail="无此会话 Hook 事项")
-        activities = sess.get("activities") if isinstance(sess.get("activities"), list) else []
-    else:
-        saved = load_session(os.getcwd(), key) or {}
-        activities = saved.get("activities") or []
-    if not acknowledge_hook_issue(os.getcwd(), key, activities, target):
-        raise HTTPException(status_code=404, detail="Hook 事项不存在、已处理或用户状态不可写")
-    return {"ok": True, "hook_issues": hook_issue_snapshot(
-        activities, load_hook_issue_acks(os.getcwd(), key),
-    )}
 
 
 async def _replay_history(websocket) -> None:

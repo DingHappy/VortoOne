@@ -123,8 +123,6 @@ def http_workspace_requirement(path: str, scope: str | None = None) -> str | Non
     if active != GENERAL:
         return None
     normalized = "/" + str(path or "").lstrip("/")
-    if normalized == "/api/trust" and os.getenv("VORTOONE_DESKTOP_SIDECAR") == "1":
-        return None  # Desktop General can select read approval without gaining a project.
     from src.gateway.computer_protocol import DOWNLOAD_PREFIX, TRANSFER_PATH
     if normalized in ("/api/computers/identity", "/api/computers/pair", "/api/computers/native-pair",
                       "/api/computers/ws", TRANSFER_PATH):

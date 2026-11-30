@@ -18,11 +18,3 @@ async def assistant_timeline(limit: int = 60):
     return await asyncio.to_thread(timeline.build, os.getcwd(), limit=limit)
 
 
-@router.post("/api/assistant/goal-advance/resume")
-async def resume_goal_advance(body: dict):
-    """被自动审核暂停的目标现在就恢复自动推进。"""
-    from src.web import owner_ops
-    status, data = await asyncio.to_thread(owner_ops.resume_goal, os.getcwd(), body)
-    if status >= 400:
-        raise HTTPException(status, data["detail"])
-    return data
