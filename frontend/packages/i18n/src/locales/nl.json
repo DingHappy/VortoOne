@@ -1873,6 +1873,33 @@
       "undoSettings": "Ongedaan maken zet de instellingen terug. Kan tot {{until}}."
     }
   },
+  "memberPhones": {
+    "title": "Mijn telefoons",
+    "hint": "Telefoons die je meldingen krijgen. Alleen jij kunt ze toevoegen of verwijderen.",
+    "manage": "Beheren",
+    "none": "Nog geen telefoons",
+    "added": "Toegevoegd op {{when}}",
+    "remove": "Verwijderen",
+    "add": "Telefoon toevoegen",
+    "full": "Je kunt tot {{count}} telefoons hebben. Verwijder er eerst een.",
+    "qr": "Code om een telefoon toe te voegen",
+    "scan": "Kies in de VortoOne-app op je telefoon ‘Ik ben lid’ en scan deze code.",
+    "validFor": "Geldig voor {{time}}",
+    "asking": "{{name}} wil worden toegevoegd",
+    "code": "Controlecode {{code}}",
+    "codeHint": "Keur alleen goed als je telefoon dezelfde code toont.",
+    "approve": "Goedkeuren",
+    "reject": "Weigeren",
+    "notYet": "De telefoon-app kan nog niet inloggen met een ledenaccount. Zodra dat kan, voeg je je telefoon hier toe.",
+    "failed": "Dat lukte niet. Probeer het opnieuw.",
+    "loadFailed": "De telefoons konden niet worden geladen.",
+    "menu": "Telefoons",
+    "ownerTitle": "Telefoons van {{name}}",
+    "ownerHint": "Je ziet de naam en datums van elke telefoon, nooit wat hij ontvangt.",
+    "ownerNone": "Geen telefoons",
+    "lastPush": "laatst aangemeld {{when}}",
+    "revoke": "Intrekken"
+  },
   "noticePrefs": {
     "whereTitle": "Waar ze binnenkomen",
     "whatTitle": "Waarover je meldingen krijgt",

@@ -219,6 +219,7 @@ import type {
   MailProviders,
   Me,
   Member,
+  MemberPhone,
   MemberRoutineProposal,
   MemberRoutineProposalInput,
   Memory,
@@ -250,6 +251,7 @@ import type {
   ModelTier,
   MoveAgentsInput,
   MoveAgentsResult,
+  MyPhones,
   MySuggestion,
   NewAgentSetup,
   NoticeCategory,
@@ -1828,6 +1830,14 @@ export interface ApiClient {
     setPref(orgId: string, category: NoticeCategory, on: boolean): Promise<NoticePrefs>;
     /** "Pedir a um admin": an inbox row for whoever may do it (`admin_ask`); how many it reached. */
     askAdmins(orgId: string, ask: AdminAsk): Promise<{ sent: number }>;
+    /** ADR-033: a member's own phones, and adding one by scanning a code here. */
+    myPhones(orgId: string): Promise<MyPhones>;
+    setPhonePairing(orgId: string, open: boolean): Promise<MyPhones>;
+    decidePhonePairing(orgId: string, requestId: string, code: string, approve: boolean): Promise<MyPhones>;
+    removeMyPhone(orgId: string, phoneId: string): Promise<MyPhones>;
+    /** The owner: a member's phones, and taking one away. */
+    memberPhones(orgId: string, userId: string): Promise<MemberPhone[]>;
+    revokeMemberPhone(orgId: string, userId: string, phoneId: string): Promise<MemberPhone[]>;
   };
   calendar: {
     /** Events, routine runs, reminders, issue deadlines and proposals between `from` and `to` (ISO). */

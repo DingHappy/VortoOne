@@ -7350,6 +7350,47 @@ export interface NoticePrefs {
   phones: number;
 }
 
+/** ADR-033: one of my phones (a member's own register; the owner's phones sign in with their account). */
+export interface MyPhone {
+  id: string;
+  name: string;
+  createdAt: string;
+  expiresAt: string;
+  /** The phone has registered for pushes. */
+  pushOn: boolean;
+}
+
+/** A phone asking to be added, with the code it shows: approve only when both screens show the same one. */
+export interface PhonePairingRequest {
+  id: string;
+  name: string;
+  code: string;
+  expiresAt: string;
+  status: "pending";
+}
+
+export interface MyPhones {
+  devices: MyPhone[];
+  /** How many phones may be added at once. */
+  max: number;
+  pairing: {
+    /** Whether this server lets members add a phone yet (the phone app's member sign-in). */
+    available: boolean;
+    /** The open window: the QR the phone scans, and when it closes. */
+    open: { qr: string; expiresAt: string } | null;
+    requests: PhonePairingRequest[];
+  };
+}
+
+/** ADR-033 §4: what the owner sees of a member's phones — no codes, no push contents. */
+export interface MemberPhone {
+  id: string;
+  name: string;
+  createdAt: string;
+  expiresAt: string;
+  pushRefreshedAt: string | null;
+}
+
 /** A tool at the top of the sidebar (`SIDEBAR_ITEMS` in packages/engine/src/sidebar-items.ts). */
 export type SidebarItem =
   | "waiting"
