@@ -146,6 +146,19 @@ def _member_assistant_tools(personal_root: str, confirm, space: "MemberSpace | N
     return tools
 
 
+def _compaction_notes_sink(root: str, kind: str):
+    """对话压缩时提炼出的长期记忆候选，送进这个会话自己那一份记忆的待确认列表。
+
+    只接在会读长期记忆的个人会话上（所有者的 General 会话、成员的私人助理）。``root`` 就是那份记忆所在的
+    根目录：成员的是他的个人空间。出处与每回合提炼的候选同一口径（``assistant``；IM 入站是 ``im``、一律按外部输入），
+    所有者批准后的来源判定因此不变。写入策略、去重和「只进待确认」都由 ``propose_memories`` 负责，这里不放宽任何一条。"""
+    def sink(items, tainted):
+        from src.memory.assistant_profile import propose_memories
+        propose_memories(root, list(items), source="im" if kind == "im" else "assistant",
+                         tainted=bool(tainted) or kind == "im")
+    return sink
+
+
 def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
                   on_tool=None, on_tool_event=None, on_plan=None, llm=None, max_steps=None,
                   capability_profile=None, auto_approve: bool = False,
@@ -406,6 +419,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
             parts.append("【团队 agent】需要团队 agent 做事时，先用 team_agents 看他能用哪些，再用 assign_to_agent 交过去；"
                          "结果会进他的收件箱，也能在和那个 agent 的私聊里看。用 my_agent_tasks 查进度，不要编造结果。")
         kwargs["auto_recall"] = os.getenv("VORTOONE_AUTO_RECALL", "1").strip().lower() not in {"0", "false", "no", "off"}
+        kwargs["on_compaction_notes"] = _compaction_notes_sink(repo_root, kind)
     elif workspace_scope == GENERAL and kind in ("web", "im"):
         # 人设保持稳定；相关记忆由每个用户回合只读检索，不冻结在 system 中。
         from src.memory.assistant_profile import assistant_system_parts
@@ -413,6 +427,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
         parts.append(PROACTIVE_NOTE)
         parts.append(runtime_host_note())
         kwargs["auto_recall"] = os.getenv("VORTOONE_AUTO_RECALL", "1").strip().lower() not in {"0", "false", "no", "off"}
+        kwargs["on_compaction_notes"] = _compaction_notes_sink(repo_root, kind)
     if active_plugins:
         from src.plugins import plugin_prompt
         parts.append(plugin_prompt(active_plugins))
