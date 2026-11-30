@@ -5147,6 +5147,17 @@
       "cancel": "取消",
       "send": "发送"
     },
+    "feedbackMenu": {
+      "label": "这条该怎么提醒我？",
+      "short": "提醒",
+      "heading": "只用来校准决策模型",
+      "less": "这类不用提醒我",
+      "sooner": "应该早点告诉我",
+      "clear": "撤回反馈",
+      "saved": "已记下反馈",
+      "cleared": "已撤回反馈",
+      "failed": "反馈没能保存"
+    },
     "snoozeMenu": {
       "heading": "再次提醒我",
       "hour": "1 小时后",

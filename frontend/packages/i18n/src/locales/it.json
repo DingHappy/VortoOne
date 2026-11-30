@@ -5356,6 +5356,17 @@
       "cancel": "Annulla",
       "send": "Invia"
     },
+    "feedbackMenu": {
+      "label": "Come avrebbe dovuto arrivarmi?",
+      "short": "Avviso",
+      "heading": "Serve solo a calibrare il modello decisionale",
+      "less": "Non avvisarmi per questo tipo",
+      "sooner": "Avresti dovuto avvisarmi prima",
+      "clear": "Ritira il parere",
+      "saved": "Parere salvato",
+      "cleared": "Parere ritirato",
+      "failed": "Impossibile salvare il parere"
+    },
     "snoozeMenu": {
       "heading": "Ricordamelo di nuovo",
       "hour": "Tra 1 ora",

@@ -71,6 +71,7 @@ import type {
   AppConsent,
   AppConsentDecision,
   AppNotification,
+  NotificationFeedback,
   Approval,
   ApprovalCoverInput,
   ApprovalCovers,
@@ -1811,6 +1812,8 @@ export interface ApiClient {
     /** "Lembrar depois": hidden until `until` (ISO). */
     /** `until: null` ends a snooze early (undo). */
     snooze(orgId: string, id: string, until: string | null): Promise<AppNotification>;
+    /** ADR-032: how this notice should have reached me (`null` withdraws it). Only calibrates; nothing else moves. */
+    feedback(orgId: string, id: string, value: NotificationFeedback | null): Promise<AppNotification>;
     /** "Marcar tudo como lido": the ids it changed (undo marks them unread again). */
     readAll(orgId: string, filter?: NotificationFilter): Promise<{ ids: string[] }>;
     /** "Concluir todas" but what waits on me: the ids it changed (undo brings each back with `done(…, false)`). */

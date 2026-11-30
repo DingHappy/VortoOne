@@ -5193,6 +5193,17 @@
       "cancel": "Annuleren",
       "send": "Versturen"
     },
+    "feedbackMenu": {
+      "label": "Hoe had dit mij moeten bereiken?",
+      "short": "Melden",
+      "heading": "Dient alleen om het beslismodel te kalibreren",
+      "less": "Hier hoef ik geen melding van",
+      "sooner": "Had me eerder moeten laten weten",
+      "clear": "Feedback intrekken",
+      "saved": "Feedback opgeslagen",
+      "cleared": "Feedback ingetrokken",
+      "failed": "Feedback kon niet worden opgeslagen"
+    },
     "snoozeMenu": {
       "heading": "Herinner me opnieuw",
       "hour": "Over 1 uur",

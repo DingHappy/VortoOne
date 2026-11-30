@@ -5354,6 +5354,17 @@
       "cancel": "Annuler",
       "send": "Envoyer"
     },
+    "feedbackMenu": {
+      "label": "Comment cela aurait-il dû m'arriver ?",
+      "short": "Alerte",
+      "heading": "Sert seulement à calibrer le modèle de décision",
+      "less": "Ne pas me prévenir pour ce genre",
+      "sooner": "Il fallait me prévenir plus tôt",
+      "clear": "Retirer l'avis",
+      "saved": "Avis enregistré",
+      "cleared": "Avis retiré",
+      "failed": "Impossible d'enregistrer l'avis"
+    },
     "snoozeMenu": {
       "heading": "Me le rappeler",
       "hour": "Dans 1 heure",

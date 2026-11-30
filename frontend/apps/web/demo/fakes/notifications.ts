@@ -121,6 +121,12 @@ export function createFakeNotifications(
       n.snoozedUntil = until;
       return structuredClone(n);
     },
+    feedback: async (orgId, id, value) => {
+      log("notifications.feedback", orgId, id, value);
+      const n = find(id);
+      n.feedback = value;
+      return structuredClone(n);
+    },
     readAll: async (orgId, filter) => {
       log("notifications.readAll", orgId, filter);
       const now = Date.now();

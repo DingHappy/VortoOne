@@ -5575,6 +5575,17 @@ export const ptBR = {
       cancel: "Cancelar",
       send: "Enviar",
     },
+    feedbackMenu: {
+      label: "Como isso deveria chegar a mim?",
+      short: "Avisar",
+      heading: "Só calibra o modelo de decisões",
+      less: "Não me avise desse tipo",
+      sooner: "Devia ter avisado antes",
+      clear: "Retirar a opinião",
+      saved: "Opinião salva",
+      cleared: "Opinião retirada",
+      failed: "Não foi possível salvar a opinião",
+    },
     snoozeMenu: {
       heading: "Lembrar de novo",
       hour: "Em 1 hora",

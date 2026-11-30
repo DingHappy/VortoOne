@@ -7181,6 +7181,28 @@ async def snooze_notice(org_id: str, notice_id: str, body: _SnoozeNotice, reques
         write=True)
 
 
+class _NoticeFeedback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: Literal["less", "sooner"] | None
+
+
+@router.post(_INBOX + "/{notice_id}/feedback")
+async def notice_feedback(org_id: str, notice_id: str, body: _NoticeFeedback, request: Request):
+    """所有者对一条通知的提醒反馈（「这类不用提醒我」「应该早点告诉我」）。只用来校准决策模型，不改提醒。"""
+    from src.web import app_notice_feedback
+    root = _root(org_id)
+    if not member_auth.principal(request, root).is_owner:
+        return _error(403, "forbidden", "只有所有者能给提醒反馈")
+    if not views.owner_connection() or not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "提醒反馈需要已认证的同源会话")
+    try:
+        return await asyncio.to_thread(app_notice_inbox.give_feedback, root, notice_id, body.value)
+    except app_notice_inbox.NoticeMissing as error:
+        return _error(404, "not_found", str(error))
+    except (app_notice_feedback.FeedbackUnavailable, app_notice_inbox.InboxUnavailable, OSError):
+        return _error(409, "unavailable", "无法保存提醒反馈")
+
+
 @router.post(_INBOX + "/read-all")
 async def read_all_notices(org_id: str, body: _InboxFilter, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.clear(

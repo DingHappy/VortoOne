@@ -7224,7 +7224,16 @@ export interface AppNotification {
   snoozedUntil: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * ADR-032: whether the owner may say how this notice should have reached them (`feedback`). Only notices from the
+   * owner's ledger; the answer calibrates the decision model and moves nothing else.
+   */
+  feedbackable?: boolean;
+  feedback?: NotificationFeedback | null;
 }
+
+/** "Don't notify me about this kind" / "Should have told me sooner". */
+export type NotificationFeedback = "less" | "sooner";
 
 // ── Audit (Configurações › Auditoria) ────────────────────────────────────────
 

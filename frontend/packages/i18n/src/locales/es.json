@@ -5348,6 +5348,17 @@
       "cancel": "Cancelar",
       "send": "Enviar"
     },
+    "feedbackMenu": {
+      "label": "¿Cómo debería haberme llegado?",
+      "short": "Avisar",
+      "heading": "Solo calibra el modelo de decisiones",
+      "less": "No me avises de este tipo",
+      "sooner": "Debiste avisarme antes",
+      "clear": "Retirar la opinión",
+      "saved": "Opinión guardada",
+      "cleared": "Opinión retirada",
+      "failed": "No se pudo guardar la opinión"
+    },
     "snoozeMenu": {
       "heading": "Recordármelo de nuevo",
       "hour": "En 1 hora",

@@ -5173,6 +5173,17 @@
       "cancel": "İptal",
       "send": "Gönder"
     },
+    "feedbackMenu": {
+      "label": "Bu bana nasıl ulaşmalıydı?",
+      "short": "Bildir",
+      "heading": "Yalnızca karar modelini ayarlamak için",
+      "less": "Bu türden haber verme",
+      "sooner": "Daha erken haber vermeliydi",
+      "clear": "Geri bildirimi geri al",
+      "saved": "Geri bildirim kaydedildi",
+      "cleared": "Geri bildirim geri alındı",
+      "failed": "Geri bildirim kaydedilemedi"
+    },
     "snoozeMenu": {
       "heading": "Tekrar hatırlat",
       "hour": "1 saat sonra",
