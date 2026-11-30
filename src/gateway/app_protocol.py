@@ -26,7 +26,14 @@ OUTBOUND: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     SUBSCRIBED: (("channelId",), ()),
     UNSUBSCRIBED: (("channelId",), ()),
     ERROR: (("code",), ("channelId", "agentId")),
-    EVENT: (("channelId", "event"), ()),
+    # 对话事件带 channelId；给某个人的事件（收件箱）带 scope="user"。两者恰好一个，见 make_app_frame。
+    EVENT: (("event",), ("channelId", "scope")),
+}
+
+# 给某个人的事件（scope="user"）：类型 → (必填字段, 可选字段)。由 user_event 校验。
+USER_EVENTS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
+    "notification.upserted": (("notification",), ("alert",)),
+    "notification.counts": (("unread", "waiting"), ()),
 }
 
 # 对话里的事件：类型 → (必填字段, 可选字段)。channelId 由 make_channel_event 统一带上。
@@ -57,6 +64,26 @@ def make_app_frame(kind: str, **fields: Any) -> Dict[str, Any]:
     unknown = [key for key in clean if key not in set(required) | set(optional)]
     if unknown:
         raise ProtocolError(f"界面连接帧 {kind} 有未登记字段: {unknown}（先在 app_protocol.OUTBOUND 登记）")
+    if kind == EVENT and ("channelId" in clean) == ("scope" in clean):
+        raise ProtocolError("事件帧要么带 channelId（对话事件），要么带 scope（给某个人的事件），只能二选一")
+    if kind == EVENT and "scope" in clean and clean["scope"] != "user":
+        raise ProtocolError(f"未登记的事件范围: {clean['scope']!r}")
+    return {"type": kind, **clean}
+
+
+def user_event(kind: str, **fields: Any) -> Dict[str, Any]:
+    """一条校验过的给某个人的事件，交给 make_app_frame(EVENT, scope="user", event=…) 发出。"""
+    spec = USER_EVENTS.get(kind)
+    if spec is None:
+        raise ProtocolError(f"未登记的个人事件类型: {kind!r}")
+    required, optional = spec
+    clean = {key: value for key, value in fields.items() if value is not None}
+    missing = [key for key in required if key not in clean]
+    if missing:
+        raise ProtocolError(f"个人事件 {kind} 缺必填字段: {missing}")
+    unknown = [key for key in clean if key not in set(required) | set(optional)]
+    if unknown:
+        raise ProtocolError(f"个人事件 {kind} 有未登记字段: {unknown}（先在 app_protocol.USER_EVENTS 登记）")
     return {"type": kind, **clean}
 
 
