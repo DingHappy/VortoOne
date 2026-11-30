@@ -162,7 +162,7 @@ def test_unrelated_writes_continue_without_erasing_or_exposing_partial_bundle_ro
 
 def test_bundle_owner_http_uses_the_original_confirmation_binding(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     from tests.unit.staff_owner_helpers import proposal_body
     monkeypatch.chdir(tmp_path); monkeypatch.setenv('VORTOONE_API_TOKEN', 'fixture-owner')
     item = StaffApprovals(str(tmp_path)).propose('owner', 'bundle', bundle(), '核对')

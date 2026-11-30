@@ -229,7 +229,7 @@ async def test_department_capacity_does_not_take_global_slots_while_waiting(tmp_
 
 def test_department_notes_and_budget_routes_require_owner_credentials_and_strict_versions(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     registry = StaffRegistry(str(tmp_path)); member = specialist(registry, 'reader')
     dept = department(registry, 'public', [member])
     monkeypatch.chdir(tmp_path); monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-owner-fixture')

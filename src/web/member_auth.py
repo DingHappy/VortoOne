@@ -109,6 +109,8 @@ MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.com
     ("DELETE", _ORG + r"/approval-covers/[^/]+"),
 
 
+    ("GET", _ORG + r"/me/memory-candidates"),             # 他自己私人助理提的记忆候选（只看自己那一份）
+    ("POST", _ORG + r"/me/memory-candidates/[^/]+"),
     ("GET", _ORG + r"/me/assistant-trust"),               # 他自己私人助理的授权档位（ADR-032 A6）
     ("PUT", _ORG + r"/me/assistant-trust"),
     ("GET", _ORG + r"/me/phones"),                        # 他自己的手机（ADR-033），只读写他自己那一本

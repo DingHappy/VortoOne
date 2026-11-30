@@ -20830,5 +20830,26 @@
       "alwaysOn": "Désormais, les rapports de ce type partent sans demander.",
       "askFirst": "Demander avant d'envoyer"
     }
+  },
+  "phoneKeys": {
+    "title": "Clés du téléphone",
+    "asking": "{{name}} demande des clés d'écriture",
+    "code": "Code {{code}} · {{when}}",
+    "codeHint": "N'approuvez que si votre téléphone affiche le même code. Si ce n'est pas vous, refusez et changez votre mot de passe VortoOne.",
+    "approve": "Approuver",
+    "reject": "Refuser",
+    "trusted": "De confiance · code {{code}} · depuis {{when}}",
+    "remove": "Retirer",
+    "failed": "Impossible de mettre à jour les clés du téléphone"
+  },
+  "memoryCandidates": {
+    "title": "En attente de votre confirmation ({{count}})",
+    "hint": "Votre assistant a relevé ceci dans la conversation. Rien n'est retenu tant que vous ne le gardez pas.",
+    "fromOutside": "Issu de contenu externe",
+    "related": "Remplacer aussi ces anciens souvenirs :",
+    "keep": "Retenir",
+    "keepReplace": "Retenir et remplacer",
+    "drop": "Ne pas retenir",
+    "failed": "Impossible d'enregistrer cette décision"
   }
 }

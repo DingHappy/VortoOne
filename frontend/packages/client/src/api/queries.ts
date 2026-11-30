@@ -167,6 +167,8 @@ import type {
   RightHandApprovalsInput,
   AssistantTrust,
   AssistantTrustLevel,
+  MemoryCandidates,
+  PhoneKeys,
   Role,
   RoleInput,
   Routine,
@@ -2335,6 +2337,56 @@ export function useSetAssistantTrust(orgId: string) {
   return useMutation({
     mutationFn: (level: AssistantTrustLevel) => api.approvals.setAssistantTrust(orgId, level),
     onSuccess: (next) => qc.setQueryData<AssistantTrust>(keys.assistantTrust(orgId), next),
+  });
+}
+
+/** New phones asking for write keys, and the trusted ones; only the owner asks (`enabled`). */
+export const usePhoneKeys = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.phoneKeys(orgId), queryFn: () => api.approvals.phoneKeys(orgId), enabled });
+};
+
+export function usePhoneKeyAction(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const done = (next: PhoneKeys) => qc.setQueryData<PhoneKeys>(keys.phoneKeys(orgId), next);
+  return {
+    decide: useMutation({
+      mutationFn: ({ deviceId, approve }: { deviceId: string; approve: boolean }) =>
+        api.approvals.decidePhoneKey(orgId, deviceId, approve),
+      onSuccess: done,
+    }),
+    remove: useMutation({
+      mutationFn: (code: string) => api.approvals.removeTrustedPhone(orgId, code),
+      onSuccess: done,
+    }),
+  };
+}
+
+/** What my own assistant proposed to remember (the owner's main assistant, or a member's private one). */
+export const useMemoryCandidates = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.memoryCandidates(orgId),
+    queryFn: () => api.approvals.memoryCandidates(orgId),
+    enabled,
+  });
+};
+
+export function useDecideMemoryCandidate(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, approve, replace }: { id: string; approve: boolean; replace?: string[] }) =>
+      api.approvals.decideMemoryCandidate(orgId, id, { approve, replace }),
+    onSuccess: (next) => {
+      qc.setQueryData<MemoryCandidates>(keys.memoryCandidates(orgId), { candidates: next.candidates });
+      // An approved one is a memory now: the lists showing memories read it again.
+      void qc.invalidateQueries({ queryKey: keys.orgMemories(orgId) });
+      void qc.invalidateQueries({
+        predicate: (q) => q.queryKey[0] === "org" && q.queryKey[1] === orgId && q.queryKey[2] === "agent" && q.queryKey[4] === "memory",
+      });
+    },
   });
 }
 

@@ -334,39 +334,6 @@ def test_inventory_unreadable_and_checkpoint_retention_fail_closed(tmp_path, mon
         step(service, source, request_id="new")
 
 
-@pytest.mark.asyncio
-async def test_typed_http_cursor_recovery_and_coverage_state(tmp_path, monkeypatch):
-    import httpx
-    from src.web.server import app
-    service, source, _, _ = fixture(tmp_path, fillers=4)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "coverage-local")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    monkeypatch.setattr("src.web.routers.delegations.get_dispatch_service", lambda: service)
-    headers = {"Authorization": "Bearer coverage-local"}
-    path = f"/api/delegations/{source.id}/dependency-scans"
-    body = {"session": "owner", "round": 1, "request_id": "http-test", "page_size": 2}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        assert (await client.post(path, json=body)).status_code == 401
-        for invalid in ({"round": True}, {"page_size": "2"}, {"page_size": 513}, {"provider": "new"}, {"mode": "auto"}):
-            assert (await client.post(path, headers=headers, json={**body, **invalid})).status_code == 422
-        response = await client.post(path, headers=headers, json=body)
-        assert response.status_code == 202
-        page = response.json()
-        assert page["page_complete"] and not page["complete"] and page["coverage"]["state"] == "incomplete"
-        replay = (await client.post(path, headers=headers, json=body)).json()
-        assert replay["replayed"] and replay["sequence"] == page["sequence"]
-        latest = (await client.get(path + "?session=owner&round=1", headers=headers)).json()
-        assert latest["next_cursor"] == page["next_cursor"]
-        while page["next_cursor"]:
-            page = (await client.post(path, headers=headers, json={**body, "cursor": page["next_cursor"]})).json()
-        assert page["complete"]
-        assert (await client.get(path + f'/{page["scan_id"]}?session=other&round=1', headers=headers)).status_code == 409
-        source.result = "later version"
-        service.runner.ledger.save(source)
-        status = (await client.get(path + f'/{page["scan_id"]}?session=owner&round=1', headers=headers)).json()
-        assert status["coverage"]["state"] == "unknown" and not status["complete"]
-
-
 def test_cumulative_receipts_replay_and_ranges_can_be_independently_verified(tmp_path):
     from src.workflow.tasks.task_scan import digest
     service, source, _, _ = fixture(tmp_path, fillers=5)

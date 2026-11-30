@@ -20836,5 +20836,26 @@
       "alwaysOn": "D'ora in poi, segnalazioni come questa partono senza chiedere.",
       "askFirst": "Chiedi prima di inviare"
     }
+  },
+  "phoneKeys": {
+    "title": "Chiavi del telefono",
+    "asking": "{{name}} chiede chiavi di scrittura",
+    "code": "Codice {{code}} · {{when}}",
+    "codeHint": "Approva solo se il telefono mostra lo stesso codice. Se non sei stato tu, rifiuta e cambia la password di VortoOne.",
+    "approve": "Approva",
+    "reject": "Rifiuta",
+    "trusted": "Attendibile · codice {{code}} · dal {{when}}",
+    "remove": "Rimuovi",
+    "failed": "Impossibile aggiornare le chiavi del telefono"
+  },
+  "memoryCandidates": {
+    "title": "In attesa della tua conferma ({{count}})",
+    "hint": "Il tuo assistente l'ha notato nella conversazione. Nulla viene ricordato finché non lo tieni.",
+    "fromOutside": "Da contenuti esterni",
+    "related": "Sostituisci anche questi ricordi precedenti:",
+    "keep": "Ricorda",
+    "keepReplace": "Ricorda e sostituisci",
+    "drop": "Non ricordare",
+    "failed": "Impossibile salvare questa decisione"
   }
 }

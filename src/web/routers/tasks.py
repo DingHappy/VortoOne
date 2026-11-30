@@ -128,31 +128,6 @@ async def submit_task(body: dict):
     return {"id": task.id, "status": task.status}
 
 
-@router.post("/api/followups/{followup_id}/start")
-async def start_followup(followup_id: str, body: dict | None = None):
-    """把一条跟进建议作为新的后台开发任务启动（人在 Desktop 点「开始」）。"""
-    from src.workflow.tasks import followups
-    root = str(Path(get_runner().ledger.repo_root))
-    try:
-        entry = followups.get_open(root, followup_id)
-    except followups.FollowupError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from None
-    if entry is None:
-        raise HTTPException(status_code=404, detail="跟进建议已处理或不存在")
-    try:
-        task = await get_runner().submit(followups.task_prompt(entry), kind="dev",
-                                         owner_session=_owner_session(body or {}))
-    except (ValueError, RuntimeError) as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    except OSError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-    try:
-        followups.mark_started(root, followup_id, task.id)
-    except followups.FollowupError:
-        pass                                   # 任务已经起了；建议状态没改上，至多下次还显示一次
-    return {"id": task.id, "status": task.status, "followup": followup_id}
-
-
 @router.get("/api/tasks")
 async def list_tasks_bg():
     """列出后台任务（按最近更新排序）。"""
@@ -166,13 +141,6 @@ async def get_task_bg(tid: str):
     if t is None:
         raise HTTPException(status_code=404, detail=f"无此任务 {tid}")
     return {**_task_view(t), "execution_scope": _execution_scope()}
-
-
-@router.get("/api/worktrees")
-async def list_worktree_workspace():
-    from src.workflow.tasks.worktree_sessions import worktree_workspace_snapshot
-
-    return worktree_workspace_snapshot(os.getcwd())
 
 
 def _task_or_404(tid: str):
@@ -190,61 +158,6 @@ async def get_task_branch_review(tid: str):
         return await asyncio.to_thread(task_review_snapshot, os.getcwd(), _task_or_404(tid))
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-
-
-@router.get("/api/tasks/{tid}/review/diff")
-async def get_task_branch_review_diff(tid: str, path: str):
-    from src.workflow.review.task_review import task_review_diff
-
-    try:
-        return await asyncio.to_thread(task_review_diff, os.getcwd(), _task_or_404(tid), path)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
-
-@router.post("/api/tasks/{tid}/review/action")
-async def apply_task_branch_review(tid: str, body: dict):
-    from src.workflow.review.task_review import apply_task_review_action
-
-    payload = body or {}
-    try:
-        return await asyncio.to_thread(
-            apply_task_review_action,
-            os.getcwd(),
-            _task_or_404(tid),
-            action=str(payload.get("action") or ""),
-            path=str(payload.get("path") or ""),
-            hunk_id=str(payload.get("hunk_id") or ""),
-            expected_sha256=str(payload.get("expected_sha256") or ""),
-            confirm=payload.get("confirm") is True,
-        )
-    except RuntimeError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-
-
-@router.post("/api/tasks/{tid}/review/verify")
-async def verify_task_branch_review(tid: str):
-    from src.workflow.review.task_review import verify_task_review
-
-    try:
-        result = await asyncio.to_thread(verify_task_review, os.getcwd(), _task_or_404(tid))
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    return result
-
-
-@router.post("/api/tasks/{tid}/cancel")
-async def cancel_task_bg(tid: str):
-    from src.web.task_dispatch import get_development_questions
-    try:
-        if get_development_questions().cancel_waiting(tid):
-            return {"ok": True, "cancelled": True}
-    except OSError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-    ok = get_runner().cancel(tid)
-    return {"ok": ok, "cancelled": ok}
 
 
 class DevelopmentAnswer(BaseModel):
@@ -267,40 +180,6 @@ async def answer_development_question(tid: str, body: DevelopmentAnswer):
     except (ValueError, OSError) as error:
         status = 429 if isinstance(error, DispatchBusy) else 409 if isinstance(error, CollaborationConflict) else 503 if isinstance(error, OSError) else 400
         raise HTTPException(status_code=status, detail=str(error)) from error
-
-
-@router.post("/api/tasks/{tid}/pause")
-async def pause_task_bg(tid: str):
-    runner = get_runner()
-    if runner.get(tid) is None:
-        raise HTTPException(status_code=404, detail=f"无此任务 {tid}")
-    try:
-        task = await runner.pause(tid)
-    except OSError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-    if task is None:
-        raise HTTPException(status_code=409, detail="任务当前不在运行，无法暂停")
-    return _task_view(task)
-
-
-@router.post("/api/tasks/{tid}/resume")
-async def resume_task_bg(tid: str):
-    runner = get_runner()
-    previous = runner.get(tid)
-    if previous is None:
-        raise HTTPException(status_code=404, detail=f"无此任务 {tid}")
-    from src.agents.dev_plan import load_plan
-    from src.workflow.tasks.task_recovery import RecoveryConflict, TaskRecovery
-    try:
-        recovery = TaskRecovery(
-            runner, read_plan=lambda pid: load_plan(os.getcwd(), pid),
-            on_update=lambda task: task_events.broadcast_task_update(_task_view(task)))
-        task, replayed = recovery.resume(tid)
-        return {**_task_view(task), "replayed": replayed}
-    except RecoveryConflict as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    except OSError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 # ---- 通知台账：daemon 路径（scheduler 里的 cron/heartbeat）的投递终点，绝不静默丢 ----

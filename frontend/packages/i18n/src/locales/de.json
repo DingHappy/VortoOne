@@ -20132,5 +20132,26 @@
       "alwaysOn": "Ab jetzt gehen solche Berichte ohne Nachfrage raus.",
       "askFirst": "Vor dem Senden fragen"
     }
+  },
+  "phoneKeys": {
+    "title": "Handy-Schlüssel",
+    "asking": "{{name}} bittet um Schreibschlüssel",
+    "code": "Prüfcode {{code}} · {{when}}",
+    "codeHint": "Nur genehmigen, wenn dein Handy denselben Code zeigt. Warst du es nicht, lehne ab und ändere dein VortoOne-Passwort.",
+    "approve": "Genehmigen",
+    "reject": "Ablehnen",
+    "trusted": "Vertraut · Code {{code}} · seit {{when}}",
+    "remove": "Entfernen",
+    "failed": "Handy-Schlüssel konnten nicht aktualisiert werden"
+  },
+  "memoryCandidates": {
+    "title": "Wartet auf deine Bestätigung ({{count}})",
+    "hint": "Dein Assistent hat das im Gespräch bemerkt. Nichts wird gemerkt, bevor du es behältst.",
+    "fromOutside": "Aus externen Inhalten",
+    "related": "Diese älteren Erinnerungen auch ersetzen:",
+    "keep": "Merken",
+    "keepReplace": "Merken und ersetzen",
+    "drop": "Nicht merken",
+    "failed": "Diese Entscheidung konnte nicht gespeichert werden"
   }
 }

@@ -219,7 +219,7 @@ def test_new_dispatch_needs_an_unambiguous_approved_project_specialist(developme
 
 def test_desktop_can_only_propose_fixed_development_authority(development, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     from src.workflow.tasks.tasks import TaskLedger
     root, project, config, data = development
     root.mkdir(exist_ok=True)

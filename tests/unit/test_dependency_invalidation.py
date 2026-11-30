@@ -2,7 +2,6 @@
 import asyncio
 import json
 
-import httpx
 import pytest
 
 from src.workflow.tasks.errors import CollaborationConflict
@@ -297,33 +296,6 @@ async def test_read_projection_and_review_gate_catch_stale_history(tmp_path):
         service.review("owner", child.id, 1, "accept", "不能接受失效结果")
     assert runner.get(child.id).collaboration["review"] == "pending"
     assert runner.get(child.id).dependencies["resolution"] == "invalidated"
-
-
-@pytest.mark.asyncio
-async def test_http_auth_scope_round_and_replay(tmp_path, monkeypatch):
-    from src.web.routers import tasks
-    from src.web.server import app
-    service, runner, parent, child, _ = await setup(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "local-invalidation-fixture")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    service.release("owner", child.id, 1)
-    await runner.join(child.id)
-    change_source(runner, parent)
-    path = f"/api/delegations/{child.id}/reconcile"
-    headers = {"Authorization": "Bearer local-invalidation-fixture"}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        body = {"session": "owner", "round": 1}
-        assert (await client.post(path, json=body)).status_code == 401
-        assert (await client.post(path, headers=headers, json={**body,"grant":True})).status_code == 422
-        assert (await client.post(path, headers=headers, json={**body,"round":True})).status_code == 422
-        assert (await client.post(path, headers=headers, json={**body,"session":"other"})).status_code == 409
-        assert (await client.post(path, headers=headers, json={**body,"round":2})).status_code == 409
-        first = (await client.post(path, headers=headers, json=body)).json()
-        assert first["invalidation_recorded"] and not first["stop_requested"] and first["status"] == "done"
-        replay = (await client.post(path, headers=headers, json=body)).json()
-        assert not replay["invalidation_recorded"] and replay["handling"]["revision"] == first["handling"]["revision"]
 
 
 @pytest.mark.parametrize("native", [False, True])

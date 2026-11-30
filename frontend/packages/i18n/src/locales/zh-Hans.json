@@ -20065,5 +20065,26 @@
       "alwaysOn": "从现在起，这类报告会直接发送，不再询问。",
       "askFirst": "发送前先询问"
     }
+  },
+  "phoneKeys": {
+    "title": "手机钥匙",
+    "asking": "{{name}} 申请写入钥匙",
+    "code": "核对码 {{code}} · {{when}}",
+    "codeHint": "手机上显示的核对码一样才批准。不是你本人，请拒绝，并尽快修改 VortoOne 密码。",
+    "approve": "批准",
+    "reject": "拒绝",
+    "trusted": "已信任 · 核对码 {{code}} · {{when}} 起",
+    "remove": "移除",
+    "failed": "手机钥匙没能更新"
+  },
+  "memoryCandidates": {
+    "title": "等你确认（{{count}}）",
+    "hint": "助理在对话里注意到这些。你点了「记住」之前，一条都不会记。",
+    "fromOutside": "来自外部内容",
+    "related": "同时替换这些旧记忆：",
+    "keep": "记住",
+    "keepReplace": "记住并替换",
+    "drop": "不记",
+    "failed": "这个决定没能保存"
   }
 }

@@ -21373,5 +21373,26 @@
       "alwaysOn": "Od teraz takie zgłoszenia będą wysyłane bez pytania.",
       "askFirst": "Pytaj przed wysłaniem"
     }
+  },
+  "phoneKeys": {
+    "title": "Klucze telefonu",
+    "asking": "{{name}} prosi o klucze zapisu",
+    "code": "Kod {{code}} · {{when}}",
+    "codeHint": "Zatwierdź tylko, jeśli telefon pokazuje ten sam kod. Jeśli to nie ty, odrzuć i zmień hasło VortoOne.",
+    "approve": "Zatwierdź",
+    "reject": "Odrzuć",
+    "trusted": "Zaufany · kod {{code}} · od {{when}}",
+    "remove": "Usuń",
+    "failed": "Nie udało się zaktualizować kluczy telefonu"
+  },
+  "memoryCandidates": {
+    "title": "Czeka na twoje potwierdzenie ({{count}})",
+    "hint": "Twój asystent zauważył to w rozmowie. Nic nie zostanie zapamiętane, dopóki tego nie zachowasz.",
+    "fromOutside": "Z treści zewnętrznych",
+    "related": "Zastąp też te starsze wspomnienia:",
+    "keep": "Zapamiętaj",
+    "keepReplace": "Zapamiętaj i zastąp",
+    "drop": "Nie zapamiętuj",
+    "failed": "Nie udało się zapisać tej decyzji"
   }
 }

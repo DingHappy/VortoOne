@@ -11,7 +11,7 @@ from tests.unit.staff_owner_helpers import action_body, proposal_body
 @pytest.fixture
 def owner_client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-staff-owner')
     client = TestClient(app)
@@ -36,7 +36,7 @@ async def test_tool_confirmation_creates_pending_proposal_without_registering_ev
 def test_owner_route_rejects_cookie_only_approval(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from src.web.auth import SESSION_COOKIE
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-staff-owner')
     approvals = StaffApprovals(str(tmp_path))

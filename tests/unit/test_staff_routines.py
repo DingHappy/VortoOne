@@ -267,7 +267,7 @@ def test_interrupted_migration_blocks_both_lanes_until_the_same_signed_decision_
 
 def test_routine_management_api_requires_owner_and_proposals_do_not_apply_themselves(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     from src.gateway.main_conversation import claim_main_chat
     registry, routines, data = registered(tmp_path)
     monkeypatch.chdir(tmp_path)

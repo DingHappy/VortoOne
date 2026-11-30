@@ -203,7 +203,7 @@ async def test_requeued_work_checks_latest_quota_before_any_model_or_tool(tmp_pa
 
 def test_recovery_http_writes_need_an_explicit_owner_token_and_exact_versions(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from src.web.server import app
+    from tests.unit.staff_harness import app
     from src.workflow.staff.recovery import StaffRecovery
     staff, _, _, _, task = pending(tmp_path)
     task.status = 'interrupted'; TaskLedger(str(tmp_path)).save(task)

@@ -261,7 +261,7 @@ def _team_summary(view: dict, updated: str) -> dict:
 async def relay_teams(request: Request):
     """进行中的小组和最近结束的几个（与 Desktop 侧栏同一来源），只给列表需要的字段。"""
     _guard(request)
-    from src.web.routers import teams as team_routes
+    from src.web import app_teams as team_routes
     listing = await team_routes.list_teams()
     return {"teams": [_team_summary(item, item.get("updated_at") or "") for item in listing["teams"]]}
 
@@ -275,7 +275,7 @@ async def relay_team(request: Request):
     team_id = body.get("id")
     if not isinstance(team_id, str) or not re.fullmatch(_TEAM_ID, team_id):
         raise HTTPException(404, "没有这个小组")
-    from src.web.routers import teams as team_routes
+    from src.web import app_teams as team_routes
     data = await team_routes.team_transcript(team_id)
     messages = []
     for row in data["messages"][-_MAX_TEAM_MESSAGES:]:
@@ -305,7 +305,7 @@ async def relay_team_op(request: Request):
     team_id = data.get("team_id")
     if not isinstance(team_id, str) or not re.fullmatch(_TEAM_ID, team_id):
         raise HTTPException(400, "需要小组 id")
-    from src.web.routers import teams as team_routes
+    from src.web import app_teams as team_routes
     if op == "team_message":
         text = data.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > 2000:
@@ -322,7 +322,7 @@ async def relay_team_op(request: Request):
 
 
 async def relay_team_view(team_id: str) -> dict:
-    from src.web.routers import teams as team_routes
+    from src.web import app_teams as team_routes
     data = await team_routes.team_transcript(team_id)
     return {"team": data["team"]}
 

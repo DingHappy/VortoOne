@@ -1,4 +1,6 @@
-"""任务小组（ADR-014 S3）：Desktop 的任务视图。
+"""任务小组（ADR-014 S3）的读写，供手机 App 经本机转发调用（ADR-017 M3）。
+
+旧 Desktop 的 /api/teams 接口已随 v0.2 Desktop 停发删除（ADR-015 W2）；这里只留转发要用的函数。
 
 - 读：列表与详情都是 ``TeamService`` 由代码拼的结构化视图，外加成员每轮的结果原文、交付分支、协调记录里的
   事件流水和交付证据。成员结果与交付证据可能含外部内容，按 ``tainted`` 标给前端，前端只当纯文本显示。
@@ -10,13 +12,10 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Dict
+from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import HTTPException
 
-router = APIRouter()
-_RESULT_LIMIT = 6000
 _RECENT_CLOSED = 10
 
 
@@ -41,38 +40,6 @@ def _get(team_id: str):
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
-def _project_port(name: str) -> int | None:
-    from src.workflow.workbench.resident_projects import load_resident_projects
-    entry = next((item for item in load_resident_projects() if item["name"].lower() == name.lower()), None)
-    return entry["port"] if entry else None
-
-
-def _detail(root) -> Dict[str, Any]:
-    service = _service()
-    view = service.view(root)
-    team = root.team
-    children = {child.id: child for child in service.children(root)}
-    for item in view["children"]:
-        child = children.get(item["id"])
-        if child is None:
-            continue
-        item.update(request=child.prompt[:_RESULT_LIMIT], result=(child.result or "")[:_RESULT_LIMIT],
-                    error=child.error or "", updated_at=child.updated)
-        item['outputs'] = list({(ref['round'], ref['sha256']): ref for ref in [child.collaboration.get('output'),
-            *(message.get('output') for message in child.collaboration.get('messages', []))] if isinstance(ref, dict)}.values())
-    project = team.get("project")
-    submission = team.get("submission")
-    return {**view, "acceptance": list(team["acceptance"]), "created_at": root.created, "updated_at": root.updated,
-            "project": ({"name": project["name"], "repo_root": project["repo_root"], "port": _project_port(project["name"])}
-                        if project else None),
-            "members": [{"name": item["name"], "role": item["role"], "engine": item.get("engine", "vortocode"),
-                         "model": item.get("model", "")} for item in team["members"]],
-            "events": list(team.get("log") or [])[-30:],
-            "submission": ({"summary": submission.get("summary", ""), "evidence": list(submission.get("evidence") or []),
-                            "tainted": bool(submission.get("tainted"))} if isinstance(submission, dict) else None),
-            "error": root.error or ""}
-
-
 def _audit(root, verb: str, allowed: bool = True) -> None:
     from src.gateway.audit import record_decision_audit
     record_decision_audit(os.getcwd(), session=str(root.owner_session or "desktop"), mode="",
@@ -80,7 +47,6 @@ def _audit(root, verb: str, allowed: bool = True) -> None:
                           tainted=bool(root.team.get("tainted")))
 
 
-@router.get("/api/teams")
 async def list_teams():
     from src.workflow.tasks.team import LIVE
     service = _service()
@@ -89,31 +55,6 @@ async def list_teams():
     closed = sorted((root for root in roots if root.status not in LIVE), key=lambda item: item.updated or "",
                     reverse=True)[:_RECENT_CLOSED]
     return {"teams": [{**service.view(root), "updated_at": root.updated} for root in live + closed]}
-
-
-@router.get("/api/teams/{team_id}")
-async def team_detail(team_id: str):
-    return _detail(_get(team_id))
-
-
-@router.get('/api/teams/{team_id}/outputs/{task_id}/{number}')
-async def team_output(team_id: str, task_id: str, number: int, offset: int = Query(0, ge=0), sha256: str = ''):
-    root = _get(team_id)
-    if task_id not in root.team['children']:
-        raise HTTPException(status_code=404, detail='交付不属于本团队')
-    page = _conflict(lambda: _service().collaboration(root).read_output(task_id, number, offset=offset))
-    if sha256 and page['output']['sha256'] != sha256:
-        raise HTTPException(status_code=409, detail='交付版本已变化，请重新核对')
-    return page
-
-
-class TeamDecision(BaseModel):
-    accept: bool
-    note: str = Field(default="", max_length=2000)
-
-
-class TeamReply(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
 
 
 def _conflict(action):
@@ -156,28 +97,6 @@ def apply_stop(team_id: str, *, via: str = "", where: str = "Desktop 上") -> No
     _audit(root, via + "停止")
 
 
-@router.post("/api/teams/{team_id}/decide")
-async def decide_team(team_id: str, body: TeamDecision):
-    return _detail(apply_decision(team_id, body.accept, body.note))
-
-
-@router.post("/api/teams/{team_id}/reply")
-async def reply_team(team_id: str, body: TeamReply):
-    runner = _runner()
-    _get(team_id)
-    root = _conflict(lambda: runner.service.owner_reply(team_id, body.text))
-    _audit(root, "回复")
-    runner.wake(team_id, "主人回复了")
-    return _detail(root)
-
-
-@router.post("/api/teams/{team_id}/stop")
-async def stop_team(team_id: str):
-    apply_stop(team_id)
-    return _detail(_get(team_id))
-
-
-@router.get("/api/teams/{team_id}/transcript")
 async def team_transcript(team_id: str):
     """群聊视图：成员名单（角色、框架、在不在做）+ 按时间排的经过。"""
     from src.workflow.tasks.team import member_states, transcript
@@ -189,12 +108,3 @@ async def team_transcript(team_id: str):
             "members": member_states(service, root), "messages": transcript(service, root)}
 
 
-class TeamMessage(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
-
-
-@router.post("/api/teams/{team_id}/message")
-async def message_team(team_id: str, body: TeamMessage):
-    """主人在群里说话（见 apply_message）。"""
-    apply_message(team_id, body.text)
-    return await team_transcript(team_id)

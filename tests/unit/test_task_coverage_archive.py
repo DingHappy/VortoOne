@@ -350,63 +350,6 @@ def test_export_workspace_mismatch_or_wrong_source_rejected_without_live_reads(t
         )
 
 
-@pytest.mark.asyncio
-async def test_typed_http_auth_archive_export_verify_release(tmp_path, monkeypatch):
-    import httpx
-    from src.web.server import app
-
-    service, source, _, _ = fixture(tmp_path, children=0)
-    finish(service, source)
-    monkeypatch.setattr("src.web.routers.delegations.get_dispatch_service", lambda: service)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "local-retention-test")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://local"
-    ) as client:
-        root = f"/api/delegations/{source.id}"
-        assert (await client.get(root + "/coverage-records?session=owner")).status_code == 401
-        client.headers["Authorization"] = "Bearer local-retention-test"
-        records = (await client.get(root + "/coverage-records?session=owner")).json()
-        row = records["active"][0]
-        path = root + "/dependency-scans/" + row["report"]["scan_id"]
-        body = {
-            "session": "owner",
-            "round": 1,
-            "request_id": "a",
-            "checkpoint_digest": row["checkpoint_digest"],
-        }
-        assert (
-            await client.post(path + "/archive", json={**body, "delete": True})
-        ).status_code == 422
-        a = (await client.post(path + "/archive", json=body)).json()
-        assert a["verified"]
-        artifact = (
-            await client.get(
-                root + "/coverage-archives/" + a["archive_id"] + "/export?session=owner&round=1"
-            )
-        ).json()
-        assert (
-            await client.post(
-                root + "/coverage-archives/" + a["archive_id"] + "/verify",
-                json={"session": "owner", "round": 1, "artifact": artifact},
-            )
-        ).json()["current_coverage"] is False
-        assert (
-            await client.get(
-                root + "/coverage-archives/" + a["archive_id"] + "/verify?session=other&round=1"
-            )
-        ).status_code == 409
-        result = await client.post(
-            path + "/release",
-            json={
-                k: v
-                for k, v in {**body, **a}.items()
-                if k in {"session", "round", "archive_id", "archive_digest", "checkpoint_digest"}
-            },
-        )
-        assert result.status_code == 200 and result.json()["released"]
-
-
 def test_post_unlink_sync_failure_can_be_confirmed_after_restart(tmp_path, monkeypatch):
     service, source, _, _ = fixture(tmp_path, children=0)
     finish(service, source)

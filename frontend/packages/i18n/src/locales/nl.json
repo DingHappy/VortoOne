@@ -20311,5 +20311,26 @@
       "alwaysOn": "Vanaf nu gaan zulke meldingen weg zonder te vragen.",
       "askFirst": "Vragen voor het versturen"
     }
+  },
+  "phoneKeys": {
+    "title": "Telefoonsleutels",
+    "asking": "{{name}} vraagt om schrijfsleutels",
+    "code": "Code {{code}} · {{when}}",
+    "codeHint": "Keur alleen goed als je telefoon dezelfde code toont. Was jij het niet, weiger dan en wijzig je VortoOne-wachtwoord.",
+    "approve": "Goedkeuren",
+    "reject": "Weigeren",
+    "trusted": "Vertrouwd · code {{code}} · sinds {{when}}",
+    "remove": "Verwijderen",
+    "failed": "Telefoonsleutels konden niet worden bijgewerkt"
+  },
+  "memoryCandidates": {
+    "title": "Wacht op je bevestiging ({{count}})",
+    "hint": "Je assistent zag dit in het gesprek. Niets wordt onthouden tot je het bewaart.",
+    "fromOutside": "Uit externe inhoud",
+    "related": "Vervang ook deze oudere herinneringen:",
+    "keep": "Onthouden",
+    "keepReplace": "Onthouden en vervangen",
+    "drop": "Niet onthouden",
+    "failed": "Deze beslissing kon niet worden opgeslagen"
   }
 }
