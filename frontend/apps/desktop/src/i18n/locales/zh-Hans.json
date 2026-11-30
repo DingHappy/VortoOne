@@ -587,7 +587,13 @@
       "notifyBrowserDesc": "请求已经会发送到你的手机和网站。开启后这里也会通知你。",
       "menuBarTitle": "在菜单栏中显示",
       "notchTitle": "在刘海中显示智能体",
-      "notchDesc": "在带刘海的 MacBook 上：正在工作的智能体会显示在摄像头周围。"
+      "notchDesc": "在带刘海的 MacBook 上：正在工作的智能体会显示在摄像头周围。",
+      "desktopTools": "本机桌面配置",
+      "modelsTitle": "模型配置",
+      "modelsDesc": "管理本机后端使用的云端或本地模型服务与默认模型。",
+      "computersTitle": "连接的电脑",
+      "computersDesc": "配对本机到工作区、管理本机文件夹授权与任务专用浏览器。",
+      "openWindow": "打开"
     },
     "thisMac": {
       "agents": "智能体",

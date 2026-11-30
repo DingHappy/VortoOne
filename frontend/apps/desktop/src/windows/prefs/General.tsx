@@ -34,6 +34,8 @@ export function General() {
   const canAutostart = hostSupports(info, "autostart");
   const canTray = hostSupports(info, "tray");
   const canSiteNotify = hostSupports(info, "siteNotify");
+  const canModelSettings = info?.capabilities?.modelSettingsWindow === true && typeof host.openModelSettings === "function";
+  const canComputers = info?.capabilities?.computersWindow === true && typeof host.openComputers === "function";
   const local = useLocalServer();
   const current = homes.find((h) => h.status?.machine)?.status?.machine?.name ?? "";
   const [name, setName] = useState(current);
@@ -268,6 +270,42 @@ export function General() {
           />
         )}
       </PrefCard>
+
+      {(canModelSettings || canComputers) && (
+        <>
+          <CardTitle>{t("desktop.prefs.general.desktopTools")}</CardTitle>
+          <PrefCard>
+            {canModelSettings && (
+              <PrefRow
+                title={t("desktop.prefs.general.modelsTitle")}
+                desc={t("desktop.prefs.general.modelsDesc")}
+                end={
+                  <Button
+                    size="sm"
+                    onClick={() => void host.openModelSettings?.().catch(() => toast(t("desktop.common.error"), "alert"))}
+                  >
+                    {t("desktop.prefs.general.openWindow")}
+                  </Button>
+                }
+              />
+            )}
+            {canComputers && (
+              <PrefRow
+                title={t("desktop.prefs.general.computersTitle")}
+                desc={t("desktop.prefs.general.computersDesc")}
+                end={
+                  <Button
+                    size="sm"
+                    onClick={() => void host.openComputers?.().catch(() => toast(t("desktop.common.error"), "alert"))}
+                  >
+                    {t("desktop.prefs.general.openWindow")}
+                  </Button>
+                }
+              />
+            )}
+          </PrefCard>
+        </>
+      )}
 
       <Dialog
         open={!!leaving}

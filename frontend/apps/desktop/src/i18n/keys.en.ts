@@ -664,6 +664,12 @@ export const desktopEn = {
       menuBarTitle: "Show in the menu bar",
       notchTitle: "Show the agents in the notch",
       notchDesc: "On MacBooks with a notch: who is working shows around the camera.",
+      desktopTools: "This computer",
+      modelsTitle: "Model configuration",
+      modelsDesc: "Configure local or cloud AI providers and default models for this desktop backend.",
+      computersTitle: "Connected computers",
+      computersDesc: "Pair this computer with homes, manage folder access, and configure the task browser.",
+      openWindow: "Open",
     },
     thisMac: {
       agents: "Agents",

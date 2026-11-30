@@ -52,10 +52,22 @@ test("hostSupports respects explicit false flags and defaults to true when absen
         version: "0.3.20",
         os: "macos",
         arch: "aarch64",
-        capabilities: { autostart: false, versionsWindow: true },
+        capabilities: { autostart: false, versionsWindow: true, modelSettingsWindow: true, computersWindow: true },
       },
       "versionsWindow",
     ),
     true,
+  );
+  assert.equal(
+    hostSupports(
+      {
+        version: "0.3.20",
+        os: "macos",
+        arch: "aarch64",
+        capabilities: { modelSettingsWindow: false, computersWindow: true },
+      },
+      "modelSettingsWindow",
+    ),
+    false,
   );
 });

@@ -1,26 +1,15 @@
+@import "./native-theme.css";
+
 :root {
-  color-scheme: light dark;
   font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --bg: #f7f8fa;
-  --panel: #fff;
-  --text: #20222a;
-  --muted: #575e6c;
-  --line: #dfe2e9;
-  --accent: #5549bc;
-  --on-accent: #fff;
-  --red: #ae252a;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17181b;
-    --panel: #222429;
-    --text: #f1f2f6;
-    --muted: #b2b7c3;
-    --line: #40434c;
-    --accent: #c0b7ff;
-    --on-accent: #25203c;
-    --red: #ffb6b6;
-  }
+  --bg: var(--v-bg);
+  --panel: var(--v-surface);
+  --text: var(--v-ink);
+  --muted: var(--v-muted);
+  --line: var(--v-line);
+  --accent: var(--v-accent);
+  --on-accent: var(--v-on-accent);
+  --red: var(--v-danger);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

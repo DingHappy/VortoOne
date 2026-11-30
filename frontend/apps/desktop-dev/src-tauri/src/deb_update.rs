@@ -40,10 +40,17 @@ pub(crate) fn install_verified_deb(
     }
 
     before_install();
-    let status = install_command(&package)
-        .status()
+    let output = install_command(&package)
+        .output()
         .map_err(|_| "无法打开 Ubuntu 的系统授权，请从下载页手动安装。")?;
-    install_outcome(status)
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let detail = detail.trim();
+        if !detail.is_empty() {
+            eprintln!("Ubuntu 安装更新失败: {detail}");
+        }
+    }
+    install_outcome(output.status)
 }
 
 fn stage_package(bytes: &[u8]) -> io::Result<(tempfile::TempDir, PathBuf)> {
@@ -75,9 +82,7 @@ fn install_command(package: &Path) -> Command {
             "--install",
         ])
         .arg(package)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdin(Stdio::null());
     command
 }
 

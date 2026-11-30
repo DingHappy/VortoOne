@@ -55,7 +55,7 @@ export function DesktopTitleBar() {
   }, [router, mac]);
 
   return (
-    <header className="titlebar" data-tauri-drag-region="deep">
+    <header className="titlebar" data-tauri-drag-region={mac ? "deep" : undefined}>
       {/* Over the sidebar, the workspace's sky goes on up behind the window's buttons (one sky with its header). */}
       <WorkspaceSky part="bar" rail={collapsed} />
       <nav className="titlebar__nav">
