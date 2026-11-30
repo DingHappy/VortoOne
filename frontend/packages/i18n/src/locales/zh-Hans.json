@@ -1895,6 +1895,33 @@
       "undoSettings": "撤销会恢复设置。有效期至 {{until}}。"
     }
   },
+  "memberPhones": {
+    "title": "我的手机",
+    "hint": "接收你的通知的手机。只有你自己能添加或移除。",
+    "manage": "管理",
+    "none": "还没有手机",
+    "added": "添加于 {{when}}",
+    "remove": "移除",
+    "add": "添加手机",
+    "full": "最多 {{count}} 台手机，请先移除一台。",
+    "qr": "添加手机用的二维码",
+    "scan": "在手机上的 VortoOne App 里选「我是成员」，扫这个码。",
+    "validFor": "{{time}} 内有效",
+    "asking": "{{name}} 想加进来",
+    "code": "核对码 {{code}}",
+    "codeHint": "手机上显示的核对码一样再批准。",
+    "approve": "批准",
+    "reject": "拒绝",
+    "notYet": "手机 App 还不能用成员账号登录。能登录之后，在这里添加你的手机。",
+    "failed": "没成功，请再试一次。",
+    "loadFailed": "读不出手机列表。",
+    "menu": "手机",
+    "ownerTitle": "{{name}} 的手机",
+    "ownerHint": "只看得到每台手机的名字和时间，看不到它收到了什么。",
+    "ownerNone": "没有手机",
+    "lastPush": "最近登记 {{when}}",
+    "revoke": "撤销"
+  },
   "noticePrefs": {
     "whereTitle": "通知去向",
     "whatTitle": "哪些事通知你",

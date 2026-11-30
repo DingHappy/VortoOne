@@ -1873,6 +1873,33 @@
       "undoSettings": "Geri almak ayarları eski haline getirir. {{until}} saatine kadar geçerli."
     }
   },
+  "memberPhones": {
+    "title": "Telefonlarım",
+    "hint": "Bildirimlerinizi alan telefonlar. Yalnızca siz ekleyip kaldırabilirsiniz.",
+    "manage": "Yönet",
+    "none": "Henüz telefon yok",
+    "added": "{{when}} eklendi",
+    "remove": "Kaldır",
+    "add": "Telefon ekle",
+    "full": "En fazla {{count}} telefonunuz olabilir. Önce birini kaldırın.",
+    "qr": "Telefon eklemek için kod",
+    "scan": "Telefondaki VortoOne uygulamasında “Üyeyim”i seçip bu kodu tarayın.",
+    "validFor": "{{time}} geçerli",
+    "asking": "{{name}} eklenmek istiyor",
+    "code": "Doğrulama kodu {{code}}",
+    "codeHint": "Yalnızca telefonunuz aynı kodu gösteriyorsa onaylayın.",
+    "approve": "Onayla",
+    "reject": "Reddet",
+    "notYet": "Telefon uygulaması henüz üye hesabıyla giriş yapamıyor. Yapabildiğinde telefonunuzu buradan eklersiniz.",
+    "failed": "Olmadı. Tekrar deneyin.",
+    "loadFailed": "Telefonlar yüklenemedi.",
+    "menu": "Telefonlar",
+    "ownerTitle": "{{name}} adlı kişinin telefonları",
+    "ownerHint": "Her telefonun yalnızca adını ve tarihlerini görürsünüz, aldıklarını asla.",
+    "ownerNone": "Telefon yok",
+    "lastPush": "son kayıt {{when}}",
+    "revoke": "İptal et"
+  },
   "noticePrefs": {
     "whereTitle": "Nereye gelir",
     "whatTitle": "Neler bildirim gönderir",

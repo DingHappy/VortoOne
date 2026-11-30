@@ -7414,6 +7414,110 @@ async def set_assistant_trust(org_id: str, request: Request):
         return _error(409, "unavailable", "暂时保存不了你的助理设置")
 
 
+# ── 成员的手机（ADR-033）：成员管自己的，所有者能看能撤销 ─────────────────────────────
+
+_PHONE_NOT_MEMBER = "所有者的手机在「在手机上打开」里用账号登录，这里只给成员添加手机"
+
+
+async def _phones_call(action):
+    from src.gateway.mobile_devices import MobileStoreError
+    from src.web.app_member_devices import PhonesUnavailable
+    from src.workflow.members.registry import Missing
+    try:
+        return _no_store(await asyncio.to_thread(action))
+    except Refused:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    except PhonesUnavailable as error:
+        return _error(409, "phones_unavailable", str(error))
+    except (Missing, KeyError):
+        return _error(404, "not_found", "没有这台手机或这个成员")
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+    except (MobileStoreError, Damaged, OSError):
+        return _error(409, "unavailable", "暂时读不出手机登记")
+
+
+def _phone_member(request: Request, root: str):
+    who = _who(request, root)
+    return who if who is not None and not who.is_owner and is_member_id(who.id) else None
+
+
+@router.get(_ORG + "/me/phones")
+async def my_phones(org_id: str, request: Request):
+    from src.web import app_member_devices
+    root = _root(org_id)
+    who = _phone_member(request, root)
+    if who is None:
+        return _error(403, "forbidden", _PHONE_NOT_MEMBER)
+    return await _phones_call(lambda: app_member_devices.overview(root, who.id))
+
+
+class _PhonePairing(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    open: StrictBool
+
+
+@router.post(_ORG + "/me/phones/pairing")
+async def my_phone_pairing(org_id: str, body: _PhonePairing, request: Request):
+    from src.web import app_member_devices
+    root = _root(org_id)
+    who = _phone_member(request, root)
+    if who is None:
+        return _error(403, "forbidden", _PHONE_NOT_MEMBER)
+    return await _phones_call(lambda: app_member_devices.set_pairing(root, who, body.open))
+
+
+class _PhoneDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    code: str = Field(min_length=8, max_length=12)
+    approve: StrictBool
+
+
+@router.post(_ORG + "/me/phones/pairings/{request_id}")
+async def decide_my_phone(org_id: str, request_id: str, body: _PhoneDecision, request: Request):
+    from src.web import app_member_devices
+    root = _root(org_id)
+    who = _phone_member(request, root)
+    if who is None:
+        return _error(403, "forbidden", _PHONE_NOT_MEMBER)
+    return await _phones_call(
+        lambda: app_member_devices.decide(root, who, request_id, body.code, body.approve))
+
+
+@router.delete(_ORG + "/me/phones/{device_id}")
+async def remove_my_phone(org_id: str, device_id: str, request: Request):
+    from src.web import app_member_devices
+    root = _root(org_id)
+    who = _phone_member(request, root)
+    if who is None:
+        return _error(403, "forbidden", _PHONE_NOT_MEMBER)
+    return await _phones_call(lambda: app_member_devices.revoke(root, who, device_id))
+
+
+@router.get(_ORG + "/members/{user_id}/phones")
+async def member_phones(org_id: str, user_id: str, request: Request):
+    from src.web import app_member_devices
+    root = _root(org_id)
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有所有者能查看成员的手机")
+    if not is_member_id(user_id):
+        return _error(404, "not_found", "没有这个成员")
+    return await _phones_call(lambda: app_member_devices.member_phones(root, user_id))
+
+
+@router.delete(_ORG + "/members/{user_id}/phones/{device_id}")
+async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request: Request):
+    from src.web import app_member_devices
+    root = _root(org_id)
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有所有者能撤销成员的手机")
+    if not is_member_id(user_id):
+        return _error(404, "not_found", "没有这个成员")
+    return await _phones_call(lambda: app_member_devices.revoke_member_phone(root, user_id, device_id))
+
+
 @router.get(_ORG + "/me/right-hand-approvals")
 async def right_hand_approvals(org_id: str, request: Request):
     root = _root(org_id)

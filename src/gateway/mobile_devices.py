@@ -112,6 +112,10 @@ def _regular(path: Path) -> None:
 
 
 class MobileDevices:
+    # 这本登记里的设备凭据能做什么。子类（成员的手机，gateway/member_devices.py）换成自己的范围：
+    # 范围写在每条记录里并在读取时核对，一本登记里的凭据不会被当成另一本的。
+    scope = SCOPE
+
     def __init__(self, root: str, *, clock: Callable[[], float] = time.time):
         self.root = Path(root)
         self.directory = state_dir(self.root) / "mobile-devices"
@@ -155,7 +159,7 @@ class MobileDevices:
                     or not isinstance(item.get("id"), str)
                     or not _ID.fullmatch(item["id"])
                     or item["id"] in seen
-                    or item.get("scope") != SCOPE
+                    or item.get("scope") != self.scope
                     or not isinstance(item.get("digest"), str)
                     or not re.fullmatch(r"[a-f0-9]{64}", item["digest"])
                     or type(item.get("created_at")) is not int
@@ -231,11 +235,11 @@ class MobileDevices:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    @staticmethod
-    def public(item: dict) -> dict:
+    @classmethod
+    def public(cls, item: dict) -> dict:
         return {
             key: item[key] for key in ("id", "name", "created_at", "expires_at", "revoked_at")
-        } | {"scopes": [SCOPE]}
+        } | {"scopes": [cls.scope]}
 
     def ensure_instance(self) -> str:
         """Create only an empty identity, never a device/account grant."""
@@ -295,7 +299,7 @@ class MobileDevices:
             item = {
                 "id": uuid.uuid4().hex,
                 "name": name,
-                "scope": SCOPE,
+                "scope": self.scope,
                 "digest": hashlib.sha256(token.encode("ascii")).hexdigest(),
                 "created_at": now,
                 "expires_at": now + ttl_days * 86400,
