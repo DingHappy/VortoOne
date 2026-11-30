@@ -108,6 +108,8 @@ MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.com
     ("DELETE", _ORG + r"/approval-covers/[^/]+"),
 
 
+    ("GET", _ORG + r"/me/assistant-trust"),               # 他自己私人助理的授权档位（ADR-032 A6）
+    ("PUT", _ORG + r"/me/assistant-trust"),
     ("GET", _ORG + r"/me/right-hand-approvals"),          # 关着的状态，成员也照实给
     ("PUT", _ORG + r"/me/right-hand-approvals"),
 

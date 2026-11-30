@@ -162,6 +162,8 @@ import type {
   ReminderInput,
   RightHandApprovals,
   RightHandApprovalsInput,
+  AssistantTrust,
+  AssistantTrustLevel,
   Role,
   RoleInput,
   Routine,
@@ -2315,6 +2317,21 @@ export function useDeclineApprovalCover(orgId: string) {
   return useMutation({
     mutationFn: (userId: string) => api.approvals.endCover(orgId, userId),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.approvalCovers(orgId) }),
+  });
+}
+
+/** ADR-032 A6: when my own assistant asks me first. */
+export const useAssistantTrust = (orgId: string) => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.assistantTrust(orgId), queryFn: () => api.approvals.assistantTrust(orgId) });
+};
+
+export function useSetAssistantTrust(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (level: AssistantTrustLevel) => api.approvals.setAssistantTrust(orgId, level),
+    onSuccess: (next) => qc.setQueryData<AssistantTrust>(keys.assistantTrust(orgId), next),
   });
 }
 

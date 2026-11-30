@@ -83,6 +83,7 @@ import type {
   Proposal,
   ReactionCount,
   RightHandApprovals,
+  AssistantTrust,
   Role,
   RoleMailLoss,
   Run,
@@ -264,6 +265,8 @@ export interface FakeState {
   approvalCovers?: ApprovalCovers;
   /** What the right hand approves for me (ADR 0139 §2); unset: off, as a new member has it. */
   rightHandApprovals?: RightHandApprovals;
+  /** When my own assistant asks me first (ADR-032 A6); unset: ask, up to reads. */
+  assistantTrust?: AssistantTrust;
   /** How many of the newest the unfiltered list returns (the server's window); all when unset. */
   approvalsWindow?: number;
   /** What each agent runs without asking ("Aprovar sempre"), by agent id; unset = none. */
@@ -3631,6 +3634,16 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           cover: userId === state.me?.user.id ? null : covers.cover,
           covering: covers.covering.filter((c) => c.userId !== userId),
         };
+      },
+      assistantTrust: async (orgId) => {
+        log("approvals.assistantTrust", orgId);
+        return structuredClone(state.assistantTrust ?? { level: "ask", effective: "ask", ceiling: "reads", levels: ["ask", "reads"] });
+      },
+      setAssistantTrust: async (orgId, level) => {
+        log("approvals.setAssistantTrust", orgId, level);
+        const before = state.assistantTrust ?? { level: "ask", effective: "ask", ceiling: "reads", levels: ["ask", "reads"] };
+        state.assistantTrust = { ...before, level, effective: level };
+        return structuredClone(state.assistantTrust);
       },
       rightHand: async (orgId) => {
         log("approvals.rightHand", orgId);

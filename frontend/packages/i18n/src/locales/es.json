@@ -1859,6 +1859,16 @@
       "privacy": "Este servidor no tiene página de privacidad"
     }
   },
+  "assistantTrust": {
+    "title": "Cuándo mi asistente me pregunta antes",
+    "subtitle": "Solo tu propio asistente: el principal del propietario o el particular de un miembro.",
+    "level": "Preguntarme antes de",
+    "ask": "Cada paso",
+    "reads": "Leer y mis propios elementos sin preguntar",
+    "full": "Editar archivos y ejecutar comandos también sin preguntar",
+    "always": "Enviar, pasos irreversibles y acciones del navegador siempre preguntan, y también todo tras leer contenido externo.",
+    "failed": "No se pudo guardar"
+  },
   "approvalCover": {
     "title": "Quién aprueba por mí",
     "subtitle": "Decide en tu nombre lo que te piden a ti, y nunca lo que esa persona pidió.",

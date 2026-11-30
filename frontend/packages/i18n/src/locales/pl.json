@@ -1911,6 +1911,16 @@
       "privacy": "Ten serwer nie ma strony z polityką prywatności"
     }
   },
+  "assistantTrust": {
+    "title": "Kiedy mój asystent najpierw pyta",
+    "subtitle": "Tylko twój asystent: u właściciela główny, u członka jego prywatny.",
+    "level": "Pytaj mnie przed",
+    "ask": "Każdym krokiem",
+    "reads": "Czytanie i moje sprawy bez pytania",
+    "full": "Także edycja plików i uruchamianie poleceń bez pytania",
+    "always": "Wysyłanie, kroki nieodwracalne i działania w przeglądarce zawsze wymagają pytania, tak samo wszystko po przeczytaniu treści z zewnątrz.",
+    "failed": "Nie udało się zapisać"
+  },
   "approvalCover": {
     "title": "Kto zatwierdza za mnie",
     "subtitle": "Decyduje w twoim imieniu o tym, o co proszą ciebie, i nigdy o tym, o co ta osoba sama poprosiła.",

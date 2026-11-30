@@ -1924,6 +1924,16 @@ export const ptBR = {
     },
   },
   /** Configurações › Você › Aprovações: who approves for me, and whom I approve for (ADR 0139). */
+  assistantTrust: {
+    title: "Quando meu assistente me pergunta antes",
+    subtitle: "Só o seu próprio assistente: o principal do dono, ou o particular de um membro.",
+    level: "Perguntar antes de",
+    ask: "Cada passo",
+    reads: "Ler e mexer nos meus itens sem perguntar",
+    full: "Editar arquivos e rodar comandos também sem perguntar",
+    always: "Enviar, passos irreversíveis e ações no navegador sempre perguntam, e tudo depois de ler conteúdo de fora também.",
+    failed: "Não foi possível salvar",
+  },
   approvalCover: {
     title: "Quem aprova por mim",
     subtitle: "Decide em seu nome o que pedem a você, e nunca o que essa pessoa mesma pediu.",

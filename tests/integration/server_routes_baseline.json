@@ -5830,6 +5830,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/me/assistant-trust",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/assistant-trust",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/me/right-hand-approvals",
     "methods": [
       "GET"

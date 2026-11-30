@@ -7369,6 +7369,51 @@ def _right_hand(root: str, who) -> Dict[str, Any]:
             "used": {"decisionsToday": 0, "newAgentsToday": 0, "monthNanoUsd": 0}}
 
 
+@router.get(_ORG + "/me/assistant-trust")
+async def assistant_trust(org_id: str, request: Request):
+    """我的助理什么时候先问我（ADR-032 A6）：所有者是主助理，成员是他自己的私人助理。"""
+    from src.web import app_assistant_trust
+    from src.workflow.members.personal_space import SpaceUnavailable
+    root = _root(org_id)
+    who = _who(request, root)
+    if who is None or (not who.is_owner and not is_member_id(who.id)):
+        return _error(403, "forbidden", _NOT_MEMBER)
+    try:
+        return _no_store(await asyncio.to_thread(app_assistant_trust.status, root, who))
+    except (SpaceUnavailable, OSError):
+        return _error(409, "unavailable", "暂时读不出你的助理设置")
+
+
+@router.put(_ORG + "/me/assistant-trust")
+async def set_assistant_trust(org_id: str, request: Request):
+    from src.web import app_assistant_trust
+    from src.workflow.members.personal_space import SpaceUnavailable
+    root = _root(org_id)
+    who = _who(request, root)
+    if who is None or (not who.is_owner and not is_member_id(who.id)):
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if who.is_owner and not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "修改助理的授权档位需要已认证的同源会话")
+    body = await _body(request)
+    if not isinstance(body, dict) or set(body) != {"level"}:
+        return _error(400, "invalid", "只能改 level")
+
+    def run():
+        if who.is_owner:
+            return app_assistant_trust.change(root, who, body["level"])
+        with MemberRegistry(root).while_member_active(who):
+            return app_assistant_trust.change(root, who, body["level"])
+
+    try:
+        return _no_store(await asyncio.to_thread(run))
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+    except Refused:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    except (SpaceUnavailable, OSError):
+        return _error(409, "unavailable", "暂时保存不了你的助理设置")
+
+
 @router.get(_ORG + "/me/right-hand-approvals")
 async def right_hand_approvals(org_id: str, request: Request):
     root = _root(org_id)
