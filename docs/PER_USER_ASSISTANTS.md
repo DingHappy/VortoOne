@@ -224,7 +224,7 @@ OpenAI 的 Decisions API（`POST /v1/decisions`，目前只支持 `gpt-6-luna`�
 - 成员的收件箱在 `workflow/members/member_inbox.py`，存在 `<状态目录>/members/inbox/<成员 id>.json`，最多 200 条。只存代码拼好的短句；读过外部内容的、从频道派出的不带标题，频道派出的也不留频道入口。成员被移出空间时整份删除。
 - 原有的 `/notifications` 一组接口按调用人分流：所有者读原台账，成员读写他自己的那一份，没有新增接口。Desktop 角标（`/api/app/me/unread`）也算上了成员自己的未读。
 - WS：`/ws` 仍然只认所有者令牌，通知广播也只到所有者。有一条测试钉住「成员不能连 `/ws`」，以后要放开就得先改成按人投递。
-- **还没做**：推送到成员的手机。现在手机登记只有所有者的设备，要等成员能登记设备后单独做。
+- **还没做**：推送到成员的手机。设计已定（ADR-033，[成员的手机](MEMBER_PHONE_PUSH.md)）：成员在自己的 Desktop 上扫码配对手机，设备按人登记，按人推送。
 - **Desktop 上的实时提醒（2026-11-30 补上）**：成员的 Desktop 连着的时候，服务每 10 秒看一次他自己的收件箱，有新的未读条目就在他的界面连接上推一条 `notification.upserted`（新加的「给某个人的事件」帧，`app_protocol.user_event`），未读数变了推 `notification.counts`。Desktop 据此在顶部提示、响一声，窗口在后台时弹系统通知。只读他自己的那一份；连上之前就有的不弹；等你处理的条目记成已读，不会弹。所有者的提醒照旧走手机推送，这里不给所有者推。
 
 ### 步 2 的落地情况（2026-11-29）
@@ -306,6 +306,7 @@ OpenAI 的 Decisions API（`POST /v1/decisions`，目前只支持 `gpt-6-luna`�
 
 ## 9. 相关文档
 
+- [成员的手机](MEMBER_PHONE_PUSH.md)（ADR-033）：成员手机的登录、设备登记与推送。
 - [ADR-019](DECISIONS.md)：发起人身份、成员不能对主助理发起回合、成员放行。
 - [家与成员设计](HOME_AND_MEMBERS_DESIGN.md) 第 7～9 节：身份组、受众、固定规则、回合权限。
 - [专员设计](STAFF_DESIGN.md)：派活规则与永远由真人完成的动作。
