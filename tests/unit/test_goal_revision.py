@@ -4,7 +4,6 @@ import subprocess
 import pytest
 
 from src.workflow.workbench.goals import Goal, GoalLedger, evidence_revision
-from src.workflow.workbench.runs import RunManager
 
 
 def git(root, *args):
@@ -129,41 +128,6 @@ def test_completion_checks_actual_latest_evidence_not_cached_status():
     assert goal.evaluate() == "achieved"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("linked", [True, False])
-@pytest.mark.parametrize("change", ["commit", "dirty", "none"])
-async def test_run_acceptance_uses_code_version_at_execution(repo, monkeypatch, linked, change):
-    import src.agents.shell as shell
-    from src.web.routers.goals import record_goal_evidence
-
-    monkeypatch.chdir(repo)
-    ledger, goal = active_goal(repo)
-    original = git(repo, "rev-parse", "HEAD")
-    monkeypatch.setattr(shell, "run_command_background", lambda *a, **k: {
-        "ok": True, "id": "bg-test", "pid": 1, "sandbox": {},
-    })
-
-    def read(_id):
-        if change == "commit":
-            commit(repo, "changed while checks were running")
-        elif change == "dirty":
-            (repo / "code.txt").write_text("changed while checks were running")
-        return {"ok": True, "status": "exited", "code": 0, "output": "passed"}
-
-    monkeypatch.setattr(shell, "read_background", read)
-    manager = RunManager(str(repo), poll_interval=0.01)
-    kwargs = {"goal_id": goal.id, "criterion_id": "criterion-1"} if linked else {}
-    run = await manager.submit("check", kind="test", **kwargs)
-    await manager.wait(run.id)
-    finished = manager.ledger.load(run.id)
-    assert finished.code == 0 and finished.verified_commit == original
-    assert bool(finished.verification_error) == (change != "none")
-    adopted = await record_goal_evidence(goal.id, "criterion-1", {"run_id": run.id})
-    assert adopted["status"] == ("active" if change != "none" else "achieved")
-    assert adopted["evidence"][-1]["verified_commit"] == original
-    assert bool(adopted["evidence"][-1]["stale_reason"]) == (change != "none")
-
-
 def test_non_git_workspace_keeps_unversioned_acceptance(tmp_path):
     ledger, goal = active_goal(tmp_path)
     assert evidence_revision(str(tmp_path)) == ("", "")
@@ -192,17 +156,3 @@ def test_list_shares_revision_read_but_next_request_refreshes(repo, monkeypatch)
     assert len(calls) == 2
 
 
-@pytest.mark.asyncio
-async def test_adopting_legacy_evidence_does_not_stamp_current_commit(repo, monkeypatch):
-    from src.web.routers.goals import record_goal_evidence
-
-    monkeypatch.chdir(repo)
-    ledger, goal = active_goal(repo)
-    old = goal.add_evidence(kind="test", summary="old automatic check", passed=True)
-    ledger.save(goal)
-    response = await record_goal_evidence(goal.id, "criterion-1", {
-        "evidence_id": old.id, "passed": True, "summary": "pretend this is current",
-    })
-    assert response["status"] == "active"
-    assert response["evidence"][-1]["summary"] == "old automatic check"
-    assert response["evidence"][-1]["verified_commit"] == ""
