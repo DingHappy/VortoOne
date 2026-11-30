@@ -5014,6 +5014,17 @@
       "cancel": "Batal",
       "send": "Kirim"
     },
+    "feedbackMenu": {
+      "label": "Bagaimana ini seharusnya sampai ke saya?",
+      "short": "Beri tahu",
+      "heading": "Hanya untuk mengkalibrasi model keputusan",
+      "less": "Jangan beri tahu saya soal jenis ini",
+      "sooner": "Seharusnya memberi tahu lebih awal",
+      "clear": "Tarik masukan",
+      "saved": "Masukan disimpan",
+      "cleared": "Masukan ditarik",
+      "failed": "Masukan tidak bisa disimpan"
+    },
     "snoozeMenu": {
       "heading": "Ingatkan lagi",
       "hour": "Dalam 1 jam",

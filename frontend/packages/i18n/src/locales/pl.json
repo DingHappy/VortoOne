@@ -5545,6 +5545,17 @@
       "cancel": "Anuluj",
       "send": "Wyślij"
     },
+    "feedbackMenu": {
+      "label": "Jak to powinno do mnie trafić?",
+      "short": "Powiadom",
+      "heading": "Służy tylko do kalibracji modelu decyzyjnego",
+      "less": "Nie powiadamiaj mnie o takich",
+      "sooner": "Trzeba było powiedzieć wcześniej",
+      "clear": "Wycofaj opinię",
+      "saved": "Zapisano opinię",
+      "cleared": "Wycofano opinię",
+      "failed": "Nie udało się zapisać opinii"
+    },
     "snoozeMenu": {
       "heading": "Przypomnij mi ponownie",
       "hour": "Za godzinę",

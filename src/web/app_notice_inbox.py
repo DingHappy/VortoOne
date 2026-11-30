@@ -105,6 +105,11 @@ def _snapshot(root):
     status = _read_status(path)
     agent = main_agent_id(root)
     can_mark = owner_connection()
+    from src.web import app_notice_feedback
+    try:
+        feedback = app_notice_feedback.read(root)
+    except app_notice_feedback.FeedbackUnavailable:
+        feedback = {}                         # 反馈读不出来不挡收件箱；按钮照常可以重新标
     items = {}
     default_reads = {}
     for row in load_notices(root, MAX_NOTICES, strict=True):
@@ -123,7 +128,9 @@ def _snapshot(root):
                     "actors": [{"type": "agent", "id": agent}], "count": 1,
                     "source": {"channelId": dm_channel_id(agent)}, "latest": {"text": text},
                     "readAt": default_read, "doneAt": None, "snoozedUntil": None, "createdAt": stamp,
-                    "updatedAt": stamp}
+                    "updatedAt": stamp,
+                    # 提醒反馈（ADR-032 6.6）：只对台账里的通知给，和决策模型的影子记录对照
+                    "feedbackable": can_mark, "feedback": (feedback.get(notice_id) or {}).get("value")}
             item.update(status.get(notice_id, {}))
             if not can_mark and item["readAt"] is None:
                 # Without an owner token the history is readable, but inbox actions are unavailable.
@@ -378,3 +385,14 @@ def stale(root: str, ids, *, owner: bool, member_id: str | None = None, waiting=
     now = _format_date(datetime.now(timezone.utc))
     return [notice_id for notice_id in wanted
             if notice_id not in items or items[notice_id]["readAt"] is not None or not _visible(items[notice_id], now)]
+
+
+def give_feedback(root: str, notice_id: str, value):
+    """所有者对台账里一条通知的提醒反馈。不是台账里的（等你处理、@我、成员的）返回 NoticeMissing。"""
+    from src.web import app_notice_feedback
+    _, items, _, _ = _snapshot(root)
+    item = items.get(notice_id)
+    if item is None or not item.get("feedbackable"):
+        raise NoticeMissing("这条通知不能给提醒反馈")
+    item["feedback"] = app_notice_feedback.record(root, notice_id, value, item["latest"]["text"])
+    return item

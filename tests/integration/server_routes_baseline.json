@@ -4126,6 +4126,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/feedback",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/read",
     "methods": [
       "POST"

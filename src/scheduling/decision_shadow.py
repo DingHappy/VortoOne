@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -29,6 +30,11 @@ DAILY_LIMIT = 50
 _LOCK = threading.Lock()
 _INSTRUCTIONS = ("这是一条要告诉空间所有者的后台任务通知。判断它对他的打扰程度应当是："
                  "immediate=现在就推到手机；digest=放进下一次摘要；record=只留在记录里，不主动提醒。")
+
+
+def text_hash(text: str) -> str:
+    """通知正文的指纹：影子记录和收件箱反馈各记一份，靠它对上同一条通知（空白差异不算两条）。"""
+    return hashlib.sha256("".join(str(text).split()).encode("utf-8")).hexdigest()[:16]
 
 
 def rule_level(task: Any) -> tuple[str, bool]:
@@ -87,7 +93,8 @@ async def shadow_notice(root: str, task: Any, text: str) -> Optional[Dict[str, A
     answers = await client.decide(text, [question])
     now = datetime.now(timezone.utc)
     entry = {"day": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "point": POINT,
-             "task": getattr(task, "id", ""), "status": getattr(task, "status", ""), "rule": rule,
+             "task": getattr(task, "id", ""), "status": getattr(task, "status", ""), "textHash": text_hash(text),
+             "rule": rule,
              "model": client.model, "answer": dumps_answers(answers)}
     record(root, entry)
     return entry

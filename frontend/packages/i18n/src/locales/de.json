@@ -5190,6 +5190,17 @@
       "cancel": "Abbrechen",
       "send": "Senden"
     },
+    "feedbackMenu": {
+      "label": "Wie hätte mich das erreichen sollen?",
+      "short": "Hinweis",
+      "heading": "Kalibriert nur das Entscheidungsmodell",
+      "less": "Über so etwas nicht benachrichtigen",
+      "sooner": "Hätte früher Bescheid geben sollen",
+      "clear": "Rückmeldung zurückziehen",
+      "saved": "Rückmeldung gespeichert",
+      "cleared": "Rückmeldung zurückgezogen",
+      "failed": "Rückmeldung konnte nicht gespeichert werden"
+    },
     "snoozeMenu": {
       "heading": "Erneut erinnern",
       "hour": "In 1 Stunde",

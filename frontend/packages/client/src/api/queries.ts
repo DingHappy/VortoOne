@@ -149,6 +149,7 @@ import type {
   NoticeCategory,
   NoticePrefs,
   NotificationCount,
+  NotificationFeedback,
   NotificationEvent,
   NotificationFilter,
   OrgRoles,
@@ -6322,6 +6323,20 @@ export function useNotificationAction(orgId: string) {
       if (action.type === "readAll" || action.type === "unreadMany" || isBulk(action))
         void qc.invalidateQueries({ queryKey: [...keys.notifications(orgId), "list"] });
     },
+  });
+}
+
+/**
+ * ADR-032: "Don't notify me about this kind" / "Should have told me sooner" on one notice. It only calibrates the
+ * decision model, so the lists and the badge stay as they are; the item comes back with its new `feedback`.
+ */
+export function useNotificationFeedback(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ item, value }: { item: AppNotification; value: NotificationFeedback | null }) =>
+      api.notifications.feedback(orgId, item.id, value),
+    onSuccess: (item) => cacheNotification(qc, orgId, item),
   });
 }
 

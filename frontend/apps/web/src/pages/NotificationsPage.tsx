@@ -1,4 +1,11 @@
-import type { Agent, AppNotification, Member, NotificationActor, NotificationFilter } from "@vortoone/client";
+import type {
+  Agent,
+  AppNotification,
+  Member,
+  NotificationActor,
+  NotificationFeedback,
+  NotificationFilter,
+} from "@vortoone/client";
 import {
   dropNotification,
   keys,
@@ -10,6 +17,7 @@ import {
   useNotificationAction,
   useNotificationBulkPending,
   useNotificationCount,
+  useNotificationFeedback,
   useNotificationReply,
   useNotifications,
   useTaskConversation,
@@ -420,6 +428,35 @@ function SnoozeMenu({ trigger, onPick }: { trigger: ReactNode; onPick: (choice: 
   );
 }
 
+/** ADR-032: how this notice should have reached me. It only calibrates the decision model; nothing else changes. */
+function FeedbackMenu({
+  trigger,
+  current,
+  onPick,
+}: {
+  trigger: ReactNode;
+  current: NotificationFeedback | null | undefined;
+  onPick: (value: NotificationFeedback | null) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Menu trigger={trigger} align="end" label={t("notifications.feedbackMenu.label")}>
+      <MenuHeading>{t("notifications.feedbackMenu.heading")}</MenuHeading>
+      <MenuItem icon="bell" hint={current === "less" ? "✓" : undefined} onSelect={() => onPick("less")}>
+        {t("notifications.feedbackMenu.less")}
+      </MenuItem>
+      <MenuItem icon="clock" hint={current === "sooner" ? "✓" : undefined} onSelect={() => onPick("sooner")}>
+        {t("notifications.feedbackMenu.sooner")}
+      </MenuItem>
+      {current ? (
+        <MenuItem icon="undo" onSelect={() => onPick(null)}>
+          {t("notifications.feedbackMenu.clear")}
+        </MenuItem>
+      ) : null}
+    </Menu>
+  );
+}
+
 /** The replies of a grouped thread item (from the thread itself, or `at`: another thread). */
 function ThreadReplies({
   n,
@@ -511,6 +548,8 @@ interface RowHandlers {
   onReply: (n: AppNotification) => void;
   onDone: (n: AppNotification) => void;
   onSnooze: (n: AppNotification, choice: SnoozeChoice) => void;
+  /** ADR-032: "Don't notify me about this kind" / "Should have told me sooner" (`null` withdraws it). */
+  onFeedback: (n: AppNotification, value: NotificationFeedback | null) => void;
   onOpen: (n: AppNotification) => void;
   /** In a new tab (Cmd/Ctrl-click, a middle click, Cmd/Ctrl+Enter). */
   onOpenNew: (n: AppNotification) => void;
@@ -596,6 +635,19 @@ function RowActions({ n, h, busy }: { n: AppNotification; h: RowHandlers; busy: 
             t("notifications.snooze"),
             t("notifications.snooze"),
             t("notifications.snoozeShort"),
+          )}
+        />
+      )}
+      {n.feedbackable && !n.waiting && (
+        <FeedbackMenu
+          current={n.feedback}
+          onPick={(value) => h.onFeedback(n, value)}
+          trigger={act(
+            "feedback",
+            "bell",
+            t("notifications.feedbackMenu.label"),
+            t("notifications.feedbackMenu.label"),
+            t("notifications.feedbackMenu.short"),
           )}
         />
       )}
@@ -1510,6 +1562,17 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
     );
   };
 
+  const feedbackAction = useNotificationFeedback(org.id);
+  const feedback = (n: AppNotification, value: NotificationFeedback | null) => {
+    feedbackAction.mutate(
+      { item: n, value },
+      {
+        onSuccess: () => toast.show(t(value ? "notifications.feedbackMenu.saved" : "notifications.feedbackMenu.cleared"), "success"),
+        onError: () => toast.show(t("notifications.feedbackMenu.failed"), "error"),
+      },
+    );
+  };
+
   const snooze = (n: AppNotification, choice: SnoozeChoice) => {
     if (bulk) return;
     const until = snoozeTimes()[choice].toISOString();
@@ -1664,6 +1727,7 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
     onReply: startReply,
     onDone: done,
     onSnooze: snooze,
+    onFeedback: feedback,
     onOpen: openItem,
     onOpenNew: (n) => {
       markRead(n);

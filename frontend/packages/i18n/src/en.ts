@@ -5708,6 +5708,17 @@ export const en = {
       cancel: "Cancel",
       send: "Send",
     },
+    feedbackMenu: {
+      label: "How should this reach me?",
+      short: "Notify",
+      heading: "This only calibrates the decision model",
+      less: "Don't notify me about this kind",
+      sooner: "Should have told me sooner",
+      clear: "Withdraw feedback",
+      saved: "Feedback saved",
+      cleared: "Feedback withdrawn",
+      failed: "Couldn't save the feedback",
+    },
     snoozeMenu: {
       heading: "Remind me again",
       hour: "In 1 hour",
