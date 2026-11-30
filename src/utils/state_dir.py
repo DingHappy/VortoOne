@@ -280,6 +280,7 @@ _STATE_ENTRIES = [
     "published_urls.json",
     "signals_state.json",
     "settings.json",
+    "phone_push.json",
     "memory.md",
 ]
 
