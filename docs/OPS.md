@@ -85,6 +85,19 @@ python3 scripts/mobile-route-check.py --auth-file src/web/auth.py \
 - 安装：`deploy/vortocode-backup.user.{service,timer}` 放进 `~/.config/systemd/user/`，`systemctl --user enable --now vortocode-backup.timer`。
 - 成功 / 失败都报到运维心跳（`assistant-backup`），30 小时没报就推送主人。
 - 恢复：`python3 scripts/assistant-backup.py restore --private <私钥> --archive <某份 .vcbak> --into <目录>`，核对后再拷回。
+- **定期恢复演练（推荐每周在持有私钥的机器执行）**：
+  `python3 scripts/assistant-backup.py drill --private ~/.config/vortocode/backup-key.pem --staging <本地或挂载的备份目录>`。
+  脚本会选取最新一份 `.vcbak` 在 `0700` 临时目录安全解包、确认未夹带个人 Vault、对全部 SQLite 库跑 `PRAGMA integrity_check` 并解析全部 JSON 状态文件，演练完成后自动清理临时目录并向运维心跳报到（`source=assistant-backup-drill`，默认 192 小时超时提醒；离线演练可加 `--no-heartbeat`）。
+
+### 主机健康自检与换机迁移
+
+- **健康快照**：`vc doctor` 的 `host-health` 检查项与所有者鉴权端点 `GET /api/ops/heartbeats`（`health` 字段）复用同一份只读主机健康聚合（`src/gateway/host_health.py`），集中给出：后台巡检上次成功与连续失败数、运维心跳（`ok` / `failed` / `overdue`）、未送达通知与安静时段暂存条数、状态目录与台账体积预警、花费总闸状态。
+- **换机迁移步骤（把常驻主机搬到新机器）**：
+  1. 在旧主机停止常驻服务并执行一次即时备份（`assistant-backup.py backup`），或确认最新一份 `.vcbak` 已通过 `assistant-backup.py drill` 校验。
+  2. 在新主机安装相同运行环境与独立环境文件（`0600`，含 `OPENAI_API_KEY`、`VORTOONE_API_TOKEN`、可选花费总闸 `VORTOONE_*_LIMIT`、`VORTOONE_OPS_TOKEN`）。
+  3. 用主人私钥执行 `assistant-backup.py restore --private <私钥> --archive <最新 .vcbak> --into <临时目录>`，核对无误后把恢复出的 `assistant/.vortoone`、`~/.vortoone` 及手机/HTTPS 配置拷入新主机对应位置并确保目录为 `0700`、敏感文件为 `0600`（个人 Vault 只留在原机，不随备份迁移）。
+  4. 启动新主机服务，运行 `vc doctor` 确认 `host-health` 与各管道检查全绿，并访问 `GET /api/ops/heartbeats` 核对巡检与心跳状态。
+  5. 若新主机公网域名或 HTTPS 证书发生变化，在手机端与已连接电脑上按新入口重新配对，并在确认稳定后停用旧主机定时备份以免覆盖新备份。
 
 ## 二、开关矩阵（都是 opt-in，默认全关 = 零自主消耗）
 

@@ -184,4 +184,7 @@ def test_status_route_is_read_only_and_takes_the_main_token_not_the_ops_token(cl
     body = response.json()
     assert [(row["source"], row["status"]) for row in body["items"]] == [("nas-backup", "failed")]
     assert body["checked_at"]
+    assert body["health"]["status"] == "error"
+    assert body["health"]["heartbeats"]["failed"] == 1
+    assert "storage" in body["health"] and "patrols" in body["health"]
     assert client.sent == ["🔴 nas-backup 失败：NAS 未挂载"]                 # 读状态不推任何通知

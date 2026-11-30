@@ -4,6 +4,7 @@
     keygen  --private ~/.config/vortocode/backup-key.pem          在主人的电脑上生成密钥对（私钥只留在这里）
     backup  --public-key KEY.pub --staging DIR [--target user@host:path] [--keep 30]
     restore --private KEY.pem --archive FILE --into DIR            解开一份备份
+    drill   --private KEY.pem (--archive FILE | --staging DIR)     临时解包并校验 SQLite/JSON 完整性（自动清理）
 
 - **只有公钥放在常驻电脑上**：每份备份用一次性的 X25519 密钥 + HKDF-SHA256 + AES-256-GCM 加密给主人的公钥。
   NAS 被拿走、常驻电脑被攻破都读不出旧备份；只有主人手里的私钥能解。
@@ -18,7 +19,6 @@ import argparse
 import io
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -138,20 +138,96 @@ def _env(name: str, default: str = "") -> str:
     return value if value is not None else os.getenv("VORTOCODE_" + name, default)
 
 
-def heartbeat(ok: bool, text: str) -> None:
+def heartbeat(ok: bool, text: str, *, source: str = "assistant-backup", expect_hours: float = 30) -> None:
     token = _env("OPS_TOKEN").strip()
     if not token:
         return
     url = _env("OPS_URL", "http://127.0.0.1:8081").rstrip("/") + "/api/ops/heartbeat"
     request = urllib.request.Request(url, method="POST", headers={"Authorization": "Bearer " + token,
                                                                    "Content-Type": "application/json"},
-                                     data=json.dumps({"source": "assistant-backup", "ok": ok, "text": text[:200],
-                                                      "expect_hours": 30}).encode())
+                                     data=json.dumps({"source": source, "ok": ok, "text": text[:200],
+                                                      "expect_hours": expect_hours}).encode())
     try:
         with urllib.request.urlopen(request, timeout=10):
             pass
     except OSError as error:
         print(f"运维心跳报到失败：{type(error).__name__}", file=sys.stderr)
+
+
+def _extract_archive(plain: bytes, into: Path) -> None:
+    into.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(plain), mode="r:gz") as tar:
+        members = tar.getmembers()
+        root = into.resolve()
+        for member in members:
+            parts = Path(member.name).parts
+            if any(part.casefold() == _PERSONAL_VAULT_DIR for part in parts):
+                raise SystemExit(f"备份里包含禁止入包的个人 Vault 条目：{member.name}")
+            if not (member.isfile() or member.isdir()):
+                raise SystemExit(f"备份里有不安全的条目：{member.name}")
+            target = (into / member.name).resolve()
+            if root not in (target, *target.parents):
+                raise SystemExit(f"备份里有越界路径条目：{member.name}")
+        try:
+            tar.extractall(into, filter="data")          # 拒绝绝对路径、..、设备文件等
+        except TypeError:                                # 旧版 Python 没有 filter：上面已逐条核对
+            tar.extractall(into)
+
+
+def _pick_archive(archive_arg: str, staging_arg: str) -> Path:
+    if archive_arg:
+        chosen = Path(archive_arg).expanduser()
+        if not chosen.is_file():
+            raise SystemExit(f"备份文件不存在：{chosen}")
+        return chosen
+    if staging_arg:
+        staging = Path(staging_arg).expanduser()
+        candidates = sorted(staging.glob("assistant-*.vcbak"))
+        if not candidates:
+            raise SystemExit(f"暂存目录里没有 assistant-*.vcbak：{staging}")
+        return candidates[-1]
+    raise SystemExit("恢复演练需要指定 --archive 或 --staging")
+
+
+def drill(archive_path: Path, private_path: Path) -> dict:
+    """对一份加密备份执行无副作用恢复演练：解密 -> 临时目录安全解包 -> SQLite 完整性校验 -> JSON 解析校验。"""
+    plain = decrypt(archive_path.read_bytes(), private_path.read_bytes())
+    sqlite_checked = 0
+    json_checked = 0
+    file_count = 0
+    with tempfile.TemporaryDirectory(prefix="vortoone-restore-drill-") as tmp:
+        os.chmod(tmp, 0o700)
+        into = Path(tmp) / "restored"
+        _extract_archive(plain, into)
+        for path in sorted(into.rglob("*")):
+            if path.is_symlink():
+                raise SystemExit(f"恢复产物里出现符号链接：{path.relative_to(into)}")
+            if not path.is_file():
+                continue
+            rel = str(path.relative_to(into))
+            file_count += 1
+            if path.suffix in (".db", ".sqlite", ".sqlite3"):
+                with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+                    rows = db.execute("PRAGMA integrity_check").fetchall()
+                if rows != [("ok",)]:
+                    raise SystemExit(f"SQLite 完整性校验失败（{rel}）：{rows[:3]}")
+                sqlite_checked += 1
+            elif path.suffix == ".json":
+                try:
+                    json.loads(path.read_text(encoding="utf-8"))
+                except (UnicodeError, ValueError) as error:
+                    raise SystemExit(f"JSON 完整性校验失败（{rel}）：{error}") from error
+                json_checked += 1
+    if file_count == 0:
+        raise SystemExit(f"备份包为空，未恢复出任何文件：{archive_path.name}")
+    return {
+        "ok": True,
+        "archive": archive_path.name,
+        "size_bytes": archive_path.stat().st_size,
+        "files": file_count,
+        "sqlite_dbs": sqlite_checked,
+        "json_files": json_checked,
+    }
 
 
 def backup(args) -> Path:
@@ -190,6 +266,13 @@ def main(argv=None) -> int:
     r.add_argument("--private", required=True)
     r.add_argument("--archive", required=True)
     r.add_argument("--into", required=True)
+    d = sub.add_parser("drill")
+    d.add_argument("--private", required=True)
+    d.add_argument("--archive", default="")
+    d.add_argument("--staging", default="")
+    d.add_argument("--expect-hours", type=float, default=192)
+    d.add_argument("--no-heartbeat", action="store_true")
+    d.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
     if args.command == "keygen":
         public = keygen(Path(args.private).expanduser())
@@ -198,18 +281,29 @@ def main(argv=None) -> int:
     if args.command == "restore":
         plain = decrypt(Path(args.archive).expanduser().read_bytes(), Path(args.private).expanduser().read_bytes())
         into = Path(args.into).expanduser()
-        into.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(fileobj=io.BytesIO(plain), mode="r:gz") as tar:
-            try:
-                tar.extractall(into, filter="data")      # 拒绝绝对路径、..、设备文件等
-            except TypeError:                            # 旧版 Python 没有 filter：逐个核对再解
-                root = into.resolve()
-                for member in tar.getmembers():
-                    target = (into / member.name).resolve()
-                    if not (member.isfile() or member.isdir()) or root not in [target, *target.parents]:
-                        raise SystemExit(f"备份里有不安全的条目：{member.name}")
-                tar.extractall(into)
+        _extract_archive(plain, into)
         print(f"已解开到 {into}")
+        return 0
+    if args.command == "drill":
+        try:
+            chosen = _pick_archive(args.archive, args.staging)
+            report = drill(chosen, Path(args.private).expanduser())
+        except (Exception, SystemExit) as error:  # noqa: BLE001 —— 演练失败也要报到运维心跳
+            if not args.no_heartbeat:
+                heartbeat(
+                    False,
+                    f"恢复演练失败：{type(error).__name__}: {str(error)[:120]}",
+                    source="assistant-backup-drill",
+                    expect_hours=args.expect_hours,
+                )
+            raise
+        summary = (
+            f"恢复演练通过：{report['archive']}（{report['files']} 文件，"
+            f"{report['sqlite_dbs']} SQLite 库，{report['json_files']} JSON）"
+        )
+        if not args.no_heartbeat:
+            heartbeat(True, summary, source="assistant-backup-drill", expect_hours=args.expect_hours)
+        print(json.dumps(report, ensure_ascii=False) if args.as_json else summary)
         return 0
     try:
         target = backup(args)
