@@ -10,17 +10,13 @@
 """
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, TypeVar
 
-from src.utils.state_dir import ensure_state_gitignore, state_dir
-from src.workflow.members.registry import is_member_id
+from src.workflow.members import person_store as store
 
 MAX_ITEMS = 200
 OWN_ASSISTANT = "personal"     # agent 字段写这个：这条是他自己的私人助理发的（如早晚报），不是哪个团队 agent
@@ -40,9 +36,14 @@ def _now() -> str:
 
 
 def _path(root: str, member_id: str) -> Path:
-    if not is_member_id(member_id):
-        raise ValueError("不是成员 id")
-    return state_dir(root) / "members" / "inbox" / f"{member_id}.json"
+    try:
+        return store.member_inbox_file(root, member_id)
+    except store.PersonStoreError as error:
+        raise ValueError("不是成员 id") from error
+
+
+def _ancestors(root: str) -> tuple[Path, Path]:
+    return (store.members_root(root), store.inbox_root(root))
 
 
 def _optional_text(value: Any) -> bool:
@@ -56,33 +57,35 @@ def _valid(row: Any) -> bool:
             and all(_optional_text(row[name]) for name in _STATUS_FIELDS))
 
 
-def _load(path: Path) -> List[Dict[str, Any]]:
-    if path.is_symlink():
-        raise InboxDamaged("收件箱路径无效")
+def _load(root: str, path: Path) -> List[Dict[str, Any]]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    except (UnicodeError, ValueError) as error:
-        raise InboxDamaged("收件箱记录损坏") from error
+        data = store.read_private_json(
+            path,
+            default=[],
+            ancestors=_ancestors(root),
+            invalid_path_message="收件箱路径无效",
+            damaged_message="收件箱记录损坏",
+        )
+    except store.PersonStoreError as error:
+        raise InboxDamaged(str(error)) from error
     if not isinstance(data, list) or len(data) > MAX_ITEMS or not all(_valid(row) for row in data):
         raise InboxDamaged("收件箱记录无效")
     return data
 
 
 def _save(root: str, path: Path, rows: List[Dict[str, Any]]) -> None:
-    ensure_state_gitignore(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=".inbox-", dir=path.parent)
-    temporary = Path(name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            json.dump(rows, output, ensure_ascii=False)
-            output.flush()
-            os.fsync(output.fileno())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+        store.write_private_json(
+            root,
+            path,
+            rows,
+            prefix=".inbox-",
+            ancestors=_ancestors(root),
+            ensure_ascii=False,
+            invalid_path_message="收件箱路径无效",
+        )
+    except store.PersonStoreError as error:
+        raise InboxDamaged(str(error)) from error
 
 
 def record(root: str, member_id: str, *, key: str, text: str, task: str, agent: str,
@@ -90,7 +93,7 @@ def record(root: str, member_id: str, *, key: str, text: str, task: str, agent: 
     """记一条；同一个 key 已经记过就返回 False。"""
     path = _path(root, member_id)
     with _LOCK:
-        rows = _load(path)
+        rows = _load(root, path)
         if any(row["key"] == key for row in rows):
             return False
         rows.append({"id": uuid.uuid4().hex, "key": key, "ts": _now(), "text": text, "task": task,
@@ -102,19 +105,19 @@ def record(root: str, member_id: str, *, key: str, text: str, task: str, agent: 
 
 def has(root: str, member_id: str, key: str) -> bool:
     with _LOCK:
-        return any(row["key"] == key for row in _load(_path(root, member_id)))
+        return any(row["key"] == key for row in _load(root, _path(root, member_id)))
 
 
 def rows(root: str, member_id: str) -> List[Dict[str, Any]]:
     with _LOCK:
-        return [dict(row) for row in _load(_path(root, member_id))]
+        return [dict(row) for row in _load(root, _path(root, member_id))]
 
 
 def change(root: str, member_id: str, apply: Callable[[List[Dict[str, Any]]], T]) -> T:
     """在锁内改已读/完成/推迟三个状态；其余字段改了也不会写回。"""
     path = _path(root, member_id)
     with _LOCK:
-        current = _load(path)
+        current = _load(root, path)
         working = [dict(row) for row in current]
         result = apply(working)
         updated = [{**row, **{name: changed[name] for name in _STATUS_FIELDS}}
@@ -127,6 +130,8 @@ def change(root: str, member_id: str, apply: Callable[[List[Dict[str, Any]]], T]
 def discard(root: str, member_id: str) -> None:
     path = _path(root, member_id)
     with _LOCK:
-        if path.is_symlink():
-            raise InboxDamaged("收件箱路径无效")
+        try:
+            store.check_no_symlinks((*_ancestors(root), path), message="收件箱路径无效")
+        except store.PersonStoreError as error:
+            raise InboxDamaged(str(error)) from error
         path.unlink(missing_ok=True)

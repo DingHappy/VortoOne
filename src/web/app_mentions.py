@@ -12,17 +12,14 @@
 """
 from __future__ import annotations
 
-import json
-import os
 import re
-import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.utils.state_dir import ensure_state_gitignore, state_dir
 from src.web import app_views as views
+from src.workflow.members import person_store as store
 from src.workflow.members.registry import is_member_id
 
 DAYS = 14
@@ -82,19 +79,20 @@ def _may_mention_everyone(root: str):
 
 
 def _path(root: str, person: str) -> Path:
-    return state_dir(root) / "members" / "inbox" / f"{person}.mentions.json"
+    return store.person_mentions_file(root, person)
 
 
 def _read_status(root: str, person: str) -> Dict[str, Dict[str, Any]]:
-    path = _path(root, person)
-    if path.is_symlink():
-        raise MentionsUnavailable("「@我」的状态路径无效")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (UnicodeError, ValueError) as error:
-        raise MentionsUnavailable("「@我」的状态记录损坏") from error
+        data = store.read_private_json(
+            _path(root, person),
+            default={},
+            ancestors=(store.members_root(root), store.inbox_root(root)),
+            invalid_path_message="「@我」的状态路径无效",
+            damaged_message="「@我」的状态记录损坏",
+        )
+    except store.PersonStoreError as error:
+        raise MentionsUnavailable(str(error)) from error
     if not isinstance(data, dict) or len(data) > LIMIT * 4 or any(
             not isinstance(row, dict) or set(row) != set(_STATUS_FIELDS)
             or any(value is not None and not isinstance(value, str) for value in row.values())
@@ -104,19 +102,18 @@ def _read_status(root: str, person: str) -> Dict[str, Dict[str, Any]]:
 
 
 def _write_status(root: str, person: str, data: Dict[str, Dict[str, Any]]) -> None:
-    ensure_state_gitignore(root)
-    path = _path(root, person)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=".mentions-", dir=path.parent)
-    temporary = Path(name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            json.dump(data, output, ensure_ascii=False)
-            output.flush()
-            os.fsync(output.fileno())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+        store.write_private_json(
+            root,
+            _path(root, person),
+            data,
+            prefix=".mentions-",
+            ancestors=(store.members_root(root), store.inbox_root(root)),
+            ensure_ascii=False,
+            invalid_path_message="「@我」的状态路径无效",
+        )
+    except store.PersonStoreError as error:
+        raise MentionsUnavailable(str(error)) from error
 
 
 def notice_id(message_id: str) -> str:
