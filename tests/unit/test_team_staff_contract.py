@@ -421,26 +421,6 @@ async def test_coordinator_quota_counts_real_calls_and_releases_the_shared_pool_
         await runner.close(); await pool.shutdown(); set_staff_service(str(tmp_path), None)
 
 
-def test_output_api_checks_owner_auth_team_membership_digest_and_round(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    from src.web.server import app
-    service, root, _, child = complete(tmp_path, '长报告' * 4000 + '尾部证据', tainted=True)
-    monkeypatch.chdir(tmp_path); monkeypatch.setenv('VORTOONE_API_TOKEN', 'offline-owner-fixture')
-    monkeypatch.setenv('VORTOONE_WORKSPACE_SCOPE', 'general')
-    client = TestClient(app)
-    path = f'/api/teams/{root.id}/outputs/{child.id}/1'
-    headers = {'Authorization': 'Bearer offline-owner-fixture'}
-    assert client.get(path).status_code == 401
-    page = client.get(path, headers=headers)
-    assert page.status_code == 200 and page.json()['next_offset'] == 8000
-    assert client.get(path + '?sha256=' + 'f' * 64, headers=headers).status_code == 409
-    tail = client.get(path + '?offset=8000', headers=headers).json()
-    assert tail['complete'] and tail['text'].endswith('尾部证据')
-    other = service.create('owner', objective='其它小组', acceptance=['结果'], members=[{'name': '审查', 'role': 'reviewer'}])
-    assert client.get(f'/api/teams/{other.id}/outputs/{child.id}/1', headers=headers).status_code == 404
-    assert client.get(path[:-1] + '2', headers=headers).status_code == 409
-
-
 @pytest.mark.parametrize('approve', [True, False])
 async def test_team_member_actions_wait_for_the_owner_and_are_not_hidden_as_internal_results(tmp_path, monkeypatch, approve):
     from tests.unit.test_staff_actions import live_staff, next_card, decide

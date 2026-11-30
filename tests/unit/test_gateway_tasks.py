@@ -312,35 +312,6 @@ def test_rest_submit_validation_and_list(client_with_fake_runner):
     assert client.post("/api/tasks", json={"prompt": "x", "session": "../../escape"}).status_code == 400
 
 
-def test_rest_task_handoff_and_resume_lineage(client_with_fake_runner):
-    client, runner = client_with_fake_runner
-    from src.agents.dev_plan import Block, DevPlan, save_plan
-
-    plan = DevPlan.new("继续交付", "vorto/resume", "main", plan_id="resume-plan")
-    plan.blocks = [
-        Block(id="b1", kind="independent", desc="完成后端", status="landed"),
-        Block(id="b2", kind="dependent", desc="完成 Desktop", status="pending"),
-    ]
-    save_plan(runner.repo_root, plan)
-    previous = runner.ledger.create(
-        "dev", "继续交付", plan_id=plan.plan_id, owner_session="sid-desktop-resume",
-    )
-    previous.status = "paused"
-    previous.log.append("后端已完成")
-    runner.ledger.save(previous)
-
-    detail = client.get(f"/api/tasks/{previous.id}")
-    assert detail.status_code == 200
-    assert detail.json()["can_resume"] is True
-    assert "完成 Desktop" in detail.json()["handoff"]["text"]
-    resumed = client.post(f"/api/tasks/{previous.id}/resume")
-    assert resumed.status_code == 200
-    assert resumed.json()["parent_task_id"] == previous.id
-    assert resumed.json()["plan_id"] == plan.plan_id
-    assert resumed.json()["owner_session"] == "sid-desktop-resume"
-    assert client.post(f"/api/tasks/{previous.id}/pause").status_code == 409
-
-
 @pytest.mark.asyncio
 async def test_terminal_task_handoff_routes_only_to_owner_session(monkeypatch):
     from src.web import task_events

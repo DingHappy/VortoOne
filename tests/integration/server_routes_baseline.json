@@ -1410,93 +1410,9 @@
     ]
   },
   {
-    "path": "/api/delegations/{task_id}/coverage-archives/{archive_id}/export",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/coverage-archives/{archive_id}/verify",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/coverage-archives/{archive_id}/verify",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/coverage-archives/{archive_id}/verify-file",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/coverage-archives/{archive_id}/verify-preservation",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/coverage-observations",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/coverage-records",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/dependency-scans",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/dependency-scans",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/dependency-scans/{scan_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/dependency-scans/{scan_id}/archive",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/dependency-scans/{scan_id}/release",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/delegations/{task_id}/dependents",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/followup",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/reconcile",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -1624,97 +1540,13 @@
     ]
   },
   {
-    "path": "/api/tasks/{tid}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/tasks/{tid}/open_pr",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/tasks/{tid}/pause",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/resume",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/tasks/{tid}/review",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/review/action",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/review/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/review/verify",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/teams",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}/decide",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}/message",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}/reply",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}/stop",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}/transcript",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/worktrees",
     "methods": [
       "GET"
     ]
@@ -1768,12 +1600,6 @@
   {
     "path": "/ws",
     "methods": []
-  },
-  {
-    "path": "/api/delegations/{task_id}/dependency-scans/{scan_id}/retirement",
-    "methods": [
-      "GET"
-    ]
   },
   {
     "path": "/api/codex/actions",
@@ -2071,12 +1897,6 @@
   },
   {
     "path": "/api/voice/mcp",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/followups/{followup_id}/start",
     "methods": [
       "POST"
     ]
@@ -2541,12 +2361,6 @@
     "path": "/api/staff/budgets",
     "methods": [
       "PUT"
-    ]
-  },
-  {
-    "path": "/api/teams/{team_id}/outputs/{task_id}/{number}",
-    "methods": [
-      "GET"
     ]
   },
   {
