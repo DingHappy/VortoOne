@@ -1,10 +1,14 @@
 """成员的界面实时连接：仅订阅已加入的团队频道、本人发起的专员对话和他自己的私人助理。
 
+连上以后还会看着他自己的收件箱（ADR-032）：有新的未读条目就推一条 ``notification.upserted``，Desktop 据此
+在顶部提示、响一声，窗口在后台时弹系统通知；未读数变了推 ``notification.counts``。只读他自己的那一份。
+
 不接主人的主会话桥，不接全空间广播。会话和办事级别在每轮以及每次推送前重读，撤销立即收口。
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 from contextlib import suppress
 from typing import Optional, Tuple
@@ -15,6 +19,31 @@ from src.agents.principal import MEMBER, Principal
 from src.gateway import app_protocol as F
 from src.web import (app_channels, app_member_assistant, app_members, app_presence, app_staff,
                      app_views as views, member_auth)
+
+
+INBOX_POLL_SECONDS = 10.0       # 多久看一次他的收件箱
+
+
+async def _inbox_page(root: str, actor) -> Optional[dict]:
+    """他此刻的收件箱（与 GET …/notifications 同一份）。读不出来返回 None，这一轮不推。"""
+    from src.web import app_mentions, app_notice_inbox, app_waiting
+    from src.workflow.members.registry import Damaged, MemberRegistry, Refused
+    try:
+        waiting = app_waiting.live_approvals(root, actor)      # 读会话侧的内存记录：留在事件循环线程
+    except (Damaged, OSError, ValueError):
+        return None                                            # 例如界面偏好损坏：这一轮不推，连接照常
+
+    def read():
+        try:
+            mentions = app_mentions.items(root, actor)
+        except app_mentions.MentionsUnavailable:
+            mentions = []
+        with MemberRegistry(root).while_member_active(actor):
+            return app_notice_inbox.page(root, "all", 0, 100, member_id=actor.id, waiting=waiting, mentions=mentions)
+    try:
+        return await asyncio.to_thread(read)
+    except (Refused, Damaged, app_notice_inbox.InboxUnavailable, OSError, ValueError):
+        return None
 
 
 def identity(socket, root: str) -> Optional[Tuple[str, str]]:
@@ -63,8 +92,36 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
                 raise WebSocketDisconnect(code=1008)
             await socket.send_json(F.make_app_frame(F.EVENT, channelId=frame["channelId"], event=frame["event"]))
 
+    async def watch_inbox():
+        seen, counts = None, None
+        while True:
+            try:
+                page = await _inbox_page(root, actor)
+            except Exception:  # noqa: BLE001 —— 提醒是旁路：出任何错都只跳过这一轮，不能拖垮这条连接
+                logging.getLogger(__name__).warning("成员收件箱提醒这一轮没读出来", exc_info=True)
+                page = None
+            if page is not None:
+                current = {item["id"]: item for item in page["items"]}
+                if seen is not None:
+                    for item_id, item in current.items():
+                        # 等你处理的记成已读（免得算两遍），所以不会弹；新来的未读才推
+                        if item_id in seen or item["readAt"] is not None or item["doneAt"] is not None:
+                            continue
+                        if not session_valid():
+                            await socket.close(code=1008)
+                            return
+                        await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
+                            "notification.upserted", notification=item, alert=True)))
+                now = {"unread": page["counts"]["unread"], "waiting": page["counts"]["waiting"]}
+                if counts is not None and now != counts and session_valid():
+                    await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
+                        "notification.counts", **now)))
+                seen, counts = set(current), now
+            await asyncio.sleep(INBOX_POLL_SECONDS)
+
     await socket.accept()
     watches = {}
+    inbox = asyncio.create_task(watch_inbox())
     pending_receive: Optional[asyncio.Task[str]] = None
     presence = app_presence.connected(root, actor.id)
     try:
@@ -126,7 +183,7 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
         pass
     finally:
         app_presence.disconnected(presence)
-        pending = list(watches.values())
+        pending = [*watches.values(), inbox]
         if pending_receive is not None:
             pending.append(pending_receive)
         for task in pending:
