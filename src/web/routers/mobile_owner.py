@@ -194,6 +194,9 @@ async def register_push(request: Request):
         try:
             registration = normalize_registration(body.get("apns_token"), body.get("push_key"), body.get("environment"))
             await asyncio.to_thread(MobileDevices(os.getcwd()).register_push, grant["device"]["id"], registration)
+            # 同一台手机之前登记成某个成员的：从成员那本里摘掉，免得所有者的手机还收到成员的通知（ADR-033）
+            from src.gateway.member_devices import claim_push_token
+            await asyncio.to_thread(claim_push_token, os.getcwd(), registration["token"], keep_member=None)
         except ValueError as error:
             return _reply({"detail": str(error)[:200]}, 400)
         except KeyError:

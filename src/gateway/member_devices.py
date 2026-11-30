@@ -102,6 +102,28 @@ class MemberDevices(MobilePairing):
                 if item["revoked_at"] is None and now < item["expires_at"]]
 
 
+def member_stores(root: str) -> list[str]:
+    """登记过手机的成员 id（不跟随符号链接）。"""
+    base = state_dir(root) / "members" / "devices"
+    if not base.is_dir() or base.is_symlink():
+        return []
+    return sorted(entry.name for entry in base.iterdir()
+                  if is_member_id(entry.name) and entry.is_dir() and not entry.is_symlink())
+
+
+def claim_push_token(root: str, token: str, *, keep_member: str | None) -> None:
+    """一个推送令牌（一台手机上的一次安装）只挂在一个人名下（ADR-033 第 3 条）。
+
+    登记到某个成员名下时（``keep_member`` 是他），从所有者那本和其他成员那本里摘掉；登记到所有者名下时
+    （``keep_member`` 为 None），从所有成员那本里摘掉。这样一台手机换了身份就不会再收到原来那个人的通知。"""
+    from src.gateway.mobile_devices import MobileDevices
+    if keep_member is not None:
+        MobileDevices(root).drop_push_token(token)
+    for member_id in member_stores(root):
+        if member_id != keep_member:
+            MemberDevices(root, member_id).drop_push_token(token)
+
+
 def delete_store(root: str, member_id: str) -> bool:
     """个人空间删掉时，这个成员的手机登记也整个删掉。不跟随符号链接。返回删没删。"""
     directory = devices_directory(root, member_id)
@@ -116,4 +138,5 @@ def delete_store(root: str, member_id: str) -> bool:
     return True
 
 
-__all__ = ["MAX_PHONES", "MEMBER_SCOPE", "MemberDevices", "PairingDenied", "delete_store", "devices_directory"]
+__all__ = ["MAX_PHONES", "MEMBER_SCOPE", "MemberDevices", "PairingDenied", "claim_push_token", "delete_store",
+           "devices_directory", "member_stores"]

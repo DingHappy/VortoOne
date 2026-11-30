@@ -82,6 +82,8 @@ _GENERAL_HTTP_PATTERNS = (
     re.compile(r"/api/mobile/(v1/(bootstrap|snapshot)"
                r"|pairing/(start|status|cancel)|pairing-window|pairings(?:/[a-f0-9]{32}/decision)?"
                r"|devices(?:/[a-f0-9]{32})?"
+               # 成员的手机（ADR-033）：配对、读写他自己的收件箱和手机登记，不碰项目文件、Shell 或 Git
+               r"|member/(pairing/(start|status|cancel)|inbox|inbox/read|push|devices|logout)"
                r"|browser/(status|bootstrap|snapshot|logout)"
                r"|account/(login|callback|registration|connect)"
                r"|native/(authorize|exchange|bootstrap|snapshot|logout"

@@ -121,7 +121,17 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
   - 他的手机第一次出现时只记现状；已读的不推；推之前再核对一次在册。
 - 正文：任务结果用收件箱里代码拼好的那句；@他只说「有人在频道里 @了你」，私信只说「某某给你发了私信」，不放消息原文；早晚报只说「你的私人助理发来了早报/晚报」。
 - 设置存在他自己的个人空间里（`workflow/members/phone_push_prefs.py`），在「设置 › 通知」里改；成员还不能登记手机的服务上，这一页对成员照旧是空的。
-- 还没做：同一个推送令牌只挂在一个人名下（要等步 3 有了成员手机的推送登记接口一起做）。
+- 同一个推送令牌只挂在一个人名下：随步 3 补上（见下）。
+
+### 步 3 的落地情况（2026-11-30）
+
+- 手机入口新增 `/api/mobile/member/*`（`web/routers/mobile_member.py`，手机网关和主服务都挂载）：
+  - 配对：`pairing/start`（带二维码里的成员 id 和窗口 id）、`pairing/status`、`pairing/cancel`。
+  - 之后每个请求带 `Authorization: Bearer <设备凭据>` 和 `X-VortoOne-Member: <成员 id>`；成员 id 只用来找到他那一本登记，凭据要在那一本里有效，每次核对在册。
+  - `GET inbox`（他自己的收件箱，不含等他批准的：网关进程读不到助理会话里的待批准，在 Desktop 上处理，推送会提醒）、`POST inbox/read`、`POST push`、`GET devices`、`POST logout`（撤销这台手机）。
+- 一个推送令牌只挂在一个人名下（`member_devices.claim_push_token`）：成员登记推送时从所有者和其他成员名下摘掉；所有者的手机登记推送（`/api/mobile/native/push`）时从所有成员名下摘掉。
+- 路由登记进 `MOBILE_SELF_AUTHENTICATED`、General 范围的放行规则和路由契约基线；`deploy/Caddyfile.mobile-proxy` 的放行名单加了这 8 个路径。线上 Caddy 要单独改（改前先问所有者）。
+- 发布脚本的路由检查只覆盖 `/api/mobile/native/`，没把成员路由加进去：线上 Caddy 改好之前，这几个路径在公网上本来就是 404。
 
 ## 5. 不做的事
 
