@@ -1,15 +1,17 @@
 """成员的登录会话在网页这一层怎么算数。
 
 主人令牌过了鉴权就能用全部接口——那些接口都是按「调用的人是所有者」写的。成员的会话因此**不能**
-走同一条路，只认两张表：
+走同一条路，而是由各路由在声明点显式标注成员策略（``MemberAPIRouter``，默认对成员关闭 / 403）：
 
-- ``MEMBER_ROUTES``：进处理函数。往这里加一条之前，那个接口必须已经会分辨是谁在调（用
-  ``principal``）并按这个人的权限做事，或者它的回答里本来就没有所有者的数据。
-- ``empty_answer``（表 ``_EMPTY_ANSWERS``）：对成员一律回一个固定的空结构，**不进处理函数**。所有者的记忆、例行、技能、
-  制品、通知、用量、审批这些归这里——界面拿到合法的空列表，所有者的数据不可能从这条路漏出去。
+- ``member=member_auth.ALLOW``（或带路径参数约束的 ``allow_if(...)`` / ``ALLOW_TEAM_CHANNEL`` 等）：
+  放行进处理函数。加这条标注之前，该接口必须已经用 ``principal()`` 分辨调用人并按本人权限核对，
+  或者其返回内容本身不含所有者的数据。
+- ``member=member_auth.ALLOW_DELETING``：同上，且账号处于 7 天注销等待期时仍允许调用。
+- ``member=member_auth.empty(payload)``：仅限 GET；对成员一律直接返回固定空结构，**不进处理函数**。
+  所有者的记忆、例行、技能、制品、用量等归这里，保证界面拿到合法空结构而所有者数据绝不外泄。
+- 不写 ``member=...``（默认）：仅所有者可调，成员一律 403（fail-closed）。
 
-两张表之外一律 403。
-
+规则约束：
 - 成员会话用自己的 Cookie（``MEMBER_COOKIE``），与主人令牌的 Cookie 不同名；这里的任何凭据都
   不会让 ``auth._token_ok`` 通过。
 - 同一个请求既带了主人令牌又带了成员 Cookie 时，算所有者（中间件先认主人令牌）。
@@ -18,309 +20,240 @@
 """
 from __future__ import annotations
 
+import copy
+import json
 import os
 import re
-from typing import Any, Dict, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Iterator, Literal, Optional, Sequence, Set, Tuple
+
+from fastapi import APIRouter
 
 from src.agents.principal import MEMBER, OWNER, Principal
 from src.workflow.members.channels import CHANNEL_CATEGORY_ID_PATTERN, TEAM_CHANNEL_ID_PATTERN
 
 MEMBER_COOKIE = "vortoone_member"
 _MAX_AGE = 30 * 24 * 3600
-_ORG = r"/api/app/organizations/[^/]+"
-_TEAM_CHANNEL = _ORG + r"/channels/" + TEAM_CHANNEL_ID_PATTERN
-_CATEGORIES = _ORG + r"/channel-categories"
-_CATEGORY = _CATEGORIES + r"/" + CHANNEL_CATEGORY_ID_PATTERN
 
-# （方法，路径）——成员会话算数的全部接口。每一条的处理函数都用 principal() 分辨调用人。
-MEMBER_ROUTES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = tuple((method, re.compile(pattern + r"\Z")) for method, pattern in (
-    ("GET", _ORG + r"/usage/people/[^/]+"),                # 成员只看自己的（占上限的百分比），处理函数核对
-    ("POST", _ORG + r"/usage/limits/request"),             # 成员申请这个月加额度
-    ("POST", _ORG + r"/artifacts/blk_[a-f0-9]{32}/reply"),     # 频道卡片上回复：按卡片所在频道核对
-    ("GET", _ORG + r"/refs/[^/]+"),                      # 编号小标签：按看板、频道各自的可见性核对，制品只给所有者
-    ("GET", r"/api/app/me"),
-    ("GET", r"/api/app/account/deletion"),               # 注销自己的账号：先看会怎样，再要验证码、注销、恢复
-    ("POST", r"/api/app/account/deletion/code"),
-    ("DELETE", r"/api/app/account"),
-    ("POST", r"/api/app/account/email"),                  # 改自己的登录邮箱
-    ("DELETE", r"/api/app/account/deletion"),
-    ("GET", r"/api/app/me/unread"),                        # 本人可见的工作区未读汇总
-    ("POST", r"/api/app/feedback"),                       # 成员只提交文字，收件箱仅所有者可读
-    ("POST", _ORG + r"/admin-asks"),                       # 成员只提交申请，所有者另行决定
-    ("PATCH", r"/api/app/me"),                            # 只改调用人自己的界面语言
-    ("POST", r"/api/app/me/password"),                    # 本人最近凭密码登录的会话
-    ("PUT", r"/api/app/me/work-area"),                    # 本人引导里的可选填写项
-    ("PATCH", _ORG + r"/me"),                             # 只改调用人在这个空间的用户名和时区
-    # 侧栏怎么摆：每个人各存各的（web/app_prefs.py），不涉及别人的数据
-    ("PUT", _ORG + r"/me/(?:activity|start|chat)"),
-    ("GET", _ORG + r"/me/sidebar(?:/order|/tools|/view)?"),
-    ("PUT", _ORG + r"/me/sidebar(?:/order|/tools|/view)?"),
-    ("PATCH", _ORG + r"/me/sidebar"),
-    ("PUT", _ORG + r"/me/status"),
-    ("GET", _ORG + r"/notification-prefs"),
-    ("PUT", _ORG + r"/notification-prefs"),                # 成员改自己的手机推送设置（ADR-033），只写他自己的
-    # 收件箱：成员只读写他自己的那一份（ADR-032，web/app_notice_inbox.py 按调用人分流）
-    ("GET", _ORG + r"/notifications"),
-    ("GET", _ORG + r"/notifications/count"),
-    ("POST", _ORG + r"/notifications/[^/]+/(?:read|done|snooze)"),
-    ("POST", _ORG + r"/notifications/(?:read-all|done-all)"),
-    ("GET", _ORG + r"/github-app"),                        # 成员只看当前安装功能是否可用
-    ("PUT", _ORG + r"/me/avatar"),
-    ("DELETE", _ORG + r"/me/avatar"),
-    ("GET", _ORG + r"/people/[^/]+/avatar"),
-    ("GET", _ORG + r"/me/issues-view"),
-    ("PUT", _ORG + r"/me/issues-view"),
-    # 私人日程按调用人隔离，任务截止日期沿用看板的可见范围。
-    ("GET", _ORG + r"/calendar"),
-    # 频道里 agent 发的投票、选择卡：按卡片所在频道判定（见 channels.TeamChannels._card）
-    ("GET", _ORG + r"/artifacts/blk_[a-f0-9]{32}"),
-    ("GET", _ORG + r"/polls/blk_[a-f0-9]{32}"),
-    ("PUT", _ORG + r"/polls/blk_[a-f0-9]{32}/vote"),
-    ("GET", _ORG + r"/choices/blk_[a-f0-9]{32}"),
-    ("POST", _ORG + r"/choices/blk_[a-f0-9]{32}/answer"),
-    ("POST", _ORG + r"/calendar/events"),
-    ("PATCH", _ORG + r"/calendar/events/[^/]+"),
-    ("DELETE", _ORG + r"/calendar/events/[^/]+"),
-    ("GET", _ORG + r"/wiki/(?:graph|reads|search|pages(?:/[^/]+(?:/history|/versions/[^/]+)?)?)"),
-    ("POST", _ORG + r"/wiki/import"),
-    ("POST", _ORG + r"/wiki/pages"),
-    ("PUT", _ORG + r"/wiki/pages/[^/]+"),
-    ("DELETE", _ORG + r"/wiki/pages/[^/]+"),
-    ("POST", _ORG + r"/wiki/pages/[^/]+/(?:append|rename|move|lock|pin|context)"),
-    ("POST", _ORG + r"/wiki/(?:bulk/delete|trash/restore)"),
-    ("PUT", _ORG + r"/wiki/bulk/agents"),
-    # 任务看板：处理函数按可见范围和「编辑资料」「派活」判断（web/app_board.py）
-    ("GET", _ORG + r"/search"),                           # 频道按本人已加入的、卡片按本人可见的
+PERSON_DM_ID_PATTERN = r"pd_[a-f0-9]{32}"
+CARD_BLOCK_ID_PATTERN = r"blk_[a-f0-9]{32}"
+TEAM_OR_DM_CHANNEL_PATTERN = rf"(?:{TEAM_CHANNEL_ID_PATTERN}|{PERSON_DM_ID_PATTERN})"
+
+_PARAM_PLACEHOLDER = re.compile(r"\{([^}:]+)(?::[^}]+)?\}")
 
 
-    ("POST", _ORG + r"/questions/[^/]+/(answer|dismiss)"),  # 只认被问的那个人
+@dataclass(frozen=True)
+class MemberPolicy:
+    """挂在路由声明上的成员访问策略（不挂 = 仅所有者，fail-closed）。"""
+
+    kind: Literal["allow", "empty"]
+    params: Tuple[Tuple[str, str], ...] = ()
+    empty_payload: Any = None
+    allow_deleting: bool = False
 
 
-    ("GET", _ORG + r"/team-memories"),                    # 所有 agent 都读的那一份
-    ("PATCH", _ORG + r"/memories/[^/]+"),                 # 只有团队记忆，处理函数里按权限核对
+def allow_if(**params: str) -> MemberPolicy:
+    """放行成员进入处理函数，但仅当指定路径参数满足给定正则约束时。"""
+    if not params:
+        raise ValueError("allow_if 至少需要一个路径参数约束")
+    for name, regex in params.items():
+        if not name or not regex:
+            raise ValueError(f"无效的路径参数约束：{name!r}={regex!r}")
+        re.compile(regex)
+    return MemberPolicy("allow", params=tuple(sorted(params.items())))
 
 
-    ("GET", _ORG + r"/approvals"),                        # 只在替所有者代批时有内容
-    ("GET", _ORG + r"/approvals/[^/]+"),
-    ("POST", _ORG + r"/approvals/[^/]+/(approve|refuse)"),
-    ("POST", _ORG + r"/approvals/decide"),
-    ("GET", _ORG + r"/me/approval-cover"),
-    ("PUT", _ORG + r"/me/approval-cover"),                # 成员这边如实拒绝
-    ("DELETE", _ORG + r"/approval-covers/[^/]+"),
+def empty(payload: Any) -> MemberPolicy:
+    """对成员直接返回固定空 JSON 结构，不进入处理函数（仅限 GET 路由）。"""
+    # 校验负载可 JSON 序列化，避免运行时崩溃
+    json.dumps(payload)
+    return MemberPolicy("empty", empty_payload=copy.deepcopy(payload))
 
 
-    ("GET", _ORG + r"/me/memory-candidates"),             # 他自己私人助理提的记忆候选（只看自己那一份）
-    ("POST", _ORG + r"/me/memory-candidates/[^/]+"),
-    ("GET", _ORG + r"/me/assistant-trust"),               # 他自己私人助理的授权档位（ADR-032 A6）
-    ("PUT", _ORG + r"/me/assistant-trust"),
-    ("GET", _ORG + r"/me/phones"),                        # 他自己的手机（ADR-033），只读写他自己那一本
-    ("POST", _ORG + r"/me/phones/pairing"),
-    ("POST", _ORG + r"/me/phones/pairings/[^/]+"),
-    ("DELETE", _ORG + r"/me/phones/[^/]+"),
-    ("GET", _ORG + r"/me/right-hand-approvals"),          # 关着的状态，成员也照实给
-    ("PUT", _ORG + r"/me/right-hand-approvals"),
+ALLOW = MemberPolicy("allow")
+ALLOW_DELETING = MemberPolicy("allow", allow_deleting=True)
+ALLOW_TEAM_CHANNEL = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN)
+ALLOW_PERSON_DM = allow_if(channel_id=PERSON_DM_ID_PATTERN)
+ALLOW_TEAM_OR_DM = allow_if(channel_id=TEAM_OR_DM_CHANNEL_PATTERN)
+ALLOW_CATEGORY = allow_if(category_id=CHANNEL_CATEGORY_ID_PATTERN)
+ALLOW_ARTIFACT_CARD = allow_if(artifact_id=CARD_BLOCK_ID_PATTERN)
+ALLOW_POLL_CARD = allow_if(poll_id=CARD_BLOCK_ID_PATTERN)
+ALLOW_CHOICES_CARD = allow_if(choices_id=CARD_BLOCK_ID_PATTERN)
+ALLOW_GIF_ID = allow_if(gif_id=r"[A-Za-z0-9]+")
+ALLOW_VOICE_CLIP_ID = allow_if(clip_id=r"[A-Za-z0-9_-]+")
 
 
-    ("GET", _ORG + r"/agent-groups"),                     # 部门名单，不含所有者的资料
-    ("GET", _ORG + r"/issues"),
-    ("POST", _ORG + r"/issues"),
-    ("GET", _ORG + r"/issues/by-number/[^/]+"),
-    ("PATCH", _ORG + r"/issues/[^/]+"),
-    ("DELETE", _ORG + r"/issues/[^/]+"),
-    ("POST", _ORG + r"/issues/[^/]+/(?:share|comments|ask-agent|conversation)"),
-    ("PUT", _ORG + r"/issues/[^/]+/(?:audience|criteria/[^/]+)"),
-    ("GET", _ORG + r"/issues/[^/]+/activity"),
-    ("GET", _ORG + r"/issue-(?:columns|projects)"),
-    ("POST", _ORG + r"/issue-(?:columns|projects)"),
-    ("PATCH", _ORG + r"/issue-(?:columns|projects)/[^/]+"),
-    ("DELETE", _ORG + r"/issue-(?:columns|projects)/[^/]+"),
-    # GIF：搜索和取图（团队频道里发 GIF 用）；密钥只有所有者能管
-    ("GET", _ORG + r"/gifs"),
-    ("GET", _ORG + r"/gifs/[A-Za-z0-9]+/media"),
-    # 语音消息：问能不能发、听录音（看得到那个对话才行）、在团队频道里发；服务商和 Key 只有所有者能管
-    ("GET", _ORG + r"/voice/allowed"),
-    ("GET", _ORG + r"/voice/[A-Za-z0-9_-]+/audio"),
-    ("POST", _TEAM_CHANNEL + r"/voice"),
-    ("GET", _ORG + r"/mail/providers"),
-    ("GET", r"/api/app/device-accounts"),                # 仅列本次会话的账号
-    ("POST", r"/api/app/device-accounts/sign-out"),       # 只作废调用人自己的会话
-    ("POST", r"/api/app/device-accounts/switch"),         # 一个浏览器只登一个账号：只回「没有可切换的」
-    ("POST", r"/api/app/phone-sign-in"),                  # 只给调用人自己开一次性登录
-    ("GET", _ORG + r"/roles"),
-    ("GET", _ORG + r"/vault(?:/items/[^/]+)?"),
-    ("POST", _ORG + r"/vault/(?:import|items|keys)"),
-    ("PATCH", _ORG + r"/vault/items/[^/]+"),
-    ("DELETE", _ORG + r"/vault/items/[^/]+"),
-    ("GET", _ORG + r"/proposals"),                        # 自己让 agent 提的团队背景修改，可以请所有者看看
-    ("POST", _ORG + r"/proposals/[^/]+/ask"),
-    ("GET", _ORG + r"/routines/proposals"),
-    ("POST", _ORG + r"/routines/proposals"),
-    ("GET", _ORG + r"/members"),
-    ("GET", _ORG + r"/invitations"),
-    ("POST", _ORG + r"/invitations"),
-    ("DELETE", _ORG + r"/invitations/[^/]+"),
-    ("GET", _ORG + r"/invitations/all"),
-    ("POST", _ORG + r"/invitations/batch"),
-    ("PATCH", _ORG + r"/invitations/[^/]+"),
-    ("GET", _ORG + r"/join-requests/mine"),
-    ("POST", _ORG + r"/join-requests/suggest"),
-    ("DELETE", _ORG + r"/join-requests/[^/]+"),            # 只能撤回自己的建议
-    ("POST", _ORG + r"/members/[^/]+/password-link"),
-    # 成员和 agent：只列他用得了的 agent，私聊里只有他自己发起的事（web/app_members.py）
-    ("GET", _ORG + r"/agents"),
-    ("GET", _ORG + r"/team"),
-    ("GET", _ORG + r"/agents/[^/]+"),
-    ("GET", _ORG + r"/agents/[^/]+/(?:browser(?:/handoff)?|desktop)"),
-    # 等连接电脑线的几样：成员读到的也是如实的「没有」（这台没有电脑、没有 GitHub、没有密钥申请）
-    ("GET", _ORG + r"/agents/[^/]+/[^/]+/control"),          # 路由只认 browser、desktop
-    ("GET", _ORG + r"/agents/[^/]+/desktop/picture"),
-    ("POST", _ORG + r"/agents/[^/]+/(?:browser/(?:open|stop|restart)|browser-profile/request)"),
-    ("PUT", _ORG + r"/agents/[^/]+/(?:browser|computer/target)"),
-    ("GET", _ORG + r"/github/repositories"),
-    ("GET", _ORG + r"/webhooks/[^/]+"),                      # 路由只认 github、sentry
-    ("GET", _ORG + r"/secret-requests/[^/]+"),
-    ("POST", _ORG + r"/secret-requests/[^/]+/(?:decline|deliver|vault)"),
-    ("POST", _ORG + r"/vault/connections(?:/[^/]+/sync)?"),
-    ("PATCH", _ORG + r"/vault/connections/[^/]+"),
-    ("DELETE", _ORG + r"/vault/connections/[^/]+"),
-    ("POST", r"/api/app/push/(?:devices(?:/forget)?|stale)"),
-    ("GET", _ORG + r"/agents/[^/]+/member-action-levels"),
-    ("PUT", _ORG + r"/agents/[^/]+/member-action-levels/[^/]+"),
-    ("GET", _ORG + r"/agents/[^/]+/member-policy"),
-    ("PUT", _ORG + r"/agents/[^/]+/member-policy"),
-    ("GET", _ORG + r"/agent-status"),
-    ("GET", _ORG + r"/ai-status"),
-    ("GET", _ORG + r"/dms"),
-    ("POST", _ORG + r"/dms"),
-    ("POST", _ORG + r"/channels/pd_[a-f0-9]{32}/read"),
-    ("GET", _ORG + r"/channels/pd_[a-f0-9]{32}/reads"),
-    ("GET", _ORG + r"/channels/[^/]+/members"),
-    ("GET", _ORG + r"/channels/[^/]+/messages"),
-    ("POST", _ORG + r"/channels/[^/]+/messages"),
-    ("GET", _ORG + r"/channels/[^/]+/active-runs"),
-    ("GET", _ORG + r"/channels/[^/]+/pins"),
-    ("GET", _ORG + r"/channels/[^/]+/threads"),
-    ("GET", _ORG + r"/channels"),
-    ("POST", _ORG + r"/channels"),
-    ("GET", _ORG + r"/archived-channels"),
-    ("GET", _CATEGORIES),
-    ("POST", _CATEGORIES),
-    ("PATCH", _CATEGORY),
-    ("DELETE", _CATEGORY),
-    ("PUT", _CATEGORY + r"/place"),
-    ("PUT", _TEAM_CHANNEL + r"/place"),
-    ("PATCH", _TEAM_CHANNEL),
-    ("DELETE", _TEAM_CHANNEL),
-    ("POST", _TEAM_CHANNEL + r"/(?:join|leave|read|unarchive|members|recommendation)"),
-    ("POST", _TEAM_CHANNEL + r"/recommendation/confirm"),
-    ("PUT", _TEAM_CHANNEL + r"/mute"),
-    ("DELETE", _TEAM_CHANNEL + r"/mute"),
-    ("DELETE", _TEAM_CHANNEL + r"/members/people/[^/]+"),
-    ("GET", _TEAM_CHANNEL + r"/(?:board|card|roster|permissions)"),
-    ("GET", _TEAM_CHANNEL + r"/messages/[^/]+/task"),
-    ("POST", _TEAM_CHANNEL + r"/messages/[^/]+/task"),
-    ("GET", _TEAM_CHANNEL + r"/(?:follow-ups|consultations|consultations/[^/]+)"),   # 读得了这个频道才回空列表
-    ("PUT", _TEAM_CHANNEL + r"/permissions"),
-    ("POST", _TEAM_CHANNEL + r"/pins/[^/]+"),
-    ("DELETE", _TEAM_CHANNEL + r"/pins/[^/]+"),
-    ("GET", _ORG + r"/messages/[^/]+/card"),
-    ("GET", _ORG + r"/messages/[^/]+/reactions"),
-    ("POST", _ORG + r"/messages/[^/]+/reactions"),
-    ("DELETE", _ORG + r"/messages/[^/]+/reactions"),
-    # Mission（主人 2026-11-23 定）：能读这个频道的成员看得到；处理函数按他在 Mission 里的身份核对能做什么
-    ("GET", _ORG + r"/missions"),
-    ("GET", _ORG + r"/missions/[^/]+"),
-    ("GET", _ORG + r"/missions/[^/]+/(?:plan|summary|participants|decisions|deliveries|join-requests)"),
-    ("GET", _ORG + r"/threads/[^/]+/(?:mission|tasks)"),
-    ("POST", _ORG + r"/missions/[^/]+/(?:start|pause|resume|stop|join-requests)"),
-    ("POST", _ORG + r"/missions/[^/]+/decisions/approve-provisional"),
-    ("POST", _ORG + r"/missions/[^/]+/decisions/[^/]+/(?:choose|opinion)"),
-    ("PUT", _ORG + r"/missions/[^/]+/deliveries/[^/]+/checks/[^/]+"),
-    ("POST", _ORG + r"/missions/[^/]+/deliveries/[^/]+/(?:accept|changes)"),
-    ("POST", _ORG + r"/missions/[^/]+/suggestions/[^/]+/[^/]+"),
-    ("GET", _ORG + r"/threads"),
-    ("POST", _ORG + r"/threads"),
-    ("GET", _ORG + r"/threads/[^/]+"),
-    ("PATCH", _ORG + r"/threads/[^/]+"),
-    ("DELETE", _ORG + r"/threads/[^/]+"),
-    ("POST", _ORG + r"/threads/[^/]+/(?:move|return|close|reopen|archive|unarchive)"),
-    ("POST", _ORG + r"/threads/[^/]+/read"),
-    ("PUT", _ORG + r"/threads/[^/]+/follow"),
-    ("DELETE", _ORG + r"/threads/[^/]+/follow"),
-    ("GET", _ORG + r"/unread-threads"),
-    ("GET", _ORG),
-    ("GET", _ORG + r"/overview"),
-    ("GET", _ORG + r"/people"),
-    # AI 应用：只列、只断开他自己的连接和个人令牌（管成员的人能看全部）；授权确认页按他本人答复
-    ("GET", _ORG + r"/apps"),
-    ("DELETE", _ORG + r"/apps/[^/]+"),
-    ("POST", _ORG + r"/tokens"),
-    ("DELETE", _ORG + r"/tokens/[^/]+"),
-    ("GET", r"/api/app/authorize/[^/]+"),
-    ("POST", r"/api/app/authorize/[^/]+"),
-    # 回答里没有所有者的数据：空间名和时区、首页的默认版面、电脑接入引导
-    ("GET", _ORG + r"/settings"),
-    ("GET", _ORG + r"/dashboards/home"),
-    ("GET", _ORG + r"/computer-setup"),
-    # 电脑只在配对人的会话里可见。传输和本机自动配对仍使用各自的验权入口。
-    ("GET", _ORG + r"/devices"),
-    ("PATCH", _ORG + r"/devices/computers/[^/]+"),
-    ("DELETE", _ORG + r"/devices/computers/[^/]+"),
-    ("GET", _ORG + r"/machines"),
-    ("PATCH", _ORG + r"/machines/[^/]+"),
-    ("DELETE", _ORG + r"/machines/[^/]+"),
-    ("POST", _ORG + r"/computer-pairings"),
-    ("DELETE", _ORG + r"/computer-pairings/[^/]+"),
-    # 新界面的「连接电脑」：链接就是配对码，成员配自己的电脑（2026-11-25）；做不到的那些如实回答
-    ("POST", _ORG + r"/devices/connect-links"),
-    ("GET", _ORG + r"/devices/connect-links/[^/]+"),
-    ("POST", _ORG + r"/devices/computers/[^/]+/(?:phone-looks|wifi-pairings|xcode-fix|xcode-open)"),
-    ("GET", _ORG + r"/devices/computers/[^/]+/(?:wifi-iphones|xcode-fix|wifi-pairings/[^/]+)"),
-    ("PUT", _ORG + r"/devices/computers/[^/]+/wifi-iphones/[^/]+"),
-    ("DELETE", _ORG + r"/devices/computers/[^/]+/(?:xcode-fix|wifi-pairings/[^/]+)"),
-    ("GET", _ORG + r"/machines/[^/]+/(?:queue|cli-install|account-logins/[^/]+)"),
-    ("POST", _ORG + r"/machines/[^/]+/(?:access/(?:allow|ask|reduce)|account-logins(?:/[^/]+/code)?"
-             r"|cli-install(?:/ask)?|clis/check|move-agents|pause|resume)"),
-    ("DELETE", _ORG + r"/machines/[^/]+/(?:cli-install|account-logins/[^/]+|accounts/[^/]+)"),
-    ("PATCH", _ORG + r"/machines/[^/]+/accounts/[^/]+"),
-    ("GET", _ORG + r"/browser-profiles"),
-    ("POST", _ORG + r"/browser-profiles(?:/[^/]+/(?:takeover|handback|open))?"),
-    ("PATCH", _ORG + r"/browser-profiles/[^/]+"),
-    ("DELETE", _ORG + r"/browser-profiles/[^/]+"),
-    ("GET", _ORG + r"/browser/handoffs/[^/]+"),
-    ("POST", _ORG + r"/browser/handoffs/[^/]+/(?:cancel|control|done|failed)"),
-    ("GET", _ORG + r"/ai-accounts"),
-    ("POST", _ORG + r"/ai-accounts/(?:refresh|[^/]+/take-back)"),
-    ("PUT", _ORG + r"/ai-accounts/[^/]+/serves"),
-))
+def compile_route_pattern(path: str, params: Tuple[Tuple[str, str], ...] = ()) -> str:
+    """把 FastAPI 路径模板和可选参数约束编译成完整锚定正则（结尾 ``\\Z``）。"""
+    param_map = dict(params)
+    found_params: Set[str] = set()
+    parts: list[str] = []
+    pos = 0
+    for match in _PARAM_PLACEHOLDER.finditer(path):
+        parts.append(re.escape(path[pos:match.start()]))
+        name = match.group(1)
+        found_params.add(name)
+        parts.append(param_map.get(name, r"[^/]+"))
+        pos = match.end()
+    parts.append(re.escape(path[pos:]))
+    unknown = set(param_map) - found_params
+    if unknown:
+        raise ValueError(f"成员策略参数约束 {sorted(unknown)!r} 不在路由路径 {path!r} 中")
+    return "".join(parts) + r"\Z"
 
-# 路径（GET）→ 成员看到的固定回答。
-_EMPTY_ANSWERS: Tuple[Tuple[str, Any], ...] = (
-    (r"/api/app/models", {"models": [], "defaultModel": ""}),
-    (r"/api/app/connectors/catalog", {"connectors": [], "builtinScopes": []}),
-    (_ORG + r"/memories", {"memories": []}),
-    (_ORG + r"/mail/accounts", {"accounts": []}),            # 团队邮箱只有所有者能看（主人 2026-11-24 定）
-    (_ORG + r"/agents/[^/]+/memories", {"memories": []}),
-    (_ORG + r"/agents/[^/]+/skills", {"skills": []}),
-    (_ORG + r"/skills", {"skills": []}),
-    (_ORG + r"/routines", {"routines": []}),
-    (_ORG + r"/runs", {"runs": []}),
-    (_ORG + r"/active-runs", {"runs": []}),
-    (_ORG + r"/usage", {"usage": []}),
-    (_ORG + r"/artifacts", {"artifacts": [], "nextCursor": None, "counts": {}}),
-    (_ORG + r"/artifacts-trash", {"files": []}),
-    (_ORG + r"/former-agents", {"agents": []}),          # 不在团队里的 agent 是所有者的事
-)
+
+# 由各路由模块通过 MemberAPIRouter 自动登记的声明表（单一真相，不再手写总表）
+_DECLARED_ALLOW: Dict[Tuple[str, str], "re.Pattern[str]"] = {}
+_DECLARED_EMPTY: Dict[str, Tuple["re.Pattern[str]", Any]] = {}
+_DECLARED_DELETING: Set[Tuple[str, str]] = set()
+_EMPTY_CACHE: list = []
+_ROUTES_LOADED = False
+
+
+def register_route_policy(method: str, path: str, policy: MemberPolicy) -> None:
+    """登记单条路由声明的成员访问策略（由 ``MemberAPIRouter`` 在装配路由时调用）。"""
+    verb = method.upper()
+    if policy.kind == "empty":
+        if verb != "GET":
+            raise ValueError(f"member_auth.empty() 只能用于 GET 路由，收到 {verb} {path}")
+        if policy.allow_deleting:
+            raise ValueError(f"member_auth.empty() 不允许同时开启 allow_deleting：{path}")
+        pattern_str = compile_route_pattern(path, policy.params)
+        _DECLARED_EMPTY[pattern_str] = (re.compile(pattern_str), copy.deepcopy(policy.empty_payload))
+        _EMPTY_CACHE.clear()
+        return
+    pattern_str = compile_route_pattern(path, policy.params)
+    _DECLARED_ALLOW[(verb, pattern_str)] = re.compile(pattern_str)
+    if policy.allow_deleting:
+        if "{" in path:
+            raise ValueError(f"ALLOW_DELETING 仅允许用于固定静态路径，收到 {path!r}")
+        _DECLARED_DELETING.add((verb, path))
+
+
+class MemberAPIRouter(APIRouter):
+    """支持在路由声明处直接标注 ``member=...`` 策略的 FastAPI ``APIRouter``。
+
+    默认不传 ``member`` 即仅所有者可访问（fail-closed）；显式传 ``member=ALLOW`` /
+    ``allow_if(...)`` / ``empty(...)`` 才放行或回固定空结构。
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._member_policies: list[Tuple[str, str, MemberPolicy]] = []
+
+    def add_api_route(  # type: ignore[override]
+        self,
+        path: str,
+        endpoint: Callable[..., Any],
+        *,
+        methods: Optional[Sequence[str]] = None,
+        member: Optional[MemberPolicy] = None,
+        **kwargs: Any,
+    ) -> None:
+        method_list = list(methods) if methods is not None else None
+        super().add_api_route(path, endpoint, methods=method_list, **kwargs)
+        if member is None:
+            return
+        full_path = f"{self.prefix}{path}"
+        for verb in (method_list or ["GET"]):
+            register_route_policy(verb, full_path, member)
+            self._member_policies.append((verb.upper(), full_path, member))
+
+    def api_route(  # type: ignore[override]
+        self,
+        path: str,
+        *,
+        methods: Optional[Sequence[str]] = None,
+        member: Optional[MemberPolicy] = None,
+        **kwargs: Any,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+            self.add_api_route(path, func, methods=methods, member=member, **kwargs)
+            return func
+        return decorator
+
+    def get(self, path: str, *, member: Optional[MemberPolicy] = None, **kwargs: Any):
+        return self.api_route(path, methods=["GET"], member=member, **kwargs)
+
+    def post(self, path: str, *, member: Optional[MemberPolicy] = None, **kwargs: Any):
+        return self.api_route(path, methods=["POST"], member=member, **kwargs)
+
+    def put(self, path: str, *, member: Optional[MemberPolicy] = None, **kwargs: Any):
+        return self.api_route(path, methods=["PUT"], member=member, **kwargs)
+
+    def patch(self, path: str, *, member: Optional[MemberPolicy] = None, **kwargs: Any):
+        return self.api_route(path, methods=["PATCH"], member=member, **kwargs)
+
+    def delete(self, path: str, *, member: Optional[MemberPolicy] = None, **kwargs: Any):
+        return self.api_route(path, methods=["DELETE"], member=member, **kwargs)
+
+    def include_router(self, router: APIRouter, *, prefix: str = "", **kwargs: Any) -> None:
+        super().include_router(router, prefix=prefix, **kwargs)
+        outer_prefix = f"{self.prefix}{prefix}"
+        if outer_prefix and isinstance(router, MemberAPIRouter):
+            for verb, route_path, policy in router._member_policies:
+                register_route_policy(verb, f"{outer_prefix}{route_path}", policy)
+
+
+def _ensure_routes_loaded() -> None:
+    """确保含成员路由声明的模块已导入，避免测试只导入 ``member_auth`` 时策略表尚未装配。"""
+    global _ROUTES_LOADED
+    if _ROUTES_LOADED:
+        return
+    _ROUTES_LOADED = True
+    import importlib
+    for module_name in (
+        "src.web.routers.app_api",
+        "src.web.routers.computers",
+        "src.web.routers.ai_apps",
+    ):
+        importlib.import_module(module_name)
+
+
+class _CompiledRoutesView:
+    """只读视图：向外部暴露与原 ``MEMBER_ROUTES`` 等价的 ``(method, Pattern)`` 序列。"""
+
+    def _snapshot(self) -> Tuple[Tuple[str, "re.Pattern[str]"], ...]:
+        _ensure_routes_loaded()
+        return tuple((method, pattern) for (method, _raw), pattern in _DECLARED_ALLOW.items())
+
+    def __iter__(self) -> Iterator[Tuple[str, "re.Pattern[str]"]]:
+        return iter(self._snapshot())
+
+    def __len__(self) -> int:
+        return len(self._snapshot())
+
+    def __bool__(self) -> bool:
+        return bool(self._snapshot())
+
+    def __getitem__(self, index: Any) -> Any:
+        return self._snapshot()[index]
+
+
+class _DeletingRoutesView:
+    """只读集合视图：注销等待期内放行的固定路由集合（由 ``ALLOW_DELETING`` 声明汇总）。"""
+
+    def _snapshot(self) -> frozenset[Tuple[str, str]]:
+        _ensure_routes_loaded()
+        return frozenset(_DECLARED_DELETING)
+
+    def __contains__(self, item: object) -> bool:
+        return item in self._snapshot()
+
+    def __iter__(self) -> Iterator[Tuple[str, str]]:
+        return iter(self._snapshot())
+
+    def __len__(self) -> int:
+        return len(self._snapshot())
+
+
+MEMBER_ROUTES = _CompiledRoutesView()
+DELETING_ROUTES = _DeletingRoutesView()
 
 
 def _empty_table() -> Tuple[Tuple["re.Pattern[str]", Any], ...]:
-    """上面那张表，加上本来就回空的启动列表（routers/app_api.py 的 _EMPTY）。"""
-    from src.web.routers.app_api import _EMPTY
-    rows = list(_EMPTY_ANSWERS) + [(_ORG + re.escape(path), payload) for path, payload in _EMPTY.items()]
-    return tuple((re.compile(pattern + r"\Z"), payload) for pattern, payload in rows)
-
-
-_EMPTY_CACHE: list = []
+    _ensure_routes_loaded()
+    return tuple(_DECLARED_EMPTY.values())
 
 
 def empty_answer(method: str, path: str) -> Optional[Any]:
@@ -329,21 +262,12 @@ def empty_answer(method: str, path: str) -> Optional[Any]:
         return None
     if not _EMPTY_CACHE:
         _EMPTY_CACHE.extend(_empty_table())
-    import json
     return next((json.loads(json.dumps(payload)) for pattern, payload in _EMPTY_CACHE if pattern.match(path)), None)
 
 
 def same_origin(request) -> bool:
     from src.web.app_staff import _same_origin
     return _same_origin(request)
-
-
-# 账号注销中（7 天内）：界面只显示「注销中」的等待页，会话只能做这几件事。
-DELETING_ROUTES = frozenset({
-    ("GET", "/api/app/me"),
-    ("GET", "/api/app/account/deletion"),
-    ("DELETE", "/api/app/account/deletion"),
-})
 
 
 def account(request) -> Optional[Dict[str, Any]]:
@@ -381,8 +305,8 @@ def admit(request):
     if found.get("deletion") and (method, path) not in DELETING_ROUTES:
         return 403                                     # 注销中：只能看自己、恢复或退出
     if not any(method == allowed and pattern.match(path) for allowed, pattern in MEMBER_ROUTES):
-        empty = empty_answer(method, path)
-        return empty if empty is not None else 403
+        empty_payload = empty_answer(method, path)
+        return empty_payload if empty_payload is not None else 403
     if not same_origin(request):
         return 403
     request.state.member_account = found
