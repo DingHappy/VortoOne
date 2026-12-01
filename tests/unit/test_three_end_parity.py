@@ -27,9 +27,9 @@ async def _confirm(_m):
 
 # ------------------------------------------------------------ 三端 agent 构造器
 def _cli_agent(tmp_path):
-    from src.cli import _build_headless_agent
-    return _build_headless_agent(str(tmp_path), max_steps=None, on_tool=None,
-                                 on_plan=None, confirm=_confirm)
+    # 无头 `vc agent` 入口已退役（ADR-015 W3）；内核仍保留 kind="cli"（本机终端档）的装配，这里直接装配它。
+    from src.gateway.agent_session import build_session
+    return build_session(str(tmp_path), kind="cli", confirm=_confirm, capability_profile="local")
 
 
 def _web_agent():

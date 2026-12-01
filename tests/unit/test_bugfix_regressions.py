@@ -92,35 +92,6 @@ class _NativeFailingLLM:
         return {"content": self.reply}
 
 
-async def test_missing_sdk_falls_back_to_prompt_protocol(monkeypatch, capsys):
-    from src import cli
-    from src.llm.client import NativeToolsUnavailable
-
-    monkeypatch.setenv("VORTOONE_NATIVE_TOOLS", "1")
-    llm = _NativeFailingLLM(NativeToolsUnavailable("原生工具调用需要 OpenAI SDK"))
-    assert await cli.run_agent_headless("你好", llm=llm) == "OK"
-    assert llm.native_calls == 1                    # 一次即永久回退，不每步重撞
-    assert capsys.readouterr().out.strip() == "OK"
-
-
-@pytest.mark.parametrize("as_json", [False, True])
-async def test_headless_reports_channel_failure_instead_of_silent_exit(monkeypatch, capsys, as_json):
-    import json
-    from src import cli
-
-    monkeypatch.setenv("VORTOONE_NATIVE_TOOLS", "1")
-    with pytest.raises(SystemExit) as exit_info:
-        await cli.run_agent_headless("你好", llm=_NativeFailingLLM(RuntimeError("Request timed out")),
-                                     as_json=as_json, quiet=True)
-    assert exit_info.value.code == 1
-    cap = capsys.readouterr()
-    assert "模型服务暂时无响应" in cap.err and "timed out" in cap.err   # --quiet 也要说清死因
-    if as_json:
-        assert "模型服务暂时无响应" in json.loads(cap.out)["error"]
-    else:
-        assert "模型服务暂时无响应" not in cap.out    # 死因不进 stdout，免得污染管道
-
-
 async def test_tainted_mcp_confirm_shows_one_banner_and_audits_raw_operation(mcp_permission_probe):
     """会话确认门已经是内核 gate 时，MCP 执行层不能再包一层：否则污点横幅叠两次，
     内层审计拿到的 operation 也是带横幅的文本而不是原始操作。"""

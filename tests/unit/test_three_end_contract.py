@@ -527,122 +527,11 @@ def test_confirm_protocol_carries_taint_as_structured_field():
     assert "tainted" in optional, "agent_confirm 没有 tainted 字段 → attach 客户端只能猜文案"
 
 
-@pytest.mark.asyncio
-async def test_attach_client_taint_dispatch_fails_closed():
-    """**契约（真行为，不断源码）**：attach 客户端把 agent_confirm 转给端侧 confirm 时，
-    污点判定必须 fail-closed。第一版这条只查 `inspect.getsource` 子串——正是本文件开头痛斥的安慰剂。
-
-    钉死三种降级：缺字段、显式 null、老回调不收 tainted。任一让 --yes 在污点回合放行都是最坏的静默降级。
-    """
-    from src.gateway.client import ProtocolClient
-
-    got = []
-
-    async def confirm(_text, *, tainted, taint_known=True):
-        got.append((tainted, taint_known))
-        return True
-
-    # 老 serve 根本不发 tainted → 兜底为污点，且标记"未知"（好让端如实解释，不谎称摄入过外部内容）
-    assert await ProtocolClient._dispatch_confirm({"text": "x"}, confirm) is True
-    assert got[-1] == (True, False), "缺字段应 tainted=True 且 taint_known=False（fail-closed）"
-
-    # serve 显式发 null（不是省略）→ 仍按污点、仍算未知，绝不能 bool(None)=False 而 fail-open
-    await ProtocolClient._dispatch_confirm({"text": "x", "tainted": None}, confirm)
-    assert got[-1] == (True, False), "显式 tainted=null 应按 True 兜底，不能 fail-open"
-
-    # serve 明确说未污点 → 透传 False，且确知（taint_known=True）
-    await ProtocolClient._dispatch_confirm({"text": "x", "tainted": False}, confirm)
-    assert got[-1] == (False, True)
-
-    # serve 明确说有污点 → True 且确知
-    await ProtocolClient._dispatch_confirm({"text": "x", "tainted": True}, confirm)
-    assert got[-1] == (True, True)
-
-    # 缺 confirm 回调 → 直接拒
-    assert await ProtocolClient._dispatch_confirm({"text": "x"}, None) is False
-
-
 # ------------------------------------------------- 富 UI TUI 端（收编进内核，2026-07-13）
 
 
 
 # ------------------------------------------------- 跨进程 attach 端（收编进内核，2026-07-13）
-
-@pytest.mark.asyncio
-async def test_attach_confirm_consults_the_kernel_decision(monkeypatch):
-    """**契约**：attach（跨进程）也必须消费内核 decide()，不许手搓 `if auto_yes and not tainted`。
-
-    审核把这一端记为漂移风险：它够不到进程内的 gate，就自己写了一遍排序——内核新加的规矩收不到。
-    """
-    import io
-    import sys
-
-    from src.cli import _make_attach_confirm
-
-    monkeypatch.setattr(sys, "stdin", io.StringIO())      # 非 TTY → 问不到人（= CI 里的 headless attach）
-    said: list = []
-    confirm = _make_attach_confirm(True, said.append)     # --yes
-
-    # 类别明确的写入在未污点 + --yes 时仍由内核放行。
-    assert await confirm("写文件？", tainted=False, taint_known=True, operation_kind="write") is True
-
-    # 污点 → --yes 失效 → 拒，且说清是防注入（文案取自内核的单一真相源）
-    said.clear()
-    assert await confirm("写文件？", tainted=True, taint_known=True, operation_kind="write") is False
-    assert any(gate.TAINT_REFUSED_REASON in s for s in said)
-
-    # 对端报不了污点状态（老 serve）→ 仍从严拒，但**不许谎称**"确知摄入过外部内容"
-    said.clear()
-    assert await confirm("写文件？", tainted=True, taint_known=False, operation_kind="write") is False
-    assert any("未上报" in s for s in said), "没如实说明是对端报不了，而非确知有污点"
-    assert not any(gate.TAINT_REFUSED_REASON in s for s in said)
-
-    # 换掉内核判定 → attach 必须跟随（证明它真在消费 decide，而不是自己判）
-    monkeypatch.setattr(gate, "decide", lambda **_kw: gate.DENY)
-    assert await confirm("写文件？", tainted=False, taint_known=True, operation_kind="write") is False, \
-        "attach 没跟随内核判定——它还在自己手搓排序"
-
-
-@pytest.mark.asyncio
-async def test_attach_yes_survives_a_closed_stdin(monkeypatch):
-    """**契约（自审实机复现的回归）**：fd 0 关着时（launchd / systemd / cron 起的进程），
-    CPython 把 `sys.stdin` 设成 **None**——attach 的 `--yes` 必须照常放行，不能炸也不能静默全拒。
-
-    收编时把 `sys.stdin.isatty()` 写成了 decide() 的实参、被**提前求值**（旧代码先短路 --yes、
-    压根没碰过 sys.stdin）→ AttributeError → 被接收循环的兜底 except 吞成"拒绝"：
-    无人值守的 `--yes` 于是静默拒掉每一次确认、什么也没干、也不说为什么。
-    """
-    import sys
-
-    from src.cli import _make_attach_confirm
-
-    monkeypatch.setattr(sys, "stdin", None)          # = fd 0 已关闭的守护进程
-    said: list = []
-    confirm = _make_attach_confirm(True, said.append)
-
-    assert await confirm("写文件？", tainted=False, taint_known=True, operation_kind="write") is True, \
-        "stdin 关闭时 --yes 不放行了（AttributeError 被吞成静默拒绝）"
-    taint.mark_tainted()
-    assert await confirm("写文件？", tainted=True, taint_known=True, operation_kind="write") is False   # 污点仍从严
-
-
-@pytest.mark.asyncio
-async def test_attach_client_confirm_fallback_fails_closed():
-    """老回调按签名兼容；内部 TypeError 同样拒绝，不重试执行。"""
-    from src.gateway.client import ProtocolClient
-
-    async def legacy_ok(_text):                    # 老签名：不收 tainted，正常返回
-        return True
-
-    assert await ProtocolClient._dispatch_confirm(
-        {"text": "x", "tainted": True}, legacy_ok) is True
-
-    async def always_raises(_text, **_kw):         # 两种调用都炸 → 必须 fail-closed，且不外抛
-        raise TypeError("boom")
-
-    assert await ProtocolClient._dispatch_confirm(
-        {"text": "x"}, always_raises) is False
-
 
 @pytest.mark.parametrize("kind", ["web", "cli", "im"])
 async def test_interactive_ends_keep_outbound_web_tools(kind, tmp_path):
@@ -748,49 +637,6 @@ async def test_outbound_requires_a_human_even_with_full_or_auto_approval(kind, c
                             can_ask_human=can_ask, capability_profile=profile)
     assert await session._confirm_gate("发送交付物", DELIVER) is can_ask
     assert asked == ([DELIVER] if can_ask else [])
-
-
-@pytest.mark.parametrize("operation_kind", ["deliver", "irreversible", "interact", None, "unknown"])
-async def test_headless_attach_does_not_autoapprove_protected_or_unknown_operations(
-        operation_kind, monkeypatch):
-    import io
-    import sys
-    from src.cli import _make_attach_confirm
-    from src.gateway.client import ProtocolClient
-
-    monkeypatch.setattr(sys, "stdin", io.StringIO())
-    confirm = _make_attach_confirm(True, lambda _: None)
-    event = {"text": "执行操作？", "tainted": False, "operation_kind": operation_kind}
-    assert await ProtocolClient._dispatch_confirm(event, confirm) is False
-
-
-@pytest.mark.parametrize("answer", ["y", "n"])
-async def test_attach_outbound_needs_the_actual_human_reply(answer, monkeypatch):
-    from src import cli
-    from src.gateway.client import ProtocolClient
-
-    monkeypatch.setattr(cli, "_tty_can_ask_human", lambda: True)
-    asked = []
-    monkeypatch.setattr("builtins.input", lambda prompt: asked.append(prompt) or answer)
-    confirm = cli._make_attach_confirm(True, lambda _: None)
-    result = await ProtocolClient._dispatch_confirm(
-        {"text": "发送交付物？", "tainted": False, "operation_kind": "deliver"}, confirm)
-    assert result is (answer == "y")
-    assert len(asked) == 1
-
-
-async def test_attach_callback_type_error_does_not_retry_confirmation():
-    from src.gateway.client import ProtocolClient
-
-    calls = []
-
-    async def broken(text, **kwargs):
-        calls.append(kwargs)
-        raise TypeError("callback failed")
-
-    assert await ProtocolClient._dispatch_confirm(
-        {"text": "操作？", "tainted": False, "operation_kind": "deliver"}, broken) is False
-    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("tainted", [False, True])

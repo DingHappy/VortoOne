@@ -72,24 +72,6 @@ async def test_coordinator_next_wake_uses_the_previous_compressed_context(tmp_pa
     assert any('原协调要求：保留完整成本口径' in str(message.get('content')) for message in second.calls[-1][1:])
 
 
-@pytest.mark.parametrize('profile, resume', [('local', True), ('external', True), ('local', False)])
-async def test_cli_resume_keeps_compression_only_within_the_same_profile(tmp_path, monkeypatch, profile, resume):
-    from src import cli
-    from src.agents.taint import EXTERNAL_MARK
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv('VORTOONE_MAX_CONTEXT_TOKENS', '800')
-    original = MainAgent([], llm=Model(), native=False, env_context=False)
-    summary = await compact_agent(original)
-    original.history.append({'role': 'user', 'content': '外部摘录', EXTERNAL_MARK: True})
-    cli._save_cli_history(str(tmp_path), original.history, 'local',
-                          compression_state=original.export_compression_state())
-    assert cli._load_cli_history(str(tmp_path))[-1][EXTERNAL_MARK] is True
-    model = Model()
-    await cli.run_agent_headless('继续', llm=model, quiet=True, continue_session=resume,
-                                 capability_profile=profile)
-    assert any(summary in str(m.get('content')) for m in model.calls[-1][1:]) is (resume and profile == 'local')
-
-
 async def test_im_restores_compression_and_new_conversation_clears_it(tmp_path, monkeypatch):
     from src.im.bridge import IMBridge
     from tests.unit.test_im_bridge import OWNER, FakeAdapter, _drive_no_turn, _msg
