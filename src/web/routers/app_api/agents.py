@@ -1,0 +1,949 @@
+"""新建 agent 页面、agent 详情状态、agent 生命周期与聊天新建 agent 提议卡片路由。"""
+from __future__ import annotations
+
+import asyncio
+import os
+import sqlite3
+from contextlib import suppress
+from typing import Any, Dict, Optional
+from fastapi import Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from src.web import app_artifact_upload
+from src.web import app_views as views
+from src.web import app_members, app_staff, member_auth
+from src.workflow.members.channels import is_team_channel
+from src.workflow.members.registry import MemberRegistry, Refused, is_member_id
+from ._common import (
+    _AUTO_REPLY_OFF,
+    _AgentChannels,
+    _NOT_MEMBER,
+    _ORG,
+    _body,
+    _channel_agent,
+    _channel_member_handle,
+    _error,
+    _known_agent,
+    _lifecycle,
+    _local_personal_codex_owner,
+    _members_call,
+    _no_store,
+    _personal_codex_member,
+    _personal_codex_sessions,
+    _pkg,
+    _staff_of,
+    _team_call,
+    _who,
+)
+
+router = member_auth.MemberAPIRouter()
+
+
+# ── 新建 agent 页面要的几项 ───────────────────────────────────────────────────
+
+@router.get(_ORG + "/agent-setup")
+async def new_agent_setup(org_id: str):
+    """新 agent 从哪套 AI 设置开始：这里不存上一次的设置，新 agent 都用默认模型，所以是 null。"""
+    _pkg()._root(org_id)
+    return {"setup": None}
+
+
+@router.post(_ORG + "/agent-setup")
+async def apply_agent_setup(org_id: str):
+    """给一批 agent 换 AI：和 agent 的「大脑」页一样，换模型要经提议核对，这里不直接改。"""
+    _pkg()._root(org_id)
+    return _error(409, "agent_setup.by_proposal", "给 agent 换模型要经提议、在审批里批准，请让助理提议")
+
+
+@router.get(_ORG + "/credentials/platform")
+async def platform_key(org_id: str):
+    """平台有没有现成的模型可用（不用自己填 Key）：就是这台服务有没有接上模型。"""
+    _pkg()._root(org_id)
+    return {"available": bool(views.model_connected())}
+
+
+@router.post(_ORG + "/agents/{agent_id}/audience/mail-loss")
+async def agent_mail_loss(org_id: str, agent_id: str):
+    """改 agent 服务谁时会失去哪些人的邮箱：这里 agent 不接邮箱，所以没有。"""
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return {"mailboxes": []}
+
+
+@router.get(_ORG + "/me/assistant-trust", member=member_auth.ALLOW)
+async def assistant_trust(org_id: str, request: Request):
+    """我的助理什么时候先问我（ADR-032 A6）：所有者是主助理，成员是他自己的私人助理。"""
+    from src.web import app_assistant_trust
+    from src.workflow.members.personal_space import SpaceUnavailable
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None or (not who.is_owner and not is_member_id(who.id)):
+        return _error(403, "forbidden", _NOT_MEMBER)
+    try:
+        return _no_store(await asyncio.to_thread(app_assistant_trust.status, root, who))
+    except (SpaceUnavailable, OSError):
+        return _error(409, "unavailable", "暂时读不出你的助理设置")
+
+
+@router.put(_ORG + "/me/assistant-trust", member=member_auth.ALLOW)
+async def set_assistant_trust(org_id: str, request: Request):
+    from src.web import app_assistant_trust
+    from src.workflow.members.personal_space import SpaceUnavailable
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None or (not who.is_owner and not is_member_id(who.id)):
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if who.is_owner and not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "修改助理的授权档位需要已认证的同源会话")
+    body = await _body(request)
+    if not isinstance(body, dict) or set(body) != {"level"}:
+        return _error(400, "invalid", "只能改 level")
+
+    def run():
+        if who.is_owner:
+            return app_assistant_trust.change(root, who, body["level"])
+        with MemberRegistry(root).while_member_active(who):
+            return app_assistant_trust.change(root, who, body["level"])
+
+    try:
+        return _no_store(await asyncio.to_thread(run))
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+    except Refused:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    except (SpaceUnavailable, OSError):
+        return _error(409, "unavailable", "暂时保存不了你的助理设置")
+
+
+# ── agent 详情页的几项：如实给现在的状态 ─────────────────────────────────────
+
+_GROUPS_BY_PROPOSAL = "agent 分组就是部门；部门的调整要经提议、在审批里批准，请让助理提议"
+
+
+@router.get(_ORG + "/agent-groups", member=member_auth.ALLOW)
+async def agent_groups(org_id: str, request: Request):
+    """agent 分组：就是已登记的部门（只读）。"""
+    root = _pkg()._root(org_id)
+    if _who(request, root) is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    try:
+        return {"groups": await asyncio.to_thread(views.agent_groups, root)}
+    except (ValueError, OSError) as error:
+        return _error(409, "unavailable", str(error))
+
+
+@router.post(_ORG + "/agent-groups")
+async def create_agent_group(org_id: str):
+    _pkg()._root(org_id)
+    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
+
+
+@router.patch(_ORG + "/agent-groups/{group_id}")
+async def update_agent_group(org_id: str, group_id: str):
+    _pkg()._root(org_id)
+    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
+
+
+@router.delete(_ORG + "/agent-groups/{group_id}")
+async def remove_agent_group(org_id: str, group_id: str):
+    _pkg()._root(org_id)
+    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
+
+
+@router.put(_ORG + "/agents/{agent_id}/group")
+async def move_agent_group(org_id: str, agent_id: str):
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
+
+
+@router.get(_ORG + "/agents/{agent_id}/approval-rules")
+async def approval_rules(org_id: str, agent_id: str):
+    """「以后都允许」的规则：这里每次批准都只批这一次（approve 拒绝 always），所以没有规则。"""
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return {"rules": []}
+
+
+@router.delete(_ORG + "/agents/{agent_id}/approval-rules/{rule_id}", status_code=204)
+async def remove_approval_rule(org_id: str, agent_id: str, rule_id: str):
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return _error(404, "not_found", "没有这条规则")
+
+
+@router.get(_ORG + "/agents/{agent_id}/learned-skills")
+async def learned_skills(org_id: str, agent_id: str):
+    """agent 自己学会的技能：这里 agent 不自己写技能（skill-settings 的 agentsImprove 固定关着），所以是空的。"""
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return {"skills": []}
+
+
+@router.get(_ORG + "/agents/{agent_id}/channels")
+async def agent_channels(org_id: str, agent_id: str, request: Request):
+    root = _pkg()._root(org_id)
+    staff = await asyncio.to_thread(_channel_member_handle, root, agent_id)
+    if staff is None or _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return await _team_call(request, org_id, lambda service, actor: {"channels": service.agent_channels(actor, staff)},
+                            empty_listing={"channels": []})
+
+
+@router.put(_ORG + "/agents/{agent_id}/channels")
+async def set_agent_channels(org_id: str, agent_id: str, request: Request):
+    """整组替换 agent 所在的团队频道（只有所有者）。有一项不行就什么都不改。"""
+    from pydantic import ValidationError
+    root = _pkg()._root(org_id)
+    try:
+        body = _AgentChannels.model_validate(await _body(request))
+    except ValidationError:
+        return _error(400, "invalid", "要给出 agent 所在的频道列表")
+    if any(entry.autoReply for entry in body.channels):
+        return _error(409, "agent_channels.auto_reply_unavailable", _AUTO_REPLY_OFF)
+    wanted = [entry.channelId for entry in body.channels]
+    if any(not is_team_channel(channel_id) for channel_id in wanted):
+        return _error(404, "not_found", "没有这个频道")
+    if wanted:
+        staff, refused = await asyncio.to_thread(_channel_agent, root, agent_id, include_main=True)
+        if refused is not None:
+            return refused
+    else:                       # 不能再进频道的专员也要能移出频道
+        staff = await asyncio.to_thread(_channel_member_handle, root, agent_id)
+        if staff is None:
+            return _error(404, "not_found", "没有这个角色")
+
+    def replace(service, actor):
+        service.replace_agent_channels(actor, staff, wanted)
+        return {"channels": service.agent_channels(actor, staff)}
+    return await _team_call(request, org_id, replace)
+
+
+@router.get(_ORG + "/agents/{agent_id}/member-action-levels", member=member_auth.ALLOW)
+async def agent_member_action_levels(org_id: str, agent_id: str, request: Request):
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None or (who.is_owner and not app_staff.owner_proof(request)):
+        return _error(403, "forbidden", "需要已认证的成员或所有者会话")
+
+    def run():
+        staff_id = _staff_of(root, agent_id) if who.is_owner else app_members.member_staff(root, who, agent_id)
+        if staff_id is None:
+            raise LookupError("没有这个智能体")
+        return app_members.agent_member_action_levels(root, who, staff_id)
+
+    return await _members_call(run)
+
+
+@router.put(_ORG + "/agents/{agent_id}/member-action-levels/{member_id}", status_code=204, member=member_auth.ALLOW)
+async def set_agent_member_action_level(org_id: str, agent_id: str, member_id: str, body: Dict[str, Any],
+                                        request: Request):
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None or (who.is_owner and not app_staff.owner_proof(request)):
+        return _error(403, "forbidden", "需要已认证的成员或所有者会话")
+
+    def run():
+        staff_id = _staff_of(root, agent_id) if who.is_owner else app_members.member_staff(root, who, agent_id)
+        if staff_id is None:
+            raise LookupError("没有这个智能体")
+        app_members.set_agent_member_action_level(root, who, staff_id, member_id, body)
+
+    result = await _members_call(run, write=True)
+    return result if isinstance(result, JSONResponse) else Response(status_code=204)
+
+
+@router.get(_ORG + "/agents/{agent_id}/member-policy", member=member_auth.ALLOW)
+@router.put(_ORG + "/agents/{agent_id}/member-policy", member=member_auth.ALLOW)
+async def agent_member_policy(org_id: str, agent_id: str, request: Request, body: Optional[Dict[str, Any]] = None):
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None or (who.is_owner and not app_staff.owner_proof(request)):
+        return _error(403, "forbidden", "需要已认证的成员或所有者会话")
+    writing = request.method == "PUT"
+    if writing and body is None:
+        return _error(400, "invalid", "缺少成员权限设置")
+
+    def run():
+        staff_id = _staff_of(root, agent_id) if who.is_owner else app_members.member_staff(root, who, agent_id)
+        if staff_id is None:
+            raise LookupError("没有这个智能体")
+        return app_members.agent_member_policy(root, who, staff_id, body if writing else None)
+
+    return await _members_call(run, write=writing)
+
+
+def _agent_view(root: str, staff_id: str) -> Optional[Dict[str, Any]]:
+    return next((a for a in views.agents(root) if a["handle"] == staff_id), None)
+
+
+# ── 聊天里的新建 agent 提议卡片（主人 2026-11-22 定）：和审批列表是同一份提议、同一套核对 ──────────
+
+async def _agent_proposal_call(request: Request, org_id: str, message_id: str, action, *, kind: str = "member"):
+    root = _pkg()._root(org_id)
+    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", "提议卡片只有已认证的所有者能看和决定")
+
+    def run():
+        item = views.find_agent_proposal(root, message_id, kind=kind)
+        return None if item is None else action(root, item)
+    try:
+        result = await asyncio.to_thread(run)
+    except (ValueError, LookupError, OSError) as error:
+        return _error(409, "agent_proposal.unavailable", str(error) or "这份提议已经不在等待")
+    return result if result is not None else _error(404, "not_found", "没有这份提议")
+
+
+def _decide_card(root: str, item: Dict[str, Any], approve: bool) -> Dict[str, Any]:
+    from src.workflow.staff.approvals import StaffApprovals
+    from src.workflow.staff.owner_confirmation import owner_route
+    if item["status"] != "pending":
+        raise ValueError("这份提议已经处理过了")
+    if views.proposal_expired(item):
+        raise ValueError("这份提议已经过期，请让助理重新提")
+    with owner_route(root):
+        StaffApprovals(root).decide(item["id"], approve, item["digest"], nonce=item["nonce"],
+                                    round=item["round"], instance=item["instance"])
+    return next(row for row in StaffApprovals(root).list() if row["id"] == item["id"])
+
+
+@router.get(_ORG + "/agent-proposals/{message_id}")
+async def agent_proposal(org_id: str, message_id: str, request: Request):
+    return await _agent_proposal_call(request, org_id, message_id,
+                                      lambda root, item: views.agent_proposal(root, item, can_decide=True))
+
+
+@router.post(_ORG + "/agent-proposals/{message_id}/create")
+async def create_proposed_agent(org_id: str, message_id: str, request: Request):
+    """「创建」：按卡片上这一版批准提议，登记处照常核对岗位、实例和摘要。"""
+    def run(root, item):
+        decided = _decide_card(root, item, True)
+        card = views.agent_proposal(root, decided, can_decide=True)
+        return {"agent": _agent_view(root, item["snapshot"]["data"]["id"]), "proposal": card, "ai": "model",
+                "testChannelId": None}
+    return await _agent_proposal_call(request, org_id, message_id, run)
+
+
+@router.post(_ORG + "/agent-proposals/{message_id}/deny")
+async def deny_proposed_agent(org_id: str, message_id: str, request: Request):
+    return await _agent_proposal_call(request, org_id, message_id, lambda root, item: views.agent_proposal(
+        root, _decide_card(root, item, False), can_decide=True))
+
+
+@router.post(_ORG + "/agent-proposals/{message_id}/ask")
+async def ask_about_proposed_agent(org_id: str, message_id: str, request: Request):
+    """「请管理员决定」：这里只有所有者能决定，而所有者已经看得到这张卡片。"""
+    def run(root, item):
+        raise ValueError("这份提议只有所有者能决定，所有者已经看得到")
+    return await _agent_proposal_call(request, org_id, message_id, run)
+
+
+@router.post(_ORG + "/agent-proposals/{message_id}/routine")
+async def proposed_agent_routine(org_id: str, message_id: str, request: Request):
+    def run(root, item):
+        raise ValueError("这份提议没有附带例行工作；需要的话请让助理另提一份例行工作提议")
+    return await _agent_proposal_call(request, org_id, message_id, run)
+
+
+@router.post(_ORG + "/team-proposals/{message_id}/create")
+async def create_proposed_team(org_id: str, message_id: str, request: Request):
+    """「创建」：按卡片上这一版批准整张开通单（岗位、agent、部门、例行工作一起登记）。"""
+    return await _agent_proposal_call(request, org_id, message_id, lambda root, item: {
+        "card": views.team_proposal(root, _decide_card(root, item, True)), "noAi": []}, kind="bundle")
+
+
+@router.post(_ORG + "/team-proposals/{message_id}/deny")
+async def deny_proposed_team(org_id: str, message_id: str, request: Request):
+    return await _agent_proposal_call(request, org_id, message_id, lambda root, item: {
+        "card": views.team_proposal(root, _decide_card(root, item, False))}, kind="bundle")
+
+
+@router.post(_ORG + "/team-proposals/{message_id}/undo")
+async def undo_proposed_team(org_id: str, message_id: str, request: Request):
+    def run(root, item):
+        raise ValueError("登记了就不能一键撤回；要停用这些 agent 或例行工作，请让助理提议")
+    return await _agent_proposal_call(request, org_id, message_id, run, kind="bundle")
+
+
+@router.patch(_ORG + "/team-proposals/{message_id}/agents/{handle}")
+async def adjust_proposed_team_agent(org_id: str, message_id: str, handle: str, request: Request):
+    def run(root, item):
+        raise ValueError("批的是卡片上的这一版；要改内容，请让助理重新提")
+    return await _agent_proposal_call(request, org_id, message_id, run, kind="bundle")
+
+
+class _PersonalCodexCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=80)
+    handle: str = Field(min_length=2, max_length=32)
+    project: str = Field(default="", max_length=100)
+
+
+@router.get(_ORG + "/personal-codex-agent")
+async def personal_codex_availability(org_id: str, request: Request):
+    from src.agents.external_workers import personal_codex_status
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof
+    from src.workflow.workbench.resident_projects import load_resident_projects
+
+    root = _pkg()._root(org_id)
+    if (not direct_local_request(request) or not member_auth.principal(request, root).is_owner
+            or not has_computer_owner_proof(request)):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    status = await asyncio.to_thread(personal_codex_status)
+    projects = await asyncio.to_thread(load_resident_projects)
+    return _no_store({"status": status, "projects": [project["name"] for project in projects]})
+
+
+@router.post(_ORG + "/personal-codex-agent")
+async def create_personal_codex_agent(org_id: str, request: Request, body: _PersonalCodexCreate):
+    from src.agents.external_workers import personal_codex_status
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof
+    from src.workflow.staff.agent_lifecycle import create_personal_codex
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    if not direct_local_request(request) or not who.is_owner or not has_computer_owner_proof(request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        if personal_codex_status() != "ready":
+            raise ValueError("请在当前服务所在电脑的官方 Codex 中登录自己的 ChatGPT 账号，再试一次")
+        staff_id = create_personal_codex(root, who, name=body.name, handle=body.handle, project=body.project)
+        return _agent_view(root, staff_id)
+
+    return await _lifecycle(request, run)
+
+
+_CODEX_SESSIONS = _ORG + "/personal-codex-agent/{agent_id}/sessions"
+
+
+class _NewCodexSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(min_length=1, max_length=80)
+
+
+class _EditCodexSession(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    archived: bool | None = None
+
+
+@router.get(_CODEX_SESSIONS)
+async def list_codex_sessions(org_id: str, agent_id: str, request: Request):
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        return _no_store({"sessions": sessions.list()})
+
+    return await _lifecycle(request, run)
+
+
+@router.post(_CODEX_SESSIONS)
+async def create_codex_session(org_id: str, agent_id: str, body: _NewCodexSession, request: Request):
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        return JSONResponse(sessions.create(body.title), status_code=201, headers={"Cache-Control": "no-store"})
+
+    return await _lifecycle(request, run)
+
+
+@router.patch(_CODEX_SESSIONS + "/{session_id}")
+async def edit_codex_session(org_id: str, agent_id: str, session_id: str, body: _EditCodexSession, request: Request):
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    if (body.title is None) == (body.archived is None):
+        return _error(400, "invalid", "每次只修改会话名称或归档状态")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        if body.title is not None:
+            return _no_store(sessions.rename(session_id, body.title))
+        return _no_store(sessions.archive(session_id, body.archived))
+
+    return await _lifecycle(request, run)
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/session")
+async def personal_codex_session(org_id: str, agent_id: str, request: Request, sessionId: str = "default"):
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        session = sessions.session(sessionId)
+        # Check the lease before reading the ID so an in-flight turn does not show as ready.
+        running = session.running()
+        return _no_store({"threadId": session.thread_id(), "running": running})
+
+    return await _lifecycle(request, run)
+
+
+class _PersonalCodexModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    model: str = Field(max_length=80)
+    effort: str = Field(default="", max_length=12)
+
+
+async def _personal_codex_model(org_id: str, agent_id: str, request: Request,
+                               choice: _PersonalCodexModel | None = None):
+    from src.agents.external_workers import personal_codex_models
+    from src.workflow.staff import agent_lifecycle
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    who = member_auth.principal(request, root)
+
+    def run():
+        member, sessions = _personal_codex_sessions(root, agent_id)
+        models = personal_codex_models()
+        if choice is not None:
+            selected = next((row for row in models if row["id"] == choice.model), None)
+            if choice.model and selected is None:
+                raise ValueError("请选择本机 Codex CLI 提供的模型")
+            if choice.effort and (selected is None or choice.effort not in selected["efforts"]):
+                raise ValueError("请选择该模型支持的推理强度")
+            with sessions.reserve_model_update():
+                agent_lifecycle.update(root, who, member["id"],
+                                       {"model": choice.model, "reasoning_effort": choice.effort},
+                                       personal_codex_model=True)
+            return _no_store({"model": choice.model, "effort": choice.effort, "models": models})
+        return _no_store({"model": member["model"], "effort": member.get("reasoning_effort", ""), "models": models})
+
+    return await _lifecycle(request, run)
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/model")
+async def get_personal_codex_model(org_id: str, agent_id: str, request: Request):
+    return await _personal_codex_model(org_id, agent_id, request)
+
+
+@router.put(_ORG + "/personal-codex-agent/{agent_id}/model")
+async def set_personal_codex_model(org_id: str, agent_id: str, request: Request, body: _PersonalCodexModel):
+    return await _personal_codex_model(org_id, agent_id, request, body)
+
+
+@router.get(_ORG + "/personal-codex-agent/{agent_id}/usage")
+async def get_personal_codex_usage(org_id: str, agent_id: str, request: Request):
+    from src.agents.personal_codex_usage import personal_codex_usage
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def run():
+        _personal_codex_member(root, agent_id)
+        return _no_store(personal_codex_usage())
+
+    return await _lifecycle(request, run)
+
+
+@router.post(_ORG + "/personal-codex-agent/{agent_id}/attachments", status_code=201)
+async def upload_personal_codex_attachment(org_id: str, agent_id: str, request: Request, response: Response,
+                                          sessionId: str = "default"):
+    from src.agents.personal_codex_document import MAX_CODEX_DOCUMENT_BYTES, validate_codex_document
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+
+    def save(title, content):
+        _, sessions = _personal_codex_sessions(root, agent_id)
+        session = sessions.session(sessionId, writable=True)
+        validate_codex_document(content.name, content.data)
+        return views.upload_artifact(root, title, content, codex_dm_scope=session.key)
+
+    try:
+        title, content = await app_artifact_upload.read_form(request)
+        if not isinstance(content, app_artifact_upload.FileUpload):
+            return _error(415, "artifact.upload_format", "个人 Codex 的私聊支持 PDF、DOCX、TXT 和 Markdown")
+        if len(content.data) > MAX_CODEX_DOCUMENT_BYTES:
+            return _error(413, "artifact.upload_too_large", "单个 Codex 私聊附件最大 8 MiB")
+        saved = await _lifecycle(request, lambda: save(title, content))
+    except app_artifact_upload.UploadError as error:
+        return _error(error.status, error.code, str(error))
+    response.headers["Cache-Control"] = "no-store"
+    return saved
+
+
+_OPENCODE = _ORG + "/personal-opencode"
+
+
+_OPENCODE_SESSION = _OPENCODE + "/sessions/{session_id}"
+
+
+class _OpenCodeTitle(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    title: str = Field(min_length=1, max_length=80)
+
+
+class _OpenCodeMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    body: str = Field(min_length=1, max_length=20000)
+    clientId: str = Field(min_length=1, max_length=120)
+
+
+async def _opencode_call(org_id: str, request: Request, action):
+    from src.workflow.staff.personal_opencode_sessions import OpenCodeSessions
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 OpenCode 的 Mac 上打开本机工作区")
+    try:
+        return await _lifecycle(request, lambda: _no_store(action(OpenCodeSessions(root))))
+    except sqlite3.Error:
+        return _error(409, "unavailable", "OpenCode 会话存储暂时无法读取")
+
+
+@router.get(_OPENCODE)
+async def personal_opencode_availability(org_id: str, request: Request):
+    from src.agents.personal_opencode import personal_opencode_status
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 OpenCode 的 Mac 上打开本机工作区")
+    return _no_store({"status": await asyncio.to_thread(personal_opencode_status)})
+
+
+@router.get(_OPENCODE + "/sessions")
+async def list_opencode_sessions(org_id: str, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: {"sessions": sessions.list()})
+
+
+@router.post(_OPENCODE + "/sessions")
+async def create_opencode_session(org_id: str, body: _OpenCodeTitle, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.create(body.title))
+
+
+@router.get(_OPENCODE_SESSION)
+async def get_opencode_session(org_id: str, session_id: str, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.session(session_id, desktop_check=True))
+
+
+@router.patch(_OPENCODE_SESSION)
+async def rename_opencode_session(org_id: str, session_id: str, body: _OpenCodeTitle, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.rename(session_id, body.title))
+
+
+@router.get(_OPENCODE_SESSION + "/messages")
+async def get_opencode_messages(org_id: str, session_id: str, request: Request):
+    return await _opencode_call(org_id, request, lambda sessions: sessions.history(session_id))
+
+
+@router.post(_OPENCODE_SESSION + "/messages")
+async def send_opencode_message(org_id: str, session_id: str, body: _OpenCodeMessage, request: Request):
+    from src.workflow.staff.personal_opencode_sessions import OpenCodeBusy, OpenCodeSessions
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "local_owner_required", "请在运行 OpenCode 的 Mac 上打开本机工作区")
+    try:
+        sessions = OpenCodeSessions(root)
+        return _no_store(await sessions.send(session_id, body.clientId, body.body))
+    except OpenCodeBusy as error:
+        return _error(409, "staff_unavailable", str(error))
+    except ValueError as error:
+        return _error(422, "invalid", str(error))
+    except (OSError, sqlite3.Error):
+        return _error(409, "unavailable", "OpenCode 会话存储暂时无法写入")
+
+
+@router.post(_ORG + "/agents")
+async def agent_create(org_id: str, request: Request):
+    from src.workflow.staff import agent_lifecycle
+    root, body = _pkg()._root(org_id), await _body(request)
+    who = member_auth.principal(request, root)
+
+    def run():
+        staff_id = agent_lifecycle.create(
+            root, who, name=body.get("name"), handle=body.get("handle"), title=body.get("role", ""),
+            instructions=body.get("instructions", ""), model=body.get("model", ""), look=body.get("appearance"),
+            setup=body.get("setup"), audience=body.get("audience"))
+        return _agent_view(root, staff_id)
+    return await _lifecycle(request, run)
+
+
+@router.patch(_ORG + "/agents/{agent_id}")
+async def agent_update(org_id: str, agent_id: str, request: Request):
+    from src.workflow.staff import agent_lifecycle
+    from src.workflow.desktop_setup import enabled
+    root, body = _pkg()._root(org_id), await _body(request)
+    if enabled() and agent_id == views.main_agent_id(root) and "model" in body:
+        from src.llm.providers import chat_target
+        from src.memory.assistant_profile import save_model_override
+        from src.web import app_credentials
+
+        def update_main():
+            if not member_auth.principal(request, root).is_owner:
+                raise agent_lifecycle.NotAllowed("管理 agent 需要所有者")
+            raw = body["model"]
+            if set(body) != {"model"} or (raw is not None and not isinstance(raw, str)):
+                raise ValueError("这里只能选择主助理的模型")
+            model = (raw or "").strip()
+            if model.lower() in {"auto", "default"}:
+                model = ""
+            if model and (
+                not any(row["id"] == model and row.get("available") for row in app_credentials.models(root)["models"])
+                or chat_target(model) is None
+            ):
+                raise ValueError("请选择已配置且可用的模型")
+            save_model_override(root, model)
+            return next(agent for agent in views.agents(root) if agent["id"] == agent_id)
+
+        return await _lifecycle(request, update_main)
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        return _error(404, "not_found", "没有这个角色")
+    who = member_auth.principal(request, root)
+    change = {key: body[key] for key in ("name", "role", "instructions", "model", "appearance", "audience")
+              if key in body}
+
+    def run():
+        agent_lifecycle.update(root, who, staff_id, change)
+        return _agent_view(root, staff_id)
+    return await _lifecycle(request, run)
+
+
+@router.delete(_ORG + "/agents/{agent_id}")
+async def agent_archive(org_id: str, agent_id: str, request: Request, purge: str = ""):
+    from src.workflow.staff import agent_lifecycle
+    root = _pkg()._root(org_id)
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        return _error(404, "not_found", "没有这个角色")
+    who = member_auth.principal(request, root)
+    action = agent_lifecycle.purge if purge == "true" else agent_lifecycle.archive
+    result = await _lifecycle(request, lambda: action(root, who, staff_id))
+    return result if isinstance(result, JSONResponse) else Response(status_code=204)
+
+
+@router.post(_ORG + "/agents/{agent_id}/unarchive")
+async def agent_unarchive(org_id: str, agent_id: str, request: Request):
+    from src.workflow.staff import agent_lifecycle
+    root = _pkg()._root(org_id)
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        return _error(404, "not_found", "没有这个角色")
+    who = member_auth.principal(request, root)
+    result = await _lifecycle(request, lambda: agent_lifecycle.unarchive(root, who, staff_id))
+    return result if isinstance(result, JSONResponse) else Response(status_code=204)
+
+
+@router.post(_ORG + "/agents/{agent_id}/setup/{step}")
+async def agent_setup_step(org_id: str, agent_id: str, step: str, request: Request):
+    from src.workflow.staff import agent_lifecycle
+    root = _pkg()._root(org_id)
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        return _error(404, "not_found", "没有这个角色")
+    who = member_auth.principal(request, root)
+
+    def run():
+        agent_lifecycle.confirm_step(root, who, staff_id, step)
+        return _agent_view(root, staff_id)
+    return await _lifecycle(request, run)
+
+
+@router.get(_ORG + "/former-agents", member=member_auth.empty({'agents': []}))
+async def former_agents(org_id: str, request: Request):
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    return {"agents": await asyncio.to_thread(views.former_agents, root)}
+
+
+@router.get("/api/app/connectors/catalog", member=member_auth.empty({'builtinScopes': [], 'connectors': []}))
+async def connector_catalog():
+    """可接入的外部服务目录。连接在别处管理（MCP 配置与助理插件），这里还没有可列的目录。"""
+    return {"connectors": [], "builtinScopes": []}
+
+
+def _agent(org_id: str, agent_id: str):
+    return next((a for a in views.agents(_pkg()._root(org_id)) if a["id"] == agent_id), None)
+
+
+@router.get(_ORG + "/agents/{agent_id}/brain")
+async def agent_brain(org_id: str, agent_id: str, request: Request):
+    agent = _agent(org_id, agent_id)
+    if agent is None:
+        return _error(404, "not_found", "没有这个角色")
+    root = _pkg()._root(org_id)
+    can_manage = app_staff.owner_proof(request) and member_auth.principal(request, root).is_owner
+    return await asyncio.to_thread(views.agent_brain, root, agent, can_manage=can_manage)
+
+
+@router.get(_ORG + "/agents/{agent_id}/access")
+async def agent_access(org_id: str, agent_id: str):
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return views.agent_access(_pkg()._root(org_id), agent_id)
+
+
+@router.get(_ORG + "/agents/{agent_id}/computer")
+async def agent_computer(org_id: str, agent_id: str):
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return {"target": {"kind": "none"}}
+
+
+@router.get(_ORG + "/agents/{agent_id}/repositories")
+async def agent_repositories(org_id: str, agent_id: str):
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return {"repositories": []}
+
+
+@router.get(_ORG + "/agents/{agent_id}/holds")
+async def agent_holds(org_id: str, agent_id: str):
+    if _agent(org_id, agent_id) is None:
+        return _error(404, "not_found", "没有这个角色")
+    return {"holds": [], "canStop": False}
+
+
+async def _screen_status(org_id: str, agent_id: str, request: Request, surface: str, status: dict, *, project=None):
+    root = _pkg()._root(org_id)
+    actor = _who(request, root)
+    if actor is None:
+        response = _error(403, "forbidden", _NOT_MEMBER)
+    else:
+        response = await _members_call(lambda: app_members.require_agent_screen_level(root, actor, agent_id, surface))
+        if response is None:
+            extra = await project(root, agent_id, request) if project is not None and actor.is_owner else {}
+            response = JSONResponse({**status, **extra})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _paired_desktop_run(root: str, agent_id: str):
+    if agent_id != views.main_agent_id(root):
+        return None
+    bridge = _pkg().existing_bridge(root)
+    return bridge.paired_browser_run() if bridge is not None else None
+
+
+def _run_display(browser):
+    from src.gateway.computer_browser_preview import browser_previews
+
+    connection = browser.connection
+    display = browser_previews.find(connection.root, connection.binding["connector_id"], "desktop")
+    return display if display is not None and display.connection is connection else None
+
+
+async def _paired_desktop_status(root: str, agent_id: str, request: Request):
+    from src.gateway.connected_computers import ComputerDenied, ComputerUnavailable
+    from src.web.routers.computers import live_private_preview_allowed, private_screen_viewer
+
+    if request.query_params:
+        return {}
+    binding = _paired_desktop_run(root, agent_id)
+    if binding is None:
+        return {}
+    run_id, browser = binding
+    try:
+        viewer = await asyncio.to_thread(private_screen_viewer, request, root)
+        if viewer is None or not viewer[0].is_owner:
+            return {}
+        connection = browser.connection
+        machine_id = connection.binding["connector_id"]
+        row = next((item for item in await asyncio.to_thread(connection.store.list)
+                    if item["connector_id"] == machine_id and item["active"]), None)
+        if row is None or not await live_private_preview_allowed(request, root, viewer, browser):
+            return {}
+        display = _run_display(browser)
+        sharing = display is not None and await live_private_preview_allowed(request, root, viewer, display)
+        if _paired_desktop_run(root, agent_id) != binding:
+            return {}
+        return {"pairedRun": {"runId": run_id, "machineId": machine_id, "machineName": row["name"],
+                              "displayShared": sharing}}
+    except (ComputerDenied, ComputerUnavailable, OSError, ValueError):
+        return {}
+
+
+@router.get(_ORG + "/agents/{agent_id}/desktop", member=member_auth.ALLOW)
+async def agent_desktop(org_id: str, agent_id: str, request: Request):
+    return await _screen_status(org_id, agent_id, request, "desktop", {
+        "available": False, "reason": "no_desktop", "detail": None, "running": False, "startedAt": None,
+        "controllerUserId": None, "handoff": None, "viewers": 0, "canControl": False, "held": False,
+        "browserOnDesktop": False,
+    }, project=_paired_desktop_status)
+
+
+@router.websocket(_ORG + "/agents/{agent_id}/desktop/paired-preview/{run_id}")
+async def watch_paired_role_desktop(socket: WebSocket, org_id: str, agent_id: str, run_id: str):
+    from src.gateway.audit import append_audit
+    from src.gateway.computer_browser_preview import serve_viewer
+    from src.gateway.connected_computers import ComputerDenied, ComputerUnavailable
+    from src.web.routers.computers import (
+        has_owner_browser_session, live_private_preview_allowed, private_screen_viewer,
+    )
+
+    root = os.getcwd()
+    viewing = False
+    try:
+        if org_id != views.home_id(root) or socket.query_params or not has_owner_browser_session(socket):
+            return
+        current = _paired_desktop_run(root, agent_id)
+        if current is None or current[0] != run_id:
+            return
+        _, browser = current
+        display = _run_display(browser)
+        viewer = private_screen_viewer(socket, root)
+        if display is None or viewer is None or not viewer[0].is_owner:
+            return
+
+        async def allowed():
+            return (has_owner_browser_session(socket) and _paired_desktop_run(root, agent_id) == current
+                    and _run_display(browser) is display
+                    and await live_private_preview_allowed(socket, root, viewer, display)
+                    and _paired_desktop_run(root, agent_id) == current)
+
+        if not await allowed() or not display.begin_viewing():
+            return
+        viewing = True
+        if await asyncio.to_thread(append_audit, root, {
+            "category": "decision", "decision": "allowed", "decision_source": "user", "operation_kind": "read",
+            "operation": "观看当前回合配对电脑的显示器", "actor_id": viewer[0].id, "run_id": run_id,
+            "connector_id": display.connection.binding["connector_id"], "surface_id": display.surface_id,
+        }):
+            await serve_viewer(socket, display.capture, allowed)
+    except (WebSocketDisconnect, ComputerDenied, ComputerUnavailable, RuntimeError, ValueError, OSError, asyncio.TimeoutError):
+        pass
+    finally:
+        if viewing:
+            display.end_viewing()
+        with suppress(WebSocketDisconnect, RuntimeError, OSError):
+            await socket.close(code=1008)
+
+
+@router.get(_ORG + "/agents/{agent_id}/browser", member=member_auth.ALLOW)
+async def agent_browser(org_id: str, agent_id: str, request: Request):
+    from src.agents.tools.server_browser import server_browser_enabled
+    on = agent_id != views.main_agent_id(_pkg()._root(org_id)) and await asyncio.to_thread(server_browser_enabled)
+    # 开着时：在服务器本机用浏览器，只在所有者发起的事里、点击输入每步确认；任何公开网站（受限站点除外）
+    return await _screen_status(org_id, agent_id, request, "browser", {
+        "allowedDomains": None, "available": on, "reason": None if on else "no_machine",
+        "detail": "在服务器上用无头浏览器：只在所有者发起的事里，点击和输入每步都要确认" if on else None,
+        "machine": None,
+    })
+
+
+@router.get(_ORG + "/agents/{agent_id}/browser/handoff", member=member_auth.ALLOW)
+async def agent_browser_handoff(org_id: str, agent_id: str, request: Request):
+    return await _screen_status(org_id, agent_id, request, "browser", {"handoff": None})
+
+
+@router.get(_ORG + "/agents/{agent_id}/scopes")
+async def agent_scopes(org_id: str, agent_id: str):
+    if not _known_agent(org_id, agent_id):
+        return _error(404, "not_found", "没有这个角色")
+    return {"scopes": []}

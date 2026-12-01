@@ -1103,7 +1103,7 @@ Android 没有提到，暂按不做记录。
 
 - 接口原本按「调用的人就是所有者」写。成员能调哪些，原靠 `web/member_auth.py` 里两张手写的表（`MEMBER_ROUTES`、`_EMPTY_ANSWERS`），共两百多条；现已改为路由声明式策略（`member_auth.MemberAPIRouter` + `@router.<method>(..., member=...)`），未声明默认 fail-closed（403），路径参数约束与固定空回答就近挂在路由声明上，彻底消除与路由实现漂移的集中手写表。
   - 已声明放行的接口仍须在内部用 `principal()` 按调用人核对数据范围。
-- `web/routers/app_api.py` 一个文件 9965 行、616 条路由；`src/web` 下一共 988 条。
+- `web/routers/app_api.py`（原 10,190 行巨石）现已按业务域拆分为 `src/web/routers/app_api/` 包（`__init__.py` 装配入口 + `_common.py` 共用底座 + `auth` / `workspace` / `chat` / `approvals` / `knowledge` / `missions` / `resources` / `agents` / `realtime` 9 个领域路由模块，无领域间环依赖），对外路由基线与导入契约保持完全兼容。
 - 「按人存」原由各功能各自拼路径与清理，现已抽出一层共用的按人存储与统一移出清理模块（`src/workflow/members/person_store.py`），收口收件箱、`@我` 状态、个人空间、手机推送偏好与手机登记的祖先符号链接防护、0700/0600 原子落盘及 7 天到期全量清理（同时修掉“未开个人空间但留有手机或 `@我` 状态时到期漏删”的缺陷）。
 - 实时推送两条路：所有者走 `/ws` 广播；成员的 Desktop 原每 10 秒轮询一次收件箱，现已改为按人事件唤醒推送（`src/workflow/members/inbox_events.py` + `app_member_realtime.py`），收件箱写入、已读/完成变更、`@我` 提及、私聊与待批确认变化均即时投递，仅保留 60 秒低频兜底对账。
 
