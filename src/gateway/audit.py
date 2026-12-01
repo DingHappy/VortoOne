@@ -500,7 +500,11 @@ def _read_bounded_files_newest_first(repo_root: str) -> Tuple[List[List[str]], s
             break
         try:
             size = file_path.stat().st_size
-            lines = _tail_lines(file_path, max_bytes=remaining)
+            lines = (
+                _tail_lines(file_path)
+                if remaining >= _MAX_READ_BYTES
+                else _tail_lines_bounded(file_path, remaining)
+            )
         except OSError:
             if idx == 0 and not active_missing:
                 return [], "unavailable"
@@ -563,7 +567,7 @@ def record_event_audit(
     })
 
 
-def _tail_lines(path: Path, *, max_bytes: int = _MAX_READ_BYTES) -> list[str]:
+def _tail_lines_bounded(path: Path, max_bytes: int) -> list[str]:
     cap = max(1, int(max_bytes))
     with path.open("rb") as handle:
         handle.seek(0, 2)
@@ -575,6 +579,10 @@ def _tail_lines(path: Path, *, max_bytes: int = _MAX_READ_BYTES) -> list[str]:
         split = raw.find(b"\n")
         raw = raw[split + 1:] if split >= 0 else b""
     return raw.decode("utf-8", errors="replace").splitlines()
+
+
+def _tail_lines(path: Path) -> list[str]:
+    return _tail_lines_bounded(path, _MAX_READ_BYTES)
 
 
 def _normalize(record: Dict[str, Any], line_number: int) -> Dict[str, Any]:
