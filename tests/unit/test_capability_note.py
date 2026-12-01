@@ -280,10 +280,10 @@ def test_im_restore_announces_behavior_change(tmp_path):
 
 def test_mode_survives_a_restart(tmp_path):
     b = _bridge(tmp_path)
-    assert b.mode == "plan"
-    b.mode = "build"
+    assert b.mode == "build"
+    b.mode = "plan"
     b._persist()
-    assert _bridge(tmp_path).mode == "build", "重启把主人切好的模式抹回去了"
+    assert _bridge(tmp_path).mode == "plan", "重启把主人切好的模式抹回去了"
 
 
 def test_save_without_mode_keeps_the_recorded_one(tmp_path):
@@ -296,4 +296,4 @@ def test_garbage_mode_is_not_persisted(tmp_path):
     save_session(str(tmp_path), SID, [], [{"role": "user", "content": "x"}], None,
                  mode="../../etc/passwd")
     assert load_session(str(tmp_path), SID)["mode"] is None
-    assert _bridge(tmp_path).mode == "plan", "脏数据把装配带偏了"
+    assert _bridge(tmp_path).mode == "build", "脏数据把装配带偏了"
