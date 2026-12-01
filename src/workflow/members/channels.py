@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from src.agents import identity_groups as rules
 from src.agents.principal import MEMBER, Principal
 from src.gateway.session_store import ChannelNameConflict, channel_metadata, normalize_channel
-from src.workflow.members import channel_threads
+from src.workflow.members import channel_threads, inbox_events
 from src.workflow.members.channel_history import AGENT_AUTHOR, OWNER_KEY, ChannelHistory, _before, _stamp
 from src.workflow.members.registry import (
     ADMIN_ASK_COOLDOWN, ADMIN_ASK_TTL, MAX_CHANNEL_AGENT_ASKS, Damaged, MemberRegistry, Missing, Refused,
@@ -473,6 +473,7 @@ class TeamChannels:
     def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None):
         """agent 交回的话。发之前再核对一次：频道还在、没归档、agent 还在里面；不满足就不发（抛 Missing）。
         client 让同一件事的回答只发一次（重试、重启后补发都落到同一条）。"""
+        recipients: list[str] = []
         with self.registry._locked_state() as state:
             channel = state["channels"].get(channel_id)
             if channel is None or channel["archived"] or staff_id not in (channel.get("agents") or {}):
@@ -483,7 +484,11 @@ class TeamChannels:
                 self.cards.attach(cards_of, message["id"])
                 message = self.history.messages(channel_id, None, thread=thread, after=message["sequence"] - 1,
                                                 limit=1)[0]
-            return message
+            if "@" in str(text or ""):
+                recipients = [person for person in channel["joined"] if person != OWNER_KEY]
+        if recipients:
+            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
+        return message
 
     # ── agent 在频道里发的投票和选择卡 ──
     def _card(self, state, actor, card_id, *, permission=None):
@@ -790,10 +795,17 @@ class TeamChannels:
                                          limit=min(max(limit, 1), 200))
 
     def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None):
+        recipients: list[str] = []
         with self.registry._locked_state() as state:
-            self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
-            return self.history.append(channel_id, self._actor_key(actor), text, client_id, thread, reply_to, opened,
-                                       media)
+            channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
+            author_key = self._actor_key(actor)
+            message = self.history.append(channel_id, author_key, text, client_id, thread, reply_to, opened, media)
+            if "@" in str(text or ""):
+                recipients = [person for person in channel["joined"]
+                              if person != OWNER_KEY and person != author_key]
+        if recipients:
+            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
+        return message
 
     def check_thread_voice(self, actor, channel_id, thread, reply_to, client, existing_clip):
         with self.registry._locked_state() as state:
@@ -976,6 +988,8 @@ class TeamChannels:
         with self.registry._locked_state() as state:
             self._find(state, actor, channel_id, archived=False, joined=True)
             self.history.mark_read(channel_id, self._actor_key(actor))
+        if getattr(actor, "is_member", False):
+            inbox_events.notify_member(self.registry.root, actor.id)
 
     def set_muted(self, actor, channel_id, muted):
         with self.registry._locked_state() as state:

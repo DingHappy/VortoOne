@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.web import app_views as views
+from src.workflow.members import inbox_events
 from src.workflow.members import person_store as store
 from src.workflow.members.registry import is_member_id
 
@@ -196,3 +197,5 @@ def save(root: str, who, changed: List[Dict[str, Any]]) -> None:
         if len(data) > LIMIT * 4:
             data = dict(list(data.items())[-LIMIT * 4:])
         _write_status(root, person, data)
+    if who is not None and who.is_member and is_member_id(who.id):
+        inbox_events.notify_member(root, who.id)
