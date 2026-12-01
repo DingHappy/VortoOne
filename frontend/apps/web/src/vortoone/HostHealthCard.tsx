@@ -40,6 +40,39 @@ interface FailoverSummary {
   fallbackHost?: string | null;
 }
 
+interface AuditHealthSummary {
+  status?: string;
+  consecutiveFailures?: number;
+  totalFailures?: number;
+  lastError?: string | null;
+  activeBytes?: number;
+  archiveFiles?: number;
+  archiveBytes?: number;
+}
+
+interface CompactionMetrics {
+  totalCount?: number;
+  microFoldCount?: number;
+  autoSummaryCount?: number;
+  manualSummaryCount?: number;
+  failedCount?: number;
+  truncatedCount?: number;
+  tokensSavedTotal?: number;
+}
+
+interface RecallMetrics {
+  autoAttempts?: number;
+  autoHits?: number;
+  autoHitRate?: number | null;
+  manualAttempts?: number;
+  manualHits?: number;
+}
+
+interface MemoryMetricsSummary {
+  compaction?: CompactionMetrics;
+  recall?: RecallMetrics;
+}
+
 interface HostHealthSnapshot {
   status: "ok" | "degraded" | "error" | string;
   checkedAt?: string;
@@ -49,6 +82,8 @@ interface HostHealthSnapshot {
   storage?: StorageSummary;
   spendingCap?: SpendingSummary;
   llmFailover?: FailoverSummary;
+  audit?: AuditHealthSummary;
+  memoryMetrics?: MemoryMetricsSummary;
   warnings?: string[];
 }
 
@@ -100,6 +135,18 @@ export function HostHealthCard() {
   const health = data?.health;
   const warnings = Array.isArray(health?.warnings) ? health.warnings : [];
   const failover = health?.llmFailover;
+  const audit = health?.audit;
+  const compaction = health?.memoryMetrics?.compaction;
+  const recall = health?.memoryMetrics?.recall;
+  const summaryCount =
+    (compaction?.autoSummaryCount ?? 0) + (compaction?.manualSummaryCount ?? 0);
+  const totalCompactions = compaction?.totalCount ?? 0;
+  const autoAttempts = recall?.autoAttempts ?? 0;
+  const autoHits = recall?.autoHits ?? 0;
+  const autoHitPct =
+    typeof recall?.autoHitRate === "number"
+      ? `${Math.round(recall.autoHitRate * 100)}%`
+      : "—";
 
   return (
     <Card padded>
@@ -143,6 +190,23 @@ export function HostHealthCard() {
                 ? `已切至备用 ${failover.fallbackHost ?? ""}（剩余冷却 ${failover.cooldownRemainingSec ?? 0}s，累计切换 ${failover.failoverCount ?? 0} 次）`
                 : `待命（备用 ${failover.fallbackHost ?? "已配置"}，累计切换 ${failover.failoverCount ?? 0} 次）`}
           </p>
+          {audit && (
+            <p className="vo-muted">
+              审计日志：活跃 {formatBytes(audit.activeBytes)} · 归档{" "}
+              {audit.archiveFiles ?? 0} 份（{formatBytes(audit.archiveBytes)}）
+              {(audit.consecutiveFailures ?? 0) > 0
+                ? ` · 连续写入失败 ${audit.consecutiveFailures} 次`
+                : ""}
+            </p>
+          )}
+          {health.memoryMetrics && (
+            <p className="vo-muted">
+              记忆与压缩：
+              {autoAttempts === 0 && totalCompactions === 0
+                ? "暂无统计"
+                : `自动召回 ${autoHits}/${autoAttempts} 命中（${autoHitPct}）· 压缩 ${totalCompactions} 次（折叠 ${compaction?.microFoldCount ?? 0} / 摘要 ${summaryCount}，截断 ${compaction?.truncatedCount ?? 0}）`}
+            </p>
+          )}
           {warnings.length > 0 && (
             <ul className="vo-health-warnings">
               {warnings.map((item) => (

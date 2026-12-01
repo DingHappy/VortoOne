@@ -119,24 +119,45 @@ def build_memory_tools(repo_root: str, confirm=None, *, source: str = "agent",
         return PreparedToolCall(apply, f'把这条事实写进**仓库记忆** .vortoone/memory/repo.md？\n（今后本仓库的每个会话都会自动带上它，子 agent 也会看到）\n  {decision.content[:240]}', "write", denied_result='用户取消了仓库记忆写入。')
 
     async def _recall_memory(args: dict) -> str | ToolResult:
+        from src.memory import telemetry as memory_telemetry
+
         q = str(args.get("query", "")).strip()
         if args.get("_automatic") is True:
             from src.memory.active_recall import recall_snapshot
             try:
                 result = await asyncio.to_thread(recall_snapshot, repo_root, q)
+                memory_telemetry.record_recall(
+                    repo_root,
+                    automatic=True,
+                    ok=True,
+                    hit_count=result.hit_count,
+                    candidate_count=result.candidate_count,
+                    injected_chars=result.injected_chars,
+                    coverage_limited=result.coverage_limited,
+                )
                 return SourcedToolText(result.text, untrusted=result.untrusted)
             except (OSError, ValueError, sqlite3.Error):
+                memory_telemetry.record_recall(repo_root, automatic=True, ok=False)
                 return ToolResult(SourcedToolText('自动记忆检索暂不可用，不能据此推断没有相关记忆。'), 'failed')
         try:
             store = _store()
             rows = (store.search_memories("__longterm__", q, 10) if q
                     else store.get_memories("__longterm__"))
         except Exception as e:  # noqa: BLE001
+            memory_telemetry.record_recall(repo_root, automatic=False, ok=False)
             return SourcedToolText(f"检索记忆失败: {e}")
         if not rows:
+            memory_telemetry.record_recall(repo_root, automatic=False, ok=True, hit_count=0)
             return SourcedToolText('（没有相关的长期记忆）', untrusted=False)
         from src.memory.provenance import owner_confirmed_memory
         rows = rows[:10]
+        memory_telemetry.record_recall(
+            repo_root,
+            automatic=False,
+            ok=True,
+            hit_count=len(rows),
+            injected_chars=sum(len(str(r.get('content') or '')) for r in rows),
+        )
         return SourcedToolText("相关长期记忆:\n" + "\n".join(f"- {r['content']}" for r in rows),
                                untrusted=any(not owner_confirmed_memory(row) for row in rows))
 

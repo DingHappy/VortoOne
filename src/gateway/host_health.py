@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.gateway import audit as audit_ledger
 from src.llm import failover as llm_failover, spending_cap, usage_ledger
+from src.memory import telemetry as memory_telemetry
 from src.scheduling import notices, ops_heartbeats, patrols
 from src.utils.state_dir import state_dir
 
@@ -156,6 +157,7 @@ def snapshot(root: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     spending_info = _spending_summary(root, moment)
     failover_info = llm_failover.failover_status()
     audit_info = audit_ledger.audit_health(root)
+    memory_metrics = memory_telemetry.snapshot(root)
 
     warnings: List[str] = []
     has_error = False
@@ -219,6 +221,7 @@ def snapshot(root: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
         "spendingCap": spending_info,
         "llmFailover": failover_info,
         "audit": audit_info,
+        "memoryMetrics": memory_metrics,
         "warnings": warnings,
     }
 
