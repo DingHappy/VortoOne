@@ -327,12 +327,13 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
             # 常驻助理：登记了常驻电脑项目才有。只能提议任务单，下发由人在 Desktop 点。
             from src.agents.taint import is_tainted
             from src.workflow.tasks.assistant_dispatch import build_dispatch_tools
-            tools += build_dispatch_tools(repo_root, is_tainted=is_tainted, session=task_owner or "")
+            tools += build_dispatch_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
+                                          confirm=gated_confirm)
             # Mac 上 Codex 观察员报来的进度：用户问 Codex 在干嘛、让助理检查 / 提醒时用
             from src.scheduling.codex_watch import build_codex_action_tools, build_codex_tools
             tools += build_codex_tools(repo_root)
             from src.scheduling.codex_supervisor import build_supervisor_tools
-            tools += build_supervisor_tools(repo_root)
+            tools += build_supervisor_tools(repo_root, confirm=gated_confirm)
             tools += build_codex_action_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
                                               confirm=gated_confirm)
             # 在办汇总（ADR-013 G3）：上面几处来源一次读清，细节仍用各自的工具

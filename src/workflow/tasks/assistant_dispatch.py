@@ -920,7 +920,8 @@ def pr_confirm_id(dispatch_id: str) -> str:
 
 
 def build_dispatch_tools(root: str, *, is_tainted: Callable[[], bool] = lambda: False,
-                         session: "str | Callable[[], Any]" = "") -> list:
+                         session: "str | Callable[[], Any]" = "",
+                         confirm: Any = None) -> list:
     """常驻助理的派活工具：提议任务单、查看进度。没有登记项目时不提供。"""
     from src.agents.tool import Tool
 
@@ -1021,12 +1022,15 @@ def build_dispatch_tools(root: str, *, is_tainted: Callable[[], bool] = lambda: 
              "免得同样的问题再问。用户说「那个回答只是这次的」「别再按那个来」时用 forget 删掉。",
              {"project": f"项目名，只能是：{names}", "action": "list（默认）或 forget",
               "index": "forget 时：删第几条（list 里的编号）；不填删全部"},
-             _answer_memory, read_only=False, serial=True, operation_kind='write'),
+             _answer_memory, read_only=False, serial=True, operation_kind='write',
+             possible_operations=('read',),
+             classify=lambda args: 'read' if str(args.get('action') or 'list').strip() == 'list' else 'write',
+             confirm=confirm),
         Tool("answer_dispatch_question",
              "把**用户自己给出的**回答转交给在等回答的任务单（list_dispatches 里 status=waiting、带「在问」的那张）。"
              "只转述用户在这段对话里明确说的答案，不要自己替用户拿主意；用户没答就先把问题和选项告诉用户。",
              {"dispatch_id": "任务单 id（dsp-…）", "answer": "用户的回答，原意转述，写清楚"},
-             _answer, read_only=False, serial=True, operation_kind='write'),
+             _answer, read_only=False, serial=True, operation_kind='write', confirm=confirm),
         Tool("list_dispatches",
              "查看派出去的任务单：哪些等用户确认、在做、做完了（含结果和分支）、失败了。向用户汇报进度时先调它。",
              {}, _list, untrusted_source=True, operation_kind='read'),

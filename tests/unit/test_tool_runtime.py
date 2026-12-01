@@ -194,7 +194,8 @@ async def test_guards_block_before_handlers_or_escalation(restriction):
     if restriction == "hook":
         options["on_hook"] = hook
     runtime, _ = host([Tool("protected", "Protected", {}, handler,
-        read_only=restriction == "hook", required_capabilities=required, operation_kind='read')], **options)
+        read_only=restriction == "hook", required_capabilities=required,
+        operation_kind='read' if restriction == "hook" else 'write')], **options)
     outcome = await runtime.execute("protected", {})
     assert outcome.status == "blocked" and calls == []
 

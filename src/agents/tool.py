@@ -152,9 +152,17 @@ class Tool:
     _implementation: Callable[[dict], Awaitable[object]] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        from src.agents.trust import INTERNAL, KINDS
+        from src.agents.trust import INTERNAL, KINDS, READ
         if self.operation_kind not in KINDS or any(kind not in KINDS for kind in self.possible_operations):
             raise ValueError("工具必须显式声明已知操作类别")
+        if (
+            not self.read_only
+            and self.operation_kind == READ
+            and not any(kind != READ for kind in self.possible_operations)
+            and not self.requires_confirmation
+            and not self.always_confirm
+        ):
+            raise ValueError("非只读工具不能只声明 read 操作类别，必须声明非读操作类别或显式确认要求")
         if self.operation_kind == INTERNAL and (self.internal_scope is None or self.name not in self.internal_scope.tools):
             raise ValueError("内部协作工具必须绑定宿主声明的作用域")
         self._implementation = self.handler

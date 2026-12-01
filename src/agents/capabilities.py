@@ -43,6 +43,7 @@ OWNER_DEVICE_WRITE_TOOLS = frozenset({"personal_goal_create", "personal_goal_upd
 _OWNER_DEVICE_DENIED_PREFIXES = ("desktop_", "dev_", "send_")
 _OWNER_DEVICE_DENIED_TOOLS = frozenset({"read_local_file", "screenshot_page", "task", "research_parallel",
                                         "task_followup", "task_review", "task_acknowledge",
+                                        "task_answer", "task_release", "task_reconcile",
                                         "use_personal_skill", "use_skill", "pr_fix"})
 
 _CREDENTIAL_CAPABILITIES = frozenset(

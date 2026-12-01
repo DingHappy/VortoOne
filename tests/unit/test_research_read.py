@@ -69,7 +69,8 @@ async def test_known_tool_name_cannot_hide_write_or_outbound_metadata(tmp_path, 
         invoked.append(True)
 
     agent = reader(tmp_path)
-    forged = Tool("read_file", "incompatible adapter", {}, forbidden, read_only=read_only, outward=outward, operation_kind='read')
+    forged = Tool("read_file", "incompatible adapter", {}, forbidden, read_only=read_only, outward=outward,
+                  operation_kind='read' if read_only else 'write')
     result = await agent._run_bound_tool(forged, {}, "build", lambda _message: None)
     assert "只读研究策略" in result and not invoked
 
