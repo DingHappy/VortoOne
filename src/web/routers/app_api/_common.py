@@ -1,0 +1,616 @@
+"""新版 Desktop 界面接口的共用常量、错误处理与跨领域辅助函数。"""
+from __future__ import annotations
+
+import sys
+import asyncio
+import re
+import logging
+import os
+from ipaddress import IPv6Address, ip_address
+from typing import Any, Dict, List, Optional
+from fastapi import Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictBool
+from starlette.requests import HTTPConnection
+from src.web import app_channel_agents
+from src.web import app_issue_chat
+from src.web import app_views as views
+from src.web import app_waiting
+from src.web import app_member_briefs
+from src.web import app_member_push
+from src.llm import decisions as _decisions
+from src.web import app_channels, app_members, app_org_logo, app_staff, app_voice, member_auth
+from src.workflow.members.channel_threads import ThreadArchived, ThreadInUse, ThreadRangeUnavailable
+from src.workflow.members.channels import (
+    MAIN_CHANNEL_AGENT,
+    ChannelCategoryNameConflict,
+    TeamChannels,
+    is_team_channel,
+)
+from src.workflow.members.registry import MemberRegistry
+from src.workflow.wiki import Wiki, WikiError, WikiReader
+
+
+def _pkg() -> Any:
+    """返回 ``src.web.routers.app_api`` 包模块对象，便于测试按包路径 monkeypatch 钩子。"""
+    return sys.modules[__package__]
+
+
+app_member_briefs.register()      # 成员早晚报的整理函数登记给调度层（调度层不反向导入 Web）
+
+
+app_member_push.register()        # 成员手机推送的候选读法登记给调度层（ADR-033）
+
+
+# 决策模型可以用所有者在「AI 密钥」里存的 OpenAI Decisions 密钥（llm 层不反向导入 Web）
+def _saved_decisions_key(root: str):
+    from src.web import app_credentials
+    return app_credentials.decisions_backup_key(root)
+
+
+_decisions.set_saved_key_source(_saved_decisions_key)
+
+
+_ORG = "/api/app/organizations/{org_id}"
+
+
+_THREAD = _ORG + "/threads/{thread_id}"
+
+
+_APPROVAL_BROWSER_PREVIEW = _ORG + "/approvals/{approval_id}/browser-preview"
+
+
+# 界面接口的版本是区间，不要求两边相等（HOME_AND_MEMBERS_DESIGN 第 4 节）：这个服务能给 MIN_API 到 API_CONTRACT
+# 的界面用，App 自己也声明它能用的最老的服务（packages/client/src/lib/server.ts 的 APP_API_MIN）。两段有重叠就能连，
+# 没有重叠时界面说清是哪一边要升级。加了界面要用的新东西就把 API_CONTRACT 加一；去掉老界面还在用的东西时才动 MIN_API。
+API_CONTRACT = 20
+
+
+MIN_API = 1
+
+
+def _error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+class _NotThisHome(Exception):
+    pass
+
+
+def _root(org_id: str) -> str:
+    root = os.getcwd()
+    if org_id != views.home_id(root):
+        raise _NotThisHome()
+    return root
+
+
+def install_error_handler(app) -> None:
+    @app.exception_handler(_NotThisHome)
+    async def _not_this_home(_request, _error_value):  # noqa: ANN001
+        return _error(404, "not_found", "没有这个空间")
+
+
+_HANDOVERS: Dict[str, float] = {}        # 交接码的摘要 → 过期时刻（单进程内存；重启即全部作废）
+
+
+# ── 主人与空间 ────────────────────────────────────────────────────────────────
+
+async def _current_profile(root: str, request: Request, actor):
+    if actor.is_owner:
+        result = views.me(root)
+    else:
+        result = await _members_call(lambda: app_members.me(root, actor, request.state.member_account))
+    if isinstance(result, dict) and result["organizations"] and (not actor.is_owner or app_staff.owner_proof(request)):
+        result["organizations"][0]["logo"] = await asyncio.to_thread(app_org_logo.current, root)
+    return result
+
+
+def _local_setup_enabled(request: Request) -> bool:
+    from src.web.routers.computers import direct_local_request
+    from src.workflow import desktop_setup
+    return desktop_setup.enabled() and direct_local_request(request)
+
+
+async def _local_setup(request: Request):
+    if _local_setup_enabled(request):
+        from src.workflow import desktop_setup
+        return await asyncio.to_thread(desktop_setup.read, os.getcwd())
+    return None
+
+
+def _reauth_code_error(error):
+    """验证码的拒绝换成界面认的 reauth.code_*。"""
+    code = {"join.code_wait": "reauth.code_wait", "join.code_expired": "reauth.code_expired",
+            "join.code_wrong": "reauth.code_wrong", "join.codes_off": "reauth.no_email"}.get(error.code, error.code)
+    body = {"code": code, "message": str(error), **({"retryIn": error.retry_in} if error.retry_in else {})}
+    return JSONResponse({"error": body}, status_code=error.status, headers={"Cache-Control": "no-store"})
+
+
+def _who(request: Request, root: str):
+    """调用人。所有者照旧；成员要在册，账号还没加入或已被移除的返回 None。"""
+    who = member_auth.principal(request, root)
+    if who.is_owner:
+        return who
+    return who if member_auth.member_id(getattr(request.state, "member_account", None)) else None
+
+
+_NOT_MEMBER = "还不是这个空间的成员"
+
+
+async def _members_call(action, *, write: bool = False):
+    from src.workflow.members.registry import Damaged, Missing, Refused
+    if write and not views.owner_connection():
+        return _error(403, "forbidden", "改成员和身份组需要已认证的主人连接")
+    try:
+        return await asyncio.to_thread(action)
+    except Refused as error:
+        return _error(403, "forbidden", str(error))
+    except (Missing, LookupError) as error:
+        return _error(404, "not_found", str(error))
+    except (Damaged, OSError):
+        # 登记读不出来：照实说，不拿空名单顶替（那会让界面以为没有成员、没有身份组）
+        return _error(409, "unavailable", "成员登记读不出来，需要先修复")
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+
+
+def _origin(request: Request) -> str:
+    """本服务对外的地址，用来拼邀请和重置链接。取这次请求自己用的地址——发链接的人正是从这里访问的。"""
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+    return f"{scheme if scheme in ('http', 'https') else 'http'}://{host}"
+
+
+def _join_codes_on() -> bool:
+    """界面凭这一项判断这台服务能不能发信：开着邮箱验证码（且配好了发信）时才走验证码那一套。"""
+    from src.workflow.members.join_codes import enabled
+    return enabled()
+
+
+def _invitation_origin(request: Request) -> str:
+    """邀请优先走配置的 HTTPS 源。和 Desktop 一样，只收主机和可选端口。"""
+    configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip()
+    fallback = str(request.base_url).rstrip("/")   # 协议由 ASGI 提供，不从任意转发头拼链接
+    if not re.fullmatch(r"https://[^/?#@\\\s\x00-\x1f\x7f]+/?", configured, flags=re.IGNORECASE):
+        return fallback
+    try:
+        url = AnyHttpUrl(configured)              # 规范化浏览器接受的 IP、端口和 IDN 表示法
+    except ValueError:
+        return fallback
+    if not url.host or not url.port or url.username is not None or url.password is not None:
+        return fallback
+    host = url.host.strip("[]").rstrip(".")
+    try:
+        address = ip_address(host)
+    except ValueError:
+        if host == "localhost" or host.endswith(".localhost"):
+            return fallback
+        if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split(".")):
+            return fallback
+    else:
+        if isinstance(address, IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        if address.is_loopback or address.is_unspecified:
+            return fallback
+    return str(url).rstrip("/")
+
+
+def _main_channel(org_id: str, channel_id: str) -> str | None:
+    root = _pkg()._root(org_id)
+    return root if views.is_main_dm(root, channel_id) else None
+
+
+def _member_channel(org_id: str, channel_id: str) -> tuple[str, str] | None:
+    """这个对话是不是与某位专员的私聊；是则返回 (家, 专员)。"""
+    root = _pkg()._root(org_id)
+    member_id = views.member_for_channel(root, channel_id)
+    return (root, member_id) if member_id else None
+
+
+_CODEX_DM = re.compile(r"codexdm_([0-9a-f-]{36})_([0-9a-f-]{36})\Z")
+
+
+async def _codex_channel(org_id: str, channel_id: str, connection: HTTPConnection):
+    """Session-specific DMs stay local and owner-only, including realtime subscriptions."""
+    if not channel_id.startswith("codexdm_"):
+        return None
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, connection):
+        return _error(403, "local_owner_required", "请在运行 Codex 的 Mac 上打开本机工作区")
+    match = _CODEX_DM.fullmatch(channel_id)
+    if not match:
+        return _error(404, "not_found", "没有这个会话")
+
+    def resolve():
+        member, sessions = _personal_codex_sessions(root, match[1])
+        session = sessions.session(match[2])
+        return root, member["id"], session.id
+
+    try:
+        return await asyncio.to_thread(resolve)
+    except (OSError, ValueError):
+        return _error(404, "not_found", "没有这个会话")
+
+
+_NEEDS_OWNER = "专员对话需要主人证明：先登录，并从本服务自己的页面发起"
+
+
+def _member_dm(request: Request, org_id: str, channel_id: str):
+    """凭成员会话打开的私聊：返回 (家, 专员, 成员)；不是成员会话返回 None。
+    成员看不到的 agent、以及主助理的私聊，一律当作没有这个对话（抛 LookupError）。"""
+    if getattr(request.state, "member_account", None) is None:
+        return None
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        raise PermissionError(_NOT_MEMBER)
+    staff_id = views.member_for_channel(root, channel_id)
+    if staff_id is None or app_members.member_staff(root, who, views.member_agent_id(root, staff_id)) is None:
+        raise LookupError("没有这个对话")
+    return root, staff_id, who
+
+
+async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any]) -> None:
+    """消息已经发出：叫到的 agent 接活。出了什么问题都不影响这条消息本身（agent 会在话题里说明）。
+    留在事件循环线程：派活要把任务登记进执行池。"""
+    root = _pkg()._root(org_id)
+    actor = _who(request, root)
+    if actor is None:
+        return
+    try:
+        service = app_channels.channels(root)
+        handles = app_channel_agents.mentioned(root, service, actor, channel_id, message.get("body") or "")
+        if MAIN_CHANNEL_AGENT in handles:
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=[MAIN_CHANNEL_AGENT])
+        staff = [handle for handle in handles if handle != MAIN_CHANNEL_AGENT]
+        if staff:
+            await _pkg()._dispatch_ready(root)
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff)
+    except Exception:  # noqa: BLE001 —— 消息已存好，叫 agent 失败不能让发消息报错
+        logging.getLogger(__name__).warning("频道里叫 agent 失败", exc_info=True)
+
+
+async def _dispatch_ready(root: str) -> None:
+    """派活要用主要聊天的会话当发起身份；新界面里还没打开过主要聊天时（直接去 agent 私聊派活）先登记上。"""
+    if not views.main_chat_key(root):
+        await _pkg().main_chat_bridge(root)
+
+
+async def _as_member(request: Request, org_id: str, channel_id: str, answer, *, dispatch: bool = False):
+    """成员会话走这里：answer(家, 专员, 成员) 给出回答。不是成员会话返回 None，交回原有逻辑。
+    dispatch：answer 会把事交进执行池——执行池只能在事件循环所在的线程里登记任务，所以就地调用，不挪到工作线程。"""
+    try:
+        found = await asyncio.to_thread(_member_dm, request, org_id, channel_id)
+    except PermissionError as error:
+        return _error(403, "forbidden", str(error))
+    except LookupError as error:
+        return _error(404, "not_found", str(error))
+    if found is None:
+        return None
+    from src.workflow.members.registry import Refused
+    try:
+        if dispatch:
+            await _pkg()._dispatch_ready(found[0])
+            return answer(*found)
+        return await asyncio.to_thread(answer, *found)
+    except Refused as error:
+        return _error(403, "forbidden", str(error))
+    except (ValueError, OSError) as error:
+        return _error(409, "staff_unavailable", str(error))
+
+
+def _staff_read(action):
+    try:
+        return action()
+    except (ValueError, OSError) as error:
+        return _error(409, "staff_unavailable", str(error))
+
+
+async def _team_call(request, org_id, action, *, channel_id=None, empty_listing=None):
+    from src.gateway.session_store import ChannelNameConflict
+    from src.workflow.members.registry import Damaged, Missing, Refused
+
+    if channel_id is not None and not is_team_channel(channel_id):
+        return None
+    root = _pkg()._root(org_id)
+    actor = _who(request, root)
+    if actor is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if actor.is_owner and not app_staff.owner_proof(request):
+        if empty_listing is not None and not views.owner_connection():
+            return empty_listing
+        return _error(403, "owner_proof_required", "团队频道需要已认证的同源会话")
+    try:
+        return await asyncio.to_thread(lambda: action(app_channels.channels(root), actor))
+    except (Refused, PermissionError) as error:
+        return _error(403, "forbidden", str(error))
+    except (Missing, LookupError) as error:
+        return _error(404, "not_found", str(error))
+    except (Damaged, OSError):
+        return _error(409, "unavailable", "读取或保存频道记录失败")
+    except ChannelNameConflict as error:
+        return _error(409, "channel.name_taken", str(error))
+    except ChannelCategoryNameConflict as error:
+        return _error(409, "channel_category.name_taken", str(error))
+    except ThreadArchived as error:
+        return _error(409, "thread.archived", str(error))
+    except ThreadInUse as error:
+        return _error(409, "thread.in_use", str(error))
+    except ThreadRangeUnavailable as error:
+        return _error(422, "invalid", str(error))
+    except ValueError as error:
+        return _error(400, "invalid", str(error))
+
+
+async def _person_dm_call(request, org_id, action):
+    result = await _team_call(request, org_id, lambda _, actor:
+                              action(app_channels.person_dms(_pkg()._root(org_id)), actor))
+    response = result if isinstance(result, Response) else JSONResponse(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _person_dm_empty(direct, actor, channel_id, payload):
+    if not direct.can_read(actor, channel_id):
+        raise LookupError("没有这个私聊")
+    return payload
+
+
+def _team_response(response):
+    return _error(404, "not_found", "没有这个频道") if response is None else response
+
+
+async def _issue_chat_call(request, org_id, action):
+    result = await _team_call(request, org_id, lambda _, actor: action(
+        app_issue_chat.IssueChat(_pkg()._root(org_id)), actor))
+    if isinstance(result, Response):
+        result.headers["Cache-Control"] = "no-store"
+        return result
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+def _team_receipt(action):
+    action()
+    return Response(status_code=204)
+
+
+class _AgentChannel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channelId: str
+    autoReply: StrictBool | None = None
+
+
+class _AgentChannels(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channels: list[_AgentChannel] = Field(max_length=500)
+
+
+_AUTO_REPLY_OFF = "不 @ 也回答第一期不做：频道里的 agent 只在被 @ 时回答"
+
+
+_AGENT_NOT_IN_CHANNELS = "这个 agent 不能进团队频道：用本机 CLI 或连着登记项目的 agent 只在私聊里"
+
+
+def _channel_agent(root: str, agent_id: str, *, agents_by_id=None, include_main: bool = False):
+    """Resolve channel eligibility. The main assistant requires explicit owner enrollment."""
+    if agent_id == views.main_agent_id(root):
+        if include_main:
+            return MAIN_CHANNEL_AGENT, None
+        return None, _error(409, "agent_channels.unsupported", "主助理只能由所有者手动添加到频道")
+    if agents_by_id is None:
+        agents_by_id = {row["id"]: row for row in app_channels.channel_agents(root).values()}
+    row = agents_by_id.get(agent_id)
+    if row is None:
+        return None, _error(404, "not_found", "没有这个 agent")
+    if not row["joinable"]:
+        return None, _error(409, "agent_channels.unsupported", _AGENT_NOT_IN_CHANNELS)
+    return row["handle"], None
+
+
+def _channel_member_handle(root: str, agent_id: str) -> Optional[str]:
+    if agent_id == views.main_agent_id(root):
+        return MAIN_CHANNEL_AGENT
+    return _staff_of(root, agent_id)      # 删掉的专员也能从频道拿出来
+
+
+# 待批清单的组装移到了 web/app_waiting.py（收件箱的「等你处理」读同一份），这里沿用原名字
+_staff_actions = app_waiting.staff_actions
+
+
+_staff_proposal_approvals = app_waiting.staff_proposal_approvals
+
+
+# ── 启动时读取、目前没有对应记录的列表：返回空的合法结构 ─────────────────────────
+
+_EMPTY: Dict[str, Any] = {
+    "/unread-tasks": {"tasks": []},
+    "/machines/outages": {"outages": [], "targets": []},
+    "/connectors": {"connections": []},
+    "/skill-settings": {"agentsImprove": False},
+    "/dashboards": {"home": None, "dashboards": [], "homeDashboardId": None},
+}
+
+
+# The client's 8 Mi UTF-16-code-unit batch budget can take three times as many UTF-8 bytes.
+_MAX_WIKI_IMPORT_BYTES = 24 * 1024 * 1024 + 64 * 1024
+
+
+def _wiki_for(root: str, actor):
+    """这个人眼里的 Wiki（能不能写、能不能管、看得到哪些公开频道的来源）。"""
+    state = MemberRegistry(root).snapshot()
+    if actor.is_member and actor.id not in state["members"]:
+        raise WikiError(403, "forbidden", _NOT_MEMBER)
+    keys = app_members.permission_keys(root, actor)
+    owner_id = views.owner_id(root)
+    people = frozenset({owner_id, *state["members"]})
+    return Wiki(root, WikiReader(actor, owner_id, people, "edit_wiki" in keys, "configure" in keys,
+                                 TeamChannels.readable_public_names(state, actor)))
+
+
+# ── 参与者、加入申请、建议（主人 2026-11-23 定）：所有者管人；能看到频道的成员申请加入 ──
+
+def _mission_people(drafts):
+    from src.workflow.members.mission_runs import MissionPeople, MissionRuns
+    return MissionPeople(MissionRuns(drafts))
+
+
+async def _note_mission_suggestion(request: Request, org_id: str, message: Dict[str, Any]) -> None:
+    """有人在 Mission 的话题里发了一条：没有拍板权的记成建议（采纳前不进 agent 的提示）。"""
+    thread = message.get("threadId")
+    if not thread:
+        return
+    root = _pkg()._root(org_id)
+    actor = member_auth.principal(request, root)
+
+    def note():
+        from src.workflow.members.mission_drafts import MissionDrafts
+        from src.workflow.members.registry import Missing
+        drafts = MissionDrafts(app_channels.channels(root))
+        try:
+            row = drafts.get(actor, thread, by_thread=True)
+        except Missing:
+            return False
+        if _mission_people(drafts).note_message(actor, row["id"], message["id"]):
+            message.setdefault("meta", {})["missionSuggestion"] = {"status": "pending", "missionId": row["id"]}
+        return True
+
+    try:
+        await asyncio.to_thread(note)
+    except Exception:  # noqa: BLE001 —— 消息已经发出，记建议失败不能让发消息报错
+        logging.getLogger(__name__).warning("Mission 建议没有记下", exc_info=True)
+
+
+def _no_store(value: Any) -> JSONResponse:
+    return JSONResponse(value, headers={"Cache-Control": "no-store"})
+
+
+_MAX_VOICE_BODY = app_voice.MAX_UPLOAD_BYTES + 64 * 1024
+
+
+async def _sidebar(org_id: str, request: Request, change):
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    try:
+        return await asyncio.to_thread(change, root, who.id)
+    except (ValueError, OSError) as error:
+        return _error(400, "invalid", str(error))
+
+
+# ── 记忆、例行工作、技能、制品 ────────────────────────────────────────────────
+
+def _listing(build):
+    """读取现有登记；登记损坏时如实报错，不当成空表。"""
+    try:
+        return build()
+    except (ValueError, OSError) as error:
+        return _error(409, "unavailable", str(error))
+
+
+async def _waiting_for(root: str, who) -> List[Dict[str, Any]]:
+    """此刻等这个人决定的审批：所有者是全部待批（含专员提议），成员只有替所有者代批的那些。"""
+    live = app_waiting.live_approvals(root, who)
+    return live + await asyncio.to_thread(_staff_proposal_approvals, root) if who.is_owner else live
+
+
+# 「右手代批」：新版界面里是主助理替人处理别的 agent 提的新建 agent、改 agent 设置的提议。
+# 这里会提这类提议的只有主助理自己（专员不提议），代批就等于助理批自己的提议，违反「助理不能自己批」
+# （2026-11-22 放开提议时定的）。所以如实是关着的，打开回 409 并说明原因；等专员也能提议再接。
+_RIGHT_HAND_OFF = "现在会提议的只有助理自己，让它代批就是自己批自己的提议，所以不能打开"
+
+
+_RIGHT_HAND_FIELDS = {"enabled", "newAgents", "agentChanges", "budgetCapNanoUsd", "guidance"}
+
+
+def _right_hand(root: str, who) -> Dict[str, Any]:
+    main = views.main_agent_id(root)
+    name = next((a["name"] for a in views.agents(root) if a["id"] == main), None)
+    return {"enabled": False, "newAgents": False, "agentChanges": False, "budgetCapNanoUsd": 0, "guidance": "",
+            "pausedAt": None, "rightHand": {"id": main, "name": name} if who.is_owner else None,
+            "mayDecide": {"newAgents": who.is_owner, "agentChanges": who.is_owner},
+            "caps": {"decisionsPerDay": 0, "newAgentsPerDay": 0, "monthNanoUsd": 0},
+            "used": {"decisionsToday": 0, "newAgentsToday": 0, "monthNanoUsd": 0}}
+
+
+async def _owner_write(request: Request, root: str, what: str):
+    """只有所有者、且是已认证的主人连接才能改的东西。"""
+    if not member_auth.principal(request, root).is_owner:
+        return _error(403, "forbidden", f"{what}只有所有者能改")
+    if not views.owner_connection():
+        return _error(403, "forbidden", f"改{what}需要已认证的主人连接")
+    return None
+
+
+def _known_agent(org_id: str, agent_id: str) -> bool:
+    return any(agent["id"] == agent_id for agent in views.agents(_pkg()._root(org_id)))
+
+
+def _staff_of(root: str, agent_id: str) -> Optional[str]:
+    """界面的 agent id 对应哪个专员（含归档的和删掉的）；主助理和不认识的返回 None。"""
+    from src.workflow.staff.registry import StaffRegistry
+    try:
+        members = StaffRegistry(root).members()
+    except (OSError, ValueError):
+        return None
+    return next((m["id"] for m in members if views.member_agent_id(root, m["id"]) == agent_id), None)
+
+
+async def _body(request: Request) -> Dict[str, Any]:
+    try:
+        value = await request.json()
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+async def _lifecycle(request: Request, action):
+    from src.workflow.members.registry import Refused
+    from src.workflow.staff.agent_lifecycle import NotAllowed
+    if not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "管理 agent 需要所有者")
+    try:
+        return await asyncio.to_thread(action)
+    except (NotAllowed, Refused) as error:
+        return _error(403, "forbidden", str(error))
+    except ValueError as error:
+        return _error(422, "invalid", str(error))
+    except OSError:
+        return _error(409, "unavailable", "agent 登记暂时写不了")
+
+
+def _local_personal_codex_owner(root: str, request: HTTPConnection) -> bool:
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof
+
+    return (direct_local_request(request) and member_auth.principal(request, root).is_owner
+            and has_computer_owner_proof(request))
+
+
+def _personal_codex_member(root: str, agent_id: str):
+    from src.workflow.staff.initiators import require_personal_codex_owner
+    from src.workflow.staff.registry import StaffRegistry
+    from src.workflow.staff.roles import personal_codex_role
+
+    staff_id = _staff_of(root, agent_id)
+    if staff_id is None:
+        raise ValueError("没有这个个人 Codex")
+    registry = StaffRegistry(root)
+    member = registry.member(staff_id)
+    role = registry.role(member["role"])
+    if member["engine"] != "codex" or member["status"] != "active" or not personal_codex_role(role):
+        raise ValueError("没有这个个人 Codex")
+    return member, require_personal_codex_owner(root, role)
+
+
+def _personal_codex_sessions(root: str, agent_id: str):
+    from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions
+
+    member, owner = _personal_codex_member(root, agent_id)
+    return member, PersonalCodexSessions(root, member["id"], owner)
+
+
+def _open_codex_dm(root: str, agent_id: str, session_id: str | None = None) -> JSONResponse:
+    member, sessions = _personal_codex_sessions(root, agent_id)
+    session = sessions.session() if session_id is None else sessions.session(session_id)
+    dm = views.member_dm(root, member["id"], codex_session=session.id)
+    return _no_store({"channelId": dm["channelId"], "dm": dm, "codexSession": session.view()})
