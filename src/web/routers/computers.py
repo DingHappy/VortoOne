@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from starlette.requests import ClientDisconnect, HTTPConnection
 from starlette.responses import JSONResponse, StreamingResponse
@@ -37,7 +37,7 @@ from src.web import app_views as views, member_auth
 from src.web.auth import SESSION_COOKIE, ct_eq, get_api_token
 from src.workflow.members.registry import MemberRegistry, Missing
 
-router = APIRouter(tags=['computers'])
+router = member_auth.MemberAPIRouter(tags=['computers'])
 _ORG = '/api/app/organizations/{org_id}'
 _PRIVATE = {'Cache-Control': 'no-store', 'Pragma': 'no-cache'}
 _ID = re.compile(r'^[a-f0-9]{32}$')
@@ -263,7 +263,7 @@ def _device(root: str, row: dict, owner_id: str) -> dict:
     }
 
 
-@router.get(_ORG + '/devices')
+@router.get(_ORG + '/devices', member=member_auth.ALLOW)
 async def devices(org_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     root, store, member_id, _ = _pairer(request, org_id)
@@ -272,7 +272,7 @@ async def devices(org_id: str, request: Request, response: Response):
     return {'devices': [_device(root, row, owner_id) for row in rows if row['active']], 'requests': []}
 
 
-@router.patch(_ORG + '/devices/computers/{machine_id}')
+@router.patch(_ORG + '/devices/computers/{machine_id}', member=member_auth.ALLOW)
 async def rename_device(org_id: str, machine_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     root, store, member_id, _ = _pairer(request, org_id)
@@ -290,7 +290,7 @@ async def rename_device(org_id: str, machine_id: str, request: Request, response
     return _device(root, row, member_auth.principal(request, root).id)
 
 
-@router.delete(_ORG + '/devices/computers/{machine_id}', status_code=204)
+@router.delete(_ORG + '/devices/computers/{machine_id}', status_code=204, member=member_auth.ALLOW)
 async def remove_device(org_id: str, machine_id: str, request: Request):
     root, store, member_id, _ = _pairer(request, org_id)
     if not _ID.fullmatch(machine_id):
@@ -312,7 +312,7 @@ async def computer_identity(request: Request, response: Response):
             'protocol_max': PROTOCOL_MIN, 'features': list(FEATURES)}
 
 
-@router.get(_ORG + '/machines')
+@router.get(_ORG + '/machines', member=member_auth.ALLOW)
 async def machines(org_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     root, store, member_id, name = _pairer(request, org_id)
@@ -330,7 +330,7 @@ async def machines(org_id: str, request: Request, response: Response):
     return {'machines': listed}
 
 
-@router.patch(_ORG + '/machines/{machine_id}')
+@router.patch(_ORG + '/machines/{machine_id}', member=member_auth.ALLOW)
 async def rename(org_id: str, machine_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     _, store, member_id, _ = _pairer(request, org_id)
@@ -341,7 +341,7 @@ async def rename(org_id: str, machine_id: str, request: Request, response: Respo
     return {'id': machine_id, 'name': body.name}
 
 
-@router.delete(_ORG + '/machines/{machine_id}', status_code=204)
+@router.delete(_ORG + '/machines/{machine_id}', status_code=204, member=member_auth.ALLOW)
 async def remove(org_id: str, machine_id: str, request: Request):
     root, store, member_id, _ = _pairer(request, org_id)
     if not _ID.fullmatch(machine_id):
@@ -367,7 +367,7 @@ def _iso(seconds: int) -> str:
     return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
-@router.post(_ORG + '/devices/connect-links', status_code=201)
+@router.post(_ORG + '/devices/connect-links', status_code=201, member=member_auth.ALLOW)
 async def create_connect_link(org_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     _, store, member_id, _ = _pairer(request, org_id)
@@ -381,7 +381,7 @@ async def create_connect_link(org_id: str, request: Request, response: Response)
             'commands': {'unix': f'# {hint}', 'windows': f'REM {hint}'}}
 
 
-@router.get(_ORG + '/devices/connect-links/{link_id}')
+@router.get(_ORG + '/devices/connect-links/{link_id}', member=member_auth.ALLOW)
 async def connect_link_state(org_id: str, link_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     _, store, member_id, _ = _pairer(request, org_id)
@@ -419,31 +419,31 @@ async def _own_machine(request: Request, org_id: str, machine_id: str):
     return next((row for row in rows if row['connector_id'] == machine_id and row['active']), None)
 
 
-@router.post(_ORG + '/devices/computers/{machine_id}/phone-looks')
-@router.get(_ORG + '/devices/computers/{machine_id}/wifi-iphones')
-@router.put(_ORG + '/devices/computers/{machine_id}/wifi-iphones/{serial}')
-@router.post(_ORG + '/devices/computers/{machine_id}/wifi-pairings')
-@router.get(_ORG + '/devices/computers/{machine_id}/xcode-fix')
-@router.post(_ORG + '/devices/computers/{machine_id}/xcode-fix')
-@router.post(_ORG + '/devices/computers/{machine_id}/xcode-open')
-@router.post(_ORG + '/machines/{machine_id}/access/allow')
-@router.post(_ORG + '/machines/{machine_id}/access/ask')
-@router.post(_ORG + '/machines/{machine_id}/access/reduce')
-@router.post(_ORG + '/machines/{machine_id}/account-logins')
-@router.post(_ORG + '/machines/{machine_id}/cli-install/ask')
-@router.post(_ORG + '/machines/{machine_id}/clis/check')
-@router.post(_ORG + '/machines/{machine_id}/move-agents')
-@router.post(_ORG + '/machines/{machine_id}/pause')
-@router.post(_ORG + '/machines/{machine_id}/resume')
+@router.post(_ORG + '/devices/computers/{machine_id}/phone-looks', member=member_auth.ALLOW)
+@router.get(_ORG + '/devices/computers/{machine_id}/wifi-iphones', member=member_auth.ALLOW)
+@router.put(_ORG + '/devices/computers/{machine_id}/wifi-iphones/{serial}', member=member_auth.ALLOW)
+@router.post(_ORG + '/devices/computers/{machine_id}/wifi-pairings', member=member_auth.ALLOW)
+@router.get(_ORG + '/devices/computers/{machine_id}/xcode-fix', member=member_auth.ALLOW)
+@router.post(_ORG + '/devices/computers/{machine_id}/xcode-fix', member=member_auth.ALLOW)
+@router.post(_ORG + '/devices/computers/{machine_id}/xcode-open', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/access/allow', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/access/ask', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/access/reduce', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/account-logins', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/cli-install/ask', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/clis/check', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/move-agents', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/pause', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/resume', member=member_auth.ALLOW)
 async def machine_not_yet(org_id: str, machine_id: str, request: Request):
     if await _own_machine(request, org_id, machine_id) is None:
         return _gone()
     return _unsupported()
 
 
-@router.get(_ORG + '/machines/{machine_id}/cli-install')
-@router.post(_ORG + '/machines/{machine_id}/cli-install')
-@router.delete(_ORG + '/machines/{machine_id}/cli-install')
+@router.get(_ORG + '/machines/{machine_id}/cli-install', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/cli-install', member=member_auth.ALLOW)
+@router.delete(_ORG + '/machines/{machine_id}/cli-install', member=member_auth.ALLOW)
 async def machine_cli_install(org_id: str, machine_id: str, request: Request):
     if await _own_machine(request, org_id, machine_id) is None:
         return _gone()
@@ -452,7 +452,7 @@ async def machine_cli_install(org_id: str, machine_id: str, request: Request):
     return JSONResponse({'install': None}, headers=_PRIVATE)       # 没有在装的，也就没有要取消的
 
 
-@router.get(_ORG + '/machines/{machine_id}/queue')
+@router.get(_ORG + '/machines/{machine_id}/queue', member=member_auth.ALLOW)
 async def machine_queue(org_id: str, machine_id: str, request: Request):
     row = await _own_machine(request, org_id, machine_id)
     if row is None:
@@ -461,14 +461,14 @@ async def machine_queue(org_id: str, machine_id: str, request: Request):
     return JSONResponse({'machineId': machine_id, 'name': row['name'], 'working': [], 'waiting': []}, headers=_PRIVATE)
 
 
-@router.delete(_ORG + '/devices/computers/{machine_id}/xcode-fix')
-@router.get(_ORG + '/devices/computers/{machine_id}/wifi-pairings/{pairing_id}')
-@router.delete(_ORG + '/devices/computers/{machine_id}/wifi-pairings/{pairing_id}')
-@router.get(_ORG + '/machines/{machine_id}/account-logins/{login_id}')
-@router.delete(_ORG + '/machines/{machine_id}/account-logins/{login_id}')
-@router.post(_ORG + '/machines/{machine_id}/account-logins/{login_id}/code')
-@router.patch(_ORG + '/machines/{machine_id}/accounts/{account_id}')
-@router.delete(_ORG + '/machines/{machine_id}/accounts/{account_id}')
+@router.delete(_ORG + '/devices/computers/{machine_id}/xcode-fix', member=member_auth.ALLOW)
+@router.get(_ORG + '/devices/computers/{machine_id}/wifi-pairings/{pairing_id}', member=member_auth.ALLOW)
+@router.delete(_ORG + '/devices/computers/{machine_id}/wifi-pairings/{pairing_id}', member=member_auth.ALLOW)
+@router.get(_ORG + '/machines/{machine_id}/account-logins/{login_id}', member=member_auth.ALLOW)
+@router.delete(_ORG + '/machines/{machine_id}/account-logins/{login_id}', member=member_auth.ALLOW)
+@router.post(_ORG + '/machines/{machine_id}/account-logins/{login_id}/code', member=member_auth.ALLOW)
+@router.patch(_ORG + '/machines/{machine_id}/accounts/{account_id}', member=member_auth.ALLOW)
+@router.delete(_ORG + '/machines/{machine_id}/accounts/{account_id}', member=member_auth.ALLOW)
 async def machine_record_missing(org_id: str, machine_id: str, request: Request):
     _pairer(request, org_id)
     return _gone()                                     # 这些记录在连接的电脑上从来不会有
@@ -511,7 +511,7 @@ async def confirm_machine_device(org_id: str, user_code: str, request: Request):
     return _gone('not_found', '没有这个设备码：电脑用配对码配对')
 
 
-@router.post(_ORG + '/computer-pairings', status_code=201)
+@router.post(_ORG + '/computer-pairings', status_code=201, member=member_auth.ALLOW)
 async def create_pairing(org_id: str, request: Request, response: Response):
     response.headers.update(_PRIVATE)
     _, store, member_id, _ = _pairer(request, org_id)
@@ -519,7 +519,7 @@ async def create_pairing(org_id: str, request: Request, response: Response):
     return await _call(store.create_pairing, legacy_confirmed=body.legacy_confirmed, member_id=member_id)
 
 
-@router.delete(_ORG + '/computer-pairings/{pairing_id}', status_code=204)
+@router.delete(_ORG + '/computer-pairings/{pairing_id}', status_code=204, member=member_auth.ALLOW)
 async def cancel_pairing(org_id: str, pairing_id: str, request: Request):
     _, store, member_id, _ = _pairer(request, org_id)
     if not _ID.fullmatch(pairing_id):

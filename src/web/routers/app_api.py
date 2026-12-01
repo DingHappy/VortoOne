@@ -20,7 +20,7 @@ from contextlib import suppress
 from ipaddress import IPv6Address, ip_address
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StrictBool
 from starlette.requests import HTTPConnection
@@ -55,7 +55,7 @@ from src.workflow.members.registry import Damaged, MAX_GROUPS, MAX_MEMBERS, Memb
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, Wiki, WikiError, WikiReader
 
-router = APIRouter(tags=["app"])
+router = member_auth.MemberAPIRouter(tags=["app"])
 app_member_briefs.register()      # 成员早晚报的整理函数登记给调度层（调度层不反向导入 Web）
 app_member_push.register()        # 成员手机推送的候选读法登记给调度层（ADR-033）
 # 决策模型可以用所有者在「AI 密钥」里存的 OpenAI Decisions 密钥（llm 层不反向导入 Web）
@@ -158,7 +158,7 @@ async def feedback_inbox(request: Request, orgId: str, cursor: int | None = Quer
     return JSONResponse(listing, headers=_FEEDBACK_HEADERS)
 
 
-@router.post(_FEEDBACK, status_code=204)
+@router.post(_FEEDBACK, status_code=204, member=member_auth.ALLOW)
 async def submit_feedback(request: Request):
     from src.workflow.members.registry import Damaged, Refused
 
@@ -438,7 +438,7 @@ async def handover_finish(code: str, request: Request):
 # ── 一次性登录：给自己的另一台设备（手机扫码、连接链接）──────────────────────────
 # 已经登录的人开，只换得到开它的那个人（src/workflow/members/one_time.py）。
 
-@router.post("/api/app/phone-sign-in")
+@router.post("/api/app/phone-sign-in", member=member_auth.ALLOW)
 async def phone_sign_in(request: Request):
     """界面「在手机上打开」：给调用人自己开一个 5 分钟、只能用一次的登录。server 是别的设备该连的地址。"""
     from src.web.routers.ai_apps import server_url
@@ -516,13 +516,13 @@ class _DeviceAccountSignOut(BaseModel):
     userId: str | None = Field(default=None, min_length=1, max_length=200)
 
 
-@router.post("/api/app/device-accounts/switch")
+@router.post("/api/app/device-accounts/switch", member=member_auth.ALLOW)
 async def switch_device_account(request: Request):
     """这里一个浏览器只登一个账号：没有别的账号可以切过去，要换人就退出再登录。"""
     return _error(409, "account.single_session", "这个浏览器只登一个账号：要换账号，请先退出再登录")
 
 
-@router.post("/api/app/device-accounts/sign-out")
+@router.post("/api/app/device-accounts/sign-out", member=member_auth.ALLOW)
 async def device_sign_out(request: Request, response: Response, body: _DeviceAccountSignOut | None = None):
     """退出当前账号。明确提供账号时，先核对它就是当前会话，防止旧页面退出后来登录的人。"""
     if body is not None and "userId" in body.model_fields_set:
@@ -574,7 +574,7 @@ def _setup_view(state: dict) -> dict:
             "step": current_step(state, configured), "modelConfigured": configured}
 
 
-@router.get("/api/app/me")
+@router.get("/api/app/me", member=member_auth.ALLOW_DELETING)
 async def me(request: Request, response: Response):
     from src.web.routers.computers import has_computer_owner_proof
 
@@ -690,7 +690,7 @@ def _workspace_unread_counts(root: str, actor, waiting=()) -> list[dict[str, Any
     return [{"orgId": views.home_id(root), "unread": unread + notices["unread"], "waiting": notices["waiting"]}]
 
 
-@router.get("/api/app/device-accounts")
+@router.get("/api/app/device-accounts", member=member_auth.ALLOW)
 async def device_accounts(request: Request, response: Response):
     """Report the account of this session. Each browser session holds at most one account."""
     response.headers["Cache-Control"] = "no-store"
@@ -716,7 +716,7 @@ async def device_accounts(request: Request, response: Response):
                           "organizations": profile["organizations"], "unread": unread}]}
 
 
-@router.get("/api/app/me/unread")
+@router.get("/api/app/me/unread", member=member_auth.ALLOW)
 async def workspace_unread(request: Request, response: Response):
     """Aggregate only the unread activity this session can already see."""
     response.headers["Cache-Control"] = "no-store"
@@ -736,7 +736,7 @@ async def workspace_unread(request: Request, response: Response):
         return _error(409, "unavailable", "暂时无法读取工作区未读数")
 
 
-@router.patch("/api/app/me", status_code=204)
+@router.patch("/api/app/me", status_code=204, member=member_auth.ALLOW)
 async def update_me(body: Dict[str, Any], request: Request):
     """界面语言。只存给调用人自己（所有者或成员各一份），不碰名字、邮箱这些账号资料。"""
     root = os.getcwd()
@@ -749,7 +749,7 @@ async def update_me(body: Dict[str, Any], request: Request):
     return Response(status_code=204)
 
 
-@router.post("/api/app/me/password", status_code=204)
+@router.post("/api/app/me/password", status_code=204, member=member_auth.ALLOW)
 async def replace_member_password(body: Dict[str, Any], request: Request):
     from src.workflow.ai_apps.store import Damaged as AiAppsDamaged
     from src.workflow.members.accounts import Damaged, MemberAccounts, ReauthenticationRequired
@@ -799,7 +799,7 @@ def _owner_cannot_leave(request: Request):
     return _error(409, "sole_owner", "你是这个家唯一的所有者，所有者账号不能注销")
 
 
-@router.get("/api/app/account/deletion")
+@router.get("/api/app/account/deletion", member=member_auth.ALLOW_DELETING)
 async def account_deletion_plan(request: Request):
     root = os.getcwd()
     actor = member_auth.principal(request, root)
@@ -811,7 +811,7 @@ async def account_deletion_plan(request: Request):
     return JSONResponse(plan, headers={"Cache-Control": "no-store"})
 
 
-@router.post("/api/app/account/deletion/code")
+@router.post("/api/app/account/deletion/code", member=member_auth.ALLOW)
 async def account_deletion_code(request: Request):
     from src.workflow.members import join_codes
 
@@ -837,7 +837,7 @@ class _DeletionProof(BaseModel):
     password: str | None = Field(default=None, max_length=256)
 
 
-@router.delete("/api/app/account", status_code=204)
+@router.delete("/api/app/account", status_code=204, member=member_auth.ALLOW)
 async def delete_my_account(request: Request, body: _DeletionProof | None = None):
     """成员注销自己的账号：发信开着要邮件验证码，没开要自己的密码。7 天后移出这个家，所有登录现在就结束。"""
     from src.workflow.members import join_codes
@@ -875,7 +875,7 @@ async def delete_my_account(request: Request, body: _DeletionProof | None = None
     return response
 
 
-@router.delete("/api/app/account/deletion", status_code=204)
+@router.delete("/api/app/account/deletion", status_code=204, member=member_auth.ALLOW_DELETING)
 async def restore_my_account(request: Request):
     from src.workflow.members.accounts import Damaged, MemberAccounts, NotRestorable, ReauthenticationRequired
 
@@ -922,7 +922,7 @@ async def restore_workspace(org_id: str, request: Request):
     return Response(status_code=204)                   # 这个家从不进入删除：没有要恢复的
 
 
-@router.put("/api/app/me/work-area", status_code=204)
+@router.put("/api/app/me/work-area", status_code=204, member=member_auth.ALLOW)
 async def set_work_area(body: Dict[str, Any], request: Request):
     root = os.getcwd()
     actor = member_auth.principal(request, root)
@@ -941,7 +941,7 @@ async def set_work_area(body: Dict[str, Any], request: Request):
     return Response(status_code=204)
 
 
-@router.get("/api/app/models")
+@router.get("/api/app/models", member=member_auth.empty({'defaultModel': '', 'models': []}))
 async def models():
     """List the workspace's available endpoint models without returning credentials."""
     from src.web import app_credentials
@@ -959,7 +959,7 @@ def _who(request: Request, root: str):
 _NOT_MEMBER = "还不是这个空间的成员"
 
 
-@router.get(_ORG)
+@router.get(_ORG, member=member_auth.ALLOW)
 async def workspace_details(org_id: str, request: Request, response: Response):
     """Return the caller's workspace summary and show its context to the owner."""
     from src.memory.assistant_profile import load_home_context
@@ -983,7 +983,7 @@ async def workspace_details(org_id: str, request: Request, response: Response):
     return result
 
 
-@router.get(_ORG + "/overview")
+@router.get(_ORG + "/overview", member=member_auth.ALLOW)
 async def overview(org_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -994,7 +994,7 @@ async def overview(org_id: str, request: Request):
     return await _members_call(lambda: app_members.member_overview(root, who))
 
 
-@router.get(_ORG + "/settings")
+@router.get(_ORG + "/settings", member=member_auth.ALLOW)
 async def settings(org_id: str):
     return views.settings(_root(org_id))
 
@@ -1154,7 +1154,7 @@ async def delete_workspace_logo(org_id: str, request: Request):
     return await _change_workspace_logo(org_id, request, remove=True)
 
 
-@router.get(_ORG + "/members")
+@router.get(_ORG + "/members", member=member_auth.ALLOW)
 async def members(org_id: str, request: Request):
     root = _root(org_id)
     if not member_auth.principal(request, root).is_owner and not member_auth.member_id(request.state.member_account):
@@ -1162,7 +1162,7 @@ async def members(org_id: str, request: Request):
     return await _members_call(lambda: {"members": app_members.members(root)})
 
 
-@router.get(_ORG + "/people")
+@router.get(_ORG + "/people", member=member_auth.ALLOW)
 async def people(org_id: str, request: Request, response: Response):
     root = _root(org_id)
     who = _who(request, root)
@@ -1210,7 +1210,7 @@ async def _avatar_body(request: Request):
         raise ValueError("头像 JSON 无效") from error
 
 
-@router.put(_ORG + "/me/avatar")
+@router.put(_ORG + "/me/avatar", member=member_auth.ALLOW)
 async def set_person_avatar(org_id: str, request: Request, response: Response):
     from src.utils.home_maintenance import HomeMaintenanceError
 
@@ -1231,7 +1231,7 @@ async def set_person_avatar(org_id: str, request: Request, response: Response):
     return {"avatarUrl": avatar_url}
 
 
-@router.delete(_ORG + "/me/avatar", status_code=204)
+@router.delete(_ORG + "/me/avatar", status_code=204, member=member_auth.ALLOW)
 async def delete_person_avatar(org_id: str, request: Request):
     from src.utils.home_maintenance import HomeMaintenanceError
 
@@ -1246,7 +1246,7 @@ async def delete_person_avatar(org_id: str, request: Request):
     return Response(status_code=204, headers=_AVATAR_HEADERS)
 
 
-@router.get(_ORG + "/people/{person_id}/avatar")
+@router.get(_ORG + "/people/{person_id}/avatar", member=member_auth.ALLOW)
 async def person_avatar(org_id: str, person_id: str, request: Request, v: str = Query("", max_length=24)):
     from src.workflow.members.registry import Damaged, Missing
 
@@ -1265,7 +1265,7 @@ async def person_avatar(org_id: str, person_id: str, request: Request, v: str = 
     return Response(data, media_type=content_type, headers=headers)
 
 
-@router.put(_ORG + "/me/status")
+@router.put(_ORG + "/me/status", member=member_auth.ALLOW)
 async def set_person_status(org_id: str, body: Dict[str, Any], request: Request, response: Response):
     root = _root(org_id)
     who = _who(request, root)
@@ -1277,7 +1277,7 @@ async def set_person_status(org_id: str, body: Dict[str, Any], request: Request,
     return await _members_call(lambda: app_members.set_person_status(root, who, body))
 
 
-@router.patch(_ORG + "/me")
+@router.patch(_ORG + "/me", member=member_auth.ALLOW)
 async def update_person_profile(org_id: str, body: Dict[str, Any], request: Request, response: Response):
     root = _root(org_id)
     who = _who(request, root)
@@ -1309,7 +1309,7 @@ async def _members_call(action, *, write: bool = False):
         return _error(400, "invalid", str(error))
 
 
-@router.get(_ORG + "/roles")
+@router.get(_ORG + "/roles", member=member_auth.ALLOW)
 async def roles(org_id: str, request: Request):
     root = _root(org_id)
     who = member_auth.principal(request, root)
@@ -1469,21 +1469,21 @@ def _invitation_origin(request: Request) -> str:
     return str(url).rstrip("/")
 
 
-@router.get(_ORG + "/invitations")
+@router.get(_ORG + "/invitations", member=member_auth.ALLOW)
 async def invitations(org_id: str, request: Request):
     root = _root(org_id)
     who = member_auth.principal(request, root)
     return await _members_call(lambda: {"invitations": app_members.invitations(root, who)})
 
 
-@router.post(_ORG + "/invitations")
+@router.post(_ORG + "/invitations", member=member_auth.ALLOW)
 async def invite(org_id: str, body: Dict[str, Any], request: Request):
     root = _root(org_id)
     who, origin = member_auth.principal(request, root), _invitation_origin(request)
     return await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
 
 
-@router.delete(_ORG + "/invitations/{invitation_id}", status_code=204)
+@router.delete(_ORG + "/invitations/{invitation_id}", status_code=204, member=member_auth.ALLOW)
 async def revoke_invitation(org_id: str, invitation_id: str, request: Request):
     root = _root(org_id)
     who = member_auth.principal(request, root)
@@ -1491,7 +1491,7 @@ async def revoke_invitation(org_id: str, invitation_id: str, request: Request):
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.get(_ORG + "/invitations/all")
+@router.get(_ORG + "/invitations/all", member=member_auth.ALLOW)
 async def all_invitations(org_id: str, request: Request):
     root = _root(org_id)
     who = member_auth.principal(request, root)
@@ -1500,7 +1500,7 @@ async def all_invitations(org_id: str, request: Request):
                                                                                    owner_proven=owner_proven)})
 
 
-@router.post(_ORG + "/invitations/batch")
+@router.post(_ORG + "/invitations/batch", member=member_auth.ALLOW)
 async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
     root = _root(org_id)
     who = member_auth.principal(request, root)
@@ -1508,7 +1508,7 @@ async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
                                write=True)
 
 
-@router.patch(_ORG + "/invitations/{invitation_id}")
+@router.patch(_ORG + "/invitations/{invitation_id}", member=member_auth.ALLOW)
 async def update_invitation(org_id: str, invitation_id: str, body: Dict[str, Any], request: Request):
     root = _root(org_id)
     who = member_auth.principal(request, root)
@@ -1567,19 +1567,19 @@ async def list_join_suggestions(org_id: str, request: Request, response: Respons
         "requests": app_members.join_suggestions(root, who) + links_for(root).inbox(who)})
 
 
-@router.get(_JOIN_REQUESTS + "/mine")
+@router.get(_JOIN_REQUESTS + "/mine", member=member_auth.ALLOW)
 async def my_join_suggestions(org_id: str, request: Request, response: Response):
     return await _join_suggestion_call(org_id, request, response, owner=False, action=lambda root, who: {
         "suggestions": app_members.join_suggestions(root, who)})
 
 
-@router.post(_JOIN_REQUESTS + "/suggest")
+@router.post(_JOIN_REQUESTS + "/suggest", member=member_auth.ALLOW)
 async def suggest_join(org_id: str, body: Dict[str, Any], request: Request, response: Response):
     return await _join_suggestion_call(org_id, request, response, owner=False, write=True,
                                        action=lambda root, who: app_members.suggest_join(root, who, body))
 
 
-@router.delete(_JOIN_REQUESTS + "/{suggestion_id}", status_code=204)
+@router.delete(_JOIN_REQUESTS + "/{suggestion_id}", status_code=204, member=member_auth.ALLOW)
 async def cancel_join_suggestion(org_id: str, suggestion_id: str, request: Request, response: Response):
     from src.workflow.members.registry import MemberRegistry
 
@@ -1631,7 +1631,7 @@ async def change_member_role(org_id: str, user_id: str, body: Dict[str, Any], re
     return Response(status_code=204)
 
 
-@router.post(_ORG + "/members/{user_id}/password-link")
+@router.post(_ORG + "/members/{user_id}/password-link", member=member_auth.ALLOW)
 async def password_link(org_id: str, user_id: str, request: Request):
     root = _root(org_id)
     who, origin = member_auth.principal(request, root), _origin(request)
@@ -1885,7 +1885,7 @@ async def _visible_ids(request: Request, root: str):
     return {agent["id"] for agent in await asyncio.to_thread(app_members.member_agents, root, who)}
 
 
-@router.get(_ORG + "/agents")
+@router.get(_ORG + "/agents", member=member_auth.ALLOW)
 async def agents(org_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -1894,7 +1894,7 @@ async def agents(org_id: str, request: Request):
     return await _members_call(lambda: {"agents": app_members.roster(root, who)})
 
 
-@router.get(_ORG + "/agent-status")
+@router.get(_ORG + "/agent-status", member=member_auth.ALLOW)
 async def agent_status(org_id: str, request: Request):
     root = _root(org_id)
     try:
@@ -1904,7 +1904,7 @@ async def agent_status(org_id: str, request: Request):
     return {"agents": [row for row in views.agent_statuses(root) if shown is None or row["agentId"] in shown]}
 
 
-@router.get(_ORG + "/team")
+@router.get(_ORG + "/team", member=member_auth.ALLOW)
 async def agent_team_directory(org_id: str, request: Request, response: Response):
     root = _root(org_id)
     who = _who(request, root)
@@ -1939,7 +1939,7 @@ async def set_agent_lines(org_id: str, body: _TeamLinesChange, request: Request,
     return await _members_call(lambda: app_members.set_agent_lines(root, changes))
 
 
-@router.get(_ORG + "/ai-status")
+@router.get(_ORG + "/ai-status", member=member_auth.ALLOW)
 async def ai_status(org_id: str, request: Request):
     root = _root(org_id)
     try:
@@ -1951,7 +1951,7 @@ async def ai_status(org_id: str, request: Request):
 
 # ── 私聊与消息 ────────────────────────────────────────────────────────────────
 
-@router.get(_ORG + "/dms")
+@router.get(_ORG + "/dms", member=member_auth.ALLOW)
 async def dms(org_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -1973,7 +1973,7 @@ class _OpenDm(BaseModel):
     sessionId: str | None = Field(default=None, max_length=36)
 
 
-@router.post(_ORG + "/dms")
+@router.post(_ORG + "/dms", member=member_auth.ALLOW)
 async def open_dm(org_id: str, body: _OpenDm, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -2290,49 +2290,49 @@ class _ChannelOverride(BaseModel):
     deny: list[str] = Field(max_length=3)
 
 
-@router.get(_ORG + "/channels")
+@router.get(_ORG + "/channels", member=member_auth.ALLOW)
 async def list_team_channels(org_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor: {"channels": service.list(actor)},
                             empty_listing={"channels": []})
 
 
-@router.get(_ORG + "/archived-channels")
+@router.get(_ORG + "/archived-channels", member=member_auth.ALLOW)
 async def list_archived_team_channels(org_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor: {"channels": service.list(actor, archived=True)},
                             empty_listing={"channels": []})
 
 
-@router.get(_ORG + "/channel-categories")
+@router.get(_ORG + "/channel-categories", member=member_auth.ALLOW)
 async def list_channel_categories(org_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor: {"categories": service.list_categories(actor)},
                             empty_listing={"categories": []})
 
 
-@router.post(_ORG + "/channel-categories", status_code=201)
+@router.post(_ORG + "/channel-categories", status_code=201, member=member_auth.ALLOW)
 async def create_channel_category(org_id: str, body: _CategoryCreate, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
                             service.create_category(actor, body.name, body.channelIds))
 
 
-@router.patch(_ORG + "/channel-categories/{category_id}")
+@router.patch(_ORG + "/channel-categories/{category_id}", member=member_auth.ALLOW_CATEGORY)
 async def rename_channel_category(org_id: str, category_id: str, body: _CategoryName, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
                             service.rename_category(actor, category_id, body.name))
 
 
-@router.delete(_ORG + "/channel-categories/{category_id}", status_code=204)
+@router.delete(_ORG + "/channel-categories/{category_id}", status_code=204, member=member_auth.ALLOW_CATEGORY)
 async def delete_channel_category(org_id: str, category_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
                             _team_receipt(lambda: service.delete_category(actor, category_id)))
 
 
-@router.put(_ORG + "/channel-categories/{category_id}/place", status_code=204)
+@router.put(_ORG + "/channel-categories/{category_id}/place", status_code=204, member=member_auth.ALLOW_CATEGORY)
 async def place_channel_category(org_id: str, category_id: str, body: _CategoryPlacement, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
                             _team_receipt(lambda: service.place_category(actor, category_id, body.beforeCategoryId)))
 
 
-@router.post(_ORG + "/channels", status_code=201)
+@router.post(_ORG + "/channels", status_code=201, member=member_auth.ALLOW)
 async def create_team_channel(org_id: str, body: _TeamChannelCreate, request: Request):
     def create(service, actor):
         staff_ids = []
@@ -2354,28 +2354,28 @@ async def create_team_channel(org_id: str, body: _TeamChannelCreate, request: Re
     return await _team_call(request, org_id, create)
 
 
-@router.put(_ORG + "/channels/{channel_id}/place", status_code=204)
+@router.put(_ORG + "/channels/{channel_id}/place", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def place_team_channel(org_id: str, channel_id: str, body: _ChannelPlacement, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.place_channel(actor, channel_id, body.categoryId, body.beforeChannelId)),
         channel_id=channel_id))
 
 
-@router.patch(_ORG + "/channels/{channel_id}")
+@router.patch(_ORG + "/channels/{channel_id}", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def update_team_channel(org_id: str, channel_id: str, body: _TeamChannelChange, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         service.update(actor, channel_id, body.model_dump(exclude_none=True)) or Response(status_code=204),
         channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/card")
+@router.get(_ORG + "/channels/{channel_id}/card", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def team_channel_card(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor: service.card(
         actor, channel_id, agents=app_channels.channel_agents(_root(org_id), include_main=True)), channel_id=channel_id))
 
 
-@router.delete(_ORG + "/channels/{channel_id}", status_code=204)
-@router.post(_ORG + "/channels/{channel_id}/unarchive", status_code=204)
+@router.delete(_ORG + "/channels/{channel_id}", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
+@router.post(_ORG + "/channels/{channel_id}/unarchive", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def archive_team_channel(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.archive(actor, channel_id, request.method == "DELETE")), channel_id=channel_id))
@@ -2414,7 +2414,7 @@ async def delete_team_channel(org_id: str, channel_id: str, body: _ChannelDelete
     return _team_response(await _team_call(request, org_id, delete, channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/consultations")
+@router.get(_ORG + "/channels/{channel_id}/consultations", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def channel_consultations(org_id: str, channel_id: str, request: Request):
     """agent 之间互相咨询还没有：能读这个频道的人看到空列表。"""
     def read(service, actor):
@@ -2425,7 +2425,7 @@ async def channel_consultations(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, read, channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/consultations/{consultation_id}")
+@router.get(_ORG + "/channels/{channel_id}/consultations/{consultation_id}", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def channel_consultation(org_id: str, channel_id: str, consultation_id: str, request: Request):
     def read(service, actor):
         if not service.can_read(actor, channel_id):
@@ -2435,7 +2435,7 @@ async def channel_consultation(org_id: str, channel_id: str, consultation_id: st
     return _team_response(await _team_call(request, org_id, read, channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/follow-ups")
+@router.get(_ORG + "/channels/{channel_id}/follow-ups", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def channel_follow_ups(org_id: str, channel_id: str, request: Request):
     """agent 约好之后回来跟进（回传）还没有：空列表。"""
     def read(service, actor):
@@ -2446,14 +2446,14 @@ async def channel_follow_ups(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, read, channel_id=channel_id))
 
 
-@router.post(_ORG + "/channels/{channel_id}/join", status_code=204)
-@router.post(_ORG + "/channels/{channel_id}/leave", status_code=204)
+@router.post(_ORG + "/channels/{channel_id}/join", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
+@router.post(_ORG + "/channels/{channel_id}/leave", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def join_team_channel(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.join(actor, channel_id, request.url.path.endswith("/join"))), channel_id=channel_id))
 
 
-@router.post(_ORG + "/channels/{channel_id}/members", status_code=204)
+@router.post(_ORG + "/channels/{channel_id}/members", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def add_team_channel_member(org_id: str, channel_id: str, body: _ChannelPerson, request: Request):
     if (body.userId is None) == (body.agentId is None):
         return _error(422, "invalid", "要么加一个人（userId），要么加一个 agent（agentId）")
@@ -2492,26 +2492,26 @@ async def set_team_channel_agent(org_id: str, channel_id: str, agent_id: str, bo
     return _team_response(await _team_call(request, org_id, change, channel_id=channel_id))
 
 
-@router.delete(_ORG + "/channels/{channel_id}/members/people/{person_id}", status_code=204)
+@router.delete(_ORG + "/channels/{channel_id}/members/people/{person_id}", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def remove_team_channel_member(org_id: str, channel_id: str, person_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.set_person(actor, channel_id, person_id, False)), channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/roster")
+@router.get(_ORG + "/channels/{channel_id}/roster", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def team_channel_roster(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         {"members": service.roster(actor, channel_id, agents=app_channels.channel_agents(_root(org_id), include_main=True))},
         channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/permissions")
+@router.get(_ORG + "/channels/{channel_id}/permissions", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def team_channel_permissions(org_id: str, channel_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         {"overrides": service.overrides(actor, channel_id)}, channel_id=channel_id))
 
 
-@router.put(_ORG + "/channels/{channel_id}/permissions")
+@router.put(_ORG + "/channels/{channel_id}/permissions", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def set_team_channel_permission(org_id: str, channel_id: str, body: _ChannelOverride, request: Request):
     if body.target.type not in ("person", "role"):
         return _error(400, "invalid", "频道权限例外的对象必须是成员或身份组")
@@ -2520,7 +2520,7 @@ async def set_team_channel_permission(org_id: str, channel_id: str, body: _Chann
         or Response(status_code=204), channel_id=channel_id))
 
 
-@router.post(_ORG + "/channels/{channel_id}/read", status_code=204)
+@router.post(_ORG + "/channels/{channel_id}/read", status_code=204, member=member_auth.ALLOW_TEAM_OR_DM)
 async def mark_team_channel_read(org_id: str, channel_id: str, request: Request):
     if is_person_dm(channel_id):
         return await _person_dm_call(request, org_id, lambda direct, actor:
@@ -2529,7 +2529,7 @@ async def mark_team_channel_read(org_id: str, channel_id: str, request: Request)
         _team_receipt(lambda: service.read(actor, channel_id)), channel_id=channel_id))
 
 
-@router.get(_ORG + "/channels/{channel_id}/reads")
+@router.get(_ORG + "/channels/{channel_id}/reads", member=member_auth.ALLOW_PERSON_DM)
 async def direct_message_reads(org_id: str, channel_id: str, request: Request):
     if not is_person_dm(channel_id):
         return _error(404, "not_found", "没有这个私聊")
@@ -2540,14 +2540,14 @@ class _ChannelMuteBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-@router.put(_ORG + "/channels/{channel_id}/mute", status_code=204)
-@router.delete(_ORG + "/channels/{channel_id}/mute", status_code=204)
+@router.put(_ORG + "/channels/{channel_id}/mute", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
+@router.delete(_ORG + "/channels/{channel_id}/mute", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def mute_team_channel(org_id: str, channel_id: str, request: Request, body: _ChannelMuteBody | None = None):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.set_muted(actor, channel_id, request.method == "PUT")), channel_id=channel_id))
 
 
-@router.get(_ORG + "/refs/{ref_id}")
+@router.get(_ORG + "/refs/{ref_id}", member=member_auth.ALLOW)
 async def id_ref(org_id: str, ref_id: str, request: Request):
     """文字里的内部编号显示成小标签：看板任务、频道消息、制品。每一种都按它原有的可见性核对，
     看不到的和不存在的一律 404（不说是哪一种）。"""
@@ -2592,7 +2592,7 @@ async def id_ref(org_id: str, ref_id: str, request: Request):
     return JSONResponse(found, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/messages/{message_id}/card")
+@router.get(_ORG + "/messages/{message_id}/card", member=member_auth.ALLOW)
 async def team_message_card(org_id: str, message_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor: service.message_details(
         actor, message_id, load_agents=lambda: app_channels.channel_agents(_root(org_id), include_main=True)))
@@ -2603,26 +2603,26 @@ class _MessageReaction(BaseModel):
     reaction: str = Field(min_length=1, max_length=REACTION_MAX_LENGTH)
 
 
-@router.get(_ORG + "/messages/{message_id}/reactions")
+@router.get(_ORG + "/messages/{message_id}/reactions", member=member_auth.ALLOW)
 async def team_message_reactions(org_id: str, message_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
         {"reactions": service.message_reactions(actor, message_id)})
 
 
-@router.post(_ORG + "/messages/{message_id}/reactions")
+@router.post(_ORG + "/messages/{message_id}/reactions", member=member_auth.ALLOW)
 async def add_team_message_reaction(org_id: str, message_id: str, body: _MessageReaction, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
         {"reactions": service.message_reactions(actor, message_id, reaction=body.reaction)})
 
 
-@router.delete(_ORG + "/messages/{message_id}/reactions")
+@router.delete(_ORG + "/messages/{message_id}/reactions", member=member_auth.ALLOW)
 async def remove_team_message_reaction(org_id: str, message_id: str, request: Request,
                                        reaction: str = Query(min_length=1, max_length=REACTION_MAX_LENGTH)):
     return await _team_call(request, org_id, lambda service, actor:
         {"reactions": service.message_reactions(actor, message_id, reaction=reaction, enabled=False)})
 
 
-@router.get(_ORG + "/threads")
+@router.get(_ORG + "/threads", member=member_auth.ALLOW)
 async def list_team_threads(org_id: str, request: Request, tab: str = "all", channelId: str = "",  # noqa: N803
                             agentId: str = "", needsYou: bool = False, mine: bool = False,  # noqa: N803
                             q: str = Query(default="", max_length=512),
@@ -2632,7 +2632,7 @@ async def list_team_threads(org_id: str, request: Request, tab: str = "all", cha
         limit=limit), empty_listing={"threads": [], "nextCursor": None})
 
 
-@router.get(_THREAD)
+@router.get(_THREAD, member=member_auth.ALLOW)
 async def team_thread_detail(org_id: str, thread_id: str, request: Request):
     if app_issue_chat.is_thread(thread_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor: chat.thread(actor, thread_id))
@@ -2652,7 +2652,7 @@ class _ThreadCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
 
 
-@router.post(_ORG + "/threads", status_code=201)
+@router.post(_ORG + "/threads", status_code=201, member=member_auth.ALLOW)
 async def create_team_thread(org_id: str, body: _ThreadCreate, request: Request):
     return _team_response(await _team_call(
         request, org_id, lambda service, actor: service.create_thread_range(
@@ -2669,7 +2669,7 @@ class _ThreadPatch(BaseModel):
     title: str | None = Field(default=None, max_length=200)
 
 
-@router.patch(_THREAD)
+@router.patch(_THREAD, member=member_auth.ALLOW)
 async def rename_team_thread(org_id: str, thread_id: str, body: _ThreadPatch, request: Request):
     patch = body.model_dump(exclude_unset=True, exclude={"title"})
     if patch:
@@ -2683,7 +2683,7 @@ async def rename_team_thread(org_id: str, thread_id: str, body: _ThreadPatch, re
                             service.change_thread(actor, thread_id, "title", title=body.title))
 
 
-@router.delete(_THREAD, status_code=204)
+@router.delete(_THREAD, status_code=204, member=member_auth.ALLOW)
 async def undo_team_thread_range(org_id: str, thread_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor:
                             _team_receipt(lambda: service.remove_thread_range(actor, thread_id)))
@@ -2693,25 +2693,25 @@ class _ThreadAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-@router.post(_THREAD + "/move")
-@router.post(_THREAD + "/return")
-@router.post(_THREAD + "/close")
-@router.post(_THREAD + "/reopen")
-@router.post(_THREAD + "/archive")
-@router.post(_THREAD + "/unarchive")
+@router.post(_THREAD + "/move", member=member_auth.ALLOW)
+@router.post(_THREAD + "/return", member=member_auth.ALLOW)
+@router.post(_THREAD + "/close", member=member_auth.ALLOW)
+@router.post(_THREAD + "/reopen", member=member_auth.ALLOW)
+@router.post(_THREAD + "/archive", member=member_auth.ALLOW)
+@router.post(_THREAD + "/unarchive", member=member_auth.ALLOW)
 async def act_team_thread(org_id: str, thread_id: str, request: Request, body: _ThreadAction | None = None):
     action = request.url.path.rsplit("/", 1)[1]
     return await _team_call(request, org_id, lambda service, actor: service.change_thread(actor, thread_id, action))
 
 
-@router.put(_THREAD + "/follow")
-@router.delete(_THREAD + "/follow")
+@router.put(_THREAD + "/follow", member=member_auth.ALLOW)
+@router.delete(_THREAD + "/follow", member=member_auth.ALLOW)
 async def follow_team_thread(org_id: str, thread_id: str, request: Request, body: _ThreadAction | None = None):
     return await _team_call(request, org_id, lambda service, actor:
                             service.set_thread_follow(actor, thread_id, request.method == "PUT"))
 
 
-@router.post(_THREAD + "/read", status_code=204)
+@router.post(_THREAD + "/read", status_code=204, member=member_auth.ALLOW)
 async def mark_team_thread_read(org_id: str, thread_id: str, request: Request):
     if app_issue_chat.is_thread(thread_id):
         return await _issue_chat_call(request, org_id, lambda chat, actor:
@@ -2720,7 +2720,7 @@ async def mark_team_thread_read(org_id: str, thread_id: str, request: Request):
                             _team_receipt(lambda: service.mark_thread_read(actor, thread_id)))
 
 
-@router.get(_ORG + "/channels/{channel_id}/members")
+@router.get(_ORG + "/channels/{channel_id}/members", member=member_auth.ALLOW)
 async def channel_members(org_id: str, channel_id: str, request: Request):
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
@@ -2772,7 +2772,7 @@ async def _own_assistant_call(action):
         return _error(409, "unavailable", "你的个人空间暂时读不出来")
 
 
-@router.get(_ORG + "/channels/{channel_id}/messages")
+@router.get(_ORG + "/channels/{channel_id}/messages", member=member_auth.ALLOW)
 async def channel_messages(org_id: str, channel_id: str, request: Request, before: str = "", limit: int = 100,
                            threadId: str = ""):  # noqa: N803 —— 界面的查询参数名
     codex = await _codex_channel(org_id, channel_id, request)
@@ -2833,7 +2833,7 @@ class _ChannelRecommendationDraft(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
-@router.post(_ORG + "/channels/{channel_id}/recommendation")
+@router.post(_ORG + "/channels/{channel_id}/recommendation", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def preview_channel_recommendation(org_id: str, channel_id: str, body: _ChannelRecommendationDraft, request: Request):
     from src.web import app_channel_dispatch, app_channel_recommendations, app_credentials
 
@@ -2867,7 +2867,7 @@ class _ChannelRecommendationConfirm(BaseModel):
     confirmationToken: str = Field(min_length=1, max_length=32000)
 
 
-@router.post(_ORG + "/channels/{channel_id}/recommendation/confirm")
+@router.post(_ORG + "/channels/{channel_id}/recommendation/confirm", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def confirm_channel_recommendation(org_id: str, channel_id: str, body: _ChannelRecommendationConfirm, request: Request):
     from src.web import app_channel_dispatch
 
@@ -2903,7 +2903,7 @@ class _Post(BaseModel):
     openThread: bool = False
 
 
-@router.post(_ORG + "/channels/{channel_id}/messages")
+@router.post(_ORG + "/channels/{channel_id}/messages", member=member_auth.ALLOW)
 async def post_message(org_id: str, channel_id: str, body: _Post, request: Request):
     """主人在私聊里发一条：交给主要聊天开一个回合（前面还有回合就排队）。应答是这条消息本身，
     助理的回复之后经实时连接或下一次读取出现。"""
@@ -3012,7 +3012,7 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         return _error(409, "no_ai", "还没有连接模型，没法回复")
 
 
-@router.get(_ORG + "/channels/{channel_id}/active-runs")
+@router.get(_ORG + "/channels/{channel_id}/active-runs", member=member_auth.ALLOW)
 async def channel_active_runs(org_id: str, channel_id: str, request: Request):
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
@@ -3053,7 +3053,7 @@ async def channel_active_runs(org_id: str, channel_id: str, request: Request):
     return {"runs": bridge.active_runs() if bridge else []}
 
 
-@router.get(_ORG + "/active-runs")
+@router.get(_ORG + "/active-runs", member=member_auth.empty({'runs': []}))
 async def active_runs(org_id: str, request: Request):
     """主要聊天和 agent 此刻在跑的；agent 私聊里的事要所有者证明才列。"""
     from src.web import app_work
@@ -3172,7 +3172,7 @@ async def cancel_run(org_id: str, run_id: str, request: Request):
 
 # ── 审批：内核发出的确认 ──────────────────────────────────────────────────────
 
-@router.get(_ORG + "/approvals")
+@router.get(_ORG + "/approvals", member=member_auth.ALLOW)
 async def approvals(org_id: str, request: Request, response: Response, status: str = ""):
     root = _root(org_id)
     response.headers["Cache-Control"] = "no-store"
@@ -3264,7 +3264,7 @@ async def _decide_staff_proposal(root: str, approval_id: str, approve: bool, req
     return decided if decided is not None else _error(409, "approval_decided", "这条提议已经不在等待")
 
 
-@router.get(_ORG + "/approvals/{approval_id}")
+@router.get(_ORG + "/approvals/{approval_id}", member=member_auth.ALLOW)
 async def approval(org_id: str, approval_id: str, request: Request, response: Response):
     root = _root(org_id)
     who = _who(request, root)
@@ -3473,7 +3473,7 @@ async def watch_approval_browser(socket: WebSocket, org_id: str, approval_id: st
             await socket.close(code=1008)
 
 
-@router.get(_ORG + "/me/approval-cover")
+@router.get(_ORG + "/me/approval-cover", member=member_auth.ALLOW)
 async def approval_cover(org_id: str, request: Request):
     """谁在替我批（所有者），或我在替谁批（成员）。"""
     root = _root(org_id)
@@ -3483,7 +3483,7 @@ async def approval_cover(org_id: str, request: Request):
     return await asyncio.to_thread(app_covers.covers_for, root, who)
 
 
-@router.put(_ORG + "/me/approval-cover")
+@router.put(_ORG + "/me/approval-cover", member=member_auth.ALLOW)
 async def set_approval_cover(org_id: str, request: Request):
     """所有者托付一个成员替自己批；body.userId 为 null 表示不再托付。成员没有要别人代批的确认。"""
     from src.workflow.members.registry import MemberRegistry
@@ -3510,7 +3510,7 @@ async def set_approval_cover(org_id: str, request: Request):
         return _error(400, "invalid", str(error))
 
 
-@router.delete(_ORG + "/approval-covers/{user_id}", status_code=204)
+@router.delete(_ORG + "/approval-covers/{user_id}", status_code=204, member=member_auth.ALLOW)
 async def end_approval_cover(org_id: str, user_id: str, request: Request):
     """收回代批：所有者收回给某人的托付；被托付的成员自己不再代批（user_id 是所有者）。"""
     root = _root(org_id)
@@ -3592,7 +3592,7 @@ class _Approve(BaseModel):
     via: str | None = None
 
 
-@router.post(_ORG + "/approvals/{approval_id}/approve")
+@router.post(_ORG + "/approvals/{approval_id}/approve", member=member_auth.ALLOW)
 async def approve(org_id: str, approval_id: str, body: _Approve, request: Request):
     if body.always:
         # 「以后都允许」在这里没有对应的授权：不把一次批准悄悄扩大成常设放行。
@@ -3600,7 +3600,7 @@ async def approve(org_id: str, approval_id: str, body: _Approve, request: Reques
     return await _decide(org_id, approval_id, True, request)
 
 
-@router.post(_ORG + "/approvals/{approval_id}/refuse")
+@router.post(_ORG + "/approvals/{approval_id}/refuse", member=member_auth.ALLOW)
 async def refuse(org_id: str, approval_id: str, body: _Approve, request: Request):
     return await _decide(org_id, approval_id, False, request, body.reason or "")
 
@@ -3614,7 +3614,7 @@ class _DecideMany(BaseModel):
     only: str | None = None
 
 
-@router.post(_ORG + "/approvals/decide")
+@router.post(_ORG + "/approvals/decide", member=member_auth.ALLOW)
 async def decide_many(org_id: str, body: _DecideMany, request: Request):
     """卡片上的「全部批准 / 全部拒绝」：只处理界面列出的这几条，每条照常单独决定、只批这一次。
     「只批例行工作的」在这里没有对应的分类，就一条也不动，全部跳过。
@@ -3633,7 +3633,7 @@ async def decide_many(org_id: str, body: _DecideMany, request: Request):
     return {"approvals": decided, "skipped": skipped}
 
 
-@router.get(_ORG + "/channels/{channel_id}/pins")
+@router.get(_ORG + "/channels/{channel_id}/pins", member=member_auth.ALLOW)
 async def channel_pins(org_id: str, channel_id: str, request: Request):
     codex = await _codex_channel(org_id, channel_id, request)
     if codex is not None:
@@ -3653,8 +3653,8 @@ async def channel_pins(org_id: str, channel_id: str, request: Request):
     return {"pins": []}
 
 
-@router.post(_ORG + "/channels/{channel_id}/pins/{message_id}")
-@router.delete(_ORG + "/channels/{channel_id}/pins/{message_id}", status_code=204)
+@router.post(_ORG + "/channels/{channel_id}/pins/{message_id}", member=member_auth.ALLOW_TEAM_CHANNEL)
+@router.delete(_ORG + "/channels/{channel_id}/pins/{message_id}", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def set_team_channel_pin(org_id: str, channel_id: str, message_id: str, request: Request):
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         service.set_pin(actor, channel_id, message_id, request.method == "POST") or Response(status_code=204),
@@ -3679,7 +3679,7 @@ class _ChannelTaskCreate(BaseModel):
 _CHANNEL_MESSAGE_TASK = _ORG + "/channels/{channel_id}/messages/{message_id}/task"
 
 
-@router.get(_CHANNEL_MESSAGE_TASK)
+@router.get(_CHANNEL_MESSAGE_TASK, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def channel_task_candidates(org_id: str, channel_id: str, message_id: str, request: Request):
     from src.web import app_channel_tasks
 
@@ -3689,7 +3689,7 @@ async def channel_task_candidates(org_id: str, channel_id: str, message_id: str,
     return result if isinstance(result, Response) else JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.post(_CHANNEL_MESSAGE_TASK, status_code=201)
+@router.post(_CHANNEL_MESSAGE_TASK, status_code=201, member=member_auth.ALLOW_TEAM_CHANNEL)
 async def create_channel_task(org_id: str, channel_id: str, message_id: str, body: _ChannelTaskCreate, request: Request):
     from src.web import app_channel_tasks
 
@@ -3716,7 +3716,7 @@ async def create_channel_task(org_id: str, channel_id: str, message_id: str, bod
     return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/channels/{channel_id}/board")
+@router.get(_ORG + "/channels/{channel_id}/board", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def team_channel_board(org_id: str, channel_id: str, request: Request, limit: int = Query(60, ge=1, le=100)):
     from src.web import app_channel_board
 
@@ -3726,7 +3726,7 @@ async def team_channel_board(org_id: str, channel_id: str, request: Request, lim
     return result if isinstance(result, Response) else JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/channels/{channel_id}/threads")
+@router.get(_ORG + "/channels/{channel_id}/threads", member=member_auth.ALLOW)
 async def channel_threads(org_id: str, channel_id: str, request: Request, tab: str = "all", limit: int = 100):
     codex = await _codex_channel(org_id, channel_id, request)
     if codex is not None:
@@ -3747,7 +3747,7 @@ async def channel_threads(org_id: str, channel_id: str, request: Request, tab: s
     return {"threads": [], "nextCursor": None}
 
 
-@router.get(_ORG + "/unread-threads")
+@router.get(_ORG + "/unread-threads", member=member_auth.ALLOW)
 async def unread_team_threads(org_id: str, request: Request):
     return await _team_call(request, org_id, lambda service, actor: {"count": service.unread_thread_count(actor)},
                             empty_listing={"count": 0})
@@ -3784,7 +3784,7 @@ async def _proposal_call(org_id: str, request: Request, action, *, decide: bool 
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/proposals")
+@router.get(_ORG + "/proposals", member=member_auth.ALLOW)
 async def list_proposals(org_id: str, request: Request, ids: str = Query(default="", max_length=4000)):
     wanted = [item for item in ids.split(",") if item] if ids else None
     return await _proposal_call(org_id, request, lambda root, who, views_: {
@@ -3811,7 +3811,7 @@ async def refuse_proposal(org_id: str, proposal_id: str, request: Request):
         root, who, ContextProposals(root).refuse(proposal_id, who.id)), decide=True)
 
 
-@router.post(_ORG + "/proposals/{proposal_id}/ask")
+@router.post(_ORG + "/proposals/{proposal_id}/ask", member=member_auth.ALLOW)
 async def ask_about_proposal(org_id: str, proposal_id: str, request: Request):
     """发起的成员请所有者看看。所有者的提议列表本来就列着每一条待决定的，这里记下时间，界面据此显示「已请所有者看」。"""
     from src.workflow.members.context_proposals import ContextProposals, ProposalError
@@ -3853,10 +3853,10 @@ def _agent_gate(request: Request, org_id: str, agent_id: str, **kwargs):
 _NO_SECRET_REQUEST = "这里的 agent 还没有电脑可用，从不要密钥：没有这条申请"
 
 
-@router.get(_ORG + "/secret-requests/{request_id}")
-@router.post(_ORG + "/secret-requests/{request_id}/decline")
-@router.post(_ORG + "/secret-requests/{request_id}/deliver")
-@router.post(_ORG + "/secret-requests/{request_id}/vault")
+@router.get(_ORG + "/secret-requests/{request_id}", member=member_auth.ALLOW)
+@router.post(_ORG + "/secret-requests/{request_id}/decline", member=member_auth.ALLOW)
+@router.post(_ORG + "/secret-requests/{request_id}/deliver", member=member_auth.ALLOW)
+@router.post(_ORG + "/secret-requests/{request_id}/vault", member=member_auth.ALLOW)
 async def secret_request(org_id: str, request_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True)
     return refused or _error(404, "secret.not_found", _NO_SECRET_REQUEST)
@@ -3875,15 +3875,15 @@ async def remove_agent_secret(org_id: str, agent_id: str, name: str, request: Re
 
 
 # 保险库连接（1Password、Bitwarden 之类的外部密码库同步）：这里没有
-@router.post(_ORG + "/vault/connections")
+@router.post(_ORG + "/vault/connections", member=member_auth.ALLOW)
 async def connect_vault(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True, write=True)
     return refused or _error(409, "vault.connections_unavailable", "这里还不能连外部的密码库：用「导入密码」或「导入 .env」")
 
 
-@router.patch(_ORG + "/vault/connections/{connection_id}")
-@router.delete(_ORG + "/vault/connections/{connection_id}")
-@router.post(_ORG + "/vault/connections/{connection_id}/sync")
+@router.patch(_ORG + "/vault/connections/{connection_id}", member=member_auth.ALLOW)
+@router.delete(_ORG + "/vault/connections/{connection_id}", member=member_auth.ALLOW)
+@router.post(_ORG + "/vault/connections/{connection_id}/sync", member=member_auth.ALLOW)
 async def vault_connection(org_id: str, connection_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True, write=True)
     return refused or _error(404, "not_found", "没有这个密码库连接")
@@ -3893,7 +3893,7 @@ async def vault_connection(org_id: str, connection_id: str, request: Request):
 _NO_MACHINE = "这个 agent 没有接电脑，没有浏览器和桌面可用"
 
 
-@router.put(_ORG + "/agents/{agent_id}/browser")
+@router.put(_ORG + "/agents/{agent_id}/browser", member=member_auth.ALLOW)
 async def set_agent_browser_sites(org_id: str, agent_id: str, request: Request):
     from src.agents.tools.server_browser import server_browser_enabled
     refused = _agent_gate(request, org_id, agent_id, members_too=True, write=True)
@@ -3905,11 +3905,11 @@ async def set_agent_browser_sites(org_id: str, agent_id: str, request: Request):
     return _error(409, "computer.unavailable", _NO_MACHINE)
 
 
-@router.post(_ORG + "/agents/{agent_id}/browser/open")
-@router.post(_ORG + "/agents/{agent_id}/browser/stop")
-@router.post(_ORG + "/agents/{agent_id}/browser/restart")
-@router.post(_ORG + "/agents/{agent_id}/browser-profile/request")
-@router.put(_ORG + "/agents/{agent_id}/computer/target")
+@router.post(_ORG + "/agents/{agent_id}/browser/open", member=member_auth.ALLOW)
+@router.post(_ORG + "/agents/{agent_id}/browser/stop", member=member_auth.ALLOW)
+@router.post(_ORG + "/agents/{agent_id}/browser/restart", member=member_auth.ALLOW)
+@router.post(_ORG + "/agents/{agent_id}/browser-profile/request", member=member_auth.ALLOW)
+@router.put(_ORG + "/agents/{agent_id}/computer/target", member=member_auth.ALLOW)
 async def agent_machine_action(org_id: str, agent_id: str, request: Request):
     refused = _agent_gate(request, org_id, agent_id, members_too=True, write=True)
     return refused or _error(409, "computer.unavailable", _NO_MACHINE)
@@ -3921,61 +3921,61 @@ async def set_agent_browser_profile(org_id: str, agent_id: str, request: Request
     return refused or _error(404, "not_found", "没有浏览器档案可选")
 
 
-@router.get(_ORG + "/agents/{agent_id}/{screen}/control")
+@router.get(_ORG + "/agents/{agent_id}/{screen}/control", member=member_auth.ALLOW)
 async def agent_screen_control(org_id: str, agent_id: str, screen: Literal["browser", "desktop"], request: Request):
     refused = _agent_gate(request, org_id, agent_id, members_too=True)
     return refused or _no_store({"canControl": False})
 
 
-@router.get(_ORG + "/agents/{agent_id}/desktop/picture")
+@router.get(_ORG + "/agents/{agent_id}/desktop/picture", member=member_auth.ALLOW)
 async def agent_desktop_picture(org_id: str, agent_id: str, request: Request):
     refused = _agent_gate(request, org_id, agent_id, members_too=True)
     return refused or _error(404, "desktop.no_machine", _NO_MACHINE)
 
 
 # 浏览器档案、人工接手、AI 订阅账号：都在连接的电脑上，现在没有
-@router.get(_ORG + "/browser-profiles")
+@router.get(_ORG + "/browser-profiles", member=member_auth.ALLOW)
 async def browser_profiles(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True)
     return refused or _no_store({"profiles": []})
 
 
-@router.post(_ORG + "/browser-profiles")
+@router.post(_ORG + "/browser-profiles", member=member_auth.ALLOW)
 async def create_browser_profile(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True, write=True)
     return refused or _error(409, "computer.unavailable", "共享的浏览器档案要在连接的电脑上，现在还没有")
 
 
-@router.patch(_ORG + "/browser-profiles/{profile_id}")
-@router.delete(_ORG + "/browser-profiles/{profile_id}")
-@router.post(_ORG + "/browser-profiles/{profile_id}/takeover")
-@router.post(_ORG + "/browser-profiles/{profile_id}/handback")
-@router.post(_ORG + "/browser-profiles/{profile_id}/open")
-@router.get(_ORG + "/browser/handoffs/{handoff_id}")
-@router.post(_ORG + "/browser/handoffs/{handoff_id}/cancel")
-@router.post(_ORG + "/browser/handoffs/{handoff_id}/control")
-@router.post(_ORG + "/browser/handoffs/{handoff_id}/done")
-@router.post(_ORG + "/browser/handoffs/{handoff_id}/failed")
+@router.patch(_ORG + "/browser-profiles/{profile_id}", member=member_auth.ALLOW)
+@router.delete(_ORG + "/browser-profiles/{profile_id}", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser-profiles/{profile_id}/takeover", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser-profiles/{profile_id}/handback", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser-profiles/{profile_id}/open", member=member_auth.ALLOW)
+@router.get(_ORG + "/browser/handoffs/{handoff_id}", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser/handoffs/{handoff_id}/cancel", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser/handoffs/{handoff_id}/control", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser/handoffs/{handoff_id}/done", member=member_auth.ALLOW)
+@router.post(_ORG + "/browser/handoffs/{handoff_id}/failed", member=member_auth.ALLOW)
 async def browser_record_missing(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True)
     # 服务器上的浏览器没有屏幕，没人能接手；连接的电脑上的浏览器还没有
     return refused or _error(404, "not_found", "没有这个浏览器档案或接手请求")
 
 
-@router.get(_ORG + "/ai-accounts")
+@router.get(_ORG + "/ai-accounts", member=member_auth.ALLOW)
 async def ai_accounts(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True)
     return refused or _no_store({"accounts": [], "computers": []})
 
 
-@router.post(_ORG + "/ai-accounts/refresh", status_code=204)
+@router.post(_ORG + "/ai-accounts/refresh", status_code=204, member=member_auth.ALLOW)
 async def refresh_ai_accounts(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True, write=True)
     return refused or Response(status_code=204)            # 没有订阅账号，没有要刷新的
 
 
-@router.put(_ORG + "/ai-accounts/{account_id}/serves")
-@router.post(_ORG + "/ai-accounts/{account_id}/take-back")
+@router.put(_ORG + "/ai-accounts/{account_id}/serves", member=member_auth.ALLOW)
+@router.post(_ORG + "/ai-accounts/{account_id}/take-back", member=member_auth.ALLOW)
 async def ai_account_missing(org_id: str, account_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True, write=True)
     return refused or _error(404, "not_found", "没有这个 AI 订阅账号：订阅要在连接的电脑上登录，现在还没有")
@@ -4042,7 +4042,7 @@ async def remove_github_installation(org_id: str, installation_id: str, request:
     return refused or _error(404, "not_found", "没有这个 GitHub 安装")
 
 
-@router.get(_ORG + "/github/repositories")
+@router.get(_ORG + "/github/repositories", member=member_auth.ALLOW)
 async def github_repositories(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, members_too=True)
     return refused or _no_store({"connected": False, "accounts": [], "truncated": False})
@@ -4082,7 +4082,7 @@ def _webhook_off(provider: str) -> dict:
             "secretSet": False, "canManage": False, "oneClick": False}
 
 
-@router.get(_ORG + "/webhooks/{provider}")
+@router.get(_ORG + "/webhooks/{provider}", member=member_auth.ALLOW)
 async def webhook_setup(org_id: str, provider: Literal["github", "sentry"], request: Request):
     refused = _honest_gate(request, org_id, members_too=True)
     return refused or _no_store(_webhook_off(provider))
@@ -4103,7 +4103,7 @@ async def add_github_webhook(org_id: str, request: Request):
 
 
 # 网页推送（Web Push）这里关着：登记浏览器订阅如实拒绝；取消登记只管自己的，没有就什么都不做
-@router.post("/api/app/push/devices")
+@router.post("/api/app/push/devices", member=member_auth.ALLOW)
 async def register_push_device(request: Request):
     return _error(404, "web_push_off", "这台服务器没有开网页推送：手机通知用 iPhone App")
 
@@ -4113,7 +4113,7 @@ class _PushForget(BaseModel):
     token: str = Field(min_length=1, max_length=4000)
 
 
-@router.post("/api/app/push/devices/forget", status_code=204)
+@router.post("/api/app/push/devices/forget", status_code=204, member=member_auth.ALLOW)
 async def forget_push_device(body: _PushForget, request: Request):
     return Response(status_code=204)                         # 网页推送没登记过任何订阅：没有要停的
 
@@ -4123,7 +4123,7 @@ class _PushStale(BaseModel):
     ids: List[str] = Field(max_length=100)
 
 
-@router.post("/api/app/push/stale")
+@router.post("/api/app/push/stale", member=member_auth.ALLOW)
 async def stale_notices(body: _PushStale, request: Request):
     """这些通知里已经读过、完成、推迟或没有了的：浏览器据此关掉还挂着的通知。"""
     root = os.getcwd()
@@ -4144,7 +4144,7 @@ def _register_empty(path: str, payload: Any) -> None:
         return json.loads(json.dumps(payload))
 
     read.__name__ = "empty_" + path.strip("/").replace("/", "_").replace("-", "_")
-    router.add_api_route(_ORG + path, read, methods=["GET"])
+    router.add_api_route(_ORG + path, read, methods=["GET"], member=member_auth.empty(payload))
 
 
 for _path, _payload in _EMPTY.items():
@@ -4362,7 +4362,7 @@ async def connector_oauth_start(org_id: str, connector: str, request: Request):
     return await _connector_unsupported(request, org_id)
 
 
-@router.get(_ORG + "/github-app")
+@router.get(_ORG + "/github-app", member=member_auth.ALLOW)
 async def github_app_info(org_id: str, request: Request):
     """Report the unsupported installation state so Desktop can show its off status."""
     root = _root(org_id)
@@ -4431,46 +4431,46 @@ async def _vault_call(request: Request, org_id: str, action, *, body_limit: int 
         return _error(error.status, error.code, str(error))
 
 
-@router.get(_VAULT)
+@router.get(_VAULT, member=member_auth.ALLOW)
 async def vault_overview(org_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, _: vault.overview())
 
 
-@router.get(_VAULT_ITEM)
+@router.get(_VAULT_ITEM, member=member_auth.ALLOW)
 async def vault_item(org_id: str, item_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, _: vault.item(item_id))
 
 
-@router.post(_VAULT + "/import")
+@router.post(_VAULT + "/import", member=member_auth.ALLOW)
 async def vault_import_csv(org_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, body: vault.import_csv(body),
                              body_limit=app_personal_vault.MAX_CSV_BODY)
 
 
-@router.post(_VAULT + "/keys")
+@router.post(_VAULT + "/keys", member=member_auth.ALLOW)
 async def vault_import_keys(org_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, body: vault.import_keys(body),
                              body_limit=app_personal_vault.MAX_KEYS_BODY)
 
 
-@router.post(_VAULT_ITEMS)
+@router.post(_VAULT_ITEMS, member=member_auth.ALLOW)
 async def vault_create(org_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, body: vault.create(body),
                              body_limit=app_personal_vault.MAX_BODY)
 
 
-@router.patch(_VAULT_ITEM)
+@router.patch(_VAULT_ITEM, member=member_auth.ALLOW)
 async def vault_update(org_id: str, item_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, body: vault.update(item_id, body),
                              body_limit=app_personal_vault.MAX_BODY)
 
 
-@router.delete(_VAULT_ITEM, status_code=204)
+@router.delete(_VAULT_ITEM, status_code=204, member=member_auth.ALLOW)
 async def vault_remove(org_id: str, item_id: str, request: Request):
     return await _vault_call(request, org_id, lambda vault, _: vault.remove(item_id))
 
 
-@router.get(_ORG + "/mail/providers")
+@router.get(_ORG + "/mail/providers", member=member_auth.ALLOW)
 async def mail_providers(org_id: str, request: Request):
     from src.workflow.members.mailboxes import PRESETS
     root = _root(org_id)
@@ -4504,7 +4504,7 @@ async def _mail_call(org_id: str, request: Request, action, *, status: int = 200
     return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/mail/accounts")
+@router.get(_ORG + "/mail/accounts", member=member_auth.empty({'accounts': []}))
 async def mail_accounts(org_id: str, request: Request):
     from src.web import app_mail
     return await _mail_call(org_id, request, lambda root: {"accounts": app_mail.accounts(root)}, read=True)
@@ -4608,25 +4608,25 @@ async def _calendar_call(org_id, request, action, *, listing=False, create=False
         return _error(400, "calendar.invalid", str(error))
 
 
-@router.get(_CALENDAR)
+@router.get(_CALENDAR, member=member_auth.ALLOW)
 async def calendar_list(org_id: str, request: Request, start: Optional[str] = Query(None, alias="from"),
                         to: Optional[str] = None):
     return await _calendar_call(org_id, request, lambda calendar, actor: app_calendar.listing(
         calendar, actor, *date_range(start, to), app_calendar.workspace_timezone(calendar.root)), listing=True)
 
 
-@router.post(_CALENDAR + "/events", status_code=201)
+@router.post(_CALENDAR + "/events", status_code=201, member=member_auth.ALLOW)
 async def calendar_create(org_id: str, request: Request, body: Dict[str, Any]):
     return await _calendar_call(org_id, request, lambda calendar, _actor: calendar.create(
         body, app_calendar.workspace_timezone(calendar.root)), create=True)
 
 
-@router.patch(_CALENDAR + "/events/{event_id}")
+@router.patch(_CALENDAR + "/events/{event_id}", member=member_auth.ALLOW)
 async def calendar_update(org_id: str, event_id: str, request: Request, body: Dict[str, Any]):
     return await _calendar_call(org_id, request, lambda calendar, _actor: calendar.update(event_id, body))
 
 
-@router.delete(_CALENDAR + "/events/{event_id}")
+@router.delete(_CALENDAR + "/events/{event_id}", member=member_auth.ALLOW)
 async def calendar_delete(org_id: str, event_id: str, request: Request, scope: str | None = None,
                           occurrence_start: str | None = Query(None, alias="occurrenceStart")):
     result = await _calendar_call(org_id, request, lambda calendar, _actor: calendar.delete(
@@ -4703,23 +4703,23 @@ async def _wiki_call(request, org_id, action, *, listing=False, source=None, rea
         return _error(409, "unavailable", "无法读取或保存 Wiki 记录")
 
 
-@router.get(_WIKI + "/pages")
+@router.get(_WIKI + "/pages", member=member_auth.ALLOW)
 async def wiki_pages(org_id: str, request: Request, deleted: bool = False):
     return await _wiki_call(request, org_id, lambda wiki: wiki.listing(deleted=deleted), listing=True)
 
 
-@router.get(_WIKI + "/graph")
+@router.get(_WIKI + "/graph", member=member_auth.ALLOW)
 async def wiki_graph(org_id: str, request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.graph())
 
 
-@router.get(_WIKI + "/reads")
+@router.get(_WIKI + "/reads", member=member_auth.ALLOW)
 async def wiki_reads(org_id: str, request: Request):
     # There is no agent Wiki reader, so no agent usage can contribute to this ranking.
     return await _wiki_call(request, org_id, lambda _wiki: [])
 
 
-@router.get(_WIKI + "/search")
+@router.get(_WIKI + "/search", member=member_auth.ALLOW)
 async def search_wiki(org_id: str, request: Request, q: str = ""):
     return await _wiki_call(request, org_id, lambda wiki: wiki.search(q))
 
@@ -4745,7 +4745,7 @@ async def _wiki_import_body(request: Request) -> bytearray:
     return raw
 
 
-@router.post(_WIKI + "/import")
+@router.post(_WIKI + "/import", member=member_auth.ALLOW)
 async def import_wiki_notes(org_id: str, request: Request):
     def import_notes(wiki, raw):
         try:
@@ -4779,38 +4779,38 @@ async def preview_wiki_github(org_id: str, request: Request, url: str = Query(..
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
-@router.post(_WIKI + "/pages", status_code=201)
+@router.post(_WIKI + "/pages", status_code=201, member=member_auth.ALLOW)
 async def create_wiki_page(org_id: str, body: Dict[str, Any], request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.create(body))
 
 
-@router.get(_WIKI + "/pages/{slug}")
+@router.get(_WIKI + "/pages/{slug}", member=member_auth.ALLOW)
 async def wiki_page(org_id: str, slug: str, request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.get(slug))
 
 
-@router.put(_WIKI + "/pages/{slug}")
+@router.put(_WIKI + "/pages/{slug}", member=member_auth.ALLOW)
 async def update_wiki_page(org_id: str, slug: str, body: Dict[str, Any], request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.update(slug, body))
 
 
-@router.post(_WIKI + "/pages/{slug}/append")
+@router.post(_WIKI + "/pages/{slug}/append", member=member_auth.ALLOW)
 async def append_wiki_page(org_id: str, slug: str, body: _WikiAppend, request: Request):
     return await _wiki_call(request, org_id, lambda wiki, message: wiki.append(slug, body.text, message),
                             source=body.source)
 
 
-@router.delete(_WIKI + "/pages/{slug}", status_code=204)
+@router.delete(_WIKI + "/pages/{slug}", status_code=204, member=member_auth.ALLOW)
 async def remove_wiki_page(org_id: str, slug: str, request: Request):
     return await _wiki_call(request, org_id, lambda wiki:
                             _team_receipt(lambda: wiki.remove(slug)))
 
 
-@router.post(_WIKI + "/pages/{slug}/rename")
-@router.post(_WIKI + "/pages/{slug}/move")
-@router.post(_WIKI + "/pages/{slug}/pin")
-@router.post(_WIKI + "/pages/{slug}/lock")
-@router.post(_WIKI + "/pages/{slug}/context")
+@router.post(_WIKI + "/pages/{slug}/rename", member=member_auth.ALLOW)
+@router.post(_WIKI + "/pages/{slug}/move", member=member_auth.ALLOW)
+@router.post(_WIKI + "/pages/{slug}/pin", member=member_auth.ALLOW)
+@router.post(_WIKI + "/pages/{slug}/lock", member=member_auth.ALLOW)
+@router.post(_WIKI + "/pages/{slug}/context", member=member_auth.ALLOW)
 async def change_wiki_page(org_id: str, slug: str, body: Dict[str, Any], request: Request):
     action = request.url.path.rsplit("/", 1)[1]
     attribute = {"rename": "title", "move": "folder", "pin": "pinned", "lock": "locked", "context": "on"}[action]
@@ -4829,17 +4829,17 @@ async def narrow_wiki_audience(org_id: str, slug: str, body: Dict[str, Any], req
     return await _wiki_call(request, org_id, lambda wiki: wiki.narrow_audience(slug, body))
 
 
-@router.get(_WIKI + "/pages/{slug}/history")
+@router.get(_WIKI + "/pages/{slug}/history", member=member_auth.ALLOW)
 async def wiki_history(org_id: str, slug: str, request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.history(slug))
 
 
-@router.get(_WIKI + "/pages/{slug}/versions/{version}")
+@router.get(_WIKI + "/pages/{slug}/versions/{version}", member=member_auth.ALLOW)
 async def wiki_version(org_id: str, slug: str, version: int, request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.version(slug, version))
 
 
-@router.put(_WIKI + "/bulk/agents")
+@router.put(_WIKI + "/bulk/agents", member=member_auth.ALLOW)
 async def set_wiki_page_agents(org_id: str, body: Dict[str, Any], request: Request):
     root = _root(org_id)
 
@@ -4851,12 +4851,12 @@ async def set_wiki_page_agents(org_id: str, body: Dict[str, Any], request: Reque
     return await _wiki_call(request, org_id, lambda wiki: wiki.set_agents(body, known_agents=known_agents()))
 
 
-@router.post(_WIKI + "/bulk/delete")
+@router.post(_WIKI + "/bulk/delete", member=member_auth.ALLOW)
 async def remove_wiki_pages(org_id: str, body: Dict[str, Any], request: Request):
     return await _wiki_call(request, org_id, lambda wiki: wiki.remove_many(body))
 
 
-@router.post(_WIKI + "/trash/restore")
+@router.post(_WIKI + "/trash/restore", member=member_auth.ALLOW)
 async def restore_wiki_pages(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"ids"}:
         return _error(400, "invalid", "请选择要恢复的页面")
@@ -5014,7 +5014,7 @@ async def _mission_request(org_id, request, action, *, status=200, members=False
                                                                   headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/missions")
+@router.get(_ORG + "/missions", member=member_auth.ALLOW)
 async def list_mission_drafts(
     org_id: str, request: Request, status: _MissionStatusFilter = "open", q: str = Query("", max_length=200),
     channelId: str | None = Query(None, max_length=128), agentId: str | None = Query(None, max_length=128),
@@ -5073,7 +5073,7 @@ async def create_mission_draft(org_id: str, body: _NewMissionDraft, request: Req
     return await _mission_request(org_id, request, create, status=201)
 
 
-@router.get(_ORG + "/missions/eligible-agents")
+@router.get(_ORG + "/missions/eligible-agents", member=member_auth.ALLOW)
 async def mission_eligible_agents(org_id: str, request: Request):
     """新建 Mission 能选的 agent：原生、能在频道里办事、岗位不写代码（主人 2026-11-23 定）。
     写代码或用本机 CLI 的标为要连电脑；暂停、停用的标为不能办事。"""
@@ -5108,7 +5108,7 @@ async def mission_eligible_agents(org_id: str, request: Request):
     return await _mission_request(org_id, request, read)
 
 
-@router.get(_ORG + "/missions/{mission_id}")
+@router.get(_ORG + "/missions/{mission_id}", member=member_auth.ALLOW)
 async def get_mission_draft(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(drafts, actor, mission_id))
 
@@ -5175,7 +5175,7 @@ def _may_drive(drafts, actor, row):
         raise Refused("你不能让这个 agent 办事")
 
 
-@router.post(_ORG + "/missions/{mission_id}/start")
+@router.post(_ORG + "/missions/{mission_id}/start", member=member_auth.ALLOW)
 async def start_mission(org_id: str, mission_id: str, request: Request):
     """开始：绑定的 agent 在话题里一步接一步做（主人 2026-11-23 定）。"""
     claimed: Dict[str, Any] = {}
@@ -5198,7 +5198,7 @@ async def start_mission(org_id: str, mission_id: str, request: Request):
     return await _mission_dispatched(org_id, request, await _mission_request(org_id, request, members=True, action=start), claimed)
 
 
-@router.post(_ORG + "/missions/{mission_id}/pause")
+@router.post(_ORG + "/missions/{mission_id}/pause", member=member_auth.ALLOW)
 async def pause_mission(org_id: str, mission_id: str, request: Request):
     """暂停：不再派下一步；正在做的这一步做完为止（要立刻停下用「停止」）。"""
     def pause(drafts, actor):
@@ -5209,7 +5209,7 @@ async def pause_mission(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=pause)
 
 
-@router.post(_ORG + "/missions/{mission_id}/resume")
+@router.post(_ORG + "/missions/{mission_id}/resume", member=member_auth.ALLOW)
 async def resume_mission(org_id: str, mission_id: str, request: Request):
     """继续：重新计步，接着做下一步。"""
     claimed: Dict[str, Any] = {}
@@ -5233,7 +5233,7 @@ async def resume_mission(org_id: str, mission_id: str, request: Request):
     return await _mission_dispatched(org_id, request, await _mission_request(org_id, request, members=True, action=resume), claimed)
 
 
-@router.post(_ORG + "/missions/{mission_id}/stop")
+@router.post(_ORG + "/missions/{mission_id}/stop", member=member_auth.ALLOW)
 async def stop_mission(org_id: str, mission_id: str, request: Request):
     """停止：暂停，并停下正在做的那一步。"""
     stop: Dict[str, Any] = {}
@@ -5325,7 +5325,7 @@ async def _mission_proceed(org_id, mission_id, proceed):
     await app_missions.proceed(root, mission_id, proceed)
 
 
-@router.get(_ORG + "/missions/{mission_id}/decisions")
+@router.get(_ORG + "/missions/{mission_id}/decisions", member=member_auth.ALLOW)
 async def mission_decisions(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: {
         "decisions": _mission_cards(drafts).decisions(actor, mission_id)})
@@ -5336,14 +5336,14 @@ class _MissionOption(BaseModel):
     option: str = Field(min_length=1, max_length=120)
 
 
-@router.post(_ORG + "/missions/{mission_id}/decisions/approve-provisional")
+@router.post(_ORG + "/missions/{mission_id}/decisions/approve-provisional", member=member_auth.ALLOW)
 async def approve_mission_provisional(org_id: str, mission_id: str, request: Request):
     """agent 按建议先做了的决定：一次全部确认。"""
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: {
         "decisions": _mission_cards(drafts).approve_provisional(actor, mission_id)})
 
 
-@router.post(_ORG + "/missions/{mission_id}/decisions/{decision_id}/choose")
+@router.post(_ORG + "/missions/{mission_id}/decisions/{decision_id}/choose", member=member_auth.ALLOW)
 async def choose_mission_decision(org_id: str, mission_id: str, decision_id: str, body: _MissionOption,
                                   request: Request):
     """拍板。阻塞的问题都有了答案、没有在做的一步时，agent 接着做。"""
@@ -5361,7 +5361,7 @@ async def choose_mission_decision(org_id: str, mission_id: str, decision_id: str
     return response
 
 
-@router.post(_ORG + "/missions/{mission_id}/decisions/{decision_id}/opinion")
+@router.post(_ORG + "/missions/{mission_id}/decisions/{decision_id}/opinion", member=member_auth.ALLOW)
 async def mission_decision_opinion(org_id: str, mission_id: str, decision_id: str, body: _MissionOption,
                                    request: Request):
     """表态：只记下倾向，不拍板。"""
@@ -5369,7 +5369,7 @@ async def mission_decision_opinion(org_id: str, mission_id: str, decision_id: st
                                   _mission_cards(drafts).opinion(actor, mission_id, decision_id, body.option))
 
 
-@router.get(_ORG + "/missions/{mission_id}/deliveries")
+@router.get(_ORG + "/missions/{mission_id}/deliveries", member=member_auth.ALLOW)
 async def mission_deliveries(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor:
                                   _mission_cards(drafts).deliveries(actor, mission_id))
@@ -5380,7 +5380,7 @@ class _MissionCheck(BaseModel):
     checked: bool
 
 
-@router.put(_ORG + "/missions/{mission_id}/deliveries/{delivery_id}/checks/{item_id}")
+@router.put(_ORG + "/missions/{mission_id}/deliveries/{delivery_id}/checks/{item_id}", member=member_auth.ALLOW)
 async def check_mission_delivery(org_id: str, mission_id: str, delivery_id: str, item_id: str, body: _MissionCheck,
                                  request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor:
@@ -5414,7 +5414,7 @@ class _MissionAccept(BaseModel):
     note: str | None = Field(None, max_length=2000)
 
 
-@router.post(_ORG + "/missions/{mission_id}/deliveries/{delivery_id}/accept")
+@router.post(_ORG + "/missions/{mission_id}/deliveries/{delivery_id}/accept", member=member_auth.ALLOW)
 async def accept_mission_delivery(org_id: str, mission_id: str, delivery_id: str, body: _MissionAccept,
                                   request: Request):
     """验收通过：Mission 完成。勾了「存到 Wiki」就把交付写成一页 Wiki（主人 2026-11-24 定：成员和 agent
@@ -5451,7 +5451,7 @@ class _MissionChanges(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
 
 
-@router.post(_ORG + "/missions/{mission_id}/deliveries/{delivery_id}/changes")
+@router.post(_ORG + "/missions/{mission_id}/deliveries/{delivery_id}/changes", member=member_auth.ALLOW)
 async def request_mission_changes(org_id: str, mission_id: str, delivery_id: str, body: _MissionChanges,
                                   request: Request):
     """提出修改：Mission 回到进行中，agent 带着意见接着做。"""
@@ -5544,14 +5544,14 @@ async def remove_mission_participant(org_id: str, mission_id: str, user_id: str,
     return await _mission_request(org_id, request, remove)
 
 
-@router.get(_ORG + "/missions/{mission_id}/join-requests")
+@router.get(_ORG + "/missions/{mission_id}/join-requests", member=member_auth.ALLOW)
 async def mission_join_requests(org_id: str, mission_id: str, request: Request):
     """所有者看到全部待处理的；成员只看到自己的。"""
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: {
         "requests": _mission_people(drafts).join_requests(actor, mission_id)})
 
 
-@router.post(_ORG + "/missions/{mission_id}/join-requests")
+@router.post(_ORG + "/missions/{mission_id}/join-requests", member=member_auth.ALLOW)
 async def request_mission_join(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True,
                                   action=lambda drafts, actor: _mission_people(drafts).request_join(actor, mission_id))
@@ -5587,7 +5587,7 @@ async def transfer_mission(org_id: str, mission_id: str, body: _MissionTransfer,
         _error(409, "mission.transfer_unavailable", "Mission 只能归所有者；可以把对方加成「决定」成员"))[1])
 
 
-@router.post(_ORG + "/missions/{mission_id}/suggestions/{message_id}/{outcome}")
+@router.post(_ORG + "/missions/{mission_id}/suggestions/{message_id}/{outcome}", member=member_auth.ALLOW)
 async def decide_mission_suggestion(org_id: str, mission_id: str, message_id: str,
                                     outcome: Literal["accept", "decline"], request: Request):
     """有拍板权的人采纳或谢绝一条建议。采纳的交给 agent；进行中、没有在做的一步时马上接着做。"""
@@ -5752,13 +5752,13 @@ async def set_mission_brain(org_id: str, mission_id: str, body: _MissionBrain, r
         _error(409, "mission.brain_fixed", "Mission 用 agent 自己登记的模型，要换请去 agent 的设置里改"))[1])
 
 
-@router.get(_ORG + "/threads/{thread_id}/mission")
+@router.get(_ORG + "/threads/{thread_id}/mission", member=member_auth.ALLOW)
 async def thread_mission_draft(org_id: str, thread_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(
         drafts, actor, drafts.get(actor, thread_id, by_thread=True)["id"]))
 
 
-@router.get(_ORG + "/threads/{thread_id}/tasks")
+@router.get(_ORG + "/threads/{thread_id}/tasks", member=member_auth.ALLOW)
 async def mission_draft_thread_tasks(org_id: str, thread_id: str, request: Request):
     def read(drafts, actor):
         from src.web import app_missions
@@ -5781,7 +5781,7 @@ async def mission_draft_files(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, read)
 
 
-@router.get(_ORG + "/missions/{mission_id}/plan")
+@router.get(_ORG + "/missions/{mission_id}/plan", member=member_auth.ALLOW)
 async def mission_draft_plan(org_id: str, mission_id: str, request: Request):
     def read(drafts, actor):
         from src.workflow.members.mission_runs import MissionRuns
@@ -5791,7 +5791,7 @@ async def mission_draft_plan(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=read)
 
 
-@router.get(_ORG + "/missions/{mission_id}/summary")
+@router.get(_ORG + "/missions/{mission_id}/summary", member=member_auth.ALLOW)
 async def mission_draft_summary(org_id: str, mission_id: str, request: Request):
     def read(drafts, actor):
         from src.web import app_missions
@@ -5841,7 +5841,7 @@ async def mission_draft_brain(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, read)
 
 
-@router.get(_ORG + "/missions/{mission_id}/participants")
+@router.get(_ORG + "/missions/{mission_id}/participants", member=member_auth.ALLOW)
 async def mission_draft_participants(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True,
                                   action=lambda drafts, actor: _mission_people(drafts).participants(actor, mission_id))
@@ -6213,7 +6213,7 @@ def _email_code_key(account_id: str) -> str:
     return "account-email:" + account_id
 
 
-@router.post("/api/app/account/email")
+@router.post("/api/app/account/email", member=member_auth.ALLOW)
 async def change_login_email(body: _EmailChange, request: Request):
     from src.workflow.members import join_codes
     from src.workflow.members.accounts import Damaged, EmailHeld, MemberAccounts
@@ -6385,7 +6385,7 @@ def _gifs_on(root: str) -> bool:
     return bool(settings["gifsAvailable"] and settings["gifs"])
 
 
-@router.get(_ORG + "/gifs")
+@router.get(_ORG + "/gifs", member=member_auth.ALLOW)
 async def search_gifs(org_id: str, request: Request, q: str = "", category: str = "", offset: int = 0,
                       limit: int = 24, lang: str = ""):
     root = _root(org_id)
@@ -6400,7 +6400,7 @@ async def search_gifs(org_id: str, request: Request, q: str = "", category: str 
         return _gif_error(error)
 
 
-@router.get(_ORG + "/gifs/{gif_id}/media")
+@router.get(_ORG + "/gifs/{gif_id}/media", member=member_auth.ALLOW_GIF_ID)
 async def gif_media(org_id: str, gif_id: str, request: Request, size: str = "full"):
     root = _root(org_id)
     if _who(request, root) is None:
@@ -6477,7 +6477,7 @@ def _voice_on(root: str) -> bool:
     return bool(settings["voiceAvailable"] and settings["voiceMessages"])
 
 
-@router.get(_ORG + "/voice/allowed")
+@router.get(_ORG + "/voice/allowed", member=member_auth.ALLOW)
 async def voice_allowed(org_id: str, request: Request):
     root = _root(org_id)
     if _who(request, root) is None:
@@ -6501,7 +6501,7 @@ async def _can_read_team(root: str, who, channel_id: str) -> bool:
     return await asyncio.to_thread(lambda: app_channels.channels(root).can_read(who, channel_id))
 
 
-@router.post(_ORG + "/channels/{channel_id}/voice")
+@router.post(_ORG + "/channels/{channel_id}/voice", member=member_auth.ALLOW_TEAM_CHANNEL)
 async def send_voice(org_id: str, channel_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -6582,7 +6582,7 @@ async def send_voice(org_id: str, channel_id: str, request: Request):
     return {"clipId": record["id"]}
 
 
-@router.get(_ORG + "/voice/{clip_id}/audio")
+@router.get(_ORG + "/voice/{clip_id}/audio", member=member_auth.ALLOW_VOICE_CLIP_ID)
 async def voice_audio(org_id: str, clip_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -6656,7 +6656,7 @@ async def _board(org_id: str, request: Request, action, *, edit: bool = False, d
         return _error(400, "invalid", str(error))
 
 
-@router.get(_ORG + "/issues")
+@router.get(_ORG + "/issues", member=member_auth.ALLOW)
 async def list_issues(org_id: str, request: Request, q: str = "", projectId: str = ""):  # noqa: N803
     def listing(root, who):
         rows = app_board.listing(root, who, q=q, project_id=projectId)
@@ -6670,53 +6670,53 @@ async def list_issues(org_id: str, request: Request, q: str = "", projectId: str
     return await _board(org_id, request, listing)
 
 
-@router.get(_ORG + "/issues/by-number/{number}")
+@router.get(_ORG + "/issues/by-number/{number}", member=member_auth.ALLOW)
 async def issue_by_number(org_id: str, number: int, request: Request):
     return await _board(org_id, request, lambda root, who: app_board.get(root, who, number), card=True)
 
 
-@router.post(_ORG + "/issues")
+@router.post(_ORG + "/issues", member=member_auth.ALLOW)
 async def create_issue(org_id: str, body: Dict[str, Any], request: Request):
     return await _board(org_id, request, lambda root, who: app_board.create(root, who, body), edit=True)
 
 
-@router.patch(_ORG + "/issues/{issue_id}")
+@router.patch(_ORG + "/issues/{issue_id}", member=member_auth.ALLOW)
 async def update_issue(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
     return await _board(org_id, request, lambda root, who: app_board.update(root, who, issue_id, body),
                         edit=True, card=True)
 
 
-@router.delete(_ORG + "/issues/{issue_id}", status_code=204)
+@router.delete(_ORG + "/issues/{issue_id}", status_code=204, member=member_auth.ALLOW)
 async def delete_issue(org_id: str, issue_id: str, request: Request):
     result = await _board(org_id, request, lambda root, who: app_board.delete(root, who, issue_id), edit=True)
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.post(_ORG + "/issues/{issue_id}/share")
+@router.post(_ORG + "/issues/{issue_id}/share", member=member_auth.ALLOW)
 async def share_issue(org_id: str, issue_id: str, request: Request):
     return await _board(org_id, request, lambda root, who: app_board.set_audience(
         root, who, issue_id, {"mode": "everyone"}), edit=True, card=True)
 
 
-@router.put(_ORG + "/issues/{issue_id}/audience")
+@router.put(_ORG + "/issues/{issue_id}/audience", member=member_auth.ALLOW)
 async def set_issue_audience(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
     return await _board(org_id, request, lambda root, who: app_board.set_audience(root, who, issue_id, body),
                         edit=True, card=True)
 
 
-@router.put(_ORG + "/issues/{issue_id}/criteria/{criterion_id}")
+@router.put(_ORG + "/issues/{issue_id}/criteria/{criterion_id}", member=member_auth.ALLOW)
 async def set_issue_criterion(org_id: str, issue_id: str, criterion_id: str, body: Dict[str, Any],
                               request: Request):
     return await _board(org_id, request, lambda root, who: app_board.set_criterion(
         root, who, issue_id, criterion_id, body.get("done")), edit=True, card=True)
 
 
-@router.get(_ORG + "/issues/{issue_id}/activity")
+@router.get(_ORG + "/issues/{issue_id}/activity", member=member_auth.ALLOW)
 async def issue_activity(org_id: str, issue_id: str, request: Request):
     return await _board(org_id, request, lambda root, who: {"activity": app_board.activity(root, who, issue_id)})
 
 
-@router.post(_ORG + "/issues/{issue_id}/comments")
+@router.post(_ORG + "/issues/{issue_id}/comments", member=member_auth.ALLOW)
 async def comment_issue(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
     return await _board(org_id, request, lambda root, who: app_board.comment(root, who, issue_id, body), edit=True)
 
@@ -6725,13 +6725,13 @@ class _OpenIssueConversation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-@router.post(_ORG + "/issues/{issue_id}/conversation")
+@router.post(_ORG + "/issues/{issue_id}/conversation", member=member_auth.ALLOW)
 async def open_issue_conversation(org_id: str, issue_id: str, request: Request,
                                   body: _OpenIssueConversation | None = None):
     return await _issue_chat_call(request, org_id, lambda chat, actor: chat.open(actor, issue_id))
 
 
-@router.post(_ORG + "/issues/{issue_id}/ask-agent")
+@router.post(_ORG + "/issues/{issue_id}/ask-agent", member=member_auth.ALLOW)
 async def ask_agent_on_issue(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
     proof = app_staff.owner_proof(request)
     return await _board(org_id, request, lambda root, who: app_board.ask_agent(
@@ -6739,33 +6739,33 @@ async def ask_agent_on_issue(org_id: str, issue_id: str, body: Dict[str, Any], r
                         edit=True, dispatch=True, card=True)
 
 
-@router.get(_ORG + "/issue-columns")
+@router.get(_ORG + "/issue-columns", member=member_auth.ALLOW)
 async def issue_columns(org_id: str, request: Request):
     from src.workflow.board.store import Board
     return await _board(org_id, request, lambda root, who: {"columns": Board(root).columns()})
 
 
-@router.post(_ORG + "/issue-columns")
+@router.post(_ORG + "/issue-columns", member=member_auth.ALLOW)
 async def add_issue_column(org_id: str, body: Dict[str, Any], request: Request):
     from src.workflow.board.store import Board
     return await _board(org_id, request, lambda root, who: {"columns": Board(root).add_column(body)}, edit=True)
 
 
-@router.patch(_ORG + "/issue-columns/{column_id}")
+@router.patch(_ORG + "/issue-columns/{column_id}", member=member_auth.ALLOW)
 async def update_issue_column(org_id: str, column_id: str, body: Dict[str, Any], request: Request):
     from src.workflow.board.store import Board
     return await _board(org_id, request, lambda root, who: {"columns": Board(root).update_column(column_id, body)},
                         edit=True)
 
 
-@router.delete(_ORG + "/issue-columns/{column_id}")
+@router.delete(_ORG + "/issue-columns/{column_id}", member=member_auth.ALLOW)
 async def delete_issue_column(org_id: str, column_id: str, request: Request, moveTo: str = ""):  # noqa: N803
     from src.workflow.board.store import Board
     return await _board(org_id, request, lambda root, who: {
         "columns": Board(root).delete_column(column_id, moveTo or None)}, edit=True)
 
 
-@router.get(_ORG + "/issue-projects")
+@router.get(_ORG + "/issue-projects", member=member_auth.ALLOW)
 async def issue_projects(org_id: str, request: Request):
     def read(root, who):
         from src.workflow.board.store import Board
@@ -6777,32 +6777,32 @@ async def issue_projects(org_id: str, request: Request):
     return await _board(org_id, request, read)
 
 
-@router.post(_ORG + "/issue-projects")
+@router.post(_ORG + "/issue-projects", member=member_auth.ALLOW)
 async def create_issue_project(org_id: str, body: Dict[str, Any], request: Request):
     from src.workflow.board.store import Board
     return await _board(org_id, request, lambda root, who: {**Board(root).create_project(body), "open": 0},
                         edit=True)
 
 
-@router.patch(_ORG + "/issue-projects/{project_id}")
+@router.patch(_ORG + "/issue-projects/{project_id}", member=member_auth.ALLOW)
 async def update_issue_project(org_id: str, project_id: str, body: Dict[str, Any], request: Request):
     from src.workflow.board.store import Board
     return await _board(org_id, request, lambda root, who: Board(root).update_project(project_id, body), edit=True)
 
 
-@router.delete(_ORG + "/issue-projects/{project_id}", status_code=204)
+@router.delete(_ORG + "/issue-projects/{project_id}", status_code=204, member=member_auth.ALLOW)
 async def delete_issue_project(org_id: str, project_id: str, request: Request):
     from src.workflow.board.store import Board
     result = await _board(org_id, request, lambda root, who: Board(root).delete_project(project_id), edit=True)
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.get(_ORG + "/me/issues-view")
+@router.get(_ORG + "/me/issues-view", member=member_auth.ALLOW)
 async def issues_view(org_id: str, request: Request):
     return await _sidebar(org_id, request, lambda root, who: {"view": app_prefs.issues_view(root, who)})
 
 
-@router.put(_ORG + "/me/issues-view")
+@router.put(_ORG + "/me/issues-view", member=member_auth.ALLOW)
 async def set_issues_view(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"view"}:
         return _error(400, "invalid", "要给 view")
@@ -6855,13 +6855,13 @@ async def _change_my_display(org_id, request, action):
         return _error(400, "invalid", str(error))
 
 
-@router.put(_ORG + "/me/activity")
+@router.put(_ORG + "/me/activity", member=member_auth.ALLOW)
 async def set_my_activity(org_id: str, body: _MyActivity, request: Request):
     return await _change_my_display(org_id, request, lambda root, actor:
                                     app_prefs.set_show_activity(root, actor.id, body.show))
 
 
-@router.put(_ORG + "/me/start")
+@router.put(_ORG + "/me/start", member=member_auth.ALLOW)
 async def set_my_start(org_id: str, body: _MyStart, request: Request):
     if (body.page == "channel") != bool(body.channelId) or body.channelId == "":
         return _error(400, "invalid", "只有频道启动页需要填写频道")
@@ -6873,7 +6873,7 @@ async def set_my_start(org_id: str, body: _MyStart, request: Request):
     return await _change_my_display(org_id, request, change)
 
 
-@router.put(_ORG + "/me/chat")
+@router.put(_ORG + "/me/chat", member=member_auth.ALLOW)
 async def set_my_chat_look(org_id: str, body: Dict[str, Any], request: Request):
     def change(root, actor):
         if "feedbackAuto" in body:
@@ -6883,12 +6883,12 @@ async def set_my_chat_look(org_id: str, body: Dict[str, Any], request: Request):
     return await _change_my_display(org_id, request, change)
 
 
-@router.get(_ORG + "/me/sidebar")
+@router.get(_ORG + "/me/sidebar", member=member_auth.ALLOW)
 async def sidebar_items(org_id: str, request: Request):
     return await _sidebar(org_id, request, lambda root, who: {"items": app_prefs.sidebar_items(root, who)})
 
 
-@router.patch(_ORG + "/me/sidebar")
+@router.patch(_ORG + "/me/sidebar", member=member_auth.ALLOW)
 async def move_sidebar_item(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"item", "place"}:
         return _error(400, "invalid", "要给 item 和 place")
@@ -6896,7 +6896,7 @@ async def move_sidebar_item(org_id: str, body: Dict[str, Any], request: Request)
         "items": app_prefs.set_sidebar_item(root, who, body["item"], body["place"])})
 
 
-@router.put(_ORG + "/me/sidebar")
+@router.put(_ORG + "/me/sidebar", member=member_auth.ALLOW)
 async def set_sidebar_items(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"items"}:
         return _error(400, "invalid", "要给 items")
@@ -6904,12 +6904,12 @@ async def set_sidebar_items(org_id: str, body: Dict[str, Any], request: Request)
         "items": app_prefs.set_sidebar_items(root, who, body["items"])})
 
 
-@router.get(_ORG + "/me/sidebar/order")
+@router.get(_ORG + "/me/sidebar/order", member=member_auth.ALLOW)
 async def sidebar_order(org_id: str, request: Request):
     return await _sidebar(org_id, request, lambda root, who: {"order": app_prefs.sidebar_order(root, who)})
 
 
-@router.put(_ORG + "/me/sidebar/order")
+@router.put(_ORG + "/me/sidebar/order", member=member_auth.ALLOW)
 async def set_sidebar_order(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"order"}:
         return _error(400, "invalid", "要给 order")
@@ -6917,12 +6917,12 @@ async def set_sidebar_order(org_id: str, body: Dict[str, Any], request: Request)
         "order": app_prefs.set_sidebar_order(root, who, body["order"])})
 
 
-@router.get(_ORG + "/me/sidebar/tools")
+@router.get(_ORG + "/me/sidebar/tools", member=member_auth.ALLOW)
 async def sidebar_tools(org_id: str, request: Request):
     return await _sidebar(org_id, request, lambda root, who: {"order": app_prefs.sidebar_tools(root, who)})
 
 
-@router.put(_ORG + "/me/sidebar/tools")
+@router.put(_ORG + "/me/sidebar/tools", member=member_auth.ALLOW)
 async def set_sidebar_tools(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"order"}:
         return _error(400, "invalid", "要给 order")
@@ -6930,12 +6930,12 @@ async def set_sidebar_tools(org_id: str, body: Dict[str, Any], request: Request)
         "order": app_prefs.set_sidebar_tools(root, who, body["order"])})
 
 
-@router.get(_ORG + "/me/sidebar/view")
+@router.get(_ORG + "/me/sidebar/view", member=member_auth.ALLOW)
 async def sidebar_view(org_id: str, request: Request):
     return await _sidebar(org_id, request, lambda root, who: {"view": app_prefs.sidebar_view(root, who)})
 
 
-@router.put(_ORG + "/me/sidebar/view")
+@router.put(_ORG + "/me/sidebar/view", member=member_auth.ALLOW)
 async def set_sidebar_view(org_id: str, body: Dict[str, Any], request: Request):
     if set(body) != {"view"}:
         return _error(400, "invalid", "要给 view")
@@ -6953,14 +6953,14 @@ def _listing(build):
         return _error(409, "unavailable", str(error))
 
 
-@router.get(_ORG + "/agents/{agent_id}/memories")
+@router.get(_ORG + "/agents/{agent_id}/memories", member=member_auth.empty({'memories': []}))
 async def agent_memories(org_id: str, agent_id: str):
     if not _known_agent(org_id, agent_id):
         return _error(404, "not_found", "没有这个角色")
     return _listing(lambda: {"memories": views.memories(_root(org_id), agent_id)})
 
 
-@router.get(_ORG + "/memories")
+@router.get(_ORG + "/memories", member=member_auth.empty({'memories': []}))
 async def all_memories(org_id: str):
     root = _root(org_id)
     return _listing(lambda: {"memories": views.memories(root, views.main_agent_id(root))})
@@ -6987,7 +6987,7 @@ class _WebhookAsk(BaseModel):
     provider: Literal["github", "sentry"]
 
 
-@router.post(_ORG + "/admin-asks")
+@router.post(_ORG + "/admin-asks", member=member_auth.ALLOW)
 async def ask_owner(org_id: str, body: _AgentCreationAsk | _ChannelAgentAsk | _WebhookAsk, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -7164,12 +7164,12 @@ async def _notification_preferences(
         return refused(409, "unavailable", message)
 
 
-@router.get(_ORG + "/notification-prefs")
+@router.get(_ORG + "/notification-prefs", member=member_auth.ALLOW)
 async def notification_preferences(org_id: str, request: Request, response: Response):
     return await _notification_preferences(org_id, request, response)
 
 
-@router.put(_ORG + "/notification-prefs")
+@router.put(_ORG + "/notification-prefs", member=member_auth.ALLOW)
 async def set_notification_preference(org_id: str, request: Request, response: Response):
     body = await _body(request)
     if not isinstance(body, dict):
@@ -7177,7 +7177,7 @@ async def set_notification_preference(org_id: str, request: Request, response: R
     return await _notification_preferences(org_id, request, response, member_body=body, member_change=True)
 
 
-@router.get(_INBOX)
+@router.get(_INBOX, member=member_auth.ALLOW)
 async def notifications(
     org_id: str,
     request: Request,
@@ -7190,25 +7190,25 @@ async def notifications(
         mentions=extra["mentions"]))
 
 
-@router.get(_INBOX + "/count")
+@router.get(_INBOX + "/count", member=member_auth.ALLOW)
 async def notifications_count(org_id: str, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.count(
         root, member_id=member, waiting=extra["waiting"], mentions=extra["mentions"]))
 
 
-@router.post(_INBOX + "/{notice_id}/read")
+@router.post(_INBOX + "/{notice_id}/read", member=member_auth.ALLOW)
 async def read_notice(org_id: str, notice_id: str, body: _ReadNotice, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
         root, notice_id, "read", body.read, member_id=member, **extra), write=True)
 
 
-@router.post(_INBOX + "/{notice_id}/done")
+@router.post(_INBOX + "/{notice_id}/done", member=member_auth.ALLOW)
 async def done_notice(org_id: str, notice_id: str, body: _DoneNotice, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
         root, notice_id, "done", body.done, member_id=member, **extra), write=True)
 
 
-@router.post(_INBOX + "/{notice_id}/snooze")
+@router.post(_INBOX + "/{notice_id}/snooze", member=member_auth.ALLOW)
 async def snooze_notice(org_id: str, notice_id: str, body: _SnoozeNotice, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
         root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member, **extra),
@@ -7237,21 +7237,21 @@ async def notice_feedback(org_id: str, notice_id: str, body: _NoticeFeedback, re
         return _error(409, "unavailable", "无法保存提醒反馈")
 
 
-@router.post(_INBOX + "/read-all")
+@router.post(_INBOX + "/read-all", member=member_auth.ALLOW)
 async def read_all_notices(org_id: str, body: _InboxFilter, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.clear(
         root, body.filter, done=False, member_id=member, mentions=extra["mentions"],
         save_mentions=extra["save_mentions"]), write=True)
 
 
-@router.post(_INBOX + "/done-all")
+@router.post(_INBOX + "/done-all", member=member_auth.ALLOW)
 async def done_all_notices(org_id: str, body: _InboxFilter, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.clear(
         root, body.filter, done=True, member_id=member, mentions=extra["mentions"],
         save_mentions=extra["save_mentions"]), write=True)
 
 
-@router.get(_ORG + "/runs")
+@router.get(_ORG + "/runs", member=member_auth.empty({'runs': []}))
 async def runs(org_id: str, agentId: str = "", limit: int = 50):  # noqa: N803 —— 界面的查询参数名
     root = _root(org_id)
     return _listing(lambda: {"runs": views.runs(root, agent_id=agentId, limit=limit)})
@@ -7296,7 +7296,7 @@ async def audit(org_id: str, request: Request, actorType: str = "", actorId: str
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/search")
+@router.get(_ORG + "/search", member=member_auth.ALLOW)
 async def search(org_id: str, request: Request, q: str = "", kinds: str = "", limit: int | None = None):
     """搜索：团队频道消息与任务卡片，各按调用人能看到的范围（见 app_search 的说明）。"""
     from src.web import app_search
@@ -7341,7 +7341,7 @@ async def _question_reply(request: Request, org_id: str, question_id: str, answe
         return _error(409, "staff_unavailable", str(error))
 
 
-@router.post(_ORG + "/questions/{question_id}/answer")
+@router.post(_ORG + "/questions/{question_id}/answer", member=member_auth.ALLOW)
 async def answer_question(org_id: str, question_id: str, request: Request):
     body = await _body(request)
     value = body.get("choice", body.get("text")) if isinstance(body, dict) else None
@@ -7350,7 +7350,7 @@ async def answer_question(org_id: str, question_id: str, request: Request):
     return await _question_reply(request, org_id, question_id, value)
 
 
-@router.post(_ORG + "/questions/{question_id}/dismiss")
+@router.post(_ORG + "/questions/{question_id}/dismiss", member=member_auth.ALLOW)
 async def dismiss_question(org_id: str, question_id: str, request: Request):
     return await _question_reply(request, org_id, question_id, None)
 
@@ -7403,7 +7403,7 @@ def _right_hand(root: str, who) -> Dict[str, Any]:
             "used": {"decisionsToday": 0, "newAgentsToday": 0, "monthNanoUsd": 0}}
 
 
-@router.get(_ORG + "/me/assistant-trust")
+@router.get(_ORG + "/me/assistant-trust", member=member_auth.ALLOW)
 async def assistant_trust(org_id: str, request: Request):
     """我的助理什么时候先问我（ADR-032 A6）：所有者是主助理，成员是他自己的私人助理。"""
     from src.web import app_assistant_trust
@@ -7418,7 +7418,7 @@ async def assistant_trust(org_id: str, request: Request):
         return _error(409, "unavailable", "暂时读不出你的助理设置")
 
 
-@router.put(_ORG + "/me/assistant-trust")
+@router.put(_ORG + "/me/assistant-trust", member=member_auth.ALLOW)
 async def set_assistant_trust(org_id: str, request: Request):
     from src.web import app_assistant_trust
     from src.workflow.members.personal_space import SpaceUnavailable
@@ -7476,7 +7476,7 @@ def _phone_member(request: Request, root: str):
     return who if who is not None and not who.is_owner and is_member_id(who.id) else None
 
 
-@router.get(_ORG + "/me/phones")
+@router.get(_ORG + "/me/phones", member=member_auth.ALLOW)
 async def my_phones(org_id: str, request: Request):
     from src.web import app_member_devices
     root = _root(org_id)
@@ -7491,7 +7491,7 @@ class _PhonePairing(BaseModel):
     open: StrictBool
 
 
-@router.post(_ORG + "/me/phones/pairing")
+@router.post(_ORG + "/me/phones/pairing", member=member_auth.ALLOW)
 async def my_phone_pairing(org_id: str, body: _PhonePairing, request: Request):
     from src.web import app_member_devices
     root = _root(org_id)
@@ -7507,7 +7507,7 @@ class _PhoneDecision(BaseModel):
     approve: StrictBool
 
 
-@router.post(_ORG + "/me/phones/pairings/{request_id}")
+@router.post(_ORG + "/me/phones/pairings/{request_id}", member=member_auth.ALLOW)
 async def decide_my_phone(org_id: str, request_id: str, body: _PhoneDecision, request: Request):
     from src.web import app_member_devices
     root = _root(org_id)
@@ -7518,7 +7518,7 @@ async def decide_my_phone(org_id: str, request_id: str, body: _PhoneDecision, re
         lambda: app_member_devices.decide(root, who, request_id, body.code, body.approve))
 
 
-@router.delete(_ORG + "/me/phones/{device_id}")
+@router.delete(_ORG + "/me/phones/{device_id}", member=member_auth.ALLOW)
 async def remove_my_phone(org_id: str, device_id: str, request: Request):
     from src.web import app_member_devices
     root = _root(org_id)
@@ -7609,7 +7609,7 @@ class _MemoryCandidateDecision(BaseModel):
     replace: List[str] = Field(default_factory=list, max_length=5)
 
 
-@router.get(_ORG + "/me/memory-candidates")
+@router.get(_ORG + "/me/memory-candidates", member=member_auth.ALLOW)
 async def memory_candidates(org_id: str, request: Request):
     """助理提的记忆候选，等这个人自己确认：所有者看主助理的，成员看自己私人助理的。"""
     from src.web import app_review_queue
@@ -7620,7 +7620,7 @@ async def memory_candidates(org_id: str, request: Request):
     return await _review_call(lambda: app_review_queue.memory_candidates(root, who))
 
 
-@router.post(_ORG + "/me/memory-candidates/{candidate_id}")
+@router.post(_ORG + "/me/memory-candidates/{candidate_id}", member=member_auth.ALLOW)
 async def decide_memory_candidate(org_id: str, candidate_id: str, body: _MemoryCandidateDecision, request: Request):
     from src.web import app_review_queue
     root = _root(org_id)
@@ -7639,7 +7639,7 @@ async def decide_memory_candidate(org_id: str, candidate_id: str, body: _MemoryC
     return await _review_call(run)
 
 
-@router.get(_ORG + "/me/right-hand-approvals")
+@router.get(_ORG + "/me/right-hand-approvals", member=member_auth.ALLOW)
 async def right_hand_approvals(org_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -7648,7 +7648,7 @@ async def right_hand_approvals(org_id: str, request: Request):
     return await asyncio.to_thread(_right_hand, root, who)
 
 
-@router.put(_ORG + "/me/right-hand-approvals")
+@router.put(_ORG + "/me/right-hand-approvals", member=member_auth.ALLOW)
 async def set_right_hand_approvals(org_id: str, request: Request):
     """只接受「保持关着」；要打开的如实拒绝，不存一份不生效的设置。"""
     root = _root(org_id)
@@ -7675,7 +7675,7 @@ async def undo_right_hand(org_id: str, decision_id: str):
 _GROUPS_BY_PROPOSAL = "agent 分组就是部门；部门的调整要经提议、在审批里批准，请让助理提议"
 
 
-@router.get(_ORG + "/agent-groups")
+@router.get(_ORG + "/agent-groups", member=member_auth.ALLOW)
 async def agent_groups(org_id: str, request: Request):
     """agent 分组：就是已登记的部门（只读）。"""
     root = _root(org_id)
@@ -7821,7 +7821,7 @@ async def usage_people(org_id: str, request: Request, month: str = Query("", max
     return await _usage_call(org_id, request, lambda root, who: app_usage.people(root, month))
 
 
-@router.get(_ORG + "/usage/people/{user_id}")
+@router.get(_ORG + "/usage/people/{user_id}", member=member_auth.ALLOW)
 async def usage_person(org_id: str, user_id: str, request: Request, month: str = Query("", max_length=10)):
     """所有者看任何人（带金额）；成员只看自己（占上限的百分比）。"""
     from src.web import app_usage
@@ -7863,7 +7863,7 @@ async def set_usage_limits(org_id: str, body: Dict[str, Any], request: Request):
     return await _usage_call(org_id, request, write)
 
 
-@router.post(_ORG + "/usage/limits/request")
+@router.post(_ORG + "/usage/limits/request", member=member_auth.ALLOW)
 async def request_more_usage(org_id: str, request: Request):
     """成员申请这个月加额度（所有者在用量页看到并答复）。"""
     from src.workflow.members.registry import MemberRegistry
@@ -7940,13 +7940,13 @@ async def cancel_agent_usage_queue(org_id: str, agent_id: str, request: Request)
     return JSONResponse({"canceled": canceled, "skipped": skipped}, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/usage")
+@router.get(_ORG + "/usage", member=member_auth.empty({'usage': []}))
 async def usage(org_id: str):
     root = _root(org_id)
     return _listing(lambda: {"usage": views.usage(root)})
 
 
-@router.get(_ORG + "/routines")
+@router.get(_ORG + "/routines", member=member_auth.empty({'routines': []}))
 async def routines(org_id: str):
     root = _root(org_id)
     return _listing(lambda: {"routines": views.routines(root)})
@@ -7974,7 +7974,7 @@ def _routine_proposal_row(item: Dict[str, Any]) -> Dict[str, Any]:
             "createdAt": item["created_at"], "status": item["status"]}
 
 
-@router.get(_ORG + "/routines/proposals")
+@router.get(_ORG + "/routines/proposals", member=member_auth.ALLOW)
 async def member_routine_proposals(org_id: str, request: Request):
     """只给成员自己的提议状态，不返回所有者的审批凭证或岗位登记。"""
     root = _root(org_id)
@@ -7990,7 +7990,7 @@ async def member_routine_proposals(org_id: str, request: Request):
     return await _members_call(read)
 
 
-@router.post(_ORG + "/routines/proposals", status_code=201)
+@router.post(_ORG + "/routines/proposals", status_code=201, member=member_auth.ALLOW)
 async def propose_member_routine(org_id: str, body: Dict[str, Any], request: Request):
     """成员只提交提议。发起人来自登录，排期仍须所有者按原流程批准。"""
     root = _root(org_id)
@@ -8436,14 +8436,14 @@ async def decide_routine_proposal(org_id: str, proposal_id: str, body: _RoutineP
         return _error(409, "conflict", str(error))
 
 
-@router.get(_ORG + "/skills")
+@router.get(_ORG + "/skills", member=member_auth.empty({'skills': []}))
 async def skills(org_id: str):
     root = _root(org_id)
     return _listing(lambda: {"skills": [{k: v for k, v in skill.items() if k != "enabled"}
                                         for skill in views.skills(root)]})
 
 
-@router.get(_ORG + "/agents/{agent_id}/skills")
+@router.get(_ORG + "/agents/{agent_id}/skills", member=member_auth.empty({'skills': []}))
 async def agent_skills(org_id: str, agent_id: str):
     """个人技能只给主助理用；专员按岗位装配，不在这里。"""
     if not _known_agent(org_id, agent_id):
@@ -8455,7 +8455,7 @@ async def agent_skills(org_id: str, agent_id: str):
 # ── 写入：记忆归档、例行工作启停与删除、技能启停 ─────────────────────────────
 # 每一项都交给现有的登记处去改，规矩（版本核对、绑定核对、范围）在那里；这里只把界面的写法对上。
 
-@router.get(_ORG + "/team-memories")
+@router.get(_ORG + "/team-memories", member=member_auth.ALLOW)
 async def team_memories(org_id: str, request: Request):
     """团队记忆：所有 agent 都读的那一份，所有者和成员都能看（内容本来就会出现在所有 agent 的回答里）。"""
     from src.memory import team_memory
@@ -8522,7 +8522,7 @@ async def _patch_team_memory(request: Request, root: str, memory_id: str, body: 
     return views.team_memory_view(root, item, can_change=True, owner=who.is_owner)
 
 
-@router.patch(_ORG + "/memories/{memory_id}")
+@router.patch(_ORG + "/memories/{memory_id}", member=member_auth.ALLOW)
 async def patch_memory(org_id: str, memory_id: str, body: Dict[str, Any], request: Request):
     """只接归档与恢复。改写内容、置顶、确认没有对应能力：拒绝，而不是假装改了。团队记忆另有规矩。"""
     root = _root(org_id)
@@ -8882,7 +8882,7 @@ def _may_access_desktop_uploads(request: Request, root: str) -> bool:
     return member_auth.principal(request, root).is_owner and app_staff.owner_proof(request)
 
 
-@router.get(_ORG + "/artifacts")
+@router.get(_ORG + "/artifacts", member=member_auth.empty({'artifacts': [], 'counts': {}, 'nextCursor': None}))
 async def artifacts(org_id: str, request: Request, response: Response, q: str = "", kind: str = "", kinds: str = ""):
     root = _root(org_id)
     wanted = {value for value in [kind, *kinds.split(",")] if value} or None
@@ -8960,7 +8960,7 @@ async def _card_call(request: Request, org_id: str, card_id: str, action):
     return result
 
 
-@router.get(_ORG + "/polls/{poll_id}")
+@router.get(_ORG + "/polls/{poll_id}", member=member_auth.ALLOW_POLL_CARD)
 async def channel_poll(org_id: str, poll_id: str, request: Request):
     def read(service, actor):
         card = service.card_view(actor, poll_id)
@@ -8975,7 +8975,7 @@ class _PollVote(BaseModel):
     options: list[int] = Field(max_length=10)
 
 
-@router.put(_ORG + "/polls/{poll_id}/vote")
+@router.put(_ORG + "/polls/{poll_id}/vote", member=member_auth.ALLOW_POLL_CARD)
 async def vote_channel_poll(org_id: str, poll_id: str, body: _PollVote, request: Request):
     def vote(service, actor):
         service.vote(actor, poll_id, body.options)
@@ -8983,7 +8983,7 @@ async def vote_channel_poll(org_id: str, poll_id: str, body: _PollVote, request:
     return await _card_call(request, org_id, poll_id, vote)
 
 
-@router.get(_ORG + "/choices/{choices_id}")
+@router.get(_ORG + "/choices/{choices_id}", member=member_auth.ALLOW_CHOICES_CARD)
 async def channel_choices(org_id: str, choices_id: str, request: Request):
     def read(service, actor):
         card = service.card_view(actor, choices_id)
@@ -9000,7 +9000,7 @@ class _ChoicesAnswer(BaseModel):
     others: list[str | None] | None = Field(default=None, max_length=4)
 
 
-@router.post(_ORG + "/choices/{choices_id}/answer")
+@router.post(_ORG + "/choices/{choices_id}/answer", member=member_auth.ALLOW_CHOICES_CARD)
 async def answer_channel_choices(org_id: str, choices_id: str, body: _ChoicesAnswer, request: Request):
     """先答的算：答案作为这个人的消息发在话题里，再交给发卡的 agent 接着做。"""
     answered = {}
@@ -9028,7 +9028,7 @@ class _CardReply(BaseModel):
     clientId: str = Field(min_length=1, max_length=120)
 
 
-@router.post(_ORG + "/artifacts/{artifact_id}/reply")
+@router.post(_ORG + "/artifacts/{artifact_id}/reply", member=member_auth.ALLOW_ARTIFACT_CARD)
 async def reply_to_card(org_id: str, artifact_id: str, body: _CardReply, request: Request):
     """在 agent 发的投票、选择卡上回复：这句话作为这个人在话题里的一条消息，交给发卡的 agent 接着做。
     别的制品不是谁发的卡片，没有「回复给 agent」这回事。"""
@@ -9068,7 +9068,7 @@ async def set_artifact_sharing(org_id: str, artifact_id: str, body: Dict[str, An
     return _error(409, "artifact.sharing_unavailable", "制品还不能另外共享：频道里的卡片跟着话题的人，Drive 里的只给所有者")
 
 
-@router.get(_ORG + "/artifacts/{artifact_id}")
+@router.get(_ORG + "/artifacts/{artifact_id}", member=member_auth.ALLOW_ARTIFACT_CARD)
 async def artifact(org_id: str, artifact_id: str, request: Request, response: Response, version: int | None = None):
     if _CARD.fullmatch(artifact_id):                    # 频道里 agent 发的投票、选择卡
         if version not in (None, 1):
@@ -9204,7 +9204,7 @@ async def _artifact_trash_owner(request: Request, root: str):
     return None
 
 
-@router.get(_ORG + "/artifacts-trash")
+@router.get(_ORG + "/artifacts-trash", member=member_auth.empty({'files': []}))
 async def list_artifact_trash(org_id: str, request: Request):
     root = _root(org_id)
     refused = await _artifact_trash_owner(request, root)
@@ -9258,7 +9258,7 @@ async def purge_artifact(org_id: str, artifact_id: str, request: Request):
     return Response(status_code=204) if removed else _error(404, "not_found", "没有这个已删除的制品")
 
 
-@router.get(_ORG + "/dashboards/home")
+@router.get(_ORG + "/dashboards/home", member=member_auth.ALLOW)
 async def home_dashboard(org_id: str):
     """首页的默认版面：只有「等我处理」和「正在进行」两块，没有自定义组件。"""
     root = _root(org_id)
@@ -9272,7 +9272,7 @@ async def home_dashboard(org_id: str):
                       {"key": "working", "position": 3, "w": 2, "h": 1}]}
 
 
-@router.get(_ORG + "/computer-setup")
+@router.get(_ORG + "/computer-setup", member=member_auth.ALLOW)
 async def computer_setup(org_id: str):
     _root(org_id)
     return {"mode": "pair", "memberPairing": True, "state": None, "step": None, "reason": None, "since": None, "requestedAt": None,
@@ -9284,7 +9284,7 @@ def _known_agent(org_id: str, agent_id: str) -> bool:
     return any(agent["id"] == agent_id for agent in views.agents(_root(org_id)))
 
 
-@router.get(_ORG + "/agents/{agent_id}")
+@router.get(_ORG + "/agents/{agent_id}", member=member_auth.ALLOW)
 async def agent_detail(org_id: str, agent_id: str, request: Request):
     root = _root(org_id)
     if getattr(request.state, "member_account", None) is not None:
@@ -9313,7 +9313,7 @@ def _staff_of(root: str, agent_id: str) -> Optional[str]:
     return next((m["id"] for m in members if views.member_agent_id(root, m["id"]) == agent_id), None)
 
 
-@router.get(_ORG + "/agents/{agent_id}/member-action-levels")
+@router.get(_ORG + "/agents/{agent_id}/member-action-levels", member=member_auth.ALLOW)
 async def agent_member_action_levels(org_id: str, agent_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -9329,7 +9329,7 @@ async def agent_member_action_levels(org_id: str, agent_id: str, request: Reques
     return await _members_call(run)
 
 
-@router.put(_ORG + "/agents/{agent_id}/member-action-levels/{member_id}", status_code=204)
+@router.put(_ORG + "/agents/{agent_id}/member-action-levels/{member_id}", status_code=204, member=member_auth.ALLOW)
 async def set_agent_member_action_level(org_id: str, agent_id: str, member_id: str, body: Dict[str, Any],
                                         request: Request):
     root = _root(org_id)
@@ -9347,8 +9347,8 @@ async def set_agent_member_action_level(org_id: str, agent_id: str, member_id: s
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.get(_ORG + "/agents/{agent_id}/member-policy")
-@router.put(_ORG + "/agents/{agent_id}/member-policy")
+@router.get(_ORG + "/agents/{agent_id}/member-policy", member=member_auth.ALLOW)
+@router.put(_ORG + "/agents/{agent_id}/member-policy", member=member_auth.ALLOW)
 async def agent_member_policy(org_id: str, agent_id: str, request: Request, body: Optional[Dict[str, Any]] = None):
     root = _root(org_id)
     who = _who(request, root)
@@ -9905,7 +9905,7 @@ async def agent_setup_step(org_id: str, agent_id: str, step: str, request: Reque
     return await _lifecycle(request, run)
 
 
-@router.get(_ORG + "/former-agents")
+@router.get(_ORG + "/former-agents", member=member_auth.empty({'agents': []}))
 async def former_agents(org_id: str, request: Request):
     root = _root(org_id)
     who = _who(request, root)
@@ -9914,7 +9914,7 @@ async def former_agents(org_id: str, request: Request):
     return {"agents": await asyncio.to_thread(views.former_agents, root)}
 
 
-@router.get("/api/app/connectors/catalog")
+@router.get("/api/app/connectors/catalog", member=member_auth.empty({'builtinScopes': [], 'connectors': []}))
 async def connector_catalog():
     """可接入的外部服务目录。连接在别处管理（MCP 配置与助理插件），这里还没有可列的目录。"""
     return {"connectors": [], "builtinScopes": []}
@@ -10021,7 +10021,7 @@ async def _paired_desktop_status(root: str, agent_id: str, request: Request):
         return {}
 
 
-@router.get(_ORG + "/agents/{agent_id}/desktop")
+@router.get(_ORG + "/agents/{agent_id}/desktop", member=member_auth.ALLOW)
 async def agent_desktop(org_id: str, agent_id: str, request: Request):
     return await _screen_status(org_id, agent_id, request, "desktop", {
         "available": False, "reason": "no_desktop", "detail": None, "running": False, "startedAt": None,
@@ -10077,7 +10077,7 @@ async def watch_paired_role_desktop(socket: WebSocket, org_id: str, agent_id: st
             await socket.close(code=1008)
 
 
-@router.get(_ORG + "/agents/{agent_id}/browser")
+@router.get(_ORG + "/agents/{agent_id}/browser", member=member_auth.ALLOW)
 async def agent_browser(org_id: str, agent_id: str, request: Request):
     from src.agents.tools.server_browser import server_browser_enabled
     on = agent_id != views.main_agent_id(_root(org_id)) and await asyncio.to_thread(server_browser_enabled)
@@ -10089,7 +10089,7 @@ async def agent_browser(org_id: str, agent_id: str, request: Request):
     })
 
 
-@router.get(_ORG + "/agents/{agent_id}/browser/handoff")
+@router.get(_ORG + "/agents/{agent_id}/browser/handoff", member=member_auth.ALLOW)
 async def agent_browser_handoff(org_id: str, agent_id: str, request: Request):
     return await _screen_status(org_id, agent_id, request, "browser", {"handoff": None})
 
