@@ -96,14 +96,6 @@ def test_missing_run_is_404(client, repo):
     assert client.get("/api/pipelines/prun-没有这个").status_code == 404
 
 
-def test_lineage_answers_where_this_came_from(client, repo):
-    """审批时最该看的就是"这东西从哪来"——尤其带污点的那些。"""
-    run = _waiting(repo, tainted=True)
-    pid = PipelineStore(str(repo)).load(run.run_id).stage("scout").product_id
-    body = client.get(f"/api/pipelines/{run.run_id}/lineage/{pid}").json()
-    assert body["lineage"][0]["id"] == pid and body["lineage"][0]["tainted"] is True
-
-
 # ------------------------------------------------------------------ 写
 def test_missing_or_stale_review_token_returns_conflict(client, repo):
     run = _waiting(repo)

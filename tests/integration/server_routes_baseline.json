@@ -1410,18 +1410,6 @@
     ]
   },
   {
-    "path": "/api/delegations/{task_id}/dependents",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/reconcile-dependents",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/delegations/{task_id}/release",
     "methods": [
       "POST"
@@ -1481,18 +1469,6 @@
   },
   {
     "path": "/api/pipelines/{run_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/pipelines/{run_id}/lineage/{product_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/pipelines/{run_id}/products/{product_id}/raw",
     "methods": [
       "GET"
     ]
@@ -1608,12 +1584,6 @@
     ]
   },
   {
-    "path": "/api/codex/actions/{action_id}/approve",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/codex/actions/{action_id}/claim",
     "methods": [
       "POST"
@@ -1635,12 +1605,6 @@
     "path": "/api/codex/status",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/dispatches/{dispatch_id}/approve",
-    "methods": [
-      "POST"
     ]
   },
   {

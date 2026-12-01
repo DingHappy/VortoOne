@@ -92,17 +92,6 @@ async def get_pipeline_run(run_id: str) -> dict:
     return _run_view(run, detail=True)
 
 
-@router.get("/api/pipelines/{run_id}/lineage/{product_id}")
-async def get_product_lineage(run_id: str, product_id: str) -> dict:
-    """一条产出物的血缘。**审批时最该看的就是"这东西从哪来"**——尤其带污点的那些。"""
-    chain = ProductStore(_repo()).lineage(product_id)
-    if not chain:
-        raise HTTPException(status_code=404, detail=f"无此产出物：{product_id}")
-    return {"lineage": [{"id": p.id, "kind": p.kind, "stage": p.stage, "summary": p.summary,
-                         "tainted": bool(p.tainted), "taint_reason": p.taint_reason,
-                         "created": p.created, "inputs": list(p.inputs)} for p in chain]}
-
-
 class ReviewBody(BaseModel):
     verdict: str
     comment: str = ""
@@ -128,12 +117,3 @@ async def post_review(run_id: str, body: ReviewBody) -> dict:
     return {"status": result.status, "reason": result.reason, "blocked_on": result.blocked_on}
 
 
-@router.get("/api/pipelines/{run_id}/products/{product_id}/raw")
-async def get_product_raw(run_id: str, product_id: str) -> dict:
-    """产出物原文。列表页给摘要，这里给全量——**批之前要能看见完整的东西**。"""
-    product = ProductStore(_repo()).load(product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail=f"无此产出物：{product_id}")
-    return {"id": product.id, "kind": product.kind, "summary": product.summary,
-            "tainted": bool(product.tainted), "taint_reason": product.taint_reason,
-            "payload": product.payload}

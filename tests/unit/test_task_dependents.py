@@ -3,7 +3,6 @@ import asyncio
 import json
 import sys
 
-import httpx
 import pytest
 
 from src.workflow.tasks.errors import CollaborationConflict
@@ -370,37 +369,6 @@ def test_scan_does_not_follow_symlinks_and_reports_unreadable_directory(tmp_path
 def test_scan_rejects_invalid_limits(tmp_path, value):
     with pytest.raises(ValueError):
         TaskLedger(str(tmp_path)).scan(value)
-
-
-@pytest.mark.asyncio
-async def test_http_discovery_and_batch_reconcile_use_the_same_strict_contract(tmp_path, monkeypatch):
-    from src.web.routers import tasks
-    from src.web.server import app
-    service, runner, parent, child, _ = await setup(tmp_path)
-    await finish_child(service, runner, child)
-    change_source(runner, parent)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "local-dependents-fixture")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    path = f"/api/delegations/{parent.id}"
-    headers = {"Authorization": "Bearer local-dependents-fixture"}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        assert (await client.get(path + "/dependents?session=owner&round=1")).status_code == 401
-        read = await client.get(path + "/dependents?session=owner&round=1", headers=headers)
-        assert read.status_code == 200 and read.json()["tasks"][0]["task_id"] == child.id
-        assert runner.get(child.id).dependencies["resolution"] == "consumed"
-        endpoint = path + "/reconcile-dependents"
-        body = {"session": "owner", "round": 1}
-        assert (await client.post(endpoint, json=body)).status_code == 401
-        assert (await client.post(endpoint, headers=headers, json={**body, "round": True})).status_code == 422
-        assert (await client.post(endpoint, headers=headers, json={**body, "execute": True})).status_code == 422
-        assert (await client.post(endpoint, headers=headers, json={**body, "session": "other"})).status_code == 409
-        assert (await client.post(endpoint, headers=headers, json={**body, "round": 2})).status_code == 409
-        done = await client.post(endpoint, headers=headers, json=body)
-        assert done.status_code == 202 and done.json()["complete"] and done.json()["tasks"][0]["invalidation_recorded"]
-        replay = (await client.post(endpoint, headers=headers, json=body)).json()
-        assert replay["complete"] and not replay["tasks"][0]["invalidation_recorded"]
 
 
 def test_dispatch_rejects_a_runner_from_another_workspace(tmp_path):

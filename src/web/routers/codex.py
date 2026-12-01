@@ -81,11 +81,6 @@ async def _decide(action_id: str, approved: bool):
     return action
 
 
-@router.post("/api/codex/actions/{action_id}/approve")
-async def approve_codex_action(action_id: str):
-    return await _decide(action_id, True)
-
-
 @router.post("/api/codex/actions/{action_id}/claim")
 async def claim_codex_action(action_id: str):
     try:
