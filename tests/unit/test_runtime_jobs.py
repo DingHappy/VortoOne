@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src import runtime_entry, runtime_jobs
+from src import runtime_entry
 
 
 @pytest.mark.parametrize(
@@ -113,11 +113,6 @@ def test_internal_heartbeat_does_not_expand_workspace_permissions(tmp_path, monk
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", scope)
     monkeypatch.setattr(runtime_entry, "prepare_runtime", lambda: None)
-    monkeypatch.setattr(
-        runtime_jobs,
-        "make_background_development_worker",
-        lambda root: pytest.fail("created a worker"),
-    )
     with pytest.raises(RuntimeError, match="Project"):
         runtime_entry.main(["heartbeat", "run"])
 
@@ -128,11 +123,6 @@ def test_internal_heartbeat_cannot_claim_work_owned_by_an_existing_service(tmp_p
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
     monkeypatch.setattr(runtime_entry, "prepare_runtime", lambda: None)
-    monkeypatch.setattr(
-        runtime_jobs,
-        "make_background_development_worker",
-        lambda root: pytest.fail("created a worker"),
-    )
     state = tmp_path / ".vortoone"
     state.mkdir()
     backlog = state / "BACKLOG.md"

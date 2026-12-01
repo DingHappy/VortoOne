@@ -25,7 +25,6 @@ class Binding:
     task: Any = None
     unsubscribe: Any = None
     release_routes: Any = None
-    unregister_worker: Any = None
     closed: bool = False
     stop_requested: bool = False
 
@@ -41,7 +40,7 @@ def suspend(binding: Binding) -> None:
     """Only release resources owned by this exact registration."""
     if _BINDINGS.get(binding.id) is not binding:
         return
-    for field in ("release_routes", "unsubscribe", "unregister_worker"):
+    for field in ("release_routes", "unsubscribe"):
         release = getattr(binding, field)
         setattr(binding, field, None)
         if release is not None:
@@ -72,7 +71,7 @@ def current(binding_id: str | None = None):
     return binding.bridge if binding is not None and binding.state == "ready" else None
 
 
-def register(channel, root, *, adapter, owner, runner, register_worker, mode,
+def register(channel, root, *, adapter, owner, runner, mode,
              conversation, session_role, notification_only, allow_from,
              binding_id=None, bot_id=None, owner_ref="paired-owner", claim_turn=None, primary_binding=None):
     from src.im.bridge import IMBridge
@@ -110,9 +109,6 @@ def register(channel, root, *, adapter, owner, runner, register_worker, mode,
         if claim is not None:
             claim()
         if primary:
-            if not notification_only and session_role == "standard":
-                register_worker(bridge._task_worker)
-                binding.unregister_worker = lambda: register_worker(None)
             if session_role == "standard":
                 binding.unsubscribe = runner.subscribe(bridge._on_task_update)
 
@@ -124,7 +120,7 @@ def register(channel, root, *, adapter, owner, runner, register_worker, mode,
                 bridge.notify_send, adapter.send_confirm if session_role == "standard" else None,
                 media if session_role == "standard" else None)
     except Exception:
-        for release in (binding.release_routes, binding.unsubscribe, binding.unregister_worker):
+        for release in (binding.release_routes, binding.unsubscribe):
             if release is not None:
                 try:
                     release()

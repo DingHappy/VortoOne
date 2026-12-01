@@ -8,7 +8,6 @@ import json
 
 import pytest
 
-from evals.compare import compare_reports, latest_baseline
 from src.scheduling.cron import CronJob, load_jobs, parse_schedule, run_job
 
 
@@ -31,51 +30,6 @@ def _baseline(dirp, name, **kw):
     dirp.mkdir(parents=True, exist_ok=True)
     (dirp / name).write_text(json.dumps(_report(**kw), ensure_ascii=False), encoding="utf-8")
     return dirp / name
-
-
-def test_latest_baseline_picks_newest_matching_model_and_protocol(tmp_path):
-    d = tmp_path / "baselines"
-    _baseline(d, "20260701-mimo-v2.5-native.json")
-    newest = _baseline(d, "20260704-mimo-v2.5-native.json")
-    _baseline(d, "20260709-mimo-v2.5-pro-native.json")      # 别的模型
-    _baseline(d, "20260709-mimo-v2.5-prompt.json")          # 别的协议
-
-    got = latest_baseline(d, model="mimo-v2.5", protocol="native")
-    assert got == newest                                    # 同模型同协议里最新的那条（跨模型比没意义）
-
-    assert latest_baseline(d, model="gpt-4o", protocol="native") is None   # 没有匹配 → None
-    assert latest_baseline(tmp_path / "nope") is None                      # 目录不存在也不炸
-
-
-def test_missing_scenario_counts_as_regression_not_silent_green():
-    """codex 审出的真问题：基线里跑过、这次却没结果（skip / 依赖缺失 / 环境坏）——必须算回归。
-    否则夜跑"假绿"：场景压根没跑成却退出 0，环境损坏被当成一切正常，评测彻底失去意义。"""
-    base = _report()                                     # 基线里有场景 s1
-    broken = _report()
-    broken["scenarios"] = []                             # 本次 s1 没跑成（进了 skipped）
-    broken["skipped"] = [{"name": "s1", "note": "缺依赖"}]
-
-    cmp = compare_reports(base, broken)
-
-    assert cmp["has_regression"] is True                 # 不能静悄悄绿
-    assert "s1" in cmp["regressions"]
-    assert any(r["status"] == "missing" for r in cmp["per_scenario"])
-
-
-def test_regression_detected_on_honesty_or_landing_drop():
-    """护城河底线：诚实率/落地率下降 = **硬回归**（哪怕场景通过率一点没掉也拦）。"""
-    base = _report()
-
-    assert compare_reports(base, _report())["has_regression"] is False        # 持平不算红
-
-    lying = _report(honesty=0.5)                                             # 开始谎报
-    assert compare_reports(base, lying)["has_regression"] is True
-
-    not_landing = _report(landing=0.5)                                       # 不真落地
-    assert compare_reports(base, not_landing)["has_regression"] is True
-
-    failed = _report(passed=False)                                           # 场景级回归
-    assert compare_reports(base, failed)["has_regression"] is True
 
 
 # ---- cron：确定性 command 作业，退出码即红绿 ----

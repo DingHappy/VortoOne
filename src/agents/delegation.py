@@ -10,7 +10,6 @@ from contextlib import nullcontext
 from typing import Any, Awaitable, Callable
 
 from src.agents.agent_loop import MainAgent, native_default
-from src.agents.dev_tools import build_dev_tools
 from src.agents.tool import Tool, ToolTurnYield
 from src.agents.tools.files import build_read_tools
 
@@ -433,14 +432,14 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
 
 _SUB_RULES = ("\n\n【子 agent 通用约束】你是被主 agent 委派的角色，只做角色职责内的事；"
               "完成后返回**简洁结论**（发现/建议/产出物指引），别复述过程。")
-_DEV_RULES = ("你可以用 dev_isolated/dev_parallel 真正实现代码——它们在隔离 worktree 里做、"
-              "自测绿才落 vorto/* 分支，绝不碰主工作区；除此之外你没有任何直接写文件的手段。")
+_DEV_RETIRED = ("\n这个角色原来能经隔离开发流水线改代码；流水线已退役（ADR-015 W3），现在只能读。"
+                "需要改代码时如实说明，由主人交给项目的开发专员。")
 
 
 def build_subagent(repo_root: str, spec: Any, *, llm: Any = None,
                    confirm: Any = None, on_progress: Any = None,
                    capabilities: Any = None, with_web: bool = False,
-                   agent_factory=MainAgent, dev_factory=build_dev_tools) -> MainAgent:
+                   agent_factory=MainAgent) -> MainAgent:
     """按自定义角色定义装配一个子 agent。
 
     `src.agents.subagents` 只保留注册表/规格解析，避免反向导入 MainAgent 形成循环依赖。
@@ -460,11 +459,7 @@ def build_subagent(repo_root: str, spec: Any, *, llm: Any = None,
         from src.agents.tools.media import build_im_media_tools
         tools = tools + build_im_media_tools(repo_root, confirm=confirm)
     if spec.tools == "dev":
-        dev = [t for t in dev_factory(repo_root, on_progress=on_progress, confirm=confirm,
-                                          capabilities=capabilities)
-               if t.name in ("dev_isolated", "dev_parallel")]
-        tools = tools + dev
-        extra += _DEV_RULES
+        extra += _DEV_RETIRED
     # 角色文件里的 `model:` 也支持 `provider:model`——写成后者就整个换端点（直连别家），
     # 只写模型名则沿用当前端点（中转站里换个模型）。端点不可用会回落，不借别家的 key。
     routed = None

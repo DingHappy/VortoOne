@@ -6,31 +6,6 @@ import os
 from src.workflow.tasks.dispatch import DispatchService
 
 
-def get_development_questions(repo_root: str | None = None):
-    from src.agents.dev_plan import load_plan
-    from src.agents.permissions import load_permissions
-    from src.workflow.tasks.errors import CollaborationConflict
-    from src.workflow.tasks.dev_questions import DevelopmentQuestions
-    from src.web.routers.tasks import get_runner, _task_view
-    from src.web import task_events
-    root = repo_root or os.getcwd()
-
-    def validate(task):
-        permissions = load_permissions(root)
-        for tool, args in (("dev_auto", {"task": task.prompt}), ("dev_resume", {"plan_id": task.plan_id})):
-            reason = permissions.denied(tool, args)
-            if reason:
-                raise CollaborationConflict(reason)
-
-    def on_update(task):
-        view = _task_view(task)
-        task_events.broadcast_task_update(view)
-        task_events.publish_task_handoff(task.owner_session, view)
-
-    return DevelopmentQuestions(get_runner(), read_plan=lambda pid: load_plan(root, pid),
-                                validate_execution=validate, on_update=on_update)
-
-
 def get_dispatch_service(repo_root: str | None = None) -> DispatchService:
     from src.agents.dispatch import execute_dispatch, validate_dispatch_agent
     from src.workflow.tasks.worktree_sessions import task_session_view
@@ -54,10 +29,6 @@ def get_dispatch_service(repo_root: str | None = None) -> DispatchService:
 
 def answer_task_question(repo_root: str, owner: str, task_id: str, round_number: int,
                          question_id: str, answer: str):
-    from src.web.routers.tasks import get_runner
-    task = get_runner().get(task_id)
-    if task is not None and task.kind in {"dev", "dev-resume"}:
-        return get_development_questions(repo_root).answer(owner, task_id, round_number, question_id, answer)
     return get_dispatch_service(repo_root).answer_question(owner, task_id, round_number, question_id, answer)
 
 

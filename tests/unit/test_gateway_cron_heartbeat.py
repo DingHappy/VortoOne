@@ -202,39 +202,10 @@ def _write_backlog(tmp_path, text):
     (d / "BACKLOG.md").write_text(text, encoding="utf-8")
 
 
-def test_backlog_claim_marks_and_advances(tmp_path):
-    _write_backlog(tmp_path, "# backlog\n- [ ] 补 src/github 单测\n- [ ] 统一 env 前缀\n- [x] 已完成的\n")
-    assert heartbeat.load_backlog_items(str(tmp_path)) == ["补 src/github 单测", "统一 env 前缀"]
-    first = heartbeat.claim_backlog_item(str(tmp_path))
-    assert first == "补 src/github 单测"
-    body = (tmp_path / ".vortoone" / "BACKLOG.md").read_text(encoding="utf-8")
-    assert "- [~] 补 src/github 单测" in body                       # 标成在跑
-    second = heartbeat.claim_backlog_item(str(tmp_path))
-    assert second == "统一 env 前缀"                                # 不重复领、领下一条
-    assert heartbeat.load_backlog_items(str(tmp_path)) == []        # 都领完了
-
-
 @pytest.mark.asyncio
 async def test_run_heartbeat_skipped_outside_hours(tmp_path):
     res = await heartbeat.run_heartbeat(str(tmp_path), hour=3, active_hours="9-23")
     assert res["action"] == "skipped"
-
-
-@pytest.mark.asyncio
-async def test_run_heartbeat_claims_backlog_and_submits(tmp_path):
-    _write_backlog(tmp_path, "- [ ] 补测试\n")
-    submitted, notified = [], []
-
-    async def submit(item):
-        submitted.append(item)
-
-    async def notify(text):
-        notified.append(text)
-
-    res = await heartbeat.run_heartbeat(str(tmp_path), submit=submit, notify=notify, hour=12)
-    assert res["action"] == "claimed" and res["detail"] == "补测试"
-    assert submitted == ["补测试"]                                  # 领的活提交到后台运行时
-    assert notified                                                # 通知了用户
 
 
 @pytest.mark.asyncio

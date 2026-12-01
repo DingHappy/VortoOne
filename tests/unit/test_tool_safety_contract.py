@@ -142,7 +142,6 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
     } <= seen_non_read_only
 
     # 再补齐未默认挂载进 build_session 的全部可选工具工厂
-    from src.agents.dev_tools import build_followup_tool
     from src.agents.mcp_tools import wrap_mcp_manager
     from src.agents.tools.android import build_android_tools
     from src.agents.tools.cron import build_cron_tools
@@ -158,7 +157,6 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
         ("android", build_android_tools(root, gate), True),
         ("confirmed-write", build_confirmed_write_tools(root, gate), True),
         ("worktree-write", build_write_tools(root), False),
-        ("followup", [build_followup_tool(root, "unit-test")], False),
         ("plugin-caldav-write", caldav_plugin.build_write_tools(gate), True),
         ("plugin-mail-write", mail_plugin.build_write_tools(gate), True),
     ]

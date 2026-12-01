@@ -130,7 +130,6 @@ async def test_isolated_entry_does_not_flush_global_notices_or_run_primary_comma
         pytest.fail("specialist entered primary notification/task flow")
 
     monkeypatch.setattr(notices, "flush_undelivered", forbidden)
-    monkeypatch.setattr(isolated, "_submit_task", forbidden)
     assert await isolated.flush_pending_notices() == {"sent": 0, "dropped": 0, "kept": 0}
     for command in ("/task change", "/ok", "/mode plan"):
         await isolated._handle_command(command)
@@ -192,7 +191,7 @@ async def test_embedded_isolated_bot_does_not_take_or_clear_primary_notification
     runner = FakeRunner()
     try:
         instance, _ = im_service.start_embedded("telegram", str(tmp_path), adapter=AccountAdapter(),
-            owner="owner-1", runner=runner, register_worker=registered.append)
+            owner="owner-1", runner=runner)
         assert instance.conversation == "isolated" and not registered and not runner.subs
         assert await im_runtime.notify_owner("still primary", relay=False)
         im_service.stop_embedded()
@@ -209,4 +208,4 @@ def test_notification_only_role_cannot_be_combined_with_isolated_conversation(tm
     monkeypatch.setenv("VORTOONE_IM_ROLE", "notify")
     with pytest.raises(im_service.IMConfigError, match="notification route"):
         im_service.start_embedded("telegram", str(tmp_path), adapter=AccountAdapter(), owner="owner-1",
-                                  runner=FakeRunner(), register_worker=lambda worker: None)
+                                  runner=FakeRunner())

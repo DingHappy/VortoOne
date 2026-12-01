@@ -9,7 +9,6 @@
 用真实临时 git 仓库 + 无端口的确定性命令（文件存在性探活），不触网、不占端口。
 """
 
-from tests.tool_authorization import authorized_tools
 import subprocess
 import time
 from pathlib import Path
@@ -401,53 +400,6 @@ profiles:
 
 # ---------------------------------------------------------------- dev_auto 端到端
 
-@pytest.mark.asyncio
-async def test_dev_auto_requests_runtime_and_reports(tmp_path, monkeypatch):
-    """dev_auto 最终集成验证会请求运行时验证（runtime=True），并把结果渲染进结论。
-
-    verify_branch 自身从分支 worktree 读配置（已由 verify_branch 单测覆盖）；这里 mock 它，聚焦
-    "dev_auto 有没有开 runtime 开关 + 结论渲染"。
-    """
-    import src.agents.decompose as dec
-    import src.agents.worktree as wt
-    from src.agents import main_agent as ma
-
-    _init_repo(tmp_path)
-
-    class _S:
-        id = "s1"
-
-    async def fake_decompose(task, **k):
-        return {"descriptions": ["实现 X"], "deferred": [], "total": 1, "independent": [_S()]}
-
-    async def fake_run_isolated(repo_root, wid, desc, builder, *, test_cmd=None):
-        return ("--- diff ---", None, {"ok": True, "output": ""})
-
-    def fake_apply(repo_root, branch, items, test_cmd=None):
-        return {"ok": True, "applied": [m for _d, m in items], "failed": [], "integration": None}
-
-    captured = {}
-
-    def fake_verify(repo, br, tc, wid, *a, **k):
-        captured["runtime_flag"] = a[0] if a else k.get("runtime")
-        return {"ok": True, "output": "", "cmd": "pytest",
-                "runtime": [{"name": "smoke", "ok": True, "cmd": "true", "output": "",
-                             "screenshot_path": "/tmp/browser-smoke.png"}]}
-
-    monkeypatch.setattr(dec, "decompose_for_parallel", fake_decompose)
-    monkeypatch.setattr(wt, "run_isolated_task", fake_run_isolated)
-    monkeypatch.setattr(wt, "apply_diffs_to_branch", fake_apply)
-    monkeypatch.setattr(wt, "verify_branch", fake_verify)
-
-    tool = {t.name: t for t in authorized_tools(ma.build_dev_tools(str(tmp_path)), human=False)}["dev_auto"]
-    out = await tool.handler({"task": "做个大功能"})
-
-    assert captured["runtime_flag"] is True          # dev_auto 请求了运行时验证
-    assert "运行时验证" in out and "smoke" in out
-    assert "screenshot: /tmp/browser-smoke.png" in out
-    assert "集成后全量测试 + 运行时验证通过" in out
-
-
 # ---------------------------------------------------------------- 集成验证的改动面分档与提速（真机 2026-10-11）
 
 def _commit_on_branch(path, files: dict, branch="vorto/feature"):
@@ -518,18 +470,6 @@ def test_sandboxed_tests_get_a_writable_throwaway_cache(tmp_path, monkeypatch):
     assert worktree.run_tests(tmp_path, ["pytest", "-q"])["ok"] is True
     assert seen["exists_during"] and not os.path.exists(seen["cache"])      # 跑时存在、跑完删掉
     assert seen["leaked"] == []                                             # 宿主的 VORTOONE_* 不进测试
-
-
-def test_selftest_failure_note_carries_the_test_tail():
-    """自测红要带证据：测试输出最后几行（整行），而不是只有「自测未过」。"""
-    from src.agents.dev_policy import _evidence_tail
-
-    out = "collected 3900 items\n" + "." * 50 + "\nFAILED tests/unit/test_tui.py::test_x - Read-only file system\n1 failed, 3899 passed"
-    tail = _evidence_tail(out, 120)
-    assert tail.startswith("：") and "FAILED tests/unit/test_tui.py::test_x" in tail and tail.endswith("1 failed, 3899 passed")
-    assert "collected" not in tail
-    assert _evidence_tail("测试超时（>600s）") == "：测试超时（>600s）"
-    assert _evidence_tail("") == "" and _evidence_tail(None) == ""
 
 
 def _red(*ids, cmd="python -m pytest -q"):

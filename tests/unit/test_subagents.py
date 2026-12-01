@@ -83,26 +83,16 @@ def test_build_subagent_read_face(tmp_path):
     assert "你是产品经理" in sub._system("plan")                  # 角色 system prompt 生效
 
 
-def test_build_subagent_dev_face_is_isolated_pipeline_only(tmp_path):
-    _write_agent(tmp_path, "backend.md", _BACKEND)
-    spec = registry_for(str(tmp_path)).get("backend-dev")
-    sub = build_subagent(str(tmp_path), spec)
-    assert {"dev_isolated", "dev_parallel"} <= set(sub.tools)    # 有隔离流水线
-    for banned in ("dev_auto", "open_pr", "run_command", "edit_file", "write_file", "task"):
-        assert banned not in sub.tools, f"dev 型角色不该有 {banned}"
-    assert sub.max_steps == 8                                    # max_steps 生效
-
-
 def test_build_subagent_inherits_project_permissions(tmp_path):
     """项目级 permissions.yaml deny 必须继承到子 agent（#148 评审：否则角色文件成了
-    绕过项目规则的后门——deny: [dev_isolated] 时 dev 型子 agent 照跑）。"""
+    绕过项目规则的后门——deny 里的工具子 agent 照跑）。"""
     _write_agent(tmp_path, "backend.md", _BACKEND)
     (tmp_path / ".vortoone" / "permissions.yaml").write_text(
-        "deny:\n  - dev_isolated\n", encoding="utf-8")
+        "deny:\n  - grep\n", encoding="utf-8")
     spec = registry_for(str(tmp_path)).get("backend-dev")
     sub = build_subagent(str(tmp_path), spec)
     assert sub._permissions is not None
-    assert sub._permissions.denied("dev_isolated", {})           # deny 规则真进了子 agent
+    assert sub._permissions.denied("grep", {})                   # deny 规则真进了子 agent
     assert not sub._permissions.denied("read_file", {})          # 没被 deny 的照常
 
 
@@ -111,12 +101,12 @@ async def test_denied_tool_blocked_at_dispatch_in_subagent(tmp_path):
     """行为级：被 deny 的工具在子 agent 执行层被硬拦（不是只挂了个对象）。"""
     _write_agent(tmp_path, "backend.md", _BACKEND)
     (tmp_path / ".vortoone" / "permissions.yaml").write_text(
-        "deny:\n  - dev_isolated\n", encoding="utf-8")
+        "deny:\n  - grep\n", encoding="utf-8")
     spec = registry_for(str(tmp_path)).get("backend-dev")
     sub = build_subagent(
         str(tmp_path), spec, capabilities=SessionCapabilities.for_profile(LOCAL_PROFILE)
     )
-    out = await sub._run_tool("dev_isolated", {"description": "x"}, mode="build",
+    out = await sub._run_tool("grep", {"pattern": "x"}, mode="build",
                               say=lambda _m: None)
     assert "权限拦截" in out                                      # 硬拦生效、最优先
 

@@ -123,10 +123,10 @@ async def test_host_protects_all_declared_secrets_before_start_and_after_cleanup
         return HostedAdapter(spec.account_id, spec.channel), "owner-1"
     if fail:
         with pytest.raises(RuntimeError, match="startup failure"):
-            await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+            await im_host.start_host(str(root), runner=FakeRunner(),
                                      adapter_factory=factory)
     else:
-        host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+        host = await im_host.start_host(str(root), runner=FakeRunner(),
                                         adapter_factory=factory)
         await host.close()
     assert not im_registry.entries()
@@ -149,7 +149,7 @@ async def test_actual_host_runs_n_pollers_routes_replies_and_stops_one_only(tmp_
         return adapters[spec.id], "owner-1"
 
     runner = FakeRunner()
-    host = await im_host.start_host(str(root), runner=runner, register_worker=registered.append, adapter_factory=factory)
+    host = await im_host.start_host(str(root), runner=runner, adapter_factory=factory)
     try:
         assert len(im_registry.entries()) == count
         assert not registered and not runner.subs  # Readers never take over the developer worker.
@@ -202,7 +202,7 @@ async def test_shared_slots_reserve_primary_and_hold_until_cancel_cleanup(tmp_pa
     clients = {f"account-{index}": ScriptedLLM(f"reply-{index}") for index in range(4)}
     clients["account-1"] = worker
     inject_models(monkeypatch, clients)
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     stopping = None
     try:
@@ -231,7 +231,7 @@ async def test_shared_slots_reserve_primary_and_hold_until_cancel_cleanup(tmp_pa
             probe.claim_polling()
         with pytest.raises(im_service.IMConfigError, match="already"):
             im_service.start_embedded("telegram", str(root), adapter=HostedAdapter("account-1"), owner="owner-1",
-                runner=binding.runner, register_worker=lambda _worker: None, binding_id=binding.id,
+                runner=binding.runner, binding_id=binding.id,
                 bot_id="bot-1", conversation="isolated", session_role="research_read")
         worker.cleanup.set()
         assert await asyncio.wait_for(stopping, 3)
@@ -247,10 +247,10 @@ async def test_cold_host_and_turn_cancellation_release_exact_resources(tmp_path,
     root, _ = setup_config(tmp_path, monkeypatch)
     inject_models(monkeypatch, {f"account-{index}": ScriptedLLM("offline") for index in range(2)})
     factory = lambda spec: (HostedAdapter(spec.account_id), "owner-1")
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None, adapter_factory=factory)
+    host = await im_host.start_host(str(root), runner=FakeRunner(), adapter_factory=factory)
     await host.close()  # Poll tasks have not taken their first timeslice.
     assert not im_registry.entries()
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None, adapter_factory=factory)
+    host = await im_host.start_host(str(root), runner=FakeRunner(), adapter_factory=factory)
     try:
         bridge = host.bindings["binding-1"].bridge
         await bridge._on_event(ChannelEvent(kind="message", sender_id="owner-1", text="cancel before model",
@@ -264,7 +264,7 @@ async def test_cold_host_and_turn_cancellation_release_exact_resources(tmp_path,
 async def test_primary_poll_failure_does_not_promote_or_stop_specialists(tmp_path, monkeypatch):
     root, _ = setup_config(tmp_path, monkeypatch)
     inject_models(monkeypatch, {f"account-{index}": ScriptedLLM("still works") for index in range(2)})
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     try:
         primary = host.bindings["binding-0"]
@@ -289,7 +289,7 @@ async def test_startup_claim_failure_rolls_back_all_registrations_and_leases(tmp
         adapters.append(adapter)
         return adapter, "owner-1"
     with pytest.raises(RuntimeError, match="claim failed"):
-        await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None, adapter_factory=factory)
+        await im_host.start_host(str(root), runner=FakeRunner(), adapter_factory=factory)
     assert not im_registry.entries() and all(adapter.closed for adapter in adapters)
     assert not await im_runtime.notify_owner("no leaked route", relay=False)
     for adapter in adapters[:-1]:
@@ -361,8 +361,7 @@ async def test_runtime_lifespan_consumes_config_and_owns_the_whole_host(tmp_path
     runner = FakeRunner()
     runner.recover = lambda: []
     runner.shutdown = shutdown
-    async with runtime_lifespan(root, runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                               register_im_worker=lambda _worker: pytest.fail("research host claimed developer worker")):
+    async with runtime_lifespan(root, runner=runner, scheduler=None, audit_dependencies=lambda: {}):
         assert len(im_registry.entries()) == 4
         with pytest.raises(RuntimeError, match="Another Runtime"):
             ProcessLease(root / ".vortoone" / "runtime.lock").acquire()
@@ -414,7 +413,7 @@ async def test_adapter_close_failure_retains_identity_until_explicit_cleanup(tmp
                 raise RuntimeError("cannot close")
             await super().close()
     adapter = Adapter("account-0")
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (adapter, "owner-1"))
     try:
         await asyncio.sleep(0)
@@ -440,7 +439,7 @@ async def test_actual_adapter_identity_and_owner_are_checked_before_polling(tmp_
         owner = "other-owner" if fault == "owner" and spec.id == "binding-1" else "owner-1"
         return adapter, owner
     with pytest.raises(im_service.IMConfigError):
-        await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None, adapter_factory=factory)
+        await im_host.start_host(str(root), runner=FakeRunner(), adapter_factory=factory)
     assert not im_registry.entries() and all(adapter.closed for adapter in adapters)
 
 
@@ -449,7 +448,7 @@ async def test_mixed_channels_keep_their_own_paired_senders_and_reply_routes(tmp
     data["bindings"][1]["channel"] = "dingtalk"
     root, _ = setup_config(tmp_path, monkeypatch, data)
     inject_models(monkeypatch, {f"account-{index}": ScriptedLLM(f"reply-{index}") for index in range(2)})
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
         adapter_factory=lambda spec: (HostedAdapter(spec.account_id, spec.channel), "42" if spec.channel == "telegram" else "staff-id"))
     try:
         for index, binding in enumerate(host.bindings.values()):
@@ -464,7 +463,7 @@ async def test_mixed_channels_keep_their_own_paired_senders_and_reply_routes(tmp
 async def test_late_cleanup_does_not_unregister_a_replacement_binding(tmp_path, monkeypatch):
     root, _ = setup_config(tmp_path, monkeypatch)
     runner = FakeRunner()
-    host = await im_host.start_host(str(root), runner=runner, register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=runner,
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     replacement = None
     adapter = HostedAdapter("account-1")
@@ -472,7 +471,7 @@ async def test_late_cleanup_does_not_unregister_a_replacement_binding(tmp_path, 
         old = host.bindings["binding-1"]
         assert await host.stop(old.id)
         replacement, _ = im_service.start_embedded("telegram", str(root), adapter=adapter, owner="owner-1",
-            runner=runner, register_worker=lambda _worker: None, binding_id="binding-1", bot_id="bot-1",
+            runner=runner, binding_id="binding-1", bot_id="bot-1",
             conversation="isolated", session_role="research_read", primary_binding=False)
         im_registry.suspend(old)
         im_service.stop_embedded("binding-1", expected=old.bridge)
@@ -489,7 +488,7 @@ async def test_late_cleanup_does_not_unregister_a_replacement_binding(tmp_path, 
 async def test_logical_bot_reassignment_does_not_import_another_bots_history(tmp_path, monkeypatch):
     data = configuration(1)
     root, path = setup_config(tmp_path, monkeypatch, data)
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     first = host.bindings["binding-0"].bridge
     first.agent.history = [{"role": "user", "content": "PRIVATE_OLD_BOT"}]
@@ -499,7 +498,7 @@ async def test_logical_bot_reassignment_does_not_import_another_bots_history(tmp
     data["bots"][0]["id"] = "different-logical-bot"
     data["primary_bot_id"] = "different-logical-bot"
     path.write_text(json.dumps(data))
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     try:
         second = host.bindings["binding-0"].bridge
@@ -513,7 +512,7 @@ async def test_explicit_empty_allowlist_still_blocks_managed_inputs(tmp_path, mo
     monkeypatch.setenv("VORTOONE_IM_ALLOW_FROM", "")
     client = ScriptedLLM("must not run")
     inject_models(monkeypatch, {"account-0": client})
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     try:
         bridge = host.bindings["binding-0"].bridge
@@ -527,7 +526,7 @@ async def test_bot_definitions_do_not_require_external_accounts(tmp_path, monkey
     data = configuration(1)
     data["bots"].append({"id": "unbound-reader", "policy": "research_read"})
     root, _ = setup_config(tmp_path, monkeypatch, data)
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     try:
         assert len(host.config.bots) == 2 and len(host.bindings) == 1
@@ -543,7 +542,7 @@ async def test_one_bot_multiple_bindings_share_one_model_slot_and_separate_histo
     first = BlockingLLM()
     second = ScriptedLLM("not yet")
     inject_models(monkeypatch, {"account-0": first, "account-1": second})
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     try:
         a, b = host.bindings["binding-0"], host.bindings["binding-1"]
@@ -563,7 +562,7 @@ async def test_eight_hosted_bindings_obey_configured_shared_model_limit(tmp_path
     root, _ = setup_config(tmp_path, monkeypatch, configuration(8, slots=slots))
     clients = {f"account-{index}": BlockingLLM() for index in range(8)}
     inject_models(monkeypatch, clients)
-    host = await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+    host = await im_host.start_host(str(root), runner=FakeRunner(),
                                     adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
     try:
         for index in range(1, slots):

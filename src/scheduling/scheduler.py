@@ -17,9 +17,6 @@ async def scheduler_loop(stop_event, *, cwd, runner, notify):
     hb_every = _hb.heartbeat_every_seconds()
     last_hb = 0.0
 
-    async def _submit(item):
-        await runner.submit(item, kind="dev")
-
     _notify = notify
 
     cron_tasks = set()
@@ -56,7 +53,7 @@ async def scheduler_loop(stop_event, *, cwd, runner, notify):
                     mono = asyncio.get_event_loop().time()
                     if mono - last_hb >= hb_every:
                         last_hb = mono
-                        await _hb.run_heartbeat(cwd, submit=_submit, notify=_notify, hour=now.hour)
+                        await _hb.run_heartbeat(cwd, notify=_notify, hour=now.hour)
                 except Exception as error:  # noqa: BLE001 - keep the scheduler alive, without immediate model retries.
                     logger.warning("Heartbeat tick failed (%s)", type(error).__name__)
             try:

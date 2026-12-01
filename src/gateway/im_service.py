@@ -5,9 +5,8 @@
 env `VORTOONE_IM`）：
 
 - 复用 bridge 的全部既有面（ChannelAdapter/配对制/纯出站/按钮确认），零改协议；
-- **共享 serve 的 TaskRunner**（单一并发池/台账/订阅集）：IM 的 /task 提交 kind="im-dev"，
-  由 tasks._dev_worker 按 kind 分发回 bridge 的 worker——IM 在跑中的按钮确认 UX 原样保留，
-  WS 客户端同时能看到 IM 提交的任务（同一订阅集）；
+- **共享 serve 的 TaskRunner**（单一并发池/台账/订阅集）：主桥订阅任务更新，把委派等后台任务的进度推给主人
+  （IM 的 /task 后台开发任务已随隔离开发流水线退役，ADR-015 W3）；
 - **通知第三路**（#129 遗留收口）：scheduler 的 cron/heartbeat 通知除台账 + WS 广播外，
   推给已配对 owner（notify_owner，best-effort——IM 断线不拖垮调度）。
 
@@ -105,7 +104,7 @@ def load_session_role() -> str:
 
 
 def start_embedded(channel: str, repo_root: str, *, mode: str = "build",
-                   adapter=None, owner: Optional[str] = None, runner=None, register_worker=None,
+                   adapter=None, owner: Optional[str] = None, runner=None,
                    binding_id=None, bot_id=None, conversation=None, session_role=None,
                    notification_only=None, owner_ref="paired-owner", claim_turn=None, primary_binding=None):
     """Register a legacy bridge or an explicitly addressed host binding."""
@@ -122,14 +121,14 @@ def start_embedded(channel: str, repo_root: str, *, mode: str = "build",
         raise IMConfigError("Hosted bindings require explicit conversation and policy")
     if notification_only and conversation == "isolated":
         raise IMConfigError("An isolated bot cannot own the primary notification route")
-    if runner is None or register_worker is None:
-        raise IMConfigError("Embedded IM requires an injected Runtime runner and worker registrar")
+    if runner is None:
+        raise IMConfigError("Embedded IM requires an injected Runtime runner")
     if adapter is None:
         adapter, owner = build_adapter(channel)
     if notification_only and channel == "telegram":
         adapter.notification_only = True
     return im_registry.register(channel, repo_root, adapter=adapter, owner=owner, runner=runner,
-                                register_worker=register_worker, mode=mode, conversation=conversation,
+                                mode=mode, conversation=conversation,
                                 session_role=session_role, notification_only=bool(notification_only),
                                 allow_from=load_allow_from(channel),
                                 binding_id=binding_id, bot_id=bot_id, owner_ref=owner_ref, claim_turn=claim_turn,

@@ -8,13 +8,12 @@
 3. 死因透传：dev_isolated / 依赖接力把"LLM 通道故障"如实报出，而不是笼统的"无改动/出错"。
 """
 
-from tests.tool_authorization import authorized_tools
 import subprocess
 
 import pytest
 
 from src.agents import worktree
-from src.agents.main_agent import MainAgent, build_dev_tools
+from src.agents.main_agent import (MainAgent)
 
 
 class FailingLLM:
@@ -105,22 +104,6 @@ async def test_run_isolated_task_propagates_strict_error_and_cleans_up(tmp_path)
 
 
 # ---------------------------------------------------------------- 死因透传
-
-async def test_dev_isolated_reports_channel_error(tmp_path, monkeypatch):
-    _init_repo(tmp_path)
-    monkeypatch.setenv("VORTOONE_DEV_ATTEMPTS", "1")
-
-    async def _fail(*a, **k):
-        raise TimeoutError("mock 502 Bad Gateway")
-    monkeypatch.setattr(worktree, "run_isolated_task", _fail)
-
-    tools = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False)}
-    out = await tools["dev_isolated"].handler({"description": "在 README 加一行"})
-    assert out["ok"] is False                # 结构化失败：工具事件记 failed，不是 succeeded
-    assert "LLM 通道故障" in out["text"]
-    assert "mock 502" in out["text"]
-    assert "没真正修改文件" not in out["text"]   # 别再把通道外伤记成 agent 偷懒
-
 
 async def test_dependent_branch_reports_channel_error(tmp_path):
     _init_repo(tmp_path)

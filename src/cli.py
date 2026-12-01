@@ -393,14 +393,9 @@ async def run_im_pair(channel: str) -> int:
 from src.runtime_jobs import run_cron as run_cron
 
 
-def make_background_development_worker(root):
-    from src.runtime_jobs import make_background_development_worker as make_worker
-    return make_worker(root)
-
-
 async def run_heartbeat_cli():
     from src.runtime_jobs import run_heartbeat_cli as run_heartbeat
-    return await run_heartbeat(worker_factory=make_background_development_worker)
+    return await run_heartbeat()
 
 
 def _read_prompt_arg(raw):

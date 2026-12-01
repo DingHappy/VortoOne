@@ -233,7 +233,7 @@ async def test_reader_does_not_read_project_pipeline_metadata(tmp_path, monkeypa
     def forbidden(*_args):
         pytest.fail("read-only bot consumed unrelated pipeline state")
 
-    for method in ("_pipeline_pointer", "_pipeline_status_line", "_recent_plan"):
+    for method in ("_pipeline_pointer", "_pipeline_status_line"):
         monkeypatch.setattr(instance, method, forbidden)
     await instance._run_turn("给出只读研究结论")
     await instance._handle_command("/status")
@@ -261,7 +261,7 @@ def test_embedded_entry_uses_the_same_role_without_stealing_owner_routes(tmp_pat
     runner = FakeRunner()
     try:
         instance, _ = im_service.start_embedded("telegram", str(tmp_path), adapter=AccountAdapter(),
-                                              owner="owner-1", runner=runner, register_worker=registered.append)
+                                              owner="owner-1", runner=runner)
         assert instance.agent._capabilities.profile == RESEARCH_READ_PROFILE
         assert not registered and not runner.subs
     finally:
