@@ -2289,8 +2289,8 @@ async def test_build_gets_a_wider_default_segment_than_plan():
     plan 只读摸底，六步够；build 要读→改→跑测试→看输出→再改，六步连热身都不够。
     """
     agent = MainAgent([])
-    assert agent._step_budget("plan") == 6
-    assert agent._step_budget("build") >= 16
+    assert agent._step_budget("plan") == 16
+    assert agent._step_budget("build") == 16
 
 
 @pytest.mark.asyncio
@@ -2307,8 +2307,8 @@ async def test_build_segment_budget_is_env_tunable(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_build_runs_more_steps_before_announcing_the_segment_end():
-    """行为断言：同一个"只会返回工具调用"的模型，build 段跑的步数明显多于 plan 段。"""
+async def test_step_budget_is_decoupled_from_plan_or_build_mode():
+    """行为断言（5.3 第 3 步）：单段默认步数不再因 plan 模式被压低到 6 步。"""
     async def handler(args):
         return "again"
 
@@ -2326,8 +2326,8 @@ async def test_build_runs_more_steps_before_announcing_the_segment_end():
     await build_agent.run_turn("循环", mode="build", say=say2, emit=emit2)
     build_steps = len([s for s in out2["say"] if "read_file" in s])
 
-    assert plan_steps == 6
-    assert build_steps >= 16, f"build 单段只跑了 {build_steps} 步"
+    assert plan_steps == 16
+    assert build_steps == 16
 
 
 def test_invented_inline_tool_syntax_is_recognised_as_a_weak_final():

@@ -341,7 +341,12 @@ plan / build 是为写代码设计的：plan 只读摸底，要动手时先问�
 - `src/agents/tool_runtime.py`：`run_tool_batch` 对任何含非 `read` 类别或确认标记的工具自动串行，避免未标 `serial=True` 时并发竞态确认卡；
 - `src/scheduling/codex_supervisor.py`、`src/workflow/tasks/assistant_dispatch.py`、`src/gateway/agent_session.py`：为 `codex_supervision`、`dispatch_answer_memory`、`answer_dispatch_question` 补齐 `confirm` 门透传，并为 `dispatch_answer_memory` 补充按 `action` 区分 `read` / `write` 的 `classify`；
 - `src/agents/capabilities.py`：在 `owner_device` 禁用名单补齐 `task_answer` / `task_release` / `task_reconcile`；
-- 新增 `tests/unit/test_tool_safety_contract.py`，以离线行为契约覆盖全档案装配、`mode="build"` 下拒绝/无人值守零副作用、批执行串行化与手机档案边界。第 2–6 步（拆除 `plan / build` 模式与遗留物）将在后续独立 PR 推进。
+- 新增 `tests/unit/test_tool_safety_contract.py`，以离线行为契约覆盖全档案装配、`mode="build"` 下拒绝/无人值守零副作用、批执行串行化与手机档案边界。
+
+实现进展（2026-11-30，5.3 第 2–3 步完成）：
+- **入口默认统一**：`IMBridge`（标准角色）、`im_service.start_embedded`、`runtime_entry.run_im`、`vc agent` / `vc im`、`realtime.py` WS 回退、`session_actor.py`、`gateway/client.py` 与 `roster.py` 均默认走安全监管放行路径（不再先卡在 `plan` 问「切到 build 吗」）；`research_read` 隔离只读入口（`RESEARCH_READ_PROFILE`）、IM 通道污点、手机 `owner_device` 档案与无人值守 fail-closed 边界保持不变。
+- **步数预算与模式解耦**：`MainAgent` 默认单段步数统一为 16 步（`VORTOONE_MAX_STEPS` / 调用方显式 `max_steps` 优先），只读多步检索不再撞 6 步上限。
+- **跨入口一致性矩阵**：在 `tests/unit/test_three_end_contract.py` 补齐 Desktop / 手机 / IM / CLI / 无人值守的同动作安全监管验收矩阵。第 4–6 步（正式移除 `request_build`、按模式分支提示与遗留切换参数）在下一 PR 完成。
 
 ### 5.4 记忆是词法检索（P2，已核对）
 

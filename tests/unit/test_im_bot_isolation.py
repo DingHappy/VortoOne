@@ -31,7 +31,7 @@ def persist(instance, text):
     instance.agent.history = [{"role": "user", "content": text}]
     instance._record("user", text, "synthetic")
     instance._activities = [{"type": "agent_tool", "name": text}]
-    instance.mode = "build"
+    instance.mode = "plan"
     instance._persist()
 
 
@@ -41,10 +41,10 @@ def test_history_transcript_mode_and_activities_do_not_cross_bot_identity(tmp_pa
     persist(first, "只属于甲的材料")
     options = {"account": "bot-b"} if change == "account" else {"owner": "owner-2"} if change == "owner" else {"conversation": "primary"}
     other = bridge(tmp_path, **options)
-    assert other._sid != first._sid and not other.agent.history and other.mode == "plan"
+    assert other._sid != first._sid and not other.agent.history and other.mode == "build"
     assert not getattr(other, "_transcript", []) and not getattr(other, "_activities", [])
     restored = bridge(tmp_path)
-    assert restored.agent.history == first.agent.history and restored.mode == "build"
+    assert restored.agent.history == first.agent.history and restored.mode == "plan"
     assert restored._transcript == first._transcript and restored._activities == first._activities
     assert load_session(str(tmp_path), first._sid)["history"] == first.agent.history
 
@@ -132,9 +132,9 @@ async def test_isolated_entry_does_not_flush_global_notices_or_run_primary_comma
     monkeypatch.setattr(notices, "flush_undelivered", forbidden)
     monkeypatch.setattr(isolated, "_submit_task", forbidden)
     assert await isolated.flush_pending_notices() == {"sent": 0, "dropped": 0, "kept": 0}
-    for command in ("/task change", "/ok", "/mode build"):
+    for command in ("/task change", "/ok", "/mode plan"):
         await isolated._handle_command(command)
-    assert isolated.mode == "plan" and "总助手" in isolated.adapter.texts()[-1]
+    assert isolated.mode == "build" and "总助手" in isolated.adapter.texts()[-1]
     persist(isolated, "要清掉的上下文")
     await isolated._handle_command("/new")
     assert not isolated.agent.history

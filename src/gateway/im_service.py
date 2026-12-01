@@ -104,7 +104,7 @@ def load_session_role() -> str:
     return role
 
 
-def start_embedded(channel: str, repo_root: str, *, mode: str = "plan",
+def start_embedded(channel: str, repo_root: str, *, mode: str = "build",
                    adapter=None, owner: Optional[str] = None, runner=None, register_worker=None,
                    binding_id=None, bot_id=None, conversation=None, session_role=None,
                    notification_only=None, owner_ref="paired-owner", claim_turn=None, primary_binding=None):

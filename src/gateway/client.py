@@ -186,7 +186,7 @@ class ProtocolClient:
                 return False
         return False
 
-    async def run_turn(self, prompt: str, *, mode: str = "plan",
+    async def run_turn(self, prompt: str, *, mode: str = "build",
                        images: Optional[list] = None, audio: Optional[list] = None,
                        on_say: Optional[Callable[[str], None]] = None,
                        on_stream: Optional[Callable[[str], None]] = None,

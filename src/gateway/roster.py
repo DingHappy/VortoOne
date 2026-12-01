@@ -56,7 +56,7 @@ class Assistant:
     channel: str
     workspace: str
     env_file: str
-    mode: str = "plan"
+    mode: str = "build"
     role: str = "researcher"        # researcher = 不给改代码/落分支/开 PR 的工具面；owner = 全量
 
     @property
@@ -120,7 +120,7 @@ def load_roster(repo_root: str, override: str = "") -> Roster:
             name=name, channel=channel,
             workspace=str(item.get("workspace") or "").strip(),
             env_file=str(item.get("env_file") or "").strip(),
-            mode=str(item.get("mode") or "plan").strip().lower(),
+            mode=str(item.get("mode") or "build").strip().lower(),
             role=str(item.get("role") or "researcher").strip().lower()))
     return Roster(assistants=out, errors=errs)
 

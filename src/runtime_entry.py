@@ -151,7 +151,7 @@ async def run_canary_cli() -> int:
     return 0 if ok else 1
 
 
-async def run_im(channel: str, *, mode: str = "plan"):
+async def run_im(channel: str, *, mode: str = "build"):
     """IM 通道桥入口：常驻长轮询，把主 agent 搬上 IM。fail-closed：缺配对凭证直接拒启。"""
     cwd = str(Path.cwd())
     from src.gateway.im_service import (
