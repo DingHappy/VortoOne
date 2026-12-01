@@ -146,6 +146,14 @@ def _member_assistant_tools(personal_root: str, confirm, space: "MemberSpace | N
     return tools
 
 
+def _compaction_metrics_sink(root: str):
+    """记录上下文压缩的次数、前后 token 与截断计数（Framework Review 11.6）。"""
+    def sink(metrics):
+        from src.memory.telemetry import record_compaction
+        record_compaction(root, dict(metrics))
+    return sink
+
+
 def _compaction_notes_sink(root: str, kind: str):
     """对话压缩时提炼出的长期记忆候选，送进这个会话自己那一份记忆的待确认列表。
 
@@ -468,6 +476,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
         kwargs["llm"] = llm
     if max_steps:
         kwargs["max_steps"] = max_steps
+    kwargs["on_compaction_metrics"] = _compaction_metrics_sink(repo_root)
     if kind in {"cli", "web"} and member_space is None:   # 项目 hook：统一受用户目录信任闸门保护
         hooks = load_project_hook_system(repo_root)
         if hooks is not None:
