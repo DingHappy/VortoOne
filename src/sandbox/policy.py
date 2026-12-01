@@ -210,6 +210,7 @@ def sandboxed_argv(repo_root: str, cmd: str, *, backend: str = "") -> list[str]:
 # 故不在此列；外部 CLI 的执行者另行剥掉交付令牌。
 _STRIPPED_ENV_KEYS = frozenset({
     "OPENAI_API_KEY",                                    # LLM 中转站钥匙
+    "VORTOONE_LLM_FALLBACK_KEY",                         # LLM 备用中转站钥匙
     "VORTOONE_DESKTOP_MODEL_SETTINGS_FILE",              # 本机模型凭据文件
     "VORTOONE_API_TOKEN", "AUTODEV_API_TOKEN",          # Web 永久 admin 主钥（含旧名）
     "VORTOONE_RELAY_ADMIN_TOKEN",                       # 中转站 admin

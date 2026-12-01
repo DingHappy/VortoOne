@@ -233,14 +233,14 @@ def test_fingerprint_tracks_tool_descriptions_not_just_names(tmp_path):
     assert MainAgent(tools).behavior_fingerprint() != base
 
 
-def test_fingerprint_tracks_mode_switch_hint(tmp_path):
-    """端申报的切换方式属能力契约的一部分（#247 就是靠它从空变成 /mode build）。"""
+def test_fingerprint_is_stable_without_mode_switch_hint(tmp_path):
+    """§5.3 拆除模式开关后，废弃参数 mode_switch_hint 不再污染系统提示或能力指纹。"""
     from src.agents.main_agent import MainAgent, build_read_tools
 
     a = MainAgent(build_read_tools(str(tmp_path))).behavior_fingerprint()
     b = MainAgent(build_read_tools(str(tmp_path)),
                   mode_switch_hint="回复 `/mode build`").behavior_fingerprint()
-    assert a != b
+    assert a == b
 
 
 def test_fingerprint_ignores_repo_content(tmp_path):
@@ -280,10 +280,10 @@ def test_im_restore_announces_behavior_change(tmp_path):
 
 def test_mode_survives_a_restart(tmp_path):
     b = _bridge(tmp_path)
-    assert b.mode == "plan"
-    b.mode = "build"
+    assert b.mode == "build"
+    b.mode = "plan"
     b._persist()
-    assert _bridge(tmp_path).mode == "build", "重启把主人切好的模式抹回去了"
+    assert _bridge(tmp_path).mode == "plan", "重启把主人切好的模式抹回去了"
 
 
 def test_save_without_mode_keeps_the_recorded_one(tmp_path):
@@ -296,4 +296,4 @@ def test_garbage_mode_is_not_persisted(tmp_path):
     save_session(str(tmp_path), SID, [], [{"role": "user", "content": "x"}], None,
                  mode="../../etc/passwd")
     assert load_session(str(tmp_path), SID)["mode"] is None
-    assert _bridge(tmp_path).mode == "plan", "脏数据把装配带偏了"
+    assert _bridge(tmp_path).mode == "build", "脏数据把装配带偏了"

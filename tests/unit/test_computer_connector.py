@@ -1216,7 +1216,6 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
             assert altered.status == "blocked" and "downloads/" not in altered.text
 
             await send("接收文件")
-            await decide(await card_for("授权执行本回合"))
             card = await card_for("接收文件并新建")
             assert "computer-outbox/package.bin" in card["text"] and str(len(binary_bytes)) in card["text"]
             assert not (folder / "copy.bin").exists()
@@ -1228,12 +1227,10 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
             assert HomeFileIntents(root).status(delivery_id, account) == "created"
 
             await send("接收文件")
-            await decide(await card_for("授权执行本回合"))
             blocked = await asyncio.wait_for(outcomes.get(), 3)
             assert blocked.status == "blocked" and (folder / "copy.bin").read_bytes() == binary_bytes
 
             await send("修改源后接收")
-            await decide(await card_for("授权执行本回合"))
             card = await card_for("接收文件并新建")
             source.write_bytes(binary_bytes[::-1])
             await decide(card)
@@ -1273,7 +1270,6 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
                 })
                 interrupt_download = scenario
                 await send("接收断线")
-                await decide(await card_for("授权执行本回合"))
                 await decide(await card_for("接收文件并新建"))
                 result = await asyncio.wait_for(outcomes.get(), 8)
                 if scenario == "changed":
@@ -1290,7 +1286,6 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
                         assert denied.status == 403
 
             await send("撤权后写入")
-            await decide(await card_for("授权执行本回合"))
             card = await card_for("revoked.txt")
             local.revoke(folder_id)
             await decide(card)
@@ -1300,7 +1295,6 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
             restored = local.grant(str(folder.resolve()), "重新授权目录", read=True, write=True)
             operations["断线后补报"][1]["folder_id"] = restored["folder_id"]
             await send("断线后补报")
-            await decide(await card_for("授权执行本回合"))
             card = await card_for("durable.txt")
             assert "SHA-256" in card["text"] and "只写一次" in card["text"]
             old_connection = connections.file_connection(root, grant["connector_id"], account)
@@ -1335,7 +1329,6 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
                 queued.clear()
                 memory[0] = 0
                 await send("等待资源")
-                await decide(await card_for("授权执行本回合"))
                 await decide(await card_for(filename))
                 await event_before(queued)
                 action = attempts[-1]
@@ -1352,7 +1345,6 @@ async def test_file_actions_use_main_chat_approval_and_recover_lost_receipts(tmp
                 assert (folder / filename).exists() == should_create
 
             await send("运行隔离验证")
-            await decide(await card_for("授权执行本回合"))
             fixture_card = await card_for(FIXTURE_JOB.name)
             assert fixture_starts == [] and fixture_card["scope_options"] == ["once"]
             assert FIXTURE_JOB.version in fixture_card["text"] and FIXTURE_JOB.input_digest in fixture_card["text"]

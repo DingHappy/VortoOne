@@ -70,7 +70,9 @@ def main():
     p.add_argument("--audio", "-a", action="append", metavar="路径", dest="audio",
                    help="给本轮附一段音频（本地路径/data URL，mp3/wav 等）；可重复（mimo-v2.5 能听音频）")
     p.add_argument("--build", "-b", action="store_true",
-                   help="build 模式（可用写/dev 工具，隔离实现）；默认 plan（只读/提案）")
+                   help="兼容参数：当前默认即按安全监管放行执行（写/执行动作仍由确认门逐个判定）")
+    p.add_argument("--plan", action="store_true",
+                   help="过渡兼容：显式以只读 plan 模式运行（默认统一走安全监管）")
     p.add_argument("--yes", "-y", action="store_true",
                    help="自动批准允许类别的写入/执行；外发、不可逆、交互仍需主人确认，无人可问则拒绝")
     p.add_argument("--speak", action="store_true",
@@ -110,8 +112,8 @@ def main():
     sub.add_parser("demo", help="演示模式：打印指引并启动 Web 服务")
     p = sub.add_parser("im", help="IM 通道桥：常驻长连，把主 agent 搬上 IM（手机发任务/确认/回报）")
     p.add_argument("channel", choices=["telegram", "dingtalk"], help="IM 通道（telegram / dingtalk）")
-    p.add_argument("--mode", choices=["plan", "build"], default="plan",
-                   help="初始模式（默认 plan；IM 里可 /mode 切）")
+    p.add_argument("--mode", choices=["plan", "build"], default="build",
+                   help="初始模式（默认 build，统一由安全监管与确认门判定；过渡期仍接受 --mode plan）")
 
     p = sub.add_parser("im-pair", help="Telegram 私聊一次性配对（输出短时配对码，不需预知用户 ID）")
     p.add_argument("channel", choices=["telegram"])
@@ -245,7 +247,7 @@ def main():
             prompt = "请听这段音频并转写/回答。" if audio and not images else "请看图并描述/分析其中内容。"
         try:
             asyncio.run(run_agent_headless(
-                prompt, build=args.build, auto_yes=args.yes, max_steps=args.max_steps,
+                prompt, build=not args.plan, auto_yes=args.yes, max_steps=args.max_steps,
                 as_json=args.as_json, quiet=args.quiet, images=images, audio=audio,
                 speak=args.speak, voice=args.voice, speak_out=args.speak_out,
                 continue_session=args.continue_session, use_mcp=args.mcp, model=args.model,
@@ -617,7 +619,7 @@ def _make_attach_confirm(auto_yes, say):
     return confirm
 
 
-async def _run_agent_attached(prompt, url, *, build=False, auto_yes=False, as_json=False,
+async def _run_agent_attached(prompt, url, *, build=True, auto_yes=False, as_json=False,
                               quiet=False, continue_session=False, images=None, audio=None,
                               speak=False, voice=None, speak_out=None, llm=None):
     """attach 模式：回合在常驻 serve 里跑，本进程只是协议客户端（渲染 + confirm 应答）。
@@ -700,7 +702,7 @@ async def _run_agent_attached(prompt, url, *, build=False, auto_yes=False, as_js
     return outcome.reply
 
 
-async def run_agent_headless(prompt, *, build=False, auto_yes=False, max_steps=None,
+async def run_agent_headless(prompt, *, build=True, auto_yes=False, max_steps=None,
                              as_json=False, quiet=False, llm=None, images=None, audio=None,
                              speak=False, voice=None, speak_out=None, continue_session=False,
                              use_mcp=False, model=None, attach=None, capability_profile=None):

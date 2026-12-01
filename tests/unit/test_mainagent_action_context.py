@@ -31,43 +31,43 @@ class Model:
         return self.response(messages, True)
 
 
-async def test_explicit_build_mode_does_not_report_an_old_plan_denial_as_current():
-    async def refuse(name, args):
-        return False
-    agent = MainAgent([], plan_tool=True, on_escalate=refuse)
+async def test_request_build_is_retired_from_agent_runtime():
+    agent = MainAgent([], plan_tool=True)
     runtime = agent._tool_runtime(lambda _: None)
+    assert "request_build" not in agent.tools
     assert (await runtime.execute("request_build", {}, "plan")).status == "blocked"
-    result = await runtime.execute("request_build", {}, "build")
-    assert result.status == "succeeded" and result.reason is None and "已经在 build" in result.text
+    assert (await runtime.execute("request_build", {}, "build")).status == "blocked"
 
 
 @pytest.mark.parametrize("native", [True, False])
-async def test_failed_mode_request_blocks_writes_and_new_human_turn_can_retry(native):
+async def test_confirm_timeout_blocks_writes_and_new_human_turn_can_retry(native):
     asked, written, events = [], [], []
-    async def escalate(name, args):
-        asked.append(name)
+    async def human(message, kind=None):
+        asked.append(kind)
         if len(asked) == 1:
             raise TimeoutError("private transport detail")
         return True
     async def write(args):
         written.append(args)
         return "written"
-    llm = Model([("request_build", {"reason": "需要写入", "next_action": "写入"}), ("write", {}), "尚未执行。",
-                 ("write", {}), "已经执行。"])
-    agent = MainAgent([Tool("write", "Write", {}, write, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))], llm=llm,
-                      native=native, plan_tool=True, on_escalate=escalate,
-                      on_tool_event=lambda stage, event: events.append((stage, event)))
-    await agent.run_turn("请处理这件事", mode="plan")
-    assert len(asked) == 1 and written == [] and not agent._escalated
-    tool_feedback = str(llm.requests[1:3])
-    assert "确认等待超时" in tool_feedback and "这不代表用户拒绝" in tool_feedback
+    llm = Model([("write", {}), "尚未执行。", ("write", {}), "已经执行。"])
+    gate = make_confirm_gate(human, can_ask_human=True)
+    agent = MainAgent(
+        [Tool("write", "Write", {}, write, read_only=False, operation_kind='write', confirm=gate)],
+        llm=llm,
+        native=native,
+        plan_tool=True,
+        confirm_gate=gate,
+        on_tool_event=lambda stage, event: events.append((stage, event)),
+    )
+    await agent.run_turn("请处理这件事")
+    assert asked == ["write"] and written == []
+    tool_feedback = str(llm.requests[1])
     assert "private transport detail" not in tool_feedback
-    failures = [event for stage, event in events if stage == "finish"]
-    assert len(failures) == 2 and all(event["status"] == "blocked" for event in failures)
-    assert all(event["reason"] == "authorization_timeout" for event in failures)
-    assert "确认等待超时" in agent._budget_exhausted_message("plan")
-    await agent.run_turn("现在重新请求授权后处理", mode="plan")
-    assert len(asked) == 2 and len(written) == 1 and agent._escalated
+    finishes = [event for stage, event in events if stage == "finish"]
+    assert len(finishes) == 1 and finishes[0]["status"] == "blocked"
+    await agent.run_turn("现在重新请求授权后处理")
+    assert asked == ["write", "write"] and len(written) == 1
 
 
 @pytest.mark.parametrize("native", [True, False])

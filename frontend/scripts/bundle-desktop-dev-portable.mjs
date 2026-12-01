@@ -8,7 +8,7 @@ const frontend = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const app = join(frontend, "apps", "desktop-dev");
 const tauri = join(app, "src-tauri");
-const sidecarTauri = join(repo, "desktop", "src-tauri");
+const sidecarRoot = join(repo, "desktop", "target");
 const readConfig = (path) => JSON.parse(readFileSync(path, "utf8"));
 const stable = process.argv.includes("--stable");
 const development = readConfig(join(tauri, "tauri.conf.json"));
@@ -36,7 +36,7 @@ execFileSync(process.execPath, [join(repo, "desktop", "scripts", "build-sidecar.
   stdio: "inherit",
 });
 const runtimeManifest = JSON.parse(readFileSync(
-  join(sidecarTauri, "target", "sidecar", target.triple, "manifest.json"), "utf8",
+  join(sidecarRoot, "sidecar", target.triple, "manifest.json"), "utf8",
 ));
 if (stable && (runtimeManifest.runtimeEnvironment !== "managed" ||
     runtimeManifest.pythonProvenance?.verifiedArchive !== true)) {
@@ -46,8 +46,8 @@ const buildDir = join(tauri, "target");
 const channel = stable ? "stable" : "development";
 const resources = {
   ...UI_RESOURCES,
-  [join(sidecarTauri, "binaries", "runtime")]: "runtime/",
-  [join(sidecarTauri, "resources", "THIRD_PARTY_NOTICES.txt")]: "THIRD_PARTY_NOTICES.txt",
+  [join(sidecarRoot, "binaries", "runtime")]: "runtime/",
+  [join(sidecarRoot, "resources", "THIRD_PARTY_NOTICES.txt")]: "THIRD_PARTY_NOTICES.txt",
 };
 const overlay = join(buildDir, `bundle-${target.platform}.json`);
 mkdirSync(buildDir, { recursive: true });

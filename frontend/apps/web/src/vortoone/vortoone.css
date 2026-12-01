@@ -671,3 +671,12 @@
     scroll-behavior: auto;
   }
 }
+.vo-health-warnings {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  color: var(--warn);
+  font-size: 13px;
+}
+.vo-health-warnings li + li {
+  margin-top: 4px;
+}

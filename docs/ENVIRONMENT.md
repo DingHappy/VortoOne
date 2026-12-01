@@ -70,13 +70,23 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_MODEL_PRICES` | — | 每百万 token 的运行方单价（JSON）。不设则费用保持未知。 | `llm/observations.py` |
 | `VORTOONE_COST_BUDGET` | — | 总费用预算，超限告警（去重）。 | `models/cost.py` |
 | `VORTOONE_USAGE_DIR` | `~/.vortoone/usage` | 每日用量台账目录（同机多进程共用，写时加锁）。 | `llm/usage_ledger.py` |
+| `VORTOONE_DAILY_TOKEN_LIMIT` | 不限 | 全局每日总 token 硬上限（覆盖所有者与后台任务，无单价也生效；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
+| `VORTOONE_DAILY_USD_LIMIT` | 不限 | 全局每日美元费用硬上限（按已配置单价折算，本机回环免费模型不触发；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
+| `VORTOONE_MONTHLY_USD_LIMIT` | 不限 | 全局自然月美元费用硬上限（本月 1 日至今，本机回环免费模型不触发；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
+| `VORTOONE_BG_DAILY_TOKEN_LIMIT` | 不限 | 后台/自动任务每日 token 独立硬上限（触顶仅熔断后台调用，保留交互对话排障）。 | `llm/spending_cap.py` |
+| `VORTOONE_BG_DAILY_USD_LIMIT` | 不限 | 后台/自动任务每日美元费用独立硬上限（触顶仅熔断后台调用，本机回环模型不触发）。 | `llm/spending_cap.py` |
+| `VORTOONE_LLM_FALLBACK_URL` | — | 备用 OpenAI 兼容模型中转端点地址（http/https）。主端点出现连接失败、超时或 429/5xx 时自动切至备用；不设则关闭。 | `llm/failover.py` |
+| `VORTOONE_LLM_FALLBACK_KEY` | 同主密钥 | 备用模型端点 API Key（沙箱子进程自动剥离；本机回环端点可省略）。 | `llm/failover.py`、`sandbox/policy.py` |
+| `VORTOONE_LLM_FALLBACK_MODEL` | 同请求模型 | 切至备用端点时覆盖使用的模型名（主备模型名不同时设置）。 | `llm/failover.py` |
+| `VORTOONE_LLM_FAILOVER_THRESHOLD` | `3` | 主端点连续发生可切换故障多少次后打开熔断器直接走备用（下限 1）。 | `llm/failover.py` |
+| `VORTOONE_LLM_FAILOVER_COOLDOWN_SEC` | `300` | 熔断打开后停留在备用端点的冷却秒数（下限 5），到期后重新探测主端点。 | `llm/failover.py` |
 
 ## Agent 循环与工具限额
 
 | 变量 | 默认 | 作用 | 读取位置 |
 | --- | --- | --- | --- |
-| `VORTOONE_MAX_STEPS` | `6` | 非 build 模式单段的步数上限（防空转）。 | `agents/agent_loop.py` |
-| `VORTOONE_BUILD_MAX_STEPS` | `16` | build 模式单段的步数上限；到段尾会自动续跑。 | `agents/agent_loop.py` |
+| `VORTOONE_MAX_STEPS` | `16` | 单段工具调用步数上限（与模式解耦，默认 16 步；调用方显式传入 `max_steps` 时优先）。 | `agents/agent_loop.py` |
+| `VORTOONE_BUILD_MAX_STEPS` | 同 `VORTOONE_MAX_STEPS`（默认 `16`） | 可选覆盖 build 段步数上限；到段尾按 `VORTOONE_BUILD_AUTO_CONTINUES` 自动续跑。 | `agents/agent_loop.py` |
 | `VORTOONE_BUILD_AUTO_CONTINUES` | `3` | build 模式到步数上限后自动续跑的次数。 | `agents/agent_loop.py` |
 | `VORTOONE_MAX_WEB_TOOL_CALLS` | `12` | 单回合联网检索次数上限，到限后收尾。 | `agents/agent_loop.py` |
 | `VORTOONE_MAX_TOOL_RESULT` | `4000` | 单个工具结果回灌给模型的字符上限。 | `agents/tools/_common.py` |
@@ -207,6 +217,8 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_RESIDENT_PROJECTS` | 常驻电脑的项目登记表文件。 | `workflow/workbench/resident_projects.py` |
 | `VORTOONE_STATE_DIR_MIGRATION` | 设 `off` 时不把旧状态目录（`.vortocode`、Application Support/VortoCode 等）搬到新名字，只认位置：新目录在用新的，没搬就用旧的。默认会搬（ADR-018 批次 C）；测试套件默认关掉。 | `utils/state_dir.py` |
 | `VORTOONE_MAX_RUN_FILES` | 控制台运行记录保留条数（默认 200；0、负数或非法值按默认处理，不会清空）。 | `workflow/workbench/runs.py` |
+| `VORTOONE_AUDIT_RETENTION_MONTHS` | 审计日志按月归档的保留月数（默认 `6`，下限 `1`；超期归档文件在下次轮转时自动清理）。 | `gateway/audit.py` |
+| `VORTOONE_AUDIT_MAX_BYTES` | 活跃 `audit.log` 单文件大小上限（默认 20 MiB，下限 4096 字节；达到后立即归档到 `.vortoone/audit-archive/`）。 | `gateway/audit.py` |
 
 ## 内部变量：由 Desktop、沙箱或父进程注入，不要手动设置
 

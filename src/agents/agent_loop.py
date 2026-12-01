@@ -426,7 +426,7 @@ Desktop、App、CLI 与 IM 共用运行时，各入口的能力以当前工具�
 Respond in the language of the user's current request, regardless of the language of these system instructions.
 For completed actions, give a concise result grounded in tool evidence. Keep identifiers and diagnostic detail only when useful to the user.
 
-【当前模式】{mode}（{mode_desc}）。{mode_rule}
+【执行与确认】{mode_rule}
 
 【原则】普通对话、解释和查询直接回答或使用对应只读工具。用户要求行动时，根据实际工具、能力与授权推进。
 【推进方式】先辨认用户这次要完成的结果与必要约束。小事直接处理；多步任务列出简短计划，
@@ -559,18 +559,14 @@ class MainAgent:
         self._on_compaction_notes = on_compaction_notes
         self._compaction_notes: list[str] = []
         self._turn_memory_context = ""
-        self.max_steps = _env_int("VORTOONE_MAX_STEPS", 6 if max_steps is None else max_steps)
-        # build 单段默认给得比 plan 宽：plan 只读摸底，build 要读文件→改→跑测试→看输出→再改，
-        # 六步连"读两个文件再动手"都不够。真机 2026-09-17：一个三行的改动，每一轮都在读完
-        # 两三个文件后播"单段预算已用完，自动继续（n/3）"，三段烧完还是交白卷。
-        # 续跑不是免费的：每段都要重放一遍历史，段切得越碎越贵。
-        # **调用方显式传了 max_steps 就照它办**（子 agent、测试刻意收紧的封顶不该被这里放开）。
-        _build_default = self.max_steps if max_steps is not None else max(16, self.max_steps)
-        self.build_max_steps = _env_int("VORTOONE_BUILD_MAX_STEPS", _build_default)
-        # build 是真实开发模式，固定 max_steps 只作为"单段预算"；到段尾会自动续跑若干段。
-        # 这个安全阈值只防模型无限循环，不应成为正常开发的停止点。
+        self.max_steps = _env_int("VORTOONE_MAX_STEPS", 16 if max_steps is None else max_steps)
+        # 步数预算与 plan/build 模式解耦（Framework Review 5.3 第 3 步）：
+        # 默认单段预算统一为 16 步，避免只读检索撞上旧 plan 6 步上限后误弹切换提示。
+        # **调用方显式传了 max_steps 就照它办**（子 agent、bounded_check、测试刻意收紧的封顶不被放开）。
+        self.build_max_steps = _env_int("VORTOONE_BUILD_MAX_STEPS", self.max_steps)
+        # 单段预算之外的自动续跑上限：仅防模型无限循环，不应成为正常推进的停止点。
         self.build_auto_continues = _env_int("VORTOONE_BUILD_AUTO_CONTINUES", 3, minimum=0)
-        self.plan_max_steps = self.max_steps       # 兼容旧属性；plan 不再有专属低步数限制
+        self.plan_max_steps = self.max_steps       # 兼容旧属性；不再按模式压低步数预算
         self.plan_max_tool_calls = 0               # 0 = 不限制；保留属性给旧代码/测试读取
         # 持久任务清单：大任务的可见/可续骨架。注入系统提示让 agent 始终看得见进度；
         # on_plan 给 UI 渲染。是后续"分解→并行实现→逐件验证"的地基。
@@ -588,15 +584,6 @@ class MainAgent:
                         "step": {"type": "string"},
                         "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]},
                     }, "required": ["step", "status"]}}}, operation_kind='read'))
-            self._tool_list.append(Tool(
-                "request_build",
-                "当 plan 阶段已经分析清楚、时机成熟且下一步确实需要动手（写文件/建定时作业/跑 dev "
-                "流水线）时，**主动向用户请求授权**。用户会当场收到确认；同意后本回合的写/重型工具"
-                "即可执行（仅本回合，不改变他的默认模式）。别把计划晾着等用户开口，也别让用户自己"
-                "去切模式。",
-                {"reason": "为什么现在需要动手（基于已完成的分析/计划）",
-                 "next_action": "获得授权后准备执行的具体下一步"},
-                self._request_build, read_only=True, operation_kind='read'))
         self.tools = {t.name: t for t in self._tool_list}
         # 上下文预算：主要按 **token** 裁剪/压缩（真正决定是否撑爆窗口的是 token，不是消息条数——
         # 少量超大消息条数虽少却能爆窗，大量小消息条数虽多却很省）。max_history 退为**硬条数上限**
@@ -630,7 +617,7 @@ class MainAgent:
         self.compact = (env_compact not in ("0", "false", "no")) if env_compact is not None else compact
         # 上下文策略：auto 会按模式动态选择；也可用 VORTOONE_CONTEXT_POLICY 固定为 compact/balanced/preserve。
         self.context_policy = _normalize_context_policy(os.getenv("VORTOONE_CONTEXT_POLICY") or context_policy)
-        self._context_mode = "plan"
+        self._context_mode = "build"
         self._summary = ""                     # 早先轮次的压缩纪要（滚动合并）
         self._permissions = permissions        # 可选 .vortoone/permissions.yaml deny 规则（_run_tool 硬拦）
         if capabilities is None:
@@ -761,35 +748,19 @@ class MainAgent:
             self.tools.pop(name, None)
         return removed
 
-    def _mode_guidance(self, mode: str) -> str:
-        """Static mode contract, independent of whichever mode rendered last."""
-        mode_rule = (
-            "plan 模式下写/重型工具不可用。 "
-            "当你已完成必要分析/计划、判断时机成熟且下一步必须动手时，**调用 "
-            "request_build(reason,next_action) 主动请求授权**——用户会当场收到一个确认，"
-            "同意后本回合即可继续动手。这是你要走的路：**不要把计划晾在那里等用户开口**，"
-            "也不要让用户自己去切模式。不要过早请求（分析没做完就请求会被拒）。 "
-            + (f"用户若想永久切换，本端的方式是：{self._mode_switch_hint}。 "
-               if self._mode_switch_hint else
-               "**不要指导用户按某个键或改某个设置来切模式**——各端方式不同，"
-               "而你并不知道用户在哪个端；直接用 request_build 请求授权即可。 ")
-            + "plan 可以充分使用只读工具完成分析，但要目标明确、信息够用就停止并总结；"
-            "不要默认启动大量子 agent。"
-            if mode == "plan"
-            else "build 模式下仅可使用当前工具清单中的能力；现有权限、确认门和 capability 限制仍然生效。"
+    def _mode_guidance(self, mode: str = "build") -> str:
+        """Static execution supervision contract (mode-independent for prefix-cache stability)."""
+        return (
+            "本会话不再区分 plan / build 模式；所有可用工具均由安全监管、能力档案、污点规则与确认门"
+            "按具体动作类别逐项判定。需要动手时直接调用对应工具，由系统在必要时弹出确认；"
+            "不要请求或指导用户切换模式。"
         )
-        if mode == "plan" and "request_build" not in self.tools:
-            mode_rule = "plan 模式下写/重型工具不可用；使用当前只读工具完成分析和提案。本会话没有模式升级工具，不能声称已获执行授权。"
-            if self._mode_switch_hint:
-                mode_rule += f" 用户若要永久切换，本端的方式是：{self._mode_switch_hint}。"
-        return mode_rule
 
-    def _system(self, mode: str) -> str:
-        """Static per-mode/tool-set prefix; dates, plans and progress belong in messages."""
+    def _system(self, mode: str = "build") -> str:
+        """Static tool-set prefix independent of legacy mode; keeps provider prefix cache stable."""
         prompt = SYSTEM_TEMPLATE.format(
             catalog=_tool_catalog(self._tool_list, include_schemas=not self._native),
             tool_protocol=_NATIVE_TOOL_PROTOCOL if self._native else _PROMPTED_TOOL_PROTOCOL,
-            mode=mode, mode_desc="只读/提案" if mode == "plan" else "按当前能力执行",
             mode_rule=self._mode_guidance(mode),
         )
         guidance = self._capability_guidance()
@@ -873,7 +844,7 @@ class MainAgent:
         material = "\n".join((_tool_catalog(self._tool_list), SYSTEM_TEMPLATE,
                               self._capability_guidance(),
                               _NATIVE_TOOL_PROTOCOL, _PROMPTED_TOOL_PROTOCOL,
-                              self._mode_guidance("plan"), self._mode_guidance("build"),
+                              self._mode_guidance(),
                               json.dumps([{
                                   "name": tool.name, "required_capabilities": tool.required_capabilities,
                                   "external_content": tool.external_content,
@@ -1788,7 +1759,7 @@ class MainAgent:
     async def run_turn(
         self,
         user_text: str,
-        mode: str = "plan",
+        mode: str = "build",
         say: Optional[Callable[[str], None]] = None,
         emit: Optional[Callable[[str], None]] = None,
         stream_cb: Optional[Callable[[str], None]] = None,
@@ -2012,7 +1983,7 @@ class MainAgent:
     async def _run_turn_body(
         self,
         user_text: str,
-        mode: str = "plan",
+        mode: str = "build",
         say: Optional[Callable[[str], None]] = None,
         emit: Optional[Callable[[str], None]] = None,
         stream_cb: Optional[Callable[[str], None]] = None,
@@ -2036,6 +2007,7 @@ class MainAgent:
 
         nudged = False                         # 本轮是否已纠偏过一次（空收尾/残缺工具 JSON → 只重试一次）
         call_format_error = False             # Rejected calls must not fall back into automatic continuation.
+        weak_final_break = False              # Repeated empty/noise final breaks straight to _force_finish, not auto-continue.
         stream_shown: list[str] = []           # 本回合已回显的正文（回合级累加器→保证 stream_cb 单调、CLI 不错位）
         steps = 0
         tool_calls_used = 0
@@ -2099,6 +2071,7 @@ class MainAgent:
                                 self._repair_tool_call(ToolCallError("invalid_response", "修正后仍未给出有效调用或回答。"),
                                                        retry=False, say=say, emit=emit)
                                 return ""
+                            weak_final_break = True
                             break
                         final_message = {"role": "assistant", "content": content}
                         reasoning = resp.get("reasoning_content") or resp.get("reasoning")
@@ -2159,9 +2132,11 @@ class MainAgent:
                         self._repair_tool_call(ToolCallError("invalid_response", "修正后仍未给出有效调用或回答。"),
                                                retry=False, say=say, emit=emit)
                         return ""
+                    weak_final_break = True
                     break
                 shown = _strip_inline_tool_noise(content)
                 if not shown:                      # 整条都是协议噪音 → 交给强制收尾重写一条
+                    weak_final_break = True
                     break
                 self.history.append({"role": "assistant", "content": shown})
                 emit(shown)
@@ -2180,11 +2155,11 @@ class MainAgent:
 
         # 用尽工具预算：不白跑——强制一次"无工具"收尾，把已收集的信息综合成最终回答
         # （子 agent 尤其受益：读了一堆文件也能交回结论，而不是返回空丢弃全部上下文）。
-        if self._should_auto_continue_build(mode, auto_continues):
-            say(housekeeping("[dim]↻ build 单段预算已用完，自动继续当前任务"
+        if not weak_final_break and self._should_auto_continue_build(mode, auto_continues):
+            say(housekeeping("[dim]↻ 单段执行预算已用完，自动继续当前任务"
                              f"（{auto_continues + 1}/{self.build_auto_continues}）[/dim]"))
             return await self._run_turn_body(
-                "继续上一轮任务。刚才只是到达 build 的单段执行预算，不代表任务完成；"
+                "继续上一轮任务。刚才只是到达单段执行预算，不代表任务完成；"
                 "请基于已有上下文继续推进，优先完成当前计划，不要重新从头摸底。",
                 mode="build", say=say, emit=emit,
                 stream_cb=stream_cb, reasoning_cb=reasoning_cb,
@@ -2192,7 +2167,7 @@ class MainAgent:
         return await self._force_finish(mode, say, stream_cb, emit, reasoning_cb, stream_shown)
 
     def _should_auto_continue_build(self, mode: str, auto_continues: int) -> bool:
-        if self._web_budget_exhausted or (mode == "plan" and not self._escalated):
+        if self._web_budget_exhausted:
             return False
         return auto_continues < self.build_auto_continues
 
@@ -2220,13 +2195,6 @@ class MainAgent:
             return ""
         # 收尾这一轮也可能夹带自创的行内工具语法；它是协议噪音，不该出现在人看到的回答里。
         content = _strip_inline_tool_noise(content)
-        if not content and not self._web_budget_exhausted and await self._try_budget_escalation(mode):
-            return await self._run_turn_body(
-                "继续上一轮任务。plan 阶段单段执行预算已到，用户已同意切到 build；"
-                "请基于已有上下文继续完成，不要重新从头开始。",
-                mode="build", say=say, emit=emit,
-                stream_cb=stream_cb, reasoning_cb=reasoning_cb,
-                auto_continues=0)
         self.history.append({"role": "assistant", "content": content or "(无回复)"})
         emit(content or self._budget_exhausted_message(mode))
         return content
@@ -2234,16 +2202,9 @@ class MainAgent:
     def _budget_exhausted_message(self, mode: str, *, finish_error: bool = False) -> str:
         if self._web_budget_exhausted:
             return "（本次请求的联网调用上限已到，已停止检索；现有资料不足以完成核实。请缩小问题范围后重试。）"
-        if mode == "plan" and not self._escalated:
-            decision = self._tool_turn_state.escalation_result
-            if decision is not None and not decision.approved:
-                return f"（本次执行预算已到。{decision.note}已停止自动推进，保留现有分析与未完成事项。）"
-            if finish_error:
-                return "（plan 单段执行预算已到；收尾时网络/中转站出错，请稍后重试，或切到 build 后继续。）"
-            return "（plan 单段执行预算已到，且未能据已有信息收尾；请切到 build 后继续，或缩小问题范围。）"
         if finish_error:
-            return "（build 自动续跑的安全阈值已到；收尾时网络/中转站出错。可以直接输入“继续”，我会接着当前上下文推进。）"
-        return "（build 自动续跑的安全阈值已到，且未能据已有信息收尾；可以直接输入“继续”，我会接着当前上下文推进。）"
+            return "（自动续跑的安全阈值已到；收尾时网络/中转站出错。可以直接输入“继续”，我会接着当前上下文推进。）"
+        return "（自动续跑的安全阈值已到，且未能据已有信息收尾；可以直接输入“继续”，我会接着当前上下文推进。）"
 
     async def _try_budget_escalation(self, mode: str) -> bool:
         """plan 预算耗尽且无法收尾时，让 UI 有机会切到 build 并继续当前任务。"""

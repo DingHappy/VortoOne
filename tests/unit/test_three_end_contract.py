@@ -906,3 +906,77 @@ async def test_member_assistant_consumes_the_single_kernel_decision(tmp_path, mo
         reset_principal(token)
     assert result[0][1].startswith("已记住") is saved
     assert all(who == Principal(MEMBER, member_id, str(tmp_path)) and space == member_id for who, space in seen)
+
+
+@pytest.mark.parametrize("entry, expected_asks, expected_created", [
+    # Desktop（干净、reads 档）：own_data 直接放行，不走 plan 拦截
+    ("desktop", 0, 1),
+    # 手机 owner_device（干净、reads 档）：own_data 属于白名单，与 Desktop 一致直接放行
+    ("mobile", 0, 1),
+    # IM（默认即走安全监管而非 plan，但入口恒带通道污点）：直接弹出 own_data 确认卡（拒绝则 0 落地）
+    ("im", 1, 0),
+    # 无人值守（unattended + can_ask_human=False）：fail-closed，不弹卡、0 落地
+    ("unattended", 0, 0),
+])
+async def test_unified_entry_supervision_matrix_for_own_data(tmp_path, entry, expected_asks, expected_created):
+    """5.3 验收矩阵：Desktop / 手机 / IM / 无人值守走同一套内核安全监管，差异仅来自能力档案与通道污点。"""
+    from src.agents.trust import READS
+    from src.gateway.agent_session import build_session
+    from src.workflow.workbench.personal_goals import PersonalGoals
+
+    taint.reset_taint()
+    asked: list[tuple[str, str]] = []
+
+    async def human_deny(message: str, kind: str | None = None) -> bool:
+        asked.append((str(kind), message[:60]))
+        return False
+
+    if entry == "desktop":
+        agent = build_session(str(tmp_path), kind="web", workspace_scope="general", llm=object(),
+                              confirm=human_deny, can_ask_human=True, trust_level=READS)
+    elif entry == "mobile":
+        agent = build_session(str(tmp_path), kind="web", workspace_scope="general", llm=object(),
+                              confirm=human_deny, can_ask_human=True, trust_level=READS,
+                              capability_profile="owner_device")
+    elif entry == "im":
+        agent = build_session(str(tmp_path), kind="im", workspace_scope="general", llm=object(),
+                              confirm=human_deny, can_ask_human=True, trust_level=READS)
+    else:
+        agent = build_session(str(tmp_path), kind="web", workspace_scope="general", llm=object(),
+                              confirm=None, can_ask_human=False, trust_level=READS,
+                              capability_profile="unattended")
+
+    # 模拟真实入口回合（IM 因 untrusted_input=True 会在回合初打通道污点）
+    if agent._untrusted_input:
+        taint.mark_tainted()
+    await agent._run_tool(
+        "personal_goal_create",
+        {"objective": "整理周报", "acceptance_criteria": ["列出要点"], "next_action": "起草"},
+        "build",
+        lambda _: None,
+    )
+    assert len(asked) == expected_asks
+    if asked:
+        assert asked[0][0] == "own_data"
+    assert len(PersonalGoals(str(tmp_path)).list()) == expected_created
+
+
+async def test_default_im_and_cli_entries_use_unified_supervision_not_plan_lockout(tmp_path):
+    """5.3 第 2 步：标准 IM 桥与 CLI 默认进入安全监管路径，不再先被 plan 拦住；research_read 隔离只读不变。"""
+    from src.im.bridge import IMBridge
+    from tests.unit.test_im_bridge import FakeAdapter, ScriptedLLM
+
+    standard = IMBridge(str(tmp_path), FakeAdapter(), "owner-1", channel="telegram", llm=ScriptedLLM("ok"))
+    assert standard.mode == "build"
+
+    class _AcctAdapter(FakeAdapter):
+        def conversation_identity(self):
+            return "readonly-bot"
+
+    research = IMBridge(
+        str(tmp_path), _AcctAdapter(), "owner-1", channel="telegram",
+        conversation="isolated", session_role="research_read", workspace_scope="project",
+        llm=ScriptedLLM("ok"),
+    )
+    assert research.mode == "plan"
+    assert research.agent._capabilities.profile == "research_read"

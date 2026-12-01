@@ -149,7 +149,7 @@ class IMBridge:
     _input_controller = None
 
     def __init__(self, repo_root: str, adapter: ChannelAdapter, owner_id: str, *,
-                 channel: str = "im", mode: str = "plan", llm=None, runner=None,
+                 channel: str = "im", mode: str = "build", llm=None, runner=None,
                  with_dev: bool = True, persona: str = "",
                  allow_from: Optional[Iterable] = None, workspace_scope=None,
                  notification_only: bool = False, conversation: str = "primary",
@@ -183,7 +183,7 @@ class IMBridge:
         self.allow_from = normalize_allow_from(allow_from, self.owner_id)
         if session_role == "research_read" and not self.allow_from.issubset({self.owner_id}):
             raise ValueError("只读研究入口仅允许已配对主人")
-        self.mode = mode if mode in ("plan", "build") else "plan"
+        self.mode = mode if mode in ("plan", "build") else "build"
         if session_role == "research_read":
             self.mode = "plan"
         self._llm = llm
@@ -290,10 +290,19 @@ class IMBridge:
         persona = self._load_persona() if isolated else (getattr(self, "_persona", "") or read_persona(self.repo_root))
         if getattr(self, "workspace_scope", "") == "general" and not isolated:
             persona = ""        # 通用范围（常驻助理）：服务对象随助理资料统一注入，这里不再重复
+        def _audit_decision(operation: str, decision: bool, tainted: bool) -> bool:
+            from src.gateway.audit import record_decision_audit
+
+            return record_decision_audit(
+                self.repo_root, session=self._sid, mode="build",
+                operation=operation, decision=decision, tainted=tainted,
+            )
+
         agent = build_session(self.repo_root, kind="im", confirm=bindings.ask,
                               with_dev=getattr(self, "_with_dev", True),
                               extra_system=(f"【服务对象】{persona}" if persona else None),
                               on_progress=bindings.emit_progress,
+                              on_decision=_audit_decision,
                               on_tool_event=bindings.emit_tool_event, llm=self._llm,
                               task_owner=(lambda: self._sid) if self.workspace_scope == "general" else None,
                               can_ask_human=True,
@@ -434,7 +443,7 @@ class IMBridge:
         # 时间戳用 time.time()（墙钟）不用 monotonic：要跨进程重启比较，monotonic 重启即归零。
         warn = None if self.notification_only else self.allow_from_warning()
         if warn or self._should_say_hello():
-            hello = (f"🤖 VortoOne 已就绪（{self.mode} 模式）· 仓库 {Path(self.repo_root).name}。"
+            hello = (f"🤖 VortoOne 已就绪 · 仓库 {Path(self.repo_root).name}。"
                      f"发任务给我跑隔离流水线；/help 看用法。")
             if self.session_role == "research_read":
                 hello = "🔎 只读项目助手已就绪；可读取和检索所选项目。开发与审批请回 Desktop 或原总助手处理。"
@@ -730,15 +739,15 @@ class IMBridge:
             await self._safe_send("这个命令需要 Project 工作区；当前 Runtime 不具备项目权限。")
             return
         if cmd == "/mode":
-            arg = text[len("/mode"):].strip()
-            self.mode = arg if arg in ("plan", "build") else ("build" if self.mode == "plan" else "plan")
-            await self._safe_send(f"模式已切到 **{self.mode}**（plan=只读、build=可写/跑流水线）。")
+            await self._safe_send(
+                "已取消 plan / build 模式切换；所有操作统一由安全监管与确认门按具体动作类别逐项判定。"
+            )
         elif cmd == "/bind" and self.channel == "telegram":
             await self._safe_send("已完成主人配对；旧配对码不能再次使用。")
         elif cmd == "/status":
             busy = (self._input_controller.busy() if self._input_controller is not None else
                     self._turn_task is not None and not self._turn_task.done())
-            msg = (f"仓库 {Path(self.repo_root).name} · 模式 {self.mode} · "
+            msg = (f"仓库 {Path(self.repo_root).name} · "
                    f"{'运行中' if busy else '空闲'} · 白名单 {len(self.allow_from)} 人 · "
                    f"已忽略白名单外 {self._ignored} 条、群里没 @ 我 {self._ignored_no_mention} 条")
             msg += "\n" + self._session_age_line()
@@ -812,7 +821,7 @@ class IMBridge:
             await self._safe_send(
                 "直接发任务 → 我跑隔离流水线（分解/实现/自测/落 vorto 分支）。\n"
                 "/task <描述> 后台跑（不占当前会话，进度自动推、完成发开 PR 按钮）· /tasks 看后台任务。\n"
-                "/mode plan|build 切模式 · /status 看状态 · /stop 中断当前任务 · /new 清空会话。\n"
+                "/status 看状态 · /stop 中断当前任务 · /new 清空会话。\n"
                 "/pipe 看流水线 · /ok 批（批完自动往下推）· /no <意见> 驳回 · /later 挂起 · "
                 "/go 推一道（对外工序会弹按钮）· /url <链接> 登记已发布的链接（之后数据自动查）。\n"
                 "中文别名 /批 /驳 /挂 /推 /链接。\n"
@@ -1372,14 +1381,11 @@ class IMBridge:
         return shared_turn_target(self.repo_root) is not None
 
     def _record(self, role: str, text: str, rid: str) -> dict:
-        """记一条对话记录（与 Web 会话同一格式：role / text / rid / at）。"""
-        from datetime import datetime, timezone
-        entry = {"role": role, "text": str(text or ""), "rid": rid,
-                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        """记一条对话记录（与 Web 会话同一格式：role / text / rid / at / sequence）。"""
+        from src.gateway.turn_lifecycle import append_transcript_entry
         if not hasattr(self, "_transcript"):
             self._transcript = []
-        self._transcript.append(entry)
-        return entry
+        return append_transcript_entry(self._transcript, role, text, rid=rid)
 
     def _keep_activities(self, events: list) -> None:
         """本回合的工具记录存进 IM 自己的会话（与 Web 会话同一格式，有上限）。"""
@@ -1389,26 +1395,24 @@ class IMBridge:
         del self._activities[:-_MAX_ACTIVITIES]
 
     async def _digest(self, request: str, reply_entry: dict) -> None:
-        """回合结束后在后台写一条「动态」摘要（常驻助理才写；失败只退回原文截取，不影响对话）。"""
-        from src.gateway.turn_digest import digest_enabled, generate_digest
-        if self.workspace_scope != "general" or self.conversation != "primary" or not digest_enabled():
+        """回合结束后在后台写一条「动态」摘要并提交记忆候选（统一委托 gateway/turn_lifecycle）。"""
+        from src.gateway.turn_lifecycle import finalize_turn_digest
+        if self.workspace_scope != "general" or self.conversation != "primary":
             return
         client_of = getattr(self.agent, "_client", None)
-        try:
-            digest = await generate_digest(client_of() if callable(client_of) else None,
-                                           request, reply_entry.get("text", ""))
-        except Exception:  # noqa: BLE001 —— 摘要是旁路
-            return
-        candidates = digest.pop("remember", None)
-        reply_entry["digest"] = digest
-        self._persist()
-        if candidates:
-            # 手机来的话一律按外部输入（IM 入站不可信）：候选只进待确认，标为读过外部内容
-            try:
-                from src.memory.assistant_profile import propose_memories
-                propose_memories(self.repo_root, list(candidates), source="im", tainted=True)
-            except Exception:  # noqa: BLE001 —— 记忆候选是旁路
-                pass
+        await finalize_turn_digest(
+            root=self.repo_root,
+            client=client_of() if callable(client_of) else None,
+            request_text=request,
+            reply_entry=reply_entry,
+            persist=self._persist,
+            source="im",
+            transcript=getattr(self, "_transcript", ()),
+            activities=getattr(self, "_activities", ()),
+            rid=str(reply_entry.get("rid") or ""),
+            force_tainted=True,
+            workspace_scope=self.workspace_scope,
+        )
 
     async def _run_turn(self, text: str, images: Optional[list] = None,
                         files: Optional[list] = None) -> None:
@@ -1483,8 +1487,9 @@ class IMBridge:
 
         await self._drain(q, asyncio.create_task(_inner()))
         if reply_holder.get("entry") is not None and self._input_controller is None:
-            # 不阻塞下一条消息：摘要在后台生成，写好后再存一次盘
-            asyncio.create_task(self._digest(text, reply_holder["entry"]))
+            # 不阻塞下一条消息：摘要在后台生成，强引用保活，写好后再存一次盘
+            from src.gateway.turn_lifecycle import schedule_background_task
+            schedule_background_task(self._digest(text, reply_holder["entry"]))
 
     async def _drain(self, q: asyncio.Queue, inner) -> None:
         """把一次长任务的 (progress / confirm / final) 事件流推到通道上，收尾清干净。

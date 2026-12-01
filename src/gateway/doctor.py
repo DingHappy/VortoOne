@@ -311,6 +311,27 @@ def _check_env_names() -> Check:
                  f"还在用旧名字 {shown}：照常生效，有空把配置里的 VORTOCODE_ 改成 VORTOONE_")
 
 
+def _check_host_health(cwd: str) -> Check:
+    """常驻主机健康快照（Framework Review 6.3）：巡检、运维心跳、未送达通知、台账体积与花费总闸。"""
+    from src.gateway import host_health
+    snap = host_health.snapshot(cwd)
+    size_text = host_health.format_size(int(snap["storage"]["stateDirBytes"]))
+    patrols_total = int(snap["patrols"]["total"])
+    hb_total = int(snap["heartbeats"]["total"])
+    undelivered = int(snap["notifications"]["undelivered"])
+    if snap["status"] == "ok":
+        cap_note = "已启用花费总闸" if snap["spendingCap"].get("active") else "未设花费总闸"
+        return Check(
+            "host-health",
+            "ok",
+            f"状态目录 {size_text} · 巡检 {patrols_total} 项正常 · 运维心跳 {hb_total} 项正常 · "
+            f"未送达通知 {undelivered} 条 · {cap_note}",
+        )
+    level = "fail" if snap["status"] == "error" else "warn"
+    summary = "；".join(snap["warnings"])
+    return Check("host-health", level, f"{summary}（状态目录 {size_text}）")
+
+
 async def run_checks(cwd: str) -> List[Check]:
     """跑全部自检，顺序稳定（供人读与测试断言）；单项意外炸 → 记 fail，不拖全体。"""
     import inspect
@@ -327,6 +348,7 @@ async def run_checks(cwd: str) -> List[Check]:
         ("schedule-tz", lambda: _check_schedule_timezone(cwd)),
         ("workers", _check_external_workers),
         ("env-names", _check_env_names),
+        ("host-health", lambda: _check_host_health(cwd)),
     ]
     out: List[Check] = []
     for name, fn in plan:

@@ -46,26 +46,22 @@
 
 ---
 
-## 4. 根目录旧 `desktop/`（v0.2）依赖清点与退役清单
+## 4. 根目录 `desktop/` 瘦身与历史 v0.2 退役结果
 
-根目录 `desktop/` 中约 6.2 万行旧 React（`desktop/src/`）与 1.6 万行旧 Rust（`desktop/src-tauri/src/`）已停止发版，但 0.3.x 打包链路仍复用其中的少量公共构建资产。清理旧目录前需按以下顺序解耦：
+根目录原先约 8 万行的旧版 v0.2 Desktop 源码（`desktop/src/`、`desktop/src-tauri/`、`desktop/qa/` 及旧 Vite/Vitest/npm 工程）已全部退役删除，桌面端应用源码彻底收敛至 `frontend/`。
 
-1. **迁移共享运行时与打包脚本**（目前仍被 `frontend/scripts/bundle-desktop-dev-portable.mjs` 与 `.github/workflows/desktop-dev-installers.yml` 引用）：
-   - `desktop/runtime_entry.py`
-   - `desktop/requirements-runtime.in` / `desktop/requirements-runtime.lock`
-   - `desktop/scripts/build-sidecar.mjs`、`managed-python.mjs`、`oss-release.mjs`、`updater-release.mjs`
-   - 建议迁至仓库根 `packaging/desktop-runtime/` 或 `frontend/scripts/runtime/`，并同步更新 `tests/unit/test_desktop_runtime_entry.py` 与 workflow paths。
-2. **已完成解耦的资产（不再依赖旧 `desktop/src-tauri/`）**：
-   - 应用图标已迁入 `frontend/apps/desktop-dev/src-tauri/icons/`；
-   - `SidecarEntitlements.plist` 已迁入 `frontend/apps/desktop-dev/src-tauri/SidecarEntitlements.plist`；
-   - 正式版身份与签名更新信任根已固化到 `frontend/scripts/desktop-dev-model.mjs::PUBLISHED_STABLE_CHANNEL`，`frontend/` 内所有打包脚本与单测已完全停止读取 `desktop/src-tauri/tauri.conf.json`。
-3. **移除退役代码与旧 CI 关卡**：
-   - 完成第 1 步共享 Python 运行时脚本迁移后，即可删除 `desktop/src/`、`desktop/src-tauri/` 及旧 `CI/desktop` 关卡（`ci-local.sh` 中的旧 `desktop` 段与 `.github/workflows/ci.yml` 对应 job）。
+当前根目录 `desktop/` 仅保留 0.3.x 三平台打包与发布链路复用的共享运行时资产：
+
+1. **随包 Python 运行时**：`desktop/runtime_entry.py`、`desktop/local_resident_config.py`、`desktop/requirements-runtime.{in,lock}`、`desktop/managed-python-sources.json`。
+2. **Sidecar 构建与发版辅助脚本**：`desktop/scripts/{build-sidecar,sidecar-environment,managed-python,prepare-managed-python,runtime-tree,env-names,release-commit,release-dmg,updater-release,oss-release}.mjs` 与 `generate_third_party_notices.py`；构建中间产物与成品统一输出到 gitignored 的 `desktop/target/`，不再触碰任何旧 `src-tauri/` 目录。
+3. **CI 与本地门禁对齐**：`.github/workflows/ci.yml` 的 `desktop` 必需检查与 `./scripts/ci-local.sh` 的 `desktop` 段已改为运行零依赖的离线 `node --test desktop/scripts/*.test.mjs`；`scripts/design_tokens.py` 与 `tests/unit/test_design_tokens.py` 聚焦于 `design/*.json → mobile/ios/.../MobileCore/{DesignTokens,Copy}.swift`。
+4. **已解耦至 `frontend/apps/desktop-dev/src-tauri/` 的原生资产**：应用图标、`SidecarEntitlements.plist`，以及固化于 `frontend/scripts/desktop-dev-model.mjs::PUBLISHED_STABLE_CHANNEL` 的正式版身份与更新信任根。
 
 ---
 
-## 5. 后续可选收敛项（P2 工程健壮性）
+## 5. 已落地的工程健壮性加固（0.3.x）
 
-- 拆分 `frontend/apps/desktop-dev/src-tauri/src/connector.rs`（当前 2,300+ 行），抽取公共原子私有写与窗口信任校验模块；
-- 将 `gray_update.rs` / `stable_update.rs` 安装包下载从内存 `Vec<u8>` 改为流式落盘，降低大包峰值内存；
-- 进一步收敛 `ConnectedComputerPairing` 与 `DevicesSection` 的列表视图，并在桌面端逐步统一 Windows/Linux 密钥存储（DPAPI / SecretService）。
+- **跨平台密钥隔离**：`connector_secrets.rs` 按 App `identifier` 隔离 Stable / Dev 通道钥匙串与私密文件，并在 Windows 侧采用 DPAPI 当前用户加密存储与 NTFS 安全文件名；
+- **并发与锁安全**：消除 `connector.rs` 持锁路径的 `.unwrap()` panic 风险，并将 `model_settings` 读写与 `gray_update_status` 异步化（`spawn_blocking`）；
+- **统一打包窗口信任边界**：将 5 个模块的重复 origin 校验收敛到 `main.rs::packaged_page`，所有打包静态窗口通过统一入口校验 scheme、host 与精确路径；
+- **后续可选演进**：若 `connector.rs` 继续增长可按配对/传输/任务子域进一步拆模块；`tauri-plugin-updater` 若上游支持流式文件安装 API，可将下载缓冲从 `Vec<u8>` 切换为落盘流式校验。

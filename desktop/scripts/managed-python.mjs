@@ -20,7 +20,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const tauriRoot = join(desktopRoot, "src-tauri");
+const targetRoot = join(desktopRoot, "target");
 const sourcesPath = join(desktopRoot, "managed-python-sources.json");
 
 function run(command, args, options = {}) {
@@ -167,7 +167,7 @@ export function prepareManagedPython(targetTriple) {
     throw new Error(`Managed Python source for ${targetTriple} has an invalid archive pin`);
   }
 
-  const downloadsRoot = join(tauriRoot, "target", "managed-python", "downloads");
+  const downloadsRoot = join(targetRoot, "managed-python", "downloads");
   const archivePath = join(downloadsRoot, source.archive);
   mkdirSync(downloadsRoot, { recursive: true });
   if (existsSync(archivePath)
@@ -186,7 +186,7 @@ export function prepareManagedPython(targetTriple) {
     renameSync(temporaryArchive, archivePath);
   }
 
-  const runtimeRoot = join(tauriRoot, "target", "managed-python", targetTriple, config.release);
+  const runtimeRoot = join(targetRoot, "managed-python", targetTriple, config.release);
   const manifestPath = join(runtimeRoot, ".vortocode-managed-python.json");
   const expectedManifestBase = {
     archive: source.archive,

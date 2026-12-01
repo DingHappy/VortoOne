@@ -234,11 +234,16 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
                 confirm = make_confirm_gate(confirm, can_ask_human=confirm is not None,
                     capability_profile=getattr(ctx.capabilities, "profile", None) if ctx else None)
             from contextlib import nullcontext
+            from src.agents.confirmation_context import capture_approval_receipt
+            from src.agents.gate import AUDIT_FAILED_REASON
             approval_call = {'tool': tool.name, 'args': deepcopy(args), 'kind': kind,
                              'message': action.message, 'rejection': ''}
+            approval_receipt: dict = {}
             approval_token = _APPROVAL_CALL.set(approval_call)
             try:
-                with action.approval_context() if action.approval_context is not None else nullcontext():
+                with capture_approval_receipt(approval_receipt), (
+                    action.approval_context() if action.approval_context is not None else nullcontext()
+                ):
                     if confirm is not None and is_kernel_gate(confirm):
                         ok = await confirm(action.message, kind, force_prompt=tool.always_confirm,
                                            _task_authorized=scoped, _protective_authorized=protective)
@@ -255,6 +260,8 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
             if not ok:
                 if action.on_denied is not None:
                     action.on_denied()
+                if approval_receipt.get('audit_failed'):
+                    return ToolResult(AUDIT_FAILED_REASON, 'blocked')
                 if isinstance(action.denied_result, PreparedToolCall):
                     action = action.denied_result
                     continue
@@ -323,7 +330,7 @@ class ToolRuntime:
         if self.context.state.external_ingested or self.context.state.media_ingested:
             mark_tainted()
 
-    async def execute(self, name: str, args: dict, mode: str = "plan") -> ToolOutcome:
+    async def execute(self, name: str, args: dict, mode: str = "build") -> ToolOutcome:
         if not isinstance(name, str) or not name.strip():
             return ToolOutcome("[invalid_name] 工具名必须是非空字符串；未执行。", "blocked", "")
         tool = self.tools().get(name)
@@ -331,7 +338,7 @@ class ToolRuntime:
             return ToolOutcome(f"没有名为 {name} 的工具。可用：{', '.join(self.tools())}", "blocked", "")
         return await self.execute_bound(tool, args, mode)
 
-    async def execute_batch(self, calls: list[tuple[str, dict]], mode: str = "plan") -> list[tuple[str, ToolOutcome]]:
+    async def execute_batch(self, calls: list[tuple[str, dict]], mode: str = "build") -> list[tuple[str, ToolOutcome]]:
         return await run_tool_batch(calls, tools=self.tools,
             invoke=lambda name, args: self.execute(name, args, mode),
             ingested_untrusted=lambda: self.context.state.media_ingested or self.context.state.external_ingested,
@@ -405,24 +412,11 @@ class ToolRuntime:
             if reason:
                 ctx.say(housekeeping(f"🔧 [b]{name}[/b][dim] —— 被会话能力边界拦下[/dim]"))
                 return finish("blocked", f"[能力拦截] {reason}")
-        if ctx.permissions is not None:           # .vortoone/permissions.yaml deny：硬拦（不分模式、最优先）
+        if ctx.permissions is not None:           # .vortoone/permissions.yaml deny：硬拦（最优先）
             reason = ctx.permissions.denied(name, args)
             if reason:
                 ctx.say(housekeeping(f"🔧 [b]{name}[/b][dim] —— 被权限规则拦下[/dim]"))
                 return finish("blocked", f"[权限拦截] {reason}")
-        effective = "build" if ctx.state.escalated else mode
-        if name == "request_build":                 # 它要知道当前模式才能判断"用不用得着问"
-            args = {**args, "_mode": effective}
-        if effective == "plan" and not tool.read_only:
-            # plan 想用写/重型工具：有 on_escalate 就问用户"切 build 并继续？"；同意则升级执行。
-            decision = await ctx.state.request_escalation(ctx.on_escalate, name, args)
-            ctx.check_execution()
-            if not decision.approved:
-                detail = decision.note + "本次工具未执行，本回合不再重复请求授权。"
-                if decision.reason == "authorization_unavailable" and ctx.mode_switch_hint:
-                    detail += f" 本端支持的切换方式：{ctx.mode_switch_hint}。"
-                return finish("blocked", f"工具 {name} 在 plan 模式下不可用（只读/提案）。{detail}", decision.reason)
-            ctx.state.escalated = True
         if ctx.on_hook is not None:       # PRE_TOOL_USE：钩子可阻止该工具（should_stop）
             block = await self._hook("pre_tool_use", {"tool": name, "args": args}, stoppable=True)
             if block is not None:
@@ -454,8 +448,6 @@ class ToolRuntime:
             if isinstance(raw, dict) and raw.get("images"):
                 ctx.state.media_ingested = True
             result = ctx.consume_result(raw)
-            if name == "request_build" and effective == "plan" and ctx.state.escalation_result is not None and not ctx.state.escalation_result.approved:
-                status, outcome_reason = "blocked", ctx.state.escalation_result.reason
         except asyncio.CancelledError:
             finish("cancelled", "工具执行已取消")
             raise
@@ -524,8 +516,18 @@ async def run_tool_batch(calls: list, *, tools: Callable[[], Mapping[str, Tool]]
             return [(name, await invoke(name, args))]
         finally:
             mark(calls)
-    parallel = all((tool := tools().get(name)) is not None and tool.read_only
-                   and not tool.yields_turn and not tool.serial for name, _ in calls)
+    from src.agents.trust import READ
+    parallel = all(
+        (tool := tools().get(name)) is not None
+        and tool.read_only
+        and tool.operation_kind == READ
+        and not any(kind != READ for kind in tool.possible_operations)
+        and not tool.requires_confirmation
+        and not tool.always_confirm
+        and not tool.yields_turn
+        and not tool.serial
+        for name, _ in calls
+    )
     if parallel:
         try:
             results = await asyncio.gather(*(invoke(name, args) for name, args in calls),

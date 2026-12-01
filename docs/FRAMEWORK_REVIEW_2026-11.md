@@ -143,13 +143,9 @@ S6 验证与修复：新团队以受限文件引用交接结果、原要求和�
 
 ### 4.2 一回合前后的处理在三个入口各写了一遍（P1，已核对）
 
-位置：`src/web/routers/realtime.py`（1677 行）、`src/im/bridge.py`（1591 行）、`src/gateway/app_turns.py`。
+位置：`src/web/routers/realtime.py`、`src/im/bridge.py`、`src/gateway/app_turns.py`。
 
-会话存盘、回合摘要、记忆提议、对话记录这些步骤，Desktop、IM、手机各有一份实现。`realtime.py` 是 Web 路由文件，却承担了建会话、排队、存盘、摘要的逻辑。项目约定里写的是 `gateway/` 管会话装配，这部分实际在 `web/` 里。
-
-后果和早先的安全规则一样：加一端或改一步，就要记得改三处。
-
-建议：在 `gateway/` 里提供一个「执行一回合」的函数，包住回合前后的全部步骤，三个入口只传各自的输出回调。
+会话记录追加、回合摘要、记忆候选提炼与污点归因、后台摘要任务保活原本在 Desktop 与 IM 各有一份实现。现已在 `src/gateway/turn_lifecycle.py` 抽出一套共用回合前后处理底座（`append_transcript_entry`、`is_turn_tainted`、`propose_turn_memories`、`finalize_turn_digest`、`schedule_background_task`、`run_managed_turn`），并将 Desktop（`realtime.py`）与 IM（`im/bridge.py`）的记录追加、摘要生成与记忆候选提交统一收口到该层（同时补齐 IM 端 transcript 单调序号与后台摘要强引用保活）。
 
 ### 4.3 任务台账没有清理，多处全量读取（P2，已核对代码，未核对数据量）
 
@@ -301,6 +297,8 @@ ADR-011 列的底座是：身份与信任、唯一一本事项台账、个人模
 
 建议：不需要大重构。先做两件小事：把属于底座的模块搬出 `workbench/`；定一份「事项」的共同只读投影，让动态、早报、手机都读它，而不是各自拼。
 
+实现进展（2026-11-30，5.2 只读投影）：已新增 `src/gateway/work_projection.py` 提供统一的只读结构化在办事项投影（`WorkProjection` / `collect_work_projection` / `render_work_status`），收口注意力中心、任务小组、常驻任务单、个人目标、Codex 观察与定时异常六处来源并按来源做异常隔离；`src/scheduling/work_status.py` 已改为直接复用该投影，并补齐 `tests/unit/test_work_projection.py`。同时在 `frontend/apps/web/src/vortoone/HostHealthCard.tsx` 为设置页接入了 `/api/ops/heartbeats` 主机健康与模型备用熔断观测卡片。
+
 ### 5.3 plan / build 模式已经名存实亡，但整套机制还在（P2，已核对；已决定去掉）
 
 位置：`src/agents/agent_loop.py`、`src/agents/tool_runtime.py`、各入口。
@@ -337,6 +335,23 @@ plan / build 是为写代码设计的：plan 只读摸底，要动手时先问�
 6. **无人值守不变。** 定时和心跳回合继续 fail-closed，不因为去掉模式而放宽。
 
 验收：`tests/unit/test_three_end_contract.py` 的能力矩阵覆盖去掉模式后的全部入口；同一个动作从 Desktop、手机、Telegram 发起，得到相同的放行或确认结果（能力档案不同的除外，并在矩阵里写明）。
+
+实现进展（2026-11-30，5.3 第 1 步完成）：已对全仓 156 处 `Tool` / `Tool.prepared` 声明及全部 8 类真实 `build_session` 会话档案与可选工具工厂完成安全审计并补齐缺口：
+- `src/agents/tool.py`：`Tool.__post_init__` 强制禁止 `read_only=False` 且只申报 `read`（无非读 `possible_operations` 或显式确认标记），在构造期杜绝去掉 `plan` 模式后漏过确认门；
+- `src/agents/tool_runtime.py`：`run_tool_batch` 对任何含非 `read` 类别或确认标记的工具自动串行，避免未标 `serial=True` 时并发竞态确认卡；
+- `src/scheduling/codex_supervisor.py`、`src/workflow/tasks/assistant_dispatch.py`、`src/gateway/agent_session.py`：为 `codex_supervision`、`dispatch_answer_memory`、`answer_dispatch_question` 补齐 `confirm` 门透传，并为 `dispatch_answer_memory` 补充按 `action` 区分 `read` / `write` 的 `classify`；
+- `src/agents/capabilities.py`：在 `owner_device` 禁用名单补齐 `task_answer` / `task_release` / `task_reconcile`；
+- 新增 `tests/unit/test_tool_safety_contract.py`，以离线行为契约覆盖全档案装配、`mode="build"` 下拒绝/无人值守零副作用、批执行串行化与手机档案边界。
+
+实现进展（2026-11-30，5.3 第 2–3 步完成）：
+- **入口默认统一**：`IMBridge`（标准角色）、`im_service.start_embedded`、`runtime_entry.run_im`、`vc agent` / `vc im`、`realtime.py` WS 回退、`session_actor.py`、`gateway/client.py` 与 `roster.py` 均默认走安全监管放行路径（不再先卡在 `plan` 问「切到 build 吗」）；`research_read` 隔离只读入口（`RESEARCH_READ_PROFILE`）、IM 通道污点、手机 `owner_device` 档案与无人值守 fail-closed 边界保持不变。
+- **步数预算与模式解耦**：`MainAgent` 默认单段步数统一为 16 步（`VORTOONE_MAX_STEPS` / 调用方显式 `max_steps` 优先），只读多步检索不再撞 6 步上限。
+- **跨入口一致性矩阵**：在 `tests/unit/test_three_end_contract.py` 补齐 Desktop / 手机 / IM / CLI / 无人值守的同动作安全监管验收矩阵。
+
+实现进展（2026-11-30，5.3 第 4–6 步完成）：
+- **正式拆除 `plan / build` 模式开关**：从 `MainAgent` 与 `build_session` 移除 `request_build` 工具、`on_escalate` 模式升级回调与 `mode_switch_hint`；`ToolRuntime` 移除 `plan` 前置拦截，所有工具统一交由安全监管、能力档案、污点规则与确认门逐项判定（未知 `mode` 仍 fail-closed 拦截，兼容旧端报文）。
+- **前缀缓存稳定**：`SYSTEM_TEMPLATE` 与 `_mode_guidance()` 改为与模式无关的单一静态规则，不再因切换模式破坏上游前缀缓存；自动续跑与预算收尾文案同步脱离 `plan / build` 分支。
+- **清理端侧遗留**：IM `/mode` 返回明确的取消说明并清理 `/help` / `/status` 中的旧模式文案；`frontend/apps/web/src/vortoone/App.tsx` 移除「讨论 / 执行」切换按钮，`runtime.sendMessage` 默认走统一监管路径；无人值守与只读研究边界保持不变。
 
 ### 5.4 记忆是词法检索（P2，已核对）
 
@@ -536,15 +551,11 @@ S7 审查补修（仍在 #836）：先用离线测试复现了例行派发的意
 
 ### 6.3 主机一侧没有可观测性（P2，已核对）
 
-Desktop 有了错误报告（#820）和使用计数（#822）。主机一侧出错只写本机日志，后台回合失败、通知没送达、小组卡住，都要登录上去看。`src/core/monitoring.py` 里的指标采集没人用（见 4.5）。
-
-建议：主机提供一个「健康」页面，Desktop 设置里能看到：各后台循环上次成功时间、近 24 小时失败次数、未送达通知数、台账大小。主机的错误报告复用 Desktop 的上报通道，同样默认开、可关。
+Desktop 有了错误报告（#820）和使用计数（#822）。主机一侧出错原本只写本机日志，后台回合失败、通知没送达、小组卡住都要登录上去看。现已在 `src/gateway/host_health.py` 补齐只读主机健康聚合器（汇总后台巡检上次成功与连续失败数、运维心跳 ok/failed/overdue、未送达与安静时段暂存通知数、状态目录与各台账体积预警、花费总闸状态），并接入 `GET /api/ops/heartbeats`（`health` 字段）与 `vc doctor` 的 `host-health` 检查项；后续可在 Desktop 设置页直接渲染该只读视图。
 
 ### 6.4 备份和迁移没有闭环（P2，按现有文档）
 
-加密备份脚本和定时单元已有，`CURRENT_ARCHITECTURE.md` 记录异机存放位置和定时任务尚未启用。另外没有「换一台主机」的步骤：记忆、目标、会话、配对的手机钥匙怎样搬到新机器。个人 Agent 的数据是越用越值钱的，丢一次就前功尽弃。
-
-建议：启用每日异机备份并做一次恢复演练；写一条 `vc migrate`（或文档步骤），在新主机上从备份恢复并重新配对。
+加密备份脚本和定时单元已有。现已在 `scripts/assistant-backup.py` 补齐无副作用自动恢复演练子命令 `drill`（临时 `0700` 目录解包、校验无个人 Vault 泄露、全量 SQLite `PRAGMA integrity_check` 与 JSON 解析校验，自动清理并报到 `assistant-backup-drill` 运维心跳），并在 `docs/OPS.md` 补齐换机迁移与演练闭环步骤；常驻主机部署时需在持有私钥的机器启用定期演练。
 
 ### 6.5 能做的事还窄（P2，已核对）
 
@@ -624,15 +635,9 @@ Desktop 只打 macOS 包，手机只有 iOS，浏览器对话台已经退役。�
 
 ### 8.2 模型服务是单点，没有备用（P2，已核对）
 
-位置：`src/llm/providers.py`、`src/llm/client.py`。
+位置：`src/llm/providers.py`、`src/llm/client.py`、`src/llm/failover.py`。
 
-所有回合都依赖配置的那一个模型端点。按角色选模型靠一个环境变量；端点不可用时没有自动换到备用端点，默认也不重试（2.4）。主机 24 小时在跑，模型服务一出问题，对话、小组、定时、早晚报同时停，而且各自单独报错。
-
-优化：
-
-- 配置里允许给每个角色写一个备用端点；连接失败或连续几次 5xx 后切到备用，并通知主人一次。
-- 模型服务整体不可用时，由一处统一判定并暂停后台回合（配合 5.10 的队列，消息留着等恢复），而不是每个回合各自失败、各自通知。
-- 角色到模型的对应关系放进设置页面，不用改环境变量。
+此前所有回合都依赖单一模型端点，主中转抖动会导致对话、小组、定时、早晚报同时中断。现已在 `src/llm/failover.py` 与 `src/llm/client.py` 补齐 opt-in 备用中转与故障熔断切换（`VORTOONE_LLM_FALLBACK_URL` / `VORTOONE_LLM_FALLBACK_KEY` / `VORTOONE_LLM_FALLBACK_MODEL` / `VORTOONE_LLM_FAILOVER_THRESHOLD` / `VORTOONE_LLM_FAILOVER_COOLDOWN_SEC`）：连接/超时/429/5xx 自动切至备用端点并在连续失败达阈值后冷却熔断、到期自动探活回切，绝不对花费总闸/内容过滤/4xx 永久错误静默改发，且状态已接入 `host_health` 快照与沙箱子进程密钥剥离。后续可再把角色到模型的映射搬进设置页。
 
 ### 8.3 Codex 监管是主人专用的，仍然焊在主程序里（P2，已核对）
 
@@ -1105,12 +1110,11 @@ Android 没有提到，暂按不做记录。
 
 ### 11.1 多人叠在「只有一个主人」的接口上（P1，已核对）
 
-- 接口原本按「调用的人就是所有者」写。成员能调哪些，靠 `web/member_auth.py` 里两张手写的表（`MEMBER_ROUTES`、`_EMPTY_ANSWERS`），共两百多条。每加一个接口都要有人记得分类。
-  - 漏登记：成员调用被拒，后果只是用不了。
-  - 已登记的接口必须自己按调用人取数据；哪一处漏了，就可能把所有者的数据给成员看。
-- `web/routers/app_api.py` 一个文件 9965 行、616 条路由；`src/web` 下一共 988 条。
-- 「按人存」每个功能各写一遍：收件箱、@我状态、个人空间、手机登记、助理档位，各是一种文件格式和清理规则。
-- 实时推送两条路：所有者走 `/ws` 广播；成员的 Desktop 每 10 秒查一次自己的收件箱（`app_member_realtime.INBOX_POLL_SECONDS`）。
+- 接口原本按「调用的人就是所有者」写。成员能调哪些，原靠 `web/member_auth.py` 里两张手写的表（`MEMBER_ROUTES`、`_EMPTY_ANSWERS`），共两百多条；现已改为路由声明式策略（`member_auth.MemberAPIRouter` + `@router.<method>(..., member=...)`），未声明默认 fail-closed（403），路径参数约束与固定空回答就近挂在路由声明上，彻底消除与路由实现漂移的集中手写表。
+  - 已声明放行的接口仍须在内部用 `principal()` 按调用人核对数据范围。
+- `web/routers/app_api.py`（原 10,190 行巨石）现已按业务域拆分为 `src/web/routers/app_api/` 包（`__init__.py` 装配入口 + `_common.py` 共用底座 + `auth` / `workspace` / `chat` / `approvals` / `knowledge` / `missions` / `resources` / `agents` / `realtime` 9 个领域路由模块，无领域间环依赖），对外路由基线与导入契约保持完全兼容。
+- 「按人存」原由各功能各自拼路径与清理，现已抽出一层共用的按人存储与统一移出清理模块（`src/workflow/members/person_store.py`），收口收件箱、`@我` 状态、个人空间、手机推送偏好与手机登记的祖先符号链接防护、0700/0600 原子落盘及 7 天到期全量清理（同时修掉“未开个人空间但留有手机或 `@我` 状态时到期漏删”的缺陷）。
+- 实时推送两条路：所有者走 `/ws` 广播；成员的 Desktop 原每 10 秒轮询一次收件箱，现已改为按人事件唤醒推送（`src/workflow/members/inbox_events.py` + `app_member_realtime.py`），收件箱写入、已读/完成变更、`@我` 提及、私聊与待批确认变化均即时投递，仅保留 60 秒低频兜底对账。
 
 建议：做一层共用的按人存储（路径、权限、移出时的清理一处定）；`app_api.py` 按领域拆开，「谁能调」写在路由声明上，不再另维护一张表；成员的实时推送改成按人投递，不再轮询。
 
@@ -1120,11 +1124,11 @@ Android 没有提到，暂按不做记录。
 
 - ADR-015 的 W2、W3：`workflow/workbench/`（19 个文件）、`workflow/pipeline/`（10 个文件）都还在。
 - 第 5.3 条：去掉 plan / build 模式。主循环里两种模式和对应的预算倍数都还在。
-- 第 4.2 条：回合前后的处理收到一处。`web/routers/realtime.py` 已从 1677 行涨到 1909 行；记忆候选在 Desktop（`realtime.py`）和 IM（`im/bridge.py`）各提炼一份。#1191 新加的「压缩时提出记忆候选」接在 `build_session` 里，在内核一处，但还没有统一的「执行一回合」函数把这些步骤包起来。
+- 第 4.2 条：回合前后的对话记录追加、摘要生成、记忆候选污点判定与后台任务保活现已收口到 `src/gateway/turn_lifecycle.py`，由 Desktop（`realtime.py`）与 IM（`im/bridge.py`）共同调用；会话队列与 WebSocket 帧广播仍在 `realtime.py`。
 
 ### 11.3 花费仍然没有总闸（P1，第 6.1 条复查）
 
-`workflow/usage_month.py` 只给成员设每月上限，所有者和后台任务不设上限，只在某天用量暴涨时提醒一次。后台任务失控时，能拦住它的只有模型中转站那边的额度。
+`workflow/usage_month.py` 只给成员设每月上限，所有者和后台任务原不设上限，只在某天用量暴涨时提醒一次。现已在 `src/llm/spending_cap.py` 补齐基于跨进程持久 `usage_ledger` 的全局与后台硬上限总闸（`VORTOONE_DAILY_TOKEN_LIMIT` / `VORTOONE_DAILY_USD_LIMIT` / `VORTOONE_MONTHLY_USD_LIMIT` / `VORTOONE_BG_DAILY_TOKEN_LIMIT` / `VORTOONE_BG_DAILY_USD_LIMIT`），在 `LLMClient._prepare_request` 发请求前拦截，后台触顶时仍保留前台交互通道排障，配置无效或台账损坏时 fail-closed；默认不设，由常驻主机按需开启。
 
 ### 11.4 状态是 JSON 文件，一致性靠写代码时小心（P2，已核对）
 
@@ -1136,7 +1140,7 @@ Android 没有提到，暂按不做记录。
 
 - 常驻主机上 4 个进程加 Caddy，升级是手工登录执行。主机到 GitHub 的连接不稳定时没有备用的取代码办法（2026-11-30 改为在本机打包再拷过去）。
 - 手机网关每次发布约 17 分钟；公网手机入口在 Caddy 里按路径逐条放行，加手机功能就要改主机上的 Caddy。
-- 主机健康页（6.3）、备份恢复演练（6.4）、模型备用中转（8.2）都还没有。
+- 主机健康聚合快照与 `vc doctor` 自检（6.3）、备份恢复演练 `assistant-backup.py drill` 与换机步骤（6.4）、模型备用中转与故障熔断（8.2）均已补齐；Desktop 独立健康视图尚未落地。
 
 ### 11.6 记忆与上下文（P2，已核对；部分已修）
 

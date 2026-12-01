@@ -18,7 +18,7 @@ import socket
 from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from src.web import app_views as views
@@ -26,7 +26,7 @@ from src.web import mcp_server, member_auth
 from src.workflow.members.accounts import MemberAccounts, ReauthenticationRequired
 from src.web.routers.app_api import _ORG, _error, _origin, _root, _who
 
-router = APIRouter(tags=["ai-apps"])
+router = member_auth.MemberAPIRouter(tags=["ai-apps"])
 
 MCP_MAX_BODY = 128 * 1024
 REGISTER_MAX_BODY = 16 * 1024
@@ -400,7 +400,7 @@ def _guard(request: Request, root: str, *, write: bool = False):
     return who, None
 
 
-@router.get(_ORG + "/apps")
+@router.get(_ORG + "/apps", member=member_auth.ALLOW)
 async def apps(org_id: str, request: Request, all: str = ""):  # noqa: A002 —— 界面的查询参数名
     root = _root(org_id)
     who, refused = _guard(request, root)
@@ -434,17 +434,17 @@ async def _disconnect(org_id: str, grant_id: str, request: Request, kind: str):
     return Response(status_code=204)
 
 
-@router.delete(_ORG + "/apps/{grant_id}", status_code=204)
+@router.delete(_ORG + "/apps/{grant_id}", status_code=204, member=member_auth.ALLOW)
 async def disconnect_app(org_id: str, grant_id: str, request: Request):
     return await _disconnect(org_id, grant_id, request, "oauth")
 
 
-@router.delete(_ORG + "/tokens/{grant_id}", status_code=204)
+@router.delete(_ORG + "/tokens/{grant_id}", status_code=204, member=member_auth.ALLOW)
 async def revoke_personal_token(org_id: str, grant_id: str, request: Request):
     return await _disconnect(org_id, grant_id, request, "token")
 
 
-@router.post(_ORG + "/tokens")
+@router.post(_ORG + "/tokens", member=member_auth.ALLOW)
 async def create_personal_token(org_id: str, body: Dict[str, Any], request: Request):
     from src.gateway.audit import append_audit
     from src.workflow.ai_apps.store import access_of, iso
@@ -500,7 +500,7 @@ def _account(request: Request, root: str, who) -> Dict[str, str]:
     return {"name": views.OWNER_NAME, "email": ""}
 
 
-@router.get("/api/app/authorize/{request_id}")
+@router.get("/api/app/authorize/{request_id}", member=member_auth.ALLOW)
 async def consent(request_id: str, request: Request):
     from src.workflow.ai_apps.store import ConsentError, Damaged
     root = os.getcwd()
@@ -518,7 +518,7 @@ async def consent(request_id: str, request: Request):
                             "paused": False, "current": True}]}
 
 
-@router.post("/api/app/authorize/{request_id}")
+@router.post("/api/app/authorize/{request_id}", member=member_auth.ALLOW)
 async def decide_consent(request_id: str, body: Dict[str, Any], request: Request):
     from src.gateway.audit import append_audit
     from src.workflow.ai_apps.store import ConsentError, Damaged

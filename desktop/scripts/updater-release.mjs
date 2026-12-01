@@ -159,26 +159,7 @@ export function releaseUpdater({ app, out, version, notes, sign }) {
   return { archive, signature: `${archive}.sig`, latest, mirrorLatest };
 }
 
-function main() {
-  const desktop = dirname(dirname(fileURLToPath(import.meta.url)));
-  const version = JSON.parse(readFileSync(join(desktop, "src-tauri", "tauri.conf.json"), "utf8")).version;
-  const bundle = join(desktop, "src-tauri", "target", "release", "bundle");
-  const notesFile = process.argv[2];
-  const artifacts = releaseUpdater({
-    app: join(bundle, "macos", "VortoOne.app"),
-    version,
-    out: join(bundle, "updater"),
-    notes: notesFile ? readFileSync(notesFile, "utf8") : "",
-    sign: (args) => execFileSync("npx", ["tauri", ...args], { cwd: desktop, stdio: ["ignore", "ignore", "inherit"] }),
-  });
-  console.log(Object.values(artifacts).join("\n"));
-}
-
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  try {
-    main();
-  } catch (error) {
-    console.error(`生成更新包失败：${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  }
+  console.error("请通过 node frontend/scripts/bundle-desktop-stable-macos.mjs <发布说明文件> 生成正式版更新包与清单");
+  process.exit(1);
 }

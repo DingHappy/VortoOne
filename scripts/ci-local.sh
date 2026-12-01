@@ -5,9 +5,9 @@
 # 工作流已 `gh workflow disable CI` 暂停。**关掉 CI 而不给替代品，等于没有门禁**——
 # 合并前在本地跑这个，至少保证进 main 的东西过了同样的检查。
 #
-#   ./scripts/ci-local.sh            # 全跑（含 desktop 与 frontend 段，默认）
+#   ./scripts/ci-local.sh            # 全跑（含 desktop 脚本与 frontend 段，默认）
 #   ./scripts/ci-local.sh quick      # 跳过 integration/live、desktop 与 frontend，快一半
-#   SKIP_DESKTOP=1 ./scripts/ci-local.sh   # 跳过旧 desktop/ 段（逃生口）
+#   SKIP_DESKTOP=1 ./scripts/ci-local.sh   # 跳过 desktop/ 打包发版脚本单测（逃生口）
 #   SKIP_FRONTEND=1 ./scripts/ci-local.sh  # 跳过 frontend/（含 desktop-dev）段（逃生口）
 #   ./scripts/ci-local.sh changed    # 按本分支改动挑关：只改 desktop/ 或 frontend/ 不跑 python 段，反之亦然
 #
@@ -23,7 +23,7 @@ FAILED=()
 SKIPPED=()
 
 # changed 模式：相对 main 的合并基点（含未提交改动）判断改了哪一侧。判不出来就全跑——
-# 宁可多跑，不可漏跑。desktop/runtime_entry.py 归 python 侧：它的测试在 pytest 里。
+# 宁可多跑，不可漏跑。desktop/runtime_entry.py 与 local_resident_config.py 归 python 侧：测试在 pytest 里。
 RUN_PY=1
 RUN_DESKTOP=1
 RUN_FRONTEND=1
@@ -33,9 +33,9 @@ if [ "$MODE" = "changed" ]; then
     _changed="$( { git diff --name-only "$_base"; git ls-files --others --exclude-standard; } | sort -u)"
     if [ -n "$_changed" ]; then
       printf '%s\n' "$_changed" | grep -qvE '^(desktop|frontend)/' \
-        || printf '%s\n' "$_changed" | grep -qx 'desktop/runtime_entry.py' \
+        || printf '%s\n' "$_changed" | grep -qE '^desktop/(runtime_entry|local_resident_config)\.py$' \
         || RUN_PY=0
-      printf '%s\n' "$_changed" | grep -q '^desktop/' || RUN_DESKTOP=0
+      printf '%s\n' "$_changed" | grep -qE '^(desktop/|frontend/apps/desktop-dev/src-tauri/tauri\.stable\.conf\.json$)' || RUN_DESKTOP=0
       printf '%s\n' "$_changed" | grep -qE '^(frontend/|\.github/workflows/frontend\.yml$)' || RUN_FRONTEND=0
     fi
   fi
@@ -130,67 +130,17 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────
-# desktop 段（B6-2）——**刻意只跑 `npm run check` 的离线子集**
-#
-# 为什么不直接 `npm run check`：那条链里 sidecar:build → ensureSidecarEnvironment
-# → ensureManagedPython 会 `curl -L` 一个 python-build-standalone 压缩包
-# （见 desktop/scripts/managed-python.mjs:129）。本门禁的立身之本就是离线、确定性
-# ——上面刚把 API key 全清掉就是为这个。把一个联网下载塞进来会毁掉这条不变量：
-# 本机因为有缓存看不出来，换台机器/冷缓存就变成"门禁要联网拉几百 MB"。
-#
-# 所以门禁取不联网的部分：tsc（类型）+ vitest（gateway.ts 纯逻辑单测，B6-3）
-# + cargo test --lib（40 条 Rust 单测，含路径围栏/项目注册那几条安全测试）
-# + cargo check（额外覆盖 main.rs）。约 22s。
-# 打包正确性（vite build ~44s、sidecar、bundle 冒烟）属发布前检查，仍走 `npm run check`。
-# check-runtime-entry.mjs 不重复跑——它就是 pytest tests/unit/test_desktop_runtime_entry.py，
-# 上面的 pytest 段已经覆盖了。
-# 同口径的单命令版本：cd desktop && npm run check:ci
+# desktop 段 —— 根目录 desktop/ 已退役旧版 v0.2 UI/Rust，仅保留 0.3.x 桌面端复用的
+# Python 运行时与跨平台发版辅助脚本。这里只跑零外部依赖的离线 node:test 单测，
+# 刻意不触发 build-sidecar.mjs（会联网拉取 python-build-standalone 归档）。
 # ─────────────────────────────────────────────────────────────
-desktop_ts_gate() { ( cd desktop && npx --no-install tsc --noEmit ); }
-
-# `vitest run` 而不是裸 `vitest`——后者是 watch 模式，会让门禁永远挂住不返回。
-# 测试本身全程 mock 掉 WebSocket/fetch，不起 dev server、不联网。
-desktop_vitest_gate() { ( cd desktop && npx --no-install vitest run ); }
-
-desktop_rust_gate() {
-  local out status
-  out="$( cd desktop \
-          && cargo test --manifest-path src-tauri/Cargo.toml --lib --offline --quiet 2>&1 \
-          && cargo check --manifest-path src-tauri/Cargo.toml --offline --quiet 2>&1 )"
-  status=$?
-  printf '%s\n' "$out"
-  # 冷缓存（crate 没下过）不是代码问题，别报红骗人——降级成跳过并说清怎么修。
-  # cargo 在这件事上有两种说法，都要认：
-  #   · 索引已缓存、缺具体 crate 包 → "attempting to make an HTTP request, but `--offline` was specified"
-  #   · 索引压根没缓存             → "no matching package named X found" + "note: offline mode (via `--offline`) ..."
-  # 只匹配前者会让空 CARGO_HOME 的机器收到一个假的红灯（实测踩过）。
-  if [ $status -ne 0 ] \
-     && printf '%s' "$out" | grep -qE 'attempting to make an HTTP request|offline mode \(via'; then
-    return 111
-  fi
-  return $status
-}
-
-# tauri.conf.json 的 resources 声明了两个 gitignored 的构建产物，build script 在编译期都要校验存在：
-#   binaries/runtime/                → 内置 runtime（PyInstaller onedir 目录）
-#   resources/THIRD_PARTY_NOTICES.txt
-# 缺任何一个 cargo 段都编不过。返回缺失项的说明，全齐则返回空串。
-#
-# 2026-10-07 起 runtime 从按 target triple 命名的 one-file（externalBin）换成固定目录：
-# 编译期只校验目录存在，不再有"留着别的架构那份就误放行"的坑（2026-09-08 踩过）；
-# 目录是不是本机架构由 sidecar:build 的清单比对负责。
-_desktop_build_inputs_missing() {
-  [ -f desktop/src-tauri/binaries/runtime/vortocode-runtime ] \
-    || [ -f desktop/src-tauri/binaries/runtime/vortocode-runtime.exe ] \
-    || { echo "binaries/runtime/vortocode-runtime"; return; }
-  [ -f desktop/src-tauri/resources/THIRD_PARTY_NOTICES.txt ] \
-    || { echo "resources/THIRD_PARTY_NOTICES.txt"; return; }
-  echo ""
+desktop_scripts_test_gate() {
+  node --test desktop/scripts/*.test.mjs
 }
 
 run_desktop_section() {
   if [ "$RUN_DESKTOP" != "1" ]; then
-    skip_gate "desktop" "changed 模式：本分支没改 desktop/"
+    skip_gate "desktop" "changed 模式：本分支没改 desktop/ 或正式版更新配置"
     return
   fi
   if [ -n "${SKIP_DESKTOP:-}" ]; then
@@ -198,50 +148,18 @@ run_desktop_section() {
     return
   fi
   if [ "$MODE" = "quick" ]; then
-    skip_gate "desktop" "quick 模式不含 desktop（单独验：cd desktop && npm run check:ci）"
+    skip_gate "desktop" "quick 模式不含 desktop（单独验：node --test desktop/scripts/*.test.mjs）"
     return
   fi
-  if [ ! -d desktop ]; then
-    skip_gate "desktop" "没有 desktop/ 目录"
+  if [ ! -d desktop/scripts ]; then
+    skip_gate "desktop" "没有 desktop/scripts/ 目录"
     return
   fi
-
-  if ! command -v npx >/dev/null 2>&1; then
-    skip_gate "desktop · tsc + vitest" "没装 node/npx——装了再跑，或 SKIP_DESKTOP=1"
-  elif [ ! -d desktop/node_modules ]; then
-    # 新 clone 必然走到这里：npm ci 要联网，门禁不替你装。
-    skip_gate "desktop · tsc + vitest" "desktop/node_modules 缺失——先 cd desktop && npm ci（需联网）"
-  else
-    run_gate "desktop · tsc（类型）" desktop_ts_gate
-    run_gate "desktop · vitest（gateway 纯逻辑单测）" desktop_vitest_gate
-  fi
-
-  # Tauri 的 build script 在**编译期**校验 tauri.conf.json 声明的 resources
-  # （binaries/runtime/ 内置 runtime 目录）真实存在，而 binaries/* 是 gitignored 的构建产物
-  # ——只有 `npm run sidecar:build` 会生成它，那一步要联网拉 managed Python。
-  # 所以任何全新 clone / git worktree 上 cargo 段都编不过。这是环境没备好，不是代码坏了，
-  # 跟 node_modules 缺失同一类：**降级为跳过**，别报一个骗人的红灯。
-  # （这正是本门禁最初要防的那种"本机有产物所以看不出来"的陷阱，第一次没防住自己。）
-  _missing_input="$(_desktop_build_inputs_missing)"
-  if [ -n "$_missing_input" ]; then
-    skip_gate "desktop · cargo" \
-      "构建产物缺失（${_missing_input}）——先 cd desktop && npm run sidecar:build（需联网）"
+  if ! command -v node >/dev/null 2>&1; then
+    skip_gate "desktop · 打包与发版脚本单测" "没装 node——装了再跑，或 SKIP_DESKTOP=1"
     return
   fi
-  if ! command -v cargo >/dev/null 2>&1; then
-    skip_gate "desktop · cargo" "没装 cargo——装 Rust 工具链再跑，或 SKIP_DESKTOP=1"
-    return
-  fi
-  echo ""
-  echo "──────── desktop · cargo（--lib 单测 + check） ────────"
-  desktop_rust_gate
-  case $? in
-    0)   echo "✓ desktop · cargo（--lib 单测 + check）" ;;
-    111) SKIPPED+=("desktop · cargo —— crate 依赖未缓存，--offline 取不到；先联网跑一次 cd desktop && cargo fetch --manifest-path src-tauri/Cargo.toml")
-         echo "⚠️  跳过：crate 依赖未缓存（--offline 取不到）——先联网 cargo fetch 一次" ;;
-    *)   echo "✗ desktop · cargo（--lib 单测 + check）"
-         FAILED+=("desktop · cargo（--lib 单测 + check）") ;;
-  esac
+  run_gate "desktop · 打包与发版脚本单测" desktop_scripts_test_gate
 }
 
 run_desktop_section

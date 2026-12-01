@@ -121,13 +121,13 @@ async def test_structured_tool_lifecycle_reports_success_failure_and_block():
 
     read = Tool("read_file", "读", {"path": "路径"}, succeeds, read_only=True, operation_kind='read')
     broken = Tool("broken", "坏工具", {}, fails, read_only=True, operation_kind='read')
-    write = Tool("write_file", "写", {"path": "路径"}, succeeds, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
+    write = Tool("write_file", "写", {"path": "路径"}, succeeds, read_only=False, operation_kind='write', confirm=make_confirm_gate(can_ask_human=False))
     agent = MainAgent([read, broken, write], on_tool_event=lambda stage, item: events.append((stage, item)))
 
-    assert await agent._run_tool("read_file", {"path": "a.py"}, "plan", lambda _m: None) == "read a.py"
-    assert "执行出错" in await agent._run_tool("broken", {}, "plan", lambda _m: None)
-    assert "plan 模式下不可用" in await agent._run_tool(
-        "write_file", {"path": "a.py"}, "plan", lambda _m: None)
+    assert await agent._run_tool("read_file", {"path": "a.py"}, "build", lambda _m: None) == "read a.py"
+    assert "执行出错" in await agent._run_tool("broken", {}, "build", lambda _m: None)
+    assert "没有确认" in await agent._run_tool(
+        "write_file", {"path": "a.py"}, "build", lambda _m: None)
 
     starts = [item for stage, item in events if stage == "start"]
     finishes = [item for stage, item in events if stage == "finish"]
@@ -169,22 +169,22 @@ async def test_hook_lifecycle_uses_tool_event_channel_and_survives_hot_swap():
 
 
 @pytest.mark.asyncio
-async def test_plan_mode_denies_heavy_tool():
+async def test_unconfirmed_heavy_tool_is_denied_by_confirm_gate():
     ran = []
 
     async def handler(args):
         ran.append(True)
         return "ran"
 
-    heavy = Tool("run_dev_workflow", "重型", {"goal": "目标"}, handler, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
+    heavy = Tool("run_dev_workflow", "重型", {"goal": "目标"}, handler, read_only=False, operation_kind='write', confirm=make_confirm_gate(can_ask_human=False))
     agent = MainAgent([heavy], llm=ScriptedLLM(
         '{"tool":"run_dev_workflow","args":{"goal":"x"}}',
         "好的，我先不开发。",
     ))
     out, say, emit = _capture()
-    await agent.run_turn("帮我做个功能", mode="plan", say=say, emit=emit)
-    assert ran == []                                              # plan 模式没真跑重型工具
-    assert any("plan 模式下不可用" in m["content"] for m in agent.history)
+    await agent.run_turn("帮我做个功能", say=say, emit=emit)
+    assert ran == []                                              # 无人确认 → 确认门直接拦截重型工具
+    assert any("没有确认" in str(m["content"]) for m in agent.history)
     assert out["emit"] == ["好的，我先不开发。"]
 
 
@@ -256,8 +256,9 @@ async def test_force_finish_salvages_work_on_cap():
         return "file body"
 
     tool = Tool("read_file", "读", {"path": "p"}, handler, read_only=True, operation_kind='read')
-    # 跑满预算后，强制"无工具"收尾把已读内容综合成结论，而不是丢弃返回空
+    # 跑满单段预算后，强制"无工具"收尾把已读内容综合成结论，而不是丢弃返回空
     agent = MainAgent([tool], llm=_CapThenFinishLLM("综合结论：A 成熟、B 半成品。"), max_steps=3)
+    agent.build_auto_continues = 0
     out, say, emit = _capture()
     r = await agent.run_turn("评估各模块", mode="plan", say=say, emit=emit)
     assert r == "综合结论：A 成熟、B 半成品。"            # 不再返回空
@@ -266,7 +267,9 @@ async def test_force_finish_salvages_work_on_cap():
 
 
 @pytest.mark.asyncio
-async def test_max_steps_cap_degrades_gracefully():
+async def test_max_steps_cap_degrades_gracefully(monkeypatch):
+    monkeypatch.setenv("VORTOONE_BUILD_AUTO_CONTINUES", "0")
+
     async def handler(args):
         return "again"
 
@@ -276,7 +279,7 @@ async def test_max_steps_cap_degrades_gracefully():
     out, say, emit = _capture()
     r = await agent.run_turn("循环", mode="plan", say=say, emit=emit)
     assert r == ""
-    assert len(out["emit"]) == 1 and "plan 单段执行预算" in out["emit"][0]
+    assert len(out["emit"]) == 1 and "自动续跑的安全阈值" in out["emit"][0]
     assert len([s for s in out["say"] if "read_file" in s]) == 3   # 恰好跑满 max_steps 次
 
 
@@ -294,7 +297,7 @@ async def test_build_safety_cap_mentions_auto_continue_limit(monkeypatch):
 
     assert r == ""
     assert len(out["emit"]) == 1
-    assert "build 自动续跑的安全阈值" in out["emit"][0]
+    assert "自动续跑的安全阈值" in out["emit"][0]
     assert "继续" in out["emit"][0]
     assert len([s for s in out["say"] if "read_file" in s]) == 3
 
@@ -348,7 +351,7 @@ def test_plan_has_no_dedicated_low_budget(monkeypatch):
 def test_plan_tool_off_by_default():
     assert "update_plan" not in MainAgent([]).tools            # 默认不带（子 agent 不变）
     assert "update_plan" in MainAgent([], plan_tool=True).tools
-    assert "request_build" in MainAgent([], plan_tool=True).tools
+    assert "request_build" not in MainAgent([], plan_tool=True).tools
 
 
 def test_model_context_window_lookup(monkeypatch):
@@ -899,97 +902,45 @@ async def test_native_preamble_before_toolcall_keeps_stream_monotonic():
 
 
 @pytest.mark.asyncio
-async def test_plan_escalation_runs_write_tool_when_accepted():
-    ran = []
-
-    async def w_handler(args):
-        ran.append(1)
-        return "wrote"
-
-    escalated = []
-
-    async def on_escalate(name, args):
-        escalated.append(name)
-        return True                               # 用户同意切 build 并继续
-
-    w = Tool("w", "写工具", {}, w_handler, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
-    agent = MainAgent([w], llm=ScriptedLLM('{"tool":"w","args":{}}', "做完了。"),
-                      on_escalate=on_escalate)
-    out, say, emit = _capture()
-    await agent.run_turn("动手", mode="plan", say=say, emit=emit)
-    assert escalated == ["w"] and ran == [1]      # 问了升级、且执行了写工具
-    assert out["emit"] == ["做完了。"]
-
-
-@pytest.mark.asyncio
-async def test_plan_escalation_refused_blocks_write_tool():
-    ran = []
-
-    async def w_handler(args):
-        ran.append(1)
-        return "wrote"
-
-    async def on_escalate(name, args):
-        return False                              # 用户拒绝切 build
-
-    w = Tool("w", "写工具", {}, w_handler, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
-    agent = MainAgent([w], llm=ScriptedLLM('{"tool":"w","args":{}}', "那先不动。"),
-                      on_escalate=on_escalate)
-    out, say, emit = _capture()
-    await agent.run_turn("动手", mode="plan", say=say, emit=emit)
-    assert ran == []                              # 拒绝 → 没执行写工具
-    assert any("plan 模式下不可用" in m["content"] for m in agent.history)
-
-
-@pytest.mark.asyncio
-async def test_request_build_accepted_allows_followup_write_tool():
-    ran = []
+async def test_write_tool_accepted_through_confirm_gate():
+    ran, asked = [], []
 
     async def w_handler(args):
         ran.append(args)
         return "wrote"
 
-    escalated = []
-
-    async def on_escalate(name, args):
-        escalated.append((name, args))
+    async def human(message, kind=None):
+        asked.append(kind)
         return True
 
-    w = Tool("w", "写工具", {}, w_handler, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
-    agent = MainAgent([w], llm=ScriptedLLM(
-        '{"tool":"request_build","args":{"reason":"方案已确认","next_action":"写入修复"}}',
-        '{"tool":"w","args":{"file":"a.py"}}',
-        "做完了。",
-    ), on_escalate=on_escalate, plan_tool=True)
+    w = Tool("w", "写工具", {}, w_handler, read_only=False, operation_kind='write',
+             confirm=make_confirm_gate(human, can_ask_human=True))
+    agent = MainAgent([w], llm=ScriptedLLM('{"tool":"w","args":{"file":"a.py"}}', "做完了。"))
     out, say, emit = _capture()
-    await agent.run_turn("分析后动手", mode="plan", say=say, emit=emit)
-    assert escalated == [("request_build", {"reason": "方案已确认", "next_action": "写入修复"})]
-    assert ran == [{"file": "a.py"}]
+    await agent.run_turn("动手", say=say, emit=emit)
+    assert asked == ["write"] and ran == [{"file": "a.py"}]
     assert out["emit"] == ["做完了。"]
 
 
 @pytest.mark.asyncio
-async def test_request_build_refused_keeps_plan_and_blocks_write_tool():
+async def test_write_tool_refused_through_confirm_gate_blocks_execution():
     ran = []
 
     async def w_handler(args):
-        ran.append(args)
+        ran.append(1)
         return "wrote"
 
-    async def on_escalate(name, args):
+    async def human(message, kind=None):
         return False
 
-    w = Tool("w", "写工具", {}, w_handler, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
-    agent = MainAgent([w], llm=ScriptedLLM(
-        '{"tool":"request_build","args":{"reason":"方案已确认","next_action":"写入修复"}}',
-        '{"tool":"w","args":{}}',
-        "那先给方案。",
-    ), on_escalate=on_escalate, plan_tool=True)
+    w = Tool("w", "写工具", {}, w_handler, read_only=False, operation_kind='write',
+             confirm=make_confirm_gate(human, can_ask_human=True))
+    agent = MainAgent([w], llm=ScriptedLLM('{"tool":"w","args":{}}', "那先不动。"))
     out, say, emit = _capture()
-    await agent.run_turn("分析后动手", mode="plan", say=say, emit=emit)
+    await agent.run_turn("动手", say=say, emit=emit)
     assert ran == []
-    assert any("本次未获授权" in m["content"] for m in agent.history)
-    assert out["emit"] == ["那先给方案。"]
+    assert any("没有确认" in str(m["content"]) for m in agent.history)
+    assert out["emit"] == ["那先不动。"]
 
 
 # ---- 历史裁剪：锚定原始任务（长对话不丢"最初要干嘛"）----
@@ -1897,25 +1848,18 @@ async def test_plan_step_cap_empty_finish_requests_build_and_continues():
         ran.append(args)
         return "ok"
 
-    async def escalate(name, payload):
-        escalations.append((name, payload))
-        return True
-
     tool = Tool("t", "", {}, h, read_only=True, operation_kind='read')
     agent = MainAgent([tool], llm=ScriptedLLM(
         '{"tool":"t","args":{"n":1}}',
-        "",
-        "build 已继续完成。",
-    ), max_steps=1, on_escalate=escalate)
+        "单段续跑已完成。",
+    ), max_steps=1)
     out, say, emit = _capture()
 
     r = await agent.run_turn("继续开发", mode="plan", say=say, emit=emit)
 
-    assert r == "build 已继续完成。"
+    assert r == "单段续跑已完成。"
     assert ran == [{"n": 1}]
-    assert escalations and escalations[0][0] == "request_build"
-    assert "单段执行预算已到" in escalations[0][1]["reason"]
-    assert out["emit"][-1] == "build 已继续完成。"
+    assert out["emit"][-1] == "单段续跑已完成。"
 
 
 def test_set_model_changes_client_config():
@@ -2188,47 +2132,15 @@ def test_injection_limits_stay_conservative_and_are_read_lazily(monkeypatch):
     assert _max_tool_result() == 4_000                  # 非正 → 默认（绝不 clamp 成 1）
 
 
-# ---------------------------------------------------------------- request_build 不该在 build 下拦人
-@pytest.mark.asyncio
-async def test_request_build_is_a_noop_in_build_mode():
-    """已经在 build 模式时，request_build 直接放行——**不去撞那道用不着的闸**。
-
-    真机代价（2026-08-03）：`vc agent -b` 非 TTY 且无 --yes 时，模型在 build 下仍调了
-    request_build（这个工具与模式无关地总被提供，说明写的是"plan 阶段…请求授权"），
-    确认被自动拒 → 模型以为没被授权 → 退回只写文案，还告诉人"切到 build 我就执行"，
-    **而它本来就在 build**。人会去反复检查模式，问题根本不在那儿。
-    """
+# ---------------------------------------------------------------- 系统提示不再随 plan/build 切换破坏前缀缓存
+def test_system_prompt_is_mode_independent_for_prefix_cache():
+    """§5.3：去掉 plan / build 模式后，系统提示不再随 mode 变化，且不再装配 request_build。"""
     from src.agents.agent_loop import MainAgent
 
-    asked = []
-
-    async def _escalate(name, args):
-        asked.append(name)
-        return False                      # 模拟非 TTY 自动拒绝
-
-    agent = MainAgent([], llm=None, plan_tool=True, on_escalate=_escalate)
-    out = await agent._request_build({"reason": "要动手", "next_action": "改文件", "_mode": "build"})
-
-    assert "已经在 build" in out
-    assert not asked, "build 模式下不该再去问人——那正是把 agent 拦死的那一下"
-
-
-@pytest.mark.asyncio
-async def test_request_build_still_asks_in_plan_mode():
-    """反面：plan 模式下照旧走人闸。没有这条，上面的修复可能是"把闸拆了"。"""
-    from src.agents.agent_loop import MainAgent
-
-    asked = []
-
-    async def _escalate(name, args):
-        asked.append(name)
-        return False
-
-    agent = MainAgent([], llm=None, plan_tool=True, on_escalate=_escalate)
-    out = await agent._request_build({"reason": "要动手", "next_action": "改文件", "_mode": "plan"})
-
-    assert asked == ["request_build"], "plan 模式下必须问人"
-    assert "本次未获授权" in out  # false 也可能来自内核策略，不能冒充用户拒绝
+    agent = MainAgent([], llm=None, plan_tool=True)
+    assert "request_build" not in agent.tools
+    assert agent._system("plan") == agent._system("build")
+    assert "plan 模式下写/重型工具不可用" not in agent._system("build")
 
 
 # ---------------------------------------------------------------- 别家工具语法不能被当成回答
@@ -2289,8 +2201,8 @@ async def test_build_gets_a_wider_default_segment_than_plan():
     plan 只读摸底，六步够；build 要读→改→跑测试→看输出→再改，六步连热身都不够。
     """
     agent = MainAgent([])
-    assert agent._step_budget("plan") == 6
-    assert agent._step_budget("build") >= 16
+    assert agent._step_budget("plan") == 16
+    assert agent._step_budget("build") == 16
 
 
 @pytest.mark.asyncio
@@ -2307,8 +2219,8 @@ async def test_build_segment_budget_is_env_tunable(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_build_runs_more_steps_before_announcing_the_segment_end():
-    """行为断言：同一个"只会返回工具调用"的模型，build 段跑的步数明显多于 plan 段。"""
+async def test_step_budget_is_decoupled_from_plan_or_build_mode():
+    """行为断言（5.3 第 3 步）：单段默认步数不再因 plan 模式被压低到 6 步。"""
     async def handler(args):
         return "again"
 
@@ -2316,6 +2228,7 @@ async def test_build_runs_more_steps_before_announcing_the_segment_end():
     script = '{"tool":"read_file","args":{"path":"a"}}'
 
     plan_agent = MainAgent([tool], llm=ScriptedLLM(script))
+    plan_agent.build_auto_continues = 0           # 只看单段，不看续跑
     out, say, emit = _capture()
     await plan_agent.run_turn("循环", mode="plan", say=say, emit=emit)
     plan_steps = len([s for s in out["say"] if "read_file" in s])
@@ -2326,8 +2239,8 @@ async def test_build_runs_more_steps_before_announcing_the_segment_end():
     await build_agent.run_turn("循环", mode="build", say=say2, emit=emit2)
     build_steps = len([s for s in out2["say"] if "read_file" in s])
 
-    assert plan_steps == 6
-    assert build_steps >= 16, f"build 单段只跑了 {build_steps} 步"
+    assert plan_steps == 16
+    assert build_steps == 16
 
 
 def test_invented_inline_tool_syntax_is_recognised_as_a_weak_final():

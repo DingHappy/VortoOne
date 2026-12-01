@@ -1,8 +1,0 @@
-.conversation-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.conversation-body>.conversation-scroll { flex: 1; min-height: 0; }
-.conversation-location { display: flex; align-items: center; justify-content: space-between; gap: var(--vc-space-3); margin: var(--vc-space-3) var(--vc-space-6) 0; padding: 10px var(--vc-space-3); border: 1px solid var(--n5); border-radius: var(--vc-radius-control); background: var(--n1); color: var(--n11); font-size: 12px; line-height: 1.6; }
-.conversation-location>div { display: flex; gap: 6px; flex: none; }
-.conversation-location button { min-height: 30px; padding: var(--vc-space-1) var(--vc-space-2); border: 1px solid var(--n5); border-radius: var(--vc-radius-inner); background: var(--n2); color: var(--n12); font-size: 12px; cursor: pointer; }
-.conversation-location button:focus-visible { outline: 2px solid var(--daily-accent-text); outline-offset: 2px; }
-.message.located-turn { outline: 2px solid var(--daily-accent-text); outline-offset: 6px; border-radius: var(--vc-radius-control); scroll-margin-block-start: 20px; }
-@media(max-width:700px) { .conversation-location { align-items: flex-start; flex-wrap: wrap; } }

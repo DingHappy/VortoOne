@@ -13,14 +13,12 @@
 from __future__ import annotations
 
 import hmac
-import os
-import shutil
 from pathlib import Path
 from typing import Callable
 import time
 
 from src.gateway.mobile_pairing import MobilePairing, PairingDenied
-from src.utils.state_dir import state_dir
+from src.workflow.members import person_store as store
 from src.workflow.members.registry import is_member_id
 
 MEMBER_SCOPE = "member:inbox"
@@ -28,9 +26,10 @@ MAX_PHONES = 5
 
 
 def devices_directory(root: str, member_id: str) -> Path:
-    if not is_member_id(member_id):
-        raise ValueError("成员 id 无效")
-    return state_dir(root) / "members" / "devices" / member_id
+    try:
+        return store.member_devices_dir(root, member_id)
+    except store.PersonStoreError as error:
+        raise ValueError("成员 id 无效") from error
 
 
 class MemberDevices(MobilePairing):
@@ -104,8 +103,9 @@ class MemberDevices(MobilePairing):
 
 def member_stores(root: str) -> list[str]:
     """登记过手机的成员 id（不跟随符号链接）。"""
-    base = state_dir(root) / "members" / "devices"
-    if not base.is_dir() or base.is_symlink():
+    members = store.members_root(root)
+    base = store.devices_root(root)
+    if members.is_symlink() or not base.is_dir() or base.is_symlink():
         return []
     return sorted(entry.name for entry in base.iterdir()
                   if is_member_id(entry.name) and entry.is_dir() and not entry.is_symlink())
@@ -126,16 +126,7 @@ def claim_push_token(root: str, token: str, *, keep_member: str | None) -> None:
 
 def delete_store(root: str, member_id: str) -> bool:
     """个人空间删掉时，这个成员的手机登记也整个删掉。不跟随符号链接。返回删没删。"""
-    directory = devices_directory(root, member_id)
-    if directory.is_symlink():
-        directory.unlink()
-        return True
-    if not directory.exists():
-        return False
-    if os.name != "nt" and not shutil.rmtree.avoids_symlink_attacks:
-        raise OSError("这台机器上删目录不能保证不跟随符号链接")
-    shutil.rmtree(directory)
-    return True
+    return store.safe_rmtree(devices_directory(root, member_id))
 
 
 __all__ = ["MAX_PHONES", "MEMBER_SCOPE", "MemberDevices", "PairingDenied", "claim_push_token", "delete_store",

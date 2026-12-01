@@ -1,5 +1,5 @@
 // 由 design/copy.json 生成（python scripts/design_tokens.py），不要手改。
-// Desktop 用同一份生成 desktop/src/lib/copy.generated.ts（ADR-017）。
+// 唯一数据源在 design/copy.json（ADR-017）。
 
 public enum VCCopy {
     /// 助理面板五段（Desktop 右侧面板 / iPhone 助理详情）

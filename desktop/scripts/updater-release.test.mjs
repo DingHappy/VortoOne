@@ -7,7 +7,7 @@ import { GITHUB_LATEST, MIRROR_BASE, MIRROR_LATEST, PLATFORM, REPO, UPDATE_ENDPO
   updaterManifest }
   from "./updater-release.mjs";
 
-const desktop = dirname(dirname(fileURLToPath(import.meta.url)));
+const repo = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
 test("latest.json points at this release's archive on this repo", () => {
   const manifest = updaterManifest({ version: "0.2.14", notes: "  修了几处 \n", pubDate: "2026-10-22T08:00:00.000Z",
@@ -42,8 +42,11 @@ test("refuses a manifest that the updater could not verify", () => {
 });
 
 test("the app checks the OSS mirror first, then this repo's latest release, with a pinned public key", () => {
-  const config = JSON.parse(readFileSync(join(desktop, "src-tauri", "tauri.conf.json"), "utf8"));
+  const config = JSON.parse(
+    readFileSync(join(repo, "frontend", "apps", "desktop-dev", "src-tauri", "tauri.stable.conf.json"), "utf8"),
+  );
   const updater = config.plugins.updater;
+  assert.equal(updater.requireSignedVersion, true);
   assert.deepEqual(updater.endpoints, UPDATE_ENDPOINTS);
   assert.deepEqual(UPDATE_ENDPOINTS, [MIRROR_LATEST, GITHUB_LATEST]);
   assert.equal(GITHUB_LATEST, `https://github.com/${REPO}/releases/latest/download/latest.json`);
