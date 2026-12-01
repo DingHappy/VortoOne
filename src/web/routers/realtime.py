@@ -703,73 +703,54 @@ def _persist_session(websocket) -> None:
     _TABLE.persist(_session_key(websocket), os.getcwd())
 
 
-_DIGEST_TASKS: "set[asyncio.Task]" = set()   # 持有引用：防止后台摘要任务被垃圾回收中途丢掉
-
-
 def _schedule_turn_digest(key: str, rid: Optional[str]) -> None:
     """回合收尾后在后台写一条工作记录摘要（标题 + 一句结果），不阻塞下一回合。"""
     from src.gateway.turn_digest import digest_enabled
+    from src.gateway.turn_lifecycle import schedule_background_task
     if not rid or not digest_enabled():
         return
-    task = asyncio.create_task(_digest_turn(key, str(rid)))
-    _DIGEST_TASKS.add(task)
-    task.add_done_callback(_DIGEST_TASKS.discard)
+    schedule_background_task(_digest_turn(key, str(rid)))
 
 
 async def _digest_turn(key: str, rid: str) -> None:
     import os
-    from src.gateway.turn_digest import generate_digest, turn_parts, turn_tools
+    from src.gateway.turn_digest import turn_parts
+    from src.gateway.turn_lifecycle import finalize_turn_digest
     sess = _SESSIONS.get(key)
     if not sess:
         return
-    request, reply = turn_parts(sess.get("transcript") or [], rid)
+    transcript = sess.get("transcript") or []
+    request, reply = turn_parts(transcript, rid)
     if request is None or reply is None or reply.get("digest"):
         return                                # 中断/失败没有最终回复：不写摘要，读的一侧会兜底
     agent = sess.get("agent")
     client = agent._client() if hasattr(agent, "_client") else None
-    try:
-        digest = await generate_digest(client, request.get("text", ""), reply.get("text", ""),
-                                       turn_tools(sess.get("activities") or [], rid))
-    except Exception as error:  # noqa: BLE001 —— generate_digest 自身不抛；这里只防意外，绝不影响会话
-        logger.warning("回合摘要任务异常：%s", error)
-        return
-    candidates = digest.pop("remember", None)
-    reply["digest"] = digest
-    _TABLE.persist(key, sess.get("repo_root") or os.getcwd())
-    _propose_turn_memories(sess, rid, candidates)
+    root = sess.get("repo_root") or os.getcwd()
+    await finalize_turn_digest(
+        root=root,
+        client=client,
+        request_text=str(request.get("text") or ""),
+        reply_entry=reply,
+        persist=lambda: _TABLE.persist(key, root),
+        source="assistant",
+        transcript=transcript,
+        activities=sess.get("activities") or [],
+        rid=rid,
+    )
 
 
 def _propose_turn_memories(sess: dict, rid: str, candidates) -> None:
-    """常驻助理（通用范围）：本轮提炼出的「关于你」候选进待确认。用过联网/召回的回合标为读过外部内容。"""
+    """常驻助理（通用范围）：本轮提炼出的「关于你」候选进待确认。委托给 gateway/turn_lifecycle。"""
     import os
-    from src.gateway.workspace_scope import GENERAL, current_workspace_scope
-    if not candidates or current_workspace_scope() != GENERAL:
-        return
-    from src.gateway.turn_digest import turn_tool_names
-    from src.memory.assistant_profile import propose_memories
-    # A digest runs in another task and may finish after the next turn starts.
-    # Use the original reply's runtime snapshot, not the current ContextVar or
-    # model-generated candidate fields. Legacy missing snapshots stay unknown.
-    snapshots = [item.get('source_tainted') for item in sess.get('transcript') or []
-                 if item.get('rid') == rid and item.get('role') == 'assistant']
-    round_tainted = not snapshots or any(value is not False for value in snapshots)
-    activities = []
-    for event in sess.get("activities") or []:
-        if event.get('name') == 'recall_memory' and ('result' not in event or event.get('source_untrusted') is False):
-            continue
-        args = event.get("args") if isinstance(event.get("args"), dict) else {}
-        if (event.get("name") == "recall_memory" and args.get("_automatic") is True
-                and not str(event.get("result") or "").startswith("<vortocode_untrusted_memory>")):
-            continue  # An empty/blocked automatic read did not ingest memory content.
-        activities.append(event)
-    names = turn_tool_names(activities, rid, limit=50)
-    # 手机等外部入口来的回合（对话记录带 source）：IM 入站一律按外部输入，与 IM 单独跑时同一口径
-    external = any(item.get("rid") == rid and item.get("source") for item in sess.get("transcript") or [])
-    tainted = round_tainted or external or any(name.startswith(("web_", "browser", "recall_memory", "search_conversations", "read_conversation_excerpt", "personal_goals", "schedule_list", "mcp")) for name in names)
-    try:
-        propose_memories(sess.get("repo_root") or os.getcwd(), list(candidates), source="assistant", tainted=tainted)
-    except Exception as error:  # noqa: BLE001 —— 记忆候选是旁路
-        logger.warning("记忆候选写入失败：%s", error)
+    from src.gateway.turn_lifecycle import propose_turn_memories
+    propose_turn_memories(
+        sess.get("repo_root") or os.getcwd(),
+        candidates,
+        source="assistant",
+        transcript=sess.get("transcript") or [],
+        activities=sess.get("activities") or [],
+        rid=rid,
+    )
 
 
 async def _persist_check_report(key: str, payload: dict):
@@ -1022,16 +1003,11 @@ def _key_actor_context(key: str) -> ActorContext:
 
 
 def _append_transcript(sess: Dict[str, Any], role: str, text: str, *, rid: str, source: str) -> Dict[str, Any]:
-    from datetime import datetime, timezone
-    from src.gateway.transcript_order import next_transcript_sequence
-    transcript = sess["transcript"]
-    item = {"role": role, "text": str(text), "rid": rid, "source": source,
-            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "sequence": next_transcript_sequence(transcript)}
-    transcript.append(item)
+    from src.gateway.turn_lifecycle import append_transcript_entry
+    item = append_transcript_entry(
+        sess["transcript"], role, text, rid=rid, source=source, max_items=_MAX_TRANSCRIPT,
+    )
     _touch_session(sess)
-    if len(transcript) > _MAX_TRANSCRIPT:
-        del transcript[:-_MAX_TRANSCRIPT]
     return item
 
 
