@@ -197,3 +197,44 @@ async def test_stream_chat_fails_over_before_output_but_not_after_partial_chunks
     with pytest.raises(ConnectionError, match="socket dropped"):
         await client.stream_chat([{"role": "user", "content": "hi"}], on_content=seen.append)
     assert seen == ["partial-"]
+
+
+@pytest.mark.asyncio
+async def test_stream_aclose_deterministically_closes_inner_generator(monkeypatch):
+    """外层 stream() 提前 aclose() 时，必须立刻关闭内层主/备流而不是等 GC。"""
+    monkeypatch.setenv("OPENAI_API_BASE", "https://primary.example.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-primary")
+    monkeypatch.setenv(failover.ENV_FALLBACK_URL, "https://backup.example.test/v1")
+    monkeypatch.setenv(failover.ENV_FALLBACK_KEY, "sk-backup")
+
+    closed: list[str] = []
+
+    async def fake_stream_once(self, messages, model=None, temperature=None, on_reasoning=None):
+        if "primary.example.test" in self.config.base_url and failover.should_use_fallback(self.config.base_url) is None:
+            try:
+                yield "p1"
+                yield "p2"
+            finally:
+                closed.append("primary")
+            return
+        try:
+            yield "b1"
+            yield "b2"
+        finally:
+            closed.append("backup")
+
+    monkeypatch.setattr(LLMClient, "_stream_once", fake_stream_once)
+
+    client = LLMClient()
+    gen = client.stream([{"role": "user", "content": "hi"}])
+    assert await gen.__anext__() == "p1"
+    await gen.aclose()
+    assert closed == ["primary"]
+
+    # 熔断打开后走备用流，提前 aclose() 同样必须立刻关闭备用内层流
+    monkeypatch.setenv(failover.ENV_THRESHOLD, "1")
+    failover.record_primary_failure("https://primary.example.test/v1", ConnectionError("down"))
+    gen_fb = client.stream([{"role": "user", "content": "hi"}])
+    assert await gen_fb.__anext__() == "b1"
+    await gen_fb.aclose()
+    assert closed == ["primary", "backup"]

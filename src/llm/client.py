@@ -921,25 +921,33 @@ class LLMClient:
             open_target = failover.should_use_fallback(self.config.base_url)
             if open_target is not None:
                 fb = self._build_fallback_client(open_target)
+                fb_stream = fb.stream(
+                    messages,
+                    model=open_target.model or model,
+                    temperature=temperature,
+                    on_reasoning=on_reasoning,
+                )
                 try:
-                    async for piece in fb.stream(
-                        messages,
-                        model=open_target.model or model,
-                        temperature=temperature,
-                        on_reasoning=on_reasoning,
-                    ):
+                    async for piece in fb_stream:
                         yield piece
                     return
                 finally:
-                    await fb.close()
+                    try:
+                        await fb_stream.aclose()
+                    finally:
+                        await fb.close()
 
         yielded = False
+        primary_stream = self._stream_once(
+            messages, model=model, temperature=temperature, on_reasoning=on_reasoning,
+        )
         try:
-            async for piece in self._stream_once(
-                messages, model=model, temperature=temperature, on_reasoning=on_reasoning,
-            ):
-                yielded = True
-                yield piece
+            try:
+                async for piece in primary_stream:
+                    yielded = True
+                    yield piece
+            finally:
+                await primary_stream.aclose()
         except Exception as exc:  # noqa: BLE001
             if yielded or not (can_failover and failover.is_failover_eligible(exc)):
                 raise
@@ -947,17 +955,21 @@ class LLMClient:
             if target is None:
                 raise
             fb = self._build_fallback_client(target)
+            fb_stream = fb.stream(
+                messages,
+                model=target.model or model,
+                temperature=temperature,
+                on_reasoning=on_reasoning,
+            )
             try:
-                async for piece in fb.stream(
-                    messages,
-                    model=target.model or model,
-                    temperature=temperature,
-                    on_reasoning=on_reasoning,
-                ):
+                async for piece in fb_stream:
                     yield piece
                 return
             finally:
-                await fb.close()
+                try:
+                    await fb_stream.aclose()
+                finally:
+                    await fb.close()
         if can_failover:
             failover.record_primary_success()
 
