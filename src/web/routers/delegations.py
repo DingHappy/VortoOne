@@ -218,23 +218,6 @@ async def review(task_id: str, body: Review):
         raise _http_error(error) from error
 
 
-@router.get("/{task_id}/dependents")
-async def dependents(task_id: str, session: str = Query(min_length=1, max_length=124),
-                     round: int = Query(ge=1, le=3)):
-    try:
-        return get_dispatch_service().dependents(session, task_id, round)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
-@router.post("/{task_id}/reconcile-dependents", status_code=202)
-async def reconcile_dependents(task_id: str, body: RoundAction):
-    try:
-        return get_dispatch_service().reconcile_dependents(body.session, task_id, body.round)
-    except (ValueError, OSError) as error:
-        raise _http_error(error) from error
-
-
 async def _read_coverage_bytes(request, maximum):
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(415, "文件回验需要原始 application/json 正文")

@@ -52,7 +52,6 @@ _GENERAL_HTTP_PREFIXES = (
     "/api/agent/sessions",
     "/api/agent/activity",      # 助理模式动态：只读各会话的回合摘要，与会话列表同级，不碰项目/Shell/Git
     "/api/resident/projects",   # 常驻电脑上的项目登记表：只读名称/目录/端口，不读项目内容
-    "/api/dispatches",          # 常驻助理的派活台账：任务单与下发（下发由人点，目标只限登记项目）
     "/api/codex/",              # Mac 上 Codex 观察员报进度 / 助理读进度：只存精简状态，不碰项目、Shell、Git
     "/api/teams",               # 任务小组（ADR-014 S3）：读小组视图，主人点验收 / 回话 / 停止；不碰项目文件、Shell、Git
     "/api/assistant/",          # 常驻助理的名字/关于你/长期记忆（查看与删除）

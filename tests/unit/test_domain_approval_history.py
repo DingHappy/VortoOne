@@ -167,19 +167,3 @@ def test_broken_codex_events_block_approval_but_not_rejection(tmp_path, broken):
     assert event["outcome"] == "denied" and event["source"] == "user"
 
 
-async def test_desktop_dispatch_has_one_history_row_despite_the_original_audit(tmp_path, monkeypatch):
-    from src.gateway.audit import list_audit
-    from src.web.routers import resident
-    root = str(tmp_path); monkeypatch.chdir(tmp_path)
-    item = dispatch.propose(root, project="VortoCode", title="test", goal="test")
-    http = _Http([{"id": dispatch.submission_task_id(item["request_id"]), "status": "queued"}])
-    real_approve = dispatch.approve
-    async def approve(root, dispatch_id, **kwargs):
-        return await real_approve(root, dispatch_id, http=http, **kwargs)
-    monkeypatch.setattr(dispatch, "approve", approve)
-    sent = await resident.approve_dispatch(item["id"])
-    assert sent["status"] == "running" and len(list_audit(root)) == 1
-    [row] = snapshot(root)["history"]["entries"]
-    assert row["record_type"] == "dispatch" and row["approval_outcome"] == "approved"
-
-
