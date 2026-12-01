@@ -1,7 +1,9 @@
 """成员的界面实时连接：仅订阅已加入的团队频道、本人发起的专员对话和他自己的私人助理。
 
-连上以后还会看着他自己的收件箱（ADR-032）：有新的未读条目就推一条 ``notification.upserted``，Desktop 据此
-在顶部提示、响一声，窗口在后台时弹系统通知；未读数变了推 ``notification.counts``。只读他自己的那一份。
+连上以后订阅本人收件箱的按人事件通道（``workflow/members/inbox_events``，ADR-032）：
+写入新条目、``@我`` 提及、成员间私聊、已读/完成变更或待批确认变化时立刻唤醒，有新的未读条目推一条
+``notification.upserted``（Desktop 据此在顶部提示、响一声，窗口在后台时弹系统通知），未读/待批数变了推
+``notification.counts``；另保留低频兜底对账（``INBOX_POLL_SECONDS``）覆盖跨进程写入与推迟到期。只读他自己的那一份。
 
 不接主人的主会话桥，不接全空间广播。会话和办事级别在每轮以及每次推送前重读，撤销立即收口。
 """
@@ -19,9 +21,10 @@ from src.agents.principal import MEMBER, Principal
 from src.gateway import app_protocol as F
 from src.web import (app_channels, app_member_assistant, app_members, app_presence, app_staff,
                      app_views as views, member_auth)
+from src.workflow.members import inbox_events
 
 
-INBOX_POLL_SECONDS = 10.0       # 多久看一次他的收件箱
+INBOX_POLL_SECONDS = 60.0       # 低频兜底对账间隔（正常变更由 inbox_events 按人即时唤醒）
 
 
 async def _inbox_page(root: str, actor) -> Optional[dict]:
@@ -95,6 +98,7 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
     async def watch_inbox():
         seen, counts = None, None
         while True:
+            inbox_sub.clear()
             try:
                 page = await _inbox_page(root, actor)
             except Exception:  # noqa: BLE001 —— 提醒是旁路：出任何错都只跳过这一轮，不能拖垮这条连接
@@ -117,10 +121,11 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
                     await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
                         "notification.counts", **now)))
                 seen, counts = set(current), now
-            await asyncio.sleep(INBOX_POLL_SECONDS)
+            await inbox_sub.wait(timeout=INBOX_POLL_SECONDS)
 
     await socket.accept()
     watches = {}
+    inbox_sub = inbox_events.subscribe(root, actor.id, is_channel_watched=watches.__contains__)
     inbox = asyncio.create_task(watch_inbox())
     pending_receive: Optional[asyncio.Task[str]] = None
     presence = app_presence.connected(root, actor.id)
@@ -182,6 +187,7 @@ async def serve(socket, root: str, bound: Tuple[str, str], *, interval: float = 
     except WebSocketDisconnect:
         pass
     finally:
+        inbox_sub.close()
         app_presence.disconnected(presence)
         pending = [*watches.values(), inbox]
         if pending_receive is not None:

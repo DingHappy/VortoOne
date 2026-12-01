@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 from src.gateway import app_protocol as F
 from src.gateway.sessions import SessionTable
 from src.web import app_views as views
+from src.workflow.members import inbox_events
 from src.workflow.members.registry import is_member_id
 
 logger = logging.getLogger(__name__)
@@ -288,12 +289,14 @@ async def _ask(root: str, member_id: str, message: str, kind: Optional[str]) -> 
     _PENDING.setdefault(member_id, {})[cid] = {
         "id": cid, "text": message, "operation_kind": kind or "write", "created": time.time(),
         "tainted": is_tainted(), "rid": running[-1] if running else None, "future": future, "loop": loop}
+    inbox_events.notify_member(root, member_id)
     try:
         return bool(await asyncio.wait_for(future, views.CONFIRM_SECONDS))
     except asyncio.TimeoutError:
         return False
     finally:
         (_PENDING.get(member_id) or {}).pop(cid, None)
+        inbox_events.notify_member(root, member_id)
 
 
 def _approval(root: str, member_id: str, item: Dict[str, Any], *, status: str = "pending") -> Dict[str, Any]:
@@ -322,6 +325,7 @@ def decide(root: str, who, approval_id: str, approve: bool) -> Optional[Dict[str
     if item is None or item["future"].done() or not may_approve(actor, actor, space=who.id):
         return None
     item["future"].set_result(bool(approve))
+    inbox_events.notify_member(root, who.id)
     return _approval(root, who.id, item, status="approved" if approve else "refused")
 
 
