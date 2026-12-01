@@ -275,9 +275,10 @@ async def test_main_agent_can_correct_invalid_arguments_using_the_same_contract(
     tool = Tool("review", "", {"round": "Round", "verdict": "Decision"}, handler, read_only=False,
         argument_schema={"round": {"type": "integer", "minimum": 1, "maximum": 3},
                          "verdict": {"type": "string", "enum": ["accept", "rework"]}},
-        required_args=("round", "verdict"), operation_kind='write', confirm=make_confirm_gate(auto_approve=True))
+        required_args=("round", "verdict"), operation_kind='write',
+        confirm=make_confirm_gate(escalate, can_ask_human=True))
     llm = Script()
-    agent = MainAgent([tool], llm=llm, native=native, on_escalate=escalate,
+    agent = MainAgent([tool], llm=llm, native=native,
         on_tool_event=lambda stage, data: events.append((stage, data)), max_steps=4)
     assert await agent.run_turn("核对第二轮结果", mode="plan") == "已核对结果。"
     assert ran == [{"round": 2, "verdict": "accept"}] and asked == [True]

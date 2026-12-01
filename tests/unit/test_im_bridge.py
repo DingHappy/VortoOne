@@ -180,13 +180,12 @@ async def test_confirm_deny_blocks_write(tmp_path):
 @pytest.mark.asyncio
 async def test_commands_mode_status_new_help(tmp_path):
     adapter = FakeAdapter()
-    bridge = IMBridge(str(tmp_path), adapter, OWNER, channel="test", mode="plan",
-                      llm=ScriptedLLM("x"))
+    bridge = IMBridge(str(tmp_path), adapter, OWNER, channel="test", llm=ScriptedLLM("x"))
     await _drive_no_turn(bridge, adapter,
                          _msg("/mode build"), _msg("/status"), _msg("/help"), _msg("/bogus"))
     joined = "\n".join(adapter.texts())
     assert bridge.mode == "build"
-    assert "build" in joined and "空闲" in joined and "未知命令" in joined
+    assert "已取消 plan / build" in joined and "空闲" in joined and "未知命令" in joined
 
 
 @pytest.mark.asyncio

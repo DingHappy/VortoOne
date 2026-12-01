@@ -233,14 +233,14 @@ def test_fingerprint_tracks_tool_descriptions_not_just_names(tmp_path):
     assert MainAgent(tools).behavior_fingerprint() != base
 
 
-def test_fingerprint_tracks_mode_switch_hint(tmp_path):
-    """端申报的切换方式属能力契约的一部分（#247 就是靠它从空变成 /mode build）。"""
+def test_fingerprint_is_stable_without_mode_switch_hint(tmp_path):
+    """§5.3 拆除模式开关后，废弃参数 mode_switch_hint 不再污染系统提示或能力指纹。"""
     from src.agents.main_agent import MainAgent, build_read_tools
 
     a = MainAgent(build_read_tools(str(tmp_path))).behavior_fingerprint()
     b = MainAgent(build_read_tools(str(tmp_path)),
                   mode_switch_hint="回复 `/mode build`").behavior_fingerprint()
-    assert a != b
+    assert a == b
 
 
 def test_fingerprint_ignores_repo_content(tmp_path):

@@ -136,7 +136,6 @@ export function App() {
   const [profile, setProfile] = useState<RecordItem>({});
   const [draft, setDraft] = useState("");
   const draftRef = useRef("");
-  const [mode, setMode] = useState<"plan" | "build">("plan");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const [deciding, setDeciding] = useState<string | null>(null);
@@ -283,7 +282,7 @@ export function App() {
     setSending(true);
     setNotice("");
     try {
-      await runtime.sendMessage(value, mode);
+      await runtime.sendMessage(value);
       if (runtime.getSnapshot().sid === sid) {
         if (draftRef.current.trim() === value.trim()) changeDraft("");
         follows.current = true;
@@ -761,22 +760,6 @@ export function App() {
                           },
                         }
                       : null
-                  }
-                  pills={
-                    <div className="vo-compose__mode">
-                      <button
-                        aria-pressed={mode === "plan"}
-                        onClick={() => setMode("plan")}
-                      >
-                        讨论
-                      </button>
-                      <button
-                        aria-pressed={mode === "build"}
-                        onClick={() => setMode("build")}
-                      >
-                        执行
-                      </button>
-                    </div>
                   }
                   format={{
                     toolbar: "格式",
