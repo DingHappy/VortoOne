@@ -18,6 +18,7 @@ import {
   type FormEvent,
 } from "react";
 import { useTheme } from "../lib/theme";
+import { HostHealthCard } from "./HostHealthCard";
 import { Markdown } from "./Markdown";
 import {
   request,
@@ -850,6 +851,7 @@ export function App() {
                 </Button>
               )}
             </Card>
+            <HostHealthCard />
           </div>
         ) : (
           <RecordsPage view={view} />

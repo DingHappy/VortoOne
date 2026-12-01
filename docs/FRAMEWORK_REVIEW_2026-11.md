@@ -297,6 +297,8 @@ ADR-011 列的底座是：身份与信任、唯一一本事项台账、个人模
 
 建议：不需要大重构。先做两件小事：把属于底座的模块搬出 `workbench/`；定一份「事项」的共同只读投影，让动态、早报、手机都读它，而不是各自拼。
 
+实现进展（2026-11-30，5.2 只读投影）：已新增 `src/gateway/work_projection.py` 提供统一的只读结构化在办事项投影（`WorkProjection` / `collect_work_projection` / `render_work_status`），收口注意力中心、任务小组、常驻任务单、个人目标、Codex 观察与定时异常六处来源并按来源做异常隔离；`src/scheduling/work_status.py` 已改为直接复用该投影，并补齐 `tests/unit/test_work_projection.py`。同时在 `frontend/apps/web/src/vortoone/HostHealthCard.tsx` 为设置页接入了 `/api/ops/heartbeats` 主机健康与模型备用熔断观测卡片。
+
 ### 5.3 plan / build 模式已经名存实亡，但整套机制还在（P2，已核对；已决定去掉）
 
 位置：`src/agents/agent_loop.py`、`src/agents/tool_runtime.py`、各入口。
