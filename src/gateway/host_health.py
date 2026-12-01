@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.llm import spending_cap, usage_ledger
+from src.llm import failover as llm_failover, spending_cap, usage_ledger
 from src.scheduling import notices, ops_heartbeats, patrols
 from src.utils.state_dir import state_dir
 
@@ -152,9 +152,14 @@ def snapshot(root: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     quiet_held = notices.held_quiet_count(root)
     storage_info = _storage_summary(root)
     spending_info = _spending_summary(root, moment)
+    failover_info = llm_failover.failover_status()
 
     warnings: List[str] = []
     has_error = False
+
+    if failover_info.get("circuitOpen"):
+        rem = int(failover_info.get("cooldownRemainingSec") or 0)
+        warnings.append(f"主模型端点连续失败，当前已切至备用端点（剩余冷却 {rem}s）")
 
     if spending_info.get("status") == "error":
         has_error = True
@@ -202,6 +207,7 @@ def snapshot(root: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
         },
         "storage": storage_info,
         "spendingCap": spending_info,
+        "llmFailover": failover_info,
         "warnings": warnings,
     }
 
