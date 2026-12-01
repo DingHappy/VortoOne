@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-VortoOne 是一个 Python 编写的 AI 编码 agent 框架：一个交互式主 agent loop，对外入口是 Desktop 与无头 CLI + IM 桥接 + 无人值守隔离会话，底层共用同一 agent runtime。改代码交给项目的开发专员（OpenCode / Codex，在一次性 worktree 里做、落 `vorto/*` 分支）。仓库注释与文档以中文为主。
+VortoOne 是一个 Python 编写的 AI 编码 agent 框架：一个交互式主 agent loop，对外入口是 Desktop + IM 桥接 + 无人值守隔离会话（无头 `vc agent` 已于 2026-12-01 随 ADR-015 W3 退役），底层共用同一 agent runtime。改代码交给项目的开发专员（OpenCode / Codex，在一次性 worktree 里做、落 `vorto/*` 分支）。仓库注释与文档以中文为主。
 
 ## 常用命令
 
@@ -29,7 +29,6 @@ black src tests                  # 格式化，line-length=100
 
 # 运行
 vc server                        # 引擎服务（Desktop / attach 连它），默认 127.0.0.1:8080
-vc agent "问题或任务"             # 无头跑一回合主 agent（隔离 dev 流水线已退役，计划随 W3 一并退役这个入口）
 vc --help                        # 全部子命令：server/agent/im/cron/heartbeat/doctor/workers…
 ```
 
@@ -45,7 +44,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 
 **入口**：内部服务/诊断 `vortoone-runtime` → `src/runtime_entry.py:main`，见 `docs/INTERNAL_RUNTIME.md`。`vc`/`vortocode` → `src/cli.py:main` 与 `main.py` 暂留兼容，依赖迁完后退出用户入口。包采用**扁平布局**：包名就是 `src`，一律 `from src.xxx import ...`。
 
-**一个 runtime，多个前端（"三端同源"）**：Desktop（经 Web API + `/ws`）/ 无头 CLI / IM 桥接都通过 `src/gateway/agent_session.py` 的 `build_session(kind=...)` 工厂装配同一个 `MainAgent`（**`src/agents/agent_loop.py`**；`main_agent.py` 再导出，存量 `from src.agents.main_agent import MainAgent` 照常可用）。无人值守（cron/heartbeat）走 `src/gateway/session.py` 的 `run_isolated_session`（全新隔离上下文，不读写主会话）。跨进程 attach 走 `src/gateway/protocol.py` + `client.py` 的 WS 协议。终端 TUI 已于 2026-10-17 退役删除。
+**一个 runtime，多个前端（"三端同源"）**：Desktop（经 Web API + `/ws`）/ IM 桥接都通过 `src/gateway/agent_session.py` 的 `build_session(kind=...)` 工厂装配同一个 `MainAgent`（**`src/agents/agent_loop.py`**；`main_agent.py` 再导出，存量 `from src.agents.main_agent import MainAgent` 照常可用）。无人值守（cron/heartbeat）走 `src/gateway/session.py` 的 `run_isolated_session`（全新隔离上下文，不读写主会话）。`/ws` 的协议在 `src/gateway/protocol.py`（命令行 attach 客户端 `client.py` 已随 `vc agent` 退役）；内核仍保留 `kind="cli"`（本机终端档）的装配，三端契约表照旧覆盖它，清理另做。终端 TUI 已于 2026-10-17 退役删除。
 
 **安全内核（改动前必读——最容易踩的地方）**：安全规则**上收到内核一处**，别在每个端各写一遍（那正是"加一端漏一端"的历史病根，`tests/unit/test_three_end_contract.py` 是钉死它的能力矩阵契约表）。
 - **确认门** `make_confirm_gate`（**`src/agents/gate.py`**，main_agent 仅再导出）：唯一的确认/放行判定。各端只声明能力（`auto_approve` 是否 headless、`can_ask_human` 是否有真人），**由内核决定问不问、能不能免**。别再往 `build_agent_tools` 塞裸 confirm。
@@ -89,7 +88,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **结果配对**：`agents/tool_results.py` 是无执行能力的纯编解码层，遵守下层依赖边界。工具结果按版本、名称、字符长度和调用顺序读取；不要靠正文标题切分，也不要把无法配对的整批内容冒充第一项的结果。折叠与原生协议转换共用此合同，见 `docs/TOOL_RUNTIME.md`。
 
 - **本机工具参数合同**：显式 `Tool.argument_schema` 与 `required_args` 由 ToolRuntime 在授权/Hook/handler 前校验，声明与提示式目录复用同一合同；写文件必须显式提供正文，空字符串可用、省略不可用。它只校验文档规定的本机子集，不要把完整外部 `input_schema` 当作已完成本地 JSON Schema 校验，见 `docs/TOOL_RUNTIME.md`。
-- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口只做 Desktop + 无头 CLI。**主人终端（2026-11-02 起，ADR-011/012）**：Desktop 与 iOS App 同构、对话为中心、向 Muse 一类的个人 Agent 应用靠拢；App 已有签名写入、新手机批准与加密推送，手机对话按 ADR-012 的阶段 A 接入（前提：历史污点、`owner_device` 档案）。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及流水线审批台 `/review`（IM 通知里的审批链接指向它）和制品查看页 `/artifact/<id>`。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30 起按 ADR-015 W2 分批删除只有已停发的旧 Desktop（根目录 `desktop/`，v0.2）调用的接口，0.3.x 正式版的界面在 `frontend/`。
+- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口只做 Desktop（+ IM 通知与转发）。**主人终端（2026-11-02 起，ADR-011/012）**：Desktop 与 iOS App 同构、对话为中心、向 Muse 一类的个人 Agent 应用靠拢；App 已有签名写入、新手机批准与加密推送，手机对话按 ADR-012 的阶段 A 接入（前提：历史污点、`owner_device` 档案）。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及流水线审批台 `/review`（IM 通知里的审批链接指向它）和制品查看页 `/artifact/<id>`。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30 起按 ADR-015 W2 分批删除只有已停发的旧 Desktop（根目录 `desktop/`，v0.2）调用的接口，0.3.x 正式版的界面在 `frontend/`。
 - **任务协作高级功能已冻结（2026-10-22，ADR-008）**：`workflow/tasks` 下的 `task_scan`、`task_dependents`、`task_dependencies`、`task_chain_budget`、`continuations`、`check_reports`、`model_evidence`、`model_comparison`、`runtime_inbox`、`dashboard` 不加新功能，只修安全问题和明确的 bug。助理派活（交给开发专员）照常维护；隔离开发流水线已退役（ADR-015 W3）。新需求先看能不能放进常驻助理或 Codex 监管。
 - **改 Web/安全/Agent 前后必跑测试**。`tests/integration/` 是**路由契约安全网**：冻结 API 路由集合 + WS + 鉴权/执行闸/路径穿越。新增 API 路由要同步更新 `tests/integration/server_routes_baseline.json` 基线，否则契约测试红。
 - 修 bug 尽量补回归测试（见 `tests/unit/test_bugfix_regressions.py`）。
