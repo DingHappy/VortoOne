@@ -59,38 +59,6 @@ def test_nested_scopes_do_not_leak():
     assert outer["total_tokens"] == 15
 
 
-def test_stage_log_reports_real_per_model_numbers(caplog):
-    """日志里的分模型数字必须是真的。
-
-    第一版直接读 `by_model[m]["total_tokens"]`——那个键**根本不存在**（桶里只有
-    prompt/completion），于是每个模型都打成 0。冒烟时把日志真打出来看了一眼才发现：
-    **日志能产出 ≠ 日志是对的**。
-    """
-    import logging
-
-    from src.agents.main_agent import _log_stage_usage
-
-    with usage_scope() as u:
-        add_usage(1200, 300, model="flagship")
-        add_usage(400, 900, model="cheap")
-    with caplog.at_level(logging.INFO, logger="vortocode.dev.usage"):
-        _log_stage_usage("decompose", u)
-    line = caplog.text
-    assert "2800 tokens" in line and "2 次调用" in line
-    assert "flagship=1500" in line and "cheap=1300" in line, f"分模型数字不对: {line}"
-
-
-def test_stage_log_stays_quiet_on_zero_usage(caplog):
-    """没花 token 的阶段不刷日志——噪音也是成本。"""
-    import logging
-
-    from src.agents.main_agent import _log_stage_usage
-
-    with caplog.at_level(logging.INFO, logger="vortocode.dev.usage"):
-        _log_stage_usage("execute", new_usage())
-    assert caplog.text.strip() == ""
-
-
 @pytest.mark.asyncio
 async def test_parallel_children_are_counted():
     """**这条是能不能用的关键**：dev 流水线并行实现多个块，子任务的用量必须计进来。

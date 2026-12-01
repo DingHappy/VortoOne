@@ -1,15 +1,11 @@
 """Durable development questions and real isolated execution with a fake model."""
 
-from tests.tool_authorization import authorized_tools
 import asyncio
-import json
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-import httpx
 import pytest
 
-from src.agents.agent_loop import MainAgent
 from src.agents.dev_plan import Block, DevPlan, load_plan, save_checkpoint
 from src.agents.task_questions import bind_development_question
 from src.workflow.tasks.errors import CollaborationConflict
@@ -202,98 +198,6 @@ def init_repo(root):
     return git
 
 
-@pytest.mark.parametrize("native", [False, True])
-@pytest.mark.asyncio
-async def test_real_development_loop_cleans_partial_work_answers_and_finishes(tmp_path, monkeypatch, native):
-    from src.agents import main_agent
-    from src.web.routers import tasks
-    git = init_repo(tmp_path)
-    initial = git("rev-parse", "main")
-    runner, service, source, plan = fixture(tmp_path, tasks._dev_worker)
-    source.status = "paused"
-    runner.ledger.save(source)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    monkeypatch.setenv("VORTOONE_SANDBOX", "off")
-    monkeypatch.setenv("VORTOONE_BUILD_MAX_STEPS", "999")
-    monkeypatch.setenv("VORTOONE_BUILD_AUTO_CONTINUES", "999")
-    prompts, agents, events = [], [], []
-
-    class LLM:
-        async def chat(self, messages, **kwargs):
-            prompts.append(str(messages))
-            if len(prompts) == 1:
-                calls = [("write_file", {"path": "scratch.py", "content": "PARTIAL = True\n"}),
-                         ("ask_task_question", {"question": "目标环境？", "context": "已定位 app.py", "options": ["测试", "生产"]}),
-                         ("write_file", {"path": "must_not_run.py", "content": "BAD = True\n"})]
-            elif len(prompts) == 2:
-                assert "测试环境" in prompts[-1] and "app.py" in prompts[-1]
-                calls = [("write_file", {"path": "app.py", "content": "VALUE = 1\n"}),
-                         ("write_file", {"path": "tests/test_app.py", "content": "from app import VALUE\n\ndef test_nonnegative():\n    assert VALUE >= 0\n\ndef test_target():\n    assert VALUE == 1\n"})]
-            else:
-                assert len(prompts) == 3
-                return {"content": "已完成当前块"}
-            if native:
-                return {"content": None, "tool_calls": [{"id": f"call-{len(prompts)}-{i}", "name": name, "arguments": json.dumps(args)} for i, (name, args) in enumerate(calls)]}
-            return {"content": json.dumps([{"tool": name, "args": args} for name, args in calls])}
-
-    def factory(*args, **kwargs):
-        kwargs.update(llm=LLM(), native=native, on_tool_event=lambda event, data: events.append((event, data)))
-        agent = MainAgent(*args, **kwargs)
-        agents.append(agent)
-        return agent
-
-    monkeypatch.setattr(main_agent, "MainAgent", factory)
-    child, _ = TaskRecovery(runner, read_plan=service.read_plan).resume(source.id)
-    await runner.join(child.id)
-    waiting = runner.get(child.id)
-    assert waiting.status == "blocked" and runner.active_count == 0 and len(prompts) == 1, waiting.error
-    assert git("rev-parse", "vorto/questions") == initial
-    assert git("worktree", "list", "--porcelain").count("worktree ") == 1
-    assert not CompletionInbox(str(tmp_path), "sid-owner").pending() or all(item["task_id"] != child.id for item in CompletionInbox(str(tmp_path), "sid-owner").pending())
-    assert not any(event == "finish" and data.get("args", {}).get("path") == "must_not_run.py" for event, data in events)
-    qid = waiting.development["questions"][0]["id"]
-    assert not service.answer("owner", child.id, 1, qid, "测试环境")[1]
-    assert service.answer("owner", child.id, 1, qid, "测试环境")[1]
-    await runner.join(child.id)
-    finished = runner.get(child.id)
-    final_plan = load_plan(str(tmp_path), plan.plan_id)
-    assert finished.status == "done" and final_plan.status == "integrated"
-    assert all(block.landed for block in final_plan.blocks) and final_plan.blocks[0].attempts == 0
-    assert "2 passed" in final_plan.integration["output"] and len(prompts) == 3
-    assert agents[0] is not agents[1] and all(agent.build_max_steps <= 16 and agent.build_auto_continues == 0 for agent in agents)
-    assert git("diff", "--name-only", "main..vorto/questions").splitlines() == ["app.py", "tests/test_app.py"]
-    assert git("rev-parse", "main") == initial and git("status", "--porcelain") == ""
-
-
-@pytest.mark.asyncio
-async def test_http_answer_auth_replay_owner_and_cancel(tmp_path, monkeypatch):
-    from src.web.routers import tasks
-    from src.web.server import app
-    runner, service, task, plan, qid = blocked(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "dev-question-test")
-    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")
-    body = {"session": "owner", "round": 1, "question_id": qid, "answer": "测试"}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-        path = f"/api/tasks/{task.id}/answer"
-        assert (await client.post(path, json=body)).status_code == 401
-        headers = {"Authorization": "Bearer dev-question-test"}
-        assert (await client.post(path, json={**body, "session": "other"}, headers=headers)).status_code == 409
-        assert (await client.post(path, json={**body, "grant": True}, headers=headers)).status_code == 422
-        first = await client.post(path, json=body, headers=headers)
-        assert first.status_code == 202 and not first.json()["replayed"]
-        await runner.join(task.id)
-        replay = await client.post(path, json=body, headers=headers)
-        assert replay.status_code == 202 and replay.json()["replayed"] and replay.json()["status"] == "done"
-        assert replay.json()["questions"][0]["resumed_round"] == 2
-    runner, service, task, plan, qid = blocked(tmp_path)
-    assert service.cancel_waiting(task.id) and runner.get(task.id).status == "cancelled"
-    with pytest.raises(CollaborationConflict):
-        service.answer("owner", task.id, 1, qid, "测试")
-
-
 @pytest.mark.parametrize("cancel", [False, True])
 @pytest.mark.asyncio
 async def test_waiting_state_is_published_only_after_cleanup(tmp_path, cancel):
@@ -325,77 +229,6 @@ async def test_waiting_state_is_published_only_after_cleanup(tmp_path, cancel):
     final = runner.get(task.id)
     assert final.status == ("cancelled" if cancel else "blocked") and runner.active_count == 0
     assert final.development["questions"][0]["status"] == ("cancelled" if cancel else "open")
-
-
-@pytest.mark.asyncio
-async def test_plan_change_after_answer_before_execution_fails_without_model(tmp_path, monkeypatch):
-    from src.web.routers import tasks
-    runner, service, task, plan, qid = blocked(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    runner._worker = tasks._dev_worker
-    service.answer("owner", task.id, 1, qid, "测试")
-    plan.blocks[1].desc = "改变已回答的计划块"
-    save_checkpoint(str(tmp_path), plan)
-    await runner.join(task.id)
-    assert runner.get(task.id).status == "failed" and "回答后计划已变化" in runner.get(task.id).error
-
-
-@pytest.mark.asyncio
-async def test_direct_dev_resume_cannot_bypass_open_question(tmp_path):
-    from src.agents.dev_tools import build_dev_tools
-    runner, service, task, plan, qid = blocked(tmp_path)
-    tool = next(tool for tool in authorized_tools(build_dev_tools(str(tmp_path)), human=False) if tool.name == "dev_resume")
-    with pytest.raises(ValueError, match="等待回答"):
-        await tool.handler({"plan_id": plan.plan_id})
-
-
-@pytest.mark.parametrize("native", [False, True])
-@pytest.mark.asyncio
-async def test_parent_reads_and_answers_development_under_shared_pool(tmp_path, monkeypatch, native):
-    from src.agents.main_agent import build_research_tools
-    from src.workflow.tasks.collaboration import CollaborationService
-    from src.web import task_dispatch
-    from src.web.routers import tasks
-    runner, service, task, plan, qid = blocked(tmp_path)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(tasks, "_RUNNER", runner)
-    release = asyncio.Event()
-    executions, prompts = [], []
-
-    async def worker(task, progress):
-        executions.append(task.id)
-        await release.wait()
-        return "完成"
-
-    runner._worker = worker
-    tools = authorized_tools(build_research_tools(str(tmp_path), collaboration=CollaborationService(str(tmp_path), "sid-owner"),
-                                answer_task_question=lambda *args: task_dispatch.answer_task_question(str(tmp_path), *args)), human=False)
-    assert "会话问题提示" in task_dispatch.task_turn_hint(str(tmp_path), "sid-owner", {t.name for t in tools})
-    assert task_dispatch.task_turn_hint(str(tmp_path), "sid-other", {t.name for t in tools}) == ""
-
-    class LLM:
-        async def chat(self, messages, **kwargs):
-            prompts.append(str(messages))
-            if len(prompts) == 1:
-                name, args = "task_status", {"task_id": task.id}
-            elif len(prompts) == 2:
-                assert "目标环境" in prompts[-1] and "todo" in prompts[-1] and qid in prompts[-1]
-                name, args = "task_answer", {"task_id": task.id, "round": 1, "question_id": qid, "answer": "测试环境"}
-            else:
-                assert "answered_question_id" in prompts[-1]
-                return {"content": "已回答，等待后台完成"}
-            if native:
-                return {"content": "", "tool_calls": [{"id": f"call-{name}", "name": name, "arguments": json.dumps(args)}]}
-            return {"content": json.dumps({"tool": name, "args": args})}
-
-    parent = MainAgent(tools, llm=LLM(), native=native, max_steps=3)
-    assert await parent.run_turn("用户明确选择测试环境，请继续", mode="plan") == "已回答，等待后台完成"
-    assert runner.active_count == 1 and not release.is_set() and len(prompts) == 3
-    assert task_dispatch.answer_task_question(str(tmp_path), "sid-owner", task.id, 1, qid, "测试环境")[1]
-    release.set()
-    await runner.join(task.id)
-    assert executions == [task.id] and runner.get(task.id).status == "done"
 
 
 @pytest.mark.asyncio

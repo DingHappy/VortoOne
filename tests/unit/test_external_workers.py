@@ -4,7 +4,6 @@
 运行测试用一个假 CLI 脚本，全程离线、不碰真实账号。
 """
 
-from tests.tool_authorization import authorized_tools
 import json
 import asyncio
 import os
@@ -341,30 +340,6 @@ async def test_isolated_task_collects_external_workers_diff(fake_cli, tmp_path):
     assert conclusion == "codex finished"
     assert "impl.txt" in diff and "+done" in diff
     assert not (repo / "impl.txt").exists()            # 主工作区不被碰
-
-
-async def test_dev_isolated_routes_implementer_to_configured_worker(fake_cli, tmp_path, monkeypatch):
-    """装配真 dev 工具：配了 implement=codex，流水线交给 run_isolated_task 的就是外部执行者。"""
-    import src.agents.worktree as worktree
-    from src.agents.main_agent import build_dev_tools
-
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    monkeypatch.setenv("VORTOONE_DEV_ATTEMPTS", "1")
-    built = []
-
-    async def fake_run_isolated_task(_repo_root, _wid, desc, build_agent, test_cmd=None, **_kw):
-        work = tmp_path / "wt"
-        work.mkdir(exist_ok=True)
-        agent = build_agent(str(work))
-        built.append(agent)
-        return "", await agent.run_turn(desc), None
-
-    monkeypatch.setattr(worktree, "run_isolated_task", fake_run_isolated_task)
-    progress = []
-    tools = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path), on_progress=progress.append), human=False)}
-    await tools["dev_isolated"].handler({"description": "add impl"})
-    assert built and isinstance(built[0], ew.ExternalWorkerAgent) and built[0].write
-    assert any(line.startswith("[codex] 改动") for line in progress)
 
 
 # ── 提问（开发任务的 ask_task_question 通道） ──
@@ -732,29 +707,6 @@ def test_cooling_worker_is_skipped_until_the_cooldown_ends(monkeypatch, tmp_path
     assert not ew.cooling_down("codex")                            # 0 = 不冷却，每块都再试一次
 
 
-async def test_dev_isolated_external_implementer_falls_back_to_the_internal_writer(fake_cli, tmp_path, monkeypatch):
-    import src.agents.worktree as worktree
-    from src.agents.main_agent import build_dev_tools
-
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    monkeypatch.setenv("VORTOONE_DEV_ATTEMPTS", "1")
-    built = []
-
-    async def fake_run_isolated_task(_repo_root, _wid, desc, build_agent, test_cmd=None, **_kw):
-        work = tmp_path / "wt"
-        work.mkdir(exist_ok=True)
-        built.append(build_agent(str(work)))
-        return "", "", None
-
-    monkeypatch.setattr(worktree, "run_isolated_task", fake_run_isolated_task)
-    tools = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False)}
-    await tools["dev_isolated"].handler({"description": "add impl"})
-    external = built[0]
-    assert isinstance(external, ew.ExternalWorkerAgent) and external.fallback is not None
-    internal = external.fallback()
-    assert not isinstance(internal, ew.ExternalWorkerAgent) and "write_file" in internal.tools
-
-
 # ── 实验功能：默认关闭 ──
 
 def test_role_table_is_ignored_until_the_experimental_switch_is_on(monkeypatch, tmp_path):
@@ -777,25 +729,6 @@ def test_doctor_says_the_experiment_is_off(monkeypatch):
     monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
     check = _check_external_workers()
     assert check.level == "ok" and "实验功能" in check.detail and "不生效" in check.detail
-
-
-async def test_dev_isolated_uses_internal_writer_when_experiment_is_off(monkeypatch, tmp_path):
-    import src.agents.worktree as worktree
-    from src.agents.main_agent import build_dev_tools
-
-    monkeypatch.delenv(ew.EXPERIMENTAL_ENV)
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    monkeypatch.setenv("VORTOONE_DEV_ATTEMPTS", "1")
-    built = []
-
-    async def fake_run_isolated_task(_repo_root, _wid, desc, build_agent, test_cmd=None, **_kw):
-        built.append(build_agent(str(tmp_path)))
-        return "", "", None
-
-    monkeypatch.setattr(worktree, "run_isolated_task", fake_run_isolated_task)
-    tools = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False)}
-    await tools["dev_isolated"].handler({"description": "add impl"})
-    assert built and not isinstance(built[0], ew.ExternalWorkerAgent)
 
 
 async def test_worker_publishes_versioned_snapshots_with_host_owned_identity(fake_cli, tmp_path):

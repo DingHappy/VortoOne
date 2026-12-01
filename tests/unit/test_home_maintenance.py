@@ -20,8 +20,7 @@ def _runtime_options():
     async def shutdown():
         pass
     return dict(runner=SimpleNamespace(recover=lambda: [], shutdown=shutdown), scheduler=None,
-                audit_dependencies=lambda: {},
-                register_im_worker=lambda worker: None)
+                audit_dependencies=lambda: {})
 
 
 def _clean_runtime_environment():

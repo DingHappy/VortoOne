@@ -234,28 +234,6 @@ def test_human_only_remedies_have_no_fix():
 
 
 # --------------------------------------------------------------------- 4. 接线（只定义不接线 = 死代码）
-def test_preflight_dev_heals_and_unblocks(tmp_path):
-    """流水线预检：能自动修的就地修好，不为一条 git config 拦住整条流水线。"""
-    from src.agents.main_agent import preflight_dev
-    root = _repo(tmp_path)
-    assert preflight_dev(root, heal=False), "基线：没自愈时应当拦住"
-
-    said: list = []
-    assert preflight_dev(root, on_heal=said.append) == [], "自愈后仍被拦住"
-    assert said and "自愈" in said[0], "修好了却没说出来（静默自愈）"
-
-
-def test_preflight_dev_still_blocks_what_it_cannot_fix(tmp_path, monkeypatch):
-    """修不了的照旧拦住——自愈层不许把「修不了」洗成「没问题」。"""
-    import shutil as _shutil
-
-    from src.agents.main_agent import preflight_dev
-    root = _repo(tmp_path, identity=True)
-    monkeypatch.setattr(_shutil, "which", lambda _n: None)   # 假装没有 gh（函数内 import，patch 源模块）
-    blockers = preflight_dev(root, want_pr=True)
-    assert blockers and "gh" in blockers[0]
-
-
 async def test_cron_failure_path_attaches_diagnosis(tmp_path, monkeypatch):
     """cron 作业炸了 → 通报里要带上诊断/处置结论（无人值守最需要它）。"""
     from src.scheduling import cron as cron_mod

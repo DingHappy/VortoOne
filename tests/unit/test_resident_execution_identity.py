@@ -65,8 +65,7 @@ async def test_generation_changes_on_restart_but_existing_instance_is_preserved(
     async def shutdown():
         pass
     runner = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
-    kwargs = dict(runner=runner, scheduler=None, audit_dependencies=lambda: {},
-                  register_im_worker=lambda worker: None)
+    kwargs = dict(runner=runner, scheduler=None, audit_dependencies=lambda: {})
     stamps = []
     for _ in range(2):
         async with runtime_lifespan(tmp_path, **kwargs):
@@ -79,30 +78,6 @@ async def test_generation_changes_on_restart_but_existing_instance_is_preserved(
     assert stamps[0]["generation"] != stamps[1]["generation"]
     store = MobileDevices(str(tmp_path)).list()
     assert not store["devices"] and store["instance_id"] == stamps[1]["instance_id"]
-
-
-async def test_stale_header_blocks_reads_and_followup_writes_without_execution(world):
-    end_execution_identity(world.project, world.stamp)
-    begin_execution_identity(world.project, world.instance)
-    for method, path, body in [("GET", "/api/tasks", None), ("POST", "/api/tasks", {"prompt": "do not run"})]:
-        with pytest.raises(dispatch.DispatchError, match="409"):
-            await world.http(method, "http://127.0.0.1:8082" + path, body, expected_identity=world.stamp)
-    assert not world.runner.list()
-
-
-@pytest.mark.parametrize("case", ["stale_body", "wrong_root", "invalid_version", "no_authority"])
-async def test_body_identity_is_checked_and_never_replaces_admin_authority(world, case):
-    stamp = dict(world.stamp)
-    root = str(world.project)
-    if case == "stale_body": stamp["generation"] = "f" * 32
-    if case == "wrong_root": root = "/different/project"
-    if case == "invalid_version": stamp["version"] = True
-    headers = {} if case == "no_authority" else {"Authorization": "Bearer synthetic-admin-token"}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=world.app), base_url="http://local") as client:
-        response = await client.post("/api/tasks", json={"prompt": "must not execute", "request_id": "identity-test",
-            "expected_repo_root": root, "expected_execution_identity": stamp}, headers=headers)
-    assert response.status_code == (401 if case == "no_authority" else 409)
-    assert not world.runner.list()
 
 
 def test_pinned_registry_is_private_and_duplicate_names_never_pick_first(world):

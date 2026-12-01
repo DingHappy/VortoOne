@@ -95,57 +95,14 @@ from src.agents.tools.skills import (  # noqa: F401,E402
 )
 
 
-from src.agents.dev_policy import (  # noqa: F401
-    _dev_review_enabled,
-    _dev_attempts,
-    _dev_parallelism,
-    preflight_dev,
-    land_note,
-    _repair_prompt,
-    _noop_retry_prompt,
-    _missing_tests_retry_prompt,
-    _dropped_tests_retry_prompt,
-    _fail_note,
-    _noop_note,
-    _log_stage_usage,
-    _remote_has_branch,
-    _detect_base_branch,
-    _has_remote,
-    _remote_default_branch,
-    _is_test_path,
-    _count_test_files,
-    _WANTS_TESTS_RE,
-    _REMOVED_TEST_RE,
-    _ADDED_TEST_RE,
-    _DROP_VERB,
-    _MAY_DROP_TESTS_RE,
-    _removed_test_funcs,
-    _dropped_in_chunk,
-    _dropped_tests,
-    _dropped_tests_note,
-    _wants_new_tests,
-    _branch_changed_files,
-    _test_delta_msg,
-    _test_delta_note,
-    _diff_change_counts,
-)
-from src.agents import dev_tools as _development, delegation as _delegation
+from src.agents import delegation as _delegation
 from src.agents.delegation import research_parallel_cap  # noqa: F401
-
-def build_dev_tools(repo_root, on_progress=None, confirm=None, draft_pr=False,
-                    capabilities=None, on_diff=None, question_factory=None):
-    return _development.build_dev_tools(
-        repo_root, on_progress=on_progress, confirm=confirm, draft_pr=draft_pr,
-        capabilities=capabilities, on_diff=on_diff, agent_factory=MainAgent,
-        question_factory=question_factory)
-
 
 def build_subagent(repo_root, spec, *, llm=None, confirm=None, on_progress=None,
                    capabilities=None, with_web=False):
     return _delegation.build_subagent(
         repo_root, spec, llm=llm, confirm=confirm, on_progress=on_progress,
-        capabilities=capabilities, with_web=with_web,
-        agent_factory=MainAgent, dev_factory=build_dev_tools)
+        capabilities=capabilities, with_web=with_web, agent_factory=MainAgent)
 
 
 def build_research_tools(repo_root, *, llm=None, max_steps=12, max_parallel=5,
@@ -221,14 +178,10 @@ def build_agent_tools(repo_root: str, *, confirm, on_progress: Optional[Callable
         from src.agents.tools.cron import build_legacy_cron_tools
         tools += build_legacy_cron_tools(repo_root, confirm)
     if with_dev:
-        # 直写工具（逐次确认 + 先给 diff）与隔离流水线**并存、各管一段**：小改动当场改、
-        # 当场看 diff；大任务仍走 worktree 实现+自测+落 vorto 分支。此前只有后者，于是三行的
-        # 改动也要跑几分钟流水线，流水线一受挫模型就绕去 run_command 里拼 sed/python 改文件
-        # （2026-09-17 真机诊断）。写盘判定仍由内核确认门说了算：污点回合一律回到真人拍板。
+        # 直写工具：逐次确认 + 先给 diff。隔离开发流水线（dev_auto 等）已退役（ADR-015 W3，2026-12-01），
+        # 大任务交给项目的开发专员。写盘判定仍由内核确认门说了算：污点回合一律回到真人拍板。
         tools += build_confirmed_write_tools(repo_root, confirm, on_diff=on_diff)
-        tools += (build_dev_tools(repo_root, on_progress=on_progress, confirm=confirm,
-                                  draft_pr=draft_pr, capabilities=capabilities, on_diff=on_diff)
-                  + build_pr_tool(repo_root, confirm))
+        tools += build_pr_tool(repo_root, confirm)
     else:
         # 没有 dev 流水线的档（研究员）**必须另给写路径**：serve 侧刻意没有直写工具，
         # 写操作一律走隔离流水线——把流水线砍掉却不补，就等于连写个抓取脚本都做不到，

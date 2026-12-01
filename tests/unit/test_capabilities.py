@@ -195,7 +195,6 @@ def test_shared_tool_factory_declares_credential_and_external_boundaries(tmp_pat
     assert tools["web_search"].external_content is True
     assert HOST_PROCESS in tools["run_command"].required_capabilities
     assert HOST_PROCESS in tools["read_output"].required_capabilities
-    assert HOST_PROCESS in tools["dev_isolated"].required_capabilities
     assert AUTHENTICATED_OUTBOUND in tools["open_pr"].required_capabilities
 
 

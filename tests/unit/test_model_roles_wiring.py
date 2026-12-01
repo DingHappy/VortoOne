@@ -9,7 +9,7 @@ from tests.tool_authorization import authorized_tools
 
 import pytest
 
-from src.agents.main_agent import build_dev_tools, build_research_tools
+from src.agents.main_agent import (build_research_tools)
 from src.llm.providers import reset_cache
 
 
@@ -38,34 +38,6 @@ def _captured_agents(monkeypatch):
 
     monkeypatch.setattr(ma, "MainAgent", Spy)
     return seen
-
-
-@pytest.mark.asyncio
-async def test_implement_role_reaches_the_isolated_writer(tmp_path, monkeypatch):
-    """dev_isolated 的实现子 agent 从前连 llm= 都不传（自己 new 默认客户端）。"""
-    monkeypatch.setenv("VORTOONE_MODEL_ROLES", "implement=vendorb:strong-coder")
-    seen = _captured_agents(monkeypatch)
-
-    import src.agents.worktree as worktree
-
-    async def fake_run_isolated_task(_repo, _wid, _desc, agent_factory, test_cmd=None, **_kw):
-        agent_factory(str(tmp_path))          # 触发装配，不真跑
-        return ("", "没改", None)
-
-    original = worktree.run_isolated_task
-    worktree.run_isolated_task = fake_run_isolated_task
-    try:
-        tool = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False)}["dev_isolated"]
-        monkeypatch.setenv("VORTOONE_DEV_ATTEMPTS", "1")
-        await tool.handler({"description": "随便做点什么"})
-    finally:
-        worktree.run_isolated_task = original
-
-    routed = [c for c in seen if c is not None]
-    assert routed, "实现子 agent 没有去问角色表"
-    assert routed[0].config.base_url == "https://b.example.com/v1"
-    assert routed[0].config.model == "strong-coder"
-    assert routed[0].config.api_key == "vendor-b-key"
 
 
 @pytest.mark.asyncio

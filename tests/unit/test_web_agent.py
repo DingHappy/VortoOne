@@ -518,10 +518,11 @@ async def test_task_handoff_persists_without_loaded_session_actor(tmp_path, monk
         realtime._SESSION_EVENT_LOADED.discard(key)
 
 
-def test_web_agent_includes_isolated_dev_and_command():
+def test_web_agent_includes_confirmed_command_and_pr():
     from src.web.routers import realtime
-    agent = realtime._new_agent()                       # 网页 agent：隔离 dev(单/并行) + 受确认门的 shell/PR
-    for name in ("dev_isolated", "dev_parallel", "run_command", "open_pr"):
+    agent = realtime._new_agent()                       # 网页 agent：受确认门的 shell/PR（隔离开发流水线已退役）
+    assert "dev_auto" not in agent.tools and "dev_isolated" not in agent.tools
+    for name in ("run_command", "open_pr"):
         assert name in agent.tools and agent.tools[name].read_only is False
 
 

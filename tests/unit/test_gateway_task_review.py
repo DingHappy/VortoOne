@@ -14,7 +14,7 @@ from src.workflow.review.task_review import (
     task_review_summary,
     verify_task_review,
 )
-from src.workflow.tasks.tasks import BackgroundTask, TaskRunner
+from src.workflow.tasks.tasks import BackgroundTask
 
 
 def _git(root, *args, check=True):
@@ -151,33 +151,6 @@ def test_invalid_strict_policy_fails_closed_at_delivery(tmp_path):
     assert "true/false" in snapshot["review"]["policy"]["error"]
     ready, reason = task_review_delivery_ready(str(tmp_path), task)
     assert ready is False and "团队审查策略无效" in reason
-
-
-def test_task_rest_delivery_uses_strict_policy_not_desktop_state(tmp_path, monkeypatch):
-    task, _ = _task_branch(tmp_path)
-    policy = tmp_path / ".vortoone" / "review-policy.yaml"
-    policy.parent.mkdir(exist_ok=True)
-    policy.write_text(
-        "task_branch:\n  require_all_hunks_decided: true\n", encoding="utf-8",
-    )
-    monkeypatch.chdir(tmp_path)
-    from fastapi.testclient import TestClient
-    import src.web.routers.tasks as tasks_router
-    from src.web.server import app
-
-    async def worker(item, progress):
-        return "done"
-
-    runner = TaskRunner(str(tmp_path), worker)
-    runner.ledger.save(task)
-    monkeypatch.setattr(tasks_router, "_RUNNER", runner)
-    client = TestClient(app)
-
-    listed = client.get("/api/tasks").json()["tasks"][0]
-    assert listed["branch_review"]["policy"]["active"] is True
-    blocked = client.post(f"/api/tasks/{task.id}/open_pr")
-    assert blocked.status_code == 409
-    assert "已接受 0/2" in blocked.json()["detail"]
 
 
 def test_reject_requires_terminal_task_and_explicit_confirmation(tmp_path):

@@ -4,11 +4,10 @@
 ——污点回合的指令性文本与疑似凭据一律拒绝落盘（否则外部内容就成了每轮喂给模型的事实）。
 """
 
-from tests.tool_authorization import authorized_tools
 
 import pytest
 
-from src.agents.main_agent import MainAgent, build_dev_tools, build_memory_tools
+from src.agents.main_agent import (MainAgent, build_memory_tools)
 from src.agents.repo_memory import (MAX_REPO_MEMORY_CHARS, append_repo_memory, load_repo_memory,
                                     read_repo_memory, repo_memory_path)
 
@@ -181,27 +180,3 @@ async def test_remember_repo_warns_when_over_injection_limit(tmp_path):
 
 
 
-@pytest.mark.asyncio
-async def test_dev_subagent_inherits_repo_memory(tmp_path, monkeypatch):
-    """最值钱的落点：隔离实现子 agent 每次都在全新 worktree 里从零开始，构建怪癖/测试命令
-    本该每次重踩——现在开局就带着仓库记忆。且必须从**主仓库**读（.vortoone 是 gitignored，
-    worktree 里根本没有这份文件）。"""
-    _write_repo_mem(tmp_path, "- 测试命令是 make test（pytest 会漏集成用例）")
-
-    built = {}
-
-    async def _fake_isolated(repo_root, wid, description, build_agent, mode="build", test_cmd=None):
-        wt = tmp_path / "fake-worktree"                       # 假 worktree：**不含** .vortoone/
-        wt.mkdir(exist_ok=True)
-        built["agent"] = build_agent(str(wt))                 # 捕获真正的子 agent
-        return "", "done", {"ok": True, "output": "", "cmd": []}   # 空 diff=no-op，不走落分支
-
-    monkeypatch.setattr("src.agents.worktree.run_isolated_task", _fake_isolated)
-
-    tool = next(t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False) if t.name == "dev_isolated")
-    await tool.handler({"description": "加个函数"})
-
-    sub = built["agent"]
-    assert "仓库记忆" in (sub.extra_system or "")
-    assert "make test" in sub._system("build")                # 子 agent 的系统提示里确有该事实
-    assert "必须用 edit_file/write_file" in sub.extra_system  # 原有实现指令未被顶掉

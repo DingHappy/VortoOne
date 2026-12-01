@@ -10,19 +10,6 @@ _SERVICES = None
 _HANDOFF_STATUSES = {"done", "failed", "cancelled", "paused", "interrupted"}
 
 
-def make_development_worker(root):
-    from src.agents.main_agent import build_dev_tools
-    from src.agents.dev_plan import load_plan
-    from src.workflow.tasks.development_worker import execute_development
-    from src.web.task_dispatch import get_development_questions
-
-    async def worker(task, on_progress):
-        return await execute_development(
-            root, task, on_progress, build_tools=build_dev_tools, load_plan=load_plan,
-            questions_factory=lambda: get_development_questions(root))
-    return worker
-
-
 def get_services():
     """Bind one Runtime to the launcher workspace; never redirect its ledger via cwd."""
     global _SERVICES
@@ -45,7 +32,7 @@ def get_services():
                 task_events.publish_task_handoff(task.owner_session, view)
             observe_dependency_change(root, task)
 
-        _SERVICES = RuntimeServices(root, development_worker=make_development_worker(root),
+        _SERVICES = RuntimeServices(root,
                                     on_update=on_update)
     return _SERVICES
 
@@ -68,7 +55,7 @@ async def _finish_account_deletions(root: str, stop: asyncio.Event) -> None:
 @asynccontextmanager
 async def runtime_lifespan():
     from src.gateway.runtime import runtime_lifespan as host
-    from src.web.routers.tasks import get_runner, scheduler_loop, register_im_worker
+    from src.web.routers.tasks import get_runner, scheduler_loop
     from src.web.task_dispatch import get_dispatch_service
     from src.web.routers.realtime import session_actors
     # 所有者在新界面里加的模型端点：在恢复任务、接 IM 之前登记。晚了的话，恢复的任务会找不到它点名的端点，
@@ -77,7 +64,7 @@ async def runtime_lifespan():
     apply_credentials(os.getcwd())
     async with host(os.getcwd(), runner=get_runner(), scheduler=scheduler_loop,
                     audit_dependencies=lambda: get_dispatch_service().audit_dependencies(),
-                    register_im_worker=register_im_worker, session_actors=session_actors()):
+                    session_actors=session_actors()):
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.scheduling.assistant_watch import watch_enabled, watch_loop
         watch, stop = None, asyncio.Event()

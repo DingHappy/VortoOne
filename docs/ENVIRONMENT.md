@@ -101,10 +101,6 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 
 | 变量 | 默认 | 作用 | 读取位置 |
 | --- | --- | --- | --- |
-| `VORTOONE_DEV_ATTEMPTS` | `2` | 每件隔离实现的最多尝试次数（含自修复），下限 1。 | `agents/dev_policy.py` |
-| `VORTOONE_DEV_PARALLEL` | `4` | 并行隔离实现时同时在跑的子任务数，下限 1。 | `agents/dev_policy.py` |
-| `VORTOONE_DEV_REVIEW` | 开 | 落分支前的对抗审查。设 `0` 关闭，省一轮 LLM。 | `agents/dev_policy.py` |
-| `VORTOONE_DEV_REVIEW_PERSPECTIVES` | 全部 | 审查视角，逗号分隔。未知名忽略，全无效时回落为全部。 | `agents/review.py` |
 | `VORTOONE_TEST_TIMEOUT` | `1200` | worktree 里跑测试的超时（秒）。 | `agents/worktree.py` |
 | `VORTOONE_TEST_WORKERS` | — | 给 pytest 加 xdist 并行，如 `auto` 或 `4`。 | `agents/worktree.py` |
 | `VORTOONE_BG_TASKS` | `2` | 后台任务池的并发上限。 | `workflow/tasks/tasks.py` |

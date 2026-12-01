@@ -7,29 +7,18 @@ from src.gateway.process_lease import RuntimeLease
 
 class RuntimeServices:
     """Own the single execution pool and dispatch, independent of a transport."""
-    def __init__(self, root, *, development_worker, on_update=None, workspace_scope=None):
+    def __init__(self, root, *, on_update=None, workspace_scope=None):
         from src.workflow.tasks.tasks import TaskRunner
         from src.gateway.workspace_scope import current_workspace_scope, normalize_workspace_scope
         self.root = str(Path(root).resolve())
         self.scope = (current_workspace_scope() if workspace_scope is None else
                       normalize_workspace_scope(workspace_scope, default="general"))
-        self.development_worker = development_worker
-        self.im_worker = None
         self.runner = TaskRunner(self.root, self.execute, on_update=on_update)
 
-    def register_im_worker(self, worker):
-        self.im_worker = worker
-
     async def execute(self, task, on_progress):
-        if self.scope != "project":
-            raise RuntimeError("Development tasks require a Project workspace")
-        if task.kind == "im-dev":
-            if self.im_worker is None:
-                raise RuntimeError("IM task worker is unavailable; task was not executed")
-            return await self.im_worker(task, on_progress)
-        if task.kind not in {"dev", "dev-resume"}:
-            raise RuntimeError("Unsupported background task kind")
-        return await self.development_worker(task, on_progress)
+        """池里的委派任务各自带执行函数（派发服务入队时给出）；按类别提交的后台开发任务已随
+        隔离开发流水线退役（ADR-015 W3），如实拒绝、不执行。"""
+        raise RuntimeError("后台开发任务已随隔离开发流水线退役（ADR-015 W3）；未执行")
 
 
 def scheduling_scope_error() -> str:
@@ -49,7 +38,7 @@ def scheduling_scope_error() -> str:
 
 @asynccontextmanager
 async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
-                           register_im_worker, session_actors=None):
+                           session_actors=None):
     """Recover before serving; startup failures release all owned resources."""
     lease = RuntimeLease(root)
     import asyncio
@@ -100,11 +89,11 @@ async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
         im_channel = os.getenv("VORTOONE_IM", "").strip().lower()
         if os.getenv("VORTOONE_IM_BINDINGS_FILE", "").strip():
             from src.gateway.im_host import start_host
-            im_host = await start_host(root, runner=runner, register_worker=register_im_worker, actors=session_actors)
+            im_host = await start_host(root, runner=runner, actors=session_actors)
         elif im_channel:
             from src.gateway import im_service
             bridge, im_adapter = im_service.start_embedded(
-                im_channel, root, runner=runner, register_worker=register_im_worker)
+                im_channel, root, runner=runner)
             im_task = asyncio.create_task(bridge.run())
         from src.gateway.configuration_receipt import begin_configuration_receipt
         begin_configuration_receipt()

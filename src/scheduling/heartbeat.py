@@ -1,10 +1,8 @@
 """heartbeat — 便宜的周期性"值班"（D3）。
 
 照抄 OpenClaw 的成本控制：隔离会话跑（不污染主上下文）、只带轻上下文（HEARTBEAT.md）、可指定便宜
-模型、activeHours 限时段、应答仅为 `HEARTBEAT_OK` 才静默不打扰用户。自我迭代闭环的落地形态：
-心跳醒来 → 从 `.vortoone/BACKLOG.md` 领一条活 → 提交后台流水线（产出 draft PR）→ IM 通知。
-
-领活铁律：一次最多领一条、领了在条目上标在跑、产出只到 draft PR 为止、**永不自动合并**。
+模型、activeHours 限时段、应答仅为 `HEARTBEAT_OK` 才静默不打扰用户。
+（原来心跳还会从 `.vortoone/BACKLOG.md` 领活交给后台开发流水线；流水线已退役，ADR-015 W3。）
 
 值班惯例（公开合同见 `docs/OPS.md` 的“开关矩阵”）：
 - **检查单文件注入**：一个检查单文件（默认 `.vortoone/HEARTBEAT.md`，可用 `checklist=` 参数或
@@ -14,7 +12,7 @@
   `MainAgent.run_turn` 见到该标记即 `mark_tainted()`——本回合**一切免确认授权失效**，
   污点规则对"本地检查单"没有豁免。
 - **无事静默**：检查单全过（应答仅为 `HEARTBEAT_OK`）→ 不通知、不写会话历史（隔离会话本就不写），
-  只往 Journal 落**一行确定性台账**（`.vortoone/audit.log` 的 event 行，不含任何模型正文）。
+  只往审计日志落**一行确定性台账**（`.vortoone/audit.log` 的 event 行，不含任何模型正文）。
 """
 from __future__ import annotations
 
@@ -22,12 +20,11 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Awaitable, Callable, List, Optional
+from typing import Awaitable, Callable, Optional
 from src.utils.state_dir import state_dir
 
 _OK_TOKEN = "HEARTBEAT_OK"
 _HEARTBEAT_MD = "HEARTBEAT.md"
-_BACKLOG_MD = "BACKLOG.md"
 _CHECKLIST_ENV = "VORTOONE_HEARTBEAT_CHECKLIST"
 _MAX_CHECKLIST_CHARS = 8000                                   # 轻上下文是心跳的成本前提，硬顶
 _UNTRUSTED_OPEN = "<vortocode_untrusted_memory>"              # 内核认这一个数据边界标记
@@ -75,44 +72,6 @@ def in_active_hours(hour: int, window: Optional[tuple]) -> bool:
 def is_ok_response(text: str) -> bool:
     """Only the standalone acknowledgement is quiet; mixed findings must surface."""
     return (text or "").strip() == _OK_TOKEN
-
-
-# --------------------------------------------------------------------- backlog 领活
-def load_backlog_items(repo_root: str) -> List[str]:
-    """`.vortoone/BACKLOG.md` 里所有未开始（`- [ ]`）的条目文本。"""
-    p = state_dir(repo_root) / _BACKLOG_MD
-    if not p.is_file():
-        return []
-    items = []
-    for line in p.read_text(encoding="utf-8").splitlines():
-        m = _UNCHECKED.match(line)
-        if m:
-            items.append(m.group(1).strip())
-    return items
-
-
-def claim_backlog_item(repo_root: str) -> Optional[str]:
-    """领第一条未开始的 backlog 条目：把 `- [ ]` 改成 `- [~]`（标在跑），返回其文本。无则 None。
-
-    一次只领一条（铁律）；标记落盘后即便崩溃也不会被重复领。原子写。
-    """
-    p = state_dir(repo_root) / _BACKLOG_MD
-    if not p.is_file():
-        return None
-    lines = p.read_text(encoding="utf-8").splitlines()
-    for i, line in enumerate(lines):
-        m = _UNCHECKED.match(line)
-        if m:
-            item = m.group(1).strip()
-            lines[i] = line.replace("[ ]", "[~]", 1)
-            try:
-                tmp = p.with_suffix(".md.tmp")
-                tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                tmp.replace(p)
-            except OSError:
-                return None
-            return item
-    return None
 
 
 # --------------------------------------------------------------------- 检查单（值班职责）
@@ -218,7 +177,6 @@ def record_heartbeat_ledger(
 
 async def run_heartbeat(
     repo_root: str, *,
-    submit: Optional[Callable[[str], Awaitable]] = None,
     notify: Optional[Callable[[str], Awaitable]] = None,
     run_session: Optional[Callable[..., Awaitable[str]]] = None,
     hour: Optional[int] = None,
@@ -228,10 +186,9 @@ async def run_heartbeat(
 ) -> dict:
     """跑一次心跳。返回 {action, detail}：
       - action=skipped：不在 activeHours 窗口（没真跑，不落台账，免得窗口外每 tick 刷一行）
-      - action=claimed：领了一条 backlog 并 submit 后台任务（产出 draft PR）
       - action=ok：值班无事（HEARTBEAT_OK）→ **无事静默**：不通知、不写会话历史，只落一行台账
       - action=surfaced：值班有事，已 notify 用户（台账同样记一行）
-    submit/notify/run_session 可注入（测试/接线）；model 缺省用 env VORTOONE_HEARTBEAT_MODEL；
+    notify/run_session 可注入（测试/接线）；model 缺省用 env VORTOONE_HEARTBEAT_MODEL；
     checklist 缺省用 env VORTOONE_HEARTBEAT_CHECKLIST，再缺省 `.vortoone/HEARTBEAT.md`。
     """
     window = parse_active_hours(active_hours or os.getenv("VORTOONE_HEARTBEAT_HOURS"))
@@ -242,18 +199,7 @@ async def run_heartbeat(
         return {"action": "skipped", "detail": f"当前 {hour} 点不在 activeHours {window}"}
     doc = load_checklist(repo_root, checklist)
 
-    # 1) 优先领一条 backlog 活 → 提交后台流水线（自我迭代闭环）。只在能 submit 时才领，避免领了没处跑。
-    if submit is not None:
-        item = claim_backlog_item(repo_root)
-        if item is not None:
-            await submit(item)
-            if notify is not None:
-                await notify(f"🫀 心跳领了一条 backlog：{item[:80]} → 已提交后台流水线（产出 draft PR，不自动合并）")
-            record_heartbeat_ledger(repo_root, outcome="claimed", doc=doc,
-                                    notified=notify is not None)
-            return {"action": "claimed", "detail": item}
-
-    # 2) 无 backlog → 跑一次值班（隔离、轻上下文、便宜模型）
+    # 跑一次值班（隔离、轻上下文、便宜模型）
     if run_session is None:
         from src.gateway.session import run_isolated_session
         run_session = run_isolated_session

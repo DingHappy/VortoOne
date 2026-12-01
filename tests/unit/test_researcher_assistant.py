@@ -51,7 +51,7 @@ def test_run_command_is_not_bundled_with_the_dev_pipeline():
 def test_full_profile_unchanged():
     """老板那台不受影响——研究员档是**新增**，不是把大家都降级。"""
     full = _names()
-    assert "dev_auto" in full and "open_pr" in full and "run_command" in full
+    assert "open_pr" in full and "run_command" in full
 
 
 # ---------------------------------------------------------------- 能力档（凭据维度）

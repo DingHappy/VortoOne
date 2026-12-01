@@ -4,14 +4,12 @@
 工具调用回灌、plan/build 工具权限门、未知工具、工具报错兜底、步数上限、LLM 出错。
 """
 
-from tests.tool_authorization import authorized_tools
 
 from src.agents.gate import make_confirm_gate
 
 import pytest
 
-from src.agents.main_agent import (MainAgent, SkillRegistry, Tool, _diff_change_counts, _to_native_messages,
-                                   parse_tool_call)
+from src.agents.main_agent import (MainAgent, SkillRegistry, Tool, _to_native_messages, parse_tool_call)
 
 
 @pytest.fixture(autouse=True)
@@ -36,19 +34,6 @@ def test_parse_tool_call_variants():
     # 无 tool 键 / 坏 JSON → None（当最终回复，不会误当工具）
     assert parse_tool_call('{"foo": 1}') is None
     assert parse_tool_call("坏 json {不是") is None
-
-
-def test_diff_change_counts_ignores_patch_metadata():
-    diff = "\n".join([
-        "diff --git a/pricing.py b/pricing.py",
-        "index 123..456 100644",
-        "--- a/pricing.py",
-        "+++ b/pricing.py",
-        "@@ -1 +1 @@",
-        "-return sum(price for price, quantity in items)",
-        "+return sum(price * quantity for price, quantity in items)",
-    ])
-    assert _diff_change_counts(diff) == (1, 1)
 
 
 def test_native_tool_history_preserves_reasoning_content():
@@ -1376,46 +1361,6 @@ async def test_native_downgrades_on_permanent_error():
     assert agent._native is False                     # 永久 → 关掉 native
 
 
-def test_test_delta_note_flags_missing_tests():
-    """dogfood 修复：隔离实现落地时如实点出测试文件增量，防'既有测试绿'被当成'已补测试'。"""
-    from src.agents.main_agent import _count_test_files, _is_test_path, _test_delta_note
-    src_only = "--- a/mathlib.py\n+++ b/mathlib.py\n@@ x @@\n+def sub(a, b):\n+    return a - b\n"
-    with_tests = (src_only
-                  + "--- a/tests/test_mathlib.py\n+++ b/tests/test_mathlib.py\n@@ @@\n+def test_sub(): pass\n")
-    assert _count_test_files(src_only) == 0
-    assert _count_test_files(with_tests) == 1
-    assert "未新增/改动任何测试文件" in _test_delta_note(src_only)      # 只改源码 → 诚实告警
-    assert "含 1 个测试文件" in _test_delta_note(with_tests)
-    # _is_test_path 覆盖多种命名
-    for t in ("tests/x.py", "pkg/foo_test.py", "src/app.spec.ts", "test/mathlib.test.js"):
-        assert _is_test_path(t), t
-    for s in ("src/app.ts", "mathlib.py", "pkg/main.go"):
-        assert not _is_test_path(s), s
-
-
-def test_branch_changed_files_covers_dependent_relay(tmp_path):
-    """codex 审 #113：dev_auto 的测试增量须从**整条分支实际 diff**算——依赖接力直接 commit 到分支、
-    diff 不在内存 greens 里；纯依赖成功若只看 greens 会漏诚实提示。这里用真 git 分支验证。"""
-    import subprocess
-
-    from src.agents.main_agent import _branch_changed_files, _is_test_path, _test_delta_msg
-
-    def git(*a):
-        subprocess.run(["git", "-C", str(tmp_path), *a], check=True, capture_output=True)
-    git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
-    (tmp_path / "a.py").write_text("x = 1\n"); git("add", "-A"); git("commit", "-q", "-m", "init")
-    git("branch", "vorto/auto-x")
-    # 模拟"依赖接力"：直接在分支上 commit 一个**只改源码、没加测试**的改动
-    git("checkout", "-q", "vorto/auto-x")
-    (tmp_path / "b.py").write_text("y = 2\n"); git("add", "-A"); git("commit", "-q", "-m", "dep")
-    git("checkout", "-q", "main" if _has_main(tmp_path) else "master")
-
-    changed = _branch_changed_files(str(tmp_path), _cur_default_branch(tmp_path), "vorto/auto-x")
-    assert changed == ["b.py"]                                        # 拿到分支实际改动（含依赖接力提交）
-    note = _test_delta_msg(sum(1 for p in changed if _is_test_path(p)))
-    assert "未新增/改动任何测试文件" in note                          # 只改源码 → 仍如实告警（不再被纯依赖绕过）
-
-
 def _has_main(root):
     import subprocess
     return subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "main"],
@@ -1478,46 +1423,6 @@ async def test_run_tool_long_result_preserves_tail():
 
 
 # ---- dev 流水线并行度封顶：descs 很多也只同时跑 N 个 ----
-
-def test_dev_parallelism_env_override(monkeypatch):
-    from src.agents.main_agent import _dev_parallelism
-    monkeypatch.setenv("VORTOONE_DEV_PARALLEL", "3")
-    assert _dev_parallelism() == 3
-    monkeypatch.setenv("VORTOONE_DEV_PARALLEL", "garbage")
-    assert _dev_parallelism() == 4                              # 坏值 → 默认 4
-    monkeypatch.setenv("VORTOONE_DEV_PARALLEL", "0")
-    assert _dev_parallelism() == 1                              # 下限 1
-    monkeypatch.delenv("VORTOONE_DEV_PARALLEL")
-    assert _dev_parallelism() == 4                              # 默认 4
-
-
-@pytest.mark.asyncio
-async def test_dev_parallel_caps_concurrency(monkeypatch, tmp_path):
-    """5 个子任务、并发上限 2 → 任意时刻最多 2 个 worktree 子 agent 在跑（其余排队），全都被处理。"""
-    monkeypatch.setenv("VORTOONE_DEV_PARALLEL", "2")
-    monkeypatch.setenv("VORTOONE_DEV_ATTEMPTS", "1")           # 不重试，计数干净
-    import asyncio
-    import src.agents.worktree as wt
-    from src.agents.main_agent import build_dev_tools
-
-    state = {"now": 0, "peak": 0, "ran": 0}
-
-    async def fake_run_isolated_task(repo_root, wid, desc, builder, *, test_cmd=None):
-        state["now"] += 1
-        state["ran"] += 1
-        state["peak"] = max(state["peak"], state["now"])
-        await asyncio.sleep(0.02)                               # 强制重叠，暴露真实并发峰值
-        state["now"] -= 1
-        return ("", None, {"ok": False, "output": "未绿"})       # 不绿 → dev_parallel 早退、不碰 git
-
-    monkeypatch.setattr(wt, "run_isolated_task", fake_run_isolated_task)
-    tools = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False)}
-    out = await tools["dev_parallel"].handler({"tasks": ["a", "b", "c", "d", "e"]})
-
-    assert state["ran"] == 5                                    # 5 个全跑了（只是没挤在一起）
-    assert state["peak"] <= 2                                   # 并发峰值被信号量压在 2
-    assert "无通过测试" in out                                  # 都不绿 → 如实早退
-
 
 # ---- Claude Code 式对话流程：<env> 上下文 / 并行工具 / 空收尾纠偏 ----
 

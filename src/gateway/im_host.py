@@ -227,7 +227,7 @@ class IMHost:
             raise RuntimeError("Some IM bindings did not finish cleanup; registrations retained")
 
 
-async def start_host(root, *, runner, register_worker, adapter_factory=None, actors=None):
+async def start_host(root, *, runner, adapter_factory=None, actors=None):
     config = load_host_config(root)
     if im_registry.entries():
         raise IMConfigError("An IM host or legacy bridge already owns this Runtime")
@@ -251,7 +251,7 @@ async def start_host(root, *, runner, register_worker, adapter_factory=None, act
             primary = spec.id == config.primary_binding_id
             coordinator = spec.bot_id == config.primary_bot_id
             bridge, _ = im_service.start_embedded(spec.channel, root, adapter=adapter, owner=owner,
-                runner=runner, register_worker=register_worker, binding_id=spec.id, bot_id=spec.bot_id,
+                runner=runner, binding_id=spec.id, bot_id=spec.bot_id,
                 owner_ref=spec.owner_ref, conversation="isolated", primary_binding=primary,
                 session_role=spec.policy, notification_only=False,
                 claim_turn=lambda bot_id=spec.bot_id, coordinator=coordinator: host.admission.claim(bot_id, coordinator))

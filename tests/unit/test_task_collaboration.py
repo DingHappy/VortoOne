@@ -228,7 +228,7 @@ def test_standard_factory_wires_collaboration_and_modules_do_not_import_facade(t
     assert {'staff_assign', 'task_status', 'task_review', 'task_followup'} <= set(by)
     assert not {'task', 'research_parallel'} & set(by)
     root = Path(__file__).resolve().parents[2]
-    for file in ["src/agents/dev_tools.py", "src/agents/dev_policy.py", "src/agents/delegation.py", "src/workflow/tasks/collaboration.py"]:
+    for file in ["src/agents/delegation.py", "src/workflow/tasks/collaboration.py"]:
         tree = ast.parse((root / file).read_text())
         assert not any(isinstance(node, ast.ImportFrom) and node.module == "src.agents.main_agent"
                        for node in ast.walk(tree)), file

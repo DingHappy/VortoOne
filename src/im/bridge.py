@@ -143,6 +143,8 @@ def _shared_text(text: str, images: Optional[list], files: Optional[list]) -> st
     return f"{text}　{' '.join(marks)}" if marks else text
 
 
+_DEV_TASKS_RETIRED = "后台开发任务已随隔离开发流水线退役（ADR-015 W3）：改代码请在 Desktop 里交给项目的开发专员。"
+
 class IMBridge:
     conversation = "primary"  # Default for legacy host integrations constructed before this field existed.
     session_role = "standard"
@@ -222,14 +224,12 @@ class IMBridge:
         # 不支持编辑的通道（钉钉）进度只能发新消息 → 放慢节流免刷屏
         self._edits = getattr(adapter, "edits_supported", True)
         self._progress_interval = 2.0 if self._edits else 10.0
-        # 后台任务运行时：serve 内嵌模式注入共享 runner（单一并发池/台账/订阅集，kind="im-dev"
-        # 分发回本 bridge 的 worker，见 gateway/im_service）；standalone 懒建自己的（向后兼容）
+        # 后台任务池：serve 内嵌模式注入共享 runner（委派等任务的进度推给主人）；单独跑 IM 时没有任务池。
         # 研究员助手（给同事用）：不给改主项目代码/落分支/开 PR 的工具面
         self._with_dev = bool(with_dev) and self.workspace_scope == "project" and session_role == "standard"
         # 人设：由本人首次对话时自述，落在自己的状态目录里（见 _persona_path）
         self._persona = str(persona or "")
         self._runner = runner
-        self._shared_runner = runner is not None
         self._task_prog: dict = {}                       # tid -> 上次进度推送时间（节流）
         # 心跳：后台任务的阶段之间可以很久没有新日志（真机 2026-07-26：集成验证一跑 4 分钟，
         # IM 端安静七八分钟，人看着就是死机）。这里按任务记「首次见到/上次播报」，由 _on_task_update
@@ -756,9 +756,6 @@ class IMBridge:
             pipe = self._pipeline_status_line() if self.workspace_scope == "project" and self.session_role == "standard" else ""
             if pipe:
                 msg += "\n" + pipe
-            recent = self._recent_plan() if self.workspace_scope == "project" and self.session_role == "standard" else None
-            if recent:
-                msg += f"\n最近计划：{recent}"
             warn = self.allow_from_warning()             # 白名单配错的自检（开机横幅可能早刷没了）
             if warn:
                 msg += "\n" + warn
@@ -775,7 +772,7 @@ class IMBridge:
             self._persist()
             await self._safe_send("已开新会话（清空上下文）。")
         elif cmd == "/task":
-            await self._submit_task(text[len("/task"):].strip())
+            await self._safe_send(_DEV_TASKS_RETIRED)
         elif cmd == "/tasks":
             await self._list_tasks()
         elif cmd == "/persona":
@@ -819,8 +816,7 @@ class IMBridge:
                                       "/persona 查看或修改本 bot 的职责说明。任务下发和跨 bot 审批请回总助手。")
                 return
             await self._safe_send(
-                "直接发任务 → 我跑隔离流水线（分解/实现/自测/落 vorto 分支）。\n"
-                "/task <描述> 后台跑（不占当前会话，进度自动推、完成发开 PR 按钮）· /tasks 看后台任务。\n"
+                "/tasks 看后台任务（改代码请在 Desktop 里交给项目的开发专员）。\n"
                 "/status 看状态 · /stop 中断当前任务 · /new 清空会话。\n"
                 "/pipe 看流水线 · /ok 批（批完自动往下推）· /no <意见> 驳回 · /later 挂起 · "
                 "/go 推一道（对外工序会弹按钮）· /url <链接> 登记已发布的链接（之后数据自动查）。\n"
@@ -1170,28 +1166,8 @@ class IMBridge:
 
     # ------------------------------------------------------------ 后台任务（不占回合）
     def _get_runner(self):
-        if self._runner is None:
-            from src.workflow.tasks.tasks import TaskRunner
-            self._runner = TaskRunner(self.repo_root, self._task_worker,
-                                      on_update=self._on_task_update)
+        """共享的后台任务池（serve 内嵌时注入）；单独跑 IM 时没有任务池。"""
         return self._runner
-
-    async def _task_worker(self, task, on_progress):
-        """后台 dev 任务：跑 dev_auto（open_pr=True + 后台确认门 + draft）；集成绿→按钮→draft PR。"""
-        if self.workspace_scope != "project":
-            raise RuntimeError("Development tasks require a Project workspace")
-        from src.agents.dev_plan import load_plan
-        from src.agents.main_agent import build_dev_tools
-        tools = {t.name: t for t in build_dev_tools(self.repo_root, on_progress=on_progress,
-                                                    confirm=self._bg_confirm, draft_pr=True)}
-        # task-scoped plan_id 钉住本次计划，不靠"全局最新 plan"猜（并发多任务会串单，#128 评审）
-        pid = f"bg-{task.id}"
-        result = await tools["dev_auto"].handler({"task": task.prompt, "open_pr": True, "plan_id": pid})
-        plan = load_plan(self.repo_root, pid)
-        if plan is not None:
-            task.plan_id = plan.plan_id
-            task.branch = plan.branch
-        return result
 
     async def _decide_dispatch(self, dispatch_id: str, approved: bool) -> None:
         """任务单通知上的按钮：批准 = 下发给常驻电脑上的项目，拒绝 = 撤回。
@@ -1313,19 +1289,6 @@ class IMBridge:
         await self._safe_send("👍 已批准，Mac 上的 VortoOne 会在半分钟内交给 Codex，结果再通知你。" if approved
                               else "好，不发了。")
 
-    async def _bg_confirm(self, message: str) -> bool:
-        """回合外确认（后台任务用）：发按钮 → 等 owner 点击（poll 循环的 callback 分支解 Future）。超时=拒绝。"""
-        cid = uuid.uuid4().hex[:12]
-        fut = asyncio.get_event_loop().create_future()
-        self._pending[cid] = fut
-        try:
-            await self.adapter.send_confirm(_strip(message), cid)
-            return bool(await asyncio.wait_for(fut, timeout=_CONFIRM_TIMEOUT))
-        except Exception:  # noqa: BLE001 —— 超时/取消/出错一律拒绝（安全不放行）
-            return False
-        finally:
-            self._pending.pop(cid, None)
-
     def _on_task_update(self, task) -> None:
         """runner 的状态回调（同步）：进度节流推送、终态发结论。调度到事件循环上异步发。"""
         if self.conversation == "isolated":
@@ -1350,24 +1313,11 @@ class IMBridge:
         tail = (task.result or task.error or "").strip()[-500:]
         return f"后台任务 {task.id} · {task.status}\n{tail}"
 
-    async def _submit_task(self, prompt: str) -> None:
-        if self.workspace_scope != "project":
-            await self._safe_send("后台开发任务需要 Project 工作区。")
-            return
-        if not prompt:
-            await self._safe_send("用法：/task <要后台跑的任务描述>")
-            return
-        # 共享 runner（serve 内嵌）：kind="im-dev" 让分发路由回本 bridge 的 worker（保住在跑中的
-        # 按钮确认 UX）；standalone 自己的 runner worker 就是 _task_worker，kind 只是标注。
-        kind = "im-dev" if self._shared_runner else "dev"
-        task = await self._get_runner().submit(prompt, kind=kind)
-        await self._safe_send(f"✅ 已在后台开跑 {task.id}（不占当前会话；进度会自动推、完成发开 PR 按钮）。"
-                              f"\n/tasks 看全部后台任务。")
-
     async def _list_tasks(self) -> None:
-        tasks = self._get_runner().list()
+        runner = self._get_runner()
+        tasks = runner.list() if runner is not None else []
         if not tasks:
-            await self._safe_send("暂无后台任务。/task <描述> 开一个。")
+            await self._safe_send("暂无后台任务。")
             return
         lines = [f"· {t.summary()}" for t in tasks[:10]]
         await self._safe_send("后台任务：\n" + "\n".join(lines))
@@ -1572,15 +1522,6 @@ class IMBridge:
                 self._pending.pop(cid, None)
 
         return _confirm
-
-    def _recent_plan(self) -> Optional[str]:
-        """最近一条 dev_auto 计划的一行概况（供 /status）；无/出错 → None。未完成的可 dev_resume 续跑。"""
-        try:
-            from src.agents.dev_plan import list_plans
-            plans = list_plans(self.repo_root)
-        except Exception:  # noqa: BLE001
-            return None
-        return plans[0]["summary"] if plans else None
 
     async def notify_send(self, text: str) -> None:
         """给 owner 推通知——**不吞异常**版（专供 im_runtime.set_owner_notifier 注册）。

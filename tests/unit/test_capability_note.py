@@ -134,13 +134,13 @@ def test_im_legacy_session_gets_generic_note_once(tmp_path):
 def test_researcher_restoring_full_session_hears_about_removals(tmp_path):
     """镜像方向：满配旧会话交给研究员档复原，得知道 dev_auto 已经没了。"""
     full = sorted(_bridge(tmp_path).agent.tools)
-    assert "dev_auto" in full
+    assert "open_pr" in full
     save_session(str(tmp_path), SID, [], list(STALE_DENIAL), None, tool_names=full)
 
     b = _bridge(tmp_path, with_dev=False)
     notes = _notes(b.agent.history)
     assert len(notes) == 1 and "移除：" in notes[0]["content"]
-    assert "dev_auto" in notes[0]["content"]
+    assert "open_pr" in notes[0]["content"]
 
 
 # ---------------------------------------------------------------- Web 端（同一内核，另一咽喉）

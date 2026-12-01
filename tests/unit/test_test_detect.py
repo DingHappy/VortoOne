@@ -97,18 +97,3 @@ async def test_build_test_tool_selector_applies_for_pytest(tmp_path):
     assert "tests/test_x.py" in out                          # pytest：selector 生效
 
 
-@pytest.mark.asyncio
-async def test_dev_tools_use_detected_cmd_for_go(monkeypatch, tmp_path):
-    # 端到端：Go 仓库 → dev_parallel 把探测到的 `go test ./...` 传给隔离实现
-    import src.agents.worktree as wt
-    from src.agents.main_agent import build_dev_tools
-    (tmp_path / "go.mod").write_text("module x\n", encoding="utf-8")
-    seen = {}
-
-    async def cap_isolated(repo, wid, desc, build, test_cmd=None):
-        seen["cmd"] = test_cmd
-        return ("", "无改动", None)                            # 无 diff → 不落分支，快速返回
-    monkeypatch.setattr(wt, "run_isolated_task", cap_isolated)
-    tool = {t.name: t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False)}["dev_parallel"]
-    await tool.handler({"tasks": ["实现点啥"]})
-    assert seen["cmd"] == ["go", "test", "./..."]            # 不再写死 pytest

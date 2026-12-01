@@ -29,7 +29,7 @@ async def hosted(tmp_path, monkeypatch, *, client=None, actors=None):
     client = client or ScriptedLLM("answer", "next answer", "third answer")
     inject_models(monkeypatch, {"account-0": client})
     async def start():
-        return await im_host.start_host(str(root), runner=FakeRunner(), register_worker=lambda _worker: None,
+        return await im_host.start_host(str(root), runner=FakeRunner(),
             adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"), actors=actors)
     host = await start()
     try:
@@ -58,7 +58,7 @@ async def test_duplicate_survives_restart_rebinding_and_project_move(tmp_path, m
         h.path.write_text(json.dumps(data))
         other_project = tmp_path / "moved-project"
         other_project.mkdir()
-        host = await im_host.start_host(str(other_project), runner=FakeRunner(), register_worker=lambda _worker: None,
+        host = await im_host.start_host(str(other_project), runner=FakeRunner(),
             adapter_factory=lambda spec: (HostedAdapter(spec.account_id), "owner-1"))
         try:
             bridge = host.bindings["renamed-entry"].bridge

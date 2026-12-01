@@ -1,6 +1,5 @@
 """Durable dev resumption, persistence failures and cancellation boundaries."""
 
-from tests.tool_authorization import authorized_tools
 import asyncio
 import json
 
@@ -144,64 +143,6 @@ async def test_corrupt_or_mismatched_recovery_records_do_not_grant_another_run(t
 
 
 @pytest.mark.asyncio
-async def test_plan_edited_while_queued_is_rejected_before_dev_tool_runs(tmp_path, monkeypatch):
-    from src.agents.tool import Tool
-    from src.agents import main_agent
-    from src.web.routers import tasks
-    calls = []
-
-    async def resume(args):
-        calls.append(args)
-        current = dev_plan.load_plan(str(tmp_path), args["plan_id"])
-        for block in current.blocks:
-            block.status = "landed"
-        current.status = "integrated"
-        dev_plan.save_plan(str(tmp_path), current)
-        return "unexpected"
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(main_agent, "build_dev_tools", lambda *args, **kwargs: [Tool("dev_resume", "resume", {}, resume, operation_kind='read')])
-    runner, recovery, source, plan, _, _ = stopped(tmp_path, worker=tasks._dev_worker)
-    child, _ = recovery.resume(source.id)
-    plan.blocks[-1].desc = "新范围必须重新审阅"
-    dev_plan.save_plan(str(tmp_path), plan)
-    await runner.join(child.id)
-    assert runner.get(child.id).status == "failed" and "排队后已变化" in runner.get(child.id).error
-    assert calls == []
-    # Retry returns the failed record. Explicit recovery from it pins the new plan.
-    assert recovery.resume(source.id)[0].id == child.id
-    second, _ = recovery.resume(child.id)
-    await runner.join(second.id)
-    assert len(calls) == 1 and runner.get(second.id).status == "done"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("result_state", ["no_plan", "integration_failed", "pending_block", "review_blocked"])
-async def test_dev_worker_uses_plan_evidence_and_keeps_failed_result(tmp_path, monkeypatch, result_state):
-    from src.agents import main_agent
-    from src.agents.tool import Tool
-    from src.web.routers import tasks
-
-    async def execute(args):
-        if result_state != "no_plan":
-            plan = dev_plan.DevPlan.new("实现配置", "vorto/result", "main", plan_id=args["plan_id"])
-            plan.status = "integration_failed" if result_state == "integration_failed" else "integrated"
-            plan.blocks = [dev_plan.Block("b1", "independent", "实现", status="pending" if result_state == "pending_block" else "landed")]
-            if result_state == "review_blocked":
-                plan.review = {"blocked": True, "note": "审查有缺项"}
-            dev_plan.save_plan(str(tmp_path), plan)
-        return "测试/实现失败的具体证据，不能当作成功"
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(main_agent, "build_dev_tools", lambda *args, **kwargs: [Tool("dev_auto", "dev", {}, execute, operation_kind='read')])
-    runner = TaskRunner(str(tmp_path), tasks._dev_worker)
-    task = await runner.submit("实现配置")
-    await runner.join(task.id)
-    failed = runner.get(task.id)
-    assert failed.status == "failed" and "具体证据" in failed.result and "具体证据" in failed.error
-
-
-@pytest.mark.asyncio
 async def test_submit_save_failure_never_notifies_or_executes(tmp_path, monkeypatch):
     calls, updates = [], []
 
@@ -301,57 +242,5 @@ def test_corrupt_plan_identity_is_not_resumable_or_listed(tmp_path, bad_id):
     before = path.read_bytes()
     assert dev_plan.load_plan(str(tmp_path), plan.plan_id) is None
     assert dev_plan.list_plans(str(tmp_path)) == [] and path.read_bytes() == before
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failed_checkpoint", [1, 2])
-async def test_dev_resume_checkpoint_failure_stops_before_implementation(tmp_path, monkeypatch, failed_checkpoint):
-    from src.agents.dev_tools import build_dev_tools
-    runner, _, _, plan, _, _ = stopped(tmp_path)
-    plan.blocks[-1].kind = "independent"
-    dev_plan.save_plan(str(tmp_path), plan)
-    saved = dev_plan.save_plan
-    count = 0
-
-    def save(root, plan):
-        nonlocal count
-        count += 1
-        return False if count == failed_checkpoint else saved(root, plan)
-
-    monkeypatch.setattr(dev_plan, "save_plan", save)
-    tool = next(t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False) if t.name == "dev_resume")
-    with pytest.raises(OSError, match="检查点"):
-        await tool.handler({"plan_id": plan.plan_id})
-    persisted = dev_plan.load_plan(str(tmp_path), plan.plan_id)
-    assert persisted.blocks[0].status == "landed" and persisted.blocks[1].status == "pending"
-    assert count == failed_checkpoint and runner.active_count == 0
-
-
-@pytest.mark.asyncio
-async def test_fresh_plan_save_failure_stops_after_decomposition_before_child_execution(tmp_path, monkeypatch):
-    from src.agents import decompose, dev_tools
-    calls = []
-
-    async def plan(task):
-        calls.append(task)
-        return {"descriptions": ["实现配置"], "deferred": [], "independent": [], "total": 1}
-
-    monkeypatch.setattr(decompose, "decompose_for_parallel", plan)
-    monkeypatch.setattr(dev_tools, "preflight_dev", lambda *args, **kwargs: [])
-    monkeypatch.setattr(dev_plan, "save_plan", lambda *args: False)
-    tool = next(t for t in authorized_tools(dev_tools.build_dev_tools(str(tmp_path)), human=False) if t.name == "dev_auto")
-    with pytest.raises(OSError, match="检查点"):
-        await tool.handler({"task": "实现配置"})
-    assert calls == ["实现配置"] and dev_plan.list_plans(str(tmp_path)) == []
-
-
-@pytest.mark.asyncio
-async def test_direct_dev_resume_rejects_nonisolated_branch(tmp_path):
-    from src.agents.dev_tools import build_dev_tools
-    plan = dev_plan.DevPlan.new("不得写主分支", "main", "main")
-    dev_plan.save_plan(str(tmp_path), plan)
-    tool = next(t for t in authorized_tools(build_dev_tools(str(tmp_path)), human=False) if t.name == "dev_resume")
-    with pytest.raises(ValueError, match="隔离分支"):
-        await tool.handler({"plan_id": plan.plan_id})
 
 

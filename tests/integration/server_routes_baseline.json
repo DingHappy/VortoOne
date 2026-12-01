@@ -1498,31 +1498,7 @@
     ]
   },
   {
-    "path": "/api/tasks",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/tasks/{tid}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/answer",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/open_pr",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}/review",
     "methods": [
       "GET"
     ]
