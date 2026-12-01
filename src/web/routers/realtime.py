@@ -589,10 +589,10 @@ def _new_agent():
             name=name, args=args, result=result,
         )
 
-    def _audit_decision(operation: str, decision: bool, tainted: bool) -> None:
+    def _audit_decision(operation: str, decision: bool, tainted: bool) -> bool:
         from src.gateway.audit import record_decision_audit
 
-        record_decision_audit(
+        return record_decision_audit(
             repo_root,
             session=bindings.session, mode=bindings.mode,
             operation=operation, decision=decision, tainted=tainted,

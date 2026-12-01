@@ -338,18 +338,19 @@ class AppTurns:
         card.status = outcome
         return True
 
-    def audit_decision(self, _operation: str, decision: bool, tainted: bool) -> None:
+    def audit_decision(self, _operation: str, decision: bool, tainted: bool) -> bool:
         """只补记自动内核决定；人工、超时和取消已经由卡片闭合记录。"""
         from src.agents.confirmation_context import approval_context
         context = approval_context() or {}
         if context.get("decision_source") not in {"preauthorized", "system"}:
-            return
+            return True
         turn = self._current
         if turn is not None:
             from src.gateway.audit import record_decision_audit
-            record_decision_audit(self.root, session=turn.rid, mode="build",
-                                  operation=f"App 回合操作 {turn.rid}", decision=decision, tainted=tainted,
-                                  approval={**context, 'approval_source': 'main'})
+            return record_decision_audit(self.root, session=turn.rid, mode="build",
+                                         operation=f"App 回合操作 {turn.rid}", decision=decision, tainted=tainted,
+                                         approval={**context, 'approval_source': 'main'})
+        return True
 
     async def _tell(self, text: str, category: Optional[PushCategory]) -> None:
         if self.notify is None:

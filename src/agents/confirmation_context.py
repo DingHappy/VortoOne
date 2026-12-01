@@ -78,13 +78,14 @@ def approval_context() -> dict | None:
     return dict(value) if value is not None else None
 
 
-def record_approval_outcome(outcome: str, source: str = "user") -> None:
+def record_approval_outcome(outcome: str, source: str = "user", *, audit_failed: bool = False) -> None:
     """终端回报当前等待如何闭合；只影响审计展示，不生成批准。"""
     value = _APPROVAL.get()
     if value is not None:
         opened = _OPENED.get()
         timing = {} if opened is None else {"wait_seconds": max(0, time.monotonic() - opened)}
-        _APPROVAL.set({**value, **timing, "approval_outcome": outcome, "decision_source": source})
+        extra = {"audit_failed": True} if audit_failed else {}
+        _APPROVAL.set({**value, **timing, "approval_outcome": outcome, "decision_source": source, **extra})
 
 
 def record_approval_scope(scope: str) -> None:
@@ -113,10 +114,13 @@ _APPROVAL_RECEIPT: ContextVar[dict | None] = ContextVar('approval_receipt', defa
 @contextmanager
 def capture_approval_receipt(receipt: dict):
     """Observe finite decision metadata; this never grants or changes approval."""
+    outer = _APPROVAL_RECEIPT.get()
     token = _APPROVAL_RECEIPT.set(receipt)
     try:
         yield
     finally:
+        if outer is not None and outer is not receipt:
+            outer.update(receipt)
         _APPROVAL_RECEIPT.reset(token)
 
 

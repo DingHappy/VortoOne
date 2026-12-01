@@ -290,10 +290,19 @@ class IMBridge:
         persona = self._load_persona() if isolated else (getattr(self, "_persona", "") or read_persona(self.repo_root))
         if getattr(self, "workspace_scope", "") == "general" and not isolated:
             persona = ""        # 通用范围（常驻助理）：服务对象随助理资料统一注入，这里不再重复
+        def _audit_decision(operation: str, decision: bool, tainted: bool) -> bool:
+            from src.gateway.audit import record_decision_audit
+
+            return record_decision_audit(
+                self.repo_root, session=self._sid, mode="build",
+                operation=operation, decision=decision, tainted=tainted,
+            )
+
         agent = build_session(self.repo_root, kind="im", confirm=bindings.ask,
                               with_dev=getattr(self, "_with_dev", True),
                               extra_system=(f"【服务对象】{persona}" if persona else None),
                               on_progress=bindings.emit_progress,
+                              on_decision=_audit_decision,
                               on_tool_event=bindings.emit_tool_event, llm=self._llm,
                               task_owner=(lambda: self._sid) if self.workspace_scope == "general" else None,
                               can_ask_human=True,

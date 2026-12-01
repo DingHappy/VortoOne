@@ -42,8 +42,8 @@ def main_assistant_toolset(root: str, confirm, agent_id: str):
         from src.agents.confirmation_context import approval_context
         from src.gateway.audit import record_decision_audit
         if (approval_context() or {}).get("decision_source") == "user":
-            return                                      # 人在审批卡上的决定由审批卡自己记（staff/actions）
-        record_decision_audit(root, **audit, operation=operation, decision=decision, tainted=tainted)
+            return True                                 # 人在审批卡上的决定由审批卡自己记（staff/actions）
+        return record_decision_audit(root, **audit, operation=operation, decision=decision, tainted=tainted)
 
     agent = agent_session.build_session(root, kind="web", confirm=confirm, can_ask_human=True,
                                         capability_profile=profile, trust_level=trust_level, workspace_scope=scope,

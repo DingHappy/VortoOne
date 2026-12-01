@@ -231,6 +231,7 @@ _STATE_ENTRIES = [
     "memory/",
     "sessions.db",
     "audit.log",
+    "audit-archive/",
     "cron_state.json",
     "followups.json",
     "app_prefs.json",
