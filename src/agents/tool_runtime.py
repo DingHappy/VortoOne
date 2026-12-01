@@ -524,8 +524,18 @@ async def run_tool_batch(calls: list, *, tools: Callable[[], Mapping[str, Tool]]
             return [(name, await invoke(name, args))]
         finally:
             mark(calls)
-    parallel = all((tool := tools().get(name)) is not None and tool.read_only
-                   and not tool.yields_turn and not tool.serial for name, _ in calls)
+    from src.agents.trust import READ
+    parallel = all(
+        (tool := tools().get(name)) is not None
+        and tool.read_only
+        and tool.operation_kind == READ
+        and not any(kind != READ for kind in tool.possible_operations)
+        and not tool.requires_confirmation
+        and not tool.always_confirm
+        and not tool.yields_turn
+        and not tool.serial
+        for name, _ in calls
+    )
     if parallel:
         try:
             results = await asyncio.gather(*(invoke(name, args) for name, args in calls),

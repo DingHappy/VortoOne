@@ -334,6 +334,13 @@ plan / build 是为写代码设计的：plan 只读摸底，要动手时先问�
 
 验收：`tests/unit/test_three_end_contract.py` 的能力矩阵覆盖去掉模式后的全部入口；同一个动作从 Desktop、手机、Telegram 发起，得到相同的放行或确认结果（能力档案不同的除外，并在矩阵里写明）。
 
+实现进展（2026-11-30，5.3 第 1 步完成）：已对全仓 156 处 `Tool` / `Tool.prepared` 声明及全部 8 类真实 `build_session` 会话档案与可选工具工厂完成安全审计并补齐缺口：
+- `src/agents/tool.py`：`Tool.__post_init__` 强制禁止 `read_only=False` 且只申报 `read`（无非读 `possible_operations` 或显式确认标记），在构造期杜绝去掉 `plan` 模式后漏过确认门；
+- `src/agents/tool_runtime.py`：`run_tool_batch` 对任何含非 `read` 类别或确认标记的工具自动串行，避免未标 `serial=True` 时并发竞态确认卡；
+- `src/scheduling/codex_supervisor.py`、`src/workflow/tasks/assistant_dispatch.py`、`src/gateway/agent_session.py`：为 `codex_supervision`、`dispatch_answer_memory`、`answer_dispatch_question` 补齐 `confirm` 门透传，并为 `dispatch_answer_memory` 补充按 `action` 区分 `read` / `write` 的 `classify`；
+- `src/agents/capabilities.py`：在 `owner_device` 禁用名单补齐 `task_answer` / `task_release` / `task_reconcile`；
+- 新增 `tests/unit/test_tool_safety_contract.py`，以离线行为契约覆盖全档案装配、`mode="build"` 下拒绝/无人值守零副作用、批执行串行化与手机档案边界。第 2–6 步（拆除 `plan / build` 模式与遗留物）将在后续独立 PR 推进。
+
 ### 5.4 记忆是词法检索（P2，已核对）
 
 位置：`src/memory/`（`lexical.py`、`active_recall.py`）。
