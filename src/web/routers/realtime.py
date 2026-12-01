@@ -1100,7 +1100,7 @@ async def _run_main_conversation_turn(*, key: str, source: str, user_text: str, 
             await _publish_session_event(key, P.make_event(P.AGENT_HISTORY, items=list(sess["transcript"])))
             await _publish_session_event(key, P.make_event(P.AGENT_DONE, rid=rid))
 
-    item = _new_prompt_item(text=user_text, mode="plan", images=[], audio=[], rid=rid,
+    item = _new_prompt_item(text=user_text, mode="build", images=[], audio=[], rid=rid,
                            want_reasoning=False, context_items=[])
     if not await _ACTORS.run_exclusive(context, execute, item=item):
         if _ACTORS.is_paused(context):
@@ -1196,7 +1196,7 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
             text = "请分析我选择的这些本地文件。"
         else:
             text = "请听这段音频并转写/回答。" if audio and not images else "请看图并描述/分析其中内容。"
-    mode = message.get("mode", "plan")
+    mode = message.get("mode", "build")
     item = _new_prompt_item(
         text=text, mode=mode, images=images, audio=audio, rid=rid,
         want_reasoning=bool(message.get("want_reasoning")), context_items=context_items,

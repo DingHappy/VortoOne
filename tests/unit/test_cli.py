@@ -312,7 +312,7 @@ async def test_headless_json_output(monkeypatch, capsys):
     assert reply == "找到了。"
     payload = json.loads(capsys.readouterr().out)
     assert payload["reply"] == "找到了。"
-    assert payload["mode"] == "plan"
+    assert payload["mode"] == "build"
     assert any(t["tool"] == "grep" for t in payload["tools"])   # 工具调用被记进 JSON
 
 

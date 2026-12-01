@@ -559,18 +559,14 @@ class MainAgent:
         self._on_compaction_notes = on_compaction_notes
         self._compaction_notes: list[str] = []
         self._turn_memory_context = ""
-        self.max_steps = _env_int("VORTOONE_MAX_STEPS", 6 if max_steps is None else max_steps)
-        # build 单段默认给得比 plan 宽：plan 只读摸底，build 要读文件→改→跑测试→看输出→再改，
-        # 六步连"读两个文件再动手"都不够。真机 2026-09-17：一个三行的改动，每一轮都在读完
-        # 两三个文件后播"单段预算已用完，自动继续（n/3）"，三段烧完还是交白卷。
-        # 续跑不是免费的：每段都要重放一遍历史，段切得越碎越贵。
-        # **调用方显式传了 max_steps 就照它办**（子 agent、测试刻意收紧的封顶不该被这里放开）。
-        _build_default = self.max_steps if max_steps is not None else max(16, self.max_steps)
-        self.build_max_steps = _env_int("VORTOONE_BUILD_MAX_STEPS", _build_default)
-        # build 是真实开发模式，固定 max_steps 只作为"单段预算"；到段尾会自动续跑若干段。
-        # 这个安全阈值只防模型无限循环，不应成为正常开发的停止点。
+        self.max_steps = _env_int("VORTOONE_MAX_STEPS", 16 if max_steps is None else max_steps)
+        # 步数预算与 plan/build 模式解耦（Framework Review 5.3 第 3 步）：
+        # 默认单段预算统一为 16 步，避免只读检索撞上旧 plan 6 步上限后误弹切换提示。
+        # **调用方显式传了 max_steps 就照它办**（子 agent、bounded_check、测试刻意收紧的封顶不被放开）。
+        self.build_max_steps = _env_int("VORTOONE_BUILD_MAX_STEPS", self.max_steps)
+        # 单段预算之外的自动续跑上限：仅防模型无限循环，不应成为正常推进的停止点。
         self.build_auto_continues = _env_int("VORTOONE_BUILD_AUTO_CONTINUES", 3, minimum=0)
-        self.plan_max_steps = self.max_steps       # 兼容旧属性；plan 不再有专属低步数限制
+        self.plan_max_steps = self.max_steps       # 兼容旧属性；不再按模式压低步数预算
         self.plan_max_tool_calls = 0               # 0 = 不限制；保留属性给旧代码/测试读取
         # 持久任务清单：大任务的可见/可续骨架。注入系统提示让 agent 始终看得见进度；
         # on_plan 给 UI 渲染。是后续"分解→并行实现→逐件验证"的地基。

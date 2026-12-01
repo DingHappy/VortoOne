@@ -149,7 +149,7 @@ class IMBridge:
     _input_controller = None
 
     def __init__(self, repo_root: str, adapter: ChannelAdapter, owner_id: str, *,
-                 channel: str = "im", mode: str = "plan", llm=None, runner=None,
+                 channel: str = "im", mode: str = "build", llm=None, runner=None,
                  with_dev: bool = True, persona: str = "",
                  allow_from: Optional[Iterable] = None, workspace_scope=None,
                  notification_only: bool = False, conversation: str = "primary",
@@ -183,7 +183,7 @@ class IMBridge:
         self.allow_from = normalize_allow_from(allow_from, self.owner_id)
         if session_role == "research_read" and not self.allow_from.issubset({self.owner_id}):
             raise ValueError("只读研究入口仅允许已配对主人")
-        self.mode = mode if mode in ("plan", "build") else "plan"
+        self.mode = mode if mode in ("plan", "build") else "build"
         if session_role == "research_read":
             self.mode = "plan"
         self._llm = llm

@@ -85,8 +85,8 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 
 | 变量 | 默认 | 作用 | 读取位置 |
 | --- | --- | --- | --- |
-| `VORTOONE_MAX_STEPS` | `6` | 非 build 模式单段的步数上限（防空转）。 | `agents/agent_loop.py` |
-| `VORTOONE_BUILD_MAX_STEPS` | `16` | build 模式单段的步数上限；到段尾会自动续跑。 | `agents/agent_loop.py` |
+| `VORTOONE_MAX_STEPS` | `16` | 单段工具调用步数上限（与模式解耦，默认 16 步；调用方显式传入 `max_steps` 时优先）。 | `agents/agent_loop.py` |
+| `VORTOONE_BUILD_MAX_STEPS` | 同 `VORTOONE_MAX_STEPS`（默认 `16`） | 可选覆盖 build 段步数上限；到段尾按 `VORTOONE_BUILD_AUTO_CONTINUES` 自动续跑。 | `agents/agent_loop.py` |
 | `VORTOONE_BUILD_AUTO_CONTINUES` | `3` | build 模式到步数上限后自动续跑的次数。 | `agents/agent_loop.py` |
 | `VORTOONE_MAX_WEB_TOOL_CALLS` | `12` | 单回合联网检索次数上限，到限后收尾。 | `agents/agent_loop.py` |
 | `VORTOONE_MAX_TOOL_RESULT` | `4000` | 单个工具结果回灌给模型的字符上限。 | `agents/tools/_common.py` |

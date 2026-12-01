@@ -42,7 +42,7 @@ def clean_prompt_item(raw: Any, *, sanitize_images: Callable, sanitize_audio: Ca
         "id": item_id,
         "rid": str(raw.get("rid"))[:64] if raw.get("rid") is not None else None,
         "version": max(0, int(version)) if isinstance(version, int) and not isinstance(version, bool) else 0,
-        "text": text, "mode": "build" if raw.get("mode") == "build" else "plan",
+        "text": text, "mode": "plan" if raw.get("mode") == "plan" else "build",
         "created_at": str(raw.get("created_at") or "")[:80],
         "images": images, "audio": audio, "context_items": context_items,
         "want_reasoning": bool(raw.get("want_reasoning")),
@@ -52,7 +52,7 @@ def clean_prompt_item(raw: Any, *, sanitize_images: Callable, sanitize_audio: Ca
 
 def public_prompt_item(item: Prompt, position: int = 0) -> Prompt:
     return {"id": item["id"], "version": int(item.get("version") or 0),
-            "text": str(item.get("text") or ""), "mode": "build" if item.get("mode") == "build" else "plan",
+            "text": str(item.get("text") or ""), "mode": "plan" if item.get("mode") == "plan" else "build",
             "position": position, "created_at": str(item.get("created_at") or ""),
             "context_count": len(item.get("context_items") or [])}
 
@@ -61,7 +61,7 @@ def new_prompt_item(*, text: str, mode: str, images: list, audio: list, rid: str
                     want_reasoning: bool, context_items: list, model: str | None = None) -> Prompt:
     return {
         "id": rid or ("turn-" + uuid.uuid4().hex[:24]), "rid": rid, "version": 0,
-        "text": text, "mode": "build" if mode == "build" else "plan",
+        "text": text, "mode": "plan" if mode == "plan" else "build",
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "images": images, "audio": audio, "context_items": context_items,
         "want_reasoning": bool(want_reasoning),
