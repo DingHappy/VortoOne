@@ -191,7 +191,7 @@ def test_corruption_symlinks_and_secrets_fail_closed(tmp_path):
 @pytest.mark.asyncio
 async def test_routes_general_only_and_accepts_exact_review(tmp_path, monkeypatch):
     from fastapi import HTTPException
-    from src.web.routers import assistant
+    from tests.unit import assistant_harness as assistant
     service, body = setup(tmp_path)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "project")

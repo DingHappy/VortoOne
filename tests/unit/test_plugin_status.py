@@ -29,7 +29,7 @@ def put(home, name, content, mode=0o600):
 
 @pytest.fixture
 def client():
-    from src.web.server import app
+    from tests.unit.assistant_harness import app
     return TestClient(app)
 
 

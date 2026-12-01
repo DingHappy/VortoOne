@@ -88,7 +88,7 @@ def test_routes_never_return_the_token(root, monkeypatch):
     monkeypatch.chdir(root)
     monkeypatch.delenv("VORTOONE_API_TOKEN", raising=False)
     connectors._save_token("github", "ghu_secretvalue", 3600)
-    from src.web.server import app
+    from tests.unit.assistant_harness import app
 
     client = TestClient(app)
     body = client.get("/api/assistant/connectors").text

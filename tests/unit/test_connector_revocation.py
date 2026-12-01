@@ -41,7 +41,8 @@ class Client:
 
 @pytest_asyncio.fixture
 async def setup(tmp_path, monkeypatch):
-    from src.web.routers import assistant, realtime
+    from src.web.routers import realtime
+    from tests.unit import assistant_harness as assistant
     monkeypatch.setattr(connectors.Path, "home", classmethod(lambda cls: tmp_path / "home"))
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config").mkdir()

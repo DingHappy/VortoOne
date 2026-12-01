@@ -74,7 +74,7 @@ def test_phone_chats_route_is_read_only_listing(tmp_path, monkeypatch):
                  [{"role": "user", "content": "在吗"}], None, title="📱 Telegram")
     save_session(str(tmp_path), "sid-desk", [{"role": "user", "text": "桌面", "rid": "r1"}],
                  [{"role": "user", "content": "桌面"}], None)
-    from src.web.server import app
+    from tests.unit.assistant_harness import app
 
     chats = TestClient(app).get("/api/assistant/phone-chats").json()["chats"]
     assert [chat["sid"] for chat in chats] == ["telegram-42"]
@@ -106,7 +106,7 @@ def test_transcript_route_reads_one_local_session_read_only(tmp_path, monkeypatc
                                               {"role": "assistant", "text": "记下了"}],
                  [{"role": "user", "content": "帮我记下周三开会"}], None, title="周三开会")
     save_session(str(tmp_path), "sid-telegram-42", [{"role": "user", "text": "在吗"}], [], None)
-    from src.web.server import app
+    from tests.unit.assistant_harness import app
 
     client = TestClient(app)
     before = (tmp_path / ".vortoone").stat().st_mtime_ns
