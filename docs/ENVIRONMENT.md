@@ -75,6 +75,11 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_MONTHLY_USD_LIMIT` | 不限 | 全局自然月美元费用硬上限（本月 1 日至今，本机回环免费模型不触发；设为 `0` 立即拦截）。 | `llm/spending_cap.py` |
 | `VORTOONE_BG_DAILY_TOKEN_LIMIT` | 不限 | 后台/自动任务每日 token 独立硬上限（触顶仅熔断后台调用，保留交互对话排障）。 | `llm/spending_cap.py` |
 | `VORTOONE_BG_DAILY_USD_LIMIT` | 不限 | 后台/自动任务每日美元费用独立硬上限（触顶仅熔断后台调用，本机回环模型不触发）。 | `llm/spending_cap.py` |
+| `VORTOONE_LLM_FALLBACK_URL` | — | 备用 OpenAI 兼容模型中转端点地址（http/https）。主端点出现连接失败、超时或 429/5xx 时自动切至备用；不设则关闭。 | `llm/failover.py` |
+| `VORTOONE_LLM_FALLBACK_KEY` | 同主密钥 | 备用模型端点 API Key（沙箱子进程自动剥离；本机回环端点可省略）。 | `llm/failover.py`、`sandbox/policy.py` |
+| `VORTOONE_LLM_FALLBACK_MODEL` | 同请求模型 | 切至备用端点时覆盖使用的模型名（主备模型名不同时设置）。 | `llm/failover.py` |
+| `VORTOONE_LLM_FAILOVER_THRESHOLD` | `3` | 主端点连续发生可切换故障多少次后打开熔断器直接走备用（下限 1）。 | `llm/failover.py` |
+| `VORTOONE_LLM_FAILOVER_COOLDOWN_SEC` | `300` | 熔断打开后停留在备用端点的冷却秒数（下限 5），到期后重新探测主端点。 | `llm/failover.py` |
 
 ## Agent 循环与工具限额
 
