@@ -434,7 +434,7 @@ class IMBridge:
         # 时间戳用 time.time()（墙钟）不用 monotonic：要跨进程重启比较，monotonic 重启即归零。
         warn = None if self.notification_only else self.allow_from_warning()
         if warn or self._should_say_hello():
-            hello = (f"🤖 VortoOne 已就绪（{self.mode} 模式）· 仓库 {Path(self.repo_root).name}。"
+            hello = (f"🤖 VortoOne 已就绪 · 仓库 {Path(self.repo_root).name}。"
                      f"发任务给我跑隔离流水线；/help 看用法。")
             if self.session_role == "research_read":
                 hello = "🔎 只读项目助手已就绪；可读取和检索所选项目。开发与审批请回 Desktop 或原总助手处理。"
@@ -730,15 +730,15 @@ class IMBridge:
             await self._safe_send("这个命令需要 Project 工作区；当前 Runtime 不具备项目权限。")
             return
         if cmd == "/mode":
-            arg = text[len("/mode"):].strip()
-            self.mode = arg if arg in ("plan", "build") else ("build" if self.mode == "plan" else "plan")
-            await self._safe_send(f"模式已切到 **{self.mode}**（plan=只读、build=可写/跑流水线）。")
+            await self._safe_send(
+                "已取消 plan / build 模式切换；所有操作统一由安全监管与确认门按具体动作类别逐项判定。"
+            )
         elif cmd == "/bind" and self.channel == "telegram":
             await self._safe_send("已完成主人配对；旧配对码不能再次使用。")
         elif cmd == "/status":
             busy = (self._input_controller.busy() if self._input_controller is not None else
                     self._turn_task is not None and not self._turn_task.done())
-            msg = (f"仓库 {Path(self.repo_root).name} · 模式 {self.mode} · "
+            msg = (f"仓库 {Path(self.repo_root).name} · "
                    f"{'运行中' if busy else '空闲'} · 白名单 {len(self.allow_from)} 人 · "
                    f"已忽略白名单外 {self._ignored} 条、群里没 @ 我 {self._ignored_no_mention} 条")
             msg += "\n" + self._session_age_line()
@@ -812,7 +812,7 @@ class IMBridge:
             await self._safe_send(
                 "直接发任务 → 我跑隔离流水线（分解/实现/自测/落 vorto 分支）。\n"
                 "/task <描述> 后台跑（不占当前会话，进度自动推、完成发开 PR 按钮）· /tasks 看后台任务。\n"
-                "/mode plan|build 切模式 · /status 看状态 · /stop 中断当前任务 · /new 清空会话。\n"
+                "/status 看状态 · /stop 中断当前任务 · /new 清空会话。\n"
                 "/pipe 看流水线 · /ok 批（批完自动往下推）· /no <意见> 驳回 · /later 挂起 · "
                 "/go 推一道（对外工序会弹按钮）· /url <链接> 登记已发布的链接（之后数据自动查）。\n"
                 "中文别名 /批 /驳 /挂 /推 /链接。\n"

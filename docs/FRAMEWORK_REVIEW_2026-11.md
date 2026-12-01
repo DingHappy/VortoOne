@@ -346,7 +346,12 @@ plan / build 是为写代码设计的：plan 只读摸底，要动手时先问�
 实现进展（2026-11-30，5.3 第 2–3 步完成）：
 - **入口默认统一**：`IMBridge`（标准角色）、`im_service.start_embedded`、`runtime_entry.run_im`、`vc agent` / `vc im`、`realtime.py` WS 回退、`session_actor.py`、`gateway/client.py` 与 `roster.py` 均默认走安全监管放行路径（不再先卡在 `plan` 问「切到 build 吗」）；`research_read` 隔离只读入口（`RESEARCH_READ_PROFILE`）、IM 通道污点、手机 `owner_device` 档案与无人值守 fail-closed 边界保持不变。
 - **步数预算与模式解耦**：`MainAgent` 默认单段步数统一为 16 步（`VORTOONE_MAX_STEPS` / 调用方显式 `max_steps` 优先），只读多步检索不再撞 6 步上限。
-- **跨入口一致性矩阵**：在 `tests/unit/test_three_end_contract.py` 补齐 Desktop / 手机 / IM / CLI / 无人值守的同动作安全监管验收矩阵。第 4–6 步（正式移除 `request_build`、按模式分支提示与遗留切换参数）在下一 PR 完成。
+- **跨入口一致性矩阵**：在 `tests/unit/test_three_end_contract.py` 补齐 Desktop / 手机 / IM / CLI / 无人值守的同动作安全监管验收矩阵。
+
+实现进展（2026-11-30，5.3 第 4–6 步完成）：
+- **正式拆除 `plan / build` 模式开关**：从 `MainAgent` 与 `build_session` 移除 `request_build` 工具、`on_escalate` 模式升级回调与 `mode_switch_hint`；`ToolRuntime` 移除 `plan` 前置拦截，所有工具统一交由安全监管、能力档案、污点规则与确认门逐项判定（未知 `mode` 仍 fail-closed 拦截，兼容旧端报文）。
+- **前缀缓存稳定**：`SYSTEM_TEMPLATE` 与 `_mode_guidance()` 改为与模式无关的单一静态规则，不再因切换模式破坏上游前缀缓存；自动续跑与预算收尾文案同步脱离 `plan / build` 分支。
+- **清理端侧遗留**：IM `/mode` 返回明确的取消说明并清理 `/help` / `/status` 中的旧模式文案；`frontend/apps/web/src/vortoone/App.tsx` 移除「讨论 / 执行」切换按钮，`runtime.sendMessage` 默认走统一监管路径；无人值守与只读研究边界保持不变。
 
 ### 5.4 记忆是词法检索（P2，已核对）
 

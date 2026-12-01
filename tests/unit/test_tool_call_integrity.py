@@ -131,8 +131,8 @@ async def test_corrected_call_runs_once_through_the_existing_mode_gate(tmp_path,
                 return {"content": "", "tool_calls": [{"name": "write", "arguments": json.dumps(args)}]}
             return {"content": json.dumps({"tool": "write", "args": args})}
 
-    agent = MainAgent([Tool("write", "Write active file", {"content": "Text"}, write, read_only=False, operation_kind='write', confirm=make_confirm_gate(auto_approve=True))],
-                      llm=Script(), native=native, on_escalate=approve, env_context=False,
+    agent = MainAgent([Tool("write", "Write active file", {"content": "Text"}, write, read_only=False, operation_kind='write', confirm=make_confirm_gate(approve, can_ask_human=True))],
+                      llm=Script(), native=native, env_context=False,
                       on_tool_event=lambda stage, payload: events.append((stage, payload)))
     assert await agent.run_turn("更新当前文档", mode="plan") == "已执行有效的修正调用。"
     assert ran == [{"content": "corrected"}] and asked == [True]

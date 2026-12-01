@@ -244,7 +244,7 @@ export class VortoRuntime {
       throw new Error("请先连接运行端");
     this.socket.send(JSON.stringify(frame));
   }
-  sendMessage(text: string, mode: "plan" | "build" = "plan") {
+  sendMessage(text: string, mode: "plan" | "build" = "build") {
     const rid = crypto.randomUUID();
     // The server's queue/history establishes the authoritative transcript.
     this.send({ type: "agent", text, mode, rid });

@@ -108,15 +108,18 @@ async def test_factory_memory_tools_respect_confirmation_denial(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_save_memory_is_blocked_by_plan_mode_before_handler(tmp_path):
-    tools = build_memory_tools(str(tmp_path), _confirm)
+async def test_save_memory_is_blocked_by_confirm_gate_before_handler(tmp_path):
+    async def _deny(*_args, **_kwargs):
+        return False
+
+    tools = build_memory_tools(str(tmp_path), _deny)
     agent = MainAgent(tools)
 
     out = await agent._run_tool(
-        "save_memory", {"content": "用户偏好 pytest -q"}, "plan", lambda _m: None
+        "save_memory", {"content": "用户偏好 pytest -q"}, "build", lambda _m: None
     )
 
-    assert "plan 模式下不可用" in out
+    assert "取消" in out or "没有确认" in out
     recall = await agent.tools["recall_memory"].handler({"query": "pytest"})
     assert "没有相关" in recall
 
