@@ -1,6 +1,6 @@
 """常驻助理的巡检与汇报：Desktop 关着也照常跟进派出去的活，有变化推到手机，早晚各报一次。
 
-- 每分钟向项目运行时刷新已下发任务的状态（assistant_dispatch.refresh），状态一变就推送：
+- 每分钟向开发专员刷新已下发任务的状态（assistant_dispatch.refresh），状态一变就推送：
   新写好等你确认的任务单、完成（含分支）、失败、在等人回答。手机上只是提醒，确认下发仍在 Desktop。
 - 早报 / 晚报（默认 09:00、21:00，本机时区）：今天聊了几件事、任务单各状态几件、哪些等你处理。
   模型整理台账素材，不可用时发数据版；投递失败复用已保存正文。
@@ -897,7 +897,7 @@ def schedule_overview(root: str) -> List[Dict[str, Any]]:
 def build_status_tools(root: str) -> list:
     """不联网的定时事项可用的只读状态工具：今天的动态、任务单、定时作业列表。
 
-    全部只读、只读本机台账（任务单进度会问同机的项目运行时），没有任何出站通道——
+    全部只读、只读本机台账（任务单进度读开发专员的协作任务），没有任何出站通道——
     与「不联网的作业可以带关于你与记忆」同一条边界。联网作业不给。"""
     from src.agents.tool import Tool
     from src.gateway.turn_digest import recent_turns
