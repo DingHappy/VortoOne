@@ -524,6 +524,8 @@ class MainAgent:
         # 压缩时提炼出的长期记忆候选交给谁（items, tainted）。宿主决定送进哪一份记忆、按什么出处；
         # 没登记就不提炼。候选只能进待确认，由宿主接到的函数负责（见 build_session）。
         on_compaction_notes: Optional[Callable[[list[str], bool], None]] = None,
+        # 压缩观测计数回调（Framework Review 11.6）：接收非敏感统计字典，宿主可落盘聚合。
+        on_compaction_metrics: Optional[Callable[[dict[str, Any]], None]] = None,
         # 富客户端的结构化动作（Desktop 保存、显式 MCP 连接）不经过模型，但仍须复用同一份确认门。
         # 只收 make_confirm_gate 包过的实例（build_session 装配时传入），端不能传裸 yes/no 回调。
         confirm_gate: Optional[Callable[[str], Awaitable[bool]]] = None,
@@ -557,7 +559,9 @@ class MainAgent:
         self._execution_check = execution_check
         self._auto_recall = bool(auto_recall)
         self._on_compaction_notes = on_compaction_notes
+        self._on_compaction_metrics = on_compaction_metrics
         self._compaction_notes: list[str] = []
+        self._last_summary_meta: dict[str, Any] = {}
         self._turn_memory_context = ""
         self.max_steps = _env_int("VORTOONE_MAX_STEPS", 16 if max_steps is None else max_steps)
         # 步数预算与 plan/build 模式解耦（Framework Review 5.3 第 3 步）：
@@ -1178,6 +1182,17 @@ class MainAgent:
                 self._trim_start = 0           # 内容已改写 → 粘性切点按新体量重算（预算变松了）
                 self._env_sent = ""            # 强制下轮重附 <env>：切点重算后载体是否还在窗口内不好断言，
                 self._env_idx = None           # 宁可多附一次（几十 token），也不能让 env 悄悄消失
+                self._emit_compaction_metrics({
+                    "trigger": "micro",
+                    "ok": True,
+                    "before_tokens": total,
+                    "after_tokens": after,
+                    "folded_messages": len(chosen),
+                    "chunks": 0,
+                    "truncated": False,
+                    "summary_chars": 0,
+                    "notes_extracted": 0,
+                })
                 say(housekeeping(f"[dim]🗜️ 已折叠 {len(chosen)} 条更早回合的工具结果"
                                  f"（对话原文全部保留，未做摘要）。[/dim]"))
                 return
@@ -1185,14 +1200,34 @@ class MainAgent:
 
         digest = await self._summarize(older)
         if not digest:                         # 摘要失败：保持原历史，安全降级（不丢消息、不阻塞回合）
+            self._emit_compaction_metrics({
+                "trigger": "auto_summary",
+                "ok": False,
+                "before_tokens": total,
+                "after_tokens": total,
+                "chunks": int(self._last_summary_meta.get("chunks") or 0),
+            })
             return
         self._summary = digest                 # 含已有纪要的滚动合并（在 _summarize 内拼）
+        notes_count = len(self._compaction_notes)
         self._hand_off_compaction_notes(older)
         self.history = recent
         self._trim_start = 0                   # 历史已重写 → 粘性切点归零（本次压缩必然断一次前缀缓存）
         self._env_sent = ""                    # env 载体可能被压掉 → 下轮重新附（否则 env 一去不返）
         self._env_idx = None
         self._turn_user_idx = None             # 下标随历史重写失效，由 run_turn 重新设
+        after_tokens = sum(self._msg_tokens(m) for m in self.history)
+        self._emit_compaction_metrics({
+            "trigger": "auto_summary",
+            "ok": True,
+            "before_tokens": total,
+            "after_tokens": after_tokens,
+            "folded_messages": 0,
+            "chunks": int(self._last_summary_meta.get("chunks") or 0),
+            "truncated": bool(self._last_summary_meta.get("truncated")),
+            "summary_chars": len(digest),
+            "notes_extracted": notes_count,
+        })
         say(housekeeping(f"[dim]🗜️ 已把 {len(older)} 条更早的对话压成纪要（保留原始目标与关键决策）。[/dim]"))
 
     def compact_preview(self, mode: str = "plan") -> dict:
@@ -1236,12 +1271,20 @@ class MainAgent:
             return {"ok": False, "reason": "可压缩的历史不足", **preview}
         cut = int(preview["older_messages"])
         older, recent = self.history[:cut], self.history[cut:]
-        digest = await self._summarize(older, focus=focus)
-        if not digest:
-            return {"ok": False, "reason": "摘要生成失败", **preview}
         before_messages = len(self.history)
         before_tokens = sum(self._msg_tokens(m) for m in self.history)
+        digest = await self._summarize(older, focus=focus)
+        if not digest:
+            self._emit_compaction_metrics({
+                "trigger": "manual_summary",
+                "ok": False,
+                "before_tokens": before_tokens,
+                "after_tokens": before_tokens,
+                "chunks": int(self._last_summary_meta.get("chunks") or 0),
+            })
+            return {"ok": False, "reason": "摘要生成失败", **preview}
         self._summary = digest
+        notes_count = len(self._compaction_notes)
         self._hand_off_compaction_notes(older)
         self.history = recent
         self._trim_start = 0                   # 同 _maybe_compact：历史重写后粘性切点失效
@@ -1249,6 +1292,17 @@ class MainAgent:
         self._env_idx = None
         self._turn_user_idx = None
         after_tokens = sum(self._msg_tokens(m) for m in self.history)
+        self._emit_compaction_metrics({
+            "trigger": "manual_summary",
+            "ok": True,
+            "before_tokens": before_tokens,
+            "after_tokens": after_tokens,
+            "folded_messages": 0,
+            "chunks": int(self._last_summary_meta.get("chunks") or 0),
+            "truncated": bool(self._last_summary_meta.get("truncated")),
+            "summary_chars": len(digest),
+            "notes_extracted": notes_count,
+        })
         return {
             "ok": True,
             "summary": digest,
@@ -1342,7 +1396,11 @@ class MainAgent:
         running = self._summary
         notes: list[str] = []
         self._compaction_notes = []
+        chunks_processed = 0
+        truncated = False
+        self._last_summary_meta = {"chunks": 0, "truncated": False}
         for chunk in self._summary_chunks(msgs):
+            chunks_processed += 1
             user = (f"【已有纪要】\n{running}\n\n" if running else "") + f"【新增对话】\n{chunk}\n\n"
             if focus:
                 user += (f"【重点保留】用户要求本次纪要**着重保留**与下述内容相关的细节"
@@ -1355,14 +1413,19 @@ class MainAgent:
                 resp = await self._client().chat(prompt, temperature=0.2)
             except Exception:  # noqa: BLE001
                 self._check_execution()
+                self._last_summary_meta = {"chunks": chunks_processed, "truncated": truncated}
                 return ""
             self._check_execution()
             body, found = self._split_notes(resp.get("content") or "")
             digest, _reasons = sanitize_persistent_summary(body, limit=limit)
             if not digest:
+                self._last_summary_meta = {"chunks": chunks_processed, "truncated": truncated}
                 return ""
+            if len(body) > limit and len(sanitize_persistent_summary(body, limit=limit + 1)[0]) > limit:
+                truncated = True
             running = digest                   # 纪要本身也设上限，且落盘/注入前做确定性过滤
             notes.extend(found)
+        self._last_summary_meta = {"chunks": chunks_processed, "truncated": truncated}
         if self._on_compaction_notes:
             unique: list[str] = []
             for note in notes:
@@ -1371,6 +1434,14 @@ class MainAgent:
                     unique.append(clean)
             self._compaction_notes = unique[:_MAX_COMPACTION_NOTES]
         return running
+
+    def _emit_compaction_metrics(self, payload: dict[str, Any]) -> None:
+        if self._on_compaction_metrics is None:
+            return
+        try:
+            self._on_compaction_metrics(payload)
+        except Exception:  # noqa: BLE001 —— 观测计数是旁路，永不阻塞主对话
+            pass
 
     def _hand_off_compaction_notes(self, older: list[dict]) -> None:
         """压缩已经落地：把暂存的记忆候选交给宿主。老段里有外部内容（带出处标记）就按污点交出。
