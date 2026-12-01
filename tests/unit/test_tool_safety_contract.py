@@ -6,7 +6,7 @@
    ``operation_kind`` / ``possible_operations``、统一走 ``invoke_tool_handler`` 包装、交互式会话下非只读非内部工具
    均绑定确认门。
 3. ``mode="build"``（无 plan 兜底）行为阻断：拒绝确认或无人值守时，代表性写/执行/外发/不可逆工具不落地副作用；
-   混合读写工具（``codex_supervision``、``dispatch_answer_memory``）读路径不误弹确认，写路径必过确认门。
+   混合读写工具（``codex_supervision``）读路径不误弹确认，写路径必过确认门。
 4. 批量执行串行化：带非 ``read`` 操作类别或确认标记的工具即使未显式写 ``serial=True``，也不会在 ``run_tool_batch``
    中并发竞态确认卡。
 5. 手机 ``owner_device`` 能力档案补齐：新加的任务协作状态变更工具（``task_answer`` / ``task_release`` /
@@ -137,7 +137,7 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
     assert {
         "save_memory", "personal_goal_create", "edit_file", "write_file",
         "run_command", "delete_artifact", "publish_artifact", "open_pr",
-        "codex_supervision", "dispatch_answer_memory", "answer_dispatch_question",
+        "codex_supervision",
         "team_propose", "team_decide", "team_stop",
     } <= seen_non_read_only
 
@@ -196,15 +196,13 @@ async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_pa
 
     from src.agents.tools.artifacts import ArtifactStore
     from src.scheduling import codex_supervisor as sup
-    from src.workflow.tasks import assistant_dispatch as dispatch
     from src.workflow.workbench.personal_goals import PersonalGoals
 
     store = ArtifactStore(root)
     artifact = store.publish("原稿", "<p>保留</p>")
-    dispatch._remember_answer(root, "DemoRepo", "端口用哪个？", "8080")
     sup.save_config(root, interval_minutes=30, nudge=True)
 
-    # 1. 有人值守但拒绝确认：web-general（含 codex_supervision、dispatch_answer_memory、artifact、personal_goal）
+    # 1. 有人值守但拒绝确认：web-general（含 codex_supervision、artifact、personal_goal）
     asked_kinds: list[tuple[str, str]] = []
 
     async def human_deny(message: str, kind: str | None = None) -> bool:
@@ -215,15 +213,12 @@ async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_pa
         root, kind="web", workspace_scope="general", llm=object(),
         confirm=human_deny, can_ask_human=True,
     )
-    # 读路径：codex_supervision 不带参数、dispatch_answer_memory action=list 不应误弹写确认
+    # 读路径：codex_supervision 不带参数不应误弹写确认
     read_sup = await general._run_tool("codex_supervision", {}, "build", lambda _: None)
     assert "30" in read_sup and not asked_kinds
-    read_mem = await general._run_tool("dispatch_answer_memory", {"project": "DemoRepo"}, "build", lambda _: None)
-    assert "8080" in read_mem and not asked_kinds
 
     # 写路径：全部经过确认门并因拒绝而零副作用
     await general._run_tool("codex_supervision", {"interval_minutes": 60}, "build", lambda _: None)
-    await general._run_tool("dispatch_answer_memory", {"project": "DemoRepo", "action": "forget"}, "build", lambda _: None)
     await general._run_tool("delete_artifact", {"id": artifact["id"]}, "build", lambda _: None)
     await general._run_tool(
         "personal_goal_create",
@@ -233,10 +228,9 @@ async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_pa
     )
 
     assert sup.load_config(root)["interval_minutes"] == 30
-    assert len(dispatch.project_answers(root, "DemoRepo")) == 1
     assert store.exists(artifact["id"])
     assert PersonalGoals(root).list() == []
-    assert [k for k, _ in asked_kinds] == [trust.WRITE, trust.WRITE, trust.IRREVERSIBLE, trust.OWN_DATA]
+    assert [k for k, _ in asked_kinds] == [trust.WRITE, trust.IRREVERSIBLE, trust.OWN_DATA]
 
     # 2. 无人值守（unattended + can_ask_human=False）：全程 mode='build' 依然 fail-closed
     unattended = build_session(
@@ -244,10 +238,8 @@ async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_pa
         confirm=None, can_ask_human=False, capability_profile="unattended",
     )
     await unattended._run_tool("codex_supervision", {"interval_minutes": 90}, "build", lambda _: None)
-    await unattended._run_tool("dispatch_answer_memory", {"project": "DemoRepo", "action": "forget"}, "build", lambda _: None)
     await unattended._run_tool("delete_artifact", {"id": artifact["id"]}, "build", lambda _: None)
     assert sup.load_config(root)["interval_minutes"] == 30
-    assert len(dispatch.project_answers(root, "DemoRepo")) == 1
     assert store.exists(artifact["id"])
 
     # 3. 项目会话（web-project）：write_file 在 mode='build' 拒绝时不落盘

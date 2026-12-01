@@ -107,26 +107,6 @@ def test_legacy_child_without_parent_marker_still_blocks_a_fork(tmp_path):
         dispatch.propose(root, project="VortoCode", title="修复", goal="目标", retry_of=parent["id"])
 
 
-async def test_approve_sends_prompt_to_registered_loopback_port(tmp_path):
-    entry = dispatch.propose(str(tmp_path), project="VortoCode", title="修登录", goal="改超时", criteria=["单测"])
-    http = _Http([{"id": dispatch.submission_task_id(entry["request_id"]), "status": "queued"}])
-    sent = await dispatch.approve(str(tmp_path), entry["id"], http=http)
-    assert sent["status"] == "running" and sent["remote_task_id"] == dispatch.submission_task_id(entry["request_id"])
-    method, url, payload = http.calls[1]
-    assert (method, url) == ("POST", "http://127.0.0.1:8082/api/tasks")
-    assert payload["prompt"] == "修登录\n\n目标：\n改超时\n\n验收标准：\n- 单测"
-    with pytest.raises(dispatch.DispatchError, match="已经下发"):
-        await dispatch.approve(str(tmp_path), entry["id"], http=http)          # 不能重复下发
-
-
-async def test_send_failure_is_recorded_and_retryable(tmp_path):
-    entry = dispatch.propose(str(tmp_path), project="VortoCode", title="t", goal="g")
-    with pytest.raises(dispatch.DispatchError, match="下发失败"):
-        await dispatch.approve(str(tmp_path), entry["id"], http=_Http(error=OSError("connection refused")))
-    assert dispatch.list_dispatches(str(tmp_path))[0]["status"] == "send_failed"
-    assert (await dispatch.approve(str(tmp_path), entry["id"], http=_Http([{"id": dispatch.submission_task_id(entry["request_id"])}])))["remote_task_id"] == dispatch.submission_task_id(entry["request_id"])
-
-
 def test_cancel_only_before_sending(tmp_path):
     entry = dispatch.propose(str(tmp_path), project="VortoCode", title="t", goal="g")
     assert dispatch.cancel(str(tmp_path), entry["id"])["status"] == "cancelled"
@@ -134,28 +114,9 @@ def test_cancel_only_before_sending(tmp_path):
         dispatch.cancel(str(tmp_path), entry["id"])
 
 
-async def test_refresh_maps_remote_status_and_keeps_unreachable_entries(tmp_path):
-    root = str(tmp_path)
-    first = dispatch.propose(root, project="VortoCode", title="a", goal="g")
-    second = dispatch.propose(root, project="VortoCode", title="b", goal="g")
-    await dispatch.approve(root, first["id"], http=_Http([{"id": dispatch.submission_task_id(first["request_id"])}]))
-    await dispatch.approve(root, second["id"], http=_Http([{"id": dispatch.submission_task_id(second["request_id"])}]))
-    done = {"status": "done", "result": "已交付分支", "branch": "vorto/fix-login"}
-    items = await dispatch.refresh(root, http=_Http([done, {"status": "blocked"}], review={}))
-    by_title = {item["title"]: item for item in items}
-    assert by_title["a"]["status"] == "done" and by_title["a"]["branch"] == "vorto/fix-login"
-    assert by_title["b"]["status"] == "waiting"
-    items = await dispatch.refresh(root, http=_Http(error=OSError("down")))   # 不可达：保持原状
-    assert {item["title"]: item["status"] for item in items} == {"a": "done", "b": "waiting"}
-    assert next(item for item in items if item["title"] == "b")["sync_state"] == "unreachable"
-    assert all(item["last_checked_at"] for item in items)
-    explicit = await dispatch.refresh(root, dispatch_id=first["id"], http=_Http(error=OSError("down")))
-    assert next(item for item in explicit if item["title"] == "a")["sync_state"] == "unreachable"
-
-
 async def test_old_creation_tool_is_removed_but_legacy_status_tools_remain(tmp_path):
     tools = {tool.name: tool for tool in authorized_tools(dispatch.build_dispatch_tools(str(tmp_path), is_tainted=lambda: True))}
-    assert set(tools) == {'list_dispatches', 'answer_dispatch_question', 'dispatch_answer_memory', 'dispatch_stats'}
+    assert set(tools) == {'list_dispatches', 'dispatch_stats'}
     assert await tools['list_dispatches'].handler({}) == '还没有任务单。'
     assert dispatch.list_dispatches(str(tmp_path)) == []
 
@@ -181,3 +142,17 @@ def test_tail_lines_starts_at_a_whole_line():
     assert tail.startswith("⚠️ 已落到 vorto/auto-4c82d9d8") and tail.endswith("测试超时")
     assert dispatch._tail_lines("短", 60) == "短"
     assert len(dispatch._tail_lines("x" * 200, 50)) == 50          # 没有换行就照旧按字数截
+
+
+async def test_runtime_dispatch_is_retired_and_old_open_tickets_close_with_the_reason(tmp_path):
+    """旧方式（交给常驻电脑上的项目运行时）随运行时退役（ADR-015 W3）：不再下发；没结束的旧单刷新时标成失败。"""
+    root = str(tmp_path)
+    entry = dispatch.propose(root, project="VortoCode", title="修复", goal="目标")
+    with pytest.raises(dispatch.DispatchError, match="退役"):
+        await dispatch.approve(root, entry["id"], decision_source="user")
+    assert dispatch.list_dispatches(root)[0]["status"] == "proposed"          # 拒绝不改动任务单
+    dispatch._update(root, entry["id"], lambda item: item.update(status="running", remote_task_id="task-0123456789"))
+    [item] = await dispatch.refresh(root)
+    assert item["status"] == "failed" and "退役" in item["error"] and item["finished_at"]
+    [again] = await dispatch.refresh(root, dispatch_id=entry["id"])
+    assert again["finished_at"] == item["finished_at"]                        # 只标一次

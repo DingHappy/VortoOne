@@ -193,15 +193,13 @@ async def test_new_dispatch_waits_for_owner_then_uses_shared_staff_task_once(dev
     assert entry['staff_binding']['role'] == role
     with pytest.raises(dispatch.DispatchError, match='主人'):
         await dispatch.approve(str(root), entry['id'], decision_source='automatic_review')
-    async def forbidden_http(*args, **kwargs):
-        raise AssertionError('new work must never use the old project HTTP executor')
-    sent = await dispatch.approve(str(root), entry['id'], decision_source='user', http=forbidden_http)
+    sent = await dispatch.approve(str(root), entry['id'], decision_source='user')
     assert sent['staff_task_id'] in pool.jobs and len(pool.jobs) == 1
     task = service.collaboration('owner').get(sent['staff_task_id'])
     assert task.kind == 'delegation' and not task.team and task.prompt == '补充说明'
     service.collaboration('owner').start(task.id, 1)
     service.collaboration('owner').finish(task.id, 1, '保存的开发结果')
-    current = (await dispatch.refresh(str(root), dispatch_id=entry['id'], http=forbidden_http))[0]
+    current = (await dispatch.refresh(str(root), dispatch_id=entry['id']))[0]
     assert current['status'] == 'done' and current['result'] == '保存的开发结果'
     assert len(pool.jobs) == 1
 

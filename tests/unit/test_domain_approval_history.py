@@ -35,25 +35,6 @@ def test_codex_approval_survives_unknown_and_late_receipt_without_inventing_comp
     assert len(approval_events(watch.load_actions(root)[0])) == 1
 
 
-async def test_dispatch_approved_but_preflight_failed_then_withdrawn_keeps_both_decisions(tmp_path):
-    root = str(tmp_path)
-    item = dispatch.propose(root, project="VortoCode", title="private-title", goal="private-goal")
-
-    async def unavailable(*_args, **_kwargs):
-        raise OSError("private-host-error")
-
-    with pytest.raises(dispatch.DispatchError):
-        await dispatch.approve(root, item["id"], http=unavailable, origin="app", decision_source="user")
-    [row] = _rows(root, "dispatch")
-    assert row["approval_outcome"] == "approved" and row["source_status"] == "send_failed"
-    cancelled = dispatch.cancel(root, item["id"], origin="runtime", decision_source="user")
-    assert [e["outcome"] for e in approval_events(cancelled)] == ["approved", "cancelled"]
-    rows = _rows(root, "dispatch")
-    assert {row["approval_outcome"] for row in rows} == {"approved", "cancelled"}
-    assert all(row["source_status"] == "cancelled" for row in rows)
-    assert all(secret not in json.dumps(snapshot(root)) for secret in ["private-title", "private-goal", "private-host-error", "/srv/VortoCode"])
-
-
 def test_legacy_state_is_not_rewritten_as_a_known_approval(tmp_path):
     folder = tmp_path / ".vortoone/codex"; folder.mkdir(parents=True)
     path = folder / "actions.json"
@@ -106,26 +87,6 @@ def test_bounded_reader_preserves_the_existing_utf8_contract(tmp_path):
     folder = tmp_path / ".vortoone/codex"; folder.mkdir(parents=True)
     (folder / "actions.json").write_bytes(json.dumps([{"id": "a", "status": "sent"}]).encode("utf-16"))
     assert snapshot(str(tmp_path))["history"]["sources"]["codex"] == "unavailable"
-
-
-@pytest.mark.parametrize("broken", [None, {}, [{"v": 2, "outcome": []}]])
-async def test_broken_dispatch_events_block_approval_but_not_manual_withdrawal(tmp_path, broken):
-    root = str(tmp_path)
-    item = dispatch.propose(root, project="VortoCode", title="test", goal="test")
-    path = tmp_path / ".vortoone/dispatches/ledger.json"
-    data = json.loads(path.read_text()); data["dispatches"][0]["approval_events"] = broken
-    path.write_text(json.dumps(data)); before = path.read_bytes()
-    async def forbidden(*_args, **_kwargs):
-        pytest.fail("corrupt metadata must block approval before network I/O")
-    with pytest.raises(dispatch.DispatchError, match="审批记录待核对"):
-        await dispatch.approve(root, item["id"], http=forbidden, origin="app", decision_source="user")
-    assert path.read_bytes() == before
-    withdrawn = dispatch.cancel(root, item["id"], origin="app", decision_source="user")
-    assert withdrawn["status"] == "cancelled" and withdrawn["approval_events_truncated"]
-    [event] = approval_events(withdrawn)
-    assert event["outcome"] == "cancelled" and event["source"] == "user"
-    history = snapshot(root)["history"]
-    assert history["sources"]["dispatches"] == "partial" and history["entries"][0]["approval_outcome"] == "cancelled"
 
 
 @pytest.mark.parametrize("broken", [None, {}, [{"v": 2, "outcome": []}]])
