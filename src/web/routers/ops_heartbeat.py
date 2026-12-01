@@ -55,10 +55,18 @@ async def ops_heartbeat(request: Request):
 
 @router.get(STATUS_PATH)
 async def ops_heartbeat_status():
-    """各报到来源的当前状态（ok / failed / overdue），给 Desktop 今日概览；没配运维心跳就是空列表。"""
+    """各报到来源的当前状态（ok / failed / overdue）与常驻主机健康快照，给 Desktop 今日概览与运维自检；
+    没配运维心跳时 items 为空列表。只读，不写状态、不推通知。"""
     from datetime import datetime, timezone
+    from src.gateway import host_health
     from src.scheduling.ops_heartbeats import status_rows
-    return {"items": status_rows(os.getcwd()), "checked_at": datetime.now(timezone.utc).isoformat()}
+    now = datetime.now(timezone.utc)
+    root = os.getcwd()
+    return {
+        "items": status_rows(root, now=now),
+        "checked_at": now.isoformat(),
+        "health": host_health.snapshot(root, now=now),
+    }
 
 
 @router.post(NOTICE_PATH)

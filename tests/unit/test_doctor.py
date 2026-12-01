@@ -120,10 +120,11 @@ async def test_run_checks_order_stable_and_isolated(tmp_path, monkeypatch):
     checks = await doctor.run_checks(str(tmp_path))
     assert [c.name for c in checks] == ["git", "api-key", "relay", "serve",
                                         "sandbox", "permissions", "gh", "im",
-                                        "im-live", "schedule-tz", "workers", "env-names"]
+                                        "im-live", "schedule-tz", "workers", "env-names",
+                                        "host-health"]
     gh = next(c for c in checks if c.name == "gh")
     assert gh.level == "fail" and "检查本身出错" in gh.detail          # 炸的那项记 fail
-    assert checks[-1].name == "env-names"                             # 后续项没被拖死
+    assert checks[-1].name == "host-health"                           # 后续项没被拖死
 
 
 def test_env_names_check_reminds_about_legacy_names(monkeypatch):

@@ -99,3 +99,64 @@ def test_backs_up_the_real_state_directory_before_and_after_the_rename(tmp_path)
     (moved / ".vortoone").mkdir(parents=True)
     (moved / ".vortocode").symlink_to(".vortoone")
     assert backup_mod._state_dir(moved) == moved / ".vortoone"
+
+
+def test_drill_verifies_latest_archive_sqlite_and_json_and_reports_heartbeat(home, monkeypatch, capsys):
+    import json as _json
+    root, data, private = home
+    staging = root / "staging"
+    backup_mod.backup(type("A", (), {"staging": str(staging), "public_key": str(root / "backup.pub"),
+                                     "source": [str(data)], "keep": 30, "target": ""})())
+    reports = []
+    monkeypatch.setattr(backup_mod, "heartbeat", lambda ok, text, **kw: reports.append((ok, text, kw)))
+
+    rc = backup_mod.main(["drill", "--private", str(private), "--staging", str(staging), "--json"])
+    assert rc == 0
+    payload = _json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert payload["files"] == 2
+    assert payload["sqlite_dbs"] == 1
+    assert payload["json_files"] == 1
+    assert reports and reports[0][0] is True
+    assert reports[0][2]["source"] == "assistant-backup-drill"
+
+    # --no-heartbeat 不发心跳报到
+    reports.clear()
+    assert backup_mod.main(["drill", "--private", str(private), "--staging", str(staging), "--no-heartbeat"]) == 0
+    assert reports == []
+
+
+def test_drill_fails_on_corrupt_json_or_corrupt_sqlite_or_leaked_vault(home, monkeypatch):
+    import io
+    import tarfile
+    root, data, private = home
+    public = (root / "backup.pub").read_text().strip()
+    reports = []
+    monkeypatch.setattr(backup_mod, "heartbeat", lambda ok, text, **kw: reports.append((ok, text, kw)))
+
+    def _seal(entries: dict[str, bytes]) -> Path:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for name, content in entries.items():
+                info = tarfile.TarInfo(name=name)
+                info.size = len(content)
+                tar.addfile(info, io.BytesIO(content))
+        target = root / f"case-{abs(hash(tuple(entries)))}.vcbak"
+        target.write_bytes(backup_mod.encrypt(buf.getvalue(), public))
+        return target
+
+    # 1. 损坏的 JSON
+    bad_json = _seal({"assistant/.vortoone/broken.json": b"{not-json"})
+    with pytest.raises(SystemExit, match="JSON 完整性校验失败"):
+        backup_mod.main(["drill", "--private", str(private), "--archive", str(bad_json)])
+    assert reports and reports[-1][0] is False and reports[-1][2]["source"] == "assistant-backup-drill"
+
+    # 2. 损坏的 SQLite
+    bad_db = _seal({"assistant/.vortoone/sessions.db": b"not a sqlite file at all"})
+    with pytest.raises((SystemExit, sqlite3.DatabaseError)):
+        backup_mod.main(["drill", "--private", str(private), "--archive", str(bad_db), "--no-heartbeat"])
+
+    # 3. 夹带禁止入包的个人 Vault 目录
+    vault_leak = _seal({"assistant/.vortoone/.vortoone-personal-vault/secret.json": b"{}"})
+    with pytest.raises(SystemExit, match="个人 Vault"):
+        backup_mod.main(["drill", "--private", str(private), "--archive", str(vault_leak), "--no-heartbeat"])
