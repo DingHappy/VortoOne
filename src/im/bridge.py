@@ -1372,14 +1372,11 @@ class IMBridge:
         return shared_turn_target(self.repo_root) is not None
 
     def _record(self, role: str, text: str, rid: str) -> dict:
-        """记一条对话记录（与 Web 会话同一格式：role / text / rid / at）。"""
-        from datetime import datetime, timezone
-        entry = {"role": role, "text": str(text or ""), "rid": rid,
-                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        """记一条对话记录（与 Web 会话同一格式：role / text / rid / at / sequence）。"""
+        from src.gateway.turn_lifecycle import append_transcript_entry
         if not hasattr(self, "_transcript"):
             self._transcript = []
-        self._transcript.append(entry)
-        return entry
+        return append_transcript_entry(self._transcript, role, text, rid=rid)
 
     def _keep_activities(self, events: list) -> None:
         """本回合的工具记录存进 IM 自己的会话（与 Web 会话同一格式，有上限）。"""
@@ -1389,26 +1386,24 @@ class IMBridge:
         del self._activities[:-_MAX_ACTIVITIES]
 
     async def _digest(self, request: str, reply_entry: dict) -> None:
-        """回合结束后在后台写一条「动态」摘要（常驻助理才写；失败只退回原文截取，不影响对话）。"""
-        from src.gateway.turn_digest import digest_enabled, generate_digest
-        if self.workspace_scope != "general" or self.conversation != "primary" or not digest_enabled():
+        """回合结束后在后台写一条「动态」摘要并提交记忆候选（统一委托 gateway/turn_lifecycle）。"""
+        from src.gateway.turn_lifecycle import finalize_turn_digest
+        if self.workspace_scope != "general" or self.conversation != "primary":
             return
         client_of = getattr(self.agent, "_client", None)
-        try:
-            digest = await generate_digest(client_of() if callable(client_of) else None,
-                                           request, reply_entry.get("text", ""))
-        except Exception:  # noqa: BLE001 —— 摘要是旁路
-            return
-        candidates = digest.pop("remember", None)
-        reply_entry["digest"] = digest
-        self._persist()
-        if candidates:
-            # 手机来的话一律按外部输入（IM 入站不可信）：候选只进待确认，标为读过外部内容
-            try:
-                from src.memory.assistant_profile import propose_memories
-                propose_memories(self.repo_root, list(candidates), source="im", tainted=True)
-            except Exception:  # noqa: BLE001 —— 记忆候选是旁路
-                pass
+        await finalize_turn_digest(
+            root=self.repo_root,
+            client=client_of() if callable(client_of) else None,
+            request_text=request,
+            reply_entry=reply_entry,
+            persist=self._persist,
+            source="im",
+            transcript=getattr(self, "_transcript", ()),
+            activities=getattr(self, "_activities", ()),
+            rid=str(reply_entry.get("rid") or ""),
+            force_tainted=True,
+            workspace_scope=self.workspace_scope,
+        )
 
     async def _run_turn(self, text: str, images: Optional[list] = None,
                         files: Optional[list] = None) -> None:
@@ -1483,8 +1478,9 @@ class IMBridge:
 
         await self._drain(q, asyncio.create_task(_inner()))
         if reply_holder.get("entry") is not None and self._input_controller is None:
-            # 不阻塞下一条消息：摘要在后台生成，写好后再存一次盘
-            asyncio.create_task(self._digest(text, reply_holder["entry"]))
+            # 不阻塞下一条消息：摘要在后台生成，强引用保活，写好后再存一次盘
+            from src.gateway.turn_lifecycle import schedule_background_task
+            schedule_background_task(self._digest(text, reply_holder["entry"]))
 
     async def _drain(self, q: asyncio.Queue, inner) -> None:
         """把一次长任务的 (progress / confirm / final) 事件流推到通道上，收尾清干净。

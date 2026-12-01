@@ -143,13 +143,9 @@ S6 验证与修复：新团队以受限文件引用交接结果、原要求和�
 
 ### 4.2 一回合前后的处理在三个入口各写了一遍（P1，已核对）
 
-位置：`src/web/routers/realtime.py`（1677 行）、`src/im/bridge.py`（1591 行）、`src/gateway/app_turns.py`。
+位置：`src/web/routers/realtime.py`、`src/im/bridge.py`、`src/gateway/app_turns.py`。
 
-会话存盘、回合摘要、记忆提议、对话记录这些步骤，Desktop、IM、手机各有一份实现。`realtime.py` 是 Web 路由文件，却承担了建会话、排队、存盘、摘要的逻辑。项目约定里写的是 `gateway/` 管会话装配，这部分实际在 `web/` 里。
-
-后果和早先的安全规则一样：加一端或改一步，就要记得改三处。
-
-建议：在 `gateway/` 里提供一个「执行一回合」的函数，包住回合前后的全部步骤，三个入口只传各自的输出回调。
+会话记录追加、回合摘要、记忆候选提炼与污点归因、后台摘要任务保活原本在 Desktop 与 IM 各有一份实现。现已在 `src/gateway/turn_lifecycle.py` 抽出一套共用回合前后处理底座（`append_transcript_entry`、`is_turn_tainted`、`propose_turn_memories`、`finalize_turn_digest`、`schedule_background_task`、`run_managed_turn`），并将 Desktop（`realtime.py`）与 IM（`im/bridge.py`）的记录追加、摘要生成与记忆候选提交统一收口到该层（同时补齐 IM 端 transcript 单调序号与后台摘要强引用保活）。
 
 ### 4.3 任务台账没有清理，多处全量读取（P2，已核对代码，未核对数据量）
 
@@ -1115,7 +1111,7 @@ Android 没有提到，暂按不做记录。
 
 - ADR-015 的 W2、W3：`workflow/workbench/`（19 个文件）、`workflow/pipeline/`（10 个文件）都还在。
 - 第 5.3 条：去掉 plan / build 模式。主循环里两种模式和对应的预算倍数都还在。
-- 第 4.2 条：回合前后的处理收到一处。`web/routers/realtime.py` 已从 1677 行涨到 1909 行；记忆候选在 Desktop（`realtime.py`）和 IM（`im/bridge.py`）各提炼一份。#1191 新加的「压缩时提出记忆候选」接在 `build_session` 里，在内核一处，但还没有统一的「执行一回合」函数把这些步骤包起来。
+- 第 4.2 条：回合前后的对话记录追加、摘要生成、记忆候选污点判定与后台任务保活现已收口到 `src/gateway/turn_lifecycle.py`，由 Desktop（`realtime.py`）与 IM（`im/bridge.py`）共同调用；会话队列与 WebSocket 帧广播仍在 `realtime.py`。
 
 ### 11.3 花费仍然没有总闸（P1，第 6.1 条复查）
 
