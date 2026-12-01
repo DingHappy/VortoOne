@@ -40,6 +40,9 @@ CONTEXT_TAINT_NOTE = "（对话里还有之前读进来的外部内容，需你�
 # （attach 另有一种"对端根本报不了污点状态"的情形，那是另一回事、另有文案，别混用。）
 TAINT_REFUSED_REASON = "本回合摄入过外部内容，--yes 不放行（防提示注入）"
 
+# 高风险动作（对外发送、不可撤回）在审计台账写不进去时必须拒绝执行（Framework Review 8.13）。
+AUDIT_FAILED_REASON = "审计日志写入失败，已拒绝执行对外发送或不可撤回操作。"
+
 
 def taint_prefix() -> str:
     """污点态下给确认文案加的警示前缀（D0 防提示注入）；未污点返回空串。
@@ -127,8 +130,9 @@ def make_confirm_gate(
     必须经内核核对才可建立临时授权。旧布尔回调只批准一次。
     """
     from src.agents.taint import is_tainted
-    from src.agents.trust import FULL, pre_authorized, resolve
+    from src.agents.trust import DELIVER, FULL, IRREVERSIBLE, pre_authorized, resolve
     from src.agents.wait_clock import waiting
+    audit_required_kinds = (DELIVER, IRREVERSIBLE)
 
     # 能力档案的上限**只夹新的用户档位**。``auto_approve`` 是端自己申报的既有授权
     # （CLI `--yes`、TUI allow 规则），同样按当前 FULL 类别表逐项判定，不能免除外发/不可逆/交互确认。
@@ -139,13 +143,19 @@ def make_confirm_gate(
         raw = trust_level() if callable(trust_level) else trust_level
         return FULL if auto_approve else resolve(raw, capability_profile)
 
-    def _tell(operation: str, decision: bool, tainted: bool) -> None:
+    def _tell(operation: str, decision: bool, tainted: bool) -> bool:
+        """回报决定给审计回调；返回 False 表示持久化失败（None 视为非持久化回调，保持兼容）。"""
         if on_decision is None:
-            return
+            return True
         try:
-            on_decision(operation, decision, tainted)
-        except Exception:  # noqa: BLE001 —— 交代/审计失败不该影响决定本身，但不能无声地丢掉审计
+            result = on_decision(operation, decision, tainted)
+        except Exception:  # noqa: BLE001 —— 交代/审计失败时记日志，高风险类别由调用点按 False 拦截
             logger.warning("确认决定的审计回调失败：%s", operation[:200], exc_info=True)
+            return False
+        if result is False:
+            logger.warning("确认决定的审计写入返回失败：%s", operation[:200])
+            return False
+        return True
 
     async def gated(message: str, kind: Optional[str] = None, *, force_prompt: bool = False,
                     _task_authorized: bool = False, _protective_authorized: bool = False) -> bool:
@@ -174,7 +184,10 @@ def make_confirm_gate(
         scope = "protective" if protective and verdict == ALLOW else "task_workspace" if task_authorized and verdict == ALLOW else "turn" if scoped else "existing_trust" if verdict == ALLOW else "none" if source == "system" else "once"
         with presenting_approval(kind, source=source, scope=scope), offering(offer if not tainted else None):
             if verdict == ALLOW:
-                _tell(operation, True, tainted)        # 自动放行也要留痕，不能静默
+                audited = _tell(operation, True, tainted)        # 自动放行也要留痕，不能静默
+                if not audited and kind in audit_required_kinds:
+                    record_approval_outcome("denied", "system", audit_failed=True)
+                    return False
                 return True
             if verdict == DENY or ask_human is None:   # 问不到人（或端没给问法）→ 拒
                 _tell(operation, False, tainted)
@@ -204,7 +217,11 @@ def make_confirm_gate(
                 raise
             if "approval_outcome" not in (approval_context() or {}):
                 record_approval_outcome("approved" if ok else "denied")
-            _tell(operation, ok, tainted)
+            audited = _tell(operation, ok, tainted)
+            if ok and not audited and kind in audit_required_kinds:
+                # 8.13：对外发送和不可撤回动作在审计无法落盘时必须拒绝执行，不放行无记录的高风险操作。
+                record_approval_outcome("denied", "system", audit_failed=True)
+                return False
             return ok
 
     setattr(gated, _KERNEL_GATE, True)

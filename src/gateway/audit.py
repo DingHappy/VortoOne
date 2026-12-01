@@ -3,25 +3,50 @@
 The ledger intentionally stores metadata, not tool payloads or results.  Desktop,
 Web, TUI, and later remote clients may render the same JSONL stream without
 turning it into a second secret store.
+
+Rotation & health (Framework Review 8.13):
+- Active writes always append to ``.vortoone/audit.log`` (preserving existing readers).
+- When the calendar month rolls over (UTC ``YYYY-MM``) or ``audit.log`` reaches
+  ``VORTOONE_AUDIT_MAX_BYTES`` (default 20 MiB), it is rotated into
+  ``.vortoone/audit-archive/audit-YYYY-MM[.seq].log`` and archives older than
+  ``VORTOONE_AUDIT_RETENTION_MONTHS`` (default 6 months) are pruned.
+- Consecutive write failures are tracked per state root, reported in ``audit_health()``
+  (surfaced in ``host_health``), and notify the owner once per outage streak.
+- High-risk decisions (``deliver`` / ``irreversible``) are written durably and
+  return ``False`` on failure so the kernel confirmation gate refuses execution.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import math
 import os
 import re
 import threading
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional, Tuple
 from src.utils.state_dir import state_dir
+
+logger = logging.getLogger(__name__)
 
 _MAX_READ_BYTES = 2 * 1024 * 1024
 _MAX_ENTRIES = 500
 _MAX_TEXT = 360
 _LOCK = threading.Lock()
+_ARCHIVE_DIR = "audit-archive"
+_ARCHIVE_RE = re.compile(r"^audit-(\d{4}-(?:0[1-9]|1[0-2]))(?:\.(\d+))?\.log$")
+_MONTH_RE = re.compile(r"^(\d{4}-(?:0[1-9]|1[0-2]))")
+DEFAULT_RETENTION_MONTHS = 6
+DEFAULT_MAX_BYTES = 20 * 1024 * 1024
+_MIN_MAX_BYTES = 4096
+FAILURE_NOTIFY_THRESHOLD = 3
+_DURABLE_DECISION_KINDS = frozenset({"deliver", "irreversible"})
+
 _SECRET_KEY = re.compile(
     r"(?:api[_-]?key|token|authorization|password|passwd|secret|cookie|credential)",
     re.IGNORECASE,
@@ -37,8 +62,251 @@ _INLINE_SECRET = re.compile(
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
 
 
+@dataclass
+class _WriteHealth:
+    consecutive_failures: int = 0
+    total_failures: int = 0
+    last_error: Optional[str] = None
+    last_failure_at: Optional[str] = None
+    notified: bool = False
+
+
+_HEALTH: Dict[str, _WriteHealth] = {}
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _root_key(repo_root: str) -> str:
+    try:
+        return os.path.realpath(str(repo_root))
+    except OSError:
+        return str(repo_root)
+
+
+def _retention_months() -> int:
+    raw = os.getenv("VORTOONE_AUDIT_RETENTION_MONTHS", "").strip()
+    if not raw:
+        return DEFAULT_RETENTION_MONTHS
+    try:
+        val = int(raw)
+    except ValueError:
+        return DEFAULT_RETENTION_MONTHS
+    return max(1, val)
+
+
+def _max_bytes() -> int:
+    raw = os.getenv("VORTOONE_AUDIT_MAX_BYTES", "").strip()
+    if not raw:
+        return DEFAULT_MAX_BYTES
+    try:
+        val = int(raw)
+    except ValueError:
+        return DEFAULT_MAX_BYTES
+    return max(_MIN_MAX_BYTES, val)
+
+
+def _month_from_ts(ts: Any) -> Optional[str]:
+    match = _MONTH_RE.match(str(ts or "").strip())
+    return match.group(1) if match else None
+
+
+def _month_index(ym: str) -> int:
+    year_str, month_str = ym.split("-", 1)
+    return int(year_str) * 12 + (int(month_str) - 1)
+
+
+def _file_month(path: Path) -> Optional[str]:
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(4096)
+        for raw_line in head.splitlines():
+            if not raw_line.strip():
+                continue
+            try:
+                rec = json.loads(raw_line.decode("utf-8", errors="replace"))
+            except ValueError:
+                break
+            if isinstance(rec, dict):
+                ym = _month_from_ts(rec.get("ts") or rec.get("timestamp"))
+                if ym:
+                    return ym
+            break
+    except OSError:
+        pass
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m")
+    except OSError:
+        return None
+
+
+def _next_archive_path(archive_dir: Path, ym: str) -> Path:
+    base = archive_dir / f"audit-{ym}.log"
+    if not base.exists():
+        return base
+    seq = 1
+    while True:
+        candidate = archive_dir / f"audit-{ym}.{seq}.log"
+        if not candidate.exists():
+            return candidate
+        seq += 1
+
+
+def _prune_archives(archive_dir: Path, current_ym: str, retention_months: int) -> None:
+    if not archive_dir.is_dir() or archive_dir.is_symlink():
+        return
+    cutoff = _month_index(current_ym) - retention_months
+    try:
+        entries = list(archive_dir.iterdir())
+    except OSError:
+        return
+    for item in entries:
+        if item.is_symlink() or not item.is_file():
+            continue
+        match = _ARCHIVE_RE.match(item.name)
+        if not match:
+            continue
+        if _month_index(match.group(1)) < cutoff:
+            try:
+                item.unlink()
+            except OSError:
+                continue
+
+
+def _rotate_if_needed(path: Path, incoming_month: str) -> None:
+    """Called under ``_LOCK`` right before appending to ``audit.log``."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return
+        size = path.stat().st_size
+    except OSError:
+        return
+    if size <= 0:
+        return
+    existing_month = _file_month(path) or incoming_month
+    need_month_roll = _month_index(existing_month) < _month_index(incoming_month)
+    need_size_roll = size >= _max_bytes()
+    if not need_month_roll and not need_size_roll:
+        return
+    archive_dir = path.parent / _ARCHIVE_DIR
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    dest = _next_archive_path(archive_dir, existing_month)
+    os.replace(path, dest)
+    _prune_archives(archive_dir, incoming_month, _retention_months())
+
+
+def _archive_files_newest_first(repo_root: str) -> List[Path]:
+    archive_dir = state_dir(repo_root) / _ARCHIVE_DIR
+    try:
+        if archive_dir.is_symlink() or not archive_dir.is_dir():
+            return []
+        entries = list(archive_dir.iterdir())
+    except OSError:
+        return []
+    matched: List[Tuple[str, int, Path]] = []
+    for item in entries:
+        try:
+            if item.is_symlink() or not item.is_file():
+                continue
+        except OSError:
+            continue
+        match = _ARCHIVE_RE.match(item.name)
+        if not match:
+            continue
+        ym = match.group(1)
+        seq = int(match.group(2) or 0)
+        matched.append((ym, seq, item))
+    matched.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    return [row[2] for row in matched]
+
+
+def _archive_stats(repo_root: str) -> Tuple[int, int]:
+    """Return ``(file_count, total_bytes)`` across rotated audit archives."""
+    files = _archive_files_newest_first(repo_root)
+    total = 0
+    for item in files:
+        try:
+            total += int(item.stat().st_size)
+        except OSError:
+            continue
+    return len(files), total
+
+
+def _dispatch_audit_failure_notice(repo_root: str, failures: int, error_text: str) -> None:
+    """Best-effort one-shot alert to owner on consecutive audit write failures."""
+    text = (
+        f"⚠ 审计日志连续写入失败 {failures} 次（{error_text}），"
+        "对外发送与不可撤回操作将被自动拒绝。请检查磁盘空间与状态目录权限。"
+    )
+    logger.error("审计日志连续写入失败 %d 次（%s）：%s", failures, repo_root, error_text)
+    try:
+        from src.scheduling import notices
+
+        notices.record_notice(repo_root, text, source="audit-health", trigger="system")
+        broadcaster = getattr(notices, "_notice_broadcaster", None)
+        if callable(broadcaster):
+            broadcaster(text)
+    except Exception:  # noqa: BLE001 —— 通知自身失败绝不能阻塞或再抛异常
+        pass
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    async def _push_remote() -> None:
+        try:
+            from src.gateway.im_runtime import notify_owner
+            await notify_owner(f"🔔 {text}")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from src.gateway.mobile_push import push_owner
+            await push_owner(repo_root, text, category=None)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        loop.create_task(_push_remote())
+    except RuntimeError:
+        pass
+
+
+def audit_health(repo_root: str) -> Dict[str, Any]:
+    """Read-only audit ledger health summary (for ``host_health`` / ``vc doctor``)."""
+    key = _root_key(repo_root)
+    with _LOCK:
+        state = _HEALTH.get(key)
+        consecutive = state.consecutive_failures if state else 0
+        total_failures = state.total_failures if state else 0
+        last_error = state.last_error if state else None
+        last_failure_at = state.last_failure_at if state else None
+    active_path = state_dir(repo_root) / "audit.log"
+    try:
+        active_bytes = int(active_path.stat().st_size) if not active_path.is_symlink() and active_path.is_file() else 0
+    except OSError:
+        active_bytes = 0
+    archive_files, archive_bytes = _archive_stats(repo_root)
+    return {
+        "status": "error" if consecutive > 0 else "ok",
+        "consecutiveFailures": consecutive,
+        "totalFailures": total_failures,
+        "lastError": last_error,
+        "lastFailureAt": last_failure_at,
+        "activeBytes": active_bytes,
+        "archiveFiles": archive_files,
+        "archiveBytes": archive_bytes,
+        "retentionMonths": _retention_months(),
+        "maxBytes": _max_bytes(),
+    }
+
+
+def _reset_health_for_tests(repo_root: Optional[str] = None) -> None:
+    with _LOCK:
+        if repo_root is None:
+            _HEALTH.clear()
+        else:
+            _HEALTH.pop(_root_key(repo_root), None)
 
 
 def _clip_text(value: Any, limit: int = _MAX_TEXT) -> str:
@@ -75,30 +343,52 @@ def sanitize_audit_value(value: Any, *, key: str = "", depth: int = 0) -> Any:
 
 
 def append_audit(repo_root: str, record: Dict[str, Any], *, durable: bool = False) -> bool:
-    """Append one bounded record. Audit failures never block product work."""
+    """Append one bounded record with monthly/size rotation and failure telemetry."""
     payload = dict(record or {})
     payload.setdefault("id", "audit-" + uuid.uuid4().hex[:12])
     payload.setdefault("ts", _now())
+    incoming_month = _month_from_ts(payload.get("ts")) or _now()[:7]
     path = state_dir(repo_root) / "audit.log"
+    key = _root_key(repo_root)
+    notify_payload: Optional[Tuple[int, str]] = None
     try:
         from src.utils.state_dir import ensure_state_gitignore
 
         ensure_state_gitignore(str(repo_root))
         path.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(payload, ensure_ascii=False) + "\n"
-        with _LOCK, path.open("a", encoding="utf-8") as handle:
-            handle.write(line)
-            if durable:
-                handle.flush()
-                os.fsync(handle.fileno())
-                if os.name != "nt":
-                    fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-                    try:
-                        os.fsync(fd)
-                    finally:
-                        os.close(fd)
+        with _LOCK:
+            _rotate_if_needed(path, incoming_month)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+                if durable:
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                    if os.name != "nt":
+                        fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                        try:
+                            os.fsync(fd)
+                        finally:
+                            os.close(fd)
+            state = _HEALTH.get(key)
+            if state is not None:
+                state.consecutive_failures = 0
+                state.last_error = None
+                state.notified = False
         return True
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError) as exc:
+        err_text = _clip_text(f"{type(exc).__name__}: {exc}", 200)
+        with _LOCK:
+            state = _HEALTH.setdefault(key, _WriteHealth())
+            state.consecutive_failures += 1
+            state.total_failures += 1
+            state.last_error = err_text
+            state.last_failure_at = _now()
+            if state.consecutive_failures >= FAILURE_NOTIFY_THRESHOLD and not state.notified:
+                state.notified = True
+                notify_payload = (state.consecutive_failures, err_text)
+        if notify_payload is not None:
+            _dispatch_audit_failure_notice(repo_root, notify_payload[0], notify_payload[1])
         return False
 
 
@@ -135,6 +425,7 @@ def record_decision_audit(
     from src.agents.confirmation_context import approval_context
     metadata = approval if approval is not None else approval_context()
     details = _approval_fields(metadata) if metadata is not None else {}
+    must_sync = durable or (decision and details.get("operation_kind") in _DURABLE_DECISION_KINDS)
     return append_audit(repo_root, {
         "category": "decision",
         "session": _clip_text(session, 120),
@@ -143,7 +434,7 @@ def record_decision_audit(
         "decision": "allowed" if decision else "denied",
         "tainted": bool(tainted),
         **details,
-    }, durable=durable)
+    }, durable=must_sync)
 
 
 def _approval_fields(value: Dict[str, Any]) -> Dict[str, Any]:
@@ -163,7 +454,12 @@ def _approval_fields(value: Dict[str, Any]) -> Dict[str, Any]:
         fields["app_card_ref"] = ref
     seconds = value.get('wait_seconds')
     try:
-        valid_seconds = type(seconds) in (int, float) and math.isfinite(seconds) and seconds >= 0
+        valid_seconds = (
+            isinstance(seconds, (int, float))
+            and not isinstance(seconds, bool)
+            and math.isfinite(seconds)
+            and seconds >= 0
+        )
     except OverflowError:
         valid_seconds = False
     if valid_seconds:
@@ -174,37 +470,79 @@ def _approval_fields(value: Dict[str, Any]) -> Dict[str, Any]:
     return fields
 
 
+def _read_bounded_files_newest_first(repo_root: str) -> Tuple[List[List[str]], str]:
+    """Read active audit.log + rotated archives newest-first under ``_MAX_READ_BYTES``.
+
+    Returns ``(chunks_newest_first, status)`` where status is ``"current"``, ``"partial"``,
+    or ``"unavailable"``.
+    """
+    active = state_dir(repo_root) / "audit.log"
+    archives = _archive_files_newest_first(repo_root)
+    candidates: List[Path] = []
+    active_missing = False
+    try:
+        active.stat()
+        candidates.append(active)
+    except FileNotFoundError:
+        active_missing = True
+    except OSError:
+        return [], "unavailable"
+    candidates.extend(archives)
+    if not candidates:
+        return [], "current"
+
+    remaining = _MAX_READ_BYTES
+    partial = False
+    chunks: List[List[str]] = []
+    for idx, file_path in enumerate(candidates):
+        if remaining <= 0:
+            partial = True
+            break
+        try:
+            size = file_path.stat().st_size
+            lines = _tail_lines(file_path, max_bytes=remaining)
+        except OSError:
+            if idx == 0 and not active_missing:
+                return [], "unavailable"
+            partial = True
+            continue
+        if size > remaining:
+            partial = True
+            remaining = 0
+        else:
+            remaining -= size
+        chunks.append(lines)
+    return chunks, ("partial" if partial else "current")
+
+
 def approval_history(repo_root: str) -> dict:
     """L0 metadata projection of the bounded audit tail, without the timeline's 500-row cap.
 
     No action body, arguments or result leaves this reader. Truncation is explicit;
     missing old fields remain missing rather than invented measurements.
     """
-    path = state_dir(repo_root) / 'audit.log'
-    try:
-        size = path.stat().st_size
-        lines = _tail_lines(path)
-    except FileNotFoundError:
-        return {'entries': [], 'status': 'current'}
-    except OSError:
+    chunks, status = _read_bounded_files_newest_first(repo_root)
+    if status == "unavailable":
         return {'entries': [], 'status': 'unavailable'}
-    partial, entries = size > _MAX_READ_BYTES, []
-    for line in lines:
-        try:
-            record = json.loads(line)
-            if not isinstance(record, dict):
-                raise ValueError('invalid record')
-            if record.get('category') != 'decision':
-                continue
-            item = {key: record[key] for key in ('ts', 'timestamp', 'decision', 'tainted') if key in record}
-            item.update(_approval_fields(record))
-            for key in ('staff_task', 'staff_action', 'session'):
-                value = record.get(key)
-                if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,160}', value):
-                    item[key] = value
-            entries.append(item)
-        except (ValueError, TypeError):
-            partial = True
+    partial = status == "partial"
+    entries: List[Dict[str, Any]] = []
+    for lines in reversed(chunks):
+        for line in lines:
+            try:
+                record = json.loads(line)
+                if not isinstance(record, dict):
+                    raise ValueError('invalid record')
+                if record.get('category') != 'decision':
+                    continue
+                item = {key: record[key] for key in ('ts', 'timestamp', 'decision', 'tainted') if key in record}
+                item.update(_approval_fields(record))
+                for key in ('staff_task', 'staff_action', 'session'):
+                    value = record.get(key)
+                    if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,160}', value):
+                        item[key] = value
+                entries.append(item)
+            except (ValueError, TypeError):
+                partial = True
     return {'entries': entries, 'status': 'partial' if partial else 'current'}
 
 
@@ -225,13 +563,14 @@ def record_event_audit(
     })
 
 
-def _tail_lines(path: Path) -> list[str]:
+def _tail_lines(path: Path, *, max_bytes: int = _MAX_READ_BYTES) -> list[str]:
+    cap = max(1, int(max_bytes))
     with path.open("rb") as handle:
         handle.seek(0, 2)
         size = handle.tell()
-        start = max(0, size - _MAX_READ_BYTES)
+        start = max(0, size - cap)
         handle.seek(start)
-        raw = handle.read(_MAX_READ_BYTES)
+        raw = handle.read(cap)
     if start:
         split = raw.find(b"\n")
         raw = raw[split + 1:] if split >= 0 else b""
@@ -277,33 +616,29 @@ def _normalize(record: Dict[str, Any], line_number: int) -> Dict[str, Any]:
 
 def audit_snapshot(repo_root: str, limit: int = 100) -> dict:
     """Bounded read with explicit source health; unreadable history is never empty success."""
-    path = state_dir(repo_root) / "audit.log"
     bounded = max(1, min(int(limit), _MAX_ENTRIES))
+    chunks, status = _read_bounded_files_newest_first(repo_root)
+    if status == "unavailable":
+        return {"entries": [], "status": "unavailable", "bounded": True}
     output: list[Dict[str, Any]] = []
-    try:
-        size = path.stat().st_size
-    except FileNotFoundError:
-        return {"entries": [], "status": "current", "bounded": True}
-    except OSError:
-        return {"entries": [], "status": "unavailable", "bounded": True}
-    try:
-        lines = _tail_lines(path)
-    except OSError:
-        return {"entries": [], "status": "unavailable", "bounded": True}
     malformed = False
-    for line_number, line in reversed(list(enumerate(lines))):
-        try:
-            record = json.loads(line)
-            if not isinstance(record, dict):
+    for lines in chunks:
+        for line_number, line in reversed(list(enumerate(lines))):
+            try:
+                record = json.loads(line)
+                if not isinstance(record, dict):
+                    malformed = True
+                    continue
+                output.append(_normalize(record, line_number))
+            except (TypeError, ValueError):
                 malformed = True
                 continue
-            output.append(_normalize(record, line_number))
-        except (TypeError, ValueError):
-            malformed = True
-            continue
+            if len(output) >= bounded:
+                break
         if len(output) >= bounded:
             break
-    return {"entries": output, "status": "partial" if malformed or size > _MAX_READ_BYTES else "current", "bounded": True}
+    final_status = "partial" if malformed or status == "partial" else "current"
+    return {"entries": output, "status": final_status, "bounded": True}
 
 
 def list_audit(repo_root: str, limit: int = 100) -> list[Dict[str, Any]]:

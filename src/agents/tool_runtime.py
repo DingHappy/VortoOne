@@ -234,11 +234,16 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
                 confirm = make_confirm_gate(confirm, can_ask_human=confirm is not None,
                     capability_profile=getattr(ctx.capabilities, "profile", None) if ctx else None)
             from contextlib import nullcontext
+            from src.agents.confirmation_context import capture_approval_receipt
+            from src.agents.gate import AUDIT_FAILED_REASON
             approval_call = {'tool': tool.name, 'args': deepcopy(args), 'kind': kind,
                              'message': action.message, 'rejection': ''}
+            approval_receipt: dict = {}
             approval_token = _APPROVAL_CALL.set(approval_call)
             try:
-                with action.approval_context() if action.approval_context is not None else nullcontext():
+                with capture_approval_receipt(approval_receipt), (
+                    action.approval_context() if action.approval_context is not None else nullcontext()
+                ):
                     if confirm is not None and is_kernel_gate(confirm):
                         ok = await confirm(action.message, kind, force_prompt=tool.always_confirm,
                                            _task_authorized=scoped, _protective_authorized=protective)
@@ -255,6 +260,8 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
             if not ok:
                 if action.on_denied is not None:
                     action.on_denied()
+                if approval_receipt.get('audit_failed'):
+                    return ToolResult(AUDIT_FAILED_REASON, 'blocked')
                 if isinstance(action.denied_result, PreparedToolCall):
                     action = action.denied_result
                     continue

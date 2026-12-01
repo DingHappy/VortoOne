@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.gateway import audit as audit_ledger
 from src.llm import failover as llm_failover, spending_cap, usage_ledger
 from src.scheduling import notices, ops_heartbeats, patrols
 from src.utils.state_dir import state_dir
@@ -112,10 +113,11 @@ def _storage_summary(root: str) -> Dict[str, Any]:
     tasks_bytes, _, _ = _bounded_tree_bytes(base / "tasks")
     members_bytes, _, _ = _bounded_tree_bytes(base / "members")
     logs_bytes, _, _ = _bounded_tree_bytes(base / "logs")
+    audit_archive_bytes, _, _ = _bounded_tree_bytes(base / "audit-archive")
     ledgers: Dict[str, int] = {
         "tasks": tasks_bytes,
         "logs": logs_bytes,
-        "audit": _safe_file_bytes(base / "audit.log"),
+        "audit": _safe_file_bytes(base / "audit.log") + audit_archive_bytes,
         "sessions": _safe_file_bytes(base / "sessions.db"),
         "members": members_bytes,
         "usage": _safe_file_bytes(usage_ledger._path()),
@@ -153,9 +155,17 @@ def snapshot(root: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     storage_info = _storage_summary(root)
     spending_info = _spending_summary(root, moment)
     failover_info = llm_failover.failover_status()
+    audit_info = audit_ledger.audit_health(root)
 
     warnings: List[str] = []
     has_error = False
+
+    if audit_info.get("consecutiveFailures", 0) > 0:
+        has_error = True
+        err_detail = audit_info.get("lastError") or "写入失败"
+        warnings.append(
+            f"审计日志连续写入失败（{audit_info['consecutiveFailures']} 次：{err_detail}）"
+        )
 
     if failover_info.get("circuitOpen"):
         rem = int(failover_info.get("cooldownRemainingSec") or 0)
@@ -208,6 +218,7 @@ def snapshot(root: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
         "storage": storage_info,
         "spendingCap": spending_info,
         "llmFailover": failover_info,
+        "audit": audit_info,
         "warnings": warnings,
     }
 
