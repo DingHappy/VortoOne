@@ -1,4 +1,10 @@
-import type { WikiAuthor, WikiPage as WikiPageData, WikiPageSummary, WikiVersion } from "@vortoone/client";
+import type {
+  WikiAuthor,
+  WikiPage as WikiPageData,
+  WikiPageSummary,
+  WikiUpdateInput,
+  WikiVersion,
+} from "@vortoone/client";
 import { ApiError, keys, useRoles, useWikiAction, useWikiHistory, useWikiPage } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { fileIcon } from "@vortoone/client/lib/files";
@@ -47,7 +53,7 @@ import { typingInField } from "@/lib/keys";
 import { type EmbedRenderer, Markdown } from "@/lib/markdown";
 import { isAttachmentName } from "@/lib/obsidian";
 import { useToast } from "@/lib/toast";
-import { retitled, wikiUpdateInput } from "@/lib/wiki-rich";
+import { sameWikiDraft, type WikiDraft, wikiUpdateInput } from "@/lib/wiki-rich";
 import { ObsidianMark } from "./ObsidianMark";
 import { WikiAskDialog } from "./WikiAsk";
 import { WikiAudienceDialog, WikiWhoSeesDialog } from "./WikiAudience";
@@ -587,31 +593,31 @@ function TitleField({
   );
 }
 
-type Draft = { title: string; folder: string; tags: string[]; body: string };
-type Saved = Draft & { base: number | null };
+type Saved = WikiDraft & { base: number | null; original: WikiDraft | null };
+type EditBase = { version: number | null; fields: WikiDraft | null };
+
+function readDraft(draft: Partial<WikiDraft> | null | undefined): WikiDraft | null {
+  if (typeof draft?.title !== "string" || typeof draft.body !== "string") return null;
+  return {
+    title: draft.title,
+    body: draft.body,
+    folder: typeof draft.folder === "string" ? draft.folder : "",
+    tags: Array.isArray(draft.tags) ? draft.tags.filter((tag): tag is string => typeof tag === "string") : [],
+  };
+}
 
 /** What was left unsaved for a page (or a new one) in this browser, if it still reads. */
 function readSaved(userId: string, key: string): Saved | null {
   const raw = readComposerDraft(userId, key)?.text;
   if (!raw) return null;
   try {
-    const s = JSON.parse(raw) as Partial<Saved>;
-    if (typeof s.title !== "string" || typeof s.body !== "string") return null;
-    return {
-      title: s.title,
-      folder: typeof s.folder === "string" ? s.folder : "",
-      tags: Array.isArray(s.tags) ? s.tags.filter((x): x is string => typeof x === "string") : [],
-      body: s.body,
-      base: typeof s.base === "number" ? s.base : null,
-    };
+    const saved = JSON.parse(raw) as Partial<Saved> | null;
+    const draft = readDraft(saved);
+    return draft && { ...draft, base: typeof saved?.base === "number" ? saved.base : null, original: readDraft(saved?.original) };
   } catch {
     return null;
   }
 }
-
-const sameDraft = (a: Draft, b: Draft) =>
-  a.title === b.title && a.folder === b.folder && a.body === b.body &&
-  a.tags.length === b.tags.length && a.tags.every((tag, i) => tag === b.tags[i]);
 
 /**
  * One page, in one column: the trail and the page's actions on a bar that stays on top while it scrolls, the title
@@ -646,14 +652,14 @@ export function WikiReader({
   const isNew = !slug;
   const p = page.data;
   const savedKey = `wiki:${p?.id ?? "new"}`;
-  const [draft, setDraft] = useState<Draft | null>(() => {
+  const [draft, setDraft] = useState<WikiDraft | null>(() => {
     if (!isNew) return null;
     const saved = readSaved(me.user.id, "wiki:new");
     return saved && !initial?.title
       ? saved
       : { title: initial?.title ?? "", folder: initial?.folder ?? "", tags: [], body: "" };
   });
-  const [base, setBase] = useState<number | null>(null);
+  const [editBase, setEditBase] = useState<EditBase | null>(null);
   const [recovered, setRecovered] = useState(false);
   const [mode, setMode] = useState<"visual" | "markdown">("visual");
   const [editorKey, setEditorKey] = useState(0);
@@ -677,7 +683,7 @@ export function WikiReader({
   const [newAudience, setNewAudience] = useState<AudienceChoice>(EVERYONE);
   const [choosingNew, setChoosingNew] = useState(false);
   const editing = draft !== null;
-  const original = useMemo<Draft | null>(
+  const original = useMemo<WikiDraft | null>(
     () =>
       isNew
         ? { title: initial?.title ?? "", folder: initial?.folder ?? "", tags: [], body: "" }
@@ -686,7 +692,8 @@ export function WikiReader({
           : null,
     [isNew, initial?.title, initial?.folder, p],
   );
-  const dirty = Boolean(draft && original && !sameDraft(draft, original));
+  const draftBase = editBase?.fields ?? original;
+  const dirty = Boolean(draft && draftBase && !sameWikiDraft(draft, draftBase));
 
   const startEdit = () => {
     if (!p || !writes) return;
@@ -696,13 +703,14 @@ export function WikiReader({
     }
     const saved = readSaved(me.user.id, savedKey);
     const fresh = { title: p.title, folder: p.folder, tags: p.tags, body: p.body };
-    if (saved && !sameDraft(saved, fresh)) {
-      setDraft(saved);
-      setBase(saved.base);
+    if (saved && !sameWikiDraft(saved, fresh)) {
+      const { base, original, ...draft } = saved;
+      setDraft(draft);
+      setEditBase({ version: base, fields: original ?? (base === p.version ? fresh : null) });
       setRecovered(true);
     } else {
       setDraft(fresh);
-      setBase(p.version);
+      setEditBase({ version: p.version, fields: fresh });
       setRecovered(false);
     }
     setEditorKey((k) => k + 1);
@@ -710,22 +718,23 @@ export function WikiReader({
   const stopEdit = () => {
     writeComposerDraft(me.user.id, savedKey, "");
     setDraft(null);
+    setEditBase(null);
     setRecovered(false);
     setMode("visual");
   };
 
   // What isn't saved stays in this browser while it is written (a page left and opened again picks it up).
   useEffect(() => {
-    if (!draft || !original) return;
+    if (!draft) return;
     const id = setTimeout(() => {
       writeComposerDraft(
         me.user.id,
         savedKey,
-        sameDraft(draft, original) ? "" : JSON.stringify({ ...draft, base: base ?? p?.version ?? null }),
+        dirty ? JSON.stringify({ ...draft, base: editBase?.version ?? null, original: editBase?.fields ?? null }) : "",
       );
     }, 400);
     return () => clearTimeout(id);
-  }, [draft, original, base, me.user.id, savedKey, p?.version]);
+  }, [draft, dirty, editBase, me.user.id, savedKey]);
 
   // E edits (when not typing).
   useEffect(() => {
@@ -756,10 +765,10 @@ export function WikiReader({
     }
   };
 
-  const save = async (baseVersion?: number) => {
+  const save = async (latest?: WikiPageData) => {
     if (!draft) return;
     const title = draft.title.trim();
-    const body = p ? retitled(currentBody(), p.title, title) : currentBody();
+    const body = currentBody();
     if (!title) {
       toast.show(t("wiki.form.required"), "error");
       return;
@@ -780,13 +789,21 @@ export function WikiReader({
       return;
     }
     if (!p) return;
+    // Old drafts without a known version need the same confirmation as a version conflict.
+    if (!latest && editBase?.version === null) {
+      setDraft({ ...draft, body });
+      setConflict(p);
+      return;
+    }
+    const target = latest ?? p;
     try {
       const input = wikiUpdateInput(
-        p, { title, body, folder: draft.folder.trim(), tags }, baseVersion ?? base ?? p.version,
+        target, { title, body, folder: draft.folder.trim(), tags },
+        latest?.version ?? editBase?.version ?? p.version, editBase?.fields ?? null,
       );
       if (input) {
-        const saved = await action.mutateAsync({ type: "update", slug: p.slug, input });
-        if (saved.slug !== p.slug) {
+        const saved = await action.mutateAsync({ type: "update", slug: target.slug, input });
+        if (saved.slug !== slug) {
           void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId: org.id, slug: saved.slug } });
         }
       }
@@ -795,10 +812,14 @@ export function WikiReader({
       toast.show(input?.title !== undefined ? t("wiki.renamed") : t("wiki.saved"));
     } catch (e) {
       if (e instanceof ApiError && e.code === "version_conflict") {
-        const latest = await api.wiki.get(org.id, p.slug);
-        qc.setQueryData(keys.wikiPage(org.id, p.slug), latest);
-        setDraft((d) => (d ? { ...d, body } : d));
-        setConflict(latest);
+        try {
+          const current = await api.wiki.get(org.id, target.slug);
+          qc.setQueryData(keys.wikiPage(org.id, slug ?? p.slug), current);
+          setDraft((d) => (d ? { ...d, body } : d));
+          setConflict(current);
+        } catch (error) {
+          toast.show(errorText(t, error, i18n.language), "error");
+        }
       } else toast.show(errorText(t, e, i18n.language), "error");
     }
   };
@@ -1077,9 +1098,12 @@ export function WikiReader({
       </article>
       {conflict && draft && (
         <ConflictDialog
-          mine={draft.body}
+          input={wikiUpdateInput(
+            conflict, { ...draft, title: draft.title.trim(), folder: draft.folder.trim() },
+            conflict.version, editBase?.fields ?? null,
+          )}
           theirs={conflict}
-          onKeepMine={() => void save(conflict.version)}
+          onKeepMine={() => void save(conflict)}
           onKeepTheirs={() => {
             setConflict(null);
             stopEdit();
@@ -1162,14 +1186,14 @@ export function WikiReader({
 
 /** "Alguém editou enquanto você escrevia": the difference and which version stays. */
 function ConflictDialog({
-  mine,
+  input,
   theirs,
   onKeepMine,
   onKeepTheirs,
   onClose,
   saving,
 }: {
-  mine: string;
+  input: WikiUpdateInput | null;
   theirs: WikiPageData;
   onKeepMine: () => void;
   onKeepTheirs: () => void;
@@ -1178,6 +1202,24 @@ function ConflictDialog({
 }) {
   const { t } = useTranslation();
   const authorLabel = useAuthorLabel();
+  const folder = (value: string) => value || t("wiki.form.rootFolder");
+  const fields = [
+    { label: t("wiki.form.title"), before: theirs.title, after: input?.title },
+    {
+      label: t("wiki.form.folder"),
+      before: folder(theirs.folder),
+      after: input?.folder === undefined ? undefined : folder(input.folder),
+    },
+    { label: t("wiki.form.tags"), before: JSON.stringify(theirs.tags), after: JSON.stringify(input?.tags) },
+  ];
+  const metadata = fields.flatMap(({ label, before, after }) => {
+    if (after === undefined) return [];
+    return [
+      { kind: "del" as const, text: `${label} · ${before}` },
+      { kind: "add" as const, text: `${label} · ${after}` },
+    ];
+  });
+  const body = input && input.body !== theirs.body ? diffLines(theirs.body.split("\n"), input.body.split("\n")) : [];
   return (
     <Dialog
       open
@@ -1189,7 +1231,7 @@ function ConflictDialog({
     >
       <DialogBody>
         <Diff
-          lines={diffLines(theirs.body.split("\n"), mine.split("\n"))}
+          lines={metadata.concat(body)}
           addedLabel={t("wiki.yours")}
           removedLabel={t("wiki.theirs")}
           aria-label={t("wiki.conflictDiff")}
