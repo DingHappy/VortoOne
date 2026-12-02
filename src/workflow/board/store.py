@@ -151,7 +151,7 @@ class Board:
 
     # ── 连接 ──────────────────────────────────────────────────────────────────
     @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
+    def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         path = Path(self.path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with _LOCK:
@@ -163,6 +163,8 @@ class Board:
                 conn.row_factory = sqlite3.Row
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.executescript("BEGIN;" + _SCHEMA + "COMMIT;")
+                if write:
+                    conn.execute("BEGIN IMMEDIATE")
                 if conn.execute("SELECT count(*) FROM columns").fetchone()[0] == 0:
                     conn.executemany("INSERT INTO columns(id, stage, name, position) VALUES(?, ?, NULL, ?)",
                                      [(f"col-{stage}", stage, index) for index, stage in enumerate(STAGES)])
@@ -187,32 +189,25 @@ class Board:
 
     def issue(self, issue_id: str) -> Dict[str, Any]:
         with self._db() as conn:
-            row = conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone()
+            return self._issue(conn, issue_id)
+
+    def _issue(self, conn: sqlite3.Connection, issue_id: str) -> Dict[str, Any]:
+        row = conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone()
         if row is None:
             raise NotFound("没有这张卡片")
         return self._row(row)
 
     @contextmanager
-    def _locked_audience(self) -> Iterator[sqlite3.Connection]:
-        with self._db() as conn:
-            if not conn.in_transaction:
-                conn.execute("BEGIN IMMEDIATE")
-            yield conn
-
-    @contextmanager
     def locked_issue(self, issue_id: str) -> Iterator[Dict[str, Any]]:
         """Keep an issue's audience stable through an operation in a related store."""
-        with self._locked_audience() as conn:
-            row = conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone()
-            if row is None:
-                raise NotFound("没有这张卡片")
-            yield self._row(row)
+        with self._db(write=True) as conn:
+            yield self._issue(conn, issue_id)
 
     @contextmanager
     def locked_issues(self, ids: set[str]) -> Iterator[Dict[str, Dict[str, Any]]]:
         """Snapshot several current issue audiences while projecting related state."""
         keys = sorted(ids)
-        with self._locked_audience() as conn:
+        with self._db(write=True) as conn:
             issues = {}
             for offset in range(0, len(keys), 200):
                 batch = keys[offset:offset + 200]
@@ -454,10 +449,10 @@ class Board:
                    "githubUrl", "columnId", "projectId", "criteria"}
         if set(patch) - allowed:
             raise BoardError(f"这些字段这里不能改：{sorted(set(patch) - allowed)}")
-        current = self.issue(issue_id)
         changes: Dict[str, Any] = {}
         events: List[tuple] = []
-        with self._db() as conn:
+        with self._db(write=True) as conn:
+            current = self._issue(conn, issue_id)
             if "title" in patch:
                 changes["title"] = _text(patch["title"], MAX_TITLE, "标题", required=True)
             if "description" in patch:
@@ -514,7 +509,7 @@ class Board:
             for event, text, params in events:
                 self._event(conn, issue_id, author, event, text,
                             {key: str(value) for key, value in params.items()})
-        return self.issue(issue_id)
+            return self._issue(conn, issue_id)
 
     def set_audience(self, issue_id: str, audience: Dict[str, Any]) -> Dict[str, Any]:
         self.issue(issue_id)
@@ -526,16 +521,15 @@ class Board:
     def set_criterion(self, issue_id: str, criterion_id: str, done: bool, author: Dict[str, str]) -> Dict[str, Any]:
         if type(done) is not bool:
             raise BoardError("done 要是布尔值")
-        current = self.issue(issue_id)
-        criteria = current["criteria"]
-        found = next((item for item in criteria if item["id"] == criterion_id), None)
-        if found is None:
-            raise NotFound("没有这条验收项")
-        found["done"], found["doneBy"] = done, author if done else None
-        with self._db() as conn:
+        with self._db(write=True) as conn:
+            criteria = self._issue(conn, issue_id)["criteria"]
+            found = next((item for item in criteria if item["id"] == criterion_id), None)
+            if found is None:
+                raise NotFound("没有这条验收项")
+            found["done"], found["doneBy"] = done, author if done else None
             conn.execute("UPDATE issues SET criteria = ?, updated = ? WHERE id = ?",
                          (json.dumps(criteria), _now(), issue_id))
-        return self.issue(issue_id)
+            return self._issue(conn, issue_id)
 
     def delete(self, issue_id: str) -> None:
         self.issue(issue_id)

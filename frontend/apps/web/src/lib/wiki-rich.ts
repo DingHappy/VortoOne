@@ -1,3 +1,4 @@
+import type { WikiUpdateInput } from "@vortoone/client";
 import { INLINE, type MdRangedBlock, parseMarkdown, parseWikiToken, SAFE_URL } from "@vortoone/client/lib/markdown";
 
 /**
@@ -409,6 +410,35 @@ export function retitled(body: string, from: string, to: string): string {
   if (from === to) return body;
   const first = body.split("\n", 1)[0] ?? "";
   return first.trim() === `# ${from.trim()}` ? `# ${to.trim()}${body.slice(first.length)}` : body;
+}
+
+export type WikiDraft = Pick<Required<WikiUpdateInput>, "title" | "body" | "folder" | "tags">;
+
+const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, i) => tag === b[i]);
+
+export const sameWikiDraft = (a: WikiDraft, b: WikiDraft) =>
+  a.title === b.title && a.body === b.body && a.folder === b.folder && sameTags(a.tags, b.tags);
+
+/** Apply the draft's edits to the page being saved, retaining newer values for untouched fields. */
+export function wikiUpdateInput(
+  page: WikiDraft,
+  draft: WikiDraft,
+  baseVersion: number,
+  original: WikiDraft | null = page,
+): WikiUpdateInput | null {
+  const title = draft.title === original?.title ? page.title : draft.title;
+  const folder = draft.folder === original?.folder ? page.folder : draft.folder;
+  const tags = original && sameTags(draft.tags, original.tags) ? page.tags : draft.tags;
+  const body = draft.body === original?.body
+    ? retitled(page.body, page.title, title)
+    : retitled(draft.body, original?.title ?? page.title, title);
+  const fields = {
+    ...(title !== page.title ? { title } : {}),
+    ...(folder !== page.folder ? { folder } : {}),
+    ...(!sameTags(tags, page.tags) ? { tags } : {}),
+  };
+  if (body === page.body && !Object.keys(fields).length) return null;
+  return { body, baseVersion, ...fields };
 }
 
 /** What the editor shows of a pasted HTML (another site, a document): through Markdown, so only what the page draws. */
