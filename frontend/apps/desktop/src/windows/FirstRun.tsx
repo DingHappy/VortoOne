@@ -470,6 +470,11 @@ function ChooseServerLocation({
           {t("desktop.common.continue")}
           <Icon name="arrowRight" size={16} />
         </Button>
+        {adding && (
+          <Button variant="ghost" onClick={() => onContinue("connect")}>
+            {t("desktop.connect.joinWorkspace")}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -588,7 +593,7 @@ function Connect({
   own: readonly string[];
   address: string;
   onAddress: (address: string) => void;
-  onUse: (server: string) => Promise<void>;
+  onUse: (server: string, page?: string) => Promise<void>;
   onConfirm: (server: string) => Promise<void>;
   onLink: (raw: string) => Promise<void>;
 }) {
@@ -648,11 +653,11 @@ function Connect({
     setChecking(typed.server);
     const check = await host.checkServer(typed.server);
     setChecking(null);
-    const outcome = connectOutcome(typed.server, check, own);
+    const outcome = connectOutcome(typed.server, check, own, typed.page);
     const claim = outcome.kind === "problem" && outcome.problem === "no-owner" ? claimHere(typed.server) : null;
     if (claim) await onLink(claim);
     else if (outcome.kind === "problem") setProblem(outcome);
-    else if (outcome.kind === "use") await onUse(outcome.server);
+    else if (outcome.kind === "use") await onUse(outcome.server, outcome.page);
     else await onConfirm(outcome.server);
   };
   const onSubmit = (e: FormEvent) => {
@@ -697,7 +702,7 @@ function Connect({
         <ProblemLine problem={problem.problem} host={problem.host} />
       ) : (
         <span className="dk-help" id="connect-address-hint">
-          {t("desktop.connect.addressHint")}
+          {t("desktop.connect.addressOrInvite")}
         </span>
       )}
       {found.length > 0 && (

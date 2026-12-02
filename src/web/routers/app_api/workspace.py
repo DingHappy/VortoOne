@@ -500,11 +500,11 @@ async def unavailable_s3_storage(org_id: str, request: Request):
     return _error(409, "storage.s3_unavailable", "当前工作区使用服务器磁盘，S3 存储尚未开放")
 
 
-# 空间设置里有对应能力的：名字（主助理的名字，也就是这个家显示的名字）、默认时区（例行工作用的那个）、
+# 空间设置里有对应能力的：名字、个人或团队模式、默认时区（例行工作用的那个）、
 # 背景信息（进所有 agent 的系统提示，下一个会话起生效）、
 # GIF 开关和分级（团队频道里的 GIF）、语音消息开关。其余开关（团队巡视……）没有对应能力，改了也不会生效，
 # 所以拒绝而不是假装存下。
-_SETTINGS_WRITABLE = {"name", "timezone", "context"}
+_SETTINGS_WRITABLE = {"name", "mode", "timezone", "context"}
 
 
 _HOME_SWITCHES = {"gifs", "gifRating", "voiceMessages"}
@@ -521,12 +521,21 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError(f"这些设置这里还不能改：{unsupported}")
     switches = {key: body[key] for key in _HOME_SWITCHES if key in body}
     app_prefs.check_home_settings(switches)
+    mode = body.get("mode")
+    if "mode" in body and mode not in ("personal", "team"):
+        raise ValueError("请选择个人或团队工作区")
+    changed_mode = mode if mode != current["mode"] else None
+    if changed_mode is not None:
+        setup = desktop_setup.read(root)
+        if setup is not None and setup["step"] != "done":
+            raise ValueError("请先完成工作区设置")
+    name = None
     if "name" in body:
-        name = body["name"]
-        if not isinstance(name, str) or not " ".join(name.split()):
+        raw_name = body["name"]
+        if not isinstance(raw_name, str) or not (name := " ".join(raw_name.split())):
             raise ValueError("名字不能为空")
         limit = desktop_setup.MAX_NAME if desktop_setup.read(root) is not None else assistant_profile.MAX_NAME
-        if len(" ".join(name.split())) > limit:
+        if len(name) > limit:
             raise ValueError(f"名字最多 {limit} 个字")
     if "context" in body and (not isinstance(body["context"], str)
                               or len(body["context"].strip()) > assistant_profile.MAX_CONTEXT):
@@ -537,8 +546,10 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("时区不能为空")
         registry = Routines(root)
         registry.configure_timezone(zone, registry.read()["revision"])     # 时区名不对由登记处拒绝
-    if "name" in body and not desktop_setup.rename_workspace(root, " ".join(body["name"].split())):
-        assistant_profile.save_profile(root, name=body["name"])
+    if name is not None or changed_mode is not None:
+        saved = desktop_setup.update_workspace_identity(root, name=name, mode=changed_mode)
+        if not saved and name is not None:
+            assistant_profile.save_profile(root, name=name)
     if "context" in body and body["context"] != current["context"]:
         assistant_profile.save_home_context(root, body["context"])
     if switches:
@@ -1046,12 +1057,15 @@ async def invitation_preview(token: str, request: Request, response: Response, r
     root = os.getcwd()
 
     def read():
-        named = app_members.invitation_preview(root, token)
-        if named is not None:
-            return named
-        return links_for(root).preview(token, views.overview(root)["name"],
-                                       account=member_auth.account(request) if receipt == "1" else None,
-                                       org_id=views.home_id(root))
+        name, mode = views.workspace_identity(root)
+        preview = app_members.invitation_preview(root, token)
+        if preview is None:
+            preview = links_for(root).preview(token, name,
+                                              account=member_auth.account(request) if receipt == "1" else None,
+                                              org_id=views.home_id(root))
+        if preview is not None and "mode" in preview:
+            preview["mode"] = mode or "personal"
+        return preview
 
     if receipt == "1":
         response.headers["Cache-Control"] = "private, no-store"

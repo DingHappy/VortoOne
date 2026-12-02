@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List
 
 from src.agents.tool import PreparedToolCall, Tool
 from src.agents.trust import DRAFT, READ
@@ -64,10 +64,10 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         login = Account(account["username"], account["password"], account["imapHost"], account["imapPort"])
         return account, grant["policy"], login, folder
 
-    def failed(account_id: Optional[str], error: Exception) -> str:
+    def failed(account: dict, error: Exception) -> str:
         from src.plugins.mail import MailError
-        if isinstance(error, MailError) and error.code == "auth" and account_id:
-            store.mark(account_id, error="登录失败：授权码可能失效了")
+        if isinstance(error, MailError) and error.code == "auth":
+            store.mark(account, error="登录失败：授权码可能失效了")
         return f"没能读邮箱：{error}"
 
     async def search(args):
@@ -84,7 +84,7 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         except (ValueError, TypeError) as error:
             return str(error)
         except MailError as error:
-            return failed(account["id"], error)
+            return failed(account, error)
         from email.utils import parseaddr
         items = [item for item in found["items"]
                  if _allowed_sender(parseaddr(item["from"])[1] or item["from"], policy["senders"])][:limit]
@@ -101,7 +101,7 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         except ValueError as error:
             return str(error)
         except MailError as error:
-            return failed(account["id"], error)
+            return failed(account, error)
         if not _allowed_sender(message.get("fromAddress", ""), policy["senders"]):
             return "这封不是你能读的发件人发来的。"
         if policy["windowDays"] and message.get("sent"):
@@ -118,7 +118,7 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         except ValueError as error:
             return str(error)
         except MailError as error:
-            return failed(account["id"], error)
+            return failed(account, error)
         if policy["folders"]:
             found = [item for item in found if item["id"] in policy["folders"]]
         return _wrap({"mailbox": account["address"], "folders": found})
@@ -133,14 +133,14 @@ def build_team_mail_tools(root, task, staff_id: str) -> list:
         except ValueError as error:
             return str(error)
         except MailError as error:
-            return failed(account["id"], error)
+            return failed(account, error)
         sender = policy["fromAddress"] or account["defaultFrom"] or account["address"]
 
         async def apply():
             try:
                 where = await asyncio.to_thread(save_draft, prepared, account=login, sender=sender)
             except MailError as error:
-                return failed(account["id"], error)
+                return failed(account, error)
             return (f"已存进 {account['address']} 的草稿箱「{where}」：收件人 {', '.join(prepared['to'])}，"
                     f"主题「{prepared['subject']}」。没有发送，发不发由人在邮箱里决定。")
         return PreparedToolCall(apply, f"在团队邮箱 {account['address']} 里放一封草稿（发件人 {sender}）。\n"

@@ -4,6 +4,8 @@ IMAP 用替身（插件函数一级），不联网。
 """
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -176,6 +178,65 @@ def test_the_tools_follow_the_rules_and_mark_mail_as_outside_material(home, imap
     assert "Drafts" in asyncio.run(prepared.invoke()) and imap.drafts == [(["boss@corp.example"], "team@corp.example")]
     Mailboxes(home["root"]).update(account["id"], {"offActions": ["read"]})
     assert "关掉了" in asyncio.run(tools["team_mail_read"].handler({"uid": "1"}))            # 现读开关
+
+
+@pytest.mark.parametrize("caller", ["settings", "agent"])
+def test_an_old_imap_failure_cannot_invalidate_reconnected_credentials(home, imap, monkeypatch, caller):
+    owner, base = home["owner"], home["base"]
+    account = _granted(home)
+    url = f"{base}/mail/accounts/{account['id']}"
+    store = Mailboxes(home["root"])
+    started, release = Event(), Event()
+
+    def list_folders(_login):
+        if not started.is_set():
+            started.set()
+            assert release.wait(timeout=8)
+            raise mail.MailError("旧登录失败", "auth")
+        return [{"id": "INBOX", "name": "收件箱", "role": "inbox"}]
+
+    monkeypatch.setattr(mail, "list_folders", list_folders)
+    if caller == "settings":
+        # Records written before credential revisions existed still participate in the check.
+        with store._change() as state:
+            state["accounts"][account["id"]].pop("credentialRevision", None)
+
+        def read():
+            return owner.get(f"{url}/folders")
+
+        replacement = "new-authorization-fixture"
+    else:
+        folders = next(tool for tool in build_team_mail_tools(home["root"], _task(), home["staff"]["id"])
+                       if tool.name == "team_mail_folders")
+
+        def read():
+            return asyncio.run(folders.handler({}))
+
+        replacement = SECRET  # Revalidating the same code also starts a new credential revision.
+
+    with ThreadPoolExecutor(max_workers=1) as requests:
+        old = requests.submit(read)
+        try:
+            assert started.wait(timeout=5)
+            rotated = owner.patch(url, json={"password": replacement})
+            assert rotated.status_code == 200 and rotated.json()["account"]["status"] == "active", rotated.text
+        finally:
+            release.set()
+        failed = old.result(timeout=8)
+    if caller == "settings":
+        assert failed.status_code == 422
+    else:
+        assert "旧登录失败" in failed
+    assert owner.get(f"{url}/folders").status_code == 200
+    [current] = owner.get(f"{base}/mail/accounts").json()["accounts"]
+    assert current["status"] == "active" and current["lastError"] is None
+
+    def current_failure(_login):
+        raise mail.MailError("当前登录失败", "auth")
+
+    monkeypatch.setattr(mail, "list_folders", current_failure)
+    assert owner.get(f"{url}/folders").status_code == 422
+    assert store.get(account["id"])["status"] == "needs_reconnect"
 
 
 def test_a_staff_run_the_owner_started_gets_the_mail_tools(home, imap, monkeypatch):

@@ -211,6 +211,8 @@ export const desktopPtBR = {
     tailnetOff:
       "O Tailscale está desligado neste {{device}}, então os servidores da sua rede do Tailscale não aparecem aqui.",
     addressHint: "Um endereço com https, ou o do Tailscale, que termina em .ts.net.",
+    addressOrInvite: "Digite o endereço HTTPS do servidor ou cole o link completo do convite.",
+    joinWorkspace: "Entrar em um espaço de trabalho",
     checkUpdates: "Procurar atualizações",
     noneYet: "Ainda não tem um?",
     invalid: "Confira o endereço, algo como vortoone.suaequipe.ts.net.",

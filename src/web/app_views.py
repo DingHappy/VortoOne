@@ -128,7 +128,7 @@ def _staff(root: str) -> Dict[str, Any]:
 def agents(root: str) -> List[Dict[str, Any]]:
     """主助理加未退役的专员。暂停中的专员不能对话。"""
     from src.gateway.main_conversation import main_model_available
-    from src.memory.assistant_profile import model_override
+    from src.memory.assistant_profile import appearance, model_override
     from src.workflow.staff.initiators import member_policy_supported
 
     profile = _profile(root)
@@ -137,6 +137,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = [{
         "id": main_agent_id(root), "name": profile["name"], "handle": MAIN_AGENT_HANDLE, "role": "主助理",
         "instructions": profile.get("soul", ""), "model": model_override(root), "ownerUserId": owner,
+        "appearance": appearance(root),
         "hasCredential": model_connected() or main_model_available(root), "createdAt": created,
         "audienceMode": "everyone",
         "canTalk": True, "seesDetails": True, "channelJoinable": True,
@@ -177,8 +178,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
                        audience={**private, "consultable": False}, audienceMode=private["mode"])
             if role and role.get("project"):
                 row["personalCodexProject"] = role["project"]
-        if extra.get("appearance"):
-            row["appearance"] = dict(extra["appearance"])
+        row["appearance"] = dict(extra["appearance"]) if extra.get("appearance") else None
         setup = extra.get("setup")
         if isinstance(setup, dict):
             row["setup"] = {"role": setup.get("role"), "done": list(setup.get("confirmed") or []),
@@ -809,7 +809,8 @@ def agent_detail(root: str, agent: Dict[str, Any]) -> Dict[str, Any]:
                                            "ownerUserId", "createdAt", "audienceMode", "canTalk",
                                            "seesDetails")},
             **({"reportsToAgentId": agent["reportsToAgentId"]} if "reportsToAgentId" in agent else {}),
-            "credentialId": None, "budgetUsedPercent": 0, **agent_activity(root, agent["id"]),
+            "appearance": agent.get("appearance"), "credentialId": None,
+            "budgetUsedPercent": 0, **agent_activity(root, agent["id"]),
             "pendingApprovals": 0, "channels": []}
 
 
