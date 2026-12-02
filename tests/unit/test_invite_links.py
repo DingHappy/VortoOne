@@ -193,6 +193,8 @@ def test_direct_approval_retries_without_losing_the_application_or_seat(home, ma
         assert prepared
         assert visitor.post("/api/auth/sign-in/email", json={"email": email, "password": PASSWORD}).status_code == 200
         assert visitor.get("/api/app/me").json()["organizations"] == []
+        assert visitor.post(origin + "/requests", json={}).json()["status"] == "pending"
+        assert visitor.get(origin + "?receipt=1").json()["you"]["request"]["status"] == "pending"
     else:
         assert prepared is None
     assert owner.get(f"{base}/join-requests").json()["requests"] == [row]

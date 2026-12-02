@@ -49,6 +49,10 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _prepared_account_id(request_id: str) -> str:
+    return f"a_{request_id[2:]}"
+
+
 def _text(value: Any, limit: int, what: str, *, required: bool) -> str:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     if (required and not text) or len(text) > limit or (value is not None and not isinstance(value, str)):
@@ -267,6 +271,10 @@ class InviteLinks:
                 raise LinkError("join.link_full", "这条邀请链接的名额用完了")
             mine = next((key for key, item in requests.items()
                          if item["link"] == link_id and item["email"] == email and item["status"] == "pending"), None)
+            if mine is not None and requester == _prepared_account_id(mine) and requests[mine]["sealed"]:
+                # The applicant may sign into the prepared account after a failed membership commit.
+                requests[mine]["requester"] = requester
+                return {"status": "pending", "email": email, "emailed": False}
             if mine is not None and requests[mine].get("requester") not in (None, requester):
                 return {"status": "pending", "email": email, "emailed": False}
             if mine is None and len(requests) >= MAX_REQUESTS:
@@ -353,7 +361,7 @@ class InviteLinks:
             if any(member.get("email") == address for member in state["members"].values()):
                 raise JoinSuggestionConflict("join.member", "这个邮箱已经是成员")
             # 重试使用同一组标识；账号存好但成员登记还没有提交时，该账号还不是成员。
-            account_id, member_id = f"a_{request_id[2:]}", f"m_{request_id[2:]}"
+            account_id, member_id = _prepared_account_id(request_id), f"m_{request_id[2:]}"
             existing = accounts.account_with_email(address) if item["verified"] and item["sealed"] else None
             direct = bool(item["verified"] and item["sealed"]) and existing in (None, account_id)
             moment = _now()
