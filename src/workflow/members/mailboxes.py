@@ -181,7 +181,8 @@ class Mailboxes:
             account_id = "mailbox-" + uuid.uuid4().hex[:16]
             state["accounts"][account_id] = {**connection, "id": account_id, "aliases": [], "defaultFrom": None,
                                              "offActions": [], "askActions": [], "createdAt": _now(),
-                                             "owner": owner_id, "status": "active", "lastError": None}
+                                             "owner": owner_id, "status": "active", "lastError": None,
+                                             "credentialRevision": 1}
             return dict(state["accounts"][account_id])
 
     def get(self, account_id: str) -> Dict[str, Any]:
@@ -230,15 +231,18 @@ class Mailboxes:
                     raise MailboxError(400, "invalid", "默认发件地址要是这个邮箱自己的地址或别名")
                 account["defaultFrom"] = None if sender == account["address"] else sender
             if password is not None:
-                account.update(password=password, status="active", lastError=None)
+                account.update(password=password, status="active", lastError=None,
+                               credentialRevision=account.get("credentialRevision", 0) + 1)
             return dict(account)
 
-    def mark(self, account_id: str, *, error: Optional[str]) -> None:
-        """登录失败了：标成要重新连接（换授权码后恢复）。"""
-        with self._change() as state:
-            account = state["accounts"].get(account_id)
-            if account is not None:
+    def mark(self, observed: Dict[str, Any], *, error: Optional[str]) -> None:
+        """只为这次请求使用的授权码版本更新连接状态。"""
+        with _LOCK:
+            state = self._load()
+            account = state["accounts"].get(observed["id"])
+            if account is not None and account.get("credentialRevision", 0) == observed.get("credentialRevision", 0):
                 account.update(status="needs_reconnect" if error else "active", lastError=error)
+                self._save(state)
 
     def remove(self, account_id: str) -> None:
         with self._change() as state:
