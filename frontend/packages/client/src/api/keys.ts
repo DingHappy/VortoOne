@@ -18,6 +18,7 @@ export const keys = {
   webPushKey: ["push", "web-key"] as const,
   models: ["models"] as const,
   invitation: (token: string) => ["invitation", token] as const,
+  invitationReceipt: (token: string, viewerId: string) => ["invitation", token, viewerId] as const,
   invitationState: (token: string, viewerId: string | null) => ["invitation-state", token, viewerId] as const,
   org: (orgId: string) => ["org", orgId] as const,
   members: (orgId: string) => ["org", orgId, "members"] as const,

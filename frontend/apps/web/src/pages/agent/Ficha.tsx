@@ -1,7 +1,7 @@
 import type { Routine } from "@vortoone/client";
 import { useAgentDetail, useAgentSkills, useRoutines, useUsage } from "@vortoone/client";
 import { audienceSummary, modeOf } from "@vortoone/client/lib/audience";
-import { formatMonth, formatPercent, formatUsd, whenAt } from "@vortoone/client/lib/format";
+import { formatUsd, whenAt } from "@vortoone/client/lib/format";
 import {
   Avatar,
   Button,
@@ -11,7 +11,6 @@ import {
   DialogFooter,
   GroupHeading,
   Icon,
-  Meter,
   PlanMeter,
   Switch,
 } from "@vortoone/ui";
@@ -19,7 +18,6 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ResourceIcon, resourceName, useConnectedById } from "@/components/AccessLevels";
-import { usd } from "@/components/AgentFields";
 import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -31,11 +29,11 @@ import { AgentAsksLine, agentConnectorTools } from "./AgentTools";
 import { ComputerNow } from "./ComputerNow";
 import { useAgentEdit } from "./context";
 import { useRepoSuffix } from "./Repos";
-import { AudienceEditor, BudgetEditor, ChannelsEditor, OwnerEditor } from "./SettingsTab";
+import { AgentUsage, AudienceEditor, ChannelsEditor, OwnerEditor } from "./SettingsTab";
 import { Cell, WorkCard } from "./Work";
 
 /** The fact sheet's own dialogs; who thinks, where it works and the browser open the page's (`openWork`). */
-type FichaDialog = "access" | "usage" | "budget" | "owner" | "audience" | "channels" | "routines";
+type FichaDialog = "access" | "usage" | "owner" | "audience" | "channels" | "routines";
 
 /** How many of what it may use the row names before "and N more". */
 const USES_NAMED = 2;
@@ -51,7 +49,7 @@ export function Ficha() {
   const locale = i18n.language;
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const { agent, g, viewer, saved, resources, accessState, openWork, workOpen } = useAgentEdit();
+  const { agent, g, saved, resources, accessState, openWork, workOpen } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
   const usage = useUsage(org.id);
   const routines = useRoutines(org.id);
@@ -67,15 +65,10 @@ export function Ficha() {
     (r) => resourceName(t, r, items),
   );
 
-  /* Its usage: its plan's limits, the budget once it spent through the API (ADR 0063 §5). */
-  const used = detail.data?.budgetUsedPercent ?? 0;
-  const shown = usageShown(agent.brain, used);
+  const shown = usageShown(agent.brain, detail.data?.budgetUsedPercent ?? 0);
   const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
-  const limit = detail.data?.monthlyBudgetUsd ?? detail.data?.defaultBudgetUsd;
-  const money = viewer === "admin" && spent !== undefined && limit !== undefined;
-  const budgetLine = money
-    ? `${formatUsd(locale, spent)} ${t("agentPage.stats.of", { amount: usd(t, locale, limit) })}`
-    : t("agentPage.numbers.budget", { percent: formatPercent(locale, used) });
+  const spend = spent === undefined ? null : formatUsd(locale, spent);
+  const runs = detail.data ? t("agent.runsCount", { count: detail.data.runsThisMonth }) : null;
 
   const owner = agent.ownerUserId ? dir.memberById.get(agent.ownerUserId) : undefined;
   // Alone in a personal workspace, being its owner and who talks to it say nothing new while they hold what they hold
@@ -121,44 +114,25 @@ export function Ficha() {
               openLabel={t("agentPage.overview.uses")}
               onOpen={() => setOpen("access")}
             />
-            {shown.plan ? (
-              <Cell
-                row
-                icon={<Icon name="clock" size={16} />}
-                label={t("agentPage.tabs.usage")}
-                value={
-                  <span className="agp-frow__usage">
-                    <PlanMeter
-                      compact
-                      usage={shown.plan.usage}
-                      text={planMeterText(t, locale)}
-                      label={shown.plan.account}
-                    />
-                    {shown.budget && <span>{budgetLine}</span>}
-                  </span>
-                }
-                open={shownOpen === "usage"}
-                openLabel={t("agentPage.tabs.usage")}
-                onOpen={() => setOpen("usage")}
-              />
-            ) : (
-              shown.budget && (
-                <Cell
-                  row
-                  icon={<Icon name="wallet" size={16} />}
-                  label={t("agentPage.settings.budget")}
-                  value={
-                    <span className="agp-frow__usage">
-                      <Meter value={Math.min(100, used)} max={100} label={t("agent.budgetUsed")} />
-                      <span>{budgetLine}</span>
-                    </span>
-                  }
-                  open={shownOpen === "budget"}
-                  openLabel={t("agentPage.settings.budget")}
-                  onOpen={() => setOpen("budget")}
-                />
-              )
-            )}
+            <Cell
+              row
+              icon={<Icon name="clock" size={16} />}
+              label={t("agentPage.tabs.usage")}
+              value={shown.plan ? (
+                <span className="agp-frow__usage">
+                  <PlanMeter
+                    compact
+                    usage={shown.plan.usage}
+                    text={planMeterText(t, locale)}
+                    label={shown.plan.account}
+                  />
+                  {spend && <span>{spend}</span>}
+                </span>
+              ) : (spend ?? runs)}
+              open={shownOpen === "usage"}
+              openLabel={t("agentPage.tabs.usage")}
+              onOpen={() => setOpen("usage")}
+            />
           </>
         }
       />
@@ -245,20 +219,10 @@ export function Ficha() {
         </DialogFooter>
       </Dialog>
       <EditDialog
-        open={open === "budget"}
-        onClose={() => setOpen(null)}
-        title={t("agentPage.settings.budget")}
-        fields={["budget"]}
-      >
-        <BudgetEditor />
-      </EditDialog>
-      <EditDialog
         open={open === "owner"}
         onClose={() => setOpen(null)}
         title={t("newAgent.owner")}
-        fields={["owner"]}
-        // Choosing an owner who was in the list takes them out of it (OwnerEditor): Cancel puts both back.
-        reverts={["owner", "audience"]}
+        fields={[]}
       >
         <OwnerEditor />
       </EditDialog>
@@ -464,34 +428,19 @@ function AccessDialog({ open, onClose }: { open: boolean; onClose: () => void })
   );
 }
 
-/** Usage: its plan's limits (and the budget once it spent through the API), or the budget alone. */
+/** Usage from the plan and the agent's recorded activity. */
 function UsageBody() {
   const { t, i18n } = useTranslation();
-  const locale = i18n.language;
   const { org } = useOrg();
-  const { agent, viewer } = useAgentEdit();
+  const { agent } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
-  const usage = useUsage(org.id);
-  const used = detail.data?.budgetUsedPercent ?? 0;
-  const shown = usageShown(agent.brain, used);
-  const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
-  const limit = detail.data?.monthlyBudgetUsd ?? detail.data?.defaultBudgetUsd;
-  const budgetText =
-    viewer === "admin" && spent !== undefined && limit !== undefined
-      ? t("agentPage.overview.spentOf", {
-          spent: formatUsd(locale, spent),
-          limit: usd(t, locale, limit),
-          month: formatMonth(locale, new Date()),
-        })
-      : t(detail.data?.monthlyBudgetUsd === null ? "agentPage.overview.percentDefault" : "agentPage.overview.percent", {
-          percent: formatPercent(locale, used),
-        });
+  const shown = usageShown(agent.brain, detail.data?.budgetUsedPercent ?? 0);
   return (
     <div className="agp-budget">
       {shown.plan && (
-        <PlanMeter compact usage={shown.plan.usage} text={planMeterText(t, locale)} label={shown.plan.account} />
+        <PlanMeter compact usage={shown.plan.usage} text={planMeterText(t, i18n.language)} label={shown.plan.account} />
       )}
-      {shown.budget && <span className="small muted">{budgetText}</span>}
+      <AgentUsage />
     </div>
   );
 }

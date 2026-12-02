@@ -21,7 +21,7 @@ import { brainTool, installableCli } from "@vortoone/client/lib/machines";
 import { type AiChoice, planMark } from "@vortoone/client/lib/no-ai";
 import { usageWhen } from "@vortoone/client/lib/plan-usage";
 import { geminiPersonal, isPlanId, planFreeHint, signInProviderOf } from "@vortoone/client/lib/plans";
-import { AUTO, apiDefaultModelLabel, isAuto, modelOnKey, providerLabel } from "@vortoone/client/lib/providers";
+import { AUTO, apiDefaultModelLabel, isAuto, providerLabel } from "@vortoone/client/lib/providers";
 import { sceneTeam } from "@vortoone/client/lib/right-hand";
 import {
   AvatarStack,
@@ -44,7 +44,6 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { NO_COMPUTER } from "@/components/AgentComputer";
-import { DEFAULT_KEY } from "@/components/AgentFields";
 import { AddAccount, OpenPage } from "@/components/ai/AddAccountFlow";
 import { CliMissing } from "@/components/ai/CliMissing";
 import { PlanHold } from "@/components/ai/ConnectAiSteps";
@@ -96,8 +95,6 @@ interface Before {
   account: string | null;
   model: string | null;
   machineId: string;
-  key: string | undefined;
-  apiModel: string;
   onlyOwner: boolean;
 }
 
@@ -228,25 +225,7 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
   /** This agent onto `row`, in the right order: its computer, then who thinks. */
   const saveRow = async (row: BrainRow): Promise<AgentBrain | null> => {
     if (row.kind === "key") {
-      const result = view.brain !== "model" ? await api.agents.setBrain(org.id, agent.id, { brain: "model" }) : null;
-      if (row.keyId !== undefined) {
-        const key = row.keyId === DEFAULT_KEY ? null : row.keyId;
-        if (key !== (saved.key ?? null)) {
-          // A key kept earlier may have run out of credit: "now thinks with it" has to be true. Whoever may not try
-          // keys gets no answer here, and the run says it if it fails.
-          if (key)
-            await api.agents.checkCredential(org.id, key).catch((e) => {
-              if (keyRefusal(t, e)) throw e;
-            });
-          const cred = s.credentials.find((c) => c.id === key);
-          // The agent's model where the key runs it, else one the key does (an endpoint's own for an endpoint key).
-          await update.mutateAsync({
-            credentialId: key,
-            ...(cred ? modelOnKey(cred, saved.model, s.models) : {}),
-          });
-        }
-      }
-      return result;
+      return view.brain !== "model" ? api.agents.setBrain(org.id, agent.id, { brain: "model" }) : null;
     }
     if (row.moves) await setTarget.mutateAsync({ agentId: agent.id, machineId: row.moves.machineId });
     // Another plan has other models: it starts on its own default, and an agent on Automático stays automatic.
@@ -271,8 +250,6 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
         account: view.account,
         model: view.model,
         machineId: work.machineId,
-        key: saved.key,
-        apiModel: saved.model,
         onlyOwner: view.onlyOwner,
       };
       // What each of the others had, read before anything changes ("Desfazer" puts it back).
@@ -358,7 +335,7 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
     }
   };
 
-  /** "Desfazer": each agent the switch changed back to what it had, this one's computer and key too. */
+  /** "Desfazer": each agent the switch changed back to what it had, this one's computer too. */
   const undo = async () => {
     if (!switched) return;
     const { row, before: b, others } = switched;
@@ -366,11 +343,7 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
     try {
       if (row.moves)
         await setTarget.mutateAsync({ agentId: agent.id, machineId: b.machineId === NO_COMPUTER ? null : b.machineId });
-      // Only a key picked by name changed the key (and maybe the model): those go back.
-      if (row.kind === "key" && row.keyId !== undefined)
-        await update.mutateAsync({ credentialId: b.key ?? null, model: b.apiModel });
       const share = b.onlyOwner !== switched.onlyOwnerAfter ? { onlyOwner: b.onlyOwner } : {};
-      // From one key to another the brain never changed: only the key and the model go back.
       if (b.brain !== "model" || row.brain !== "model")
         await api.agents.setBrain(
           org.id,
@@ -568,9 +541,6 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
       ? {
           brain: "model",
           model: saved.model,
-          // Only admins see and change the key: anyone else's leaves each agent's own.
-          // The workspace's default key is the picker's placeholder, not a key id: it goes as null.
-          ...(can("key") ? { key: saved.key === DEFAULT_KEY ? null : (saved.key ?? null) } : {}),
           contextTokens: s.shownContext,
           ...autonomy,
         }

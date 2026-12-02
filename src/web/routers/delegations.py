@@ -180,7 +180,7 @@ async def capabilities():
             "agents": [{"name": role.name, "description": role.description}
                        for role in roles if role.tools == "read"],
             "limits": {"max_steps": 12, "timeout_seconds": 600, "max_rounds": 3,
-                       "active_tasks": 100}, "development_endpoint": "/api/tasks"}
+                       "active_tasks": 100}}
 
 
 @router.post("", status_code=202)

@@ -256,10 +256,11 @@ export const channelsQuery = (api: ApiClient, orgId: string) =>
  * An invitation's preview (its page, and the sign-in that leads to it). One that got no answer is asked twice more:
  * the server may be restarting, and it's no expired link.
  */
-export const invitationQuery = (api: ApiClient, token: string) =>
+export const invitationQuery = (api: ApiClient, token: string, viewerId?: string) =>
   queryOptions({
-    queryKey: keys.invitation(token),
-    queryFn: () => api.orgs.previewInvitation(token),
+    queryKey: viewerId ? keys.invitationReceipt(token, viewerId) : keys.invitation(token),
+    queryFn: () => api.orgs.previewInvitation(token, viewerId ? { receipt: true } : undefined),
+    ...(viewerId ? { gcTime: 0, refetchOnMount: "always" as const } : {}),
     retry: (count, error) => count < 2 && noAnswer(error),
   });
 /** An email invitation that no longer opens. An accepted receipt belongs to the current member session. */
@@ -278,8 +279,8 @@ export const invitationStateQuery = (api: ApiClient, token: string, viewerId: st
 export async function refreshInvitationAfterSignOut(qc: QueryClient, token: string) {
   const preview = keys.invitation(token);
   qc.removeQueries({
-    predicate: ({ queryKey: [kind, keyToken] }) =>
-      kind !== keys.authConfig[0] && kind !== keys.me[0] && (kind !== preview[0] || keyToken !== token),
+    predicate: ({ queryKey: [kind, keyToken, viewerId] }) =>
+      kind !== keys.authConfig[0] && kind !== keys.me[0] && (kind !== preview[0] || keyToken !== token || !!viewerId),
   });
   qc.setQueryData(keys.me, null);
   // Even the preview can carry the old account's join request. Reset it before it refetches.

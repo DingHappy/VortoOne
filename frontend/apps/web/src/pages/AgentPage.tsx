@@ -6,11 +6,9 @@ import {
   useAgentGroups,
   useAgentRepos,
   useAgentSkills,
-  useCredentials,
   useModels,
   useProposals,
   useRuns,
-  useSettings,
   useUpdateAgent,
 } from "@vortoone/client";
 import { type Level, levelsOf, resourcesOf } from "@vortoone/client/lib/access-levels";
@@ -50,7 +48,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { resourceName, useConnectedById, useSetLevels } from "@/components/AccessLevels";
 import { audienceValid } from "@/components/AgentAudience";
-import { DEFAULT_KEY, keyOptions, NO_OWNER, usd } from "@/components/AgentFields";
+import { NO_OWNER } from "@/components/AgentFields";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
 import { LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -62,7 +60,6 @@ import {
   type AgentSection,
   type AgentTab,
   type BrainScreen,
-  budgetValue,
   canEdit,
   changedKeys,
   channelsAfter,
@@ -80,7 +77,6 @@ import {
   type Viewer,
 } from "@/lib/agent-edit";
 import { fullLook, lookOf } from "@/lib/look";
-import { handleAfterRename, handleProblemText, readBudget, takenHandles } from "@/lib/new-agent";
 import { agentPanelSearch } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { AccessTab } from "./agent/AccessTab";
@@ -202,8 +198,6 @@ function AgentProfile({
   const view = rightHand ? (RIGHT_HAND_TABS.includes(tab) ? tab : "settings") : shownAgentTab(tab, section, personal);
   const models = useModels();
   const detail = useAgentDetail(org.id, agent.id);
-  const settings = useSettings(org.id);
-  const credentials = useCredentials(org.id, can(org, "manage_credentials"));
   const access = useAgentAccess(org.id, agent.id);
   const repos = useAgentRepos(org.id, agent.id);
   const groups = useAgentGroups(org.id);
@@ -231,21 +225,12 @@ function AgentProfile({
   const saved = useMemo<Saved>(() => {
     const d: AgentDetail | undefined = detail.data;
     const visibleIds = new Set(visible.list.map((c) => c.id));
-    const cred = d?.credentialId ?? null;
     return {
       name: agent.name,
-      handle: agent.handle,
       role: agent.role ?? "",
       look: fullLook(lookOf(agent)),
       instructions: agent.instructions,
       model: agent.model,
-      key:
-        admin && d && settings.data
-          ? cred && cred !== settings.data.defaultCredentialId
-            ? cred
-            : DEFAULT_KEY
-          : undefined,
-      budget: admin && d ? (d.monthlyBudgetUsd ?? null) : undefined,
       owner: agent.ownerUserId ?? NO_OWNER,
       audience: audienceOf(agent),
       levels: access.data ? levelsOf(access.data) : undefined,
@@ -255,24 +240,16 @@ function AgentProfile({
         d && visible.ready ? sortIds(d.channels.map((c) => c.id).filter((id) => visibleIds.has(id))) : undefined,
       group: groups.data ? (groupOf(groups.data, agent.id)?.id ?? NO_GROUP) : undefined,
     };
-  }, [agent, admin, detail.data, settings.data, access.data, repos.data, library.data, visible, groups.data]);
+  }, [agent, detail.data, access.data, repos.data, library.data, visible, groups.data]);
 
   /* ---------- The draft ---------- */
 
   const draft: Draft = {
     name: edits.name ?? saved.name,
-    handle: handleAfterRename(saved, edits.name ?? saved.name, edits.handle),
     role: edits.role ?? saved.role,
     look: edits.look ?? saved.look,
     instructions: edits.instructions ?? saved.instructions,
     model: edits.model ?? saved.model,
-    key: edits.key ?? saved.key,
-    budget:
-      edits.budget ??
-      (saved.budget === undefined || saved.budget === null
-        ? ""
-        : new Intl.NumberFormat(i18n.language, { useGrouping: false, maximumFractionDigits: 2 }).format(saved.budget)),
-    owner: edits.owner ?? saved.owner,
     audience: edits.audience ?? saved.audience,
     levels: { ...(saved.levels ?? {}), ...(edits.levels ?? {}) },
     repos: edits.repos ?? saved.repos,
@@ -303,15 +280,6 @@ function AgentProfile({
     const names = [...roles, ...ids.map(first)];
     return names.length ? joinNames(names, t) : t("audience.summary.nobody");
   };
-  const budgetText = (amount: number | null) =>
-    amount === null
-      ? settings.data?.defaultAgentBudgetUsd === undefined
-        ? t("agentPage.budgetDefault")
-        : t("agentPage.budgetDefaultAmount", { amount: usd(t, i18n.language, settings.data.defaultAgentBudgetUsd) })
-      : t("agentPage.perMonth", { amount: usd(t, i18n.language, amount) });
-  const keyText = (k: string) =>
-    keyOptions(t, credentials.data ?? [], settings.data?.defaultCredentialId ?? null).find((o) => o.value === k)
-      ?.label ?? t("newAgent.defaultKey");
   const channelText = (ids: string[]) =>
     ids.length
       ? ids.map((id) => `#${visible.list.find((c) => c.id === id)?.name ?? ""}`).join(", ")
@@ -340,8 +308,6 @@ function AgentProfile({
     switch (field) {
       case "name":
         return { ...base, label: label("name"), was: saved.name, now: draft.name || t("agentPage.empty") };
-      case "handle":
-        return { ...base, label: label("handle"), was: `@${saved.handle}`, now: `@${draft.handle}` };
       case "role":
         return {
           ...base,
@@ -384,30 +350,12 @@ function AgentProfile({
         };
       case "model":
         return { ...base, label: label("model"), was: modelText(saved.model), now: modelText(draft.model) };
-      case "key":
-        return {
-          ...base,
-          label: label("key"),
-          was: keyText(saved.key ?? DEFAULT_KEY),
-          now: keyText(draft.key ?? DEFAULT_KEY),
-        };
-      case "budget": {
-        const now = budgetValue(draft.budget);
-        return {
-          ...base,
-          label: label("budget"),
-          was: budgetText(saved.budget ?? null),
-          now: now === undefined ? draft.budget : budgetText(now),
-        };
-      }
-      case "owner":
-        return { ...base, label: label("owner"), was: memberName(saved.owner), now: memberName(draft.owner) };
       case "audience":
         return {
           ...base,
           label: label("audience"),
           was: audienceText(saved.audience, saved.owner),
-          now: audienceText(draft.audience, draft.owner),
+          now: audienceText(draft.audience, saved.owner),
         };
       case "channels":
         return {
@@ -427,13 +375,9 @@ function AgentProfile({
   const fields = new Set(changes.map((c) => c.field));
   const errors = {
     name: fields.has("name") && !draft.name.trim() ? t("newAgent.errors.nameRequired") : undefined,
-    handle: fields.has("handle")
-      ? (handleProblemText(t, draft.handle, takenHandles(dir.agents, dir.members, agent.id)) ?? undefined)
-      : undefined,
-    budget: edits.budget !== undefined && readBudget(edits.budget).invalid ? t("agent.budgetInvalid") : undefined,
     audience:
-      (fields.has("audience") || fields.has("owner")) &&
-      !audienceValid(draft.audience, draft.owner === NO_OWNER ? null : draft.owner)
+      fields.has("audience") &&
+      !audienceValid(draft.audience, saved.owner === NO_OWNER ? null : saved.owner)
         ? draft.audience.mode === "owner"
           ? t("audience.modeText.noOwner")
           : t("audience.pickSomeone")
@@ -448,7 +392,7 @@ function AgentProfile({
         : undefined,
   };
   const problem =
-    errors.name ?? errors.handle ?? errors.budget ?? errors.audience ?? errors.repos ?? errors.instructions;
+    errors.name ?? errors.audience ?? errors.repos ?? errors.instructions;
   const dirty = changes.length > 0;
 
   /* ---------- Editing ---------- */
@@ -456,9 +400,7 @@ function AgentProfile({
   const set: AgentEdit["set"] = (field, value) => setEdits((e) => ({ ...e, [field]: value }));
   const setLevel = (id: string, level: Level) =>
     setEdits((e) => ({ ...e, levels: { ...(e.levels ?? {}), [id]: level } }));
-  // Undoing the @ a new name gave keeps the one it has; any other change goes back to what is saved.
-  const revert = (key: string) =>
-    setEdits((e) => (key === "handle" ? { ...e, handle: saved.handle } : revertKey(e, key)));
+  const revert = (key: string) => setEdits((e) => revertKey(e, key));
   const discard = () => setEdits({});
 
   const goTo = (next: AgentTab, sec?: AgentSection) => {
@@ -505,13 +447,9 @@ function AgentProfile({
       patchFields.push(field);
     };
     if (fields.has("name")) put("name", "name", draft.name.trim());
-    if (fields.has("handle")) put("handle", "handle", draft.handle);
     if (fields.has("role")) put("role", "role", draft.role.trim());
     if (fields.has("instructions")) put("instructions", "instructions", draft.instructions);
     if (fields.has("model")) put("model", "model", draft.model);
-    if (fields.has("key")) put("key", "credentialId", draft.key === DEFAULT_KEY ? null : (draft.key ?? null));
-    if (fields.has("budget")) put("budget", "monthlyBudgetUsd", budgetValue(draft.budget) ?? null);
-    if (fields.has("owner")) put("owner", "ownerUserId", draft.owner === NO_OWNER ? null : draft.owner);
     if (fields.has("audience")) {
       put("audience", "audience", audiencePatch(draft.audience));
     }
@@ -523,17 +461,6 @@ function AgentProfile({
         qc.setQueryData<Agent[]>(keys.agents(org.id), (list) =>
           list?.map((a) => (a.id === agent.id ? { ...a, ...next } : a)),
         );
-        if (patch.credentialId !== undefined || patch.monthlyBudgetUsd !== undefined) {
-          qc.setQueryData<AgentDetail>(keys.agentDetail(org.id, agent.id), (old) =>
-            old
-              ? {
-                  ...old,
-                  ...(patch.credentialId !== undefined ? { credentialId: patch.credentialId } : {}),
-                  ...(patch.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: patch.monthlyBudgetUsd } : {}),
-                }
-              : old,
-          );
-        }
         done.push(...patchFields);
       } catch (e) {
         fail(e, false);

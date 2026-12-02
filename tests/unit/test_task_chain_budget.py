@@ -296,7 +296,9 @@ async def test_http_budget_strict_contract_and_exhaustion_are_visible_without_ex
         current = (await client.get(f'/api/delegations/{child["id"]}?session=owner')).json()
         assert current["status"] == "waiting" and current["chain_budget"]["remaining"]["rounds"] == 0
         assert len(calls) == 1 and runner.active_count == 0
-        caps = (await client.get("/api/delegations/capabilities")).json()["chain_budget"]
+        manifest = (await client.get("/api/delegations/capabilities")).json()
+        assert "development_endpoint" not in manifest
+        caps = manifest["chain_budget"]
         assert caps["available"] and not caps["token_cost_hard_limit"] and not caps["refund"]
 
 

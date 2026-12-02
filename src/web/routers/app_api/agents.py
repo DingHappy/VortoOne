@@ -708,6 +708,9 @@ async def agent_update(org_id: str, agent_id: str, request: Request):
               if key in body}
 
     def run():
+        unsupported = sorted(body.keys() & {"handle", "credentialId", "monthlyBudgetUsd", "ownerUserId"})
+        if who.is_owner and unsupported:
+            raise ValueError(f"当前版本不支持更新这些 Agent 设置：{', '.join(unsupported)}")
         agent_lifecycle.update(root, who, staff_id, change)
         return _agent_view(root, staff_id)
     return await _lifecycle(request, run)

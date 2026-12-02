@@ -204,9 +204,10 @@ class InviteLinks:
         full = link["max_uses"] is not None and link["uses"] >= link["max_uses"]
         return open_, full
 
-    def preview(self, token: str, org_name: str) -> Optional[Dict[str, Any]]:
+    def preview(self, token: str, org_name: str, *, account: Optional[Mapping[str, Any]] = None,
+                org_id: str = "") -> Optional[Dict[str, Any]]:
         state = self.registry.snapshot()
-        _, link = self._by_token(state, token)
+        link_id, link = self._by_token(state, token)
         if link is None:
             return None
         open_, full = self._usable(link)
@@ -216,9 +217,22 @@ class InviteLinks:
             shown["closed"] = True
         elif full:
             shown["full"] = True
+        if account is not None and not account.get("deletion"):
+            record = state["members"].get(account["member"])
+            member = bool(record and record.get("account") == account["id"])
+            if open_ or member:
+                mine = max((item for item in self._requests(state).values()
+                            if item["link"] == link_id and item.get("requester") == account["id"]
+                            and item["email"] == account["email"]),
+                           key=lambda item: item["created"], default=None)
+                shown["you"] = {"member": member, "email": account["email"],
+                                "request": {"status": mine["status"], "reason": mine["reason"]} if mine else None}
+                if member:
+                    shown["you"]["orgId"] = org_id
         return shown
 
-    def ask(self, token: str, body: Mapping[str, Any], *, verified: bool) -> Dict[str, Any]:
+    def ask(self, token: str, body: Mapping[str, Any], *, verified: bool,
+            requester: Optional[str] = None) -> Dict[str, Any]:
         """凭链接申请。verified：邮箱已用验证码证实（只有开关开着时才可能）。只有证实了邮箱，
         才收密码、给 key（批准后凭 key 自动登录）；没证实的批准后走邀请链接，由所有者转交。"""
         from src.workflow.members.accounts import MemberAccounts
@@ -248,6 +262,8 @@ class InviteLinks:
             requests = self._requests(state)
             mine = next((key for key, item in requests.items()
                          if item["link"] == link_id and item["email"] == email and item["status"] == "pending"), None)
+            if mine is not None and requests[mine].get("requester") not in (None, requester):
+                return {"status": "pending", "email": email, "emailed": False}
             if mine is None and len(requests) >= MAX_REQUESTS:
                 raise LinkError("join.full", "等着处理的申请太多了，请稍后再试", 429)
             key = secrets.token_urlsafe(24) if sealed is not None else None
@@ -255,7 +271,8 @@ class InviteLinks:
             requests[mine or f"r_{uuid.uuid4().hex[:12]}"] = {
                 "link": link_id, "name": name, "email": email, "note": note, "verified": bool(verified),
                 "sealed": sealed, "key": _digest(key) if key else None, "status": "pending", "reason": None,
-                "account": None, "created": _iso(moment), "expires": _iso(moment + timedelta(days=REQUEST_DAYS))}
+                "account": None, "requester": requester, "created": _iso(moment),
+                "expires": _iso(moment + timedelta(days=REQUEST_DAYS))}
         # 已经是成员的邮箱也照样回「等着」：申请人从回答里看不出这个家有谁
         shown: Dict[str, Any] = {"status": "pending", "email": email, "emailed": False}
         if key:

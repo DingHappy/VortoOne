@@ -663,7 +663,7 @@ export interface ApiClient {
     ): Promise<{ invitation: Invitation; url: string }>;
     revokeInvitation(orgId: string, invitationId: string): Promise<void>;
     /** `null` when invalid or expired. */
-    previewInvitation(token: string): Promise<InvitationPreview | null>;
+    previewInvitation(token: string, options?: { receipt: true }): Promise<InvitationPreview | null>;
     /** An email invitation that no longer opens. Only session-scoped callers should request an accepted receipt. */
     invitationState(token: string, options?: { receipt: true }): Promise<InvitationState | null>;
     /** `mail`: the proof on its own email's link (ADR 0090); accepted with it, the address counts as confirmed. */

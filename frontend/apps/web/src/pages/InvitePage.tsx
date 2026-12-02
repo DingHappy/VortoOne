@@ -72,7 +72,7 @@ import "./invite.css";
 export function InvitePage({ token, join = false, mail }: { token: string; join?: boolean; mail?: string }) {
   const api = useApi();
   const me = useMe();
-  const preview = useQuery(invitationQuery(api, token));
+  const preview = useQuery(invitationQuery(api, token, me.data?.user.id));
   if (preview.isPending || me.isPending) return <Loading />;
   if (preview.isError) return <LoadFailed retrying={preview.isFetching} retry={() => void preview.refetch()} />;
   const invitation = preview.data;
@@ -1037,9 +1037,11 @@ function LinkInvitation({ token, preview }: { token: string; preview: Invitation
   const [asked, setAsked] = useState<Asked | null>(() => readAsked(token));
   // Waiting goes on while it signs in, so the page never flashes the account's own form on the way in.
   if (asked) return <Waiting token={token} preview={preview} asked={asked} />;
+  if (user && (!preview.full || preview.you?.member || preview.you?.request)) {
+    return <AskAsAccount key={user.id} token={token} preview={preview} />;
+  }
   // A link that took all the people it may (ADR 0184): said before anyone asks, with whom to ask for another.
   if (preview.full) return <FullLink preview={preview} />;
-  if (user) return <AskAsAccount token={token} preview={preview} />;
   if (preview.closed) return <ClosedInvitation preview={preview} />;
   if (!emails) return <AskForm token={token} preview={preview} />;
   return (
@@ -1677,7 +1679,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
   const [sent, setSent] = useState<AskToJoinResult | null>(null);
   const view = askView(preview, sent !== null);
   useQuery({
-    ...invitationQuery(api, token),
+    ...invitationQuery(api, token, user?.id),
     refetchInterval: view.state === "sent" || view.state === "approvedEmail" ? ANSWER_POLL_MS : false,
   });
   const [step, setStep] = useState<"form" | "code">("form");
@@ -1689,8 +1691,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
   const [pending, setPending] = useState(false);
   // The code that proved the account's address (for 30 minutes).
   const [proof, setProof] = useState<string | null>(null);
-  const emailsGoOut = sent?.emailed ?? sendsEmail(config.data);
-  const proofNeeded = emailsGoOut && !user?.emailVerified && proof === null;
+  const proofNeeded = sendsEmail(config.data) && proof === null;
   const human = useHumanCheck(proofNeeded && view.state === "form" ? "ask-code" : null);
   const codes = useCodeSender(token, human.check);
   const email = user?.email ?? "";
@@ -1777,7 +1778,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           host={host}
           expression="happy"
           title={t("invite.ask.approvedTitle")}
-          lead={emailsGoOut ? t("invite.ask.approvedEmail", { email: address }) : t("invite.ask.approvedNoEmail")}
+          lead={t("invite.ask.approvedNoEmail")}
           step="approved"
         />
       );
@@ -1801,13 +1802,7 @@ function AskAsAccount({ token, preview }: { token: string; preview: InvitationPr
           host={host}
           expression="happy"
           title={t("invite.ask.sentTitle")}
-          lead={
-            user?.emailVerified
-              ? t("invite.ask.sentAccount")
-              : emailsGoOut
-                ? t("invite.ask.sentEmail", { email: address })
-                : t("invite.ask.sentNoEmail")
-          }
+          lead={t("invite.ask.sentNoEmail")}
           step="sent"
         >
           <WaitCard

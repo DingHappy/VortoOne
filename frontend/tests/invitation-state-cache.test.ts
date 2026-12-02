@@ -5,7 +5,7 @@ import { isCancelledError, QueryClient, QueryObserver } from "@tanstack/react-qu
 import type { ApiClient } from "../packages/client/src/api/client";
 import { createHttpApi } from "../packages/client/src/api/http-client";
 import { keys } from "../packages/client/src/api/keys";
-import { invitationStateQuery, refreshInvitationAfterSignOut } from "../packages/client/src/api/queries";
+import { invitationQuery, invitationStateQuery, refreshInvitationAfterSignOut } from "../packages/client/src/api/queries";
 import type { InvitationState } from "../packages/client/src/api/types";
 
 const accepted: InvitationState = {
@@ -14,6 +14,35 @@ const accepted: InvitationState = {
   orgName: "Test workspace",
   at: "2026-11-22T00:00:00Z",
 };
+
+test("link previews request an account receipt only under that viewer's cache key", async () => {
+  const calls: string[] = [];
+  const publicPreview = { orgName: "Workspace", kind: "link", email: "", role: "member" };
+  const privatePreview = {
+    ...publicPreview,
+    you: { email: "guest@example.test", member: false, request: { status: "pending", reason: null } },
+  };
+  const api = createHttpApi({
+    fetch: async (url) => {
+      calls.push(url);
+      return Response.json(url.endsWith("?receipt=1") ? privatePreview : publicPreview);
+    },
+  }) as ApiClient;
+  const qc = new QueryClient();
+  const guest = invitationQuery(api, "link", "guest-account");
+  const publicQuery = invitationQuery(api, "link");
+  try {
+    assert.deepEqual(await qc.fetchQuery(guest), privatePreview);
+    assert.equal(qc.getQueryData(invitationQuery(api, "link", "another-account").queryKey), undefined);
+    assert.equal(qc.getQueryData(publicQuery.queryKey), undefined);
+    await refreshInvitationAfterSignOut(qc, "link");
+    assert.equal(qc.getQueryData(guest.queryKey), undefined);
+    assert.deepEqual(await qc.fetchQuery(publicQuery), publicPreview);
+    assert.deepEqual(calls, ["/api/app/invitations/link?receipt=1", "/api/app/invitations/link"]);
+  } finally {
+    qc.clear();
+  }
+});
 
 function invitationApi(read: () => Promise<InvitationState | null>): ApiClient {
   return { orgs: { invitationState: read } } as unknown as ApiClient;

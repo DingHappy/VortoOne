@@ -336,6 +336,21 @@ def test_the_agent_page_has_no_owner_numbers(home):
     assert detail["tokensThisMonth"] == 0 and detail["runsThisMonth"] == 0 and detail["runsByDay"] == []
 
 
+def test_agent_edit_rejects_unsupported_settings_before_saving(home):
+    owner, agent = home["owner"], home["agent"]
+    path = f"{home['base']}/agents/{agent['id']}"
+    unsupported = {"handle": "replacement", "credentialId": "cred-123", "monthlyBudgetUsd": 20,
+                   "ownerUserId": "member-new"}
+    for field, value in unsupported.items():
+        failed = owner.patch(path, json={"name": "新名称", field: value})
+        assert failed.status_code == 422 and field in failed.json()["error"]["message"]
+        assert owner.get(path).json()["name"] == agent["name"]
+    saved = owner.patch(path, json={"name": "新名称"})
+    assert saved.status_code == 200, saved.text
+    reopened = owner.get(path).json()
+    assert reopened["name"] == "新名称" and reopened["handle"] == agent["handle"]
+
+
 def _member_routine(home, member):
     owner, base = home["owner"], home["base"]
     path = f"{base}/members/{member.member_id}/roles"

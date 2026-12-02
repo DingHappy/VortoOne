@@ -141,6 +141,62 @@ def _code(mail):
     return mail[-1][1].split("验证码是 ")[1][:6]
 
 
+def _signed_in_guest(home, email, name):
+    named = home["owner"].post(f"{home['base']}/invitations", json={"email": email})
+    assert named.status_code == 200, named.text
+    guest = _visitor(home)
+    signed = guest.post("/api/auth/sign-up/email", json={"email": email, "name": name, "password": PASSWORD},
+                        headers={"X-Invitation-Token": _token(named.json())})
+    assert signed.status_code == 200, signed.text
+    assert guest.get("/api/app/me").json()["organizations"] == []
+    return guest
+
+
+@pytest.mark.parametrize("with_codes", [False, True])
+def test_signed_in_guest_can_apply_and_see_their_approval(home, with_codes, request):
+    outbox = request.getfixturevalue("mail") if with_codes else []
+    owner, base = home["owner"], home["base"]
+    email = "guest@example.com"
+    guest = _signed_in_guest(home, email, "小李")
+    other = _signed_in_guest(home, "other@example.com", "小王")
+    link = owner.post(f"{base}/invite-links", json={"maxUses": 1}).json()
+    url = f"/api/app/invitations/{_token(link)}"
+    receipt = url + "?receipt=1"
+    assert guest.post(url + "/requests", json={}, headers={"Origin": "https://elsewhere.example"}).status_code == 403
+    assert guest.post(url + "/requests", json={"email": "other@example.com"}).status_code == 400
+    if with_codes:
+        no_proof = guest.post(url + "/requests", json={})
+        assert no_proof.json()["error"]["code"] == "join.code_required"
+        sent = guest.post(url + "/code", json={})
+        assert sent.status_code == 200 and sent.json()["email"] == outbox[-1][0] == email
+        checked = guest.post(url + "/code/check", json={"code": _code(outbox)})
+        assert checked.status_code == 200 and checked.json() == {"verified": True}
+    asked = guest.post(url + "/requests", json={"note": "一起做项目"})
+    assert asked.status_code == 200, asked.text
+    assert asked.json() == {"status": "pending", "email": email, "emailed": False}
+    if not with_codes:
+        # An anonymous submission for the same email cannot overwrite the account's application.
+        duplicate = _visitor(home).post(url + "/requests", json={"name": "别的名字", "email": email})
+        assert duplicate.json() == asked.json()
+    [row] = owner.get(f"{base}/join-requests").json()["requests"]
+    assert (row["name"], row["email"], row["note"], row["verified"]) == ("小李", email, "一起做项目", with_codes)
+    pending = guest.get(receipt)
+    assert pending.headers["cache-control"] == "private, no-store"
+    assert pending.json()["you"]["request"] == {"status": "pending", "reason": None}
+    assert "you" not in guest.get(url).json()
+    assert "you" not in _visitor(home).get(receipt).json()
+    assert other.get(receipt).json()["you"]["request"] is None
+    approved = owner.post(f"{base}/join-requests/{row['id']}/approve", json={})
+    assert approved.status_code == 200 and approved.json()["outcome"] == "invited"
+    assert guest.get(receipt).json()["full"] is True
+    assert guest.get(receipt).json()["you"]["request"]["status"] == "approved"
+    accepted = guest.post(f"/api/app/invitations/{_token(approved.json())}/accept", json={})
+    assert accepted.status_code == 200, accepted.text
+    joined = guest.get(receipt).json()["you"]
+    assert joined["member"] is True and joined["orgId"] == accepted.json()["orgId"]
+    assert guest.post(url + "/requests", json={}).json()["error"]["code"] == "join.already_in"
+
+
 def test_with_codes_on_a_proven_visitor_with_a_password_gets_in_on_approval(home, mail):
     owner, base = home["owner"], home["base"]
     token = _token(owner.post(f"{base}/invite-links", json={}).json())
