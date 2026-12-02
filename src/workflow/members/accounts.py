@@ -225,8 +225,9 @@ class MemberAccounts:
         """先把密码封成摘要（凭邀请链接申请时）：原文不落盘，批准时用 create_sealed 建账号。"""
         return _sealed(_password(password))
 
-    def create_sealed(self, email: str, name: str, sealed: Dict[str, str]) -> str:
-        """用事先封好的密码摘要建账号（邀请链接的申请被批准时），返回账号 id。"""
+    def create_sealed(self, email: str, name: str, sealed: Dict[str, str], *,
+                      account_id: str, member_id: str) -> None:
+        """为获批申请准备账号。成员登记写入失败后，重试可复用同一账号和成员 ID。"""
         address = login_name(email)
         label = name.strip() if isinstance(name, str) else ""
         if not 1 <= len(label) <= 64 or any(ord(ch) < 32 or ord(ch) == 127 for ch in label):
@@ -234,14 +235,17 @@ class MemberAccounts:
         if not isinstance(sealed, dict) or set(sealed) != {"salt", "hash"}:
             raise ValueError("密码摘要无效")
         with self._change() as state:
+            prepared = state["accounts"].get(account_id)
+            if prepared is not None:
+                if prepared.get("email") != address or prepared.get("member") != member_id:
+                    raise ValueError("申请的账号标识与已有账号冲突")
+                return
             if self._by_email(state, address) is not None:
                 raise ValueError("这个邮箱已经有账号了")
             if len(state["accounts"]) >= MAX_ACCOUNTS:
                 raise ValueError("账号数已到上限")
-            account_id = f"a_{uuid.uuid4().hex[:12]}"
             state["accounts"][account_id] = {"email": address, "name": label, "password": dict(sealed),
-                                             "member": "", "created": _iso(_now())}
-            return account_id
+                                             "member": member_id, "created": _iso(_now())}
 
     def mint_for_claim(self, account_id: str) -> str:
         """邀请链接的申请被批准后，申请页凭 key 换一次性登录（5 分钟，只能用一次）。"""

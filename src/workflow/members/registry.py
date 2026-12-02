@@ -958,31 +958,36 @@ class MemberRegistry:
         """凭令牌加入，返回新成员的 id。邀请用一次就作废；发出后被删掉的身份组自动跳过。
 
         邀请写了邮箱的，接受的人必须是那个邮箱（email 由入口从已登录的账号取，不取请求里的）。"""
-        moment = now or _now()
-        digest = _digest(str(token or ""))
         with self._change() as state:
-            self._drop_expired(state, moment)
-            found = next((key for key, item in state["invitations"].items()
-                          if secrets.compare_digest(str(item.get("digest") or ""), digest)), None)
-            if found is None:
-                raise Missing("邀请不存在或已失效")
-            if len(state["members"]) >= MAX_MEMBERS:
-                raise ValueError("成员数已到上限")
-            wanted = str(state["invitations"][found].get("email") or "")
-            if wanted and wanted != str(email or ""):
-                raise Refused("这份邀请是发给另一个邮箱的")
-            groups = self._invited_groups(state, state["invitations"][found])
-            invitation = state["invitations"].pop(found)
-            member_id = f"m_{uuid.uuid4().hex[:12]}"
-            record: Dict[str, Any] = {
-                "name": _name(name, "名字"), "joined": _iso(moment), "invited_by": str(invitation.get("by") or ""),
-                "email": str(email or ""), "account": str(account or ""),
-                "groups": groups}
-            if wanted and account:
-                # 消费邀请时，回执和成员记录一起落盘。
-                record["invitation_receipt"] = {"digest": digest, "expires": invitation["expires"]}
-            state["members"][member_id] = record
-            return member_id
+            return self._accept_invitation(state, token, name, email=email, account=account,
+                                           moment=now or _now(), member_id=f"m_{uuid.uuid4().hex[:12]}")
+
+    def _accept_invitation(self, state: Dict[str, Any], token: str, name: str, *, email: str, account: str,
+                           moment: datetime, member_id: str) -> str:
+        self._drop_expired(state, moment)
+        digest = _digest(str(token or ""))
+        found = next((key for key, item in state["invitations"].items()
+                      if secrets.compare_digest(str(item.get("digest") or ""), digest)), None)
+        if found is None:
+            raise Missing("邀请不存在或已失效")
+        if len(state["members"]) >= MAX_MEMBERS:
+            raise ValueError("成员数已到上限")
+        if member_id in state["members"]:
+            raise ValueError("成员标识已占用")
+        wanted = str(state["invitations"][found].get("email") or "")
+        if wanted and wanted != str(email or ""):
+            raise Refused("这份邀请是发给另一个邮箱的")
+        groups = self._invited_groups(state, state["invitations"][found])
+        invitation = state["invitations"].pop(found)
+        record: Dict[str, Any] = {
+            "name": _name(name, "名字"), "joined": _iso(moment), "invited_by": str(invitation.get("by") or ""),
+            "email": str(email or ""), "account": str(account or ""),
+            "groups": groups}
+        if wanted and account:
+            # 消费邀请时，回执和成员记录一起落盘。
+            record["invitation_receipt"] = {"digest": digest, "expires": invitation["expires"]}
+        state["members"][member_id] = record
+        return member_id
 
     # ── 对单个 agent 单独定级别 ───────────────────────────────────────────────
 

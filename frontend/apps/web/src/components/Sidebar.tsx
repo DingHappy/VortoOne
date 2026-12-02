@@ -38,7 +38,7 @@ import {
   useTasksUnread,
   useUnreadThreads,
 } from "@vortoone/client";
-import { agentSections, groupOf } from "@vortoone/client/lib/agent-groups";
+import { agentSections, canEditAgentGroups, groupOf } from "@vortoone/client/lib/agent-groups";
 import { WORK_TICK_MS, workLine } from "@vortoone/client/lib/agent-work";
 import {
   audienceChip,
@@ -459,7 +459,8 @@ export function Sidebar() {
   const groupIds = agentGroups.map((g) => `group:${g.group.id}` as SectionId);
   // A long team starts with its groups closed. Closed, a group still shows who works, waits or wrote to me.
   const groupsOpen = shownAgents.length <= 12;
-  const organize = manages && !rail;
+  const editsGroups = canEditAgentGroups(org);
+  const organize = editsGroups && !rail;
   const drag = useAgentDrag(groups);
   const moveAgent = useMoveAgent(groups);
   const [groupDialog, setGroupDialog] = useState<GroupDialogFor | null>(null);
@@ -524,7 +525,7 @@ export function Sidebar() {
           onPrefetch={() => dm && prefetch(dm.channelId)}
           onOpen={() => markOpen(dm?.channelId ?? a.id)}
           drag={organize ? drag.row(a.id) : undefined}
-          menuExtra={manages ? groupEntries(a) : undefined}
+          menuExtra={editsGroups ? groupEntries(a) : undefined}
         />
       </ErrorBoundary>
     );
@@ -606,7 +607,7 @@ export function Sidebar() {
       ? [item("archived-channels", t("channel.archivedTitle"), "archive", () => setShowArchived(true))]
       : [];
   const createAgentItem = makesAgents(org) ? [item("create-agent", t("shell.createAgent"), "plus", newAgent)] : [];
-  const newGroupItem = manages
+  const newGroupItem = editsGroups
     ? [item("new-group", t("agentGroups.newGroup"), "layers", () => setGroupDialog({ mode: "create" }))]
     : [];
   const groupsClosed = groupIds.every((id) => !sections.isOpen(id, groupsOpen));
@@ -791,7 +792,7 @@ export function Sidebar() {
               defaultOpen={groupsOpen}
               className="sidebar__section--category sidebar__section--group"
               headProps={
-                manages
+                editsGroups
                   ? entityMenu(() => [{ kind: "header", label: group.name }, ...groupMenuEntries(groupChoices(group))])
                   : undefined
               }
@@ -802,7 +803,7 @@ export function Sidebar() {
               }
               action={
                 <>
-                  {manages && <GroupMenu {...groupChoices(group)} className="sidebar__section-add" />}
+                  {editsGroups && <GroupMenu {...groupChoices(group)} className="sidebar__section-add" />}
                   <span className="sidebar__section-count" title={t("sidebarAgents.count", { count: list.length })}>
                     {list.length}
                   </span>
@@ -818,7 +819,7 @@ export function Sidebar() {
                 </Fragment>
               ))}
               {lineAt !== null && lineAt >= others.length && line}
-              {manages && group.agentIds.length === 0 && (
+              {editsGroups && group.agentIds.length === 0 && (
                 <span className="sidebar__drop-hint">{t("agentGroups.dropHere")}</span>
               )}
             </SidebarSection>

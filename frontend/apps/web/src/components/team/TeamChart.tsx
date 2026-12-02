@@ -1,6 +1,6 @@
 import type { AgentGroup, Team, TeamAgent } from "@vortoone/client";
 import { useRoles } from "@vortoone/client";
-import { agentSections } from "@vortoone/client/lib/agent-groups";
+import { agentSections, canEditAgentGroups } from "@vortoone/client/lib/agent-groups";
 import { can } from "@vortoone/client/lib/permissions";
 import {
   type ChartNode,
@@ -293,7 +293,7 @@ function BySector({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const look = useTeamLookups(groups);
-  const arranges = can(org, "manage_agents");
+  const arranges = canEditAgentGroups(org);
   const drag = useAgentDrag(groups);
   const line = useLineDrag(team.agents, groups, look.lodi?.id);
   const [creating, setCreating] = useState(false);
