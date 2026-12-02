@@ -58,17 +58,30 @@ def model_override(root: str) -> str:
 
 
 def save_model_override(root: str, model: str) -> None:
+    save_agent_settings(root, model=model)
+
+
+def appearance(root: str) -> Dict[str, str] | None:
+    value = _assistant_metadata(_state(root) / "assistant.json").get("appearance")
+    return value if isinstance(value, dict) and value else None
+
+
+def save_agent_settings(root: str, *, model: str | None = None, look: Dict[str, str] | None = None) -> None:
+    """Persist the main agent's model and appearance together when both were edited."""
     path = _state(root) / "assistant.json"
     with _PROFILE_LOCK:
         data = _assistant_metadata(path)
-        if model:
-            data["model"] = model
-        elif "model" in data:
-            del data["model"]
-        else:
+        updated = dict(data)
+        for key, value in (("model", model), ("appearance", look)):
+            if value is not None:
+                if value:
+                    updated[key] = value
+                else:
+                    updated.pop(key, None)
+        if updated == data:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        _write(path, json.dumps(data, ensure_ascii=False))
+        _write(path, json.dumps(updated, ensure_ascii=False))
 
 
 MAX_CONTEXT = 2000
