@@ -1,5 +1,6 @@
+import { zonedInstant } from "@vortoone/ui/recurrence";
 import type { Actor, CalendarEvent, CalendarRange, RoutineTarget } from "../api/types";
-import { formatTime, uses12h } from "./format";
+import { dateOnly, formatTime, toYmd, uses12h } from "./format";
 
 export { uses12h };
 
@@ -109,6 +110,47 @@ export function viewRange(view: CalendarView, focus: Date): { from: Date; to: Da
   if (view === "week") return { from: mondayOf(focus), to: addDays(mondayOf(focus), 7) };
   const days = viewDays(view, focus);
   return { from: days[0] as Date, to: addDays(days[days.length - 1] as Date, 1) };
+}
+
+/** Convert the displayed dates' midnight boundaries to instants in the chosen zone. */
+export function calendarRangeInZone({ from, to }: { from: Date; to: Date }, timezone: string) {
+  const formatter = calendarDateFormatter(timezone);
+  const boundary = (date: Date) => {
+    const key = toYmd(date);
+    const midnight = zonedInstant(key, "00:00", timezone).getTime();
+    const localDate = (instant: number) => calendarDateKey(new Date(instant), formatter);
+    if (localDate(midnight) >= key && localDate(midnight - 1) < key) return new Date(midnight);
+    // A transition at midnight can skip or repeat midnight. Find where the local date first changes.
+    const radius = 36 * 60 * 60_000;
+    let before = midnight - radius;
+    let after = midnight + radius;
+    while (after - before > 1) {
+      const middle = before + Math.floor((after - before) / 2);
+      if (localDate(middle) < key) before = middle;
+      else after = middle;
+    }
+    return new Date(after);
+  };
+  return { from: boundary(from), to: boundary(to) };
+}
+
+const calendarDateFormatter = (timezone: string) =>
+  new Intl.DateTimeFormat("en", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+
+function calendarDateKey(instant: Date, formatter: Intl.DateTimeFormat): string {
+  const parts = formatter.formatToParts(instant);
+  const part = (type: string) => parts.find((value) => value.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+/** The calendar date of an instant in the display zone, represented as a local grid date. */
+export function calendarDayInZone(instant: Date, timezone: string): Date {
+  return startOfDay(dateOnly(calendarDateKey(instant, calendarDateFormatter(timezone))));
 }
 
 /** Moves the focus one step of the view (−1 / +1). */

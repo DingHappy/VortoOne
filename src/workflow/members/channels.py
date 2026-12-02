@@ -807,10 +807,10 @@ class TeamChannels:
             inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
         return message
 
-    def check_thread_voice(self, actor, channel_id, thread, reply_to, client, existing_clip):
+    def voice_receipt(self, actor, channel_id, thread, reply_to, client):
         with self.registry._locked_state() as state:
             self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
-            self.history.check_thread_voice(channel_id, self._actor_key(actor), thread, reply_to, client, existing_clip)
+            return self.history.voice_receipt(channel_id, self._actor_key(actor), thread, reply_to, client)
 
     def _message_access(self, state, conn, actor, message_id):
         row = self.history.find_by_id(conn, message_id)

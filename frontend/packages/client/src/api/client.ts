@@ -1857,7 +1857,7 @@ export interface ApiClient {
   };
   calendar: {
     /** Events, routine runs, reminders, issue deadlines and proposals between `from` and `to` (ISO). */
-    range(orgId: string, from: string, to: string): Promise<CalendarRange>;
+    range(orgId: string, from: string, to: string, timezone?: string): Promise<CalendarRange>;
     create(orgId: string, input: CalendarEventInput): Promise<CalendarEvent>;
     /** Confirms an agent's proposal: creates the event and invites the people. */
     confirmProposal(orgId: string, id: string): Promise<CalendarEvent>;

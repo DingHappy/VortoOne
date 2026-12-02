@@ -21,13 +21,16 @@ def workspace_timezone(root: str) -> str:
         return "UTC"
 
 
-def listing(calendar: PrivateCalendar, actor: Principal, start: datetime, end: datetime, timezone_name: str) -> dict:
+def listing(calendar: PrivateCalendar, actor: Principal, start: datetime, end: datetime, timezone_name: str,
+            *, civil_dates: bool = False) -> dict:
     deadlines = []
     board = Board(calendar.root)
-    if board.path.exists():
+    has_board = board.path.exists()
+    if civil_dates or has_board:
         tz = zone(timezone_name)
         first = local_day_ordinal(start, tz)
         last = local_day_ordinal(end - timedelta(microseconds=1), tz)
+    if has_board:
         for issue in board.issues():
             due = issue.get("dueDate")
             if not due or not app_board.can_see(issue, actor):
@@ -41,7 +44,8 @@ def listing(calendar: PrivateCalendar, actor: Principal, start: datetime, end: d
                                   "date": due, "assignee": issue["assignee"]})
     # Existing routines are private to the owner, even when a member proposed one.
     routines = _upcoming_routine_rows(calendar.root, start, end) if actor.is_owner else []
-    payload = calendar_range(events=calendar.listing(start, end), deadlines=deadlines,
+    bounds = (first, last) if civil_dates else None
+    payload = calendar_range(events=calendar.listing(start, end, civil_days=bounds), deadlines=deadlines,
                              routines=routines[:_MAX_ROUTINE_SLOTS])
     if len(routines) > _MAX_ROUTINE_SLOTS:
         payload["routinesTruncated"] = True

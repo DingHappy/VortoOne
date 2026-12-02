@@ -512,6 +512,24 @@ def test_calendar_reports_the_routine_projection_limit_without_losing_appointmen
     assert rows["events"] == [event]
 
 
+def test_display_zone_lists_floating_days_and_deadlines_without_admitting_outside_timed_events(home):
+    owner, base = home["owner"], home["base"]
+    calendar = base + "/calendar"
+    all_day = _create(owner, calendar, allDay=True, timezone="Pacific/Kiritimati",
+                      startDate="2027-03-12", endDate="2027-03-12")
+    _create(owner, calendar, title="Outside timed event")
+    included = _create(owner, calendar, title="Inside timed event",
+                       start="2027-03-13T10:00:00Z", end="2027-03-13T11:00:00Z")
+    due = owner.post(base + "/issues", json={"title": "Visible date", "dueDate": "2027-03-12"})
+    other = owner.post(base + "/issues", json={"title": "Following date", "dueDate": "2027-03-13"})
+    assert due.status_code == other.status_code == 200
+
+    result = _fetch(owner, calendar, **{"from": "2027-03-12T12:00:00Z", "to": "2027-03-13T12:00:00Z",
+                                       "timezone": "Etc/GMT+12"})
+    assert result["events"] == [all_day, included]
+    assert [row["issueId"] for row in result["deadlines"]] == [due.json()["id"]]
+
+
 def test_deadlines_apply_original_board_audience_and_range(home):
     owner = home["owner"]
     member = _join(home)

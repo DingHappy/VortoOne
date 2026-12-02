@@ -1820,9 +1820,11 @@ def live_session_view(key: str, *, include_activities: bool = False) -> Optional
     sess = _SESSIONS.get(key)
     if sess is None:
         return None
+    running = _ACTORS.running.get(key) or {}
     view = {"transcript": [dict(item) for item in sess.get("transcript") or [] if isinstance(item, dict)],
             "queued": [public_prompt_item(item, index)
                        for index, item in enumerate(sess.get("prompt_queue") or []) if isinstance(item, dict)],
+            "runningRid": running.get("rid"),
             "busy": _ACTORS.busy(key)}
     if include_activities:
         view["activities"] = [dict(item) for item in sess.get("activities") or [] if isinstance(item, dict)]

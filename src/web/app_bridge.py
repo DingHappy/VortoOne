@@ -32,6 +32,10 @@ class NoModel(RuntimeError):
     """还没有连接模型：不开回合，也不把这条消息记成已发出。"""
 
 
+class MessageNotAccepted(RuntimeError):
+    """主要聊天没有接收或排队这条消息。"""
+
+
 class MainChatBridge:
     def __init__(self, root: str, key: str) -> None:
         self.root, self.key = root, key
@@ -169,7 +173,7 @@ class MainChatBridge:
 
     async def post(self, body: str, client_id: Optional[str], *, file_owner: bool = False,
                    local_browser: bool = False, paired_browser: bool = False,
-                   rid: Optional[str] = None) -> Dict[str, Any]:
+                   rid: Optional[str] = None, require_receipt: bool = False) -> Dict[str, Any]:
         from src.gateway.computer_browser_preview import browser_previews
         from src.gateway.computer_file_authority import OwnerTurn
         from src.gateway.main_conversation import main_model_available
@@ -203,6 +207,9 @@ class MainChatBridge:
         # 应答和实时/重读用同一条记录，不能用接收请求的时刻覆盖它的时间与顺序。
         recorded = next((row for row in views.main_messages(self.root, limit=400)
                          if row["id"] == message["id"]), None)
+        if require_receipt and recorded is None and not views.main_user_message_exists(self.root, message["id"]):
+            self.client_ids.pop(rid, None)
+            raise MessageNotAccepted()
         return {**(recorded or message), **({"clientId": client_id} if client_id else {})}
 
     async def stop(self, rid: str) -> bool:

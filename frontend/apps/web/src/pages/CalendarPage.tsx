@@ -3,6 +3,8 @@ import { useCalendar, useCalendarAction, useReminderAction, useRoutines } from "
 import {
   addDays,
   addMinutes,
+  calendarDayInZone,
+  calendarRangeInZone,
   type CalendarView,
   type CalItem,
   collapseRoutines,
@@ -41,6 +43,7 @@ import {
   Toolbar,
   useDelayed,
 } from "@vortoone/ui";
+import { zonedInstant } from "@vortoone/ui/recurrence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
@@ -106,8 +109,10 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const actors = useActors();
   const action = useCalendarAction(org.id);
   const reminders = useReminderAction(org.id);
-  const [today] = useState(() => todayProp ?? new Date());
   const [now, setNow] = useState(() => new Date());
+  // The calendar can be read in another zone: items are shown at that zone's wall-clock time.
+  const [viewZone, setViewZone] = useState(() => browserTimezone() ?? "UTC");
+  const today = calendarDayInZone(todayProp ?? now, viewZone);
   // A phone's width holds one day's column, not a week of seven unreadable ones.
   const [view, setView] = useState<CalendarView>(() => (matchesNow(PHONE_QUERY) ? "day" : "week"));
   // A link to an event (an invitation's email) says its day, so the view starts on its week.
@@ -129,14 +134,15 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     return () => clearInterval(timer);
   }, []);
 
-  const days = viewDays(view, focus, businessOnly);
-  const { from, to } = viewRange(view, focus);
-  const range = useCalendar(org.id, from.toISOString(), to.toISOString());
-  const soon = useCalendar(org.id, startOfDay(now).toISOString(), addDays(startOfDay(now), 14).toISOString());
-  // The calendar can be read in another zone: items are shown at that zone's wall-clock time.
-  const [viewZone, setViewZone] = useState(() => browserTimezone() ?? "UTC");
   const toView = (d: Date) => new Date(d.getTime() + (offsetMinutes(viewZone, d) + d.getTimezoneOffset()) * 60_000);
   const fromView = (d: Date) => new Date(d.getTime() - (offsetMinutes(viewZone, d) + d.getTimezoneOffset()) * 60_000);
+  const days = viewDays(view, focus, businessOnly);
+  const { from, to } = calendarRangeInZone(viewRange(view, focus), viewZone);
+  const range = useCalendar(org.id, from.toISOString(), to.toISOString(), viewZone);
+  const viewNow = toView(now);
+  const firstUpcomingDay = todayProp ? calendarDayInZone(now, viewZone) : today;
+  const nextRange = calendarRangeInZone({ from: firstUpcomingDay, to: addDays(firstUpcomingDay, 14) }, viewZone);
+  const soon = useCalendar(org.id, nextRange.from.toISOString(), nextRange.to.toISOString(), viewZone);
   const shiftItems = (list: CalItem[]) =>
     list.map((it) => (it.allDay ? it : { ...it, start: toView(it.start), end: toView(it.end) }));
   // biome-ignore lint/correctness/useExhaustiveDependencies: toView only depends on the zone
@@ -172,7 +178,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const events = useMemo(() => eventsByKey(range.data), [range.data]);
   const upcoming = upcomingItems(
     shiftItems(toItems(soon.data)).filter((it) => filters[it.source] && ownerShown(it)),
-    now,
+    viewNow,
   );
   // Once the linked event has loaded, its details open; closing them drops the link.
   const shownLink = useRef<string | null>(null);
@@ -192,8 +198,12 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const proposal = range.data?.proposals[0];
 
   const newAt = (day: Date) => {
-    const start = addMinutes(startOfDay(day), 9 * 60);
+    const start = zonedInstant(toYmd(day), "09:00", viewZone);
     setDialog({ draft: { start, end: addMinutes(start, 30) }, event: null });
+  };
+  const changeZone = (zone: string) => {
+    if (sameDay(focus, today)) setFocus(calendarDayInZone(todayProp ?? now, zone));
+    setViewZone(zone);
   };
   // Keyboard: ←/→ (↑/↓ by week), N, T.
   useEffect(() => {
@@ -505,7 +515,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
               ) : (
                 <ol className="cal-upcoming">
                   {upcoming.map((it) => {
-                    const day = sameDay(it.start, now) ? t("calendar.today") : dayLabel(i18n.language, it.start);
+                    const day = sameDay(it.start, firstUpcomingDay) ? t("calendar.today") : dayLabel(i18n.language, it.start);
                     return (
                       <li key={it.key}>
                         <ListRow
@@ -542,7 +552,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
             </section>
             <section className="cal-side__section" aria-label={t("calendar.viewZone")}>
               <h2 className="cal-side__title">{t("calendar.viewZone")}</h2>
-              <ZoneSelect value={viewZone} onChange={setViewZone} aria-label={t("calendar.viewZone")} />
+              <ZoneSelect value={viewZone} onChange={changeZone} aria-label={t("calendar.viewZone")} />
             </section>
           </aside>
         )}

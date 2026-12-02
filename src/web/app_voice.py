@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -38,6 +39,8 @@ MAX_MS, MIN_MS, PEAKS = 5 * 60_000, 700, 48
 KEEP_DAYS = 30
 _CLIP = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _LOCK = threading.Lock()
+_SEND_LOCK = threading.Lock()
+_SENDING: set[tuple[str, str, str, str]] = set()
 # 收的录音格式：按文件头认，不信声明的类型
 _AUDIO_TYPES = {"webm": "audio/webm", "mp4": "audio/mp4", "ogg": "audio/ogg", "wav": "audio/wav",
                 "mpeg": "audio/mpeg"}
@@ -254,8 +257,27 @@ def _stamp(moment: datetime) -> str:
 
 def _write(path: Path, data: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def sending(root: str, channel: str, author: str, client: str):
+    """Keep one in-flight upload per conversation, author and retry key."""
+    key = (os.path.realpath(root), channel, author, client)
+    with _SEND_LOCK:
+        if key in _SENDING:
+            raise VoiceError(409, "voice.sending", "这条语音还在发送，请稍后重试")
+        _SENDING.add(key)
+    try:
+        yield
+    finally:
+        with _SEND_LOCK:
+            _SENDING.discard(key)
 
 
 def store_clip(root: str, audio: bytes, content_type: str, *, channel: str, scope: str, author: str,
@@ -268,8 +290,13 @@ def store_clip(root: str, audio: bytes, content_type: str, *, channel: str, scop
     expires = _now() + timedelta(days=KEEP_DAYS)
     record = {"id": clip_id, "channel": channel, "scope": scope, "author": author, "client": client,
               "contentType": content_type, "createdAt": _stamp(_now()), "expiresAt": _stamp(expires)}
-    _write(folder / f"{clip_id}.audio", audio)
-    _write(folder / f"{clip_id}.json", json.dumps(record).encode("utf-8"))
+    recording = folder / f"{clip_id}.audio"
+    _write(recording, audio)
+    try:
+        _write(folder / f"{clip_id}.json", json.dumps(record).encode("utf-8"))
+    except OSError:
+        recording.unlink(missing_ok=True)
+        raise
     return record
 
 
@@ -297,15 +324,31 @@ def audio(root: str, record: Dict[str, Any]) -> Optional[bytes]:
         return None
 
 
-def find_clip(root: str, *, channel: str, author: str, client: str) -> Optional[Dict[str, Any]]:
-    """同一个人在同一个对话里用同一个 clientId 发过的录音（界面重试时用）。"""
+def find_sent_main_clip(root: str, *, channel: str, author: str, client: str,
+                        message_exists) -> Optional[Dict[str, Any]]:
+    """回执只认已发送的录音；旧录音和未落回执的录音以实际消息为准。"""
+    indexed = {meta.get("clipId"): message for message, meta in main_voices(root).items()
+               if isinstance(meta, dict) and isinstance(meta.get("clipId"), str)}
     for path in _dir(root).glob("*.json"):
         if path.name == "main_index.json":
             continue
         record = clip(root, path.stem)
-        if record and (record.get("channel"), record.get("author"), record.get("client")) == (channel, author, client):
+        if not record or (record.get("channel"), record.get("author"), record.get("client")) != (channel, author, client):
+            continue
+        message = indexed.get(record["id"])
+        if record.get("sent") is True or (message and message_exists(message)):
             return record
     return None
+
+
+def mark_clip_sent(root: str, record: Dict[str, Any]) -> None:
+    path = _dir(root) / f"{record['id']}.json"
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        _write(temporary, json.dumps({**record, "sent": True}).encode("utf-8"))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def drop_clip(root: str, clip_id: str) -> None:
@@ -351,10 +394,14 @@ def main_voices(root: str) -> Dict[str, Dict[str, Any]]:
     return data if isinstance(data, dict) else {}
 
 
-def remember_main_voice(root: str, message_id: str, meta: Dict[str, Any]) -> None:
+def remember_main_voice(root: str, message_id: str, meta: Optional[Dict[str, Any]]) -> None:
     with _LOCK:
         data = main_voices(root)
-        data[message_id] = meta
+        if meta is None:
+            if data.pop(message_id, None) is None:
+                return
+        else:
+            data[message_id] = meta
         path = _index_path(root)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
