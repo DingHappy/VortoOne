@@ -589,6 +589,40 @@ def test_members_cannot_change_the_homes_settings(home):  # noqa: F811
     assert home["owner"].get(f"{base}/settings").json()["name"] != "我的了"
 
 
+@pytest.mark.parametrize("bundled", [False, True])
+def test_workspace_mode_switches_both_ways_for_existing_members(home, bundled):
+    from src.utils.state_dir import state_dir
+    from src.workflow import desktop_setup
+
+    owner, base = home["owner"], home["base"]
+    if bundled:
+        marker = state_dir(home["root"]) / desktop_setup.FILE
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"step": "done", "mode": "personal", "name": "原工作区",
+                                      "modelDeferred": True}), encoding="utf-8")
+    member = _join(home)
+    assert owner.get(base + "/settings").json()["mode"] == "personal"
+    assert member.patch(base + "/settings", json={"mode": "team"}).status_code == 403
+    assert owner.patch(base + "/settings", json={"mode": "invalid", "name": "无效改名"}).status_code == 400
+
+    updated = owner.patch(base + "/settings", json={"mode": "team", "name": "测试团队"})
+    assert updated.status_code == 200, updated.text
+    assert (updated.json()["mode"], updated.json()["name"]) == ("team", "测试团队")
+    assert member.get("/api/app/me").json()["organizations"][0]["mode"] == "team"
+    assert member.get("/api/app/me").json()["organizations"][0]["id"] == home["org"]
+    link = owner.post(base + "/invite-links", json={}).json()["url"].rsplit("/", 1)[-1]
+    invite_path = f"/api/app/invitations/{link}"
+    assert owner.get(invite_path).json()["mode"] == "team"
+
+    updated = owner.patch(base + "/settings", json={"mode": "personal"})
+    assert updated.status_code == 200, updated.text
+    assert (updated.json()["mode"], updated.json()["name"]) == ("personal", "测试团队")
+    assert member.get("/api/app/me").json()["organizations"][0]["mode"] == "personal"
+    assert owner.get(invite_path).json()["mode"] == "personal"
+    if bundled:
+        assert desktop_setup.read(home["root"])["modelDeferred"] is True
+
+
 def test_settings_need_an_authenticated_owner_connection(local):
     answer = local["client"].patch(f"{local['base']}/settings", json={"name": "小家"})
     assert answer.status_code == 403

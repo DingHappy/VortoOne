@@ -690,7 +690,8 @@ def member_agent_detail(root: str, actor: Principal, agent_id: str) -> Optional[
     return {**{key: agent[key] for key in ("id", "name", "handle", "role", "instructions", "model",
                                            "ownerUserId", "createdAt", "audienceMode", "canTalk", "seesDetails")},
             **({"reportsToAgentId": agent["reportsToAgentId"]} if "reportsToAgentId" in agent else {}),
-            "credentialId": None, "budgetUsedPercent": 0, "tokensThisMonth": 0, "runsThisMonth": 0,
+            "appearance": agent.get("appearance"), "credentialId": None, "budgetUsedPercent": 0,
+            "tokensThisMonth": 0, "runsThisMonth": 0,
             "failuresThisMonth": 0, "runsByDay": [], "pendingApprovals": 0, "channels": []}
 
 

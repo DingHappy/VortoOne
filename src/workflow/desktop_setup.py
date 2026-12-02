@@ -162,16 +162,25 @@ def initial_owner_name(root: str) -> str:
     return name if len(name) <= MAX_NAME and not any(category(char) == "Cc" for char in name) else ""
 
 
-def rename_workspace(root: str, value: str) -> bool:
-    """Return False for an ordinary workspace without a bundled setup record."""
-    if read(root) is None:
+def update_workspace_identity(root: str, *, name: str | None = None, mode: str | None = None) -> bool:
+    """Save the workspace's mode and optional name together. A plain rename can fall back to the profile."""
+    if mode is not None and mode not in _STEPS:
+        raise ValueError("请选择个人或团队工作区")
+    if mode is None and read(root) is None:
         return False
     state_home = state_dir(root)
     with FileLease(state_home / LOCK, private=True):
         state = read(root)
         if state is None:
-            return False
-        state["name"] = value
+            if mode is None:
+                return False
+            state = {"step": "done"}
+        if mode is not None:
+            if state["step"] != "done":
+                raise ValueError("请先完成工作区设置")
+            state["mode"] = mode
+        if name is not None:
+            state["name"] = name
         _write(state_home / FILE, state)
         return True
 
