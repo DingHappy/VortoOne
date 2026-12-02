@@ -1,3 +1,4 @@
+import type { WikiUpdateInput } from "@vortoone/client";
 import { INLINE, type MdRangedBlock, parseMarkdown, parseWikiToken, SAFE_URL } from "@vortoone/client/lib/markdown";
 
 /**
@@ -409,6 +410,21 @@ export function retitled(body: string, from: string, to: string): string {
   if (from === to) return body;
   const first = body.split("\n", 1)[0] ?? "";
   return first.trim() === `# ${from.trim()}` ? `# ${to.trim()}${body.slice(first.length)}` : body;
+}
+
+type EditableWikiPage = Pick<Required<WikiUpdateInput>, "title" | "body" | "folder" | "tags">;
+
+/** Keep all edits to a page in the same versioned update. */
+export function wikiUpdateInput(
+  page: EditableWikiPage,
+  draft: EditableWikiPage,
+  baseVersion: number,
+): WikiUpdateInput | null {
+  const { title, body, folder, tags } = draft;
+  const renamed = title !== page.title;
+  const sameTags = tags.length === page.tags.length && tags.every((tag, i) => tag === page.tags[i]);
+  if (!renamed && body === page.body && folder === page.folder && sameTags) return null;
+  return { body, baseVersion, folder, tags, ...(renamed ? { title } : {}) };
 }
 
 /** What the editor shows of a pasted HTML (another site, a document): through Markdown, so only what the page draws. */

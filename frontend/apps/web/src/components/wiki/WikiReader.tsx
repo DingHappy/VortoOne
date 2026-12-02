@@ -47,7 +47,7 @@ import { typingInField } from "@/lib/keys";
 import { type EmbedRenderer, Markdown } from "@/lib/markdown";
 import { isAttachmentName } from "@/lib/obsidian";
 import { useToast } from "@/lib/toast";
-import { retitled } from "@/lib/wiki-rich";
+import { retitled, wikiUpdateInput } from "@/lib/wiki-rich";
 import { ObsidianMark } from "./ObsidianMark";
 import { WikiAskDialog } from "./WikiAsk";
 import { WikiAudienceDialog, WikiWhoSeesDialog } from "./WikiAudience";
@@ -610,7 +610,8 @@ function readSaved(userId: string, key: string): Saved | null {
 }
 
 const sameDraft = (a: Draft, b: Draft) =>
-  a.title === b.title && a.folder === b.folder && a.body === b.body && a.tags.join(" ") === b.tags.join(" ");
+  a.title === b.title && a.folder === b.folder && a.body === b.body &&
+  a.tags.length === b.tags.length && a.tags.every((tag, i) => tag === b.tags[i]);
 
 /**
  * One page, in one column: the trail and the page's actions on a bar that stays on top while it scrolls, the title
@@ -780,23 +781,18 @@ export function WikiReader({
     }
     if (!p) return;
     try {
-      let current = p;
-      const folder = draft.folder.trim();
-      const changed = body !== p.body || folder !== p.folder || tags.join(" ") !== p.tags.join(" ");
-      if (changed) {
-        current = await action.mutateAsync({
-          type: "update",
-          slug: p.slug,
-          input: { body, baseVersion: baseVersion ?? base ?? p.version, folder, tags },
-        });
-      }
-      if (title !== p.title) {
-        current = await action.mutateAsync({ type: "rename", slug: current.slug, title });
-        void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId: org.id, slug: current.slug } });
+      const input = wikiUpdateInput(
+        p, { title, body, folder: draft.folder.trim(), tags }, baseVersion ?? base ?? p.version,
+      );
+      if (input) {
+        const saved = await action.mutateAsync({ type: "update", slug: p.slug, input });
+        if (saved.slug !== p.slug) {
+          void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId: org.id, slug: saved.slug } });
+        }
       }
       stopEdit();
       setConflict(null);
-      toast.show(title !== p.title ? t("wiki.renamed") : t("wiki.saved"));
+      toast.show(input?.title !== undefined ? t("wiki.renamed") : t("wiki.saved"));
     } catch (e) {
       if (e instanceof ApiError && e.code === "version_conflict") {
         const latest = await api.wiki.get(org.id, p.slug);
