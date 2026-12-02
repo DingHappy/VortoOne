@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS issues (
     created TEXT NOT NULL,
     updated TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS issue_number_counter (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_number INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS activity (
     id TEXT PRIMARY KEY,
     issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
@@ -94,6 +98,20 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
 
 class BoardError(ValueError):
     """形状不对或引用不存在。"""
+
+
+class CriterionChanged(BoardError):
+    def __init__(self):
+        super().__init__("这条验收项的内容已变更，请核对后重试")
+
+
+def _check_criterion_text(criterion: Dict[str, Any], expected: Any) -> None:
+    if expected is None:
+        return
+    if not isinstance(expected, str):
+        raise BoardError("expectedText 要是文字")
+    if criterion["text"] != expected:
+        raise CriterionChanged()
 
 
 class NotFound(LookupError):
@@ -285,6 +303,12 @@ class Board:
                           if old else {"id": uuid.uuid4().hex[:12], "text": text, "done": False, "doneBy": None})
         return result
 
+    @staticmethod
+    def _keep_issue_number(conn, number: int) -> None:
+        conn.execute(
+            "INSERT INTO issue_number_counter(id, last_number) VALUES (1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET last_number = max(last_number, excluded.last_number)", (number,))
+
     def _insert_issue(self, conn, author: Dict[str, str], body: Dict[str, Any], audience: Dict[str, Any],
                       stage: str = "todo", *, source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         title = _text(body.get("title"), MAX_TITLE, "标题", required=True)
@@ -293,7 +317,10 @@ class Board:
         if priority not in PRIORITIES:
             raise BoardError("优先级只能是 low、normal 或 high")
         assignee = _actor(body["assignee"]) if body.get("assignee") else None
-        number = conn.execute("SELECT coalesce(max(number), 0) + 1 FROM issues").fetchone()[0]
+        number = conn.execute(
+            "SELECT max(coalesce((SELECT last_number FROM issue_number_counter WHERE id = 1), 0), "
+            "coalesce((SELECT max(number) FROM issues), 0)) + 1").fetchone()[0]
+        self._keep_issue_number(conn, number)
         issue_id, now = uuid.uuid4().hex, _now()
         rank = conn.execute("SELECT coalesce(max(board_rank), 0) + 1 FROM issues").fetchone()[0]
         conn.execute(
@@ -310,7 +337,7 @@ class Board:
         return self._row(conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone())
 
     def create(self, author: Dict[str, str], body: Dict[str, Any], *, audience: Dict[str, Any]) -> Dict[str, Any]:
-        with self._db() as conn:
+        with self._db(write=True) as conn:
             return self._insert_issue(conn, author, body, audience)
 
     def create_from_message(self, author, body, source, *, client_id, fingerprint):
@@ -446,7 +473,9 @@ class Board:
 
     def update(self, issue_id: str, author: Dict[str, str], patch: Dict[str, Any]) -> Dict[str, Any]:
         allowed = {"title", "description", "status", "priority", "assignee", "dueDate", "labels", "boardRank",
-                   "githubUrl", "columnId", "projectId", "criteria"}
+                   "githubUrl", "columnId", "projectId", "criteria", "criterionChange"}
+        if "criteria" in patch and "criterionChange" in patch:
+            raise BoardError("请分别更新验收清单或单条验收项")
         if set(patch) - allowed:
             raise BoardError(f"这些字段这里不能改：{sorted(set(patch) - allowed)}")
         changes: Dict[str, Any] = {}
@@ -481,6 +510,25 @@ class Board:
                 changes["project_id"] = self._check_project(conn, patch["projectId"])
             if "criteria" in patch:
                 changes["criteria"] = json.dumps(self._criteria(patch["criteria"], current["criteria"]))
+            if "criterionChange" in patch:
+                change = patch["criterionChange"]
+                if not isinstance(change, dict) or set(change) not in ({"text"}, {"id", "text"}, {"id", "text", "expectedText"}):
+                    raise BoardError("验收项需要文字和可选的编号")
+                criteria = current["criteria"]
+                if "id" not in change:
+                    criteria.extend(self._criteria([change]))
+                else:
+                    criterion = next((row for row in criteria if row["id"] == change["id"]), None)
+                    if criterion is None:
+                        raise NotFound("没有这条验收项")
+                    _check_criterion_text(criterion, change.get("expectedText"))
+                    if change["text"] is None:
+                        criteria.remove(criterion)
+                    else:
+                        criterion["text"] = _text(change["text"], MAX_CRITERION, "验收项", required=True)
+                if len(criteria) > MAX_CRITERIA:
+                    raise BoardError(f"验收项最多 {MAX_CRITERIA} 条")
+                changes["criteria"] = json.dumps(criteria)
             stage = None
             if "columnId" in patch:
                 row = conn.execute("SELECT stage FROM columns WHERE id = ?", (patch["columnId"],)).fetchone()
@@ -518,7 +566,8 @@ class Board:
                          (json.dumps(audience), _now(), issue_id))
         return self.issue(issue_id)
 
-    def set_criterion(self, issue_id: str, criterion_id: str, done: bool, author: Dict[str, str]) -> Dict[str, Any]:
+    def set_criterion(self, issue_id: str, criterion_id: str, done: bool, author: Dict[str, str], *,
+                      expected_text: Any = None) -> Dict[str, Any]:
         if type(done) is not bool:
             raise BoardError("done 要是布尔值")
         with self._db(write=True) as conn:
@@ -526,14 +575,16 @@ class Board:
             found = next((item for item in criteria if item["id"] == criterion_id), None)
             if found is None:
                 raise NotFound("没有这条验收项")
+            _check_criterion_text(found, expected_text)
             found["done"], found["doneBy"] = done, author if done else None
             conn.execute("UPDATE issues SET criteria = ?, updated = ? WHERE id = ?",
                          (json.dumps(criteria), _now(), issue_id))
             return self._issue(conn, issue_id)
 
     def delete(self, issue_id: str) -> None:
-        self.issue(issue_id)
-        with self._db() as conn:
+        with self._db(write=True) as conn:
+            # An upgraded board may delete its highest legacy number before allocating a new one.
+            self._keep_issue_number(conn, self._issue(conn, issue_id)["number"])
             conn.execute("UPDATE issues SET parent_id = NULL WHERE parent_id = ?", (issue_id,))
             conn.execute("DELETE FROM issues WHERE id = ?", (issue_id,))
 

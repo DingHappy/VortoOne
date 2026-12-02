@@ -68,7 +68,8 @@ async def approvals(org_id: str, request: Request, response: Response, status: s
     live = app_waiting.live_approvals(root, who)
     if not who.is_owner:
         return {"approvals": live}
-    return {"approvals": live + await asyncio.to_thread(_staff_proposal_approvals, root)}
+    return {"approvals": views.approval_controls_for_request(live, request)
+            + await asyncio.to_thread(_staff_proposal_approvals, root)}
 
 
 def _staff_action(root: str, approval_id: str):
@@ -182,7 +183,8 @@ async def approval(org_id: str, approval_id: str, request: Request, response: Re
     if pending is None:
         return _error(404, "not_found", "这个确认已经不在等待")
     response.headers["Cache-Control"] = "no-store"
-    return views.approval(root, pending)
+    row = views.approval(root, pending)
+    return views.approval_controls_for_request([row], request)[0]
 
 
 @router.post(_APPROVAL_BROWSER_PREVIEW)
@@ -455,10 +457,17 @@ async def _decide(org_id: str, approval_id: str, approve: bool, request: Request
     if approval_id.startswith(views.STAFF_ACTION_PREFIX):
         return await _decide_staff_action(root, approval_id, approve, request, reason)
     bridge = _pkg().existing_bridge(root)
+    from src.web.routers.realtime import requires_local_owner_confirmation
+
+    local_auth = {}
+    if requires_local_owner_confirmation(approval_id):
+        if not views.local_approval_allowed(request):
+            return _error(403, "local_owner_required", "请在发起任务的本机批准。")
+        local_auth["local_owner"] = True
     try:
         decided = await bridge.decide(
             approval_id, approve, file_owner=has_computer_owner_proof(request),
-            browser_owner=has_owner_browser_session(request),
+            browser_owner=has_owner_browser_session(request), **local_auth,
         ) if bridge else None
     except PairedBrowserNotReady as error:
         return _error(409, "browser_task_not_ready", str(error) or "请在配对电脑的专用窗口回到原站点，再确认继续")

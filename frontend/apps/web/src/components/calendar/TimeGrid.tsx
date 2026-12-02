@@ -1,5 +1,6 @@
 import {
   addMinutes,
+  calendarYmd,
   type CalItem,
   dragRange,
   HOUR_PX,
@@ -16,7 +17,6 @@ import {
   uses12h,
   yToMinutes,
 } from "@vortoone/client/lib/calendar";
-import { toYmd } from "@vortoone/client/lib/format";
 import { Icon, Skeleton } from "@vortoone/ui";
 import {
   type CSSProperties,
@@ -109,7 +109,7 @@ export function TimeGrid({
   const cols = days.length;
 
   // Opens scrolled to ~07:00 or a little before the first event (once per set of days).
-  const daysKey = days.map(toYmd).join(",");
+  const daysKey = days.map(calendarYmd).join(",");
   const scrolledFor = useRef("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll once per set of days, when items first arrive
   useLayoutEffect(() => {
@@ -241,7 +241,7 @@ export function TimeGrid({
         {days.map((d) => {
           const isToday = sameDay(d, today);
           return (
-            <div key={toYmd(d)} className="cal-week__day" data-today={isToday || undefined}>
+            <div key={calendarYmd(d)} className="cal-week__day" data-today={isToday || undefined}>
               <button
                 type="button"
                 className="cal-week__daybtn"
@@ -250,9 +250,9 @@ export function TimeGrid({
                 onClick={() => onFocusDay(d)}
               >
                 <span className="cal-week__dow">
-                  {new Intl.DateTimeFormat(i18n.language, { weekday: "short" }).format(d).replace(/\.$/, "")}
+                  {new Intl.DateTimeFormat(i18n.language, { weekday: "short", timeZone: "UTC" }).format(d).replace(/\.$/, "")}
                 </span>
-                <span className="cal-week__num tabular">{d.getDate()}</span>
+                <span className="cal-week__num tabular">{d.getUTCDate()}</span>
               </button>
             </div>
           );
@@ -338,9 +338,9 @@ export function TimeGrid({
             );
             return (
               <div
-                key={toYmd(d)}
+                key={calendarYmd(d)}
                 className="cal-week__col"
-                data-day={toYmd(d)}
+                data-day={calendarYmd(d)}
                 data-col-index={i}
                 data-today={isToday || undefined}
                 onPointerDown={(e) => startCreate(e, i)}

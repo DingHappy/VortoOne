@@ -110,16 +110,24 @@ const agentName = (t: TFunction, dir: Dir, id: string) => dir.anyAgent(id)?.name
  * personal workspace, only Resumo, without tabs (ADR 0159): an owner has no limit and nobody else uses it. A link to a
  * person still opens Pessoas.
  */
-export function UsageTabs({ summary, person }: { summary: ReactNode; person?: string }) {
+export function UsageTabs({
+  summary, person, executors, openExecutors,
+}: {
+  summary: ReactNode;
+  person?: string;
+  executors: ReactNode;
+  openExecutors?: boolean;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { solo } = usePersonalView();
   const money = can(org, "view_usage");
-  const [tab, setTab] = useState<"summary" | "people">(person ? "people" : "summary");
+  const [tab, setTab] = useState<"summary" | "people" | "executors">(
+    openExecutors ? "executors" : person ? "people" : "summary",
+  );
   useEffect(() => {
-    if (person) setTab("people");
-  }, [person]);
-  if (solo && !person) return <>{summary}</>;
+    setTab(openExecutors ? "executors" : person ? "people" : "summary");
+  }, [openExecutors, person]);
   return (
     <Tabs
       value={tab}
@@ -127,11 +135,13 @@ export function UsageTabs({ summary, person }: { summary: ReactNode; person?: st
       label={t(settingsSectionNameKey(org, "usage"))}
       items={[
         { value: "summary", label: t("peopleUsage.tabs.summary") },
-        { value: "people", label: money ? t("peopleUsage.tabs.people") : t("peopleUsage.tabs.mine") },
+        ...(!solo || person ? [{ value: "people" as const, label: money ? t("peopleUsage.tabs.people") : t("peopleUsage.tabs.mine") }] : []),
+        { value: "executors", label: t("executors.title") },
       ]}
     >
       <TabPanel value="summary">{summary}</TabPanel>
       <TabPanel value="people">{money ? <PeopleTab person={person} /> : <MyUsage />}</TabPanel>
+      <TabPanel value="executors">{executors}</TabPanel>
     </Tabs>
   );
 }
