@@ -15,7 +15,6 @@ import {
   useGitHubRepos,
   useSkill,
   useSkillAction,
-  useSkillSettings,
   useSkills,
   useSkillUsage,
 } from "@vortoone/client";
@@ -234,8 +233,6 @@ export function SkillsSection({
   const scope: SkillScope = !split ? "team" : (picked ?? (admin ? "team" : "personal"));
   const list = scope === "team" ? scopes.team : scopes.mine;
   const usage = useSkillUsage(org.id, admin && everything.length > 0);
-  const settings = useSkillSettings(org.id, admin);
-  const action = useSkillAction(org.id);
   const look = useRightHandLook();
   const unavailable = skills.isError && (skills.error as { status?: number }).status === 404;
   const noSkills = skills.isSuccess && list.length === 0;
@@ -271,22 +268,6 @@ export function SkillsSection({
           <Icon name="lock" size={14} />
           <span>{t("skills.personal.note")}</span>
         </p>
-      )}
-      {scope === "team" && settings.data && (
-        <span className="row" style={{ gap: 10, alignItems: "center" }}>
-          <Switch
-            id="skills-agents-improve"
-            checked={settings.data.agentsImprove}
-            disabled={action.isPending}
-            onCheckedChange={(on) => action.mutate({ type: "settings", settings: { agentsImprove: on } })}
-          />
-          <span className="ac-hintline">
-            <label htmlFor="skills-agents-improve">{t("skills.agentsImprove")}</label>
-            <InfoHint name={t("common.about", { label: t("skills.agentsImprove") })}>
-              {t("skills.agentsImproveHelp")}
-            </InfoHint>
-          </span>
-        </span>
       )}
       {skills.isLoading && <LoadingList count={3} avatar={false} />}
       {noSkills && (
@@ -1367,49 +1348,33 @@ function ChangeRow({
   );
 }
 
-/**
- * A person's skill as agents improve it: its own "Agentes melhoram esta skill sozinhos" (the workspace's until set),
- * and what the agents changed, newest first, each with its diff, Desfazer on the newest while it is still the skill's.
- */
-function AgentImprove({ skill: s }: { skill: SkillDetail }) {
+/** Published change history for the skill. */
+function SkillHistory({ skill: s }: { skill: SkillDetail }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const action = useSkillAction(org.id);
-  const settings = useSkillSettings(org.id);
   const agents = useAgents(org.id);
   if (s.origin === "agent") return null;
   const changes = s.changes ?? [];
   const nameOf = (id: string) => agents.data?.find((a) => a.id === id)?.name ?? t("channel.unknownAgent");
   return (
-    <>
-      <span className="row" style={{ gap: 10, alignItems: "center" }}>
-        <Switch
-          id={`skill-improve-${s.id}`}
-          checked={s.agentsImprove ?? settings.data?.agentsImprove ?? true}
-          disabled={action.isPending}
-          onCheckedChange={(on) => action.mutate({ type: "update", id: s.id, patch: { agentsImprove: on } })}
-        />
-        <label htmlFor={`skill-improve-${s.id}`}>{t("skills.agentsImproveThis")}</label>
-      </span>
-      <section className="skill-history" aria-label={t("skills.history.title")}>
-        <h3 className="ac-eyebrow">{t("skills.history.title")}</h3>
-        {changes.length === 0 ? (
-          <p className="small muted">{t("skills.history.empty")}</p>
-        ) : (
-          <ul className="skill-history__list">
-            {changes.map((c, i) => (
-              <ChangeRow
-                key={c.id}
-                skill={s}
-                change={c}
-                agent={nameOf(c.agentId)}
-                undoable={i === 0 && !c.undone && !!s.lastUpdate?.agentId}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
+    <section className="skill-history" aria-label={t("skills.history.title")}>
+      <h3 className="ac-eyebrow">{t("skills.history.title")}</h3>
+      {changes.length === 0 ? (
+        <p className="small muted">{t("skills.history.empty")}</p>
+      ) : (
+        <ul className="skill-history__list">
+          {changes.map((c, i) => (
+            <ChangeRow
+              key={c.id}
+              skill={s}
+              change={c}
+              agent={nameOf(c.agentId)}
+              undoable={i === 0 && !c.undone && !!s.lastUpdate?.agentId}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -1505,7 +1470,7 @@ export function SkillSheet({
             <p className="muted">{s.description}</p>
             {via && <ViaLine>{via}</ViaLine>}
             {manages && <SourceUpdate skill={s} />}
-            {manages && <AgentImprove skill={s} />}
+            {manages && <SkillHistory skill={s} />}
             {editing ? <EditSkill skill={s} onDone={() => setEditing(false)} /> : <Markdown source={s.body} />}
           </div>
           <nav className="skill-sheet__files" aria-label={t("skills.files")}>

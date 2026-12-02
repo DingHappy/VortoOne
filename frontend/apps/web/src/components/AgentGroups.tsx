@@ -1,6 +1,6 @@
 import type { Agent, AgentGroup } from "@vortoone/client";
 import { useAgentGroupAction, useRoles } from "@vortoone/client";
-import { groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
+import { canEditAgentGroups, groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
 import { errorText } from "@vortoone/client/lib/errors";
 import {
   Button,
@@ -248,6 +248,7 @@ export function AgentGroupMenu({
   const current = groupOf(groups, agent.id);
   const at = current ? current.agentIds.indexOf(agent.id) : -1;
   const label = t("agentGroups.options", { name: agent.name });
+  const editsGroups = canEditAgentGroups(org);
   const moveTo = (groupId: string | null, index?: number) =>
     action.mutate({ type: "move", agentId: agent.id, groupId, index });
   return (
@@ -256,41 +257,41 @@ export function AgentGroupMenu({
       label={label}
       trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={label} />}
     >
-      <MenuRadioGroup
-        label={t("agentGroups.group")}
-        value={current?.id ?? NO_GROUP}
-        onValueChange={(v) => {
-          if (v !== (current?.id ?? NO_GROUP)) moveTo(v === NO_GROUP ? null : v);
-        }}
-        options={[
-          { value: NO_GROUP, label: t("agentGroups.none") },
-          ...groups.map((g) => ({ value: g.id, label: g.name })),
-        ]}
-      />
-      <MenuItem icon="plus" onSelect={onNewGroup}>
-        {t("agentGroups.newFromAgent")}
-      </MenuItem>
-      {current && current.agentIds.length > 1 && (
+      {editsGroups && (
         <>
-          <MenuSeparator />
-          <MenuItem icon="chevronUp" disabled={at <= 0} onSelect={() => moveTo(current.id, at - 1)}>
-            {t("agentGroups.moveUp")}
+          <MenuRadioGroup
+            label={t("agentGroups.group")}
+            value={current?.id ?? NO_GROUP}
+            onValueChange={(v) => {
+              if (v !== (current?.id ?? NO_GROUP)) moveTo(v === NO_GROUP ? null : v);
+            }}
+            options={[
+              { value: NO_GROUP, label: t("agentGroups.none") },
+              ...groups.map((g) => ({ value: g.id, label: g.name })),
+            ]}
+          />
+          <MenuItem icon="plus" onSelect={onNewGroup}>
+            {t("agentGroups.newFromAgent")}
           </MenuItem>
-          <MenuItem
-            icon="chevronDown"
-            disabled={at >= current.agentIds.length - 1}
-            onSelect={() => moveTo(current.id, at + 1)}
-          >
-            {t("agentGroups.moveDown")}
-          </MenuItem>
+          {current && current.agentIds.length > 1 && (
+            <>
+              <MenuSeparator />
+              <MenuItem icon="chevronUp" disabled={at <= 0} onSelect={() => moveTo(current.id, at - 1)}>
+                {t("agentGroups.moveUp")}
+              </MenuItem>
+              <MenuItem
+                icon="chevronDown"
+                disabled={at >= current.agentIds.length - 1}
+                onSelect={() => moveTo(current.id, at + 1)}
+              >
+                {t("agentGroups.moveDown")}
+              </MenuItem>
+            </>
+          )}
+          {children && <MenuSeparator />}
         </>
       )}
-      {children && (
-        <>
-          <MenuSeparator />
-          {children}
-        </>
-      )}
+      {children}
     </Menu>
   );
 }

@@ -318,6 +318,8 @@ export interface OrgSummary {
   teamChannels?: boolean;
   /** This server lets the owner enroll eligible agents when creating a team channel. */
   initialChannelAgents?: boolean;
+  /** This server supports direct department and agent-group edits. */
+  directAgentGroupEdits?: boolean;
   /** Their highest role's position (0 the top), null with none: they manage the roles and people below it. */
   rank?: number | null;
   /** The workspace logo (`/api/app/org-logos/…`); null or absent = the agent mark. */

@@ -12,7 +12,7 @@ import {
   useUpdateAgent,
 } from "@vortoone/client";
 import { type Level, levelsOf, resourcesOf } from "@vortoone/client/lib/access-levels";
-import { groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
+import { canEditAgentGroups, groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
 import { audienceOf, audiencePatch, seesDetails } from "@vortoone/client/lib/audience";
 import { errorText } from "@vortoone/client/lib/errors";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
@@ -667,6 +667,7 @@ function AgentProfile({
     changeOf: (key) => byKey.get(key),
     can: (field) =>
       canEdit(viewer, field) &&
+      (field !== "group" || canEditAgentGroups(org)) &&
       !(agent.personalCodex && ["audience", "channels", "instructions", "key", "machine", "model", "owner", "role"].includes(field)),
     errors,
     resources,

@@ -49,6 +49,10 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _prepared_account_id(request_id: str) -> str:
+    return f"a_{request_id[2:]}"
+
+
 def _text(value: Any, limit: int, what: str, *, required: bool) -> str:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     if (required and not text) or len(text) > limit or (value is not None and not isinstance(value, str)):
@@ -267,6 +271,10 @@ class InviteLinks:
                 raise LinkError("join.link_full", "这条邀请链接的名额用完了")
             mine = next((key for key, item in requests.items()
                          if item["link"] == link_id and item["email"] == email and item["status"] == "pending"), None)
+            if mine is not None and requester == _prepared_account_id(mine) and requests[mine]["sealed"]:
+                # The applicant may sign into the prepared account after a failed membership commit.
+                requests[mine]["requester"] = requester
+                return {"status": "pending", "email": email, "emailed": False}
             if mine is not None and requests[mine].get("requester") not in (None, requester):
                 return {"status": "pending", "email": email, "emailed": False}
             if mine is None and len(requests) >= MAX_REQUESTS:
@@ -314,8 +322,12 @@ class InviteLinks:
             for key, item in sorted(self._requests(state).items(), key=lambda row: row[1]["created"]):
                 if item["status"] != "pending":
                     continue
-                link = links.get(item["link"]) or {}
-                full = link.get("max_uses") is not None and link.get("uses", 0) >= link["max_uses"]
+                link = links.get(item["link"])
+                if link is None:
+                    continue
+                open_, full = self._usable(link)
+                if not open_:
+                    continue
                 rows.append({"id": key, "name": item["name"], "email": item["email"], "note": item["note"] or None,
                              "verified": item["verified"], "confirmed": item["verified"], "suggestedBy": None,
                              "link": {"id": item["link"], "createdBy": None, "roleIds": list(link.get("groups") or []),
@@ -334,35 +346,39 @@ class InviteLinks:
             self._owner(state, actor)
             requests = self._requests(state)
             item = requests.get(request_id)
+            if item is not None and item["status"] == "approved" and item["account"]:
+                if any(member.get("account") == item["account"] for member in state["members"].values()):
+                    return {"outcome": "joined"}
             if item is None or item["status"] != "pending":
                 raise JoinSuggestionConflict("join.answered", "申请已处理或过期")
             link = self._links(state).get(item["link"])
-            if link is None or link["off"]:
-                raise JoinSuggestionConflict("join.answered", "这条邀请链接已经关掉了")
-            if link["max_uses"] is not None and link["uses"] >= link["max_uses"]:
+            open_, full = self._usable(link) if link is not None else (False, False)
+            if not open_:
+                raise JoinSuggestionConflict("join.closed", "这条邀请链接已经关掉或过期了")
+            if full:
                 raise JoinSuggestionConflict("join.link_full_approval", "这条链接的名额用完了，先调高人数上限")
             address = item["email"]
             if any(member.get("email") == address for member in state["members"].values()):
                 raise JoinSuggestionConflict("join.member", "这个邮箱已经是成员")
-            direct = bool(item["verified"] and item["sealed"]) and not accounts.has_email(address)
+            # 重试使用同一组标识；账号存好但成员登记还没有提交时，该账号还不是成员。
+            account_id, member_id = _prepared_account_id(request_id), f"m_{request_id[2:]}"
+            existing = accounts.account_with_email(address) if item["verified"] and item["sealed"] else None
+            direct = bool(item["verified"] and item["sealed"]) and existing in (None, account_id)
+            moment = _now()
             _, token = self.registry._issue_invitation(state, actor, address, link["groups"], INVITE_DAYS_DEFAULT,
-                                                        "", _now())
+                                                        "", moment)
+            if direct:
+                self.registry._accept_invitation(state, token, item["name"], email=address, account=account_id,
+                                                 member_id=member_id, moment=moment)
+                accounts.create_sealed(address, item["name"], item["sealed"], account_id=account_id,
+                                       member_id=member_id)
+                item["account"] = account_id
             link["uses"] += 1
             item["status"] = "approved"
-            if not direct:
-                item["sealed"] = None
-                return {"outcome": "invited", "url": f"{origin}/invite/{token}", "emailed": False}
-            sealed, name = item["sealed"], item["name"]
             item["sealed"] = None
-        # 账号和成员各自的登记锁：先建账号，再凭刚开的邀请加入，最后把两边连上（和「接受邀请」同一条路）
-        account = accounts.create_sealed(address, name, sealed)
-        member = self.registry.accept_invitation(token, name, email=address, account=account)
-        accounts.bind_member(account, member)
-        with self.registry._change() as state:
-            found = self._requests(state).get(request_id)
-            if found is not None:
-                found["account"] = account
-        return {"outcome": "joined"}
+            if direct:
+                return {"outcome": "joined"}
+            return {"outcome": "invited", "url": f"{origin}/invite/{token}", "emailed": False}
 
     def deny(self, actor, request_id: str) -> None:
         with self.registry._change() as state:
