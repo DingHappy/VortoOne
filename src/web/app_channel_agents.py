@@ -52,9 +52,8 @@ def _channel_tasks(root: str) -> List[Any]:
 
 
 def _busy(root: str, channel_id: str, staff: str) -> bool:
-    return any(task.collaboration["dispatch"]["channel"]["id"] == channel_id
-               and task.collaboration["dispatch"]["member"] == staff and task.status in views.ACTIVE_TASK
-               for task in _channel_tasks(root))
+    return any(task.collaboration["dispatch"]["member"] == staff
+               for task in TaskLedger(root).active_channel_records(channel_id))
 
 
 def context_lines(root: str, service, actor, channel_id: str, thread: str | None, *, skip=()) -> List[str]:
@@ -311,10 +310,8 @@ def sweep(root: str) -> None:
 def runs(root: str, channel_id: str) -> List[Dict[str, Any]]:
     """频道里 agent 正在做的事（调用方已核对看的人能读这个频道）。"""
     rows = []
-    for task in _channel_tasks(root):
+    for task in TaskLedger(root).active_channel_records(channel_id):
         where = task.collaboration["dispatch"]["channel"]
-        if is_private_channel_draft(task) or where["id"] != channel_id or task.status not in views.ACTIVE_TASK:
-            continue
         created = views._iso(task.created)
         rows.append({"runId": task.id, "agentId": views.member_agent_id(root, str(task.collaboration["dispatch"]["member"])),
                      "channelId": channel_id, "threadId": where["thread"], "triggerMessageId": where["message"],
