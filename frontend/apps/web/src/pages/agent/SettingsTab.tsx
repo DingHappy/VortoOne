@@ -2,15 +2,12 @@ import {
   type AgentAudience,
   useAgentDetail,
   useAgentGroups,
-  useModels,
-  useSettings,
   useUsage,
 } from "@vortoone/client";
 import { groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
 import { audienceSummary } from "@vortoone/client/lib/audience";
 import { engineOfBrain } from "@vortoone/client/lib/brain";
-import { modelUnpriced } from "@vortoone/client/lib/endpoints";
-import { formatMonth, formatPercent, formatTokensShort, formatUsd } from "@vortoone/client/lib/format";
+import { formatMonth, formatTokensShort, formatUsd } from "@vortoone/client/lib/format";
 import { addsAgentsTo } from "@vortoone/client/lib/permissions";
 import {
   type AgentAppearance,
@@ -23,10 +20,8 @@ import {
   Field,
   Icon,
   type IconName,
-  Meter,
   randomAppearance,
   Select,
-  SettingNote,
 } from "@vortoone/ui";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,14 +29,11 @@ import { AudienceChoice } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentComputerPanel } from "@/components/AgentComputer";
 import {
-  BudgetField,
   InPlaceText,
   LookRows,
   NO_OWNER,
-  OwnerSelect,
   OwnerValue,
   RoleTag,
-  usd,
 } from "@/components/AgentFields";
 import { AgentSecretsList } from "@/components/AgentSecrets";
 import { LoadingLine } from "@/components/Loading";
@@ -56,7 +48,7 @@ import {
   type Field as EditField,
   FIELD_PLACE,
 } from "@/lib/agent-edit";
-import { BLANK_LOOK, cleanHandle } from "@/lib/new-agent";
+import { BLANK_LOOK } from "@/lib/new-agent";
 import { BrakesCard } from "./BrakesCard";
 import { CardHead, useAgentEdit, WasLine } from "./context";
 import { MemberActionLevels } from "./MemberActionLevels";
@@ -127,7 +119,7 @@ const ReadValue = ({ children }: { children: ReactNode }) => <span className="ag
 function IdentityCard() {
   const { t } = useTranslation();
   const { agent, draft, set, can, errors, changeOf } = useAgentEdit();
-  const changed = (["name", "handle", "role"] as const).some((k) => changeOf(k)?.was);
+  const changed = (["name", "role"] as const).some((k) => changeOf(k)?.was);
   return (
     <>
       <div className="agp-id__name">
@@ -147,26 +139,7 @@ function IdentityCard() {
         )}
       </div>
       <div className="agp-id__line">
-        <span className="agp-id__handle">
-          {can("handle") ? (
-            <InPlaceText
-              id="agp-handle"
-              value={draft.handle}
-              shown={`@${draft.handle}`}
-              prefix="@"
-              label={t("agent.handleLabel")}
-              editLabel={t("agent.editHandle", { handle: draft.handle })}
-              maxLength={32}
-              clean={cleanHandle}
-              spellCheck={false}
-              invalid={!!errors.handle}
-              describedBy={errors.handle ? "agp-handle-error" : undefined}
-              onCommit={(v) => set("handle", v)}
-            />
-          ) : (
-            `@${draft.handle}`
-          )}
-        </span>
+        <span className="agp-id__handle">@{agent.handle}</span>
         <span className="agp-id__dot" aria-hidden="true">
           ·
         </span>
@@ -178,21 +151,11 @@ function IdentityCard() {
           {errors.name}
         </span>
       )}
-      {errors.handle && (
-        <span className="newag__err" id="agp-handle-error" role="alert">
-          <Icon name="info" size={14} />
-          {errors.handle}
-        </span>
-      )}
       {changed && (
         <div className="agp-id__was">
           <WasLine changeKey="name" />
-          <WasLine changeKey="handle" />
           <WasLine changeKey="role" />
         </div>
-      )}
-      {draft.handle !== agent.handle && !errors.handle && (
-        <span className="small muted">{t("agent.handleMoves", { handle: draft.handle, old: agent.handle })}</span>
       )}
     </>
   );
@@ -210,8 +173,8 @@ function ReportsTo() {
 }
 
 /**
- * Configurações: identity and look, who thinks (and the API's model and key), budget, owner, audience, channels, computer.
- * In a personal workspace (ADR 0159 §3) it comes in two parts: `basic` (its name, look and budget, the Settings tab) and
+ * Configurações: identity and look, who thinks (and the API's model), usage, owner, audience, channels, computer.
+ * In a personal workspace (ADR 0159 §3) it comes in two parts: `basic` (its name, look and usage, the Settings tab) and
  * `advanced` (the rest, with who it reports to and its brakes, in the Advanced tab).
  */
 export function SettingsTab({
@@ -264,7 +227,7 @@ export function SettingsTab({
                   onClick={() => onSection(s)}
                 >
                   <Icon name={SECTION_ICON[s]} size={14} />
-                  {s === "computer" ? t("agentPage.settings.computer") : t(`agentPage.settings.${s}`)}
+                  {s === "budget" ? t("agentPage.tabs.usage") : t(`agentPage.settings.${s}`)}
                   {n > 0 && (
                     <span className="agp-tag agp-tag--dot">
                       <Icon name="edit" size={14} />
@@ -281,7 +244,7 @@ export function SettingsTab({
             <Section
               id="identity"
               title={t("agentPage.settings.identity")}
-              fields={["name", "handle", "role", "look", "group"]}
+              fields={["name", "role", "look", "group"]}
               hint={{
                 name: t("common.about", { label: t("agentPage.settings.identity") }),
                 text: t("agent.identityHelp"),
@@ -357,13 +320,13 @@ export function SettingsTab({
           )}
 
           {has("budget") && (
-            <Section id="budget" title={t("agentPage.settings.budget")} fields={["budget"]}>
-              <BudgetEditor />
+            <Section id="budget" title={t("agentPage.tabs.usage")} fields={[]}>
+              <AgentUsage />
             </Section>
           )}
 
           {has("owner") && (
-            <Section id="owner" title={t("newAgent.owner")} fields={["owner"]}>
+            <Section id="owner" title={t("newAgent.owner")} fields={[]}>
               <OwnerEditor />
               {part === "advanced" && <ReportsTo />}
             </Section>
@@ -459,88 +422,33 @@ export function SettingsTab({
  */
 
 /** Budget: what it spent this month and its limit. */
-export function BudgetEditor() {
+export function AgentUsage() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const { org } = useOrg();
-  const { agent, g, viewer, draft, saved, set, can, errors, ownerFirst } = useAgentEdit();
-  const admin = viewer === "admin";
-  const settings = useSettings(org.id);
+  const { agent } = useAgentEdit();
   const detail = useAgentDetail(org.id, agent.id);
   const usage = useUsage(org.id);
-  const models = useModels();
-  const used = detail.data?.budgetUsedPercent ?? 0;
   const spent = usage.data?.find((u) => u.agentId === agent.id)?.costUsd;
-  const defaultBudget = settings.data?.defaultAgentBudgetUsd;
-  const limit = detail.data?.monthlyBudgetUsd ?? detail.data?.defaultBudgetUsd;
-  const month = formatMonth(locale, new Date());
   return (
-    <>
-      <div className="agp-spent">
+    <div className="agp-spent">
+      {spent !== undefined && (
         <div className="agp-spent__top">
-          {admin && spent !== undefined && limit !== undefined ? (
-            <>
-              <b>{formatUsd(locale, spent)}</b>
-              <span className="small muted">
-                {saved.budget === null
-                  ? t("agentPage.settings.spentOfDefault", { month, amount: usd(t, locale, limit) })
-                  : t("agentPage.settings.spentOf", { month, amount: usd(t, locale, limit) })}
-              </span>
-            </>
-          ) : (
-            <>
-              <b>{formatPercent(locale, used)}</b>
-              <span className="small muted">
-                {detail.data?.monthlyBudgetUsd === null
-                  ? t("agentPage.settings.usedDefault", { month })
-                  : t("agentPage.settings.used", { month })}
-              </span>
-            </>
-          )}
+          <b>{formatUsd(locale, spent)}</b>
+          <span className="small muted">{formatMonth(locale, new Date())}</span>
         </div>
-        <Meter value={Math.min(100, used)} max={100} label={t("agent.budgetUsed")} marks={[80]} />
-        {modelUnpriced(models.data?.models, agent.model) && (
-          <SettingNote icon="info">{t("endpoint.budgetUnpriced")}</SettingNote>
-        )}
-        <ul className="agp-spent__stats">
-          <li>
-            <Icon name="bolt" size={14} />
-            {t("agent.runsCount", { count: detail.data?.runsThisMonth ?? 0 })}
-          </li>
-          <li>
-            <Icon name="coin" size={14} />
-            {t("agent.tokensCount", { tokens: formatTokensShort(t, locale, detail.data?.tokensThisMonth ?? 0) })}
-          </li>
-          <li>
-            <Icon name="bell" size={14} />
-            {t("agentPage.settings.budgetAlert", { who: ownerFirst ?? t("agentPage.settings.theAdmins") })}
-          </li>
-        </ul>
-      </div>
-      {can("budget") && draft.budget !== undefined && saved.budget !== undefined ? (
-        <div className="agp-field">
-          <span className="newag__label">{t("agentPage.settings.limit")}</span>
-          <BudgetField
-            id="agp-budget"
-            value={draft.budget}
-            onChange={(v) => set("budget", v)}
-            defaultBudget={defaultBudget}
-            error={errors.budget}
-          />
-          <WasLine changeKey="budget" />
-          {!errors.budget && (
-            <span className="small muted">{t("agent.budgetHelp", { ...g, ownerNote: "" }).trim()}</span>
-          )}
-        </div>
-      ) : (
-        !admin && (
-          <span className="agp-lock">
-            <Icon name="lock" size={14} />
-            {t("agentPage.settings.budgetAdmins")}
-          </span>
-        )
       )}
-    </>
+      <ul className="agp-spent__stats">
+        <li>
+          <Icon name="bolt" size={14} />
+          {t("agent.runsCount", { count: detail.data?.runsThisMonth ?? 0 })}
+        </li>
+        <li>
+          <Icon name="coin" size={14} />
+          {t("agent.tokensCount", { tokens: formatTokensShort(t, locale, detail.data?.tokensThisMonth ?? 0) })}
+        </li>
+      </ul>
+    </div>
   );
 }
 
@@ -549,28 +457,12 @@ export function OwnerEditor() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const { draft, set, can } = useAgentEdit();
-  const owner = draft.owner === NO_OWNER ? undefined : dir.memberById.get(draft.owner);
-  const ownerId = draft.owner === NO_OWNER ? null : draft.owner;
+  const { saved } = useAgentEdit();
+  const owner = saved.owner === NO_OWNER ? undefined : dir.memberById.get(saved.owner);
+  const ownerId = saved.owner === NO_OWNER ? null : saved.owner;
   return (
     <>
-      {can("owner") ? (
-        <>
-          <OwnerSelect
-            value={draft.owner}
-            members={dir.members}
-            meId={me.user.id}
-            onChange={(v) => {
-              set("owner", v);
-              if (v !== NO_OWNER && draft.audience.userIds.includes(v))
-                set("audience", { ...draft.audience, userIds: draft.audience.userIds.filter((id) => id !== v) });
-            }}
-          />
-          <WasLine changeKey="owner" />
-        </>
-      ) : (
-        <OwnerValue member={owner} meId={me.user.id} />
-      )}
+      <OwnerValue member={owner} meId={me.user.id} />
       <span className="small muted">{ownerId ? t("newAgent.ownerHelp") : t("newAgent.noOwnerHelp")}</span>
     </>
   );
@@ -582,8 +474,8 @@ export function AudienceEditor({ layout = "cards" }: { layout?: "cards" | "rows"
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const { agent, draft, set, can, errors } = useAgentEdit();
-  const ownerId = draft.owner === NO_OWNER ? null : draft.owner;
+  const { agent, draft, saved, set, can, errors } = useAgentEdit();
+  const ownerId = saved.owner === NO_OWNER ? null : saved.owner;
   // On a plan (ADR 0059 §5) only its owner lets more people in. Here every role is offered, in a personal workspace
   // too (ADR 0159): its own page keeps the whole choice.
   const onPlan = engineOfBrain(agent.brain?.kind) !== "agent";

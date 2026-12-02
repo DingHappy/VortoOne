@@ -1052,17 +1052,23 @@ async def password_link(org_id: str, user_id: str, request: Request):
 
 
 @router.get("/api/app/invitations/{token}")
-async def invitation_preview(token: str):
+async def invitation_preview(token: str, request: Request, response: Response, receipt: str = ""):
     from src.workflow.members.invite_links import links_for
     root = os.getcwd()
 
     def read():
         name, mode = views.workspace_identity(root)
-        preview = app_members.invitation_preview(root, token) or links_for(root).preview(token, name)
+        preview = app_members.invitation_preview(root, token)
+        if preview is None:
+            preview = links_for(root).preview(token, name,
+                                              account=member_auth.account(request) if receipt == "1" else None,
+                                              org_id=views.home_id(root))
         if preview is not None and "mode" in preview:
             preview["mode"] = mode or "personal"
         return preview
 
+    if receipt == "1":
+        response.headers["Cache-Control"] = "private, no-store"
     result = await _members_call(read)
     return result if result is not None else _error(404, "not_found", "邀请不存在或已失效")
 
@@ -1150,9 +1156,13 @@ def _link_of(root: str, token: str):
     return link_id, links
 
 
-def _join_email(body: Dict[str, Any]) -> str:
+def _join_email(body: Dict[str, Any], account: Dict[str, Any] | None = None) -> str:
     from src.workflow.members.invite_links import LinkError
     from src.workflow.members.registry import login_name
+    if account is not None:
+        if account.get("deletion") or set(body) & {"email", "name", "password"}:
+            raise LinkError("join.invalid", "请用当前账号的名字和邮箱申请", 400)
+        return account["email"]
     try:
         return login_name(body.get("email"))
     except ValueError as error:
@@ -1167,7 +1177,7 @@ async def send_join_code(token: str, body: Dict[str, Any], request: Request):
 
     def send():
         link_id, _ = _link_of(root, token)
-        email = _join_email(body)
+        email = _join_email(body, member_auth.account(request))
         return {"email": email, "resendIn": CODES.send(link_id, email, views.overview(root)["name"])}
 
     return await _public_join_call(request, send)
@@ -1183,7 +1193,7 @@ async def check_join_code(token: str, body: Dict[str, Any], request: Request):
         if not enabled():
             raise CodeError("join.codes_off", "这个家没有开邮箱验证码，直接提交申请就行")
         link_id, _ = _link_of(root, token)
-        CODES.check(link_id, _join_email(body), str(body.get("code") or ""))
+        CODES.check(link_id, _join_email(body, member_auth.account(request)), str(body.get("code") or ""))
         return {"verified": True}
 
     return await _public_join_call(request, check)
@@ -1196,16 +1206,20 @@ async def ask_to_join(token: str, body: Dict[str, Any], request: Request):
     from src.workflow.members.invite_links import LinkError
     from src.workflow.members.join_codes import CODES, enabled
     root = os.getcwd()
-    if is_authed(request) or member_auth.account(request) is not None:
-        return _error(409, "join.already_in", "你已经登录了这个家，不用再申请")
-
     def ask():
+        account = member_auth.account(request)
+        if is_authed(request) or member_auth.member_id(account):
+            raise LinkError("join.already_in", "你已经加入了这个家，不用再申请")
         link_id, links = _link_of(root, token)
+        email = _join_email(body, account)
         verified = False
         if enabled():
-            verified = CODES.proven(link_id, _join_email(body), body.get("code"))
+            verified = CODES.proven(link_id, email, body.get("code"))
             if not verified:
                 raise LinkError("join.code_required", "请先用邮箱验证码证实这个邮箱", 400)
+        if account is not None:
+            return links.ask(token, {**body, "name": account["name"], "email": email},
+                             verified=verified, requester=account["id"])
         return links.ask(token, body, verified=verified)
 
     return await _public_join_call(request, ask)

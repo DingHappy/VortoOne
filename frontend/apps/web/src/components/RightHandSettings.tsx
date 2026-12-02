@@ -11,14 +11,12 @@ import {
   useTeamWeekPrefs,
   useUpdateAgent,
   useUpdateSettings,
-  useWorkspaceUsesApi,
 } from "@vortoone/client";
 import { accountAbout, accountChoices, accountTitle } from "@vortoone/client/lib/ai-accounts";
 import { audienceOf, audiencePatch } from "@vortoone/client/lib/audience";
 import { modelInput, modelRows } from "@vortoone/client/lib/brain-picker";
 import { errorText } from "@vortoone/client/lib/errors";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
-import { handleAfterRename } from "@vortoone/client/lib/new-agent";
 import { can } from "@vortoone/client/lib/permissions";
 import { brainPlan } from "@vortoone/client/lib/plans";
 import { AUTO, modelChoices } from "@vortoone/client/lib/providers";
@@ -31,7 +29,6 @@ import {
   teamWeekOn,
 } from "@vortoone/client/lib/right-hand-prefs";
 import {
-  AffixInput,
   BrainLogo,
   Button,
   Card,
@@ -385,10 +382,8 @@ function RightHandForm({ agent }: { agent: Agent }) {
   const models = useModels();
   const credentials = useCredentials(org.id, can(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
-  const usesApi = useWorkspaceUsesApi(org.id);
   const { solo } = usePersonalView();
   const [name, setName] = useState(agent.name);
-  const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
   const [looking, setLooking] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -427,14 +422,7 @@ function RightHandForm({ agent }: { agent: Agent }) {
   const rename = () => {
     const next = name.trim();
     if (!next || next === agent.name) return setName(agent.name);
-    save({ name: next, handle: handleAfterRename(agent, next) });
-  };
-  const saveBudget = () => {
-    const typed = budget.trim().replace(",", ".");
-    const amount = typed === "" ? null : Number(typed);
-    if (amount !== null && (!Number.isFinite(amount) || amount < 0))
-      return toast.show(t("agent.budgetInvalid"), "error");
-    if (amount !== (agent.monthlyBudgetUsd ?? null)) save({ monthlyBudgetUsd: amount });
+    save({ name: next });
   };
   const list = modelOptions(
     t,
@@ -571,29 +559,6 @@ function RightHandForm({ agent }: { agent: Agent }) {
             }
             onOpen={() => setChoosing(true)}
           />
-          {usesApi && (
-            <PrefRow
-              id="rh-budget"
-              icon="wallet"
-              label={t("rightHand.settings.budget")}
-              hint={t("rightHand.settings.budgetHelp", g)}
-              control={
-                <span className="rh-set__budget">
-                  <AffixInput
-                    aria-label={t("rightHand.settings.budget")}
-                    prefix="US$"
-                    inputMode="decimal"
-                    value={budget}
-                    placeholder={t("rightHand.value.budgetDefault")}
-                    onChange={(e) => setBudget(e.target.value)}
-                    onBlur={saveBudget}
-                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                  />
-                  <span className="muted">{t("rightHand.settings.perMonth")}</span>
-                </span>
-              }
-            />
-          )}
         </div>
         <CardFooter icon="lock">
           {t("rightHand.settings.lock", g)}{" "}

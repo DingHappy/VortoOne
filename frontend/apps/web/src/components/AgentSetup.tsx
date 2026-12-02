@@ -50,7 +50,6 @@ import {
 } from "@vortoone/client/lib/setup-checklist";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
-  AffixInput,
   Avatar,
   Button,
   Checkbox,
@@ -82,7 +81,7 @@ import {
   useSetLevels,
 } from "@/components/AccessLevels";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { ModelSelect, modelOptions, NO_OWNER, OwnerSelect } from "@/components/AgentFields";
+import { ModelSelect, modelOptions } from "@/components/AgentFields";
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { PlanReplies } from "@/components/ai/PlanReplies";
 import { useConnectAi } from "@/components/ConnectAi";
@@ -906,20 +905,17 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
   const toast = useToast();
   const dir = useDirectory(org.id);
   const roles = useRoles(org.id);
-  const update = useUpdateAgent(org.id, agent.id);
   const widen = useWidenAudience(org.id, agent.id);
   const asks = useWidenAsk(agent);
   const confirm = useConfirmSetup(org.id, agent.id);
-  const admin = can(org, "manage_agents");
   const g = agentGrammar(agent.name);
   const planKind = agent.brain && agent.brain.kind !== "model" ? agent.brain.kind : null;
   const brain = useAgentBrain(org.id, agent.id, planKind !== null).data;
   const saved = audienceOf(agent);
   const [audience, setAudience] = useState<AgentAudience>(saved);
-  const [ownerId, setOwnerId] = useState(agent.ownerUserId ?? NO_OWNER);
   const [share, setShare] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const owner = ownerId === NO_OWNER ? null : ownerId;
+  const owner = agent.ownerUserId;
   const ownerName = owner ? dir.memberById.get(owner)?.name : undefined;
   const pickedPeople = new Set(audience.userIds);
   const pickedRoles = new Set(audience.roleIds ?? []);
@@ -955,7 +951,6 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
   const save = async () => {
     setBusy(true);
     try {
-      if (owner !== (agent.ownerUserId ?? null)) await update.mutateAsync({ ownerUserId: owner });
       if (!sameAudience(audience, saved)) {
         // The one save that asks first when it takes mailboxes away or opens someone else's plan (`useWidenAsk`).
         const next = audiencePatch(audience);
@@ -1086,19 +1081,11 @@ function WhoDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
         />
       )}
       {asks.dialog}
-      {admin && (
-        <Field
-          label={t("newAgent.owner")}
-          hint={{ name: t("common.about", { label: t("newAgent.owner") }), text: t("agentSetup.who.ownerHelp", g) }}
-        >
-          <OwnerSelect value={ownerId} onChange={setOwnerId} members={dir.members} meId={me.user.id} />
-        </Field>
-      )}
     </StepDialog>
   );
 }
 
-/** "Como o Leo trabalha": its instructions, its monthly limit when it pays per use, its model under "Mais opções". */
+/** "Como o Leo trabalha": its instructions and its model under "Mais opções". */
 function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => void; onSaved: () => void }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -1106,18 +1093,11 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
   const models = useModels();
   const credentials = useCredentials(org.id, can(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
-  const detail = useAgentDetail(org.id, agent.id);
   const g = agentGrammar(agent.name);
   const onApi = !agent.brain || agent.brain.kind === "model";
-  // Money is for who sees it (admins): the agent's own limit, else the workspace's.
-  const seesBudget = onApi && agent.monthlyBudgetUsd !== undefined;
   const [instructions, setInstructions] = useState(agent.instructions);
-  const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
   const [model, setModel] = useState(agent.model);
   const { busy, run } = useStepSave(agent, "how", onSaved);
-  const typed = budget.trim().replace(",", ".");
-  const amount = typed === "" ? null : Number(typed);
-  const budgetOk = amount === null || (Number.isFinite(amount) && amount >= 0);
   const list = modelOptions(
     t,
     i18n.language,
@@ -1127,18 +1107,15 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
     run(async () => {
       const patch: Parameters<typeof update.mutateAsync>[0] = {};
       if (instructions !== agent.instructions) patch.instructions = instructions;
-      if (seesBudget && amount !== (agent.monthlyBudgetUsd ?? null)) patch.monthlyBudgetUsd = amount;
       if (onApi && model !== agent.model) patch.model = model;
       if (Object.keys(patch).length > 0) await update.mutateAsync(patch);
     });
-  const fallback = detail.data?.defaultBudgetUsd;
   return (
     <StepDialog
       title={t("agentSetup.how.title", g)}
       description={t(modeKey(org, "agentSetup.how.desc"))}
       ok={t("common.save")}
       busy={busy}
-      okDisabled={!budgetOk}
       onOk={() => void save()}
       onClose={onClose}
     >
@@ -1150,25 +1127,6 @@ function HowDialog({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
           onChange={(e) => setInstructions(e.target.value)}
         />
       </Field>
-      {seesBudget && (
-        <Field
-          label={t("agentSetup.how.budget")}
-          hint={{
-            name: t("common.about", { label: t("agentSetup.how.budget") }),
-            text: t("agentSetup.how.budgetHelp", g),
-          }}
-          error={budgetOk ? undefined : t("agent.budgetInvalid")}
-        >
-          <AffixInput
-            prefix="US$"
-            inputMode="decimal"
-            className="setup-dlg__budget"
-            value={budget}
-            placeholder={fallback !== undefined ? String(fallback) : undefined}
-            onChange={(e) => setBudget(e.target.value)}
-          />
-        </Field>
-      )}
       {onApi && (
         <details className="setup-dlg__more">
           <summary>

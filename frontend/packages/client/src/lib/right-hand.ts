@@ -107,12 +107,13 @@ export async function rightHandOnKey(
   models: readonly Model[],
 ) {
   await api.agents.setBrain(orgId, agent.id, { scope: "workspace", brain: "model" });
-  await api.agents.update(orgId, agent.id, { credentialId: key.id, ...modelOnKey(key, agent.model, models) });
+  const { model } = modelOnKey(key, agent.model, models);
+  if (model !== undefined) await api.agents.update(orgId, agent.id, { model });
   await api.agents.setBrain(orgId, agent.id, { brain: "model" });
 }
 
 /**
- * One agent onto a workspace key, web and phone: the model brain, the key, and the agent's model where the key runs it,
+ * One agent onto a workspace key, web and phone: the model brain and the agent's model where the endpoint runs it,
  * else one the key does (`modelOnKey`: an endpoint's own for an endpoint key, Automático for a catalog one).
  */
 export async function agentOnKey(
@@ -123,7 +124,8 @@ export async function agentOnKey(
   models: readonly Model[],
 ) {
   if (agent.brain !== "model") await api.agents.setBrain(orgId, agent.id, { brain: "model" });
-  await api.agents.update(orgId, agent.id, { credentialId: key.id, ...modelOnKey(key, agent.model, models) });
+  const { model } = modelOnKey(key, agent.model, models);
+  if (model !== undefined) await api.agents.update(orgId, agent.id, { model });
 }
 
 /**
