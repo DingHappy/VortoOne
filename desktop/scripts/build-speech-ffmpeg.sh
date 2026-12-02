@@ -23,13 +23,16 @@ case "$target" in
   x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu)
     ;;
   x86_64-pc-windows-msvc)
-    target_options+=(--target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32- --enable-cross-compile --extra-ldflags=-static)
+    target_options+=(--target-os=mingw32 --arch=x86_64 --enable-cross-compile --extra-ldflags=-static)
     lame_options+=(--host=x86_64-w64-mingw32)
     if command -v cygpath >/dev/null; then
+      # MSYS2 UCRT64 exposes its native binutils as ar, nm, ranlib, strip, and windres.
       export PATH="/ucrt64/bin:/usr/bin:$PATH"
       sources=$(cygpath -u "$sources")
       output=$(cygpath -u "$output")
       work=$(cygpath -u "$work")
+    else
+      target_options+=(--cross-prefix=x86_64-w64-mingw32-)
     fi
     extension=.exe
     ;;
