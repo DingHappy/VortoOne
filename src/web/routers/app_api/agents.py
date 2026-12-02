@@ -677,27 +677,35 @@ async def agent_update(org_id: str, agent_id: str, request: Request):
     from src.workflow.staff import agent_lifecycle
     from src.workflow.desktop_setup import enabled
     root, body = _pkg()._root(org_id), await _body(request)
-    if enabled() and agent_id == views.main_agent_id(root) and "model" in body:
+    model_supported = enabled()
+    if agent_id == views.main_agent_id(root) and ("appearance" in body or (model_supported and "model" in body)):
         from src.llm.providers import chat_target
-        from src.memory.assistant_profile import save_model_override
+        from src.memory.assistant_profile import save_agent_settings
         from src.web import app_credentials
+        from src.workflow.staff.agent_profiles import check_look
 
         def update_main():
             if not member_auth.principal(request, root).is_owner:
                 raise agent_lifecycle.NotAllowed("管理 agent 需要所有者")
-            raw = body["model"]
-            if set(body) != {"model"} or (raw is not None and not isinstance(raw, str)):
-                raise ValueError("这里只能选择主助理的模型")
-            model = (raw or "").strip()
-            if model.lower() in {"auto", "default"}:
-                model = ""
-            if model and (
-                not any(row["id"] == model and row.get("available") for row in app_credentials.models(root)["models"])
-                or chat_target(model) is None
-            ):
-                raise ValueError("请选择已配置且可用的模型")
-            save_model_override(root, model)
-            return next(agent for agent in views.agents(root) if agent["id"] == agent_id)
+            allowed = {"appearance", "model"} if model_supported else {"appearance"}
+            if set(body) - allowed:
+                raise ValueError("这里只能修改主助理的外观或已开放的模型设置")
+            look = check_look(body["appearance"]) if "appearance" in body else None
+            model = None
+            if "model" in body:
+                raw = body["model"]
+                if raw is not None and not isinstance(raw, str):
+                    raise ValueError("模型必须是文字")
+                model = (raw or "").strip()
+                if model.lower() in {"auto", "default"}:
+                    model = ""
+                if model and (
+                    not any(row["id"] == model and row.get("available") for row in app_credentials.models(root)["models"])
+                    or chat_target(model) is None
+                ):
+                    raise ValueError("请选择已配置且可用的模型")
+            save_agent_settings(root, model=model, look=look)
+            return _agent_view(root, views.MAIN_AGENT_HANDLE)
 
         return await _lifecycle(request, update_main)
     staff_id = _staff_of(root, agent_id)

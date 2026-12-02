@@ -48,9 +48,11 @@ def test_main_model_pin_keeps_profile_and_requires_the_owner(home, local_models,
     anonymous = TestClient(home["app"])
     assert anonymous.patch(route, json={"model": secondary}).status_code in {401, 403}
     assert owner.patch(route, json={"model": "unknown-model"}).status_code == 422
-    saved = owner.patch(route, json={"model": secondary})
+    look = {"color": "teal", "eyes": "sleepy", "accessory": "flower"}
+    saved = owner.patch(route, json={"model": secondary, "appearance": look})
     assert saved.status_code == 200
     assert saved.json()["model"] == secondary
+    assert saved.json()["appearance"] == look
     assert owner.get(route).json()["model"] == secondary
     brain = owner.get(route + "/brain").json()
     assert (brain["model"], brain["effectiveModel"], brain["canEdit"]) == (secondary, secondary, True)
@@ -64,9 +66,11 @@ def test_main_model_pin_keeps_profile_and_requires_the_owner(home, local_models,
 
     monkeypatch.delenv("VORTOONE_BUNDLED_DESKTOP")
     assert owner.get(route).json()["model"] == ""
+    assert owner.get(route).json()["appearance"] == look
     assert owner.patch(route, json={"model": secondary}).status_code == 404
     monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
     assert owner.patch(route, json={"model": "auto"}).json()["model"] == ""
+    assert owner.get(route).json()["appearance"] == look
     brain = owner.get(route + "/brain").json()
     assert (brain["model"], brain["effectiveModel"]) == (None, primary)
     assert assistant_profile.load_profile(root)["name"] == "小 V 的新名字"

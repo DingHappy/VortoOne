@@ -43,11 +43,11 @@ def check_look(value: Any) -> Dict[str, str]:
             raise ValueError("颜色不认识")
         look["color"] = color
     if eyes is not None:
-        if eyes not in EYES:
+        if not isinstance(eyes, str) or eyes not in EYES:
             raise ValueError("眼睛样式不认识")
         look["eyes"] = str(eyes)
     if accessory is not None:
-        if accessory not in ACCESSORIES:
+        if not isinstance(accessory, str) or accessory not in ACCESSORIES:
             raise ValueError("配饰不认识")
         look["accessory"] = str(accessory)
     return look

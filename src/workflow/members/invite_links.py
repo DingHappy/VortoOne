@@ -257,9 +257,14 @@ class InviteLinks:
             open_, full = self._usable(link)
             if not open_:
                 raise LinkError("join.closed", "这条邀请链接已经关掉或过期了")
+            requests = self._requests(state)
+            if requester is not None and any(
+                item["link"] == link_id and item["email"] == email and item.get("requester") == requester
+                and item["status"] == "approved" for item in requests.values()
+            ):
+                return {"status": "pending", "email": email, "emailed": False}
             if full:
                 raise LinkError("join.link_full", "这条邀请链接的名额用完了")
-            requests = self._requests(state)
             mine = next((key for key, item in requests.items()
                          if item["link"] == link_id and item["email"] == email and item["status"] == "pending"), None)
             if mine is not None and requests[mine].get("requester") not in (None, requester):

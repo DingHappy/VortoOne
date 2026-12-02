@@ -199,6 +199,8 @@
     "lookAgain": "重新查找",
     "tailnetOff": "这台 {{device}} 上的 Tailscale 已关闭，所以你的 Tailscale 网络中的服务器不会显示在这里。",
     "addressHint": "一个 https 地址，或它以 .ts.net 结尾的 Tailscale 地址。",
+    "addressOrInvite": "输入服务器的 HTTPS 地址，或粘贴完整的工作区邀请链接。",
+    "joinWorkspace": "加入工作区",
     "checkUpdates": "检查更新",
     "noneYet": "还没有？",
     "invalid": "请检查地址，格式类似 vortoone.yourteam.ts.net。",

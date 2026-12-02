@@ -49,6 +49,33 @@ def _listed(client, home):
     return {a["handle"]: a for a in client.get(f"{home['base']}/agents").json()["agents"]}
 
 
+@pytest.mark.parametrize("main", [False, True])
+def test_agent_appearance_saves_reloads_and_resets(home, main):
+    owner, base = home["owner"], home["base"]
+    if not main:
+        assert _create(home, audience={"mode": "everyone", "userIds": [], "roleIds": []}).status_code == 200
+    handle = "assistant" if main else "xiaoyan"
+    agent = _listed(owner, home)[handle]
+    address = f"{base}/agents/{agent['id']}"
+    look = {"color": "#543210", "eyes": "sleepy", "accessory": "flower"}
+
+    member, _ = _member(home)
+    assert member.patch(address, json={"appearance": look}).status_code == 403
+    saved = owner.patch(address, json={"appearance": look})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["appearance"] == look
+    assert owner.get(address).json()["appearance"] == look
+    assert _listed(owner, home)[handle]["appearance"] == look
+    if not main:
+        assert member.get(address).json()["appearance"] == look
+    assert owner.patch(address, json={"appearance": {"eyes": []}}).status_code == 422
+    assert _listed(owner, home)[handle]["appearance"] == look
+
+    assert owner.patch(address, json={"appearance": None}).json()["appearance"] is None
+    assert owner.get(address).json()["appearance"] is None
+    assert _listed(owner, home)[handle]["appearance"] is None
+
+
 def test_the_owner_creates_an_agent_with_the_main_assistants_abilities(home):
     created = _create(home)
     assert created.status_code == 200, created.text
