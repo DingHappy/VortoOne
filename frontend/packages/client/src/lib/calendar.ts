@@ -1,5 +1,6 @@
+import { zonedInstant } from "@vortoone/ui/recurrence";
 import type { Actor, CalendarEvent, CalendarRange, RoutineTarget } from "../api/types";
-import { formatTime, uses12h } from "./format";
+import { formatTime, toYmd, uses12h } from "./format";
 
 export { uses12h };
 
@@ -109,6 +110,14 @@ export function viewRange(view: CalendarView, focus: Date): { from: Date; to: Da
   if (view === "week") return { from: mondayOf(focus), to: addDays(mondayOf(focus), 7) };
   const days = viewDays(view, focus);
   return { from: days[0] as Date, to: addDays(days[days.length - 1] as Date, 1) };
+}
+
+/** Convert the displayed dates' midnight boundaries to instants in the chosen zone. */
+export function calendarRangeInZone({ from, to }: { from: Date; to: Date }, timezone: string) {
+  return {
+    from: zonedInstant(toYmd(from), "00:00", timezone),
+    to: zonedInstant(toYmd(to), "00:00", timezone),
+  };
 }
 
 /** Moves the focus one step of the view (−1 / +1). */

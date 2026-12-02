@@ -31,7 +31,7 @@ import {
   XCODE_FIX_POLL_MS,
   xcodeFixLive,
 } from "../lib/devices";
-import { answerWithin, isGone, noAnswer, sendFailureOf, sendWaits, sessionEnded } from "../lib/errors";
+import { answerWithin, errorCode, isGone, noAnswer, sendFailureOf, sendWaits, sessionEnded } from "../lib/errors";
 import { ISSUES_VIEW_DEFAULT, type IssuesViewChange, withIssuesView } from "../lib/issues-view";
 import { CLI_INSTALL_POLL_MS, LoginReadError, loginReadPasses } from "../lib/machines";
 import { GIF_PAGE, isMediaAfterReply, messageMediaOf, postedMedia } from "../lib/media";
@@ -2002,7 +2002,7 @@ export function useSendVoice(
           waiting(false);
           return;
         } catch (error) {
-          if (!sendWaits(error)) {
+          if (!sendWaits(error) && errorCode(error) !== "voice.sending") {
             dropLocalVoice(qc, orgId, channelId, clientId);
             latest.current.onRefused?.(error);
             return;

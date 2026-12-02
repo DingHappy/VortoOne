@@ -1,12 +1,16 @@
 """语音消息：语音服务的 Key、上传与转写、团队频道和主助理私聊里的语音条、回放权限。服务商一律打桩。"""
 
+import asyncio
 import json
 import os
 import stat
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
 from src.web import app_voice
+from tests.unit.test_app_main_agent_model import local_models  # noqa: F401 - pytest fixture
 from tests.unit.test_member_agents import ORIGIN, _join, home  # noqa: F401 - pytest fixture
 from tests.unit.test_team_channels import _create
 
@@ -245,6 +249,117 @@ def test_voice_only_goes_to_the_main_assistant_and_team_channels(home, speech, b
     owner = home["owner"]
     answer = _send(owner, f"{home['base']}/channels/{home['channel']}")         # 专员私聊
     assert answer.status_code == 422 and answer.json()["error"]["code"] == "voice.off_here"
+
+
+def test_retry_after_the_main_model_rejects_a_voice_message(home, speech, bridge, monkeypatch):
+    from src.web.app_bridge import NoModel
+
+    _key(home)
+    owner, base = home["owner"], home["base"]
+    channel = owner.post(f"{base}/dms", json={"agentId": home["main"]["id"]}).json()["channelId"]
+    url = f"{base}/channels/{channel}"
+
+    class Bridge:
+        async def post(self, text, client_id, *, require_receipt, **kwargs):
+            assert require_receipt
+            bridge.append(client_id)
+            if len(bridge) == 1:
+                raise NoModel()
+
+    async def main_bridge(_root):
+        return Bridge()
+
+    monkeypatch.setattr("src.web.routers.app_api.main_chat_bridge", main_bridge)
+    failed = _send(owner, url, client_id="retry-voice")
+    assert failed.status_code == 409 and failed.json()["error"]["code"] == "no_ai"
+    assert app_voice.main_voices(home["root"]) == {}
+    assert not list(app_voice._dir(home["root"]).glob("*.audio"))
+    retry = _send(owner, url, client_id="retry-voice")
+    assert retry.status_code == 200, retry.text
+    assert _send(owner, url, client_id="retry-voice").json() == retry.json()
+    assert bridge == ["retry-voice", "retry-voice"]
+
+
+def test_concurrent_voice_upload_cannot_acknowledge_an_unsent_recording(home, speech, monkeypatch):
+    _key(home)
+    owner = home["owner"]
+    url = _create(home, "standup")
+    processing, release = Event(), Event()
+
+    async def transcribe_silence(*args, **kwargs):
+        processing.set()
+        assert await asyncio.to_thread(release.wait, 5)
+        return ""
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=1) as runner:
+        patch.setattr(app_voice, "transcribe", transcribe_silence)
+        original = runner.submit(_send, owner, url, client_id="same-voice")
+        try:
+            assert processing.wait(3)
+            duplicate = _send(owner, url, client_id="same-voice")
+            assert duplicate.status_code == 409 and duplicate.json()["error"]["code"] == "voice.sending"
+        finally:
+            release.set()
+        assert original.result(timeout=6).status_code == 422
+    assert owner.get(f"{url}/messages").json()["messages"] == []
+    delivered = _send(owner, url, client_id="same-voice")
+    assert delivered.status_code == 200, delivered.text
+    assert _send(owner, url, client_id="same-voice").json() == delivered.json()
+    assert len(owner.get(f"{url}/messages").json()["messages"]) == 1
+
+
+def test_voice_uses_the_main_assistants_pinned_model_without_a_workspace_default(
+        home, speech, bridge, local_models, monkeypatch):
+    from src.gateway.main_conversation import main_model_available
+    from src.web import app_views
+
+    _key(home)
+    _, secondary, *_ = local_models
+    owner, base = home["owner"], home["base"]
+    assert owner.patch(f"{base}/agents/{home['main']['id']}", json={"model": secondary}).status_code == 200
+    monkeypatch.setenv("OPENAI_API_BASE", "https://default.example/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    assert not app_views.model_connected() and main_model_available(home["root"])
+    channel = owner.post(f"{base}/dms", json={"agentId": home["main"]["id"]}).json()["channelId"]
+    sent = _send(owner, f"{base}/channels/{channel}")
+    assert sent.status_code == 200, sent.text
+    assert len(bridge) == 1 and any(call[0] == "POST" for call in speech["calls"])
+
+
+def test_main_voice_requires_a_real_queue_receipt_and_recovers_a_legacy_record(home, speech, monkeypatch):
+    from src.web.app_bridge import MainChatBridge
+    from src.web.routers import realtime
+
+    _key(home)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    owner, root, base = home["owner"], home["root"], home["base"]
+    bridge = MainChatBridge(root, "sid-owner")
+    queued = []
+    attempts = []
+
+    async def main_bridge(_root):
+        return bridge
+
+    async def dispatch(_bridge, message, **kwargs):
+        attempts.append(message["rid"])
+        if len(attempts) > 1:
+            queued.append({"rid": message["rid"], "text": message["text"]})
+
+    monkeypatch.setattr("src.web.routers.app_api.main_chat_bridge", main_bridge)
+    monkeypatch.setattr(realtime, "client_message", dispatch)
+    monkeypatch.setattr(realtime, "live_session_view", lambda key: {"transcript": [], "queued": queued})
+    url = f"{base}/channels/{bridge.channel}"
+    refused = _send(owner, url, client_id="queued-voice")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "voice.not_sent"
+    delivered = _send(owner, url, client_id="queued-voice")
+    assert delivered.status_code == 200, delivered.text
+    clip = delivered.json()["clipId"]
+    metadata = app_voice._dir(root) / f"{clip}.json"
+    legacy = json.loads(metadata.read_text())
+    del legacy["sent"]
+    metadata.write_text(json.dumps(legacy))
+    assert _send(owner, url, client_id="queued-voice").json() == {"clipId": clip}
+    assert len(attempts) == 2
 
 
 def test_a_member_cannot_speak_to_the_main_assistant(home, speech, bridge):

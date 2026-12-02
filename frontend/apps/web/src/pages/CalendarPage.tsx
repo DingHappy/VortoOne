@@ -3,6 +3,7 @@ import { useCalendar, useCalendarAction, useReminderAction, useRoutines } from "
 import {
   addDays,
   addMinutes,
+  calendarRangeInZone,
   type CalendarView,
   type CalItem,
   collapseRoutines,
@@ -129,14 +130,17 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     return () => clearInterval(timer);
   }, []);
 
-  const days = viewDays(view, focus, businessOnly);
-  const { from, to } = viewRange(view, focus);
-  const range = useCalendar(org.id, from.toISOString(), to.toISOString());
-  const soon = useCalendar(org.id, startOfDay(now).toISOString(), addDays(startOfDay(now), 14).toISOString());
   // The calendar can be read in another zone: items are shown at that zone's wall-clock time.
   const [viewZone, setViewZone] = useState(() => browserTimezone() ?? "UTC");
   const toView = (d: Date) => new Date(d.getTime() + (offsetMinutes(viewZone, d) + d.getTimezoneOffset()) * 60_000);
   const fromView = (d: Date) => new Date(d.getTime() - (offsetMinutes(viewZone, d) + d.getTimezoneOffset()) * 60_000);
+  const days = viewDays(view, focus, businessOnly);
+  const { from, to } = calendarRangeInZone(viewRange(view, focus), viewZone);
+  const range = useCalendar(org.id, from.toISOString(), to.toISOString());
+  const viewNow = toView(now);
+  const firstUpcomingDay = startOfDay(viewNow);
+  const nextRange = calendarRangeInZone({ from: firstUpcomingDay, to: addDays(firstUpcomingDay, 14) }, viewZone);
+  const soon = useCalendar(org.id, nextRange.from.toISOString(), nextRange.to.toISOString());
   const shiftItems = (list: CalItem[]) =>
     list.map((it) => (it.allDay ? it : { ...it, start: toView(it.start), end: toView(it.end) }));
   // biome-ignore lint/correctness/useExhaustiveDependencies: toView only depends on the zone
@@ -172,7 +176,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const events = useMemo(() => eventsByKey(range.data), [range.data]);
   const upcoming = upcomingItems(
     shiftItems(toItems(soon.data)).filter((it) => filters[it.source] && ownerShown(it)),
-    now,
+    viewNow,
   );
   // Once the linked event has loaded, its details open; closing them drops the link.
   const shownLink = useRef<string | null>(null);
@@ -505,7 +509,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
               ) : (
                 <ol className="cal-upcoming">
                   {upcoming.map((it) => {
-                    const day = sameDay(it.start, now) ? t("calendar.today") : dayLabel(i18n.language, it.start);
+                    const day = sameDay(it.start, viewNow) ? t("calendar.today") : dayLabel(i18n.language, it.start);
                     return (
                       <li key={it.key}>
                         <ListRow

@@ -744,21 +744,21 @@ class ChannelHistory:
         conn.execute("UPDATE messages SET removed = 1 WHERE id = ?", (thread,))
         channel_threads.write(conn, channel, thread, state, "deleted")
 
-    def check_thread_voice(self, channel, actor, thread, reply_to, client, existing_clip):
+    def voice_receipt(self, channel, actor, thread, reply_to, client):
         with self.database() as conn:
-            if self.find(conn, channel, thread)["thread"] is not None:
-                raise Missing("没有这个话题")
-            if existing_clip is None:
-                channel_threads.read(conn, thread).allow_reply()
-                return
-            # A staged upload is not a receipt. Only an already committed reply is replayable.
             message = conn.execute("SELECT * FROM messages WHERE channel = ? AND author = ? AND client = ?",
-                                   (channel, actor, client)).fetchone()
+                                   (channel, actor, client)).fetchone() if conn is not None else None
             if message is not None and message["thread"] == thread and message["reply_to"] == reply_to:
                 media = json.loads(message["media"] or "{}") if "media" in message.keys() else {}
-                if media.get("kind") == "voice" and media.get("clipId") == existing_clip:
-                    return
-            raise ValueError("录音回复尚未完成或重试参数发生变化")
+                if media.get("kind") == "voice" and media.get("clipId"):
+                    return {"clipId": media["clipId"]}
+            if message is not None:
+                raise ValueError("同一条消息的重试内容发生变化")
+            if thread is not None:
+                if self.find(conn, channel, thread)["thread"] is not None:
+                    raise Missing("没有这个话题")
+                channel_threads.read(conn, thread).allow_reply()
+        return {}
 
     def thread_summary(self, conn, channel, root, title, *, reader, can_manage=False):
         def actor(row):

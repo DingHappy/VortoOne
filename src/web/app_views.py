@@ -430,6 +430,18 @@ def owner_message(root: str, rid: str, body: str, *, client_id: Optional[str] = 
     return app_voice.attach_main_voices(root, [row])[0]
 
 
+def main_user_message_exists(root: str, target: str) -> bool:
+    view = _main_view(root)
+    if (running := view.get("runningRid")) and message_id(str(running), "user") == target:
+        return True
+    if any(item.get("role") == "user" and mid == target
+           for item, mid in zip(view["transcript"], _message_ids(view["transcript"]))):
+        return True
+    return any(
+        (rid := item.get("rid") or item.get("id")) and message_id(str(rid), "user") == target
+        for item in view.get("queued") or [])
+
+
 def main_messages(root: str, *, before: str = "", limit: int = 100) -> List[Dict[str, Any]]:
     """主要聊天的记录，按时间从早到晚；排在队列里还没开始的输入接在最后。before 是界面翻页用的时间。"""
     view = _main_view(root)

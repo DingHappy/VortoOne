@@ -13,7 +13,7 @@ from src.web import app_issue_chat
 from src.web import app_views as views
 from src.web import app_member_assistant
 from src.web import app_channels, app_gifs, app_members, app_staff, app_voice, member_auth
-from src.web.app_bridge import NoModel
+from src.web.app_bridge import MessageNotAccepted, NoModel
 from src.workflow.members.channel_history import REACTION_MAX_LENGTH
 from src.workflow.members.channels import is_team_channel
 from src.workflow.members.direct_messages import is_person_dm
@@ -1314,8 +1314,6 @@ async def send_voice(org_id: str, channel_id: str, request: Request):
     if main:
         if not who.is_owner:
             return _error(403, "forbidden", "只有所有者能和主助理说话")
-        if not views.model_connected():
-            return _error(409, "no_ai", "还没有连接模型，没法回复")
     else:
         if who.is_owner and not app_staff.owner_proof(request):
             return _error(403, "owner_proof_required", "团队频道需要已认证的同源会话")
@@ -1333,28 +1331,46 @@ async def send_voice(org_id: str, channel_id: str, request: Request):
         return _voice_error(error)
     if main and wanted["threadId"]:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")
-    again = await asyncio.to_thread(app_voice.find_clip, root, channel=channel_id, author=who.id,
-                                    client=wanted["clientId"])
-    if team and wanted["threadId"]:
-        check = await _team_call(request, org_id, lambda service, actor: service.check_thread_voice(
-            actor, channel_id, wanted["threadId"], wanted["replyTo"], wanted["clientId"], again["id"] if again else None))
-        if isinstance(check, JSONResponse):
-            return check
-    if again is not None:                                   # 界面重试：已经发出去了
-        return {"clipId": again["id"]}
-    record = await asyncio.to_thread(app_voice.store_clip, root, upload[0], kind, channel=channel_id,
-                                     scope="team" if team else "main", author=who.id, client=wanted["clientId"])
+    try:
+        with app_voice.sending(root, channel_id, who.id, wanted["clientId"]):
+            return await _deliver_voice(request, root, org_id, channel_id, who.id, wanted, upload[0], kind,
+                                        team=team)
+    except app_voice.VoiceError as error:
+        return _voice_error(error)
+    except OSError:
+        return _error(409, "voice.not_sent", "暂时保存不了语音，请稍后重试")
+
+
+async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audio, kind, *, team):
+    from src.gateway.main_conversation import main_model_available
+
+    client = wanted["clientId"]
+    if team:
+        receipt = _team_response(await _team_call(request, org_id, lambda service, actor: service.voice_receipt(
+            actor, channel_id, wanted["threadId"], wanted["replyTo"], client), channel_id=channel_id))
+        if isinstance(receipt, Response) or receipt:
+            return receipt
+    else:
+        previous = await asyncio.to_thread(
+            app_voice.find_sent_main_clip, root, channel=channel_id, author=author, client=client,
+            message_exists=lambda mid: views.main_user_message_exists(root, mid))
+        if previous is not None:
+            return {"clipId": previous["id"]}
+        if not views.model_connected() and not main_model_available(root):
+            return _error(409, "no_ai", "还没有连接模型，没法回复")
+
     no_words = False
     try:
-        text = await app_voice.transcribe(root, upload[0], kind, wanted["language"])
+        text = await app_voice.transcribe(root, audio, kind, wanted["language"])
     except app_voice.VoiceError as error:
         if not team:                                        # 主助理听不到就没法回答：如实告诉发的人
-            await asyncio.to_thread(app_voice.drop_clip, root, record["id"])
             return _voice_error(error)
         text, no_words = "", True                           # 团队频道里的人照样能听
     if not text and not no_words:
-        await asyncio.to_thread(app_voice.drop_clip, root, record["id"])
         return _error(422, "voice.silent", "没听到说话")
+
+    record = await asyncio.to_thread(app_voice.store_clip, root, audio, kind, channel=channel_id,
+                                     scope="team" if team else "main", author=author, client=client)
     meta = app_voice.voice_meta(record, wanted, no_words=no_words)
     if team:
         answer = await _team_call(request, org_id, lambda service, actor: service.post(
@@ -1366,17 +1382,31 @@ async def send_voice(org_id: str, channel_id: str, request: Request):
         return {"clipId": record["id"]}
     import uuid
     rid = uuid.uuid4().hex
-    await asyncio.to_thread(app_voice.remember_main_voice, root, views.message_id(rid, "user"), meta)
+    message_id = views.message_id(rid, "user")
+    try:
+        await asyncio.to_thread(app_voice.remember_main_voice, root, message_id, meta)
+    except OSError:
+        await asyncio.to_thread(app_voice.drop_clip, root, record["id"])
+        raise
     try:
         from src.web.routers.computers import (
             has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
         )
         await (await _pkg().main_chat_bridge(root)).post(
-            text, wanted["clientId"], rid=rid, file_owner=has_computer_owner_proof(request),
+            text, client, rid=rid, require_receipt=True, file_owner=has_computer_owner_proof(request),
             local_browser=has_local_owner_browser_session(request),
             paired_browser=has_owner_browser_session(request))
-    except NoModel:
-        return _error(409, "no_ai", "还没有连接模型，没法回复")
+    except (NoModel, MessageNotAccepted) as error:
+        await asyncio.to_thread(app_voice.drop_clip, root, record["id"])
+        await asyncio.to_thread(app_voice.remember_main_voice, root, message_id, None)
+        if isinstance(error, NoModel):
+            return _error(409, "no_ai", "还没有连接模型，没法回复")
+        return _error(409, "voice.not_sent", "主助理暂时无法接收语音，请稍后重试")
+    try:
+        await asyncio.to_thread(app_voice.mark_clip_sent, root, record)
+    except OSError:
+        # The accepted message is also a receipt if saving the replay flag fails.
+        pass
     return {"clipId": record["id"]}
 
 
