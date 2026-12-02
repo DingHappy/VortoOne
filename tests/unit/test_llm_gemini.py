@@ -139,6 +139,19 @@ async def test_gemini_rejects_parallel_stream_delta_without_identity():
         await client.close()
 
 
+async def test_gemini_rejects_the_same_call_id_on_two_stream_indices():
+    response = _stream(
+        [_call("first", "lookup", "{}", index=0)],
+        [_call("first", "lookup", "{}", index=1)],
+    )
+    client, _ = _client(_GEMINI, response)
+    try:
+        with pytest.raises(ValueError, match="调用标识对应了不同索引"):
+            await client.stream_chat([{"role": "user", "content": "核对"}], tools=_TOOLS)
+    finally:
+        await client.close()
+
+
 async def test_gemini_agent_submits_tool_receipt_with_original_signature():
     signature = {"google": {"thought_signature": _SIGNATURE}}
     original = _call("google-lookup", "lookup", '{"value":1}', extra_content=signature)

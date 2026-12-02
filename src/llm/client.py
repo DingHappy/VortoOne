@@ -248,6 +248,8 @@ def _gemini_stream_index(call: Any, slots: dict[int, dict[str, str]], count: int
     if type(index) is int and index >= 0:
         if call_id and slots.get(index, {}).get("id") not in {None, "", call_id}:
             raise ValueError("Gemini 流式工具调用索引对应了不同调用")
+        if call_id and any(other != index and slot["id"] == call_id for other, slot in slots.items()):
+            raise ValueError("Gemini 流式工具调用标识对应了不同索引")
         return index
     if call_id:
         for index, slot in slots.items():
