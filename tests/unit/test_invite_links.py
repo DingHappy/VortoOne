@@ -197,6 +197,23 @@ def test_signed_in_guest_can_apply_and_see_their_approval(home, with_codes, requ
     assert guest.post(url + "/requests", json={}).json()["error"]["code"] == "join.already_in"
 
 
+def test_resubmitting_after_approval_does_not_create_another_application(home):
+    owner, base = home["owner"], home["base"]
+    guest = _signed_in_guest(home, "guest@example.com", "小李")
+    token = _token(owner.post(f"{base}/invite-links", json={"maxUses": 5}).json())
+    url = f"/api/app/invitations/{token}"
+    first = guest.post(url + "/requests", json={})
+    assert first.status_code == 200
+    [applicant] = owner.get(f"{base}/join-requests").json()["requests"]
+    assert owner.post(f"{base}/join-requests/{applicant['id']}/approve", json={}).status_code == 200
+
+    retry = guest.post(url + "/requests", json={})
+    assert retry.json() == first.json()
+    assert guest.get(url + "?receipt=1").json()["you"]["request"]["status"] == "approved"
+    assert owner.get(f"{base}/join-requests").json()["requests"] == []
+    assert owner.get(f"{base}/invite-links").json()["links"][0]["uses"] == 1
+
+
 def test_with_codes_on_a_proven_visitor_with_a_password_gets_in_on_approval(home, mail):
     owner, base = home["owner"], home["base"]
     token = _token(owner.post(f"{base}/invite-links", json={}).json())
