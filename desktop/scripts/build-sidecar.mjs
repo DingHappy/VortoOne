@@ -33,6 +33,10 @@ function output(command, args) {
   return (result.stdout || result.stderr || "").trim();
 }
 
+function sha256File(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
 function sourceFiles(path) {
   if (!statSync(path).isDirectory()) return [path];
   return readdirSync(path, { withFileTypes: true })
@@ -82,6 +86,7 @@ const inputs = [
   join(desktopRoot, "scripts", "generate_third_party_notices.py"),
   join(desktopRoot, "scripts", "managed-python.mjs"),
   join(desktopRoot, "scripts", "sidecar-environment.mjs"),
+  join(desktopRoot, "scripts", "runtime-tree.mjs"),
   fileURLToPath(import.meta.url),
 ];
 for (const file of inputs.flatMap(sourceFiles).sort()) {
@@ -91,9 +96,16 @@ for (const file of inputs.flatMap(sourceFiles).sort()) {
 const digest = fingerprint.digest("hex");
 
 if (existsSync(executablePath) && existsSync(manifestPath) && existsSync(inventoryPath) && existsSync(noticesPath)) {
-  const cached = JSON.parse(readFileSync(manifestPath, "utf8"));
-  // runtime 目录不分架构：还要比对目录树，换过 target 或被改动过都会重建。
-  if (cached.fingerprint === digest && cached.binary === binaryName && cached.layout === "onedir"
+  let cached;
+  try {
+    cached = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  // The runtime directory and notices are shared by builds for different targets.
+  if (cached?.fingerprint === digest && cached.binary === binaryName && cached.layout === "onedir"
+    && cached.noticesSha256 === sha256File(noticesPath)
+    && cached.thirdPartyInventorySha256 === sha256File(inventoryPath)
     && cached.runtimeSha256Tree === sha256Tree(runtimeDir)) {
     console.log(`Desktop runtime sidecar is current (${binaryName}, ${cached.size} bytes)`);
     process.exit(0);
@@ -217,7 +229,7 @@ const manifest = {
   fileCount: filesBelow(runtimeDir).length,
   fingerprint: digest,
   layout: "onedir",
-  noticesSha256: createHash("sha256").update(readFileSync(noticesPath)).digest("hex"),
+  noticesSha256: sha256File(noticesPath),
   pyinstaller: pyinstallerVersion,
   python: pythonVersion,
   pythonDistribution: inventory.pythonRuntime.distribution,
@@ -231,7 +243,7 @@ const manifest = {
   size,
   targetTriple,
   thirdPartyComponentCount: inventory.componentCount,
-  thirdPartyInventorySha256: createHash("sha256").update(readFileSync(inventoryPath)).digest("hex"),
+  thirdPartyInventorySha256: sha256File(inventoryPath),
 };
 const manifestTemporary = `${manifestPath}.${process.pid}.tmp`;
 writeFileSync(manifestTemporary, `${JSON.stringify(manifest, null, 2)}\n`);
