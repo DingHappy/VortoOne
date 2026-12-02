@@ -10,11 +10,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import hmac
 import json
 import os
 import re
 import secrets
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.parser import BytesParser
@@ -26,13 +30,32 @@ from urllib.parse import urlsplit
 from src.utils.state_dir import state_dir
 from src.web import provider_keys
 
-PROVIDERS = ("assemblyai", "elevenlabs", "soniox", "groq", "openai", "local", "deepinfra")
+PROVIDERS = ("assemblyai", "elevenlabs", "soniox", "groq", "openai", "local", "deepinfra", "mimo")
 _OPENAI_FORMAT = {"openai": ("https://api.openai.com/v1", "whisper-1"),
                   "groq": ("https://api.groq.com/openai/v1", "whisper-large-v3-turbo"),
                   "deepinfra": ("https://api.deepinfra.com/v1/openai", "openai/whisper-large-v3-turbo"),
                   "local": ("", "whisper-1")}
 _ELEVENLABS = "https://api.elevenlabs.io/v1"
 _NOT_YET = ("assemblyai", "soniox")
+
+_MIMO_REGIONS = {
+    "cn": "https://token-plan-cn.xiaomimimo.com/v1",
+    "sgp": "https://token-plan-sgp.xiaomimimo.com/v1",
+}
+_MODELS = {
+    "mimo": ("mimo-v2.5-asr",),
+    "openai": ("gpt-transcribe", "whisper-1"),
+    "groq": ("whisper-large-v3-turbo", "whisper-large-v3"),
+    "deepinfra": ("openai/whisper-large-v3-turbo",),
+    "elevenlabs": ("scribe_v1",),
+    "local": ("whisper-1",),
+}
+_SPEECH_ENDPOINTS = {
+    **{base: (provider, "") for provider, (base, _) in _OPENAI_FORMAT.items() if base},
+    **{base: ("mimo", region) for region, base in _MIMO_REGIONS.items()},
+}
+_TEST_KEY = secrets.token_bytes(32)
+_TEST_TTL = 300
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_MS, MIN_MS, PEAKS = 5 * 60_000, 700, 48
@@ -62,19 +85,71 @@ def _saved(root: str) -> Tuple[Optional[Dict[str, Any]], bool]:
     if speech is None:
         return None, True
     if (not isinstance(speech, dict) or speech.get("provider") not in PROVIDERS
-            or not all(isinstance(speech.get(key, ""), str) for key in ("apiKey", "baseUrl", "model"))):
+            or not all(isinstance(speech.get(key, ""), str) for key in ("apiKey", "baseUrl", "model", "region", "connectionId"))):
         return None, False
     return speech, True
 
 
+def _desktop_sources():
+    from src.llm.desktop_models import saved
+
+    for profile in saved()[1]:
+        target = _SPEECH_ENDPOINTS.get(profile.base_url.rstrip("/"))
+        if target and profile.api_key:
+            yield profile, *target
+
+
+def _resolve_record(record: Dict[str, str]) -> Dict[str, str]:
+    identity = record.get("connectionId")
+    if not identity:
+        return record
+    for profile, provider, region in _desktop_sources():
+        if profile.profile_id == identity and provider == record["provider"] and region == record.get("region", ""):
+            return {**record, "apiKey": profile.api_key}
+    raise VoiceError(409, "voice.connection_missing", "语音使用的 AI 连接已变更，请重新选择")
+
+
+def _default_model(provider: str) -> str:
+    if provider in _OPENAI_FORMAT:
+        return _OPENAI_FORMAT[provider][1]
+    return _MODELS[provider][0]
+
+
 def key_view(root: str) -> Dict[str, Any]:
     speech, readable = _saved(root)
-    if not readable:
-        return {"provider": None, "hint": None, "state": "invalid", "envProviders": []}
     if speech is None:
-        return {"provider": None, "hint": None, "state": "off", "envProviders": []}
-    hint = speech["apiKey"][-4:] if speech.get("apiKey") else _host(speech.get("baseUrl", ""))
-    return {"provider": speech["provider"], "hint": hint or None, "state": "ok", "envProviders": []}
+        return {"provider": None, "hint": None, "state": "off" if readable else "invalid", "envProviders": []}
+    try:
+        resolved = _resolve_record(speech)
+    except VoiceError:
+        resolved = None
+    provider = speech["provider"]
+    hint = (resolved.get("apiKey", "")[-4:] or _host(resolved.get("baseUrl", ""))) if resolved else None
+    view = {"provider": provider, "hint": hint or None,
+            "state": "ok" if resolved and provider in _MODELS else "invalid", "envProviders": []}
+    if provider in _MODELS:
+        view["model"] = speech.get("model") or _default_model(provider)
+    for field in ("connectionId", "region"):
+        if speech.get(field):
+            view[field] = speech[field]
+    return view
+
+
+def settings_view(root: str) -> Dict[str, Any]:
+    data, _ = provider_keys.read(root)
+    saved_sources = data.get("speechSources")
+    manual = {provider for provider, record in saved_sources.items() if isinstance(record, dict)} if isinstance(saved_sources, dict) else set()
+    active, _ = _saved(root)
+    if active and not active.get("connectionId"):
+        manual.add(active["provider"])
+    return {
+        **key_view(root), "models": _MODELS, "savedProviders": sorted(manual.intersection(_MODELS)),
+        "connections": [
+            {"id": profile.profile_id, "provider": provider, "region": region,
+             "label": profile.model, "host": profile.service}
+            for profile, provider, region in _desktop_sources()
+        ],
+    }
 
 
 def available(root: str) -> bool:
@@ -85,47 +160,135 @@ def _host(url: str) -> str:
     return urlsplit(url).netloc if url else ""
 
 
-def check_input(body: Any) -> Dict[str, str]:
-    """界面的 SpeechKeyInput → 要存的记录。"""
-    if not isinstance(body, dict) or set(body) - {"provider", "apiKey", "baseUrl", "model"}:
-        raise VoiceError(400, "invalid", "只能给 provider、apiKey、baseUrl、model")
+def check_input(body: Any, root: str = "") -> Dict[str, str]:
+    """Resolve an explicit source, or keep a key already saved for this provider."""
+    fields = ("apiKey", "baseUrl", "model", "region", "connectionId")
+    if not isinstance(body, dict) or set(body) - {"provider", *fields}:
+        raise VoiceError(400, "invalid", "语音配置包含无效字段")
     provider = body.get("provider")
     if provider not in PROVIDERS:
         raise VoiceError(400, "invalid", "不认识的语音服务")
     if provider in _NOT_YET:
-        raise VoiceError(400, "voice.provider_unsupported", "这台服务还不支持这家语音服务，可以选 OpenAI、Groq、"
-                                                             "DeepInfra、ElevenLabs 或本地服务")
+        raise VoiceError(400, "voice.provider_unsupported", "这台服务还不支持这家语音服务")
     clean = {"provider": provider}
-    for key in ("apiKey", "baseUrl", "model"):
+    for key in fields:
         value = body.get(key)
-        if value is not None and (not isinstance(value, str) or len(value) > 500):
+        if value is not None and (not isinstance(value, str) or len(value) > 500
+                                  or any(char in value for char in "\r\n\0")):
             raise VoiceError(400, "invalid", f"{key} 无效")
         if value and value.strip():
             clean[key] = value.strip()
+    if provider == "mimo" and clean.get("model", _MODELS["mimo"][0]) not in _MODELS["mimo"]:
+        raise VoiceError(400, "voice.model_invalid", "这个 MiMo 模型无法用于语音转录")
+    if "connectionId" in clean:
+        if "apiKey" in clean or "baseUrl" in clean or "region" in clean:
+            raise VoiceError(400, "invalid", "只能选择一种语音连接")
+        for profile, source, region in _desktop_sources():
+            if profile.profile_id == clean["connectionId"] and source == provider:
+                if region:
+                    clean["region"] = region
+                return clean
+        raise VoiceError(409, "voice.connection_missing", "这台运行时没有这个语音连接")
+    previous, _ = _saved(root) if root else (None, True)
+    if root and (not previous or previous.get("provider") != provider or previous.get("connectionId")):
+        data, _ = provider_keys.read(root)
+        sources = data.get("speechSources")
+        previous = sources.get(provider) if isinstance(sources, dict) else None
+    previous = previous if isinstance(previous, dict) and previous.get("provider") == provider else {}
     if provider == "local":
-        parts = urlsplit(clean.get("baseUrl", ""))
-        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username:
+        url = clean.get("baseUrl") or previous.get("baseUrl") or ""
+        try:
+            parts = urlsplit(url)
+            valid = parts.scheme in ("http", "https") and parts.hostname and not (
+                parts.username or parts.password or parts.query or parts.fragment)
+        except ValueError:
+            valid = False
+        if not valid:
             raise VoiceError(400, "invalid", "本地服务要给 http(s) 地址")
-        clean["baseUrl"] = clean["baseUrl"].rstrip("/")
-    elif not clean.get("apiKey"):
-        raise VoiceError(400, "invalid", "要填这家服务的 API Key")
+        clean["baseUrl"] = url.rstrip("/")
+        if "apiKey" not in clean and previous.get("baseUrl") == clean["baseUrl"] and previous.get("apiKey"):
+            clean["apiKey"] = previous["apiKey"]
     elif "baseUrl" in clean:
         raise VoiceError(400, "invalid", "只有本地服务能指定地址")
+    if provider == "mimo":
+        clean["region"] = clean.get("region") or previous.get("region") or "cn"
+        if clean["region"] not in _MIMO_REGIONS:
+            raise VoiceError(400, "invalid", "请选择 MiMo 套餐所在地区")
+    elif "region" in clean:
+        raise VoiceError(400, "invalid", "只有 MiMo 套餐需要选择地区")
+    if provider != "local" and not clean.get("apiKey"):
+        if previous.get("region") == clean.get("region") and previous.get("apiKey"):
+            clean["apiKey"] = previous["apiKey"]
+        else:
+            raise VoiceError(400, "invalid", "要填这家服务的 API Key")
     return clean
 
 
 def save(root: str, record: Dict[str, str]) -> None:
-    provider_keys.update(root, lambda data: data.__setitem__("speech", record))
+    def update(data: Dict[str, Any]) -> None:
+        previous = data.get("speech")
+        sources = data.get("speechSources")
+        if not isinstance(sources, dict):
+            sources = {}
+        if isinstance(previous, dict) and previous.get("provider") in _MODELS and not previous.get("connectionId"):
+            sources[previous["provider"]] = previous
+        if not record.get("connectionId"):
+            sources.pop(record["provider"], None)
+        if sources:
+            data["speechSources"] = sources
+        else:
+            data.pop("speechSources", None)
+        data["speech"] = record
+
+    provider_keys.update(root, update)
 
 
 def remove(root: str) -> None:
-    provider_keys.update(root, lambda data: data.pop("speech", None))
+    def update(data: Dict[str, Any]) -> None:
+        previous = data.pop("speech", None)
+        sources = data.get("speechSources")
+        if isinstance(previous, dict) and not previous.get("connectionId") and isinstance(sources, dict):
+            sources.pop(previous.get("provider"), None)
+
+    provider_keys.update(root, update)
+
+
+def _test_signature(root: str, record: Dict[str, str], expires: int) -> str:
+    payload = json.dumps([root, record, expires], sort_keys=True).encode()
+    return hmac.digest(_TEST_KEY, payload, "sha256").hex()
+
+
+def check_test(root: str, record: Dict[str, str], token: Any) -> None:
+    if isinstance(token, str) and re.fullmatch(r"[0-9]{1,12}\.[0-9a-f]{64}", token):
+        until, signature = token.split(".", 1)
+        expires = int(until)
+        if expires >= time.time() and hmac.compare_digest(_test_signature(root, _resolve_record(record), expires), signature):
+            return
+    raise VoiceError(409, "voice.test_required", "请先用当前配置测试转录，再保存")
+
+
+async def test_settings(root: str, record: Dict[str, str]) -> Dict[str, str]:
+    resolved = _resolve_record(record)
+    expires = int(time.time()) + _TEST_TTL
+    signature = _test_signature(root, resolved, expires)
+    if resolved["provider"] == "mimo":
+        from src.web.speech_audio import ffmpeg_path
+        await asyncio.to_thread(ffmpeg_path)
+    sample = Path(__file__).with_name("speech_sample.mp3").read_bytes()
+    text = await _transcribe_record(resolved, sample, "audio/mpeg", "en")
+    if not text:
+        raise VoiceError(422, "voice.test_empty", "语音服务没有返回示例录音的文字")
+    return {"text": text, "testToken": f"{expires}.{signature}"}
 
 
 def _endpoint(record: Dict[str, str]) -> Tuple[str, str, Dict[str, str]]:
     """转写地址、模型、请求头。"""
     provider = record["provider"]
     key = record.get("apiKey", "")
+    if provider == "mimo":
+        return _MIMO_REGIONS[record.get("region", "cn")] + "/chat/completions", record.get("model") or _MODELS["mimo"][0], {
+            "Authorization": f"Bearer {key}",
+        }
     if provider == "elevenlabs":
         return _ELEVENLABS + "/speech-to-text", record.get("model") or "scribe_v1", {"xi-api-key": key}
     base, model = _OPENAI_FORMAT[provider]
@@ -135,11 +298,11 @@ def _endpoint(record: Dict[str, str]) -> Tuple[str, str, Dict[str, str]]:
 
 
 async def _http(method: str, url: str, *, headers: Dict[str, str], form: Any = None,
-                timeout: float = 60) -> Tuple[int, Any]:
+                timeout: float = 60, json_body: Any = None) -> Tuple[int, Any]:
     import aiohttp
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
-            async with session.request(method, url, headers=headers, data=form, allow_redirects=False) as response:
+            async with session.request(method, url, headers=headers, data=form, json=json_body, allow_redirects=False) as response:
                 try:
                     payload = await response.json(content_type=None)
                 except Exception:  # noqa: BLE001 —— 不是 JSON 也只看状态码
@@ -161,22 +324,47 @@ async def verify(record: Dict[str, str]) -> None:
 
 
 async def transcribe(root: str, audio: bytes, content_type: str, language: str = "") -> str:
-    import aiohttp
     record, _readable = _saved(root)
     if record is None:
         raise VoiceError(422, "voice.off", "这台服务还没有设置语音转文字")
+    return await _transcribe_record(_resolve_record(record), audio, content_type, language)
+
+
+async def _transcribe_record(record: Dict[str, str], audio: bytes, content_type: str, language: str) -> str:
+    import aiohttp
+
     url, model, headers = _endpoint(record)
-    form = aiohttp.FormData()
-    form.add_field("file", audio, filename="voice." + _extension(content_type), content_type=content_type)
-    form.add_field("model_id" if record["provider"] == "elevenlabs" else "model", model)
-    if re.fullmatch(r"[a-z]{2}", language or ""):
-        form.add_field("language_code" if record["provider"] == "elevenlabs" else "language", language)
-    status, payload = await _http("POST", url, headers=headers, form=form, timeout=120)
+    if record["provider"] == "mimo":
+        from src.web.speech_audio import mimo_audio
+
+        audio, content_type = await mimo_audio(audio, content_type)
+        data = base64.b64encode(audio).decode("ascii")
+        status, payload = await _http("POST", url, headers=headers, timeout=120, json_body={
+            "model": model,
+            "messages": [{"role": "user", "content": [
+                {"type": "input_audio", "input_audio": {"data": f"data:{content_type};base64,{data}"}},
+            ]}],
+            "asr_options": {"language": language if language in ("zh", "en") else "auto"},
+        })
+        try:
+            text = payload["choices"][0]["message"]["content"]
+        except (TypeError, IndexError, KeyError):
+            text = None
+    else:
+        form = aiohttp.FormData()
+        form.add_field("file", audio, filename="voice." + _extension(content_type), content_type=content_type)
+        form.add_field("model_id" if record["provider"] == "elevenlabs" else "model", model)
+        if re.fullmatch(r"[a-z]{2}", language or "") and model != "gpt-transcribe":
+            form.add_field("language_code" if record["provider"] == "elevenlabs" else "language", language)
+        status, payload = await _http("POST", url, headers=headers, form=form, timeout=120)
+        text = payload.get("text") if isinstance(payload, dict) else None
     if status in (401, 403):
-        raise VoiceError(502, "voice.key_invalid", "语音服务不认这个 Key，请所有者在设置里重新填")
-    if status >= 400 or not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+        raise VoiceError(502, "voice.key_invalid", "语音服务不认这个 Key，请所有者检查语音设置")
+    if status in (402, 429):
+        raise VoiceError(503, "voice.quota", "语音服务额度不足或请求过多")
+    if status >= 400 or not isinstance(text, str):
         raise VoiceError(502, "voice.unavailable", f"语音服务没能转写（{status}）")
-    return " ".join(payload["text"].split())[:20000]
+    return " ".join(text.split())[:20000]
 
 
 # ── 上传表单 ─────────────────────────────────────────────────────────────────

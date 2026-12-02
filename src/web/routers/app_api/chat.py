@@ -1258,22 +1258,37 @@ def _voice_error(error: "app_voice.VoiceError") -> JSONResponse:
 @router.get("/api/app/speech-key")
 async def speech_key(request: Request):
     root, refused = await _gif_key_owner(request)
-    return refused or app_voice.key_view(root)
+    return refused or app_voice.settings_view(root)
 
 
-@router.put("/api/app/speech-key")
-async def save_speech_key(body: Dict[str, Any], request: Request):
-    """先拿这个 Key 向服务商试一次（不花钱的查询），能用才存。"""
+@router.post("/api/app/speech-key/test")
+async def test_speech_key(body: Dict[str, Any], request: Request):
     root, refused = await _gif_key_owner(request)
     if refused:
         return refused
     try:
-        record = app_voice.check_input(body)
-        await app_voice.verify(record)
+        return await app_voice.test_settings(root, app_voice.check_input(body, root))
+    except app_voice.VoiceError as error:
+        return _voice_error(error)
+
+
+@router.put("/api/app/speech-key")
+async def save_speech_key(body: Dict[str, Any], request: Request):
+    """保存经过转录验证的设置，兼容旧版客户端的 Key 探测。"""
+    root, refused = await _gif_key_owner(request)
+    if refused:
+        return refused
+    try:
+        token = body.pop("testToken", None)
+        record = app_voice.check_input(body, root)
+        if token is not None or record["provider"] == "mimo" or record.get("connectionId"):
+            app_voice.check_test(root, record, token)
+        else:
+            await app_voice.verify(record)
     except app_voice.VoiceError as error:
         return _voice_error(error)
     await asyncio.to_thread(app_voice.save, root, record)
-    return app_voice.key_view(root)
+    return app_voice.settings_view(root)
 
 
 @router.delete("/api/app/speech-key")
@@ -1282,7 +1297,7 @@ async def remove_speech_key(request: Request):
     if refused:
         return refused
     await asyncio.to_thread(app_voice.remove, root)
-    return app_voice.key_view(root)
+    return app_voice.settings_view(root)
 
 
 def _voice_on(root: str) -> bool:

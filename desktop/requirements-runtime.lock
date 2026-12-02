@@ -22,6 +22,7 @@ httpcore2==2.13.1
 httpx==0.28.1
 httpx2==2.13.1
 idna==3.18
+imageio-ffmpeg==0.8.2
 jedi==0.19.2
 jiter==0.17.0
 macholib==1.16.4 ; sys_platform == "darwin"

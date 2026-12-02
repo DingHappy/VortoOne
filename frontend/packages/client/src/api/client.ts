@@ -348,6 +348,7 @@ import type {
   SkillSourceUpdate,
   SpeechKey,
   SpeechKeyInput,
+  SpeechTest,
   StartChoice,
   StartPage,
   StatusInput,
@@ -451,7 +452,8 @@ export interface ApiClient {
     removeGifKey(): Promise<GifKey>;
     /** The speech engine (ADR 0100): `null` unless I am the installation's owner on a self-hosted server. */
     speechKey(): Promise<SpeechKey | null>;
-    /** Tried with the provider first: `speech_key_invalid` (422) when it refuses. */
+    testSpeechKey(input: SpeechKeyInput): Promise<SpeechTest>;
+    /** Saves a tested configuration. */
     saveSpeechKey(input: SpeechKeyInput): Promise<SpeechKey>;
     removeSpeechKey(): Promise<SpeechKey>;
   };

@@ -23,7 +23,7 @@ def speech(monkeypatch):
     state = {"text": "明天上午十点开会", "status": 200, "probe": 200}
     calls = []
 
-    async def fake_http(method, url, *, headers, form=None, timeout=60):
+    async def fake_http(method, url, *, headers, form=None, timeout=60, json_body=None):
         calls.append((method, url, dict(headers)))
         if method == "GET":
             return state["probe"], {}
@@ -66,10 +66,14 @@ def _send(client, url, *, client_id="c1", audio=WEBM, duration="1500", peaks="[0
 
 def test_the_owner_sets_a_speech_provider(home, speech):
     owner, base = home["owner"], home["base"]
-    assert owner.get("/api/app/speech-key").json() == {"provider": None, "hint": None, "state": "off",
-                                                       "envProviders": []}
+    empty = owner.get("/api/app/speech-key").json()
+    assert (empty["provider"], empty["hint"], empty["state"]) == (None, None, "off")
+    assert empty["models"]["mimo"] == ["mimo-v2.5-asr"]
+    assert "assemblyai" not in empty["models"] and "soniox" not in empty["models"]
     assert owner.get(f"{base}/settings").json()["voiceAvailable"] is False
-    assert _key(home) == {"provider": "openai", "hint": "1234", "state": "ok", "envProviders": []}
+    saved = _key(home)
+    assert (saved["provider"], saved["hint"], saved["state"], saved["model"]) == (
+        "openai", "1234", "ok", "whisper-1")
     method, url, headers = speech["calls"][0]
     assert (method, url) == ("GET", "https://api.openai.com/v1/models") and headers["Authorization"] == "Bearer sk-abcd1234"
     settings = owner.get(f"{base}/settings").json()
@@ -114,8 +118,106 @@ def test_a_key_the_provider_refuses_is_not_kept(home, speech):
 def test_members_cannot_touch_the_speech_key(home, speech):
     member = _join(home)
     for call in (member.get("/api/app/speech-key"), member.delete("/api/app/speech-key"),
-                 member.put("/api/app/speech-key", json={"provider": "openai", "apiKey": "x"})):
+                 member.put("/api/app/speech-key", json={"provider": "openai", "apiKey": "x"}),
+                 member.post("/api/app/speech-key/test", json={"provider": "openai", "apiKey": "x"})):
         assert call.status_code == 403
+
+
+def test_existing_key_can_test_and_switch_models_without_saving_a_bad_draft(home, speech):
+    _key(home)
+    owner = home["owner"]
+    path = "/api/app/speech-key"
+    candidate = {"provider": "openai", "model": "gpt-transcribe"}
+    speech["state"]["status"] = 404
+    assert owner.post(path + "/test", json=candidate).status_code == 502
+    assert owner.get(path).json()["model"] == "whisper-1"
+
+    speech["state"]["status"] = 200
+    test = owner.post(path + "/test", json=candidate)
+    assert test.status_code == 200
+    assert test.json()["text"] == speech["state"]["text"]
+    assert owner.get(path).json()["model"] == "whisper-1"
+    token = test.json()["testToken"]
+    assert owner.put(path, json={**candidate, "model": "whisper-1", "testToken": token}).status_code == 409
+    calls = len(speech["calls"])
+    assert owner.put(path, json={**candidate, "testToken": token}).json()["model"] == "gpt-transcribe"
+    assert len(speech["calls"]) == calls
+
+
+def test_owner_switches_between_mimo_and_existing_key(home, speech, monkeypatch):
+    from src.llm.desktop_models import DesktopModel
+    from src.web import speech_audio
+
+    _key(home)
+    profiles = [
+        DesktopModel("mimo", "https://token-plan-cn.xiaomimimo.com/v1", "mimo-v2.6-flash", "mimo-test-secret"),
+        DesktopModel("wrong", "https://example.com/v1", "mimo-v2.6-flash", "unknown-secret"),
+    ]
+    monkeypatch.setattr("src.llm.desktop_models.saved", lambda: (profiles[0], tuple(profiles)))
+    monkeypatch.setattr(speech_audio, "ffmpeg_path", lambda: "ffmpeg")
+    requests = []
+
+    async def fake_http(method, url, *, headers, form=None, timeout=60, json_body=None):
+        requests.append((url, headers, json_body))
+        if json_body:
+            return 200, {"choices": [{"message": {"content": "This is a voice test."}}]}
+        return 200, {"text": "This is a voice test."}
+
+    async def convert(audio, content_type):
+        assert (audio, content_type) == (WEBM, "audio/webm")
+        return b"test mp3", "audio/mpeg"
+
+    monkeypatch.setattr(app_voice, "_http", fake_http)
+    owner = home["owner"]
+    path = "/api/app/speech-key"
+    view = owner.get(path)
+    assert [source["id"] for source in view.json()["connections"]] == ["mimo"]
+    assert "mimo-test-secret" not in view.text and "unknown-secret" not in view.text
+    candidate = {"provider": "mimo", "connectionId": "mimo", "model": "mimo-v2.5-asr"}
+    assert owner.put(path, json=candidate).status_code == 409
+    test = owner.post(path + "/test", json=candidate)
+    assert test.status_code == 200, test.text
+    assert owner.get(path).json()["provider"] == "openai"
+    token = test.json()["testToken"]
+    # A key rotated after this test needs a new test. The active model survives.
+    profiles[0] = DesktopModel("mimo", profiles[0].base_url, profiles[0].model, "mimo-rotated")
+    assert owner.put(path, json={**candidate, "testToken": token}).status_code == 409
+    retry = owner.post(path + "/test", json=candidate).json()["testToken"]
+    saved = owner.put(path, json={**candidate, "testToken": retry}).json()
+    assert (saved["provider"], saved["model"], saved["connectionId"]) == ("mimo", "mimo-v2.5-asr", "mimo")
+    stored = app_voice.provider_keys.read(home["root"])[0]
+    assert "apiKey" not in stored["speech"]
+
+    monkeypatch.setattr(speech_audio, "mimo_audio", convert)
+    url = _create(home, "mimo-voice")
+    clip = _send(owner, url).json()["clipId"]
+    assert owner.get(f"{home['base']}/voice/{clip}/audio").content == WEBM
+    request_url, headers, payload = requests[-1]
+    assert request_url == "https://token-plan-cn.xiaomimimo.com/v1/chat/completions"
+    assert headers["Authorization"] == "Bearer mimo-rotated"
+    assert payload["model"] == "mimo-v2.5-asr"
+    assert payload["messages"][0]["content"][0]["input_audio"]["data"].startswith("data:audio/mpeg;base64,")
+    assert owner.get(f"{url}/messages").json()["messages"][0]["body"] == "This is a voice test."
+
+    openai = {"provider": "openai", "model": "whisper-1"}
+    original_test = owner.post(path + "/test", json=openai)
+    assert original_test.status_code == 200
+    assert requests[-1][1]["Authorization"] == "Bearer sk-abcd1234"
+    assert owner.put(path, json={**openai, "testToken": original_test.json()["testToken"]}).json()["provider"] == "openai"
+
+
+async def test_mimo_audio_normalizes_mp4_with_end_metadata(tmp_path):
+    import subprocess
+    from pathlib import Path
+
+    from src.web.speech_audio import ffmpeg_path, mimo_audio
+
+    sample = Path(app_voice.__file__).with_name("speech_sample.mp3")
+    mp4 = tmp_path / "recording.mp4"
+    subprocess.run([ffmpeg_path(), "-loglevel", "error", "-i", str(sample), "-c:a", "aac", str(mp4)], check=True)
+    audio, mime = await mimo_audio(mp4.read_bytes(), "audio/mp4")
+    assert len(audio) > 1024
+    assert mime == "audio/mpeg" and app_voice.sniff(audio) == mime
 
 
 # ── 团队频道 ─────────────────────────────────────────────────────────────────

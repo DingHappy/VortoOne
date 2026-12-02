@@ -53,7 +53,7 @@ export interface GifKey {
 }
 
 /** Who can turn voice into text on this server (ADR 0100). */
-export type SpeechProvider = "assemblyai" | "elevenlabs" | "soniox" | "groq" | "openai" | "local" | "deepinfra";
+export type SpeechProvider = "assemblyai" | "elevenlabs" | "soniox" | "groq" | "openai" | "local" | "deepinfra" | "mimo";
 
 /**
  * The installation's speech engine, for its pinned owner on a server that isn't VortoOne's own (`GET
@@ -68,6 +68,12 @@ export interface SpeechKey {
   state: "off" | "ok" | "invalid";
   /** Engines set in the server's environment. */
   envProviders: SpeechProvider[];
+  model?: string;
+  connectionId?: string;
+  region?: "cn" | "sgp";
+  models?: Partial<Record<SpeechProvider, string[]>>;
+  savedProviders?: SpeechProvider[];
+  connections?: { id: string; provider: SpeechProvider; label: string; host: string; region?: string }[];
 }
 
 /** What `PUT /api/app/speech-key` takes: tried with the provider before it is kept. */
@@ -77,6 +83,14 @@ export interface SpeechKeyInput {
   /** `local`: the address of a server speaking the OpenAI format. */
   baseUrl?: string;
   model?: string;
+  connectionId?: string;
+  region?: "cn" | "sgp";
+  testToken?: string;
+}
+
+export interface SpeechTest {
+  text: string;
+  testToken: string;
 }
 
 /**

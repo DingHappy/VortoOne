@@ -29,7 +29,7 @@ export function ChatVoice({ message, voice }: { message: Message; voice: Message
           <>
             <Icon name="clock" size={14} /> {t("voice.waiting")}
           </>
-        ) : undefined
+        ) : voice.noWords ? t("voice.transcriptionFailed") : undefined
       }
       labels={{
         play: t("voice.play"),

@@ -1248,6 +1248,9 @@ function UsageSection() {
               </Button>
             }
           />
+          <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "voice" }} className="ac-link">
+            {t("voice.settings.configure")}
+          </Link>
         </Card>
       )}
       <PlanUsageCards />

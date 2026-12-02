@@ -120,6 +120,47 @@ async def _until(check, seconds=3.0):
     raise AssertionError("等待的状态没有出现")
 
 
+async def test_voice_receipt_uses_the_protected_queued_turn_id(app_home, monkeypatch):
+    from src.web import app_voice
+    from src.web.routers import realtime
+    from tests.unit.test_computer_web import claim_native_home
+
+    base, channel, bridge, agent, socket = (app_home[k] for k in ("base", "channel", "bridge", "agent", "socket"))
+    token = "test-owner-voice-queue-token"
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    claim_native_home({"root": bridge.root}, monkeypatch)
+    monkeypatch.setattr("src.web.routers.computers.has_computer_owner_proof", lambda request: True)
+    app_voice.save(bridge.root, {"provider": "openai", "apiKey": "test-voice"})
+    calls = []
+
+    async def transcribe(_root, audio, _mime, _language):
+        calls.append(audio)
+        return "queued voice"
+
+    monkeypatch.setattr(app_voice, "transcribe", transcribe)
+    await bridge.post("查看步骤", None)
+    await _until(agent.started.is_set)
+
+    from src.web.server import app
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 5000)),
+                                 base_url="http://127.0.0.1",
+                                 headers={"Authorization": f"Bearer {token}"}) as owner:
+        url = f"{base}/channels/{channel}/voice"
+        audio = b"\x1a\x45\xdf\xa3" + bytes(64)
+        fields = {"durationMs": "1500", "peaks": "[0.1, 0.8]", "clientId": "retry-same-voice"}
+        first = await owner.post(url, files={"file": ("voice.webm", audio, "audio/webm")}, data=fields)
+        assert first.status_code == 200, first.text
+        second = await owner.post(url, files={"file": ("voice.webm", audio, "audio/webm")}, data=fields)
+        assert second.json() == first.json() and calls == [audio]
+        assert len(realtime.live_session_view(bridge.key)["queued"]) == 1
+        agent.finish_tools.set()
+        await _until(lambda: len(socket.events("run.finished")) == 2)
+        messages = (await owner.get(f"{base}/channels/{channel}/messages")).json()["messages"]
+        voice = next(row for row in messages if row["body"] == "queued voice")
+        assert voice["meta"]["voice"]["clipId"] == first.json()["clipId"]
+        assert len([row for row in messages if row["body"] == "收到：queued voice"]) == 1
+
+
 @pytest.mark.parametrize("tool_status", ["failed", "blocked", "succeeded"])
 async def test_task_manager_steps_use_live_and_archived_main_chat_records(app_home, monkeypatch, tool_status):
     from src.gateway.session_store import load_session

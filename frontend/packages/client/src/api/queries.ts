@@ -31,7 +31,7 @@ import {
   XCODE_FIX_POLL_MS,
   xcodeFixLive,
 } from "../lib/devices";
-import { answerWithin, isGone, noAnswer, sendFailureOf, sendWaits, sessionEnded, voiceSendWaits } from "../lib/errors";
+import { answerWithin, errorCode, isGone, noAnswer, sendFailureOf, sendWaits, sessionEnded, voiceSendWaits } from "../lib/errors";
 import { ISSUES_VIEW_DEFAULT, type IssuesViewChange, withIssuesView } from "../lib/issues-view";
 import { CLI_INSTALL_POLL_MS, LoginReadError, loginReadPasses } from "../lib/machines";
 import { GIF_PAGE, isMediaAfterReply, messageMediaOf, postedMedia } from "../lib/media";
@@ -429,6 +429,14 @@ function useSpeechKeyChange<T>(change: (api: ApiClient, input: T) => Promise<Spe
     ...(silent ? { meta: { silent: true } } : {}),
   });
 }
+export const useTestSpeechKey = () => {
+  const api = useApi();
+  return useMutation({
+    mutationFn: (input: SpeechKeyInput) => api.system.testSpeechKey(input),
+    meta: { silent: true },
+  });
+};
+
 export const useSaveSpeechKey = () =>
   useSpeechKeyChange((api, input: SpeechKeyInput) => api.system.saveSpeechKey(input), true);
 export const useRemoveSpeechKey = () => useSpeechKeyChange<void>((api) => api.system.removeSpeechKey());
@@ -1923,6 +1931,14 @@ export const voiceLocalUrl = (clientId: string | null | undefined) => (clientId 
 /** Client-only key on a recording's optimistic meta: it waits for a connection. */
 export const VOICE_WAITING = "voiceWaiting";
 
+const blockedVoiceSends = new Map<string, { retry: () => void; discard: () => void }>();
+export const voiceSendActions = (clientId: string | null | undefined) =>
+  clientId ? blockedVoiceSends.get(clientId) : undefined;
+const VOICE_RECONFIGURE = new Set([
+  "voice.off", "voice.key_invalid", "voice.quota", "voice.unavailable", "voice.connection_missing",
+  "voice.converter_unavailable", "no_ai",
+]);
+
 const VOICE_RETRY_MS = [3_000, 10_000, 30_000];
 
 /** Until the connection seems back, or a little while. */
@@ -1944,6 +1960,7 @@ export function dropLocalVoice(qc: QueryClient, orgId: string, channelId: string
   const url = voiceLocal.get(clientId);
   if (url) URL.revokeObjectURL(url);
   voiceLocal.delete(clientId);
+  blockedVoiceSends.delete(clientId);
   const without = (list: Message[] | undefined) => list?.filter((m) => !(m.local && m.clientId === clientId));
   qc.setQueryData<Message[]>(keys.messages(orgId, channelId), without);
 }
@@ -1951,7 +1968,7 @@ export function dropLocalVoice(qc: QueryClient, orgId: string, channelId: string
 /**
  * Sends a recording (ADR 0100): its bubble appears at once and stays until the server's message replaces it (same
  * `clientId`). Without a connection the recording waits in memory and goes when it comes back, with the same
- * `clientId`, so a send whose answer was lost is stored once. `onRefused`: the server said no, and the bubble went.
+ * `clientId`, so a send whose answer was lost is stored once. Engine failures keep the recording for manual retry.
  */
 export function useSendVoice(
   orgId: string,
@@ -1997,21 +2014,41 @@ export function useSendVoice(
             m.local && m.clientId === clientId ? { ...m, meta: { ...m.meta, [VOICE_WAITING]: on } } : m,
           ),
         );
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await api.voice.send(orgId, channelId, { blob, durationMs, peaks, clientId, threadId, replyTo, language });
-          waiting(false);
-          return;
-        } catch (error) {
-          if (!voiceSendWaits(error)) {
-            dropLocalVoice(qc, orgId, channelId, clientId);
-            latest.current.onRefused?.(error);
+      const upload = async () => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await api.voice.send(orgId, channelId, { blob, durationMs, peaks, clientId, threadId, replyTo, language });
+            waiting(false);
+            return;
+          } catch (error) {
+            if (voiceSendWaits(error)) {
+              waiting(true);
+              await voiceRetryWait(attempt);
+              continue;
+            }
+            if (VOICE_RECONFIGURE.has(errorCode(error) ?? "")) {
+              blockedVoiceSends.set(clientId, {
+                retry: () => {
+                  if (!blockedVoiceSends.delete(clientId)) return;
+                  qc.setQueryData<Message[]>(key, (list) => upsertMessage(list, local));
+                  void upload();
+                },
+                discard: () => dropLocalVoice(qc, orgId, channelId, clientId),
+              });
+              qc.setQueryData<Message[]>(key, (list) => list?.map((message) =>
+                message.local && message.clientId === clientId
+                  ? { ...local, local: "failed", sendFailure: sendFailureOf(error) }
+                  : message,
+              ));
+            } else {
+              dropLocalVoice(qc, orgId, channelId, clientId);
+              latest.current.onRefused?.(error);
+            }
             return;
           }
-          waiting(true);
-          await voiceRetryWait(attempt);
         }
-      }
+      };
+      await upload();
     },
     [api, qc, key, orgId, channelId],
   );

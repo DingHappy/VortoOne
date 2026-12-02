@@ -152,13 +152,14 @@ const args = [
 ];
 for (const [source, destination] of [
   [join(repoRoot, "web"), "web"],
+  [join(repoRoot, "src", "web", "speech_sample.mp3"), "src/web"],
   [join(repoRoot, "config"), "config"],
   [join(repoRoot, "skills"), "skills"],
 ]) {
   args.push("--add-data", `${source}:${destination}`);
 }
 for (const module of excludedModules) args.push("--exclude-module", module);
-args.push("--collect-all", "openai", "--copy-metadata", "httpx");
+args.push("--collect-all", "openai", "--copy-metadata", "httpx", "--collect-all", "imageio_ffmpeg");
 args.push(join(desktopRoot, "runtime_entry.py"));
 
 console.log(`Building Desktop runtime sidecar for ${targetTriple} with ${pythonVersion}...`);
