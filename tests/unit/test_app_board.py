@@ -1,5 +1,9 @@
 """任务看板：卡片的增删改、看板列与项目、可见范围、成员权限、交给 agent 走现有派活入口。"""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import Barrier, local
+
 import pytest
 
 from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fixture
@@ -39,6 +43,50 @@ def test_cards_get_numbers_and_move_through_columns(home):
     assert [i["number"] for i in owner.get(f"{base}/issues", params={"q": "第二"}).json()["issues"]] == [2]
     assert owner.delete(f"{base}/issues/{second['id']}").status_code == 204
     assert owner.get(f"{base}/issues/by-number/2").status_code == 404
+
+
+@pytest.mark.parametrize("other_edit", ["check", "rename"])
+def test_parallel_criterion_edits_preserve_the_committed_checklist(home, monkeypatch, other_edit):
+    from src.workflow.board.store import Board
+
+    owner, base = home["owner"], home["base"]
+    board = Board(home["root"])
+    issue = _new(owner, base, criteria=["核对金额", "归档"])
+    first, second = issue["criteria"]
+    readers = Barrier(2)
+    worker = local()
+    database = Board._db
+
+    @contextmanager
+    def stop_after_unlocked_read(self, **options):
+        with database(self, **options) as conn:
+            yield conn
+        if getattr(worker, "pause", False) and not options.get("write"):
+            # Force both edits to observe the same snapshot if their reading is outside the write transaction.
+            worker.pause = False
+            readers.wait(timeout=5)
+
+    def edit(action):
+        worker.pause = True
+        return action()
+
+    monkeypatch.setattr(Board, "_db", stop_after_unlocked_read)
+    author = {"type": "person", "id": owner.get("/api/app/me").json()["user"]["id"]}
+    with ThreadPoolExecutor(max_workers=2) as requests:
+        checked = requests.submit(edit, lambda: board.set_criterion(issue["id"], first["id"], True, author))
+        if other_edit == "check":
+            other = requests.submit(edit, lambda: board.set_criterion(issue["id"], second["id"], True, author))
+        else:
+            other = requests.submit(edit, lambda: board.update(issue["id"], author, {"criteria": [
+                {"id": first["id"], "text": first["text"]},
+                {"id": second["id"], "text": "归档并通知"},
+            ]}))
+        checked.result(timeout=8)
+        other.result(timeout=8)
+    saved = owner.get(f"{base}/issues/by-number/{issue['number']}").json()["criteria"]
+    assert saved[0]["done"] and saved[0]["doneBy"] == author
+    assert saved[1]["done"] is (other_edit == "check")
+    assert saved[1]["text"] == ("归档" if other_edit == "check" else "归档并通知")
 
 
 def test_columns_and_projects(home):

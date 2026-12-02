@@ -54,6 +54,31 @@ def test_wiki_owner_and_member_share_edits_revisions_and_rename_alias(home):
     assert owner.get(url).json()["pinned"] is True
 
 
+def test_wiki_content_and_title_update_together_or_roll_back_together(home):
+    owner, base = home["owner"], home["base"]
+    _page(owner, base, title="已占用的标题")
+    original = _page(owner, base, title="原始标题", body="旧正文", tags=["旧"])
+    url = f"{base}/wiki/pages/{original['slug']}"
+    patch = {"title": "已占用的标题", "body": "新正文", "folder": "资料", "tags": ["新"],
+             "baseVersion": original["version"]}
+    conflict = owner.put(url, json=patch)
+    assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "slug_taken"
+    unchanged = owner.get(url).json()
+    for key in ("title", "body", "folder", "tags", "version"):
+        assert unchanged[key] == original[key]
+    assert len(owner.get(f"{url}/history").json()["versions"]) == 1
+
+    saved = owner.put(url, json={**patch, "title": "新标题"})
+    assert saved.status_code == 200, saved.text
+    renamed = saved.json()
+    assert renamed["slug"] != original["slug"] and renamed["version"] == original["version"] + 1
+    assert (renamed["title"], renamed["body"], renamed["folder"], renamed["tags"]) == (
+        "新标题", "新正文", "资料", ["新"])
+    assert owner.get(url).json()["id"] == renamed["id"]
+    stale = owner.put(url, json={**patch, "title": "旧标签页里的标题"})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "version_conflict"
+
+
 def test_wiki_private_notes_never_appear_in_outsider_lists_links_or_versions(home):
     owner, member, outsider = home["owner"], _join(home), _join(home, "outer@example.com", "外部")
     base = home["base"]

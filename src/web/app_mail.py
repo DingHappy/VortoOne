@@ -62,7 +62,7 @@ def folders(root: str, account_id: str) -> List[Dict[str, str]]:
         return list_folders(_login(account))
     except MailError as error:
         if error.code == "auth":
-            store.mark(account_id, error="登录失败：授权码可能失效了")
+            store.mark(account, error="登录失败：授权码可能失效了")
         raise
 
 
