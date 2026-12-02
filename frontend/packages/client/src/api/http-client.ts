@@ -112,6 +112,9 @@ import type {
   DmRead,
   EmailChange,
   EndpointCheck,
+  ModelPricing,
+  PriceCatalogue,
+  PriceReference,
   EndpointModel,
   FeedbackFile,
   FeedbackInboxPage,
@@ -991,6 +994,13 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ configured: boolean }>(`${org(orgId)}/credentials/decisions-backup`, { method: "PUT", json: input }),
       addCredential: (orgId, input) =>
         request<Credential & { checks?: EndpointCheck[] }>(`${org(orgId)}/credentials`, { json: input }),
+      modelPricing: (orgId) => nullOn(404, () => request<ModelPricing>(`${org(orgId)}/pricing`)),
+      syncPriceCatalogue: (orgId) =>
+        request<PriceCatalogue>(`${org(orgId)}/pricing/catalog/sync`, { method: "POST" }),
+      searchPrices: (orgId, q, model) =>
+        request<{ rows: PriceReference[]; catalog: PriceCatalogue }>(`${org(orgId)}/pricing/catalog`, { query: { q, model } }),
+      saveModelPricing: (orgId, edit) =>
+        request<ModelPricing>(`${org(orgId)}/pricing`, { method: "PUT", json: edit }),
       endpointModels: (orgId, input) =>
         request<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>(
           `${org(orgId)}/credentials/endpoint-models`,

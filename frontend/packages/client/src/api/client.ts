@@ -152,6 +152,10 @@ import type {
   OpenedDm,
   EmailChange,
   EndpointCheck,
+  ModelPricing,
+  PriceCatalogue,
+  PriceEdit,
+  PriceReference,
   EndpointModel,
   EndpointStyle,
   FeedbackFile,
@@ -880,6 +884,10 @@ export interface ApiClient {
       input: { style: EndpointStyle; baseURL: string; apiKey?: string },
     ): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>;
     /** Changes an endpoint's models and prices, then tests each again. */
+    modelPricing(orgId: string): Promise<ModelPricing | null>;
+    syncPriceCatalogue(orgId: string): Promise<PriceCatalogue>;
+    searchPrices(orgId: string, query: string, model: string): Promise<{ rows: PriceReference[]; catalog: PriceCatalogue }>;
+    saveModelPricing(orgId: string, edit: PriceEdit): Promise<ModelPricing>;
     setEndpointModels(
       orgId: string,
       credentialId: string,

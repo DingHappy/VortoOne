@@ -980,7 +980,7 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
 
     try:
         return await (await _pkg().main_chat_bridge(root)).post(
-            text, client_id, file_owner=has_computer_owner_proof(request),
+            text, client_id, require_receipt=True, file_owner=has_computer_owner_proof(request),
             local_browser=has_local_owner_browser_session(request),
             paired_browser=has_owner_browser_session(request),
             **({"personal_handoff": personal_handoff[0].command} if personal_handoff is not None else {}),
@@ -988,7 +988,9 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
     except NoModel:
         return _error(409, "no_ai", "还没有连接模型，没法回复")
     except MessageNotAccepted:
-        return _error(409, "handoff_unavailable", "本机尚未接受这项交接，请重新检测执行器后再试。")
+        if personal_handoff:
+            return _error(409, "handoff_unavailable", "本机尚未接受这项交接，请重新检测执行器后再试。")
+        return _error(409, "message.not_accepted", "主助理未受理这条消息，请稍后重试")
 
 
 @router.get(_ORG + "/channels/{channel_id}/active-runs", member=member_auth.ALLOW)
@@ -1390,12 +1392,17 @@ async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audi
             return _error(409, "no_ai", "还没有连接模型，没法回复")
 
     no_words = False
+    cache_key = app_voice.transcript_key(root, channel_id, author, client, audio, wanted["language"]) if not team else None
     try:
-        text = await app_voice.transcribe(root, audio, kind, wanted["language"])
+        text = app_voice.recent_transcript(cache_key) if cache_key is not None else None
+        if text is None:
+            text = await app_voice.transcribe(root, audio, kind, wanted["language"])
+            if cache_key is not None and text:
+                app_voice.remember_transcript(cache_key, text)
     except app_voice.VoiceError as error:
-        if not team:                                        # 主助理听不到就没法回答：如实告诉发的人
+        if not team:
             return _voice_error(error)
-        text, no_words = "", True                           # 团队频道里的人照样能听
+        text, no_words = "", True
     if not text and not no_words:
         return _error(422, "voice.silent", "没听到说话")
 
@@ -1437,6 +1444,8 @@ async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audi
     except OSError:
         # The accepted message is also a receipt if saving the replay flag fails.
         pass
+    if cache_key is not None:
+        app_voice.forget_transcript(cache_key)
     return {"clipId": record["id"]}
 
 

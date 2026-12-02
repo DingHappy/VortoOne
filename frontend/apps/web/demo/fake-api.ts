@@ -2789,6 +2789,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         );
         return { ...cred, ...(checks ? { checks } : {}) };
       },
+      modelPricing: async () => null,
+      syncPriceCatalogue: async () => { throw new ApiError(404, "not_found", "Not found"); },
+      searchPrices: async () => ({ rows: [], catalog: { count: 0, updatedAt: null } }),
+      saveModelPricing: async () => { throw new ApiError(404, "not_found", "Not found"); },
       endpointModels: async (orgId, input) => {
         log("agents.endpointModels", orgId, { ...input, apiKey: "[redacted]" });
         return state.endpointList ?? { baseURL: input.baseURL, models: [] };

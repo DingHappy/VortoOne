@@ -107,6 +107,7 @@ import { SkillsSection } from "@/components/Skills";
 import { StorageSection } from "@/components/StorageSettings";
 import { TeamMemoryCard } from "@/components/TeamMemory";
 import { OpenPrefsButton, useLocalServerHere } from "@/components/ThisMac";
+import { ModelPricing } from "@/components/ModelPricing";
 import { VoiceSettingsSection } from "@/components/VoiceSettings";
 import { VaultSection } from "@/components/vault/VaultSection";
 import { WorkspaceModeDialog } from "@/components/WorkspaceModeDialog";
@@ -1260,6 +1261,7 @@ function UsageSection() {
         </Card>
       )}
       <KeysSection />
+      <ModelPricing />
       {org.role === "owner" && <DecisionsBackupCard key={org.id} orgId={org.id} />}
       {usesApi && <ApiCard />}
       {allowed && (
@@ -1275,6 +1277,11 @@ function UsageSection() {
                   since: formatShortDate(i18n.language, report.data.since),
                 })}
               </span>
+              {report.data.byKind.some((row) => (row.partialCalls ?? 0) > 0) && (
+                <SettingNote icon="info">{t("modelPricing.partial", {
+                  count: report.data.byKind.reduce((sum, row) => sum + (row.partialCalls ?? 0), 0),
+                })}</SettingNote>
+              )}
               <div>
                 {report.data.byKind.map((k) => (
                   <div key={k.kind} className="connector-row">
@@ -1307,11 +1314,12 @@ function DefaultBudgetCard() {
   const saved = settings.data?.defaultAgentBudgetUsd;
   const [value, setValue] = useState("");
   useEffect(() => {
-    if (saved !== undefined) setValue(new Intl.NumberFormat(i18n.language).format(saved));
+    if (saved != null) setValue(new Intl.NumberFormat(i18n.language).format(saved));
   }, [saved, i18n.language]);
   const amount = parseAmount(value);
   const invalid = value.trim() !== "" && !(amount > 0);
-  const dirty = saved !== undefined && amount > 0 && amount !== saved;
+  const dirty = saved != null && amount > 0 && amount !== saved;
+  if (saved == null) return null;
   return (
     <Card aria-labelledby="sec-default-budget">
       <CardHeader id="sec-default-budget" icon="wallet" title={t("settings.defaultBudgetTitle")} />

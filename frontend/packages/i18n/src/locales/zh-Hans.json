@@ -10566,6 +10566,42 @@
       "symbols": "符号"
     }
   },
+  "modelPricing": {
+    "title": "模型定价",
+    "description": "在这台运行机器上保存用量估算的单价，按需同步公开参考价格。",
+    "sync": "同步 models.dev",
+    "snapshot": "{{count}} 条参考价格 · {{time}} 已同步",
+    "notSynced": "这台机器尚未同步参考价格目录。",
+    "noModels": "连接 AI 模型后可设置价格。",
+    "connection": "连接与模型",
+    "referenceSource": "models.dev 参考价 · {{provider}} / {{model}}",
+    "manualSource": "所有者手动定价",
+    "unpriced": "这条连接的模型尚未定价。",
+    "rates": { "input": "输入", "output": "输出", "cacheRead": "缓存命中", "cacheWrite": "缓存写入" },
+    "units": "美元／每百万 Token。当前用量统计计算输入、输出和已上报的缓存命中。",
+    "saveManual": "保存手动价格",
+    "removeLocal": "移除本地定价",
+    "plan": "套餐点数独立计量，请按套餐查看额度。",
+    "manualWins": "当前使用手动价格。清除手动价格后方可采用参考价。",
+    "browse": "查找参考价格",
+    "search": "搜索本地价格目录",
+    "reference": "参考价格",
+    "chooseReference": "选择供应商和模型",
+    "noMatches": "本地目录没有匹配的参考价格。",
+    "useReference": "采用该价格",
+    "errors": {
+      "catalogChanged": "目录已更新，请重新选择参考价。",
+      "catalogEmpty": "价格来源暂未返回可用的模型价格。",
+      "catalogSize": "价格目录超过下载大小限制。",
+      "invalidRate": "请输入有效的输入和输出价格。",
+      "manualOverride": "请清除手动价格后再采用参考价。",
+      "modelMissing": "连接已变更，请刷新后重新选择模型。",
+      "referenceMissing": "本地目录中没有这个参考价格。",
+      "storage": "这台机器上的价格记录读取或保存失败。",
+      "syncFailed": "参考价格暂时无法同步，已保存的价格仍可用。"
+    },
+    "partial": "{{count}} 次请求暂无适用价格，合计只统计已定价用量。"
+  },
   "voice": {
     "transcriptionFailed": "转录失败",
     "word": "语音消息",
@@ -14553,6 +14589,7 @@
     }
   },
   "errors": {
+    "messageNotAccepted": "主助理未受理这条消息。等有空位后可以重试。",
     "tooLarge": "超出了服务器接受的大小。",
     "tooLargeMax": "超出了服务器接受的大小：最大 {{max}} MB。",
     "passwordLink": {

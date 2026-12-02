@@ -1407,12 +1407,15 @@ async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(ap
         base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {token}"},
     ) as local:
         messages = f"{base}/channels/{channel}/messages"
-        body = {"body": f"/{backend} 帮我整理这段说明"}
+        body = {"body": f"/{backend} 帮我整理这段说明", "clientId": "retry-handoff"}
         forwarded = {"X-Forwarded-For": "192.0.2.9"}
         assert (await local.post(messages, json=body, headers=forwarded)).status_code == 403
         sent = await local.post(messages, json=body)
         assert sent.status_code == 200, sent.text
         await _until(lambda: socket.events("approval.created"))
+        retry = await local.post(messages, json=body)
+        assert retry.status_code == 200 and retry.json()["id"] == sent.json()["id"]
+        assert len(socket.events("approval.created")) == 1
         pending = socket.events("approval.created")[0]["approval"]
         assert pending["title"] == f"交给 {name}" and pending["title"] not in pending["detail"]
         assert quota in pending["detail"] and "帮我整理这段说明" in pending["detail"]
@@ -1472,3 +1475,50 @@ async def test_deepseek_harness_status_requires_local_owner_and_hides_backend_de
             response = await local.get(path)
             assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
             assert response.json() == {"status": expected}
+
+
+async def test_full_main_queue_returns_refusal_and_deduplicates_accepted_messages(app_home, monkeypatch):
+    from src.web import app_views
+    from src.web.routers import realtime
+
+    monkeypatch.setattr(realtime._ACTORS, "max_queue", 1)
+    http, base, channel, bridge, agent = (app_home[k] for k in ("http", "base", "channel", "bridge", "agent"))
+    path = f"{base}/channels/{channel}/messages"
+    assert (await http.post(path, json={"body": "慢", "clientId": "slow"})).status_code == 200
+    await _until(agent.started.is_set)
+    message = {"body": "keep this one", "clientId": "same-client-id"}
+    first, retry = await asyncio.gather(http.post(path, json=message), http.post(path, json=message))
+    assert first.status_code == retry.status_code == 200
+    assert first.json()["id"] == retry.json()["id"]
+    assert app_views.main_user_message_exists(bridge.root, first.json()["id"])
+    assert len(realtime.live_session_view(bridge.key)["queued"]) == 1
+    overflow = await http.post(path, json={"body": "queue overflow", "clientId": "overflow"})
+    assert overflow.status_code == 409
+    assert overflow.json()["error"]["code"] == "message.not_accepted"
+
+
+async def test_full_queue_retries_reuse_successful_voice_transcript(app_home, monkeypatch):
+    from src.web import app_voice
+    from src.web.routers import realtime
+
+    monkeypatch.setattr(realtime._ACTORS, "max_queue", 1)
+    base, channel, bridge, agent, http = (app_home[k] for k in ("base", "channel", "bridge", "agent", "http"))
+    app_voice.save(bridge.root, {"provider": "openai", "apiKey": "test-voice"})
+    calls = []
+
+    async def transcribe(_root, audio, _mime, _language):
+        calls.append(audio)
+        return "queued voice"
+
+    monkeypatch.setattr(app_voice, "transcribe", transcribe)
+    await bridge.post("慢", None)
+    await _until(agent.started.is_set)
+    await bridge.post("queue filler", None)
+    url = f"{base}/channels/{channel}/voice"
+    audio = b"\x1a\x45\xdf\xa3" + bytes(64)
+    fields = {"durationMs": "1500", "peaks": "[0.1, 0.8]", "clientId": "reuse-transcript"}
+    for _ in range(2):
+        response = await http.post(url, files={"file": ("voice.webm", audio, "audio/webm")}, data=fields)
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "voice.not_sent"
+    assert calls == [audio]

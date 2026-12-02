@@ -1402,7 +1402,7 @@ export const messagesQuery = (api: ApiClient, orgId: string, channelId: string) 
       return withLocalCopies(
         await api.chat.messages(orgId, channelId, { limit: MESSAGES_PAGE }),
         client.getQueryData<Message[]>(queryKey),
-        outbox.has,
+        keepsLocalMessage,
         start,
       );
     },
@@ -1932,6 +1932,8 @@ export const voiceLocalUrl = (clientId: string | null | undefined) => (clientId 
 export const VOICE_WAITING = "voiceWaiting";
 
 const blockedVoiceSends = new Map<string, { retry: () => void; discard: () => void }>();
+const keepsLocalMessage = (clientId: string | null | undefined) =>
+  outbox.has(clientId) || (clientId ? blockedVoiceSends.has(clientId) : false);
 export const voiceSendActions = (clientId: string | null | undefined) =>
   clientId ? blockedVoiceSends.get(clientId) : undefined;
 const VOICE_RECONFIGURE = new Set([
@@ -5842,7 +5844,7 @@ export function useThreadMessages(orgId: string, channelId: string | undefined, 
     queryFn: async ({ client, queryKey }) => {
       const start = client.getQueryData<Message[]>(queryKey);
       const read = await api.chat.messages(orgId, channelId ?? "", { threadId: rootId, limit: THREAD_PAGE });
-      return withLocalCopies(read, client.getQueryData<Message[]>(queryKey), outbox.has, start);
+      return withLocalCopies(read, client.getQueryData<Message[]>(queryKey), keepsLocalMessage, start);
     },
     enabled: Boolean(channelId),
     staleTime: 30_000,

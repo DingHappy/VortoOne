@@ -176,31 +176,6 @@ def _bucket_tokens(bucket: Mapping[str, Any]) -> int:
     return int(bucket.get("prompt", 0) or 0) + int(bucket.get("completion", 0) or 0)
 
 
-def _bucket_cost(
-    bucket: Mapping[str, Any],
-    prices: Dict[str, Tuple[float, float, float]],
-) -> Tuple[float, int, int]:
-    """返回 ``(已折算美元, 未定价 token, 未定价调用次数)``；缺价格不等于免费。"""
-    models_raw = bucket.get("models")
-    models: Mapping[str, Any] = models_raw if isinstance(models_raw, dict) else {"": bucket}
-    spent = 0.0
-    unpriced_tokens = 0
-    unpriced_calls = 0
-    for model, row in models.items():
-        if not isinstance(row, Mapping):
-            continue
-        prompt = int(row.get("prompt", 0) or 0)
-        completion = int(row.get("completion", 0) or 0)
-        cached = int(row.get("cached", 0) or 0)
-        usd = llm_prices.cost(prices, str(model), prompt, completion, cached) if model else None
-        if usd is None:
-            unpriced_tokens += prompt + completion
-            unpriced_calls += int(row.get("calls", 0) or 0)
-        else:
-            spent += usd
-    return spent, unpriced_tokens, unpriced_calls
-
-
 def _read_day_strict(day: date, source: str) -> Dict[str, Mapping[str, Any]]:
     try:
         raw = usage_ledger.day_usage(day, strict=True)
@@ -237,7 +212,7 @@ def _sum_day(
         if is_bg:
             bg_tokens += tokens
         if need_usd:
-            usd, up_tok, up_calls = _bucket_cost(bucket, prices)
+            usd, up_tok, up_calls = llm_prices.bucket_cost(bucket, prices)
             total_usd += usd
             unpriced_tokens += up_tok
             unpriced_calls += up_calls

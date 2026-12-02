@@ -44,6 +44,7 @@ class MainChatBridge:
         self.sockets: Set[Any] = set()
         self.announced: Set[str] = set()
         self.runs: Dict[str, Dict[str, Any]] = {}             # 进行中的回合：rid → 界面要的运行状态
+        self._post_lock = asyncio.Lock()
         self.client_ids: Dict[str, str] = {}                  # rid → 界面发消息时带的 clientId
         self.confirms: Dict[str, Dict[str, Any]] = {}         # 等主人决定的确认：id → 整理前的记录
         self.decisions: Dict[str, bool] = {}                  # 主人经界面作出的决定：id → 是否批准
@@ -180,45 +181,56 @@ class MainChatBridge:
         from src.gateway.main_conversation import main_model_available
         from src.gateway.task_browser import task_browser_grant
         from src.web.routers import realtime
-        if not personal_handoff and not views.model_connected() and not main_model_available(self.root):
-            raise NoModel()
-        rid = rid or uuid.uuid4().hex          # 语音消息事先定好回合号，好把语音条记到这条消息上
-        if client_id:
-            self.client_ids[rid] = client_id
-        message = views.owner_message(self.root, rid, body, client_id=client_id)
-        browser_grant = task_browser_grant(self.root) if local_browser else None
-        paired_epoch = browser_previews.owner_epoch() if paired_browser else None
-        file_identity = handoff_identity = None
-        if file_owner:
-            from src.gateway.connected_computers import ConnectedComputers, ComputerUnavailable
-            try:
-                identity = await asyncio.to_thread(ConnectedComputers(self.root).identity)
-                if identity.get("ownership_state") == "claimed":
-                    file_identity = identity["home_instance_id"], identity["owner_subject"], identity["trust_epoch"]
-                if personal_handoff and identity.get("ownership_state") != "unclaimed":
-                    handoff_identity = (personal_handoff, identity["home_instance_id"],
-                                        identity["owner_subject"], identity["trust_epoch"])
-            except (ComputerUnavailable, OSError, ValueError):
-                pass  # Ordinary chat can proceed when the home identity cannot be checked.
-        if personal_handoff and handoff_identity is None:
-            self.client_ids.pop(rid, None)
-            raise MessageNotAccepted()
-        event = {"type": P.AGENT, "text": body, "rid": rid, "mode": "plan"}
-        if file_identity is not None or browser_grant is not None or handoff_identity is not None:
-            await realtime.client_message(self, event, owner_turn=OwnerTurn(
-                self.root, self.key, rid, file_identity=file_identity, task_browser=browser_grant,
-                paired_browser_epoch=paired_epoch if file_identity is not None else None,
-                personal_handoff=handoff_identity,
-            ))
-        else:
-            await realtime.client_message(self, event)
-        # 应答和实时/重读用同一条记录，不能用接收请求的时刻覆盖它的时间与顺序。
-        recorded = next((row for row in views.main_messages(self.root, limit=400)
-                         if row["id"] == message["id"]), None)
-        if require_receipt and recorded is None and not views.main_user_message_exists(self.root, message["id"]):
-            self.client_ids.pop(rid, None)
-            raise MessageNotAccepted()
-        return {**(recorded or message), **({"clientId": client_id} if client_id else {})}
+        async with self._post_lock:
+            if rid is None and client_id:
+                # Retrying one HTTP submission must address the same durable session turn.
+                rid = uuid.uuid5(uuid.NAMESPACE_URL, f"vortoone:{self.key}:{client_id}").hex
+                message_id = views.message_id(rid, "user")
+                if views.main_user_message_exists(self.root, message_id):
+                    previous = next((row for row in views.main_messages(self.root, limit=400)
+                                     if row["id"] == message_id), None)
+                    if previous is not None and previous["body"] != body:
+                        raise MessageNotAccepted()
+                    return {**(previous or views.owner_message(self.root, rid, body)), "clientId": client_id}
+            if not personal_handoff and not views.model_connected() and not main_model_available(self.root):
+                raise NoModel()
+            rid = rid or uuid.uuid4().hex
+            if client_id:
+                self.client_ids[rid] = client_id
+            message = views.owner_message(self.root, rid, body, client_id=client_id)
+            browser_grant = task_browser_grant(self.root) if local_browser else None
+            paired_epoch = browser_previews.owner_epoch() if paired_browser else None
+            file_identity = handoff_identity = None
+            if file_owner:
+                from src.gateway.connected_computers import ConnectedComputers, ComputerUnavailable
+                try:
+                    identity = await asyncio.to_thread(ConnectedComputers(self.root).identity)
+                    if identity.get("ownership_state") == "claimed":
+                        file_identity = identity["home_instance_id"], identity["owner_subject"], identity["trust_epoch"]
+                    if personal_handoff and identity.get("ownership_state") != "unclaimed":
+                        handoff_identity = (personal_handoff, identity["home_instance_id"],
+                                            identity["owner_subject"], identity["trust_epoch"])
+                except (ComputerUnavailable, OSError, ValueError):
+                    pass  # Ordinary chat can proceed when the home identity cannot be checked.
+            if personal_handoff and handoff_identity is None:
+                self.client_ids.pop(rid, None)
+                raise MessageNotAccepted()
+            event = {"type": P.AGENT, "text": body, "rid": rid, "mode": "plan"}
+            if file_identity is not None or browser_grant is not None or handoff_identity is not None:
+                await realtime.client_message(self, event, owner_turn=OwnerTurn(
+                    self.root, self.key, rid, file_identity=file_identity, task_browser=browser_grant,
+                    paired_browser_epoch=paired_epoch if file_identity is not None else None,
+                    personal_handoff=handoff_identity,
+                ))
+            else:
+                await realtime.client_message(self, event)
+            # 应答和实时/重读用同一条记录，不能用接收请求的时刻覆盖它的时间与顺序。
+            recorded = next((row for row in views.main_messages(self.root, limit=400)
+                             if row["id"] == message["id"]), None)
+            if require_receipt and recorded is None and not views.main_user_message_exists(self.root, message["id"]):
+                self.client_ids.pop(rid, None)
+                raise MessageNotAccepted()
+            return {**(recorded or message), **({"clientId": client_id} if client_id else {})}
 
     async def stop(self, rid: str) -> bool:
         from src.web.routers import realtime

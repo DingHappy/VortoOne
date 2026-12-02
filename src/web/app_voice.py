@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import hmac
 import json
 import os
@@ -19,6 +20,7 @@ import re
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.parser import BytesParser
@@ -64,6 +66,37 @@ _CLIP = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _LOCK = threading.Lock()
 _SEND_LOCK = threading.Lock()
 _SENDING: set[tuple[str, str, str, str]] = set()
+_TranscriptKey = tuple[str, str, str, str, str, str]
+_TRANSCRIPTS: OrderedDict[_TranscriptKey, tuple[float, str]] = OrderedDict()
+_TRANSCRIPT_TTL = 600
+_TRANSCRIPT_CAPACITY = 128
+
+
+def transcript_key(root: str, channel: str, author: str, client: str, audio: bytes, language: str) -> _TranscriptKey:
+    return root, channel, author, client, hashlib.sha256(audio).hexdigest(), language
+
+
+def recent_transcript(key: _TranscriptKey) -> Optional[str]:
+    with _SEND_LOCK:
+        record = _TRANSCRIPTS.get(key)
+        if record is not None and record[0] > time.monotonic():
+            return record[1]
+        _TRANSCRIPTS.pop(key, None)
+        return None
+
+
+def remember_transcript(key: _TranscriptKey, text: str) -> None:
+    with _SEND_LOCK:
+        _TRANSCRIPTS[key] = (time.monotonic() + _TRANSCRIPT_TTL, text)
+        _TRANSCRIPTS.move_to_end(key)
+        while len(_TRANSCRIPTS) > _TRANSCRIPT_CAPACITY:
+            _TRANSCRIPTS.popitem(last=False)
+
+
+def forget_transcript(key: _TranscriptKey) -> None:
+    with _SEND_LOCK:
+        _TRANSCRIPTS.pop(key, None)
+
 # 收的录音格式：按文件头认，不信声明的类型
 _AUDIO_TYPES = {"webm": "audio/webm", "mp4": "audio/mp4", "ogg": "audio/ogg", "wav": "audio/wav",
                 "mpeg": "audio/mpeg"}

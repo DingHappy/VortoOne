@@ -815,6 +815,45 @@ export interface EndpointPrices {
 /** The last test call of a model: it called a tool, answered without one, or failed. */
 export type EndpointCheckResult = "ok" | "no_tools" | "failed";
 
+export interface PricingRates {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+export interface PriceCatalogue {
+  count: number;
+  updatedAt: string | null;
+}
+
+export interface PricingModel {
+  id: string;
+  model: string;
+  label: string;
+  host: string;
+  referenceAllowed: boolean;
+  price: { source: "manual" | "endpoint" | "models.dev"; provider?: string; model?: string; rates: PricingRates } | null;
+}
+
+export interface ModelPricing {
+  catalog: PriceCatalogue;
+  models: PricingModel[];
+}
+
+export interface PriceReference {
+  provider: string;
+  providerLabel: string;
+  model: string;
+  label: string;
+  rates: PricingRates;
+}
+
+export type PriceEdit =
+  | { source: "manual"; id: string; rates: PricingRates }
+  | { source: "models.dev"; id: string; provider: string; model: string; catalogAt: string | null }
+  | { source: "clear"; id: string };
+
 export interface EndpointModel {
   id: string;
   label?: string;

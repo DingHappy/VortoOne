@@ -311,6 +311,17 @@ const KNOWN = {
   "wiki.title_characters": "errors.wiki.titleCharacters",
   "wiki.title_empty_slug": "errors.wiki.titleNoLetters",
   // With its sizes, `limitRefusalText` says it first: this line is for a refusal that names none.
+  "message.not_accepted": "errors.messageNotAccepted",
+  "pricing.catalog_changed": "modelPricing.errors.catalogChanged",
+  "pricing.catalog_empty": "modelPricing.errors.catalogEmpty",
+  "pricing.catalog_size": "modelPricing.errors.catalogSize",
+  "pricing.invalid_rate": "modelPricing.errors.invalidRate",
+  "pricing.manual_override": "modelPricing.errors.manualOverride",
+  "pricing.model_missing": "modelPricing.errors.modelMissing",
+  "pricing.reference_missing": "modelPricing.errors.referenceMissing",
+  "pricing.storage": "modelPricing.errors.storage",
+  "pricing.sync_failed": "modelPricing.errors.syncFailed",
+  "pricing.token_plan": "modelPricing.plan",
   "message.too_long": "channel.tooLong.fix",
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
