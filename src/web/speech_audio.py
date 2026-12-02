@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,6 +17,12 @@ _CONVERSIONS = asyncio.Semaphore(2)
 
 
 def ffmpeg_path() -> str:
+    if getattr(sys, "frozen", False):
+        name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+        binary = Path(sys.executable).parent / "speech-ffmpeg" / name
+        if binary.is_file():
+            return str(binary)
+        raise VoiceError(503, "voice.converter_unavailable", "这台运行时缺少随包的语音格式转换组件")
     try:
         from imageio_ffmpeg import get_ffmpeg_exe
         return get_ffmpeg_exe()

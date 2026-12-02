@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { RUNTIME_DIR_NAME, filesBelow, runtimeExecutableName, sha256Tree, treeSize } from "./runtime-tree.mjs";
 import { ensureSidecarEnvironment } from "./sidecar-environment.mjs";
+import { installSpeechFfmpeg } from "./speech-ffmpeg.mjs";
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(desktopRoot, "..");
@@ -87,6 +88,9 @@ const inputs = [
   join(desktopRoot, "scripts", "managed-python.mjs"),
   join(desktopRoot, "scripts", "sidecar-environment.mjs"),
   join(desktopRoot, "scripts", "runtime-tree.mjs"),
+  join(desktopRoot, "scripts", "build-speech-ffmpeg.sh"),
+  join(desktopRoot, "scripts", "speech-ffmpeg.mjs"),
+  join(desktopRoot, "scripts", "speech-ffmpeg-sources.json"),
   fileURLToPath(import.meta.url),
 ];
 for (const file of inputs.flatMap(sourceFiles).sort()) {
@@ -129,6 +133,7 @@ const excludedModules = [
   "PIL",
   "anthropic",
   "docutils",
+  "imageio_ffmpeg",
   "matplotlib",
   "mcp",
   "numpy",
@@ -172,7 +177,7 @@ for (const [source, destination] of [
   args.push("--add-data", `${source}:${destination}`);
 }
 for (const module of excludedModules) args.push("--exclude-module", module);
-args.push("--collect-all", "openai", "--copy-metadata", "httpx", "--collect-all", "imageio_ffmpeg");
+args.push("--collect-all", "openai", "--copy-metadata", "httpx");
 args.push(join(desktopRoot, "runtime_entry.py"));
 
 console.log(`Building Desktop runtime sidecar for ${targetTriple} with ${pythonVersion}...`);
@@ -194,6 +199,12 @@ const builtExecutable = join(builtDir, executableName);
 if (!existsSync(builtExecutable) || treeSize(builtDir) < 1024 * 1024) {
   throw new Error(`PyInstaller did not produce a valid sidecar at ${builtDir}`);
 }
+installSpeechFfmpeg({
+  targetTriple,
+  runtimeDir: builtDir,
+  sourceCache: join(targetRoot, "speech-ffmpeg-sources"),
+  sample: join(repoRoot, "src", "web", "speech_sample.webm"),
+});
 // dist 与 binaries 同在 desktop/target 下：整目录 rename，不逐个复制。
 rmSync(runtimeDir, { recursive: true, force: true });
 renameSync(builtDir, runtimeDir);
@@ -209,6 +220,8 @@ const notices = spawnSync(python, [
   inventoryPath,
   "--notices",
   noticesPath,
+  "--speech-ffmpeg",
+  join(runtimeDir, "speech-ffmpeg"),
 ], {
   cwd: repoRoot,
   env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
@@ -242,7 +255,7 @@ const manifest = {
   runtimeEnvironment: sidecarEnvironment.managed ? "managed" : "external",
   size,
   targetTriple,
-  thirdPartyComponentCount: inventory.componentCount,
+  thirdPartyComponentCount: inventory.componentCount + inventory.nativeComponents.length,
   thirdPartyInventorySha256: sha256File(inventoryPath),
 };
 const manifestTemporary = `${manifestPath}.${process.pid}.tmp`;

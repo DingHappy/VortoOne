@@ -193,7 +193,44 @@ def build_inventory(analysis_path: Path) -> tuple[dict[str, Any], list[dict[str,
     return runtime, components
 
 
-def render_notices(runtime: dict[str, Any], components: list[dict[str, Any]]) -> str:
+def speech_components(root: Path) -> list[dict[str, Any]]:
+    """Read provenance from the converter directory that actually goes into the installer."""
+    sources = root / "source"
+    entries = json.loads((sources / "speech-ffmpeg-sources.json").read_text(encoding="utf-8"))
+    build = root / "build-configuration.txt"
+    if not (sources / "build-speech-ffmpeg.sh").is_file() or "--disable-gpl" not in build.read_text(encoding="utf-8"):
+        raise RuntimeError("Packaged FFmpeg is missing its build script or LGPL configuration")
+
+    components = []
+    for entry in entries:
+        archive = sources / entry["archive"]
+        if archive.stat().st_size != entry["bytes"] or hashlib.sha256(archive.read_bytes()).hexdigest() != entry["sha256"]:
+            raise RuntimeError(f"Packaged source archive does not match its pin: {archive.name}")
+        licenses = []
+        for name in entry["licenseFiles"]:
+            path = root / name
+            raw = path.read_bytes()
+            licenses.append({"path": f"speech-ffmpeg/{name}", "sha256": hashlib.sha256(raw).hexdigest(),
+                             "text": raw.decode("utf-8").strip()})
+        components.append({
+            "name": entry["name"],
+            "version": entry["version"],
+            "declaredLicense": entry["license"],
+            "projectUrl": entry["project"],
+            "sourceArchive": f"speech-ffmpeg/source/{archive.name}",
+            "sourceSha256": entry["sha256"],
+            "sourceUrl": entry["url"],
+            "buildScript": "speech-ffmpeg/source/build-speech-ffmpeg.sh",
+            "buildConfiguration": "speech-ffmpeg/build-configuration.txt",
+            "licenseFiles": licenses,
+        })
+    if {component["name"] for component in components} != {"FFmpeg", "LAME"}:
+        raise RuntimeError("Packaged speech converter is missing FFmpeg or LAME provenance")
+    return components
+
+
+def render_notices(runtime: dict[str, Any], components: list[dict[str, Any]],
+                   native_components: list[dict[str, Any]]) -> str:
     lines = [
         "VortoOne Desktop Third-Party Notices",
         "======================================",
@@ -234,6 +271,20 @@ def render_notices(runtime: dict[str, Any], components: list[dict[str, Any]]) ->
                 )
         else:
             lines.extend([component["declaredLicense"], ""])
+    for component in native_components:
+        lines.extend([
+            f"=== {component['name']} {component['version']} (speech converter) ===",
+            f"Declared license: {component['declaredLicense']}",
+            f"Project: {component['projectUrl']}",
+            f"Corresponding source alongside this runtime: {component['sourceArchive']}",
+            f"Original source: {component['sourceUrl']}",
+            f"Source SHA-256: {component['sourceSha256']}",
+            f"Build script: {component['buildScript']}",
+            f"Build configuration: {component['buildConfiguration']}",
+            "",
+        ])
+        for license_file in component["licenseFiles"]:
+            lines.extend([f"--- {license_file['path']} ---", license_file["text"], ""])
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -242,21 +293,22 @@ def main() -> int:
     parser.add_argument("--analysis", required=True, type=Path)
     parser.add_argument("--inventory", required=True, type=Path)
     parser.add_argument("--notices", required=True, type=Path)
+    parser.add_argument("--speech-ffmpeg", type=Path)
     args = parser.parse_args()
 
     runtime, components = build_inventory(args.analysis)
+    native_components = speech_components(args.speech_ffmpeg) if args.speech_ffmpeg is not None else []
+
+    def inventory_component(component):
+        return {**component, "licenseFiles": [
+            {key: value for key, value in license_file.items() if key != "text"}
+            for license_file in component["licenseFiles"]
+        ]}
+
     inventory = {
         "componentCount": len(components),
-        "components": [
-            {key: value for key, value in component.items() if key != "licenseFiles"}
-            | {
-                "licenseFiles": [
-                    {key: value for key, value in license_file.items() if key != "text"}
-                    for license_file in component["licenseFiles"]
-                ]
-            }
-            for component in components
-        ],
+        "components": [inventory_component(component) for component in components],
+        "nativeComponents": [inventory_component(component) for component in native_components],
         "formatVersion": 1,
         "pythonRuntime": {
             key: value for key, value in runtime.items() if key != "licenseFiles"
@@ -269,7 +321,7 @@ def main() -> int:
         },
     }
     _atomic_write(args.inventory, json.dumps(inventory, ensure_ascii=False, indent=2) + "\n")
-    _atomic_write(args.notices, render_notices(runtime, components))
+    _atomic_write(args.notices, render_notices(runtime, components, native_components))
     print(f"Generated notices for {len(components)} frozen Python distributions")
     return 0
 
