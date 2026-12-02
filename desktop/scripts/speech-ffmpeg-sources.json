@@ -1,0 +1,24 @@
+[
+  {
+    "name": "FFmpeg",
+    "project": "https://ffmpeg.org/",
+    "version": "9.0.3",
+    "license": "LGPL-2.1-or-later",
+    "archive": "ffmpeg-9.0.3.tar.xz",
+    "url": "https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz",
+    "sha256": "ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da",
+    "bytes": 12088292,
+    "licenseFiles": ["FFmpeg-LICENSE.md", "FFmpeg-COPYING.LGPLv2.1.txt"]
+  },
+  {
+    "name": "LAME",
+    "project": "https://lame.sourceforge.io/",
+    "version": "3.100",
+    "license": "LGPL-2.0-or-later",
+    "archive": "lame_3.100.orig.tar.gz",
+    "url": "https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz",
+    "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "bytes": 1524133,
+    "licenseFiles": ["LAME-LICENSE.txt", "LAME-COPYING.txt"]
+  }
+]

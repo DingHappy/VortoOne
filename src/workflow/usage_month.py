@@ -51,7 +51,7 @@ def _days(since: date, until: date) -> Iterable[date]:
 
 def entries(root: str, since: date, until: Optional[date] = None) -> List[Entry]:
     """since 到 until（含）每天、每个来源一条。"""
-    from src.llm.prices import cost, price_table
+    from src.llm.prices import bucket_cost, price_table
     from src.llm.usage_ledger import day_usage
     from src.workflow.members.registry import is_member_id
     from src.workflow.tasks.tasks import TaskLedger
@@ -74,16 +74,7 @@ def entries(root: str, since: date, until: Optional[date] = None) -> List[Entry]
                 person = who[task]
             elif parts[0] == "personal" and len(parts) == 2 and is_member_id(parts[1]):
                 agent, person = "personal", parts[1]      # 成员自己的私人助理（ADR-032）：记在他名下
-            models = bucket.get("models") if isinstance(bucket.get("models"), dict) else None
-            spent, unpriced, unpriced_calls = 0.0, 0, 0
-            for model, row in (models or {"": bucket}).items():
-                prompt, completion = int(row.get("prompt", 0) or 0), int(row.get("completion", 0) or 0)
-                value = cost(prices, model, prompt, completion, int(row.get("cached", 0) or 0)) if model else None
-                if value is None:
-                    unpriced += prompt + completion
-                    unpriced_calls += int(row.get("calls", 0) or 0)
-                else:
-                    spent += value
+            spent, unpriced, unpriced_calls = bucket_cost(bucket, prices)
             rows.append(Entry(day, agent, person, "summary" if source in SUMMARY_SOURCES else "agent", task,
                               int(bucket.get("calls", 0) or 0), int(bucket.get("prompt", 0) or 0),
                               int(bucket.get("completion", 0) or 0), spent, unpriced, unpriced_calls))

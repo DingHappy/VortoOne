@@ -143,3 +143,17 @@ test("back navigation rechecks an invitation and a failed request cannot restore
     qc.clear();
   }
 });
+
+test("link approval sends no role override and member suggestions can still choose roles", async () => {
+  const bodies: unknown[] = [];
+  const api = createHttpApi({
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(init.body as string));
+      return Response.json({});
+    },
+  });
+  await api.joinRequests.approve("org", "link-application");
+  await api.joinRequests.approve("org", "member-suggestion", []);
+  await api.joinRequests.approve("org", "member-suggestion", ["role"]);
+  assert.deepEqual(bodies, [{}, { roleIds: [] }, { roleIds: ["role"] }]);
+});

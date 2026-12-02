@@ -114,7 +114,7 @@ def _prices(value: Any) -> Optional[Dict[str, float]]:
         raise CredentialError("invalid", "价格要有输入和输出（每百万 token 美元）")
     out = {}
     for key, number in value.items():
-        if type(number) not in (int, float) or number < 0 or number > 10000:
+        if type(number) not in (int, float) or not 0 <= number <= 10000:
             raise CredentialError("invalid", "价格要是 0～10000 之间的数")
         out[key] = float(number)
     return out
@@ -328,6 +328,23 @@ def listing(root: str) -> List[Dict[str, Any]]:
     if server is not None:
         rows.insert(0, _view(server, []))
     return rows
+
+
+def endpoint_credentials(root: str) -> List[Tuple[str, str, str, str]]:
+    """Internal endpoint references for runtime integrations. Never serialize the returned keys."""
+    with _LOCK:
+        items = _read(root)["credentials"]
+    endpoints = []
+    for item in items:
+        if not isinstance(item, dict) or not _active(item):
+            continue
+        endpoint = item.get("endpoint")
+        if not isinstance(endpoint, dict):
+            continue
+        identity, label, base, key = item.get("id"), item.get("label"), endpoint.get("baseURL"), item.get("key")
+        if isinstance(identity, str) and isinstance(label, str) and isinstance(base, str) and isinstance(key, str):
+            endpoints.append((identity, label, base, key))
+    return endpoints
 
 
 def decisions_backup_key(root: str) -> str | None:
@@ -611,34 +628,37 @@ def default_id(root: str) -> Optional[str]:
 
 def models(root: str) -> Dict[str, Any]:
     """The model catalog for this workspace and its bundled desktop runtime."""
-    from src.llm import desktop_models
+    from src.llm import desktop_models, prices as local_pricing
 
     local_default, local_models = desktop_models.saved()
+    pricing = local_pricing.price_table(root)
     try:
         data = _read(root)
     except CredentialError:
         data = {"credentials": [], "default": None}
+    def estimate(base_url: str, model: str) -> Dict[str, Any]:
+        price = pricing.get(local_pricing.endpoint_model_key(base_url, model))
+        if price is None:
+            return {"inputUsdPerMTok": 0.0, "outputUsdPerMTok": 0.0, "unpriced": True}
+        return {"inputUsdPerMTok": price[0], "outputUsdPerMTok": price[1]}
+
     rows = [{
         "id": item.choice,
         "label": item.model,
         "provider": "custom",
         "source": "desktop",
-        "inputUsdPerMTok": 0.0,
-        "outputUsdPerMTok": 0.0,
+        **estimate(item.base_url, item.model),
         "available": True,
-        "unpriced": True,
         "endpoint": {"credentialId": f"desktop-{item.profile_id}", "name": item.service},
     } for item in local_models]
     for item in data["credentials"]:
         if not _active(item):
             continue
         for model in item["endpoint"]["models"]:
-            prices = model.get("prices")
             rows.append({"id": f"custom:{item['id']}:{model['id']}", "label": model.get("label") or model["id"],
-                         "provider": "custom", "inputUsdPerMTok": (prices or {}).get("input", 0.0),
-                         "outputUsdPerMTok": (prices or {}).get("output", 0.0), "available": True,
+                         "provider": "custom", "available": True,
                          "endpoint": {"credentialId": item["id"], "name": model["id"]},
-                         **({} if prices else {"unpriced": True})})
+                         **estimate(item["endpoint"]["baseURL"], model["id"])})
     default = next((x for x in data["credentials"] if x["id"] == data.get("default") and _active(x)), None)
     best = best_model(default["endpoint"]["models"]) if default else None
     default_model = f"custom:{default['id']}:{best}" if default and best else ""

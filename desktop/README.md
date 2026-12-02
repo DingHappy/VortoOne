@@ -22,6 +22,17 @@
 | `scripts/generate_third_party_notices.py` / `scripts/runtime-tree.mjs` / `scripts/env-names.mjs` | 第三方许可清单生成、目录树哈希/Mach-O 枚举、旧环境变量名兼容 |
 | `scripts/release-commit.mjs` / `scripts/release-dmg.mjs` / `scripts/updater-release.mjs` / `scripts/oss-release.mjs` | 正式版提交检查、macOS DMG 公证、更新签名清单与三平台 OSS/GitHub 发布校验 |
 
+## 随包语音转换器
+
+语音转换器从固定的 FFmpeg 和 LAME 原始源码构建。安装目录内的
+`runtime/speech-ffmpeg/` 包含 LGPL 许可文本、二进制的编译配置和
+`source/` 目录中的原始归档、SHA-256 与离线重建脚本。构建时会用随包转换器
+将 WebM 示例录音转成 MP3，第三方清单会核对并记录该二进制对应的源码。
+
+macOS 和 Linux 构建机需要 C 编译器、GNU make、Bash 和 tar。Windows 构建机用
+MSYS2 UCRT64 的 GCC、make、tar 和 xz，默认在 `C:\msys64` 查找，也可通过
+`VORTOONE_FFMPEG_MSYS2` 指定安装目录。
+
 ## 常用验证命令
 
 ```sh

@@ -72,7 +72,7 @@ def _native_loopback(request: HTTPConnection) -> bool:
         return False
 
 
-def _same_origin(request: Request) -> bool:
+def _same_origin(request: HTTPConnection) -> bool:
     raw = request.headers.get('origin')
     if not raw:
         return getattr(request, 'method', None) in ('GET', 'HEAD')
@@ -88,7 +88,7 @@ def _same_origin(request: Request) -> bool:
         return False
 
 
-def _require_owner_proof(request: Request) -> None:
+def _require_owner_proof(request: HTTPConnection) -> None:
     token = get_api_token()
     if not token or not _secure(request):
         raise _error(403, 'owner_required')
@@ -101,7 +101,7 @@ def _require_owner_proof(request: Request) -> None:
         raise _error(403, 'same_origin_required')
 
 
-def has_computer_owner_proof(request: Request) -> bool:
+def has_computer_owner_proof(request: HTTPConnection) -> bool:
     try:
         _require_owner_proof(request)
     except HTTPException:

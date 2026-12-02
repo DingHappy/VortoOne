@@ -1,7 +1,14 @@
 import type { Actor, CalendarEvent, CalendarEventPatch } from "@vortoone/client";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
-import { toYmd } from "@vortoone/client/lib/format";
-import { browserTimezone } from "@vortoone/client/lib/routines";
+import {
+  addDays,
+  calendarClock,
+  calendarDate,
+  calendarRangeInZone,
+  calendarWallDate,
+  calendarYmd,
+} from "@vortoone/client/lib/calendar";
+import { zonedInstant } from "@vortoone/ui/recurrence";
 import {
   Button,
   DatePicker,
@@ -21,21 +28,12 @@ import {
 } from "@vortoone/ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useActors } from "@/components/actors";
 import { PeoplePicker, type PickKey } from "@/components/MemberPicker";
 import { useOrg } from "@/components/org-context";
 import { ZoneSelect } from "@/components/ZoneSelect";
 import { useEdited } from "@/hooks/useEdited";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { fromApiRule, recurrenceLabels, ruleSentence, toApiRule, upcomingLabels } from "@/lib/recurrence";
-
-const pad = (n: number) => String(n).padStart(2, "0");
-const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const at = (ymd: string, time: string) => {
-  const [y, m, d] = ymd.split("-").map(Number);
-  const [h, mi] = time.split(":").map(Number);
-  return new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1, h ?? 0, mi ?? 0);
-};
 
 export interface EventDraft {
   start: Date;
@@ -57,6 +55,8 @@ export interface EventSave {
 export function EventDialog({
   open,
   draft,
+  viewZone,
+  allowParticipants,
   event,
   onClose,
   onSave,
@@ -65,6 +65,8 @@ export function EventDialog({
   open: boolean;
   /** A new event's slot (from a drag or N). */
   draft: EventDraft | null;
+  viewZone: string;
+  allowParticipants: boolean;
   /** The event being edited (an occurrence of a series keeps its own times). */
   event: CalendarEvent | null;
   onClose: () => void;
@@ -73,21 +75,20 @@ export function EventDialog({
 }) {
   const { t, i18n } = useTranslation();
   const { me } = useOrg();
-  const actors = useActors();
-  const myZone = actors.dir.memberById.get(me.user.id)?.timezone || browserTimezone() || "America/Sao_Paulo";
+  const zone = event?.timezone || viewZone;
   const start0 = event ? new Date(event.start) : (draft?.start ?? new Date());
   const end0 = event ? new Date(event.end) : (draft?.end ?? new Date(start0.getTime() + 30 * 60_000));
+  const wallStart = calendarWallDate(start0, zone);
+  const wallEnd = calendarWallDate(end0, zone);
   const [title, setTitle] = useState(event?.title ?? "");
   const [allDay, setAllDay] = useState(event?.allDay ?? draft?.allDay ?? false);
-  // All-day events carry their days (`startDate`/`endDate`, the end inclusive).
-  const [startDay, setStartDay] = useState(event?.allDay && event.startDate ? event.startDate : toYmd(start0));
-  const [startTime, setStartTime] = useState(hm(start0));
+  // All-day events carry their civil dates, including the final day.
+  const [startDay, setStartDay] = useState(event?.startDate ?? calendarYmd(wallStart));
+  const [startTime, setStartTime] = useState(calendarClock(wallStart));
   const [endDay, setEndDay] = useState(
-    event?.allDay && event.endDate
-      ? event.endDate
-      : toYmd(event?.allDay ? new Date(end0.getTime() - 86_400_000) : end0),
+    event?.endDate ?? calendarYmd(event?.allDay ? addDays(wallEnd, -1) : wallEnd),
   );
-  const [endTime, setEndTime] = useState(hm(end0));
+  const [endTime, setEndTime] = useState(calendarClock(wallEnd));
   const [location, setLocation] = useState(event?.location ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
   const descriptionLimit = useTextLimit(FIELD_LIMITS.eventDescription);
@@ -100,11 +101,10 @@ export function EventDialog({
           .map((p) => `${p.type}:${p.id}` as PickKey),
       ),
   );
-  const zone = event?.timezone || myZone;
   const [rule, setRule] = useState<RecurrenceRule>(() =>
     event?.rule
-      ? fromApiRule(event.rule, toYmd(start0))
-      : { freq: "once", interval: 1, times: [hm(start0)], timezone: zone, start: toYmd(start0) },
+      ? fromApiRule(event.rule, calendarYmd(wallStart))
+      : { freq: "once", interval: 1, times: [calendarClock(wallStart)], timezone: zone, start: calendarYmd(wallStart) },
   );
   // The rule follows the event's first day and time.
   const syncedRule: RecurrenceRule = {
@@ -125,23 +125,34 @@ export function EventDialog({
     endDay,
     endTime,
   ]);
-  const start = at(startDay, allDay ? "00:00" : startTime);
-  const end = allDay ? at(endDay, "00:00") : at(endDay, endTime);
-  const timeOk = allDay ? end >= start : end > start;
+  const selectedZone = syncedRule.timezone;
+  const dayRange = allDay
+    ? calendarRangeInZone({ from: calendarDate(startDay), to: addDays(calendarDate(endDay), 1) }, selectedZone)
+    : null;
+  // Keep the exact stored instant when the wall time is unchanged, even during a repeated hour.
+  const resolve = (day: string, clock: string, wall: Date, original: Date) =>
+    selectedZone === zone && day === calendarYmd(wall) && clock === calendarClock(wall)
+      ? original
+      : zonedInstant(day, clock, selectedZone);
+  const start = dayRange?.from ?? resolve(startDay, startTime, wallStart, start0);
+  const end = dayRange?.to ?? resolve(endDay, endTime, wallEnd, end0);
+  const matches = (instant: Date, day: string, clock: string) =>
+    calendarWallDate(instant, selectedZone).toISOString().slice(0, 16) === `${day}T${clock}`;
+  const timeExists = allDay || (matches(start, startDay, startTime) && matches(end, endDay, endTime));
+  const timeOk = end > start && timeExists;
   const participants: Actor[] = [
     { type: "person", id: me.user.id },
-    ...[...picked].map((k) => {
+    ...(allowParticipants ? [...picked] : []).map((k) => {
       const [type, id] = k.split(":");
       return { type: type as Actor["type"], id: id ?? "" };
     }),
   ];
   const submit = () => {
     if (!title.trim() || !timeOk || tooLong) return;
-    const endAt = allDay ? new Date(end.getTime() + 86_400_000) : end;
     const input = {
       title: title.trim(),
       start: start.toISOString(),
-      end: endAt.toISOString(),
+      end: end.toISOString(),
       allDay,
       timezone: syncedRule.timezone,
       participants,
@@ -156,13 +167,14 @@ export function EventDialog({
       if (input.start !== new Date(event.start).toISOString()) patch.start = input.start;
       if (input.end !== new Date(event.end).toISOString()) patch.end = input.end;
       if (input.allDay !== event.allDay) patch.allDay = input.allDay;
+      if (input.timezone !== event.timezone) patch.timezone = input.timezone;
       if (allDay && (startDay !== event.startDate || endDay !== event.endDate)) {
         patch.startDate = startDay;
         patch.endDate = endDay;
       }
       if (input.location !== (event.location ?? null)) patch.location = input.location;
       if (input.description !== (event.description ?? "")) patch.description = input.description;
-      const before = event.rule ? JSON.stringify(toApiRule(fromApiRule(event.rule, toYmd(start0)))) : "null";
+      const before = event.rule ? JSON.stringify(toApiRule(fromApiRule(event.rule, calendarYmd(wallStart)))) : "null";
       if (JSON.stringify(input.rule) !== before) patch.rule = input.rule;
       const keys = (list: Actor[]) =>
         list
@@ -213,9 +225,9 @@ export function EventDialog({
                   value={startDay}
                   onChange={(v) => {
                     // The end keeps the same length.
-                    const shift = at(v, "00:00").getTime() - at(startDay, "00:00").getTime();
+                    const shift = calendarDate(v).getTime() - calendarDate(startDay).getTime();
                     setStartDay(v);
-                    setEndDay(toYmd(new Date(at(endDay, "00:00").getTime() + shift)));
+                    setEndDay(calendarYmd(new Date(calendarDate(endDay).getTime() + shift)));
                   }}
                   locale={i18n.language}
                   labels={dateLabels}
@@ -239,7 +251,7 @@ export function EventDialog({
                 <Field
                   label={t("calendar.form.endTime")}
                   id="ev-et"
-                  error={timeOk ? undefined : t("calendar.form.timeInvalid")}
+                  error={timeOk ? undefined : t(timeExists ? "calendar.form.timeInvalid" : "calendar.form.timeUnavailable")}
                 >
                   <TimeSelect value={endTime} onChange={setEndTime} />
                 </Field>
@@ -260,14 +272,16 @@ export function EventDialog({
                 hideTimes
               />
             </div>
-            <PeoplePicker
-              label={t("calendar.form.participants")}
-              searchLabel={t("calendar.form.participantsSearch")}
-              hint={t("calendar.form.participantsHelp")}
-              emptyText={() => t("calendar.form.participantsEmpty")}
-              selected={picked}
-              onChange={setPicked}
-            />
+            {allowParticipants && (
+              <PeoplePicker
+                label={t("calendar.form.participants")}
+                searchLabel={t("calendar.form.participantsSearch")}
+                hint={t("calendar.form.participantsHelp")}
+                emptyText={() => t("calendar.form.participantsEmpty")}
+                selected={picked}
+                onChange={setPicked}
+              />
+            )}
             <Field label={t("calendar.form.location")} id="ev-loc">
               <Input
                 value={location}

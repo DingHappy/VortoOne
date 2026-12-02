@@ -187,10 +187,12 @@ def set_audience(root: str, who: Principal, issue_id: str, choice: Any) -> Dict[
     return _view(board, board.set_audience(issue_id, audience_of(choice, who, root)), who, detail=True)
 
 
-def set_criterion(root: str, who: Principal, issue_id: str, criterion_id: str, done: Any) -> Dict[str, Any]:
+def set_criterion(root: str, who: Principal, issue_id: str, criterion_id: str, done: Any, *,
+                  expected_text: Any = None) -> Dict[str, Any]:
     board = Board(root)
     _visible(root, who, board.issue(issue_id))
-    return _view(board, board.set_criterion(issue_id, criterion_id, done, _actor_of(who)), who, detail=True)
+    issue = board.set_criterion(issue_id, criterion_id, done, _actor_of(who), expected_text=expected_text)
+    return _view(board, issue, who, detail=True)
 
 
 def activity(root: str, who: Principal, issue_id: str) -> List[Dict[str, Any]]:

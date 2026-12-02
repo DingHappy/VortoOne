@@ -308,9 +308,10 @@ def estimate_tokens(text: str) -> int:
 
 
 def add_usage(prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0,
-              model: str = "") -> None:
+              model: str = "", *, endpoint: str = "") -> None:
+    from src.llm.prices import endpoint_model_key
     from src.llm.usage_ledger import record
-    record(prompt_tokens, completion_tokens, cached_tokens, model=str(model or ""))   # 每天按来源（和模型）的用量台账，只记数字
+    record(prompt_tokens, completion_tokens, cached_tokens, model=endpoint_model_key(endpoint, model))
     u = _cur_usage()
     _accumulate_usage(u, prompt_tokens, completion_tokens, cached_tokens, model)
     for meter in _usage_meters.get():
@@ -434,7 +435,7 @@ def _account(messages: List[Dict[str, str]], content: Optional[str], usage: Any 
                  + count_audio(m.get("content")) * AUDIO_TOKEN_COST for m in messages)
         ct = estimate_tokens(content_to_text(content) if content is not None else "")
     pt, ct = int(pt or 0), int(ct or 0)
-    add_usage(pt, ct, cached, model=model)
+    add_usage(pt, ct, cached, model=model, endpoint=getattr(config, "base_url", ""))
     from src.llm.observations import record_response
     record_response(config, model, pt, ct, exact)
 

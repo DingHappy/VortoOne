@@ -311,6 +311,17 @@ const KNOWN = {
   "wiki.title_characters": "errors.wiki.titleCharacters",
   "wiki.title_empty_slug": "errors.wiki.titleNoLetters",
   // With its sizes, `limitRefusalText` says it first: this line is for a refusal that names none.
+  "message.not_accepted": "errors.messageNotAccepted",
+  "pricing.catalog_changed": "modelPricing.errors.catalogChanged",
+  "pricing.catalog_empty": "modelPricing.errors.catalogEmpty",
+  "pricing.catalog_size": "modelPricing.errors.catalogSize",
+  "pricing.invalid_rate": "modelPricing.errors.invalidRate",
+  "pricing.manual_override": "modelPricing.errors.manualOverride",
+  "pricing.model_missing": "modelPricing.errors.modelMissing",
+  "pricing.reference_missing": "modelPricing.errors.referenceMissing",
+  "pricing.storage": "modelPricing.errors.storage",
+  "pricing.sync_failed": "modelPricing.errors.syncFailed",
+  "pricing.token_plan": "modelPricing.plan",
   "message.too_long": "channel.tooLong.fix",
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
@@ -444,6 +455,7 @@ const KNOWN = {
   // What an invite card names (a role) moved since: the server rewrote the card, so a refresh shows it as it is.
   "action_card.changed": "errors.said.changed",
   "agent.mail_loss_changed": "errors.said.changed",
+  "issue.criterion_changed": "issues.criteriaChanged",
   "mission.plan_conflict": "errors.said.changed",
   "run.state_changed": "errors.said.changed",
   "action.changed_since": "errors.said.tooLateUndo",
@@ -766,6 +778,12 @@ export const sendNeedsEdit = (failure: SendFailure | undefined) => failure?.code
  * bug, fails it.
  */
 export const sendWaits = (error: unknown) => error instanceof TypeError || serverUnreachable(error);
+
+/** A transient voice refusal keeps the recording and its original message ID available for retry. */
+export const voiceSendWaits = (error: unknown) => {
+  const code = errorCode(error);
+  return sendWaits(error) || code === "voice.sending" || code === "voice.not_sent";
+};
 
 /**
  * `promise`, or a `NetworkError` once `ms` pass with no answer: a request a dead connection holds (after a sleep, a

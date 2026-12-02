@@ -1,5 +1,4 @@
-import { type CalItem, dayEntries, sameDay } from "@vortoone/client/lib/calendar";
-import { toYmd } from "@vortoone/client/lib/format";
+import { calendarYmd, type CalItem, dayEntries, sameDay } from "@vortoone/client/lib/calendar";
 import { Button, EmptyState } from "@vortoone/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -63,9 +62,9 @@ export function AgendaView({
   return (
     <div className="cal-agenda">
       {groups.map((g) => (
-        <section key={toYmd(g.d)} className="cal-agenda__day" aria-label={dayLabel(i18n.language, g.d)}>
+        <section key={calendarYmd(g.d)} className="cal-agenda__day" aria-label={dayLabel(i18n.language, g.d)}>
           <h2 className="cal-agenda__date" data-today={sameDay(g.d, today) || undefined}>
-            <span className="cal-agenda__num tabular">{g.d.getDate()}</span>
+            <span className="cal-agenda__num tabular">{g.d.getUTCDate()}</span>
             <span className="small muted">{dayLabel(i18n.language, g.d)}</span>
           </h2>
           <div className="cal-agenda__list">

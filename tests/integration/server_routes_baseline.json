@@ -5138,5 +5138,53 @@
   {
     "path": "/api/computers/ws",
     "methods": []
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/antigravity/connect",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/antigravity/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/deepseek-harness/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing/catalog",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing/catalog/sync",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/speech-key/test",
+    "methods": [
+      "POST"
+    ]
   }
 ]
