@@ -440,7 +440,7 @@ async def _decide_covering(root: str, who, approval_id: str, approve: bool):
 
 async def _decide(org_id: str, approval_id: str, approve: bool, request: Request, reason: str = ""):
     from src.gateway.paired_browser_task import PairedBrowserNotReady
-    from src.web.routers.computers import has_computer_owner_proof, has_owner_browser_session
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof, has_owner_browser_session
     root = _pkg()._root(org_id)
     who = _who(request, root)
     if who is None:
@@ -455,10 +455,17 @@ async def _decide(org_id: str, approval_id: str, approve: bool, request: Request
     if approval_id.startswith(views.STAFF_ACTION_PREFIX):
         return await _decide_staff_action(root, approval_id, approve, request, reason)
     bridge = _pkg().existing_bridge(root)
+    from src.web.routers.realtime import requires_local_owner_confirmation
+
+    local_auth = {}
+    if requires_local_owner_confirmation(approval_id):
+        if not direct_local_request(request) or not has_computer_owner_proof(request):
+            return _error(403, "local_owner_required", "请在发起任务的本机批准。")
+        local_auth["local_owner"] = True
     try:
         decided = await bridge.decide(
             approval_id, approve, file_owner=has_computer_owner_proof(request),
-            browser_owner=has_owner_browser_session(request),
+            browser_owner=has_owner_browser_session(request), **local_auth,
         ) if bridge else None
     except PairedBrowserNotReady as error:
         return _error(409, "browser_task_not_ready", str(error) or "请在配对电脑的专用窗口回到原站点，再确认继续")

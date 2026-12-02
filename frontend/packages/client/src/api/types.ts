@@ -2651,6 +2651,7 @@ export interface OrgSettings {
   defaultAgentBudgetUsd?: number;
   /** Agents check what the team already did before acting outside (ADR 0064). On by default. */
   actionCheck: boolean;
+  actionCheckEditable?: boolean;
   /** Per provider, the models Automático picks per tier where the workspace chose its own (ADR 0087). */
   autoModels: Partial<Record<string, Partial<Record<ModelTier, string>>>>;
   /** People can send GIFs in chat (ADR 0091); only with `gifsAvailable` too. On by default. */
@@ -4198,6 +4199,8 @@ export type IssuePatch = Partial<
    * one without is new, one left out is removed.
    */
   criteria?: { id?: string; text: string }[];
+  /** Edit one criterion against the current list. A null text removes the criterion. */
+  criterionChange?: { text: string } | { id: string; text: string | null };
 };
 
 /** A task's project as its card shows it: a name and one of the roles' colors. Archived: offered to no new task. */
@@ -4694,6 +4697,7 @@ export interface CalendarReminder {
 }
 
 export interface CalendarRange {
+  privateOnly?: boolean;
   events: CalendarEvent[];
   /** Scheduled routine runs in the range. */
   routines: { routineId: string; name: string; agentId: string; at: string; target: RoutineTarget }[];
@@ -6273,6 +6277,8 @@ export interface AgentBrain {
   onlyOwner: boolean;
   /** The viewer owns the agent: only they connect its plan and turn its paid extra usage on or off. */
   canUsePlans: boolean;
+  /** Whether this server implements subscription connections at all. */
+  planConnectionsAvailable?: boolean;
   /**
    * True since plans serve the whole workspace (ADR 0059 §3): `accounts` has every plan on its computer that serves
    * everyone, and the viewer may give it any of them. Absent on older servers.

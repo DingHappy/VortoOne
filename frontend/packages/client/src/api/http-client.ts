@@ -1603,7 +1603,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       list: async (orgId) => (await request<{ requests: JoinRequest[] }>(`${org(orgId)}/join-requests`)).requests,
       approve: (orgId, id, roleIds, start) =>
         request<JoinApproval>(`${org(orgId)}/join-requests/${enc(id)}/approve`, {
-          json: { roleIds: roleIds ?? [], ...start },
+          json: { ...(roleIds === undefined ? {} : { roleIds }), ...start },
         }),
       deny: (orgId, id, reason) =>
         request<void>(`${org(orgId)}/join-requests/${enc(id)}/deny`, { json: reason ? { reason } : {} }),

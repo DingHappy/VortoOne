@@ -1273,3 +1273,161 @@ async def test_missing_key_on_remote_model_does_not_start_a_turn(app_home, monke
     assert refused.json()["error"]["code"] == "no_ai"
     assert not app_home["agent"].started.is_set()
     assert (await http.get(f"{base}/ai-status")).json()["any"] is False
+
+
+@pytest.mark.parametrize(("outcome", "status"), [
+    ("connected", 200), ("busy", 409), ("failed", 502), ("changed", 409), ("unavailable", 503),
+])
+async def test_antigravity_connect_requires_local_owner_browser(app_home, monkeypatch, outcome, status):
+    from src.agents.backends.acp import AcpResult
+    from src.web.auth import SESSION_COOKIE
+    from src.web.server import app
+    from src.workflow.home_identity import invalidate_computer_trust
+
+    token = "synthetic-antigravity-connect-owner"
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    launched = []
+
+    async def connect():
+        launched.append(True)
+        if outcome == "changed":
+            invalidate_computer_trust(app_home["bridge"].root, "test")
+        if outcome == "busy":
+            return AcpResult(stop_reason="busy", error="已有登录请求")
+        if outcome == "failed":
+            return AcpResult(error="尚未完成")
+        if outcome == "unavailable":
+            return AcpResult(stop_reason="unavailable", error="无法启动")
+        return AcpResult(stop_reason="authenticated")
+
+    monkeypatch.setattr("src.agents.backends.antigravity.connect_personal_antigravity", connect)
+    path = f"{app_home['base']}/antigravity/connect"
+    origin = "http://127.0.0.1"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)), base_url=origin,
+    ) as local:
+        bearer = await local.post(path, headers={"Authorization": f"Bearer {token}"})
+        assert bearer.status_code == 403
+        local.cookies.set(SESSION_COOKIE, token)
+        assert (await local.post(path, headers={"Origin": "https://example.test"})).status_code == 403
+        forwarded = {"Origin": origin, "X-Forwarded-For": "192.0.2.9"}
+        assert (await local.post(path, headers=forwarded)).status_code == 403
+        assert launched == []
+
+        response = await local.post(path, json={}, headers={"Origin": origin})
+        assert response.status_code == status, response.text
+        assert launched == [True] and not app_home["agent"].started.is_set()
+        if status == 200:
+            assert response.json() == {"connected": True}
+            assert response.headers["cache-control"] == "no-store"
+        else:
+            expected = {"busy": "antigravity_connect_busy", "failed": "antigravity_connect_failed",
+                        "changed": "antigravity_owner_changed", "unavailable": "antigravity_connect_unavailable"}
+            assert response.json()["error"]["code"] == expected[outcome]
+
+
+@pytest.mark.parametrize("backend", ["antigravity", "deepseek-harness"])
+@pytest.mark.parametrize("decision", ["approve", "approve_legacy", "refuse", "trust_changed", "failed", "stop"])
+async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(app_home, monkeypatch, decision, backend):
+    from src.agents.backends.acp import AcpResult
+    from src.web.server import app
+    from src.workflow.home_identity import invalidate_computer_trust, pairing_owner
+
+    base, channel, socket, agent, bridge = (app_home[k] for k in ("base", "channel", "socket", "agent", "bridge"))
+    token = "synthetic-antigravity-owner"
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    monkeypatch.delenv("OPENAI_API_KEY")
+    if decision != "approve_legacy":
+        pairing_owner(bridge.root, legacy_confirmed=True)
+    sent_tasks = []
+
+    async def run(prompt, **kwargs):
+        assert kwargs == ({"credential_binding": "fixture-selection"} if backend == "deepseek-harness" else {})
+        sent_tasks.append(prompt)
+        if decision == "failed":
+            return AcpResult(error="执行失败，请检查配置")
+        if decision == "stop":
+            await asyncio.Future()
+        return AcpResult(text="任务回执", stop_reason="end_turn")
+
+    if backend == "deepseek-harness":
+        async def binding():
+            return "fixture-selection"
+
+        monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_key_binding", binding)
+        monkeypatch.setattr("src.agents.backends.deepseek_harness.run_personal_deepseek_harness", run)
+        name, quota = "DeepSeek Harness", "按 API 用量计费"
+    else:
+        monkeypatch.setattr("src.agents.backends.antigravity.run_personal_antigravity", run)
+        name, quota = "Antigravity", "个人账号额度"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)),
+        base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {token}"},
+    ) as local:
+        messages = f"{base}/channels/{channel}/messages"
+        body = {"body": f"/{backend} 帮我整理这段说明"}
+        forwarded = {"X-Forwarded-For": "192.0.2.9"}
+        assert (await local.post(messages, json=body, headers=forwarded)).status_code == 403
+        sent = await local.post(messages, json=body)
+        assert sent.status_code == 200, sent.text
+        await _until(lambda: socket.events("approval.created"))
+        pending = socket.events("approval.created")[0]["approval"]
+        assert pending["title"] == f"交给 {name}" and pending["title"] not in pending["detail"]
+        assert quota in pending["detail"] and "帮我整理这段说明" in pending["detail"]
+        approval = f"{base}/approvals/{pending['id']}"
+        assert (await local.post(f"{approval}/approve", json={}, headers=forwarded)).status_code == 403
+        assert (await local.post(f"{approval}/approve", json={"always": True})).status_code == 400
+        assert sent_tasks == []
+
+        if decision == "trust_changed":
+            invalidate_computer_trust(bridge.root, "test")
+        verb = "refuse" if decision == "refuse" else "approve"
+        decided = await local.post(f"{approval}/{verb}", json={})
+        assert decided.status_code == 200, decided.text
+        if decision == "stop":
+            await _until(lambda: sent_tasks)
+            [run] = (await local.get(f"{base}/active-runs")).json()["runs"]
+            assert (await local.post(f"{base}/runs/{run['runId']}/cancel", json={})).status_code == 204
+        await _until(lambda: socket.events("run.finished"))
+        bodies = [e["message"]["body"] for e in socket.events("message.created")]
+        if decision in {"refuse", "trust_changed"}:
+            assert sent_tasks == []
+        else:
+            assert sent_tasks == ["帮我整理这段说明"]
+        expected = {"approve": "任务回执", "approve_legacy": "任务回执", "refuse": "未获批准",
+                    "trust_changed": "无法核对", "failed": "执行失败，请检查配置"}.get(decision)
+        if expected:
+            assert any(expected in text for text in bodies)
+        status = {"failed": "failed", "stop": "canceled"}.get(decision, "done")
+        assert socket.events("run.finished")[0]["status"] == status
+        assert not agent.started.is_set()
+        assert (await local.post(f"{approval}/approve", json={})).status_code == 409
+
+
+async def test_deepseek_harness_status_requires_local_owner_and_hides_backend_details(app_home, monkeypatch):
+    from src.web.auth import SESSION_COOKIE
+    from src.web.server import app
+
+    token = "synthetic-deepseek-harness-status-owner"
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    probes = []
+
+    async def status():
+        return probes.pop(0)
+
+    monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_status", status)
+    path = f"{app_home['base']}/deepseek-harness/status"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)), base_url="http://127.0.0.1",
+    ) as local:
+        assert (await local.get(path)).status_code == 401
+        local.cookies.set(SESSION_COOKIE, token)
+        assert (await local.get(path, headers={"X-Forwarded-For": "192.0.2.9"})).status_code == 403
+        for actual, expected in (("ready", "ready"), ("cli_untrusted", "cli_untrusted"),
+                                 ("key_missing", "key_missing"), ("sandbox_unavailable", "unavailable")):
+            probes.append(actual)
+            response = await local.get(path)
+            assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+            assert response.json() == {"status": expected}

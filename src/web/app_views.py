@@ -355,7 +355,8 @@ def settings(root: str) -> Dict[str, Any]:
     name, mode = workspace_identity(root)
     return {"name": name, "context": load_home_context(root), "defaultCredentialId": None,
             "routerModel": None,
-            "summaryModel": None, "timezone": _timezone(root), "actionCheck": True, "autoModels": {},
+            "summaryModel": None, "timezone": _timezone(root), "actionCheck": True,
+            "actionCheckEditable": False, "autoModels": {},
             "teamWatch": False, "welcomePeople": False, "gifs": switches["gifs"], "gifRating": switches["gifRating"],
             "agentStickers": False, "agentMedia": "never", "voiceMessages": switches["voiceMessages"],
             "voiceAvailable": app_voice.available(root), "gifsAvailable": app_gifs.available(root), "agentMediaAvailable": False, "mode": mode or "personal",
@@ -519,8 +520,11 @@ def approval(root: str, pending: Dict[str, Any], *, status: str = "pending",
         detail = "⚠️ 本回合读取过外部内容（网页、搜索或外部工具），请确认这是你自己要做的事。\n\n" + text
     website = _website_login(pending)
     website_title = "配对电脑网页核对" if website and website.get("pairedBrowser") else "专用浏览器登录核对"
-    title = website_title if website else next(
-        (line.strip() for line in text.splitlines() if line.strip()), "需要你确认")[:120]
+    if pending.get("handoff_name"):
+        title = f"交给 {pending['handoff_name']}"
+    else:
+        title = website_title if website else next(
+            (line.strip() for line in text.splitlines() if line.strip()), "需要你确认")[:120]
     return {"id": str(pending["id"]), "runId": pending.get("rid"), "agentId": main_agent_id(root),
             "channelId": dm_channel_id(main_agent_id(root)), "threadId": None,
             "messageId": approval_card_id(str(pending["id"])),
@@ -1556,7 +1560,7 @@ def agent_brain(root: str, agent: Dict[str, Any], *, can_manage: bool = False) -
             "options": [{"kind": engine, "available": ready, "models": options, "defaultModel": default}],
             "machines": [], "canEdit": can_edit, "account": None, "effort": None, "speed": "standard",
             "accounts": [], "canManageAccounts": False, "accountsSupported": False, "onlyOwner": False,
-            "canUsePlans": False, "ownSignIn": False, "ownUsage": {}}
+            "canUsePlans": False, "planConnectionsAvailable": False, "ownSignIn": False, "ownUsage": {}}
 
 
 def agent_access(root: str, agent_id: str) -> Dict[str, Any]:

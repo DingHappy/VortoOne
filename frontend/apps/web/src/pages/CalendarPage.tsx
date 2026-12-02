@@ -3,7 +3,12 @@ import { useCalendar, useCalendarAction, useReminderAction, useRoutines } from "
 import {
   addDays,
   addMinutes,
+  calendarDate,
   calendarDayInZone,
+  calendarInstant,
+  calendarTime,
+  calendarWallDate,
+  calendarYmd,
   calendarRangeInZone,
   type CalendarView,
   type CalItem,
@@ -23,7 +28,7 @@ import {
   viewRange,
 } from "@vortoone/client/lib/calendar";
 import { errorText } from "@vortoone/client/lib/errors";
-import { dateOnly, formatTime, joinNames, toYmd } from "@vortoone/client/lib/format";
+import { joinNames } from "@vortoone/client/lib/format";
 import { can } from "@vortoone/client/lib/permissions";
 import { runPixelStatus, runPixels } from "@vortoone/client/lib/routine-view";
 import { browserTimezone } from "@vortoone/client/lib/routines";
@@ -36,7 +41,6 @@ import {
   Kbd,
   ListRow,
   OPEN_LAYER,
-  offsetMinutes,
   PageHeader,
   Popover,
   Segmented,
@@ -117,7 +121,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const [view, setView] = useState<CalendarView>(() => (matchesNow(PHONE_QUERY) ? "day" : "week"));
   // A link to an event (an invitation's email) says its day, so the view starts on its week.
   const [linked, setLinked] = useOpenParam("open", WITH_OPEN);
-  const [focus, setFocus] = useState(() => startOfDay(day ? dateOnly(day) : today));
+  const [focus, setFocus] = useState(() => startOfDay(day ? calendarDate(day) : today));
   const [businessOnly, setBusinessOnly] = useState(false);
   // Beside a week only from 1440: under it the panel would leave the week columns too narrow for a name.
   const [panel, setPanel] = useState(() => typeof window === "undefined" || window.innerWidth >= 1440);
@@ -134,8 +138,17 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     return () => clearInterval(timer);
   }, []);
 
-  const toView = (d: Date) => new Date(d.getTime() + (offsetMinutes(viewZone, d) + d.getTimezoneOffset()) * 60_000);
-  const fromView = (d: Date) => new Date(d.getTime() - (offsetMinutes(viewZone, d) + d.getTimezoneOffset()) * 60_000);
+  const toView = (d: Date) => calendarWallDate(d, viewZone);
+  const fromView = (d: Date) => calendarInstant(d, viewZone);
+  const timeSelection = (range: { start: Date; end: Date }) => {
+    const start = fromView(range.start);
+    const end = fromView(range.end);
+    if (toView(start).getTime() !== range.start.getTime() || toView(end).getTime() !== range.end.getTime()) {
+      toast.show(t("calendar.form.timeUnavailable"), "error");
+      return null;
+    }
+    return { start, end };
+  };
   const days = viewDays(view, focus, businessOnly);
   const { from, to } = calendarRangeInZone(viewRange(view, focus), viewZone);
   const range = useCalendar(org.id, from.toISOString(), to.toISOString(), viewZone);
@@ -194,11 +207,11 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     if (!key && linked) setLinked(null);
   };
   const placeholders = useDelayed(range.isLoading);
-  const busy = useMemo(() => new Set(all.map((it) => toYmd(it.start))), [all]);
+  const busy = useMemo(() => new Set(all.map((it) => calendarYmd(it.start))), [all]);
   const proposal = range.data?.proposals[0];
 
   const newAt = (day: Date) => {
-    const start = zonedInstant(toYmd(day), "09:00", viewZone);
+    const start = zonedInstant(calendarYmd(day), "09:00", viewZone);
     setDialog({ draft: { start, end: addMinutes(start, 30) }, event: null });
   };
   const changeZone = (zone: string) => {
@@ -262,7 +275,9 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const move = (item: CalItem, r: { start: Date; end: Date }) => {
     const e = events.get(item.key);
     if (!e) return;
-    const patch = { start: fromView(r.start).toISOString(), end: fromView(r.end).toISOString() };
+    const times = timeSelection(r);
+    if (!times) return;
+    const patch = { start: times.start.toISOString(), end: times.end.toISOString() };
     const run = (scope?: SeriesScope) =>
       action.mutate(
         { type: "update", id: e.id, patch, ...(scope ? { series: seriesOf(e, scope) } : {}) },
@@ -459,7 +474,9 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
               onOpenKey={onOpenKey}
               details={details}
               onCreate={(r) => {
-                if (posts) setDialog({ draft: { start: fromView(r.start), end: fromView(r.end) }, event: null });
+                if (!posts) return;
+                const draft = timeSelection(r);
+                if (draft) setDialog({ draft, event: null });
               }}
               onMove={move}
               onFocusDay={setFocus}
@@ -469,7 +486,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
           {view === "month" && (
             <MonthView
               days={days}
-              month={focus.getMonth()}
+              month={focus.getUTCMonth()}
               items={items}
               today={today}
               now={toView(now)}
@@ -532,7 +549,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
                               ? day
                               : t("calendar.upcomingMeta", {
                                   day,
-                                  time: formatTime(i18n.language, it.start.toISOString()),
+                                  time: calendarTime(i18n.language, it.start),
                                 })
                           }
                           onClick={() => {
@@ -561,6 +578,8 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
         <EventDialog
           open
           draft={dialog.draft}
+          viewZone={viewZone}
+          allowParticipants={range.data?.privateOnly !== true}
           event={dialog.event}
           onClose={() => setDialog(null)}
           onSave={save}

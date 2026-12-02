@@ -89,6 +89,25 @@ def test_parallel_criterion_edits_preserve_the_committed_checklist(home, monkeyp
     assert saved[1]["text"] == ("归档" if other_edit == "check" else "归档并通知")
 
 
+def test_independent_criterion_changes_keep_current_checklist(home):
+    owner, base = home["owner"], home["base"]
+    issue = _new(owner, base, criteria=["核对金额", "归档"])
+    first, second = issue["criteria"]
+    path = f"{base}/issues/{issue['id']}"
+    assert owner.put(f"{path}/criteria/{first['id']}", json={"done": True}).status_code == 200
+    assert owner.patch(path, json={"criterionChange": {"id": first["id"], "text": "核对税额"}}).status_code == 200
+    assert owner.patch(path, json={"criterionChange": {"id": second["id"], "text": "归档并通知"}}).status_code == 200
+    added = owner.patch(path, json={"criterionChange": {"text": "补发凭证"}})
+    assert added.status_code == 200
+    assert [(row["text"], row["done"]) for row in added.json()["criteria"]] == [
+        ("核对税额", True), ("归档并通知", False), ("补发凭证", False),
+    ]
+    removed = owner.patch(path, json={"criterionChange": {"id": second["id"], "text": None}})
+    assert removed.status_code == 200
+    assert [row["text"] for row in removed.json()["criteria"]] == ["核对税额", "补发凭证"]
+    assert owner.patch(path, json={"criterionChange": {"id": second["id"], "text": "旧草稿"}}).status_code == 404
+
+
 def test_columns_and_projects(home):
     owner, base = home["owner"], home["base"]
     columns = owner.post(f"{base}/issue-columns", json={"stage": "in_progress", "name": "测试中"}).json()["columns"]

@@ -97,6 +97,7 @@ import { ErrorState, LoadingLine, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
+import { ExecutorSettings } from "@/components/ExecutorSettings";
 import { UsageTabs } from "@/components/PeopleUsage";
 import { ApiCard, PlanUsageCards } from "@/components/PlanUsage";
 import { MyFace, OrgLogoDialog, OrgMark } from "@/components/ProfilePhoto";
@@ -149,6 +150,7 @@ function Settings({
   skill,
   agent,
   person,
+  executors,
   role,
   tab,
   create,
@@ -174,6 +176,7 @@ function Settings({
   agent?: string;
   /** Orçamento e uso › Pessoas: the person whose month opens (a limit's notice). */
   person?: string;
+  executors?: boolean;
   /** Cargos › one cargo (its id, `everyone` or `owner`) and its tab (`/settings/roles/{role}?tab=`). */
   role?: string;
   tab?: RoleTab;
@@ -278,7 +281,12 @@ function Settings({
       {current === "devices" && (device ? <DevicePage path={device} /> : <DevicesSection start={connect} />)}
       {current === "usage" && (
         <>
-          <UsageTabs person={person} summary={<UsageSection />} />
+          <UsageTabs
+            person={person}
+            summary={<UsageSection />}
+            executors={<ExecutorSettings />}
+            openExecutors={executors}
+          />
           {opens("billing") && (
             <SettingsPart id="billing">
               <BillingSection />
@@ -589,7 +597,7 @@ function GeneralSection() {
         {personal ? zoneRow : logoRow}
         {nameRow}
         {!personal && zoneRow}
-        {checkRow}
+        {settings.data && settings.data.actionCheckEditable !== false && checkRow}
         {modeRow}
       </div>
     </Card>

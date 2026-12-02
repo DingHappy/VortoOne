@@ -173,13 +173,14 @@ class MainChatBridge:
 
     async def post(self, body: str, client_id: Optional[str], *, file_owner: bool = False,
                    local_browser: bool = False, paired_browser: bool = False,
+                   personal_handoff: str | None = None,
                    rid: Optional[str] = None, require_receipt: bool = False) -> Dict[str, Any]:
         from src.gateway.computer_browser_preview import browser_previews
         from src.gateway.computer_file_authority import OwnerTurn
         from src.gateway.main_conversation import main_model_available
         from src.gateway.task_browser import task_browser_grant
         from src.web.routers import realtime
-        if not views.model_connected() and not main_model_available(self.root):
+        if not personal_handoff and not views.model_connected() and not main_model_available(self.root):
             raise NoModel()
         rid = rid or uuid.uuid4().hex          # 语音消息事先定好回合号，好把语音条记到这条消息上
         if client_id:
@@ -187,20 +188,27 @@ class MainChatBridge:
         message = views.owner_message(self.root, rid, body, client_id=client_id)
         browser_grant = task_browser_grant(self.root) if local_browser else None
         paired_epoch = browser_previews.owner_epoch() if paired_browser else None
-        file_identity = None
+        file_identity = handoff_identity = None
         if file_owner:
             from src.gateway.connected_computers import ConnectedComputers, ComputerUnavailable
             try:
                 identity = await asyncio.to_thread(ConnectedComputers(self.root).identity)
                 if identity.get("ownership_state") == "claimed":
                     file_identity = identity["home_instance_id"], identity["owner_subject"], identity["trust_epoch"]
-            except (ComputerUnavailable, OSError):
+                if personal_handoff and identity.get("ownership_state") != "unclaimed":
+                    handoff_identity = (personal_handoff, identity["home_instance_id"],
+                                        identity["owner_subject"], identity["trust_epoch"])
+            except (ComputerUnavailable, OSError, ValueError):
                 pass  # Ordinary chat can proceed when the home identity cannot be checked.
+        if personal_handoff and handoff_identity is None:
+            self.client_ids.pop(rid, None)
+            raise MessageNotAccepted()
         event = {"type": P.AGENT, "text": body, "rid": rid, "mode": "plan"}
-        if file_identity is not None or browser_grant is not None:
+        if file_identity is not None or browser_grant is not None or handoff_identity is not None:
             await realtime.client_message(self, event, owner_turn=OwnerTurn(
                 self.root, self.key, rid, file_identity=file_identity, task_browser=browser_grant,
                 paired_browser_epoch=paired_epoch if file_identity is not None else None,
+                personal_handoff=handoff_identity,
             ))
         else:
             await realtime.client_message(self, event)
@@ -220,11 +228,13 @@ class MainChatBridge:
         return True
 
     async def decide(self, cid: str, approve: bool, *, file_owner: bool = False,
-                     browser_owner: bool = False) -> Optional[Dict[str, Any]]:
+                     browser_owner: bool = False, local_owner: bool = False) -> Optional[Dict[str, Any]]:
         """主人的决定按原协议交回会话，范围固定为「仅这一次」。返回决定后的审批；确认已不在等则 None。"""
         from src.web.routers import realtime
         pending = self.pending(cid)
         if pending is None or (realtime.requires_owner_confirmation(cid) and not file_owner):
+            return None
+        if realtime.requires_local_owner_confirmation(cid) and not local_owner:
             return None
         paired = self.paired_browser_task(cid)
         if pending.get("paired_browser") and paired is None:

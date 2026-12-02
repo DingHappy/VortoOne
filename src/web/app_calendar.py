@@ -89,5 +89,6 @@ def _routine_slots(root: str, routine: dict, start: datetime, end: datetime, now
 
 
 def calendar_range(*, events=(), deadlines=(), routines=()) -> dict:
-    return {"events": list(events), "routines": list(routines), "reminders": [], "deadlines": list(deadlines),
+    return {"privateOnly": True, "events": list(events), "routines": list(routines),
+            "reminders": [], "deadlines": list(deadlines),
             "proposals": []}

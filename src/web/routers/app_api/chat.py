@@ -963,17 +963,32 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         return _staff_read(lambda: app_staff.send(member[0], member[1], text, client_id, local_owner=local_owner,
                                                 codex_session=codex[2] if codex else None,
                                                 codex_files=codex_files))
+    from src.gateway.personal_handoff import LOCAL_OWNER_REQUIRED, MAX_TASK_CHARS, command_task
+    from src.web.routers.computers import (
+        direct_local_request, has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
+    )
+
+    personal_handoff = command_task(text)
+    if personal_handoff is not None:
+        if (root is None or not direct_local_request(request) or not has_computer_owner_proof(request)
+                or not member_auth.principal(request, root).is_owner):
+            return _error(403, "local_owner_required", LOCAL_OWNER_REQUIRED)
+        handoff, task = personal_handoff
+        if not task or len(task) > MAX_TASK_CHARS or body.replyTo or body.openThread or any(extra.values()):
+            code = handoff.command[1:].replace("-", "_") + "_task_invalid"
+            return _error(422, code, f"请发送 1 至 {MAX_TASK_CHARS} 字的纯文字任务。")
+
     try:
-        from src.web.routers.computers import (
-            has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
-        )
         return await (await _pkg().main_chat_bridge(root)).post(
             text, client_id, file_owner=has_computer_owner_proof(request),
             local_browser=has_local_owner_browser_session(request),
             paired_browser=has_owner_browser_session(request),
+            **({"personal_handoff": personal_handoff[0].command} if personal_handoff is not None else {}),
         )
     except NoModel:
         return _error(409, "no_ai", "还没有连接模型，没法回复")
+    except MessageNotAccepted:
+        return _error(409, "handoff_unavailable", "本机尚未接受这项交接，请重新检测执行器后再试。")
 
 
 @router.get(_ORG + "/channels/{channel_id}/active-runs", member=member_auth.ALLOW)

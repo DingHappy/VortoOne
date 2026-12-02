@@ -57,7 +57,7 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
     <div className="row team-sectors__acts">
       {assistant && (look.lodi || can(org, "manage_agents")) && (
         <Button icon="message" onClick={ask}>
-          {t("team.sectors.ask", { name: assistant.name })}
+          {t(arranges ? "team.sectors.ask" : "team.sectors.askToCreate", { name: assistant.name })}
         </Button>
       )}
       {arranges && (

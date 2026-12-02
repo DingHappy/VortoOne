@@ -244,6 +244,11 @@ def requires_owner_confirmation(cid: str) -> bool:
     return isinstance(item, dict) and item.get("owner_confirmation") is True
 
 
+def requires_local_owner_confirmation(cid: str) -> bool:
+    item = _PENDING_CONFIRMS.get(cid)
+    return isinstance(item, dict) and item.get("local_owner_confirmation") is True
+
+
 def _pending_website(root: str, session: str, cid: str):
     item = _PENDING_CONFIRMS.get(cid)
     if not isinstance(item, dict) or item.get("root") != root or item.get("session") != session:
@@ -295,12 +300,14 @@ def pending_confirmations(session: str = "") -> list[dict]:
                 **({"website": dict(record["website"])} if record.get("website") else {}),
                 **({"website_preview": True} if _live_website_frame(record) is not None else {}),
                 **({"paired_browser": True} if record.get("paired_browser") is not None else {}),
+                **({"local_owner_confirmation": True} if record.get("local_owner_confirmation") else {}),
+                **({"handoff_name": record["handoff_name"]} if record.get("handoff_name") else {}),
             })
     output.sort(key=lambda item: item["created"], reverse=True)
     return output
 
 
-def _make_ws_confirm(websocket, q):
+def _make_ws_confirm(websocket, q, *, handoff_name: str | None = None):
     """造一个 async confirm(message)->bool：发 agent_confirm 事件给前端、等其应答。
 
     事件经 q 走（与其它事件同序、由 drain 循环发出）；接收循环并发处理应答（#29 起回合不阻塞收消息）。
@@ -335,7 +342,7 @@ def _make_ws_confirm(websocket, q):
         approval = approval_details(kind)
         from src.agents.scoped_approval import current_offer
         turn_owner = current_owner_turn.get()
-        owner_only = (current_file_confirmation.get() is not None or paired is not None
+        owner_only = (handoff_name is not None or current_file_confirmation.get() is not None or paired is not None
                       or (website is not None and turn_owner is not None and turn_owner.task_browser is not None))
         offer = None if owner_only else current_offer()
         scopes = ["once", "turn"] if offer is not None and offer.valid() else ["once"]
@@ -350,6 +357,8 @@ def _make_ws_confirm(websocket, q):
             "website_owner_epoch": owner_epoch,
             "paired_browser": paired,
             "owner_confirmation": owner_only,
+            "local_owner_confirmation": handoff_name is not None,
+            "handoff_name": handoff_name,
             **approval, "approval_scope": "once",
             "scope_options": scopes, "scope_limits": offer.limits if offer is not None else None, "scope_offer": offer, "root": os.getcwd(),
         }
@@ -1187,6 +1196,14 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
     context_items = _sanitize_context_items(message)
     rid = message.get("rid")                               # 可选 request id：本回合所有出站事件回带
     rid = str(rid)[:64] if rid is not None else None
+    from src.gateway.personal_handoff import LOCAL_OWNER_REQUIRED, command_task
+
+    personal_handoff = command_task(text)
+    if personal_handoff is not None and (owner_turn is None or owner_turn.personal_handoff is None
+                                         or owner_turn.personal_handoff[0] != personal_handoff[0].command
+                                         or images or audio or context_items):
+        await websocket.send_json(P.make_event(P.AGENT_ERROR, text=LOCAL_OWNER_REQUIRED, rid=rid))
+        return
     if not text and not images and not audio and not context_items:
         await websocket.send_json(P.make_event(P.AGENT_ERROR, text="空输入", rid=rid))
         return
@@ -1212,20 +1229,21 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
             await websocket.send_json(P.make_event(
                 P.AGENT_ERROR, text=f"待运行队列已满（最多 {_MAX_PROMPT_QUEUE} 条）", rid=rid))
         return
-    from src.llm.providers import default_chat_ready
-    ready = default_chat_ready()
-    if not ready and os.getenv("VORTOONE_BUNDLED_DESKTOP") == "1":
-        from src.gateway.main_conversation import main_chat_key, main_model_available
-        root = os.getcwd()
-        ready = main_chat_key(root) == key and main_model_available(root)
-    if not ready:
-        if owner_turn is not None:
-            discard_prompt(item["id"])
-        await websocket.send_json(P.make_event(
-            P.AGENT_EMIT, text=("还没有连接模型，没法回复。在 Desktop 里：设置 → 模型 添加一个模型服务，"
-                                "或登录 VortoOne 账号直接用会员模型；命令行请设置 OPENAI_API_KEY。"), rid=rid))
-        await websocket.send_json(P.make_event(P.AGENT_DONE, rid=rid))
-        return
+    if personal_handoff is None:
+        from src.llm.providers import default_chat_ready
+        ready = default_chat_ready()
+        if not ready and os.getenv("VORTOONE_BUNDLED_DESKTOP") == "1":
+            from src.gateway.main_conversation import main_chat_key, main_model_available
+            root = os.getcwd()
+            ready = main_chat_key(root) == key and main_model_available(root)
+        if not ready:
+            if owner_turn is not None:
+                discard_prompt(item["id"])
+            await websocket.send_json(P.make_event(
+                P.AGENT_EMIT, text=("还没有连接模型，没法回复。在 Desktop 里：设置 → 模型 添加一个模型服务，"
+                                    "或登录 VortoOne 账号直接用会员模型；命令行请设置 OPENAI_API_KEY。"), rid=rid))
+            await websocket.send_json(P.make_event(P.AGENT_DONE, rid=rid))
+            return
     if not await _start_prompt_item(websocket, item) and owner_turn is not None:
         discard_prompt(item["id"])
 
@@ -1509,7 +1527,9 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
     import contextlib
     import time
     import uuid
+    from src.gateway.personal_handoff import command_task, run_owner_task
 
+    personal_handoff = command_task(text)
     agent = _ws_agent(websocket)              # 确保会话存在
     marks = (([f"🖼×{len(images)}"] if images else []) +
              ([f"🎧×{len(audio)}"] if audio else []) +
@@ -1558,22 +1578,23 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
 
     # 模型调度：客户端选了「自动」或点名了已配置的模型，就在本回合开始前切过去，并把选择
     # 作为一条已完成的阶段写进时间线（用户能看到这轮用的是谁、为什么）。没传则不动。
-    from src.llm.routing import clean_model_request, resolve_turn_model
-    choice = resolve_turn_model(
-        clean_model_request(model), text, mode=mode, has_media=bool(images or audio),
-        context_count=len(context_items or []))
-    if os.getenv("VORTOONE_BUNDLED_DESKTOP") == "1" and (choice is None or choice.tier != "manual"):
-        from src.gateway.main_conversation import main_chat_key
-        root = os.getcwd()
-        if main_chat_key(root) == _session_key(websocket) and _apply_main_model(root, agent):
-            choice = None
-    if choice is not None and hasattr(agent, "set_model"):
-        agent.set_model(choice.model)
-        q.put_nowait(P.make_event(
-            P.AGENT_PHASE, id=f"{turn_key}:routing", phase="routing", status="completed",
-            label=f"使用 {choice.model}" + ("" if choice.tier == "manual" else f" · {choice.reason}"),
-            detail=choice.tier,
-        ))
+    if personal_handoff is None:
+        from src.llm.routing import clean_model_request, resolve_turn_model
+        choice = resolve_turn_model(
+            clean_model_request(model), text, mode=mode, has_media=bool(images or audio),
+            context_count=len(context_items or []))
+        if os.getenv("VORTOONE_BUNDLED_DESKTOP") == "1" and (choice is None or choice.tier != "manual"):
+            from src.gateway.main_conversation import main_chat_key
+            root = os.getcwd()
+            if main_chat_key(root) == _session_key(websocket) and _apply_main_model(root, agent):
+                choice = None
+        if choice is not None and hasattr(agent, "set_model"):
+            agent.set_model(choice.model)
+            q.put_nowait(P.make_event(
+                P.AGENT_PHASE, id=f"{turn_key}:routing", phase="routing", status="completed",
+                label=f"使用 {choice.model}" + ("" if choice.tier == "manual" else f" · {choice.reason}"),
+                detail=choice.tier,
+            ))
     start_phase("thinking", "正在分析任务")
 
     def agent_plan(plan):
@@ -1582,7 +1603,9 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
 
     bindings = turn_bindings(agent)
     # 计划更新 → 推前端；run_command 等的确认门绑到当前连接
-    bindings.bind(plan=agent_plan, confirm=_make_ws_confirm(websocket, q))
+    confirm = (_make_ws_confirm(websocket, q, handoff_name=personal_handoff[0].name)
+               if personal_handoff is not None else _make_ws_confirm(websocket, q))
+    bindings.bind(plan=agent_plan, confirm=confirm)
     bindings.session, bindings.mode = _session_key(websocket), mode
 
     def agent_say(m):
@@ -1684,6 +1707,15 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
         outcome = "completed"
         slow_notice = asyncio.create_task(_slow_model_notice())
         try:
+            if personal_handoff is not None:
+                handoff, task = personal_handoff
+                result = await run_owner_task(os.getcwd(), handoff, task, confirm=confirm, on_event=tool_event)
+                if result.status == "cancelled":
+                    raise asyncio.CancelledError()
+                agent_emit(handoff.name + "\n\n" + result.text)
+                if result.status == "failed":
+                    raise RuntimeError(result.text)
+                return
             sess = _SESSIONS.get(_session_key(websocket))   # 本会话独立用量作用域（多会话互不串扰）
             if sess and sess.get("usage") is not None:
                 from src.llm.client import bind_usage
@@ -1792,7 +1824,8 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
         # release 与这里之间没有 await，下一回合要到 _advance_prompt_queue 才会重新绑定。
         bindings.unbind()
         _persist_session(websocket)           # 回合收尾存盘（含中断）：跨服务器重启不丢对话
-        _schedule_turn_digest(key, rid)       # 后台写工作记录摘要（助理模式的动态流）
+        if personal_handoff is None:
+            _schedule_turn_digest(key, rid)   # 交接给外部框架的内容留在原对话。
         await _advance_prompt_queue(websocket, reason=stop_reason)
 
 

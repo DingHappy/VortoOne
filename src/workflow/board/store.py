@@ -446,7 +446,9 @@ class Board:
 
     def update(self, issue_id: str, author: Dict[str, str], patch: Dict[str, Any]) -> Dict[str, Any]:
         allowed = {"title", "description", "status", "priority", "assignee", "dueDate", "labels", "boardRank",
-                   "githubUrl", "columnId", "projectId", "criteria"}
+                   "githubUrl", "columnId", "projectId", "criteria", "criterionChange"}
+        if "criteria" in patch and "criterionChange" in patch:
+            raise BoardError("请分别更新验收清单或单条验收项")
         if set(patch) - allowed:
             raise BoardError(f"这些字段这里不能改：{sorted(set(patch) - allowed)}")
         changes: Dict[str, Any] = {}
@@ -481,6 +483,24 @@ class Board:
                 changes["project_id"] = self._check_project(conn, patch["projectId"])
             if "criteria" in patch:
                 changes["criteria"] = json.dumps(self._criteria(patch["criteria"], current["criteria"]))
+            if "criterionChange" in patch:
+                change = patch["criterionChange"]
+                if not isinstance(change, dict) or set(change) not in ({"text"}, {"id", "text"}):
+                    raise BoardError("验收项需要文字和可选的编号")
+                criteria = current["criteria"]
+                if "id" not in change:
+                    criteria.extend(self._criteria([change]))
+                else:
+                    criterion = next((row for row in criteria if row["id"] == change["id"]), None)
+                    if criterion is None:
+                        raise NotFound("没有这条验收项")
+                    if change["text"] is None:
+                        criteria.remove(criterion)
+                    else:
+                        criterion["text"] = _text(change["text"], MAX_CRITERION, "验收项", required=True)
+                if len(criteria) > MAX_CRITERIA:
+                    raise BoardError(f"验收项最多 {MAX_CRITERIA} 条")
+                changes["criteria"] = json.dumps(criteria)
             stage = None
             if "columnId" in patch:
                 row = conn.execute("SELECT stage FROM columns WHERE id = ?", (patch["columnId"],)).fetchone()

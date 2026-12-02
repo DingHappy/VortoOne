@@ -767,6 +767,12 @@ export const sendNeedsEdit = (failure: SendFailure | undefined) => failure?.code
  */
 export const sendWaits = (error: unknown) => error instanceof TypeError || serverUnreachable(error);
 
+/** A transient voice refusal keeps the recording and its original message ID available for retry. */
+export const voiceSendWaits = (error: unknown) => {
+  const code = errorCode(error);
+  return sendWaits(error) || code === "voice.sending" || code === "voice.not_sent";
+};
+
 /**
  * `promise`, or a `NetworkError` once `ms` pass with no answer: a request a dead connection holds (after a sleep, a
  * proxy that went quiet) never settles on its own, and what waits on it would wait forever.
