@@ -20,6 +20,7 @@ import {
   DialogBody,
   DialogFooter,
   Diff,
+  type DiffLine,
   diffLines,
   EmptyState,
   Icon,
@@ -1212,11 +1213,11 @@ function ConflictDialog({
     },
     { label: t("wiki.form.tags"), before: JSON.stringify(theirs.tags), after: JSON.stringify(input?.tags) },
   ];
-  const metadata = fields.flatMap(({ label, before, after }) => {
+  const metadata = fields.flatMap<DiffLine>(({ label, before, after }) => {
     if (after === undefined) return [];
     return [
-      { kind: "del" as const, text: `${label} · ${before}` },
-      { kind: "add" as const, text: `${label} · ${after}` },
+      { kind: "del", text: `${label} · ${before}` },
+      { kind: "add", text: `${label} · ${after}` },
     ];
   });
   const body = input && input.body !== theirs.body ? diffLines(theirs.body.split("\n"), input.body.split("\n")) : [];
