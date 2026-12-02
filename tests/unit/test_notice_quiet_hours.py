@@ -182,6 +182,37 @@ async def test_quiet_digest_retries_only_failed_transport(tmp_path, monkeypatch,
         assert all("Held overnight" in text for text in messages)
 
 
+async def test_cancelling_apns_keeps_the_im_receipt(tmp_path, monkeypatch, pushes):
+    from src.gateway import im_runtime, mobile_push
+
+    root = str(tmp_path)
+    assert notices.hold_for_quiet(root, "Held overnight", mobile=True, mobile_category="tasks")
+    started = asyncio.Event()
+
+    async def pending(root, text, *, category):
+        started.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(mobile_push, "push_owner", pending)
+    flush = asyncio.create_task(notices.flush_quiet_digest(root, im_runtime.notify_owner))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+    finally:
+        flush.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await flush
+    assert len(pushes) == 1
+    assert notices.held_quiet_count(root) == 1
+
+    async def accept(root, text, *, category):
+        return True
+
+    monkeypatch.setattr(mobile_push, "push_owner", accept)
+    assert await notices.flush_quiet_digest(root, im_runtime.notify_owner) == 1
+    assert notices.held_quiet_count(root) == 0
+    assert len(pushes) == 1
+
+
 async def test_same_notice_is_pushed_once_per_window(tmp_path, pushes):
     notify = notices.make_notifier(str(tmp_path), source="cron:check")
     for _ in range(3):

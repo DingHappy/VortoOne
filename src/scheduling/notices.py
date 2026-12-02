@@ -351,30 +351,39 @@ async def _flush_quiet_digest(repo_root: str, send) -> int:
     im_sent: Counter[str] = Counter()
     mobile_sent: Counter[str] = Counter()
     mobile_skipped: Counter[str] = Counter()
-    if im_items:
-        try:
-            if await send(_quiet_digest(im_items)) is not False:
-                im_sent.update(_notice_identity(item) for item in im_items)
-        except Exception:  # noqa: BLE001 —— 留给下一轮投递
-            pass
-    if mobile_items:
-        from src.gateway.mobile_devices import MobileDevices
+    try:
+        if im_items:
+            try:
+                if await send(_quiet_digest(im_items)) is not False:
+                    im_sent.update(_notice_identity(item) for item in im_items)
+            except Exception:  # noqa: BLE001 —— 留给下一轮投递
+                pass
+        if mobile_items:
+            from src.gateway.mobile_devices import MobileDevices
 
-        try:
-            preferences = MobileDevices(repo_root).push_preferences()
-        except Exception:  # noqa: BLE001 —— 偏好不可读时保留队列，避免误发
-            preferences = {}
-        if preferences:
-            enabled = []
-            for item in mobile_items:
-                category = item["mobile_category"]
-                if category is None or (isinstance(category, str) and preferences.get(category, False)):
-                    enabled.append(item)
-                else:
-                    mobile_skipped[_notice_identity(item)] += 1
-            if enabled and await _push_app(repo_root, _quiet_digest(enabled, mobile=True), None):
-                mobile_sent.update(_notice_identity(item) for item in enabled)
+            try:
+                preferences = MobileDevices(repo_root).push_preferences()
+            except Exception:  # noqa: BLE001 —— 偏好不可读时保留队列，避免误发
+                preferences = {}
+            if preferences:
+                enabled = []
+                for item in mobile_items:
+                    category = item["mobile_category"]
+                    if category is None or (isinstance(category, str) and preferences.get(category, False)):
+                        enabled.append(item)
+                    else:
+                        mobile_skipped[_notice_identity(item)] += 1
+                if enabled and await _push_app(repo_root, _quiet_digest(enabled, mobile=True), None):
+                    mobile_sent.update(_notice_identity(item) for item in enabled)
+    finally:
+        # Even if shutdown cancels the second transport, keep the first receipt.
+        sent_count = _ack_quiet_digest(repo_root, path, im_sent, mobile_sent, mobile_skipped)
+    return sent_count
 
+
+def _ack_quiet_digest(
+    repo_root: str, path: Path, im_sent: Counter[str], mobile_sent: Counter[str], mobile_skipped: Counter[str],
+) -> int:
     mobile_done = mobile_sent + mobile_skipped
     if not im_sent and not mobile_done:
         return 0
