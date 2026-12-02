@@ -4835,11 +4835,11 @@ export function useRoutineAction(orgId: string) {
 
 // ── Calendar ─────────────────────────────────────────────────────────────────
 
-export const useCalendar = (orgId: string, from: string, to: string) => {
+export const useCalendar = (orgId: string, from: string, to: string, timezone?: string) => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.calendarRange(orgId, from),
-    queryFn: () => api.calendar.range(orgId, from, to),
+    queryKey: keys.calendarRange(orgId, from, to, timezone),
+    queryFn: () => api.calendar.range(orgId, from, to, timezone),
     placeholderData: (prev) => prev,
   });
 };

@@ -2019,7 +2019,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         ).phones,
     },
     calendar: {
-      range: (orgId, from, to) => request<CalendarRange>(`${org(orgId)}/calendar`, { query: { from, to } }),
+      range: (orgId, from, to, timezone) =>
+        request<CalendarRange>(`${org(orgId)}/calendar`, { query: { from, to, timezone } }),
       create: (orgId, input) => request<CalendarEvent>(`${org(orgId)}/calendar/events`, { json: input }),
       confirmProposal: (orgId, id) =>
         request<CalendarEvent>(`${org(orgId)}/calendar/proposals/${enc(id)}/confirm`, { json: {} }),

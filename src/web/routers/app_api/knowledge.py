@@ -833,9 +833,11 @@ async def _calendar_call(org_id, request, action, *, listing=False, create=False
 
 @router.get(_CALENDAR, member=member_auth.ALLOW)
 async def calendar_list(org_id: str, request: Request, start: Optional[str] = Query(None, alias="from"),
-                        to: Optional[str] = None):
+                        to: Optional[str] = None, timezone: Optional[str] = None):
     return await _calendar_call(org_id, request, lambda calendar, actor: app_calendar.listing(
-        calendar, actor, *date_range(start, to), app_calendar.workspace_timezone(calendar.root)), listing=True)
+        calendar, actor, *date_range(start, to),
+        timezone if timezone is not None else app_calendar.workspace_timezone(calendar.root),
+        civil_dates=timezone is not None), listing=True)
 
 
 @router.post(_CALENDAR + "/events", status_code=201, member=member_auth.ALLOW)

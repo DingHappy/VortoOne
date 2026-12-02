@@ -332,19 +332,36 @@ class PrivateCalendar:
             wire.pop("exdates", None)
         return wire
 
-    def listing(self, start: datetime, end: datetime) -> list[dict]:
+    def listing(self, start: datetime, end: datetime, *, civil_days: tuple[int, int] | None = None) -> list[dict]:
         if not self.path.exists():
             return []
+        scan_start, scan_end = start, end
+        if civil_days is not None:
+            # All-day dates float across display zones. Scan far enough to find their stored instants.
+            padding = timedelta(days=2)
+            scan_start -= min(padding, start - datetime.min.replace(tzinfo=timezone.utc))
+            scan_end += min(padding, datetime.max.replace(tzinfo=timezone.utc) - end)
         with self._database() as conn:
             # The first write's schema may still be uncommitted.
             if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'").fetchone():
                 return []
             rows = conn.execute(
                 "SELECT id, content FROM events WHERE principal = ? AND start < ? AND end > ? ORDER BY start, id",
-                (self.principal, _iso(end), _iso(start)),
+                (self.principal, _iso(scan_end), _iso(scan_start)),
             )
-            events = [self._event(event_id, item) for event_id, raw in rows
-                      for item in _calendar_rows(json.loads(raw), start, end)]
+            events = []
+            for event_id, raw in rows:
+                data = json.loads(raw)
+                if civil_days is not None and data["allDay"]:
+                    first, last = civil_days
+                    for item in _calendar_rows(data, scan_start, scan_end):
+                        if (date.fromisoformat(item["startDate"]).toordinal() <= last
+                                and date.fromisoformat(item["endDate"]).toordinal() >= first):
+                            events.append(self._event(event_id, item))
+                else:
+                    for item in _calendar_rows(data, start, end):
+                        if instant(item["start"]) < end and instant(item["end"]) > start:
+                            events.append(self._event(event_id, item))
         return sorted(events, key=lambda item: (item["start"], item["id"]))
 
     def _insert(self, conn, data: dict) -> str:

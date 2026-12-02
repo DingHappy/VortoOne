@@ -216,7 +216,8 @@ export const keys = {
   routineHook: (orgId: string, id: string) => ["org", orgId, "routines", "hook", id] as const,
   webhookSetup: (orgId: string, provider: string) => ["org", orgId, "routines", "webhook", provider] as const,
   calendar: (orgId: string) => ["org", orgId, "calendar"] as const,
-  calendarRange: (orgId: string, from: string) => ["org", orgId, "calendar", from] as const,
+  calendarRange: (orgId: string, from: string, to: string, timezone?: string) =>
+    ["org", orgId, "calendar", from, to, timezone] as const,
   artifactList: (orgId: string, filters: object) => ["org", orgId, "artifacts", "list", filters] as const,
   artifact: (orgId: string, id: string, version?: number) =>
     ["org", orgId, "artifacts", "one", id, version ?? "latest"] as const,
