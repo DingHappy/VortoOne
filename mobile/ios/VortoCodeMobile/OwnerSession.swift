@@ -60,7 +60,7 @@ final class OwnerSession {
         turn = nil
         chat = []
         queue = ChatQueue()
-        chatNeedsReview = false
+        chatReviewRequest = nil
         chatRequest = Self.newRequestId()
         timelineEpoch = UUID()
         timelineRequest = UUID()
@@ -89,7 +89,8 @@ final class OwnerSession {
     /// 打开时输入框只记下来（随手记），不让助理去做
     var captureOnly = false
     private var chatRequest = OwnerSession.newRequestId()
-    var chatNeedsReview = false
+    private var chatReviewRequest: String?
+    var chatNeedsReview: Bool { chatReviewRequest != nil }
     /// 回合进行中写下的消息，这一轮结束后再发（ADR-017 M2）
     var queue = ChatQueue()
     private var polling: Task<Void, Never>?
@@ -97,10 +98,17 @@ final class OwnerSession {
     private static func newRequestId() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 
     func prepareReviewedRequest() {
-        guard chatNeedsReview else { return }
-        chatRequest = Self.newRequestId()
-        chatNeedsReview = false
-        note = "已准备新请求。请核对输入后手动发送；旧审批和执行不会恢复。"
+        guard let reviewed = chatReviewRequest else { return }
+        let replacement = Self.newRequestId()
+        if queue.renewAfterReview(reviewed, requestId: replacement) {
+            note = queue.held ?? ""
+        } else if chatRequest == reviewed {
+            chatRequest = replacement
+            note = "已准备新请求。请核对输入后手动发送。"
+        } else {
+            note = "这条排队消息已从队列删除。"
+        }
+        chatReviewRequest = nil
     }
 
     var canWrite: Bool { bootstrap?.canWrite ?? false }
@@ -422,18 +430,28 @@ final class OwnerSession {
 
     /// 主人点「发出」：解除停住，发排在最前的一条。
     func sendQueuedNow(_ entry: AssistantEntry, _ credential: NativeCredential) async {
-        guard !turnInProgress, !chatNeedsReview, let item = queue.release() else { return }
-        if await start(entry, credential, text: item.text, requestId: item.id) { queue.sent(item.id) }
+        guard !sending, !turnInProgress, !chatNeedsReview, let item = queue.release() else { return }
+        await submitQueued(item, entry, credential)
     }
 
     /// 回合结束（或核对完旧请求）后，按队列的规则决定发不发下一条。
     func drainQueue(_ entry: AssistantEntry, _ credential: NativeCredential) async {
+        guard !sending else { return }
         switch queue.next(after: turn, needsReview: chatNeedsReview) {
         case .none: return
         case .hold(let reason): note = reason
-        case .send(let item):
-            if await start(entry, credential, text: item.text, requestId: item.id) { queue.sent(item.id) }
-            else { queue.hold("排队的消息没发出去；核对后点「发出」重试。") }
+        case .send(let item): await submitQueued(item, entry, credential)
+        }
+    }
+
+    private func submitQueued(_ item: ChatQueue.Item, _ entry: AssistantEntry, _ credential: NativeCredential) async {
+        let epoch = timelineEpoch
+        let accepted = await start(entry, credential, text: item.text, requestId: item.id)
+        guard epoch == timelineEpoch else { return }
+        if accepted {
+            queue.sent(item.id)
+        } else {
+            queue.hold("排队消息的发送结果待确认，请按提示核对后再试。")
         }
     }
 
@@ -453,7 +471,7 @@ final class OwnerSession {
             return true
         } catch {
             guard epoch == timelineEpoch, !Task.isCancelled else { return false }
-            if case OwnerWriteError.requestNeedsReview = error { chatNeedsReview = true }
+            if case OwnerWriteError.requestNeedsReview = error { chatReviewRequest = requestId }
             say(error)
             return false
         }

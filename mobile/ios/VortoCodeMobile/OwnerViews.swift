@@ -385,6 +385,7 @@ struct ChatView: View {
                             .accessibilityIdentifier("native-queue-send")
                     }
                     Button("删除") { owner.queue.remove(item.id) }.font(.caption).foregroundStyle(Palette.muted)
+                        .disabled(first && owner.sending)
                         .accessibilityLabel("删除排队的消息")
                 }.frame(minHeight: 32)
             }

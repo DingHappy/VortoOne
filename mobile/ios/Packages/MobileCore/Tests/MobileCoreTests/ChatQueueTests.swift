@@ -32,6 +32,19 @@ final class ChatQueueTests: XCTestCase {
         guard case .hold = reviewing.next(after: nil, needsReview: true) else { return XCTFail("review should hold") }
     }
 
+    func testReviewedQueuedMessageGetsANewIdAndAwaitsManualSend() {
+        var queue = ChatQueue()
+        XCTAssertTrue(queue.enqueue("先整理目录", requestId: "old"))
+        XCTAssertTrue(queue.enqueue("然后汇总", requestId: "second"))
+        queue.hold("需要核对")
+
+        XCTAssertFalse(queue.renewAfterReview("old", requestId: "second"))
+        XCTAssertTrue(queue.renewAfterReview("old", requestId: "replacement"))
+        XCTAssertEqual(queue.items.map(\.id), ["replacement", "second"])
+        XCTAssertEqual(queue.next(after: turn("done"), needsReview: false), .none)
+        XCTAssertEqual(queue.release(), .init(id: "replacement", text: "先整理目录"))
+    }
+
     func testLimitsAndRemoval() {
         var queue = ChatQueue()
         XCTAssertFalse(queue.enqueue("   ", requestId: "blank"))

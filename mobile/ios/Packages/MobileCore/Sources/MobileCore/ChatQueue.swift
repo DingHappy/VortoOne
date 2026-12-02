@@ -43,6 +43,16 @@ public struct ChatQueue: Equatable, Sendable {
 
     public mutating func hold(_ reason: String) { if !items.isEmpty { held = reason } }
 
+    /// The owner has reviewed the old request. Replace its id in place and keep it held for a manual send.
+    @discardableResult
+    public mutating func renewAfterReview(_ id: String, requestId: String) -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              !requestId.isEmpty, !items.contains(where: { $0.id == requestId }) else { return false }
+        items[index] = Item(id: requestId, text: items[index].text)
+        hold("已准备新请求。请核对后点「发出」。")
+        return true
+    }
+
     /// 第一条已经发出去（服务端受理）
     public mutating func sent(_ id: String) {
         items.removeAll { $0.id == id }
