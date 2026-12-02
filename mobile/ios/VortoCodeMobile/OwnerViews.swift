@@ -250,7 +250,7 @@ struct ChatView: View {
                         }
                         ForEach(Array(owner.chat.enumerated()), id: \.offset) { _, item in message(item) }
                         if let turn = owner.turn, !turn.isFinished { progress(turn) }
-                        ForEach(Array(owner.queue.items.enumerated()), id: \.element.id) { index, item in
+                        ForEach(Array(owner.queue.waitingItems.enumerated()), id: \.element.id) { index, item in
                             queued(item, first: index == 0)
                         }
                         Color.clear.frame(height: 1).id("bottom")

@@ -45,6 +45,47 @@ final class ChatQueueTests: XCTestCase {
         XCTAssertEqual(queue.release(), .init(id: "replacement", text: "先整理目录"))
     }
 
+    func testConfirmedBusyKeepsHeadAndRequiresAnExplicitRetry() {
+        let original = ChatTurn(rid: "old-run", requestId: "first", state: "running", reply: "", error: "", cards: [], outcome: nil)
+        let other = ChatTurn(rid: "other-run", requestId: "first", state: "busy", reply: "", error: "Busy", cards: [], outcome: nil)
+        let busy = ChatTurn(rid: "old-run", requestId: "first", state: "busy", reply: "", error: "Busy", cards: [], outcome: nil)
+        let retry = ChatTurn(rid: "new-run", requestId: "retry", state: "done", reply: "Sent", error: "", cards: [], outcome: nil)
+        var queue = ChatQueue()
+        queue.enqueue("First message", requestId: "first")
+        queue.enqueue("Second message", requestId: "second")
+
+        queue.submitted("first", turn: original)
+        XCTAssertNil(queue.settleSubmission(original, retryId: "unused"))
+        XCTAssertNil(queue.settleSubmission(other, retryId: "unused"))
+        XCTAssertEqual(queue.waitingItems.map(\.id), ["second"])
+        queue.remove("first")
+        XCTAssertEqual(queue.items.map(\.id), ["first", "second"])
+        XCTAssertNil(queue.release())
+
+        XCTAssertEqual(queue.settleSubmission(busy, retryId: "retry"), "first")
+        XCTAssertEqual(queue.waitingItems.map(\.id), ["retry", "second"])
+        XCTAssertEqual(queue.held, "Busy")
+        XCTAssertEqual(queue.next(after: turn("done"), needsReview: false), .none)
+        XCTAssertEqual(queue.release(), .init(id: "retry", text: "First message"))
+
+        queue.submitted("retry", turn: retry)
+        XCTAssertNil(queue.settleSubmission(busy, retryId: "obsolete"))
+        XCTAssertEqual(queue.settleSubmission(retry, retryId: "unused"), "retry")
+        XCTAssertEqual(queue.next(after: retry, needsReview: false), .send(.init(id: "second", text: "Second message")))
+    }
+
+    func testUncertainReceiptKeepsTheOriginalRequestForReview() {
+        let original = ChatTurn(rid: "old-run", requestId: "first", state: "running", reply: "", error: "", cards: [], outcome: nil)
+        let unknown = ChatTurn(rid: "old-run", requestId: "", state: "failed", reply: "", error: "", cards: [],
+                               outcome: "unknown")
+        var queue = ChatQueue()
+        queue.enqueue("First message", requestId: "first")
+        queue.submitted("first", turn: original)
+        XCTAssertEqual(queue.settleSubmission(unknown, retryId: "unused"), "first")
+        XCTAssertEqual(queue.waitingItems.map(\.id), ["first"])
+        XCTAssertEqual(queue.next(after: turn("done"), needsReview: true), .none)
+    }
+
     func testLimitsAndRemoval() {
         var queue = ChatQueue()
         XCTAssertFalse(queue.enqueue("   ", requestId: "blank"))

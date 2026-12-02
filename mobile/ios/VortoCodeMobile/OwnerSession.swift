@@ -425,6 +425,7 @@ final class OwnerSession {
         if await start(entry, credential, text: text, requestId: chatRequest) {
             draft = ""
             chatRequest = Self.newRequestId()
+            follow(entry, credential)
         }
     }
 
@@ -448,8 +449,9 @@ final class OwnerSession {
         let epoch = timelineEpoch
         let accepted = await start(entry, credential, text: item.text, requestId: item.id)
         guard epoch == timelineEpoch else { return }
-        if accepted {
-            queue.sent(item.id)
+        if accepted, let turn {
+            queue.submitted(item.id, turn: turn)
+            follow(entry, credential)
         } else {
             queue.hold("排队消息的发送结果待确认，请按提示核对后再试。")
         }
@@ -464,10 +466,12 @@ final class OwnerSession {
             let started = try await api(entry).chatSend(credential, signer: signer, deviceId: device,
                                                         text: String(text.prefix(4000)), requestId: requestId)
             guard epoch == timelineEpoch, !Task.isCancelled else { return false }
-            chat.append(ChatItem(role: "user", text: text, rid: started.rid, source: "app"))
+            guard started.requestId == requestId else { throw MobileError.invalidResponse }
+            if started.state != "busy" {
+                chat.append(ChatItem(role: "user", text: text, rid: started.rid, source: "app"))
+            }
             turn = started
             note = ""
-            follow(entry, credential)
             return true
         } catch {
             guard epoch == timelineEpoch, !Task.isCancelled else { return false }
@@ -481,9 +485,14 @@ final class OwnerSession {
     /// 结束后重读对话（回复已写进主要聊天），再看排队的消息发不发。App 退到后台时停。
     func follow(_ entry: AssistantEntry, _ credential: NativeCredential) {
         polling?.cancel()
-        guard let rid = turn?.rid, !(turn?.isFinished ?? true) else { return }
+        guard let initial = turn, !initial.isFinished || queue.submittedRequestId(for: initial) != nil else { return }
+        let rid = initial.rid
         let epoch = timelineEpoch
         polling = Task { [weak self] in
+            if initial.isFinished {
+                await self?.finishTurn(initial, epoch: epoch, entry, credential)
+                return
+            }
             while !Task.isCancelled {
                 let waitingOnCard = !(self?.turn?.pendingCards.isEmpty ?? true)
                 try? await Task.sleep(for: .seconds(waitingOnCard ? 2 : 1))
@@ -492,17 +501,11 @@ final class OwnerSession {
                     let latest = try await self.api(entry).chatTurn(credential, rid: rid)
                     guard !Task.isCancelled, epoch == self.timelineEpoch, self.turn?.rid == rid else { return }
                     if latest.isFinished {
-                        // 先读到写进主要聊天的完整回复，再收起进行中的那一段，免得回复闪一下没了
-                        await self.loadChat(entry, credential)
-                        guard !Task.isCancelled, epoch == self.timelineEpoch, self.turn?.rid == rid else { return }
+                        await self.finishTurn(latest, epoch: epoch, entry, credential)
+                        return
                     }
                     self.turn = latest
                     self.chatApproval.observe(latest)
-                    if latest.isFinished {
-                        if latest.state != "done", !latest.error.isEmpty { self.note = latest.error }
-                        await self.drainQueue(entry, credential)
-                        return
-                    }
                 } catch {
                     guard !Task.isCancelled, epoch == self.timelineEpoch, self.turn?.rid == rid else { return }
                     self.say(error)
@@ -510,6 +513,19 @@ final class OwnerSession {
                 }
             }
         }
+    }
+
+    private func finishTurn(_ latest: ChatTurn, epoch: UUID, _ entry: AssistantEntry, _ credential: NativeCredential) async {
+        // Read the canonical history before replacing the live turn and updating the queue.
+        await loadChat(entry, credential)
+        guard !Task.isCancelled, epoch == timelineEpoch, turn?.rid == latest.rid else { return }
+        turn = latest
+        chatApproval.observe(latest)
+        if let requestId = queue.settleSubmission(latest, retryId: Self.newRequestId()), latest.outcome == "unknown" {
+            chatReviewRequest = requestId
+        }
+        if latest.state != "done", !latest.error.isEmpty { note = latest.error }
+        await drainQueue(entry, credential)
     }
 
     func stopFollowing() { polling?.cancel() }
