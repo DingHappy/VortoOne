@@ -207,6 +207,7 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
 
     import httpx
 
+    from src.llm.client import is_gemini_openai_base
     from src.llm.providers import keyless_loopback_base, local_model_endpoint
 
     original = urlsplit(base_url)
@@ -229,7 +230,7 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
         body["max_completion_tokens"] = 128
         body["thinking"] = {"type": "disabled"}
     else:
-        body["max_tokens"] = 512
+        body["max_tokens"] = 2048 if is_gemini_openai_base(base_url) else 512
     try:
         async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False,
                                     trust_env=not local_model_endpoint(base_url)) as client:
@@ -263,7 +264,11 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
 async def check_model(base_url: str, key: str, model: str, *, trust_env: bool = True) -> Dict[str, Any]:
     """一次真的小调用：调了工具 ok，只说话 no_tools，出错 failed（带端点的原话）。agent 靠调工具干活。"""
     import httpx
-    body = {"model": model, "max_tokens": 32, "tools": [_PROBE_TOOL],
+
+    from src.llm.client import is_gemini_openai_base
+
+    # Gemini counts thinking tokens inside the completion budget.
+    body = {"model": model, "max_tokens": 2048 if is_gemini_openai_base(base_url) else 32, "tools": [_PROBE_TOOL],
             "messages": [{"role": "user", "content": "Call report_ready with ready=true."}]}
     try:
         async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False, trust_env=trust_env) as client:
