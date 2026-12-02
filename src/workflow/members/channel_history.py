@@ -521,7 +521,7 @@ class ChannelHistory:
                 (channel, actor, client),
             ).fetchone() is not None
 
-    def append(self, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None):
+    def append(self, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None, *, on_replay=None):
         media = check_media(media)
         stored = json.dumps(media, ensure_ascii=False, sort_keys=True) if media else None
         with self.database(write=True) as conn:
@@ -532,6 +532,8 @@ class ChannelHistory:
                     if (existing["body"], existing["thread"], existing["reply_to"], existing["opened"],
                             existing["media"]) != (body, thread, reply_to, int(opened), stored):
                         raise ValueError("同一条消息的重试内容发生变化")
+                    if on_replay is not None:
+                        on_replay(existing["id"])
                     reactions = self.reactions(conn, [existing["id"]]).get(existing["id"])
                     return self.message(existing, actor, reactions=reactions)
             if thread is not None and self.find(conn, channel, thread)["thread"] is not None:

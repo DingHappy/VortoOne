@@ -6,6 +6,7 @@ from datetime import datetime, time, timedelta
 from contextlib import asynccontextmanager, AsyncExitStack
 from contextvars import ContextVar
 from copy import deepcopy
+from weakref import WeakValueDictionary
 
 from src.workflow.staff.registry import StaffRegistry
 from src.workflow.tasks.collaboration import CollaborationService
@@ -48,6 +49,7 @@ class StaffService:
         self.registry = StaffRegistry(root)
         self._slots = {}
         self._department_slots = {}
+        self._channel_mention_slots = WeakValueDictionary()
         self._budget_changed = asyncio.Event()
         self._loop = None
         from src.workflow.staff.budgets import StaffBudgets
@@ -94,7 +96,14 @@ class StaffService:
         """Only durably unchanged, never-started work may re-enter the original pool."""
         from src.workflow.staff.recovery import never_started
         from src.workflow.staff.team_roster import is_managed
+        def interrupt(task, error):
+            def mark(current):
+                current.status = 'interrupted'
+                current.error = f'重启后等待主人核对：{type(error).__name__}: {str(error)[:300]}'
+            CollaborationService(self.root, task.owner_session).update_staff_action(task.id, task.collaboration['round'], mark)
+
         with TASK_STATE_LOCK:
+            mentions = []
             for task in TaskLedger(self.root).list():
                 if not is_managed(task) or task.status not in {'queued', 'running', 'blocked'}:
                     continue
@@ -109,15 +118,19 @@ class StaffService:
                         raise ValueError('专员或岗位版本已变化')
                     if member['department'] != dispatch.get('department', '') or role['id'] != dispatch['role']:
                         raise ValueError('原部门或岗位身份已变化，旧任务不能跨边界恢复')
-                    self.check(member, role, task=task)
+                    sequence = self.check(member, role, task=task)
                     if dispatch['source'] == 'staff':
-                        self.schedule(task, member, role)
+                        if sequence is None:
+                            self.schedule(task, member, role)
+                        else:
+                            mentions.append((sequence, task, member, role))
                 except Exception as error:  # noqa: BLE001 - uncertain work stays visible for owner reconciliation.
-                    reason = f'重启后等待主人核对：{type(error).__name__}: {str(error)[:300]}'
-                    def interrupt(current, reason=reason):
-                        current.status = 'interrupted'
-                        current.error = reason
-                    CollaborationService(self.root, task.owner_session).update_staff_action(task.id, task.collaboration['round'], interrupt)
+                    interrupt(task, error)
+            for _, task, member, role in sorted(mentions, key=lambda item: item[0]):
+                try:
+                    self.schedule(task, member, role)
+                except Exception as error:
+                    interrupt(task, error)
 
     def record_usage(self, task, meter, *, complete=True):
         def update(current):
@@ -225,10 +238,15 @@ class StaffService:
         return await self.actions.request(task, role, member, call, budget)
 
     def check(self, member, role, *, task=None):
+        sequence = None
         if task is not None and task.collaboration.get("dispatch", {}).get("channel"):
             from src.workflow.members.channel_relays import check_task_access, relay_task
             if relay_task(task.id):
                 check_task_access(self.root, task, member)
+            if task.collaboration["dispatch"].get("channel_mention_by"):
+                from src.utils.ids import workspace_owner_id
+                from src.workflow.members.channels import TeamChannels
+                sequence = TeamChannels(self.root, workspace_owner_id(self.root)).check_task_mention(task)
         if member['engine'] == 'codex' and task is not None:
             from src.workflow.staff.initiators import require_personal_codex_dispatch
             require_personal_codex_dispatch(self.root, task, member, role)
@@ -239,7 +257,7 @@ class StaffService:
             from src.workflow.tasks.team import TeamService
             from src.workflow.staff.team_roster import check
             check(self.root, TeamService(self.root).get(member['team_task']), member, role)
-            return
+            return sequence
         latest = self.registry.member(member['id'])
         current = self.registry.role(role['id'])
         if latest != member or current != role or latest['status'] != 'active' or not current['enabled']:
@@ -248,6 +266,7 @@ class StaffService:
         self._check_department(latest, current)
         if is_private_channel_draft(task):
             self._check_channel_draft(task, latest)
+        return sequence
 
     def _check_channel_draft(self, task, member):
         from src.agents.principal import OWNER, Principal
@@ -332,7 +351,7 @@ class StaffService:
 
     def assign(self, owner, args, *, expected=None, task_id=None, routine=None, after=None, initiator=None,
                via=None, channel=None, mission=None, owner_chat=False, codex_attachment_ids=None,
-               codex_attachment_only=False, codex_session=None):
+               codex_attachment_only=False, codex_session=None, channel_mention_by=None):
         """initiator：发起这件事的成员 id（例行工作沿用登记的发起人）。执行时据此收窄权限。
 
         via：这件事经哪个 AI 应用发来（``{"kind": "ai_app", "grant", "name"}``，只由 web 层的 /mcp 填）。
@@ -356,6 +375,11 @@ class StaffService:
             raise ValueError('频道来源标记无效')
         if channel is not None and routine:
             raise ValueError('例行工作不从频道发起')
+        if channel_mention_by is not None and (
+                not isinstance(channel_mention_by, str) or not channel_mention_by or not task_id
+                or channel is None or private_draft or mission is not None
+                or (initiator is not None and initiator != channel_mention_by)):
+            raise ValueError('频道呼叫必须绑定原消息和任务')
         # mission：频道话题里一个 Mission 的一步（web 层填 Mission id）。一定在频道里，沿用频道的收窄。
         if mission is not None and (channel is None or not isinstance(mission, str)
                                     or not mission.startswith('mission-') or len(mission) > 80):
@@ -411,30 +435,35 @@ class StaffService:
             if expected is not None and (member, role) != expected:
                 raise ValueError('确认期间专员或岗位已变化，未创建任务')
             notes = None
-            if member['department'] and started_by is None and codex_owner is None and not private_draft:
-                # 部门笔记是内部资料，不带进成员的任务或个人 Codex 私聊。
+            if member['department'] and started_by is None and codex_owner is None and channel is None:
+                # 部门笔记是内部资料，频道、成员任务和个人 Codex 不装配。
                 from src.workflow.staff.notes import StaffNotes
                 notes = StaffNotes(self.root).snapshot(member['department'])
+            from src.workflow.staff.recovery import seed_queue_proof
+
+            def initialize(current):
+                tainted = via is not None or channel is not None or bool((routine or {}).get('hook'))
+                current.collaboration['tainted'] = tainted
+                # Only an explicit channel call carries the original actor and message
+                # needed to recheck external input at restart.
+                if not tainted or channel_mention_by is not None:
+                    seed_queue_proof(current)
+
             task = self.collaboration(owner).create(args['prompt'], member['id'], args.get('acceptance'),
-                task_id=task_id,
+                task_id=task_id, initialize=initialize,
                 dispatch={'source': 'staff', 'member': member['id'], 'member_revision': member['revision'],
                           'role': role['id'], 'role_revision': role['revision'], 'department': member['department'],
                           **({'notes': notes} if notes is not None else {}),
                           **({'initiator': started_by} if started_by is not None else {}),
                           **({'via': dict(via)} if via is not None else {}),
                           **({'channel': dict(channel)} if channel is not None else {}),
+                          **({'channel_mention_by': channel_mention_by} if channel_mention_by is not None else {}),
                           **({'mission': mission} if mission is not None else {}),
                           **({'personal_codex_owner': codex_owner, 'codex_session': session.id} if session else {}),
                           **({'codex_attachments': codex_attachments, 'codex_attachment_only': codex_attachment_only}
                              if codex_attachments else {}),
                           'delivery': args.get('delivery', 'review'), 'max_steps': role['max_steps'],
                           'timeout_seconds': role['timeout_seconds'], **({'routine': routine} if routine else {})})
-            from src.workflow.staff.recovery import seed_queue_proof
-            def seed(current):
-                seed_queue_proof(current)
-                if via is not None or channel is not None or (routine or {}).get('hook'):
-                    current.collaboration['tainted'] = True     # webhook 叫起来的：带着外面发来的内容
-            task = self.collaboration(owner).update_staff_action(task.id, 1, seed)
             try:
                 self.schedule(task, member, role, after=after)
             except Exception:
@@ -450,10 +479,16 @@ class StaffService:
         number = task.collaboration['round']
         work = self.collaboration(task.owner_session)
         private_draft = is_private_channel_draft(task)
+        dispatch = task.collaboration['dispatch']
+        channel_lock = None
+        if dispatch.get('channel_mention_by'):
+            channel_lock = self._channel_mention_slots.setdefault(
+                (dispatch['channel']['id'], member['id']), asyncio.Lock())
         # A slot is local scheduling state; durable work remains the existing task record.
         condition, running = self._slots.setdefault(member['id'], (asyncio.Condition(), [0]))
         def check_assignment():
-            self.check(member, role, task=work.get(task.id) if member['engine'] == 'codex' else task)
+            reread = member['engine'] == 'codex' or channel_lock is not None
+            self.check(member, role, task=work.get(task.id) if reread else task)
         async def execute():
             check_assignment()
             current = work.get(task.id)
@@ -483,7 +518,7 @@ class StaffService:
             else:
                 text, suggestions = (str(result or ''), []) if private_draft else split_staff_result(result)
                 work.finish(task.id, number, text, tainted=True)
-            if suggestions and member['department']:
+            if suggestions and member['department'] and not dispatch.get('channel'):
                 try:
                     StaffNotes(self.root).propose(member['department'], suggestions, task_id=task.id,
                         round=number, member=member['id'], sources=role['grants']['sees'])
@@ -512,6 +547,8 @@ class StaffService:
             async with AsyncExitStack() as stack:
                 if extra_admission is not None:
                     await stack.enter_async_context(extra_admission())
+                if channel_lock is not None:
+                    await stack.enter_async_context(channel_lock)
                 await stack.enter_async_context(staff_admission())
                 yield
         def stopped(error='', cancelled=False):
@@ -524,7 +561,8 @@ class StaffService:
                 reason = f'专员执行失败：{type(error).__name__}: {reason}'
             stopped(error=reason)
         queued = self.runner.enqueue_existing(task.id, execute, admission=admission,
-            on_cancel=lambda: stopped(cancelled=True), on_failure=failed)
+            on_cancel=lambda: stopped(cancelled=True), on_failure=failed,
+            preserve_on_shutdown=bool(dispatch.get('channel_mention_by')))
         if not queued:
             raise ValueError('任务未能排入执行池')
 
@@ -547,9 +585,11 @@ class StaffService:
                 raise ValueError('原岗位或专员已变化，须重新派活，不能扩大原任务权限')
             if member['department'] != dispatch.get('department', ''):
                 raise ValueError('原部门已变化，须重新派活，不能跨部门续用原任务')
+            from src.workflow.staff.notes import CHANNEL_NOTES_RESTART, StaffNotes, has_legacy_channel_notes
+            if has_legacy_channel_notes(previous):
+                raise ValueError(CHANNEL_NOTES_RESTART)
             task = work.followup(task_id, number, message)
-            if member['department']:
-                from src.workflow.staff.notes import StaffNotes
+            if member['department'] and not dispatch.get('channel'):
                 def snapshot(current):
                     current.collaboration['dispatch']['notes'] = StaffNotes(self.root).snapshot(member['department'])
                 task = work.update_staff_action(task.id, task.collaboration['round'], snapshot)

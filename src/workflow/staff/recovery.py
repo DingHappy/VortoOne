@@ -1,5 +1,5 @@
 """Existing-task restart proof and version-bound owner recovery, without a replay log."""
-from copy import deepcopy
+from copy import copy, deepcopy
 import hashlib
 import json
 
@@ -23,10 +23,24 @@ def seed_queue_proof(task):
 
 
 def never_started(task):
-    proof = task.collaboration.get('queue_proof')
-    return (task.status == 'queued' and task.collaboration.get('round') == 1
+    state = task.collaboration
+    proof = state.get('queue_proof')
+    if not (task.status == 'queued' and type(state.get('round')) is int and state['round'] == 1
             and isinstance(proof, dict) and type(proof.get('version')) is int and proof['version'] == 1
-            and type(proof.get('round')) is int and proof['round'] == 1 and proof.get('digest') == task_digest(task))
+            and type(proof.get('round')) is int and proof['round'] == 1):
+        return False
+    dispatch = state.get('dispatch') or {}
+    if dispatch.get('source') != 'staff' or not dispatch.get('channel'):
+        return proof.get('digest') == task_digest(task)
+    if not dispatch.get('channel_mention_by') or state.get('tainted') is not True:
+        return False
+    if proof.get('digest') == task_digest(task):
+        return True
+    # Older bound mentions signed the initial record just before setting tainted.
+    # Compare that exact snapshot without changing the task passed to the worker.
+    original = copy(task)
+    original.collaboration = {**state, 'tainted': False}
+    return proof.get('digest') == task_digest(original)
 
 
 class StaffRecovery:

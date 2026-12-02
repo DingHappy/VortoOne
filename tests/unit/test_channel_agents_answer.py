@@ -4,8 +4,11 @@
 """
 import asyncio
 import time
+from copy import deepcopy
 from functools import partial
+from os import utime
 from types import SimpleNamespace
+from uuid import UUID
 
 import httpx
 import pytest
@@ -13,7 +16,7 @@ import pytest
 from src.agents.staff import execute_staff, set_full_toolset
 from src.web import app_channel_agents
 from src.workflow.staff.service import StaffService
-from src.workflow.tasks.tasks import TaskLedger, TaskRunner
+from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, TaskRunner
 from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fixture
 from tests.unit.test_team_channels import _create, _override
 
@@ -167,21 +170,33 @@ async def test_a_member_may_call_it_and_the_work_is_theirs(team):
 
 
 async def test_one_thing_at_a_time_and_stop_works_from_the_task_list(team):
+    role_member = team.service.registry.member("helper")
+    team.service.registry.register_member({**role_member, "limits": {**role_member["limits"], "parallel": 2}})
     team.seen.release = asyncio.Event()
     async with _client(team) as owner:
         first = await _say(owner, team, "@helper 第一件")
         await _until(lambda: team.seen.prompts)
         runs = (await owner.get(f"{team.channel}/active-runs")).json()["runs"]
         assert [(r["agentId"], r["threadId"], r["triggerMessageId"]) for r in runs] == [(team.agent, first["id"], first["id"])]
-        second = await _say(owner, team, "@helper 第二件")
-        [busy] = await _until(lambda: _agent_replies(team, team.owner, second["id"]) or None)
-        assert "上一件" in busy["body"] and len(_tasks(team)) == 1
-        [task] = _tasks(team)
+        second = await _say(owner, team, "@helper 第二件", threadId=first["id"], clientId="second")
+        assert (await _say(owner, team, "@helper 第二件", threadId=first["id"], clientId="second"))["id"] == second["id"]
+        await _say(owner, team, "后来的消息不能改变第二件的目标", threadId=first["id"])
+        runs = (await owner.get(f"{team.channel}/active-runs")).json()["runs"]
+        assert {r["triggerMessageId"]: r["status"] for r in runs} == {first["id"]: "running", second["id"]: "queued"}
+        assert len(_tasks(team)) == 2 and len(team.seen.prompts) == 1
+        task = next(t for t in _tasks(team) if t.collaboration["dispatch"]["channel"]["message"] == first["id"])
         assert (await owner.post(f"{team.base}/runs/{task.id}/cancel", json={})).status_code == 204
         await _until(lambda: TaskLedger(team.root).load(task.id).status == "cancelled")
         [stopped] = await _until(lambda: _agent_replies(team, team.owner, first["id"]) or None)
-        assert "停止" in stopped["body"]
+        assert "停止" in stopped["body"] and stopped["meta"]["replyTo"] == first["id"]
+        await _until(lambda: len(team.seen.prompts) == 2)
+        prompt = _channel_part(team.seen.prompts[-1])
+        assert "本次请求：\n@helper 第二件" in prompt and "后来的消息" not in prompt
         team.seen.release.set()
+        replies = await _until(lambda: rows if len(rows := _agent_replies(team, team.owner, first["id"])) == 2 else None)
+        assert replies[1]["body"] == "频道回答OK" and replies[1]["meta"]["replyTo"] == second["id"]
+        assert (await _say(owner, team, "@helper 第二件", threadId=first["id"], clientId="second"))["id"] == second["id"]
+        assert len(_tasks(team)) == 2
 
 
 async def test_an_agent_taken_out_before_it_finishes_does_not_post(team):
@@ -214,3 +229,233 @@ async def test_one_message_calls_at_most_three_agents(team):
         await _until(lambda: len(_tasks(team)) >= 3)
         await asyncio.sleep(0.2)
     assert sorted(t.collaboration["dispatch"]["member"] for t in _tasks(team)) == ["aa", "bb", "cc"]
+
+
+async def test_a_queued_member_mention_rechecks_channel_permission_before_the_model(team):
+    team.seen.release = asyncio.Event()
+    async with _client(team) as owner, _client(team, team.member) as member:
+        await _say(owner, team, "@helper 先保留执行槽")
+        await _until(lambda: team.seen.prompts)
+        queued = await _say(member, team, "@helper 这条排队后会失去权限")
+        assert _override(team.owner, team.channel, "person", team.member.member_id, deny=["talk_to_agents"]).status_code == 200
+        team.seen.release.set()
+        [failure] = await _until(lambda: _agent_replies(team, team.owner, queued["id"]) or None)
+    assert len(team.seen.prompts) == 1
+    assert "权限" in failure["body"] and failure["meta"]["replyTo"] == queued["id"]
+
+
+async def test_a_member_mention_rechecks_permission_before_publishing_the_result(team):
+    team.service.on_update = None
+    async with _client(team, team.member) as member:
+        posted = await _say(member, team, "@helper 等结果")
+        [task] = await _until(lambda: [task for task in _tasks(team) if task.status == "done"])
+        assert _override(team.owner, team.channel, "person", team.member.member_id,
+                         deny=["talk_to_agents"]).status_code == 200
+    assert await asyncio.to_thread(app_channel_agents.deliver, team.root, task) is None
+    assert not _agent_replies(team, team.owner, posted["id"])
+
+
+async def _persist_queued_member_mention(team, monkeypatch):
+    # Leave the actual HTTP-created record at the durable queue boundary, before another Runtime takes over.
+    with monkeypatch.context() as stopped:
+        stopped.setattr(team.service, "schedule", lambda *args, **kwargs: None)
+        async with _client(team, team.member) as member:
+            posted = await _say(member, team, "@helper 重启前还在排队", clientId="before-restart")
+    [task] = _tasks(team)
+    assert task.status == "queued" and task.collaboration["tainted"] is True
+    assert task.collaboration["dispatch"]["channel"]["message"] == posted["id"]
+    assert task.collaboration["dispatch"]["initiator"]["id"] == team.member.member_id
+    return posted, task
+
+
+def _use_old_channel_queue_proof(ledger, task):
+    from src.workflow.staff.recovery import task_digest
+
+    # The old writer calculated v1 before setting only this field, then saved tainted=True.
+    before_taint = deepcopy(task)
+    before_taint.collaboration["tainted"] = False
+    task.collaboration["queue_proof"] = {"version": 1, "round": 1, "digest": task_digest(before_taint)}
+    assert task.collaboration["queue_proof"]["digest"] != task_digest(task)
+    assert ledger.save(task)
+
+
+def _restart_staff(team, monkeypatch):
+    pool = TaskRunner(team.root, None)
+    service = StaffService(team.root, pool, execute=None, on_update=team.service.on_update)
+    service.execute = partial(execute_staff, team.root, approval_service=service)
+    monkeypatch.setattr("src.scheduling.staff_runner.get_staff_service", lambda _root: service)
+    return service
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["current-proof", "exact-legacy-proof"])
+async def test_channel_restart_reuses_the_original_proven_queue_once(team, monkeypatch, legacy):
+    from src.workflow.staff.recovery import task_digest
+
+    posted, task = await _persist_queued_member_mention(team, monkeypatch)
+    ledger = TaskLedger(team.root)
+    if legacy:
+        _use_old_channel_queue_proof(ledger, task)
+    else:
+        assert task.collaboration["queue_proof"]["digest"] == task_digest(task)
+    service = _restart_staff(team, monkeypatch)
+    team.seen.release = asyncio.Event()
+    try:
+        service.recover()
+        service.recover()
+        assert service.runner.is_active(task.id)
+        await _until(lambda: team.seen.prompts)
+        service.recover()
+        team.seen.release.set()
+        await asyncio.wait_for(service.runner.join(task.id), timeout=5)
+        [reply] = await _until(lambda: _agent_replies(team, team.member, posted["id"]))
+        assert reply["body"] == team.seen.reply and reply["meta"]["replyTo"] == posted["id"]
+        async with _client(team, team.member) as member:
+            assert (await _say(member, team, posted["body"], clientId="before-restart"))["id"] == posted["id"]
+        service.recover()
+        await asyncio.sleep(0)
+        [original] = _tasks(team)
+        assert (original.id, original.status, original.collaboration["round"]) == (task.id, "done", 1)
+        assert len(team.seen.prompts) == 1
+        assert _agent_replies(team, team.member, posted["id"]) == [reply]
+    finally:
+        team.seen.release.set()
+        await service.runner.shutdown()
+
+
+async def test_channel_shutdown_recovers_queued_mentions_in_message_order_and_keeps_stop(team, monkeypatch):
+    from src.web import app_staff
+    from src.workflow.members import channel_history
+    from src.workflow.staff.conversations import StaffConversations
+
+    ledger = TaskLedger(team.root)
+    task_id = partial(StaffConversations.channel_request_task_id, "helper", team.channel_id)
+    first_pool = team.service.runner
+    team.seen.release = asyncio.Event()
+    # Establish an order that matches neither ascending nor descending task IDs.
+    low, middle, high = sorted((UUID(int=i, version=4) for i in range(1, 4)), key=lambda uid: task_id(str(uid)))
+    bodies = ["@helper 排队第一条", "@helper 排队第二条", "@helper 排队第三条"]
+    stop = app_staff.stop
+
+    def stop_and_check_receipt(root, tid):
+        accepted = stop(root, tid)
+        # Observe the durable state before the runner's asyncio completion callback can write it.
+        assert ledger.load(tid).status == "cancelled"
+        return accepted
+
+    monkeypatch.setattr(app_staff, "stop", stop_and_check_receipt)
+    try:
+        async with _client(team, team.member) as member, _client(team) as owner:
+            first = await _say(member, team, "@helper 占用执行槽")
+            await _until(lambda: team.seen.prompts)
+            queued = []
+            for uid, body in zip((middle, low, high), bodies):
+                with monkeypatch.context() as fixed:
+                    fixed.setattr(channel_history, "uuid", SimpleNamespace(uuid4=lambda: uid))
+                    queued.append(await _say(member, team, body, threadId=first["id"]))
+            stopped = await _say(member, team, "@helper 主人会停止这条", threadId=first["id"])
+            waiting = [task_id(message["id"]) for message in queued]
+            stopped_id = task_id(stopped["id"])
+            assert all(ledger.load(tid).status == "queued" for tid in [*waiting, stopped_id])
+            assert len(team.seen.prompts) == 1
+            assert (await owner.post(f"{team.base}/runs/{stopped_id}/cancel", json={})).status_code == 204
+    finally:
+        await first_pool.shutdown()
+
+    assert waiting != sorted(waiting) and waiting != sorted(waiting, reverse=True)
+    for mtime, tid in enumerate(waiting, start=1):
+        assert ledger.load(tid).status == "queued"  # Graceful shutdown leaves untouched work in the queue.
+        utime(ledger._path(tid), (mtime, mtime))
+    assert [task.id for task in ledger.list() if task.id in waiting] == waiting[::-1]
+
+    team.seen.release.set()
+    service = _restart_staff(team, monkeypatch)
+    try:
+        service.runner.recover()
+        service.recover()
+        service.recover()
+        await asyncio.wait_for(asyncio.gather(*(service.runner.join(tid) for tid in waiting)), timeout=5)
+        service.recover()
+        await asyncio.to_thread(app_channel_agents.sweep, team.root)
+        replies = _agent_replies(team, team.member, first["id"])
+        delivered = {reply["meta"]["replyTo"]: reply["body"] for reply in replies}
+        assert len(replies) == len(delivered) == 5
+        assert "中断" in delivered[first["id"]] and "停止" in delivered[stopped["id"]]
+        assert all(delivered[message["id"]] == team.seen.reply for message in queued)
+        assert [prompt.split("\n本次请求：\n", 1)[1].splitlines()[0] for prompt in team.seen.prompts] == [
+            first["body"], *bodies]
+        assert ledger.load(task_id(first["id"])).status == "interrupted"
+        assert ledger.load(stopped_id).status == "cancelled"
+        assert all(ledger.load(tid).status == "done" for tid in waiting)
+    finally:
+        await service.runner.shutdown()
+
+
+@pytest.mark.parametrize("change", ["started", "changed", "revoked", "unbound", "interrupted"])
+async def test_channel_restart_leaves_unsafe_legacy_work_interrupted(team, monkeypatch, change):
+    _, task = await _persist_queued_member_mention(team, monkeypatch)
+    ledger = TaskLedger(team.root)
+    if change == "unbound":
+        del task.collaboration["dispatch"]["channel_mention_by"]
+    _use_old_channel_queue_proof(ledger, task)
+    if change == "started":
+        team.service.collaboration(task.owner_session).start(task.id, 1)
+    elif change == "changed":
+        task.log.append("有新的执行记录")
+        assert ledger.save(task)
+    elif change == "revoked":
+        response = _override(team.owner, team.channel, "person", team.member.member_id, deny=["talk_to_agents"])
+        assert response.status_code == 200, response.text
+    elif change == "interrupted":
+        task.status, task.error = "interrupted", "已有中断记录，等待所有者核对"
+        assert ledger.save(task)
+
+    service = _restart_staff(team, monkeypatch)
+    try:
+        service.recover()
+        service.recover()
+        assert not service.runner.is_active(task.id)
+        current = ledger.load(task.id)
+        assert current.status == "interrupted" and current.collaboration["round"] == 1
+        if change == "interrupted":
+            assert current.error == task.error
+        elif change == "revoked":
+            assert "权限" in current.error
+        else:
+            assert "没有持久证据证明一步都没执行" in current.error
+        assert team.seen.prompts == []
+    finally:
+        await service.runner.shutdown()
+
+
+async def test_a_restart_posts_an_old_missed_answer_once_after_many_unrelated_tasks(team):
+    team.service.on_update = None
+    async with _client(team) as owner:
+        posted = await _say(owner, team, "@helper 做一件")
+        [task] = await _until(lambda: [task for task in _tasks(team) if task.status == "done"] or None)
+    assert not _agent_replies(team, team.owner, posted["id"])
+    ledger = TaskLedger(team.root)
+    dispatch = {"source": "staff", "member": "helper", "delivery": "notify",
+                "initiator": {"kind": "member", "id": team.member.member_id}}
+    for i in range(501):
+        assert ledger.save(BackgroundTask(id=f"task-unrelated-{i:03d}", kind="delegation", status="done",
+                                          prompt="fixture", collaboration={"dispatch": dispatch}))
+    assert all(current.id != task.id for current in ledger.list(limit=500))
+
+    app_channel_agents.sweep(team.root)
+    app_channel_agents.sweep(team.root)
+    [reply] = _agent_replies(team, team.owner, posted["id"])
+    assert reply["body"] == team.seen.reply and reply["meta"]["replyTo"] == posted["id"]
+
+
+async def test_retry_does_not_dispatch_to_an_agent_that_joined_later(team):
+    async with _client(team) as owner:
+        body = "@later 帮我查一下"
+        original = await _say(owner, team, body, clientId="stable-id")
+        made = await owner.post(f"{team.base}/agents", json={"name": "Later", "handle": "later"})
+        assert made.status_code == 200
+        assert (await owner.post(f"{team.channel}/members", json={"agentId": made.json()["id"]})).status_code == 204
+        assert (await _say(owner, team, body, clientId="stable-id"))["id"] == original["id"]
+        assert not _tasks(team)
+        new = await _say(owner, team, body, clientId="new-id")
+        await _until(lambda: _agent_replies(team, team.owner, new["id"]))
+    assert len(_tasks(team)) == len(team.seen.prompts) == 1
