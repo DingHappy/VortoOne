@@ -4258,7 +4258,7 @@ export type IssuePatch = Partial<
    */
   criteria?: { id?: string; text: string }[];
   /** Edit one criterion against the current list. A null text removes the criterion. */
-  criterionChange?: { text: string } | { id: string; text: string | null };
+  criterionChange?: { text: string } | { id: string; text: string | null; expectedText?: string };
 };
 
 /** A task's project as its card shows it: a name and one of the roles' colors. Archived: offered to no new task. */

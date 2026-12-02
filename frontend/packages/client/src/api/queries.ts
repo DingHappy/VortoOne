@@ -4571,7 +4571,7 @@ export function useIssueAction(orgId: string) {
         | { type: "create"; input: IssueInput }
         | { type: "update"; id: string; patch: IssuePatch }
         | { type: "delete"; id: string }
-        | { type: "criterion"; id: string; criterionId: string; done: boolean }
+        | { type: "criterion"; id: string; criterionId: string; done: boolean; expectedText: string }
         | { type: "comment"; id: string; text: string; attachmentIds?: string[] }
         | { type: "ask"; id: string; agentId: string }
         | { type: "audience"; id: string; audience: AudienceChoice },
@@ -4584,7 +4584,7 @@ export function useIssueAction(orgId: string) {
         case "delete":
           return api.issues.delete(orgId, action.id);
         case "criterion":
-          return api.issues.setCriterion(orgId, action.id, action.criterionId, action.done);
+          return api.issues.setCriterion(orgId, action.id, action.criterionId, action.done, action.expectedText);
         case "comment":
           return api.issues.comment(orgId, action.id, action.text, action.attachmentIds);
         case "ask":

@@ -8102,6 +8102,10 @@
     "description": "描述",
     "noDescription": "没有描述。",
     "criteria": "验收标准",
+    "criteriaChanged": "验收标准已变更，请核对最新内容后再操作。",
+    "criteriaLatest": "当前内容为「{{text}}」",
+    "criteriaContinue": "继续编辑",
+    "criteriaRemoved": "这条验收标准已被删除。你的草稿为「{{text}}」",
     "criteriaCount": "{{done}} / {{total}}",
     "noCriteria": "还没有验收标准。",
     "edit": {

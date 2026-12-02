@@ -1,5 +1,6 @@
 """任务看板：卡片的增删改、看板列与项目、可见范围、成员权限、交给 agent 走现有派活入口。"""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Barrier, local
@@ -89,6 +90,31 @@ def test_parallel_criterion_edits_preserve_the_committed_checklist(home, monkeyp
     assert saved[1]["text"] == ("归档" if other_edit == "check" else "归档并通知")
 
 
+def test_checklist_rejects_decisions_based_on_outdated_wording(home):
+    owner, base = home["owner"], home["base"]
+    issue = _new(owner, base, criteria=["核对去年金额", "归档"])
+    first, second = issue["criteria"]
+    path = f"{base}/issues/{issue['id']}"
+
+    def saved_criteria():
+        return owner.get(f"{base}/issues/by-number/{issue['number']}").json()["criteria"]
+
+    updated = "核对今年税额"
+    assert owner.patch(path, json={"criterionChange": {
+        "id": first["id"], "text": updated, "expectedText": first["text"],
+    }}).status_code == 200
+
+    stale = [
+        owner.put(f"{path}/criteria/{first['id']}", json={"done": True, "expectedText": first["text"]}),
+        owner.patch(path, json={"criterionChange": {"id": first["id"], "text": "旧页面修改", "expectedText": first["text"]}}),
+        owner.patch(path, json={"criterionChange": {"id": first["id"], "text": None, "expectedText": first["text"]}}),
+    ]
+    assert all(r.status_code == 409 and r.json()["error"]["code"] == "issue.criterion_changed" for r in stale)
+    assert [(c["text"], c["done"]) for c in saved_criteria()] == [(updated, False), (second["text"], False)]
+    assert owner.put(f"{path}/criteria/{first['id']}", json={"done": True, "expectedText": updated}).status_code == 200
+    assert saved_criteria()[0]["done"] is True
+
+
 def test_independent_criterion_changes_keep_current_checklist(home):
     owner, base = home["owner"], home["base"]
     issue = _new(owner, base, criteria=["核对金额", "归档"])
@@ -106,6 +132,23 @@ def test_independent_criterion_changes_keep_current_checklist(home):
     assert removed.status_code == 200
     assert [row["text"] for row in removed.json()["criteria"]] == ["核对税额", "补发凭证"]
     assert owner.patch(path, json={"criterionChange": {"id": second["id"], "text": "旧草稿"}}).status_code == 404
+
+
+@pytest.mark.parametrize("legacy", (False, True))
+def test_deleted_issue_numbers_never_point_to_a_new_card(home, legacy):
+    from src.workflow.board.store import Board
+
+    owner, base = home["owner"], home["base"]
+    first = _new(owner, base)
+    removed = _new(owner, base)
+    if legacy:
+        with sqlite3.connect(Board(home["root"]).path) as conn:
+            conn.execute("DROP TABLE issue_number_counter")
+    assert owner.delete(f"{base}/issues/{removed['id']}").status_code == 204
+    created = _new(owner, base)
+    assert created["number"] == removed["number"] + 1
+    assert owner.get(f"{base}/issues/by-number/{removed['number']}").status_code == 404
+    assert owner.get(f"{base}/issues/by-number/{first['number']}").json()["id"] == first["id"]
 
 
 def test_columns_and_projects(home):

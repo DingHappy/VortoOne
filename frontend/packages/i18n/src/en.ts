@@ -8761,6 +8761,10 @@ export const en = {
     description: "Description",
     noDescription: "No description.",
     criteria: "Acceptance criteria",
+    criteriaChanged: "The criterion changed. Review the latest wording before trying again.",
+    criteriaLatest: "Current wording: {{text}}",
+    criteriaContinue: "Continue editing",
+    criteriaRemoved: "This criterion was deleted. Your draft: {{text}}",
     criteriaCount: "{{done}} of {{total}}",
     noCriteria: "No acceptance criteria yet.",
     edit: {

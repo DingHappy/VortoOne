@@ -1718,10 +1718,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       share: (orgId, id) => request<Issue>(`${org(orgId)}/issues/${enc(id)}/share`, { method: "POST" }),
       setAudience: (orgId, id, audience) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/audience`, { method: "PUT", json: audience }),
-      setCriterion: (orgId, id, criterionId, done) =>
+      setCriterion: (orgId, id, criterionId, done, expectedText) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/criteria/${enc(criterionId)}`, {
           method: "PUT",
-          json: { done },
+          json: { done, expectedText },
         }),
       activity: async (orgId, id) =>
         (await request<{ activity: IssueActivity[] }>(`${org(orgId)}/issues/${enc(id)}/activity`)).activity,

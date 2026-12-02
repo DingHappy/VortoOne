@@ -1517,7 +1517,7 @@ export interface ApiClient {
     update(orgId: string, id: string, patch: IssuePatch): Promise<Issue>;
     /** For good, with its steps and its conversation; what an agent is doing on it stops (`canDeleteIssue`). */
     delete(orgId: string, id: string): Promise<void>;
-    setCriterion(orgId: string, id: string, criterionId: string, done: boolean): Promise<Issue>;
+    setCriterion(orgId: string, id: string, criterionId: string, done: boolean, expectedText?: string): Promise<Issue>;
     /** "Mostrar para todos" (ADR 0121): a card from a conversation, shared with the whole workspace. */
     share(orgId: string, id: string): Promise<Issue>;
     /** Who sees it (ADR 0151): anyone who can edit it changes it. */

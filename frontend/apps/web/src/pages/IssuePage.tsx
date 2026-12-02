@@ -469,7 +469,7 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
 
 /**
  * Acceptance criteria: checked as before, and edited where they are: the pencil on a row turns it into a field
- * (an empty one removes it), "Adicionar critério" at the end adds one. The whole list goes to the server at once.
+ * (an empty one removes it), and the last field adds one. Each operation acts on its own criterion.
  */
 function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => void }) {
   const { t } = useTranslation();
@@ -477,11 +477,13 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
   const actors = useActors();
   const action = useIssueAction(org.id);
   const color = useAssigneeColor();
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const editable = org.role === "owner" || can(org, "edit_wiki");
+  const [editing, setEditing] = useState<{ id: string; text: string; original: string } | null>(null);
   const [adding, setAdding] = useState("");
   const ref = useFocusAtEnd<HTMLInputElement>(editing !== null);
   const shown = i.criteria;
   const done = shown.filter((c) => c.done).length;
+  const editedCriterion = editing ? shown.find((c) => c.id === editing.id) : undefined;
   const changeCriterion = (criterionChange: NonNullable<IssuePatch["criterionChange"]>, onChangeSaved: () => void) => {
     action.mutate({ type: "update", id: i.id, patch: { criterionChange } }, {
       onSuccess: () => {
@@ -492,13 +494,14 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
   };
   const commit = () => {
     if (!editing || action.isPending) return;
-    const { id, text } = editing;
+    const { id, text, original } = editing;
+    if (editedCriterion?.text !== original) return;
     const next = text.trim();
-    if (next === shown.find((c) => c.id === id)?.text) {
+    if (next === original) {
       setEditing(null);
       return;
     }
-    changeCriterion({ id, text: next || null }, () => setEditing(null));
+    changeCriterion({ id, text: next || null, expectedText: original }, () => setEditing(null));
   };
   const add = () => {
     const text = adding.trim();
@@ -517,6 +520,22 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
       }
     >
       {shown.length > 0 && <CriteriaPixels done={shown.map((c) => c.done)} color={color(i)} />}
+      {editing && editedCriterion?.text !== editing.original && (
+        <div>
+          <p className="small muted" role="status">
+            {editedCriterion
+              ? t("issues.criteriaLatest", { text: editedCriterion.text })
+              : t("issues.criteriaRemoved", { text: editing.text })}
+          </p>
+          {editedCriterion && (
+            <Button size="sm" variant="ghost"
+              onClick={() => setEditing({ ...editing, original: editedCriterion.text })}>
+              {t("issues.criteriaContinue")}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>{t("common.cancel")}</Button>
+        </div>
+      )}
       {shown.map((c) =>
         editing?.id === c.id ? (
           <div key={c.id} className="issue-new__criterion issue-criterion--edit" data-inplace="">
@@ -526,7 +545,7 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
               value={editing.text}
               readOnly={action.isPending}
               maxLength={500}
-              onChange={(e) => setEditing({ id: c.id, text: e.target.value })}
+              onChange={(e) => setEditing({ ...editing, text: e.target.value })}
               onBlur={commit}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
@@ -549,8 +568,8 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
               title={t("issues.form.removeCriterion")}
               // Keeps the field focused, so leaving it doesn't save the row first.
               onMouseDown={(e) => e.preventDefault()}
-              disabled={action.isPending}
-              onClick={() => changeCriterion({ id: c.id, text: null }, () => setEditing(null))}
+              disabled={action.isPending || c.text !== editing.original}
+              onClick={() => changeCriterion({ id: c.id, text: null, expectedText: editing.original }, () => setEditing(null))}
             />
           </div>
         ) : (
@@ -558,8 +577,10 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
             <Checkbox
               id={`crit-${c.id}`}
               checked={c.done}
-              disabled={action.isPending}
-              onCheckedChange={(v) => action.mutate({ type: "criterion", id: i.id, criterionId: c.id, done: v })}
+              disabled={!editable || action.isPending}
+              onCheckedChange={(done) => action.mutate({
+                type: "criterion", id: i.id, criterionId: c.id, done, expectedText: c.text,
+              })}
             />
             <label htmlFor={`crit-${c.id}`}>{c.text}</label>
             {c.done && c.doneBy?.type === "agent" && (
@@ -576,31 +597,33 @@ function IssueCriteria({ issue: i, onSaved }: { issue: Issue; onSaved: () => voi
               aria-label={t("issues.edit.criterion", { text: c.text })}
               title={t("issues.edit.criterionShort")}
               className="issue-criterion__pen"
-              disabled={action.isPending}
-              onClick={() => setEditing({ id: c.id, text: c.text })}
+              disabled={!editable || action.isPending}
+              onClick={() => setEditing({ id: c.id, text: c.text, original: c.text })}
             />
           </div>
         ),
       )}
-      <div className="issue-new__criterion issue-new__criterion--add" data-inplace="">
-        <Icon name="plus" size={16} />
-        <input
-          value={adding}
-          readOnly={action.isPending}
-          maxLength={500}
-          onChange={(e) => setAdding(e.target.value)}
-          onBlur={add}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === "Escape") setAdding("");
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            add();
-          }}
-          placeholder={t("issues.form.addCriterion")}
-          aria-label={t("issues.form.addCriterion")}
-        />
-      </div>
+      {editable && (
+        <div className="issue-new__criterion issue-new__criterion--add" data-inplace="">
+          <Icon name="plus" size={16} />
+          <input
+            value={adding}
+            readOnly={action.isPending}
+            maxLength={500}
+            onChange={(e) => setAdding(e.target.value)}
+            onBlur={add}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape") setAdding("");
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              add();
+            }}
+            placeholder={t("issues.form.addCriterion")}
+            aria-label={t("issues.form.addCriterion")}
+          />
+        </div>
+      )}
     </DetailsSection>
   );
 }
