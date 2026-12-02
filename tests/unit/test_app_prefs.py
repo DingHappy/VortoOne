@@ -629,6 +629,22 @@ def test_settings_need_an_authenticated_owner_connection(local):
     assert json.loads(answer.text)["error"]["code"] == "forbidden"
 
 
+def test_unfinished_workspace_rejects_mode_before_saving_timezone(home):
+    from src.utils.state_dir import state_dir
+    from src.workflow import desktop_setup
+
+    owner, base = home["owner"], home["base"]
+    marker = state_dir(home["root"]) / desktop_setup.FILE
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"step": "purpose"}), encoding="utf-8")
+    original = owner.get(base + "/settings").json()["timezone"]
+    replacement = "Europe/London" if original != "Europe/London" else "Pacific/Auckland"
+
+    result = owner.patch(base + "/settings", json={"mode": "team", "timezone": replacement})
+    assert result.status_code == 400
+    assert owner.get(base + "/settings").json()["timezone"] == original
+
+
 def test_the_owner_token_alone_is_enough(home):  # noqa: F811
     client = TestClient(home["app"])
     client.headers["Authorization"] = f"Bearer {TOKEN}"

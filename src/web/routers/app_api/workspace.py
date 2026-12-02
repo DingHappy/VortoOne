@@ -524,6 +524,11 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
     mode = body.get("mode")
     if "mode" in body and mode not in ("personal", "team"):
         raise ValueError("请选择个人或团队工作区")
+    changed_mode = mode if mode != current["mode"] else None
+    if changed_mode is not None:
+        setup = desktop_setup.read(root)
+        if setup is not None and setup["step"] != "done":
+            raise ValueError("请先完成工作区设置")
     name = None
     if "name" in body:
         raw_name = body["name"]
@@ -541,7 +546,6 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("时区不能为空")
         registry = Routines(root)
         registry.configure_timezone(zone, registry.read()["revision"])     # 时区名不对由登记处拒绝
-    changed_mode = mode if mode != current["mode"] else None
     if name is not None or changed_mode is not None:
         saved = desktop_setup.update_workspace_identity(root, name=name, mode=changed_mode)
         if not saved and name is not None:
