@@ -117,7 +117,7 @@ function PriceEditor({ model, orgId, catalogKey, ready, saving, error, apply }: 
   });
   const referenceId = (row: Reference) => JSON.stringify([row.provider, row.model]);
   const reference = catalog.data?.rows.find((row) => referenceId(row) === referenceKey);
-  const manual = model.price?.source === "manual" || model.price?.source === "endpoint";
+  const manual = model.priceConflict || model.price?.source === "manual" || model.price?.source === "endpoint";
   const parsed: Partial<Rates> = {};
   for (const key of priceFields) {
     const value = fields[key]?.trim();
@@ -128,7 +128,7 @@ function PriceEditor({ model, orgId, catalogKey, ready, saving, error, apply }: 
   const format = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 8 });
   return (
     <div className="settings-rows">
-      <p className="small muted">{model.price
+      <p className="small muted">{model.priceConflict ? t("modelPricing.conflict") : model.price
         ? model.price.source === "models.dev"
           ? t("modelPricing.referenceSource", { provider: model.price.provider, model: model.price.model })
           : t("modelPricing.manualSource")
@@ -157,7 +157,7 @@ function PriceEditor({ model, orgId, catalogKey, ready, saving, error, apply }: 
       {!model.referenceAllowed
         ? <SettingNote icon="info">{t("modelPricing.plan")}</SettingNote>
         : manual
-          ? <SettingNote icon="info">{t("modelPricing.manualWins")}</SettingNote>
+          ? !model.priceConflict && <SettingNote icon="info">{t("modelPricing.manualWins")}</SettingNote>
           : <Button type="button" size="sm" variant="ghost" aria-expanded={searching} disabled={!ready}
               onClick={() => setSearching(!searching)}>{t("modelPricing.browse")}</Button>}
       {searching && !manual && model.referenceAllowed && (

@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import threading
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
@@ -140,7 +141,17 @@ def _targets(root: str) -> Dict[str, dict]:
             identity = f"{item['id']}:{row['id']}"
             targets[identity] = {"model": row["id"], "label": row.get("label") or row["id"],
                                  "base": endpoint["baseURL"], "manual": prices.rates(row.get("prices"))}
+    for target in targets.values():
+        target["key"] = prices.endpoint_model_key(target["base"], target["model"])
     return targets
+
+
+def _endpoint_rates(targets: Dict[str, dict]) -> dict[str, dict[prices.Price, dict]]:
+    grouped: dict[str, dict[prices.Price, dict]] = defaultdict(dict)
+    for target in targets.values():
+        if rate := target.get("manual"):
+            grouped[target["key"]][prices.billing_rates(rate)] = rate
+    return grouped
 
 
 def _is_token_plan(base: str) -> bool:
@@ -159,17 +170,20 @@ def _entries(root: str) -> dict:
 
 def view(root: str) -> Dict[str, Any]:
     entries = _entries(root)
+    targets = _targets(root)
+    endpoint_rates = _endpoint_rates(targets)
     models = []
-    for identity, target in _targets(root).items():
-        key = prices.endpoint_model_key(target["base"], target["model"])
-        entry = entries.get(key) or {}
-        manual = target.get("manual")
-        if manual and entry.get("source") != "manual":
-            entry = {"source": "endpoint", "rates": manual}
+    for identity, target in targets.items():
+        entry = entries.get(target["key"]) or {}
+        rates = endpoint_rates.get(target["key"], {})
+        conflict = False
+        if rates and entry.get("source") != "manual":
+            conflict = len(rates) > 1
+            entry = {} if conflict else {"source": "endpoint", "rates": target.get("manual") or next(iter(rates.values()))}
         models.append({"id": identity, "model": target["model"], "label": target["label"],
                        "host": urlsplit(target["base"]).hostname or "",
                        "referenceAllowed": not _is_token_plan(target["base"]),
-                       "price": entry or None})
+                       "priceConflict": conflict, "price": entry or None})
     return {"models": models, "catalog": _summary(_catalog(root))}
 
 
@@ -177,10 +191,11 @@ def save(root: str, body: Any) -> Dict[str, Any]:
     if not isinstance(body, dict) or set(body) - {"id", "source", "provider", "model", "rates", "catalogAt"}:
         raise _Error("invalid", "定价配置包含无效字段")
     identity = body.get("id")
-    target = _targets(root).get(identity) if isinstance(identity, str) else None
+    targets = _targets(root)
+    target = targets.get(identity) if isinstance(identity, str) else None
     if target is None:
         raise _Error("pricing.model_missing", "该连接或模型已变更，请刷新后再试", 409)
-    key = prices.endpoint_model_key(target["base"], target["model"])
+    key = target["key"]
     if key == target["model"]:
         raise _Error("invalid", "连接地址无效")
     source = body.get("source")
@@ -199,7 +214,7 @@ def save(root: str, body: Any) -> Dict[str, Any]:
                 raise _Error("invalid", "请选择参考价格的提供商和模型")
             if _is_token_plan(target["base"]):
                 raise _Error("pricing.token_plan", "套餐额度单独计量，不能导入按量美元价格")
-            if (entries.get(key) or {}).get("source") == "manual" or target.get("manual"):
+            if (entries.get(key) or {}).get("source") == "manual" or key in _endpoint_rates(targets):
                 raise _Error("pricing.manual_override", "当前有手动价格，请先移除手动价格")
             snapshot = _catalog(root)
             if not snapshot.get("updatedAt") or snapshot["updatedAt"] != body.get("catalogAt"):

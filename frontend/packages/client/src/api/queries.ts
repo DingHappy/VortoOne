@@ -192,6 +192,7 @@ import type {
   SkillSettings,
   SpeechKey,
   SpeechKeyInput,
+  SpeechProvider,
   StartChoice,
   StatusInput,
   StorageMigration,
@@ -439,7 +440,7 @@ export const useTestSpeechKey = () => {
 
 export const useSaveSpeechKey = () =>
   useSpeechKeyChange((api, input: SpeechKeyInput) => api.system.saveSpeechKey(input), true);
-export const useRemoveSpeechKey = () => useSpeechKeyChange<void>((api) => api.system.removeSpeechKey());
+export const useRemoveSpeechKey = () => useSpeechKeyChange<SpeechProvider | undefined>((api, backup) => api.system.removeSpeechKey(backup));
 
 /**
  * The server's Web Push key (ADR 0071): `null` when this server has Web Push off. Asked only where this

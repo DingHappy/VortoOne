@@ -73,7 +73,9 @@ export interface SpeechKey {
   region?: "cn" | "sgp";
   models?: Partial<Record<SpeechProvider, string[]>>;
   savedProviders?: SpeechProvider[];
-  connections?: { id: string; provider: SpeechProvider; label: string; host: string; region?: string }[];
+  backupProviders?: SpeechProvider[];
+  connections?: { id: string; provider: SpeechProvider; label: string; host: string;
+    region?: string; source?: "desktop" | "workspace" }[];
 }
 
 /** What `PUT /api/app/speech-key` takes: tried with the provider before it is kept. */
@@ -833,6 +835,7 @@ export interface PricingModel {
   label: string;
   host: string;
   referenceAllowed: boolean;
+  priceConflict?: boolean;
   price: { source: "manual" | "endpoint" | "models.dev"; provider?: string; model?: string; rates: PricingRates } | null;
 }
 
@@ -2310,6 +2313,8 @@ export interface Approval {
   reason: string | null;
   /** You are the agent's owner or an admin, and it is pending. */
   canDecide: boolean;
+  /** The decision must be made by the owner on the runtime machine. */
+  requiresLocalOwner?: boolean;
   /**
    * The server calls it routine: nothing that merges, deploys, deletes, sends, publishes or runs what its input
    * says. A card's one tap for several decides only these (`decideMany` with `only: "routine"`). Absent from a server

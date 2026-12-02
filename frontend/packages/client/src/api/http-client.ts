@@ -650,7 +650,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       speechKey: () => nullOn(404, () => request<SpeechKey>("/api/app/speech-key")),
       testSpeechKey: (input) => request<SpeechTest>("/api/app/speech-key/test", { method: "POST", json: input }),
       saveSpeechKey: (input) => request<SpeechKey>("/api/app/speech-key", { method: "PUT", json: input }),
-      removeSpeechKey: () => request<SpeechKey>("/api/app/speech-key", { method: "DELETE" }),
+      removeSpeechKey: (backupProvider) =>
+        request<SpeechKey>("/api/app/speech-key", { method: "DELETE", query: { backupProvider } }),
     },
     account: {
       authConfig: () => request<AuthConfig>("/api/app/auth-config"),

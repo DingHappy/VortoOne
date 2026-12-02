@@ -13,7 +13,7 @@ PROVIDER = "provider-a"
 TARGET = "https://api-a.example.test/v1"
 
 
-def _add(home, monkeypatch, *, base=TARGET, rates=None):
+def _add(home, monkeypatch, *, base=TARGET, rates=None, key="synthetic-api-key"):
     async def check_model(*_):
         return {"check": "ok"}
 
@@ -22,7 +22,7 @@ def _add(home, monkeypatch, *, base=TARGET, rates=None):
     if rates is not None:
         models["prices"] = rates
     response = home["owner"].post(home["base"] + "/credentials", json={
-        "provider": "custom", "label": base, "apiKey": "synthetic-api-key",
+        "provider": "custom", "label": base, "apiKey": key,
         "endpoint": {"style": "openai", "baseURL": base, "models": [models]},
     })
     assert response.status_code == 200, response.text
@@ -99,6 +99,34 @@ def test_same_model_different_endpoints_and_ambiguous_old_rows(home, monkeypatch
     assert prices.cost(table, prices.endpoint_model_key(TARGET, MODEL), 1_000_000, 0) == 1
     assert prices.cost(table, prices.endpoint_model_key(other, MODEL), 1_000_000, 0) == 3
     assert prices.cost(table, MODEL, 1_000_000, 0) is None
+
+
+def test_duplicate_connections_share_the_price_and_disclose_conflicting_rates(home, monkeypatch):
+    owner, path = home["owner"], home["base"] + "/pricing"
+    first = _add(home, monkeypatch, rates={"input": 1, "output": 2})
+    second = _add(home, monkeypatch, key="second-synthetic-key")
+    left, right = f"{first}:{MODEL}", f"{second}:{MODEL}"
+    usage_key = prices.endpoint_model_key(TARGET, MODEL)
+
+    def models():
+        return {item["id"]: item for item in owner.get(path).json()["models"]}
+
+    assert models()[right]["price"] == {"source": "endpoint", "rates": {"input": 1, "output": 2}}
+    attempted = owner.put(path, json={"id": right, "source": "models.dev", "provider": PROVIDER, "model": MODEL})
+    assert attempted.status_code == 400 and attempted.json()["error"]["code"] == "pricing.manual_override"
+
+    edited = owner.put(f"{home['base']}/credentials/{second}/models", json={
+        "models": [{"id": MODEL, "prices": {"input": 9, "output": 10}}],
+    })
+    assert edited.status_code == 200, edited.text
+    conflicted = models()
+    assert all(conflicted[key]["priceConflict"] and conflicted[key]["price"] is None for key in (left, right))
+    assert prices.cost(prices.price_table(home["root"]), usage_key, 1_000_000, 0) is None
+
+    saved = owner.put(path, json={"id": right, "source": "manual", "rates": {"input": 3, "output": 4}})
+    assert saved.status_code == 200, saved.text
+    assert all(not row["priceConflict"] and row["price"]["rates"]["input"] == 3 for row in saved.json()["models"])
+    assert prices.cost(prices.price_table(home["root"]), usage_key, 1_000_000, 0) == 3
 
 
 def test_desktop_mimo_subscription_does_not_take_public_dollar_rates(home, monkeypatch):

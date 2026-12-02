@@ -4740,6 +4740,7 @@
     }
   },
   "approval": {
+    "waitingLocalOwner": "请在运行任务的本机确认",
     "expiredChip": "已过期 · {{when}}",
     "canceledChip": "已取消 · {{when}}",
     "line": {
@@ -10577,8 +10578,9 @@
     "referenceSource": "models.dev 参考价 · {{provider}} / {{model}}",
     "manualSource": "所有者手动定价",
     "unpriced": "这条连接的模型尚未定价。",
+    "conflict": "同一端点和模型的已保存价格有冲突。设置本地价格即可解决。",
     "rates": { "input": "输入", "output": "输出", "cacheRead": "缓存命中", "cacheWrite": "缓存写入" },
-    "units": "美元／每百万 Token。当前用量统计计算输入、输出和已上报的缓存命中。",
+    "units": "美元／每百万 Token。当前输入、输出和缓存命中单价也用于估算历史用量。",
     "saveManual": "保存手动价格",
     "removeLocal": "移除本地定价",
     "plan": "套餐点数独立计量，请按套餐查看额度。",
@@ -10656,8 +10658,13 @@
       "noEngine": "这里还不能使用语音消息。",
       "engineTitle": "把语音转成文字的服务",
       "source": "连接",
+      "chooseSource": "选择语音连接",
       "configure": "配置语音转录",
       "savedSource": "使用已保存的连接",
+      "connectionSource": { "desktop": "这台运行机的桌面连接 · {{host}}", "workspace": "工作区密钥 · {{host}}" },
+      "backupTitle": "已保存的备用连接",
+      "forgetBackup": "移除 {{name}} 的备用连接",
+      "forgetBackupDetail": "确认从这台运行机器删除该备用连接。",
       "newKey": "输入新的 API Key",
       "newAddress": "输入新的服务地址",
       "region": "套餐地区",

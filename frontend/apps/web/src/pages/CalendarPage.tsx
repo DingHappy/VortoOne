@@ -5,7 +5,7 @@ import {
   addMinutes,
   calendarDate,
   calendarDayInZone,
-  calendarInstant,
+  calendarEditedRange,
   calendarTime,
   calendarWallDate,
   calendarYmd,
@@ -139,15 +139,10 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   }, []);
 
   const toView = (d: Date) => calendarWallDate(d, viewZone);
-  const fromView = (d: Date) => calendarInstant(d, viewZone);
-  const timeSelection = (range: { start: Date; end: Date }) => {
-    const start = fromView(range.start);
-    const end = fromView(range.end);
-    if (toView(start).getTime() !== range.start.getTime() || toView(end).getTime() !== range.end.getTime()) {
-      toast.show(t("calendar.form.timeUnavailable"), "error");
-      return null;
-    }
-    return { start, end };
+  const timeSelection = (range: { start: Date; end: Date }, original?: { start: Date; end: Date }) => {
+    const times = calendarEditedRange(range, viewZone, original);
+    if (!times) toast.show(t("calendar.form.timeUnavailable"), "error");
+    return times;
   };
   const days = viewDays(view, focus, businessOnly);
   const { from, to } = calendarRangeInZone(viewRange(view, focus), viewZone);
@@ -275,7 +270,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   const move = (item: CalItem, r: { start: Date; end: Date }) => {
     const e = events.get(item.key);
     if (!e) return;
-    const times = timeSelection(r);
+    const times = timeSelection(r, { start: new Date(e.start), end: new Date(e.end) });
     if (!times) return;
     const patch = { start: times.start.toISOString(), end: times.end.toISOString() };
     const run = (scope?: SeriesScope) =>

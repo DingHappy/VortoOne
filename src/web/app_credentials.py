@@ -330,6 +330,23 @@ def listing(root: str) -> List[Dict[str, Any]]:
     return rows
 
 
+def endpoint_credentials(root: str) -> List[Tuple[str, str, str, str]]:
+    """Internal endpoint references for runtime integrations. Never serialize the returned keys."""
+    with _LOCK:
+        items = _read(root)["credentials"]
+    endpoints = []
+    for item in items:
+        if not isinstance(item, dict) or not _active(item):
+            continue
+        endpoint = item.get("endpoint")
+        if not isinstance(endpoint, dict):
+            continue
+        identity, label, base, key = item.get("id"), item.get("label"), endpoint.get("baseURL"), item.get("key")
+        if isinstance(identity, str) and isinstance(label, str) and isinstance(base, str) and isinstance(key, str):
+            endpoints.append((identity, label, base, key))
+    return endpoints
+
+
 def decisions_backup_key(root: str) -> str | None:
     with _LOCK:
         key = _read(root).get("decisionsBackupKey")

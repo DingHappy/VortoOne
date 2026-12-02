@@ -41,7 +41,7 @@ class MainChatBridge:
         self.root, self.key = root, key
         self.query_params = {"sid": key[len("sid-"):]}       # 会话侧只认这一项来定位会话
         self.channel = views.dm_channel_id(views.main_agent_id(root))
-        self.sockets: Set[Any] = set()
+        self.sockets: Dict[Any, bool] = {}
         self.announced: Set[str] = set()
         self.runs: Dict[str, Dict[str, Any]] = {}             # 进行中的回合：rid → 界面要的运行状态
         self._post_lock = asyncio.Lock()
@@ -51,19 +51,23 @@ class MainChatBridge:
 
     # ── 界面连接 ──────────────────────────────────────────────────────────────
 
-    def subscribe(self, socket) -> None:
-        self.sockets.add(socket)
+    def subscribe(self, socket, *, local_owner: bool = False) -> None:
+        self.sockets[socket] = local_owner
 
     def unsubscribe(self, socket) -> None:
-        self.sockets.discard(socket)
+        self.sockets.pop(socket, None)
 
     async def _emit(self, kind: str, **fields: Any) -> None:
         event = F.channel_event(self.channel, kind, **fields)
-        for socket in list(self.sockets):
+        for socket, local_owner in list(self.sockets.items()):
             try:
-                await socket.send_json(F.make_app_frame(F.EVENT, channelId=self.channel, event=event))
+                outgoing = event
+                if kind == "approval.created":
+                    approval = views.approval_controls(event["approval"], local_owner=local_owner)
+                    outgoing = {**event, "approval": approval}
+                await socket.send_json(F.make_app_frame(F.EVENT, channelId=self.channel, event=outgoing))
             except Exception:  # noqa: BLE001 —— 一条界面连接断了不影响会话和其它连接
-                self.sockets.discard(socket)
+                self.unsubscribe(socket)
 
     # ── 会话 → 界面 ───────────────────────────────────────────────────────────
 

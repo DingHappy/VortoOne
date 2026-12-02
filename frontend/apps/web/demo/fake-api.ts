@@ -1553,9 +1553,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.media = { ...state.media, voiceAvailable: true };
         return state.speechKey;
       },
-      removeSpeechKey: async () => {
-        log("system.removeSpeechKey");
+      removeSpeechKey: async (backupProvider) => {
+        log("system.removeSpeechKey", backupProvider);
         if (!state.speechKey) throw new ApiError(404, "not_found", "Not found");
+        if (backupProvider) {
+          state.speechKey = { ...state.speechKey,
+            backupProviders: state.speechKey.backupProviders?.filter((provider) => provider !== backupProvider),
+            savedProviders: state.speechKey.savedProviders?.filter((provider) => provider !== backupProvider) };
+          return state.speechKey;
+        }
         state.speechKey = { provider: null, hint: null, state: "off", envProviders: [] };
         state.media = { ...state.media, voiceAvailable: false };
         return state.speechKey;

@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import hashlib
 import hmac
@@ -26,7 +25,8 @@ from datetime import datetime, timedelta, timezone
 from email.parser import BytesParser
 from email.policy import HTTP
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from src.utils.state_dir import state_dir
@@ -123,22 +123,46 @@ def _saved(root: str) -> Tuple[Optional[Dict[str, Any]], bool]:
     return speech, True
 
 
-def _desktop_sources():
+@dataclass(frozen=True)
+class SpeechConnection:
+    id: str
+    label: str
+    base: str
+    source: str
+    api_key: str = field(repr=False)
+
+    def safe_view(self, provider: str, region: str) -> Dict[str, str]:
+        return {"id": self.id, "label": self.label, "host": _host(self.base),
+                "source": self.source, "provider": provider, "region": region}
+
+
+def _speech_sources(root: str) -> Iterator[Tuple[SpeechConnection, str, str]]:
     from src.llm.desktop_models import saved
+    from src.web import app_credentials
 
     for profile in saved()[1]:
         target = _SPEECH_ENDPOINTS.get(profile.base_url.rstrip("/"))
         if target and profile.api_key:
-            yield profile, *target
+            yield SpeechConnection(profile.profile_id, profile.model, profile.base_url, "desktop", profile.api_key), *target
+    if not root:
+        return
+    try:
+        credentials = app_credentials.endpoint_credentials(root)
+    except app_credentials.CredentialError:
+        return
+    for identity, label, base, key in credentials:
+        target = _SPEECH_ENDPOINTS.get(base.rstrip("/"))
+        if target and key:
+            yield SpeechConnection(f"workspace:{identity}", label, base, "workspace", key), *target
 
 
-def _resolve_record(record: Dict[str, str]) -> Dict[str, str]:
+def _resolve_record(root: str, record: Dict[str, str]) -> Dict[str, str]:
     identity = record.get("connectionId")
     if not identity:
         return record
-    for profile, provider, region in _desktop_sources():
-        if profile.profile_id == identity and provider == record["provider"] and region == record.get("region", ""):
-            return {**record, "apiKey": profile.api_key}
+    for connection, provider, region in _speech_sources(root):
+        if connection.id == identity and provider == record["provider"] and region == record.get("region", ""):
+            return {**record, "apiKey": connection.api_key}
     raise VoiceError(409, "voice.connection_missing", "语音使用的 AI 连接已变更，请重新选择")
 
 
@@ -153,7 +177,7 @@ def key_view(root: str) -> Dict[str, Any]:
     if speech is None:
         return {"provider": None, "hint": None, "state": "off" if readable else "invalid", "envProviders": []}
     try:
-        resolved = _resolve_record(speech)
+        resolved = _resolve_record(root, speech)
     except VoiceError:
         resolved = None
     provider = speech["provider"]
@@ -177,11 +201,9 @@ def settings_view(root: str) -> Dict[str, Any]:
         manual.add(active["provider"])
     return {
         **key_view(root), "models": _MODELS, "savedProviders": sorted(manual.intersection(_MODELS)),
-        "connections": [
-            {"id": profile.profile_id, "provider": provider, "region": region,
-             "label": profile.model, "host": profile.service}
-            for profile, provider, region in _desktop_sources()
-        ],
+        "backupProviders": sorted(set(saved_sources or {}).intersection(_MODELS)) if isinstance(saved_sources, dict) else [],
+        "connections": [connection.safe_view(provider, region)
+                        for connection, provider, region in _speech_sources(root)],
     }
 
 
@@ -216,8 +238,8 @@ def check_input(body: Any, root: str = "") -> Dict[str, str]:
     if "connectionId" in clean:
         if "apiKey" in clean or "baseUrl" in clean or "region" in clean:
             raise VoiceError(400, "invalid", "只能选择一种语音连接")
-        for profile, source, region in _desktop_sources():
-            if profile.profile_id == clean["connectionId"] and source == provider:
+        for connection, source, region in _speech_sources(root):
+            if connection.id == clean["connectionId"] and source == provider:
                 if region:
                     clean["region"] = region
                 return clean
@@ -276,12 +298,21 @@ def save(root: str, record: Dict[str, str]) -> None:
     provider_keys.update(root, update)
 
 
-def remove(root: str) -> None:
+def remove(root: str, backup_provider: str | None = None) -> None:
+    if backup_provider is not None and backup_provider not in _MODELS:
+        raise VoiceError(400, "voice.provider_unsupported", "这台服务不支持这家语音服务")
+
     def update(data: Dict[str, Any]) -> None:
-        previous = data.pop("speech", None)
         sources = data.get("speechSources")
-        if isinstance(previous, dict) and not previous.get("connectionId") and isinstance(sources, dict):
-            sources.pop(previous.get("provider"), None)
+        if backup_provider is not None:
+            if isinstance(sources, dict):
+                sources.pop(backup_provider, None)
+        else:
+            previous = data.pop("speech", None)
+            if isinstance(previous, dict) and not previous.get("connectionId") and isinstance(sources, dict):
+                sources.pop(previous.get("provider"), None)
+        if sources == {}:
+            data.pop("speechSources", None)
 
     provider_keys.update(root, update)
 
@@ -295,20 +326,19 @@ def check_test(root: str, record: Dict[str, str], token: Any) -> None:
     if isinstance(token, str) and re.fullmatch(r"[0-9]{1,12}\.[0-9a-f]{64}", token):
         until, signature = token.split(".", 1)
         expires = int(until)
-        if expires >= time.time() and hmac.compare_digest(_test_signature(root, _resolve_record(record), expires), signature):
+        if expires >= time.time() and hmac.compare_digest(_test_signature(root, _resolve_record(root, record), expires), signature):
             return
     raise VoiceError(409, "voice.test_required", "请先用当前配置测试转录，再保存")
 
 
 async def test_settings(root: str, record: Dict[str, str]) -> Dict[str, str]:
-    resolved = _resolve_record(record)
+    resolved = _resolve_record(root, record)
     expires = int(time.time()) + _TEST_TTL
     signature = _test_signature(root, resolved, expires)
-    if resolved["provider"] == "mimo":
-        from src.web.speech_audio import ffmpeg_path
-        await asyncio.to_thread(ffmpeg_path)
-    sample = Path(__file__).with_name("speech_sample.mp3").read_bytes()
-    text = await _transcribe_record(resolved, sample, "audio/mpeg", "en")
+    filename, mime = ("speech_sample.webm", "audio/webm") if resolved["provider"] == "mimo" else (
+        "speech_sample.mp3", "audio/mpeg")
+    sample = Path(__file__).with_name(filename).read_bytes()
+    text = await _transcribe_record(resolved, sample, mime, "en")
     if not text:
         raise VoiceError(422, "voice.test_empty", "语音服务没有返回示例录音的文字")
     return {"text": text, "testToken": f"{expires}.{signature}"}
@@ -360,7 +390,7 @@ async def transcribe(root: str, audio: bytes, content_type: str, language: str =
     record, _readable = _saved(root)
     if record is None:
         raise VoiceError(422, "voice.off", "这台服务还没有设置语音转文字")
-    return await _transcribe_record(_resolve_record(record), audio, content_type, language)
+    return await _transcribe_record(_resolve_record(root, record), audio, content_type, language)
 
 
 async def _transcribe_record(record: Dict[str, str], audio: bytes, content_type: str, language: str) -> str:

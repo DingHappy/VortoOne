@@ -91,7 +91,7 @@ async def app_home(tmp_path, monkeypatch, request):
         bridge = await app_bridge.main_chat_bridge(str(root))
         agent = realtime._SESSIONS[bridge.key]["agent"]
         socket = _Socket()
-        bridge.subscribe(socket)
+        bridge.subscribe(socket, local_owner=True)
         yield {"http": http, "base": f"/api/app/organizations/{org}", "channel": channel, "agent": agent,
                "socket": socket, "bridge": bridge}
         # 会话表是进程级的：替身助理留在里面，会被之后遍历在线会话的测试碰到。
@@ -1376,6 +1376,8 @@ async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(ap
     from src.workflow.home_identity import invalidate_computer_trust, pairing_owner
 
     base, channel, socket, agent, bridge = (app_home[k] for k in ("base", "channel", "socket", "agent", "bridge"))
+    remote_socket = _Socket()
+    bridge.subscribe(remote_socket)
     token = "synthetic-antigravity-owner"
     monkeypatch.setenv("VORTOONE_API_TOKEN", token)
     monkeypatch.delenv("OPENAI_API_KEY")
@@ -1419,7 +1421,14 @@ async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(ap
         pending = socket.events("approval.created")[0]["approval"]
         assert pending["title"] == f"交给 {name}" and pending["title"] not in pending["detail"]
         assert quota in pending["detail"] and "帮我整理这段说明" in pending["detail"]
+        assert pending["requiresLocalOwner"] is True and pending["canDecide"] is True
+        [remote_event] = remote_socket.events("approval.created")
+        assert remote_event["approval"] == {**pending, "canDecide": False}
         approval = f"{base}/approvals/{pending['id']}"
+        assert (await local.get(approval)).json()["canDecide"] is True
+        assert (await local.get(approval, headers=forwarded)).json()["canDecide"] is False
+        [remote_approval] = (await local.get(f"{base}/approvals", headers=forwarded)).json()["approvals"]
+        assert remote_approval == {**pending, "canDecide": False}
         assert (await local.post(f"{approval}/approve", json={}, headers=forwarded)).status_code == 403
         assert (await local.post(f"{approval}/approve", json={"always": True})).status_code == 400
         assert sent_tasks == []

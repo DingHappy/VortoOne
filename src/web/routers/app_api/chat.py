@@ -1283,7 +1283,7 @@ async def save_speech_key(body: Dict[str, Any], request: Request):
     try:
         token = body.pop("testToken", None)
         record = app_voice.check_input(body, root)
-        if token is not None or record["provider"] == "mimo" or record.get("connectionId"):
+        if token is not None or record["provider"] == "mimo" or record.get("connectionId") or record.get("model"):
             app_voice.check_test(root, record, token)
         else:
             await app_voice.verify(record)
@@ -1294,11 +1294,14 @@ async def save_speech_key(body: Dict[str, Any], request: Request):
 
 
 @router.delete("/api/app/speech-key")
-async def remove_speech_key(request: Request):
+async def remove_speech_key(request: Request, backupProvider: str | None = None):  # noqa: N803
     root, refused = await _gif_key_owner(request)
     if refused:
         return refused
-    await asyncio.to_thread(app_voice.remove, root)
+    try:
+        await asyncio.to_thread(app_voice.remove, root, backupProvider)
+    except app_voice.VoiceError as error:
+        return _voice_error(error)
     return app_voice.settings_view(root)
 
 

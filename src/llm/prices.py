@@ -77,7 +77,7 @@ def price_table(root: str) -> Dict[str, Price]:
             parsed = rates(row.get("prices"))
             if parsed is None:
                 continue
-            price = _price(parsed)
+            price = billing_rates(parsed)
             key = endpoint_model_key(base, model) if isinstance(base, str) else model
             if key == model:
                 legacy[model].add(price)
@@ -92,7 +92,7 @@ def price_table(root: str) -> Dict[str, Price]:
         # A reference rate never outranks a price already entered by the owner.
         if item.get("source") == "models.dev" and key in manual:
             continue
-        price = _price(parsed)
+        price = billing_rates(parsed)
         table[key] = price
     for key, choices in manual.items():
         if len(choices) == 1:
@@ -112,7 +112,7 @@ def price_table(root: str) -> Dict[str, Price]:
     return table
 
 
-def _price(value: Dict[str, float]) -> Price:
+def billing_rates(value: Dict[str, float]) -> Price:
     return value["input"], value["output"], value.get("cacheRead", value["input"])
 
 

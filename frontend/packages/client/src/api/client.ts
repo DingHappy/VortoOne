@@ -352,6 +352,7 @@ import type {
   SkillSourceUpdate,
   SpeechKey,
   SpeechKeyInput,
+  SpeechProvider,
   SpeechTest,
   StartChoice,
   StartPage,
@@ -459,7 +460,7 @@ export interface ApiClient {
     testSpeechKey(input: SpeechKeyInput): Promise<SpeechTest>;
     /** Saves a tested configuration. */
     saveSpeechKey(input: SpeechKeyInput): Promise<SpeechKey>;
-    removeSpeechKey(): Promise<SpeechKey>;
+    removeSpeechKey(backupProvider?: SpeechProvider): Promise<SpeechKey>;
   };
   /** Voice messages (ADR 0100). */
   voice: {

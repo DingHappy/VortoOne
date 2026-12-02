@@ -5,6 +5,7 @@ import json
 import os
 import stat
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 
 import pytest
@@ -128,6 +129,7 @@ def test_existing_key_can_test_and_switch_models_without_saving_a_bad_draft(home
     owner = home["owner"]
     path = "/api/app/speech-key"
     candidate = {"provider": "openai", "model": "gpt-transcribe"}
+    assert owner.put(path, json=candidate).json()["error"]["code"] == "voice.test_required"
     speech["state"]["status"] = 404
     assert owner.post(path + "/test", json=candidate).status_code == 502
     assert owner.get(path).json()["model"] == "whisper-1"
@@ -154,7 +156,6 @@ def test_owner_switches_between_mimo_and_existing_key(home, speech, monkeypatch)
         DesktopModel("wrong", "https://example.com/v1", "mimo-v2.6-flash", "unknown-secret"),
     ]
     monkeypatch.setattr("src.llm.desktop_models.saved", lambda: (profiles[0], tuple(profiles)))
-    monkeypatch.setattr(speech_audio, "ffmpeg_path", lambda: "ffmpeg")
     requests = []
 
     async def fake_http(method, url, *, headers, form=None, timeout=60, json_body=None):
@@ -177,6 +178,7 @@ def test_owner_switches_between_mimo_and_existing_key(home, speech, monkeypatch)
     assert owner.put(path, json=candidate).status_code == 409
     test = owner.post(path + "/test", json=candidate)
     assert test.status_code == 200, test.text
+    assert requests[-1][2]["messages"][0]["content"][0]["input_audio"]["data"].startswith("data:audio/mpeg;base64,")
     assert owner.get(path).json()["provider"] == "openai"
     token = test.json()["testToken"]
     # A key rotated after this test needs a new test. The active model survives.
@@ -206,9 +208,91 @@ def test_owner_switches_between_mimo_and_existing_key(home, speech, monkeypatch)
     assert owner.put(path, json={**openai, "testToken": original_test.json()["testToken"]}).json()["provider"] == "openai"
 
 
+def test_workspace_mimo_credential_is_referenced_rotated_and_revoked(home, speech, monkeypatch):
+    from src.web import app_credentials
+
+    async def check_model(base_url, key, model):
+        return {"model": model, "check": "ok"}
+
+    calls = []
+
+    async def fake_http(method, url, *, headers, form=None, timeout=60, json_body=None):
+        calls.append((url, headers))
+        return 200, {"choices": [{"message": {"content": "Words from the fixture."}}]}
+
+    monkeypatch.setattr(app_credentials, "check_model", check_model)
+    monkeypatch.setattr(app_voice, "_http", fake_http)
+    monkeypatch.setattr("src.llm.desktop_models.saved", lambda: (None, ()))
+    owner = home["owner"]
+    credentials = f"{home['base']}/credentials"
+
+    def add(label, url, secret):
+        result = owner.post(credentials, json={
+            "label": label, "provider": "custom", "apiKey": secret,
+            "endpoint": {"style": "openai", "baseURL": url, "models": [{"id": "mimo-v2.6-flash"}]},
+        })
+        assert result.status_code == 200, result.text
+        return result.json()["id"]
+
+    mimo = add("MiMo workspace", "https://token-plan-sgp.xiaomimimo.com/v1/", "mimo-original-secret")
+    add("An unrelated endpoint", "https://token-plan-sgp.xiaomimimo.com.example.org/v1/", "relay-secret")
+
+    path = "/api/app/speech-key"
+    identity = f"workspace:{mimo}"
+    view = owner.get(path)
+    assert view.json()["connections"] == [{
+        "id": identity, "label": "MiMo workspace", "provider": "mimo", "region": "sgp",
+        "host": "token-plan-sgp.xiaomimimo.com", "source": "workspace",
+    }]
+    assert "mimo-original-secret" not in view.text and "relay-secret" not in view.text
+    candidate = {"provider": "mimo", "model": "mimo-v2.5-asr", "connectionId": identity}
+    test = owner.post(path + "/test", json=candidate)
+    assert test.status_code == 200, test.text
+    saved = owner.put(path, json={**candidate, "testToken": test.json()["testToken"]})
+    assert saved.status_code == 200, saved.text
+    assert "apiKey" not in app_voice.provider_keys.read(home["root"])[0]["speech"]
+
+    rotated = owner.post(f"{credentials}/{mimo}/rotate", json={"apiKey": "mimo-rotated-secret"})
+    assert rotated.status_code == 200, rotated.text
+    assert owner.put(path, json={**candidate, "testToken": test.json()["testToken"]}).status_code == 409
+    clip = Path(app_voice.__file__).with_name("speech_sample.webm").read_bytes()
+    sent = _send(owner, _create(home, "workspace-voice"), audio=clip)
+    assert sent.status_code == 200, sent.text
+    assert calls[-1] == ("https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
+                         {"Authorization": "Bearer mimo-rotated-secret"})
+
+    assert owner.delete(f"{credentials}/{mimo}").status_code == 204
+    assert owner.get(path).json()["state"] == "invalid"
+    assert owner.get(path).json()["connections"] == []
+    assert owner.post(path + "/test", json=candidate).json()["error"]["code"] == "voice.connection_missing"
+
+
+def test_mimo_test_fails_before_upstream_when_converter_cannot_start(home, speech, monkeypatch, tmp_path):
+    monkeypatch.setattr("src.web.speech_audio.ffmpeg_path", lambda: str(tmp_path / "missing-ffmpeg"))
+    path = "/api/app/speech-key"
+    response = home["owner"].post(path + "/test", json={"provider": "mimo", "apiKey": "mimo-test-secret"})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "voice.converter_unavailable"
+    assert speech["calls"] == []
+    assert home["owner"].get(path).json()["state"] == "off"
+
+
+def test_owner_can_remove_a_backup_without_disabling_active_voice(home, speech):
+    owner, path = home["owner"], "/api/app/speech-key"
+    _key(home)
+    active = _key(home, provider="groq", apiKey="groq-new-secret")
+    assert active["backupProviders"] == ["openai"]
+    response = owner.delete(path, params={"backupProvider": "openai"})
+    assert response.status_code == 200
+    assert (response.json()["provider"], response.json()["state"]) == ("groq", "ok")
+    assert response.json()["backupProviders"] == []
+    assert owner.post(path + "/test", json={"provider": "openai", "model": "whisper-1"}).status_code == 400
+    stored = app_voice.provider_keys.read(home["root"])[0]
+    assert "speechSources" not in stored and stored["speech"]["apiKey"] == "groq-new-secret"
+
+
 async def test_mimo_audio_normalizes_mp4_with_end_metadata(tmp_path):
     import subprocess
-    from pathlib import Path
 
     from src.web.speech_audio import ffmpeg_path, mimo_audio
 

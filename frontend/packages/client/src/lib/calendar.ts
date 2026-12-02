@@ -88,6 +88,27 @@ export const calendarInstant = (wall: Date, timezone: string) =>
       + wall.getUTCSeconds() * 1000 + wall.getUTCMilliseconds(),
   );
 
+/** Keep an event on its original side of a repeated hour when its edited time allows it. */
+export function calendarEditedRange(
+  wall: { start: Date; end: Date },
+  timezone: string,
+  original?: { start: Date; end: Date },
+) {
+  const resolve = (value: Date, previous?: Date) => {
+    if (previous) {
+      const withPreviousOffset = new Date(value.getTime() - offsetMinutes(timezone, previous) * 60_000);
+      if (calendarWallDate(withPreviousOffset, timezone).getTime() === value.getTime()) {
+        return withPreviousOffset;
+      }
+    }
+    const instant = calendarInstant(value, timezone);
+    return calendarWallDate(instant, timezone).getTime() === value.getTime() ? instant : null;
+  };
+  const start = resolve(wall.start, original?.start);
+  const end = resolve(wall.end, original?.end);
+  return start && end && end > start ? { start, end } : null;
+}
+
 export const startOfDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 export const addDays = (d: Date, n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + n));
 export const addMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);

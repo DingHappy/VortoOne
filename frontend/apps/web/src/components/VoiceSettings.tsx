@@ -13,6 +13,8 @@ import {
   Button,
   Card,
   Chip,
+  Dialog,
+  DialogFooter,
   Icon,
   Input,
   Locked,
@@ -111,6 +113,8 @@ function SpeechProviderPicker({ view }: { view: SpeechKey }) {
   const test = useTestSpeechKey();
   const save = useSaveSpeechKey();
   const remove = useRemoveSpeechKey();
+  const [forget, setForget] = useState<SpeechProvider | null>(null);
+  const [forgetError, setForgetError] = useState<string | null>(null);
   const [provider, setProvider] = useState<SpeechProvider | undefined>(view.provider ?? undefined);
   const [model, setModel] = useState(view.model ?? "");
   const [source, setSource] = useState(view.connectionId ? `connection:${view.connectionId}` : view.provider ? "saved" : "new");
@@ -122,7 +126,9 @@ function SpeechProviderPicker({ view }: { view: SpeechKey }) {
   const id = useId();
   const local = provider === "local";
   const busy = test.isPending || save.isPending || remove.isPending;
-  const name = PROVIDERS.find((p) => p.id === provider)?.name ?? "";
+  const providerName = (id: SpeechProvider) =>
+    id === "local" ? t("voice.settings.own") : (PROVIDERS.find((entry) => entry.id === id)?.name ?? id);
+  const name = provider ? providerName(provider) : "";
   const connections = (view.connections ?? []).filter((connection) => connection.provider === provider);
   const savedProviders = view.savedProviders ?? (view.provider && !view.connectionId ? [view.provider] : []);
   const models = (provider && view.models?.[provider]) || [];
@@ -130,7 +136,9 @@ function SpeechProviderPicker({ view }: { view: SpeechKey }) {
     .map((value) => ({ value, label: value }));
   const sourceOptions = [
     ...connections.map((connection) => ({
-      value: `connection:${connection.id}`, label: connection.label, description: connection.host,
+      value: `connection:${connection.id}`, label: connection.label,
+      description: connection.source ? t(`voice.settings.connectionSource.${connection.source}`, { host: connection.host })
+        : connection.host,
     })),
     ...(provider && savedProviders.includes(provider) ? [{ value: "saved", label: t("voice.settings.savedSource") }] : []),
     { value: "new", label: t(local ? "voice.settings.newAddress" : "voice.settings.newKey") },
@@ -211,6 +219,7 @@ function SpeechProviderPicker({ view }: { view: SpeechKey }) {
                 id={`${id}-source`}
                 value={source}
                 options={sourceOptions}
+                placeholder={t("voice.settings.chooseSource")}
                 onValueChange={(next) => { setSource(next); setValue(""); resetTest(); }}
               />
               {source === "new" && provider === "mimo" && (
@@ -284,8 +293,7 @@ function SpeechProviderPicker({ view }: { view: SpeechKey }) {
         {view.provider && (
           <span className="voice-engine__saved">
             <Chip icon={view.state === "ok" ? "check" : undefined} tone={view.state === "ok" ? "done" : undefined}>
-              {[view.provider === "local" ? t("voice.settings.own") :
-                (PROVIDERS.find((entry) => entry.id === view.provider)?.name ?? view.provider), view.model]
+              {[providerName(view.provider), view.model]
                 .filter(Boolean).join(" · ")}
             </Chip>
             {view.hint && (
@@ -299,18 +307,65 @@ function SpeechProviderPicker({ view }: { view: SpeechKey }) {
               className="ac-btn--danger"
               disabled={busy}
               loading={remove.isPending}
-              onClick={() => remove.mutate(undefined, { onSuccess: () => {
-                setProvider(undefined);
-                setSource("new");
-                setModel("");
-                setValue("");
-                resetTest();
-              } })}
+              onClick={() => remove.mutate(undefined, {
+                onSuccess: () => {
+                  setProvider(undefined);
+                  setSource("new");
+                  setModel("");
+                  setValue("");
+                  resetTest();
+                },
+                onError: (e) => setError(errorText(t, e)),
+              })}
             >
               {t("settings.remove")}
             </Button>
           </span>
         )}
+        {!!view.backupProviders?.length && (
+          <div className="settings-rows">
+            <h3 className="voice-engine__title">{t("voice.settings.backupTitle")}</h3>
+            {view.backupProviders.map((backup) => (
+              <div className="voice-engine__saved" key={backup}>
+                <span>{providerName(backup)}</span>
+                <Button size="sm" variant="ghost" disabled={busy}
+                  aria-label={t("voice.settings.forgetBackup", { name: providerName(backup) })}
+                  onClick={() => { setForgetError(null); setForget(backup); }}>
+                  {t("settings.remove")}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        <Dialog
+          open={forget !== null}
+          title={forget ? t("voice.settings.forgetBackup", { name: providerName(forget) }) : ""}
+          description={t("voice.settings.forgetBackupDetail")}
+          closeLabel={t("common.close")}
+          onOpenChange={(open) => { if (!open && !remove.isPending) setForget(null); }}
+        >
+          <DialogFooter note={forgetError && <span className="ac-field__error" role="alert">{forgetError}</span>}>
+            <Button disabled={remove.isPending} onClick={() => setForget(null)}>{t("common.cancel")}</Button>
+            <Button variant="danger" disabled={!forget || remove.isPending} loading={remove.isPending}
+              onClick={() => {
+                if (!forget) return;
+                setForgetError(null);
+                remove.mutate(forget, {
+                  onSuccess: (next) => {
+                    if (provider === forget && source === "saved" && !next.savedProviders?.includes(forget)) {
+                      const canReuse = next.connections?.find((connection) => connection.provider === provider);
+                      setSource(canReuse ? `connection:${canReuse.id}` : "new");
+                      resetTest();
+                    }
+                    setForget(null);
+                  },
+                  onError: (e) => setForgetError(errorText(t, e)),
+                });
+              }}>
+              {t("settings.remove")}
+            </Button>
+          </DialogFooter>
+        </Dialog>
       </div>
     </div>
   );

@@ -533,7 +533,28 @@ def approval(root: str, pending: Dict[str, Any], *, status: str = "pending",
             "expiresAt": _iso(expires.timestamp()), "createdAt": created,
             "decidedByUserId": owner_id(root) if decided else None,
             "decidedAt": now_iso() if status != "pending" else None, "reason": None,
-            "canDecide": status == "pending", **({"websiteLogin": website} if website else {})}
+            "canDecide": status == "pending",
+            **({"requiresLocalOwner": True} if pending.get("local_owner_confirmation") else {}),
+            **({"websiteLogin": website} if website else {})}
+
+
+def local_approval_allowed(connection) -> bool:
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof
+
+    return direct_local_request(connection) and has_computer_owner_proof(connection)
+
+
+def approval_controls(row: Dict[str, Any], *, local_owner: bool) -> Dict[str, Any]:
+    if row.get("requiresLocalOwner") and not local_owner and row.get("canDecide"):
+        return {**row, "canDecide": False}
+    return row
+
+
+def approval_controls_for_request(rows: List[Dict[str, Any]], request) -> List[Dict[str, Any]]:
+    if not any(row.get("requiresLocalOwner") for row in rows):
+        return rows
+    allowed = local_approval_allowed(request)
+    return [approval_controls(row, local_owner=allowed) for row in rows]
 
 
 STAFF_PROPOSAL_PREFIX = "staff-proposal-"

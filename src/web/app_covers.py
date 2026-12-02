@@ -101,7 +101,8 @@ def covering(root: str, who) -> Optional[Dict[str, Any]]:
 
 
 def coverable(pending: Dict[str, Any], value: Dict[str, Any], *, needs_owner_proof: bool) -> bool:
-    if pending.get("tainted") or pending.get("website") or pending.get("paired_browser") or needs_owner_proof:
+    if (pending.get("tainted") or pending.get("website") or pending.get("paired_browser")
+            or pending.get("local_owner_confirmation") or needs_owner_proof):
         return False
     if pending.get("required_key") == "device":
         return False

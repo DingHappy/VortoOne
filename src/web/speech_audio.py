@@ -54,7 +54,9 @@ async def mimo_audio(audio: bytes, content_type: str) -> tuple[bytes, str]:
                         except ProcessLookupError:
                             pass
                         await process.wait()
-            except (OSError, TimeoutError, asyncio.TimeoutError) as error:
+            except OSError as error:
+                raise VoiceError(503, "voice.converter_unavailable", "这台运行时无法启动语音格式转换组件") from error
+            except (TimeoutError, asyncio.TimeoutError) as error:
                 raise VoiceError(422, "voice.conversion_failed", "这段录音转换失败，请重试") from error
     if process.returncode != 0 or not mp3 or len(mp3) > _MAX_BYTES:
         raise VoiceError(422, "voice.conversion_failed", "这段录音转换失败，请重试")

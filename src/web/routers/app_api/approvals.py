@@ -68,7 +68,8 @@ async def approvals(org_id: str, request: Request, response: Response, status: s
     live = app_waiting.live_approvals(root, who)
     if not who.is_owner:
         return {"approvals": live}
-    return {"approvals": live + await asyncio.to_thread(_staff_proposal_approvals, root)}
+    return {"approvals": views.approval_controls_for_request(live, request)
+            + await asyncio.to_thread(_staff_proposal_approvals, root)}
 
 
 def _staff_action(root: str, approval_id: str):
@@ -182,7 +183,8 @@ async def approval(org_id: str, approval_id: str, request: Request, response: Re
     if pending is None:
         return _error(404, "not_found", "这个确认已经不在等待")
     response.headers["Cache-Control"] = "no-store"
-    return views.approval(root, pending)
+    row = views.approval(root, pending)
+    return views.approval_controls_for_request([row], request)[0]
 
 
 @router.post(_APPROVAL_BROWSER_PREVIEW)
@@ -440,7 +442,7 @@ async def _decide_covering(root: str, who, approval_id: str, approve: bool):
 
 async def _decide(org_id: str, approval_id: str, approve: bool, request: Request, reason: str = ""):
     from src.gateway.paired_browser_task import PairedBrowserNotReady
-    from src.web.routers.computers import direct_local_request, has_computer_owner_proof, has_owner_browser_session
+    from src.web.routers.computers import has_computer_owner_proof, has_owner_browser_session
     root = _pkg()._root(org_id)
     who = _who(request, root)
     if who is None:
@@ -459,7 +461,7 @@ async def _decide(org_id: str, approval_id: str, approve: bool, request: Request
 
     local_auth = {}
     if requires_local_owner_confirmation(approval_id):
-        if not direct_local_request(request) or not has_computer_owner_proof(request):
+        if not views.local_approval_allowed(request):
             return _error(403, "local_owner_required", "请在发起任务的本机批准。")
         local_auth["local_owner"] = True
     try:

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { keys } from "../packages/client/src/api/keys";
-import { calendarDate, calendarDayInZone, calendarInstant, calendarRangeInZone, calendarWallDate, calendarYmd, minutesOfDay, viewRange } from "../packages/client/src/lib/calendar";
+import { calendarDate, calendarDayInZone, calendarEditedRange, calendarInstant, calendarRangeInZone, calendarWallDate, calendarYmd, minutesOfDay, viewRange } from "../packages/client/src/lib/calendar";
 
 test("calendar day boundaries use the chosen zone and include its early appointments", () => {
   const range = viewRange("day", calendarDate("2027-03-12"));
@@ -52,4 +52,21 @@ test("grid clock and dragging use the selected zone through daylight saving tran
     calendarInstant(new Date("2027-03-28T03:15:00Z"), "Europe/London").toISOString(),
     "2027-03-28T02:15:00.000Z",
   );
+});
+
+test("resizing an event keeps the second occurrence of 1:30 after daylight saving ends", () => {
+  const zone = "America/New_York";
+  const original = { start: new Date("2027-11-07T06:30:00Z"), end: new Date("2027-11-07T06:45:00Z") };
+  const resized = calendarEditedRange(
+    { start: calendarWallDate(original.start, zone), end: new Date("2027-11-07T01:50:00Z") },
+    zone, original,
+  );
+  assert.equal(resized?.start.toISOString(), original.start.toISOString());
+  assert.equal(resized?.end.toISOString(), "2027-11-07T06:50:00.000Z");
+});
+
+test("a dragged endpoint in the skipped spring hour is refused", () => {
+  assert.equal(calendarEditedRange({
+    start: new Date("2027-03-14T01:30:00Z"), end: new Date("2027-03-14T02:30:00Z"),
+  }, "America/New_York"), null);
 });
