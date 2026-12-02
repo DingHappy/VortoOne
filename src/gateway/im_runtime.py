@@ -9,6 +9,7 @@ some later channel.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Awaitable, Callable
 
 OwnerNotifier = Callable[[str], Awaitable[object]]
@@ -53,8 +54,12 @@ async def send_owner_media(path: str, caption: str = "", kind: str = "image") ->
 
 def owner_notify_url() -> str:
     """同机持有 IM 的那个服务（本进程没有 IM 桥时，通知交给它转发）。"""
-    import os
     return os.getenv("VORTOONE_OWNER_NOTIFY_URL", "").strip().rstrip("/")
+
+
+def owner_delivery_configured() -> bool:
+    """Whether this Runtime has an owner IM route or expects an IM bridge."""
+    return bool(_OWNER_NOTIFIER is not None or owner_notify_url() or os.getenv("VORTOONE_IM", "").strip())
 
 
 async def relay_owner_notice(text: str, *, source: str = "relay", timed: bool = False) -> bool:
@@ -64,8 +69,6 @@ async def relay_owner_notice(text: str, *, source: str = "relay", timed: bool = 
     url = owner_notify_url()
     if not url:
         return False
-    import os
-
     import aiohttp
 
     token = os.getenv("VORTOONE_API_TOKEN", "").strip()

@@ -2,7 +2,7 @@
 
 例行产出**不进任何人类会话历史**（run lane 规则，见 `cron.py`）：需要人知道的事落这条 JSONL 台账
 （`.vortoone/logs/notices.jsonl`，`logs/` 已在 `.vortoone` 自忽略清单内），再由 GET /api/notices
-查询、WS `notice` 广播、IM 推 owner 三路投递。**台账是唯一有持久保证的一路**，另两路 best-effort。
+查询、WS `notice` 广播、IM 与手机 App 推给主人。台账保留通知正文。
 
 放在 gateway 而不是留在 web 路由里：CLI（`vc cron run`）与常驻调度循环都要写它，
 不该为了记一条通知去导入整个 FastAPI 层。`src/web/routers/tasks.py` 从这里再导出，保持旧入口可用。
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 # 反向依赖 Web。没注册（如命令行单独跑 cron）就只走台账与 IM 两路：那时本来也没有客户端在连。
 _notice_broadcaster: Optional[Callable[[str], None]] = None
 _flushing_roots: set[str] = set()
+_flushing_quiet_roots: set[str] = set()
 
 
 def set_notice_broadcaster(broadcaster: Optional[Callable[[str], None]]) -> None:
@@ -198,14 +199,11 @@ async def _flush_undelivered(repo_root: str, send, *, now: datetime = None) -> D
 
     # 发送期间可能新入队。只确认原批次，不能清空或用原快照覆盖当前队列。
     # 新条目有唯一 id；旧无 id 条目按原文及出现次数匹配，不在读取时迁移。
-    def identity(item):
-        return json.dumps(item, sort_keys=True, ensure_ascii=False)
-
-    batch = Counter(identity(item) for item in items)
-    retry = Counter(identity(item) for item in fresh)
+    batch = Counter(_notice_identity(item) for item in items)
+    retry = Counter(_notice_identity(item) for item in fresh)
     remaining = []
     for item in _read_undelivered(repo_root):
-        item_key = identity(item)
+        item_key = _notice_identity(item)
         if batch[item_key] == 0:
             remaining.append(item)
             continue
@@ -219,6 +217,10 @@ async def _flush_undelivered(repo_root: str, send, *, now: datetime = None) -> D
                       + ("；队列更新失败，后续可能重复补发" if not saved else ""), source="delivery")
     return {"sent": len(fresh) if delivered else 0, "dropped": dropped if saved else 0,
             "kept": pending_undelivered_count(repo_root)}
+
+
+def _notice_identity(item: Dict[str, Any]) -> str:
+    return json.dumps(item, sort_keys=True, ensure_ascii=False)
 
 
 # ── 安静时段与重复合并（只管「推不推手机」，台账与 Desktop 实时广播照旧）──────────────
@@ -296,24 +298,33 @@ def held_quiet_count(repo_root: str) -> int:
     return len(_read_jsonl(_held_path(repo_root)))
 
 
-def hold_for_quiet(repo_root: str, text: str, *, source: str = "") -> bool:
+def hold_for_quiet(
+    repo_root: str, text: str, *, source: str = "", im: bool = True,
+    mobile: bool = False, mobile_category: PushCategory | None = None,
+) -> bool:
     """安静时段内先攒着，时段结束推一条汇总；超过上限丢最旧的（全文始终在台账）。"""
     items = _read_jsonl(_held_path(repo_root))
-    items.append({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                  "source": str(source)[:120], "text": str(text)[:2000]})
+    item = {"id": uuid.uuid4().hex, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "source": str(source)[:120], "text": str(text)[:2000], "im_pending": im}
+    if mobile:
+        item["mobile_category"] = mobile_category
+    items.append(item)
     return _write_jsonl(_held_path(repo_root), items[-MAX_HELD:])
 
 
 async def flush_quiet_digest(repo_root: str, send, *, now: Optional[datetime] = None) -> int:
-    """时段结束后把攒下的通知合成一条推出去；返回推出去的条数（仍在时段内 / 没有攒的 → 0）。
+    """时段结束后，按通道并发去重和补发；返回至少被一个通道受理的通知条数。"""
+    key = str(Path(repo_root).resolve())
+    if key in _flushing_quiet_roots or in_quiet_hours(now):
+        return 0
+    _flushing_quiet_roots.add(key)
+    try:
+        return await _flush_quiet_digest(repo_root, send)
+    finally:
+        _flushing_quiet_roots.discard(key)
 
-    推送失败就原样留着，下个 tick 再试——绝不静默丢。
-    """
-    if in_quiet_hours(now):
-        return 0
-    items = _read_jsonl(_held_path(repo_root))
-    if not items:
-        return 0
+
+def _quiet_digest(items: List[Dict[str, Any]], *, mobile: bool = False) -> str:
     lines = [f"🌙 安静时段里有 {len(items)} 条通知（全文在台账 /api/notices）："]
     for it in items[:10]:
         stamp = ""
@@ -321,18 +332,70 @@ async def flush_quiet_digest(repo_root: str, send, *, now: Optional[datetime] = 
             stamp = datetime.fromisoformat(str(it.get("ts"))).astimezone().strftime("%H:%M") + " "
         except (TypeError, ValueError):
             pass
-        lines.append(f"· {stamp}{str(it.get('text', ''))[:120]}")
-    if len(items) > 10:
-        lines.append(f"…另有 {len(items) - 10} 条，见台账")
-    try:
-        delivered = await send("\n".join(lines))
-    except Exception:  # noqa: BLE001
+        line = f"· {stamp}{str(it.get('text', ''))[:120]}"
+        # Reserve room for the encrypted text, its base64 encoding and the APNs envelope.
+        if mobile and len("\n".join([*lines, line]).encode("utf-8")) > 2400:
+            break
+        lines.append(line)
+    remaining = len(items) - len(lines) + 1
+    if remaining > 0:
+        lines.append(f"…另有 {remaining} 条，见台账")
+    return "\n".join(lines)
+
+
+async def _flush_quiet_digest(repo_root: str, send) -> int:
+    path = _held_path(repo_root)
+    items = _read_jsonl(path)
+    im_items = [item for item in items if item.get("im_pending", True)]
+    mobile_items = [item for item in items if "mobile_category" in item]
+    im_sent: Counter[str] = Counter()
+    mobile_sent: Counter[str] = Counter()
+    mobile_skipped: Counter[str] = Counter()
+    if im_items:
+        try:
+            if await send(_quiet_digest(im_items)) is not False:
+                im_sent.update(_notice_identity(item) for item in im_items)
+        except Exception:  # noqa: BLE001 —— 留给下一轮投递
+            pass
+    if mobile_items:
+        from src.gateway.mobile_devices import MobileDevices
+
+        try:
+            preferences = MobileDevices(repo_root).push_preferences()
+        except Exception:  # noqa: BLE001 —— 偏好不可读时保留队列，避免误发
+            preferences = {}
+        if preferences:
+            enabled = []
+            for item in mobile_items:
+                category = item["mobile_category"]
+                if category is None or (isinstance(category, str) and preferences.get(category, False)):
+                    enabled.append(item)
+                else:
+                    mobile_skipped[_notice_identity(item)] += 1
+            if enabled and await _push_app(repo_root, _quiet_digest(enabled, mobile=True), None):
+                mobile_sent.update(_notice_identity(item) for item in enabled)
+
+    mobile_done = mobile_sent + mobile_skipped
+    if not im_sent and not mobile_done:
         return 0
-    if delivered is False:
-        return 0
-    _write_jsonl(_held_path(repo_root), [])
-    record_notice(repo_root, f"安静时段结束，已汇总推送 {len(items)} 条通知", source="delivery")
-    return len(items)
+    # A new notification can enter the queue while either transport awaits I/O.
+    sent_count = sum((im_sent | mobile_sent).values())
+    outstanding = []
+    for item in _read_jsonl(path):
+        key = _notice_identity(item)
+        if im_sent[key]:
+            im_sent[key] -= 1
+            item["im_pending"] = False
+        if mobile_done[key]:
+            mobile_done[key] -= 1
+            item.pop("mobile_category")
+        if item.get("im_pending", True) or "mobile_category" in item:
+            outstanding.append(item)
+    saved = _write_jsonl(path, outstanding)
+    if sent_count:
+        record_notice(repo_root, f"安静时段结束，已汇总推送 {sent_count} 条通知"
+                      + ("；队列更新失败，后续可能重复补发" if not saved else ""), source="delivery")
+    return sent_count
 
 
 def _dedup_window_seconds() -> float:
@@ -379,23 +442,22 @@ def _mark_pushed(repo_root: str, key: str, now: float) -> None:
         pass
 
 
-async def _push_app(repo_root: str, text: str, category: PushCategory | None) -> None:
-    """④ 主人的手机 App（APNs，正文加密）。ADR-011 过渡期与 IM 双发：这一路的成败不进 IM 的受理 / 补发记账，
-    没配 APNs 或没有登记的设备就什么都不做。"""
+async def _push_app(repo_root: str, text: str, category: PushCategory | None) -> bool:
+    """④ 主人的手机 App（APNs，正文加密）。返回 APNs 是否受理。"""
     try:
         from src.gateway.mobile_push import push_owner
-        await push_owner(repo_root, text, category=category)
+        return bool(await push_owner(repo_root, text, category=category))
     except Exception:  # noqa: BLE001 —— 附加通道，任何失败都不影响前三路
-        pass
+        return False
 
 
 def make_notifier(
     repo_root: str, *, source: str = "scheduler", trigger: str = "", relay: bool = True,
     mobile_category: PushCategory | None = None,
 ):
-    """造三路通知投递器：①持久台账 ②WS 广播 ③IM 推 owner。每路 best-effort，一路挂不拖另两路。
+    """造通知投递器：①持久台账 ②WS 广播 ③IM 推送 ④手机 App 推送。
 
-    返回 True 表示 IM/转发已受理，或已保存到本地补发队列；不代表用户已读。
+    返回 True 表示手机 App、IM 或转发已受理，或已保存到本地补发队列；不代表用户已读。
     只有台账或 WS 成功不算受理：它们不会在桥恢复后主动补推。
 
     **凡是"跑完要让人知道"的路径都必须用它**，别只调 `record_notice`——那只写盘，人手机上什么
@@ -430,16 +492,21 @@ def make_notifier(
         key = _dedup_key(src, str(text))
         if not urgent and _recently_pushed(repo_root, key, stamp):
             return True                                # 同样的事刚推过：台账/Desktop 照记，手机不再响
+        from src.gateway.im_runtime import notify_owner, owner_delivery_configured
+        from src.gateway.mobile_push import configured
+
+        mobile = configured()
+        mobile_only = mobile and relay and not owner_delivery_configured()
         if not urgent and in_quiet_hours():
-            return hold_for_quiet(repo_root, str(text), source=src)   # 攒到时段结束推一条汇总
+            return hold_for_quiet(repo_root, str(text), source=src, im=not mobile_only,
+                                  mobile=mobile, mobile_category=mobile_category)
         delivered = False
         try:
-            from src.gateway.im_runtime import notify_owner
-
             async def _send(message: str) -> bool:
                 return bool(await notify_owner(message, relay=relay))
 
-            await flush_quiet_digest(repo_root, _send)  # 先把时段里攒的补上，顺序才对
+            if not timed:
+                await flush_quiet_digest(repo_root, _send)  # 先把时段里攒的补上，顺序才对
             # ③ IM 推已配对 owner：本进程有桥就直接发，没有就交给同机持有 IM 的服务（relay=False 时只本地）
             if confirm_id:   # 带「批准 / 拒绝」按钮（如助理任务单）；没有桥就退回纯文字
                 from src.gateway.im_runtime import notify_owner_confirm
@@ -449,10 +516,10 @@ def make_notifier(
                                                     **({"timed": True} if timed else {})))
         except Exception:  # noqa: BLE001
             pass
-        await _push_app(repo_root, str(text), mobile_category)
-        if delivered and not urgent:
+        mobile_delivered = await _push_app(repo_root, str(text), mobile_category)
+        if (delivered or (mobile_only and mobile_delivered)) and not urgent:
             _mark_pushed(repo_root, key, stamp)
-        if not delivered:
+        if not delivered and not mobile_only:
             # IM 那路没送到就把账记明白 **并排进补发队列**。三路里只有台账有持久保证，而
             # "送到了"和"没送到"在台账上曾长得一模一样——2026-07-28 早上排查时，唯一的证据
             # 是"手机没响"这个否定事实本身。留痕之外还要能自愈：桥恢复后由 flush_undelivered
@@ -460,8 +527,9 @@ def make_notifier(
             record_notice(repo_root,
                           f"⚠ 该通知未能推到 IM（无桥或发送失败），内容已在台账：{str(text)[:60]}",
                           source="delivery")
-            return queue_undelivered(repo_root, str(text), source=src)
-        return True
+            queued = queue_undelivered(repo_root, str(text), source=src)
+            return mobile_delivered or queued
+        return delivered or mobile_delivered
 
     return _notify
 
