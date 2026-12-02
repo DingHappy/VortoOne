@@ -223,9 +223,14 @@ pub fn open_remote(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> 
 fn choose(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> Result<(), String> {
     let (config, data) = dirs(app)?;
     let origin = places::origin(server).ok_or("只能打开 https 地址，或这台电脑上的 http 地址")?;
+    let page = page_path(page)?;
     let mut list = places::read_servers(&config);
     list.choose(&origin)?;
     places::write_servers(&config, &list)?;
+    // An invitation belongs to its original origin, even when that origin points to this installation.
+    if page.starts_with("/invite/") {
+        return open_remote(app, &origin, Some(&page));
+    }
     let local = places::read_local(&config, &data);
     if local.url.as_deref() == Some(origin.as_str()) || local.is_public(&origin)
         || (places::is_loopback(&origin) && local.installed) {
@@ -243,10 +248,10 @@ fn choose(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> Result<()
     if places::is_loopback(&origin) {
         // 这台电脑上别人起的服务：照样只走它自己的页面
         app.state::<crate::LiveAddress>().set_origin(&origin, 0);
-        let url = format!("{origin}{}", page_path(page)?).parse().map_err(|_| "地址不对".to_string())?;
+        let url = format!("{origin}{page}").parse().map_err(|_| "地址不对".to_string())?;
         return crate::show_live(app, url);
     }
-    open_remote(app, &origin, page)
+    open_remote(app, &origin, Some(&page))
 }
 
 // ── 这台电脑上的服务：装、启停、备份、恢复、清空 ──────────────────────────────
@@ -1327,6 +1332,8 @@ mod tests {
     fn pages_stay_on_the_server() {
         assert_eq!(page_path(None).unwrap(), "/");
         assert_eq!(page_path(Some("/login")).unwrap(), "/login");
+        let invitation = "/invite/abc?mail=proof&join=1";
+        assert_eq!(page_path(Some(invitation)).unwrap(), invitation);
         for bad in ["//evil.example/x", "https://evil.example", "/a\nb", "login"] {
             assert!(page_path(Some(bad)).is_err(), "{bad}");
         }

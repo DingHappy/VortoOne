@@ -1,5 +1,7 @@
 import type { AgentGroup, Team, TeamAgent } from "@vortoone/client";
 import { useAgentGroupAction, useRoutines } from "@vortoone/client";
+import { canEditAgentGroups } from "@vortoone/client/lib/agent-groups";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
 import { errorText } from "@vortoone/client/lib/errors";
 import { can } from "@vortoone/client/lib/permissions";
@@ -38,7 +40,8 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
   const { org } = useOrg();
   const navigate = useNavigate();
   const look = useTeamLookups(groups);
-  const arranges = can(org, "manage_agents");
+  const arranges = canEditAgentGroups(org);
+  const assistant = look.lodi ?? look.dir.agents.find(isMainChannelAgent);
   const drag = useAgentDrag(groups);
   const [dialog, setDialog] = useState<GroupDialogFor | null>(null);
   const [deleting, setDeleting] = useState<AgentGroup | null>(null);
@@ -46,15 +49,15 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
   const placed = new Set(groups.flatMap((g) => g.agentIds));
   const outside = agents.filter((a) => !placed.has(a.id));
   const ask = () => {
-    if (!look.lodi) return;
-    setDraftFor(`agent:${look.lodi.id}`, t("team.sectors.askText"));
-    void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: look.lodi.id } });
+    if (!assistant) return;
+    setDraftFor(`agent:${assistant.id}`, t("team.sectors.askText"));
+    void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: assistant.id } });
   };
   const actions = (
     <div className="row team-sectors__acts">
-      {look.lodi && (
+      {assistant && (look.lodi || can(org, "manage_agents")) && (
         <Button icon="message" onClick={ask}>
-          {t("team.sectors.ask", { name: look.lodi.name })}
+          {t("team.sectors.ask", { name: assistant.name })}
         </Button>
       )}
       {arranges && (

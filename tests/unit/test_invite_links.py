@@ -1,6 +1,7 @@
 """邀请链接（主人 2026-11-23 定）：所有者开链接；拿到的人只能申请，进门要所有者批准。
 邮箱验证码是开关（默认关）：没证实的邮箱批准后生成邀请由所有者转交，证实了且设了密码的批准后直接进门。"""
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -117,6 +118,29 @@ def test_bad_requests_and_signed_in_people(home):
     assert owner.get(f"{base}/join-requests").json()["requests"] == []
 
 
+def test_expired_link_leaves_an_application_unreviewable_until_renewed(home, monkeypatch):
+    from src.workflow.members import invite_links
+
+    owner, base = home["owner"], home["base"]
+    moment = datetime.now(timezone.utc)
+    monkeypatch.setattr(invite_links, "_now", lambda: moment)
+    link = owner.post(f"{base}/invite-links", json={"expiresIn": "30m", "maxUses": 1}).json()
+    token = _token(link)
+    assert _ask(home, token).status_code == 200
+    [row] = owner.get(f"{base}/join-requests").json()["requests"]
+    moment += timedelta(minutes=30)
+    assert _visitor(home).get(f"/api/app/invitations/{token}").json()["closed"] is True
+    assert owner.get(f"{base}/join-requests").json()["requests"] == []
+    approval = f"{base}/join-requests/{row['id']}/approve"
+    refused = owner.post(approval, json={})
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "join.closed"
+    assert owner.get(f"{base}/invitations").json()["invitations"] == []
+    assert owner.post(f"{base}/invite-links/{link['id']}/renew", json={}).status_code == 200
+    [pending] = owner.get(f"{base}/join-requests").json()["requests"]
+    assert pending["id"] == row["id"] and not pending["link"]["full"]
+    assert owner.post(approval, json={}).json()["outcome"] == "invited"
+
+
 def test_codes_are_off_by_default_and_say_so(home, monkeypatch):
     owner, base = home["owner"], home["base"]
     token = _token(owner.post(f"{base}/invite-links", json={}).json())
@@ -139,6 +163,127 @@ def mail(monkeypatch):
 
 def _code(mail):
     return mail[-1][1].split("验证码是 ")[1][:6]
+
+
+@pytest.mark.parametrize("failed_store", ["account", "members"])
+def test_direct_approval_retries_without_losing_the_application_or_seat(home, mail, monkeypatch, failed_store):
+    from src.workflow.members.accounts import MemberAccounts
+    from src.workflow.members.registry import MemberRegistry
+
+    owner, base = home["owner"], home["base"]
+    token = _token(owner.post(f"{base}/invite-links", json={"maxUses": 1}).json())
+    visitor = _visitor(home)
+    origin = f"/api/app/invitations/{token}"
+    email = "li@example.com"
+    assert visitor.post(origin + "/code", json={"email": email}).status_code == 200
+    assert visitor.post(origin + "/code/check", json={"email": email, "code": _code(mail)}).status_code == 200
+    key = _ask(home, token, password=PASSWORD).json()["key"]
+    [row] = owner.get(f"{base}/join-requests").json()["requests"]
+    approval = f"{base}/join-requests/{row['id']}/approve"
+
+    def unavailable(*args, **kwargs):
+        raise OSError("temporary write failure")
+
+    with monkeypatch.context() as patch:
+        store = MemberAccounts if failed_store == "account" else MemberRegistry
+        patch.setattr(store, "_save", unavailable)
+        assert owner.post(approval, json={}).status_code == 409
+    prepared = MemberAccounts(home["root"]).account_with_email(email)
+    if failed_store == "members":
+        assert prepared
+        assert visitor.post("/api/auth/sign-in/email", json={"email": email, "password": PASSWORD}).status_code == 200
+        assert visitor.get("/api/app/me").json()["organizations"] == []
+        assert visitor.post(origin + "/requests", json={}).json()["status"] == "pending"
+        assert visitor.get(origin + "?receipt=1").json()["you"]["request"]["status"] == "pending"
+    else:
+        assert prepared is None
+    assert owner.get(f"{base}/join-requests").json()["requests"] == [row]
+    assert owner.get(f"{base}/invite-links").json()["links"][0]["uses"] == 0
+    assert visitor.post(origin + "/requests/claim", json={"key": key}).json() == {"status": "pending"}
+
+    assert owner.post(approval, json={}).json() == {"outcome": "joined"}
+    assert owner.post(approval, json={}).json() == {"outcome": "joined"}
+    assert owner.get(f"{base}/invite-links").json()["links"][0]["uses"] == 1
+    assert owner.get(f"{base}/join-requests").json()["requests"] == []
+    if prepared:
+        assert MemberAccounts(home["root"]).account_with_email(email) == prepared
+    joined = visitor.post(origin + "/requests/claim", json={"key": key}).json()
+    assert joined["status"] == "in"
+    assert visitor.post("/api/auth/sign-in/one-time-token", json={"token": joined["signIn"]}).status_code == 200
+    assert visitor.get("/api/app/me").json()["organizations"][0]["id"] == joined["orgId"]
+
+
+def _signed_in_guest(home, email, name):
+    named = home["owner"].post(f"{home['base']}/invitations", json={"email": email})
+    assert named.status_code == 200, named.text
+    guest = _visitor(home)
+    signed = guest.post("/api/auth/sign-up/email", json={"email": email, "name": name, "password": PASSWORD},
+                        headers={"X-Invitation-Token": _token(named.json())})
+    assert signed.status_code == 200, signed.text
+    assert guest.get("/api/app/me").json()["organizations"] == []
+    return guest
+
+
+@pytest.mark.parametrize("with_codes", [False, True])
+def test_signed_in_guest_can_apply_and_see_their_approval(home, with_codes, request):
+    outbox = request.getfixturevalue("mail") if with_codes else []
+    owner, base = home["owner"], home["base"]
+    email = "guest@example.com"
+    guest = _signed_in_guest(home, email, "小李")
+    other = _signed_in_guest(home, "other@example.com", "小王")
+    link = owner.post(f"{base}/invite-links", json={"maxUses": 1}).json()
+    url = f"/api/app/invitations/{_token(link)}"
+    receipt = url + "?receipt=1"
+    assert guest.post(url + "/requests", json={}, headers={"Origin": "https://elsewhere.example"}).status_code == 403
+    assert guest.post(url + "/requests", json={"email": "other@example.com"}).status_code == 400
+    if with_codes:
+        no_proof = guest.post(url + "/requests", json={})
+        assert no_proof.json()["error"]["code"] == "join.code_required"
+        sent = guest.post(url + "/code", json={})
+        assert sent.status_code == 200 and sent.json()["email"] == outbox[-1][0] == email
+        checked = guest.post(url + "/code/check", json={"code": _code(outbox)})
+        assert checked.status_code == 200 and checked.json() == {"verified": True}
+    asked = guest.post(url + "/requests", json={"note": "一起做项目"})
+    assert asked.status_code == 200, asked.text
+    assert asked.json() == {"status": "pending", "email": email, "emailed": False}
+    if not with_codes:
+        # An anonymous submission for the same email cannot overwrite the account's application.
+        duplicate = _visitor(home).post(url + "/requests", json={"name": "别的名字", "email": email})
+        assert duplicate.json() == asked.json()
+    [row] = owner.get(f"{base}/join-requests").json()["requests"]
+    assert (row["name"], row["email"], row["note"], row["verified"]) == ("小李", email, "一起做项目", with_codes)
+    pending = guest.get(receipt)
+    assert pending.headers["cache-control"] == "private, no-store"
+    assert pending.json()["you"]["request"] == {"status": "pending", "reason": None}
+    assert "you" not in guest.get(url).json()
+    assert "you" not in _visitor(home).get(receipt).json()
+    assert other.get(receipt).json()["you"]["request"] is None
+    approved = owner.post(f"{base}/join-requests/{row['id']}/approve", json={})
+    assert approved.status_code == 200 and approved.json()["outcome"] == "invited"
+    assert guest.get(receipt).json()["full"] is True
+    assert guest.get(receipt).json()["you"]["request"]["status"] == "approved"
+    accepted = guest.post(f"/api/app/invitations/{_token(approved.json())}/accept", json={})
+    assert accepted.status_code == 200, accepted.text
+    joined = guest.get(receipt).json()["you"]
+    assert joined["member"] is True and joined["orgId"] == accepted.json()["orgId"]
+    assert guest.post(url + "/requests", json={}).json()["error"]["code"] == "join.already_in"
+
+
+def test_resubmitting_after_approval_does_not_create_another_application(home):
+    owner, base = home["owner"], home["base"]
+    guest = _signed_in_guest(home, "guest@example.com", "小李")
+    token = _token(owner.post(f"{base}/invite-links", json={"maxUses": 5}).json())
+    url = f"/api/app/invitations/{token}"
+    first = guest.post(url + "/requests", json={})
+    assert first.status_code == 200
+    [applicant] = owner.get(f"{base}/join-requests").json()["requests"]
+    assert owner.post(f"{base}/join-requests/{applicant['id']}/approve", json={}).status_code == 200
+
+    retry = guest.post(url + "/requests", json={})
+    assert retry.json() == first.json()
+    assert guest.get(url + "?receipt=1").json()["you"]["request"]["status"] == "approved"
+    assert owner.get(f"{base}/join-requests").json()["requests"] == []
+    assert owner.get(f"{base}/invite-links").json()["links"][0]["uses"] == 1
 
 
 def test_with_codes_on_a_proven_visitor_with_a_password_gets_in_on_approval(home, mail):

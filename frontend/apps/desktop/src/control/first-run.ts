@@ -3,6 +3,7 @@
  * discovery found, what a typed address or a connect link leads to. Nothing here changes the server
  * the app opens; the window does that only after the person confirmed (`chooseServer`).
  */
+import { INVITATION_MAIL_PARAM, invitationMailProof } from "@vortoone/client/lib/guards";
 import {
   type ConnectLink,
   isLoopback,
@@ -100,10 +101,23 @@ export const PROBLEM_TEXT: Record<ConnectProblem, string> = {
 /** A typed address: the server to check, or why it can't be one (plain http off this computer). */
 export function typedServer(
   input: string,
-): { ok: true; server: string } | { ok: false; problem: "invalid" | "http"; host: string } {
+): { ok: true; server: string; page?: string } | { ok: false; problem: "invalid" | "http"; host: string } {
   const server = appServer(input);
-  if (server) return { ok: true, server };
   const raw = input.trim();
+  if (server) {
+    const url = new URL(/^[a-z][\w+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (url.pathname === "/invite" || url.pathname.startsWith("/invite/")) {
+      const token = /^\/invite\/([A-Za-z0-9_-]{1,128})\/?$/.exec(url.pathname)?.[1];
+      if (!token) return { ok: false, problem: "invalid", host: serverHost(server) };
+      const query = new URLSearchParams();
+      const proof = invitationMailProof(url.searchParams.get(INVITATION_MAIL_PARAM));
+      if (proof) query.set(INVITATION_MAIL_PARAM, proof);
+      if (["true", "1"].includes(url.searchParams.get("join") ?? "")) query.set("join", "1");
+      const search = query.toString();
+      return { ok: true, server, page: `/invite/${token}${search ? `?${search}` : ""}` };
+    }
+    return { ok: true, server };
+  }
   try {
     const url = new URL(raw);
     if (url.protocol === "http:" && url.hostname) return { ok: false, problem: "http", host: url.host };
@@ -118,7 +132,7 @@ export function typedServer(
  * server's own address is another host), or say what's wrong.
  */
 export type ConnectOutcome =
-  | { kind: "use"; server: string }
+  | { kind: "use"; server: string; page?: string }
   | { kind: "confirm"; server: string }
   | { kind: "problem"; problem: ConnectProblem; host: string };
 
@@ -136,9 +150,13 @@ const problemOf = (check: Extract<ServerCheck, { ok: false }>): ConnectProblem =
  * `own`: the addresses of the VortoOne this computer runs (its loopback and, with reach on, its Tailscale one).
  * Picked there, it opens at once at the address people use: no sheet about another host, which is still this one.
  */
-export function connectOutcome(asked: string, check: ServerCheck, own: readonly string[] = []): ConnectOutcome {
+export function connectOutcome(
+  asked: string, check: ServerCheck, own: readonly string[] = [], invitation?: string,
+): ConnectOutcome {
   if (!check.ok) return { kind: "problem", problem: problemOf(check), host: serverHost(check.server) };
   if (check.instance.ownerClaim) return { kind: "problem", problem: "no-owner", host: serverHost(check.server) };
+  // An invitation and its email proof belong to the origin the user supplied.
+  if (invitation) return { kind: "use", server: asked, page: invitation };
   if (own.includes(asked) || own.includes(check.server)) return { kind: "use", server: check.server };
   return serverHost(check.server) === serverHost(asked)
     ? { kind: "use", server: check.server }

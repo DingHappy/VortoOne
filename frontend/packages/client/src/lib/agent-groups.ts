@@ -1,4 +1,7 @@
-import type { AgentGroup } from "../api/types";
+import type { AgentGroup, OrgSummary } from "../api/types";
+import { can } from "./permissions";
+
+export const canEditAgentGroups = (org: OrgSummary) => org.directAgentGroupEdits === true && can(org, "manage_agents");
 
 /** The value of "no group" where a group is picked (never a group's id). */
 export const NO_GROUP = "none";

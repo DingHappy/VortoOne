@@ -213,6 +213,8 @@ export const desktopEn = {
     tailnetOff: "Tailscale is off on this {{device}}, so servers on your Tailscale network don't show up here.",
     /** Under the address field: what an address looks like, and what a Tailscale one ends in. */
     addressHint: "An address with https, or its Tailscale one, which ends in .ts.net.",
+    addressOrInvite: "Enter the server’s HTTPS address or paste your full workspace invitation link.",
+    joinWorkspace: "Join a workspace",
     checkUpdates: "Check for updates",
     /** Under the found servers: none yet, so the always-on install. */
     noneYet: "Don't have one yet?",

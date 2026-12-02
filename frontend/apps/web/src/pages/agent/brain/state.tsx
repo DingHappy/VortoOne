@@ -6,7 +6,6 @@ import {
   useCredentials,
   useModels,
   usePlatformKey,
-  useSettings,
 } from "@vortoone/client";
 import {
   type AccountChoice,
@@ -52,14 +51,12 @@ import {
   apiProviderOf,
   desktopDefaultModel,
   isAuto,
-  keyLine,
-  keySource,
   modelChoices,
 } from "@vortoone/client/lib/providers";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Icon, type IconName, ProviderLogo, planState } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
-import { modelOptions as apiModelOptions, DEFAULT_KEY } from "@/components/AgentFields";
+import { modelOptions as apiModelOptions } from "@/components/AgentFields";
 import type { HaveItem } from "@/components/arrival/ConnectHave";
 import { useOrg } from "@/components/org-context";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
@@ -89,7 +86,6 @@ export interface BrainRow extends HaveItem {
   /** An account row's login. */
   account?: MachineAccount;
   /** A key row's credential, or `DEFAULT_KEY`; none: whatever key the agent has. */
-  keyId?: string;
   act: RowAct;
   current: boolean;
   /** Someone else's plan: its owner hears of it by email. */
@@ -112,7 +108,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const models = useModels(true);
   const credentials = useCredentials(org.id, canDo(org, "manage_credentials"));
   const platform = usePlatformKey(org.id);
-  const settings = useSettings(org.id);
   // Answering through the API needs a key: the workspace's own, or the server's.
   const apiKey = useAiStatus(org.id).data?.apiKey !== false;
   const ai = useAiAccounts(org.id, view.canUsePlans);
@@ -295,56 +290,33 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     ];
   });
 
-  // The workspace's keys, for whoever may pick one (admins); anyone else gets the API as the agent has it.
+  // The API uses the workspace's endpoint selected by the agent's model.
   const all = models.data?.models ?? [];
   const apiModel = apiModelOrDefault(saved.model);
   const apiProvider = apiProviderOf(apiModel, all);
-  const keyMark = (provider: string | undefined) =>
-    provider ? <ProviderLogo id={provider} size="xs" /> : <Icon name="key" size={20} className="arrival-have__mark" />;
+  const desktopDefault = desktopDefaultModel(models.data);
   const keysGroup = { key: "keys", label: t("connectAi.chat.keys") };
-  const keyCurrent = saved.key ?? DEFAULT_KEY;
-  const desktopDefault = keyCurrent === DEFAULT_KEY ? desktopDefaultModel(models.data) : undefined;
-  const keyRow = (keyId: string | undefined, title: string, about: string | undefined, provider?: string): BrainRow => {
-    const current = kind === "model" && (keyId === undefined || keyId === keyCurrent);
-    return {
-      id: `key:${keyId ?? "agent"}`,
-      kind: "key",
-      choice: "key",
-      brain: "model",
-      ...(keyId ? { keyId } : {}),
-      act: current ? "current" : "use",
-      current,
-      title,
-      about,
-      whose: keysGroup.label,
-      group: keysGroup,
-      mark: keyMark(provider),
-      usage: null,
-      isKey: true,
-      lends: false,
-      moves: null,
-    };
+  const keyMark = apiProvider
+    ? <ProviderLogo id={apiProvider} size="xs" />
+    : <Icon name="key" size={20} className="arrival-have__mark" />;
+  const keyRow: BrainRow = {
+    id: "key:agent",
+    kind: "key",
+    choice: "key",
+    brain: "model",
+    act: kind === "model" ? "current" : "use",
+    current: kind === "model",
+    title: t("agentPage.work.brain.model"),
+    about: t("agentPage.work.brain.modelText", g),
+    whose: keysGroup.label,
+    group: keysGroup,
+    mark: keyMark,
+    usage: null,
+    isKey: true,
+    lends: false,
+    moves: null,
   };
-  // On a billing hold a key is no way forward; one it already thinks with stays on show.
-  const keysShown = can("brain") && (!hold || savedCard === "key");
-  const live = (credentials.data ?? []).filter((c) => !c.revokedAt);
-  const defaultId = settings.data?.defaultCredentialId ?? null;
-  const def = live.find((c) => c.id === defaultId);
-  const keyRows: BrainRow[] = !keysShown
-    ? []
-    : can("model") && credentials.data
-      ? [
-          keyRow(
-            DEFAULT_KEY,
-            t("newAgent.defaultKey"),
-            def
-              ? t("newAgent.defaultKeyDesc", { provider: keySource(def), hint: def.keyHint })
-              : t("agentPage.work.brain.modelText", g),
-            def?.provider ?? apiProvider,
-          ),
-          ...live.filter((c) => c.id !== defaultId).map((c) => keyRow(c.id, c.label, keyLine(t, c), c.provider)),
-        ]
-      : [keyRow(undefined, t("agentPage.work.brain.model"), t("agentPage.work.brain.modelText", g), apiProvider)];
+  const keyRows = can("brain") && (!hold || savedCard === "key") ? [keyRow] : [];
 
   // A plan whose accounts aren't listed here (it would move the agent, or the app there is too old): the plan itself.
   const planRow = (c: AiChoice, about?: string | null): BrainRow => ({
@@ -365,7 +337,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
           : t("agentPage.work.brain.planText", { plan: planLabel(t, c) })),
     whose: ownersWhose,
     group: ownersGroup,
-    mark: c === "key" ? keyMark(apiProvider) : <ProviderLogo id={planMark(c)} size="xs" />,
+    mark: c === "key" ? keyMark : <ProviderLogo id={planMark(c)} size="xs" />,
     usage: null,
     off: savedCard !== c && !homeOf(c),
     lends: false,
@@ -382,7 +354,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
   const currentRow =
     every.find((r) => r.current) ??
     (savedCard === "key"
-      ? keyRow(undefined, t("agentPage.work.brain.model"), t("agentPage.work.brain.modelText", g), apiProvider)
+      ? keyRow
       : planRow(savedCard, reason(savedCard) ?? side(savedCard)?.text ?? null));
   const rows = every.filter((r) => !r.current);
 
@@ -498,8 +470,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     moreLine,
     runsOn,
     effort: effortOf(kind, view.effort),
-    models: all,
-    credentials: credentials.data ?? [],
   };
 }
 
