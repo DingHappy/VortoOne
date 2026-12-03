@@ -21,6 +21,7 @@ class OwnerTurn:
     file_identity: tuple[str, str, str] | None = None
     task_browser: TaskBrowserGrant | None = None
     paired_browser_epoch: object | None = None
+    personal_handoff: tuple[str, str, str | None, str] | None = None
 
     def matches(self, identity: dict) -> bool:
         return (identity.get("ownership_state") == "claimed" and

@@ -114,7 +114,7 @@ def _prices(value: Any) -> Optional[Dict[str, float]]:
         raise CredentialError("invalid", "价格要有输入和输出（每百万 token 美元）")
     out = {}
     for key, number in value.items():
-        if type(number) not in (int, float) or number < 0 or number > 10000:
+        if type(number) not in (int, float) or not 0 <= number <= 10000:
             raise CredentialError("invalid", "价格要是 0～10000 之间的数")
         out[key] = float(number)
     return out
@@ -207,6 +207,7 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
 
     import httpx
 
+    from src.llm.client import is_gemini_openai_base
     from src.llm.providers import keyless_loopback_base, local_model_endpoint
 
     original = urlsplit(base_url)
@@ -229,7 +230,7 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
         body["max_completion_tokens"] = 128
         body["thinking"] = {"type": "disabled"}
     else:
-        body["max_tokens"] = 512
+        body["max_tokens"] = 2048 if is_gemini_openai_base(base_url) else 512
     try:
         async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False,
                                     trust_env=not local_model_endpoint(base_url)) as client:
@@ -263,7 +264,11 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
 async def check_model(base_url: str, key: str, model: str, *, trust_env: bool = True) -> Dict[str, Any]:
     """一次真的小调用：调了工具 ok，只说话 no_tools，出错 failed（带端点的原话）。agent 靠调工具干活。"""
     import httpx
-    body = {"model": model, "max_tokens": 32, "tools": [_PROBE_TOOL],
+
+    from src.llm.client import is_gemini_openai_base
+
+    # Gemini counts thinking tokens inside the completion budget.
+    body = {"model": model, "max_tokens": 2048 if is_gemini_openai_base(base_url) else 32, "tools": [_PROBE_TOOL],
             "messages": [{"role": "user", "content": "Call report_ready with ready=true."}]}
     try:
         async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False, trust_env=trust_env) as client:
@@ -328,6 +333,23 @@ def listing(root: str) -> List[Dict[str, Any]]:
     if server is not None:
         rows.insert(0, _view(server, []))
     return rows
+
+
+def endpoint_credentials(root: str) -> List[Tuple[str, str, str, str]]:
+    """Internal endpoint references for runtime integrations. Never serialize the returned keys."""
+    with _LOCK:
+        items = _read(root)["credentials"]
+    endpoints = []
+    for item in items:
+        if not isinstance(item, dict) or not _active(item):
+            continue
+        endpoint = item.get("endpoint")
+        if not isinstance(endpoint, dict):
+            continue
+        identity, label, base, key = item.get("id"), item.get("label"), endpoint.get("baseURL"), item.get("key")
+        if isinstance(identity, str) and isinstance(label, str) and isinstance(base, str) and isinstance(key, str):
+            endpoints.append((identity, label, base, key))
+    return endpoints
 
 
 def decisions_backup_key(root: str) -> str | None:
@@ -611,34 +633,37 @@ def default_id(root: str) -> Optional[str]:
 
 def models(root: str) -> Dict[str, Any]:
     """The model catalog for this workspace and its bundled desktop runtime."""
-    from src.llm import desktop_models
+    from src.llm import desktop_models, prices as local_pricing
 
     local_default, local_models = desktop_models.saved()
+    pricing = local_pricing.price_table(root)
     try:
         data = _read(root)
     except CredentialError:
         data = {"credentials": [], "default": None}
+    def estimate(base_url: str, model: str) -> Dict[str, Any]:
+        price = pricing.get(local_pricing.endpoint_model_key(base_url, model))
+        if price is None:
+            return {"inputUsdPerMTok": 0.0, "outputUsdPerMTok": 0.0, "unpriced": True}
+        return {"inputUsdPerMTok": price[0], "outputUsdPerMTok": price[1]}
+
     rows = [{
         "id": item.choice,
         "label": item.model,
         "provider": "custom",
         "source": "desktop",
-        "inputUsdPerMTok": 0.0,
-        "outputUsdPerMTok": 0.0,
+        **estimate(item.base_url, item.model),
         "available": True,
-        "unpriced": True,
         "endpoint": {"credentialId": f"desktop-{item.profile_id}", "name": item.service},
     } for item in local_models]
     for item in data["credentials"]:
         if not _active(item):
             continue
         for model in item["endpoint"]["models"]:
-            prices = model.get("prices")
             rows.append({"id": f"custom:{item['id']}:{model['id']}", "label": model.get("label") or model["id"],
-                         "provider": "custom", "inputUsdPerMTok": (prices or {}).get("input", 0.0),
-                         "outputUsdPerMTok": (prices or {}).get("output", 0.0), "available": True,
+                         "provider": "custom", "available": True,
                          "endpoint": {"credentialId": item["id"], "name": model["id"]},
-                         **({} if prices else {"unpriced": True})})
+                         **estimate(item["endpoint"]["baseURL"], model["id"])})
     default = next((x for x in data["credentials"] if x["id"] == data.get("default") and _active(x)), None)
     best = best_model(default["endpoint"]["models"]) if default else None
     default_model = f"custom:{default['id']}:{best}" if default and best else ""

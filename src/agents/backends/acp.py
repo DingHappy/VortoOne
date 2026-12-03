@@ -356,15 +356,19 @@ class AcpSession:
             return
 
     # ── 握手与通知 ─────────────────────────────────────────────────────
-    async def _handshake(self) -> None:
+    async def _initialize(self) -> dict:
         init = await self._request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "clientCapabilities": {"fs": {"readTextFile": self.read_root is not None,
                                           "writeTextFile": self.write_root is not None},
                                    "terminal": False}})
-        version = (init or {}).get("protocolVersion")
+        version = init.get("protocolVersion") if isinstance(init, dict) else None
         if version != PROTOCOL_VERSION:
             raise AcpError(f"框架的 ACP 版本是 {version}，这里只支持 {PROTOCOL_VERSION}")
+        return init
+
+    async def _handshake(self) -> None:
+        await self._initialize()
         session = await self._request("session/new", {"cwd": self.cwd, "mcpServers": []})
         self._session_id = str((session or {}).get("sessionId") or "")
         if not self._session_id:

@@ -69,6 +69,12 @@ jobs:
           sudo apt-get install --yes --no-install-recommends \
             build-essential file zstd libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: make tar xz mingw-w64-ucrt-x86_64-gcc
       - name: Install current stable Rust and locked frontend dependencies
         run: |
           rustup update stable --no-self-update
@@ -94,6 +100,7 @@ jobs:
       - name: Build native installer and bundled backend
         env:
           VORTOONE_SIDECAR_BOOTSTRAP_PYTHON: ${{ inputs.channel != 'stable' && steps.python.outputs.python-path || '' }}
+          VORTOONE_FFMPEG_MSYS2: ${{ steps.msys2.outputs.msys2-location }}
         run: node frontend/scripts/bundle-desktop-dev-portable.mjs ${{ inputs.channel == 'stable' && '--stable' || '' }}
       - name: Install Ubuntu package and check isolated local bootstrap
         if: runner.os == 'Linux'

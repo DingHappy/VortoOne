@@ -1058,7 +1058,7 @@ def _issue_card(root, who, issue):
 
 async def _board(org_id: str, request: Request, action, *, edit: bool = False, dispatch: bool = False,
                  card: bool = False):
-    from src.workflow.board.store import BoardError, NotFound
+    from src.workflow.board.store import BoardError, CriterionChanged, NotFound
     from src.workflow.members.registry import Damaged, Refused
     root = _pkg()._root(org_id)
     who = _who(request, root)
@@ -1091,6 +1091,8 @@ async def _board(org_id: str, request: Request, action, *, edit: bool = False, d
         return _error(404, "not_found", str(error))
     except (Refused, PermissionError) as error:
         return _error(403, "forbidden", str(error))
+    except CriterionChanged as error:
+        return _error(409, "issue.criterion_changed", str(error))
     except (Damaged, OSError):
         return _error(409, "unavailable", "看板记录读写失败")
     except (BoardError, ValueError) as error:
@@ -1149,7 +1151,7 @@ async def set_issue_audience(org_id: str, issue_id: str, body: Dict[str, Any], r
 async def set_issue_criterion(org_id: str, issue_id: str, criterion_id: str, body: Dict[str, Any],
                               request: Request):
     return await _board(org_id, request, lambda root, who: app_board.set_criterion(
-        root, who, issue_id, criterion_id, body.get("done")), edit=True, card=True)
+        root, who, issue_id, criterion_id, body.get("done"), expected_text=body.get("expectedText")), edit=True, card=True)
 
 
 @router.get(_ORG + "/issues/{issue_id}/activity", member=member_auth.ALLOW)

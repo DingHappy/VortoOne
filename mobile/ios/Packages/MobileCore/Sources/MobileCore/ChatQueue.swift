@@ -12,6 +12,11 @@ public struct ChatQueue: Equatable, Sendable {
         public let text: String
     }
 
+    private struct Submission: Equatable, Sendable {
+        let requestId: String
+        let rid: String
+    }
+
     public enum Next: Equatable, Sendable {
         case none
         case send(Item)
@@ -22,10 +27,12 @@ public struct ChatQueue: Equatable, Sendable {
     public private(set) var items: [Item] = []
     /// 为什么停住不自动发；有值时只能手动「发出」
     public private(set) var held: String?
+    private var submission: Submission?
 
     public init() {}
 
     public var isFull: Bool { items.count >= Self.limit }
+    public var waitingItems: [Item] { items.filter { $0.id != submission?.requestId } }
 
     /// 排一条；空消息或排满返回 false。
     @discardableResult
@@ -37,13 +44,60 @@ public struct ChatQueue: Equatable, Sendable {
     }
 
     public mutating func remove(_ id: String) {
+        guard submission?.requestId != id else { return }
         items.removeAll { $0.id == id }
         if items.isEmpty { held = nil }
     }
 
     public mutating func hold(_ reason: String) { if !items.isEmpty { held = reason } }
 
-    /// 第一条已经发出去（服务端受理）
+    /// The owner has reviewed the old request. Replace its id in place and keep it held for a manual send.
+    @discardableResult
+    public mutating func renewAfterReview(_ id: String, requestId: String) -> Bool {
+        guard replaceRequest(id, with: requestId) else { return false }
+        hold("已准备新请求。请核对后点「发出」。")
+        return true
+    }
+
+    private mutating func replaceRequest(_ id: String, with requestId: String) -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == id }),
+              !requestId.isEmpty, !items.contains(where: { $0.id == requestId }) else { return false }
+        items[index] = Item(id: requestId, text: items[index].text)
+        return true
+    }
+
+    /// A gateway turn ID means it received the request, while the desktop may still decline it as busy.
+    public mutating func submitted(_ id: String, turn: ChatTurn) {
+        guard submission == nil, items.first?.id == id, turn.requestId == id else { return }
+        submission = Submission(requestId: id, rid: turn.rid)
+    }
+
+    public func submittedRequestId(for turn: ChatTurn) -> String? {
+        guard let submission, submission.rid == turn.rid else { return nil }
+        // After a gateway restart, the status endpoint can identify the turn but no longer has the request ID.
+        if turn.requestId == submission.requestId || (turn.outcome == "unknown" && turn.requestId.isEmpty) {
+            return submission.requestId
+        }
+        return nil
+    }
+
+    @discardableResult
+    public mutating func settleSubmission(_ turn: ChatTurn, retryId: String) -> String? {
+        guard turn.isFinished, let requestId = submittedRequestId(for: turn) else { return nil }
+        submission = nil
+        if turn.outcome == "unknown" {
+            hold("排队消息的结果待核对，请先查看主要聊天。")
+        } else if turn.state == "busy" {
+            // A confirmed busy turn never ran. A new ID lets a manual retry reach the server.
+            _ = replaceRequest(requestId, with: retryId)
+            hold(turn.error.isEmpty ? "电脑上正在进行另一轮对话。稍后点「发出」。" : turn.error)
+        } else {
+            sent(requestId)
+        }
+        return requestId
+    }
+
+    /// The desktop's terminal status is known.
     public mutating func sent(_ id: String) {
         items.removeAll { $0.id == id }
         held = nil
@@ -51,13 +105,14 @@ public struct ChatQueue: Equatable, Sendable {
 
     /// 主人点「发出」：解除停住，返回第一条。
     public mutating func release() -> Item? {
+        guard submission == nil else { return nil }
         held = nil
         return items.first
     }
 
     /// 回合有了新状态（或刚核对完旧请求）时决定下一步。
     public mutating func next(after turn: ChatTurn?, needsReview: Bool) -> Next {
-        guard let first = items.first, held == nil else { return .none }
+        guard submission == nil, let first = items.first, held == nil else { return .none }
         if needsReview { return park("旧请求要先核对，排队的消息不会自动发出；核对后点「发出」。") }
         guard let turn else { return .send(first) }
         guard turn.isFinished else { return .none }

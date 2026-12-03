@@ -68,6 +68,7 @@ import {
   usePostMessage,
   useRoster,
   useSendVoice,
+  voiceSendActions,
   useSettings,
   usesBrowser,
   useTaskManager,
@@ -5003,7 +5004,18 @@ export const TimelineMessage = memo(function TimelineMessage({
                 message={m}
               />
             )}
-            {local === "failed" && (
+            {local === "failed" && voice && voiceSendActions(m.clientId) && (
+              <div className="ac-msg__unsent" role="alert">
+                <p className="ac-msg__error">{sendFailureText(t, m.sendFailure, i18n.language)}</p>
+                <button type="button" className="ac-link" onClick={() => voiceSendActions(m.clientId)?.retry()}>
+                  {t("channel.retrySend")}
+                </button>
+                <button type="button" className="ac-link" onClick={() => voiceSendActions(m.clientId)?.discard()}>
+                  {t("settings.remove")}
+                </button>
+              </div>
+            )}
+            {local === "failed" && !voice && (
               // Why it didn't go, then the one way out: the same text again, or back in the field when only a change
               // to it can make it go.
               <div className="ac-msg__unsent" role="alert">

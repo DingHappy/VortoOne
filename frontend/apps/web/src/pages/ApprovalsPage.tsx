@@ -1026,9 +1026,11 @@ function ReqRow({ approval: a, selected, onOpen }: { approval: Approval; selecte
       <span className={cx("ap-li__left", leftMs <= URGENT_MS && "is-urgent")}>
         {a.canDecide
           ? (timeLeft(t, a.expiresAt) ?? t("approval.expired"))
-          : waits
-            ? t("approval.waitingFor", { name: waits })
-            : t("approval.waitingAdmin")}
+          : a.requiresLocalOwner
+            ? t("approval.waitingLocalOwner")
+            : waits
+              ? t("approval.waitingFor", { name: waits })
+              : t("approval.waitingAdmin")}
       </span>
     ) : (
       <PhaseMark approval={a} />
@@ -1271,9 +1273,11 @@ function ReviewBody({ approval: a, channel }: { approval: Approval; channel: str
           label: a.canDecide ? t("approvals.review.deadline") : t("approvals.review.decides"),
           value: a.canDecide
             ? (timeLeft(t, a.expiresAt) ?? t("approval.expired"))
-            : waits
-              ? t("approval.waitingFor", { name: waits })
-              : t("approval.waitingAdmin"),
+            : a.requiresLocalOwner
+              ? t("approval.waitingLocalOwner")
+              : waits
+                ? t("approval.waitingFor", { name: waits })
+                : t("approval.waitingAdmin"),
           tone: a.canDecide && leftMs <= URGENT_MS ? "waiting" : undefined,
         }
       : {
@@ -1552,7 +1556,7 @@ function DecisionBar({
       </div>
     );
   if (p !== "waiting" || !a.canDecide) {
-    const line = p === "waiting" ? requesterDecidesLine(t, a) : null;
+    const line = p === "waiting" && !a.requiresLocalOwner ? requesterDecidesLine(t, a) : null;
     return line ? (
       <div className={cx("ap-bar", floating && "ap-bar--float")}>
         <p className="ap-bar__text">{line}</p>
