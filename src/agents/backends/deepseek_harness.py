@@ -77,6 +77,34 @@ def _valid_key(value: str) -> str:
     return value
 
 
+def _deepseek_tui_key() -> str:
+    """Reuse DeepSeek-TUI's own official key on bundled Desktop."""
+    if os.getenv("VORTOONE_BUNDLED_DESKTOP") != "1":
+        return ""
+    try:
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        path = Path.home() / ".deepseek" / "config.toml"
+        if not path.is_file():
+            return ""
+        with path.open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            return ""
+        config = tomllib.loads(raw.decode())
+    except (ImportError, OSError, ValueError):
+        return ""
+    base = config.get("base_url", "")
+    key = config.get("api_key", "")
+    if (config.get("provider", "deepseek") != "deepseek" or not isinstance(base, str)
+            or (base and not _official_endpoint(base)) or not isinstance(key, str)
+            or key.strip().startswith(("!", "$"))):
+        return ""
+    return _valid_key(key)
+
+
 def _official_key() -> str:
     from src.llm import desktop_models
     from src.llm.providers import DEFAULT_PROVIDER, ProviderSpec, providers
@@ -100,6 +128,8 @@ def _official_key() -> str:
         key for endpoint in endpoints
         if _official_endpoint(endpoint.base_url) and (key := _valid_key(endpoint.api_key))
     }
+    if not keys:
+        return _deepseek_tui_key()
     return keys.pop() if len(keys) == 1 else ""
 
 

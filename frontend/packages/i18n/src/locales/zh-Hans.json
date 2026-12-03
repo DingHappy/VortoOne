@@ -16362,13 +16362,15 @@
   },
   "executors": {
     "title": "AI 接入",
-    "lead": "配置默认模型，查看每个工具还需要哪一步。",
+    "lead": "复用本机已有的 AI 配置，管理默认模型。",
     "open": "打开 AI 接入",
     "defaultModel": "VortoOne 默认模型",
     "modelConfigured": "已配置模型",
     "modelMissing": "请选择模型并填写所需的 API Key。",
     "setupGuide": "接入指南",
     "configureDeepSeek": "配置 DeepSeek API Key",
+    "localModel": "复用本机模型 · {{model}}",
+    "openCodeLocalConfig": "已安装 · 使用本机 OpenCode 配置",
     "desktopRequired": "请用所有者账号，在运行这些工具的 Mac 上打开 VortoOne Desktop 中的本机工作区。",
     "unknown": "检测这台电脑以查看状态。",
     "localMac": "这台 Mac",
@@ -16390,6 +16392,8 @@
       "login_required": "等待登录",
       "setup_required": "首次使用，请点击连接完成初始化",
       "key_missing": "需要 DeepSeek API 密钥",
+      "pi_config_missing": "请先在 Pi 中选好默认模型并配置凭据",
+      "pi_config_unsupported": "当前 Pi 模型地址或凭据来源无法复用",
       "busy": "正在连接",
       "unavailable": "这台电脑暂不可用"
     }

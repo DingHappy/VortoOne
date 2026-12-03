@@ -29,7 +29,8 @@ ANTIGRAVITY = Handoff("/antigravity", "Antigravity",
                      "本次使用本机登录的 Antigravity 个人账号额度，在临时目录中运行。")
 DEEPSEEK_HARNESS = Handoff("/deepseek-harness", "DeepSeek Harness",
                           "本次调用 DeepSeek 官方 API，使用这台 Mac 已配置的密钥，按 API 用量计费。")
-_HANDOFFS = {handoff.command: handoff for handoff in (ANTIGRAVITY, DEEPSEEK_HARNESS)}
+PI = Handoff("/pi", "Pi", "本次使用这台 Mac 上 Pi 的默认模型和凭据，在临时目录中运行纯文字任务。")
+_HANDOFFS = {handoff.command: handoff for handoff in (ANTIGRAVITY, DEEPSEEK_HARNESS, PI)}
 
 
 def command_task(text: str) -> tuple[Handoff, str] | None:
@@ -73,6 +74,15 @@ async def run_owner_task(root: str, handoff: Handoff, task: str, *, confirm, on_
 
             async def run():
                 return await run_personal_deepseek_harness(prompt, credential_binding=binding)
+        elif handoff is PI:
+            from src.agents.backends.pi import personal_pi_binding, run_personal_pi
+
+            pi_binding = await personal_pi_binding()
+            if not pi_binding:
+                return ToolResult("没有可复用的 Pi 模型配置。请在「AI 接入」查看状态。", "blocked")
+
+            async def run():
+                return await run_personal_pi(prompt, credential_binding=pi_binding)
         else:
             from src.agents.backends.antigravity import run_personal_antigravity
 

@@ -137,6 +137,18 @@ async def deepseek_harness_status(org_id: str, request: Request):
     return _no_store({"status": public_status})
 
 
+@router.get(_ORG + "/pi/status")
+async def pi_status(org_id: str, request: Request):
+    from src.agents.backends.pi import personal_pi_status
+    from src.web.routers.computers import has_computer_owner_proof
+
+    root = _pkg()._root(org_id)
+    if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
+            or not has_computer_owner_proof(request)):
+        return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区查看 Pi。")
+    return _no_store(await personal_pi_status())
+
+
 class _LocalSetupAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     step: Literal["purpose", "name", "business", "about", "team", "model", "invite", "presets"]

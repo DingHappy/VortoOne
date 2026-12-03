@@ -12,7 +12,7 @@ import {
   Field,
   Textarea,
 } from "@vortoone/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,6 +31,7 @@ const request = createRequester();
 const TOOLS = [
   { id: "antigravity", name: "Antigravity", install: "https://antigravity.google/docs/cli-getting-started" },
   { id: "deepseek-harness", name: "DeepSeek Harness", install: "https://www.deepseek.com/en/download/" },
+  { id: "pi", name: "Pi", install: "https://github.com/earendil-works/pi/tree/main/packages/coding-agent" },
 ] as const;
 const CODEX_INSTALL = "https://developers.openai.com/codex/cli/";
 const OPENCODE_INSTALL = "https://opencode.ai/docs/";
@@ -43,6 +44,8 @@ type Status =
   | "login_required"
   | "setup_required"
   | "key_missing"
+  | "pi_config_missing"
+  | "pi_config_unsupported"
   | "busy"
   | "unavailable";
 
@@ -74,19 +77,14 @@ export function ExecutorSettings() {
     retry: false,
   });
   const base = `/api/app/organizations/${encodeURIComponent(org.id)}`;
-  const antigravity = useQuery({
-    queryKey: [...keys.org(org.id), "executor", me.user.id, "antigravity"],
-    queryFn: () => request<{ status: Status }>(`${base}/antigravity/status`),
-    enabled: local,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-  const deepseek = useQuery({
-    queryKey: [...keys.org(org.id), "executor", me.user.id, "deepseek-harness"],
-    queryFn: () =>
-      request<{ status: Status }>(`${base}/deepseek-harness/status`),
-    enabled: local,
-    retry: false,
+  const tools = useQueries({
+    queries: TOOLS.map(({ id }) => ({
+      queryKey: [...keys.org(org.id), "executor", me.user.id, id],
+      queryFn: () => request<{ status: Status; model?: string }>(`${base}/${id}/status`),
+      enabled: local,
+      refetchOnWindowFocus: false,
+      retry: false,
+    })),
   });
   const connect = useMutation({
     meta: { silent: true },
@@ -96,15 +94,15 @@ export function ExecutorSettings() {
         method: "POST",
         json: {},
       }),
-    onSuccess: () => antigravity.refetch(),
+    onSuccess: () => tools[0].refetch(),
   });
   const detect = () => {
     if (nativeModels) void models.refetch();
-    if (local) void Promise.all([codex.refetch(), opencode.refetch(), antigravity.refetch(), deepseek.refetch()]);
+    if (local) void Promise.all([codex.refetch(), opencode.refetch(), ...tools.map((query) => query.refetch())]);
   };
   const checking =
     (nativeModels && models.isFetching) ||
-    (local && (codex.isFetching || opencode.isFetching || antigravity.isFetching || deepseek.isFetching));
+    (local && (codex.isFetching || opencode.isFetching || tools.some((query) => query.isFetching)));
   const status = (value: ReactNode, fetching: boolean, failed: boolean) =>
     fetching
       ? t("common.loading")
@@ -163,15 +161,18 @@ export function ExecutorSettings() {
             )}
           </ConnectionRow>
         )}
-        {local && TOOLS.map((tool) => {
+        {local && TOOLS.map((tool, index) => {
           const anti = tool.id === "antigravity";
-          const query = anti ? antigravity : deepseek;
+          const query = tools[index];
           const current = query.data?.status;
+          const model = query.data?.model;
           return (
             <ConnectionRow key={tool.id} name={tool.name} status={status(
-              current && t(`executors.status.${current}`), query.isFetching, query.isError,
+              current === "ready" && model ? t("executors.localModel", { model }) :
+                current && t(`executors.status.${current}`), query.isFetching, query.isError,
             )}>
-              {query.isSuccess && (current === "cli_missing" || current === "cli_untrusted") && (
+              {query.isSuccess && (current === "cli_missing" || current === "cli_untrusted" ||
+                current === "pi_config_missing" || current === "pi_config_unsupported") && (
                 <SetupLink href={tool.install} />
               )}
               {anti && query.isSuccess && (current === "login_required" || current === "setup_required") && (
@@ -180,7 +181,7 @@ export function ExecutorSettings() {
                   {t("executors.connectAntigravity")}
                 </Button>
               )}
-              {!anti && nativeModels && query.isSuccess && current === "key_missing" && (
+              {tool.id === "deepseek-harness" && nativeModels && query.isSuccess && current === "key_missing" && (
                 <Button size="sm" onClick={modelSettings}>{t("executors.configureDeepSeek")}</Button>
               )}
               {main && query.isSuccess && current === "ready" && !query.isFetching && (
@@ -191,7 +192,7 @@ export function ExecutorSettings() {
         })}
         {local && (
           <ConnectionRow name="OpenCode" status={status(
-            openCodeStatus === "ready" ? t("executors.status.ready") :
+            openCodeStatus === "ready" ? t("executors.openCodeLocalConfig") :
               openCodeStatus && t(`personalOpenCode.status.${openCodeStatus}`),
             opencode.isFetching, opencode.isError,
           )}>
