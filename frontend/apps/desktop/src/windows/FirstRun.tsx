@@ -35,6 +35,7 @@ import {
   type Candidate,
   CHECK_MS,
   type ConnectProblem,
+  connectionInput,
   connectOutcome,
   escapeAction,
   type FirstScreen,
@@ -46,7 +47,6 @@ import {
   PROBLEM_TEXT,
   serverLocation,
   terminalStartCommand,
-  typedServer,
 } from "../control/first-run";
 import {
   FAIL_TEXT,
@@ -74,12 +74,15 @@ import { BrandFace, CommandCopy } from "../ui/bits";
 import { CopyDetails, ReachProblem, ReachProgress, ReachRow, ServerTile } from "../ui/here";
 import { hintFor, PrefRow } from "../ui/settings";
 import { elapsedClock, shortPath } from "../ui/time";
+import { useToast } from "../ui/Toast";
 import { PairLinkSheet } from "./Pair";
 
 const PROBLEM_HOSTLESS: ReadonlySet<ConnectProblem> = new Set(["invalid"]);
 
 export function FirstRun() {
+  const { t } = useTranslation();
   const host = useHost();
+  const toast = useToast();
   // The very first run starts with the language; once one was picked (here or in Preferences) it isn't asked again.
   const [screen, setScreen] = useState<FirstScreen>(() =>
     readPref<string | null>(LOCALE_PREF, null) === null ? "language" : "choose",
@@ -117,6 +120,7 @@ export function FirstRun() {
     [screen],
   );
   const back = useCallback(() => {
+    linkSeq.current += 1;
     setTrail((t) => {
       const prev = t[t.length - 1];
       if (prev) setScreen(prev);
@@ -151,7 +155,7 @@ export function FirstRun() {
 
   /** A connect link: checked before it shows; the newest one replaces any still on screen. */
   const openLink = useCallback(
-    async (raw: string) => {
+    async (raw: string, typed = false) => {
       const seq = ++linkSeq.current;
       const asked = parsePairLink(raw);
       if (asked) {
@@ -162,23 +166,32 @@ export function FirstRun() {
         return;
       }
       const parsed = parseConnectLink(raw, { allowHttp: "loopback" });
-      const list = await host.servers();
-      setLink({ raw, parsed, view: linkView(parsed, "checking", list.current) });
+      const current = await host.servers().then((list) => list.current, () => null);
+      if (seq !== linkSeq.current) return;
+      setLink({ raw, parsed, view: linkView(parsed, "checking", current), typed });
       // Cancel comes back to where the person was.
       const from = screenRef.current;
       if (from !== "link") setTrail((t) => [...t, from]);
       setScreen("link");
       if (!parsed) return;
-      const check = await host.checkServer(parsed.server);
+      const check = await host.checkServer(parsed.server).catch(() => ({
+        ok: false, server: parsed.server, problem: "unreachable",
+      }) as const);
       if (seq !== linkSeq.current) return;
-      const view = linkView(parsed, check, list.current);
+      const view = linkView(parsed, check, current);
       if (view.kind === "front") {
-        await finish(view.server);
+        await finish(view.server).catch(() => {
+          if (seq !== linkSeq.current) return;
+          toast(t("desktop.common.error"), "alert");
+          setLink({ raw, parsed, typed, view: {
+            kind: "ask", server: view.server, question: "question", button: "connect", leave: null,
+          } });
+        });
         return;
       }
-      setLink({ raw, parsed, view });
+      setLink({ raw, parsed, view, typed });
     },
-    [host, finish],
+    [host, finish, t, toast],
   );
 
   // How it opened: taken when it's made, and each time it shows again.
@@ -293,9 +306,10 @@ export function FirstRun() {
           <LinkSheet
             view={link.view}
             own={own}
-            onRetry={() => void (link.raw ? openLink(link.raw) : link.parsed && confirm(link.parsed.server))}
-            onAccept={(server, page) => void finish(server, page)}
+            onRetry={() => void (link.raw ? openLink(link.raw, link.typed) : link.parsed && confirm(link.parsed.server))}
+            onAccept={(server, page) => void finish(server, page).catch(() => toast(t("desktop.common.error"), "alert"))}
             onCancel={() => {
+              linkSeq.current += 1;
               setLink(null);
               // An address typed in Connect: back there with it, as Esc does.
               if (link.typed && trail.length > 0) return back();
@@ -470,11 +484,9 @@ function ChooseServerLocation({
           {t("desktop.common.continue")}
           <Icon name="arrowRight" size={16} />
         </Button>
-        {adding && (
-          <Button variant="ghost" onClick={() => onContinue("connect")}>
-            {t("desktop.connect.joinWorkspace")}
-          </Button>
-        )}
+        <Button variant="ghost" onClick={() => onContinue("connect")}>
+          {t("desktop.connect.openLink")}
+        </Button>
       </div>
     </div>
   );
@@ -595,7 +607,7 @@ function Connect({
   onAddress: (address: string) => void;
   onUse: (server: string, page?: string) => Promise<void>;
   onConfirm: (server: string) => Promise<void>;
-  onLink: (raw: string) => Promise<void>;
+  onLink: (raw: string, typed?: boolean) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const host = useHost();
@@ -647,7 +659,18 @@ function Connect({
 
   const submit = async (input: string) => {
     if (checking) return;
-    const typed = typedServer(input);
+    const connection = connectionInput(input);
+    if (connection.kind === "link") {
+      setProblem(null);
+      setChecking("link");
+      try {
+        await onLink(connection.raw, true);
+      } finally {
+        setChecking(null);
+      }
+      return;
+    }
+    const typed = connection.target;
     if (!typed.ok) return setProblem({ problem: typed.problem, host: typed.host });
     setProblem(null);
     setChecking(typed.server);
@@ -670,14 +693,13 @@ function Connect({
     <>
       <BackLink label={t("desktop.place.title")} onClick={onBack} />
       <h1>{t("desktop.connect.title")}</h1>
-      <p className="dk-lead">{t("desktop.connect.lead")}</p>
       <form className="dk-fr__form" onSubmit={onSubmit}>
         <Input
           autoFocus
           value={address}
           placeholder={t("desktop.connect.placeholder")}
           aria-label={t("desktop.connect.label")}
-          aria-describedby="connect-address-hint"
+          aria-describedby={problem ? undefined : "connect-address-hint"}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}

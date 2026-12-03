@@ -127,6 +127,12 @@ export function typedServer(
   return { ok: false, problem: "invalid", host: raw };
 }
 
+export function connectionInput(input: string) {
+  const raw = input.trim();
+  if (/^vortoone:\/\/\/?connect(?=\/?(?:[?#]|$))/i.test(raw)) return { kind: "link", raw } as const;
+  return { kind: "server", target: typedServer(raw) } as const;
+}
+
 /**
  * After the check of an address the person typed or picked: use it, confirm it in large type first (the
  * server's own address is another host), or say what's wrong.
@@ -202,7 +208,8 @@ export function linkView(link: ConnectLink | null, check: ServerCheck | "checkin
   if (!link) return { kind: "notALink" };
   if (check === "checking") return { kind: "checking", server: link.server };
   if (!check.ok) return { kind: "problem", server: check.server, problem: problemOf(check) };
-  const server = check.server;
+  // A one-time sign-in or ownership claim is issued for the origin in the link.
+  const server = link.token || link.claim ? link.server : check.server;
   const leave = current && current !== server ? serverName(current) : null;
   if (check.instance.ownerClaim) {
     return link.claim
