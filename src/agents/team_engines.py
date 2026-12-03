@@ -14,7 +14,7 @@
 - **工作目录**是这条子任务专用的空目录，结束即删。不给项目、记忆、目标或任何私人资料。
 - **模型走中转站**：端点与令牌取自默认模型配置，只放进子进程环境，不写进任何文件。OpenCode 以 OpenAI 兼容
   服务商接入；DeepSeek Harness 走 Messages 兼容端点（中转站同一根地址）。
-- **可执行文件**先找 ``$VORTOONE_WORKER_HOME/bin``（常驻电脑上放框架和它要的 node），再找 PATH。
+- **可执行文件**常驻模式从专用 bin 和 PATH 查找；本机模式也支持桌面 App 的标准 CLI 安装位置。
 - 研究员一律记为污点；其它角色只要框架请求过非本地类别的权限（不论放没放）也记为污点。
 """
 from __future__ import annotations
@@ -78,12 +78,13 @@ class EngineUnavailable(RuntimeError):
 
 
 def resolve_binary(name: str) -> Optional[str]:
-    from src.agents.external_workers import worker_home
+    from src.agents.external_workers import worker_binary, worker_home
     home = worker_home()
-    if home is not None:
-        candidate = home / "bin" / name
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
+    if home is None:
+        return worker_binary(name)
+    candidate = home / "bin" / name
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
     return shutil.which(name)
 
 

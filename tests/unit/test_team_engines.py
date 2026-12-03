@@ -105,6 +105,22 @@ def test_role_decides_which_action_kinds_are_allowed():
         team_engines.decide_for("developer")
 
 
+def test_local_desktop_finds_opencode_outside_its_gui_path(tmp_path, monkeypatch):
+    from src.agents import external_workers
+
+    binary = tmp_path / "opencode"
+    binary.touch(mode=0o700)
+    monkeypatch.delenv("VORTOONE_WORKER_HOME", raising=False)
+    monkeypatch.delenv("VORTOONE_OPENCODE_BIN", raising=False)
+    monkeypatch.setenv("PATH", os.defpath)
+    monkeypatch.setattr(external_workers, "_search_dirs", lambda: [tmp_path])
+    monkeypatch.setattr(external_workers.shutil, "which", lambda name: None)
+
+    assert team_engines.resolve_binary("opencode") == str(binary)
+    monkeypatch.setenv("VORTOONE_WORKER_HOME", str(tmp_path / "resident"))
+    assert team_engines.resolve_binary("opencode") is None
+
+
 def test_opencode_config_asks_for_everything_and_never_contains_the_key(engine_home):
     env = team_engines.engine_env("opencode", "")
     config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
