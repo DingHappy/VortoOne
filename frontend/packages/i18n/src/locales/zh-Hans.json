@@ -16361,8 +16361,14 @@
     }
   },
   "executors": {
-    "title": "执行器",
-    "lead": "连接这台电脑上的工具，查看哪些智能体可以使用它们。",
+    "title": "AI 接入",
+    "lead": "配置默认模型，查看每个工具还需要哪一步。",
+    "open": "打开 AI 接入",
+    "defaultModel": "VortoOne 默认模型",
+    "modelConfigured": "已配置模型",
+    "modelMissing": "请选择模型并填写所需的 API Key。",
+    "setupGuide": "接入指南",
+    "configureDeepSeek": "配置 DeepSeek API Key",
     "desktopRequired": "请用所有者账号，在运行这些工具的 Mac 上打开 VortoOne Desktop 中的本机工作区。",
     "unknown": "检测这台电脑以查看状态。",
     "localMac": "这台 Mac",
@@ -16376,7 +16382,7 @@
     "taskLabel": "任务内容",
     "taskHelp": "发送后，助理会在私聊中发出本次审批。你批准后，工具才会收到任务。",
     "sendToAssistant": "发给主助理",
-    "plansUnavailable": "此服务器暂未开放这个套餐连接入口。可在执行器中连接受支持的桌面工具。",
+    "plansUnavailable": "此服务器暂未开放这个套餐连接入口。可在 AI 接入中连接受支持的桌面工具。",
     "status": {
       "ready": "可用",
       "cli_missing": "未检测到命令行工具",

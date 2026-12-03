@@ -113,7 +113,7 @@ const agentName = (t: TFunction, dir: Dir, id: string) => dir.anyAgent(id)?.name
 export function UsageTabs({
   summary, person, executors, openExecutors,
 }: {
-  summary: ReactNode;
+  summary: (openConnections: () => void) => ReactNode;
   person?: string;
   executors: ReactNode;
   openExecutors?: boolean;
@@ -139,7 +139,7 @@ export function UsageTabs({
         { value: "executors", label: t("executors.title") },
       ]}
     >
-      <TabPanel value="summary">{summary}</TabPanel>
+      <TabPanel value="summary">{summary(() => setTab("executors"))}</TabPanel>
       <TabPanel value="people">{money ? <PeopleTab person={person} /> : <MyUsage />}</TabPanel>
       <TabPanel value="executors">{executors}</TabPanel>
     </Tabs>

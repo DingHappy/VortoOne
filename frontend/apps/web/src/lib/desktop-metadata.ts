@@ -1,3 +1,5 @@
+import { isLoopback } from "@vortoone/client/lib/server";
+
 interface DesktopMetadata {
   platform?: unknown;
   personalCodexHandoff?: unknown;
@@ -36,6 +38,11 @@ export function desktopMetadata(
   host: DesktopMetadataWindow | undefined = typeof window === "undefined" ? undefined : (window as DesktopMetadataWindow),
 ) {
   return host?.__vortooneDesktop ?? host?.__agentesDesktop;
+}
+
+export function canOpenDesktopModelSettings(managed?: boolean) {
+  return managed === true && typeof window !== "undefined" &&
+    desktopMetadata()?.desktopHomeModelSettings === true && isLoopback(window.location.origin);
 }
 
 export function nativeUpdateCheckAvailable() {

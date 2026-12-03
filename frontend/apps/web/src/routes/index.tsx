@@ -9,11 +9,12 @@ import { STORAGE_KEYS, storage } from "@/lib/storage";
  * signed out, sign-in (the landing page is its own site, `LANDING_URL`). `?open=jev` (the desktop app's Jev row) goes
  * on to Settings › AI accounts, where the server's owner finds Jev's key, after signing in if need be. `?open=password`
  * (the desktop app's "Add a password") opens the add-a-password dialog in the workspace (`?account=password`).
- * `?open=devices` (the desktop app's expired pair link) goes on to Settings › Devices, where a new link is made.
+ * `?open=devices` goes to device settings, and `?open=ai` opens the AI connections tab.
  */
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { open?: "jev" | "password" | "devices" } =>
-    search.open === "jev" || search.open === "password" || search.open === "devices" ? { open: search.open } : {},
+  validateSearch: (search: Record<string, unknown>): { open?: "jev" | "password" | "devices" | "ai" } =>
+    search.open === "jev" || search.open === "password" || search.open === "devices" || search.open === "ai"
+      ? { open: search.open } : {},
   beforeLoad: async ({ context, search, preload }) => {
     const me = await context.queryClient.ensureQueryData(meQuery(context.api));
     if (!me)
@@ -31,6 +32,13 @@ export const Route = createFileRoute("/")({
       throw redirect({
         to: "/org/$orgId/settings/$section",
         params: { orgId: landing.orgId, section: "devices" },
+      });
+    }
+    if (search.open === "ai") {
+      throw redirect({
+        to: "/org/$orgId/settings/$section",
+        params: { orgId: landing.orgId, section: "usage" },
+        search: { executors: 1 },
       });
     }
     if (search.open === "password") {

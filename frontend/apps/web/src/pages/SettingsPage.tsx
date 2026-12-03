@@ -116,7 +116,7 @@ import { useCentreCurrent } from "@/hooks/useCentreCurrent";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useTextLimit } from "@/hooks/useTextLimit";
-import { desktopMetadata, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
+import { canOpenDesktopModelSettings } from "@/lib/desktop-metadata";
 import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { InvitesPage } from "./InvitesPage";
@@ -284,7 +284,7 @@ function Settings({
         <>
           <UsageTabs
             person={person}
-            summary={<UsageSection />}
+            summary={(openConnections) => <UsageSection openConnections={openConnections} />}
             executors={<ExecutorSettings />}
             openExecutors={executors}
           />
@@ -1220,7 +1220,7 @@ export function KeyDialog({
  * (the API per agent, its spend by kind, the default budget) shows only once the workspace uses the API
  * (`workspaceUsesApi`): on plans alone there is no budget to show.
  */
-function UsageSection() {
+function UsageSection({ openConnections }: { openConnections: () => void }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const usesApi = useWorkspaceUsesApi(org.id);
@@ -1228,8 +1228,7 @@ function UsageSection() {
   const report = useUsageReport(org.id, allowed);
   // Calls, not money: every member sees them.
   const composio = useComposioUsage(org.id);
-  const nativeModelSettings =
-    me.desktopManaged && org.role === "owner" && desktopMetadata()?.desktopHomeModelSettings === true;
+  const nativeModelSettings = org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   return (
     <>
       {nativeModelSettings && (
@@ -1237,15 +1236,11 @@ function UsageSection() {
           <CardHeader
             id="sec-native-models"
             icon="settings"
-            title={t("onboarding.desktopSetup.manageModels")}
-            subtitle={t("onboarding.desktopSetup.modelSettingsLead")}
+            title={t("executors.title")}
+            subtitle={t("executors.lead")}
             action={
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => window.location.assign(NATIVE_MODEL_SETTINGS_PATH)}
-              >
-                {t("onboarding.desktopSetup.manageModels")}
+              <Button size="sm" variant="primary" onClick={openConnections}>
+                {t("executors.open")}
               </Button>
             }
           />
