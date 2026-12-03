@@ -181,6 +181,10 @@ export interface AuthConfig {
   feedbackRelay?: boolean;
   /** Every workspace gets a computer of its own (the Cloud); absent: a server too old to say. */
   workspaceComputer?: boolean;
+  /** Whether workspace admins can configure their own S3-compatible storage. */
+  workspaceS3Storage?: boolean;
+  /** Whether this server can preview and apply an imported workspace bundle. */
+  workspaceBundleImport?: boolean;
   /** The billing service (ADR 0079): owners and admins open a workspace's plan there; null or absent: no billing. */
   billingUrl?: string | null;
   /** One of VortoOne's own servers (`Instance.cloud`); absent: a self-hosted server too old to say. */

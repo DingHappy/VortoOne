@@ -1,9 +1,12 @@
 """LLM 用量观测 + 客户端韧性（src/llm/client.py）单元测试。"""
 
 import asyncio
+from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
+from src.llm import usage_ledger
 from src.llm.client import (LLMClient, LLMConfig, _account, add_usage, estimate_tokens,
                             get_usage, reset_usage)
 
@@ -95,6 +98,25 @@ def test_account_extracts_cached_tokens():
     assert _extract_cached_tokens({"prompt_cache_hit_tokens": 42}) == 42
     assert _extract_cached_tokens({"prompt_tokens": 10}) == 0        # 没缓存字段 → 0
     assert _extract_cached_tokens(None) == 0
+
+
+@pytest.mark.parametrize("usage", [
+    {"input_tokens": 30, "output_tokens": 5,
+     "cache_read_input_tokens": 20, "cache_creation_input_tokens": 50},
+    {"prompt_tokens": 100, "completion_tokens": 5,
+     "input_tokens": 30, "output_tokens": 5,
+     "cache_read_input_tokens": 20, "cache_creation_input_tokens": 50},
+    SimpleNamespace(prompt_tokens=100, completion_tokens=5,
+                    prompt_tokens_details=SimpleNamespace(cached_tokens=20, cache_creation_tokens=50)),
+])
+def test_account_keeps_cache_reads_and_writes_within_total_prompt(usage):
+    with usage_ledger.usage_source("cache-accounting"):
+        _account([], "", usage, model="test-model")
+        _account([], "", {"prompt_tokens": 100, "completion_tokens": 5}, model="test-model")
+
+    bucket = usage_ledger.day_usage(date.today(), strict=True)["cache-accounting"]
+    expected = {"calls": 2, "prompt": 200, "completion": 10, "cached": 20, "cache_write": 50}
+    assert bucket == {**expected, "models": {"test-model": expected}}
 
 
 def test_account_prefers_exact_usage():
@@ -263,7 +285,6 @@ async def test_fallback_retries_on_timeout(monkeypatch):
 
 # ---- 原生流式（stream_chat）：正文流式回显 + tool_calls 跨 chunk 累积 ----
 
-from types import SimpleNamespace
 
 
 class _FakeStreamResp:

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from src.utils.state_dir import state_dir
 
-Price = Tuple[float, float, float]
+Price = Tuple[float, float, float, float]  # input, output, cache read, cache write
 PRICE_LEDGER = "model_prices.json"
 _ENDPOINT_PREFIX = "endpoint:"
 
@@ -113,11 +113,13 @@ def price_table(root: str) -> Dict[str, Price]:
 
 
 def billing_rates(value: Dict[str, float]) -> Price:
-    return value["input"], value["output"], value.get("cacheRead", value["input"])
+    input_rate = value["input"]
+    return input_rate, value["output"], value.get("cacheRead", input_rate), value.get("cacheWrite", input_rate)
 
 
 def cost(table: Mapping[str, Price], model: str, prompt: int, completion: int,
-         cached: int = 0) -> Optional[float]:
+         cached: int = 0, *, cache_write: int = 0) -> Optional[float]:
+    """Estimate a charge from prompt tokens inclusive of cache reads and writes."""
     price = table.get(model)
     if price is None and model.startswith(_ENDPOINT_PREFIX):
         _prefix, _sep, rest = model.partition(":")
@@ -127,7 +129,11 @@ def cost(table: Mapping[str, Price], model: str, prompt: int, completion: int,
     if price is None:
         return None
     cached = max(0, min(cached, prompt))
-    return ((prompt - cached) * price[0] + cached * price[2] + completion * price[1]) / 1_000_000
+    cache_write = max(0, min(cache_write, prompt - cached))
+    uncached = prompt - cached - cache_write
+    input_rate, output_rate, cache_read_rate, cache_write_rate = price
+    return (uncached * input_rate + completion * output_rate + cached * cache_read_rate
+            + cache_write * cache_write_rate) / 1_000_000
 
 
 def bucket_cost(bucket: Mapping[str, Any], prices: Mapping[str, Price]) -> Tuple[float, int, int]:
@@ -142,7 +148,8 @@ def bucket_cost(bucket: Mapping[str, Any], prices: Mapping[str, Price]) -> Tuple
             continue
         prompt = int(row.get("prompt", 0) or 0)
         completion = int(row.get("completion", 0) or 0)
-        usd = cost(prices, str(model), prompt, completion, int(row.get("cached", 0) or 0))
+        usd = cost(prices, str(model), prompt, completion, int(row.get("cached", 0) or 0),
+                   cache_write=int(row.get("cache_write", 0) or 0))
         if usd is not None:
             spent += usd
             unpriced_tokens -= prompt + completion

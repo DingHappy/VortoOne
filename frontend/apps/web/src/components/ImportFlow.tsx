@@ -5,7 +5,7 @@ import type {
   ImportSkipReason,
   MigrationBundle,
 } from "@vortoone/client";
-import { keys, useAgents, useApps, useMe } from "@vortoone/client";
+import { keys, useAgents, useApps, useAuthConfig, useMe } from "@vortoone/client";
 import { aiAppImport } from "@vortoone/client/lib/apps";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatBytes, MAX_UPLOAD_MB } from "@vortoone/client/lib/files";
@@ -57,6 +57,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { ClientSteps } from "@/components/AiApps";
 import { HelpLink } from "@/components/HelpLink";
 import { ImportFailureNote } from "@/components/ImportFailure";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import {
   type AgentFile,
@@ -155,6 +156,9 @@ export function useImportFlow(orgId: string | null) {
   const qc = useQueryClient();
   const { t } = useTranslation();
   const toast = useToast();
+  const authConfig = useAuthConfig();
+  // Older servers don't advertise this capability.
+  const bundleImport = authConfig.data ? authConfig.data.workspaceBundleImport !== false : null;
   const [card, pickCard] = useState<ImportCard | null>(null);
   const [busy, setBusy] = useState<"reading" | "planning" | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
@@ -238,7 +242,7 @@ export function useImportFlow(orgId: string | null) {
   };
 
   const read = async (input: ReadInput) => {
-    if (!orgId) return;
+    if (!orgId || bundleImport !== true) return;
     setTouched(true);
     const mine = ++run.current;
     const current = () => mine === run.current;
@@ -337,7 +341,7 @@ export function useImportFlow(orgId: string | null) {
    * agents' files go to the Drive after the first apply, when chosen.
    */
   const apply = async (prepare?: (bundle: MigrationBundle) => MigrationBundle) => {
-    if (!orgId || !planned) return [];
+    if (!orgId || !planned || bundleImport !== true) return [];
     const ids = picksOf(planned.items, pick, blockedItems(planned.bundle, planned.items, pick));
     if (ids.length === 0) return [];
     setProgress({ done: 0, total: ids.length });
@@ -377,6 +381,9 @@ export function useImportFlow(orgId: string | null) {
     });
 
   return {
+    bundleImport,
+    bundleImportError: authConfig.error,
+    retryCapabilities: () => void authConfig.refetch(),
     card,
     setCard,
     methods,
@@ -486,9 +493,15 @@ export function ImportFlow({
   standalone?: boolean;
   level?: 2 | 3;
 }) {
-  if (flow.planned && flow.report)
+  if (flow.bundleImport === null)
+    return flow.bundleImportError ? (
+      <ErrorState error={flow.bundleImportError} onRetry={flow.retryCapabilities} />
+    ) : (
+      <LoadingLine />
+    );
+  if (flow.bundleImport && flow.planned && flow.report)
     return <ImportReport flow={flow} orgId={orgId} level={level} onAnother={flow.reset} linked={standalone} />;
-  if (flow.planned) return <Preview flow={flow} orgId={orgId} standalone={standalone} level={level} />;
+  if (flow.bundleImport && flow.planned) return <Preview flow={flow} orgId={orgId} standalone={standalone} level={level} />;
   return <Picker flow={flow} orgId={orgId} linked={standalone} />;
 }
 
@@ -525,6 +538,11 @@ export function useImportMethod(flow: ImportFlowState, orgId: string) {
   const apps = useApps(orgId);
   const standing = useMe().data?.organizations.find((o) => o.id === orgId)?.standing;
   const mcp = aiAppImport(t, apps.data, standing);
+  const cards = flow.bundleImport
+    ? IMPORT_CARDS
+    : mcp?.available ? IMPORT_CARDS.filter((card) => defaultMethod(card, true) === "mcp") : [];
+  if (flow.bundleImport !== true)
+    return { mcp, cards, method: flow.card && cards.includes(flow.card) ? ("mcp" as const) : null };
   const method: ImportMethod | null =
     !flow.card || !mcpClient(flow.card)
       ? "prompt"
@@ -533,7 +551,7 @@ export function useImportMethod(flow: ImportFlowState, orgId: string) {
         : apps.isError
           ? "prompt"
           : null;
-  return { mcp, method };
+  return { mcp, method, cards };
 }
 
 /**
@@ -542,7 +560,7 @@ export function useImportMethod(flow: ImportFlowState, orgId: string) {
  */
 function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string; linked: boolean }) {
   const { t } = useTranslation();
-  const { mcp, method } = useImportMethod(flow, orgId);
+  const { mcp, method, cards } = useImportMethod(flow, orgId);
   const filesInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const steps = useRef<HTMLElement>(null);
@@ -550,14 +568,15 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
   const [over, setOver] = useState(false);
   const [text, setText] = useState("");
   const busy = flow.busy !== null;
+  const acceptsFiles = flow.bundleImport === true && !busy;
   const submit = (value: string) => {
     const v = value.trim();
-    if (!v || busy) return;
+    if (!v || !acceptsFiles) return;
     void flow.read(/^https?:\/\//i.test(v) ? { url: v } : { text: v });
   };
   const picked = (list: FileList | null) => {
     const files = Array.from(list ?? []);
-    if (files.length) void flow.read({ files });
+    if (acceptsFiles && files.length) void flow.read({ files });
   };
 
   return (
@@ -565,13 +584,12 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
     <div
       className="imp-pick"
       data-over={over || undefined}
-      // A file dropped here is always caught (the browser would open it in place of the flow); while a
-      // read runs it is refused.
+      // Catch file drops so the browser never opens a dropped file in place of the flow.
       onDragOver={(e) => {
         if (!hasFiles(e.dataTransfer)) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect = busy ? "none" : "copy";
-        if (!busy) setOver(true);
+        e.dataTransfer.dropEffect = acceptsFiles ? "copy" : "none";
+        if (acceptsFiles) setOver(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
@@ -580,26 +598,29 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
         if (!hasFiles(e.dataTransfer)) return;
         e.preventDefault();
         setOver(false);
-        if (!busy) void flow.read({ files: droppedFiles(e.dataTransfer) });
+        if (acceptsFiles) void flow.read({ files: droppedFiles(e.dataTransfer) });
       }}
     >
-      {/* biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset */}
-      <div className="imp-sources" role="group" aria-label={t("onboarding.import.sourcesLabel")}>
-        {IMPORT_CARDS.map((c) => (
-          <OptionCard
-            key={c}
-            stacked
-            pressed={flow.card === c}
-            onClick={() => flow.setCard(flow.card === c ? null : c)}
-            className="imp-source"
-          >
-            <SourceMark card={c} />
-            <span className="ac-option__title">{cardName(t, c)}</span>
-          </OptionCard>
-        ))}
-      </div>
+      {!flow.bundleImport && <BundleImportUnavailable orgId={linked ? orgId : undefined} />}
+      {cards.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset
+        <div className="imp-sources" role="group" aria-label={t("onboarding.import.sourcesLabel")}>
+          {cards.map((c) => (
+            <OptionCard
+              key={c}
+              stacked
+              pressed={flow.card === c}
+              onClick={() => flow.setCard(flow.card === c ? null : c)}
+              className="imp-source"
+            >
+              <SourceMark card={c} />
+              <span className="ac-option__title">{cardName(t, c)}</span>
+            </OptionCard>
+          ))}
+        </div>
+      )}
 
-      {flow.card && (
+      {flow.card && cards.includes(flow.card) && (
         <SourceSteps
           key={flow.card}
           card={flow.card}
@@ -612,58 +633,62 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
         />
       )}
 
-      {busy ? (
-        <div className="imp-reading">
-          <span className="imp-reading__text" role="status">
-            <Spinner />
-            {flow.busy === "planning" ? t("onboarding.import.planning") : t("onboarding.import.reading")}
-          </span>
-          <Button size="sm" variant="ghost" onClick={flow.cancel}>
-            {t("common.cancel")}
-          </Button>
-        </div>
-      ) : (
-        // With MCP the drop zone shows only while a file is dragged over: the file is still read.
-        (method === "prompt" || over) && (
-          <div className="imp-drop">
-            <button ref={drop} type="button" className="imp-drop__area" onClick={() => filesInput.current?.click()}>
-              <Icon name="upload" />
-              <b>{over ? t("onboarding.import.dropping") : t("onboarding.import.drop")}</b>
-              <span>{t("onboarding.import.dropHelp")}</span>
-            </button>
-            <Button size="sm" variant="ghost" icon="drive" onClick={() => folderInput.current?.click()}>
-              {t("onboarding.import.pickFolder")}
-            </Button>
-          </div>
-        )
+      {flow.bundleImport && (
+        <>
+          {busy ? (
+            <div className="imp-reading">
+              <span className="imp-reading__text" role="status">
+                <Spinner />
+                {flow.busy === "planning" ? t("onboarding.import.planning") : t("onboarding.import.reading")}
+              </span>
+              <Button size="sm" variant="ghost" onClick={flow.cancel}>
+                {t("common.cancel")}
+              </Button>
+            </div>
+          ) : (
+            // With MCP the drop zone shows only while a file is dragged over: the file is still read.
+            (method === "prompt" || over) && (
+              <div className="imp-drop">
+                <button ref={drop} type="button" className="imp-drop__area" onClick={() => filesInput.current?.click()}>
+                  <Icon name="upload" />
+                  <b>{over ? t("onboarding.import.dropping") : t("onboarding.import.drop")}</b>
+                  <span>{t("onboarding.import.dropHelp")}</span>
+                </button>
+                <Button size="sm" variant="ghost" icon="drive" onClick={() => folderInput.current?.click()}>
+                  {t("onboarding.import.pickFolder")}
+                </Button>
+              </div>
+            )
+          )}
+          <input
+            ref={filesInput}
+            type="file"
+            multiple
+            hidden
+            accept={IMPORT_ACCEPT}
+            aria-label={t("onboarding.import.fileLabel")}
+            onChange={(e) => {
+              picked(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={folderInput}
+            type="file"
+            multiple
+            hidden
+            aria-label={t("onboarding.import.folderLabel")}
+            // biome-ignore lint/suspicious/noExplicitAny: non-standard attribute React doesn't type
+            {...({ webkitdirectory: "" } as any)}
+            onChange={(e) => {
+              picked(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </>
       )}
-      <input
-        ref={filesInput}
-        type="file"
-        multiple
-        hidden
-        accept={IMPORT_ACCEPT}
-        aria-label={t("onboarding.import.fileLabel")}
-        onChange={(e) => {
-          picked(e.target.files);
-          e.target.value = "";
-        }}
-      />
-      <input
-        ref={folderInput}
-        type="file"
-        multiple
-        hidden
-        aria-label={t("onboarding.import.folderLabel")}
-        // biome-ignore lint/suspicious/noExplicitAny: non-standard attribute React doesn't type
-        {...({ webkitdirectory: "" } as any)}
-        onChange={(e) => {
-          picked(e.target.files);
-          e.target.value = "";
-        }}
-      />
 
-      {method === "prompt" && (
+      {flow.bundleImport && method === "prompt" && (
         <Field label={t("onboarding.import.paste")} id="import-paste">
           <AffixInput
             value={text}
@@ -694,9 +719,9 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
         </Field>
       )}
 
-      {flow.failure && <ImportFailureNote failure={flow.failure} retry={flow.retry} />}
+      {flow.bundleImport && flow.failure && <ImportFailureNote failure={flow.failure} retry={flow.retry} />}
       {/* What a person needs before dropping a folder that holds keys: said on the line, the rest in its ⓘ. */}
-      {method === "prompt" && (
+      {flow.bundleImport && method === "prompt" && (
         <p className="imp-note ac-iconline">
           <Icon name="lock" size={16} />
           <span className="ac-hintline">
@@ -706,6 +731,25 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
             </InfoHint>
           </span>
         </p>
+      )}
+    </div>
+  );
+}
+
+export function BundleImportUnavailable({ orgId }: { orgId?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="stack-2 imp-tip">
+      <p>{t("onboarding.import.bundleUnavailable")}</p>
+      {orgId && (
+        <div className="row">
+          <Link className="ac-link" to="/org/$orgId/wiki" params={{ orgId }}>
+            {t("onboarding.import.openWiki")}
+          </Link>
+          <Link className="ac-link" to="/org/$orgId/settings/$section" params={{ orgId, section: "skills" }} search={{}}>
+            {t("onboarding.import.openSkills")}
+          </Link>
+        </div>
       )}
     </div>
   );
@@ -783,19 +827,21 @@ function SourceSteps({
     );
   return (
     <>
-      <Segmented
-        block
-        label={t("onboarding.import.method.label")}
-        value={method}
-        onValueChange={(m) => flow.setMethod(card, m)}
-        options={[
-          { value: "mcp", label: t("onboarding.import.method.mcp") },
-          {
-            value: "prompt",
-            label: isRequestCard(card) ? t("onboarding.import.method.prompt") : t("onboarding.import.method.file"),
-          },
-        ]}
-      />
+      {flow.bundleImport && (
+        <Segmented
+          block
+          label={t("onboarding.import.method.label")}
+          value={method}
+          onValueChange={(m) => flow.setMethod(card, m)}
+          options={[
+            { value: "mcp", label: t("onboarding.import.method.mcp") },
+            {
+              value: "prompt",
+              label: isRequestCard(card) ? t("onboarding.import.method.prompt") : t("onboarding.import.method.file"),
+            },
+          ]}
+        />
+      )}
       {method === "mcp" ? (
         <section ref={stepsRef} tabIndex={-1} className="imp-other" aria-label={t("onboarding.import.method.mcp")}>
           <p className="small muted">

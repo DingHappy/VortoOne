@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { failedOffline } from "@/chat/offline";
 import { ImportFailureNote } from "@/components/ImportFailure";
 import {
+  BundleImportUnavailable,
   ImportFlow,
   type ImportFlowState,
   ImportReport,
@@ -32,8 +33,8 @@ import {
   blockedItems,
   bundleOrigin,
   cardName,
-  IMPORT_CARDS,
   importApplyErrorText,
+  type ImportCard,
   itemId,
   picksOf,
   type RequestCard,
@@ -73,7 +74,8 @@ export function TeamSourceBody({
   const flow = useImportFlow(orgId);
   const { link, none } = state;
   // Grok Bot's answer is pasted on the step's own view, which offers no MCP.
-  const mcp = useImportMethod(flow, orgId).method === "mcp" && !link.replyCard;
+  const importMethod = useImportMethod(flow, orgId);
+  const mcp = importMethod.method === "mcp" && !link.replyCard;
   // A clean import whose files still go to the Drive: the step waits for the copy (closing the page would stop it).
   const [awaitCopy, setAwaitCopy] = useState(false);
 
@@ -172,7 +174,8 @@ export function TeamSourceBody({
   const view = link.stage !== "import" ? "ask" : reporting ? "report" : planned ? "found" : "bring";
   const agentsCame = (flow.report ?? []).some((i) => i.kind === "agent" && made(i));
 
-  if (view === "ask") return <Ask state={state} flow={flow} personal={personal} org={org} />;
+  if (view === "ask")
+    return <Ask state={state} flow={flow} personal={personal} org={org} cards={importMethod.cards} />;
 
   if (view === "report") {
     const onContinue = () => {
@@ -250,7 +253,8 @@ export function TeamSourceBody({
       </button>
     </p>
   );
-  if (link.replyCard) return <BringReply card={link.replyCard} flow={flow} after={freshLink} />;
+  if (link.replyCard && flow.bundleImport === true)
+    return <BringReply card={link.replyCard} flow={flow} after={freshLink} />;
   // Any other app hands back files: the import's own picker, which reads a drop, a folder, a link or an answer. It
   // reads as soon as something is dropped or picked, so the step has no button of its own here.
   return (
@@ -271,19 +275,22 @@ function Ask({
   flow,
   personal,
   org,
+  cards,
 }: {
   state: TeamSourceState;
   flow: ImportFlowState;
   personal: boolean;
   org: string;
+  cards: readonly ImportCard[];
 }) {
   const { t } = useTranslation();
   const { link, none, skip } = state;
-  const { chosen } = link;
+  const chosen = link.chosen === "none" || (link.chosen && cards.includes(link.chosen)) ? link.chosen : null;
   return (
     <>
       <Locked when={none.isPending || skip.isPending}>
         <div className="onb__answer">
+          {flow.bundleImport === false && <BundleImportUnavailable />}
           <RadioGroup
             value={chosen ?? ""}
             onValueChange={(v) => link.choose(v || null)}
@@ -291,7 +298,7 @@ function Ask({
             className="onb-sources"
           >
             <div className="imp-sources">
-              {IMPORT_CARDS.map((c) => (
+              {cards.map((c) => (
                 <label
                   key={c}
                   htmlFor={`onb-source-${c}`}
