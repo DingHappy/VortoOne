@@ -1,7 +1,9 @@
 """Public model prices are imported offline and charged to the selected runtime endpoint."""
 from datetime import date
 
-from src.llm import prices, usage_ledger
+import pytest
+
+from src.llm import desktop_models, prices, spending_cap, usage_ledger
 from src.llm.client import LLMConfig, _account
 from src.web import app_credentials, app_pricing
 from tests.unit.test_member_agents import _join, home  # noqa: F401
@@ -44,6 +46,42 @@ def test_prices_saved_through_settings_count_toward_member_limit(home, monkeypat
     assert owner.put(base + "/usage/limits", json={"defaultUsd": 0.5, "onLimit": "block"}).status_code == 200
     rejected = member.post(f"{base}/channels/{home['channel']}/messages", json={"body": "second task"})
     assert rejected.status_code >= 400 and "上限" in rejected.text
+
+
+def test_cache_write_price_updates_usage_report_and_dollar_limit(home, monkeypatch, tmp_path):
+    monkeypatch.setenv("VORTOONE_USAGE_DIR", str(tmp_path / "usage"))
+    monkeypatch.setenv("VORTOONE_DAILY_USD_LIMIT", "20")
+    profile = desktop_models.DesktopModel("custom", TARGET, MODEL, "synthetic-api-key")
+    monkeypatch.setattr(desktop_models, "saved", lambda: (profile, (profile,)))
+    owner, base, root = home["owner"], home["base"], home["root"]
+    rate = {"input": 10, "output": 20, "cacheRead": 1, "cacheWrite": 12.5}
+    request = {"id": profile.choice, "source": "manual", "rates": rate}
+    assert owner.put(base + "/pricing", json=request).status_code == 200
+
+    _account([], "", {
+        "prompt_tokens": 1_000_000, "completion_tokens": 100_000,
+        "prompt_tokens_details": {"cached_tokens": 200_000, "cache_write_tokens": 500_000},
+    }, model=MODEL, config=LLMConfig(base_url=TARGET, api_key="synthetic-api-key"))
+
+    assert owner.get(base + "/usage/report").json()["totalUsd"] == 11.45
+    assert spending_cap.spending_status(root=root)["used"]["dailyTokens"] == 1_100_000
+    spending_cap.check_spending_cap(root=root, base_url=TARGET)
+
+    rate["cacheWrite"] = 40
+    assert owner.put(base + "/pricing", json=request).status_code == 200
+    assert owner.get(base + "/usage/report").json()["totalUsd"] == 25.20
+    assert spending_cap.spending_status(root=root)["used"]["dailyUsd"] == 25.20
+    with pytest.raises(spending_cap.SpendingCapExceeded) as blocked:
+        spending_cap.check_spending_cap(root=root, base_url=TARGET)
+    assert blocked.value.scope == "daily_usd"
+
+    rate["cacheWrite"] = 0
+    assert owner.put(base + "/pricing", json=request).status_code == 200
+    assert owner.get(base + "/usage/report").json()["totalUsd"] == 5.2
+
+    del rate["cacheWrite"]
+    assert owner.put(base + "/pricing", json=request).status_code == 200
+    assert owner.get(base + "/usage/report").json()["totalUsd"] == 10.2
 
 
 def test_catalog_is_cached_offline_and_does_not_overwrite_applied_or_manual_prices(home, monkeypatch, tmp_path):
@@ -130,8 +168,6 @@ def test_duplicate_connections_share_the_price_and_disclose_conflicting_rates(ho
 
 
 def test_desktop_mimo_subscription_does_not_take_public_dollar_rates(home, monkeypatch):
-    from src.llm import desktop_models
-
     profile = desktop_models.DesktopModel(
         "mimo", "https://token-plan-cn.xiaomimimo.com/v1", "mimo-v2.6-flash", "test-key"
     )

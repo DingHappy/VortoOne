@@ -192,7 +192,7 @@ def _read_day_strict(day: date, source: str) -> Dict[str, Mapping[str, Any]]:
 
 def _sum_day(
     day: date,
-    prices: Dict[str, Tuple[float, float, float]],
+    prices: Dict[str, llm_prices.Price],
     *,
     source: str,
     need_usd: bool,
@@ -223,7 +223,7 @@ def _sum_day(
 
 def _sum_month_usd(
     today: date,
-    prices: Dict[str, Tuple[float, float, float]],
+    prices: Dict[str, llm_prices.Price],
     *,
     source: str,
 ) -> Tuple[float, int, int]:
@@ -306,7 +306,7 @@ def check_spending_cap(
         or check_bg_usd
     )
 
-    prices: Dict[str, Tuple[float, float, float]] = (
+    prices: Dict[str, llm_prices.Price] = (
         llm_prices.price_table(_price_root(root)) if need_usd else {}
     )
 
