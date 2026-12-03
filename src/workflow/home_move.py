@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import tarfile
 import tempfile
@@ -65,14 +66,12 @@ def _left_behind(relative: PurePosixPath) -> bool:
 
 
 def _unsafe_windows_component(part: str) -> bool:
-    is_reserved = getattr(os.path, "isreserved", None)
+    if part.endswith((" ", ".")) or any(char in '\\/:*?"<>|' or ord(char) < 32 for char in part):
+        return True
+    is_reserved = getattr(ntpath, "isreserved", None)
     if is_reserved is not None:
         return is_reserved(part)
-    return (
-        part.endswith((" ", "."))
-        or any(char in '\\/:*?"<>|' or ord(char) < 32 for char in part)
-        or PureWindowsPath(part).is_reserved()
-    )
+    return PureWindowsPath(part).is_reserved()
 
 
 def export_home(root: str, destination: str, *, moving: bool = False) -> Dict[str, Any]:
