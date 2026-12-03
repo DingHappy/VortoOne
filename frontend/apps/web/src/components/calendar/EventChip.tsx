@@ -1,7 +1,6 @@
 import type { RoutineTarget } from "@vortoone/client";
 import { useChannels } from "@vortoone/client";
-import { type CalItem, type RsvpStatus, shortDay } from "@vortoone/client/lib/calendar";
-import { formatTime } from "@vortoone/client/lib/format";
+import { calendarTime, type CalItem, type RsvpStatus, shortDay } from "@vortoone/client/lib/calendar";
 import { appearanceStyle, Button, cx, Icon, Popover } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
@@ -33,8 +32,8 @@ export function useAccent(item: CalItem): CSSProperties {
 /** "09:00–10:00"; a routine run or a reminder is a moment: "09:00". */
 export const timeRange = (locale: string, it: CalItem) =>
   it.kind === "routine" || it.kind === "reminder"
-    ? formatTime(locale, it.start.toISOString())
-    : `${formatTime(locale, it.start.toISOString())}–${formatTime(locale, it.end.toISOString())}`;
+    ? calendarTime(locale, it.start)
+    : `${calendarTime(locale, it.start)}–${calendarTime(locale, it.end)}`;
 
 /** How often a routine band runs: "a cada hora", "a cada 15 min", "6× por dia". */
 export function useCadence() {
@@ -50,7 +49,7 @@ export function useCadence() {
 }
 
 /** "seg, 12 out". */
-export const dayLabel = shortDay;
+export const dayLabel = (locale: string, day: Date) => shortDay(locale, day, "UTC");
 
 /** A moment (a routine's run, a reminder) is over once its time came; anything else once it ended. */
 const isOver = (item: CalItem, now: Date) =>
@@ -97,7 +96,7 @@ export function EventChip({
   const accent = useAccent(item);
   const band = Boolean(item.runs);
   const bar = item.allDay && !band;
-  const at = (d: Date) => formatTime(i18n.language, d.toISOString());
+  const at = (d: Date) => calendarTime(i18n.language, d);
   const time = day ? at(day.at) : bar ? t("calendar.allDay") : timeRange(i18n.language, item);
   const title =
     item.kind === "deadline" ? t("calendar.deadline", { number: item.issueNumber, title: item.title }) : item.title;

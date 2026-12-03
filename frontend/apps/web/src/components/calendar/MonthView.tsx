@@ -1,5 +1,4 @@
-import { type CalItem, type DayEntry, dayEntries, sameDay } from "@vortoone/client/lib/calendar";
-import { toYmd } from "@vortoone/client/lib/format";
+import { calendarYmd, type CalItem, type DayEntry, dayEntries, sameDay } from "@vortoone/client/lib/calendar";
 import { Popover } from "@vortoone/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -54,8 +53,8 @@ export function MonthView({
     <section className="cal-month" aria-label={t("calendar.grid")}>
       <div className="cal-month__head">
         {weekdays.map((d) => (
-          <span key={toYmd(d)} className="small muted">
-            {new Intl.DateTimeFormat(i18n.language, { weekday: "short" }).format(d).replace(/\.$/, "")}
+          <span key={calendarYmd(d)} className="small muted">
+            {new Intl.DateTimeFormat(i18n.language, { weekday: "short", timeZone: "UTC" }).format(d).replace(/\.$/, "")}
           </span>
         ))}
       </div>
@@ -65,10 +64,10 @@ export function MonthView({
           const rest = list.length - PER_DAY;
           return (
             <div
-              key={toYmd(d)}
+              key={calendarYmd(d)}
               className="cal-month__cell"
-              data-day={toYmd(d)}
-              data-other={d.getMonth() !== month || undefined}
+              data-day={calendarYmd(d)}
+              data-other={d.getUTCMonth() !== month || undefined}
               data-today={sameDay(d, today) || undefined}
             >
               <button
@@ -79,7 +78,7 @@ export function MonthView({
                 aria-label={dayLabel(i18n.language, d)}
                 onClick={() => onFocusDay(d)}
               >
-                {d.getDate()}
+                {d.getUTCDate()}
               </button>
               {list.slice(0, rest > 0 ? PER_DAY : list.length).map(row)}
               {rest > 0 && (

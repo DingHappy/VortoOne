@@ -152,6 +152,10 @@ import type {
   OpenedDm,
   EmailChange,
   EndpointCheck,
+  ModelPricing,
+  PriceCatalogue,
+  PriceEdit,
+  PriceReference,
   EndpointModel,
   EndpointStyle,
   FeedbackFile,
@@ -348,6 +352,8 @@ import type {
   SkillSourceUpdate,
   SpeechKey,
   SpeechKeyInput,
+  SpeechProvider,
+  SpeechTest,
   StartChoice,
   StartPage,
   StatusInput,
@@ -451,9 +457,10 @@ export interface ApiClient {
     removeGifKey(): Promise<GifKey>;
     /** The speech engine (ADR 0100): `null` unless I am the installation's owner on a self-hosted server. */
     speechKey(): Promise<SpeechKey | null>;
-    /** Tried with the provider first: `speech_key_invalid` (422) when it refuses. */
+    testSpeechKey(input: SpeechKeyInput): Promise<SpeechTest>;
+    /** Saves a tested configuration. */
     saveSpeechKey(input: SpeechKeyInput): Promise<SpeechKey>;
-    removeSpeechKey(): Promise<SpeechKey>;
+    removeSpeechKey(backupProvider?: SpeechProvider): Promise<SpeechKey>;
   };
   /** Voice messages (ADR 0100). */
   voice: {
@@ -878,6 +885,10 @@ export interface ApiClient {
       input: { style: EndpointStyle; baseURL: string; apiKey?: string },
     ): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>;
     /** Changes an endpoint's models and prices, then tests each again. */
+    modelPricing(orgId: string): Promise<ModelPricing | null>;
+    syncPriceCatalogue(orgId: string): Promise<PriceCatalogue>;
+    searchPrices(orgId: string, query: string, model: string): Promise<{ rows: PriceReference[]; catalog: PriceCatalogue }>;
+    saveModelPricing(orgId: string, edit: PriceEdit): Promise<ModelPricing>;
     setEndpointModels(
       orgId: string,
       credentialId: string,
@@ -1506,7 +1517,7 @@ export interface ApiClient {
     update(orgId: string, id: string, patch: IssuePatch): Promise<Issue>;
     /** For good, with its steps and its conversation; what an agent is doing on it stops (`canDeleteIssue`). */
     delete(orgId: string, id: string): Promise<void>;
-    setCriterion(orgId: string, id: string, criterionId: string, done: boolean): Promise<Issue>;
+    setCriterion(orgId: string, id: string, criterionId: string, done: boolean, expectedText?: string): Promise<Issue>;
     /** "Mostrar para todos" (ADR 0121): a card from a conversation, shared with the whole workspace. */
     share(orgId: string, id: string): Promise<Issue>;
     /** Who sees it (ADR 0151): anyone who can edit it changes it. */

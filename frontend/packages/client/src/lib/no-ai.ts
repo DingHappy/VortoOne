@@ -388,7 +388,7 @@ export type PlanGate =
   /** No computer for the agent: none connected (self-host), or the Cloud's said ready and still gave it none. */
   | { state: "missing" }
   /** `overdue`: on the Cloud, it should have passed by itself by now and didn't. */
-  | { state: "unsupported"; reason: BrainUnavailable | "keys"; overdue?: boolean }
+  | { state: "unsupported"; reason: BrainUnavailable | "keys" | "plan_unavailable"; overdue?: boolean }
   /** `owner`: the viewer doesn't own the agent; `computer`: only whoever connected it adds a sign-in there. */
   | { state: "locked"; who: "owner" | "computer" }
   /** The Cloud's workspace is on a billing hold: it has no computer to sign in on until its VortoOne plan is active. */
@@ -449,6 +449,7 @@ export function planGate({
   if (hold) return { state: "billing", hold };
   if (edition === "cloud" && setupPending(setup)) return { state: "preparing", view: setup };
   if (!brain || !edition) return { state: "loading" };
+  if (brain.planConnectionsAvailable === false) return { state: "unsupported", reason: "plan_unavailable" };
   if (!brain.canUsePlans) return { state: "locked", who: "owner" };
   if (!brain.computer)
     return edition === "cloud" && !caughtUp ? { state: "preparing", view: null } : { state: "missing" };
@@ -615,6 +616,7 @@ export function gateLine(
     };
   }
   if (gate.state !== "unsupported") return null;
+  if (gate.reason === "plan_unavailable") return { text: t("executors.plansUnavailable"), rechecks: false };
   if (gate.reason === "not_reported" && !gate.overdue)
     return { text: t("brain.reasons.not_reported", { computer }), rechecks };
   if (edition === "cloud")

@@ -23,7 +23,6 @@ import type {
   Issue,
   IssueActivity,
   IssueColumn,
-  IssuePatch,
   IssueProjectRef,
   IssueStatus,
   MemberRoutineProposal,
@@ -36,6 +35,7 @@ import type {
   WebhookProvider,
   WebhookSetup,
 } from "@vortoone/client";
+import { ApiError } from "@vortoone/client";
 import { nextOccurrences } from "@vortoone/ui";
 import { fromApiRule } from "@/lib/recurrence";
 import { clone, type MockContext, MockNotFoundError, minutesAgo, mockId, perOrg } from "./context";
@@ -198,6 +198,7 @@ const boardOrder = (cols: IssueColumn[]) =>
 
 interface Store {
   issues: Issue[];
+  lastIssueNumber: number;
   columns: IssueColumn[];
   /** None until a test makes one, as a workspace that never used projects. */
   projects: IssueProjectRef[];
@@ -221,6 +222,7 @@ export function createMockPlanning(
   const store = perOrg<Store>(async (orgId) => {
     const s: Store = {
       issues: [],
+      lastIssueNumber: 0,
       columns: defaultColumns(),
       projects: [],
       activity: new Map(),
@@ -338,6 +340,7 @@ export function createMockPlanning(
         dueDate: day(10),
       }),
     );
+    s.lastIssueNumber = n;
     const wa = s.issues.find((i) => i.criteria.length) as Issue;
     s.activity.set(wa.id, [
       {
@@ -535,7 +538,7 @@ export function createMockPlanning(
         const author = await me();
         const issue: Issue = {
           id: mockId("iss"),
-          number: Math.max(0, ...s.issues.map((i) => i.number)) + 1,
+          number: ++s.lastIssueNumber,
           title: input.title.trim(),
           description: input.description?.trim() ?? "",
           status: "todo",
@@ -572,8 +575,19 @@ export function createMockPlanning(
         const i = await findIssue(orgId, id);
         const author = await me();
         const s = await columnsOf(orgId);
-        const { columnId, criteria, projectId, ...rest } = patch;
-        let change: Omit<IssuePatch, "columnId" | "criteria" | "projectId"> = rest;
+        const { columnId, criteria, criterionChange, projectId, ...rest } = patch;
+        let change = rest;
+        if (criterionChange && "id" in criterionChange) {
+          const entry = i.criteria.find((c) => c.id === criterionChange.id);
+          if (!entry) throw new MockNotFoundError("Critério não encontrado.");
+          if (criterionChange.expectedText !== undefined && criterionChange.expectedText !== entry.text) {
+            throw new ApiError(409, "issue.criterion_changed", "Criterion changed");
+          }
+          if (criterionChange.text === null) i.criteria = i.criteria.filter((c) => c.id !== entry.id);
+          else entry.text = criterionChange.text.trim();
+        } else if (criterionChange) {
+          i.criteria.push({ id: mockId("crit"), text: criterionChange.text.trim(), done: false });
+        }
         if (projectId !== undefined) i.project = (await store(orgId)).projects.find((p) => p.id === projectId) ?? null;
         // The whole list, as the backend takes it: an id keeps that criterion (and its check), none is a new one.
         if (criteria) {
@@ -622,10 +636,13 @@ export function createMockPlanning(
         Object.assign(i, change, { updatedAt: ctx.now().toISOString() });
         return clone(i);
       },
-      setCriterion: async (orgId, id, criterionId, done) => {
+      setCriterion: async (orgId, id, criterionId, done, expectedText) => {
         const i = await findIssue(orgId, id);
         const c = i.criteria.find((x) => x.id === criterionId);
         if (!c) throw new MockNotFoundError("Critério não encontrado.");
+        if (expectedText !== undefined && expectedText !== c.text) {
+          throw new ApiError(409, "issue.criterion_changed", "Criterion changed");
+        }
         c.done = done;
         return clone(i);
       },

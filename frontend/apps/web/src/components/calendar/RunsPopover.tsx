@@ -1,5 +1,4 @@
-import type { CalItem, RunEntry, RunStatus } from "@vortoone/client/lib/calendar";
-import { formatTime } from "@vortoone/client/lib/format";
+import { calendarTime, type CalItem, type RunEntry, type RunStatus } from "@vortoone/client/lib/calendar";
 import { Chip, cx, type IconName, Popover } from "@vortoone/ui";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -37,7 +36,7 @@ export function RunsPopover({
 }) {
   const { t, i18n } = useTranslation();
   const actors = useActors();
-  const time = (r: RunEntry) => formatTime(i18n.language, r.at.toISOString());
+  const time = (r: RunEntry) => calendarTime(i18n.language, r.at);
   const agentName = (it: CalItem) => actors.name({ type: "agent", id: it.agentId ?? "" });
   const first = runs[0] as RunEntry;
   const title = t("calendar.runsAt", { time: time(first) });
