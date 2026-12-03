@@ -75,7 +75,8 @@ async def auth_config():
     local_feedback = views.owner_connection()
     return {"socialProviders": {"google": False, "github": False}, "signupOpen": False, "firstRun": False,
             "ownerClaim": _claim_waiting(), "passwordReset": _join_codes_on(),
-            "feedback": local_feedback, "feedbackLocal": local_feedback}
+            "feedback": local_feedback, "feedbackLocal": local_feedback,
+            "workspaceS3Storage": False, "workspaceBundleImport": False}
 
 
 _FEEDBACK = "/api/app/feedback"

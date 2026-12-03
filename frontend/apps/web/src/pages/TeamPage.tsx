@@ -2,6 +2,7 @@ import type { FormerAgent } from "@vortoone/client";
 import {
   useAgentGroups,
   useAiStatus,
+  useAuthConfig,
   useChannels,
   useFormerAgents,
   useTeam,
@@ -43,6 +44,7 @@ const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView
 export function TeamPage() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const authConfig = useAuthConfig();
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
   const channels = useChannels(org.id);
@@ -85,7 +87,7 @@ export function TeamPage() {
     <>
       <Button asChild icon="archiveBox">
         <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "import" }}>
-          {t("shell.importAgents")}
+          {t(authConfig.data?.workspaceBundleImport === false ? "shell.importOptions" : "shell.importAgents")}
         </Link>
       </Button>
       <CreateAgentButton />
