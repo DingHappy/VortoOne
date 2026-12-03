@@ -57,7 +57,8 @@ pub fn supported() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        cfg!(target_arch = "x86_64")
+        !is_msix()
+            && cfg!(target_arch = "x86_64")
             && matches!(
                 tauri::utils::platform::bundle_type(),
                 Some(tauri::utils::config::BundleType::Nsis)
@@ -66,6 +67,22 @@ pub fn supported() -> bool {
     #[cfg(target_os = "linux")]
     {
         crate::deb_update::is_deb_bundle()
+    }
+}
+
+pub fn is_msix() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::{
+            Foundation::ERROR_INSUFFICIENT_BUFFER, Storage::Packaging::Appx::GetCurrentPackageFullName,
+        };
+        let mut length = 0;
+        // A size query returns this error only when the process has package identity.
+        unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) == ERROR_INSUFFICIENT_BUFFER }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
     }
 }
 

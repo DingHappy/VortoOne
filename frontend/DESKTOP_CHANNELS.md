@@ -103,3 +103,11 @@ Windows 和 Ubuntu 的正式版会在启动时检查更新，也可从「工作�
 发布前在 Windows x64 和 Ubuntu 24.04 amd64 上验证应用内升级。首次发布此功能时，在隔离更新源中使用两个版本递增的测试构建。确认启动和菜单都能发现新版，同意后能安装并重新打开，原有工作区、聊天和模型配置可继续使用。分别验证取消授权、签名篡改和安装包篡改都会停止安装，原版本仍可打开。
 
 正式版候选包的按设备灰度由官网的「灰度发布管理」分配。安装包暂存、官网接入和设备登记见 [桌面正式版灰度管理](../deploy/desktop-rollout/README.md)。
+
+### Windows 商店版
+
+Microsoft Store 的 x64 MSIX 复用正式 Windows 构建的主程序、前端和完整随包后端（包括许可及对应的 FFmpeg 源码资料）。安装后由 Microsoft Store 更新。商店版和 EXE 版有各自的本机数据目录，可以并排安装；已有本机工作区走「搬家」导出与导入流程，模型凭据及设备连接按需要重新配置。
+
+在 Partner Center 预留应用名称后，将「产品管理 → 产品标识」里的包名称、发布者和发布者显示名称分别配置为 GitHub Actions 的 `VORTOONE_STORE_PACKAGE_NAME`、`VORTOONE_STORE_PUBLISHER`、`VORTOONE_STORE_PUBLISHER_DISPLAY_NAME`。在 main 上手动运行「VortoOne stable installer checks」，从独立的 `VortoOne-Store-windows-x64` 产物取出 MSIX，首次经 Partner Center 提交。也可以在 Windows x64 上先完成正式 NSIS 构建，再运行 `node frontend/scripts/bundle-desktop-store.mjs`。正式包保持未签名，由商店审核通过后签名。
+
+商店版本号使用 `(主版本 + 1).次版本.补丁号.0`，例如应用 0.3.21 对应 MSIX 1.3.21.0。Windows CI 使用独立测试标识和临时证书安装 MSIX，校验包身份、内置后端、登录交接和界面资源，并检查应用自己的更新器已关闭。上架前还要在 Windows 客户端验证实际窗口、从旧 EXE 迁移及安装更新，并在商店资料中披露实时生成式 AI。旧版 EXE 的用户可以继续使用原更新通道。
