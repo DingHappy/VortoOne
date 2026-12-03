@@ -1,4 +1,4 @@
-import { keyOrigin, pastedModelEndpoint } from "./model-settings-input.js";
+import { keyOrigin, pastedModelEndpoint, setModelEndpoint } from "./model-settings-input.js";
 
 const element = (id) => document.getElementById(id);
 const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
@@ -327,9 +327,8 @@ function changeAddress(service, next) {
     fields.apiKey.value = "";
     service.clearKey = false;
   }
-  if (service.baseUrl.trim() !== next.trim()) service.lookup = undefined;
-  service.baseUrl = next;
-  return changedOrigin;
+  const clearedModels = setModelEndpoint(service, next);
+  return { changedOrigin, clearedModels };
 }
 
 function connectionIssue(service) {
@@ -363,14 +362,13 @@ function validate(service) {
 
 function chooseService(preset, pastedAddress) {
   const service = services.get(selectedId);
+  let clearedModels = false;
   if (pastedAddress || preset.id !== service.preset) {
-    if (changeAddress(service, pastedAddress ?? preset.base)) {
-      service.models.clear();
-      service.manualValue = "";
-    }
+    ({ clearedModels } = changeAddress(service, pastedAddress ?? preset.base));
     service.preset = preset.id;
   }
   selectService(service.id);
+  if (clearedModels) writeStatus("服务地址已变更，请重新选择模型。");
   if (!service.baseUrl) fields.baseUrl.focus();
   else if (!keylessLocal(service.baseUrl) && !canKeepKey(service)) fields.apiKey.focus();
   else fetchModels.focus();
@@ -421,13 +419,17 @@ element("back-to-service").addEventListener("click", () => {
 fields.baseUrl.addEventListener("input", () => {
   const service = services.get(selectedId);
   const hadTemporaryKey = !!service.apiKey;
-  const changedOrigin = changeAddress(service, fields.baseUrl.value);
+  const { changedOrigin, clearedModels } = changeAddress(service, fields.baseUrl.value);
   fields.baseUrl.removeAttribute("aria-invalid");
-  writeStatus(hadTemporaryKey && changedOrigin ? "服务地址已变更，请重新填写 API Key。" : "");
-  renderProfiles();
+  if (clearedModels) manualModel.value = service.manualValue;
+  writeStatus(hadTemporaryKey && changedOrigin
+    ? "服务地址已变更，请重新填写 API Key 后选择模型。"
+    : clearedModels ? "服务地址已变更，请重新选择模型。" : "");
   renderDefaultPicker();
+  renderProfiles();
   renderModelPicker(service);
   updateKeyField(service);
+  updateAddButton();
 });
 
 function addManualModel(service) {
