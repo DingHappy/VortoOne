@@ -1532,20 +1532,36 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return state.gifKey;
       },
       speechKey: async () => state.speechKey ?? null,
+      testSpeechKey: async (input) => {
+        log("system.testSpeechKey", { provider: input.provider, model: input.model });
+        if (!state.speechKey) throw new ApiError(404, "not_found", "Not found");
+        if (input.apiKey && state.speechKeyRefused?.includes(input.apiKey)) {
+          throw new ApiError(422, "speech_key_invalid", "The provider didn't accept this key.");
+        }
+        return { text: "This is a voice test.", testToken: "demo" };
+      },
       saveSpeechKey: async (input) => {
-        log("system.saveSpeechKey", input);
+        log("system.saveSpeechKey", { provider: input.provider, model: input.model });
         if (!state.speechKey) throw new ApiError(404, "not_found", "Not found");
         if (input.apiKey && state.speechKeyRefused?.includes(input.apiKey)) {
           throw new ApiError(422, "speech_key_invalid", "The provider didn't accept this key.");
         }
         const hint = input.provider === "local" ? (input.baseUrl ?? "") : (input.apiKey ?? "").slice(-4);
-        state.speechKey = { provider: input.provider, hint, state: "ok", envProviders: [] };
+        state.speechKey = { ...state.speechKey, provider: input.provider, hint, state: "ok",
+          model: input.model, connectionId: input.connectionId, region: input.region,
+          savedProviders: [...new Set([...(state.speechKey.savedProviders ?? []), input.provider])] };
         state.media = { ...state.media, voiceAvailable: true };
         return state.speechKey;
       },
-      removeSpeechKey: async () => {
-        log("system.removeSpeechKey");
+      removeSpeechKey: async (backupProvider) => {
+        log("system.removeSpeechKey", backupProvider);
         if (!state.speechKey) throw new ApiError(404, "not_found", "Not found");
+        if (backupProvider) {
+          state.speechKey = { ...state.speechKey,
+            backupProviders: state.speechKey.backupProviders?.filter((provider) => provider !== backupProvider),
+            savedProviders: state.speechKey.savedProviders?.filter((provider) => provider !== backupProvider) };
+          return state.speechKey;
+        }
         state.speechKey = { provider: null, hint: null, state: "off", envProviders: [] };
         state.media = { ...state.media, voiceAvailable: false };
         return state.speechKey;
@@ -2779,6 +2795,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         );
         return { ...cred, ...(checks ? { checks } : {}) };
       },
+      modelPricing: async () => null,
+      syncPriceCatalogue: async () => { throw new ApiError(404, "not_found", "Not found"); },
+      searchPrices: async () => ({ rows: [], catalog: { count: 0, updatedAt: null } }),
+      saveModelPricing: async () => { throw new ApiError(404, "not_found", "Not found"); },
       endpointModels: async (orgId, input) => {
         log("agents.endpointModels", orgId, { ...input, apiKey: "[redacted]" });
         return state.endpointList ?? { baseURL: input.baseURL, models: [] };

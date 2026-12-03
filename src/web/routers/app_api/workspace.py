@@ -74,6 +74,69 @@ async def me(request: Request, response: Response):
     return result
 
 
+@router.get(_ORG + "/antigravity/status")
+async def antigravity_status(org_id: str, request: Request):
+    from src.agents.backends.antigravity import personal_antigravity_status
+    from src.web.routers.computers import has_computer_owner_proof
+
+    root = _pkg()._root(org_id)
+    if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
+            or not has_computer_owner_proof(request)):
+        return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区查看 Antigravity。")
+    return _no_store({"status": await personal_antigravity_status()})
+
+
+@router.post(_ORG + "/antigravity/connect")
+async def connect_antigravity(org_id: str, request: Request, response: Response):
+    from src.agents.backends.antigravity import connect_personal_antigravity
+    from src.gateway.connected_computers import ComputerUnavailable, ConnectedComputers
+    from src.web.routers.computers import has_local_owner_browser_session
+    from src.workflow.desktop_setup import enabled
+
+    root = _pkg()._root(org_id)
+    if not enabled() or not member_auth.principal(request, root).is_owner or not has_local_owner_browser_session(request):
+        return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区连接 Antigravity。")
+
+    computers = ConnectedComputers(root)
+    owner_changed = "无法核对本机工作区的当前所有者，请刷新后重试。"
+    try:
+        identity = await asyncio.to_thread(computers.identity)
+    except (ComputerUnavailable, OSError):
+        return _error(409, "antigravity_owner_changed", owner_changed)
+    if identity["ownership_state"] == "unclaimed":
+        return _error(409, "antigravity_owner_changed", owner_changed)
+
+    result = await connect_personal_antigravity()
+    try:
+        same_owner = identity == await asyncio.to_thread(computers.identity)
+    except (ComputerUnavailable, OSError):
+        same_owner = False
+    if not same_owner or not has_local_owner_browser_session(request):
+        return _error(409, "antigravity_owner_changed", owner_changed)
+    if result.stop_reason == "busy":
+        return _error(409, "antigravity_connect_busy", result.error)
+    if result.stop_reason in {"cli_missing", "unavailable"}:
+        return _error(503, "antigravity_connect_unavailable", result.error)
+    if result.error or result.stop_reason != "authenticated":
+        return _error(502, "antigravity_connect_failed", result.error or "Antigravity 尚未完成连接。")
+    response.headers["Cache-Control"] = "no-store"
+    return {"connected": True}
+
+
+@router.get(_ORG + "/deepseek-harness/status")
+async def deepseek_harness_status(org_id: str, request: Request):
+    from src.agents.backends.deepseek_harness import personal_deepseek_harness_status
+    from src.web.routers.computers import has_computer_owner_proof
+
+    root = _pkg()._root(org_id)
+    if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
+            or not has_computer_owner_proof(request)):
+        return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区查看 DeepSeek Harness。")
+    status = await personal_deepseek_harness_status()
+    public_status = status if status in {"ready", "cli_missing", "cli_untrusted", "key_missing"} else "unavailable"
+    return _no_store({"status": public_status})
+
+
 class _LocalSetupAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     step: Literal["purpose", "name", "business", "about", "team", "model", "invite", "presets"]

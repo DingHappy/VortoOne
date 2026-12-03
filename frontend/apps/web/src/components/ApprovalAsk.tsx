@@ -120,7 +120,9 @@ export function ApprovalAsk({
                 : "approval.groupRefused",
       )}
       mine={approval.canDecide}
-      waitingFor={waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
+      waitingFor={approval.requiresLocalOwner && !approval.canDecide
+        ? t("approval.waitingLocalOwner")
+        : waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
       answer={pending ? undefined : approvalAnswer(t, i18n.language, approval, me.user.id, members)}
       lead={why ?? (summary || website ? undefined : approvalAskLine(t, pending && approval.canDecide))}
       headless={summary}
@@ -305,6 +307,7 @@ export function ApprovalGroupAsk({
   const mine = waiting.some((a) => a.canDecide);
   const owner = members.get(first.ownerUserId ?? agent?.ownerUserId ?? "");
   const waits = approvalGroupWaitsFor(items, owner?.name);
+  const localOnly = waiting.length > 0 && waiting.every((a) => a.requiresLocalOwner && !a.canDecide);
   const leadItem = waiting[0] ?? first;
   const why = approvalWords(leadItem);
   const always = approveAlwaysOn(items);
@@ -346,7 +349,9 @@ export function ApprovalGroupAsk({
       label={t("approval.group")}
       mine={mine}
       ended={waiting.length === 0}
-      waitingFor={waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
+      waitingFor={localOnly
+        ? t("approval.waitingLocalOwner")
+        : waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
       lead={why ?? approvalAskLine(t, mine, waiting.length || items.length)}
       object={
         one
@@ -548,6 +553,9 @@ function GroupItem({
           )}
           {own.why && <small className="rq__item-why">{inlineWords(own.why, "it-w")}</small>}
           {own.origin && <small className="rq__item-why">{tt(own.origin.key, own.origin.values)}</small>}
+          {pending && approval.requiresLocalOwner && !approval.canDecide && (
+            <small className="rq__item-why">{t("approval.waitingLocalOwner")}</small>
+          )}
           {runAt && (ahead === "asking" || ahead === "scheduled") && (
             <small className="rq__item-why">
               {t(ahead === "asking" ? "approval.ahead.line" : "approval.ahead.scheduled", { when: runAt })}

@@ -963,17 +963,34 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         return _staff_read(lambda: app_staff.send(member[0], member[1], text, client_id, local_owner=local_owner,
                                                 codex_session=codex[2] if codex else None,
                                                 codex_files=codex_files))
+    from src.gateway.personal_handoff import LOCAL_OWNER_REQUIRED, MAX_TASK_CHARS, command_task
+    from src.web.routers.computers import (
+        direct_local_request, has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
+    )
+
+    personal_handoff = command_task(text)
+    if personal_handoff is not None:
+        if (root is None or not direct_local_request(request) or not has_computer_owner_proof(request)
+                or not member_auth.principal(request, root).is_owner):
+            return _error(403, "local_owner_required", LOCAL_OWNER_REQUIRED)
+        handoff, task = personal_handoff
+        if not task or len(task) > MAX_TASK_CHARS or body.replyTo or body.openThread or any(extra.values()):
+            code = handoff.command[1:].replace("-", "_") + "_task_invalid"
+            return _error(422, code, f"请发送 1 至 {MAX_TASK_CHARS} 字的纯文字任务。")
+
     try:
-        from src.web.routers.computers import (
-            has_computer_owner_proof, has_local_owner_browser_session, has_owner_browser_session,
-        )
         return await (await _pkg().main_chat_bridge(root)).post(
-            text, client_id, file_owner=has_computer_owner_proof(request),
+            text, client_id, require_receipt=True, file_owner=has_computer_owner_proof(request),
             local_browser=has_local_owner_browser_session(request),
             paired_browser=has_owner_browser_session(request),
+            **({"personal_handoff": personal_handoff[0].command} if personal_handoff is not None else {}),
         )
     except NoModel:
         return _error(409, "no_ai", "还没有连接模型，没法回复")
+    except MessageNotAccepted:
+        if personal_handoff:
+            return _error(409, "handoff_unavailable", "本机尚未接受这项交接，请重新检测执行器后再试。")
+        return _error(409, "message.not_accepted", "主助理未受理这条消息，请稍后重试")
 
 
 @router.get(_ORG + "/channels/{channel_id}/active-runs", member=member_auth.ALLOW)
@@ -1243,31 +1260,49 @@ def _voice_error(error: "app_voice.VoiceError") -> JSONResponse:
 @router.get("/api/app/speech-key")
 async def speech_key(request: Request):
     root, refused = await _gif_key_owner(request)
-    return refused or app_voice.key_view(root)
+    return refused or app_voice.settings_view(root)
 
 
-@router.put("/api/app/speech-key")
-async def save_speech_key(body: Dict[str, Any], request: Request):
-    """先拿这个 Key 向服务商试一次（不花钱的查询），能用才存。"""
+@router.post("/api/app/speech-key/test")
+async def test_speech_key(body: Dict[str, Any], request: Request):
     root, refused = await _gif_key_owner(request)
     if refused:
         return refused
     try:
-        record = app_voice.check_input(body)
-        await app_voice.verify(record)
+        return await app_voice.test_settings(root, app_voice.check_input(body, root))
     except app_voice.VoiceError as error:
         return _voice_error(error)
-    await asyncio.to_thread(app_voice.save, root, record)
-    return app_voice.key_view(root)
 
 
-@router.delete("/api/app/speech-key")
-async def remove_speech_key(request: Request):
+@router.put("/api/app/speech-key")
+async def save_speech_key(body: Dict[str, Any], request: Request):
+    """保存经过转录验证的设置，兼容旧版客户端的 Key 探测。"""
     root, refused = await _gif_key_owner(request)
     if refused:
         return refused
-    await asyncio.to_thread(app_voice.remove, root)
-    return app_voice.key_view(root)
+    try:
+        token = body.pop("testToken", None)
+        record = app_voice.check_input(body, root)
+        if token is not None or record["provider"] == "mimo" or record.get("connectionId") or record.get("model"):
+            app_voice.check_test(root, record, token)
+        else:
+            await app_voice.verify(record)
+    except app_voice.VoiceError as error:
+        return _voice_error(error)
+    await asyncio.to_thread(app_voice.save, root, record)
+    return app_voice.settings_view(root)
+
+
+@router.delete("/api/app/speech-key")
+async def remove_speech_key(request: Request, backupProvider: str | None = None):  # noqa: N803
+    root, refused = await _gif_key_owner(request)
+    if refused:
+        return refused
+    try:
+        await asyncio.to_thread(app_voice.remove, root, backupProvider)
+    except app_voice.VoiceError as error:
+        return _voice_error(error)
+    return app_voice.settings_view(root)
 
 
 def _voice_on(root: str) -> bool:
@@ -1360,12 +1395,17 @@ async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audi
             return _error(409, "no_ai", "还没有连接模型，没法回复")
 
     no_words = False
+    cache_key = app_voice.transcript_key(root, channel_id, author, client, audio, wanted["language"]) if not team else None
     try:
-        text = await app_voice.transcribe(root, audio, kind, wanted["language"])
+        text = app_voice.recent_transcript(cache_key) if cache_key is not None else None
+        if text is None:
+            text = await app_voice.transcribe(root, audio, kind, wanted["language"])
+            if cache_key is not None and text:
+                app_voice.remember_transcript(cache_key, text)
     except app_voice.VoiceError as error:
-        if not team:                                        # 主助理听不到就没法回答：如实告诉发的人
+        if not team:
             return _voice_error(error)
-        text, no_words = "", True                           # 团队频道里的人照样能听
+        text, no_words = "", True
     if not text and not no_words:
         return _error(422, "voice.silent", "没听到说话")
 
@@ -1407,6 +1447,8 @@ async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audi
     except OSError:
         # The accepted message is also a receipt if saving the replay flag fails.
         pass
+    if cache_key is not None:
+        app_voice.forget_transcript(cache_key)
     return {"clipId": record["id"]}
 
 

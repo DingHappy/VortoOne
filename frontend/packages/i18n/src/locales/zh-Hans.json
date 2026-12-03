@@ -2338,6 +2338,7 @@
     "sectors": {
       "lead": "每个部门都有负责人、替补、智能体，以及它们的频道和例行工作。",
       "ask": "和 {{name}} 对话",
+      "askToCreate": "请 {{name}} 创建部门",
       "askText": "帮我把团队按部门整理一下。",
       "leadLabel": "负责人",
       "backupLabel": "替补",
@@ -2363,7 +2364,7 @@
       "emptyTitle": "按领域整理团队",
       "empty": "每个部门都有负责人，大家都能看到谁负责什么。",
       "emptyViewerTitle": "看看谁负责什么",
-      "emptyViewer": "管理智能体的人创建部门后，部门会显示在这里。"
+      "emptyViewer": "已创建的部门会显示在这里。"
     },
     "reportsTo": {
       "label": "汇报对象",
@@ -4739,6 +4740,7 @@
     }
   },
   "approval": {
+    "waitingLocalOwner": "请在运行任务的本机确认",
     "expiredChip": "已过期 · {{when}}",
     "canceledChip": "已取消 · {{when}}",
     "line": {
@@ -8100,6 +8102,10 @@
     "description": "描述",
     "noDescription": "没有描述。",
     "criteria": "验收标准",
+    "criteriaChanged": "验收标准已变更，请核对最新内容后再操作。",
+    "criteriaLatest": "当前内容为「{{text}}」",
+    "criteriaContinue": "继续编辑",
+    "criteriaRemoved": "这条验收标准已被删除。你的草稿为「{{text}}」",
     "criteriaCount": "{{done}} / {{total}}",
     "noCriteria": "还没有验收标准。",
     "edit": {
@@ -10021,6 +10027,7 @@
       "endDate": "结束日期",
       "endTime": "结束",
       "timeInvalid": "结束时间必须晚于开始时间。",
+      "timeUnavailable": "所选时区没有这个时间，请换一个时间。",
       "repeat": "重复",
       "participants": "参与者",
       "participantsSearch": "搜索成员和智能体",
@@ -10564,7 +10571,45 @@
       "symbols": "符号"
     }
   },
+  "modelPricing": {
+    "title": "模型定价",
+    "description": "在这台运行机器上保存用量估算的单价，按需同步公开参考价格。",
+    "sync": "同步 models.dev",
+    "snapshot": "{{count}} 条参考价格 · {{time}} 已同步",
+    "notSynced": "这台机器尚未同步参考价格目录。",
+    "noModels": "连接 AI 模型后可设置价格。",
+    "connection": "连接与模型",
+    "referenceSource": "models.dev 参考价 · {{provider}} / {{model}}",
+    "manualSource": "所有者手动定价",
+    "unpriced": "这条连接的模型尚未定价。",
+    "conflict": "同一端点和模型的已保存价格有冲突。设置本地价格即可解决。",
+    "rates": { "input": "输入", "output": "输出", "cacheRead": "缓存命中", "cacheWrite": "缓存写入" },
+    "units": "美元／每百万 Token。当前输入、输出和缓存命中单价也用于估算历史用量。",
+    "saveManual": "保存手动价格",
+    "removeLocal": "移除本地定价",
+    "plan": "套餐点数独立计量，请按套餐查看额度。",
+    "manualWins": "当前使用手动价格。清除手动价格后方可采用参考价。",
+    "browse": "查找参考价格",
+    "search": "搜索本地价格目录",
+    "reference": "参考价格",
+    "chooseReference": "选择供应商和模型",
+    "noMatches": "本地目录没有匹配的参考价格。",
+    "useReference": "采用该价格",
+    "errors": {
+      "catalogChanged": "目录已更新，请重新选择参考价。",
+      "catalogEmpty": "价格来源暂未返回可用的模型价格。",
+      "catalogSize": "价格目录超过下载大小限制。",
+      "invalidRate": "请输入有效的输入和输出价格。",
+      "manualOverride": "请清除手动价格后再采用参考价。",
+      "modelMissing": "连接已变更，请刷新后重新选择模型。",
+      "referenceMissing": "本地目录中没有这个参考价格。",
+      "storage": "这台机器上的价格记录读取或保存失败。",
+      "syncFailed": "参考价格暂时无法同步，已保存的价格仍可用。"
+    },
+    "partial": "{{count}} 次请求暂无适用价格，合计只统计已定价用量。"
+  },
   "voice": {
+    "transcriptionFailed": "转录失败",
     "word": "语音消息",
     "wordTime": "语音消息 · {{time}}",
     "holdToRecord": "按住录音",
@@ -10616,6 +10661,25 @@
       "onHelp": "这个工作区的成员可以在对话中发送语音。",
       "noEngine": "这里还不能使用语音消息。",
       "engineTitle": "把语音转成文字的服务",
+      "source": "连接",
+      "chooseSource": "选择语音连接",
+      "configure": "配置语音转录",
+      "savedSource": "使用已保存的连接",
+      "connectionSource": { "desktop": "这台运行机的桌面连接 · {{host}}", "workspace": "工作区密钥 · {{host}}" },
+      "backupTitle": "已保存的备用连接",
+      "forgetBackup": "移除 {{name}} 的备用连接",
+      "forgetBackupDetail": "确认从这台运行机器删除该备用连接。",
+      "newKey": "输入新的 API Key",
+      "newAddress": "输入新的服务地址",
+      "region": "套餐地区",
+      "regionCn": "中国",
+      "regionSgp": "新加坡",
+      "model": "转录模型",
+      "customModel": "自定义模型 ID",
+      "testTranscription": "测试转录",
+      "saveTranscription": "保存",
+      "sampleResult": "示例转录结果：{{text}}",
+      "sampleHelp": "测试会发送一段示例录音，可能消耗少量套餐额度。",
       "own": "你自己的服务器",
       "ownHelp": "你机器上的 Whisper 或 Parakeet。语音留在那里。",
       "address": "服务器地址",
@@ -11087,12 +11151,12 @@
     "removed": "删除",
     "versionDiff": "v{{version}} 中的改动",
     "conflictTitle": "你编写时有人编辑了这个页面",
-    "conflictText": "已保存的版本现在是{{who}}的。查看差异，然后选择保留哪个。",
+    "conflictText": "{{who}} 已保存新版本。应用我的改动会替换下方列出的内容，并保留已保存版本里的其他内容。",
     "conflictDiff": "已保存版本与你的版本之间的差异",
     "yours": "你的",
     "theirs": "已保存的",
     "keepTheirs": "保留已保存的版本",
-    "keepMine": "保留我的版本",
+    "keepMine": "应用我的改动",
     "form": {
       "titlePlaceholder": "页面标题",
       "rootFolder": "根目录（无文件夹）",
@@ -14536,6 +14600,7 @@
     }
   },
   "errors": {
+    "messageNotAccepted": "主助理未受理这条消息。等有空位后可以重试。",
     "tooLarge": "超出了服务器接受的大小。",
     "tooLargeMax": "超出了服务器接受的大小：最大 {{max}} MB。",
     "passwordLink": {
@@ -16293,6 +16358,33 @@
       "openApproval": "查看请求",
       "copyLink": "复制记录",
       "copied": "记录已复制"
+    }
+  },
+  "executors": {
+    "title": "执行器",
+    "lead": "连接这台电脑上的工具，查看哪些智能体可以使用它们。",
+    "desktopRequired": "请用所有者账号，在运行这些工具的 Mac 上打开 VortoOne Desktop 中的本机工作区。",
+    "unknown": "检测这台电脑以查看状态。",
+    "localMac": "这台 Mac",
+    "noCodexAgents": "尚未创建个人 Codex 智能体",
+    "once": "通过 {{name}} 逐次交接",
+    "detect": "检测这台电脑",
+    "detectAgain": "重新检测",
+    "connectAntigravity": "连接 Antigravity",
+    "prepareTask": "准备交接任务",
+    "taskTitle": "交给 {{tool}}",
+    "taskLabel": "任务内容",
+    "taskHelp": "发送后，助理会在私聊中发出本次审批。你批准后，工具才会收到任务。",
+    "sendToAssistant": "发给主助理",
+    "plansUnavailable": "此服务器暂未开放这个套餐连接入口。可在执行器中连接受支持的桌面工具。",
+    "status": {
+      "ready": "可用",
+      "cli_missing": "未检测到命令行工具",
+      "cli_untrusted": "无法验证已安装的程序",
+      "login_required": "等待登录",
+      "key_missing": "需要 DeepSeek API 密钥",
+      "busy": "正在连接",
+      "unavailable": "这台电脑暂不可用"
     }
   },
   "settings": {

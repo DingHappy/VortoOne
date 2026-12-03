@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { BrainScope, Credential, Edition, MachineAccount, MachineAccountKind } from "@vortoone/client";
 import {
   keys,
@@ -1746,6 +1747,19 @@ function GateWait({
   ) {
     // A computer someone connected that hasn't the program, or has it and it won't start: install it from here.
     wait = <CliMissing machine={row} kind={kind} computer={computer} reason={gate.reason} useKey={keyButton} />;
+  } else if (gate.state === "unsupported" && gate.reason === "plan_unavailable") {
+    wait = (
+      <>
+        <SettingNote icon="alert">{t("executors.plansUnavailable")}</SettingNote>
+        {onComputer && (
+          <Link className="ac-link" to="/org/$orgId/settings/$section"
+            params={{ orgId: org.id, section: "usage" }} search={{ executors: 1 }}>
+            {t("executors.title")}
+          </Link>
+        )}
+        {useKey}
+      </>
+    );
   } else if (why && !(gate.state === "offline" && signingIn)) {
     wait = (
       <>

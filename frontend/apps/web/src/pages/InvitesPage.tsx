@@ -16,7 +16,7 @@ import {
 } from "@vortoone/client";
 import { errorCode, errorText } from "@vortoone/client/lib/errors";
 import { formatShortDate, joinNames, relativeTime, timeLeft } from "@vortoone/client/lib/format";
-import { approvalCargos, linkNeedsAttention } from "@vortoone/client/lib/invite-start";
+import { linkNeedsAttention } from "@vortoone/client/lib/invite-start";
 import { approvalNews, JOIN_REASON_MAX, sendsEmail } from "@vortoone/client/lib/join-requests";
 import { membersFull } from "@vortoone/client/lib/limits";
 import { sortRoles } from "@vortoone/client/lib/roles";
@@ -269,8 +269,7 @@ export function InviteActions() {
 
 /**
  * Esperando você (ADR 0068, 0090, 0184): who asked through a link and whom members suggested, oldest first, each
- * approved with its cargos (starting on the link's the approver may give) or turned down with a reason. Approving
- * gives the link's channels and agents too, as far as the approver may give them. `focus` (from the admins' email):
+ * approved with the link's preset roles or the roles selected for a member suggestion. `focus` (from the admins' email):
  * that request in view with Aprovar focused, which the admin still presses, or its Recusar dialog open.
  */
 function WaitingRequests({
@@ -293,8 +292,7 @@ function WaitingRequests({
   const full = membersFull(useWorkspaceLimits(org.id).data) !== null;
   const cargos = useRoles(org.id);
   const orgRoles = cargos.data?.roles ?? [];
-  // A request starts on the link's cargos the approver may give: until those load it would read as none. A failed
-  // refetch keeps the cargos already loaded (and marks the query failed), so it's their presence that counts.
+  // Member suggestions need the role list before the approver can choose roles.
   const cargosLoaded = cargos.data !== undefined;
   const [roles, setRoles] = useState<Record<string, string[]>>({});
   const [denying, setDenying] = useState<JoinRequest | null>(null);
@@ -308,9 +306,10 @@ function WaitingRequests({
   const shown = useShown(requests);
 
   useEffect(() => {
-    if (!focus || opened.current === focus || !list.data || !cargosLoaded) return;
-    opened.current = focus;
+    if (!focus || opened.current === focus || !list.data) return;
     const request = list.data.find((r) => r.id === focus);
+    if (request && !request.link && !cargosLoaded && action !== "deny") return;
+    opened.current = focus;
     if (!request) return setGone(true);
     if (action === "deny") {
       setReason("");
@@ -321,11 +320,10 @@ function WaitingRequests({
     button?.focus();
   }, [focus, action, list.data, cargosLoaded]);
 
-  // Approving gives what the approver picks (ADR 0184 §8): a link's cargo above theirs starts out, and the row says so.
-  const rolesOf = (r: JoinRequest) => roles[r.id] ?? approvalCargos(orgRoles, r.link?.roleIds ?? []).given;
+  const rolesOf = (r: JoinRequest) => roles[r.id] ?? [];
   const approveOne = (r: JoinRequest) =>
     approve.mutate(
-      { id: r.id, roleIds: rolesOf(r) },
+      { id: r.id, roleIds: r.link ? undefined : rolesOf(r) },
       {
         onSuccess: (result) => {
           const news = approvalNews(result);
@@ -340,7 +338,7 @@ function WaitingRequests({
   const denyOne = () => {
     if (!denying || overLimit(reason, reasonLimit)) return;
     deny.mutate(
-      { id: denying.id, reason: reason.trim() || undefined },
+      { id: denying.id, reason: denying.link ? undefined : reason.trim() || undefined },
       {
         onSuccess: () => {
           toast.show(t("members.requests.denied"));
@@ -375,7 +373,6 @@ function WaitingRequests({
               const link = r.link;
               const gives = link ? givesText(t, link, { ...look, general: false }) : "";
               const linkIsFull = link?.full === true;
-              const above = approvalCargos(orgRoles, link?.roleIds ?? []).leftOut;
               return (
                 // biome-ignore lint/a11y/useSemanticElements: a row of the list, named for who it is about
                 <div
@@ -399,14 +396,16 @@ function WaitingRequests({
                     )}
                   </Who>
                   <span className="ac-mediarow__end ac-mediarow__end--wrap members-row__acts">
-                    <RolesPicker
-                      size="sm"
-                      roles={orgRoles}
-                      value={rolesOf(r)}
-                      onChange={(ids) => setRoles((prev) => ({ ...prev, [r.id]: ids }))}
-                      label={t("members.requests.roleOf", { name: r.name })}
-                      disabled={answering || !cargosLoaded}
-                    />
+                    {!link && (
+                      <RolesPicker
+                        size="sm"
+                        roles={orgRoles}
+                        value={rolesOf(r)}
+                        onChange={(ids) => setRoles((prev) => ({ ...prev, [r.id]: ids }))}
+                        label={t("members.requests.roleOf", { name: r.name })}
+                        disabled={answering || !cargosLoaded}
+                      />
+                    )}
                     <Button
                       ref={(el) => {
                         if (el) approveButtons.current.set(r.id, el);
@@ -414,7 +413,7 @@ function WaitingRequests({
                       }}
                       size="sm"
                       variant="primary"
-                      disabled={answering || full || linkIsFull || !cargosLoaded}
+                      disabled={answering || full || linkIsFull || (!link && !cargosLoaded)}
                       loading={approve.isPending && approve.variables?.id === r.id}
                       onClick={() => approveOne(r)}
                     >
@@ -432,14 +431,9 @@ function WaitingRequests({
                       {t("members.requests.deny")}
                     </Button>
                   </span>
-                  {(gives || linkIsFull || above.length > 0) && (
+                  {(gives || linkIsFull) && (
                     <span className="ac-mediarow__body members-row__more">
                       {gives && <span className="small muted">{t("invites.withLink", { gives })}</span>}
-                      {above.length > 0 && (
-                        <State icon="lock">
-                          {t("invites.roleLeftOut", { count: above.length, roles: joinNames(above, t) })}
-                        </State>
-                      )}
                       {linkIsFull && (
                         <State icon="alert" tone="soon">
                           {t("errors.join.linkFullApproval")}
@@ -466,20 +460,22 @@ function WaitingRequests({
         closeLabel={t("common.close")}
         width={440}
       >
-        <Locked when={deny.isPending}>
-          <DialogBody>
-            <Field
-              label={t("members.requests.reason")}
-              id="join-deny-reason"
-              hint={{
-                name: t("common.about", { label: t("members.requests.reason") }),
-                text: t("members.requests.reasonHelp"),
-              }}
-            >
-              <Textarea rows={3} limit={reasonLimit} value={reason} onChange={(e) => setReason(e.target.value)} />
-            </Field>
-          </DialogBody>
-        </Locked>
+        {!denying?.link && (
+          <Locked when={deny.isPending}>
+            <DialogBody>
+              <Field
+                label={t("members.requests.reason")}
+                id="join-deny-reason"
+                hint={{
+                  name: t("common.about", { label: t("members.requests.reason") }),
+                  text: t("members.requests.reasonHelp"),
+                }}
+              >
+                <Textarea rows={3} limit={reasonLimit} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </Field>
+            </DialogBody>
+          </Locked>
+        )}
         <DialogFooter>
           <Button onClick={() => setDenying(null)}>{t("common.cancel")}</Button>
           <Button variant="danger" disabled={overLimit(reason, reasonLimit)} loading={deny.isPending} onClick={denyOne}>

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
+import { ApiError } from "../packages/client/src/api/http";
+import { voiceSendWaits } from "../packages/client/src/lib/errors";
 import { sendDmMutation } from "../packages/client/src/api/queries";
 import { keys } from "../packages/client/src/api/keys";
 import type { ApiClient } from "../packages/client/src/api/client";
@@ -52,3 +54,10 @@ for (const readFails of [false, true]) {
     }
   });
 }
+
+
+test("voice keeps the local recording during a temporary refusal", () => {
+  assert(voiceSendWaits(new ApiError(409, "voice.not_sent", "Try again")));
+  assert(voiceSendWaits(new ApiError(409, "voice.sending", "In progress")));
+  assert(!voiceSendWaits(new ApiError(403, "forbidden", "No access")));
+});
