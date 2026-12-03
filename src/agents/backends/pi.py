@@ -125,7 +125,7 @@ def _read_profile() -> tuple[str, _Profile | None]:
             raise ValueError("Invalid Pi login")
         if auth.get("type") == "oauth":
             expires = auth.get("expires")
-            if (type(expires) not in (int, float) or not isinstance(auth.get("access"), str)
+            if (not isinstance(expires, (int, float)) or not isinstance(auth.get("access"), str)
                     or not auth["access"] or not expires > (time.time() + 120) * 1000):
                 return "pi_config_missing", None
             # A refresh from a temporary profile could rotate the original Pi login's token.
@@ -175,17 +175,18 @@ def _save_profile(scratch: Path, profile: _Profile) -> Path:
 
 
 async def _text_turn(process: asyncio.subprocess.Process, profile: _Profile, prompt: str) -> AcpResult:
-    assert process.stdin is not None and process.stdout is not None
+    stdin, stdout = process.stdin, process.stdout
+    assert stdin is not None and stdout is not None
 
     async def send(command: str, **params):
         record = json.dumps({"id": command, "type": command, **params}, ensure_ascii=False)
-        process.stdin.write(record.encode() + b"\n")
-        await process.stdin.drain()
+        stdin.write(record.encode() + b"\n")
+        await stdin.drain()
 
     await send("get_state")
     last_message = {}
     accepted = False
-    while raw := await process.stdout.readline():
+    while raw := await stdout.readline():
         event = json.loads(raw)
         event_type = event.get("type")
         if event_type == "response" and event.get("id") == "get_state":
