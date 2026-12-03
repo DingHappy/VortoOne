@@ -25,8 +25,11 @@
 
         <fieldset id="providers" aria-describedby="provider-hint">
           <legend>选择模型服务</legend>
-          <p id="provider-hint" class="hint provider-hint">选择预设会自动填写服务地址。</p>
-          <input id="provider-search" type="search" aria-label="搜索服务名称或网址" placeholder="搜索服务名称或网址" autocomplete="off" spellcheck="false">
+          <p id="provider-hint" class="hint provider-hint">选一个服务，或粘贴服务商给你的 API 地址。</p>
+          <div class="provider-entry">
+            <input id="provider-search" type="search" aria-label="搜索服务或粘贴 API 地址" placeholder="搜索服务或粘贴 API 地址" autocomplete="off" spellcheck="false" maxlength="2048">
+            <button id="use-api-address" type="button" hidden>使用此 API 地址</button>
+          </div>
           <div class="catalog-controls">
             <div class="service-filters" role="group" aria-label="服务类型">
               <button type="button" data-service-filter="all" aria-pressed="true">全部</button>
@@ -56,10 +59,12 @@
             <h2 id="selected-service-title" tabindex="-1"></h2>
             <button id="change-service" class="text-action" type="button">更换服务</button>
           </div>
-          <div class="field">
-            <label for="base-url">服务地址</label>
-            <input id="base-url" type="url" placeholder="https://api.example.com/v1" required autocomplete="off" spellcheck="false" maxlength="2048">
-          </div>
+          <details id="address-details">
+            <summary>服务地址 <small id="address-host"></small></summary>
+            <div class="field">
+              <input id="base-url" type="url" aria-label="服务地址" placeholder="https://api.example.com/v1" required autocomplete="off" spellcheck="false" maxlength="2048">
+            </div>
+          </details>
           <div class="field">
             <label for="api-key">API Key</label>
             <input id="api-key" type="password" autocomplete="off" spellcheck="false" maxlength="16384" aria-describedby="key-state">

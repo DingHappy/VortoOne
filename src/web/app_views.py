@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from src.agents.tools.artifacts import EDITABLE_ARTIFACT_KINDS
 from src.utils.ids import app_id as _id, workspace_owner_id
 from src.web.app_artifact_upload import TEXT_CONTENT_TYPES, FileUpload
+from src.workflow.tasks.tasks import ACTIVE_TASK
 
 # 一位主人在自己家里拥有的全部界面权限（界面按这些键决定显示哪些入口；真正的放行仍在内核）。
 OWNER_PERMISSIONS = [
@@ -848,9 +849,6 @@ def agent_detail(root: str, agent: Dict[str, Any]) -> Dict[str, Any]:
 # ── 与专员的私聊：现有派活记录的另一种看法 ────────────────────────────────────
 # 主人在这里发的每一条，都是交给这位专员的一件事（StaffConversations.submit）；
 # 没有第二份对话记录，读到的消息全部由任务台账整理出来。
-
-ACTIVE_TASK = {"queued", "running", "blocked"}
-
 
 def member_for_channel(root: str, channel_id: str) -> Optional[str]:
     for member in _staff(root).get("members") or []:

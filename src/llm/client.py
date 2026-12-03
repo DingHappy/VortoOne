@@ -189,6 +189,78 @@ def _stream_usage_enabled(base_url: str) -> bool:
         return False
 
 
+def is_gemini_openai_base(base_url: str) -> bool:
+    """Recognize Google's public Gemini API OpenAI-compatible endpoint."""
+    try:
+        parsed = urlsplit(base_url)
+    except ValueError:
+        return False
+    return (parsed.scheme == "https"
+            and parsed.netloc.lower() in {"generativelanguage.googleapis.com", "generativelanguage.googleapis.com:443"}
+            and parsed.path in {"/v1beta/openai", "/v1beta/openai/"}
+            and not (parsed.query or parsed.fragment))
+
+
+def _gemini_thought_signature(call: Any) -> str | None:
+    extra = getattr(call, "extra_content", None)
+    google = extra.get("google") if isinstance(extra, dict) else None
+    signature = google.get("thought_signature") if isinstance(google, dict) else None
+    return signature if isinstance(signature, str) and signature else None
+
+
+def _strip_gemini_signature(call: dict) -> dict:
+    extra = call.get("extra_content")
+    if not isinstance(extra, dict):
+        return call
+    google = extra.get("google")
+    if not isinstance(google, dict) or "thought_signature" not in google:
+        return call
+
+    call, extra, google = dict(call), dict(extra), dict(google)
+    del google["thought_signature"]
+    if google:
+        extra["google"] = google
+    else:
+        del extra["google"]
+    if extra:
+        call["extra_content"] = extra
+    else:
+        del call["extra_content"]
+    return call
+
+
+def _without_gemini_signatures(messages: list) -> list:
+    """Preserve shared history and any other metadata when a request changes provider."""
+    output = []
+    for message in messages:
+        if message.get("role") == "assistant" and isinstance(message.get("tool_calls"), list):
+            calls = [_strip_gemini_signature(call) if isinstance(call, dict) else call
+                     for call in message["tool_calls"]]
+            message = {**message, "tool_calls": calls}
+        output.append(message)
+    return output
+
+
+def _gemini_stream_index(call: Any, slots: dict[int, dict[str, str]], count: int) -> int:
+    """Resolve Gemini deltas with no index without mixing parallel calls."""
+    index = getattr(call, "index", None)
+    call_id = getattr(call, "id", None)
+    if type(index) is int and index >= 0:
+        if call_id and slots.get(index, {}).get("id") not in {None, "", call_id}:
+            raise ValueError("Gemini 流式工具调用索引对应了不同调用")
+        if call_id and any(other != index and slot["id"] == call_id for other, slot in slots.items()):
+            raise ValueError("Gemini 流式工具调用标识对应了不同索引")
+        return index
+    if call_id:
+        for index, slot in slots.items():
+            if slot["id"] == call_id or (len(slots) == 1 and not slot["id"]):
+                return index
+        return max(slots, default=-1) + 1
+    if count == 1 and len(slots) <= 1:
+        return next(iter(slots), 0)
+    raise ValueError("Gemini 流式工具调用缺少可确认的索引")
+
+
 def _aiohttp_timeout(config: "LLMConfig"):
     """按空闲时间算的 aiohttp 超时：持续有分片就不掐，真卡住才超时。
 
@@ -252,24 +324,39 @@ def _cur_usage() -> Dict[str, Any]:
     return u if u is not None else _USAGE
 
 
+def _usage_value(usage: Any, key: str) -> Any:
+    if isinstance(usage, dict):
+        return usage.get(key)
+    return getattr(usage, key, None)
+
+
+def _reported_tokens(usage: Any, key: str) -> Optional[int]:
+    value = _usage_value(usage, key)
+    return value if type(value) is int and value >= 0 else None
+
+
 def _extract_cached_tokens(usage: Any) -> int:
     """从 usage 里抠出「命中缓存的输入 token」。兼容多家字段：
     OpenAI: prompt_tokens_details.cached_tokens；DeepSeek: prompt_cache_hit_tokens。拿不到记 0。"""
-    if usage is None:
-        return 0
-    def _get(obj, key):
-        if isinstance(obj, dict):
-            return obj.get(key)
-        return getattr(obj, key, None)
-    details = _get(usage, "prompt_tokens_details")
+    details = _usage_value(usage, "prompt_tokens_details")
     for src, key in ((details, "cached_tokens"), (usage, "prompt_cache_hit_tokens"),
-                     (usage, "cached_tokens")):
-        v = _get(src, key) if src is not None else None
+                     (usage, "cached_tokens"), (usage, "cache_read_input_tokens")):
+        v = _usage_value(src, key)
         if v:
             try:
                 return int(v)
-            except (TypeError, ValueError):
+            except (OverflowError, TypeError, ValueError):
                 pass
+    return 0
+
+
+def _extract_cache_write_tokens(usage: Any) -> int:
+    details = _usage_value(usage, "prompt_tokens_details")
+    for src, key in ((details, "cache_write_tokens"), (details, "cache_creation_tokens"),
+                     (usage, "cache_creation_input_tokens")):
+        value = _reported_tokens(src, key)
+        if value is not None:
+            return value
     return 0
 
 
@@ -308,10 +395,11 @@ def estimate_tokens(text: str) -> int:
 
 
 def add_usage(prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0,
-              model: str = "", *, endpoint: str = "") -> None:
+              model: str = "", *, endpoint: str = "", cache_write_tokens: int = 0) -> None:
     from src.llm.prices import endpoint_model_key
     from src.llm.usage_ledger import record
-    record(prompt_tokens, completion_tokens, cached_tokens, model=endpoint_model_key(endpoint, model))
+    record(prompt_tokens, completion_tokens, cached_tokens, model=endpoint_model_key(endpoint, model),
+           cache_write_tokens=cache_write_tokens)
     u = _cur_usage()
     _accumulate_usage(u, prompt_tokens, completion_tokens, cached_tokens, model)
     for meter in _usage_meters.get():
@@ -421,21 +509,28 @@ def _account(messages: List[Dict[str, str]], content: Optional[str], usage: Any 
     """
     from src.llm.content import (AUDIO_TOKEN_COST, IMAGE_TOKEN_COST,
                                  content_to_text, count_audio, count_images)
-    pt = ct = None
-    cached = _extract_cached_tokens(usage)         # 命中缓存的输入 token（拿不到=0）
-    if usage is not None:
-        pt = getattr(usage, "prompt_tokens", None)
-        ct = getattr(usage, "completion_tokens", None)
-        if isinstance(usage, dict):
-            pt, ct = usage.get("prompt_tokens"), usage.get("completion_tokens")
-    exact = all(type(value) is int and value >= 0 for value in (pt, ct))
+    pt = _reported_tokens(usage, "prompt_tokens")
+    ct = _reported_tokens(usage, "completion_tokens")
+    cached = _extract_cached_tokens(usage)
+    written = _extract_cache_write_tokens(usage)
+    if pt is None or ct is None:
+        # Anthropic Messages reports uncached input separately from cache reads and writes.
+        uncached = _reported_tokens(usage, "input_tokens")
+        output = _reported_tokens(usage, "output_tokens")
+        if uncached is not None and output is not None:
+            cached = _reported_tokens(usage, "cache_read_input_tokens") or 0
+            written = _reported_tokens(usage, "cache_creation_input_tokens") or 0
+            pt, ct = uncached + cached + written, output
+    exact = pt is not None and ct is not None
     if not exact:
         pt = sum(estimate_tokens(content_to_text(m.get("content", "")))
                  + count_images(m.get("content")) * IMAGE_TOKEN_COST
                  + count_audio(m.get("content")) * AUDIO_TOKEN_COST for m in messages)
         ct = estimate_tokens(content_to_text(content) if content is not None else "")
+        written = 0
     pt, ct = int(pt or 0), int(ct or 0)
-    add_usage(pt, ct, cached, model=model, endpoint=getattr(config, "base_url", ""))
+    add_usage(pt, ct, cached, model=model, endpoint=getattr(config, "base_url", ""),
+              cache_write_tokens=written)
     from src.llm.observations import record_response
     record_response(config, model, pt, ct, exact)
 
@@ -849,6 +944,9 @@ class LLMClient:
                 messages, model, temperature, max_tokens
             )
 
+        gemini = is_gemini_openai_base(self.config.base_url)
+        if not gemini:
+            messages = _without_gemini_signatures(messages)
         kwargs: Dict[str, Any] = dict(
             model=model or self.config.model,
             messages=messages,
@@ -885,10 +983,12 @@ class LLMClient:
         reasoning = getattr(message, "reasoning_content", None) or getattr(message, "reasoning", None)
         tool_calls = None
         if getattr(message, "tool_calls", None):
-            tool_calls = [
-                {"id": tc.id, "name": tc.function.name, "arguments": tc.function.arguments}
-                for tc in message.tool_calls
-            ]
+            tool_calls = []
+            for call in message.tool_calls:
+                item = {"id": call.id, "name": call.function.name, "arguments": call.function.arguments}
+                if gemini and (signature := _gemini_thought_signature(call)) is not None:
+                    item["thought_signature"] = signature
+                tool_calls.append(item)
         usage = getattr(response, "usage", None)
         _account(messages, message.content, usage, model=kwargs["model"], config=self.config)
         return {
@@ -992,6 +1092,9 @@ class LLMClient:
                 yield content
             return
 
+        gemini = is_gemini_openai_base(self.config.base_url)
+        if not gemini:
+            messages = _without_gemini_signatures(messages)
         create: Dict[str, Any] = dict(
             model=model or self.config.model,
             messages=messages,
@@ -1130,6 +1233,9 @@ class LLMClient:
         if client is None:                     # 无 openai 库：降级路径不支持流式/原生 tools
             return await self._chat_once(messages, model, temperature, tools=tools)
 
+        gemini = is_gemini_openai_base(self.config.base_url)
+        if not gemini:
+            messages = _without_gemini_signatures(messages)
         create: Dict[str, Any] = dict(
             model=model or self.config.model,
             messages=messages,
@@ -1172,11 +1278,17 @@ class LLMClient:
                             raise
                         except Exception:  # noqa: BLE001 —— 展示回调不该影响生成
                             pass
-                for tc in (getattr(delta, "tool_calls", None) or []):   # 组装 tool_calls
-                    idx = getattr(tc, "index", 0) or 0
+                calls = getattr(delta, "tool_calls", None) or []
+                for tc in calls:
+                    idx = (_gemini_stream_index(tc, tc_acc, len(calls)) if gemini
+                           else getattr(tc, "index", 0) or 0)
                     slot = tc_acc.setdefault(idx, {"id": "", "name": "", "arguments": ""})
                     if getattr(tc, "id", None):
                         slot["id"] = tc.id
+                    if gemini and (signature := _gemini_thought_signature(tc)) is not None:
+                        if slot.get("thought_signature", signature) != signature:
+                            raise ValueError("Gemini 流式工具调用返回了不一致的签名")
+                        slot["thought_signature"] = signature
                     fn = getattr(tc, "function", None)
                     if fn is not None:
                         if getattr(fn, "name", None):
@@ -1197,13 +1309,7 @@ class LLMClient:
             await close_stream(resp)
         full = "".join(parts)
         _account(messages, full, exact, model=create["model"], config=self.config)
-        tool_calls = None
-        if tc_acc:
-            tool_calls = [
-                {"id": tc_acc[i].get("id") or "", "name": tc_acc[i]["name"],
-                 "arguments": tc_acc[i]["arguments"]}
-                for i in sorted(tc_acc)
-            ]
+        tool_calls = [tc_acc[i] for i in sorted(tc_acc)] or None
         # reasoning 已通过 on_reasoning 增量展示，但仍要返回并写入 assistant 工具历史：MiMo 等
         # thinking 模型要求多轮 tool_call 时把 reasoning_content 原样带回，否则后续可能空回复/400。
         reasoning = "".join(reasoning_parts) or None
@@ -1256,6 +1362,8 @@ class LLMClient:
             "Authorization": f"Bearer {self.config.api_key}",
         }
         url, request_options = self._aio_request("chat/completions", headers)
+        if not is_gemini_openai_base(self.config.base_url):
+            messages = _without_gemini_signatures(messages)
         payload: Dict[str, Any] = {
             "model": model or self.config.model,
             "messages": messages,

@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectOutcome, serverLocation, typedServer } from "../apps/desktop/src/control/first-run";
+import { connectionInput, connectOutcome, linkView, serverLocation, typedServer } from "../apps/desktop/src/control/first-run";
+import { connectLink, parseConnectLink } from "../packages/client/src/lib/server";
+
+test("workspace entry accepts a complete native link and keeps its sign-in token for the link flow", () => {
+  const server = "https://home.example";
+  const token = "a".repeat(32);
+  const raw = connectLink(server, { token });
+  const input = connectionInput(`  ${raw}\n`);
+  assert.equal(input.kind, "link");
+  assert.deepEqual(parseConnectLink(input.raw), { server, token });
+  assert.deepEqual(connectionInput("home.example"), { kind: "server", target: { ok: true, server } });
+  const invalid = connectionInput(`vortoone://connect?server=${encodeURIComponent(server)}&token=${token}`);
+  assert.equal(invalid.kind, "link");
+  assert.equal(parseConnectLink(invalid.raw), null);
+});
+
+test("a native link with a sign-in or claim remains on its issuer's origin", () => {
+  const server = "https://home.example";
+  const advertised = { ok: true, server: "https://alias.example", instance: {} } as Parameters<typeof linkView>[1];
+  const owner = { ok: true, server: "https://alias.example", instance: { ownerClaim: true } } as Parameters<typeof linkView>[1];
+  const token = "a".repeat(32);
+
+  const signIn = linkView({ server, token }, advertised, null);
+  const claim = linkView({ server, claim: token }, owner, null);
+  assert.equal(signIn.kind, "ask");
+  assert.equal(claim.kind, "ask");
+  assert.equal(signIn.server, server);
+  assert.equal(claim.server, server);
+});
 
 test("pasting an invitation carries its path and mail proof to the server it came from", () => {
   const server = "https://home.example";

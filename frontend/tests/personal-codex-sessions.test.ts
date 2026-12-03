@@ -4,6 +4,7 @@ import { createHttpApi } from "../packages/client/src/api/http-client";
 import { keys } from "../packages/client/src/api/keys";
 import { draftKeyOf } from "../packages/client/src/lib/composer-drafts";
 import { codexSessionSearch, personalCodexDmForChannel } from "../packages/client/src/lib/personal-codex-sessions";
+import { taskConversationTarget } from "../packages/client/src/lib/task-manager";
 
 const baseUrl = "https://example.test";
 const orgId = "home";
@@ -23,6 +24,33 @@ test("Codex session routes keep explicit IDs and recognize session-scoped messag
   assert.equal(personalCodexDmForChannel(`${channelId}_extra`), undefined);
   assert.notDeepEqual(keys.messages(orgId, channelId), keys.messages(orgId, `dm_${agentId}`));
   assert.notEqual(draftKeyOf(channelId), draftKeyOf(`dm_${agentId}`));
+});
+
+test("Opening a task keeps the personal Codex session and target message", () => {
+  const task = { agentId, channelId, channelKind: "dm" as const, threadId: null, messageId: "task-card" };
+  const expected = {
+    to: "/org/$orgId/dm/agent/$agentId",
+    params: { orgId, agentId },
+    search: { m: "task-card", sessionId },
+  };
+  assert.deepEqual(taskConversationTarget(orgId, task), expected);
+  const handoff = {
+    agentId: "delegating-agent",
+    origin: { kind: "agent" as const },
+    from: { channelId, channelKind: "dm" as const, channelName: null, threadId: null,
+      messageId: "handoff-message", label: null },
+  };
+  const delegated = { ...task, agentId: "executor", channelId: "agents-only", delegation: handoff };
+  assert.deepEqual(taskConversationTarget(orgId, delegated), expected);
+  assert.deepEqual(taskConversationTarget(orgId, { ...delegated, messageId: null }), {
+    ...expected, search: { sessionId, m: "handoff-message" },
+  });
+  assert.deepEqual(taskConversationTarget(orgId, { ...task, channelId: `dm_${agentId}` }), {
+    ...expected, search: { m: "task-card" },
+  });
+  assert.deepEqual(taskConversationTarget(orgId, { ...task, threadId: "thread" }), {
+    to: "/org/$orgId/threads/$threadId", params: { orgId, threadId: "thread" }, search: { m: "task-card" },
+  });
 });
 
 test("Codex management, DM, handoff and upload all use the selected session", async () => {

@@ -52,6 +52,8 @@ p { line-height: 1.5; }
 fieldset { min-inline-size: 0; padding: 0; border: 0; margin: 0; }
 legend { padding: 0; }
 .provider-hint { margin: 3px 0 12px; }
+.provider-entry { display: flex; flex-wrap: wrap; gap: 8px; }
+.provider-entry > input { flex: 1 1 240px; }
 .catalog-controls, .service-filters, .selected-service, .model-picker-actions {
   display: flex;
   align-items: center;
@@ -104,7 +106,8 @@ button.preset[aria-current="true"] { border-color: var(--accent); background: va
   background: var(--selected);
   color: var(--accent);
 }
-button:focus-visible, .field input:focus-visible, .field select:focus-visible, #provider-search:focus-visible {
+button:focus-visible, .field input:focus-visible, .field select:focus-visible, #provider-search:focus-visible,
+#address-details summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -133,6 +136,9 @@ button:focus-visible, .field input:focus-visible, .field select:focus-visible, #
 #model-fields { display: grid; gap: 12px; margin-top: 16px; }
 .selected-service { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .selected-service h2 { margin: 0; }
+#address-details summary { width: fit-content; max-width: 100%; cursor: pointer; font-size: 14px; font-weight: 600; }
+#address-details .field { margin-top: 7px; }
+#address-host { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 .field > label { display: block; margin: 0 0 5px; font-size: 14px; font-weight: 600; }
 .field > input, .field > select, .manual-model-entry > input, #provider-search {
   min-inline-size: 0;

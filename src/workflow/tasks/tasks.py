@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import stat
 import time
 import threading
 import uuid
@@ -23,6 +24,7 @@ from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from src.utils.async_ops import cancel_requested, request_cancel
@@ -38,7 +40,9 @@ MAX_SCAN_RECORD_BYTES = 256 * 1024
 # 任务状态：queued（已提交排队）→ running（执行中，崩溃留在此态）→
 #           done / failed / cancelled（终态）；启动扫描把残留 running 改 interrupted（可 resume 续跑）。
 _TERMINAL = ("done", "failed", "cancelled", "paused", "interrupted")
+ACTIVE_TASK = frozenset({"queued", "running", "blocked"})
 TASK_STATE_LOCK = threading.RLock()  # Single-process domain read/modify/write transactions.
+_CHANNEL_INDEX_LOCK = threading.Lock()
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -141,6 +145,45 @@ class LedgerScan:
         return self.readable and not self.truncated and self.skipped == 0
 
 
+def _directory_stamp(directory: Path) -> tuple[int, int, int, int] | None:
+    try:
+        metadata = directory.stat()
+    except FileNotFoundError:
+        return None
+    return metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+
+def _optional_directory_stamp(directory: Path) -> tuple[int, int, int, int] | None:
+    try:
+        return _directory_stamp(directory)
+    except OSError:
+        return None
+
+
+def _active_staff_channel(status: str, collaboration: Any) -> str | None:
+    if not isinstance(status, str) or status not in ACTIVE_TASK or not isinstance(collaboration, dict):
+        return None
+    dispatch = collaboration.get("dispatch")
+    if not isinstance(dispatch, dict) or dispatch.get("source") != "staff" or not dispatch.get("member"):
+        return None
+    channel = dispatch.get("channel")
+    if isinstance(channel, dict) and channel.get("privateDraft") is not True and isinstance(channel.get("id"), str):
+        return channel["id"]
+    return None
+
+
+@dataclass
+class _ChannelIndex:
+    stamp: tuple[int, int, int, int] | None = None
+    by_task: dict[str, str] = field(default_factory=dict)
+
+
+@lru_cache(maxsize=16)
+def _active_channel_index(directory: Path) -> _ChannelIndex:
+    """Discardable index of committed task IDs for this Runtime."""
+    return _ChannelIndex()
+
+
 class TaskLedger:
     def __init__(self, repo_root: str):
         self.repo_root = str(repo_root)
@@ -196,22 +239,35 @@ class TaskLedger:
             ensure_state_gitignore(self.repo_root)       # .vortoone/ 自忽略：台账不污染目标仓库 git status
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(task.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(p)
+            record = task.to_dict()
+            encoded = json.dumps(record, ensure_ascii=False, indent=2)
+            with _CHANNEL_INDEX_LOCK:
+                index = _active_channel_index(p.parent.absolute())
+                if index.stamp is not None and index.stamp != _optional_directory_stamp(p.parent):
+                    index.stamp = None
+                tmp.write_text(encoded, encoding="utf-8")
+                tmp.replace(p)
+                if index.stamp is not None:
+                    channel = _active_staff_channel(record["status"], record["collaboration"])
+                    if channel:
+                        index.by_task[tid] = channel
+                    else:
+                        index.by_task.pop(tid, None)
+                    index.stamp = _optional_directory_stamp(p.parent)
             return True
         except (OSError, TypeError, ValueError) as error:
             # 调用方只拿到 False、对外只说「未能保存」；原因写进日志，否则只能靠猜（2026-11-04 小组建不起来就是这样）
             _LOGGER.warning("task ledger save failed: task=%s %s: %s", tid, type(error).__name__, error)
             return False
 
-    def load(self, tid: str, *, max_bytes: int | None = None) -> Optional[BackgroundTask]:
+    def load(self, tid: str, *, max_bytes: int | None = None, strict_io: bool = False) -> Optional[BackgroundTask]:
         cid = _clean_id(tid)
         if not isinstance(tid, str) or cid is None or cid != tid:
             return None
         p = self._path(cid)
-        if not p.is_file():
-            return None
         try:
+            if not stat.S_ISREG(p.stat().st_mode):
+                return None
             if max_bytes is None:
                 data = json.loads(p.read_text(encoding="utf-8"))
             else:
@@ -222,7 +278,13 @@ class TaskLedger:
                 if len(payload) > max_bytes:
                     return None
                 data = json.loads(payload)
-        except (OSError, ValueError, RecursionError):
+        except FileNotFoundError:
+            return None
+        except OSError:
+            if strict_io:
+                raise
+            return None
+        except (ValueError, RecursionError):
             return None
         if not isinstance(data, dict):
             return None
@@ -284,6 +346,36 @@ class TaskLedger:
     def scan_retirement_ids(self) -> list[str]:
         from src.workflow.tasks.task_scan import retirement_ids
         return retirement_ids(self)
+
+    def active_channel_records(self, channel_id: str) -> List[BackgroundTask]:
+        """Read live staff work without a history limit. Rebuild after offline replacements."""
+        directory = self._dir().absolute()
+        with _CHANNEL_INDEX_LOCK:
+            index = _active_channel_index(directory)
+            stamp = _directory_stamp(directory)
+            if stamp is None:
+                index.stamp = None
+                index.by_task.clear()
+                return []
+            if stamp != index.stamp:
+                indexed = {}
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        if not entry.name.endswith(".json") or not entry.is_file():
+                            continue
+                        task = self.load(entry.name[:-5], strict_io=True)
+                        if task and (channel := _active_staff_channel(task.status, task.collaboration)):
+                            indexed[task.id] = channel
+                if stamp != _directory_stamp(directory):
+                    raise OSError("任务目录在读取期间发生了变化，请重试")
+                index.by_task = indexed
+                index.stamp = stamp
+            records = [task for tid, channel in index.by_task.items() if channel == channel_id
+                       and (task := self.load(tid, strict_io=True)) is not None
+                       and _active_staff_channel(task.status, task.collaboration) == channel_id]
+            if stamp != _directory_stamp(directory):
+                raise OSError("任务目录在读取期间发生了变化，请重试")
+            return sorted(records, key=lambda task: (task.created, task.id), reverse=True)
 
     def list(self, limit: Optional[int] = None) -> List[BackgroundTask]:
         d = self._dir()

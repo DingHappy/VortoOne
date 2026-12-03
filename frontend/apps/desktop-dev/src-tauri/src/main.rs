@@ -200,21 +200,32 @@ fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
     show(app, "model-settings", "model-settings.html", "配置模型", 620.0, 690.0)
 }
 
-fn show_executors(app: &tauri::AppHandle) -> tauri::Result<()> {
+fn ai_connections_target(mut url: tauri::Url) -> Option<tauri::Url> {
+    places::origin(url.as_str())?;
+    if let Some(org) = url.path().strip_prefix("/org/").and_then(|path| path.split('/').next())
+        .filter(|org| org.len() == 36 && org.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-'))
+    {
+        let path = format!("/org/{org}/settings/usage");
+        url.set_path(&path);
+        url.set_query(Some("executors=1"));
+    } else {
+        url.set_path("/");
+        url.set_query(Some("open=ai"));
+    }
+    url.set_fragment(None);
+    Some(url)
+}
+
+fn show_ai_connections(app: &tauri::AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(LIVE) {
-        let mut url = window.url()?;
-        if let Some(org) = url.path().strip_prefix("/org/").and_then(|path| path.split('/').next())
-            .filter(|org| org.len() == 36 && org.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-'))
-        {
-            let path = format!("/org/{org}/settings/usage");
-            url.set_path(&path);
-            url.set_query(Some("executors=1"));
-            url.set_fragment(None);
-            window.navigate(url)?;
+        if let Some(target) = ai_connections_target(window.url()?) {
+            window.navigate(target)?;
             window.show()?;
             window.set_focus()?;
+            return Ok(());
         }
     }
+    let _ = shell::open_window(app, "welcome");
     Ok(())
 }
 
@@ -799,7 +810,7 @@ fn main() {
             let mut product_menu = SubmenuBuilder::new(app, desktop_menu_name(app.config()))
                 .text("connect", "连接本机后端")
                 .text("models", "模型配置…")
-                .text("executors", "执行器…")
+                .text("executors", "AI 接入…")
                 .text("computers", "连接的电脑…")
                 .separator();
             if !stable {
@@ -881,7 +892,7 @@ fn main() {
                     return;
                 }
                 "models" => show_model_settings(app),
-                "executors" => show_executors(app),
+                "executors" => show_ai_connections(app),
                 "computers" => {
                     if let Err(error) = connector::open(app) { eprintln!("{error}"); }
                     return;
@@ -1082,6 +1093,18 @@ mod tests {
         assert_eq!(watcher.reopen_labels(), [LIVE, "welcome"]);
         address.set_origin("https://example.test", 0);
         assert_eq!(watcher.reopen_labels(), [LIVE, "welcome"]);
+    }
+
+    #[test]
+    fn ai_connections_menu_uses_the_current_workspace_or_enters_through_sign_in() {
+        let host = "http://127.0.0.1:4321";
+        let org = "00000000-0000-4000-8000-000000000001";
+        let workspace = format!("{host}/org/{org}/home?other=1#old");
+        let target = ai_connections_target(workspace.parse().unwrap()).unwrap();
+        assert_eq!(target.as_str(), format!("{host}/org/{org}/settings/usage?executors=1"));
+        let target = ai_connections_target(format!("{host}/login").parse().unwrap()).unwrap();
+        assert_eq!(target.as_str(), format!("{host}/?open=ai"));
+        assert!(ai_connections_target("tauri://localhost/starting.html".parse().unwrap()).is_none());
     }
 
     #[test]
