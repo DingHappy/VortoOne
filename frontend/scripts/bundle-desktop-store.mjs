@@ -130,23 +130,29 @@ function build(test) {
     for (const [name, size] of [["Square44x44Logo", 44], ["Square150x150Logo", 150], ["StoreLogo", 50]]) {
       writeFileSync(join(assets, `${name}.png`), png(resize(icon, size)));
     }
-    writeFileSync(join(payload, "AppxManifest.xml"), appxManifest(identity, version, executable, displayName));
-
-    const packagePath = join(scratch, filename);
-    execFileSync(packTool(), ["pack", "/d", payload, "/p", packagePath], { stdio: "inherit" });
-    const sha256 = digestFile(packagePath);
+    const tool = packTool();
+    function pack(name, packageVersion) {
+      writeFileSync(join(payload, "AppxManifest.xml"), appxManifest(identity, packageVersion, executable, displayName));
+      const path = join(scratch, name);
+      execFileSync(tool, ["pack", "/d", payload, "/p", path], { stdio: "inherit" });
+      return { package: name, packageVersion, sha256: digestFile(path) };
+    }
+    const original = pack(filename, version);
+    const upgrade = test ? pack(filename.replace(".msix", "_upgrade.msix"), version.replace(/\.0$/, ".1")) : null;
     mkdirSync(output, { recursive: true });
-    renameSync(packagePath, join(output, filename));
-    writeFileSync(join(output, "SHA256SUMS"), `${sha256}  ${filename}\n`);
+    const packages = upgrade ? [original, upgrade] : [original];
+    for (const entry of packages) {
+      renameSync(join(scratch, entry.package), join(output, entry.package));
+    }
+    writeFileSync(join(output, "SHA256SUMS"), packages.map((entry) => `${entry.sha256}  ${entry.package}\n`).join(""));
     writeFileSync(join(output, "desktop-store.json"), JSON.stringify({
       channel: test ? "store-test" : "store",
       version: config.version,
-      packageVersion: version,
       packageName: identity.name,
       publisher: identity.publisher,
-      package: filename,
+      ...original,
+      ...(upgrade ? { upgrade } : {}),
       commit,
-      sha256,
     }, null, 2) + "\n");
     console.log(`Built ${join(output, filename)}`);
   } finally {

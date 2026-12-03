@@ -17,10 +17,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tarfile
 import tempfile
 import time
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional
 
 from src.utils.state_dir import state_dir
@@ -40,6 +41,7 @@ LEFT_BEHIND = frozenset({
     "im-pairings", "im-bots", MARKER,
 })
 _DATA_ROOTS = ("sessions.db", "web_sessions", "staff", "members", "tasks", "memory", "main_chat.json", "connected-computers", desktop_setup.FILE)
+_WINDOWS = os.name == "nt"
 
 
 class MoveError(ValueError):
@@ -56,7 +58,21 @@ def moved(root: str) -> Optional[Dict[str, Any]]:
 
 
 def _left_behind(relative: PurePosixPath) -> bool:
-    return relative.parts[0] in LEFT_BEHIND or relative.name.endswith(".lock")
+    top, name = relative.parts[0], relative.name
+    if _WINDOWS:
+        top, name = top.casefold(), name.casefold()
+    return top in LEFT_BEHIND or name.endswith(".lock")
+
+
+def _unsafe_windows_component(part: str) -> bool:
+    is_reserved = getattr(os.path, "isreserved", None)
+    if is_reserved is not None:
+        return is_reserved(part)
+    return (
+        part.endswith((" ", "."))
+        or any(char in '\\/:*?"<>|' or ord(char) < 32 for char in part)
+        or PureWindowsPath(part).is_reserved()
+    )
 
 
 def export_home(root: str, destination: str, *, moving: bool = False) -> Dict[str, Any]:
@@ -132,7 +148,8 @@ def _checked_members(archive: tarfile.TarFile) -> List[tarfile.TarInfo]:
         if member.name == "manifest.json" or (member.isdir() and member.name.rstrip("/") == ".vortoone"):
             continue
         if (name.is_absolute() or ".." in name.parts or not name.parts or name.parts[0] != ".vortoone"
-                or len(name.parts) < 2):
+                or len(name.parts) < 2
+                or (_WINDOWS and any(_unsafe_windows_component(part) for part in name.parts[1:]))):
             raise MoveError(f"搬家包里有不该有的路径：{member.name[:120]}")
         if not (member.isfile() or member.isdir()):
             raise MoveError(f"搬家包里有链接或设备文件：{member.name[:120]}")

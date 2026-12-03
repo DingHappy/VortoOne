@@ -111,6 +111,22 @@ def _package(path: Path, members, manifest=None):
     return path
 
 
+@pytest.mark.parametrize("member", ["embedded\\separator", "file:stream", "NUL.txt", "directory."])
+def test_import_rejects_windows_path_aliases(tmp_path, monkeypatch, member):
+    monkeypatch.setattr(M, "_WINDOWS", True)
+    package = _package(tmp_path / "bad.tar.gz", [(f".vortoone/{member}", "file")])
+    with pytest.raises(M.MoveError, match="不该有的路径"):
+        M.import_home(str(tmp_path / "new"), str(package))
+
+
+def test_windows_import_skips_case_variants_of_device_credentials(tmp_path, monkeypatch):
+    monkeypatch.setattr(M, "_WINDOWS", True)
+    package = _package(tmp_path / "move.tar.gz", [(".vortoone/AI_Apps/state.json", "file")])
+    root = tmp_path / "new"
+    assert M.import_home(str(root), str(package))["files"] == 0
+    assert not (root / ".vortoone" / "AI_Apps").exists()
+
+
 @pytest.mark.parametrize("name, kind", [
     ("../escape.txt", "file"), ("/etc/evil", "file"), (".vortoone/../../escape", "file"),
     ("elsewhere/file", "file"), (".vortoone/link", "symlink"), (".vortoone/dev", "device")])
