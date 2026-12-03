@@ -94,7 +94,7 @@ export function ExecutorSettings() {
         method: "POST",
         json: {},
       }),
-    onSuccess: () => tools[0].refetch(),
+    onSuccess: () => tools[0]?.refetch(),
   });
   const detect = () => {
     if (nativeModels) void models.refetch();
@@ -164,6 +164,7 @@ export function ExecutorSettings() {
         {local && TOOLS.map((tool, index) => {
           const anti = tool.id === "antigravity";
           const query = tools[index];
+          if (!query) return null;
           const current = query.data?.status;
           const model = query.data?.model;
           return (
