@@ -1348,6 +1348,9 @@ export const en = {
       title: "Already using agents in another app?",
       lead: "They come with their instructions, skills, routines and memory.",
       sourcesLabel: "Where the agents come from",
+      bundleUnavailable: "This server does not support importing a workspace bundle. You can still import Wiki pages and skills from their own pages.",
+      openWiki: "Open Wiki",
+      openSkills: "Open Skills",
       /** Each source's two ways in: its app connects to this server's MCP and creates the agents, or the request. */
       method: {
         label: "How to bring them",
@@ -2350,6 +2353,7 @@ export const en = {
     directMessages: "Direct messages",
     createAgent: "Create agent",
     importAgents: "Bring agents from another app",
+    importOptions: "View import options",
     account: "Account",
     theme: "Theme",
     themeSystem: "System",
@@ -12958,6 +12962,7 @@ export const en = {
     },
     s3: "Your own storage",
     s3Text: "Cloudflare R2, Amazon S3, Backblaze B2 or another compatible with S3.",
+    s3Unavailable: "S3-compatible storage is not available on this server.",
     current: "In use",
     usage: {
       files: "{{size}}\u00a0of\u00a0files",

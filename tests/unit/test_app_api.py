@@ -138,7 +138,10 @@ def test_token_gates_everything_but_the_sign_in_surface(client, monkeypatch):
     org = _org(client)
     monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-token-for-test")
     client.cookies.clear()
-    assert client.get("/api/app/auth-config").status_code == 200
+    config = client.get("/api/app/auth-config")
+    assert config.status_code == 200
+    assert config.json()["workspaceS3Storage"] is False
+    assert config.json()["workspaceBundleImport"] is False
     assert client.get("/api/instance").json()["signIn"]["email"] is True
     assert client.get("/api/app/me").status_code == 401
     assert client.get(f"/api/app/organizations/{org}/agents").status_code == 401

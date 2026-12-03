@@ -324,24 +324,39 @@ def _cur_usage() -> Dict[str, Any]:
     return u if u is not None else _USAGE
 
 
+def _usage_value(usage: Any, key: str) -> Any:
+    if isinstance(usage, dict):
+        return usage.get(key)
+    return getattr(usage, key, None)
+
+
+def _reported_tokens(usage: Any, key: str) -> Optional[int]:
+    value = _usage_value(usage, key)
+    return value if type(value) is int and value >= 0 else None
+
+
 def _extract_cached_tokens(usage: Any) -> int:
     """从 usage 里抠出「命中缓存的输入 token」。兼容多家字段：
     OpenAI: prompt_tokens_details.cached_tokens；DeepSeek: prompt_cache_hit_tokens。拿不到记 0。"""
-    if usage is None:
-        return 0
-    def _get(obj, key):
-        if isinstance(obj, dict):
-            return obj.get(key)
-        return getattr(obj, key, None)
-    details = _get(usage, "prompt_tokens_details")
+    details = _usage_value(usage, "prompt_tokens_details")
     for src, key in ((details, "cached_tokens"), (usage, "prompt_cache_hit_tokens"),
-                     (usage, "cached_tokens")):
-        v = _get(src, key) if src is not None else None
+                     (usage, "cached_tokens"), (usage, "cache_read_input_tokens")):
+        v = _usage_value(src, key)
         if v:
             try:
                 return int(v)
-            except (TypeError, ValueError):
+            except (OverflowError, TypeError, ValueError):
                 pass
+    return 0
+
+
+def _extract_cache_write_tokens(usage: Any) -> int:
+    details = _usage_value(usage, "prompt_tokens_details")
+    for src, key in ((details, "cache_write_tokens"), (details, "cache_creation_tokens"),
+                     (usage, "cache_creation_input_tokens")):
+        value = _reported_tokens(src, key)
+        if value is not None:
+            return value
     return 0
 
 
@@ -380,10 +395,11 @@ def estimate_tokens(text: str) -> int:
 
 
 def add_usage(prompt_tokens: int, completion_tokens: int, cached_tokens: int = 0,
-              model: str = "", *, endpoint: str = "") -> None:
+              model: str = "", *, endpoint: str = "", cache_write_tokens: int = 0) -> None:
     from src.llm.prices import endpoint_model_key
     from src.llm.usage_ledger import record
-    record(prompt_tokens, completion_tokens, cached_tokens, model=endpoint_model_key(endpoint, model))
+    record(prompt_tokens, completion_tokens, cached_tokens, model=endpoint_model_key(endpoint, model),
+           cache_write_tokens=cache_write_tokens)
     u = _cur_usage()
     _accumulate_usage(u, prompt_tokens, completion_tokens, cached_tokens, model)
     for meter in _usage_meters.get():
@@ -493,21 +509,28 @@ def _account(messages: List[Dict[str, str]], content: Optional[str], usage: Any 
     """
     from src.llm.content import (AUDIO_TOKEN_COST, IMAGE_TOKEN_COST,
                                  content_to_text, count_audio, count_images)
-    pt = ct = None
-    cached = _extract_cached_tokens(usage)         # 命中缓存的输入 token（拿不到=0）
-    if usage is not None:
-        pt = getattr(usage, "prompt_tokens", None)
-        ct = getattr(usage, "completion_tokens", None)
-        if isinstance(usage, dict):
-            pt, ct = usage.get("prompt_tokens"), usage.get("completion_tokens")
-    exact = all(type(value) is int and value >= 0 for value in (pt, ct))
+    pt = _reported_tokens(usage, "prompt_tokens")
+    ct = _reported_tokens(usage, "completion_tokens")
+    cached = _extract_cached_tokens(usage)
+    written = _extract_cache_write_tokens(usage)
+    if pt is None or ct is None:
+        # Anthropic Messages reports uncached input separately from cache reads and writes.
+        uncached = _reported_tokens(usage, "input_tokens")
+        output = _reported_tokens(usage, "output_tokens")
+        if uncached is not None and output is not None:
+            cached = _reported_tokens(usage, "cache_read_input_tokens") or 0
+            written = _reported_tokens(usage, "cache_creation_input_tokens") or 0
+            pt, ct = uncached + cached + written, output
+    exact = pt is not None and ct is not None
     if not exact:
         pt = sum(estimate_tokens(content_to_text(m.get("content", "")))
                  + count_images(m.get("content")) * IMAGE_TOKEN_COST
                  + count_audio(m.get("content")) * AUDIO_TOKEN_COST for m in messages)
         ct = estimate_tokens(content_to_text(content) if content is not None else "")
+        written = 0
     pt, ct = int(pt or 0), int(ct or 0)
-    add_usage(pt, ct, cached, model=model, endpoint=getattr(config, "base_url", ""))
+    add_usage(pt, ct, cached, model=model, endpoint=getattr(config, "base_url", ""),
+              cache_write_tokens=written)
     from src.llm.observations import record_response
     record_response(config, model, pt, ct, exact)
 

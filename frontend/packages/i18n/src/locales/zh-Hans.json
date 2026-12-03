@@ -1211,6 +1211,9 @@
       "title": "已经在其他应用中使用智能体了？",
       "lead": "它们会连同指令、技能、例行工作和记忆一起迁移过来。",
       "sourcesLabel": "智能体来自哪里",
+      "bundleUnavailable": "这台服务器暂不支持整包导入。Wiki 页面和技能仍可在各自的页面导入。",
+      "openWiki": "打开 Wiki",
+      "openSkills": "打开技能",
       "method": {
         "label": "导入方式",
         "mcp": "通过 MCP 连接",
@@ -2138,6 +2141,7 @@
     "directMessages": "私信",
     "createAgent": "创建智能体",
     "importAgents": "从其他应用导入智能体",
+    "importOptions": "查看导入方式",
     "account": "账号",
     "theme": "主题",
     "themeSystem": "跟随系统",
@@ -12189,6 +12193,7 @@
     },
     "s3": "你自己的存储",
     "s3Text": "Cloudflare R2、Amazon S3、Backblaze B2 或其他兼容 S3 的存储。",
+    "s3Unavailable": "这台服务器暂不支持连接 S3 兼容存储。",
     "current": "使用中",
     "usage": {
       "files": "{{size}} 文件",

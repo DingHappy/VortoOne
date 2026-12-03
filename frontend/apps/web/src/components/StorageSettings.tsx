@@ -1,5 +1,6 @@
 import type { StorageConfig, StoragePlatform, StorageProvider, StorageTestResult } from "@vortoone/client";
 import {
+  useAuthConfig,
   useSaveStorage,
   useStartMigration,
   useStorage,
@@ -46,7 +47,7 @@ import {
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { StorageMeter } from "@/components/Limits";
-import { LoadingCards } from "@/components/Loading";
+import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useRevealsFiles } from "@/components/ThisMac";
 import { useComputerEdition } from "@/components/WorkspaceComputer";
@@ -146,6 +147,7 @@ export function StorageSection() {
   const { org } = useOrg();
   const admin = can(org, "configure");
   const storage = useStorage(org.id, admin);
+  const authConfig = useAuthConfig();
   const limits = useWorkspaceLimits(org.id, admin);
   // Under a storage limit the meter above says what the files here take, against the limit: the option doesn't say it
   // again (nor before the limits answer, so the line never shows and goes).
@@ -158,29 +160,35 @@ export function StorageSection() {
     if (storage.data) setChoice(storage.data.kind);
   }, [storage.data]);
   if (!admin) return null;
-  const config = edition ? storage.data : undefined;
+  const config = edition && authConfig.data ? storage.data : undefined;
+  const supportsS3 = authConfig.data?.workspaceS3Storage !== false;
+  const selectedStorage = supportsS3 ? choice : (config?.kind ?? "agentes");
   const cloud = edition === "cloud";
   const place = t(cloud ? "storage.place.vortoone" : "storage.place.server");
   return (
     // The page's title names the card: a title of its own would say it twice.
     <Card aria-label={t("storage.title")}>
       <StorageMeter />
-      {(storage.isLoading || (storage.data && !edition)) && <LoadingCards count={2} />}
+      {!authConfig.data && authConfig.isError ? (
+        <ErrorState error={authConfig.error} onRetry={() => void authConfig.refetch()} />
+      ) : (
+        (storage.isLoading || (storage.data && !config)) && <LoadingCards count={2} />
+      )}
       {config && (
         <>
           <RadioGroup
-            value={choice}
+            value={selectedStorage}
             onValueChange={(v) => setChoice(v as Choice)}
             aria-label={t("storage.options")}
             className="stack-4"
             style={{ gap: 8 }}
           >
-            {(["agentes", "s3"] as const).map((k) => (
+            {(supportsS3 ? (["agentes", "s3"] as const) : [config.kind]).map((k) => (
               <RadioCard
                 key={k}
                 value={k}
                 id={`storage-${k}`}
-                checked={choice === k}
+                checked={selectedStorage === k}
                 title={t(k === "s3" ? "storage.s3" : cloud ? "storage.vortoone" : "storage.server")}
                 description={
                   k === "s3" ? (
@@ -197,7 +205,7 @@ export function StorageSection() {
                 }
                 aside={
                   // The radio says which is in use until another is picked: then this says it.
-                  config.kind === k && choice !== k ? <Chip icon="check">{t("storage.current")}</Chip> : undefined
+                  config.kind === k && selectedStorage !== k ? <Chip icon="check">{t("storage.current")}</Chip> : undefined
                 }
                 detail={
                   config.kind === k && !(k === "agentes" && metered)
@@ -207,6 +215,7 @@ export function StorageSection() {
               />
             ))}
           </RadioGroup>
+          {!supportsS3 && <SettingNote icon="info">{t("storage.s3Unavailable")}</SettingNote>}
           {/* Under the options, not in one: each option is a label, which can't hold a button. */}
           {!cloud && reveals && config.platform.folder && (
             <div className="row">
@@ -215,26 +224,29 @@ export function StorageSection() {
               </Button>
             </div>
           )}
-          {config.kind === "s3" ? (
-            <InUse config={config} place={place} onEdit={() => setConnect("edit")} />
-          ) : (
-            choice === "s3" && (
-              // `ac-acts` straight in the card: on a phone its lone button takes the card's width.
-              <div className="ac-acts">
-                <Button variant="primary" onClick={() => setConnect("new")}>
-                  {t("storage.connect.open")}
-                </Button>
-              </div>
-            )
+          {supportsS3 && (
+            <>
+              {config.kind === "s3" ? (
+                <InUse config={config} place={place} onEdit={() => setConnect("edit")} />
+              ) : (
+                choice === "s3" && (
+                  <div className="ac-acts">
+                    <Button variant="primary" onClick={() => setConnect("new")}>
+                      {t("storage.connect.open")}
+                    </Button>
+                  </div>
+                )
+              )}
+              <ConnectDialog
+                open={connect !== null}
+                editing={connect === "edit"}
+                config={config}
+                onOpenChange={(open) => {
+                  if (!open) setConnect(null);
+                }}
+              />
+            </>
           )}
-          <ConnectDialog
-            open={connect !== null}
-            editing={connect === "edit"}
-            config={config}
-            onOpenChange={(open) => {
-              if (!open) setConnect(null);
-            }}
-          />
         </>
       )}
     </Card>
