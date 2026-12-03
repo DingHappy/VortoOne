@@ -250,7 +250,8 @@ def _member_dm(request: Request, org_id: str, channel_id: str):
     return root, staff_id, who
 
 
-async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any]) -> None:
+async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any], *,
+                               replay: bool = False) -> None:
     """消息已经发出：叫到的 agent 接活。出了什么问题都不影响这条消息本身（agent 会在话题里说明）。
     留在事件循环线程：派活要把任务登记进执行池。"""
     root = _pkg()._root(org_id)
@@ -262,6 +263,8 @@ async def _call_channel_agents(request: Request, org_id: str, channel_id: str, m
         handles = app_channel_agents.mentioned(root, service, actor, channel_id, message.get("body") or "")
         if MAIN_CHANNEL_AGENT in handles:
             app_channel_agents.call(root, service, actor, channel_id, message, handles=[MAIN_CHANNEL_AGENT])
+        if replay:
+            return  # The existing receipt cannot authorize another staff dispatch.
         staff = [handle for handle in handles if handle != MAIN_CHANNEL_AGENT]
         if staff:
             await _pkg()._dispatch_ready(root)

@@ -163,6 +163,10 @@ class StaffConversations:
         scope = member_id if session == DEFAULT_CODEX_SESSION else f'{member_id}\0{session}'
         return 'task-' + hashlib.sha256(f'{scope}\0{request_id}'.encode()).hexdigest()[:24]
 
+    @classmethod
+    def channel_request_task_id(cls, member_id, channel_id, message_id):
+        return cls.request_task_id(member_id, f'channel:{channel_id}:{message_id}')
+
     def _audit(self, operation, task, action_digest, *, kind='execute'):
         if not append_audit(self.root, {'category': 'decision', 'decision': 'allowed',
                 'decision_source': 'user', 'operation': operation, 'operation_kind': kind,
@@ -282,6 +286,9 @@ class StaffConversations:
                 self._audit('主人请求停止角色任务', task.id, body['digest'], kind='write')
                 if not service.runner.cancel(task.id):
                     raise ValueError('当前执行池没有接到停止请求，请刷新核对，不自动重跑')
+                if task.status == 'queued' and task.collaboration['dispatch'].get('channel_mention_by'):
+                    # Acknowledging before persisting this stop could replay the task after a crash.
+                    service.collaboration(task.owner_session).abort(task.id, body['round'], cancelled=True)
                 return {'task': self._view(self._task(member_id, task_id)), 'stop_requested': True}
             else:
                 raise ValueError('不支持的角色任务操作')

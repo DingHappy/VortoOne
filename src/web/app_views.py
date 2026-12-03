@@ -11,17 +11,15 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlsplit
 
 from src.agents.tools.artifacts import EDITABLE_ARTIFACT_KINDS
+from src.utils.ids import app_id as _id, workspace_owner_id
 from src.web.app_artifact_upload import TEXT_CONTENT_TYPES, FileUpload
 from src.workflow.tasks.tasks import ACTIVE_TASK
-
-_NAMESPACE = uuid.UUID("6f1d2a57-6f0e-4f0b-9c7e-0a7e5c0f1a11")
 
 # 一位主人在自己家里拥有的全部界面权限（界面按这些键决定显示哪些入口；真正的放行仍在内核）。
 OWNER_PERMISSIONS = [
@@ -36,10 +34,6 @@ OWNER_PERMISSIONS = [
 
 MAIN_AGENT_HANDLE = "assistant"
 OWNER_NAME = "我"
-
-
-def _id(*parts: str) -> str:
-    return str(uuid.uuid5(_NAMESPACE, ":".join(parts)))
 
 
 def _iso(value: Any = None) -> str:
@@ -68,7 +62,7 @@ def home_id(root: str) -> str:
 
 
 def owner_id(root: str) -> str:
-    return _id("owner", os.path.realpath(root))
+    return workspace_owner_id(root)
 
 
 def main_agent_id(root: str) -> str:

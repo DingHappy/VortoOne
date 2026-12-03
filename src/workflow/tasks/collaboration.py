@@ -99,7 +99,8 @@ class CollaborationService:
     def create(self, prompt: str, assignee: str = "", acceptance: list[str] | None = None, *,
                task_id: str | None = None, dispatch: dict | None = None,
                dependencies: dict | None = None, chain_limits: dict | None = None,
-               task_type: str = "analysis", prompt_limit: int = 4000) -> BackgroundTask:
+               task_type: str = "analysis", prompt_limit: int = 4000,
+               initialize: Callable[[BackgroundTask], None] | None = None) -> BackgroundTask:
         """``prompt_limit``：要求的长度上限。任务小组交叉审查开发改动时要带 diff，会传更大的值（≤16000）。"""
         from src.workflow.tasks.model_evidence import TASK_TYPES
         if not isinstance(task_type, str) or task_type not in TASK_TYPES:
@@ -130,6 +131,8 @@ class CollaborationService:
             if chain_limits is not None or (dispatch and dispatch.get("source") == "api"):
                 task.chain_budget = prepare(task, self.ledger, (dependencies or {}).get("requires", []), chain_limits)
             self._message(task, "assigned", task.owner_session, prompt)
+            if initialize is not None:
+                initialize(task)
             return self._save(task)
 
     def get(self, task_id: str) -> BackgroundTask:

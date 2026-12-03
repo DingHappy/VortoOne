@@ -8,6 +8,17 @@ from src.workflow.staff.registry import StaffRegistry
 from src.workflow.tasks.tasks import TASK_STATE_LOCK
 
 MAX_NOTES = 16000
+CHANNEL_NOTES_RESTART = '这个旧频道任务可能使用过部门笔记，请在原话题重新发起。'
+
+
+def has_legacy_channel_notes(task):
+    dispatch = (task.collaboration or {}).get('dispatch') or {}
+    snapshot = dispatch.get('notes')
+    if dispatch.get('channel') is None or snapshot is None:
+        return False
+    # A valid empty snapshot has no text to carry into a result.
+    text = snapshot.get('text') if isinstance(snapshot, dict) else None
+    return not isinstance(text, str) or bool(text.strip())
 
 
 class StaffNotes:

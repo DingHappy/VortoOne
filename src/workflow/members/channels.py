@@ -470,7 +470,39 @@ class TeamChannels:
         _, access = self._find(state, actor, channel_id, archived=False, joined=True)
         return "talk_to_agents" in access.permissions
 
-    def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None):
+    def check_task_mention(self, task, *, state=None):
+        """Recheck the original requester, source message, and current channel rights."""
+        from contextlib import nullcontext
+        from src.agents.principal import OWNER
+        from src.workflow.staff.conversations import StaffConversations
+        from src.workflow.staff.initiators import initiator_of, level_on
+        from src.workflow.staff.notes import CHANNEL_NOTES_RESTART, has_legacy_channel_notes
+
+        dispatch = task.collaboration["dispatch"]
+        source, staff = dispatch["channel"], dispatch["member"]
+        actor = initiator_of(task) or Principal(OWNER, dispatch["channel_mention_by"])
+        expected = StaffConversations.channel_request_task_id(staff, source["id"], source["message"])
+        if (task.id != expected or actor.id != dispatch["channel_mention_by"]
+                or (actor.is_owner and actor.id != self.owner_id)):
+            raise Refused("频道原消息的发起人或接手人权限已变化")
+        if has_legacy_channel_notes(task):
+            raise Refused(CHANNEL_NOTES_RESTART)
+        scope = self.registry._locked_state() if state is None else nullcontext(state)
+        with scope as current, self.history.database() as conn:
+            channel, _ = self._find(current, actor, source["id"], archived=False, joined=True,
+                                    permission="talk_to_agents")
+            if actor.is_member and level_on(self.registry.root, staff, actor) == "none":
+                raise Refused("频道原消息的发起人或接手人权限已变化")
+            if staff not in (channel.get("agents") or {}):
+                raise Refused("这个 agent 已不在频道里")
+            message = self.history.find(conn, source["id"], source["message"])
+            if message["author"] != self._actor_key(actor) or (message["thread"] or message["id"]) != source["thread"]:
+                raise Refused("频道原消息的发起人或话题已变化")
+            channel_threads.read(conn, source["thread"]).allow_reply()
+            return message["sequence"]
+
+    def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None,
+                      reply_to=None, authorize=None):
         """agent 交回的话。发之前再核对一次：频道还在、没归档、agent 还在里面；不满足就不发（抛 Missing）。
         client 让同一件事的回答只发一次（重试、重启后补发都落到同一条）。"""
         recipients: list[str] = []
@@ -478,7 +510,9 @@ class TeamChannels:
             channel = state["channels"].get(channel_id)
             if channel is None or channel["archived"] or staff_id not in (channel.get("agents") or {}):
                 raise Missing("agent 已不在这个频道里，没有发出回答")
-            message = self.history.append(channel_id, AGENT_AUTHOR + agent_id, text, client, thread, None, False,
+            if authorize is not None:
+                authorize(state)
+            message = self.history.append(channel_id, AGENT_AUTHOR + agent_id, text, client, thread, reply_to, False,
                                           mission_card=mission_card)
             if cards_of is not None:                # 这件事发的投票、选择卡：和回答同时出现，不留空档
                 self.cards.attach(cards_of, message["id"])
@@ -794,12 +828,14 @@ class TeamChannels:
             return self.history.messages(channel_id, self._actor_key(actor), before=before, thread=thread, after=after,
                                          limit=min(max(limit, 1), 200))
 
-    def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None):
+    def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None,
+             on_replay=None):
         recipients: list[str] = []
         with self.registry._locked_state() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
             author_key = self._actor_key(actor)
-            message = self.history.append(channel_id, author_key, text, client_id, thread, reply_to, opened, media)
+            message = self.history.append(channel_id, author_key, text, client_id, thread, reply_to, opened, media,
+                                          on_replay=on_replay)
             if "@" in str(text or ""):
                 recipients = [person for person in channel["joined"]
                               if person != OWNER_KEY and person != author_key]

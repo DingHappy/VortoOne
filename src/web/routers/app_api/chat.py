@@ -926,13 +926,15 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             media = await _gif_for_message(org_id, wanted_media)
             if isinstance(media, JSONResponse):
                 return media
+        replayed: list[str] = []
         posted = await _team_call(request, org_id, lambda service, actor: service.post(
             actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
-            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media))
+            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
+            on_replay=replayed.append))
         if isinstance(posted, dict) and posted.get("threadId"):
             await _note_mission_suggestion(request, org_id, posted)
         if isinstance(posted, dict) and "@" in text:
-            await _pkg()._call_channel_agents(request, org_id, channel_id, posted)
+            await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replay=posted["id"] in replayed)
         return posted
     if body.threadId:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")
