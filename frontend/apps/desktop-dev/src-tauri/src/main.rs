@@ -26,6 +26,8 @@ use tauri::{
 
 const RELEASES: &str = "https://github.com/DingHappy/VortoOne/releases";
 const STABLE: &str = "https://github.com/DingHappy/VortoOne/releases/latest";
+#[cfg(target_os = "windows")]
+const AI_CONTENT_REPORT_ADDRESS: &str = "service@vortotech.com";
 
 fn is_stable_channel(config: &tauri::utils::config::Config) -> bool {
     config.identifier == "com.vorto.vortoone"
@@ -845,6 +847,10 @@ fn main() {
             }
             product_menu = product_menu.separator().text("versions", "版本管理");
             if stable {
+                #[cfg(target_os = "windows")]
+                if stable_update::is_msix() {
+                    product_menu = product_menu.text("report-ai-content", "举报 AI 生成内容…");
+                }
                 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 if stable_update::supported() {
                     product_menu = product_menu.text("check-update", "检查更新…");
@@ -923,6 +929,19 @@ fn main() {
                 }
                 "move-in" => {
                     shell::move_in(app.clone());
+                    return;
+                }
+                #[cfg(target_os = "windows")]
+                "report-ai-content" if stable_update::is_msix() => {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    let url = format!("mailto:{AI_CONTENT_REPORT_ADDRESS}?subject=VortoOne%20AI%20content%20report");
+                    if tauri_plugin_opener::open_url(url, None::<&str>).is_err() {
+                        app.dialog()
+                            .message(format!("请将要举报的 AI 生成内容发到 {AI_CONTENT_REPORT_ADDRESS}。"))
+                            .title("举报 AI 生成内容")
+                            .kind(MessageDialogKind::Info)
+                            .show(|_| {});
+                    }
                     return;
                 }
                 "settings" | "welcome" => {
