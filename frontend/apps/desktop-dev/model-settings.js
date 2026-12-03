@@ -1,3 +1,5 @@
+import { keyOrigin, pastedModelEndpoint } from "./model-settings-input.js";
+
 const element = (id) => document.getElementById(id);
 const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
 const presets = [
@@ -19,10 +21,12 @@ const clearKey = element("clear-key");
 const keyState = element("key-state");
 const providers = element("providers");
 const providerSearch = element("provider-search");
+const useApiAddress = element("use-api-address");
 const serviceFilters = [...providers.querySelectorAll("[data-service-filter]")];
 const providerButtons = new Map();
 const serviceFields = element("model-fields");
 const serviceTitle = element("selected-service-title");
+const addressDetails = element("address-details");
 const fetchModels = element("fetch-models");
 const modelListStatus = element("model-list-status");
 const modelOptions = element("model-options");
@@ -43,17 +47,6 @@ let hadSavedProfiles = false;
 let saving = false;
 let browsing = false;
 let serviceFilter = "all";
-
-function keyOrigin(value) {
-  const base = value.trim();
-  const match = /^https?:\/\/([^/?#]+)(?:\/|$)/i.exec(base);
-  if (!match || /[@%]|:$/.test(match[1]) || /[\s\x00-\x1f\x7f\\]|%(?![\da-f]{2})/i.test(base)) return null;
-  try {
-    return /[?#]/.test(base) ? null : new URL(base).origin;
-  } catch {
-    return null;
-  }
-}
 
 function keylessLocal(value) {
   const match = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?(?:\/[^%?#]*)?$/i.exec(value.trim());
@@ -110,6 +103,8 @@ function canKeepKey(service) {
 }
 
 function updateKeyField(service) {
+  const origin = keyOrigin(service.baseUrl);
+  element("address-host").textContent = origin ? new URL(origin).host : "";
   const saved = canKeepKey(service);
   const local = keylessLocal(service.baseUrl);
   element("clear-key-label").hidden = !saved || !local;
@@ -130,6 +125,8 @@ function normalizedSearch(value) {
 
 function renderCatalog(service) {
   const query = normalizedSearch(providerSearch.value);
+  const endpoint = pastedModelEndpoint(providerSearch.value);
+  useApiAddress.hidden = !endpoint;
   const visibleGroups = new Set();
   for (const preset of presets) {
     const isCustom = preset.group === "custom";
@@ -144,7 +141,7 @@ function renderCatalog(service) {
   }
   element("cloud-group").hidden = !visibleGroups.has("cloud");
   element("local-group").hidden = !visibleGroups.has("local");
-  element("provider-empty").hidden = visibleGroups.size !== 0;
+  element("provider-empty").hidden = !!endpoint || visibleGroups.size !== 0;
   for (const button of serviceFilters) {
     button.setAttribute("aria-pressed", String(serviceFilter === button.dataset.serviceFilter));
   }
@@ -225,7 +222,7 @@ function renderDefaultPicker() {
   const models = allSelectedModels();
   if (models.length === 1) defaultId = models[0].model.id;
   else if (!models.some(({ model }) => model.id === defaultId)) defaultId = null;
-  element("default-model-field").hidden = browsing || models.length === 0;
+  element("default-model-field").hidden = browsing || models.length <= 1;
   defaultModel.disabled = saving;
   const placeholder = document.createElement("option");
   placeholder.value = "";
@@ -300,6 +297,7 @@ function selectService(id) {
   selectedId = id;
   const service = services.get(id);
   browsing = !service.preset;
+  addressDetails.open = matchingPreset(service.baseUrl).id === "custom";
   for (const [key, input] of Object.entries(fields)) {
     input.value = service[key];
     input.removeAttribute("aria-invalid");
@@ -314,6 +312,7 @@ function selectService(id) {
 function browseProviders() {
   const service = services.get(selectedId);
   if (service.lookup?.state === "loading") service.lookup = undefined;
+  providerSearch.value = "";
   browsing = true;
   writeStatus();
   updateControls(service);
@@ -343,6 +342,7 @@ function connectionIssue(service) {
 
 function showIssue([field, message]) {
   writeStatus(message, true);
+  if (field === fields.baseUrl) addressDetails.open = true;
   field.setAttribute("aria-invalid", "true");
   field.focus();
 }
@@ -361,6 +361,26 @@ function validate(service) {
   return false;
 }
 
+function chooseService(preset, pastedAddress) {
+  const service = services.get(selectedId);
+  if (pastedAddress || preset.id !== service.preset) {
+    if (changeAddress(service, pastedAddress ?? preset.base)) {
+      service.models.clear();
+      service.manualValue = "";
+    }
+    service.preset = preset.id;
+  }
+  selectService(service.id);
+  if (!service.baseUrl) fields.baseUrl.focus();
+  else if (!keylessLocal(service.baseUrl) && !canKeepKey(service)) fields.apiKey.focus();
+  else fetchModels.focus();
+}
+
+function usePastedAddress() {
+  const address = pastedModelEndpoint(providerSearch.value);
+  if (address) chooseService(matchingPreset(address), address);
+}
+
 for (const preset of presets) {
   const button = document.createElement("button");
   const text = document.createElement("span");
@@ -373,18 +393,7 @@ for (const preset of presets) {
   hint.textContent = preset.base ? new URL(preset.base).host : "手动填写兼容 OpenAI 的地址";
   button.setAttribute("aria-label", preset.label);
   button.setAttribute("aria-describedby", hint.id);
-  button.addEventListener("click", () => {
-    const service = services.get(selectedId);
-    if (preset.id !== service.preset) {
-      if (changeAddress(service, preset.base)) {
-        service.models.clear();
-        service.manualValue = "";
-      }
-      service.preset = preset.id;
-    }
-    selectService(service.id);
-    serviceTitle.focus();
-  });
+  button.addEventListener("click", () => chooseService(preset));
   button.append(text, hint);
   providerButtons.set(preset.id, button);
   element(`${preset.group}-presets`).append(button);
@@ -392,8 +401,11 @@ for (const preset of presets) {
 
 providerSearch.addEventListener("input", () => renderCatalog(services.get(selectedId)));
 providerSearch.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") event.preventDefault();
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  usePastedAddress();
 });
+useApiAddress.addEventListener("click", usePastedAddress);
 for (const button of serviceFilters) {
   button.addEventListener("click", () => {
     serviceFilter = button.dataset.serviceFilter;
@@ -511,6 +523,10 @@ fetchModels.addEventListener("click", async () => {
   }
   if (selectedId !== service.id || service.lookup !== pending) return;
   service.lookup = lookup;
+  if (lookup.state === "ready" && lookup.models.length === 1 && !pending.models && !service.credentialId &&
+      selectedModels(service).length === 0 && selectModel(service, { model: lookup.models[0], selected: false }, true)) {
+    lookup.message = "已勾选这个服务返回的唯一模型。";
+  }
   if (!lookup.models?.length) service.manualOpen = true;
   renderModelPicker(service);
   if (lookup.state === "ready" && lookup.models.length && document.activeElement === fetchModels) {

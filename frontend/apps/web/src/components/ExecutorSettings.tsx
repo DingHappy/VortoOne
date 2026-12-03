@@ -1,7 +1,6 @@
 import { createRequester, keys, newClientId } from "@vortoone/client";
 import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { errorText } from "@vortoone/client/lib/errors";
-import { isLoopback } from "@vortoone/client/lib/server";
 import {
   Alert,
   Button,
@@ -13,32 +12,40 @@ import {
   Field,
   Textarea,
 } from "@vortoone/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { CommandBlock } from "@/components/machine-bits";
 import {
   PersonalCodexDialog,
   usePersonalCodexStatus,
 } from "@/components/new-agent/PersonalCodexDialog";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { desktopPlatform } from "@/lib/desktop";
-import { NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
+import { canOpenDesktopModelSettings, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
 
 const request = createRequester();
 const TOOLS = [
-  { id: "antigravity", name: "Antigravity" },
-  { id: "deepseek-harness", name: "DeepSeek Harness" },
+  { id: "antigravity", name: "Antigravity", install: "https://antigravity.google/docs/cli-getting-started" },
+  { id: "deepseek-harness", name: "DeepSeek Harness", install: "https://www.deepseek.com/en/download/" },
+  { id: "pi", name: "Pi", install: "https://github.com/earendil-works/pi/tree/main/packages/coding-agent" },
 ] as const;
+const CODEX_INSTALL = "https://developers.openai.com/codex/cli/";
+const OPENCODE_INSTALL = "https://opencode.ai/docs/";
+const OPENCODE_PROVIDERS = "https://opencode.ai/docs/providers/";
 type Tool = (typeof TOOLS)[number];
 type Status =
   | "ready"
   | "cli_missing"
   | "cli_untrusted"
   | "login_required"
+  | "setup_required"
   | "key_missing"
+  | "pi_config_missing"
+  | "pi_config_unsupported"
   | "busy"
   | "unavailable";
 
@@ -46,11 +53,9 @@ export function ExecutorSettings() {
   const { org, me } = useOrg();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const local =
-    org.role === "owner" &&
-    !org.deletion &&
-    desktopPlatform() === "mac" &&
-    isLoopback(window.location.origin);
+  const api = useApi();
+  const local = !org.deletion && isLocalCodexOwner(org.role);
+  const nativeModels = !org.deletion && org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   const dir = useDirectory(org.id);
   const main = dir.agents.find(isMainChannelAgent);
   const codexAgents = local
@@ -58,20 +63,28 @@ export function ExecutorSettings() {
     : [];
   const [creating, setCreating] = useState(false);
   const [task, setTask] = useState<Tool | null>(null);
-  const codex = usePersonalCodexStatus(false);
-  const base = `/api/app/organizations/${encodeURIComponent(org.id)}`;
-  const antigravity = useQuery({
-    queryKey: [...keys.org(org.id), "executor", me.user.id, "antigravity"],
-    queryFn: () => request<{ status: Status }>(`${base}/antigravity/status`),
-    enabled: false,
+  const models = useQuery({
+    queryKey: keys.platformKey(org.id),
+    queryFn: () => api.agents.platformKeyAvailable(org.id),
+    enabled: nativeModels,
     retry: false,
   });
-  const deepseek = useQuery({
-    queryKey: [...keys.org(org.id), "executor", me.user.id, "deepseek-harness"],
-    queryFn: () =>
-      request<{ status: Status }>(`${base}/deepseek-harness/status`),
-    enabled: false,
+  const codex = usePersonalCodexStatus(local);
+  const opencode = useQuery({
+    queryKey: ["personal-opencode", org.id, me.user.id, "status"],
+    queryFn: () => api.personalOpenCode.status(org.id),
+    enabled: local,
     retry: false,
+  });
+  const base = `/api/app/organizations/${encodeURIComponent(org.id)}`;
+  const tools = useQueries({
+    queries: TOOLS.map(({ id }) => ({
+      queryKey: [...keys.org(org.id), "executor", me.user.id, id],
+      queryFn: () => request<{ status: Status; model?: string }>(`${base}/${id}/status`),
+      enabled: local,
+      refetchOnWindowFocus: false,
+      retry: false,
+    })),
   });
   const connect = useMutation({
     meta: { silent: true },
@@ -81,16 +94,15 @@ export function ExecutorSettings() {
         method: "POST",
         json: {},
       }),
-    onSuccess: () => antigravity.refetch(),
+    onSuccess: () => tools[0]?.refetch(),
   });
-  const detect = () =>
-    void Promise.all([
-      codex.refetch(),
-      antigravity.refetch(),
-      deepseek.refetch(),
-    ]);
+  const detect = () => {
+    if (nativeModels) void models.refetch();
+    if (local) void Promise.all([codex.refetch(), opencode.refetch(), ...tools.map((query) => query.refetch())]);
+  };
   const checking =
-    codex.isFetching || antigravity.isFetching || deepseek.isFetching;
+    (nativeModels && models.isFetching) ||
+    (local && (codex.isFetching || opencode.isFetching || tools.some((query) => query.isFetching)));
   const status = (value: ReactNode, fetching: boolean, failed: boolean) =>
     fetching
       ? t("common.loading")
@@ -98,19 +110,17 @@ export function ExecutorSettings() {
         ? t("executors.status.unavailable")
         : (value ?? t("executors.unknown"));
   const codexStatus = codex.data?.status;
+  const openCodeStatus = opencode.data?.status;
+  const modelSettings = () => window.location.assign(NATIVE_MODEL_SETTINGS_PATH);
   const actions = (
     <Button
       icon="refresh"
-      variant="primary"
+      variant="ghost"
       loading={checking}
       disabled={checking || connect.isPending}
       onClick={detect}
     >
-      {t(
-        codex.isFetched || antigravity.isFetched || deepseek.isFetched
-          ? "executors.detectAgain"
-          : "executors.detect",
-      )}
+      {t("executors.detectAgain")}
     </Button>
   );
   return (
@@ -120,106 +130,83 @@ export function ExecutorSettings() {
           id="executors-title"
           icon="computer"
           title={t("executors.title")}
-          subtitle={t(local ? "executors.lead" : "executors.desktopRequired")}
-          action={local ? actions : undefined}
+          subtitle={t(local || nativeModels ? "executors.lead" : "executors.desktopRequired")}
+          action={local || nativeModels ? actions : undefined}
         />
-        <div className="settings-row ac-actrow">
-          <div className="settings-row__text ac-actrow__text">
-            <strong>Codex</strong>
-            {local && (
-              <p className="small muted" role="status">
-                {status(
-                  codexStatus && t(`personalCodex.status.${codexStatus}`),
-                  codex.isFetching,
-                  codex.isError,
-                )}
-              </p>
-            )}
-            {local && (
-              <p className="small">
-                {t("executors.localMac")} ·{" "}
-                {codexAgents.length === 0
-                  ? t("executors.noCodexAgents")
-                  : codexAgents.map((agent, index) => (
-                      <span key={agent.id}>
-                        {index > 0 ? ", " : ""}
-                        <Link
-                          to="/org/$orgId/agents/$agentId"
-                          params={{ orgId: org.id, agentId: agent.id }}
-                        >
-                          {agent.name}
-                        </Link>
-                      </span>
-                    ))}
-              </p>
-            )}
-          </div>
-          {local && codex.isSuccess && codexStatus === "ready" && (
-            <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
-              {t("personalCodex.title")}
+        {nativeModels && (
+          <ConnectionRow name={t("executors.defaultModel")} status={status(
+            models.data === undefined ? undefined : t(models.data ? "executors.modelConfigured" : "executors.modelMissing"),
+            models.isFetching, models.isError,
+          )}>
+            <Button size="sm" variant="primary" onClick={modelSettings}>
+              {t("onboarding.desktopSetup.manageModels")}
             </Button>
-          )}
-        </div>
-        {TOOLS.map((tool) => {
+          </ConnectionRow>
+        )}
+        {local && (
+          <ConnectionRow name="Codex" status={status(
+            codexStatus && t(`personalCodex.status.${codexStatus}`), codex.isFetching, codex.isError,
+          )} detail={codexAgents.map((agent) => (
+            <Link key={agent.id} to="/org/$orgId/agents/$agentId"
+              params={{ orgId: org.id, agentId: agent.id }} className="ac-link">
+              {agent.name}
+            </Link>
+          ))}>
+            {codex.isSuccess && codexStatus === "missing" && <SetupLink href={CODEX_INSTALL} />}
+            {codex.isSuccess && codexStatus === "signed_out" && <CommandBlock command="codex login" labelled />}
+            {codex.isSuccess && codexStatus === "ready" && (
+              <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
+                {t("personalCodex.title")}
+              </Button>
+            )}
+          </ConnectionRow>
+        )}
+        {local && TOOLS.map((tool, index) => {
           const anti = tool.id === "antigravity";
-          const query = anti ? antigravity : deepseek;
+          const query = tools[index];
+          if (!query) return null;
           const current = query.data?.status;
+          const model = query.data?.model;
           return (
-            <div key={tool.id} className="settings-row ac-actrow">
-              <div className="settings-row__text ac-actrow__text">
-                <strong>{tool.name}</strong>
-                {local && (
-                  <p className="small muted" role="status">
-                    {status(
-                      current && t(`executors.status.${current}`),
-                      query.isFetching,
-                      query.isError,
-                    )}
-                  </p>
-                )}
-                {local && (
-                  <p className="small">
-                    {t("executors.localMac")} ·{" "}
-                    {t("executors.once", { name: main?.name ?? "VortoOne" })}
-                  </p>
-                )}
-              </div>
-              {local && (
-                <div className="row">
-                  {anti &&
-                    (current === "login_required" || !query.isFetched) && (
-                      <Button
-                        size="sm"
-                        loading={connect.isPending}
-                        disabled={checking || connect.isPending}
-                        onClick={() => connect.mutate()}
-                      >
-                        {t("executors.connectAntigravity")}
-                      </Button>
-                    )}
-                  {!anti && current === "key_missing" && (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        window.location.assign(NATIVE_MODEL_SETTINGS_PATH)
-                      }
-                    >
-                      {t("onboarding.desktopSetup.manageModels")}
-                    </Button>
-                  )}
-                  {main &&
-                    query.isSuccess &&
-                    current === "ready" &&
-                    !query.isFetching && (
-                      <Button size="sm" onClick={() => setTask(tool)}>
-                        {t("executors.prepareTask")}
-                      </Button>
-                    )}
-                </div>
+            <ConnectionRow key={tool.id} name={tool.name} status={status(
+              current === "ready" && model ? t("executors.localModel", { model }) :
+                current && t(`executors.status.${current}`), query.isFetching, query.isError,
+            )}>
+              {query.isSuccess && (current === "cli_missing" || current === "cli_untrusted" ||
+                current === "pi_config_missing" || current === "pi_config_unsupported") && (
+                <SetupLink href={tool.install} />
               )}
-            </div>
+              {anti && query.isSuccess && (current === "login_required" || current === "setup_required") && (
+                <Button size="sm" loading={connect.isPending} disabled={query.isFetching || connect.isPending}
+                  onClick={() => connect.mutate()}>
+                  {t("executors.connectAntigravity")}
+                </Button>
+              )}
+              {tool.id === "deepseek-harness" && nativeModels && query.isSuccess && current === "key_missing" && (
+                <Button size="sm" onClick={modelSettings}>{t("executors.configureDeepSeek")}</Button>
+              )}
+              {main && query.isSuccess && current === "ready" && !query.isFetching && (
+                <Button size="sm" onClick={() => setTask(tool)}>{t("executors.prepareTask")}</Button>
+              )}
+            </ConnectionRow>
           );
         })}
+        {local && (
+          <ConnectionRow name="OpenCode" status={status(
+            openCodeStatus === "ready" ? t("executors.openCodeLocalConfig") :
+              openCodeStatus && t(`personalOpenCode.status.${openCodeStatus}`),
+            opencode.isFetching, opencode.isError,
+          )}>
+            {opencode.isSuccess && openCodeStatus === "missing" && <SetupLink href={OPENCODE_INSTALL} />}
+            {opencode.isSuccess && openCodeStatus === "unconfigured" && <SetupLink href={OPENCODE_PROVIDERS} />}
+            {opencode.isSuccess && openCodeStatus === "ready" && (
+              <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ backend: "opencode" }}
+                className="ac-btn ac-btn--ghost ac-btn--sm">
+                {t("personalOpenCode.title")}
+              </Link>
+            )}
+          </ConnectionRow>
+        )}
         {local && connect.isError && (
           <Alert tone="danger">{errorText(t, connect.error)}</Alert>
         )}
@@ -247,6 +234,30 @@ export function ExecutorSettings() {
         />
       )}
     </>
+  );
+}
+
+function ConnectionRow({ name, status, detail, children }: {
+  name: string; status: ReactNode; detail?: ReactNode[]; children: ReactNode;
+}) {
+  return (
+    <div className="settings-row ac-actrow">
+      <div className="settings-row__text ac-actrow__text">
+        <strong>{name}</strong>
+        <p className="small muted" role="status">{status}</p>
+        {detail?.length ? <div className="row small">{detail}</div> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function SetupLink({ href }: { href: string }) {
+  const { t } = useTranslation();
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="ac-btn ac-btn--ghost ac-btn--sm">
+      {t("executors.setupGuide")}
+    </a>
   );
 }
 

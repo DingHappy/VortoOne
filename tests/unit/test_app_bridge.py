@@ -1368,7 +1368,7 @@ async def test_antigravity_connect_requires_local_owner_browser(app_home, monkey
             assert response.json()["error"]["code"] == expected[outcome]
 
 
-@pytest.mark.parametrize("backend", ["antigravity", "deepseek-harness"])
+@pytest.mark.parametrize("backend", ["antigravity", "deepseek-harness", "pi"])
 @pytest.mark.parametrize("decision", ["approve", "approve_legacy", "refuse", "trust_changed", "failed", "stop"])
 async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(app_home, monkeypatch, decision, backend):
     from src.agents.backends.acp import AcpResult
@@ -1386,7 +1386,7 @@ async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(ap
     sent_tasks = []
 
     async def run(prompt, **kwargs):
-        assert kwargs == ({"credential_binding": "fixture-selection"} if backend == "deepseek-harness" else {})
+        assert kwargs == ({"credential_binding": "fixture-selection"} if backend != "antigravity" else {})
         sent_tasks.append(prompt)
         if decision == "failed":
             return AcpResult(error="执行失败，请检查配置")
@@ -1394,13 +1394,17 @@ async def test_personal_handoff_uses_local_owner_approval_and_returns_in_chat(ap
             await asyncio.Future()
         return AcpResult(text="任务回执", stop_reason="end_turn")
 
-    if backend == "deepseek-harness":
-        async def binding():
-            return "fixture-selection"
+    async def binding():
+        return "fixture-selection"
 
+    if backend == "deepseek-harness":
         monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_key_binding", binding)
         monkeypatch.setattr("src.agents.backends.deepseek_harness.run_personal_deepseek_harness", run)
         name, quota = "DeepSeek Harness", "按 API 用量计费"
+    elif backend == "pi":
+        monkeypatch.setattr("src.agents.backends.pi.personal_pi_binding", binding)
+        monkeypatch.setattr("src.agents.backends.pi.run_personal_pi", run)
+        name, quota = "Pi", "Pi 的默认模型"
     else:
         monkeypatch.setattr("src.agents.backends.antigravity.run_personal_antigravity", run)
         name, quota = "Antigravity", "个人账号额度"

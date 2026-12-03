@@ -196,9 +196,9 @@ export const desktopEn = {
     installGuide: "Server installation guide",
     title: "Sign in to a workspace that already exists",
     lead: "Its address, the same one you open in the browser.",
-    label: "Server address",
-    placeholder: "vortoone.yourteam.ts.net",
-    go: "Sign in",
+    label: "Workspace link or address",
+    placeholder: "Paste the link or enter the server address",
+    go: "Connect",
     checking: "Checking…",
     found: "Found",
     looking: "Looking for your server…",
@@ -213,7 +213,8 @@ export const desktopEn = {
     tailnetOff: "Tailscale is off on this {{device}}, so servers on your Tailscale network don't show up here.",
     /** Under the address field: what an address looks like, and what a Tailscale one ends in. */
     addressHint: "An address with https, or its Tailscale one, which ends in .ts.net.",
-    addressOrInvite: "Enter the server’s HTTPS address or paste your full workspace invitation link.",
+    addressOrInvite: "Paste a VortoOne connection link or workspace invite, or use the server’s HTTPS address.",
+    openLink: "I already have a workspace link",
     joinWorkspace: "Join a workspace",
     checkUpdates: "Check for updates",
     /** Under the found servers: none yet, so the always-on install. */

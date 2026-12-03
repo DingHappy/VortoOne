@@ -149,7 +149,20 @@ async def _connect(binary: str, profile: Path, backend: str, *, authorize: bool 
             argv, env = _isolated_launch(binary, profile, directory, backend, write_profile=write_profile)
             return _ConnectSession(argv, cwd=str(cwd), env=env)
 
-        if await launch("check").check_ready():
+        try:
+            ready = await launch("check").check_ready()
+        except AcpError as error:
+            installation_id = profile / "antigravity-cli" / "installation_id"
+            if os.path.lexists(installation_id) or not str(error).endswith(f"open {installation_id}: operation not permitted"):
+                raise
+            if not authorize:
+                return AcpResult(stop_reason="setup_required")
+            # Only the explicit Connect action may initialize the CLI's private state.
+            await launch("initialize-profile", write_profile=True).check_ready()
+            if await asyncio.to_thread(_prepare_profile) != profile:
+                return AcpResult(error=_PROFILE_INVALID)
+            ready = await launch("check-initialized").check_ready()
+        if ready:
             return AcpResult(stop_reason="authenticated")
         if not authorize:
             return AcpResult(stop_reason="login_required")
@@ -202,7 +215,7 @@ async def personal_antigravity_status() -> str:
     result = await _personal_connection(timeout=8, authorize=False)
     if result.stop_reason == "authenticated":
         return "ready"
-    if result.stop_reason in {"cli_missing", "login_required", "busy"}:
+    if result.stop_reason in {"cli_missing", "login_required", "setup_required", "busy"}:
         return result.stop_reason
     return "unavailable"
 

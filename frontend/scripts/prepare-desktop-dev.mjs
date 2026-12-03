@@ -35,7 +35,8 @@ await cp(new URL("../apps/desktop/dist-live/", import.meta.url), new URL("shell/
 });
 for (const name of [
   "native-theme.css",
-  "model-settings.html", "model-settings.css", "model-settings.js", "starting.html", "starting.css",
+  "model-settings.html", "model-settings.css", "model-settings.js", "model-settings-input.js",
+  "starting.html", "starting.css",
   "computers.html", "computers.css", "computers.js",
 ]) {
   const from = new URL(`../${name}`, native);

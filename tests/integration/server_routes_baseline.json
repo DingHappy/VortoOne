@@ -5158,6 +5158,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/pi/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/pricing",
     "methods": [
       "GET"

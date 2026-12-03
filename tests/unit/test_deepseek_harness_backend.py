@@ -106,6 +106,25 @@ async def test_additional_official_native_profile_supplies_key_without_replacing
     assert await harness.personal_deepseek_harness_status() == "key_missing"
 
 
+def test_desktop_reuses_the_official_deepseek_tui_key_without_overriding_explicit_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    directory = tmp_path / ".deepseek"
+    directory.mkdir()
+    config = directory / "config.toml"
+    config.write_text('api_key = "tui-key"\n')
+    monkeypatch.setattr(desktop_models, "saved", lambda: (None, ()))
+    for field in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "OPENAI_API_KEY", "OPENAI_API_BASE",
+                  "VORTOONE_PROVIDER_DEEPSEEK_BASE", "VORTOONE_PROVIDER_DEEPSEEK_KEY"):
+        monkeypatch.delenv(field, raising=False)
+    assert harness._official_key() == "tui-key"
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "explicit-key")
+    assert harness._official_key() == "explicit-key"
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    config.write_text('api_key = "tui-key"\nbase_url = "https://relay.example/v1"\n')
+    assert not harness._official_key()
+
+
 async def test_changed_credential_binding_is_blocked_before_launch(local_harness, monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-before")
     prior = await harness.personal_deepseek_harness_key_binding()
