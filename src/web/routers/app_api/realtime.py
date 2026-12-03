@@ -71,7 +71,7 @@ async def app_socket(websocket: WebSocket):
                                                              session_valid=team_session_valid)
                 elif views.is_main_dm(root, channel):
                     bridge = await _pkg().main_chat_bridge(root)
-                    bridge.subscribe(websocket)
+                    bridge.subscribe(websocket, local_owner=views.local_approval_allowed(websocket))
                     await websocket.send_json(F.make_app_frame(F.SUBSCRIBED, channelId=channel))
                 elif views.member_for_channel(root, channel) and not app_staff.owner_proof(websocket):
                     await websocket.send_json(

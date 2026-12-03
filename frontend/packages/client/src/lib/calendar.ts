@@ -1,12 +1,13 @@
+import { offsetMinutes } from "@vortoone/ui/timezones";
 import { zonedInstant } from "@vortoone/ui/recurrence";
 import type { Actor, CalendarEvent, CalendarRange, RoutineTarget } from "../api/types";
-import { dateOnly, formatTime, toYmd, uses12h } from "./format";
+import { formatTime, uses12h } from "./format";
 
 export { uses12h };
 
 /** "ter, 20 out": a day as the calendar writes it, in the reader's language. */
-export const shortDay = (locale: string, d: Date) =>
-  new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" })
+export const shortDay = (locale: string, d: Date, timeZone?: string) =>
+  new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone })
     .format(d)
     .replace(/\./g, "")
     .replace(/ de /g, " ");
@@ -73,21 +74,54 @@ export interface CalItem {
 
 export type RunStatus = "ok" | "silent" | "failed" | "skipped";
 
-// ── Dates (local days) ──────────────────────────────────────────────────────
+// Grid dates carry the displayed clock in their UTC fields. They are not browser-zone instants.
+export const calendarDate = (ymd: string) => new Date(`${ymd}T00:00:00Z`);
+export const calendarYmd = (d: Date) => d.toISOString().slice(0, 10);
+export const calendarClock = (d: Date) => d.toISOString().slice(11, 16);
+export const calendarTime = (locale: string, d: Date) =>
+  new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(d);
+export const calendarWallDate = (instant: Date, timezone: string) =>
+  new Date(instant.getTime() + offsetMinutes(timezone, instant) * 60_000);
+export const calendarInstant = (wall: Date, timezone: string) =>
+  new Date(
+    zonedInstant(calendarYmd(wall), calendarClock(wall), timezone).getTime()
+      + wall.getUTCSeconds() * 1000 + wall.getUTCMilliseconds(),
+  );
 
-export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+/** Keep an event on its original side of a repeated hour when its edited time allows it. */
+export function calendarEditedRange(
+  wall: { start: Date; end: Date },
+  timezone: string,
+  original?: { start: Date; end: Date },
+) {
+  const resolve = (value: Date, previous?: Date) => {
+    if (previous) {
+      const withPreviousOffset = new Date(value.getTime() - offsetMinutes(timezone, previous) * 60_000);
+      if (calendarWallDate(withPreviousOffset, timezone).getTime() === value.getTime()) {
+        return withPreviousOffset;
+      }
+    }
+    const instant = calendarInstant(value, timezone);
+    return calendarWallDate(instant, timezone).getTime() === value.getTime() ? instant : null;
+  };
+  const start = resolve(wall.start, original?.start);
+  const end = resolve(wall.end, original?.end);
+  return start && end && end > start ? { start, end } : null;
+}
+
+export const startOfDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+export const addDays = (d: Date, n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + n));
 export const addMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);
 /** The same wall-clock time `n` days later (addDays drops the time). */
 export const shiftDays = (d: Date, n: number) =>
-  new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes(), d.getSeconds());
+  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + n, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()));
 export function mondayOf(d: Date) {
-  return addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+  return addDays(startOfDay(d), -((d.getUTCDay() + 6) % 7));
 }
 export const sameDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-export const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes();
-export const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
+  a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth() && a.getUTCDate() === b.getUTCDate();
+export const minutesOfDay = (d: Date) => d.getUTCHours() * 60 + d.getUTCMinutes();
+export const isWeekend = (d: Date) => d.getUTCDay() === 0 || d.getUTCDay() === 6;
 
 /** The days a view shows around `focus`. */
 export function viewDays(view: CalendarView, focus: Date, businessOnly = false): Date[] {
@@ -97,7 +131,7 @@ export function viewDays(view: CalendarView, focus: Date, businessOnly = false):
     return Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d) => !businessOnly || !isWeekend(d));
   }
   if (view === "month") {
-    const first = new Date(focus.getFullYear(), focus.getMonth(), 1);
+    const first = new Date(Date.UTC(focus.getUTCFullYear(), focus.getUTCMonth(), 1));
     const start = mondayOf(first);
     return Array.from({ length: 42 }, (_, i) => addDays(start, i));
   }
@@ -116,7 +150,7 @@ export function viewRange(view: CalendarView, focus: Date): { from: Date; to: Da
 export function calendarRangeInZone({ from, to }: { from: Date; to: Date }, timezone: string) {
   const formatter = calendarDateFormatter(timezone);
   const boundary = (date: Date) => {
-    const key = toYmd(date);
+    const key = calendarYmd(date);
     const midnight = zonedInstant(key, "00:00", timezone).getTime();
     const localDate = (instant: number) => calendarDateKey(new Date(instant), formatter);
     if (localDate(midnight) >= key && localDate(midnight - 1) < key) return new Date(midnight);
@@ -148,32 +182,32 @@ function calendarDateKey(instant: Date, formatter: Intl.DateTimeFormat): string 
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-/** The calendar date of an instant in the display zone, represented as a local grid date. */
+/** The calendar date of an instant in the display zone, represented as a grid date. */
 export function calendarDayInZone(instant: Date, timezone: string): Date {
-  return startOfDay(dateOnly(calendarDateKey(instant, calendarDateFormatter(timezone))));
+  return calendarDate(calendarDateKey(instant, calendarDateFormatter(timezone)));
 }
 
 /** Moves the focus one step of the view (−1 / +1). */
 export function stepFocus(view: CalendarView, focus: Date, dir: number): Date {
   if (view === "day") return addDays(focus, dir);
   if (view === "week") return addDays(focus, 7 * dir);
-  if (view === "month") return new Date(focus.getFullYear(), focus.getMonth() + dir, 1);
+  if (view === "month") return new Date(Date.UTC(focus.getUTCFullYear(), focus.getUTCMonth() + dir, 1));
   return addDays(focus, 30 * dir);
 }
 
 /** "12–18 de outubro de 2026", "28 de setembro – 4 de outubro de 2026", "outubro de 2026". */
 export function rangeLabel(locale: string, view: CalendarView, days: Date[], focus: Date) {
-  if (view === "month") return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(focus);
+  if (view === "month") return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(focus);
   const first = days[0] ?? focus;
   const last = days[days.length - 1] ?? focus;
   if (view === "day")
-    return new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(
+    return new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
       first,
     );
   try {
-    return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).formatRange(first, last);
+    return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).formatRange(first, last);
   } catch {
-    const f = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" });
+    const f = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
     return `${f.format(first)} – ${f.format(last)}`;
   }
 }
@@ -187,17 +221,12 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
     ...range.events.map((e): CalItem => {
       const agentAuthor = e.createdBy.type === "agent";
       // All-day: the days themselves (`endDate` inclusive), never shifted by a zone.
-      const fromDay = (ymd: string) => {
-        const [y, m, d] = ymd.split("-").map(Number);
-        return new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1);
-      };
-      const start = e.allDay && e.startDate ? fromDay(e.startDate) : new Date(e.start);
-      const end =
-        e.allDay && e.endDate
-          ? addDays(fromDay(e.endDate), 1)
-          : e.allDay
-            ? startOfDay(new Date(e.end))
-            : new Date(e.end);
+      const start = e.allDay
+        ? (e.startDate ? calendarDate(e.startDate) : calendarDayInZone(new Date(e.start), e.timezone))
+        : new Date(e.start);
+      const end = e.allDay
+        ? (e.endDate ? addDays(calendarDate(e.endDate), 1) : calendarDayInZone(new Date(e.end), e.timezone))
+        : new Date(e.end);
       return {
         key: e.occurrenceStart ? `${e.seriesId ?? e.id}@${e.occurrenceStart}` : e.id,
         kind: "event",
@@ -256,8 +285,7 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
       }),
     ),
     ...range.deadlines.map((d): CalItem => {
-      const [y, m, day] = d.date.split("-").map(Number);
-      const start = new Date(y ?? 2000, (m ?? 1) - 1, day ?? 1);
+      const start = calendarDate(d.date);
       return {
         key: `deadline-${d.issueId}`,
         kind: "deadline",
@@ -547,7 +575,7 @@ export function dayRuns(items: CalItem[], day: Date): RunEntry[] {
   return out.sort(byTime);
 }
 
-const toYmdLocal = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const toYmdLocal = (d: Date) => `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
 
 /** A row of a day in the month and the agenda: an item, or a routine's runs that day. */
 export interface DayEntry {

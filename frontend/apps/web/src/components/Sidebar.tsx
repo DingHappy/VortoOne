@@ -766,7 +766,7 @@ export function Sidebar() {
                     </MenuItem>
                   )}
                 </Menu>
-                <SectionAdd label={t("sidebarAgents.add")} entries={[...createAgentItem, ...newGroupItem]} />
+                <SectionAdd label={t(editsGroups ? "sidebarAgents.add" : "shell.createAgent")} entries={[...createAgentItem, ...newGroupItem]} />
               </>
             }
             drop={organize ? drag.zone(null) : undefined}

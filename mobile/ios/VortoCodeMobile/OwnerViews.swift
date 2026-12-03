@@ -250,7 +250,7 @@ struct ChatView: View {
                         }
                         ForEach(Array(owner.chat.enumerated()), id: \.offset) { _, item in message(item) }
                         if let turn = owner.turn, !turn.isFinished { progress(turn) }
-                        ForEach(Array(owner.queue.items.enumerated()), id: \.element.id) { index, item in
+                        ForEach(Array(owner.queue.waitingItems.enumerated()), id: \.element.id) { index, item in
                             queued(item, first: index == 0)
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -385,6 +385,7 @@ struct ChatView: View {
                             .accessibilityIdentifier("native-queue-send")
                     }
                     Button("删除") { owner.queue.remove(item.id) }.font(.caption).foregroundStyle(Palette.muted)
+                        .disabled(first && owner.sending)
                         .accessibilityLabel("删除排队的消息")
                 }.frame(minHeight: 32)
             }

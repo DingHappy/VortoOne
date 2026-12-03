@@ -386,6 +386,33 @@ async def _credential_call(request: Request, org_id: str, action, *, sync: bool 
         else Response(status_code=204)
 
 
+@router.get(_ORG + "/pricing")
+async def model_pricing(org_id: str, request: Request):
+    from src.web import app_pricing
+    return await _credential_call(request, org_id, app_pricing.view, sync=True, read=True)
+
+
+@router.get(_ORG + "/pricing/catalog")
+async def model_price_catalog(org_id: str, request: Request, q: str = Query("", max_length=160),
+                              model: str = Query("", max_length=160)):
+    from src.web import app_pricing
+    return await _credential_call(request, org_id, lambda root: app_pricing.catalog_search(root, q, model),
+                                  sync=True, read=True)
+
+
+@router.post(_ORG + "/pricing/catalog/sync")
+async def sync_model_prices(org_id: str, request: Request):
+    from src.web import app_pricing
+    return await _credential_call(request, org_id, app_pricing.sync)
+
+
+@router.put(_ORG + "/pricing")
+async def save_model_price(org_id: str, request: Request):
+    from src.web import app_pricing
+    body = await _body(request)
+    return await _credential_call(request, org_id, lambda root: app_pricing.save(root, body), sync=True)
+
+
 @router.get(_ORG + "/credentials")
 async def credentials(org_id: str, request: Request):
     from src.web import app_credentials

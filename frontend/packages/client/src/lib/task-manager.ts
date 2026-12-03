@@ -13,6 +13,7 @@ import { type Activity, toolActivity } from "./activity";
 import { durationText, etaMinutes } from "./computer-queue";
 import { agentGrammar } from "./grammar";
 import { stopperOf } from "./notices";
+import { personalCodexDmForChannel } from "./personal-codex-sessions";
 import { usageWhenShort } from "./plan-usage";
 import { usageWindowText } from "./usage-pause";
 
@@ -23,6 +24,42 @@ import { usageWindowText } from "./usage-pause";
  */
 
 export type TaskState = "working" | "waiting" | "queued";
+
+type TaskConversation = Pick<ManagedTask, "agentId" | "channelId" | "threadId"> & {
+  channelKind: ManagedTask["channelKind"] | "task";
+  background?: boolean;
+  routine?: ManagedTask["routine"];
+  delegation?: ManagedTask["delegation"];
+  messageId?: string | null;
+};
+
+/** Resolve the source of a task, including the exact session of a personal Codex conversation. */
+export function taskConversationTarget(orgId: string, task: TaskConversation) {
+  const delegation = task.delegation;
+  const from = delegation?.from;
+  const own = task.messageId ? { m: task.messageId } : {};
+  const at = task.messageId ? own : from?.messageId ? { m: from.messageId } : {};
+  if (from?.threadId)
+    return { to: "/org/$orgId/threads/$threadId", params: { orgId, threadId: from.threadId }, search: at } as const;
+  if (!from && task.background && task.routine)
+    return { to: "/org/$orgId/routines", params: { orgId }, search: { open: task.routine.id } } as const;
+  if (!from && task.threadId)
+    return { to: "/org/$orgId/threads/$threadId", params: { orgId, threadId: task.threadId }, search: own } as const;
+
+  const channelId = from?.channelId ?? task.channelId;
+  const codex = personalCodexDmForChannel(channelId);
+  if (codex)
+    return {
+      to: "/org/$orgId/dm/agent/$agentId",
+      params: { orgId, agentId: codex.agentId },
+      search: { ...at, sessionId: codex.sessionId },
+    } as const;
+  if (from?.channelKind === "dm" && delegation)
+    return { to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId: delegation.agentId } } as const;
+  if (!from && task.channelKind === "dm")
+    return { to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId: task.agentId }, search: own } as const;
+  return { to: "/org/$orgId/c/$channelId", params: { orgId, channelId }, search: at } as const;
+}
 
 /** Working, waiting on a person (an ok, an answer), or not started yet. */
 export const taskState = (t: Pick<ManagedTask, "status">): TaskState =>

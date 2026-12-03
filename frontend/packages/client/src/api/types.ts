@@ -53,7 +53,7 @@ export interface GifKey {
 }
 
 /** Who can turn voice into text on this server (ADR 0100). */
-export type SpeechProvider = "assemblyai" | "elevenlabs" | "soniox" | "groq" | "openai" | "local" | "deepinfra";
+export type SpeechProvider = "assemblyai" | "elevenlabs" | "soniox" | "groq" | "openai" | "local" | "deepinfra" | "mimo";
 
 /**
  * The installation's speech engine, for its pinned owner on a server that isn't VortoOne's own (`GET
@@ -68,6 +68,14 @@ export interface SpeechKey {
   state: "off" | "ok" | "invalid";
   /** Engines set in the server's environment. */
   envProviders: SpeechProvider[];
+  model?: string;
+  connectionId?: string;
+  region?: "cn" | "sgp";
+  models?: Partial<Record<SpeechProvider, string[]>>;
+  savedProviders?: SpeechProvider[];
+  backupProviders?: SpeechProvider[];
+  connections?: { id: string; provider: SpeechProvider; label: string; host: string;
+    region?: string; source?: "desktop" | "workspace" }[];
 }
 
 /** What `PUT /api/app/speech-key` takes: tried with the provider before it is kept. */
@@ -77,6 +85,14 @@ export interface SpeechKeyInput {
   /** `local`: the address of a server speaking the OpenAI format. */
   baseUrl?: string;
   model?: string;
+  connectionId?: string;
+  region?: "cn" | "sgp";
+  testToken?: string;
+}
+
+export interface SpeechTest {
+  text: string;
+  testToken: string;
 }
 
 /**
@@ -800,6 +816,46 @@ export interface EndpointPrices {
 
 /** The last test call of a model: it called a tool, answered without one, or failed. */
 export type EndpointCheckResult = "ok" | "no_tools" | "failed";
+
+export interface PricingRates {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
+
+export interface PriceCatalogue {
+  count: number;
+  updatedAt: string | null;
+}
+
+export interface PricingModel {
+  id: string;
+  model: string;
+  label: string;
+  host: string;
+  referenceAllowed: boolean;
+  priceConflict?: boolean;
+  price: { source: "manual" | "endpoint" | "models.dev"; provider?: string; model?: string; rates: PricingRates } | null;
+}
+
+export interface ModelPricing {
+  catalog: PriceCatalogue;
+  models: PricingModel[];
+}
+
+export interface PriceReference {
+  provider: string;
+  providerLabel: string;
+  model: string;
+  label: string;
+  rates: PricingRates;
+}
+
+export type PriceEdit =
+  | { source: "manual"; id: string; rates: PricingRates }
+  | { source: "models.dev"; id: string; provider: string; model: string; catalogAt: string | null }
+  | { source: "clear"; id: string };
 
 export interface EndpointModel {
   id: string;
@@ -2257,6 +2313,8 @@ export interface Approval {
   reason: string | null;
   /** You are the agent's owner or an admin, and it is pending. */
   canDecide: boolean;
+  /** The decision must be made by the owner on the runtime machine. */
+  requiresLocalOwner?: boolean;
   /**
    * The server calls it routine: nothing that merges, deploys, deletes, sends, publishes or runs what its input
    * says. A card's one tap for several decides only these (`decideMany` with `only: "routine"`). Absent from a server
@@ -2651,6 +2709,7 @@ export interface OrgSettings {
   defaultAgentBudgetUsd?: number;
   /** Agents check what the team already did before acting outside (ADR 0064). On by default. */
   actionCheck: boolean;
+  actionCheckEditable?: boolean;
   /** Per provider, the models Automático picks per tier where the workspace chose its own (ADR 0087). */
   autoModels: Partial<Record<string, Partial<Record<ModelTier, string>>>>;
   /** People can send GIFs in chat (ADR 0091); only with `gifsAvailable` too. On by default. */
@@ -4198,6 +4257,8 @@ export type IssuePatch = Partial<
    * one without is new, one left out is removed.
    */
   criteria?: { id?: string; text: string }[];
+  /** Edit one criterion against the current list. A null text removes the criterion. */
+  criterionChange?: { text: string } | { id: string; text: string | null; expectedText?: string };
 };
 
 /** A task's project as its card shows it: a name and one of the roles' colors. Archived: offered to no new task. */
@@ -4694,6 +4755,7 @@ export interface CalendarReminder {
 }
 
 export interface CalendarRange {
+  privateOnly?: boolean;
   events: CalendarEvent[];
   /** Scheduled routine runs in the range. */
   routines: { routineId: string; name: string; agentId: string; at: string; target: RoutineTarget }[];
@@ -6273,6 +6335,8 @@ export interface AgentBrain {
   onlyOwner: boolean;
   /** The viewer owns the agent: only they connect its plan and turn its paid extra usage on or off. */
   canUsePlans: boolean;
+  /** Whether this server implements subscription connections at all. */
+  planConnectionsAvailable?: boolean;
   /**
    * True since plans serve the whole workspace (ADR 0059 §3): `accounts` has every plan on its computer that serves
    * everyone, and the viewer may give it any of them. Absent on older servers.

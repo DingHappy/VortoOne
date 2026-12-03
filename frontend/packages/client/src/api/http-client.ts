@@ -112,6 +112,9 @@ import type {
   DmRead,
   EmailChange,
   EndpointCheck,
+  ModelPricing,
+  PriceCatalogue,
+  PriceReference,
   EndpointModel,
   FeedbackFile,
   FeedbackInboxPage,
@@ -253,6 +256,7 @@ import type {
   SkillSettings,
   SkillSourceUpdate,
   SpeechKey,
+  SpeechTest,
   StartChoice,
   StorageConfig,
   StorageMigration,
@@ -644,8 +648,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       saveGifKey: (apiKey) => request<GifKey>("/api/app/gif-key", { method: "PUT", json: { apiKey } }),
       removeGifKey: () => request<GifKey>("/api/app/gif-key", { method: "DELETE" }),
       speechKey: () => nullOn(404, () => request<SpeechKey>("/api/app/speech-key")),
+      testSpeechKey: (input) => request<SpeechTest>("/api/app/speech-key/test", { method: "POST", json: input }),
       saveSpeechKey: (input) => request<SpeechKey>("/api/app/speech-key", { method: "PUT", json: input }),
-      removeSpeechKey: () => request<SpeechKey>("/api/app/speech-key", { method: "DELETE" }),
+      removeSpeechKey: (backupProvider) =>
+        request<SpeechKey>("/api/app/speech-key", { method: "DELETE", query: { backupProvider } }),
     },
     account: {
       authConfig: () => request<AuthConfig>("/api/app/auth-config"),
@@ -989,6 +995,13 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ configured: boolean }>(`${org(orgId)}/credentials/decisions-backup`, { method: "PUT", json: input }),
       addCredential: (orgId, input) =>
         request<Credential & { checks?: EndpointCheck[] }>(`${org(orgId)}/credentials`, { json: input }),
+      modelPricing: (orgId) => nullOn(404, () => request<ModelPricing>(`${org(orgId)}/pricing`)),
+      syncPriceCatalogue: (orgId) =>
+        request<PriceCatalogue>(`${org(orgId)}/pricing/catalog/sync`, { method: "POST" }),
+      searchPrices: (orgId, q, model) =>
+        request<{ rows: PriceReference[]; catalog: PriceCatalogue }>(`${org(orgId)}/pricing/catalog`, { query: { q, model } }),
+      saveModelPricing: (orgId, edit) =>
+        request<ModelPricing>(`${org(orgId)}/pricing`, { method: "PUT", json: edit }),
       endpointModels: (orgId, input) =>
         request<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>(
           `${org(orgId)}/credentials/endpoint-models`,
@@ -1603,7 +1616,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       list: async (orgId) => (await request<{ requests: JoinRequest[] }>(`${org(orgId)}/join-requests`)).requests,
       approve: (orgId, id, roleIds, start) =>
         request<JoinApproval>(`${org(orgId)}/join-requests/${enc(id)}/approve`, {
-          json: { roleIds: roleIds ?? [], ...start },
+          json: { ...(roleIds === undefined ? {} : { roleIds }), ...start },
         }),
       deny: (orgId, id, reason) =>
         request<void>(`${org(orgId)}/join-requests/${enc(id)}/deny`, { json: reason ? { reason } : {} }),
@@ -1705,10 +1718,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       share: (orgId, id) => request<Issue>(`${org(orgId)}/issues/${enc(id)}/share`, { method: "POST" }),
       setAudience: (orgId, id, audience) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/audience`, { method: "PUT", json: audience }),
-      setCriterion: (orgId, id, criterionId, done) =>
+      setCriterion: (orgId, id, criterionId, done, expectedText) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/criteria/${enc(criterionId)}`, {
           method: "PUT",
-          json: { done },
+          json: { done, expectedText },
         }),
       activity: async (orgId, id) =>
         (await request<{ activity: IssueActivity[] }>(`${org(orgId)}/issues/${enc(id)}/activity`)).activity,

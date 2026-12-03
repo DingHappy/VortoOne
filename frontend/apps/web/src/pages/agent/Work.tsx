@@ -257,6 +257,12 @@ export function WorkCard({
       <GroupHeading id="agp-ficha-work" title={t("agentPage.work.cell.label", g)} />
       <section className="agp-workcard agp-ficha__card" aria-labelledby="agp-ficha-work">
         {before}
+        {!member && (
+          <Link className="ac-link" to="/org/$orgId/settings/$section"
+            params={{ orgId: org.id, section: "usage" }} search={{ executors: 1 }}>
+            {t("executors.title")}
+          </Link>
+        )}
         {/* The Cloud's agents all work on the workspace's own computer, whose state the page's computer entry says:
               nothing to pick, so no cell. */}
         {!member && edition === "selfhost" && (

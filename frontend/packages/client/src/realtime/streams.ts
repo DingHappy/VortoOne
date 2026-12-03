@@ -744,6 +744,34 @@ export function touchRun(state: StreamsState, runId: string, now = Date.now()): 
   return r ? { ...state, runs: { ...state.runs, [runId]: { ...r, lastEventAt: now } } } : state;
 }
 
+/** An agent reply without a run ID cannot retire its live row by itself. */
+export function shouldRefreshChannelRuns(state: StreamsState, event: ChannelEvent): boolean {
+  if (event.type !== "message.created" || !event.message || event.message.agentRunId) return false;
+  const { author, threadId } = event.message;
+  return author?.type === "agent" && runsInChannel(state, event.channelId).some(
+    (run) => !run.provisional && run.status !== "failed" && run.agentId === author.id && run.threadId === threadId,
+  );
+}
+
+/** Only an accepted full read, or loss of access, supersedes earlier reads of the same channel. */
+export function createChannelRunSnapshots() {
+  let sequence = 0;
+  const accepted = new Map<string, number>();
+  return {
+    request(channelId: string) {
+      const order = ++sequence;
+      return (fullSnapshot: boolean) => {
+        if (order <= (accepted.get(channelId) ?? 0)) return false;
+        if (fullSnapshot) accepted.set(channelId, order);
+        return true;
+      };
+    },
+    invalidate(channelId: string) {
+      accepted.set(channelId, ++sequence);
+    },
+  };
+}
+
 const ACTIVE: ReadonlySet<string> = new Set(["queued", "running", "waiting_approval"]);
 export const isActiveStatus = (status: string) => ACTIVE.has(status);
 

@@ -55,6 +55,7 @@ import {
   catchUpChannel,
   consultSeeds,
   createBrowserLiveConnection,
+  createChannelRunSnapshots,
   desktopPointerOf,
   dismissRun,
   dropLocalVoice,
@@ -84,6 +85,7 @@ import {
   type SocketFactory,
   type StreamsState,
   seedReceipt,
+  shouldRefreshChannelRuns,
   staleProvisional,
   startThreadCache,
   type TypingKind,
@@ -234,6 +236,7 @@ export function createStreamsStore(
     flush();
   };
   return {
+    runSnapshots: createChannelRunSnapshots(),
     get: () => state,
     apply: (event: ChannelEvent) => {
       const typing = applyTypingEvent(state.typing, event, now());
@@ -645,15 +648,20 @@ export async function reconcileChannelRuns(
     (r) => !r.provisional && r.status !== "failed" && (!runIds || runIds.includes(r.runId)),
   );
   const askedAt = Date.now();
+  const accept = store.runSnapshots.request(channelId);
+  const unchanged = (run: (typeof live)[number]) => store.get().streams.runs[run.runId] === run;
   const active = await api.agents.activeRuns(orgId, channelId).catch(() => undefined);
-  if (active === undefined) return false;
+  if (active === undefined || !accept(active !== null && runIds === undefined)) return false;
   if (active) {
     if (runIds) {
       const known = new Set(active.map((a) => a.runId));
-      for (const r of live) if (!known.has(r.runId)) store.dismiss(r.runId);
-      for (const r of live) if (known.has(r.runId)) store.touch(r.runId);
+      for (const r of live) {
+        if (!unchanged(r)) continue;
+        if (known.has(r.runId)) store.touch(r.runId);
+        else store.dismiss(r.runId);
+      }
     } else store.reconcile(channelId, active, askedAt);
-    return live.some((r) => !active.some((a) => a.runId === r.runId));
+    return live.some((r) => !store.get().streams.runs[r.runId]);
   }
   // No endpoint yet: ask about each live run.
   let dropped = false;
@@ -661,13 +669,14 @@ export async function reconcileChannelRuns(
     live.map(async (r) => {
       try {
         const { run } = await api.agents.run(orgId, r.runId);
+        if (!accept(false) || !unchanged(r)) return;
         if (isActiveStatus(run.status)) store.touch(r.runId);
         else {
           store.dismiss(r.runId);
           dropped = true;
         }
       } catch (err) {
-        if (err instanceof ApiError && err.status === 404) {
+        if (err instanceof ApiError && err.status === 404 && accept(false) && unchanged(r)) {
           store.dismiss(r.runId);
           dropped = true;
         }
@@ -780,10 +789,14 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       void qc.invalidateQueries({ queryKey: [...keys.machines(orgId), "queue"] });
     };
     const offSubscribed = connection.onSubscribed((id) => {
-      if (id === channelId) resync();
+      if (id !== channelId) return;
+      resync();
+      // Catch-up reads the channel timeline. Refresh thread summaries for missed replies.
+      void qc.invalidateQueries({ queryKey: keys.channelThreads(orgId, channelId, "all") });
     });
     const offError = connection.onError((code, id) => {
       if (code !== "channel_access_lost" || id !== channelId) return;
+      streams.runSnapshots.invalidate(channelId);
       const channelQueries = { queryKey: ["org", orgId, "channel", channelId] as const };
       qc.setQueryData<Channel[]>(keys.channels(orgId), (rows) => rows?.filter((row) => row.id !== channelId));
       void qc.cancelQueries(channelQueries);
@@ -824,6 +837,9 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       if (handledEvents.has(event)) return;
       handledEvents.add(event);
       streams.apply(event);
+      if (shouldRefreshChannelRuns(streams.get().streams, event)) {
+        void reconcileChannelRuns(api, streams, orgId, channelId);
+      }
       applyMembershipEvent(qc, orgId, event);
       if (event.type === "approval.created" || event.type === "approval.decided") {
         cacheApproval(qc, orgId, event.approval);

@@ -200,6 +200,24 @@ fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
     show(app, "model-settings", "model-settings.html", "配置模型", 620.0, 690.0)
 }
 
+fn show_executors(app: &tauri::AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(LIVE) {
+        let mut url = window.url()?;
+        if let Some(org) = url.path().strip_prefix("/org/").and_then(|path| path.split('/').next())
+            .filter(|org| org.len() == 36 && org.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-'))
+        {
+            let path = format!("/org/{org}/settings/usage");
+            url.set_path(&path);
+            url.set_query(Some("executors=1"));
+            url.set_fragment(None);
+            window.navigate(url)?;
+            window.show()?;
+            window.set_focus()?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 const OPEN_PERSONAL_CODEX_PREFIX: &str = "/settings/native-open-codex/";
 
@@ -781,6 +799,7 @@ fn main() {
             let mut product_menu = SubmenuBuilder::new(app, desktop_menu_name(app.config()))
                 .text("connect", "连接本机后端")
                 .text("models", "模型配置…")
+                .text("executors", "执行器…")
                 .text("computers", "连接的电脑…")
                 .separator();
             if !stable {
@@ -862,6 +881,7 @@ fn main() {
                     return;
                 }
                 "models" => show_model_settings(app),
+                "executors" => show_executors(app),
                 "computers" => {
                     if let Err(error) = connector::open(app) { eprintln!("{error}"); }
                     return;

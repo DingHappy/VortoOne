@@ -171,7 +171,7 @@ def _split_tool_results(text: str, count: int) -> list:
     return [body for _, body in parts] if parts is not None else [UNKNOWN_RESULT] * count
 
 
-def _to_native_messages(messages: list) -> list:
+def _to_native_messages(messages: list, signed_calls: dict[int, list[dict]] | None = None) -> list:
     """仿 Claude Code 的消息结构：把提示式历史转成 OpenAI 原生 tool_calls / tool 角色消息，
     只在 native 模式发请求时转换——存储的 history 仍是提示式（跨协议一致，便于裁剪/压缩/持久化）。
 
@@ -187,6 +187,12 @@ def _to_native_messages(messages: list) -> list:
                 tcs = [{"id": f"call_{i}_{j}", "type": "function",
                         "function": {"name": nm, "arguments": json.dumps(a, ensure_ascii=False)}}
                        for j, (nm, a) in enumerate(calls)]
+                if signed_calls and (original := signed_calls.get(id(m))):
+                    for tc, source in zip(tcs, original):
+                        if source.get("id"):
+                            tc["id"] = source["id"]
+                        if signature := source.get("thought_signature"):
+                            tc["extra_content"] = {"google": {"thought_signature": signature}}
                 native_assistant = {"role": "assistant", "content": None, "tool_calls": tcs}
                 reasoning = m.get("reasoning_content") or m.get("reasoning")
                 if reasoning:
@@ -2016,7 +2022,7 @@ class MainAgent:
         return messages
 
     async def _dispatch_calls(self, calls: list, recorded: str, reasoning: Any, mode: str,
-                              say: Callable[[str], None]) -> None:
+                              say: Callable[[str], None]) -> dict:
         """记下这一步的工具调用（提示式历史表示，跨协议一致），执行并回灌结果与工具带回的图。"""
         message = {"role": "assistant", "content": recorded}
         if reasoning:
@@ -2035,6 +2041,7 @@ class MainAgent:
             from src.agents.taint import mark_message_external
             for appended in self.history[start:]:
                 mark_message_external(appended)
+        return message
 
     def _repair_tool_call(self, error: ToolCallError, *, retry: bool,
                           say: Callable[[str], None], emit: Callable[[str], None]) -> bool:
@@ -2083,6 +2090,9 @@ class MainAgent:
         steps = 0
         tool_calls_used = 0
         budget_exhausted = False
+        # Gemini validates function calls in the current user turn. Keep the opaque
+        # metadata out of persisted history, model summaries, and tool events.
+        signed_calls: dict[int, list[dict]] = {}
         while steps < self._step_budget(mode):
             steps += 1
             messages = self._request_messages(mode)
@@ -2094,7 +2104,7 @@ class MainAgent:
                     # 结构化 tool_use/tool_result：把提示式历史转成原生 tool_calls/tool 消息再发。
                     # 给了 stream_cb → 流式回显最终回复（修：#116 翻默认后 native 曾丢失流式输出）。
                     resp, streamed = await self._native_complete(
-                        _to_native_messages(messages), self._tools_schema(),
+                        _to_native_messages(messages, signed_calls), self._tools_schema(),
                         stream_cb, reasoning_cb, stream_shown)
                 except Exception as e:  # noqa: BLE001
                     # 只有"模型不支持 tools"这类永久错误才永久回退提示式；瞬时错误（超时/5xx/限流）
@@ -2159,9 +2169,15 @@ class MainAgent:
                     recorded = json.dumps(
                         [{"tool": n, "args": a} for n, a in calls], ensure_ascii=False) \
                         if budget_exhausted or tcs else content
-                    await self._dispatch_calls(
+                    message = await self._dispatch_calls(
                         calls, recorded, resp.get("reasoning_content") or resp.get("reasoning"),
                         mode, say)
+                    # The tool budget can admit a prefix of the validated batch.
+                    # Preserve only the metadata for the calls sent to ToolRuntime.
+                    if tcs:
+                        admitted = tcs[:len(calls)]
+                        if any(call.get("thought_signature") for call in admitted):
+                            signed_calls[id(message)] = admitted
                     nudged = False                  # 工具结果带来了新信息，允许最终收尾再纠偏一次
                     call_format_error = False
                     if budget_exhausted:

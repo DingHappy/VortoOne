@@ -356,7 +356,8 @@ def settings(root: str) -> Dict[str, Any]:
     name, mode = workspace_identity(root)
     return {"name": name, "context": load_home_context(root), "defaultCredentialId": None,
             "routerModel": None,
-            "summaryModel": None, "timezone": _timezone(root), "actionCheck": True, "autoModels": {},
+            "summaryModel": None, "timezone": _timezone(root), "actionCheck": True,
+            "actionCheckEditable": False, "autoModels": {},
             "teamWatch": False, "welcomePeople": False, "gifs": switches["gifs"], "gifRating": switches["gifRating"],
             "agentStickers": False, "agentMedia": "never", "voiceMessages": switches["voiceMessages"],
             "voiceAvailable": app_voice.available(root), "gifsAvailable": app_gifs.available(root), "agentMediaAvailable": False, "mode": mode or "personal",
@@ -520,8 +521,11 @@ def approval(root: str, pending: Dict[str, Any], *, status: str = "pending",
         detail = "⚠️ 本回合读取过外部内容（网页、搜索或外部工具），请确认这是你自己要做的事。\n\n" + text
     website = _website_login(pending)
     website_title = "配对电脑网页核对" if website and website.get("pairedBrowser") else "专用浏览器登录核对"
-    title = website_title if website else next(
-        (line.strip() for line in text.splitlines() if line.strip()), "需要你确认")[:120]
+    if pending.get("handoff_name"):
+        title = f"交给 {pending['handoff_name']}"
+    else:
+        title = website_title if website else next(
+            (line.strip() for line in text.splitlines() if line.strip()), "需要你确认")[:120]
     return {"id": str(pending["id"]), "runId": pending.get("rid"), "agentId": main_agent_id(root),
             "channelId": dm_channel_id(main_agent_id(root)), "threadId": None,
             "messageId": approval_card_id(str(pending["id"])),
@@ -530,7 +534,28 @@ def approval(root: str, pending: Dict[str, Any], *, status: str = "pending",
             "expiresAt": _iso(expires.timestamp()), "createdAt": created,
             "decidedByUserId": owner_id(root) if decided else None,
             "decidedAt": now_iso() if status != "pending" else None, "reason": None,
-            "canDecide": status == "pending", **({"websiteLogin": website} if website else {})}
+            "canDecide": status == "pending",
+            **({"requiresLocalOwner": True} if pending.get("local_owner_confirmation") else {}),
+            **({"websiteLogin": website} if website else {})}
+
+
+def local_approval_allowed(connection) -> bool:
+    from src.web.routers.computers import direct_local_request, has_computer_owner_proof
+
+    return direct_local_request(connection) and has_computer_owner_proof(connection)
+
+
+def approval_controls(row: Dict[str, Any], *, local_owner: bool) -> Dict[str, Any]:
+    if row.get("requiresLocalOwner") and not local_owner and row.get("canDecide"):
+        return {**row, "canDecide": False}
+    return row
+
+
+def approval_controls_for_request(rows: List[Dict[str, Any]], request) -> List[Dict[str, Any]]:
+    if not any(row.get("requiresLocalOwner") for row in rows):
+        return rows
+    allowed = local_approval_allowed(request)
+    return [approval_controls(row, local_owner=allowed) for row in rows]
 
 
 STAFF_PROPOSAL_PREFIX = "staff-proposal-"
@@ -1554,7 +1579,7 @@ def agent_brain(root: str, agent: Dict[str, Any], *, can_manage: bool = False) -
             "options": [{"kind": engine, "available": ready, "models": options, "defaultModel": default}],
             "machines": [], "canEdit": can_edit, "account": None, "effort": None, "speed": "standard",
             "accounts": [], "canManageAccounts": False, "accountsSupported": False, "onlyOwner": False,
-            "canUsePlans": False, "ownSignIn": False, "ownUsage": {}}
+            "canUsePlans": False, "planConnectionsAvailable": False, "ownSignIn": False, "ownUsage": {}}
 
 
 def agent_access(root: str, agent_id: str) -> Dict[str, Any]:

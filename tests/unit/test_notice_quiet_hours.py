@@ -1,4 +1,5 @@
 """通知的安静时段与重复合并：只管「推不推手机」，台账与 Desktop 实时广播照旧。"""
+import asyncio
 from datetime import datetime
 
 import pytest
@@ -91,6 +92,125 @@ async def test_digest_waits_for_the_window_and_retries_after_a_failed_send(tmp_p
     assert notices.held_quiet_count(str(tmp_path)) == 1                      # 没送到：原样留着
     assert await notices.flush_quiet_digest(str(tmp_path), ok) == 1
     assert notices.held_quiet_count(str(tmp_path)) == 0
+
+
+async def test_digest_does_not_resend_inflight_batch_or_discard_new_arrivals(tmp_path, monkeypatch):
+    monkeypatch.setattr(notices, "in_quiet_hours", lambda now=None: False)
+    root = str(tmp_path)
+    notices.hold_for_quiet(root, "First notice")
+    started, release = asyncio.Event(), asyncio.Event()
+    messages = []
+
+    async def send(text):
+        messages.append(text)
+        started.set()
+        await release.wait()
+        return True
+
+    first = asyncio.create_task(notices.flush_quiet_digest(root, send))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        notices.hold_for_quiet(root, "Second notice")
+        assert await asyncio.wait_for(notices.flush_quiet_digest(root, send), 2) == 0
+    finally:
+        release.set()
+    assert await first == 1
+    assert await notices.flush_quiet_digest(root, send) == 1
+    assert len(messages) == 2 and "First notice" in messages[0] and "Second notice" in messages[1]
+    assert "First notice" not in messages[1]
+
+
+async def test_mobile_only_digest_respects_current_preferences(tmp_path, monkeypatch, pushes):
+    from src.gateway import im_runtime, mobile_push
+    from src.gateway.mobile_devices import MobileDevices
+
+    root = str(tmp_path)
+    quiet = True
+    delivered = []
+
+    async def push_owner(root, text, *, category):
+        delivered.append((root, text, category))
+        return True
+
+    monkeypatch.setattr(notices, "in_quiet_hours", lambda now=None: quiet)
+    monkeypatch.setattr(im_runtime, "owner_delivery_configured", lambda: False)
+    monkeypatch.setattr(mobile_push, "configured", lambda: True)
+    monkeypatch.setattr(mobile_push, "push_owner", push_owner)
+
+    assert await notices.make_notifier(root, mobile_category="tasks")("Task finished")
+    assert await notices.make_notifier(root, mobile_category="routines")("Routine finished")
+    assert delivered == pushes == []
+    assert notices.held_quiet_count(root) == 2
+
+    MobileDevices(root).set_push_preference("tasks", False)
+    quiet = False
+    assert await notices.flush_quiet_digest(root, im_runtime.notify_owner) == 1
+    assert pushes == []
+    assert len(delivered) == 1
+    sent_root, digest, category = delivered[0]
+    assert (sent_root, category) == (root, None)
+    assert "Routine finished" in digest
+    assert "Task finished" not in digest
+    assert notices.held_quiet_count(root) == 0
+    assert notices.pending_undelivered_count(root) == 0
+
+
+@pytest.mark.parametrize("failed_transport", ["im", "mobile"])
+async def test_quiet_digest_retries_only_failed_transport(tmp_path, monkeypatch, failed_transport):
+    root = str(tmp_path)
+    monkeypatch.setattr(notices, "in_quiet_hours", lambda now=None: False)
+    assert notices.hold_for_quiet(root, "Held overnight", mobile=True, mobile_category="tasks")
+    attempts = {"im": [], "mobile": []}
+
+    def accept(transport, text):
+        attempts[transport].append(text)
+        return transport != failed_transport or len(attempts[transport]) > 1
+
+    async def send(text):
+        return accept("im", text)
+
+    async def push_owner(root, text, *, category):
+        return accept("mobile", text)
+
+    monkeypatch.setattr("src.gateway.mobile_push.push_owner", push_owner)
+    assert await notices.flush_quiet_digest(root, send) == 1
+    assert notices.held_quiet_count(root) == 1
+    assert await notices.flush_quiet_digest(root, send) == 1
+    assert notices.held_quiet_count(root) == 0
+    for transport, messages in attempts.items():
+        assert len(messages) == (2 if transport == failed_transport else 1)
+        assert all("Held overnight" in text for text in messages)
+
+
+async def test_cancelling_apns_keeps_the_im_receipt(tmp_path, monkeypatch, pushes):
+    from src.gateway import im_runtime, mobile_push
+
+    root = str(tmp_path)
+    assert notices.hold_for_quiet(root, "Held overnight", mobile=True, mobile_category="tasks")
+    started = asyncio.Event()
+
+    async def pending(root, text, *, category):
+        started.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(mobile_push, "push_owner", pending)
+    flush = asyncio.create_task(notices.flush_quiet_digest(root, im_runtime.notify_owner))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+    finally:
+        flush.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await flush
+    assert len(pushes) == 1
+    assert notices.held_quiet_count(root) == 1
+
+    async def accept(root, text, *, category):
+        return True
+
+    monkeypatch.setattr(mobile_push, "push_owner", accept)
+    assert await notices.flush_quiet_digest(root, im_runtime.notify_owner) == 1
+    assert notices.held_quiet_count(root) == 0
+    assert len(pushes) == 1
 
 
 async def test_same_notice_is_pushed_once_per_window(tmp_path, pushes):
