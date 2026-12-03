@@ -16943,6 +16943,7 @@ export const ptBR = {
       cli_missing: "Ferramenta de linha de comando não encontrada",
       cli_untrusted: "Não foi possível verificar o aplicativo",
       login_required: "Entre para continuar",
+      setup_required: "Conecte para configurar o Antigravity neste Mac",
       key_missing: "Chave da API DeepSeek necessária",
       busy: "Conexão em andamento",
       unavailable: "Indisponível neste computador",

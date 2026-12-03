@@ -41,6 +41,7 @@ type Status =
   | "cli_missing"
   | "cli_untrusted"
   | "login_required"
+  | "setup_required"
   | "key_missing"
   | "busy"
   | "unavailable";
@@ -173,7 +174,7 @@ export function ExecutorSettings() {
               {query.isSuccess && (current === "cli_missing" || current === "cli_untrusted") && (
                 <SetupLink href={tool.install} />
               )}
-              {anti && query.isSuccess && current === "login_required" && (
+              {anti && query.isSuccess && (current === "login_required" || current === "setup_required") && (
                 <Button size="sm" loading={connect.isPending} disabled={query.isFetching || connect.isPending}
                   onClick={() => connect.mutate()}>
                   {t("executors.connectAntigravity")}

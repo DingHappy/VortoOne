@@ -17167,6 +17167,7 @@ export const en = {
       cli_missing: "Command-line tool not found",
       cli_untrusted: "The installed app could not be verified",
       login_required: "Sign in to continue",
+      setup_required: "Connect to set up Antigravity on this Mac",
       key_missing: "DeepSeek API key required",
       busy: "Connection in progress",
       unavailable: "Unavailable on this computer",

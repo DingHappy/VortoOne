@@ -16388,6 +16388,7 @@
       "cli_missing": "未检测到命令行工具",
       "cli_untrusted": "无法验证已安装的程序",
       "login_required": "等待登录",
+      "setup_required": "首次使用，请点击连接完成初始化",
       "key_missing": "需要 DeepSeek API 密钥",
       "busy": "正在连接",
       "unavailable": "这台电脑暂不可用"

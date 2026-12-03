@@ -181,6 +181,53 @@ async def test_status_does_not_start_google_login(oauth_fixture, monkeypatch):
     assert requests == ["initialize", "session/new"] and closed == launches
 
 
+async def test_first_connect_initializes_only_the_private_profile(oauth_fixture, monkeypatch):
+    desktop, launches, closed = oauth_fixture
+    profile = desktop / ".vortoone" / "antigravity"
+    installation_id = profile / "antigravity-cli" / "installation_id"
+    authenticated = False
+
+    async def request(session, method, _params):
+        nonlocal authenticated
+        if method == "initialize":
+            return {"protocolVersion": 1, "authMethods": [{"id": "oauth-personal"}]}
+        writable = session.argv[1] == str(profile)
+        if method == "authenticate":
+            assert writable and installation_id.is_file()
+            authenticated = True
+            return {}
+        assert method == "session/new"
+        if not installation_id.exists():
+            if not writable:
+                raise AcpError(f"框架报错：Failed to start Antigravity: open {installation_id}: operation not permitted")
+            installation_id.write_text("fixture installation ID")
+        if not authenticated:
+            raise AcpError("框架报错：Authentication required")
+        return {"sessionId": "initialized-session"}
+
+    monkeypatch.setattr(antigravity.AcpSession, "_request", request)
+    assert await antigravity.personal_antigravity_status() == "setup_required"
+    assert not installation_id.exists() and not authenticated and len(launches) == 1
+    assert (await antigravity.connect_personal_antigravity()).stop_reason == "authenticated"
+    assert closed == launches
+    assert [session.argv[1] == str(profile) for session in launches] == [False, False, True, False, True, False]
+
+
+async def test_unrelated_profile_error_does_not_enable_writes(oauth_fixture, monkeypatch):
+    desktop, launches, _ = oauth_fixture
+    profile = desktop / ".vortoone" / "antigravity"
+
+    async def request(_session, method, _params):
+        if method == "initialize":
+            return {"protocolVersion": 1}
+        raise AcpError(f"框架报错：open {profile / 'unexpected-file'}: operation not permitted")
+
+    monkeypatch.setattr(antigravity.AcpSession, "_request", request)
+    receipt = await antigravity.connect_personal_antigravity()
+    assert receipt.error and not receipt.stop_reason
+    assert len(launches) == 1 and launches[0].argv[1] != str(profile)
+
+
 @pytest.mark.parametrize("failure", ["not-advertised", "terminal", "not-persisted", "missing-receipt", "wrong-session-id"])
 async def test_connect_never_reports_unverified_authentication(oauth_fixture, monkeypatch, failure):
     _, launches, closed = oauth_fixture
