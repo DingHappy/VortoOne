@@ -153,3 +153,32 @@ jobs:
           path: ${{ env.INSTALLER_OUTPUT }}
           if-no-files-found: error
           retention-days: 14
+      - name: Install MSIX and check isolated local bootstrap under package identity
+        if: runner.os == 'Windows' && inputs.channel == 'stable'
+        shell: powershell
+        run: |
+          node frontend/scripts/bundle-desktop-store.mjs --test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testOutput = Join-Path (Split-Path -Parent $env:INSTALLER_OUTPUT) 'windows-store-test'
+          ./frontend/scripts/check-desktop-store.ps1 -Output $testOutput
+      - name: Build Microsoft Store submission
+        if: >-
+          runner.os == 'Windows' && inputs.channel == 'stable' &&
+          github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          (vars.VORTOONE_STORE_PACKAGE_NAME != '' || vars.VORTOONE_STORE_PUBLISHER != '' ||
+           vars.VORTOONE_STORE_PUBLISHER_DISPLAY_NAME != '')
+        env:
+          VORTOONE_STORE_PACKAGE_NAME: ${{ vars.VORTOONE_STORE_PACKAGE_NAME }}
+          VORTOONE_STORE_PUBLISHER: ${{ vars.VORTOONE_STORE_PUBLISHER }}
+          VORTOONE_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.VORTOONE_STORE_PUBLISHER_DISPLAY_NAME }}
+        run: node frontend/scripts/bundle-desktop-store.mjs
+      - uses: actions/upload-artifact@v4
+        if: >-
+          runner.os == 'Windows' && inputs.channel == 'stable' &&
+          github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+          vars.VORTOONE_STORE_PACKAGE_NAME != ''
+        with:
+          name: VortoOne-Store-windows-x64
+          path: frontend/apps/desktop-dev/src-tauri/target/release/channel/stable/windows-store-x64
+          if-no-files-found: error
+          retention-days: 14

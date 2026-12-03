@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkDevConfig, checkStableConfig, digestFile, UI_RESOURCES } from "./desktop-dev-model.mjs";
+import { checkDevConfig, checkStableConfig, digestFile, portableResources } from "./desktop-dev-model.mjs";
 
 const frontend = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -44,11 +44,7 @@ if (stable && (runtimeManifest.runtimeEnvironment !== "managed" ||
 }
 const buildDir = join(tauri, "target");
 const channel = stable ? "stable" : "development";
-const resources = {
-  ...UI_RESOURCES,
-  [join(sidecarRoot, "binaries", "runtime")]: "runtime/",
-  [join(sidecarRoot, "resources", "THIRD_PARTY_NOTICES.txt")]: "THIRD_PARTY_NOTICES.txt",
-};
+const resources = portableResources(sidecarRoot);
 const overlay = join(buildDir, `bundle-${target.platform}.json`);
 mkdirSync(buildDir, { recursive: true });
 writeFileSync(overlay, JSON.stringify({ ...stableConfig, bundle: { ...stableConfig?.bundle, resources } }));

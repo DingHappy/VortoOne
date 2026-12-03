@@ -27,8 +27,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - name: Check stable updater signatures and manifests
-        run: node --test desktop/scripts/updater-release.test.mjs desktop/scripts/oss-release.test.mjs
+      - name: Check stable updater signatures and store package manifest
+        run: node --test desktop/scripts/updater-release.test.mjs desktop/scripts/oss-release.test.mjs frontend/scripts/bundle-desktop-store.test.mjs
 
   portable:
     uses: ./.github/workflows/desktop-dev-installers.yml

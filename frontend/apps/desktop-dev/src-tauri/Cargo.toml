@@ -24,7 +24,7 @@ rustls = { version = "=0.23.46", default-features = false, features = ["ring"] }
 tauri-plugin-updater = "=2.14.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_Packaging_Appx"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tempfile = "=3.27.0"
