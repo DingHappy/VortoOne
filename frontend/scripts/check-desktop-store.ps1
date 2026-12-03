@@ -23,7 +23,9 @@ $signTool = Get-ChildItem -LiteralPath $sdk -Directory |
     Select-Object -First 1
 if (!$signTool) { throw 'Windows SDK SignTool not found' }
 
-$scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "vortoone-msix-$([guid]::NewGuid())")
+# The packaged process can virtualize writes under the user's AppData. Keep the
+# smoke result on the CI workspace volume where the unpackaged test can read it.
+$scratch = New-Item -ItemType Directory -Path (Join-Path $directory "smoke-$([guid]::NewGuid())")
 $certificate = $null
 $trustedCertificate = $null
 try {

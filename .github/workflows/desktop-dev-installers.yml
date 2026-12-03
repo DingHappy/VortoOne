@@ -145,6 +145,14 @@ jobs:
             throw 'Installed application did not verify fresh local bootstrap'
           }
           Get-Content $stdout
+      - uses: actions/upload-artifact@v4
+        # Pull requests can validate stable installers without distributing them from the public repository.
+        if: inputs.channel != 'stable' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        with:
+          name: VortoOne-${{ inputs.channel == 'stable' && 'Stable' || 'Dev' }}-${{ matrix.platform }}
+          path: ${{ env.INSTALLER_OUTPUT }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Install MSIX and check isolated local bootstrap under package identity
         if: runner.os == 'Windows' && inputs.channel == 'stable'
         shell: powershell
@@ -172,13 +180,5 @@ jobs:
         with:
           name: VortoOne-Store-windows-x64
           path: frontend/apps/desktop-dev/src-tauri/target/release/channel/stable/windows-store-x64
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        # Pull requests can validate stable installers without distributing them from the public repository.
-        if: inputs.channel != 'stable' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-        with:
-          name: VortoOne-${{ inputs.channel == 'stable' && 'Stable' || 'Dev' }}-${{ matrix.platform }}
-          path: ${{ env.INSTALLER_OUTPUT }}
           if-no-files-found: error
           retention-days: 14
