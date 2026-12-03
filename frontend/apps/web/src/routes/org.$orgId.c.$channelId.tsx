@@ -1,6 +1,7 @@
 import { channelMembersQuery, channelsQuery, channelThreadsQuery, messagesQuery } from "@vortoone/client";
 import { isPaidReturn } from "@vortoone/client/lib/billing";
-import { createFileRoute } from "@tanstack/react-router";
+import { personalCodexDmForChannel } from "@vortoone/client/lib/personal-codex-sessions";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { agentPanelSearch, threadSearch } from "@/lib/open-param";
 import { ChannelPage } from "@/pages/ChannelPage";
 
@@ -20,6 +21,17 @@ export const Route = createFileRoute("/org/$orgId/c/$channelId")({
     ...(typeof search.adjust === "string" && search.adjust ? { adjust: search.adjust } : {}),
     ...(isPaidReturn(search) ? { paid: true as const } : {}),
   }),
+  beforeLoad: ({ params: { orgId, channelId }, search: { m, paid, thread, agent } }) => {
+    const codex = personalCodexDmForChannel(channelId);
+    if (codex) {
+      throw redirect({
+        to: "/org/$orgId/dm/agent/$agentId",
+        params: { orgId, agentId: codex.agentId },
+        search: { m, paid, thread, agent, sessionId: codex.sessionId },
+        replace: true,
+      });
+    }
+  },
   // What the channel opens with, all at once instead of one after another; a hover on a link starts it
   // too (`defaultPreload: "intent"`). Not awaited: the page shows at once and fills in. Only for a
   // channel I'm in (the server refuses the rest until I join).
