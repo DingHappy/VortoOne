@@ -235,7 +235,12 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
             return work.finish(child.id, number, str(result.text or ""), tainted=tainted,
                                error=f"{team_engines.ENGINE_LABELS.get(engine, engine)}：{result.error}")
         save_delivery()
-        text = (str(result.text or "").strip() + "\n\n" + team_delivery.describe(delivery, project.get("name", ""))).strip()
+        worker_note = str(result.text or "").strip()
+        receipt = team_delivery.describe(delivery, project.get("name", ""))
+        if dispatch.get("source") == "staff" and not personal and delivery.get("branch"):
+            full_result = f"{receipt}\n\n专员原始说明\n\n{worker_note}" if worker_note else receipt
+            return work.finish(child.id, number, full_result, tainted=tainted, result_summary=receipt)
+        text = (worker_note + "\n\n" + receipt).strip()
         return work.finish(child.id, number, text, error=delivery.get("error", ""), tainted=tainted)
     except team_engines.EngineUnavailable as error:
         return work.finish(child.id, number, "", error=str(error)[:300], tainted=tainted)
