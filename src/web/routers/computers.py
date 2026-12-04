@@ -254,7 +254,7 @@ def _device(root: str, row: dict, owner_id: str) -> dict:
     status = ({'kind': 'unsupported', 'reason': 'paired_connector_only'} if online
               else {'kind': 'offline', 'lastSeenAt': None})
     return {
-        'id': connector, 'machineKind': 'connected', 'name': row['name'],
+        'id': connector, 'machineKind': 'connected', 'name': row['name'], 'connectorOnly': True,
         'os': 'other', 'arch': '', 'hostname': '', 'cpus': None, 'memoryGb': None,
         'ownerUserId': owner_id, 'belongsToWorkspace': False, 'spill': {'own': False, 'others': False},
         'systemMode': False, 'audience': {'mode': 'owner', 'userIds': [], 'roleIds': []},

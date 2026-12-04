@@ -1,4 +1,5 @@
 """ops 路由（从 server.py 拆出）。"""
+from fastapi import HTTPException, Request, Response
 from src.web.deps import *  # noqa: F401,F403
 
 router = APIRouter()
@@ -36,6 +37,31 @@ async def quick_health_check():
     return {"status": "healthy", "timestamp": datetime.now().isoformat(),
             "model_configuration": configuration_receipt(),
             "execution_identity": current_execution_identity(os.getcwd())}
+
+
+@router.post("/api/desktop/model-settings/refresh", status_code=204)
+async def refresh_desktop_models(request: Request):
+    """Apply the already-saved native file without restarting the workspace."""
+    import asyncio
+    import os
+
+    from src.llm.desktop_models import managed_settings_path
+    from src.web import app_credentials
+    from src.web.auth import ct_eq, get_api_token
+    from src.web.routers.computers import direct_local_request
+
+    if not managed_settings_path():
+        raise HTTPException(404)
+    token = get_api_token()
+    authorization = request.headers.get("authorization", "")
+    if (not direct_local_request(request) or request.headers.getlist("origin") or not token
+            or not authorization.startswith("Bearer ") or not ct_eq(authorization[7:], token)):
+        raise HTTPException(403)
+    try:
+        await asyncio.to_thread(app_credentials.apply, os.getcwd(), refresh_desktop=True)
+    except app_credentials.CredentialError:
+        raise HTTPException(409, "无法读取新保存的模型配置") from None
+    return Response(status_code=204)
 
 # 注：旧的 /api/tasks/queue 与 /api/tasks/list（基于从未接线的 src/core/task_queue 骨架）已退役。
 # 后台任务改由常驻运行时提供：见 src/web/routers/tasks.py（POST/GET /api/tasks…，gateway.TaskRunner）。

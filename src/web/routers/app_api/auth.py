@@ -73,10 +73,14 @@ def _claim_waiting() -> bool:
 @router.get("/api/app/auth-config")
 async def auth_config():
     local_feedback = views.owner_connection()
-    return {"socialProviders": {"google": False, "github": False}, "signupOpen": False, "firstRun": False,
-            "ownerClaim": _claim_waiting(), "passwordReset": _join_codes_on(),
-            "feedback": local_feedback, "feedbackLocal": local_feedback,
-            "workspaceS3Storage": False, "workspaceBundleImport": False}
+    # The durable outbox can replay the owner's normal chat requests by client ID.
+    return JSONResponse({
+        "socialProviders": {"google": False, "github": False}, "signupOpen": False, "firstRun": False,
+        "ownerClaim": _claim_waiting(), "passwordReset": _join_codes_on(),
+        "feedback": local_feedback, "feedbackLocal": local_feedback,
+        "workspaceS3Storage": False, "workspaceBundleImport": False,
+        "messageMaxLength": views.CHAT_MESSAGE_MAX_LENGTH, "chatRequestIdempotency": True,
+    }, headers={"Cache-Control": "no-store"})
 
 
 _FEEDBACK = "/api/app/feedback"

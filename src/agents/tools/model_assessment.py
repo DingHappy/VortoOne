@@ -101,6 +101,8 @@ def build_model_assessment_tools(service, *, allow_judge: bool = True, confirm=N
                 return json.dumps({**claimed, "model_comparison": comparison}, ensure_ascii=False)
             # Own client: no mutation of cached role client, no SDK/fallback retries.
             client = LLMClient(LLMConfig(base_url=target.provider.base_url, api_key=target.provider.api_key,
+                                         custom_headers=target.provider.headers,
+                                         desktop_choice=target.provider.desktop_choice,
                                          model=target.model, max_retries=0, timeout=20))
             started = time.monotonic()
             meter: dict = {}

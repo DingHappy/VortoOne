@@ -71,7 +71,13 @@ def _shared_messages(snapshot: NativeHistory, turns: list[sqlite3.Row], running:
     matched: set[str] = set()
     newest = messages[-1]["createdAt"] if messages else ""
     for turn in turns:
-        if turn["status"] == "done" or (snapshot.revert_message_id and turn["status"] != "running"):
+        if turn["status"] == "done":
+            continue
+        # Preserve failures submitted after the current undo, while hiding older local history.
+        if (
+            snapshot.revert_message_id and turn["status"] != "running"
+            and (turn["revert_message_id"], turn["revert_part_id"]) != (snapshot.revert_message_id, snapshot.revert_part_id)
+        ):
             continue
         user, assistant = _local_turn(turn, running)
         end = _now() if assistant["status"] == "running" else assistant["createdAt"]
@@ -117,6 +123,8 @@ class OpenCodeSessions:
                 prompt TEXT NOT NULL, status TEXT NOT NULL, reply TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                 UNIQUE (session_id, client_id))""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS turn_reverts (
+                number INTEGER PRIMARY KEY REFERENCES turns (number), message_id TEXT NOT NULL, part_id TEXT)""")
             yield connection
 
     def _row(self, connection, session_id: str):
@@ -211,8 +219,9 @@ class OpenCodeSessions:
     def history(self, session_id: str) -> dict:
         with self._db() as connection:
             session = self._view(self._row(connection, session_id))
-            turns = connection.execute("""SELECT * FROM turns WHERE session_id = ?
-                ORDER BY number DESC LIMIT 100""", (session_id,)).fetchall()
+            turns = connection.execute("""SELECT turns.*, turn_reverts.message_id AS revert_message_id,
+                turn_reverts.part_id AS revert_part_id FROM turns LEFT JOIN turn_reverts USING (number)
+                WHERE session_id = ? ORDER BY number DESC LIMIT 100""", (session_id,)).fetchall()
         turns.reverse()
         local_running = session["running"]
         snapshot = self._native_history(session)
@@ -234,17 +243,19 @@ class OpenCodeSessions:
                     raise ValueError("同一条消息的内容已变化，请重新发送")
                 return session["native_id"], False
             native_id = session["native_id"]
-            if native_id:
-                snapshot = read_native_history(self._chat(session_id), native_id)
-                if snapshot is not None and snapshot.running:
-                    raise OpenCodeBusy("OpenCode 正在处理这条会话，请等上一轮结束")
+            snapshot = read_native_history(self._chat(session_id), native_id) if native_id else None
+            if snapshot is not None and snapshot.running:
+                raise OpenCodeBusy("OpenCode 正在处理这条会话，请等上一轮结束")
             now = _now()
             connection.execute("""UPDATE turns SET status = 'failed', reply = ?, updated_at = ?
                 WHERE session_id = ? AND status = 'running'""",
                 ("上一轮 OpenCode 执行已中断。", now, session_id))
-            connection.execute("""INSERT INTO turns
+            turn = connection.execute("""INSERT INTO turns
                 (session_id, client_id, prompt, status, created_at, updated_at) VALUES (?, ?, ?, 'running', ?, ?)""",
                 (session_id, client_id, prompt, now, now))
+            if snapshot is not None and snapshot.revert_message_id is not None:
+                connection.execute("INSERT INTO turn_reverts (number, message_id, part_id) VALUES (?, ?, ?)",
+                                   (turn.lastrowid, snapshot.revert_message_id, snapshot.revert_part_id))
             connection.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, session_id))
             return session["native_id"], True
 

@@ -34,6 +34,48 @@ def _draft(home, thread_id, **fields):
     return response.json()
 
 
+def test_mission_reply_retry_commits_one_message_and_one_dispatch(home, monkeypatch):
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_channels, app_missions
+    from src.workflow.members import inbox_events
+    from src.workflow.members.mission_drafts import MissionDrafts
+    from src.workflow.members.mission_runs import MissionRuns
+
+    owner, base = home["owner"], home["base"]
+    member = _join(home)
+    channel = _create(home, "mission-reply-retry", people=[member.member_id])
+    thread, _ = _thread(owner, channel)
+    mission = _draft(home, thread)
+    mission_id = mission["id"]
+    drafts = MissionDrafts(app_channels.channels(home["root"]))
+    runs = MissionRuns(drafts)
+    principal = Principal(OWNER, mission["ownerId"])
+    _, initial_step = runs.start(principal, mission_id)
+    # The mission waits for more input with no open step.
+    with drafts.channels.registry._locked_state(), drafts.channels.history.database(write=True) as conn:
+        conn.execute("UPDATE mission_steps SET finished = created, outcome = 'done' WHERE task_id = ?", (initial_step,))
+    calls = []
+
+    async def dispatch(root, incoming_mission, task_id, trigger):
+        calls.append((incoming_mission, task_id, trigger))
+        return True
+
+    notices = []
+    monkeypatch.setattr(inbox_events, "notify_members",
+                        lambda root, ids, *, channel_id: notices.append((root, ids, channel_id)))
+    monkeypatch.setattr(app_missions, "dispatch", dispatch)
+    path = f"{base}/missions/{mission_id}/messages"
+    body = {"text": "@小王 该任务的新资料", "clientId": "fixture-retry-reply"}
+    first = owner.post(path, json=body)
+    assert first.status_code == 200 and first.json()["delivered"] is True
+    assert owner.post(path, json=body).json() == first.json()
+    assert owner.post(path, json={**body, "text": "不同的内容"}).status_code == 409
+    assert calls == [(mission_id, first.json()["taskId"], "message")]
+    assert notices == [(home["root"], [member.member_id], channel.rsplit("/", 1)[-1])]
+    rows = owner.get(channel + "/messages", params={"threadId": thread}).json()["messages"]
+    assert [entry["body"] for entry in rows].count(body["text"]) == 1
+
+
 def test_owner_creates_and_reads_real_draft_without_dispatch_or_channel_post(home, monkeypatch):
     owner, base = home["owner"], home["base"]
     channel = _create(home, "draft-thread")

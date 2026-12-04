@@ -164,6 +164,10 @@ export interface AuthConfig {
   socialProviders: { google: boolean; github: boolean; apple?: boolean };
   signupOpen: boolean;
   firstRun: boolean;
+  /** Default per-message character limit advertised by the workspace server. */
+  messageMaxLength?: number;
+  /** Owner chat accepts a stable client ID and an expected authenticated sender when replaying a request. */
+  chatRequestIdempotency?: boolean;
   /** No account yet, and the first one only through the owner link (`/owner#claim=…`; absent: false). */
   ownerClaim?: boolean;
   /** "Esqueci a senha" can send its e-mail. */
@@ -925,6 +929,8 @@ export interface Agent {
   id: string;
   name: string;
   handle: string;
+  /** Character limit for messages in this agent's direct conversation, when it differs from the server default. */
+  messageMaxLength?: number;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
   role: string;
@@ -8576,6 +8582,8 @@ export interface PhoneDevice {
 export interface ComputerDevice {
   id: string;
   machineKind: "connected" | "host" | "managed";
+  /** A native pairing without task dispatch or remotely editable sharing. */
+  connectorOnly?: boolean;
   name: string;
   os: string;
   arch: string;

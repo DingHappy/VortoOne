@@ -262,8 +262,6 @@ export const thisMac = {
   openPrefs: (tab: PrefsTab) => invoke<unknown>({ kind: "prefs", tab }),
   /** The menu bar's popover, where access requests are answered. */
   showRequests: () => invoke<unknown>({ kind: "requests" }),
-  /** System Settings on the microphone's list (a voice message macOS refused); an older app refuses it. */
-  openMicrophoneSettings: () => invoke<unknown>({ kind: "privacy", pane: "microphone" }),
   /** System Settings on the Local Network list (Wi-Fi pairing found no phone); an older app refuses it. */
   openLocalNetworkSettings: () => invoke<unknown>({ kind: "privacy", pane: "network" }),
   /**

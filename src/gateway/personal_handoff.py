@@ -70,7 +70,7 @@ async def run_owner_task(root: str, handoff: Handoff, task: str, *, confirm, on_
 
             binding = await personal_deepseek_harness_key_binding()
             if not binding:
-                return ToolResult("请在本机模型设置中配置 DeepSeek 官方 API 密钥。", "blocked")
+                return ToolResult("请在「AI 接入」为 DeepSeek Harness 选择或配置官方 API 密钥。", "blocked")
 
             async def run():
                 return await run_personal_deepseek_harness(prompt, credential_binding=binding)

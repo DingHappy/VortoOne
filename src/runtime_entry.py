@@ -21,6 +21,14 @@ def add_home_move_commands(commands) -> None:
     load.add_argument("--replace", action="store_true", help="这里已有数据时替换；原来的挪到旁边留着")
 
 
+def add_desktop_backup_commands(commands) -> None:
+    backup = commands.add_parser("desktop-home-backup", help="write a private native Desktop home backup")
+    restore = commands.add_parser("desktop-home-restore", help="restore native Desktop home data without reviving computer trust")
+    for command in (backup, restore):
+        command.add_argument("--data-dir", required=True)
+        command.add_argument("--archive", required=True)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vortoone-runtime", description="VortoOne internal service runner"
@@ -29,9 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("computer-connector", help="native-managed outbound computer control worker")
     commands.add_parser("computer-folder-settings", help="manage local folder grants through the native settings pipe")
     commands.add_parser("computer-file-action", help=argparse.SUPPRESS)
-    desktop_restore = commands.add_parser("desktop-home-restore", help="restore native Desktop home data without reviving computer trust")
-    desktop_restore.add_argument("--data-dir", required=True)
-    desktop_restore.add_argument("--archive", required=True)
+    add_desktop_backup_commands(commands)
     server = commands.add_parser("server", help="start the existing Gateway service")
     server.add_argument("--host", default="127.0.0.1")
     server.add_argument("--port", type=int, default=8080)
@@ -74,6 +80,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "computer-file-action":
         from src.gateway.computer_file_process import main as file_action
         return file_action()
+    if args.command == "desktop-home-backup":
+        return run_desktop_backup(args.data_dir, args.archive)
     if args.command == "desktop-home-restore":
         return run_desktop_restore(args.data_dir, args.archive)
     if args.command in {"legacy-inventory", "legacy-verify"}:
@@ -116,6 +124,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "canary":
         return asyncio.run(run_canary_cli())
     raise AssertionError(f"unsupported internal command: {args.command}")
+
+
+def run_desktop_backup(data_dir: str, archive: str) -> int:
+    import json
+    from src.utils.home_maintenance import HomeMaintenanceError
+    from src.workflow.desktop_backup import write_desktop_backup
+    try:
+        write_desktop_backup(data_dir, archive)
+    except (HomeMaintenanceError, OSError, ValueError):
+        print(json.dumps({"ok": False, "error": "desktop_backup_unavailable"}))
+        return 2
+    print(json.dumps({"ok": True}))
+    return 0
 
 
 def run_desktop_restore(data_dir: str, archive: str) -> int:

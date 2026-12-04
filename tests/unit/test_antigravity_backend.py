@@ -181,6 +181,28 @@ async def test_connect_checks_ready_then_only_authenticates_if_needed(oauth_fixt
         assert len({session.env["HOME"] for session in launches}) == 3
 
 
+@pytest.mark.parametrize("signed_in", [True, False])
+async def test_verify_existing_login_never_starts_oauth(oauth_fixture, monkeypatch, signed_in):
+    _, launches, closed = oauth_fixture
+    requests = []
+    monkeypatch.setattr(antigravity, "_verified_connection", None)
+
+    async def request(_session, method, _params):
+        requests.append(method)
+        if method == "initialize":
+            return {"protocolVersion": 1}
+        assert method == "session/new"
+        if not signed_in:
+            raise AcpError("框架报错：Authentication required")
+        return {"sessionId": "mock-session"}
+
+    monkeypatch.setattr(antigravity.AcpSession, "_request", request)
+    result = await antigravity.connect_personal_antigravity(verify_only=True)
+    assert result.stop_reason == ("authenticated" if signed_in else "login_required")
+    assert await antigravity.personal_antigravity_status() == ("ready" if signed_in else "check_required")
+    assert requests == ["initialize", "session/new"] and closed == launches
+
+
 async def test_status_never_starts_cli_or_creates_profile(oauth_fixture):
     desktop, launches, closed = oauth_fixture
     for _ in range(2):

@@ -53,15 +53,19 @@ final class OwnerSession {
     var chatApproval = ChatApprovalState()
     private var chatApprovalWork: UUID?
 
-    func resetTimeline() {
+    func resetTimeline(_ entry: AssistantEntry, _ credential: NativeCredential?) {
         polling?.cancel()
         chatApproval.reset()
         if chatApprovalWork != nil { working = false; chatApprovalWork = nil }
+        bootstrap = nil
         turn = nil
         chat = []
-        queue = ChatQueue()
-        chatReviewRequest = nil
-        chatRequest = Self.newRequestId()
+        chatRegistered = true
+        note = ""
+        outbox = OwnerChatOutbox()
+        chatVaultScope = credential.map { OwnerChatVault.key(entry, $0) }
+        chatVaultKey = nil
+        sending = false
         timelineEpoch = UUID()
         timelineRequest = UUID()
         timeline = nil
@@ -75,9 +79,14 @@ final class OwnerSession {
     }
     var note = ""
     var working = false
-    /// 随手记的草稿和它的请求 id：提交成功前重试都用同一个 id，服务端只记一次
-    var draft = ""
-    private var draftRequest = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    var draft: String {
+        get { outbox.draft }
+        set {
+            guard chatStorageReady, newValue != outbox.draft else { return }
+            outbox.draft = newValue
+            _ = saveChat(outbox)
+        }
+    }
     private var pushedToken: String?
     private let signer = DeviceSigner()
 
@@ -87,28 +96,63 @@ final class OwnerSession {
     var turn: ChatTurn?
     var sending = false
     /// 打开时输入框只记下来（随手记），不让助理去做
-    var captureOnly = false
-    private var chatRequest = OwnerSession.newRequestId()
-    private var chatReviewRequest: String?
-    var chatNeedsReview: Bool { chatReviewRequest != nil }
+    var captureOnly: Bool {
+        get { outbox.captureOnly }
+        set {
+            var changed = outbox
+            changed.captureOnly = newValue
+            _ = saveChat(changed)
+        }
+    }
+    var chatNeedsReview: Bool { !sending && queue.reviewRequestId != nil }
     /// 回合进行中写下的消息，这一轮结束后再发（ADR-017 M2）
-    var queue = ChatQueue()
+    var queue: ChatQueue { outbox.queue }
+    private var outbox = OwnerChatOutbox()
+    private var chatVaultScope: String?
+    private var chatVaultKey: String?
+    var chatStorageReady: Bool { chatVaultKey != nil }
     private var polling: Task<Void, Never>?
+    private static let pollRetryNote = "暂时无法读取本轮进度，正在重试。"
 
     private static func newRequestId() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 
-    func prepareReviewedRequest() {
-        guard let reviewed = chatReviewRequest else { return }
-        let replacement = Self.newRequestId()
-        if queue.renewAfterReview(reviewed, requestId: replacement) {
-            note = queue.held ?? ""
-        } else if chatRequest == reviewed {
-            chatRequest = replacement
-            note = "已准备新请求。请核对输入后手动发送。"
-        } else {
-            note = "这条排队消息已从队列删除。"
+    private func loadChatStorage(_ entry: AssistantEntry, _ credential: NativeCredential) {
+        let key = OwnerChatVault.key(entry, credential)
+        guard chatVaultScope == key, chatVaultKey != key else { return }
+        do {
+            var saved = try OwnerChatVault.load(key)
+            saved.queue.restoreAfterLaunch()
+            outbox = saved
+            chatVaultKey = key
+            if let held = saved.queue.held { note = held }
+        } catch { say(error) }
+    }
+
+    @discardableResult
+    private func saveChat(_ changed: OwnerChatOutbox) -> Bool {
+        do {
+            guard let chatVaultKey else { throw MobileError.secureStorage }
+            try OwnerChatVault.save(changed, for: chatVaultKey)
+            outbox = changed
+            return true
+        } catch {
+            say(error)
+            return false
         }
-        chatReviewRequest = nil
+    }
+
+    func removeQueued(_ id: String) {
+        var changed = outbox
+        changed.queue.remove(id)
+        _ = saveChat(changed)
+    }
+
+    func prepareReviewedRequest() {
+        guard let reviewed = queue.reviewRequestId else { return }
+        var changed = outbox
+        if changed.queue.renewAfterReview(reviewed, requestId: Self.newRequestId()), saveChat(changed) {
+            note = queue.held ?? ""
+        }
     }
 
     var canWrite: Bool { bootstrap?.canWrite ?? false }
@@ -134,6 +178,9 @@ final class OwnerSession {
 
     /// 读 bootstrap；没开写入时试着绑定钥匙（服务端没开会回 403，就停在只读）。
     func load(_ entry: AssistantEntry, _ credential: NativeCredential) async {
+        guard chatVaultScope == OwnerChatVault.key(entry, credential) else { return }
+        loadChatStorage(entry, credential)
+        let epoch = timelineEpoch
         do {
             var boot = try await api(entry).bootstrap(credential)
             if !boot.canWrite {
@@ -146,10 +193,14 @@ final class OwnerSession {
                     // 服务端还没开启手机写入：保持只读，不提示错误
                 }
             }
+            guard epoch == timelineEpoch, !Task.isCancelled else { return }
             bootstrap = boot
             if boot.canWrite {
                 await refresh(entry, credential)
+                guard epoch == timelineEpoch, !Task.isCancelled else { return }
                 await loadChat(entry, credential)
+                guard epoch == timelineEpoch, !Task.isCancelled else { return }
+                follow(entry, credential, immediately: true)
                 await registerPush(entry, credential)
             }
         } catch { say(error) }
@@ -327,15 +378,20 @@ final class OwnerSession {
 
     func capture(_ entry: AssistantEntry, _ credential: NativeCredential) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let device = bootstrap?.device.id, !working, !text.isEmpty else { return }
+        guard chatVaultKey == OwnerChatVault.key(entry, credential), let device = bootstrap?.device.id,
+              !working, !text.isEmpty, saveChat(outbox) else { return }
+        let epoch = timelineEpoch
         working = true; defer { working = false }
         do {
             let outcome = try await api(entry).capture(credential, signer: signer, deviceId: device,
-                                                       text: String(text.prefix(500)), requestId: draftRequest)
-            note = "记下了：\(outcome.objective)"
-            draft = ""
-            draftRequest = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+                                                       text: String(text.prefix(500)), requestId: outbox.captureRequestId)
+            guard epoch == timelineEpoch else { return }
+            var changed = outbox
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { changed.draft = "" }
+            changed.captureRequestId = Self.newRequestId()
+            if saveChat(changed) { note = "记下了：\(outcome.objective)" }
         } catch { say(error) }
+        guard epoch == timelineEpoch else { return }
         await refresh(entry, credential)
     }
 
@@ -389,7 +445,8 @@ final class OwnerSession {
     }
 
     func loadChat(_ entry: AssistantEntry, _ credential: NativeCredential) async {
-        guard canWrite else { return }
+        guard canWrite, chatVaultScope == OwnerChatVault.key(entry, credential) else { return }
+        if !chatStorageReady { loadChatStorage(entry, credential) }
         let epoch = timelineEpoch
         do {
             let history = try await api(entry).chatHistory(credential)
@@ -403,103 +460,120 @@ final class OwnerSession {
     }
 
     /// 这一轮还没结束（在跑或有卡等你）：新消息先排队
-    var turnInProgress: Bool { !(turn?.isFinished ?? true) }
+    var turnInProgress: Bool { !(turn?.isFinished ?? (queue.submittedRid == nil)) }
 
     /// 发一句话给助理；打开「只记下来」时改为随手记。这一轮没结束就先排队。
     /// 重试复用同一个请求 id，服务端只起一个回合。
     func send(_ entry: AssistantEntry, _ credential: NativeCredential) async {
+        guard chatVaultKey == OwnerChatVault.key(entry, credential), !sending else { return }
         if captureOnly { await capture(entry, credential); await loadChat(entry, credential); return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        // 这一轮没结束，或前面还有排着的：排到最后，保持先后顺序
-        if turnInProgress || !queue.items.isEmpty {
-            if queue.enqueue(String(text.prefix(4000)), requestId: chatRequest) {
-                draft = ""
-                chatRequest = Self.newRequestId()
-                note = ""
-                if !turnInProgress { await drainQueue(entry, credential) }
-            } else { note = "最多排 \(ChatQueue.limit) 条，先等这一轮结束。" }
+        guard !ChatQueue.textTooLong(text) else {
+            note = "这条消息超过 \(ChatQueue.maxTextLength) 字，请缩短或分段发送。"
             return
         }
-        guard !chatNeedsReview else { return }
-        if await start(entry, credential, text: text, requestId: chatRequest) {
-            draft = ""
-            chatRequest = Self.newRequestId()
-            follow(entry, credential)
+        let sendNow = !turnInProgress && queue.items.isEmpty
+        guard !sendNow || !chatNeedsReview else { return }
+        // 第一条也先保留，网关返回回合 ID 后 Desktop 仍可能拒绝。
+        var changed = outbox
+        guard changed.queue.enqueue(text, requestId: Self.newRequestId()) else {
+            note = "最多排 \(ChatQueue.limit) 条，先等这一轮结束。"
+            return
+        }
+        changed.draft = ""
+        guard saveChat(changed) else { return }
+        note = ""
+        if sendNow, let item = queue.items.first {
+            await submitQueued(item, entry, credential)
+        } else if !turnInProgress {
+            await drainQueue(entry, credential)
         }
     }
 
     /// 主人点「发出」：解除停住，发排在最前的一条。
     func sendQueuedNow(_ entry: AssistantEntry, _ credential: NativeCredential) async {
-        guard !sending, !turnInProgress, !chatNeedsReview, let item = queue.release() else { return }
+        guard !sending, !turnInProgress, !chatNeedsReview, queue.submittedRid == nil,
+              let item = queue.items.first else { return }
         await submitQueued(item, entry, credential)
     }
 
     /// 回合结束（或核对完旧请求）后，按队列的规则决定发不发下一条。
     func drainQueue(_ entry: AssistantEntry, _ credential: NativeCredential) async {
         guard !sending else { return }
-        switch queue.next(after: turn, needsReview: chatNeedsReview) {
+        var changed = outbox
+        switch changed.queue.next(after: turn, needsReview: chatNeedsReview) {
         case .none: return
-        case .hold(let reason): note = reason
+        case .hold(let reason): if saveChat(changed) { note = reason }
         case .send(let item): await submitQueued(item, entry, credential)
         }
     }
 
     private func submitQueued(_ item: ChatQueue.Item, _ entry: AssistantEntry, _ credential: NativeCredential) async {
+        guard chatVaultKey == OwnerChatVault.key(entry, credential), let device = bootstrap?.device.id,
+              !sending, !chatNeedsReview, !turnInProgress else { return }
         let epoch = timelineEpoch
-        let accepted = await start(entry, credential, text: item.text, requestId: item.id)
-        guard epoch == timelineEpoch else { return }
-        if accepted, let turn {
-            queue.submitted(item.id, turn: turn)
-            follow(entry, credential)
-        } else {
-            queue.hold("排队消息的发送结果待确认，请按提示核对后再试。")
-        }
-    }
-
-    /// 起一个回合；成功返回 true。
-    private func start(_ entry: AssistantEntry, _ credential: NativeCredential, text: String, requestId: String) async -> Bool {
-        guard let device = bootstrap?.device.id, !sending, !chatNeedsReview, !text.isEmpty, !turnInProgress else { return false }
-        let epoch = timelineEpoch
-        sending = true; defer { sending = false }
+        sending = true; defer { if epoch == timelineEpoch { sending = false } }
         do {
             let started = try await api(entry).chatSend(credential, signer: signer, deviceId: device,
-                                                        text: String(text.prefix(4000)), requestId: requestId)
-            guard epoch == timelineEpoch, !Task.isCancelled else { return false }
-            guard started.requestId == requestId else { throw MobileError.invalidResponse }
+                text: item.text, requestId: item.id, beforeSend: { [weak self] in
+                    try await MainActor.run {
+                        guard let self, epoch == self.timelineEpoch, !Task.isCancelled else { throw CancellationError() }
+                        var changed = self.outbox
+                        guard changed.queue.beginAttempt(item.id) else { throw CancellationError() }
+                        guard self.saveChat(changed) else { throw MobileError.secureStorage }
+                    }
+                })
+            guard epoch == timelineEpoch else { return }
+            var changed = outbox
+            guard changed.queue.submitted(item.id, turn: started) else { throw MobileError.invalidResponse }
+            guard saveChat(changed) else { return }
             if started.state != "busy" {
-                chat.append(ChatItem(role: "user", text: text, rid: started.rid, source: "app"))
+                chat.append(ChatItem(role: "user", text: item.text, rid: started.rid, source: "app"))
             }
             turn = started
             note = ""
-            return true
+            follow(entry, credential)
         } catch {
-            guard epoch == timelineEpoch, !Task.isCancelled else { return false }
-            if case OwnerWriteError.requestNeedsReview = error { chatReviewRequest = requestId }
+            guard epoch == timelineEpoch, !Task.isCancelled else { return }
+            var changed = outbox
+            changed.queue.hold("排队消息没有继续发送，请按提示核对后再试。")
+            _ = saveChat(changed)
             say(error)
-            return false
         }
     }
 
     /// 回合没结束就一直看：在跑时每秒一次（回复逐字长出来），有卡等你时每 2 秒一次；
     /// 结束后重读对话（回复已写进主要聊天），再看排队的消息发不发。App 退到后台时停。
-    func follow(_ entry: AssistantEntry, _ credential: NativeCredential) {
+    func follow(_ entry: AssistantEntry, _ credential: NativeCredential, immediately: Bool = false) {
+        guard chatVaultKey == OwnerChatVault.key(entry, credential) else { return }
         polling?.cancel()
-        guard let initial = turn, !initial.isFinished || queue.submittedRequestId(for: initial) != nil else { return }
-        let rid = initial.rid
+        let initial = turn
+        guard let rid = queue.submittedRid ?? initial?.rid,
+              queue.submittedRid != nil || initial?.isFinished == false else { return }
         let epoch = timelineEpoch
         polling = Task { [weak self] in
-            if initial.isFinished {
+            if let initial, initial.rid == rid, initial.isFinished, self?.queue.submittedRequestId(for: initial) != nil {
                 await self?.finishTurn(initial, epoch: epoch, entry, credential)
                 return
             }
+            var wait = !immediately
+            var retryDelay = 0
             while !Task.isCancelled {
                 let waitingOnCard = !(self?.turn?.pendingCards.isEmpty ?? true)
-                try? await Task.sleep(for: .seconds(waitingOnCard ? 2 : 1))
+                if wait {
+                    let normalDelay = waitingOnCard ? 2 : 1
+                    try? await Task.sleep(for: .seconds(retryDelay > 0 ? retryDelay : normalDelay))
+                }
+                wait = true
                 guard let self, !Task.isCancelled else { return }
                 do {
                     let latest = try await self.api(entry).chatTurn(credential, rid: rid)
-                    guard !Task.isCancelled, epoch == self.timelineEpoch, self.turn?.rid == rid else { return }
+                    guard !Task.isCancelled, epoch == self.timelineEpoch,
+                          (self.queue.submittedRid ?? self.turn?.rid) == rid else { return }
+                    guard latest.rid == rid else { throw MobileError.invalidResponse }
+                    if self.note == Self.pollRetryNote { self.note = "" }
+                    retryDelay = 0
                     if latest.isFinished {
                         await self.finishTurn(latest, epoch: epoch, entry, credential)
                         return
@@ -507,22 +581,40 @@ final class OwnerSession {
                     self.turn = latest
                     self.chatApproval.observe(latest)
                 } catch {
-                    guard !Task.isCancelled, epoch == self.timelineEpoch, self.turn?.rid == rid else { return }
-                    self.say(error)
-                    return
+                    guard !Task.isCancelled, epoch == self.timelineEpoch,
+                          (self.queue.submittedRid ?? self.turn?.rid) == rid else { return }
+                    if error as? MobileError == .unauthorized || error as? OwnerWriteError == .writesDisabled {
+                        self.say(error)
+                        return
+                    }
+                    if retryDelay == 0 { self.note = Self.pollRetryNote }
+                    retryDelay = retryDelay == 0 ? 2 : min(retryDelay * 2, 10)
                 }
             }
         }
     }
 
+    func refreshChat(_ entry: AssistantEntry, _ credential: NativeCredential) async {
+        guard canWrite else { return }
+        let epoch = timelineEpoch
+        await loadChat(entry, credential)
+        guard !Task.isCancelled, epoch == timelineEpoch else { return }
+        follow(entry, credential, immediately: true)
+    }
+
     private func finishTurn(_ latest: ChatTurn, epoch: UUID, _ entry: AssistantEntry, _ credential: NativeCredential) async {
         // Read the canonical history before replacing the live turn and updating the queue.
         await loadChat(entry, credential)
-        guard !Task.isCancelled, epoch == timelineEpoch, turn?.rid == latest.rid else { return }
+        guard !Task.isCancelled, epoch == timelineEpoch, (queue.submittedRid ?? turn?.rid) == latest.rid else { return }
         turn = latest
         chatApproval.observe(latest)
-        if let requestId = queue.settleSubmission(latest, retryId: Self.newRequestId()), latest.outcome == "unknown" {
-            chatReviewRequest = requestId
+        if queue.submittedRid != nil {
+            var changed = outbox
+            guard changed.queue.settleSubmission(latest, retryId: Self.newRequestId()) != nil else {
+                say(MobileError.invalidResponse)
+                return
+            }
+            guard saveChat(changed) else { return }
         }
         if latest.state != "done", !latest.error.isEmpty { note = latest.error }
         await drainQueue(entry, credential)

@@ -10,11 +10,12 @@ import {
   DialogBody,
   DialogFooter,
   Field,
+  Select,
   Textarea,
 } from "@vortoone/ui";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { CommandBlock } from "@/components/machine-bits";
@@ -45,16 +46,25 @@ type Status =
   | "setup_required"
   | "check_required"
   | "key_missing"
+  | "key_choice_required"
   | "pi_config_missing"
   | "pi_config_unsupported"
   | "busy"
   | "unavailable";
+
+type ExecutorStatus = {
+  status: Status;
+  model?: string;
+  credentialId?: string | null;
+  credentials?: { id: string; label: string }[];
+};
 
 export function ExecutorSettings() {
   const { org, me } = useOrg();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const api = useApi();
+  const cache = useQueryClient();
   const local = !org.deletion && isLocalCodexOwner(org.role);
   const nativeModels = !org.deletion && org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   const dir = useDirectory(org.id);
@@ -81,21 +91,41 @@ export function ExecutorSettings() {
   const tools = useQueries({
     queries: TOOLS.map(({ id }) => ({
       queryKey: [...keys.org(org.id), "executor", me.user.id, id],
-      queryFn: () => request<{ status: Status; model?: string }>(`${base}/${id}/status`),
+      queryFn: () => request<ExecutorStatus>(`${base}/${id}/status`),
       enabled: local,
       refetchOnWindowFocus: false,
       retry: false,
     })),
   });
+  useEffect(() => {
+    if (!nativeModels) return;
+    const refreshModels = () => {
+      void cache.invalidateQueries({ queryKey: keys.platformKey(org.id) });
+      if (local) {
+        void cache.invalidateQueries({
+          queryKey: [...keys.org(org.id), "executor", me.user.id, "deepseek-harness"],
+        });
+      }
+    };
+    window.addEventListener("vortoone:desktop-models-changed", refreshModels);
+    return () => window.removeEventListener("vortoone:desktop-models-changed", refreshModels);
+  }, [cache, local, me.user.id, nativeModels, org.id]);
   const connect = useMutation({
     meta: { silent: true },
     retry: false,
-    mutationFn: () =>
-      request<{ connected: true }>(`${base}/antigravity/connect`, {
+    mutationFn: (verifyOnly: boolean) =>
+      request<{ connected: boolean }>(`${base}/antigravity/connect`, {
         method: "POST",
-        json: {},
+        json: { verifyOnly },
       }),
-    onSuccess: () => tools[0]?.refetch(),
+    onSuccess: (result) => result.connected ? tools[0]?.refetch() : undefined,
+  });
+  const chooseDeepSeek = useMutation({
+    meta: { silent: true },
+    retry: false,
+    mutationFn: (credentialId: string) =>
+      request(`${base}/deepseek-harness/credential`, { method: "POST", json: { credentialId } }),
+    onSuccess: () => tools[1]?.refetch(),
   });
   const detect = () => {
     if (nativeModels) void models.refetch();
@@ -118,7 +148,7 @@ export function ExecutorSettings() {
       icon="refresh"
       variant="ghost"
       loading={checking}
-      disabled={checking || connect.isPending}
+      disabled={checking || connect.isPending || chooseDeepSeek.isPending}
       onClick={detect}
     >
       {t("executors.detectAgain")}
@@ -168,10 +198,13 @@ export function ExecutorSettings() {
           if (!query) return null;
           const current = query.data?.status;
           const model = query.data?.model;
+          const needsLogin = current === "setup_required" || current === "login_required" ||
+            (anti && current === "check_required" && connect.data?.connected === false);
+          const credentials = tool.id === "deepseek-harness" ? query.data?.credentials : undefined;
           return (
             <ConnectionRow key={tool.id} name={tool.name} status={status(
               current === "ready" && model ? t("executors.localModel", { model }) :
-                current && t(`executors.status.${current}`), query.isFetching, query.isError,
+                current && t(`executors.status.${needsLogin ? "login_required" : current}`), query.isFetching, query.isError,
             )}>
               {query.isSuccess && (current === "cli_missing" || current === "cli_untrusted" ||
                 current === "pi_config_missing" || current === "pi_config_unsupported") && (
@@ -179,14 +212,29 @@ export function ExecutorSettings() {
               )}
               {anti && query.isSuccess && (current === "check_required" || current === "login_required" || current === "setup_required") && (
                 <Button size="sm" loading={connect.isPending} disabled={query.isFetching || connect.isPending}
-                  onClick={() => connect.mutate()}>
-                  {t("executors.connectAntigravity")}
+                  onClick={() => connect.mutate(!needsLogin)}>
+                  {t(needsLogin ? "executors.connectAntigravity" : "executors.verifyAntigravity")}
                 </Button>
               )}
               {tool.id === "deepseek-harness" && nativeModels && query.isSuccess && current === "key_missing" && (
                 <Button size="sm" onClick={modelSettings}>{t("executors.configureDeepSeek")}</Button>
               )}
-              {main && query.isSuccess && current === "ready" && !query.isFetching && (
+              {query.isSuccess && !!credentials?.length && (
+                <Select size="sm" aria-label={t("executors.chooseDeepSeekCredential")}
+                  placeholder={t("executors.chooseDeepSeekCredential")}
+                  value={query.data?.credentialId ?? ""}
+                  disabled={query.isFetching || chooseDeepSeek.isPending}
+                  onValueChange={(id) => chooseDeepSeek.mutate(id)}
+                  options={credentials.map(({ id, label }, index) => ({
+                    value: id,
+                    label: credentials.some((option) => option.label === label && option.id !== id)
+                      ? t("executors.deepSeekCredentialNumbered", { index: index + 1, label })
+                      : label,
+                  }))}
+                />
+              )}
+              {main && query.isSuccess && current === "ready" && !query.isFetching &&
+                (tool.id !== "deepseek-harness" || !chooseDeepSeek.isPending) && (
                 <Button size="sm" onClick={() => setTask(tool)}>{t("executors.prepareTask")}</Button>
               )}
             </ConnectionRow>
@@ -210,6 +258,9 @@ export function ExecutorSettings() {
         )}
         {local && connect.isError && (
           <Alert tone="danger">{errorText(t, connect.error)}</Alert>
+        )}
+        {local && chooseDeepSeek.isError && (
+          <Alert tone="danger">{errorText(t, chooseDeepSeek.error)}</Alert>
         )}
       </Card>
       {local && creating && (

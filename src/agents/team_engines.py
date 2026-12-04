@@ -92,10 +92,13 @@ def resolve_binary(name: str) -> Optional[str]:
 def relay() -> tuple[str, str]:
     """默认模型配置里的端点与令牌。没有令牌就不起外部框架。"""
     from src.llm.client import LLMClient
+    from src.llm.providers import INSECURE_MODEL_TRANSPORT, model_transport_allowed
     config = LLMClient().config
     base, key = str(config.base_url or "").rstrip("/"), str(config.api_key or "")
     if not base or not key or key == "not-required":
         raise EngineUnavailable("没有配置模型中转站的端点和令牌，外部框架成员起不来")
+    if not model_transport_allowed(base, key, config.custom_headers):
+        raise EngineUnavailable(INSECURE_MODEL_TRANSPORT)
     return base, key
 
 

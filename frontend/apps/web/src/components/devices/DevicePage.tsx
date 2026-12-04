@@ -41,13 +41,14 @@ import { MachineAccessCards, MachineAgents, MachineFactsExtra, MachinePage } fro
 import { PrefRow } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { OrgMark } from "@/components/ProfilePhoto";
+import { useComputerEdition } from "@/components/WorkspaceComputer";
 import { useToast } from "@/lib/toast";
 import { ConnectDialog, type ConnectStart } from "./ConnectDialog";
 import { WifiIphoneOffer } from "./ConnectPhone";
 import { DeviceRemoveDialog, DeviceRenameDialog, DeviceRowView, type DeviceTarget } from "./DevicesSection";
 import { PhoneLive } from "./PhoneLive";
 import { DevicePortrait, Facts, StatusPill, useOwner } from "./parts";
-import { useDevices, useStopPhone, useUpdateComputer, useUpdatePhone } from "./queries";
+import { DEVICE_STATUS_POLL_MS, useDevices, useStopPhone, useUpdateComputer, useUpdatePhone } from "./queries";
 import { WhoCanUseRow } from "./WhoCanUse";
 
 /** `/settings/devices/<id>` (a computer) or `/settings/devices/phones/<id>` (a phone). */
@@ -278,7 +279,8 @@ function ComputerPage({ machineId }: { machineId: string }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const toast = useToast();
-  const devices = useDevices(org.id);
+  const edition = useComputerEdition(org.id);
+  const devices = useDevices(org.id, edition === "selfhost" ? DEVICE_STATUS_POLL_MS : false);
   const machines = useMachines(org.id);
   const update = useUpdateComputer(org.id);
   const back = useBackToList();
@@ -291,7 +293,9 @@ function ComputerPage({ machineId }: { machineId: string }) {
   const d = devices.data?.devices.find((x) => x.id === machineId);
   if (!d) return <NotFound />;
   if (d.machineKind === "managed") return <MachinePage machineId={machineId} />;
-  const machine = machines.data?.find((m) => m.id === machineId);
+  const connectorOnly =
+    d.connectorOnly === true || (d.status.kind === "unsupported" && d.status.reason === "paired_connector_only");
+  const machine = connectorOnly ? undefined : machines.data?.find((m) => m.id === machineId);
   // The computer's own events patch the machines list at once (a pause, going offline): the line follows them.
   const status: ComputerDevice["status"] =
     machine && isPaused(machine)
@@ -376,102 +380,105 @@ function ComputerPage({ machineId }: { machineId: string }) {
       </Card>
       {/* Who may change it: its owner and the admins. Everyone else reads. */}
       {!d.mayManage && <ReadOnlyNote userId={d.ownerUserId} />}
-      <Card aria-label={t("devices.sharing")}>
-        <div className="settings-rows">
-          <WhoCanUseRow
-            key={d.id}
-            idPrefix="dv-pc"
-            value={d.audience}
-            ownerUserId={d.ownerUserId}
-            editable={d.mayManage}
-            narrowOnly={!owner}
-            saving={update.isPending}
-            hint={t("devices.who.computerHint")}
-            onChange={(audience: DeviceAudience) => save({ id: d.id, audience })}
-          />
-          {/* Only once the computer says its limit: a guess here would be a setting that changes nothing. */}
-          {d.maxTasks !== null && (
-            <PrefRow
-              id="dv-pc-tasks"
-              icon="layers"
-              label={t("devices.maxTasks")}
-              hint={t("devices.maxTasksHint")}
-              control={
-                <Select
-                  size="sm"
-                  align="end"
-                  aria-label={t("devices.maxTasks")}
-                  disabled={!owner || update.isPending}
-                  value={String(d.maxTasks)}
-                  onValueChange={(v) => save({ id: d.id, maxTasks: Number(v) })}
-                  // The value it has stays a choice even when it isn't one of ours, so the select never shows empty.
-                  options={[...new Set([...TASKS, String(d.maxTasks)])]
-                    .sort((a, b) => Number(a) - Number(b))
-                    .map((n) => ({ value: n, label: n }))}
-                />
-              }
+      {!connectorOnly && (
+        <Card aria-label={t("devices.sharing")}>
+          <div className="settings-rows">
+            <WhoCanUseRow
+              key={d.id}
+              idPrefix="dv-pc"
+              value={d.audience}
+              ownerUserId={d.ownerUserId}
+              editable={d.mayManage}
+              narrowOnly={!owner}
+              saving={update.isPending}
+              hint={t("devices.who.computerHint")}
+              onChange={(audience: DeviceAudience) => save({ id: d.id, audience })}
             />
-          )}
-          {/* Spill-over: its owner turns these on; an admin may only turn them off. A server install never takes it. */}
-          {d.mayManage &&
-            d.machineKind === "connected" &&
-            !d.systemMode &&
-            (["own", "others"] as const).map((key) => (
+            {/* Only once the computer says its limit: a guess here would be a setting that changes nothing. */}
+            {d.maxTasks !== null && (
               <PrefRow
-                key={key}
-                id={`dv-pc-spill-${key}`}
-                icon={key === "own" ? "bolt" : "audiencePeople"}
-                label={t(key === "own" ? "devices.spillOwn" : "devices.spillOthers")}
-                hint={t(key === "own" ? "devices.spillOwnHint" : "devices.spillOthersHint")}
+                id="dv-pc-tasks"
+                icon="layers"
+                label={t("devices.maxTasks")}
+                hint={t("devices.maxTasksHint")}
                 control={
-                  <Switch
-                    id={`dv-pc-spill-${key}-switch`}
-                    checked={d.spill[key]}
-                    disabled={update.isPending || (!owner && !d.spill[key])}
-                    onCheckedChange={(on) => save({ id: d.id, spill: { [key]: on } })}
+                  <Select
+                    size="sm"
+                    align="end"
+                    aria-label={t("devices.maxTasks")}
+                    disabled={!owner || update.isPending}
+                    value={String(d.maxTasks)}
+                    onValueChange={(v) => save({ id: d.id, maxTasks: Number(v) })}
+                    // The value it has stays a choice even when it isn't one of ours, so the select never shows empty.
+                    options={[...new Set([...TASKS, String(d.maxTasks)])]
+                      .sort((a, b) => Number(a) - Number(b))
+                      .map((n) => ({ value: n, label: n }))}
                   />
                 }
               />
-            ))}
-          {admin && d.machineKind === "connected" && (
-            <PrefRow
-              id="dv-pc-belongs"
-              icon="members"
-              label={t("devices.belongs")}
-              hint={t("devices.belongsHint")}
-              status={<ConnectedBy userId={d.ownerUserId} />}
-              control={
-                <Switch
-                  id="dv-pc-belongs-switch"
-                  checked={d.belongsToWorkspace}
-                  disabled={update.isPending}
-                  onCheckedChange={(on) => save({ id: d.id, belongsToWorkspace: on })}
+            )}
+            {/* Spill-over: its owner turns these on; an admin may only turn them off. A server install never takes it. */}
+            {d.mayManage &&
+              d.machineKind === "connected" &&
+              !d.systemMode &&
+              (["own", "others"] as const).map((key) => (
+                <PrefRow
+                  key={key}
+                  id={`dv-pc-spill-${key}`}
+                  icon={key === "own" ? "bolt" : "audiencePeople"}
+                  label={t(key === "own" ? "devices.spillOwn" : "devices.spillOthers")}
+                  hint={t(key === "own" ? "devices.spillOwnHint" : "devices.spillOthersHint")}
+                  control={
+                    <Switch
+                      id={`dv-pc-spill-${key}-switch`}
+                      checked={d.spill[key]}
+                      disabled={update.isPending || (!owner && !d.spill[key])}
+                      onCheckedChange={(on) => save({ id: d.id, spill: { [key]: on } })}
+                    />
+                  }
                 />
-              }
-            />
-          )}
-        </div>
-      </Card>
-      {d.phones.length > 0 ? (
-        <Card aria-labelledby="dv-pc-phones">
-          <CardHeader id="dv-pc-phones" icon="phone" title={t("devices.phonesHere")} />
-          <List className="dv-list" role="list" aria-label={t("devices.phonesHere")}>
-            {d.phones.map((p) => (
-              <DeviceRowView
-                key={p.id}
-                row={{ kind: "phone", device: p, host: d, nested: false }}
-                onHostPage
-                onFix={(phone) => setConnect({ step: phone.platform === "ios" ? "iphone" : "android", hostId: d.id })}
-                onRename={setRenaming}
-                onRemove={setRemoving}
+              ))}
+            {admin && d.machineKind === "connected" && (
+              <PrefRow
+                id="dv-pc-belongs"
+                icon="members"
+                label={t("devices.belongs")}
+                hint={t("devices.belongsHint")}
+                status={<ConnectedBy userId={d.ownerUserId} />}
+                control={
+                  <Switch
+                    id="dv-pc-belongs-switch"
+                    checked={d.belongsToWorkspace}
+                    disabled={update.isPending}
+                    onCheckedChange={(on) => save({ id: d.id, belongsToWorkspace: on })}
+                  />
+                }
               />
-            ))}
-          </List>
-          <WifiIphoneOffer host={d} />
+            )}
+          </div>
         </Card>
-      ) : (
-        <WifiIphoneOffer host={d} card />
       )}
+      {!connectorOnly &&
+        (d.phones.length > 0 ? (
+          <Card aria-labelledby="dv-pc-phones">
+            <CardHeader id="dv-pc-phones" icon="phone" title={t("devices.phonesHere")} />
+            <List className="dv-list" role="list" aria-label={t("devices.phonesHere")}>
+              {d.phones.map((p) => (
+                <DeviceRowView
+                  key={p.id}
+                  row={{ kind: "phone", device: p, host: d, nested: false }}
+                  onHostPage
+                  onFix={(phone) => setConnect({ step: phone.platform === "ios" ? "iphone" : "android", hostId: d.id })}
+                  onRename={setRenaming}
+                  onRemove={setRemoving}
+                />
+              ))}
+            </List>
+            <WifiIphoneOffer host={d} />
+          </Card>
+        ) : (
+          <WifiIphoneOffer host={d} card />
+        ))}
       {machine && <MachineAccessCards machine={machine} />}
       {d.mayManage && (
         <div>

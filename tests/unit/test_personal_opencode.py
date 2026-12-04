@@ -10,6 +10,33 @@ from src.agents.backends.acp import AcpError
 _NATIVE_ID = "ses_292ddfa78ffeefWY8ois"
 
 
+@pytest.mark.parametrize("discovery", ["shared", "opencode_home"])
+async def test_status_matches_user_install_and_saved_model_configuration(tmp_path, monkeypatch, discovery):
+    home = tmp_path / "home"
+    binary = home / (".local/bin/opencode" if discovery == "shared" else ".opencode/bin/opencode")
+    binary.parent.mkdir(parents=True)
+    binary.touch(mode=0o700)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr(personal_opencode.sys, "platform", "darwin")
+    monkeypatch.setattr(personal_opencode, "worker_home", lambda: None)
+    monkeypatch.setattr(personal_opencode, "worker_binary", lambda _worker: str(binary) if discovery == "shared" else None)
+    monkeypatch.setattr(personal_opencode, "_BINARIES", ())
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+
+    assert personal_opencode._binary() == binary
+    assert personal_opencode.personal_opencode_status() == "unconfigured"
+    folder = tmp_path / "config" / "opencode"
+    folder.mkdir(parents=True)
+    config = folder / "opencode.json"
+    config.write_text("{", encoding="utf-8")
+    assert personal_opencode.personal_opencode_status() == "unconfigured"
+    refused = await personal_opencode.run_personal_opencode("hello", str(tmp_path))
+    assert refused.failure_code == "unconfigured" and not refused.started
+    config.write_text('{"model": "fixture/model"}', encoding="utf-8")
+    assert personal_opencode.personal_opencode_status() == "ready"
+
+
 def test_chat_profile_uses_native_identity_and_excludes_tools(tmp_path, monkeypatch):
     source = tmp_path / "source"
     native = source / "opencode"

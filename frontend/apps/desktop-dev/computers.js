@@ -7,7 +7,8 @@ let reading = false;
 let folderTarget = null;
 let pairedTaskTarget = null;
 // 新界面「连接电脑」打开的配对链接带来的码：核对完家的身份再填进去，不替人点确认
-let linkedCode = "";
+let linkedPair = null;
+let pendingPairLink = null;
 const taskControl = element("paired-task-allow-control");
 const taskLogin = element("paired-task-allow-login");
 function resetTaskConsent() {
@@ -94,24 +95,30 @@ taskBrowserToggle.addEventListener("click", async () => {
 void readTaskBrowser();
 
 async function takePairLink() {
-  let link = null;
-  try { link = await invoke("pair_link_take"); } catch { return; }
-  if (!link || typeof link.server !== "string" || typeof link.code !== "string") return;
-  reset();
-  element("origin").value = link.server;
-  linkedCode = link.code;
-  status.textContent = "已从「连接电脑」的链接填好家的地址。填上电脑名称，核对家的身份；配对码会在核对后填好，确认仍要你来点。";
+  const linkRead = await invoke("pair_link_take").catch(() => null);
+  if (linkRead && typeof linkRead.server === "string" && typeof linkRead.code === "string") pendingPairLink = linkRead;
+  if (busy || !pendingPairLink) return;
+  const link = pendingPairLink;
+  pendingPairLink = null;
+  busy = true;
+  try {
+    await discardPairPreview();
+    element("origin").value = link.server;
+    linkedPair = link;
+    status.textContent = "已从「连接电脑」的链接填好家的地址。填上电脑名称，核对家的身份；配对码会在核对后填好，确认仍要你来点。";
+  } catch (error) { message(error); }
+  finally { busy = false; }
 }
 
 let lastRenderedSignature = null;
 
 async function refresh() {
   if (reading || busy) return;
-  await takePairLink();
   reading = true;
   const list = element("connections");
   const listStatus = element("auto-status");
   try {
+    await takePairLink();
     const answer = await invoke("computers_get");
     const records = Array.isArray(answer) ? answer : answer.computers;
     listStatus.textContent = answer.autoPairing?.message || "";
@@ -246,9 +253,14 @@ element("paired-task-cancel").addEventListener("click", () => {
 });
 function reset() {
   preview = null;
+  linkedPair = null;
   element("code").value = "";
   element("preview-form").hidden = false;
   element("pair-form").hidden = true;
+}
+async function discardPairPreview() {
+  if (preview) await invoke("computer_pair_cancel", { previewId: preview.previewId });
+  reset();
 }
 async function folderSettings(operation, extra = {}) {
   if (!folderTarget || busy) return;
@@ -290,12 +302,21 @@ element("folder-close").addEventListener("click", () => {
   element("folder-list").replaceChildren();
 });
 element("refresh").addEventListener("click", refresh);
-element("cancel").addEventListener("click", () => { if (!busy) { reset(); status.textContent = ""; } });
+element("cancel").addEventListener("click", async () => {
+  if (busy) return;
+  busy = element("cancel").disabled = true;
+  try {
+    await discardPairPreview();
+    status.textContent = "";
+    element("origin").focus();
+  } catch (error) { message(error); }
+  finally { busy = element("cancel").disabled = false; }
+});
 element("preview-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
   busy = true;
-  element("preview").disabled = true;
+  element("preview").disabled = element("origin").disabled = element("name").disabled = true;
   status.textContent = "正在通过受验证的连接核对家的身份…";
   try {
     const name = element("name").value.trim();
@@ -308,13 +329,16 @@ element("preview-form").addEventListener("submit", async (event) => {
     element("pair-form").hidden = false;
     element("code").focus();
     status.textContent = "核对以上家的地址和身份，再输入在这个家生成的电脑配对码。";
-    if (linkedCode) {
-      element("code").value = linkedCode;
-      linkedCode = "";
+    if (linkedPair && linkedPair.server === preview.origin) {
+      element("code").value = linkedPair.code;
       status.textContent = "核对以上家的地址和身份；配对码已从链接填好，确认无误再点「确认配对」。";
     }
+    linkedPair = null;
   } catch (error) { message(error); }
-  finally { busy = false; element("preview").disabled = false; }
+  finally {
+    busy = false;
+    element("preview").disabled = element("origin").disabled = element("name").disabled = false;
+  }
 });
 element("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();

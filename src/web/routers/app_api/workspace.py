@@ -86,8 +86,13 @@ async def antigravity_status(org_id: str, request: Request):
     return _no_store({"status": await personal_antigravity_status()})
 
 
+class _AntigravityConnect(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    verifyOnly: bool = False
+
+
 @router.post(_ORG + "/antigravity/connect")
-async def connect_antigravity(org_id: str, request: Request, response: Response):
+async def connect_antigravity(org_id: str, request: Request, response: Response, body: _AntigravityConnect | None = None):
     from src.agents.backends.antigravity import connect_personal_antigravity
     from src.gateway.connected_computers import ComputerUnavailable, ConnectedComputers
     from src.web.routers.computers import has_local_owner_browser_session
@@ -106,7 +111,8 @@ async def connect_antigravity(org_id: str, request: Request, response: Response)
     if identity["ownership_state"] == "unclaimed":
         return _error(409, "antigravity_owner_changed", owner_changed)
 
-    result = await connect_personal_antigravity()
+    verify_only = body is not None and body.verifyOnly
+    result = await (connect_personal_antigravity(verify_only=True) if verify_only else connect_personal_antigravity())
     try:
         same_owner = identity == await asyncio.to_thread(computers.identity)
     except (ComputerUnavailable, OSError):
@@ -117,6 +123,8 @@ async def connect_antigravity(org_id: str, request: Request, response: Response)
         return _error(409, "antigravity_connect_busy", result.error)
     if result.stop_reason in {"cli_missing", "unavailable"}:
         return _error(503, "antigravity_connect_unavailable", result.error)
+    if verify_only and result.stop_reason == "login_required":
+        return _no_store({"connected": False})
     if result.error or result.stop_reason != "authenticated":
         return _error(502, "antigravity_connect_failed", result.error or "Antigravity 尚未完成连接。")
     response.headers["Cache-Control"] = "no-store"
@@ -125,16 +133,37 @@ async def connect_antigravity(org_id: str, request: Request, response: Response)
 
 @router.get(_ORG + "/deepseek-harness/status")
 async def deepseek_harness_status(org_id: str, request: Request):
-    from src.agents.backends.deepseek_harness import personal_deepseek_harness_status
+    from src.agents.backends.deepseek_harness import personal_deepseek_harness_view
     from src.web.routers.computers import has_computer_owner_proof
 
     root = _pkg()._root(org_id)
     if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
             or not has_computer_owner_proof(request)):
         return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区查看 DeepSeek Harness。")
-    status = await personal_deepseek_harness_status()
-    public_status = status if status in {"ready", "cli_missing", "cli_untrusted", "key_missing"} else "unavailable"
-    return _no_store({"status": public_status})
+    return _no_store(await personal_deepseek_harness_view())
+
+
+class _DeepSeekHarnessCredential(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    credentialId: str = Field(min_length=1, max_length=256)
+
+
+@router.post(_ORG + "/deepseek-harness/credential")
+async def save_deepseek_harness_credential(org_id: str, request: Request, body: _DeepSeekHarnessCredential):
+    from src.agents.backends.deepseek_harness import select_personal_deepseek_harness_credential
+    from src.web.routers.computers import has_local_owner_browser_session
+
+    root = _pkg()._root(org_id)
+    if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
+            or not has_local_owner_browser_session(request)):
+        return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区选择 DeepSeek 凭据。")
+    try:
+        await asyncio.to_thread(select_personal_deepseek_harness_credential, body.credentialId)
+    except ValueError:
+        return _error(409, "deepseek_harness_credential_unavailable", "这份 DeepSeek 凭据已不可用，请重新检测。")
+    except OSError:
+        return _error(503, "deepseek_harness_credential_save_failed", "暂时无法保存 DeepSeek 凭据选择，请重试。")
+    return _no_store({"credentialId": body.credentialId})
 
 
 @router.get(_ORG + "/pi/status")
@@ -162,6 +191,7 @@ class _LocalSetupAnswer(BaseModel):
 _DESKTOP_MODEL_PROBE_MESSAGES = {
     "setup_model_probe_auth": "模型服务拒绝了身份验证，请检查 API Key、套餐和地址是否匹配",
     "setup_model_probe_endpoint": "找不到模型或接口，请检查模型 ID 和 OpenAI 兼容服务地址",
+    "setup_model_probe_insecure_transport": "发送模型密钥或自定义请求头需要 HTTPS。请将服务地址改为 HTTPS 后重试。",
     "setup_model_probe_rate_limit": "模型服务暂时限制请求，请检查用量或稍后重试",
     "setup_model_probe_unavailable": "模型服务暂时不可用，请稍后重试",
     "setup_model_probe_timeout": "等待模型回复超时，请检查网络后重试",
@@ -172,6 +202,7 @@ _DESKTOP_MODEL_PROBE_MESSAGES = {
 
 @router.patch("/api/app/desktop-setup")
 async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
+    from src.llm.providers import InsecureModelTransport
     from src.utils.home_maintenance import HomeMaintenanceError
     from src.web import app_credentials
     from src.web.routers.computers import has_local_owner_browser_session
@@ -196,6 +227,8 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
                 raise desktop_setup.SetupChanged
             try:
                 target = app_credentials.desktop_model_probe_target()
+            except InsecureModelTransport:
+                code = "setup_model_probe_insecure_transport"
             except ValueError:
                 code = "setup_model_probe_endpoint"
             else:
@@ -206,8 +239,13 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
                 return _error(502, code, _DESKTOP_MODEL_PROBE_MESSAGES[code])
 
         def model_configured() -> bool:
-            if target is not None and app_credentials.desktop_model_probe_target() != target:
-                raise desktop_setup.SetupChanged
+            if target is not None:
+                try:
+                    current_target = app_credentials.desktop_model_probe_target()
+                except ValueError:
+                    raise desktop_setup.SetupChanged from None
+                if current_target != target:
+                    raise desktop_setup.SetupChanged
             return views.model_connected()
 
         result = await asyncio.to_thread(desktop_setup.advance, root, body.step, answer, model_configured,

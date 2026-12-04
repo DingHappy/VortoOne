@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import "./styles.css";
-import { authConfigQuery, createApiClient, createSnapshot, keys, type Me, meQuery, outbox } from "@vortoone/client";
+import { authConfigQuery, browserOutbox, createApiClient, createSnapshot, keys, type Me, meQuery, outbox } from "@vortoone/client";
 import { ErrorBoundary } from "@vortoone/client/lib/error-boundary";
 import { errorText } from "@vortoone/client/lib/errors";
 import { holdSkies, installTitleTips, trackInput } from "@vortoone/ui";
@@ -104,14 +104,13 @@ snapshot.start();
 // opened (`?as=`): what the one before saved or left waiting to send stays behind.
 const accountMoved = takeAccountMove();
 const asAccount = accountInLink(window.location.search);
-if (accountMoved || (asAccount && inDesktopApp())) sessionStore.remove(STORAGE_KEYS.outbox);
 followAccountChanges();
 watchAccount(api, () => queryClient.getQueryData<Me | null>(keys.me)?.user.id ?? null);
-// What waits for the connection survives a reload of this tab: a new version loaded after a deploy, for one.
-outbox.keep(queryClient, {
+// Pending sends survive the Desktop window and browser tab, scoped locally to their original account.
+outbox.keep(queryClient, browserOutbox(() => localStorage, STORAGE_KEYS.outbox, {
   read: () => sessionStore.get(STORAGE_KEYS.outbox),
   write: (value) => sessionStore.set(STORAGE_KEYS.outbox, value),
-});
+}));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void snapshot.flush();
 });

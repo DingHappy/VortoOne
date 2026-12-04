@@ -197,10 +197,11 @@ extension MobileAPI {
 
     /// 发一句话。`requestId` 由调用方生成并在重试时复用：服务端只起一个回合。
     public func chatSend(_ credential: NativeCredential, signer: RequestSigner, deviceId: String,
-                         text: String, requestId: String) async throws -> ChatTurn {
+                         text: String, requestId: String,
+                         beforeSend: (@Sendable () async throws -> Void)? = nil) async throws -> ChatTurn {
         let data = try await owner("chat/send", method: "POST", credential: credential,
                                    body: try json(["request_id": requestId, "text": text]),
-                                   signer: signer, deviceId: deviceId)
+                                   signer: signer, deviceId: deviceId, beforeSend: beforeSend)
         return try decode(ChatTurn.self, data)
     }
 

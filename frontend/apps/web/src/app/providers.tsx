@@ -1,7 +1,7 @@
-import type { ApiClient, SocketFactory } from "@vortoone/client";
+import { keys, type ApiClient, type SocketFactory } from "@vortoone/client";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { i18n as I18n } from "i18next";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import { ApiProvider } from "@/api/context";
 import type { AuthClient } from "@/auth/client";
@@ -22,6 +22,16 @@ export interface AppServices {
 
 /** Everything a page needs around it: theme, i18n, data, auth, toasts. Shared by the app and the tests. */
 export function AppProviders({ services, children }: { services: AppServices; children: ReactNode }) {
+  const { queryClient } = services;
+  useEffect(() => {
+    const refresh = () => {
+      void queryClient.invalidateQueries({ queryKey: keys.models });
+      void queryClient.invalidateQueries({ queryKey: keys.me, exact: true });
+    };
+    window.addEventListener("vortoone:desktop-models-changed", refresh);
+    return () => window.removeEventListener("vortoone:desktop-models-changed", refresh);
+  }, [queryClient]);
+
   return (
     <I18nextProvider i18n={services.i18n}>
       <ThemeProvider>

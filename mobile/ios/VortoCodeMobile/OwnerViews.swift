@@ -264,7 +264,7 @@ struct ChatView: View {
                 .onChange(of: owner.turn?.cards.count) { _, _ in withAnimation { proxy.scrollTo("bottom") } }
                 .onChange(of: owner.turn?.steps?.count) { _, _ in withAnimation { proxy.scrollTo("bottom") } }
                 .onChange(of: owner.queue.items.count) { _, _ in withAnimation { proxy.scrollTo("bottom") } }
-                .refreshable { if let credential = session.credential { await owner.loadChat(entry, credential) } }
+                .refreshable { if let credential = session.credential { await owner.refreshChat(entry, credential) } }
                 if !owner.note.isEmpty {
                     Text(owner.note).font(.footnote).foregroundStyle(Palette.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,6 +273,7 @@ struct ChatView: View {
                 if owner.chatNeedsReview {
                     Button("已核对记录，准备新请求") { owner.prepareReviewedRequest() }
                         .buttonStyle(VCSecondaryButtonStyle()).padding(.horizontal, VCSpace.space4)
+                        .disabled(!owner.canWrite)
                         .accessibilityIdentifier("native-reviewed-new-request")
                 }
                 composer
@@ -281,7 +282,7 @@ struct ChatView: View {
         .background(Palette.bg)
         .onChange(of: scenePhase) { _, phase in
             guard let credential = session.credential else { return }
-            if phase == .active { owner.follow(entry, credential); Task { await owner.loadChat(entry, credential) } }
+            if phase == .active { Task { await owner.refreshChat(entry, credential) } }
             else if phase == .background { owner.stopFollowing() }
         }
     }
@@ -381,10 +382,10 @@ struct ChatView: View {
                         .font(.caption).foregroundStyle(first && owner.queue.held != nil ? Palette.waitText : Palette.muted)
                     if first && owner.queue.held != nil && !owner.turnInProgress {
                         Button("发出") { sendQueued() }.font(.caption.weight(.medium)).foregroundStyle(Palette.text)
-                            .disabled(owner.sending || owner.chatNeedsReview || session.credential == nil)
+                            .disabled(!owner.canWrite || owner.sending || owner.chatNeedsReview || session.credential == nil)
                             .accessibilityIdentifier("native-queue-send")
                     }
-                    Button("删除") { owner.queue.remove(item.id) }.font(.caption).foregroundStyle(Palette.muted)
+                    Button("删除") { owner.removeQueued(item.id) }.font(.caption).foregroundStyle(Palette.muted)
                         .disabled(first && owner.sending)
                         .accessibilityLabel("删除排队的消息")
                 }.frame(minHeight: 32)
@@ -400,6 +401,10 @@ struct ChatView: View {
                     .font(.caption).foregroundStyle(waitingForCard ? Palette.waitText : Palette.muted)
             }
             if owner.captureOnly { Text("只记下来：记成你的一个目标，不让助理去做").font(.caption).foregroundStyle(Palette.muted) }
+            if !owner.captureOnly && ChatQueue.textTooLong(owner.draft) {
+                Text("每条消息最多 \(ChatQueue.maxTextLength) 字，请缩短或分段发送。")
+                    .font(.caption).foregroundStyle(Palette.waitText)
+            }
             HStack(alignment: .bottom, spacing: VCSpace.space1) {
                 Button { owner.captureOnly.toggle() } label: {
                     Image(systemName: owner.captureOnly ? "note.text" : "note.text.badge.plus")
@@ -407,12 +412,13 @@ struct ChatView: View {
                         .foregroundStyle(owner.captureOnly ? Palette.onInk : Palette.secondary)
                         .background(owner.captureOnly ? Palette.ink : Color.clear, in: Circle())
                 }.frame(width: 44, height: 44)
+                    .disabled(!owner.chatStorageReady)
                     .accessibilityLabel("只记下来，不让助理去做").accessibilityValue(owner.captureOnly ? "已打开" : "已关闭")
                     .accessibilityIdentifier("native-capture-toggle")
                 TextField(owner.captureOnly ? "比如：周五前交周报" : "跟助理说…", text: $owner.draft, axis: .vertical)
                     .lineLimit(1...5).font(.body).foregroundStyle(Palette.text)
                     .focused($typing)
-                    .disabled(!owner.canWrite)
+                    .disabled(!owner.canWrite || !owner.chatStorageReady)
                     .padding(.vertical, VCSpace.space3)
                 Button { send() } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.semibold))
@@ -432,9 +438,10 @@ struct ChatView: View {
     }
 
     private var canSend: Bool {
-        guard owner.canWrite, !owner.sending,
+        guard owner.canWrite, owner.chatStorageReady, !owner.sending,
               !owner.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if owner.captureOnly { return !owner.working }
+        guard !ChatQueue.textTooLong(owner.draft) else { return false }
         if willQueue { return !owner.queue.isFull }        // 排队不发请求，有卡等你时也能写
         return !owner.working && !owner.chatNeedsReview
     }

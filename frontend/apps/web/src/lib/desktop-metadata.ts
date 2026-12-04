@@ -6,6 +6,7 @@ interface DesktopMetadata {
   renderer?: unknown;
   desktopSetupModelSettings?: unknown;
   desktopHomeModelSettings?: unknown;
+  desktopMicrophoneSettings?: unknown;
   personalOpenCodeHandoff?: unknown;
   personalOpenCodeDesktopHandoff?: unknown;
   system?: unknown;
@@ -26,6 +27,7 @@ interface DesktopMetadataWindow {
 /** Intercepted by the native live window, which checks the caller's origin and page. */
 export const NATIVE_MODEL_SETTINGS_PATH = "/onboarding/native-model-settings";
 export const NATIVE_UPDATE_CHECK_PATH = "/settings/native-check-update";
+export const NATIVE_MICROPHONE_SETTINGS_PATH = "/settings/native-open-microphone";
 
 const NATIVE_UPDATE_CHECK_AVAILABILITY = "vortoone:native-update-check-availability";
 
@@ -43,6 +45,11 @@ export function desktopMetadata(
 export function canOpenDesktopModelSettings(managed?: boolean) {
   return managed === true && typeof window !== "undefined" &&
     desktopMetadata()?.desktopHomeModelSettings === true && isLoopback(window.location.origin);
+}
+
+export function canOpenDesktopMicrophoneSettings(host?: DesktopMetadataWindow) {
+  const metadata = desktopMetadata(host);
+  return metadata?.platform === "mac" && metadata.desktopMicrophoneSettings === true;
 }
 
 export function nativeUpdateCheckAvailable() {

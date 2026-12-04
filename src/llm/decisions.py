@@ -127,12 +127,21 @@ class DecisionsClient:
 
     async def _post(self, body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         import aiohttp
+        from urllib.parse import urlsplit
+
+        from src.llm.providers import cleartext_loopback_base, local_model_endpoint, require_model_transport
+
+        require_model_transport(self.base_url, self.api_key)
+        direct = cleartext_loopback_base(self.base_url)
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        if direct and direct != self.base_url:
+            headers["Host"] = urlsplit(self.base_url).netloc
         timeout = aiohttp.ClientTimeout(total=self.timeout)
         # 读服务环境里的代理（trust_env=True）：常开的电脑上 api.openai.com 只能经代理到达，直连会超时
         # （2026-11-30 在 97 上实测）；登记在 NO_PROXY 里的端点（如中转站）照旧直连。
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            async with session.post(self._url(), json=body, headers=headers) as response:
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=not local_model_endpoint(self.base_url)) as session:
+            url = f"{direct}/decisions" if direct else self._url()
+            async with session.post(url, json=body, headers=headers, allow_redirects=False) as response:
                 if response.status != 200:
                     logger.info("决策模型返回 %s，回到规则结果", response.status)
                     return None

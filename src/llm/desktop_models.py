@@ -17,7 +17,8 @@ _MAX_SETTINGS_BYTES = 1024 * 1024
 _PROFILE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _DESKTOP_CHOICE = re.compile(r"\s*custom:\s*cred-[0-9a-f]{12}\s*:desktop:", re.IGNORECASE)
 _QUOTED_FIELD = re.compile(
-    r'(OPENAI_API_BASE|OPENAI_API_KEY|DEFAULT_MODEL|OPENAI_CUSTOM_HEADERS)="((?:[^"\\]|\\["\\$])*)"'
+    r'^(OPENAI_API_BASE|OPENAI_API_KEY|DEFAULT_MODEL|OPENAI_CUSTOM_HEADERS)="((?:[^"\\]|\\["\\$])*)"\r?$',
+    re.MULTILINE,
 )
 
 
@@ -27,6 +28,7 @@ class DesktopModel:
     base_url: str
     model: str
     api_key: str = field(repr=False)
+    custom_headers: str | None = field(default=None, repr=False)
 
     @property
     def choice(self) -> str:
@@ -45,7 +47,7 @@ def is_desktop_choice(model: object) -> bool:
 
 
 def _profile(item: object) -> DesktopModel | None:
-    from src.llm.providers import direct_keyless_endpoint
+    from src.llm.providers import direct_keyless_endpoint, model_transport_allowed
 
     if not isinstance(item, dict):
         return None
@@ -71,21 +73,30 @@ def _profile(item: object) -> DesktopModel | None:
         return None
     if not key.strip() and (item.get("custom_headers") or not direct_keyless_endpoint(base)):
         return None
-    return DesktopModel(identity, base, model, key.strip())
+    headers = item.get("custom_headers")
+    if not model_transport_allowed(base, key, headers):
+        return None
+    if isinstance(headers, str) and "\0" in headers:
+        return None
+    return DesktopModel(identity, base, model, key.strip(), headers if isinstance(headers, str) else None)
 
 
 @lru_cache(maxsize=1)
 def _load(path: str) -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
-    """The native host reconnects this process whenever its saved model configuration changes."""
+    return _read(path, allow_legacy=True)
+
+
+def _read(path: str, *, allow_legacy: bool) -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
     try:
         with Path(path).open("rb") as handle:
             raw = handle.read(_MAX_SETTINGS_BYTES + 1)
         if len(raw) > _MAX_SETTINGS_BYTES:
             return None, ()
-        lines = [line.removesuffix("\r") for line in raw.decode("utf-8").split("\n")]
+        text = raw.decode("utf-8")
+        lines = [line.removesuffix("\r") for line in text.split("\n")]
         headers = [line.removeprefix(_HEADER) for line in lines if line.startswith(_HEADER)]
         if not headers:
-            return _legacy()
+            return _legacy() if allow_legacy else (None, ())
         if len(headers) != 1:
             return None, ()
         metadata = json.loads(headers[0])
@@ -95,11 +106,7 @@ def _load(path: str) -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
         if not isinstance(additional, list) or len(additional) > 19:
             return None, ()
         # V1 stores the default in quoted dotenv fields and encodes literal backslash, quote and dollar.
-        values = {}
-        for line in lines:
-            match = _QUOTED_FIELD.fullmatch(line)
-            if match:
-                values[match[1]] = re.sub(r'\\(["\\$])', r'\1', match[2])
+        values = {match[1]: re.sub(r'\\(["\\$])', r'\1', match[2]) for match in _QUOTED_FIELD.finditer(text)}
         default = _profile({
             "id": metadata.get("default_id"), "base_url": values.get("OPENAI_API_BASE"),
             "model": values.get("DEFAULT_MODEL"), "api_key": values.get("OPENAI_API_KEY"),
@@ -113,6 +120,8 @@ def _load(path: str) -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
                 models.append(profile)
                 seen.add(profile.profile_id)
         return default, tuple(models)
+    except FileNotFoundError:
+        return _legacy() if allow_legacy else (None, ())
     except (OSError, UnicodeError, ValueError):
         return None, ()
 
@@ -132,11 +141,39 @@ def _legacy() -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
     return model, (model,) if model else ()
 
 
-def saved() -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
+_refreshed: tuple[str, DesktopModel, tuple[DesktopModel, ...]] | None = None
+
+
+def managed_settings_path() -> str | None:
     path = os.getenv(_SETTINGS_PATH)
-    if os.getenv("VORTOONE_BUNDLED_DESKTOP") != "1" or not path or not Path(path).is_absolute():
+    return path if path and Path(path).is_absolute() else None
+
+
+def refresh() -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
+    """Publish a complete native snapshot under the same lock as the default endpoint."""
+    from src.llm import endpoints
+
+    global _refreshed
+    path = managed_settings_path()
+    if not path:
         return None, ()
-    return _load(path)
+    with endpoints.LOCK:
+        default, models = _read(path, allow_legacy=False)
+        if default is not None:
+            _refreshed = (path, default, models)
+        return default, models
+
+
+def saved() -> tuple[DesktopModel | None, tuple[DesktopModel, ...]]:
+    from src.llm import endpoints
+
+    path = managed_settings_path()
+    if os.getenv("VORTOONE_BUNDLED_DESKTOP") != "1" or not path:
+        return None, ()
+    with endpoints.LOCK:
+        if _refreshed is not None and _refreshed[0] == path:
+            return _refreshed[1], _refreshed[2]
+        return _load(path)
 
 
 def default_id() -> str:

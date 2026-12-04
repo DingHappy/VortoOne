@@ -196,7 +196,7 @@ async def test_keyless_provider_uses_local_transport_without_redirects(monkeypat
     assert not default_chat_ready()
 
 
-async def test_keyed_local_provider_keeps_its_existing_transport(monkeypatch):
+async def test_keyed_local_provider_keeps_direct_tls_without_redirects(monkeypatch):
     from src.llm.client import LLMClient
     from src.llm.providers import default_chat_ready, direct_keyless_endpoint, local_model_endpoint
     base = "https://localhost/%76%31"
@@ -209,5 +209,52 @@ async def test_keyed_local_provider_keeps_its_existing_transport(monkeypatch):
     sdk = await client._get_client()
     async with sdk:
         assert sdk._client.trust_env is False
-        assert sdk._client.follow_redirects is True
-    assert client._aio_request("models", {}) == (f"{base}/models", {"headers": {}})
+        assert sdk._client.follow_redirects is False
+    assert client._aio_request("models", {}) == (f"{base}/models", {"headers": {}, "allow_redirects": False})
+
+
+@pytest.mark.parametrize(("key", "headers"), [
+    ("fixture-secret", ()),
+    ("", (("x-gateway-token", "fixture-header"),)),
+])
+async def test_legacy_external_http_secrets_are_never_sent(monkeypatch, key, headers):
+    from src.llm.client import LLMClient, LLMConfig
+    from src.llm.providers import InsecureModelTransport
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    client = LLMClient(LLMConfig(base_url="http://outside.example.test/v1", api_key=key, custom_headers=headers))
+    prompt = [{"role": "user", "content": "synthetic"}]
+
+    def unexpected(*_, **__):
+        pytest.fail("Insecure connection must be rejected before acquiring a transport")
+
+    monkeypatch.setattr(client, "_new_sdk", unexpected)
+    monkeypatch.setattr(client, "_endpoint_session", unexpected)
+    for attempt in (client.chat(prompt), anext(client.stream(prompt)), client.stream_chat(prompt),
+                    client.list_models(), client.tts("fixture"), client._chat_with_requests(prompt)):
+        with pytest.raises(InsecureModelTransport, match="HTTPS"):
+            await attempt
+
+
+async def test_sdk_rejects_authenticated_https_redirect_to_external_plaintext(monkeypatch):
+    import httpx2
+    import openai
+    from src.llm.client import LLMClient, LLMConfig
+
+    received = []
+    http_client = openai.DefaultAsyncHttpxClient
+
+    def reply(request):
+        received.append((request.url.scheme, request.url.host, request.headers.get("Authorization")))
+        return httpx2.Response(307, headers={"Location": "http://outside.example.test/v1/chat/completions"})
+
+    monkeypatch.setattr(openai, "DefaultAsyncHttpxClient",
+                        lambda **opts: http_client(transport=httpx2.MockTransport(reply), **opts))
+    client = LLMClient(LLMConfig(base_url="https://origin.example.test/v1", api_key="fixture-secret"))
+    try:
+        with pytest.raises(openai.APIStatusError) as blocked:
+            await client.chat([{"role": "user", "content": "synthetic"}])
+        assert blocked.value.status_code == 307
+        assert received == [("https", "origin.example.test", "Bearer fixture-secret")]
+    finally:
+        await client.close()

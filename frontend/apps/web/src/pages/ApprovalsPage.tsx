@@ -1,5 +1,6 @@
 import type { Agent, Approval, ConnectorDef } from "@vortoone/client";
 import {
+  ApiError,
   sendHelpers,
   useApprovals,
   useApprovalsDeciding,
@@ -1628,8 +1629,14 @@ function AskAgain({ approval, agent }: { approval: Approval; agent: Agent | unde
   const toast = useToast();
   const post = usePostMessage(org.id, approval.channelId, {
     me: { id: me.user.id },
+    member: org.role !== "owner",
     mentioned: () => [approval.agentId],
     onSent: () => toast.show(t("approvals.againSent"), "info"),
+    onFailed: (error) => {
+      if (error instanceof ApiError && error.code === "message.local_save_failed") {
+        toast.show(t("channel.sendStorageFailed"), "error");
+      }
+    },
   });
   if (!agent) return null;
   return (

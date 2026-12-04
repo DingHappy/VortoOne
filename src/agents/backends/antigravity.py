@@ -139,7 +139,7 @@ class _ConnectSession(AcpSession):
             await self._close()
 
 
-async def _connect(binary: str, profile: Path, backend: str) -> AcpResult:
+async def _connect(binary: str, profile: Path, backend: str, *, verify_only: bool = False) -> AcpResult:
     with tempfile.TemporaryDirectory(prefix="vortoone-antigravity-connect-", dir="/tmp") as folder:
         scratch = Path(folder).resolve()
 
@@ -157,6 +157,8 @@ async def _connect(binary: str, profile: Path, backend: str) -> AcpResult:
             installation_id = profile / "antigravity-cli" / "installation_id"
             if os.path.lexists(installation_id) or not str(error).endswith(f"open {installation_id}: operation not permitted"):
                 raise
+            if verify_only:
+                return AcpResult(stop_reason="login_required")
             # Only the explicit Connect action may initialize the CLI's private state.
             await launch("initialize-profile", write_profile=True).check_ready()
             if await asyncio.to_thread(_prepare_profile) != profile:
@@ -164,6 +166,8 @@ async def _connect(binary: str, profile: Path, backend: str) -> AcpResult:
             ready = await launch("check-initialized").check_ready()
         if ready:
             return AcpResult(stop_reason="authenticated")
+        if verify_only:
+            return AcpResult(stop_reason="login_required")
         await launch("authorize", write_profile=True).authenticate_personal()
         # Confirm the dedicated profile now works in a new process, with the
         # same read-only profile policy used by real tasks.
@@ -174,7 +178,7 @@ async def _connect(binary: str, profile: Path, backend: str) -> AcpResult:
         return AcpResult(error=_CONNECT_UNCONFIRMED)
 
 
-async def _personal_connection(binary: str, *, timeout: float) -> AcpResult:
+async def _personal_connection(binary: str, *, timeout: float, verify_only: bool) -> AcpResult:
     sandbox = await asyncio.to_thread(resolve_sandbox, require_isolation=True)
     if sandbox is None or not sandbox.isolated or sandbox.backend != "seatbelt":
         return AcpResult(stop_reason="unavailable", error=_UNAVAILABLE)
@@ -190,7 +194,7 @@ async def _personal_connection(binary: str, *, timeout: float) -> AcpResult:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return AcpResult(stop_reason="busy", error="已有一项 Antigravity 连接正在等待完成。")
-        return await asyncio.wait_for(_connect(binary, profile, sandbox.backend), timeout=timeout)
+        return await asyncio.wait_for(_connect(binary, profile, sandbox.backend, verify_only=verify_only), timeout=timeout)
     except asyncio.TimeoutError:
         return AcpResult(error="Antigravity Google 登录等待超时，请重新连接。")
     except Exception:  # noqa: BLE001 - Browser and CLI errors can contain private data.
@@ -199,14 +203,14 @@ async def _personal_connection(binary: str, *, timeout: float) -> AcpResult:
         os.close(lock)
 
 
-async def connect_personal_antigravity(*, timeout: float = 120) -> AcpResult:
+async def connect_personal_antigravity(*, timeout: float = 120, verify_only: bool = False) -> AcpResult:
     """Authenticate via official ACP, without starting a model turn."""
     global _verified_connection
     binary = _binary()
     if not binary:
         return AcpResult(stop_reason="cli_missing", error=_UNAVAILABLE)
     connection = (binary, Path.home())
-    result = await _personal_connection(binary, timeout=timeout)
+    result = await _personal_connection(binary, timeout=timeout, verify_only=verify_only)
     if result.stop_reason == "authenticated":
         _verified_connection = connection
     elif result.stop_reason != "busy" and _verified_connection == connection:

@@ -88,9 +88,9 @@ function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function createService(id = newId(), baseUrl = "", hasKey = false, credentialId = null) {
+function createService(id = newId(), baseUrl = "", hasKey = false, credentialId = null, hasCustomHeaders = false) {
   const service = {
-    id, baseUrl, apiKey: "", clearKey: false, hasKey, credentialId,
+    id, baseUrl, apiKey: "", clearKey: false, hasKey, credentialId, hasCustomHeaders,
     originalOrigin: credentialId ? keyOrigin(baseUrl) : null,
     preset: credentialId ? matchingPreset(baseUrl).id : "",
     models: new Map(),
@@ -117,14 +117,16 @@ function updateKeyField(service) {
   const saved = canKeepKey(service);
   const local = keylessLocal(service.baseUrl);
   const needsKey = !local && !saved;
+  const canClearKey = saved && local && !service.hasCustomHeaders;
   const keyVisible = !!origin && (needsKey || service.editKey);
   element("key-field").hidden = !keyVisible;
   editKey.hidden = !origin || needsKey;
   editKey.setAttribute("aria-expanded", String(keyVisible));
   editKey.textContent = keyVisible ? "收起密钥设置" : saved ? "更换 API Key" : "添加 API Key（可选）";
-  element("clear-key-label").hidden = !saved || !local;
+  element("clear-key-label").hidden = !canClearKey;
+  element("clear-key-hint").hidden = !(saved && local && service.hasCustomHeaders);
   clearKey.checked = service.clearKey;
-  clearKey.disabled = saving || !saved || !local;
+  clearKey.disabled = saving || !canClearKey;
   fields.apiKey.disabled = saving || service.clearKey;
   fields.apiKey.setAttribute("aria-required", String(needsKey));
   fields.apiKey.placeholder = saved ? "留空保留已保存的密钥" : local ? "无需鉴权时可留空" : "填写此服务的 API Key";
@@ -681,8 +683,8 @@ async function load() {
     services.clear();
     hadSavedProfiles = current.profiles.length > 0;
     savedDefaultId = defaultId = current.defaultId;
-    for (const { id, serviceId = id, baseUrl, model, hasKey, isSelectable } of current.profiles) {
-      const service = services.get(serviceId) ?? createService(serviceId, baseUrl, hasKey, serviceId);
+    for (const { id, serviceId = id, baseUrl, model, hasKey, hasCustomHeaders, isSelectable } of current.profiles) {
+      const service = services.get(serviceId) ?? createService(serviceId, baseUrl, hasKey, serviceId, hasCustomHeaders);
       if (model.trim()) service.models.set(id, { id, model, selected: true, isSelectable });
     }
     const first = allSelectedModels().find(({ model }) => model.id === defaultId)?.service

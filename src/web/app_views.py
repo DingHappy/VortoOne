@@ -36,6 +36,8 @@ OWNER_PERMISSIONS = [
 
 MAIN_AGENT_HANDLE = "assistant"
 OWNER_NAME = "我"
+CHAT_MESSAGE_MAX_LENGTH = 20_000
+STAFF_DM_MESSAGE_MAX_LENGTH = 4_000
 
 
 def _id(*parts: str) -> str:
@@ -164,6 +166,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
         row = {
             "id": member_agent_id(root, member_id), "name": str(member.get("name") or member_id),
             "handle": member_id, "role": titles.get(str(member.get("role")), str(member.get("role") or "")),
+            "messageMaxLength": STAFF_DM_MESSAGE_MAX_LENGTH,
             "instructions": briefs.get(str(member.get("role")), ""),    # 岗位登记的职责说明
             "model": str(member.get("model") or ""), "ownerUserId": owner,
             "hasCredential": model_connected(), "createdAt": str(extra.get("created") or created),

@@ -56,6 +56,21 @@ async def test_pi_does_not_reuse_a_credential_that_runs_a_command(local_pi):
     assert await pi.personal_pi_binding() is None
 
 
+@pytest.mark.parametrize("missing", ["api_key", "model"])
+async def test_pi_not_ready_when_saved_credential_or_selected_model_is_missing(local_pi, missing):
+    path = local_pi / "models.json"
+    settings = json.loads(path.read_text())
+    custom = settings["providers"]["custom"]
+    if missing == "api_key":
+        del custom["apiKey"]
+        (local_pi / "auth.json").write_text(json.dumps({"custom": {"type": "api_key"}}))
+    else:
+        custom["models"] = [{"id": "other-model"}]
+    path.write_text(json.dumps(settings))
+    assert await pi.personal_pi_status() == {"status": "pi_config_missing"}
+    assert await pi.personal_pi_binding() is None
+
+
 async def test_pi_uses_an_active_oauth_session_without_copying_its_refresh_token(local_pi, tmp_path):
     credentials = local_pi / "auth.json"
     credentials.write_text(json.dumps({"custom": {"type": "oauth", "access": "fixture-access",

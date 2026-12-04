@@ -846,33 +846,50 @@ def update_person_profile(root: str, actor: Principal, body: Dict[str, Any]) -> 
 
 def member_send(root: str, actor: Principal, staff_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:
     """成员在私聊里交给 agent 一件事。记下发起人；执行时按他的级别收窄，读以外的每一步都要所有者批准。"""
-    task = member_send_task(root, actor, staff_id, text)
+    task = member_send_task(root, actor, staff_id, text, client_id=client_id)
     return views.member_owner_message(root, staff_id, task, client_id, viewer=actor.id)
 
 
 def member_send_task(root: str, actor: Principal, staff_id: str, text: str,
-                     via: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     via: Optional[Dict[str, Any]] = None, *, client_id: str | None = None) -> Dict[str, Any]:
     """member_send 的本体，返回任务。via：经哪个 AI 应用发来（/mcp 认出成员的连接时）。"""
     from src.gateway.audit import append_audit
     from src.gateway.main_conversation import main_chat_key
     from src.scheduling.staff_runner import get_staff_service
     from src.workflow.members.registry import Refused
     from src.workflow.staff.conversations import StaffConversations
+    from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
     import uuid
     if usable_level(root, staff_id, actor) == "none":
         raise Refused("你不能和这个 agent 对话")
-    if len(text) > 4000:
-        raise ValueError("交给 agent 的一件事最多 4000 字")
+    if len(text) > views.STAFF_DM_MESSAGE_MAX_LENGTH:
+        raise ValueError(f"交给 agent 的一件事最多 {views.STAFF_DM_MESSAGE_MAX_LENGTH} 字")
     owner = main_chat_key(root)
     if not owner:
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
     service = get_staff_service(root)
-    task_id = StaffConversations.request_task_id(staff_id, f"{actor.id}:{uuid.uuid4().hex}")
-    if not append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "member",
-                               "operation": "成员交给 agent 处理任务", "operation_kind": "execute",
-                               "staff_task": task_id, "initiator": actor.id, "agent": staff_id,
-                               **({"via": via.get("name"), "grant": via.get("grant")} if via else {})}, durable=True):
-        raise OSError("审计未能保存，没有派出")
-    task = service.assign(owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
-                          task_id=task_id, initiator=actor.id, via=via)
-    return task.to_dict()
+    request = f"member-chat:{actor.id}:{client_id}" if client_id else f"{actor.id}:{uuid.uuid4().hex}"
+    task_id = StaffConversations.request_task_id(staff_id, request)
+    with TASK_STATE_LOCK:
+        if client_id:
+            ledger = TaskLedger(root)
+            existing = ledger.load(task_id, strict_io=True)
+            if existing is not None:
+                dispatch = (existing.collaboration or {}).get("dispatch") or {}
+                if (existing.kind != "delegation" or dispatch.get("source") != "staff"
+                        or dispatch.get("member") != staff_id
+                        or dispatch.get("initiator") != {"kind": "member", "id": actor.id}
+                        or dispatch.get("channel") or dispatch.get("via")
+                        or existing.prompt != text):
+                    raise ValueError("同一条消息的重试内容发生变化")
+                return existing.to_dict()
+            if ledger.has_record(task_id):
+                raise OSError("无法核对已有的私聊任务")
+        if not append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "member",
+                                   "operation": "成员交给 agent 处理任务", "operation_kind": "execute",
+                                   "staff_task": task_id, "initiator": actor.id, "agent": staff_id,
+                                   **({"via": via.get("name"), "grant": via.get("grant")} if via else {})}, durable=True):
+            raise OSError("审计未能保存，没有派出")
+        task = service.assign(owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
+                              task_id=task_id, initiator=actor.id, via=via)
+        return task.to_dict()
