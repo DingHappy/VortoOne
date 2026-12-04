@@ -24,7 +24,7 @@ VortoOne 原名 VortoCode（2026-11-08 改名，见 ADR-018）。日常入口是
   <img src="https://img.shields.io/github/v/release/DingHappy/VortoOne?style=for-the-badge&label=%E2%AC%87%EF%B8%8F%20%20%E4%B8%8B%E8%BD%BD%20VortoOne%20%E6%A1%8C%E9%9D%A2%E7%89%88&labelColor=070707&color=1084fe" alt="下载 VortoOne 公开稳定版（macOS / Windows / Ubuntu）" height="40">
 </a>
 
-<sub>最新公开稳定版 v0.3.20 · 支持 Apple 芯片 Mac（已签名公证 DMG）、Windows x64（EXE）与 Ubuntu 24.04（DEB）· [官网下载](https://vortoone.com/download/) · [全部版本](https://github.com/DingHappy/VortoOne/releases) · [上手指南](docs/GETTING_STARTED_DESKTOP.md)</sub>
+<sub>最新公开稳定版 v0.3.22 · 支持 Apple 芯片 Mac（已签名公证 DMG）、Windows x64（EXE）与 Ubuntu 24.04（DEB）· [官网下载](https://vortoone.com/download/) · [全部版本](https://github.com/DingHappy/VortoOne/releases) · [上手指南](docs/GETTING_STARTED_DESKTOP.md)</sub>
 
 </div>
 
@@ -169,7 +169,7 @@ flowchart LR
 
 | 通道 | 应用与当前版本 | 安装与更新 |
 | --- | --- | --- |
-| 公开稳定版 | **VortoOne**（当前最新 `v0.3.20`；Apple 芯片 Mac / Windows x64 / Ubuntu 24.04 amd64） | 从 [官网下载页](https://vortoone.com/download/) 或 [GitHub Releases](https://github.com/DingHappy/VortoOne/releases/latest) 安装；内置签名自动更新（macOS 提供阿里云 OSS 镜像） |
+| 公开稳定版 | **VortoOne**（当前最新 `v0.3.22`；Apple 芯片 Mac / Windows x64 / Ubuntu 24.04 amd64） | 从 [官网下载页](https://vortoone.com/download/) 或 [GitHub Releases](https://github.com/DingHappy/VortoOne/releases/latest) 安装；内置签名自动更新（macOS 提供阿里云 OSS 镜像） |
 | 开发通道 | **VortoOne Dev**（独立开发版） | 独立安装包手动覆盖安装，用于提前验收 `main` 新改动，不影响正式版数据 |
 
 ### 安装公开稳定版
