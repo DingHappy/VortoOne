@@ -84,7 +84,7 @@ npm run desktop-dev:draft  # 将已校验的开发包和校验和上传为发布
 
 ## 新版 Desktop 正式构建
 
-正式构建使用同一个新版外壳，版本取自 `apps/desktop-dev/src-tauri/tauri.stable.conf.json`。Dev 仍保留独立安装身份。正式版第一次启动创建自己的工作区，不导入旧版项目或凭据。旧版和 Dev 的数据文件保留在原处。
+正式构建使用同一个新版外壳，版本取自 `apps/desktop-dev/src-tauri/tauri.stable.conf.json`。发版准备时把根目录 `pyproject.toml` 的版本改成同一个号（常开电脑自报版本和服务器发布文件用它），单元测试会核对两处一致。Dev 仍保留独立安装身份。正式版第一次启动创建自己的工作区，不导入旧版项目或凭据。旧版和 Dev 的数据文件保留在原处。
 
 - Windows x64 和 Ubuntu 24.04 amd64 通过「VortoOne stable installer checks」生成 NSIS 与 DEB。两者都从固定的目标平台 CPython 归档构建，在对应平台安装并验证独立后端。
 - Apple Silicon Mac 从已合入 main 的干净提交运行 `node frontend/scripts/bundle-desktop-stable-macos.mjs <发布说明文件>`，生成 Developer ID 签名、公证的 DMG 和签名更新包。

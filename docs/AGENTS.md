@@ -27,9 +27,8 @@ Desktop本地模型交付补充（2026-10-08）：内置Gateway现在包含锁�
 | `browser/connections.py` / `browser/page_privacy.py` / `agents/tools/website_browser.py` | 本机工作区网站授权、专用目录租约、人工登录接管及原确认门；[网站与设备合同](WEBSITE_CONNECTIONS.md) | Cookie 同步、通用凭证保险箱、原生手机 App、第二套任务循环或自动重试网站提交 |
 | `gateway/im_service.py` / `im_registry.py` / `im_host.py` / `im_input.py` / `im_input_store.py` | 原单入口与 Project 的 N 入口只读托管、账号级原生事件记录、原 SessionStore/SessionActors 准入与清理、精确路由及共享 IM 模型槽；[托管合同](IM_MULTI_HOST.md) | 第二套任务库/执行池、General 项目授权、持久排队/公平性、未知回合重放、自动派活或原审批权迁移 |
 | `src/llm/providers.py` / `src/llm/client.py` | 原模型端点/角色路由、回环空 Key 占位符与本机代理隔离 | 自动启动/下载本机模型、借用其它供应商密钥或推断 provider 硬预算能力 |
-| `src/llm/hard_budget.py` | 严格适配器门、请求前预留、累计 token/请求/工具/时间预算 | 默认 provider 能力推断、持久认领和授权 |
+| `src/llm/hard_budget.py` | 只剩 `CheckLimits`：冻结的检查延续记录里存的限额合同；硬预算包装与有界只读检查已于 2026-12-04 删除（没有适配器声明过所需能力，从未能运行） | 默认 provider 能力推断、持久认领和授权 |
 | `src/llm/streaming.py` | 执行中断信号、受检查回调与本地流清理 | 任务台账、失效判定、远端费用停止 |
-| `src/agents/bounded_check.py` | 单次只读检查装配与结构化预算结果 | 自动调度、回执或任务验收 |
 | `workbench/goals.py` | 原 Goal 台账；把目标提交成开发任务的入口（`goal_submission`）已随开发流水线残留于 2026-12-04 删除 | 新执行池、自动重放、自动批准或以任务结束推导目标达成 |
 | `src/agents/agent_loop.py` | 模型回合、历史、上下文和媒体消息，接入共享工具运行层 | 客户端导航、任务持久化 |
 | `workflow/staff` / `agents/staff.py` | 岗位/专员/部门登记、来源隔离、版本笔记、专员组队、完整文件交接、共享池审批与额度、例行工作、批准后的旧作业迁移、常设三专员建议、固定项目开发与旧派活单兼容投影；[设计与实施边界](STAFF_DESIGN.md) | 新数据库、第二执行池、自动审核、统一触发器、项目旧作业迁移、替换主人保留动作 |
@@ -199,7 +198,7 @@ TUI 的委派工具已迁移到同一协作服务，终端只保留结果渲染�
 断开以及迟到断开结果；`TasksPanel.test.tsx` 用真实组件渲染验证下派、验收与 PR 闸门。
 真实模型和打包 Desktop 的人工点击验收仍按 `DESKTOP_ACCEPTANCE.md` 单独采集。
 
-严格预算合同与实现边界见 [有界只读检查预算](./BOUNDED_CHECK_BUDGET.md)。
+有界只读检查及其硬预算包装已于 2026-12-04 删除，历史合同见 [有界只读检查预算](./BOUNDED_CHECK_BUDGET.md)。
 
 交接回执缺说明、缺有效有时区时间或版本不匹配时仍按未处理展示，可由原确认操作补齐。
 检查合同缺字段不使用默认预算；带既有尝试/结束标记的授权不允许重新认领。

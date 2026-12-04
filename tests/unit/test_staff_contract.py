@@ -29,7 +29,7 @@ def test_builtin_roles_are_persisted_and_obey_the_operation_contract(tmp_path):
     assert json.loads(path.read_text())['roles'] == entries
 
 
-@pytest.mark.parametrize('kind', ['web', 'cli', 'im'])
+@pytest.mark.parametrize('kind', ['web', 'im'])
 @pytest.mark.parametrize('scope', ['general', 'project'])
 def test_s9_session_uses_registered_staff_for_new_work_and_keeps_old_lifecycle(tmp_path, kind, scope):
     from src.gateway.agent_session import build_session
@@ -569,7 +569,7 @@ async def test_unattended_staff_acceptance_and_missing_scope_fail_closed(tmp_pat
     assert outcome.status == 'blocked' and work.get(task.id).collaboration['review'] == 'pending'
 
 
-@pytest.mark.parametrize('kind,profile', [('web', 'external'), ('web', 'owner_device'), ('im', 'external'), ('cli', 'local')])
+@pytest.mark.parametrize('kind,profile', [('web', 'external'), ('web', 'owner_device'), ('im', 'external'), ('web', 'local')])
 async def test_real_general_session_assembles_staff_tools_and_shared_execution(kind, profile, tmp_path, monkeypatch):
     from src.gateway.agent_session import build_session
     from src.scheduling.staff_runner import set_staff_service
@@ -773,7 +773,7 @@ async def test_low_risk_proposal_stays_pending_after_shared_confirmation_on_all_
     async def human(message, kind):
         asked.append(kind)
         return True
-    agent = build_session(str(tmp_path), kind='cli' if profile == 'local' else 'web',
+    agent = build_session(str(tmp_path), kind='web',
         workspace_scope='general', capability_profile=profile, task_owner='owner', confirm=human,
         can_ask_human=True, trust_level='full')
     await agent._run_tool('staff_propose', {'kind': 'role', 'data': role(), 'reason': '独立只读核对'}, 'plan', lambda _: None)

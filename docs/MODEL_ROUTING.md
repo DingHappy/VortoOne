@@ -70,7 +70,9 @@ VORTOONE_MODEL_PRICES={"default:reader-model":{"input_per_million":1,"output_per
 
 ## 外部执行者（Codex / Claude Code CLI）
 
-> **实验功能，默认关闭。** 主线由 VortoOne 自己的子 Agent 完成。只有同时设了 `VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS=1`，下面的角色表才生效；Desktop 在「设置 → 高级模型选项」里有对应开关（打开时弹原生确认，开关后重启当前引擎）。关着时 `cli:*` 选项不提供，已选的标注「不生效」，`vc doctor` / `vc workers status` 也会说明实验功能未开启。
+`agents/external_workers.py` 负责在本机运行 Codex CLI 或 Claude Code CLI：登记的开发 agent（下一节）和个人 Codex 私聊用它。
+
+> 隔离 dev 流水线的「实现 / 审查」角色表（`VORTOONE_EXTERNAL_WORKERS`、实验开关 `VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS`、冷却 `VORTOONE_EXTERNAL_WORKER_COOLDOWN_MIN`、`VORTO_QUESTION` 提问约定）随流水线退役，已于 2026-12-04 删除；还设着这些变量也不再生效。
 
 ### 两种模式，别混
 
@@ -79,45 +81,37 @@ VORTOONE_MODEL_PRICES={"default:reader-model":{"input_per_million":1,"output_per
 | 场景 | 你自己电脑上的 Desktop / 终端 | 常驻电脑（服务器）上的 VortoOne 服务 |
 | 判定 | 没设 `VORTOONE_WORKER_HOME` | 服务环境里设了 `VORTOONE_WORKER_HOME` |
 | CLI 登录与配置 | 你的个人登录；透传个人配置里的模型选择 | 只用 `$VORTOONE_WORKER_HOME/codex`、`/claude` 两个专用目录（0700），不碰服务账号 home 下任何个人配置 |
-| 在哪配置 | Desktop「设置 → 高级模型选项」 | 服务的 env 文件 / systemd drop-in |
+| 在哪配置 | 本机引擎的环境 | 服务的 env 文件 / systemd drop-in |
 | 登录 | 平时怎么登就怎么登 | `vc workers login codex`（设备码）/ `vc workers login claude` |
-| 查看状态 | `vc workers status`、设置页 | 服务器上 `vc workers status`；原 `/api/delegations/capabilities` 只读查看已于 2026-12-04 退役 |
-
-Desktop 只改本机引擎，不远程改常驻电脑的配置。
-
-隔离 dev 流水线的「实现」和「审查」两个角色可以交给本机已安装、已登录的 Codex CLI 或 Claude Code CLI。拆解、worktree 隔离、自测重试、逐件和集成验证、确认门、开 PR 仍由 VortoOne 负责，外部执行者只负责在给定目录里写代码或给出审查结论。
+| 查看状态 | `vc workers status` | 服务器上 `vc workers status` |
 
 ```dotenv
-VORTOONE_EXTERNAL_WORKERS=implement=codex,review=claude
 VORTOONE_EXTERNAL_WORKER_TIMEOUT=1800      # 单次运行秒数，超时终止整个进程组
 # VORTOONE_CODEX_BIN=/path/to/codex        # 可选，缺省从 PATH 查找
 # VORTOONE_CLAUDE_BIN=/path/to/claude
 ```
 
-- 配置只从主进程环境变量读取，不读仓库文件。只认 `implement`、`review` 两个角色和 `codex`、`claude` 两个执行者，其他值会被忽略并记警告。
-- 某个角色配置了外部执行者后，它的 `VORTOONE_MODEL_ROLES` 分工不再生效。调用方显式注入的审查模型（测试、预算客户端）仍然优先。
-- 实现角色只在流水线创建的一次性 worktree 里写。Codex 使用 `-s workspace-write`；Claude 使用 `--permission-mode dontAsk` 加工具白名单（读、查找、编辑、`pytest`）。审查角色一律只读：Codex 用 `-s read-only`，Claude 不给编辑工具。
+- 配置只从主进程环境变量读取，不读仓库文件。
+- 可写运行只在调用方给的工作目录里写。Codex 使用 `-s workspace-write`；Claude 使用 `--permission-mode dontAsk` 加工具白名单。只读运行：Codex 用 `-s read-only`，Claude 不给编辑工具。
 - Claude 的文件工具在白名单里一律带路径（`Read(./**)`、`Edit(./**)` 这种），只限工作目录。不带路径的 `Read` 等于允许读任何路径：2026-11-16 本机实测，放行 `Read` 时它读到了工作目录以外的文件，带上路径后同一个文件被拒。
-- **Codex 的读取范围限不住**：同日实测，它的 read-only 和 workspace-write 沙箱都能读到工作目录以外的文件，包括主目录里的。流水线里的 Codex 执行者（实验功能）仍有这个问题：它网络是关的，但读到的内容可能出现在它写的代码或审查结论里。
+- **Codex 的读取范围限不住**：同日实测，它的 read-only 和 workspace-write 沙箱都能读到工作目录以外的文件，包括主目录里的。网络是关的，但读到的内容可能出现在它写的代码或结论里。
 - 不使用任何 `--dangerously-*`、`danger-full-access`、`bypassPermissions` 参数。两者都不接入外部 MCP。
 - **个人配置只透传「用哪个模型、哪家服务」**，hooks、插件、记忆、通知、MCP、权限放宽都不继承：
   - Codex 以 `--ignore-user-config` 运行（登录凭据照常从 `CODEX_HOME` 读），再从 `config.toml` 回填 `model`、`model_reasoning_effort`、`model_provider`、`service_tier`，以及所选 `model_providers.<id>` 的定义。所以在 config.toml 里配的第三方供应商可以用；这个供应商 `env_key` 指向的环境变量，必须在 VortoOne 引擎的环境里也存在（从 Dock 启动的 Desktop 读不到 shell 配置文件里的变量）。
   - Claude 只加载 `local` 级 settings，再从 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）回填 `model`（转成 `--model`）、`env`（作为子进程环境变量传入，不进命令行参数）和 `apiKeyHelper`。用 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` 接第三方模型时，配在 settings.json 的 `env` 里即可，Desktop 启动时也能生效。`env` 里的 `GITHUB_TOKEN` 和 VortoOne 自己的密钥照样会被剥离。
   - 如果环境里设了 `ANTHROPIC_API_KEY`，Claude 会按 API 计费，而不是走订阅额度。
-- 不保存会话：Codex 用 `--ephemeral`，Claude 用 `--no-session-persistence`。每次实现或审查都是新会话，不会出现在你自己的 `resume` 列表里。订阅额度与你平时使用这两个 CLI 共享。
-- `vc doctor` 的 `workers` 一项会检查配置的执行者：命令有没有找到、有没有登录（`codex login status` / `claude auth status`），以及实际使用的模型和服务。
+- 一次性运行不保存会话：Codex 用 `--ephemeral`，Claude 用 `--no-session-persistence`，不会出现在你自己的 `resume` 列表里。订阅额度与你平时使用这两个 CLI 共享。
+- `vc doctor` 的 `workers` 一项检查本机装了的执行者：有没有登录（`codex login status` / `claude auth status`），以及实际使用的模型和服务；两个都没装时报「未安装」。
 - 子进程环境沿用 `sandbox/policy.child_env()` 的密钥剥离，并额外去掉 `GITHUB_TOKEN`、`GH_TOKEN`：push 和开 PR 只由 VortoOne 通过确认门完成。
 - 无人值守档位（cron/heartbeat）拒绝启动外部执行者。事件流里出现联网动作时，本回合会被标为污点。
-- **确认未启动才自动接手**：未找到 CLI 等确认进程尚未启动的不可用情况，才可由已授权的内置 Agent 在同一 worktree 接手，并设置 `VORTOONE_EXTERNAL_WORKER_COOLDOWN_MIN` 冷却（默认 30，`0` = 不冷却）。备用工厂不能再返回外部 CLI 适配器。进度会说明接手原因。
-- 已启动的 CLI 遇限流、登录/鉴权失败、非零退出等，不能只凭错误文本认定没有副作用：标为需人工核对，不自动切换，也停止当前开发/对应审查视角的自动重试。隔离工作区保留供核对，不自动覆盖同一工作区 ID。原执行报告和已确认的问题保留，执行者也不进入自动改用内置 Agent 的冷却路径。详细合同见[执行恢复](EXECUTION_RECOVERY.md)。
-- 开发任务里的实现执行者可以提问：缺少必要事实时，它会在最后一条回复里输出一行 `VORTO_QUESTION {"question": …, "options": […], "context": …}`，VortoOne 识别后调用同一个 `ask_task_question`，问题进入任务台账、推送给你、任务进入等待。回答之后，和内部子 Agent 一样在干净的 worktree 里带着问答上下文重做当前块，不续用外部 CLI 的会话。只有存在提问通道时（有所属会话的开发任务、未超过提问次数），才会把这条约定告诉执行者；没有通道时输出了这一行，按失败处理，不会当成结论。审查执行者不能提问。
+- 已启动的 CLI 遇限流、登录/鉴权失败、非零退出等，不能只凭错误文本认定没有副作用：标为需人工核对，不自动重试。详细合同见[执行恢复](EXECUTION_RECOVERY.md)。
 
 ### 登记的开发 agent 也可以用它们
 
 登记普通开发 agent 时，开发岗位可以选 `claude-code`，和 OpenCode 并列。Codex 使用下方的个人接入入口，运行时按项目副本隔离。
 
 - 和 OpenCode 开发成员同一份合同：只在这一轮的一次性项目副本里读写（读写规则都带路径，见上一节），副本里没有 `.env` 这类私密文件；交付分支和测试由 VortoOne 在它结束后做。
-- **不执行命令**：Claude Code 不给任何 `Bash`（连 `pytest` 也不给）。流水线里的 Codex 加了 `sandbox_workspace_write.network_access=false`，显式关网。
+- **不执行命令**：Claude Code 不给任何 `Bash`（连 `pytest` 也不给）。Codex 加了 `sandbox_workspace_write.network_access=false`，显式关网。
 - 登记在 agent 上的模型名会覆盖个人配置里的模型；名字只收字母数字开头的短名，以 `-` 开头的值不会进命令行。
 - **不可用就直说**：没装、没登录、订阅额度用完，这件事以失败结束并写明原因，不改用 API 模型，也不自动重试。
 - **默认只回应所有者**（主人 2026-11-16 定，参照 agentes-chat）：Claude Code 可以沿用所有者的个人登录，成员发起的任务默认不执行，除非所有者对这个 agent 打开「也回应别人」（`MemberRegistry.share_plan`，只有所有者能开关）。开关的界面入口还没有。

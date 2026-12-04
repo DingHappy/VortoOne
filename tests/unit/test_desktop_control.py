@@ -52,7 +52,6 @@ def _actions(backend):
     ("1", "web", True, "local", True),
     ("", "web", True, "local", False),            # 默认关闭
     ("1", "im", True, "local", False),            # IM 入口不可信
-    ("1", "cli", True, "local", False),
     ("1", "web", False, "local", False),          # 问不到人
     ("1", "web", True, "external", False),
     ("1", "web", True, "unattended", False),

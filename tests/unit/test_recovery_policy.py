@@ -59,21 +59,25 @@ def test_missing_error_conflicting_result_and_explicit_refusal_are_conservative(
 
 @pytest.mark.parametrize("entry", ["isolated", "dependent", "generic"])
 async def test_uncertain_attempt_retains_worktree_and_reuse_cannot_delete_it(tmp_path, monkeypatch, entry):
-    from src.agents import external_workers as ew, worktree
+    from src.agents import worktree
     from tests.unit.test_worktree import _init_repo
 
     _init_repo(tmp_path)
     factories, calls = [], []
 
-    async def partial_run(_worker, _message, cwd, **_kwargs):
-        calls.append(cwd)
-        (Path(cwd) / "partial.txt").write_text("retained change")
-        return ew.WorkerRun("codex", started=True, rate_limited=True, exit_code=1, error="quota")
+    class PartialAttempt:
+        """An attempt that changed files and then failed with effects unknown."""
 
-    monkeypatch.setattr(ew, "run_worker", partial_run)
+        def __init__(self, root):
+            self.root = root
+
+        async def run_turn(self, message, *args, **kwargs):
+            calls.append(self.root)
+            (Path(self.root) / "partial.txt").write_text("retained change")
+            raise RecoveryRequired("quota after start", uncertain())
 
     def build(root):
-        return ew.ExternalWorkerAgent("codex", root, write=True, fallback=lambda: factories.append(True))
+        return PartialAttempt(root)
 
     async def invoke():
         if entry == "isolated":

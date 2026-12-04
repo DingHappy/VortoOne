@@ -154,7 +154,7 @@ async def test_general_loads_approved_instructions_without_project_or_script_aut
     assert not (skills.base / "missing").exists()
 
 
-@pytest.mark.parametrize("kind,scope,expected", [("web", "general", True), ("im", "general", True), ("cli", "general", False), ("web", "project", False), ("web", "scratch", False)])
+@pytest.mark.parametrize("kind,scope,expected", [("web", "general", True), ("im", "general", True), ("web", "project", False), ("web", "scratch", False)])
 def test_personal_tools_only_in_interactive_assistant_scope(tmp_path, kind, scope, expected):
     agent = build_session(str(tmp_path), kind=kind, workspace_scope=scope)
     assert ("use_personal_skill" in agent.tools) is expected

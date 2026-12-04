@@ -140,10 +140,10 @@ async def test_remember_repo_refuses_tainted_instruction_text(tmp_path):
 # ---- 装配：三端 + dev 子 agent ----
 
 def test_gateway_factory_injects_repo_memory(tmp_path):
-    """CLI/Web/IM 走同一个 gateway 装配工厂 → 仓库记忆进 extra_system（三端同源，一处接线全端受益）。"""
+    """Web/IM 走同一个 gateway 装配工厂 → 仓库记忆进 extra_system（三端同源，一处接线全端受益）。"""
     _write_repo_mem(tmp_path, "- 构建前必须先 npm run codegen")
     from src.gateway.agent_session import build_session
-    agent = build_session(str(tmp_path), kind="cli")
+    agent = build_session(str(tmp_path), kind="web")
     assert "仓库记忆" in (agent.extra_system or "")
     assert "npm run codegen" in agent._system("plan")
 

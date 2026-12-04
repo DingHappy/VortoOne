@@ -159,7 +159,7 @@ async def test_native_waiting_report_does_not_invoke_action_before_original_conf
     assert execution_projection(work.get(task.id))['snapshot']['state'] == 'finished'
 
 
-@pytest.mark.parametrize('kind', ['web', 'cli', 'im'])
+@pytest.mark.parametrize('kind', ['web', 'im'])
 @pytest.mark.parametrize('include_report', [False, True])
 async def test_staff_list_preserves_report_provenance_on_all_hosts(staff, kind, include_report):
     from src.agents.taint import is_tainted, reset_taint

@@ -250,11 +250,11 @@ def test_a_members_words_do_not_enter_the_owners_memory():
         P.reset_principal(token)
 
 
-def test_desktop_and_cli_sessions_declare_the_owner_and_im_does_not(tmp_path, monkeypatch):
+def test_desktop_sessions_declare_the_owner_and_im_does_not(tmp_path, monkeypatch):
     from src.gateway.agent_session import build_session
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", "k")
-    for kind, expected in (("web", P.OWNER), ("cli", P.OWNER), ("im", None)):
+    for kind, expected in (("web", P.OWNER), ("im", None)):
         agent = build_session(str(tmp_path), kind=kind)
         assert (agent.principal.kind if agent.principal else None) == expected, kind
 

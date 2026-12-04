@@ -180,7 +180,7 @@ async def test_default_task_unchanged_without_agent(tmp_path):
 def test_build_session_uses_staff_catalog_without_importing_legacy_role_authority(tmp_path, monkeypatch):
     _write_agent(tmp_path, "pm.md", _PM)
     from src.gateway.agent_session import build_session
-    agent = build_session(str(tmp_path), kind="cli", confirm=None)
+    agent = build_session(str(tmp_path), kind="web", confirm=None, capability_profile="local")
     sysmsg = agent._system("plan")
     assert '【专员名录' in sysmsg and 'product-manager' not in sysmsg
     assert 'task' not in agent.tools and 'staff_assign' in agent.tools

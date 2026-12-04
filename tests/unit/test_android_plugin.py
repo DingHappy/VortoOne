@@ -90,7 +90,7 @@ def test_gate_requires_explicit_desktop_local_project_with_human(monkeypatch):
     assert not android_control_enabled("web", **args)
     monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
     assert android_control_enabled("web", **args)
-    for kind in ("im", "cli", "unattended"):
+    for kind in ("im", "unattended"):
         assert not android_control_enabled(kind, **args)
     for changes in ({"profile": "external"}, {"profile": "unattended"}, {"can_ask_human": False}, {"workspace_scope": "general"}, {"workspace_scope": "scratch"}):
         assert not android_control_enabled("web", **{**args, **changes})
@@ -142,7 +142,6 @@ def test_host_config_is_private_strict_scoped_and_not_a_project_plugin(tmp_path,
     ("web", "local", "general", True, "standard", False),
     ("web", "local", "project", False, "standard", False),
     ("im", "local", "project", True, "standard", False),
-    ("cli", "local", "project", True, "standard", False),
     ("web", "local", "project", True, "research_read", False),
 ])
 def test_production_session_assembly_preserves_entrypoint_boundaries(tmp_path, monkeypatch, kind, profile, scope, human, role, expected):

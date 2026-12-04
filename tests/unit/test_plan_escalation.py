@@ -13,7 +13,7 @@ import pytest
 from src.agents import taint
 from src.gateway.agent_session import build_session
 
-KINDS = ("im", "web", "cli")
+KINDS = ("im", "web")
 
 
 @pytest.fixture(autouse=True)
