@@ -969,8 +969,8 @@ Authorization: Bearer hidden
         assert!(env[std::ffi::OsStr::new("PYTHONPATH")].is_none());
         assert!(env[std::ffi::OsStr::new("PYTHONHOME")].is_none());
         assert_eq!(
-            env[std::ffi::OsStr::new(DESKTOP_MODEL_SETTINGS_FILE)],
-            Some(Path::new("/profile/model.env").as_os_str()),
+            env[std::ffi::OsStr::new(DESKTOP_MODEL_SETTINGS_FILE)].map(Path::new),
+            Some(Path::new("/profile/model.env")),
         );
         assert_eq!(
             env[std::ffi::OsStr::new("VORTOONE_BUNDLED_DESKTOP_VERSION")],

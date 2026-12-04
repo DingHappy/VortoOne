@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import re
 from typing import Any, Dict, List
@@ -18,7 +17,7 @@ from src.web import app_channels
 from src.web import app_views as views
 from src.workflow.board.channel_tasks import sync_message_task, task_origin
 from src.workflow.members.channels import MAIN_CHANNEL_AGENT
-from src.workflow.tasks.tasks import BackgroundTask, TASK_STATE_LOCK, TaskLedger, is_private_channel_draft
+from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, is_private_channel_draft
 
 MAX_CALLS = 3
 CONTEXT_MESSAGES = 12
@@ -50,11 +49,6 @@ def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str
 
 def _channel_tasks(root: str) -> List[Any]:
     return [task for task in views._staff_tasks(root) if task.collaboration["dispatch"].get("channel")]
-
-
-def _busy(root: str, channel_id: str, staff: str) -> bool:
-    return any(task.collaboration["dispatch"]["member"] == staff
-               for task in TaskLedger(root).active_channel_records(channel_id))
 
 
 def context_lines(root: str, service, actor, channel_id: str, thread: str | None, *,
@@ -91,8 +85,8 @@ def _prompt(root: str, service, actor, channel_id: str, message: Dict[str, Any],
 def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
            *, replayed: bool = False) -> None:
     from src.gateway.audit import append_audit
-    from src.scheduling.staff_runner import get_staff_service
     from src.workflow.members.registry import Refused
+    from src.workflow.staff.service import assign_channel_mention
     agent = app_channels.channel_agents(root).get(staff)
     if agent is None or not agent["joinable"]:
         raise ValueError("这个 agent 现在不能在频道里办事")
@@ -107,36 +101,17 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
     prompt = _prompt(root, service, actor, channel_id, message, thread)
     source = {"id": channel_id, "thread": thread, "message": message["id"]}
-    identity = "\0".join((channel_id, message["id"], staff))
-    task_id = "task-channel-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
-    ledger = TaskLedger(root)
-    with TASK_STATE_LOCK:
-        prior = ledger.load(task_id, strict_io=True)
-        if prior is not None:
-            dispatch = (prior.collaboration or {}).get("dispatch") or {}
-            if dispatch.get("channel") != source or dispatch.get("member") != staff:
-                raise ValueError("频道任务与原消息不匹配")
-            return
-        if ledger._path(task_id).exists():
-            raise OSError("无法核对已有的频道任务")
-        if replayed and any(
-            dispatch.get("channel") == source and dispatch.get("member") == staff
-            and not dispatch.get("mission")
-            for task in ledger.list()
-            if (dispatch := (task.collaboration or {}).get("dispatch") or {})
-        ):
-            # Older runtimes assigned random task IDs to this same message.
-            return
-        if _busy(root, channel_id, staff):
-            raise ValueError("我还在做这个频道里的上一件事，做完再叫我")
-        if not append_audit(root, {"category": "decision", "decision": "allowed",
+
+    def audit() -> bool:
+        return append_audit(root, {"category": "decision", "decision": "allowed",
                                    "decision_source": "member" if actor.is_member else "user",
                                    "operation": "在团队频道里叫 agent 办事", "operation_kind": "execute",
                                    "agent": staff, "channel": channel_id, "message": message["id"],
-                                   "initiator": actor.id}, durable=True):
-            raise OSError("审计未能保存，没有派出")
-        get_staff_service(root).assign(owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
-                                       initiator=actor.id if actor.is_member else None, channel=source, task_id=task_id)
+                                   "initiator": actor.id}, durable=True)
+
+    assign_channel_mention(
+        root, owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
+        initiator=actor.id if actor.is_member else None, channel=source, replayed=replayed, audit=audit)
 
 
 def start_recommendation(root: str, service, actor, channel_id: str, *, agent_id: str,

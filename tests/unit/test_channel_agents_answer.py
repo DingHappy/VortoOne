@@ -205,13 +205,18 @@ async def test_a_restart_posts_a_missed_answer_once(team):
     assert len(_agent_replies(team, team.owner, posted["id"])) == 1
 
 
-async def test_resending_a_completed_channel_message_does_not_dispatch_again(team):
+async def test_resending_a_completed_channel_message_does_not_dispatch_again(team, monkeypatch):
     async with _client(team) as owner:
         args = {"clientId": "fixture-retry-message"}
         first = await _say(owner, team, "@helper 整理样例", **args)
         await _until(lambda: _agent_replies(team, team.owner, first["id"]))
         [task] = _tasks(team)
         assert task.status == "done"
+
+        def pool_offline(_root):
+            raise ValueError("执行池暂不可用")
+
+        monkeypatch.setattr("src.scheduling.staff_runner.get_staff_service", pool_offline)
         retry = await _say(owner, team, "@helper 整理样例", **args)
         assert retry["id"] == first["id"]
         assert [item.id for item in _tasks(team)] == [task.id]

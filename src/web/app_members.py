@@ -857,9 +857,6 @@ def member_send_task(root: str, actor: Principal, staff_id: str, text: str,
     from src.gateway.main_conversation import main_chat_key
     from src.scheduling.staff_runner import get_staff_service
     from src.workflow.members.registry import Refused
-    from src.workflow.staff.conversations import StaffConversations
-    from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
-    import uuid
     if usable_level(root, staff_id, actor) == "none":
         raise Refused("你不能和这个 agent 对话")
     if len(text) > views.STAFF_DM_MESSAGE_MAX_LENGTH:
@@ -867,29 +864,14 @@ def member_send_task(root: str, actor: Principal, staff_id: str, text: str,
     owner = main_chat_key(root)
     if not owner:
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
-    service = get_staff_service(root)
-    request = f"member-chat:{actor.id}:{client_id}" if client_id else f"{actor.id}:{uuid.uuid4().hex}"
-    task_id = StaffConversations.request_task_id(staff_id, request)
-    with TASK_STATE_LOCK:
-        if client_id:
-            ledger = TaskLedger(root)
-            existing = ledger.load(task_id, strict_io=True)
-            if existing is not None:
-                dispatch = (existing.collaboration or {}).get("dispatch") or {}
-                if (existing.kind != "delegation" or dispatch.get("source") != "staff"
-                        or dispatch.get("member") != staff_id
-                        or dispatch.get("initiator") != {"kind": "member", "id": actor.id}
-                        or dispatch.get("channel") or dispatch.get("via")
-                        or existing.prompt != text):
-                    raise ValueError("同一条消息的重试内容发生变化")
-                return existing.to_dict()
-            if ledger.has_record(task_id):
-                raise OSError("无法核对已有的私聊任务")
-        if not append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "member",
+
+    def audit(task_id: str) -> bool:
+        return append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "member",
                                    "operation": "成员交给 agent 处理任务", "operation_kind": "execute",
                                    "staff_task": task_id, "initiator": actor.id, "agent": staff_id,
-                                   **({"via": via.get("name"), "grant": via.get("grant")} if via else {})}, durable=True):
-            raise OSError("审计未能保存，没有派出")
-        task = service.assign(owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
-                              task_id=task_id, initiator=actor.id, via=via)
-        return task.to_dict()
+                                   **({"via": via.get("name"), "grant": via.get("grant")} if via else {})}, durable=True)
+
+    task = get_staff_service(root).assign_member_chat(
+        owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
+        initiator=actor.id, client_id=client_id, via=via, audit=audit)
+    return task.to_dict()
