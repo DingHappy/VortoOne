@@ -14,12 +14,11 @@ system prompt。主 agent 的 `task`/`research_parallel` 工具用 `agent` 参�
 
 安全面（铁律不破）：
 - `tools: read`（默认）：只读工具面，绝不改文件——产品经理/代码评审/QA 分析型角色。
-- `tools: dev`：额外给 dev_isolated/dev_parallel——**写入只经隔离流水线落 vorto/* 分支**，
-  绝不碰主工作区；push/开 PR 不在子 agent 工具面里（收口仍在主 agent 的确认门）。
+- `tools: dev`：隔离开发流水线已退役（ADR-015 W3），现在按只读处理；改代码交给项目的开发 agent。
 - `tools: deliver`：额外给 send_image/send_file——**收件人恒为已配对 owner，模型指定不了目标**，
   且每次都过确认门。这是目前**唯一一个能真的把东西送出去**的工具面。
-  它存在的理由见 pipeline_exec：一道 `outbound: true` 的工序，若角色手上没有任何真出口，
-  它交出来的"回执"只能是编的——而确认按钮在请人批准一件不会发生的事。
+  它存在的理由：要求对外交付的角色若手上没有任何真出口，交出来的"回执"只能是编的——
+  而确认按钮在请人批准一件不会发生的事。
 - 子 agent 永远没有 `task`（不递归）、没有裸写工具/shell。
 解析失败/字段缺失都安全跳过（坏文件不拖垮 agent）；与 SkillRegistry 同一套渐进披露：
 只有 name+description 进主 agent 系统提示（catalog），正文按需加载。
@@ -33,26 +32,6 @@ from typing import Optional
 from src.utils.state_dir import state_dir
 
 _TOOL_FACES = ("read", "dev", "deliver")
-
-# 每个工具面**真的具备**哪些能力。工序用 `needs:` 申报要什么，执行前按这张表核对——
-# 对不上就在跑之前拒绝，而不是让模型交出一段"看起来像回执/像数据"的 JSON。
-#
-# 这张表是判据本身：**加新工具面时忘了在这里登记，那个面就什么能力都没有**（fail-closed），
-# 而不是悄悄被当成什么都能做。
-FACE_CAPABILITIES = {
-    "read": frozenset(),
-    "dev": frozenset(),
-    "deliver": frozenset({"deliver"}),
-}
-
-# 兼容旧口径：`outbound: true` 等价于 `needs: [deliver]`。
-OUTBOUND_FACES = frozenset(f for f, caps in FACE_CAPABILITIES.items() if "deliver" in caps)
-
-
-def face_capabilities(face: str) -> frozenset:
-    """某个工具面具备的能力；不认识的面**当成什么都不会**（fail-closed）。"""
-    return FACE_CAPABILITIES.get(str(face or "").strip().lower(), frozenset())
-
 
 @dataclass
 class SubagentSpec:

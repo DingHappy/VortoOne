@@ -52,7 +52,6 @@ def test_data_routes_and_existing_pages_keep_their_rules(site, monkeypatch):
     assert client.get("/api/does-not-exist").status_code == 401
     assert client.get("/api/instance").json()["name"] == "VortoOne"
     assert client.get("/artifact/anything").status_code == 401                # 已有页面仍要登录
-    assert "界面" not in client.get("/review").text
     assert client.post("/login").status_code in {401, 404, 405}               # 只有读取才回页面
     client.headers["Authorization"] = f"Bearer {TOKEN}"
     assert client.get("/api/app/me").status_code == 200

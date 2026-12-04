@@ -150,7 +150,6 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_IM_HELLO_QUIET_MIN` | `30` | 距上次打过招呼不足这么多分钟就不再打招呼。 | `im/bridge.py` |
 | `VORTOONE_IM_LOCK_DIR` | `~/.vortoone/channel-locks` | 同一机器人只允许一个进程接管的锁文件目录。 | `gateway/process_lease.py` |
 | `VORTOONE_OWNER_NOTIFY_URL` | — | 本进程不持有 IM 桥时，把通知交给同机哪个服务转发。 | `gateway/im_runtime.py`、`scheduling/assistant_watch.py` |
-| `VORTOONE_PUBLIC_BASE_URL` | — | 手机能打开的控制台地址（通知里的审批链接用它）。 | `gateway/public_url.py` |
 | `VORTOONE_QUIET_HOURS` | — | 手机通知的安静时段，如 `23:00-08:00`。时段内只记台账，结束后合并成一条推送。 | `scheduling/notices.py` |
 | `VORTOONE_NOTICE_DEDUP_MIN` | `60` | 同一来源、同样内容多少分钟内只推一次手机。0 关闭去重。 | `scheduling/notices.py` |
 

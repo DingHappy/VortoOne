@@ -199,13 +199,6 @@ def main():
         from src.workflow.pipeline.collect_cli import run_digest_cli
         sys.exit(run_digest_cli(limit=args.limit))
 
-    elif args.command == "pipeline":
-        from src.workflow.pipeline.pipeline_cli import run_pipeline_cli
-        sys.exit(asyncio.run(run_pipeline_cli(
-            args.action, args.name, verdict=args.verdict or "", comment=args.comment,
-            rollback_to=args.rollback_to, max_stages=args.max_stages, yes=args.yes,
-            if_idle=args.if_idle, review_token=args.review_token)))
-
     elif args.command == "heartbeat":
         asyncio.run(run_heartbeat_cli())
 

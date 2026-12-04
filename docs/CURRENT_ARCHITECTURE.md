@@ -76,6 +76,7 @@ flowchart LR
 | 2026-11-30 ～ 12-01 | 旧 v0.2 Desktop 及其独用的约 165 条接口（工作台、终端、命令运行、开发计划、目标、旧员工页等）；手机钥匙审批与记忆候选先迁到 0.3.x | ADR-015 W2 |
 | 2026-12-01 | 隔离 dev 流水线（`dev_auto` 等）、后台开发任务、派活到常驻电脑项目运行时（8082）、无头 `vc agent` | ADR-015 W3 |
 | 2026-11 | `plan / build` 两种模式；各入口的回合前后收到一处 | 框架研判 §5.3、§4.2 |
+| 2026-12-04 | 非代码流水线的工序与人批：`vortoone-runtime pipeline`、审批台 `/review`、`/api/pipelines`、IM 的 `/pipe` `/ok` `/no` `/later` `/go`；信号采集、渠道数据与早报保留 | 收敛第二轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 
@@ -84,7 +85,6 @@ flowchart LR
 | 内容 | 现状 |
 | --- | --- |
 | ADR-008 冻结的任务协作模块（`task_scan`、`task_dependents`、`task_chain_budget`、`continuations`、`model_evidence` 等，约 3,000 行） | 不加功能，只修安全问题和明确的 bug；仍挂在旧派活与委派路径上 |
-| 非代码流水线（`workflow/pipeline`、审批台 `/review`、`pipeline_exec`） | 代码在；常驻主机上它的定时任务从 2026-10-18 起关闭 |
 | 旧任务台账与临时团队（`workflow/tasks`、teams） | 常驻主机上最后一次写入在 2026-11-04；新的协作走频道、Mission 和 agent |
 | Codex 观察与监管 | 巡视仍在跑；之前一批修复（#670、#672–#675）已关闭未合，重新启用交接前要重做 |
 | 外部 CLI 实现/审查角色（`external_workers.external_agent_for_role` 及其 `run_turn` 路径） | 随 W3 失去调用方；同文件的状态查询、个人 Codex / OpenCode 会话仍在用 |
@@ -95,7 +95,7 @@ flowchart LR
 按价值排序，每一项单独决定、单独做：
 
 1. **手机改用 Desktop 的接口**：iPhone 逐步改走 `/api/app/*`，退掉 `/api/mobile/native` 和单独的手机网关。工作量最大，先写 ADR。
-2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。先列出新界面实际在用的，再退役闲置的（流水线与 `/review`、ADR-008 冻结模块、临时团队）。
+2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。流水线已退役（2026-12-04）；下一批是 ADR-008 冻结功能里从没用过的（任务依赖、链式预算、模型对比证据），临时团队、手机下发和个人目标要等 iPhone 先改。
 3. **Codex 监管**：退役，或冻结到确定要用时再修。
 4. **小件**：外部 CLI 实现/审查死路径、`kind="cli"`、两个只有测试在引用的模块（`agents/bounded_check`、`memory/base`）、`pyproject.toml` 版本号（0.2.64）与 Desktop（0.3.x）不一致、常驻主机上 8080 服务只剩两个定时任务、界面文案 14 种语言的维护量。
 

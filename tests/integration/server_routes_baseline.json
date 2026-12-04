@@ -1462,24 +1462,6 @@
     ]
   },
   {
-    "path": "/api/pipelines",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/pipelines/{run_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/pipelines/{run_id}/review",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/status",
     "methods": [
       "GET"
@@ -1541,12 +1523,6 @@
     "methods": [
       "GET",
       "HEAD"
-    ]
-  },
-  {
-    "path": "/review",
-    "methods": [
-      "GET"
     ]
   },
   {
