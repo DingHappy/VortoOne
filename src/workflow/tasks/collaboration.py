@@ -259,11 +259,6 @@ class CollaborationService:
             self._message(task, verdict, task.owner_session, note)
             return self._save(task)
 
-    def model_profiles(self, *, exclude: str = "") -> dict:
-        from src.workflow.tasks.model_evidence import profiles
-        with _LOCK:
-            return profiles(self.ledger, self.owner_identity(), exclude=exclude)
-
     def record_model_progress(self, task_id: str, expected_round: int, metrics: dict) -> BackgroundTask:
         """Keep spent effort when a worker durably yields for an answer."""
         from src.workflow.tasks.model_evidence import observation
@@ -275,84 +270,6 @@ class CollaborationService:
                 raise CollaborationConflict("只能记录当前等待回答轮次的一次用量")
             task.collaboration["model_observations"] = (records + [observation(task, metrics)])[-_MAX_ROUNDS:]
             return self._save(task)
-
-    def model_assessment_snapshot(self, task_id: str, expected_round: int) -> dict:
-        from src.workflow.tasks.model_evidence import snapshot
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            return snapshot(task)
-
-    def record_model_comparison(self, task_id: str, expected_round: int, expected_revision: str, report: dict) -> dict:
-        """Save derived advice on the original task, never an execution authorization."""
-        from src.workflow.tasks.model_evidence import revision, snapshot
-        self._round(expected_round)
-        if (not isinstance(report, dict) or report.get("automatic_execution") is not False
-                or not isinstance(report.get("candidates"), list) or len(report["candidates"]) > 65):
-            raise CollaborationConflict("模型比较记录无效")
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            if revision(snapshot(task)) != expected_revision:
-                raise CollaborationConflict("模型比较期间任务证据已变化")
-            record = {**report, "revision": expected_revision, "round": expected_round, "observed_at": _now()}
-            task.collaboration["model_comparison"] = record
-            self._save(task)
-            return record
-
-    def model_assessment_attempt(self, task_id: str, expected_round: int) -> dict | None:
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            return next((item for item in task.collaboration.get("model_assessment_attempts", [])
-                         if item["round"] == expected_round), None)
-
-    def claim_model_assessment(self, task_id: str, expected_round: int, expected_revision: str,
-                               decision: dict) -> tuple[dict, bool]:
-        """Persist one claim per result revision before an optional paid judgment."""
-        from src.workflow.tasks.model_evidence import revision, snapshot
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            if revision(snapshot(task)) != expected_revision:
-                raise CollaborationConflict("任务证据已变化，请重新评估")
-            previous = task.collaboration.get("model_assessment", {})
-            if previous.get("revision") == expected_revision:
-                return previous, False
-            attempts = task.collaboration.setdefault("model_assessment_attempts", [])
-            if decision["action"] == "judge_needed":
-                attempted = next((item for item in attempts if item["round"] == expected_round), None)
-                if attempted is not None:
-                    return {**attempted, "action": "evidence_needed", "stale": True,
-                            "reason": "本轮已经尝试评判且证据已变化；保留原记录，不自动重复调用"}, False
-            record = {**decision, "revision": expected_revision, "round": expected_round,
-                      "state": "running" if decision["action"] == "judge_needed" else "complete"}
-            task.collaboration["model_assessment"] = record
-            if decision["action"] == "judge_needed":
-                task.collaboration["model_assessment_attempts"] = (attempts + [record])[-_MAX_ROUNDS:]
-            self._save(task)
-            return record, True
-
-    def finish_model_assessment(self, task_id: str, expected_round: int, expected_revision: str,
-                                decision: dict) -> dict:
-        from src.workflow.tasks.model_evidence import revision, snapshot
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id)
-            attempts = task.collaboration.get("model_assessment_attempts", [])
-            attempt = next((item for item in attempts if item["round"] == expected_round
-                            and item["revision"] == expected_revision), {})
-            if attempt.get("state") != "running":
-                raise CollaborationConflict("评估结果已过期或已经提交")
-            stale = revision(snapshot(task)) != expected_revision
-            record = {**decision, "revision": expected_revision, "round": expected_round, "state": "complete"}
-            if stale:
-                record.update(stale=True, action="evidence_needed", reason="评判期间任务证据已变化，保留计量但不应用旧建议")
-            if task.collaboration.get("model_assessment", {}).get("revision") == expected_revision:
-                task.collaboration["model_assessment"] = record
-            task.collaboration["model_assessment_attempts"] = [
-                record if item["revision"] == expected_revision else item for item in attempts]
-            self._save(task)
-            return record
 
     def ask_question(self, task_id: str, expected_round: int, question: str,
                      options: list[str] | None = None, context: str = "", *, tainted: bool = False) -> BackgroundTask:
