@@ -23,6 +23,14 @@ export const PUBLISHED_STABLE_CHANNEL = Object.freeze({
 /** Base UI resources. The trusted bundle command adds the pinned onedir backend and its notices at build time. */
 export const UI_RESOURCES = { "../../web/dist": "web" };
 
+export function portableResources(sidecarRoot) {
+  return {
+    ...UI_RESOURCES,
+    [join(sidecarRoot, "binaries", "runtime")]: "runtime/",
+    [join(sidecarRoot, "resources", "THIRD_PARTY_NOTICES.txt")]: "THIRD_PARTY_NOTICES.txt",
+  };
+}
+
 const DEV_VERSION =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-dev\.([1-9]\d*)$/;
 

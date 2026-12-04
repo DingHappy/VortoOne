@@ -26,6 +26,8 @@ use tauri::{
 
 const RELEASES: &str = "https://github.com/DingHappy/VortoOne/releases";
 const STABLE: &str = "https://github.com/DingHappy/VortoOne/releases/latest";
+#[cfg(target_os = "windows")]
+const AI_CONTENT_REPORT_ADDRESS: &str = "service@vortotech.com";
 
 fn is_stable_channel(config: &tauri::utils::config::Config) -> bool {
     config.identifier == "com.vorto.vortoone"
@@ -718,9 +720,21 @@ fn open_consent(app: &tauri::AppHandle, port: u16, id: &str) {
 
 fn main() {
     let context = tauri::generate_context!();
+    #[cfg(target_os = "windows")]
+    let context = {
+        let mut context = context;
+        if stable_update::is_msix() {
+            use tauri::utils::config::AppDirectoriesOverride;
+            // The two installers can coexist. Never open the NSIS user's database from both apps.
+            context.config_mut().app.app_directories_override = Some(AppDirectoriesOverride::Root(
+                "$LOCALDATA/com.vorto.vortoone/store-home".into(),
+            ));
+        }
+        context
+    };
     if std::env::args_os().any(|arg| arg == "--check-standalone") {
         #[cfg(any(target_os = "windows", target_os = "linux"))]
-        if is_stable_channel(context.config()) && !stable_update::supported() {
+        if is_stable_channel(context.config()) && !stable_update::supported() && !stable_update::is_msix() {
             eprintln!("安装验收失败：正式版安装包缺少更新组件所需的安装类型。");
             std::process::exit(1);
         }
@@ -728,6 +742,11 @@ fn main() {
             .map_err(|error| error.to_string())
             .and_then(|resources| backend::verify_standalone(&resources, &context.package_info().version.to_string()));
         match result {
+            #[cfg(target_os = "windows")]
+            Ok(()) if stable_update::is_msix() => println!(
+                "{{\"standalone\":true,\"freshProfile\":true,\"login\":true,\"ui\":true,\"inferenceSent\":false,\"msix\":true,\"nativeUpdater\":{}}}",
+                stable_update::supported(),
+            ),
             Ok(()) => println!("{{\"standalone\":true,\"freshProfile\":true,\"login\":true,\"ui\":true,\"inferenceSent\":false}}"),
             Err(error) => { eprintln!("安装验收失败：{error}"); std::process::exit(1); }
         }
@@ -828,11 +847,18 @@ fn main() {
             }
             product_menu = product_menu.separator().text("versions", "版本管理");
             if stable {
+                #[cfg(target_os = "windows")]
+                if stable_update::is_msix() {
+                    product_menu = product_menu.text("report-ai-content", "举报 AI 生成内容…");
+                }
                 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 if stable_update::supported() {
                     product_menu = product_menu.text("check-update", "检查更新…");
                 }
-                product_menu = product_menu.text("stable", "下载最新版本…");
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                if !stable_update::is_msix() {
+                    product_menu = product_menu.text("stable", "下载最新版本…");
+                }
             } else {
                 product_menu = product_menu
                     .text("stable", "公开稳定版下载…")
@@ -903,6 +929,19 @@ fn main() {
                 }
                 "move-in" => {
                     shell::move_in(app.clone());
+                    return;
+                }
+                #[cfg(target_os = "windows")]
+                "report-ai-content" if stable_update::is_msix() => {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    let url = format!("mailto:{AI_CONTENT_REPORT_ADDRESS}?subject=VortoOne%20AI%20content%20report");
+                    if tauri_plugin_opener::open_url(url, None::<&str>).is_err() {
+                        app.dialog()
+                            .message(format!("请将要举报的 AI 生成内容发到 {AI_CONTENT_REPORT_ADDRESS}。"))
+                            .title("举报 AI 生成内容")
+                            .kind(MessageDialogKind::Info)
+                            .show(|_| {});
+                    }
                     return;
                 }
                 "settings" | "welcome" => {

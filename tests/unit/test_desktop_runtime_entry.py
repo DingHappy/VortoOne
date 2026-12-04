@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -7,7 +8,7 @@ import sys
 
 import pytest
 
-from desktop.runtime_entry import build_parser, model_capabilities
+from desktop.runtime_entry import build_parser, main, model_capabilities
 
 
 def test_desktop_runtime_entry_accepts_only_local_gateway_arguments():
@@ -38,6 +39,28 @@ def test_model_capability_probe_accepts_no_endpoint_or_credentials():
     assert build_parser().parse_args(["model-capabilities"]).command == "model-capabilities"
     with pytest.raises(SystemExit):
         build_parser().parse_args(["model-capabilities", "--base-url", "https://example.com"])
+
+
+def test_desktop_home_move_round_trip(tmp_path, monkeypatch, capsys):
+    source, destination = tmp_path / "exe-home", tmp_path / "msix-home"
+    chat = source / ".vortoone" / "web_sessions" / "fixture.json"
+    chat.parent.mkdir(parents=True)
+    chat.write_text('{"transcript":["MSIX migration fixture"]}', encoding="utf-8")
+    secret = source / ".vortoone" / "ai_apps" / "state.json"
+    secret.parent.mkdir()
+    secret.write_text("fixture-only", encoding="utf-8")
+    destination.mkdir()
+    archive = str(tmp_path / "workspace.tar.gz")
+
+    monkeypatch.chdir(source)
+    assert main(["home-export", archive, "--move"]) == 0
+    assert json.loads(capsys.readouterr().out)["moving"] is True
+    assert (source / ".vortoone" / "moved.json").is_file()
+    monkeypatch.chdir(destination)
+    assert main(["home-import", archive]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert (destination / chat.relative_to(source)).read_bytes() == chat.read_bytes()
+    assert not (destination / secret.relative_to(source)).exists()
 
 
 def test_bundled_server_logs_unicode_on_redirected_ansi_streams(tmp_path):
