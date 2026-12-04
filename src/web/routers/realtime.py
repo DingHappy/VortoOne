@@ -574,20 +574,10 @@ def _new_agent():
     def _task_update(task) -> None:
         from src.workflow.tasks.worktree_sessions import task_session_view
         _task_events.broadcast_task_update(task_session_view(repo_root, task))
-        from src.web.task_dispatch import observe_dependency_change
-        observe_dependency_change(repo_root, task)
 
     def _answer_task_question(owner, task_id, round_number, question_id, answer):
         from src.web.task_dispatch import answer_task_question
         return answer_task_question(repo_root, owner, task_id, round_number, question_id, answer)
-
-    def _release_task_dependencies(owner, task_id, round_number):
-        from src.web.task_dispatch import get_dispatch_service
-        return get_dispatch_service(repo_root).release(owner, task_id, round_number)
-
-    def _reconcile_task_dependencies(owner, task_id, round_number):
-        from src.web.task_dispatch import get_dispatch_service
-        return get_dispatch_service(repo_root).reconcile_dependencies(owner, task_id, round_number)
 
     def _audit_tool(name: str, args: dict, result: str) -> None:
         from src.gateway.audit import record_tool_audit
@@ -631,8 +621,6 @@ def _new_agent():
                           task_owner=lambda: bindings.session,
                           on_task_update=_task_update,
                           answer_task_question=_answer_task_question,
-                          release_task_dependencies=_release_task_dependencies,
-                          reconcile_task_dependencies=_reconcile_task_dependencies,
                           capability_profile="local" if desktop_trusted else None,
                           # 传读取函数而不是值：用户在设置里改档位，正在跑的会话下一次判定
                           # 就按新档生效，不必重建 agent（重建会把对话历史丢掉）。
@@ -1750,11 +1738,10 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                     + "\n\n".join(chunks)
                     + "\n</selected_local_context>"
                 )
-            from src.web.task_dispatch import task_turn_hint, audit_dependencies_for_turn
+            from src.web.task_dispatch import task_turn_hint
             session = _get_session(websocket)
             task_repo_root = session.get("repo_root") or os.getcwd()
-            hint = task_turn_hint(task_repo_root, _session_key(websocket), getattr(agent, "tools", {}),
-                                  dependency_audit=lambda owner: audit_dependencies_for_turn(task_repo_root, owner))
+            hint = task_turn_hint(task_repo_root, _session_key(websocket), getattr(agent, "tools", {}))
             if hint:
                 turn_text += "\n\n" + hint
             from src.gateway.task_browser import task_browser_tools

@@ -37,8 +37,7 @@ def scheduling_scope_error() -> str:
 
 
 @asynccontextmanager
-async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
-                           session_actors=None):
+async def runtime_lifespan(root, *, runner, scheduler, session_actors=None):
     """Recover before serving; startup failures release all owned resources."""
     lease = RuntimeLease(root)
     import asyncio
@@ -75,9 +74,6 @@ async def runtime_lifespan(root, *, runner, scheduler, audit_dependencies,
         recovered = runner.recover()
         if recovered:
             print(f"  ↻ 对账 {len(recovered)} 条后台任务/检查中断记录（不自动重试）")
-        dependency_audit = audit_dependencies()
-        if dependency_audit and not dependency_audit["complete"]:
-            print("  （依赖启动核对未覆盖全部记录，请核对扫描上限或损坏/存储错误；不自动执行）")
         # cron / heartbeat 调度循环：**opt-in**（任一开关开才起，默认全关——不擅自跑自主 LLM 作业）
         if any(os.getenv(k, "").strip().lower() in ("1", "true", "yes", "on")
                for k in ("VORTOONE_CRON", "VORTOONE_HEARTBEAT")):

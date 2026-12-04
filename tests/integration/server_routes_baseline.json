@@ -1410,12 +1410,6 @@
     ]
   },
   {
-    "path": "/api/delegations/{task_id}/release",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/delegations/{task_id}/review",
     "methods": [
       "POST"

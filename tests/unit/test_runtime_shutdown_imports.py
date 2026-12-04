@@ -36,7 +36,7 @@ async def main(root):
     error = None
     try:
         async with runtime_lifespan(
-                root, runner=runner, scheduler=None, audit_dependencies=lambda: {}):
+                root, runner=runner, scheduler=None):
             sys.meta_path.insert(0, finder)
     except BaseException as exc:  # noqa: BLE001 - 原样报告给外层断言
         error = f"{type(exc).__name__}: {exc}"

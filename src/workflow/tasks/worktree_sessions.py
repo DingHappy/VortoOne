@@ -122,13 +122,7 @@ def task_session_view(
     worktrees: List[Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     """Project one durable task into the shared Desktop/Journal handoff shape."""
-    from src.workflow.tasks.task_dependencies import dependency_view, has_dependencies
-    from src.workflow.tasks.tasks import TaskLedger
     data = task.to_dict()
-    from src.workflow.tasks.task_chain_budget import budget_view
-    data["chain_budget"] = budget_view(task, TaskLedger(repo_root))
-    if has_dependencies(task):
-        data["dependencies"] = dependency_view(task, TaskLedger(repo_root))
     if task.kind in {"dev", "dev-resume"} and task.development:
         from src.workflow.tasks.task_questions import question_views
         data["development"]["questions"] = question_views(task)
@@ -188,8 +182,6 @@ def task_session_view(
         if "questions" in collaboration:
             data["collaboration"]["questions"] = question_views(task)
         next_action = (
-            data["dependencies"]["next_action"]
-            if task.status == "waiting" and has_dependencies(task) else
             "回答任务卡中的问题后继续；回答会使用下一轮执行预算"
             if task.status == "blocked" else
             "委派任务已验收，可以汇总结果"
@@ -200,8 +192,6 @@ def task_session_view(
             if task.status in {"queued", "running"} else
             "回到发起会话补充信息或重试任务"
         )
-    if data.get("dependencies", {}).get("result_valid") is False:
-        next_action = data["dependencies"]["next_action"]
     handoff_lines = [
         f"任务交接：{task.prompt}",
         f"状态：{task.status}",

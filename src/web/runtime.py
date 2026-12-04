@@ -21,7 +21,6 @@ def get_services():
             from src.workflow.workbench.goals import sync_goal_from_task
             from src.workflow.tasks.worktree_sessions import task_session_view
             from src.web import task_events
-            from src.web.task_dispatch import observe_dependency_change
             try:
                 sync_goal_from_task(root, task)
             except Exception:  # Goal projection cannot fail the executing task.
@@ -30,7 +29,6 @@ def get_services():
             task_events.broadcast_task_update(view)
             if task.owner_session and task.status in _HANDOFF_STATUSES:
                 task_events.publish_task_handoff(task.owner_session, view)
-            observe_dependency_change(root, task)
 
         _SERVICES = RuntimeServices(root,
                                     on_update=on_update)
@@ -56,14 +54,12 @@ async def _finish_account_deletions(root: str, stop: asyncio.Event) -> None:
 async def runtime_lifespan():
     from src.gateway.runtime import runtime_lifespan as host
     from src.web.routers.tasks import get_runner, scheduler_loop
-    from src.web.task_dispatch import get_dispatch_service
     from src.web.routers.realtime import session_actors
     # 所有者在新界面里加的模型端点：在恢复任务、接 IM 之前登记。晚了的话，恢复的任务会找不到它点名的端点，
     # 先建好的会话也会拿着服务配置的默认端点。
     from src.web.app_credentials import apply as apply_credentials
     apply_credentials(os.getcwd())
     async with host(os.getcwd(), runner=get_runner(), scheduler=scheduler_loop,
-                    audit_dependencies=lambda: get_dispatch_service().audit_dependencies(),
                     session_actors=session_actors()):
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.scheduling.assistant_watch import watch_enabled, watch_loop

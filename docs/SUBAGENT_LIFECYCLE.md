@@ -24,7 +24,7 @@ TaskLedger 上，跨主机的派活单另有记录是因为它跨进程、跨宿
 | 污点 | 子回合污点经 `merge_nested_taint` 回传父回合；任务记录带 `tainted` | 已有 |
 | 生命周期记录 | `workflow/tasks/collaboration.py` 的 `CollaborationService`，建在 `TaskLedger`（write-ahead，每任务一份 JSON）上：create → start → finish，轮次校验拒绝迟到结果，最多 3 轮，执行完成与验收分开（`task_review`），子任务可提问（blocked） | 已有，相当于 OpenMausBot 的 Assignment |
 | 崩溃恢复 | 启动扫描把残留 running 标为 interrupted | 已有 |
-| 预算 | 每回合步数；`task_chain_budget` 的根额度（ADR-008 冻结，只修 bug） | 已有，不扩 |
+| 预算 | 每回合步数；单任务最多 3 轮（`task_chain_budget` 根额度已于 2026-12-04 删除） | 已有，不扩 |
 | 跨主机派活 | `assistant_dispatch` 任务单：proposed → 主人下发 → 常驻电脑执行；状态变化由 `assistant_watch` 推到手机 | 已有，单独记录是有意为之 |
 | 共同观测 | 执行快照 v1（`agents/backends/execution.py`）已接自有 Agent、外部 CLI、Codex | 已有读合同，尚未给主 agent 一个统一入口 |
 | 结果怎么回到主人 | 进程内子任务的状态变化只经 Desktop `/ws` 广播（`web/routers/realtime.py` 的 `_task_update`）；IM / App 会话装配时没有传 `on_task_update`；主 agent 在下一个用户回合用 `task_inbox` 读到 | **缺口** |
