@@ -49,7 +49,7 @@ def test_enabled_only_for_desktop_web_with_opt_in(monkeypatch):
     assert not browser_control_enabled("web")
     monkeypatch.setenv("VORTOONE_ENABLE_BROWSER_CONTROL", "1")
     assert browser_control_enabled("web")
-    assert not browser_control_enabled("im") and not browser_control_enabled("cli")
+    assert not browser_control_enabled("im")
     monkeypatch.delenv("VORTOONE_DESKTOP_SIDECAR")
     assert not browser_control_enabled("web")
 

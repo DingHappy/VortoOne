@@ -331,7 +331,7 @@ async def test_a_member_turn_cannot_use_the_owners_account(space):
     assert space.remote.calls == []
 
 
-@pytest.mark.parametrize("options", [{"kind": "im"}, {"kind": "cli"}, {"capability_profile": "owner_device"},
+@pytest.mark.parametrize("options", [{"kind": "im"}, {"capability_profile": "owner_device"},
                                      {"capability_profile": "unattended"}, {"capability_profile": "local"},
                                      {"untrusted_input": True}, {"workspace_scope": "project"},
                                      {"workspace_scope": "scratch"}])

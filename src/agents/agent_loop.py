@@ -572,7 +572,7 @@ class MainAgent:
         self.max_steps = _env_int("VORTOONE_MAX_STEPS", 16 if max_steps is None else max_steps)
         # 步数预算与 plan/build 模式解耦（Framework Review 5.3 第 3 步）：
         # 默认单段预算统一为 16 步，避免只读检索撞上旧 plan 6 步上限后误弹切换提示。
-        # **调用方显式传了 max_steps 就照它办**（子 agent、bounded_check、测试刻意收紧的封顶不被放开）。
+        # **调用方显式传了 max_steps 就照它办**（子 agent、测试刻意收紧的封顶不被放开）。
         self.build_max_steps = _env_int("VORTOONE_BUILD_MAX_STEPS", self.max_steps)
         # 单段预算之外的自动续跑上限：仅防模型无限循环，不应成为正常推进的停止点。
         self.build_auto_continues = _env_int("VORTOONE_BUILD_AUTO_CONTINUES", 3, minimum=0)

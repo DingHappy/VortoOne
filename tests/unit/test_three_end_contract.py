@@ -23,7 +23,8 @@ from src.agents import gate, taint
 from src.agents.main_agent import make_confirm_gate
 from src.agents.principal import MEMBER, NOBODY, OWNER, Principal, current_principal, reset_principal, set_principal
 
-ALL_ENDS = ["cli", "web", "im"]
+# 无头 CLI 端（kind="cli"）随 `vc agent` 退役已删除；Desktop 的 local 档由 "desktop" 等用例覆盖。
+ALL_ENDS = ["web", "im"]
 
 
 @pytest.mark.parametrize('kind', ALL_ENDS + ['app'])
@@ -51,7 +52,7 @@ async def test_agent_tools_cannot_forge_the_mobile_staff_decision_scope(tmp_path
         await service.runner.shutdown()
 
 
-@pytest.mark.parametrize('entry', ['web', 'cli', 'im', 'app'])
+@pytest.mark.parametrize('entry', ['web', 'im', 'app'])
 @pytest.mark.parametrize('external', [False, True])
 async def test_memory_origin_controls_recall_taint_in_every_entry(tmp_path, entry, external):
     from src.gateway.agent_session import build_session
@@ -60,7 +61,7 @@ async def test_memory_origin_controls_recall_taint_in_every_entry(tmp_path, entr
     store = SessionStore(str(tmp_path / '.vortoone/sessions.db'))
     MemoryWriter(store).write(MemoryWriteRequest('火车出差优先靠窗', source='web', tainted=external), confirmed=True, owner_confirmed=True)
     agent = build_session(str(tmp_path), kind='web' if entry == 'app' else entry,
-        workspace_scope='project' if entry == 'cli' else 'general', llm=object(),
+        workspace_scope='general', llm=object(),
         capability_profile='owner_device' if entry == 'app' else None)
     result = await agent._run_tools([('recall_memory', {'query': '火车出差', '_automatic': True})], 'plan', lambda _: None)
     assert '火车出差优先靠窗' in result[0][1]
@@ -152,7 +153,7 @@ async def test_mcp_allow_follows_each_session_kernel_gate(kind, tmp_path, mcp_pe
     import src.agents.mcp_tools as module
     from src.agents.capabilities import SessionCapabilities
     async def fake_human(_): return True
-    agent = build_session(str(tmp_path), kind='web' if kind == 'desktop' else 'cli' if kind == 'unattended' else kind,
+    agent = build_session(str(tmp_path), kind='web' if kind in ('desktop', 'unattended') else kind,
                           confirm=fake_human, auto_approve=kind != 'unattended', allow_local_files=kind == 'desktop',
                           can_ask_human=False, capability_profile='unattended' if kind == 'unattended' else 'external')
     captured = []
@@ -181,11 +182,11 @@ async def test_mcp_allow_follows_each_session_kernel_gate(kind, tmp_path, mcp_pe
 @pytest.mark.parametrize("end", ALL_ENDS + ["desktop"])
 @pytest.mark.parametrize("member,allowance,operation,external,prompt_ends", [
     pytest.param(False, (), "write", False, {"im", "desktop"}, id="owner-write"),
-    pytest.param(True, (), "write", False, {"cli", "web", "im", "desktop"}, id="member-write"),
+    pytest.param(True, (), "write", False, {"web", "im", "desktop"}, id="member-write"),
     pytest.param(True, ("write",), "write", False, {"im"}, id="member-approved-write"),
-    pytest.param(True, ("write",), "execute", False, {"cli", "web", "im", "desktop"}, id="member-execute"),
-    pytest.param(True, ("write",), "write", True, {"cli", "web", "im", "desktop"}, id="external-context"),
-    pytest.param(True, ("deliver",), "deliver", False, {"cli", "web", "im", "desktop"}, id="member-deliver"),
+    pytest.param(True, ("write",), "execute", False, {"web", "im", "desktop"}, id="member-execute"),
+    pytest.param(True, ("write",), "write", True, {"web", "im", "desktop"}, id="external-context"),
+    pytest.param(True, ("deliver",), "deliver", False, {"web", "im", "desktop"}, id="member-deliver"),
 ])
 async def test_principal_confirmation_contract(end, member, allowance, operation, external, prompt_ends, tmp_path):
     from src.gateway.agent_session import build_session
@@ -378,7 +379,7 @@ async def test_missing_confirm_fails_closed_not_crashes(kind, tmp_path):
 
 
 def test_repo_memory_reaches_every_end(tmp_path):
-    """**契约**：仓库记忆必须到达每一条交互装配路径（cli/web/im）。"""
+    """**契约**：仓库记忆必须到达每一条交互装配路径（web/im）。"""
     from src.agents.repo_memory import append_repo_memory
     from src.gateway.agent_session import build_session
 
@@ -533,7 +534,7 @@ def test_confirm_protocol_carries_taint_as_structured_field():
 
 # ------------------------------------------------- 跨进程 attach 端（收编进内核，2026-07-13）
 
-@pytest.mark.parametrize("kind", ["web", "cli", "im"])
+@pytest.mark.parametrize("kind", ["web", "im"])
 async def test_interactive_ends_keep_outbound_web_tools(kind, tmp_path):
     """**上一条的对称另一半**：交互端**必须**有联网工具。
 
@@ -678,9 +679,9 @@ async def test_headless_yes_does_not_execute_delivery_or_deletion(tmp_path, monk
     assert store.meta(original["id"])["version"] == 1
 
 
-@pytest.mark.parametrize('end', ALL_ENDS)
+@pytest.mark.parametrize('profile', ['local', 'external'])
 @pytest.mark.parametrize('level', ['ask', 'reads', 'full'])
-async def test_declared_draft_that_requires_each_confirmation_uses_the_kernel(end, level):
+async def test_declared_draft_that_requires_each_confirmation_uses_the_kernel(profile, level):
     from src.agents.tool import Tool
     from src.agents.tool_runtime import ToolExecutionContext, ToolRuntime
     from src.agents.capabilities import SessionCapabilities
@@ -694,7 +695,7 @@ async def test_declared_draft_that_requires_each_confirmation_uses_the_kernel(en
         ran.append(True)
     tool = Tool('mail_draft', 'draft only', {}, write, operation_kind='draft', always_confirm=True)
     runtime = ToolRuntime(lambda: {'mail_draft': tool}, ToolExecutionContext(
-        capabilities=SessionCapabilities.for_profile('local' if end == 'cli' else 'external'),
+        capabilities=SessionCapabilities.for_profile(profile),
         confirm=make_confirm_gate(human, can_ask_human=True, trust_level=level)))
     outcome = await runtime.execute('mail_draft', {}, 'build')
     assert outcome.status == 'blocked' and asked == ['draft'] and not ran

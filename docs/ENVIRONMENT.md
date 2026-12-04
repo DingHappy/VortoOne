@@ -104,10 +104,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_TEST_TIMEOUT` | `1200` | worktree 里跑测试的超时（秒）。 | `agents/worktree.py` |
 | `VORTOONE_TEST_WORKERS` | — | 给 pytest 加 xdist 并行，如 `auto` 或 `4`。 | `agents/worktree.py` |
 | `VORTOONE_BG_TASKS` | `2` | 后台任务池的并发上限。 | `workflow/tasks/tasks.py` |
-| `VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS` | 关 | 实验功能总开关：打开后下面的外部执行者角色表才生效。 | `agents/external_workers.py` |
-| `VORTOONE_EXTERNAL_WORKERS` | — | 角色到外部 CLI 的映射，如 `implement=codex,review=claude`。 | `agents/external_workers.py`、`agents/dev_tools.py` |
 | `VORTOONE_EXTERNAL_WORKER_TIMEOUT` | `1800` | 外部执行者单次运行的超时（秒）。 | `agents/external_workers.py` |
-| `VORTOONE_EXTERNAL_WORKER_COOLDOWN_MIN` | `30` | 外部执行者报未登录、限流或额度不足后的冷却时间（分钟）。 | `agents/external_workers.py` |
 | `VORTOONE_CODEX_BIN` / `VORTOONE_CLAUDE_BIN` | 走 `PATH` | 外部 CLI 的路径。 | `agents/external_workers.py` |
 | `VORTOONE_WORKER_HOME` | — | 常驻模式下外部 CLI 登录用的专用 HOME 目录；任务小组的外部框架成员（OpenCode、DeepSeek Harness）的 HOME 在 `<它>/<框架>`，可执行文件优先找 `<它>/bin`，临时工作目录在 `<它>/runs`。 | `agents/external_workers.py`、`agents/team_engines.py`、`cli.py` |
 | `VORTOONE_RELAY_BASE` / `VORTOONE_RELAY_KEY` | — | 不由主人设置：VortoOne 起 OpenCode 成员时写进子进程环境，取自默认模型配置的端点与令牌；注入给 OpenCode 的配置只以 `{env:…}` 引用它们。 | `agents/team_engines.py` |

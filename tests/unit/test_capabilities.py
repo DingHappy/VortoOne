@@ -201,9 +201,8 @@ def test_shared_tool_factory_declares_credential_and_external_boundaries(tmp_pat
 def test_gateway_entry_points_choose_trusted_profiles(tmp_path):
     from src.gateway.agent_session import build_session
 
-    cli = build_session(str(tmp_path), kind="cli")
     web = build_session(str(tmp_path), kind="web")
     im = build_session(str(tmp_path), kind="im")
-    assert cli._capabilities.profile == LOCAL_PROFILE
+    assert build_session(str(tmp_path), kind="web", capability_profile="local")._capabilities.profile == LOCAL_PROFILE
     assert web._capabilities.profile == EXTERNAL_PROFILE
     assert im._capabilities.profile == EXTERNAL_PROFILE

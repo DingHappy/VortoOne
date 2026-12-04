@@ -1,16 +1,15 @@
-"""gateway 级会话装配（D1 单核化 PR-2）——三端唯一的 MainAgent 装配工厂。
+"""gateway 级会话装配（D1 单核化 PR-2）——各端唯一的 MainAgent 装配工厂。
 
 此前 Web(`realtime._new_agent`)/CLI(`cli._build_headless_agent`)/IM(`bridge._build_agent`)
 三处各自手写同一串骨架：build_agent_tools → 项目指令 → 技能目录 → permissions → native →
-MainAgent——同一串抄三遍就是三端漂移的温床（#115 native 只 TUI 读、#117 TUI 漏传 test_cmd
+MainAgent——同一串抄三遍就是端间漂移的温床（#115 native 只 TUI 读、#117 TUI 漏传 test_cmd
 都是这么来的）。现在骨架只此一份，端差异收敛为 `kind` 的**显式**差异位：
 
-- `web`：带制品工具（有浏览器查看页）；
-- `cli`：读 `.vortoone/hooks.yaml`（headless 生命周期钩子，与 TUI 同源）；
-- `im`：最小面（无制品、无钩子）。
+- `web`：Desktop/App。带制品工具（有浏览器查看页），读 `.vortoone/hooks.yaml`，发起人是所有者；
+- `im`：入站消息不可信（强制污点起步），无制品、无钩子。
 
-TUI 的富 UI 装配（约 494 行闭包，着色 diff/ConfirmScreen）**刻意不并**——留到 PR-4
-客户端化时对着协议面处理，见 exec-plan-2026-07-b3。
+终端 TUI（2026-10-17）与无头 CLI（`vc agent`，ADR-015 W3）都已退役；`kind="cli"` 于 2026-12-04 删除，
+本机可信档改由调用方显式传 `capability_profile="local"`（Desktop 本机会话即如此）。
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ from src.utils.state_dir import state_dir
 
 logger = logging.getLogger(__name__)
 
-_KINDS = ("web", "cli", "im")
+_KINDS = ("web", "im")   # 无头 CLI（kind="cli"）随 `vc agent` 退役，2026-12-04 删除
 _SKILL_HEADER = "【可用技能】(需要时用 use_skill 加载其完整指令再执行)"
 
 
@@ -179,10 +178,10 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
                   member_space: "MemberSpace | None" = None):
     """装配一个主 agent（三端同一骨架）。
 
-    kind ∈ {web, cli, im} 决定差异位（with_artifacts / hooks）；confirm/on_progress 由调用端提供。
+    kind ∈ {web, im} 决定差异位（with_artifacts / hooks）；confirm/on_progress 由调用端提供。
 
     **确认门的语义在内核，不在端**（见 main_agent.make_confirm_gate）：端只回答两个问题——
-    `can_ask_human`（这个端问得到人吗）与 `auto_approve`（是否已授权自动放行，如 CLI 的 --yes）。
+    `can_ask_human`（这个端问得到人吗）与 `auto_approve`（是否已授权自动放行）。
     「要不要问、能不能免」由内核统一判定，污点回合下一切自动放行失效。
     此前这是"语义由调用方注入"，结果污点检查只写在 TUI 里、CLI/Web 完全不查——每加一个端就漏一处。
 
@@ -222,7 +221,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
     from src.gateway.workspace_scope import GENERAL, PROJECT, SCRATCH, normalize_workspace_scope
 
     workspace_scope = normalize_workspace_scope(workspace_scope)
-    profile = capability_profile or ("local" if kind == "cli" else "external")
+    profile = capability_profile or "external"
     capabilities = SessionCapabilities.for_profile(profile, repo_root)
     if allow_local_files and kind == "web":
         # Desktop 不接受端自报的 --yes 式放行：免确认只来自主人选的档位，由内核按能力档案夹上限
@@ -287,56 +286,55 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
             from src.agents.tools.artifacts import build_artifact_tools
 
             tools += build_artifact_tools(repo_root, confirm=gated_confirm)
-        if kind in ("web", "im"):
-            # 助理记得你：长期记忆（写入过 write_policy + 确认；仓库记忆在通用范围没有意义，不给）
-            from src.agents.tools.memory import build_memory_tools
-            tools += [tool for tool in build_memory_tools(repo_root, gated_confirm, source=kind)
-                      if tool.name != "remember_repo"]
-            from src.agents.tools.personal_goals import build_personal_goal_tools
-            # 新建目标 / 改进展申报 OWN_DATA：READS 档免确认、可撤销；IM 回合恒带 channel 污点，照旧问人
-            tools += build_personal_goal_tools(repo_root, confirm=gated_confirm)
-            from src.agents.tools.personal_skills import build_personal_skill_tools
-            tools += build_personal_skill_tools(repo_root)
-            # 交代定时的事（「每天早上帮我…」）：只在本进程真的会跑调度时给——Desktop 本机 sidecar
-            # 固定关调度，给了只会建出永远不跑的作业。建/改都过确认门；要联网的作业创建时单独问人。
-            if os.getenv("VORTOONE_CRON", "").strip().lower() in ("1", "true", "yes", "on"):
-                from src.agents.tools.cron import build_legacy_cron_tools
-                tools += build_legacy_cron_tools(repo_root, gated_confirm)
-            # Read-only continuity remains useful even when this host does not run cron.
-            from src.scheduling.assistant_watch import build_status_tools
-            tools += [tool for tool in build_status_tools(repo_root) if tool.name != "list_dispatches"]
-            # 常驻助理：登记了常驻电脑项目才有。只能提议任务单，下发由人在 Desktop 点。
-            from src.agents.taint import is_tainted
-            from src.workflow.tasks.assistant_dispatch import build_dispatch_tools
-            tools += build_dispatch_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
+        # 助理记得你：长期记忆（写入过 write_policy + 确认；仓库记忆在通用范围没有意义，不给）
+        from src.agents.tools.memory import build_memory_tools
+        tools += [tool for tool in build_memory_tools(repo_root, gated_confirm, source=kind)
+                  if tool.name != "remember_repo"]
+        from src.agents.tools.personal_goals import build_personal_goal_tools
+        # 新建目标 / 改进展申报 OWN_DATA：READS 档免确认、可撤销；IM 回合恒带 channel 污点，照旧问人
+        tools += build_personal_goal_tools(repo_root, confirm=gated_confirm)
+        from src.agents.tools.personal_skills import build_personal_skill_tools
+        tools += build_personal_skill_tools(repo_root)
+        # 交代定时的事（「每天早上帮我…」）：只在本进程真的会跑调度时给——Desktop 本机 sidecar
+        # 固定关调度，给了只会建出永远不跑的作业。建/改都过确认门；要联网的作业创建时单独问人。
+        if os.getenv("VORTOONE_CRON", "").strip().lower() in ("1", "true", "yes", "on"):
+            from src.agents.tools.cron import build_legacy_cron_tools
+            tools += build_legacy_cron_tools(repo_root, gated_confirm)
+        # Read-only continuity remains useful even when this host does not run cron.
+        from src.scheduling.assistant_watch import build_status_tools
+        tools += [tool for tool in build_status_tools(repo_root) if tool.name != "list_dispatches"]
+        # 常驻助理：登记了常驻电脑项目才有。只能提议任务单，下发由人在 Desktop 点。
+        from src.agents.taint import is_tainted
+        from src.workflow.tasks.assistant_dispatch import build_dispatch_tools
+        tools += build_dispatch_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
+                                      confirm=gated_confirm)
+        # Mac 上 Codex 观察员报来的进度：用户问 Codex 在干嘛、让助理检查 / 提醒时用
+        from src.scheduling.codex_watch import build_codex_action_tools, build_codex_tools
+        tools += build_codex_tools(repo_root)
+        from src.scheduling.codex_supervisor import build_supervisor_tools
+        tools += build_supervisor_tools(repo_root, confirm=gated_confirm)
+        tools += build_codex_action_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
                                           confirm=gated_confirm)
-            # Mac 上 Codex 观察员报来的进度：用户问 Codex 在干嘛、让助理检查 / 提醒时用
-            from src.scheduling.codex_watch import build_codex_action_tools, build_codex_tools
-            tools += build_codex_tools(repo_root)
-            from src.scheduling.codex_supervisor import build_supervisor_tools
-            tools += build_supervisor_tools(repo_root, confirm=gated_confirm)
-            tools += build_codex_action_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
-                                              confirm=gated_confirm)
-            # 在办汇总（ADR-013 G3）：上面几处来源一次读清，细节仍用各自的工具
-            from src.scheduling.work_status import build_work_status_tool
-            tools.append(build_work_status_tool(repo_root))
-            # 任务小组（ADR-014）：只在本进程装配了任务调度器（常驻助理）时给
-            from src.scheduling.team_runner import get_team_runner
-            if get_team_runner() is not None:
-                from src.agents.tools.team import build_team_tools
-                # 带开发成员的小组只在 Desktop 会话里开：手机（owner_device）与 IM 都不行（ADR-014 §6.2）
-                tools += build_team_tools(repo_root, confirm=gated_confirm, owner=task_owner or f"{kind}-owner",
-                                          allow_developers=(kind == "web" and capabilities.profile != "owner_device"
-                                                            and not untrusted_input))
-            # 插件（日历等外部数据）：放了凭据才挂，带回来的内容按外部不可信处理；
-            # 写入（存邮件草稿）每次过内核确认门
-            from src.plugins import build_plugin_tools, enabled_plugins
-            active_plugins = enabled_plugins()
-            tools += build_plugin_tools(active_plugins, confirm=gated_confirm)
-            if custom_connectors_allowed(kind=kind, scope=workspace_scope, profile=profile,
-                                         untrusted_input=bool(untrusted_input)):
-                from src.agents.tools.custom_connectors import build_custom_connector_tools
-                tools += build_custom_connector_tools(repo_root, gated_confirm)
+        # 在办汇总（ADR-013 G3）：上面几处来源一次读清，细节仍用各自的工具
+        from src.scheduling.work_status import build_work_status_tool
+        tools.append(build_work_status_tool(repo_root))
+        # 任务小组（ADR-014）：只在本进程装配了任务调度器（常驻助理）时给
+        from src.scheduling.team_runner import get_team_runner
+        if get_team_runner() is not None:
+            from src.agents.tools.team import build_team_tools
+            # 带开发成员的小组只在 Desktop 会话里开：手机（owner_device）与 IM 都不行（ADR-014 §6.2）
+            tools += build_team_tools(repo_root, confirm=gated_confirm, owner=task_owner or f"{kind}-owner",
+                                      allow_developers=(kind == "web" and capabilities.profile != "owner_device"
+                                                        and not untrusted_input))
+        # 插件（日历等外部数据）：放了凭据才挂，带回来的内容按外部不可信处理；
+        # 写入（存邮件草稿）每次过内核确认门
+        from src.plugins import build_plugin_tools, enabled_plugins
+        active_plugins = enabled_plugins()
+        tools += build_plugin_tools(active_plugins, confirm=gated_confirm)
+        if custom_connectors_allowed(kind=kind, scope=workspace_scope, profile=profile,
+                                     untrusted_input=bool(untrusted_input)):
+            from src.agents.tools.custom_connectors import build_custom_connector_tools
+            tools += build_custom_connector_tools(repo_root, gated_confirm)
     else:
         tools = build_agent_tools(repo_root, confirm=gated_confirm, on_progress=on_progress,
                                   with_artifacts=(kind == "web"),   # 制品查看页只有 Web 有
@@ -394,7 +392,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
                          "结果会进他的收件箱，也能在和那个 agent 的私聊里看。用 my_agent_tasks 查进度，不要编造结果。")
         kwargs["auto_recall"] = os.getenv("VORTOONE_AUTO_RECALL", "1").strip().lower() not in {"0", "false", "no", "off"}
         kwargs["on_compaction_notes"] = _compaction_notes_sink(repo_root, kind)
-    elif workspace_scope == GENERAL and kind in ("web", "im"):
+    elif workspace_scope == GENERAL:
         # 人设保持稳定；相关记忆由每个用户回合只读检索，不冻结在 system 中。
         from src.memory.assistant_profile import assistant_system_parts
         parts.extend(assistant_system_parts(repo_root, include_memories=False))
@@ -405,7 +403,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
     if active_plugins:
         from src.plugins import plugin_prompt
         parts.append(plugin_prompt(active_plugins))
-    if workspace_scope == GENERAL and kind in ("web", "im") and member_space is None:
+    if workspace_scope == GENERAL and member_space is None:
         parts.append("【个人技能】需要复用流程时先用 list_personal_skills 查看当前版本，再用 use_personal_skill 加载已启用指令。"
                      "个人技能由用户在插件页审阅和启停；不能自行启用。加载指令不代表执行成功，也不增加文件、命令或外发权限。")
         parts.append("【持续跟进】汇报今天做过的事、定时状态和运行结果前，先读取对应状态工具。"
@@ -473,7 +471,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
     if max_steps:
         kwargs["max_steps"] = max_steps
     kwargs["on_compaction_metrics"] = _compaction_metrics_sink(repo_root)
-    if kind in {"cli", "web"} and member_space is None:   # 项目 hook：统一受用户目录信任闸门保护
+    if kind == "web" and member_space is None:   # 项目 hook：统一受用户目录信任闸门保护
         hooks = load_project_hook_system(repo_root)
         if hooks is not None:
             kwargs["hook_system"] = hooks
@@ -485,7 +483,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
         from src.agents.principal import MEMBER, Principal
         agent.principal = Principal(MEMBER, member_space.member_id, str(member_space.home))
         agent.space = member_space.member_id
-    elif kind in {"cli", "web"}:    # 本机命令行与 Desktop/App 的会话：发起人是所有者。IM 不在此列（入口不可信）
+    elif kind == "web":    # Desktop/App 的会话：发起人是所有者。IM 不在此列（入口不可信）
         from src.agents.principal import OWNER, Principal
         agent.principal = Principal(OWNER, "owner", str(repo_root))
     return agent

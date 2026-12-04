@@ -219,7 +219,7 @@ async def test_assistant_can_read_current_goal_without_frozen_context_or_executi
     assert goal["objective"] not in output
 
 
-@pytest.mark.parametrize("kind,scope", [("cli", "general"), ("web", "project"), ("web", "scratch")])
+@pytest.mark.parametrize("kind,scope", [("web", "project"), ("web", "scratch")])
 def test_personal_goal_tool_is_only_in_interactive_general_assistant(tmp_path, kind, scope):
     from src.gateway.agent_session import build_session
     assert "personal_goals" not in build_session(str(tmp_path), kind=kind, workspace_scope=scope).tools

@@ -3,7 +3,6 @@
 import pytest
 from src.hooks import Hook, HookEvent, HookEventType, HookResult, HookRegistry
 from src.skills import SkillMetadata, SkillParser
-from src.memory.base import MemorySystem, MemoryItem, ShortTermMemory
 from src.agents.task_analyzer import TaskAnalyzer, TaskComplexity
 
 
@@ -75,37 +74,6 @@ Test instructions with $arg1
         assert metadata.description == "Test skill"
         assert "testing" in metadata.capabilities
         assert "$arg1" in instructions
-
-
-# 记忆系统测试
-class TestMemorySystem:
-    @pytest.mark.asyncio
-    async def test_short_term_memory(self):
-        """测试短期记忆"""
-        memory = ShortTermMemory(capacity=10)
-        
-        item = MemoryItem(
-            content="Test memory",
-            memory_type="observation",
-            importance=0.5
-        )
-        
-        await memory.store(item)
-        assert len(memory) == 1
-        
-        results = await memory.retrieve("Test")
-        assert len(results) == 1
-        assert results[0].content == "Test memory"
-    
-    @pytest.mark.asyncio
-    async def test_memory_system(self):
-        """测试记忆系统"""
-        memory = MemorySystem()
-        
-        await memory.store("Test memory", importance=0.8)
-        
-        results = await memory.retrieve("Test")
-        assert len(results) > 0
 
 
 # 任务分析器测试

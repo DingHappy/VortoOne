@@ -80,6 +80,7 @@ flowchart LR
 | 2026-12-04 | 委派任务上的模型画像、继续/换模型评估与候选成本比较：agent 工具 `task_model_profiles`、`task_model_assess`，评判器角色 `assess`，`workflow/tasks/model_comparison.py`；每轮用量记录（`model_observations`）保留 | 收敛第二轮 |
 | 2026-12-04 | 委派任务之间的依赖与显式推进（`depends_on`、`task_release`、`task_reconcile`、`/api/delegations/{id}/release`）、链式累计额度（`chain_limits`）、大台账覆盖扫描与归档/退役（`task_scan`、`vc coverage-*`） | 收敛第二轮 |
 | 2026-12-04 | 任务下派服务 `/api/delegations`（7 条路由）、`DispatchService`、主 Agent 工具 `task_answer`；`/api/task-inbox` 保留 | 收敛第二轮 |
+| 2026-12-04 | 小件：外部 CLI 的流水线「实现 / 审查」角色（`ExternalWorkerAgent`、角色表、实验开关、冷却、`VORTO_QUESTION` 提问约定）；内核 `kind="cli"` 装配及契约表里那一列；只有测试在引用的 `agents/bounded_check`、`HardBudgetedLLM` 与 `memory/base`；`pyproject.toml` 版本号与正式版 Desktop 对齐（0.3.22，测试核对两处一致） | 收敛第二轮 |
 | 2026-12-04 | 开发流水线残留的写入路径：目标提交成开发任务（`goal_submission`）、开发任务恢复（`TaskRecovery`）、开发提问与答复（`DevelopmentQuestions`、`agents/task_questions.py`）；旧开发任务与计划只读保留 | 收敛第二轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
@@ -91,8 +92,6 @@ flowchart LR
 | ADR-008 冻结的任务协作模块（`continuations`、`check_reports`、`dashboard`，约 540 行） | 不加功能，只修安全问题和明确的 bug；仍挂在旧派活与委派路径上 |
 | 旧任务台账与临时团队（`workflow/tasks`、teams） | 常驻主机上最后一次写入在 2026-11-04；新的协作走频道、Mission 和 agent |
 | Codex 观察与监管 | 巡视仍在跑；之前一批修复（#670、#672–#675）已关闭未合，重新启用交接前要重做 |
-| 外部 CLI 实现/审查角色（`external_workers.external_agent_for_role` 及其 `run_turn` 路径） | 随 W3 失去调用方；同文件的状态查询、个人 Codex / OpenCode 会话仍在用 |
-| 内核的 `kind="cli"` 装配与三端契约表里对应的一列 | `vc agent` 退役后没有生产入口，暂留 |
 
 ## 待收敛（需要主人拍板）
 
@@ -101,7 +100,7 @@ flowchart LR
 1. **手机改用 Desktop 的接口**：iPhone 逐步改走 `/api/app/*`，退掉 `/api/mobile/native` 和单独的手机网关。工作量最大，先写 ADR。
 2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。流水线已退役（2026-12-04）；ADR-008 冻结功能里从没用过的模型对比、任务依赖、链式额度与覆盖扫描已删（2026-12-04），临时团队、手机下发和个人目标要等 iPhone 先改。
 3. **Codex 监管**：退役，或冻结到确定要用时再修。
-4. **小件**：外部 CLI 实现/审查死路径、`kind="cli"`、两个只有测试在引用的模块（`agents/bounded_check`、`memory/base`）、`pyproject.toml` 版本号（0.2.64）与 Desktop（0.3.x）不一致、常驻主机上 8080 服务只剩两个定时任务、界面文案 14 种语言的维护量。
+4. **小件**：常驻主机上 8080 服务只剩两个定时任务、界面文案 14 种语言的维护量。其余小件已于 2026-12-04 清掉（见上文退役表）。
 
 web 层业务装配的问题不单独搬家：纯移动不算收敛，等拆具体功能时顺手挪到 `workflow/`。
 

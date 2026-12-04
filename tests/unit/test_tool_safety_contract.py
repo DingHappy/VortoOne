@@ -114,7 +114,7 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
         ("web-general", root, dict(kind="web", workspace_scope="general", confirm=_deny, can_ask_human=True, allow_local_files=True), True),
         ("web-project", root, dict(kind="web", workspace_scope="project", confirm=_deny, can_ask_human=True), True),
         ("web-scratch", root, dict(kind="web", workspace_scope="scratch", confirm=_deny, can_ask_human=True), True),
-        ("cli-project", root, dict(kind="cli", workspace_scope="project", confirm=_deny, can_ask_human=True), True),
+        ("local-project", root, dict(kind="web", workspace_scope="project", confirm=_deny, can_ask_human=True, capability_profile="local"), True),
         ("im-general", root, dict(kind="im", workspace_scope="general", confirm=_deny, can_ask_human=True), True),
         ("app-owner-device", root, dict(kind="web", workspace_scope="general", confirm=_deny, can_ask_human=True, capability_profile=OWNER_DEVICE_PROFILE), True),
         ("unattended-cron", root, dict(kind="web", workspace_scope="general", confirm=None, can_ask_human=False, capability_profile="unattended"), False),

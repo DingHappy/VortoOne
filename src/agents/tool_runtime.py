@@ -23,7 +23,6 @@ from src.agents.tool_calls import ToolCallError, argument_object
 from src.agents.tool_arguments import ToolArgumentError, validate_arguments
 from src.agents.wait_clock import minus_wait, waited
 from src.agents.tools._common import _max_tool_result
-from src.llm.hard_budget import claim_check_tool
 
 logger = logging.getLogger(__name__)
 _EXECUTION_CONTEXT: ContextVar[ToolExecutionContext | None] = ContextVar("tool_execution_context", default=None)
@@ -351,7 +350,6 @@ class ToolRuntime:
         # ContextVar. Restore this turn's known ingestion before any approval.
         self.mark_taint([])
         ctx.check_execution()
-        claim_check_tool(tool)
         name = tool.name
         call_id = "tool-" + uuid.uuid4().hex[:16]
         result_untrusted = bool(tool.untrusted_source)

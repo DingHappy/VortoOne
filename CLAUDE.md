@@ -44,7 +44,7 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 
 **入口**：内部服务/诊断 `vortoone-runtime` → `src/runtime_entry.py:main`，见 `docs/INTERNAL_RUNTIME.md`。`vc`/`vortocode` → `src/cli.py:main` 与 `main.py` 暂留兼容，依赖迁完后退出用户入口。包采用**扁平布局**：包名就是 `src`，一律 `from src.xxx import ...`。
 
-**一个 runtime，多个前端（"三端同源"）**：Desktop（经 Web API + `/ws`）/ IM 桥接都通过 `src/gateway/agent_session.py` 的 `build_session(kind=...)` 工厂装配同一个 `MainAgent`（**`src/agents/agent_loop.py`**；`main_agent.py` 再导出，存量 `from src.agents.main_agent import MainAgent` 照常可用）。无人值守（cron/heartbeat）走 `src/gateway/session.py` 的 `run_isolated_session`（全新隔离上下文，不读写主会话）。`/ws` 的协议在 `src/gateway/protocol.py`（命令行 attach 客户端 `client.py` 已随 `vc agent` 退役）；内核仍保留 `kind="cli"`（本机终端档）的装配，三端契约表照旧覆盖它，清理另做。终端 TUI 已于 2026-10-17 退役删除。
+**一个 runtime，多个前端（"三端同源"）**：Desktop（经 Web API + `/ws`）/ IM 桥接都通过 `src/gateway/agent_session.py` 的 `build_session(kind=...)` 工厂装配同一个 `MainAgent`（**`src/agents/agent_loop.py`**；`main_agent.py` 再导出，存量 `from src.agents.main_agent import MainAgent` 照常可用）。无人值守（cron/heartbeat）走 `src/gateway/session.py` 的 `run_isolated_session`（全新隔离上下文，不读写主会话）。`/ws` 的协议在 `src/gateway/protocol.py`（命令行 attach 客户端 `client.py` 已随 `vc agent` 退役）；`kind="cli"` 装配已于 2026-12-04 删除，本机可信档由调用方显式传 `capability_profile="local"`。终端 TUI 已于 2026-10-17 退役删除。
 
 **安全内核（改动前必读——最容易踩的地方）**：安全规则**上收到内核一处**，别在每个端各写一遍（那正是"加一端漏一端"的历史病根，`tests/unit/test_three_end_contract.py` 是钉死它的能力矩阵契约表）。
 - **确认门** `make_confirm_gate`（**`src/agents/gate.py`**，main_agent 仅再导出）：唯一的确认/放行判定。各端只声明能力（`auto_approve` 是否 headless、`can_ask_human` 是否有真人），**由内核决定问不问、能不能免**。别再往 `build_agent_tools` 塞裸 confirm。
@@ -61,7 +61,7 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 
 **执行报告展示**：Desktop `executionObservation` 是共同解码入口，原专员最近任务按 task_id 与 round/stale 包装核对；ExecutionDetails 只读显示，不参与批准或验收。今日工作不判断 Codex 原生状态/旗标，旧格式解释集中在 `codexExecution` 来源适配；显式无效报告不能回退旧字段。原任务状态、主人验收和执行状态分开，断线或过期保持未知。只删除已核对无生产调用的兼容包装，不因统一入口删除仍使用的旧来源。
 
-**薄执行入口**：`agents/backends/entry.py` 按生命周期提供 `execute_once` 和 `control_existing`，不创建执行池、不重试或自动接手。一次执行核对显式绑定与原宿主授权，已迁固定项目 OpenCode 开发专员与实验性 CLI 实现/审查；原配置/权限/清理及测试分支交付保留，CLI 实验开关仍默认关闭，恢复与提问仍在原包装器。已有 Codex 会话用固定来源的 SessionRequest 交回原控制合同，不经过一次执行、不新建 CLI；受理与完成继续分开。主核心和旧团队开发路径未迁。维护职责与顺序见 `docs/CURRENT_ARCHITECTURE.md`；入口同样不得反向导入 workflow/gateway/scheduling/web/im。
+**薄执行入口**：`agents/backends/entry.py` 按生命周期提供 `execute_once` 和 `control_existing`，不创建执行池、不重试或自动接手。一次执行核对显式绑定与原宿主授权，已迁固定项目 OpenCode 开发专员（实验性 CLI 实现/审查及其开关已随开发流水线残留于 2026-12-04 删除）；原配置/权限/清理及测试分支交付保留。已有 Codex 会话用固定来源的 SessionRequest 交回原控制合同，不经过一次执行、不新建 CLI；受理与完成继续分开。主核心和旧团队开发路径未迁。维护职责与顺序见 `docs/CURRENT_ARCHITECTURE.md`；入口同样不得反向导入 workflow/gateway/scheduling/web/im。
 
 **观测上报顺序**：`agents/backends/observation_order.py` 是纯数据的前序游标/代次/序号合同。Codex 观察循环先读现有 status 游标再采集，上报在原 state.json 的文件锁内核对并替换；重复包不更新时间或再次生成提醒。发送端冻结 pending 至回执，409 后旧来源停止上报、不自动抢回；已启用有序来源的状态槽拒绝旧格式覆盖。旧服务无协议声明时兼容旧方式。它不是完整事件补收或执行指令重试，见 `docs/OBSERVATION_ORDER.md`。
 
