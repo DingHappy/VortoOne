@@ -15536,6 +15536,22 @@
       "readScript": "先看看脚本",
       "openPage": "打开它的页面"
     },
+    "pairing": {
+      "useCode": "使用配对码",
+      "serverNote": "配对码用于连接 VortoOne 桌面应用。要在未安装桌面应用的服务器上运行 VortoOne，请查看服务器安装指南。",
+      "serverGuide": "服务器安装指南",
+      "requiresHttps": "配对电脑前，请先为此工作区配置可访问的 HTTPS 地址。",
+      "instructions": "在要连接的电脑上打开 VortoOne → 连接的电脑。填写工作区地址和电脑名称，核对工作区身份后输入配对码。",
+      "address": "工作区地址",
+      "code": "配对码",
+      "copyAddress": "复制地址",
+      "copyCode": "复制配对码",
+      "validUntil": "只能使用一次，{{time}} 过期。",
+      "joined": "电脑已配对",
+      "expired": "配对码已过期。",
+      "again": "生成新配对码",
+      "failed": "无法生成配对码。"
+    },
     "host": {
       "online": "{{name}} · 在线",
       "offline": "{{name}} · 离线"
@@ -16375,7 +16391,7 @@
     "setupGuide": "接入指南",
     "configureDeepSeek": "配置 DeepSeek API Key",
     "localModel": "复用本机模型 · {{model}}",
-    "openCodeLocalConfig": "已安装 · 使用本机 OpenCode 配置",
+    "openCodeDetected": "已检测到 OpenCode · 启动会话时读取本机配置",
     "desktopRequired": "请用所有者账号，在运行这些工具的 Mac 上打开 VortoOne Desktop 中的本机工作区。",
     "unknown": "检测这台电脑以查看状态。",
     "localMac": "这台 Mac",
@@ -16396,6 +16412,7 @@
       "cli_untrusted": "无法验证已安装的程序",
       "login_required": "等待登录",
       "setup_required": "首次使用，请点击连接完成初始化",
+      "check_required": "已安装 · 点击连接核对登录",
       "key_missing": "需要 DeepSeek API 密钥",
       "pi_config_missing": "请先在 Pi 中选好默认模型并配置凭据",
       "pi_config_unsupported": "当前 Pi 模型地址或凭据来源无法复用",

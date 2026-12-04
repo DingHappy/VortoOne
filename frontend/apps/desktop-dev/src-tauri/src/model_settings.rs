@@ -43,6 +43,7 @@ struct ProfileView {
     base_url: String,
     model: String,
     has_key: bool,
+    is_selectable: bool,
     service_id: String,
 }
 
@@ -154,6 +155,7 @@ impl ModelSettings {
                     base_url: profile.base_url.clone(),
                     model: profile.model.clone(),
                     has_key: !profile.api_key.trim().is_empty(),
+                    is_selectable: usable_profile(profile),
                     service_id: self
                         .profiles
                         .iter()
@@ -657,7 +659,50 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
                 && profiles.iter().all(|profile| additional.contains(profile))
         });
     let settings_changed = previous != Some(target) || !profiles_unchanged;
-    let mut env: BTreeMap<_, _> = current.env.into_iter().collect();
+    write_profiles(target, current.env, primary, profiles)?;
+    Ok(settings_changed)
+}
+
+fn set_default(target: &Path, previous: Option<&Path>, default_id: &str) -> Result<bool, String> {
+    if !valid_profile_id(default_id) {
+        return Err("请选择一个已保存的模型。".into());
+    }
+    let ModelSettings { env, mut profiles } = ModelSettings::read(previous)?;
+    let index = profiles
+        .iter()
+        .position(|profile| profile.id == default_id)
+        .ok_or("所选模型已不在已保存的配置中，请重新打开设置。")?;
+    if !usable_profile(&profiles[index]) {
+        return Err("所选模型的配置不完整，请先检查模型服务。".into());
+    }
+    if index == 0 {
+        return Ok(false);
+    }
+    let primary = profiles.remove(index);
+    write_profiles(target, env, primary, profiles)?;
+    Ok(true)
+}
+
+fn usable_profile(profile: &Profile) -> bool {
+    profile.base_url.len() <= 2048
+        && strict_model_url(&profile.base_url).is_some()
+        && !profile.model.trim().is_empty()
+        && profile.model.len() <= 256
+        && !profile.model.contains(['\r', '\n', '\0'])
+        && profile.api_key.len() <= 16384
+        && !profile.api_key.contains(['\r', '\n', '\0'])
+        && (!profile.api_key.trim().is_empty()
+            || (keyless_loopback(&profile.base_url)
+                && profile.custom_headers.as_ref().is_none_or(String::is_empty)))
+}
+
+fn write_profiles(
+    target: &Path,
+    env: HashMap<String, String>,
+    primary: Profile,
+    profiles: Vec<Profile>,
+) -> Result<(), String> {
+    let mut env: BTreeMap<_, _> = env.into_iter().collect();
     // These two legacy names are aliases for the default, not separate settings.
     env.remove("OPENAI_MODEL");
     env.remove("VORTOONE_MODEL");
@@ -692,8 +737,7 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
     for (key, value) in env {
         text.push_str(&format!("{key}={}\n", quote(&value)));
     }
-    atomic_write(target, &text)?;
-    Ok(settings_changed)
+    atomic_write(target, &text)
 }
 
 fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
@@ -728,7 +772,7 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == "model-settings" && crate::packaged_page(url, "model-settings.html")
+    label == crate::MODEL_SETTINGS_WINDOW && crate::packaged_page(url, "model-settings.html")
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -783,27 +827,49 @@ pub async fn model_settings_save(
     app: tauri::AppHandle,
     input: ModelInput,
 ) -> Result<(), String> {
+    update_model_settings(window, app, move |target, previous| {
+        save(target, previous, input)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn model_settings_set_default(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    default_id: String,
+) -> Result<(), String> {
+    update_model_settings(window, app, move |target, previous| {
+        set_default(target, previous, &default_id)
+    })
+    .await
+}
+
+async fn update_model_settings(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    update: impl FnOnce(&Path, Option<&Path>) -> Result<bool, String> + Send + 'static,
+) -> Result<(), String> {
     check(&window)?;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let settings_changed = tauri::async_runtime::spawn_blocking(move || {
-        let guard = MODEL_SETTINGS_WRITE
+        let _guard = MODEL_SETTINGS_WRITE
             .lock()
             .map_err(|_| "模型配置暂时不可用，请重试。".to_string())?;
-        let changed = save(
-            &data.join("model.env"),
-            env_file(&config, &data).as_deref(),
-            input,
-        )?;
-        drop(guard);
-        Ok::<bool, String>(changed)
+        update(&data.join("model.env"), env_file(&config, &data).as_deref())
     })
     .await
     .map_err(|_| "模型配置保存未完成，请重试。".to_string())??;
     if settings_changed {
-        crate::connect(app);
+        crate::reload_model_settings(app);
     }
-    let _ = window.close();
+    if crate::hides_on_close(window.label()) {
+        // Destroying this webview during its save IPC can race a WebKit layer commit.
+        let _ = window.hide();
+    } else {
+        let _ = window.close();
+    }
     Ok(())
 }
 
@@ -1095,6 +1161,111 @@ mod tests {
         assert!(save(&target, Some(&target), input("b", &["a", "b", "c"])).unwrap());
         assert!(save(&target, Some(&target), input("b", &["a", "b"])).unwrap());
         assert!(!save(&target, Some(&target), input("b", &["a", "b"])).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn switching_the_default_preserves_saved_service_credentials_and_runtime_settings() {
+        let root = test_root("switch-default");
+        let target = root.join("model.env");
+        let first = Profile {
+            id: "first".into(),
+            base_url: "https://first.example.test/v1".into(),
+            model: "shared-model-name".into(),
+            api_key: "first-key".into(),
+            custom_headers: Some("x-first-token:first-header".into()),
+        };
+        let second = Profile {
+            id: "second".into(),
+            base_url: "https://second.example.test/v1".into(),
+            model: "shared-model-name".into(),
+            api_key: "latest-second-key".into(),
+            custom_headers: Some("x-second-token:second-header".into()),
+        };
+        let other = Profile {
+            id: "third".into(),
+            base_url: "http://localhost:11434/v1".into(),
+            model: "local-model".into(),
+            api_key: String::new(),
+            custom_headers: None,
+        };
+        write_profiles(
+            &target,
+            HashMap::from([("OPENAI_MAX_RETRIES".into(), "2".into())]),
+            first,
+            vec![second, other],
+        )
+        .unwrap();
+
+        assert!(set_default(&target, Some(&target), "second").unwrap());
+        let selected = ModelSettings::read(Some(&target)).unwrap();
+        assert_eq!(selected.view().default_id.as_deref(), Some("second"));
+        assert_eq!(
+            selected.env["OPENAI_API_BASE"],
+            "https://second.example.test/v1"
+        );
+        assert_eq!(selected.env["OPENAI_API_KEY"], "latest-second-key");
+        assert_eq!(
+            selected.env["OPENAI_CUSTOM_HEADERS"],
+            "x-second-token:second-header"
+        );
+        assert_eq!(selected.env["OPENAI_MAX_RETRIES"], "2");
+        assert_eq!(selected.profiles[1].api_key, "first-key");
+        assert_eq!(selected.profiles[2].id, "third");
+        assert!(!set_default(&target, Some(&target), "second").unwrap());
+
+        assert!(set_default(&target, Some(&target), "first").unwrap());
+        assert_eq!(
+            values(&target)["OPENAI_CUSTOM_HEADERS"],
+            "x-first-token:first-header"
+        );
+        assert!(set_default(&target, Some(&target), "third").unwrap());
+        assert_eq!(values(&target)["OPENAI_API_KEY"], "");
+        assert!(!values(&target).contains_key("OPENAI_CUSTOM_HEADERS"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selecting_an_invalid_missing_or_unusable_saved_model_does_not_change_the_file() {
+        let root = test_root("reject-default");
+        let target = root.join("model.env");
+        let profile = |id: &str, address: &str, model: &str, key: &str| Profile {
+            id: id.into(),
+            base_url: address.into(),
+            model: model.into(),
+            api_key: key.into(),
+            custom_headers: None,
+        };
+        let cloud = "https://service.example.test/v1";
+        let local = "http://localhost:11434/v1";
+        write_profiles(
+            &target,
+            HashMap::new(),
+            profile("cloud", cloud, "cloud-model", "saved-key"),
+            vec![
+                profile("no-model", cloud, "", "saved-key"),
+                profile("no-key", cloud, "cloud-model", ""),
+                profile("bad-url", "file:///invalid", "model", "saved-key"),
+                profile("usable", local, "local-model", ""),
+            ],
+        )
+        .unwrap();
+        let selectable: Vec<_> = ModelSettings::read(Some(&target))
+            .unwrap()
+            .view()
+            .profiles
+            .into_iter()
+            .filter(|profile| profile.is_selectable)
+            .map(|profile| profile.id)
+            .collect();
+        assert_eq!(selectable, ["cloud", "usable"]);
+        let original = fs::read(&target).unwrap();
+        for id in ["not valid", "removed", "no-model", "no-key", "bad-url"] {
+            assert!(set_default(&target, Some(&target), id).is_err());
+            assert_eq!(fs::read(&target).unwrap(), original);
+        }
+        assert!(set_default(&target, Some(&target), "usable").unwrap());
+        assert_eq!(values(&target)["DEFAULT_MODEL"], "local-model");
         fs::remove_dir_all(root).unwrap();
     }
 

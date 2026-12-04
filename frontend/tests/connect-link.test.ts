@@ -1,9 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { installedAppPairLink, pairedComputer } from "../apps/web/src/components/devices/pairing";
 import { APP_API, connectLink, parseConnectLink, readInstance } from "../packages/client/src/lib/server";
 
 const SERVER = "https://box.tail1234.ts.net";
 const TOKEN = "a".repeat(43);
+
+test("a native pairing link is only offered on Mac for a reachable HTTPS workspace", () => {
+  const code = "ABCDEFGH2345";
+  assert.equal(installedAppPairLink("mac", SERVER, code), `vortoone://pair?server=${encodeURIComponent(SERVER)}&link=${code}`);
+  assert.equal(installedAppPairLink("mac", "http://127.0.0.1:3244", code), null);
+  assert.equal(installedAppPairLink("mac", "http://home.example.com", code), null);
+  assert.equal(installedAppPairLink("windows", SERVER, code), null);
+  assert.equal(installedAppPairLink("linux", SERVER, code), null);
+});
+
+test("the reported pairing can complete without a permission request form", () => {
+  for (const status of ["waiting", "asking", "denied", "expired"] as const) {
+    assert.equal(pairedComputer({ status, machineId: "old-machine" }, null), null);
+  }
+  const approved = { machineId: "approved", name: "Office computer" };
+  assert.deepEqual(pairedComputer({ status: "joined", machineId: "registered" }, null), { machineId: "registered" });
+  assert.equal(pairedComputer({ status: "asking" }, approved), approved);
+  assert.ok(pairedComputer({ status: "joined" }, null));
+});
 
 test("a connect link keeps its one-time sign-in in the fragment and reads back", () => {
   const link = connectLink(SERVER, { token: TOKEN });

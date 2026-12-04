@@ -133,6 +133,48 @@ test("automatic pairing failure is visible without implying an enabled connectio
   assert.equal(ui.calls.filter(({ name }) => name === "computers_get").length, 1);
 });
 
+test("a failed first list read shows the cause and can be retried from the refresh button", async () => {
+  let unavailable = true;
+  const ui = await page(async (name) => {
+    if (name !== "computers_get") throw new Error(`unexpected host command ${name}`);
+    if (unavailable) throw "家身份与配置记录不一致。";
+    return { computers: [] };
+  });
+  assert.match(text(ui.element("connections")), /无法读取本机连接.*刷新/);
+  assert.equal(ui.element("auto-status").textContent, "家身份与配置记录不一致。");
+
+  unavailable = false;
+  await ui.element("refresh").fire("click");
+  assert.match(text(ui.element("connections")), /尚未向任何家登记/);
+  assert.equal(ui.element("auto-status").textContent, "");
+});
+
+for (const [label, command, reason] of [
+  ["移除本机连接", "computer_remove", "已取消移除"],
+  ["打开并分享专用浏览器", "computer_browser_share", "已取消分享"],
+  ["选择并分享显示器", "computer_desktop_share", "已取消分享"],
+]) {
+  test(`${label} can be retried after confirmation is canceled`, async () => {
+    let attempts = 0;
+    const ui = await page(async (name) => {
+      if (name === "computers_get") return { computers: [{
+        registrationId: HOME, homeInstanceId: HOME, name: "This Mac", origin: "https://home.example",
+        state: "online", enabled: true, browserShare: "idle", desktopShare: "idle",
+      }] };
+      assert.equal(name, command);
+      if (++attempts === 1) throw reason;
+    });
+    const card = ui.element("connections").children[0];
+    const button = card.children.find((child) => child.tag === "button" && child.textContent === label);
+    await button.fire("click");
+    assert.equal(ui.element("status").textContent, reason);
+    assert.equal(ui.element("connections").children[0], card);
+    assert.equal(button.disabled, false);
+    await button.fire("click");
+    assert.equal(attempts, 2);
+  });
+}
+
 test("the computer card starts and stops preview through native commands for its registration", async () => {
   let browserShare = "idle";
   const ui = await page(async (name, args) => {

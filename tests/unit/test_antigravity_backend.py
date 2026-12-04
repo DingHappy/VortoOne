@@ -40,6 +40,7 @@ async def test_personal_antigravity_launch_has_empty_workspace_and_no_inherited_
     monkeypatch.setattr(antigravity, "AcpSession", Session)
     receipt = await antigravity.run_personal_antigravity("Test text.")
     assert (receipt.text, receipt.stop_reason, receipt.tool_calls) == ("Answer", "end_turn", [])
+    assert await antigravity.personal_antigravity_status() == "ready"
     (argv, cwd, env), = calls
     assert argv[:4] == ["seatbelt", str(Path(cwd).parent), "/opt/bin/agy", "acp"]
     assert "--sandbox" in argv and "--include-default-customizations=false" in argv
@@ -78,6 +79,19 @@ async def test_failed_or_incomplete_turn_returns_sanitized_receipt(desktop, monk
     assert receipt.stop_reason == ("cancelled" if result.stop_reason == "cancelled" else "")
     if result.error == "框架报错：Authentication required":
         assert str(profile_home) not in receipt.error and "--login" not in receipt.error
+
+
+async def test_approved_turn_requiring_login_clears_cached_connection(desktop, monkeypatch):
+    monkeypatch.setattr(antigravity, "_verified_connection", ("/opt/bin/agy", desktop))
+    monkeypatch.setattr(antigravity, "sandboxed_exec_argv", lambda root, argv, *, backend: argv)
+
+    async def run(*_args, **_kwargs):
+        return AcpResult(error="框架报错：Authentication required")
+
+    monkeypatch.setattr(antigravity.AcpSession, "run", run)
+    assert await antigravity.personal_antigravity_status() == "ready"
+    assert "连接 Antigravity" in (await antigravity.run_personal_antigravity("Hello")).error
+    assert await antigravity.personal_antigravity_status() == "check_required"
 
 
 async def test_unsafe_profile_is_preserved_and_not_launched(desktop, monkeypatch):
@@ -157,6 +171,8 @@ async def test_connect_checks_ready_then_only_authenticates_if_needed(oauth_fixt
     if not already_ready:
         expected += ["initialize", "authenticate", "initialize", "session/new"]
     assert requests == expected and closed == launches
+    assert await antigravity.personal_antigravity_status() == "ready"
+    assert requests == expected and closed == launches
     if not already_ready:
         initial, oauth, verification = launches
         assert oauth.argv[1] == str(home)
@@ -165,20 +181,11 @@ async def test_connect_checks_ready_then_only_authenticates_if_needed(oauth_fixt
         assert len({session.env["HOME"] for session in launches}) == 3
 
 
-async def test_status_does_not_start_google_login(oauth_fixture, monkeypatch):
-    _, launches, closed = oauth_fixture
-    requests = []
-
-    async def request(_session, method, _params):
-        requests.append(method)
-        if method == "initialize":
-            return {"protocolVersion": 1, "authMethods": [{"id": "oauth-personal"}]}
-        assert method == "session/new"
-        raise AcpError("框架报错：Authentication required")
-
-    monkeypatch.setattr(antigravity.AcpSession, "_request", request)
-    assert await antigravity.personal_antigravity_status() == "login_required"
-    assert requests == ["initialize", "session/new"] and closed == launches
+async def test_status_never_starts_cli_or_creates_profile(oauth_fixture):
+    desktop, launches, closed = oauth_fixture
+    for _ in range(2):
+        assert await antigravity.personal_antigravity_status() == "check_required"
+    assert not launches and not closed and not (desktop / ".vortoone").exists()
 
 
 async def test_first_connect_initializes_only_the_private_profile(oauth_fixture, monkeypatch):
@@ -206,11 +213,11 @@ async def test_first_connect_initializes_only_the_private_profile(oauth_fixture,
         return {"sessionId": "initialized-session"}
 
     monkeypatch.setattr(antigravity.AcpSession, "_request", request)
-    assert await antigravity.personal_antigravity_status() == "setup_required"
-    assert not installation_id.exists() and not authenticated and len(launches) == 1
+    assert await antigravity.personal_antigravity_status() == "check_required"
+    assert not installation_id.exists() and not authenticated and not launches
     assert (await antigravity.connect_personal_antigravity()).stop_reason == "authenticated"
     assert closed == launches
-    assert [session.argv[1] == str(profile) for session in launches] == [False, False, True, False, True, False]
+    assert [session.argv[1] == str(profile) for session in launches] == [False, True, False, True, False]
 
 
 async def test_unrelated_profile_error_does_not_enable_writes(oauth_fixture, monkeypatch):

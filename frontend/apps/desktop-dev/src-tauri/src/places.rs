@@ -87,21 +87,23 @@ impl ServerList {
         }
     }
 
-    /// 这台电脑上的服务换了地址（端口被占后换了一个）：列表里旧的那条换成新的，当前的跟着换。
-    pub fn moved(&mut self, old: Option<&str>, new: &str) {
-        let Some(new) = origin(new) else { return };
-        if let Some(old) = old.and_then(origin) {
-            if old != new {
-                for item in self.servers.iter_mut() {
-                    if *item == old { *item = new.clone(); }
-                }
-                if self.current.as_deref() == Some(old.as_str()) {
-                    self.current = Some(new.clone());
-                }
-                let mut seen = Vec::new();
-                self.servers.retain(|s| if seen.contains(s) { false } else { seen.push(s.clone()); true });
+    /// 记录本机服务的端口变化。当前选的是别的服务时，保留那个地址。
+    pub fn local_started(&mut self, old: Option<&str>, new: &str) -> Result<(), String> {
+        let new = origin(new).ok_or("本机服务地址无效")?;
+        if let Some(old) = old.and_then(origin).filter(|old| old != &new) {
+            for item in &mut self.servers {
+                if *item == old { *item = new.clone(); }
             }
+            if self.current.as_deref() == Some(old.as_str()) {
+                self.current = Some(new.clone());
+            }
+            let mut seen = Vec::new();
+            self.servers.retain(|s| if seen.contains(s) { false } else { seen.push(s.clone()); true });
         }
+        if self.current.is_none() {
+            self.choose(&new)?;
+        }
+        Ok(())
     }
 }
 
@@ -222,6 +224,12 @@ pub fn desktop_setup_at_model(home: &Path) -> bool {
 }
 
 impl LocalState {
+    /// 只有已记录的地址才指向这个 App 管的服务。回环地址上的其他端口可以是另一个服务。
+    pub fn owns_server(&self, server: &str) -> bool {
+        let Some(server) = origin(server) else { return false; };
+        self.url.as_deref().and_then(origin).as_deref() == Some(server.as_str()) || self.is_public(&server)
+    }
+
     /// `server` 是不是这台电脑上的服务经 Tailscale 对外的地址：那还是这里，照本机的办法打开和登录。
     pub fn is_public(&self, server: &str) -> bool {
         self.installed && self.public_url.as_deref().is_some_and(|url| origin(url).as_deref() == origin(server).as_deref())
@@ -245,15 +253,13 @@ pub enum Opening {
 }
 
 pub fn opening(list: &ServerList, local: &LocalState, now_ms: u64) -> Opening {
-    let local_url = local.url.as_deref().and_then(origin);
     match &list.current {
-        Some(current) if local_url.as_deref() == Some(current.as_str()) || local.is_public(current)
-            || (is_loopback(current) && local.installed) => {
+        Some(current) if local.owns_server(current) => {
             if local.should_start(now_ms) { Opening::Local } else { Opening::Welcome }
         }
-        Some(current) if !is_loopback(current) => Opening::Remote(current.clone()),
-        _ if local.should_start(now_ms) => Opening::Local,
-        _ => Opening::Welcome,
+        Some(current) => Opening::Remote(current.clone()),
+        None if local.should_start(now_ms) => Opening::Local,
+        None => Opening::Welcome,
     }
 }
 
@@ -429,9 +435,45 @@ mod tests {
     fn a_new_local_port_replaces_the_old_entry() {
         let mut list = ServerList { current: Some("http://127.0.0.1:4000".into()),
                                     servers: vec!["https://a.example".into(), "http://127.0.0.1:4000".into()] };
-        list.moved(Some("http://127.0.0.1:4000"), "http://127.0.0.1:4011");
+        list.local_started(Some("http://127.0.0.1:4000"), "http://127.0.0.1:4011").unwrap();
         assert_eq!(list.servers, ["https://a.example", "http://127.0.0.1:4011"]);
         assert_eq!(list.current.as_deref(), Some("http://127.0.0.1:4011"));
+    }
+
+    #[test]
+    fn local_address_changes_preserve_another_selected_loopback() {
+        let first = "http://127.0.0.1:4000";
+        let other = "http://127.0.0.1:5000";
+        let next = "http://127.0.0.1:4011";
+        let mut list = ServerList::default();
+        list.local_started(None, first).unwrap();
+        assert_eq!(list.current.as_deref(), Some(first));
+        list.choose(other).unwrap();
+        list.local_started(Some(first), next).unwrap();
+        assert_eq!(list.servers, [next, other]);
+        assert_eq!(list.current.as_deref(), Some(other));
+    }
+
+    #[test]
+    fn a_saved_external_loopback_reopens_with_or_without_a_local_installation() {
+        let dir = temp("other-loopback");
+        let other = "http://127.0.0.1:5000";
+        let mut list = ServerList::default();
+        list.choose(other).unwrap();
+        write_servers(&dir, &list).unwrap();
+        let list = read_servers(&dir);
+        let installed = LocalState {
+            installed: true,
+            run: true,
+            url: Some("http://127.0.0.1:4000".into()),
+            ..LocalState::default()
+        };
+        assert!(installed.owns_server("http://127.0.0.1:4000/"));
+        assert!(!installed.owns_server(other));
+        for local in [LocalState::default(), installed] {
+            assert_eq!(opening(&list, &local, 0), Opening::Remote(other.into()));
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

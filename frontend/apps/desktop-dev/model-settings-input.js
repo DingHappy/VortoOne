@@ -18,3 +18,16 @@ export function pastedModelEndpoint(value) {
   const path = new URL(base).pathname.replace(/\/+$/, "");
   return origin + path.replace(/\/(?:models|chat\/completions|responses)$/, "");
 }
+
+export function setModelEndpoint(service, address) {
+  const previous = service.baseUrl.trim().replace(/\/+$/, "");
+  const next = address.trim().replace(/\/+$/, "");
+  service.baseUrl = address;
+  if (previous === next) return false;
+
+  const hadModels = service.models.size > 0 || service.manualValue.trim().length > 0;
+  service.lookup = undefined;
+  service.models.clear();
+  service.manualValue = "";
+  return hadModels;
+}

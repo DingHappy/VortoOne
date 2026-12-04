@@ -1,8 +1,9 @@
-import { type DeviceJoinRequest, useMe } from "@vortoone/client";
+import { useMe } from "@vortoone/client";
 import { joinFacts, linkPhase, newComputerOf } from "@vortoone/client/lib/devices";
 import { computerKind, isHandheld, platformOf } from "@vortoone/client/lib/machines";
 import { can } from "@vortoone/client/lib/permissions";
-import { appPairsWith, pairLink, plainHttpServer } from "@vortoone/client/lib/server";
+import { appPairsWith } from "@vortoone/client/lib/server";
+import { formatDate } from "@vortoone/i18n/format";
 import {
   Button,
   ComputerPortrait,
@@ -11,10 +12,8 @@ import {
   DialogFooter,
   GroupHeading,
   Icon,
-  InfoHint,
   PixelSpinner,
   ProviderLogo,
-  Segmented,
   useNow,
 } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
@@ -29,6 +28,7 @@ import { inDesktopApp } from "@/lib/desktop";
 import { AndroidFlow, IphoneFlow } from "./ConnectPhone";
 import { JoinRequestForm } from "./dialogs";
 import { FlowFooter, type FlowProps } from "./flow";
+import { installedAppPairLink, pairedComputer, type JoinedComputer } from "./pairing";
 import { StatusPill } from "./parts";
 import { useConnectLink, useDevices, useLinkState } from "./queries";
 
@@ -57,18 +57,13 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
   const { t } = useTranslation();
   const [step, setStep] = useState<ConnectStep>(start?.step ?? "choose");
   const [title, setTitle] = useState<ReactNode>(null);
-  // Another computer whose system has no app build: its one line, on that system's tab.
-  const [lineShell, setLineShell] = useState<"unix" | "windows" | undefined>(undefined);
   useEffect(() => {
     if (start) setStep(start.step);
   }, [start]);
   const fromChooser = start?.step === "choose";
   const back = fromChooser ? () => setStep("choose") : undefined;
   const flowProps = { onClose, onBack: back, setTitle };
-  const toLine = (shell?: "unix" | "windows") => {
-    setLineShell(shell);
-    setStep("link");
-  };
+  const usePairingCode = () => setStep("link");
   return (
     <Dialog
       open={start !== null}
@@ -81,20 +76,12 @@ export function ConnectDialog({ start, onClose }: { start: ConnectStart | null; 
       {start !== null &&
         (step === "choose" ? (
           <Chooser onPick={setStep} onClose={onClose} />
-        ) : step === "this" ? (
-          <LinkFlow
-            key={step}
-            kind="computer"
-            viaApp
-            onLine={toLine}
-            onServer={() => setStep("server")}
-            {...flowProps}
-          />
-        ) : step === "server" || step === "link" ? (
-          // Its own instance per step: a line's system tab starts from where it came from.
-          <LinkFlow key={step} kind={step === "server" ? "server" : "computer"} shell={lineShell} {...flowProps} />
+        ) : step === "this" || step === "link" ? (
+          <LinkFlow key={step} viaApp={step === "this"} {...flowProps} />
+        ) : step === "server" ? (
+          <ServerFlow {...flowProps} onPair={usePairingCode} />
         ) : step === "computer" ? (
-          <ComputerFlow {...flowProps} onLine={toLine} />
+          <ComputerFlow {...flowProps} onPair={usePairingCode} />
         ) : step === "android" ? (
           <AndroidFlow {...flowProps} hostId={start.hostId ?? null} onConnectComputer={() => setStep("choose")} />
         ) : (
@@ -165,14 +152,13 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
       </button>
     );
   const thisMark = <ProviderLogo id={systemMark(platform)} size="sm" className="dv-tile" />;
-  // Inside the desktop app that may host agents, one click (below). In a browser, the app on this computer through
-  // a link, where the app takes one; a phone's browser has no computer to connect. Elsewhere (an app that runs this
-  // server, plain http, a server on this computer) only the one line.
+  const canPair = appPairsWith(window.location.origin);
+  // The Desktop app can also register itself through ThisMacButton below.
   const thisStep: ConnectStep | null = inDesktopApp()
     ? "link"
     : isHandheld(navigator.userAgent)
       ? null
-      : appPairsWith(window.location.origin)
+      : canPair
         ? "this"
         : "link";
   return (
@@ -192,24 +178,19 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
                   <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />
                 </span>
               </div>
-            ) : thisStep === "link" && plainHttpServer(window.location.origin) ? (
+            ) : thisStep === "link" && !canPair ? (
               option(
                 thisStep,
                 thisMark,
                 t(thisLabel(platform)),
-                t("devices.choose.httpLine"),
+                t("devices.pairing.requiresHttps"),
                 <HelpLink slug="install-on-a-server" section="reach">
                   {t("devices.choose.httpHow")}
                 </HelpLink>,
               )
             ) : (
               thisStep &&
-              option(
-                thisStep,
-                thisMark,
-                t(thisLabel(platform)),
-                t(thisStep === "this" ? "devices.choose.thisLine" : "devices.choose.serverLine"),
-              )
+              option(thisStep, thisMark, t(thisLabel(platform)), t("devices.choose.thisLine"))
             )}
             {option(
               "computer",
@@ -230,7 +211,7 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
               "server",
               <ProviderLogo id="linux" size="sm" className="dv-tile" />,
               t("devices.choose.server"),
-              t("devices.choose.serverLine"),
+              t("devices.pairing.serverGuide"),
             )}
           </div>
         </section>
@@ -261,14 +242,14 @@ function Chooser({ onPick, onClose }: { onPick: (step: ConnectStep) => void; onC
 
 /**
  * Another computer: the desktop app on it, signed in as the person, asks before it connects, and the computer shows
- * up here as theirs by itself (the devices list, refreshed by the computer events). Or one line for its terminal.
+ * up here as theirs by itself (the devices list, refreshed by the computer events).
  */
 function ComputerFlow({
   onClose,
   onBack,
   setTitle,
-  onLine,
-}: FlowProps & { onLine: (shell?: "unix" | "windows") => void }) {
+  onPair,
+}: FlowProps & { onPair: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const myId = useMe().data?.user.id;
@@ -286,7 +267,7 @@ function ComputerFlow({
           <li>
             <span className="apps-step">
               <span>{t("devices.computer.step1")}</span>
-              <DownloadWithGuide primary onLine={onLine} />
+              <DownloadWithGuide primary />
             </span>
           </li>
           <li>
@@ -327,8 +308,8 @@ function ComputerFlow({
         onClose={onClose}
         onBack={onBack}
         note={
-          <button type="button" className="ac-link ac-link--muted" onClick={() => onLine()}>
-            {t("devices.computer.noApp")}
+          <button type="button" className="ac-link ac-link--muted" onClick={onPair}>
+            {t("devices.pairing.useCode")}
           </button>
         }
       >
@@ -342,227 +323,145 @@ function ComputerFlow({
   );
 }
 
-/**
- * A connect link, which works once for 10 minutes: one line to paste in a computer's terminal, or (`viaApp`, this
- * computer from a browser) the desktop app here opening it, which asks the person first. Either way the computer only
- * asks to join: it shows up here, live, with its name and address, for Let it join or Deny, then as connected.
- */
-function LinkFlow({
-  kind,
-  shell,
-  viaApp = false,
-  onLine,
-  onServer,
-  onClose,
-  onBack,
-  setTitle,
-}: FlowProps & {
-  kind: "server" | "computer";
-  shell?: "unix" | "windows";
-  viaApp?: boolean;
-  onLine?: (shell?: "unix" | "windows") => void;
-  onServer?: () => void;
-}) {
+function ServerFlow({ onClose, onBack, setTitle, onPair }: FlowProps & { onPair: () => void }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
-  const link = useConnectLink(org.id, kind, true);
-  const state = useLinkState(org.id, link.data);
-  const now = useNow(link.data ? 1000 : false);
-  const [tab, setTab] = useState<"unix" | "windows">(
-    () => shell ?? (platformOf(navigator.userAgent) === "windows" ? "windows" : "unix"),
-  );
-  const [joined, setJoined] = useState<{ machineId: string; name: string; request: DeviceJoinRequest } | null>(null);
-  const phase = joined ? "joined" : link.data ? linkPhase(state.data, link.data.expiresAt, now) : "waiting";
-  const request = state.data?.request;
-  useEffect(() => {
-    if (joined) setTitle(t("devices.link.joinedTitle", { name: joined.name }));
-    else if (phase === "asking" && request) setTitle(t("devices.request.title", { name: request.name, org: org.name }));
-    else if (viaApp) setTitle(t(thisLabel(platformOf(navigator.userAgent))));
-    else setTitle(t(kind === "server" ? "devices.link.serverTitle" : "devices.link.computerTitle"));
-  }, [joined, phase, request, kind, viaApp, org.name, setTitle, t]);
-
-  if (joined) return <Joined joined={joined} onClose={onClose} />;
-  if (phase === "asking" && request)
-    return (
-      <JoinRequestForm
-        request={request}
-        kind={kind}
-        onJoined={(machineId, name) => setJoined({ machineId, name, request })}
-        onDenied={() => void link.refetch()}
-      />
-    );
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  useEffect(() => setTitle(t("devices.link.serverTitle")), [setTitle, t]);
   return (
     <>
       <DialogBody>
-        {link.isError ? (
-          <p className="setup-progress setup-progress--line ac-iconline" role="alert">
-            <Icon name="alert" size={14} />
-            <span>{t(viaApp ? "devices.thisApp.failed" : "devices.link.failed")}</span>
-          </p>
-        ) : viaApp ? (
-          <OpenInApp
-            href={link.data && phase === "waiting" ? pairLink(origin, link.data.code) : null}
-            making={!link.data}
-            onLine={onLine}
-          />
-        ) : (
-          <ol className="machine-pair__steps apps-steps small">
-            <li>
-              <span className="apps-step">
-                <span>{t(kind === "server" ? "devices.link.step1Server" : "devices.link.step1Computer")}</span>
-                <Segmented
-                  block
-                  label={t("devices.link.system")}
-                  value={tab}
-                  onValueChange={setTab}
-                  options={[
-                    { value: "unix", label: t("devices.link.unix") },
-                    { value: "windows", label: t("devices.link.windows") },
-                  ]}
-                />
-                <span className="ac-field">
-                  {link.data ? (
-                    <CommandBlock
-                      labelled
-                      command={tab === "windows" ? link.data.commands.windows : link.data.commands.unix}
-                    />
-                  ) : (
-                    <span className="machine-command dv-cmd" aria-busy="true">
-                      <PixelSpinner size={14} label={t("devices.link.making")} />
-                    </span>
-                  )}
-                  <span className="ac-field__example">
-                    <span className="ac-hintline">
-                      <span>{t("devices.link.once")}</span>
-                      <InfoHint name={t("common.about", { label: t("devices.link.once") })}>
-                        {t("devices.link.onceHint")}
-                      </InfoHint>
-                    </span>
-                  </span>
-                </span>
-              </span>
-            </li>
-            <li>
-              <span className="apps-step">
-                <span>{t("devices.link.step2")}</span>
-              </span>
-            </li>
-            <li>
-              <span className="apps-step">
-                <span>{t("devices.link.step3")}</span>
-              </span>
-            </li>
-          </ol>
-        )}
-        {link.data && phase === "waiting" && (
-          <p className="setup-progress setup-progress--line ac-iconline" role="status">
-            <PixelSpinner size={14} />
-            <span>
-              {t(
-                viaApp
-                  ? "devices.thisApp.waiting"
-                  : kind === "server"
-                    ? "devices.link.waitingServer"
-                    : "devices.link.waitingComputer",
-              )}
-            </span>
-          </p>
-        )}
-        {(phase === "expired" || phase === "denied") && (
-          <p className="setup-progress setup-progress--line ac-iconline" role="status">
-            <Icon name="clock" size={14} />
-            <span>
-              {t(
-                phase === "denied"
-                  ? "devices.link.denied"
-                  : viaApp
-                    ? "devices.thisApp.expired"
-                    : "devices.link.expired",
-              )}{" "}
-              <button type="button" className="ac-link" onClick={() => void link.refetch()}>
-                {t(viaApp ? "devices.thisApp.again" : "devices.link.again")}
-              </button>
-            </span>
-          </p>
-        )}
+        <p>{t("devices.pairing.serverNote")}</p>
+        <HelpLink slug="install-on-a-server">{t("devices.pairing.serverGuide")}</HelpLink>
       </DialogBody>
       <FlowFooter
         onClose={onClose}
         onBack={onBack}
         note={
-          viaApp ? (
-            <button type="button" className="ac-link ac-link--muted" onClick={onServer}>
-              {t("devices.thisApp.server")}
-            </button>
-          ) : link.data ? (
-            <a
-              className="ac-link ac-link--muted"
-              href={`${origin}/i/${link.data.code}${tab === "windows" ? "/ps" : ""}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t("devices.link.readScript")}
-            </a>
-          ) : undefined
+          <button type="button" className="ac-link ac-link--muted" onClick={onPair}>
+            {t("devices.pairing.useCode")}
+          </button>
         }
       />
     </>
   );
 }
 
-/**
- * "Open the VortoOne app": the link to the app on this computer (`href`; null while the link is made, or once it
- * ended), offered for as long as the dialog waits, since the person may install the app first. The browser asks
- * before it opens an app, so the words say what to choose.
- */
-function OpenInApp({
-  href,
-  making,
-  onLine,
-}: {
-  href: string | null;
-  making: boolean;
-  onLine?: (shell?: "unix" | "windows") => void;
-}) {
-  const { t } = useTranslation();
+/** A one-time Desktop pairing code, with direct app launch where the system supports it. */
+function LinkFlow({ viaApp, onClose, onBack, setTitle }: FlowProps & { viaApp: boolean }) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const platform = platformOf(typeof navigator === "undefined" ? "" : navigator.userAgent);
+  const canPair = appPairsWith(origin);
+  const link = useConnectLink(org.id, "computer", canPair);
+  const state = useLinkState(org.id, link.data);
+  const now = useNow(link.data ? 1000 : false);
+  const [joined, setJoined] = useState<JoinedComputer | null>(null);
+  const completed = pairedComputer(state.data, joined);
+  const joinedName = completed?.name;
+  const phase = completed ? "joined" : link.data ? linkPhase(state.data, link.data.expiresAt, now) : "waiting";
+  const request = state.data?.request;
+  const appLink = viaApp && link.data && installedAppPairLink(platform, origin, link.data.code);
+  useEffect(() => {
+    if (phase === "joined") {
+      setTitle(joinedName ? t("devices.link.joinedTitle", { name: joinedName }) : t("devices.pairing.joined"));
+    } else if (phase === "asking" && request) {
+      setTitle(t("devices.request.title", { name: request.name, org: org.name }));
+    } else {
+      setTitle(t(viaApp ? thisLabel(platform) : "devices.link.computerTitle"));
+    }
+  }, [joinedName, phase, request, platform, viaApp, org.name, setTitle, t]);
+
+  if (completed) return <Joined joined={completed} onClose={onClose} />;
+  if (phase === "asking" && request)
+    return (
+      <JoinRequestForm
+        request={request}
+        kind="computer"
+        onJoined={(machineId, name) => setJoined({ machineId, name, request })}
+        onDenied={() => void link.refetch()}
+      />
+    );
   return (
     <>
-      <div className="dv-app">
-        <p>{t("devices.thisApp.text")}</p>
-        {href ? (
-          <Button asChild size="lg" variant="primary" block>
-            <a href={href}>{t("devices.thisApp.open")}</a>
-          </Button>
-        ) : (
-          <Button size="lg" variant="primary" block loading={making} disabled>
-            {t("devices.thisApp.open")}
-          </Button>
+      <DialogBody>
+        {!canPair ? (
+          <p>
+            {t("devices.pairing.requiresHttps")}{" "}
+            <HelpLink slug="install-on-a-server" section="reach">{t("devices.choose.httpHow")}</HelpLink>
+          </p>
+        ) : link.isError ? (
+          <p className="setup-progress setup-progress--line ac-iconline" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{t("devices.pairing.failed")}</span>
+            <Button size="sm" disabled={link.isFetching} onClick={() => void link.refetch()}>
+              {t("common.retry")}
+            </Button>
+          </p>
+        ) : !link.data ? (
+          <PixelSpinner size={14} label={t("common.loading")} />
+        ) : phase === "waiting" ? (
+          <>
+            {appLink && (
+              <div className="dv-app">
+                <Button asChild variant="primary">
+                  <a href={appLink}>{t("devices.thisApp.open")}</a>
+                </Button>
+              </div>
+            )}
+            <p className="small">{t("devices.pairing.instructions")}</p>
+            <dl>
+              <dt>{t("devices.pairing.address")}</dt>
+              <dd>
+                <CommandBlock labelled command={origin} copyLabel={t("devices.pairing.copyAddress")} />
+              </dd>
+              <dt>{t("devices.pairing.code")}</dt>
+              <dd>
+                <CommandBlock labelled command={link.data.code} copyLabel={t("devices.pairing.copyCode")} />
+              </dd>
+            </dl>
+            <p className="small muted">
+              {t("devices.pairing.validUntil", {
+                time: formatDate(i18n.language, link.data.expiresAt, {
+                  hour: "numeric",
+                  minute: "2-digit",
+                  second: "2-digit",
+                }),
+              })}
+            </p>
+            <p className="setup-progress setup-progress--line ac-iconline" role="status">
+              <PixelSpinner size={14} />
+              <span>{t("devices.link.waitingComputer")}</span>
+            </p>
+          </>
+        ) : (phase === "expired" || phase === "denied") && (
+          <p className="setup-progress setup-progress--line ac-iconline" role="status">
+            <Icon name="clock" size={14} />
+            <span>
+              {t(phase === "denied" ? "devices.link.denied" : "devices.pairing.expired")}{" "}
+              <button type="button" className="ac-link" disabled={link.isFetching} onClick={() => void link.refetch()}>
+                {t("devices.pairing.again")}
+              </button>
+            </span>
+          </p>
         )}
-        <p className="small muted">{t("devices.thisApp.browserAsks")}</p>
-      </div>
-      <section className="dv-app dv-app--get" aria-labelledby="dv-app-get">
-        <GroupHeading level={3} id="dv-app-get" title={t("devices.thisApp.noApp")} />
-        <DownloadWithGuide onLine={onLine} />
-        <p className="small muted">{t("devices.thisApp.afterInstall")}</p>
-        <p className="small muted">
-          <button type="button" className="ac-link" onClick={() => onLine?.()}>
-            {t("devices.computer.orLine")}
-          </button>
-        </p>
-      </section>
+        {viaApp && (
+          <section className="dv-app dv-app--get" aria-labelledby="dv-app-get">
+            <GroupHeading level={3} id="dv-app-get" title={t("devices.thisApp.noApp")} />
+            <DownloadWithGuide />
+          </section>
+        )}
+      </DialogBody>
+      <FlowFooter
+        onClose={onClose}
+        onBack={onBack}
+        note={<HelpLink slug="computers">{t("devices.how")}</HelpLink>}
+      />
     </>
   );
 }
 
 /** The computer joined: its portrait, name and state, what it is, and Done. */
-function Joined({
-  joined,
-  onClose,
-}: {
-  joined: { machineId: string; name: string; request: DeviceJoinRequest };
-  onClose: () => void;
-}) {
+function Joined({ joined, onClose }: { joined: JoinedComputer; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const devices = useDevices(org.id);
@@ -571,12 +470,17 @@ function Joined({
     <>
       <DialogBody>
         <div className="ac-faceline" role="status">
-          <span className="dv-pic">
-            <ComputerPortrait kind={computerKind(joined.request.os)} state="online" />
-          </span>
+          {(device || joined.request) && (
+            <span className="dv-pic">
+              <ComputerPortrait
+                kind={computerKind(device?.os ?? joined.request?.os)}
+                state={device?.status.kind === "offline" ? "offline" : "online"}
+              />
+            </span>
+          )}
           <span className="dv-connected__text">
             <span className="dv-connected__name ac-captop">
-              {joined.name}
+              {device?.name || joined.name || t("devices.pairing.joined")}
               {/* Just joined and not running yet: its service is starting, not a computer gone away. */}
               {device && (
                 <StatusPill
@@ -584,19 +488,21 @@ function Joined({
                 />
               )}
             </span>
-            <span className="dv-connected__facts">{joinFacts(t, joined.request)}</span>
+            {joined.request && <span className="dv-connected__facts">{joinFacts(t, joined.request)}</span>}
           </span>
         </div>
-        <p className="small muted">
-          <Link
-            to="/org/$orgId/settings/devices/$deviceId"
-            params={{ orgId: org.id, deviceId: joined.machineId }}
-            className="ac-link"
-            onClick={onClose}
-          >
-            {t("devices.link.openPage")}
-          </Link>
-        </p>
+        {joined.machineId && (
+          <p className="small muted">
+            <Link
+              to="/org/$orgId/settings/devices/$deviceId"
+              params={{ orgId: org.id, deviceId: joined.machineId }}
+              className="ac-link"
+              onClick={onClose}
+            >
+              {t("devices.link.openPage")}
+            </Link>
+          </p>
+        )}
       </DialogBody>
       <DialogFooter>
         <Button variant="primary" onClick={onClose}>

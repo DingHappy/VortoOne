@@ -760,6 +760,7 @@ export const desktopPtBR = {
       lastCheck: "Última busca: {{time}}",
       neverChecked: "Ainda não buscou",
       checkNow: "Procurar agora",
+      versions: "Gerenciar versões",
       checkFailed: "Não deu para procurar agora. Tente mais tarde.",
       latestAlready: "Você já está na versão mais nova",
       install: "Atualizar e reabrir",

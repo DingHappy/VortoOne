@@ -6,6 +6,7 @@ ledger under a lock and rejects stale rounds, including late worker results.
 """
 from __future__ import annotations
 
+import logging
 from typing import Callable
 
 from src.gateway.audit import _clip_text
@@ -21,6 +22,7 @@ from src.utils.ids import typed_id
 _LOCK = TASK_STATE_LOCK
 _MAX_ROUNDS = 3
 _MAX_MESSAGES = 32
+logger = logging.getLogger(__name__)
 
 
 def _text(value: object, limit: int = 4000) -> str:
@@ -196,7 +198,8 @@ class CollaborationService:
 
     def finish(self, task_id: str, expected_round: int, result: str, *,
                error: str = "", cancelled: bool = False, tainted: bool = False,
-               model_observation: dict | None = None) -> BackgroundTask:
+               model_observation: dict | None = None, result_summary: str | None = None) -> BackgroundTask:
+        """Save the full delivery and an optional host-generated result for the conversation."""
         self._round(expected_round)
         with _LOCK:
             task = self._load(task_id, expected_round)
@@ -206,12 +209,20 @@ class CollaborationService:
                 invalidate(task, self.ledger)
                 if task.dependencies["resolution"] == "invalidated":
                     result, error, cancelled = "", task.dependencies["invalidation"]["reason"], False
-            if result and task.collaboration.get('dispatch', {}).get('source') == 'team':
+                    result_summary = None
+            source = task.collaboration.get('dispatch', {}).get('source')
+            if result and (source == 'team' or result_summary is not None):
                 from src.workflow.tasks.task_outputs import TaskOutputs
-                task.collaboration['output'] = TaskOutputs(self.ledger.repo_root).store(task.id, expected_round, result,
-                    tainted=task.collaboration.get('tainted', False) or tainted)
+                try:
+                    task.collaboration['output'] = TaskOutputs(self.ledger.repo_root).store(
+                        task.id, expected_round, result, tainted=task.collaboration.get('tainted', False) or tainted)
+                except (CollaborationConflict, OSError):
+                    if result_summary is None:
+                        raise
+                    logger.warning("Could not save developer notes for task %s round %d", task.id, expected_round)
             task.status = "cancelled" if cancelled else "failed" if error or not result.strip() else "done"
-            task.result, task.error = _text(result, 8000), _text(error, 1000)
+            task.result = _text(result if result_summary is None else result_summary, 8000)
+            task.error = _text(error, 1000)
             task.collaboration["tainted"] = task.collaboration.get("tainted", False) or tainted
             task.collaboration["review"] = "pending" if task.status == "done" else "not_submitted"
             if model_observation is not None:

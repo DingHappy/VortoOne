@@ -43,6 +43,7 @@ type Status =
   | "cli_untrusted"
   | "login_required"
   | "setup_required"
+  | "check_required"
   | "key_missing"
   | "pi_config_missing"
   | "pi_config_unsupported"
@@ -176,7 +177,7 @@ export function ExecutorSettings() {
                 current === "pi_config_missing" || current === "pi_config_unsupported") && (
                 <SetupLink href={tool.install} />
               )}
-              {anti && query.isSuccess && (current === "login_required" || current === "setup_required") && (
+              {anti && query.isSuccess && (current === "check_required" || current === "login_required" || current === "setup_required") && (
                 <Button size="sm" loading={connect.isPending} disabled={query.isFetching || connect.isPending}
                   onClick={() => connect.mutate()}>
                   {t("executors.connectAntigravity")}
@@ -193,7 +194,7 @@ export function ExecutorSettings() {
         })}
         {local && (
           <ConnectionRow name="OpenCode" status={status(
-            openCodeStatus === "ready" ? t("executors.openCodeLocalConfig") :
+            openCodeStatus === "ready" ? t("executors.openCodeDetected") :
               openCodeStatus && t(`personalOpenCode.status.${openCodeStatus}`),
             opencode.isFetching, opencode.isError,
           )}>

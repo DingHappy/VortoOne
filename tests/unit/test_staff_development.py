@@ -86,6 +86,7 @@ async def test_single_developer_delivers_branch_and_reworks_without_touching_pri
     registry, role, member, pool, service = registered(development)
     from src.agents import team_engines
     copies = []
+    worker_note = '项目文件已修改。Git 被拒绝，我无法提交或自行验证。'
     async def external(engine, kind, model, prompt, **kwargs):
         path = Path(kwargs['workdir'])
         copies.append(path)
@@ -94,7 +95,7 @@ async def test_single_developer_delivers_branch_and_reworks_without_touching_pri
         before = (path / 'app.txt').read_text()
         assert before == ('original\n' if len(copies) == 1 else 'original\nround 1\n')
         (path / 'app.txt').write_text(before + f'round {len(copies)}\n')
-        return SimpleNamespace(text='已完成本轮修改', networked=False, error='')
+        return SimpleNamespace(text=worker_note, networked=False, error='')
     monkeypatch.setattr(team_engines, 'run_external', external)
     task = service.assign('owner', {'member': member['id'], 'prompt': '补充项目说明', 'acceptance': ['有改动']})
     assert task.kind == 'delegation' and not task.team
@@ -103,6 +104,10 @@ async def test_single_developer_delivers_branch_and_reworks_without_touching_pri
     assert done.status == 'done' and done.collaboration['review'] == 'pending'
     delivery = done.collaboration['delivery']
     assert delivery['branch'] and delivery['verified'] is None
+    assert delivery['branch'] in done.result and delivery['head'] in done.result
+    assert 'Git 被拒绝' not in done.result
+    assert next(message for message in done.collaboration['messages'] if message['kind'] == 'submitted')['body'] == done.result
+    assert worker_note in service.collaboration('owner').output_text(task.id, 1)
     assert git(project, 'show', delivery['branch'] + ':app.txt') == 'original\nround 1'
     assert (project / 'app.txt').read_text() == 'original\n'
     assert git(project, 'branch', '--show-current') == 'main'
@@ -111,6 +116,7 @@ async def test_single_developer_delivers_branch_and_reworks_without_touching_pri
     await pool.jobs[task.id]()
     final = service.collaboration('owner').get(task.id)
     assert final.status == 'done' and final.collaboration['round'] == 2
+    assert worker_note in service.collaboration('owner').output_text(task.id, 1)
     assert git(project, 'show', final.collaboration['delivery']['branch'] + ':app.txt') == 'original\nround 1\nround 2'
     assert (project / 'app.txt').read_text() == 'original\n'
     assert all(not path.exists() for path in copies)
