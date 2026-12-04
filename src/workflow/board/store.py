@@ -93,6 +93,29 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
     follow_dispatch INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (actor_id, client_id)
 );
+CREATE TABLE IF NOT EXISTS personal_muse_channel_grants (
+    channel_id TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL UNIQUE,
+    token_hash TEXT NOT NULL UNIQUE,
+    home_identity TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_muse_channel_tasks (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL UNIQUE REFERENCES issues(id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    reviewer_id TEXT NOT NULL,
+    issue_updated_at TEXT NOT NULL,
+    source_message TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    read_at TEXT,
+    reply_hash TEXT,
+    reply_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS personal_muse_channel_tasks_of_grant ON personal_muse_channel_tasks(grant_id, created_at);
 """
 
 
@@ -366,6 +389,12 @@ class Board:
         with self._db() as conn:
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
         return dict(row) if row is not None else None
+
+    def personal_muse_reply_id(self, issue_id: str, channel_id: str) -> str | None:
+        with self._db() as conn:
+            row = conn.execute("SELECT reply_id FROM personal_muse_channel_tasks WHERE issue_id = ? AND channel_id = ?",
+                               (issue_id, channel_id)).fetchone()
+        return row["reply_id"] if row else None
 
     def message_task_progress(self, issue_id, task_id, state):
         """Record the real run without resetting a later explicit board move or reassignment."""

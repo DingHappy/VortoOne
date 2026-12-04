@@ -59,6 +59,7 @@ import { IssueWorkBlock } from "@/components/BackgroundWork";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
 import { GitHubMark } from "@/components/GitHubMark";
 import { IssueFiles, useIssueFileEntries } from "@/components/IssueFiles";
+import { PersonalMuseTask } from "@/components/PersonalMuseTask";
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
@@ -288,7 +289,7 @@ export function IssueDetails({
   onConversation: () => void;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const actors = useActors();
   const from = useIssueSource(i);
   const activity = useIssueActivity(org.id, i.id);
@@ -333,6 +334,27 @@ export function IssueDetails({
               {i.channelDispatch.result && <p className="issue-channel-result">{i.channelDispatch.result}</p>}
             </DetailsSection>
           )}
+          {i.personalMuseReply && (
+            <DetailsSection title={t("personalMuse.title")}>
+              <p className="issue-channel-result">{i.personalMuseReply.result}</p>
+              <Link to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId: i.personalMuseReply.threadId }}
+                search={{ m: i.personalMuseReply.replyId }} className="ac-link">
+                {t("personalMuse.openReply")}
+              </Link>
+            </DetailsSection>
+          )}
+          {org.role === "owner" && !org.deletion && i.source.type === "message" && i.assignee?.type === "person" &&
+            i.channelId === i.source.channelId && i.audience?.channelId === i.source.channelId && (
+              <PersonalMuseTask
+                key={`${org.id}:${me.user.id}:${i.id}:${i.source.channelId}`}
+                orgId={org.id}
+                channelId={i.source.channelId}
+                issueId={i.id}
+                sourceThreadId={i.source.threadId ?? i.source.messageId}
+                assigneeName={actors.name(i.assignee)}
+                openIssue={isOpen(i)}
+              />
+            )}
           <DetailsSection title={t("issues.description")}>
             <IssueDescription issue={i} hasFiles={createdFiles.length > 0} onSaved={flashSaved} />
             {createdFiles.length > 0 && (

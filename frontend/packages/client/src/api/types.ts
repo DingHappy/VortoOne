@@ -4193,6 +4193,8 @@ export interface Issue {
   backgroundWork?: WorkView | null;
   /** Execution of a task from a channel message. The result is included on authorized detail reads. */
   channelDispatch?: ChannelMessageTaskDispatch;
+  /** A personal Muse reply already posted in the issue's source thread. */
+  personalMuseReply?: { replyId: string; threadId: string; result: string };
   /** Its conversation (ADR 0145), once opened or written: a thread of its own channel. */
   conversation?: IssueConversation | null;
   /** The issue this one is a sub-issue of. */

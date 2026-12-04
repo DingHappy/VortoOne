@@ -2434,6 +2434,41 @@
       "notStarted": "智能体暂未启动，任务已保存。"
     }
   },
+  "personalMuse": {
+    "title": "个人 Muse",
+    "action": "分享给个人 Muse",
+    "review": "任务仍由 {{name}} 负责验收。Muse 的回复会回到原话题。",
+    "connected": "频道授权有效。",
+    "disconnected": "尚未授权 Muse 访问此频道的分享任务。",
+    "expires": "频道授权有效至 {{when}}。",
+    "missingConnector": "连接器地址待配置。",
+    "setup": "在 Muse 中创建自定义连接器，填入 OpenAPI 地址。令牌只填入 Muse 的安全凭据弹窗。然后让 Muse 检查 VortoOne 的待接任务。",
+    "connector": "OpenAPI 地址",
+    "token": "临时访问令牌",
+    "tokenHelp": "令牌只在生成时显示，用于读取你从当前频道主动分享的任务。",
+    "copyToken": "复制令牌",
+    "copied": "令牌已复制。",
+    "copyFailed": "无法复制，请选中令牌手动复制。",
+    "connect": "生成访问令牌",
+    "revoke": "撤销频道授权",
+    "revokeHelp": "撤销后，Muse 将无法通过此连接读取或回复尚待处理的分享任务。",
+    "confirmRevoke": "确认撤销",
+    "recheck": "检查状态",
+    "prompt": "要分享的文字",
+    "promptHelp": "只发送此处填写的文字。请在这里写清楚需要 Muse 帮你做什么。",
+    "share": "分享这段文字",
+    "checkFailed": "暂时无法查看状态，请再检查一次。",
+    "changeUncertain": "授权变更结果未确认，请检查当前状态。",
+    "sendUncertain": "分享结果未确认，请检查状态后再试。",
+    "sendRefused": "这项任务暂时无法分享，请核对频道授权和任务状态。",
+    "openReply": "查看 Muse 的回复",
+    "status": {
+      "waiting": "已分享，等待 Muse 读取。",
+      "read": "Muse 已读取任务。",
+      "replied": "Muse 已在原话题回复。",
+      "disconnected": "原授权已失效，Muse 无法继续处理这项分享。"
+    }
+  },
   "channelRelay": {
     "autoContinue": "自动接续",
     "autoContinueHelp": "智能体交付后，频道会判断是否还有下一步。有合适的接手人时自动接续，并在原话题留记录。"

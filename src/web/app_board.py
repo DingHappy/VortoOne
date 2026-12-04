@@ -108,9 +108,15 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
 
             source = issue["source"]
             message_id = source.get("messageId")
-            source_message = app_channels.channels(board.root).history.work_sources(channel_id, [message_id]).get(message_id)
+            muse_reply_id = board.personal_muse_reply_id(issue["id"], channel_id)
+            messages = app_channels.channels(board.root).history.work_sources(channel_id, [message_id, muse_reply_id])
+            source_message = messages.get(message_id)
             if source_message is not None:
                 row["source"] = {**source, "threadId": source_message["thread"]}
+            if muse_reply_id and (muse_reply := messages.get(muse_reply_id)) and muse_reply["thread"]:
+                row["personalMuseReply"] = {
+                    "replyId": muse_reply_id, "threadId": muse_reply["thread"], "result": muse_reply["body"],
+                }
             dispatch = dispatch_view(board, issue, include_result=True)
             if dispatch is not None:
                 row["channelDispatch"] = dispatch
