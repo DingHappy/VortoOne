@@ -399,11 +399,22 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
   }, [host, address, running]);
 
   const setBackups = (nightly: boolean, copyTo: string | null) =>
-    void host.setLocalBackups(nightly, copyTo).catch(() => toast(t("desktop.common.error"), "alert"));
+    void host.setLocalBackups(nightly, copyTo).catch((error) =>
+      toast(t(error === "backup-copy-local-folder" ? "desktop.server.copyToLocalFolder" : "desktop.common.error"), "alert"),
+    );
   const chooseCopyTo = async () => {
     const dir = await host.pickFolder().catch(() => null);
     if (dir) setBackups(backups.nightly, dir);
   };
+  const backup = () =>
+    run("backup", async () => {
+      try {
+        const file = await host.backupLocalServer();
+        toast(t("desktop.server.backedUp", { file: shortPath(file) }), "check");
+      } catch (error) {
+        toast(t(error === "backup-copy" ? "desktop.server.backedUpCopyFailed" : "desktop.common.error"), "alert");
+      }
+    });
   const restore = (file: string) =>
     run("restore", async () => {
       try {
@@ -644,12 +655,7 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
                 size="sm"
                 loading={busy === "backup"}
                 disabled={!up || busy !== null}
-                onClick={() =>
-                  void act("backup", async () => {
-                    const file = await host.backupLocalServer();
-                    toast(t("desktop.server.backedUp", { file: shortPath(file) }), "check");
-                  })
-                }
+                onClick={() => void backup()}
               >
                 {t("desktop.server.backup")}
               </Button>

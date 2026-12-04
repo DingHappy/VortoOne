@@ -87,9 +87,8 @@ export function useDeviceWait(orgId: string) {
 }
 
 /**
- * A one-line install link, made fresh for each dialog that shows one (never served from the cache). Its key sits
- * outside the workspace's keys: an event or a reconnect refetches those, and a refetch here would make a new line under
- * the person.
+ * A one-time pairing code, made fresh each time the dialog opens. Its key sits outside the workspace's keys so
+ * refreshing those queries leaves the displayed code valid.
  */
 export function useConnectLink(orgId: string, kind: "server" | "computer", enabled: boolean) {
   const api = useApi();
@@ -104,7 +103,7 @@ export function useConnectLink(orgId: string, kind: "server" | "computer", enabl
   });
 }
 
-/** Where a link stands: asked every 2 s while a computer may still run it or ask to join (and on every devices event). */
+/** Polls every 2 s while the pairing code can still be used or a join request is pending. */
 export function useLinkState(orgId: string, link: { id: string; expiresAt: string } | undefined) {
   const api = useApi();
   return useQuery({

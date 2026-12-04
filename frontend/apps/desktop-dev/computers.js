@@ -55,7 +55,11 @@ function shareButton(record, state, label, command, allowControl = false) {
     const share = state === "idle" || state === "unavailable";
     try { await invoke(command, { registrationId: record.registrationId, share, ...(allowControl && { allowControl }) }); }
     catch (error) { message(error); }
-    finally { busy = false; await refresh(); }
+    finally {
+      busy = false;
+      await refresh();
+      action.disabled = false;
+    }
   });
   return action;
 }
@@ -105,14 +109,15 @@ async function refresh() {
   if (reading || busy) return;
   await takePairLink();
   reading = true;
+  const list = element("connections");
+  const listStatus = element("auto-status");
   try {
     const answer = await invoke("computers_get");
     const records = Array.isArray(answer) ? answer : answer.computers;
-    element("auto-status").textContent = answer.autoPairing?.message || "";
+    listStatus.textContent = answer.autoPairing?.message || "";
     const signature = JSON.stringify(records);
     if (signature === lastRenderedSignature) return;
     lastRenderedSignature = signature;
-    const list = element("connections");
     list.replaceChildren();
     if (!records.length) list.append(node("p", "尚未向任何家登记这台电脑。", "muted"));
     for (const record of records) {
@@ -185,12 +190,21 @@ async function refresh() {
         remove.disabled = true;
         try { await invoke("computer_remove", { registrationId: record.registrationId }); status.textContent = "已停止本机连接并删除凭据。家里的登记可由所有者另行移除。"; }
         catch (error) { message(error); }
-        finally { busy = false; await refresh(); }
+        finally {
+          busy = false;
+          await refresh();
+          remove.disabled = false;
+        }
       });
       card.append(remove);
       list.append(card);
     }
-  } catch (error) { message(error); }
+  } catch (error) {
+    listStatus.textContent = typeof error === "string" ? error : "本机连接列表暂时不可用。";
+    if (lastRenderedSignature === null) {
+      list.replaceChildren(node("p", "无法读取本机连接，请点「刷新」重试。", "muted"));
+    }
+  }
   finally { reading = false; }
 }
 element("paired-task-form").addEventListener("submit", async (event) => {

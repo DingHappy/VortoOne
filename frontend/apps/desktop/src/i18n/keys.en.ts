@@ -459,6 +459,8 @@ export const desktopEn = {
     choose: "Choose…",
     change: "Change…",
     copyFailed: "The last backup didn't reach this folder. Check that it's still there, or choose another.",
+    backedUpCopyFailed: "The backup was saved on this device. The copy to the selected folder failed.",
+    copyToLocalFolder: "Choose a different folder for the extra copy. Backups are already stored here.",
     restore: "Restore…",
     restoreTitle: "Restore a backup?",
     restoreBody:
@@ -785,6 +787,7 @@ export const desktopEn = {
       lastCheck: "Last check: {{time}}",
       neverChecked: "Not checked yet",
       checkNow: "Check now",
+      versions: "Version management",
       checkFailed: "Couldn't check right now. Try again later.",
       latestAlready: "You already have the latest version",
       install: "Update and reopen",

@@ -34,6 +34,8 @@ _AUTH_REQUIRED_REPLY = "框架报错：Authentication required"
 _AUTH_REQUIRED = "请在本机所有者的主助理私聊点击「连接 Antigravity」，完成 Google 登录后重新发送任务。"
 _CONNECT_UNCONFIRMED = "未能确认 Antigravity 账号已连接，请重试。"
 _OAUTH_METHOD = "oauth-personal"
+# Keep only the last verified connection in this process, never credential data.
+_verified_connection: tuple[str, Path] | None = None
 
 
 def _binary() -> str | None:
@@ -137,7 +139,7 @@ class _ConnectSession(AcpSession):
             await self._close()
 
 
-async def _connect(binary: str, profile: Path, backend: str, *, authorize: bool = True) -> AcpResult:
+async def _connect(binary: str, profile: Path, backend: str) -> AcpResult:
     with tempfile.TemporaryDirectory(prefix="vortoone-antigravity-connect-", dir="/tmp") as folder:
         scratch = Path(folder).resolve()
 
@@ -155,8 +157,6 @@ async def _connect(binary: str, profile: Path, backend: str, *, authorize: bool 
             installation_id = profile / "antigravity-cli" / "installation_id"
             if os.path.lexists(installation_id) or not str(error).endswith(f"open {installation_id}: operation not permitted"):
                 raise
-            if not authorize:
-                return AcpResult(stop_reason="setup_required")
             # Only the explicit Connect action may initialize the CLI's private state.
             await launch("initialize-profile", write_profile=True).check_ready()
             if await asyncio.to_thread(_prepare_profile) != profile:
@@ -164,8 +164,6 @@ async def _connect(binary: str, profile: Path, backend: str, *, authorize: bool 
             ready = await launch("check-initialized").check_ready()
         if ready:
             return AcpResult(stop_reason="authenticated")
-        if not authorize:
-            return AcpResult(stop_reason="login_required")
         await launch("authorize", write_profile=True).authenticate_personal()
         # Confirm the dedicated profile now works in a new process, with the
         # same read-only profile policy used by real tasks.
@@ -176,10 +174,7 @@ async def _connect(binary: str, profile: Path, backend: str, *, authorize: bool 
         return AcpResult(error=_CONNECT_UNCONFIRMED)
 
 
-async def _personal_connection(*, timeout: float, authorize: bool) -> AcpResult:
-    binary = _binary()
-    if not binary:
-        return AcpResult(stop_reason="cli_missing", error=_UNAVAILABLE)
+async def _personal_connection(binary: str, *, timeout: float) -> AcpResult:
     sandbox = await asyncio.to_thread(resolve_sandbox, require_isolation=True)
     if sandbox is None or not sandbox.isolated or sandbox.backend != "seatbelt":
         return AcpResult(stop_reason="unavailable", error=_UNAVAILABLE)
@@ -195,9 +190,7 @@ async def _personal_connection(*, timeout: float, authorize: bool) -> AcpResult:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return AcpResult(stop_reason="busy", error="已有一项 Antigravity 连接正在等待完成。")
-        probe = (_connect(binary, profile, sandbox.backend) if authorize
-                 else _connect(binary, profile, sandbox.backend, authorize=False))
-        return await asyncio.wait_for(probe, timeout=timeout)
+        return await asyncio.wait_for(_connect(binary, profile, sandbox.backend), timeout=timeout)
     except asyncio.TimeoutError:
         return AcpResult(error="Antigravity Google 登录等待超时，请重新连接。")
     except Exception:  # noqa: BLE001 - Browser and CLI errors can contain private data.
@@ -208,20 +201,34 @@ async def _personal_connection(*, timeout: float, authorize: bool) -> AcpResult:
 
 async def connect_personal_antigravity(*, timeout: float = 120) -> AcpResult:
     """Authenticate via official ACP, without starting a model turn."""
-    return await _personal_connection(timeout=timeout, authorize=True)
+    global _verified_connection
+    binary = _binary()
+    if not binary:
+        return AcpResult(stop_reason="cli_missing", error=_UNAVAILABLE)
+    connection = (binary, Path.home())
+    result = await _personal_connection(binary, timeout=timeout)
+    if result.stop_reason == "authenticated":
+        _verified_connection = connection
+    elif result.stop_reason != "busy" and _verified_connection == connection:
+        _verified_connection = None
+    return result
 
 
 async def personal_antigravity_status() -> str:
-    result = await _personal_connection(timeout=8, authorize=False)
-    if result.stop_reason == "authenticated":
-        return "ready"
-    if result.stop_reason in {"cli_missing", "login_required", "setup_required", "busy"}:
-        return result.stop_reason
-    return "unavailable"
+    # Even an ACP session/new probe can ask the OS to write to the keychain.
+    # Opening settings and refreshing status must not start the official CLI.
+    binary = _binary()
+    if not binary:
+        return "cli_missing"
+    sandbox = await asyncio.to_thread(resolve_sandbox, require_isolation=True)
+    if sandbox is None or not sandbox.isolated or sandbox.backend != "seatbelt":
+        return "unavailable"
+    return "ready" if _verified_connection == (binary, Path.home()) else "check_required"
 
 
 async def run_personal_antigravity(prompt: str, *, timeout: float = 120) -> AcpResult:
     """Run one approved text request in an empty workspace and return a bounded receipt."""
+    global _verified_connection
     if not isinstance(prompt, str) or not prompt.strip():
         return AcpResult(error="请提供发给 Antigravity 的文字任务。")
     if prompt.lstrip().startswith("/"):
@@ -246,6 +253,8 @@ async def run_personal_antigravity(prompt: str, *, timeout: float = 120) -> AcpR
         return AcpResult(error=_UNCONFIRMED)
 
     if result.error == _AUTH_REQUIRED_REPLY:
+        if _verified_connection == (binary, Path.home()):
+            _verified_connection = None
         return AcpResult(error=_AUTH_REQUIRED)
     if not result.error and result.stop_reason == "cancelled":
         return AcpResult(stop_reason="cancelled", error="Antigravity 已取消本次回合。")
@@ -253,4 +262,5 @@ async def run_personal_antigravity(prompt: str, *, timeout: float = 120) -> AcpR
         return AcpResult(error=_UNCONFIRMED)
     # Keep model output and the completion receipt. Raw subprocess diagnostics and
     # tool metadata do not leave this adapter.
+    _verified_connection = (binary, Path.home())
     return AcpResult(text=result.text, stop_reason="end_turn", networked=True)

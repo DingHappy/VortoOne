@@ -37,9 +37,9 @@ fn desktop_menu_name(config: &tauri::utils::config::Config) -> &'static str {
     if is_stable_channel(config) { "工作区" } else { "开发版" }
 }
 
-/// 关窗口时只藏起来的窗口：macOS 上的主窗口和欢迎窗口（App 照常留在 Dock 里）。其它系统照旧关掉。
+/// Keep these macOS windows alive when they are dismissed.
 fn hides_on_close(label: &str) -> bool {
-    cfg!(target_os = "macos") && (label == LIVE || label == "welcome")
+    cfg!(target_os = "macos") && matches!(label, LIVE | "welcome" | MODEL_SETTINGS_WINDOW)
 }
 
 fn desktop_window<'a>(
@@ -79,6 +79,12 @@ impl LiveAddress {
     fn set(&self, port: u16) { self.set_origin(&backend::origin(port), port); }
     fn set_origin(&self, origin: &str, local_port: u16) {
         if let Ok(mut slot) = self.0.lock() { *slot = (origin.to_string(), local_port); }
+    }
+    fn reconnect_local(&self, previous: &str, port: u16) -> bool {
+        let Ok(mut slot) = self.0.lock() else { return false; };
+        if slot.0 != previous || slot.1 == 0 { return false; }
+        *slot = (backend::origin(port), port);
+        true
     }
     fn clear(&self) { self.set_origin("", 0); }
     fn port(&self) -> u16 { self.0.lock().map(|slot| slot.1).unwrap_or(0) }
@@ -163,6 +169,13 @@ fn show(
     height: f64,
 ) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(label) {
+        if label == MODEL_SETTINGS_WINDOW && hides_on_close(label) {
+            if window.is_minimized()? {
+                window.unminimize()?;
+            } else if !window.is_visible()? {
+                window.reload()?;
+            }
+        }
         window.show()?;
         window.set_focus()?;
         return Ok(());
@@ -193,13 +206,26 @@ fn show_versions(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 const LIVE: &str = "live";
+const MODEL_SETTINGS_WINDOW: &str = "model-settings";
 const SETUP_MODEL_PATH: &str = "/onboarding/native-model-settings";
 const NATIVE_UPDATE_CHECK_PATH: &str = "/settings/native-check-update";
 const BROWSER_SIGN_IN_PATH: &str = "/desktop/sign-in";
 const SIGNED_IN_PATH: &str = "/desktop/signed-in";
 
 fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
-    show(app, "model-settings", "model-settings.html", "配置模型", 620.0, 690.0)
+    let open = |handle: &tauri::AppHandle| {
+        show(handle, MODEL_SETTINGS_WINDOW, "model-settings.html", "配置模型", 620.0, 690.0)
+    };
+    if !hides_on_close(MODEL_SETTINGS_WINDOW) {
+        return open(app);
+    }
+    // Serialize the visibility check and reopening on the AppKit thread.
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Err(error) = open(&handle) {
+            eprintln!("无法打开模型配置窗口: {error}");
+        }
+    })
 }
 
 fn ai_connections_target(mut url: tauri::Url) -> Option<tauri::Url> {
@@ -410,9 +436,25 @@ fn connect(app: tauri::AppHandle) {
     start_backend(app, true);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BackendStart {
+    Workspace,
+    Background,
+    ReloadModels,
+}
+
 fn start_backend(app: tauri::AppHandle, open_workspace: bool) {
+    let mode = if open_workspace { BackendStart::Workspace } else { BackendStart::Background };
+    spawn_backend_start(app, mode);
+}
+
+fn reload_model_settings(app: tauri::AppHandle) {
+    spawn_backend_start(app, BackendStart::ReloadModels);
+}
+
+fn spawn_backend_start(app: tauri::AppHandle, mode: BackendStart) {
     std::thread::spawn(move || {
-        if let Err(error) = start_backend_now(&app, open_workspace) {
+        if let Err(error) = start_backend_now(&app, mode) {
             eprintln!("连接后端失败: {error}");
             let message = format!("{} · 没有连上后端：{error}", app.package_info().name);
             if let Some(window) = app.get_webview_window("main") {
@@ -423,14 +465,29 @@ fn start_backend(app: tauri::AppHandle, open_workspace: bool) {
 }
 
 fn connect_now(app: &tauri::AppHandle) -> Result<(), String> {
-    start_backend_now(app, true)
+    start_backend_now(app, BackendStart::Workspace)
 }
 
-fn start_backend_now(app: &tauri::AppHandle, open_workspace: bool) -> Result<(), String> {
+fn should_reload_local(config: &std::path::Path, data: &std::path::Path) -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64).unwrap_or(0);
+    places::read_local(config, data).should_start(now)
+}
+
+fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart) -> Result<(), String> {
     let gate = app.state::<ConnectionGate>();
     let _guard = gate.0.lock().map_err(|_| "本机服务状态不可用，请稍后重试。")?;
     let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let backend = app.state::<backend::Backend>();
+    let previous_origin = if mode == BackendStart::ReloadModels {
+        let Some(origin) = backend.local_origin().filter(|_| should_reload_local(&config_dir, &data)) else {
+            return Ok(());
+        };
+        Some(origin)
+    } else {
+        None
+    };
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
     let ui = resources.join("web");
     let runtime = resources.join("runtime").join(backend::BUNDLED_RUNTIME);
@@ -444,7 +501,7 @@ fn start_backend_now(app: &tauri::AppHandle, open_workspace: bool) -> Result<(),
         Some(config)
     };
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-    app.state::<backend::Backend>().stop();
+    backend.stop();
     shell::set_phase(app, "starting");
     let key = backend::owner_key(&data.join(places::OWNER_KEY_FILE))?;
     let started = if let Some(config) = config {
@@ -462,25 +519,45 @@ fn start_backend_now(app: &tauri::AppHandle, open_workspace: bool) -> Result<(),
             return Err(error);
         }
     };
+    if previous_origin.is_some() && !should_reload_local(&config_dir, &data) {
+        let _ = child.kill();
+        let _ = child.wait();
+        shell::set_phase(app, "stopped");
+        return Ok(());
+    }
     if let Err(error) = shell::local_started(app, port) {
         let _ = child.kill();
         let _ = child.wait();
         return Err(error);
     }
-    app.state::<backend::Backend>().install(child, native)?;
-    if !open_workspace {
+    backend.install(child, native)?;
+    if previous_origin.is_some() && !should_reload_local(&config_dir, &data) {
+        backend.stop();
+        shell::set_phase(app, "stopped");
+        return Ok(());
+    }
+    let address = app.state::<LiveAddress>();
+    let showing_local = previous_origin.as_ref().is_some_and(|origin| {
+        address.origin() == *origin && places::read_servers(&config_dir).current.as_deref()
+            .is_none_or(|current| places::read_local(&config_dir, &data).owns_server(current))
+    });
+    if mode == BackendStart::Background || (mode == BackendStart::ReloadModels && !showing_local) {
         connector::resume(app.clone());
         return Ok(());
     }
     let outcome = (|| {
         let url: tauri::Url = backend::sign_in_url(port, &token)?.parse().map_err(|_| "登录地址无效".to_string())?;
         app.add_capability(live_window_capability(port)).map_err(|e| e.to_string())?;
-        app.state::<LiveAddress>().set(port);
+        if let Some(previous) = previous_origin.as_deref() {
+            if !address.reconnect_local(previous, port) { return Ok(()); }
+        } else {
+            address.set(port);
+        }
         watch_consents(app.clone(), port, token.clone());
         show_live(app, url)
     })();
-    if outcome.is_ok() { connector::resume(app.clone()); }
-    else { app.state::<backend::Backend>().stop(); }
+    if outcome.is_ok() || mode == BackendStart::ReloadModels { connector::resume(app.clone()); }
+    else { backend.stop(); }
     outcome
 }
 
@@ -785,6 +862,7 @@ fn main() {
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             gray_update::gray_update_open_enrollment,
             model_settings::model_settings_get, model_settings::model_settings_save,
+            model_settings::model_settings_set_default,
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             model_settings::model_settings_list_models,
             connector::computers_get, connector::computer_pair_preview, connector::computer_pair_confirm,
@@ -809,7 +887,7 @@ fn main() {
             shell::autostart_set, shell::network_ask, shell::runner_add, shell::pair_link_info, shell::site_fetch,
             shell::open_versions, shell::open_model_settings, shell::open_computers, shell::check_native_update,
         ])
-        // macOS：关掉主窗口或欢迎窗口只是藏起来，App 和本机服务照常在 Dock 里；点 Dock 图标再打开，⌘Q 才退出
+        // macOS：关掉这些窗口只是藏起来；⌘Q 才退出 App。
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } if hides_on_close(window.label()) => {
                 api.prevent_close();
@@ -1067,8 +1145,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closing_the_main_or_welcome_window_hides_it_on_macos_only() {
-        for label in [LIVE, "welcome"] {
+    fn closing_the_main_welcome_or_model_settings_window_hides_it_on_macos_only() {
+        for label in [LIVE, "welcome", MODEL_SETTINGS_WINDOW] {
             assert_eq!(hides_on_close(label), cfg!(target_os = "macos"));
         }
         for label in ["prefs", "models", "computers", "versions"] {
@@ -1111,6 +1189,22 @@ mod tests {
         assert!(nav.allows(&"http://127.0.0.1:4322/api/auth/handover/code".parse().unwrap()));
         for rejected in ["http://127.0.0.1:4321/", "http://localhost:4322/", "https://example.test/"] {
             assert!(!nav.allows(&rejected.parse().unwrap()));
+        }
+    }
+
+    #[test]
+    fn model_reload_moves_the_managed_window_and_keeps_a_new_selection() {
+        let address = LiveAddress::default();
+        let old = backend::origin(4000);
+        address.set(4000);
+        assert!(address.reconnect_local(&old, 4001));
+        assert_eq!(address.origin(), backend::origin(4001));
+        assert_eq!(address.port(), 4001);
+
+        for other in ["https://workspace.example.test", "http://127.0.0.1:5000"] {
+            address.set_origin(other, 0);
+            assert!(!address.reconnect_local(&backend::origin(4001), 4002));
+            assert_eq!(address.origin(), other);
         }
     }
 

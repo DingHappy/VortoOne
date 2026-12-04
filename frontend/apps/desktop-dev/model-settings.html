@@ -10,14 +10,30 @@
   <main>
     <header>
       <h1>配置模型</h1>
-      <p class="intro">每个服务只需填写一次地址和 API Key，就可以添加多个模型。</p>
+      <p id="intro" class="intro">选择一个服务，为 VortoOne 添加模型。</p>
     </header>
 
     <p id="loading" role="status">正在读取模型配置…</p>
     <button id="retry" class="secondary" type="button" hidden>重新读取</button>
 
+    <form id="quick-form" class="form-content" hidden>
+      <div class="quick-settings">
+        <div class="field">
+          <label for="quick-default">本机默认模型</label>
+          <select id="quick-default"></select>
+        </div>
+        <button id="quick-save" type="submit" disabled>设为默认</button>
+      </div>
+      <p id="quick-status" role="status" aria-live="polite"></p>
+      <div class="quick-actions">
+        <button id="quick-add" class="secondary" type="button">添加模型服务</button>
+        <button id="manage-services" class="text-action" type="button">管理已有服务</button>
+      </div>
+    </form>
+
     <form id="model-form" novalidate hidden>
       <div class="form-content">
+        <button id="exit-editor" class="text-action" type="button" hidden>放弃编辑</button>
         <section id="saved-models" aria-labelledby="saved-models-title" hidden>
           <h2 id="saved-models-title">模型服务</h2>
           <ul id="profiles" class="profiles"></ul>
@@ -31,14 +47,8 @@
             <button id="use-api-address" type="button" hidden>使用此 API 地址</button>
           </div>
           <div class="catalog-controls">
-            <div class="service-filters" role="group" aria-label="服务类型">
-              <button type="button" data-service-filter="all" aria-pressed="true">全部</button>
-              <button type="button" data-service-filter="cloud" aria-pressed="false">云端</button>
-              <button type="button" data-service-filter="local" aria-pressed="false">本机</button>
-            </div>
             <button id="back-to-service" class="text-action" type="button" hidden>返回配置</button>
           </div>
-          <div id="custom-presets" class="custom-preset"></div>
           <p id="provider-empty" role="status" hidden>没有匹配的预设。试试其他关键词，或使用自定义服务。</p>
           <div id="presets" class="presets">
             <div id="cloud-group" class="preset-group" role="group" aria-labelledby="cloud-title" aria-describedby="cloud-hint">
@@ -51,6 +61,7 @@
               <p id="local-hint" class="hint">先启动电脑上的模型服务</p>
               <div id="local-presets" class="preset-options"></div>
             </div>
+            <div id="custom-presets" class="custom-preset"></div>
           </div>
         </fieldset>
 
@@ -65,10 +76,13 @@
               <input id="base-url" type="url" aria-label="服务地址" placeholder="https://api.example.com/v1" required autocomplete="off" spellcheck="false" maxlength="2048">
             </div>
           </details>
-          <div class="field">
+          <div class="key-summary">
+            <p id="key-state" class="hint"></p>
+            <button id="edit-key" class="text-action" type="button" aria-controls="key-field" aria-expanded="false" hidden>更换 API Key</button>
+          </div>
+          <div id="key-field" class="field" hidden>
             <label for="api-key">API Key</label>
             <input id="api-key" type="password" autocomplete="off" spellcheck="false" maxlength="16384" aria-describedby="key-state">
-            <p id="key-state" class="hint"></p>
             <label id="clear-key-label" class="clear" hidden>
               <input id="clear-key" type="checkbox">
               清除已保存的 API Key
@@ -76,7 +90,7 @@
           </div>
           <div id="model-picker" class="model-picker">
             <div class="model-picker-actions">
-              <button id="fetch-models" class="secondary" type="button" aria-controls="model-options-field">获取模型</button>
+              <button id="fetch-models" type="button" aria-controls="model-options-field">获取模型</button>
               <button id="toggle-manual-model" class="text-action" type="button" aria-controls="manual-model-field" aria-expanded="false">手动添加模型</button>
             </div>
             <p id="model-list-status" role="status" aria-live="polite">获取服务可用的模型，或手动添加模型 ID。</p>

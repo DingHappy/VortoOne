@@ -30,6 +30,8 @@ export function Updates({ update }: { update: UpdateCheck }) {
   const usesFeed = Boolean(SITE_URL);
   const nativeUpdater = info?.capabilities?.nativeUpdater === true;
   const versionsWindow = info?.capabilities?.versionsWindow === true;
+  const canCheckUpdates = usesFeed || (nativeUpdater && typeof host.checkNativeUpdate === "function");
+  const canOpenVersions = !usesFeed && versionsWindow && typeof host.openVersions === "function";
   useEffect(() => host.onUpdateProgress((got, total) => setProgress({ got, total })), [host]);
 
   const install = async () => {
@@ -62,27 +64,21 @@ export function Updates({ update }: { update: UpdateCheck }) {
   };
 
   const checkNow = async () => {
-    if (!usesFeed) {
-      if (nativeUpdater && host.checkNativeUpdate) {
-        setNativeChecking(true);
-        try {
-          const handled = await host.checkNativeUpdate();
-          if (!handled) toast(t("desktop.prefs.updates.checkFailed"), "alert");
-        } catch {
-          toast(t("desktop.prefs.updates.checkFailed"), "alert");
-        } finally {
-          setNativeChecking(false);
-        }
-        return;
-      }
-      if (versionsWindow && host.openVersions) {
-        await host.openVersions().catch(() => toast(t("desktop.common.error"), "alert"));
-        return;
-      }
+    if (usesFeed) {
+      const result = await update.check();
+      if (!result) toast(t("desktop.prefs.updates.checkFailed"), "alert");
+      else if (!result.available) toast(t("desktop.prefs.updates.latestAlready"));
+      return;
     }
-    const result = await update.check();
-    if (!result) toast(t("desktop.prefs.updates.checkFailed"), "alert");
-    else if (!result.available) toast(t("desktop.prefs.updates.latestAlready"));
+    if (!nativeUpdater || !host.checkNativeUpdate) return;
+    setNativeChecking(true);
+    try {
+      if (!(await host.checkNativeUpdate())) toast(t("desktop.prefs.updates.checkFailed"), "alert");
+    } catch {
+      toast(t("desktop.prefs.updates.checkFailed"), "alert");
+    } finally {
+      setNativeChecking(false);
+    }
   };
 
   return (
@@ -122,18 +118,18 @@ export function Updates({ update }: { update: UpdateCheck }) {
               </small>
             )}
           </span>
-          {(usesFeed || nativeUpdater || versionsWindow) && (
+          {canCheckUpdates && (
             <Button size="sm" loading={update.checking || nativeChecking} onClick={() => void checkNow()}>
               {t("desktop.prefs.updates.checkNow")}
             </Button>
           )}
-          {!usesFeed && nativeUpdater && versionsWindow && host.openVersions && (
+          {canOpenVersions && (
             <Button
               size="sm"
-              variant="ghost"
+              variant={canCheckUpdates ? "ghost" : undefined}
               onClick={() => void host.openVersions?.().catch(() => toast(t("desktop.common.error"), "alert"))}
             >
-              {t("desktop.prefs.updates.title")}
+              {t("desktop.prefs.updates.versions")}
             </Button>
           )}
         </div>

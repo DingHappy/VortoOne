@@ -34,6 +34,7 @@ pub struct ShellState {
     /// 正在打开或关掉「让别的设备连进来」；人点了不等了。
     reaching: AtomicBool,
     reach_stop: AtomicBool,
+    backup_copy_failure: Mutex<Option<String>>,
 }
 
 fn now_ms() -> u64 {
@@ -79,10 +80,7 @@ pub fn local_started(app: &tauri::AppHandle, port: u16) -> Result<(), String> {
     let url = backend::origin(port);
     let mut local = places::read_local(&config, &data);
     let mut list = places::read_servers(&config);
-    list.moved(local.url.as_deref(), &url);
-    if list.current.as_deref().is_none_or(places::is_loopback) {
-        list.choose(&url)?;
-    }
+    list.local_started(local.url.as_deref(), &url)?;
     local.url = Some(url);
     local.installed = true;
     let reshare = local.public_url.is_some() && local.reach_port != Some(port);
@@ -127,6 +125,10 @@ pub fn status(app: &tauri::AppHandle) -> Value {
     let reach = local.public_url.is_some();
     // 开着却连不上 Tailscale：别人这会儿连不进来
     let tailnet_down = reach && reach::tailnet()["state"] != "on";
+    let backup_copy_failed = local.copy_to.as_ref().is_some_and(|folder| {
+        app.state::<ShellState>().backup_copy_failure.lock()
+            .is_ok_and(|failure| failure.as_ref() == Some(folder))
+    });
     json!({
         "bundled": bundled,
         "installed": if local.installed { "app" } else { "none" },
@@ -148,7 +150,7 @@ pub fn status(app: &tauri::AppHandle) -> Value {
         "heldUntil": local.held_until,
         "tailnetDown": tailnet_down,
         "backups": {"nightly": local.nightly, "copyTo": local.copy_to, "files": backups(&data, local.copy_to.as_deref()),
-                    "problem": Value::Null},
+                    "problem": backup_copy_failed.then_some("copy")},
         "awake": false,
         "eraseTo": local.installed.then(|| data.join(format!("erased-{}", stamp())).display().to_string()),
         "erased": local.erased,
@@ -232,8 +234,7 @@ fn choose(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> Result<()
         return open_remote(app, &origin, Some(&page));
     }
     let local = places::read_local(&config, &data);
-    if local.url.as_deref() == Some(origin.as_str()) || local.is_public(&origin)
-        || (places::is_loopback(&origin) && local.installed) {
+    if local.owns_server(&origin) {
         // A saved Tailscale alias points to this service. Handover goes to the live loopback child.
         let local_port = app.state::<backend::Backend>().local_port();
         if let Some(port) = local_port.filter(|_| phase(app) == "running") {
@@ -244,12 +245,6 @@ fn choose(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> Result<()
         }
         crate::connect(app.clone());
         return Ok(());
-    }
-    if places::is_loopback(&origin) {
-        // 这台电脑上别人起的服务：照样只走它自己的页面
-        app.state::<crate::LiveAddress>().set_origin(&origin, 0);
-        let url = format!("{origin}{page}").parse().map_err(|_| "地址不对".to_string())?;
-        return crate::show_live(app, url);
     }
     open_remote(app, &origin, Some(&page))
 }
@@ -409,9 +404,37 @@ fn private_backup_file(target: &Path) -> Result<std::fs::File, String> {
     let archive = options.open(target).map_err(|_| "无法创建私有备份文件，或同名备份已存在")?;
     #[cfg(unix)] {
         use std::os::unix::fs::PermissionsExt;
-        archive.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|_| "无法限制备份文件权限")?;
+        if archive.set_permissions(std::fs::Permissions::from_mode(0o600)).is_err() {
+            drop(archive);
+            let _ = std::fs::remove_file(target);
+            return Err("无法限制备份文件权限".into());
+        }
     }
     Ok(archive)
+}
+
+fn validate_backup_copy_folder(data: &Path, folder: &Path) -> Result<(), String> {
+    if !folder.is_absolute() || !folder.is_dir() { return Err("要选一个已有的文件夹".into()); }
+    let selected = folder.canonicalize().map_err(|_| "无法打开备份副本文件夹")?;
+    if data.join("backups").canonicalize().is_ok_and(|local| local == selected) {
+        return Err("backup-copy-local-folder".into());
+    }
+    Ok(())
+}
+
+fn copy_backup(source: &Path, folder: &Path) -> Result<(), String> {
+    let name = source.file_name().ok_or("备份文件缺少文件名")?;
+    let destination = folder.join(name);
+    let mut archive = std::fs::File::open(source).map_err(|e| e.to_string())?;
+    // A destination that already exists might be another path to the source.
+    let mut copy = private_backup_file(&destination)?;
+    let result = std::io::copy(&mut archive, &mut copy).and_then(|_| copy.sync_all());
+    drop(copy);
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&destination);
+        return Err(error.to_string());
+    }
+    Ok(())
 }
 
 fn backup(app: &tauri::AppHandle) -> Result<String, String> {
@@ -434,13 +457,16 @@ fn backup(app: &tauri::AppHandle) -> Result<String, String> {
         .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::from(archive)).status();
     match made {
         Ok(code) if code.success() => {
-            if let Some(copy_to) = local.copy_to.as_deref() {
-                let _ = std::fs::copy(&target, Path::new(copy_to).join(target.file_name().unwrap_or_default()));
-            }
+            let failed_copy = local.copy_to.filter(|folder| copy_backup(&target, Path::new(folder)).is_err());
             let mut files = backups(&data, None);
             for old in files.drain(KEEP_BACKUPS.min(files.len())..) {
                 if let Some(path) = old["path"].as_str() { let _ = std::fs::remove_file(path); }
             }
+            let copy_failed = failed_copy.is_some();
+            if let Ok(mut failure) = app.state::<ShellState>().backup_copy_failure.lock() {
+                *failure = failed_copy;
+            }
+            if copy_failed { return Err("backup-copy".into()); }
             Ok(target.display().to_string())
         }
         _ => {
@@ -449,6 +475,7 @@ fn backup(app: &tauri::AppHandle) -> Result<String, String> {
         }
     }
     })();
+    let _ = app.emit("local-server://status", status(app));
     if was_running { crate::connect(app.clone()); }
     result
 }
@@ -1044,11 +1071,17 @@ pub fn local_server_backups_set(window: tauri::WebviewWindow, app: tauri::AppHan
     let (config, data) = dirs(&app)?;
     let mut local = places::read_local(&config, &data);
     if let Some(folder) = copy_to.as_deref() {
-        if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() { return Err("要选一个已有的文件夹".into()); }
+        validate_backup_copy_folder(&data, Path::new(folder))?;
     }
+    let copy_target_changed = local.copy_to != copy_to;
     local.nightly = nightly;
     local.copy_to = copy_to;
     places::write_local(&config, &local)?;
+    if copy_target_changed {
+        if let Ok(mut failure) = app.state::<ShellState>().backup_copy_failure.lock() {
+            *failure = None;
+        }
+    }
     let _ = app.emit("local-server://status", status(&app));
     Ok(())
 }
@@ -1251,6 +1284,47 @@ mod tests {
         drop(archive);
         assert!(private_backup_file(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"private backup fixture");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn backup_copy_preserves_the_local_archive_and_refuses_existing_destinations() {
+        let root = std::env::temp_dir().join(format!("vortoone-backup-copy-{}", crate::connector_secrets::random_id().unwrap()));
+        let local = root.join("backups");
+        let mirror = root.join("mirror");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::create_dir_all(&mirror).unwrap();
+        let source = local.join("vortoone-backup.tar.gz");
+        let replica = mirror.join("vortoone-backup.tar.gz");
+        let original = b"private backup fixture";
+        std::fs::write(&source, original).unwrap();
+
+        let same_folder = local.join(".");
+        assert_eq!(
+            validate_backup_copy_folder(&root, &same_folder).unwrap_err(),
+            "backup-copy-local-folder",
+        );
+        #[cfg(unix)]
+        {
+            let alias = root.join("alias");
+            std::os::unix::fs::symlink(&local, &alias).unwrap();
+            assert_eq!(
+                validate_backup_copy_folder(&root, &alias).unwrap_err(),
+                "backup-copy-local-folder",
+            );
+            assert!(copy_backup(&source, &alias).is_err());
+        }
+        assert!(copy_backup(&source, &same_folder).is_err());
+        assert!(copy_backup(&source, &root.join("disconnected-drive")).is_err());
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+
+        validate_backup_copy_folder(&root, &mirror).unwrap();
+        copy_backup(&source, &mirror).unwrap();
+        assert_eq!(std::fs::read(&replica).unwrap(), original);
+        std::fs::write(&replica, b"existing backup").unwrap();
+        assert!(copy_backup(&source, &mirror).is_err());
+        assert_eq!(std::fs::read(&replica).unwrap(), b"existing backup");
+        assert_eq!(std::fs::read(&source).unwrap(), original);
         std::fs::remove_dir_all(root).unwrap();
     }
 
