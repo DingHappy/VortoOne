@@ -19,7 +19,6 @@ import { issueEventText } from "@vortoone/client/lib/issues";
 import { can } from "@vortoone/client/lib/permissions";
 import { foldSteps, shownSteps } from "@vortoone/client/lib/work";
 import {
-  Alert,
   Button,
   Checkbox,
   Chip,
@@ -59,6 +58,8 @@ import { IssueWorkBlock } from "@/components/BackgroundWork";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
 import { GitHubMark } from "@/components/GitHubMark";
 import { IssueFiles, useIssueFileEntries } from "@/components/IssueFiles";
+import { ErrorState, LoadingList } from "@/components/Loading";
+import { PersonalMuseTask } from "@/components/PersonalMuseTask";
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
@@ -97,7 +98,7 @@ export function IssuePage({ number }: { number: number }) {
   const [focus] = useOpenParam("m");
   const [talk, setTalk] = useState(Boolean(focus));
   // Out of reach since it opened (someone changed who sees it): what's on screen goes.
-  const i = issue.error instanceof ApiError && issue.error.status === 404 ? undefined : issue.data;
+  const i = issueAccessLost(issue.error) ? undefined : issue.data;
   const navigate = useNavigate();
   return (
     <IssueDeleteProvider onDeleted={() => void navigate({ to: "/org/$orgId/issues", params: { orgId: org.id } })}>
@@ -115,7 +116,8 @@ export function IssuePage({ number }: { number: number }) {
               </span>
             )}
           </div>
-          {issue.isError && <Alert>{t("issues.notFound")}</Alert>}
+          {issue.isPending && <LoadingList count={3} avatar={false} />}
+          {issue.isError && <ErrorState error={issue.error} onRetry={() => void issue.refetch()} />}
           {i && <IssueDetails issue={i} variant="page" onConversation={() => setTalk(true)} />}
         </div>
         {talk && i && (
@@ -126,6 +128,10 @@ export function IssuePage({ number }: { number: number }) {
       </div>
     </IssueDeleteProvider>
   );
+}
+
+function issueAccessLost(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
 /** Where an issue came from: "a partir de uma mensagem no #eng" (a link), an agent, a webhook. */
@@ -168,7 +174,7 @@ function useIssueSource(i: Issue) {
  * never makes it jump.
  */
 export function IssueDialog({
-  issue: i,
+  issue: summary,
   onClose,
   focusMessageId,
 }: {
@@ -178,15 +184,23 @@ export function IssueDialog({
   focusMessageId?: string;
 }) {
   const { t } = useTranslation();
+  const { org } = useOrg();
+  // The Board's list rows omit channel replies and other detail-only fields.
+  const sourceTask = summary.source.type === "message";
+  const detail = useIssue(org.id, summary.number, sourceTask);
+  const showDetails = !sourceTask || Boolean(detail.data && !issueAccessLost(detail.error));
+  const i = sourceTask && showDetails ? detail.data ?? summary : summary;
   // "Conversa 5" (variant B): the conversation as the dialog's right column.
   const focus = focusMessageId;
   const [talk, setTalk] = useState(Boolean(focus));
   return (
     <IssueDeleteProvider onDeleted={onClose}>
       <DetailsDialog
-        more={<IssueMore issue={i} onConversation={() => setTalk((v) => !v)} />}
+        more={showDetails ? <IssueMore issue={i} onConversation={() => setTalk((v) => !v)} /> : undefined}
         side={
-          talk ? <TaskConversationPanel issue={i} focusMessageId={focus} onClose={() => setTalk(false)} /> : undefined
+          talk && showDetails
+            ? <TaskConversationPanel issue={i} focusMessageId={focus} onClose={() => setTalk(false)} />
+            : undefined
         }
         open
         onOpenChange={(o) => !o && onClose()}
@@ -194,7 +208,7 @@ export function IssueDialog({
         size="lg"
         fill
         titleHidden
-        eyebrow={<IssueBarTitle issue={i} />}
+        eyebrow={showDetails ? <IssueBarTitle issue={i} /> : undefined}
         title={i.title}
         // Esc in a text being edited in place saves it and stays: the dialog closes on the next Esc.
         onEscapeKeyDown={(e) => {
@@ -205,7 +219,9 @@ export function IssueDialog({
           }
         }}
       >
-        <IssueDetails issue={i} variant="dialog" onConversation={() => setTalk(true)} />
+        {sourceTask && detail.isError && <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />}
+        {sourceTask && detail.isPending && <LoadingList count={3} avatar={false} />}
+        {showDetails && <IssueDetails issue={i} variant="dialog" onConversation={() => setTalk(true)} />}
       </DetailsDialog>
     </IssueDeleteProvider>
   );
@@ -288,7 +304,7 @@ export function IssueDetails({
   onConversation: () => void;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const actors = useActors();
   const from = useIssueSource(i);
   const activity = useIssueActivity(org.id, i.id);
@@ -333,6 +349,27 @@ export function IssueDetails({
               {i.channelDispatch.result && <p className="issue-channel-result">{i.channelDispatch.result}</p>}
             </DetailsSection>
           )}
+          {i.personalMuseReply && (
+            <DetailsSection title={t("personalMuse.title")}>
+              <p className="issue-channel-result">{i.personalMuseReply.result}</p>
+              <Link to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId: i.personalMuseReply.threadId }}
+                search={{ m: i.personalMuseReply.replyId }} className="ac-link">
+                {t("personalMuse.openReply")}
+              </Link>
+            </DetailsSection>
+          )}
+          {org.role === "owner" && !org.deletion && i.source.type === "message" && i.assignee?.type === "person" &&
+            i.channelId === i.source.channelId && i.audience?.channelId === i.source.channelId && (
+              <PersonalMuseTask
+                key={`${org.id}:${me.user.id}:${i.id}:${i.source.channelId}`}
+                orgId={org.id}
+                channelId={i.source.channelId}
+                issueId={i.id}
+                sourceThreadId={i.source.threadId ?? i.source.messageId}
+                assigneeName={actors.name(i.assignee)}
+                openIssue={isOpen(i)}
+              />
+            )}
           <DetailsSection title={t("issues.description")}>
             <IssueDescription issue={i} hasFiles={createdFiles.length > 0} onSaved={flashSaved} />
             {createdFiles.length > 0 && (

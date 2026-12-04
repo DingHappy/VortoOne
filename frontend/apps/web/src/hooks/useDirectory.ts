@@ -31,7 +31,9 @@ export function useDirectory(orgId: string) {
     );
     const authorName = (author: Message["author"]) =>
       author.type === "agent"
-        ? (anyAgent(author.id ?? "")?.name ?? t("channel.unknownAgent"))
+        ? (author.id === "external:personal-muse"
+          ? t("personalMuse.title")
+          : anyAgent(author.id ?? "")?.name ?? t("channel.unknownAgent"))
         : (memberById.get(author.id ?? "")?.name ?? t("channel.unknownPerson"));
     // Agents sharing a first letter get two (Ada "A", Atlas "At").
     const initials = new Map<string, string>();

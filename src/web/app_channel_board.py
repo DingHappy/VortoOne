@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from src.web import app_board, app_channel_agents, app_views as views
-from src.workflow.board.channel_tasks import dispatch_view
+from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, STAGES
 from src.workflow.members.mission_drafts import MissionDrafts
 from src.workflow.members.registry import Missing
@@ -52,8 +52,10 @@ def read(root, service, actor, channel_id, *, limit):
     tasks = TaskLedger(root).list(limit=_RECENT_TASKS)
     runs = []
     source_ids = [row["thread_id"] for row in missions]
+    handoffs = board.personal_muse_handoffs([issue["id"] for issue in issues if message_channel(issue) == channel_id])
     for issue in issues:
         source_ids.extend((issue["source"].get("threadId"), issue["source"].get("messageId")))
+        source_ids.append(app_board.muse_handoff(issue, handoffs).get("reply_id"))
     for task in tasks:
         dispatch = task.collaboration.get("dispatch") if isinstance(task.collaboration, dict) else None
         where = dispatch.get("channel") if isinstance(dispatch, dict) else None
@@ -114,6 +116,10 @@ def read(root, service, actor, channel_id, *, limit):
             if source.get("type") == "message":
                 original = sources.get(source.get("messageId"))
                 links = {"messageId": original["id"], "threadId": original["thread"]} if original is not None else {}
+            muse = sources.get(app_board.muse_handoff(issue, handoffs).get("reply_id"))
+            if muse is not None and muse["thread"]:
+                preview = muse["body"][:500]
+                links["personalMuseReply"] = {"replyId": muse["id"], "threadId": muse["thread"]}
             items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
                                assignee=people.get((assignee.get("type"), assignee.get("id"))),
                                issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,

@@ -1,5 +1,6 @@
 """Channel policy through authenticated HTTP and realtime, with the personal history kept separate."""
 import json
+from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
@@ -255,6 +256,84 @@ def test_public_channel_join_post_retry_pagination_replies_pins_and_archive(home
     history = owner.get(f"{url}/messages").json()["messages"]
     assert [item["id"] for item in history] == [first["id"], second["id"]]
     assert "clientId" not in history[0] and history[1]["clientId"] == "one"
+
+
+def test_permanent_channel_deletion_cleans_only_its_muse_handoffs(home, monkeypatch):
+    from src.web import app_channels, app_personal_muse_channel as muse
+    from src.workflow.board.store import Board
+    from src.workflow.members.channel_history import ChannelHistory
+
+    root, client = home["root"], home["owner"]
+    service = app_channels.channels(root)
+    owner = Principal(OWNER, service.owner_id, root)
+    board = Board(root)
+    author = {"type": "person", "id": owner.id}
+
+    def handoff(name):
+        url = _create(home, name, visibility="private")
+        channel_id = url.rsplit("/", 1)[1]
+        message = service.post(owner, channel_id, f"Source: {name}")
+        issue, _ = board.create_from_message(
+            author, {"title": name, "assignee": author},
+            {"type": "message", "channelId": channel_id, "threadId": message["id"], "messageId": message["id"]},
+            client_id=channel_id, fingerprint=channel_id,
+        )
+        token = muse.connect(root, owner, channel_id)["token"]
+        task = muse.dispatch(root, owner, channel_id, issue["id"], f"Prompt: {name}")
+        return url, channel_id, issue["id"], token, task["taskId"]
+
+    def records():
+        with board._db() as db:
+            tasks = {row["channel_id"]: dict(row) for row in db.execute("SELECT * FROM personal_muse_channel_tasks")}
+            grants = {row["channel_id"]: dict(row) for row in db.execute("SELECT * FROM personal_muse_channel_grants")}
+        return tasks, grants
+
+    url, channel_id, issue_id, token, task_id = handoff("remove-muse")
+    _, kept_channel, kept_issue, kept_token, kept_task = handoff("keep-muse")
+    assert [row["taskId"] for row in muse.pending(root, token)] == [task_id]
+    receipt = muse.reply(root, token, task_id, "Checked")
+    board.comment(issue_id, author, "Keep this Board comment")
+    issue_history = {key: (board.issue(key), board.activity(key)) for key in (issue_id, kept_issue)}
+    tasks, grants = records()
+    assert tasks[channel_id]["prompt"] == "Prompt: remove-muse"
+    assert tasks[channel_id]["read_at"] and tasks[channel_id]["reply_hash"]
+    assert tasks[channel_id]["reply_id"] == receipt["replyId"]
+
+    assert client.post(url + "/delete", json={"name": "wrong"}).status_code == 409
+    assert records() == (tasks, grants)
+    original_database = ChannelHistory.database
+
+    @contextmanager
+    def interrupted_history(self, *, write=False):
+        with original_database(self, write=write) as db:
+            yield db
+            if write:
+                raise OSError("interrupted channel deletion")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ChannelHistory, "database", interrupted_history)
+        assert client.post(url + "/delete", json={"name": "remove-muse"}).status_code == 409
+    assert records() == (tasks, grants)
+    assert client.get(url + "/messages").status_code == 200
+
+    assert client.post(url + "/delete", json={"name": "remove-muse"}).status_code == 204
+    assert client.get(url + "/messages").status_code == 404
+    assert records() == ({kept_channel: tasks[kept_channel]}, {kept_channel: grants[kept_channel]})
+    assert all((board.issue(key), board.activity(key)) == saved for key, saved in issue_history.items())
+    assert [row["taskId"] for row in muse.pending(root, kept_token)] == [kept_task]
+
+
+def test_permanent_channel_deletion_does_not_create_a_board(tmp_path):
+    from src.workflow.board.store import Board
+    from src.workflow.members.channels import TeamChannels
+
+    root = str(tmp_path)
+    owner = Principal(OWNER, "owner", root)
+    service = TeamChannels(root, owner.id)
+    channel_id = service.create(owner, "no-board", "", "private", [], [])["id"]
+    assert not Board(root).path.exists()
+    service.delete(owner, channel_id, "no-board")
+    assert not Board(root).path.exists()
 
 
 def test_private_channel_isolated_from_other_members_and_personal_sessions(home):
