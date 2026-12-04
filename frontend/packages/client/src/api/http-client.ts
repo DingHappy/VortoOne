@@ -1254,8 +1254,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         steerStore.seed(channelId, messages);
         return messages;
       },
-      post: async (orgId, channelId, input) => {
-        const message = await request<Message>(`${org(orgId)}/channels/${enc(channelId)}/messages`, { json: input });
+      post: async (orgId, channelId, input, expectedAuthorId) => {
+        const message = await request<Message>(`${org(orgId)}/channels/${enc(channelId)}/messages`, {
+          json: input,
+          ...(expectedAuthorId && { headers: { "x-vortoone-expected-author-id": expectedAuthorId } }),
+        });
         steerStore.seed(channelId, [message]);
         return message;
       },
@@ -1806,8 +1809,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           request<Mission & { canceledTasks?: number }>(`${one(orgId, missionId)}/${action}`, { json: {} }),
         close: (orgId, missionId, input) => request<Mission>(`${one(orgId, missionId)}/close`, { json: input }),
         retryWorktree: (orgId, missionId) => request<Mission>(`${one(orgId, missionId)}/worktree/retry`, { json: {} }),
-        message: (orgId, missionId, text) =>
-          request<{ delivered: boolean; taskId?: string }>(`${one(orgId, missionId)}/messages`, { json: { text } }),
+        message: (orgId, missionId, text, clientId) =>
+          request<{ delivered: boolean; taskId?: string }>(`${one(orgId, missionId)}/messages`, {
+            json: { text, ...(clientId && { clientId }) },
+          }),
         participants: (orgId, missionId) => request<MissionParticipants>(`${one(orgId, missionId)}/participants`),
         setParticipant: (orgId, missionId, userId, role, existing) =>
           existing

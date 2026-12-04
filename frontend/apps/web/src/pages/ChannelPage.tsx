@@ -39,11 +39,13 @@ import {
   runsInChannel,
   type StreamsState,
   sendHelpers,
+  outbox,
   typingIn,
   useAddChannelMember,
   useAiStatus,
   useApproval,
   useApprovals,
+  useAuthConfig,
   useCachedMessages,
   useCardApprovals,
   useChannelBoard,
@@ -120,7 +122,7 @@ import {
 } from "@vortoone/client/lib/chat";
 import { firstUnreadId, opensAtLastRead, unreadThreadRootId } from "@vortoone/client/lib/chat-look";
 import { choiceReplyLine } from "@vortoone/client/lib/choices";
-import { draftKeyOf } from "@vortoone/client/lib/composer-drafts";
+import { type ComposerDraftValue, draftKeyOf, type MissionReplyTarget } from "@vortoone/client/lib/composer-drafts";
 import { DEFAULT_CODEX_SESSION } from "@vortoone/client/lib/personal-codex-sessions";
 import { type ConsultPairItem, consultsForLine } from "@vortoone/client/lib/consult-group";
 import { consultationsOf } from "@vortoone/client/lib/consultations";
@@ -160,7 +162,7 @@ import { supersededBrainNotices } from "@vortoone/client/lib/machine-outages";
 import { hasWideBlock, plainLine } from "@vortoone/client/lib/markdown";
 import { isMediaAfterReply, isMediaAlone, messageMediaOf, quoteText, textOrMedia } from "@vortoone/client/lib/media";
 import { serverBody } from "@vortoone/client/lib/message-body";
-import { joinDrafts, tooLongToSend } from "@vortoone/client/lib/message-length";
+import { gatewayMessageLength, joinDrafts, MAX_MESSAGE_LENGTH } from "@vortoone/client/lib/message-length";
 import {
   isOpenMission,
   missionCommandOf,
@@ -436,7 +438,8 @@ import { TYPED_VALUES } from "@/i18n";
 import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
 import { selectingIn } from "@/lib/context-menu";
-import { desktopPlatform, thisMac, useDocumentTitle } from "@/lib/desktop";
+import { desktopPlatform, useDocumentTitle } from "@/lib/desktop";
+import { canOpenDesktopMicrophoneSettings, NATIVE_MICROPHONE_SETTINGS_PATH } from "@/lib/desktop-metadata";
 import { holdOnScreen } from "@/lib/island";
 import { composes, typingInField } from "@/lib/keys";
 import { lookOf } from "@/lib/look";
@@ -560,6 +563,8 @@ const OLDER_PAGE = 50;
 type OlderPages = { pages: MessageType[]; done: boolean };
 /** Same limit as the server (`MAX_MESSAGE_ATTACHMENTS`). */
 const MAX_ATTACHMENTS = 10;
+/** Same limit as the mission messages endpoint. */
+const MAX_MISSION_REPLY_LENGTH = 8_000;
 
 /** A file picked for the next message: uploading, uploaded (with its Drive ref) or failed. */
 interface PendingFile {
@@ -897,6 +902,8 @@ function ChannelView({
   // Older servers allow administrators to read without joining. Team homes return their access explicitly.
   const teamChannel = channel.canRead !== undefined;
   const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
+  const authConfig = useAuthConfig();
+  const gatewayLimit = dmAgent?.messageMaxLength ?? authConfig.data?.messageMaxLength;
   const personalCodex = dmAgent?.personalCodex === true;
   const personalCodexAttachmentAgent =
     personalCodex && !thread && org.role === "owner" && desktopPlatform() === "mac" && isLoopback(window.location.origin)
@@ -953,7 +960,7 @@ function ChannelView({
   const draftKey = chrome?.dmAgentId && (!chrome.codexSessionId || chrome.codexSessionId === DEFAULT_CODEX_SESSION)
     ? `agent:${chrome.dmAgentId}` : null;
   // What I typed and didn't send stays in this browser: switching conversations or reloading keeps it.
-  const [draft, setDraft] = useComposerDraft(
+  const [draft, setDraft, editor] = useComposerDraft(
     me.user.id,
     draftKeyOf(channel.id, thread?.id),
     draftKey ? peekDraft(draftKey) : undefined,
@@ -1138,7 +1145,16 @@ function ChannelView({
     return onAgentPanel(open);
   }, [chrome?.panel, openAgentPanel, shownAgent]);
   // "Mudar algo" on a mission's plan: the next message goes to its executor ("Respondendo: Plano").
-  const [missionReply, setMissionReply] = useState<{ missionId: string; label: string } | null>(null);
+  const missionReply = editor.value.missionReply;
+  const setMissionReply = (target: MissionReplyTarget | null) => {
+    editor.update((current) => ({ text: current.text, ...(target && { missionReply: target }) }));
+  };
+  const draftLimit = missionReply ? MAX_MISSION_REPLY_LENGTH : gatewayLimit ?? MAX_MESSAGE_LENGTH;
+  const countDraft = missionReply || gatewayLimit !== undefined
+    ? gatewayMessageLength : (text: string) => text.trim().length;
+  const draftLength = countDraft(draft);
+  const sendingMission = useRef(false);
+  const [missionPending, setMissionPending] = useState(false);
   // `/summary` and `/plan`: a card only I see, under the conversation.
   const [ephemeral, setEphemeral] = useState<{ kind: "summary" | "plan"; missionId: string } | null>(null);
   // `/mission` with several agents and none named: "Nova missão" with the goal filled in.
@@ -1267,8 +1283,10 @@ function ChannelView({
 
   const toast = useToast();
   const qc = useQueryClient();
+  const reservingSend = useRef(false);
   const post = usePostMessage(org.id, channel.id, {
     me: { id: me.user.id },
+    member: org.role !== "owner",
     mentioned,
     // Optimistic "pensando…" only for an explicit @mention or an agent DM. Anything else is the
     // router's call: wait for `message.routed` / `agent.thinking` from the server.
@@ -1303,7 +1321,9 @@ function ChannelView({
     onFailed: (error, { local, waits }) => {
       if (local && !waits) live.rejectSend(local.channelId, local.id);
       const code = errorCode(error);
-      if (code?.startsWith("thread.") || code?.startsWith("message.media_") || code === "message.reply_not_found")
+      if (code === "message.local_save_failed") reservingSend.current = false;
+      if (code?.startsWith("thread.") || code?.startsWith("message.media_") || code === "message.reply_not_found" ||
+          code === "message.local_save_failed")
         toast.show(errorText(t, error), "error");
     },
   });
@@ -2137,27 +2157,32 @@ function ChannelView({
 
   // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them.
   const [files, setFiles] = useState<PendingFile[]>([]);
+  const draftUpload = useRef<string | null>(null);
   const uploadFailed = useUploadFailed();
   // Thumbnails are object URLs: freed when a file leaves the composer and when the page goes.
   const previews = useRef(new Set<string>());
   const dropFiles = (keep: (f: PendingFile) => boolean) => {
     for (const f of files) {
-      if (keep(f) || !f.preview) continue;
-      objectUrls.revoke(f.preview);
-      previews.current.delete(f.preview);
+      if (keep(f)) continue;
+      if (draftUpload.current === f.key) draftUpload.current = null;
+      if (f.preview) {
+        objectUrls.revoke(f.preview);
+        previews.current.delete(f.preview);
+      }
     }
     setFiles((prev) => prev.filter(keep));
   };
   useEffect(() => {
     const urls = previews.current;
     return () => {
+      draftUpload.current = null;
       for (const url of urls) objectUrls.revoke(url);
       urls.clear();
     };
   }, []);
   const attachmentLimit = personalCodexAttachmentAgent ? PERSONAL_CODEX_ATTACHMENT_LIMIT : MAX_ATTACHMENTS;
-  const addFiles = (list: File[]) => {
-    if (!canAttachFiles) return;
+  const addFiles = (list: File[], convertedFrom?: ComposerDraftValue) => {
+    if (!canAttachFiles || missionReply) return;
     const picked = personalCodexAttachmentAgent
       ? list.filter((file) => {
           if (!isPersonalCodexAttachmentType(file.name)) {
@@ -2180,6 +2205,7 @@ function ChannelView({
         continue;
       }
       const key = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      if (convertedFrom) draftUpload.current = key;
       const update = (patch: Partial<PendingFile>) =>
         setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
       const preview = previewKind(file.type) === "image" ? (objectUrls.create(file) ?? undefined) : undefined;
@@ -2192,9 +2218,21 @@ function ChannelView({
         ? api.agents.uploadPersonalCodexAttachment(org.id, personalCodexAttachmentAgent, file, chrome?.codexSessionId)
         : api.artifacts.upload(org.id, file, { channelId: channel.id });
       void upload
-        .then((saved) => update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } }))
+        .then((saved) => {
+          update({ status: "done", ref: { id: saved.id, version: saved.version, title: saved.title } });
+          if (convertedFrom && draftUpload.current === key) {
+            draftUpload.current = null;
+            editor.clearIfCurrent(convertedFrom);
+          }
+        })
         .catch((error) => {
-          update({ status: "failed" });
+          if (convertedFrom) {
+            if (draftUpload.current !== key) return;
+            draftUpload.current = null;
+            setFiles((previous) => previous.filter((file) => file.key !== key));
+          } else {
+            update({ status: "failed" });
+          }
           uploadFailed(error);
         });
     }
@@ -2202,13 +2240,14 @@ function ChannelView({
   };
   // A draft past the length limit goes as a text file instead, which agents open like any other.
   const draftAsFile = () => {
-    addFiles([new File([draft], t("channel.tooLong.fileName"), { type: "text/plain" })]);
-    setDraft("");
+    if (draftUpload.current) return;
+    addFiles([new File([draft], t("channel.tooLong.fileName"), { type: "text/plain" })], editor.value);
   };
   const attached = files.flatMap((f) => (f.status === "done" && f.ref ? [f.ref] : []));
   const uploading = files.some((f) => f.status === "uploading");
-  const personalCodexUploadFailed =
-    Boolean(personalCodexAttachmentAgent) && files.some((f) => f.status === "failed");
+  const failedAttachment = files.some((f) => f.status === "failed");
+  const filesBlockSend = !missionReply && (uploading || failedAttachment);
+  const overDraftLimit = draftLength > draftLimit;
   const showsAssignmentRecommendation =
     teamChannel &&
     !thread &&
@@ -2221,50 +2260,73 @@ function ChannelView({
     files.length === 0;
 
   // A key pasted in the message: nothing goes out until the person chooses (`KeyGuardDialog`).
-  const [keyAsk, setKeyAsk] = useState<{ text: string; key: string; interrupt?: boolean } | null>(null);
+  const [keyAsk, setKeyAsk] = useState<{
+    text: string;
+    key: string;
+    draft: ComposerDraftValue;
+    interrupt?: boolean;
+  } | null>(null);
   const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
-    if (uploading || personalCodexUploadFailed || (!text && attached.length === 0)) return;
+    if (reservingSend.current || sendingMission.current || filesBlockSend || countDraft(text) > draftLimit) return;
+    if (!text && (missionReply || attached.length === 0)) return;
     const key = opts?.keyChecked ? null : looksLikeApiKey(text);
     if (key) {
-      setKeyAsk({ text, key, interrupt: opts?.interrupt });
+      setKeyAsk({ text, key, draft: editor.value, interrupt: opts?.interrupt });
       return;
     }
-    if (attached.length === 0 && parseMissionCommand(text)) {
+    if (!missionReply && attached.length === 0 && parseMissionCommand(text)) {
       void runCommand(text);
       return;
     }
-    if (missionReply && text) {
-      const target = missionReply;
-      setDraft("");
-      setMissionReply(null);
+    if (missionReply) {
+      const submitted = editor.prepareMissionSend();
+      if (!submitted.missionSendId || submitted.missionReply?.missionId !== missionReply.missionId ||
+          submitted.text.trim() !== text) return;
+      sendingMission.current = true;
+      setMissionPending(true);
       api.missions
-        .message(org.id, target.missionId, text)
-        .then((out) => toast.show(out.delivered ? t("missions.reply.sent") : t("missions.reply.queued")))
-        .catch((error) => {
-          setDraft(text);
-          toast.show(errorText(t, error), "error");
+        .message(org.id, missionReply.missionId, text, submitted.missionSendId)
+        .then((out) => {
+          editor.confirmSend(submitted);
+          toast.show(out.delivered ? t("missions.reply.sent") : t("missions.reply.queued"));
+        })
+        .catch((error) => toast.show(errorText(t, error), "error"))
+        .finally(() => {
+          sendingMission.current = false;
+          setMissionPending(false);
         });
       return;
     }
     toBottom(true);
-    setDraft("");
-    const meta = localMeta(quote, quote ? dir.authorName(quote.author) : "", attached);
-    setQuote(null);
+    const submitted = editor.value;
+    const submittedQuote = quote;
+    const submittedFiles = new Set(files.map((file) => file.key));
+    const meta = localMeta(submittedQuote, submittedQuote ? dir.authorName(submittedQuote.author) : "", attached);
     // From the thread panel or page: the reply makes it a "Responder" thread (out of the channel's timeline).
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
     // "Parar e mandar" (⌘↵): the agent drops the step it is on and reads this now.
-    send(text, thread ? thread.id : null, meta, opts?.interrupt ? { steer: "now" } : undefined);
-    dropFiles(() => false);
+    reservingSend.current = true;
+    send(text, thread ? thread.id : null, meta, {
+      ...(opts?.interrupt && { steer: "now" }),
+      onReserved: () => {
+        reservingSend.current = false;
+        editor.confirmSend(submitted);
+        setQuote((current) => current === submittedQuote ? null : current);
+        dropFiles((file) => !submittedFiles.has(file.key));
+      },
+    });
   };
   // A GIF or a sticker from the picker (ADR 0091): one click sends it here, as a message of its own (no text), shown
   // at once like any message I send. The tabs read the latest handler, so they stay the same across keystrokes.
   const sendMediaNow = useRef<(media: MessageMedia) => void>(() => {});
   sendMediaNow.current = (media) => {
+    if (missionReply || sendingMission.current) return;
     toBottom(true);
     const meta: Record<string, unknown> = { ...localMeta(quote, quote ? dir.authorName(quote.author) : "", []), media };
-    setQuote(null);
     if (thread && chrome?.openThread) meta[OPEN_THREAD] = true;
-    send("", thread ? thread.id : null, meta);
+    send("", thread ? thread.id : null, meta, {
+      onReserved: () => setQuote((current) => current === quote ? null : current),
+    });
   };
   const sendMedia = useCallback((media: MessageMedia) => sendMediaNow.current(media), []);
   const mediaTabs = useMediaTabs(sendMedia);
@@ -2300,12 +2362,17 @@ function ChannelView({
           onNotice: (notice: VoiceNotice) => {
             if (notice === "blocked") {
               // In the Mac app the way out opens right there: System Settings on the microphone's list.
-              if (desktopPlatform() === "mac")
-                toast.show(t("voice.blockedMac"), "error", {
-                  label: t("voice.openMacSettings"),
-                  run: () => void thisMac.openMicrophoneSettings().catch(() => {}),
-                });
-              else toast.show(t("voice.blockedWeb"), "error");
+              if (desktopPlatform() === "mac") {
+                const settings = canOpenDesktopMicrophoneSettings()
+                  ? {
+                      label: t("voice.openMacSettings"),
+                      run: () => window.location.assign(NATIVE_MICROPHONE_SETTINGS_PATH),
+                    }
+                  : undefined;
+                toast.show(t("voice.blockedMac"), "error", settings);
+              } else {
+                toast.show(t("voice.blockedWeb"), "error");
+              }
             } else {
               toast.show(t(`voice.${notice}`), notice === "deleted" ? undefined : "error");
             }
@@ -2467,6 +2534,12 @@ function ChannelView({
   // The rows read these through context: the value stays the same object across renders (a keystroke
   // in the composer must not redraw every message); each call reaches this render's handlers.
   const latestActions = useRef<Required<Omit<ChannelActions, "mainAssistant">>>(null as never);
+  const discardUnsent = (local: MessageType) => {
+    if (local.clientId) outbox.remove(local.clientId);
+    const without = (list: MessageType[] | undefined) => list?.filter((m) => m.id !== local.id);
+    qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), without);
+    if (local.threadId) qc.setQueryData<MessageType[]>(keys.thread(org.id, channel.id, local.threadId), without);
+  };
   latestActions.current = {
     insertMention: (handle) => {
       setDraft((d) => `${d.trim() ? `${d.trim()} ` : ""}@${handle} `);
@@ -2477,12 +2550,11 @@ function ChannelView({
       retry(local);
     },
     editUnsent: (local) => {
-      qc.setQueryData<MessageType[]>(keys.messages(org.id, channel.id), (list) =>
-        list?.filter((m) => m.id !== local.id),
-      );
-      setDraft(joinDrafts(local.body, draft));
+      setDraft((current) => joinDrafts(local.body, current));
+      if (editor.persist()) discardUnsent(local);
       composer.current?.focus();
     },
+    discardUnsent,
     resend: (body) => send(body),
     focusComposer: () => composer.current?.focus(),
     fillComposer: (text) => {
@@ -2541,6 +2613,7 @@ function ChannelView({
       insertMention: (handle) => now().insertMention(handle),
       retry: (local) => now().retry(local),
       editUnsent: (local) => now().editUnsent(local),
+      discardUnsent: (local) => now().discardUnsent(local),
       resend: (body) => now().resend(body),
       focusComposer: () => now().focusComposer(),
       fillComposer: (text) => now().fillComposer(text),
@@ -2963,7 +3036,7 @@ function ChannelView({
                                   ) : undefined
                                 }
                                 attachments={
-                                  files.length > 0
+                                  !missionReply && files.length > 0
                                     ? files.map((f) => (
                                         <ComposerFile
                                           key={f.key}
@@ -2985,23 +3058,25 @@ function ChannelView({
                                       ))
                                     : undefined
                                 }
-                                onFiles={canAttachFiles ? addFiles : undefined}
-                                canSendEmpty={attached.length > 0}
-                                sendBlocked={uploading || personalCodexUploadFailed || tooLongToSend(draft)}
+                                onFiles={canAttachFiles && !missionReply ? addFiles : undefined}
+                                canSendEmpty={!missionReply && attached.length > 0}
+                                sendBlocked={missionPending || filesBlockSend || overDraftLimit}
                                 notice={
-                                  tooLongToSend(draft) ? (
+                                  overDraftLimit ? (
                                     <LongDraftNotice
-                                      length={draft.trim().length}
+                                      length={draftLength}
+                                      limit={draftLimit}
                                       onAsFile={
-                                        canAttachFiles && !personalCodex && files.length < attachmentLimit ? draftAsFile : undefined
+                                        !missionReply && canAttachFiles && !personalCodex &&
+                                          !draftUpload.current && files.length < attachmentLimit ? draftAsFile : undefined
                                       }
                                     />
                                   ) : undefined
                                 }
                                 format={formatLabels}
-                                emoji={mediaTabs && !teamChannel ? { ...emojiLabels, button: mediaTabs.button } : emojiLabels}
-                                pickerTabs={teamChannel ? undefined : mediaTabs?.tabs}
-                                pickerLabels={teamChannel ? undefined : mediaTabs?.labels}
+                                emoji={mediaTabs && !teamChannel && !missionReply ? { ...emojiLabels, button: mediaTabs.button } : emojiLabels}
+                                pickerTabs={teamChannel || missionReply ? undefined : mediaTabs?.tabs}
+                                pickerLabels={teamChannel || missionReply ? undefined : mediaTabs?.labels}
                                 id={`composer-${thread?.id ?? channel.id}`}
                                 textareaRef={composer}
                                 keepsEsc={Boolean(stopTarget) && !chrome?.panel}
@@ -3073,20 +3148,28 @@ function ChannelView({
                                 onClose={() => setKeyAsk(null)}
                                 onSend={() => {
                                   setKeyAsk(null);
-                                  if (keyAsk) onSend(keyAsk.text, { interrupt: keyAsk.interrupt, keyChecked: true });
+                                  if (keyAsk?.draft === editor.value) {
+                                    onSend(keyAsk.text, { interrupt: keyAsk.interrupt, keyChecked: true });
+                                  }
                                 }}
                                 onEdit={(text) => {
                                   setKeyAsk(null);
-                                  setDraft(text);
+                                  if (keyAsk?.draft === editor.value) setDraft(text);
                                   composer.current?.focus();
                                 }}
                               />
                               {chrome?.composerNote && !chrome.locked && (
                                 <p className="ac-composer__hint">{chrome.composerNote}</p>
                               )}
-                              {personalCodexAttachmentAgent && files.length > 0 && !chrome?.locked && (
+                              {!missionReply && !chrome?.locked && failedAttachment && (
                                 <p className="ac-composer__hint" role="status">
-                                  {t(personalCodexUploadFailed ? "personalCodex.attachments.retry" : "personalCodex.attachments.transfer")}
+                                  {t("personalCodex.attachments.retry")}
+                                </p>
+                              )}
+                              {!missionReply && personalCodexAttachmentAgent && files.length > 0 &&
+                                !chrome?.locked && !failedAttachment && (
+                                <p className="ac-composer__hint" role="status">
+                                  {t("personalCodex.attachments.transfer")}
                                 </p>
                               )}
                               {chrome?.locked && (
@@ -5030,6 +5113,11 @@ export const TimelineMessage = memo(function TimelineMessage({
                 >
                   {t(sendNeedsEdit(m.sendFailure) ? "channel.editSend" : "channel.retrySend")}
                 </button>
+                {m.sendFailure?.code === "message.send_unconfirmed" && actions?.discardUnsent && (
+                  <button type="button" className="ac-link" onClick={() => actions.discardUnsent?.(m)}>
+                    {t("settings.remove")}
+                  </button>
+                )}
               </div>
             )}
             {m.author.type === "agent" && !m.local && <AgentActionReceipts message={m} />}

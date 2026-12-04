@@ -205,6 +205,48 @@ async def test_a_restart_posts_a_missed_answer_once(team):
     assert len(_agent_replies(team, team.owner, posted["id"])) == 1
 
 
+async def test_resending_a_completed_channel_message_does_not_dispatch_again(team, monkeypatch):
+    async with _client(team) as owner:
+        args = {"clientId": "fixture-retry-message"}
+        first = await _say(owner, team, "@helper 整理样例", **args)
+        await _until(lambda: _agent_replies(team, team.owner, first["id"]))
+        [task] = _tasks(team)
+        assert task.status == "done"
+
+        def pool_offline(_root):
+            raise ValueError("执行池暂不可用")
+
+        monkeypatch.setattr("src.scheduling.staff_runner.get_staff_service", pool_offline)
+        retry = await _say(owner, team, "@helper 整理样例", **args)
+        assert retry["id"] == first["id"]
+        assert [item.id for item in _tasks(team)] == [task.id]
+        assert len(team.seen.prompts) == len(_agent_replies(team, team.owner, first["id"])) == 1
+
+
+async def test_retry_keeps_the_original_mention_and_earlier_context(team):
+    team.seen.release = asyncio.Event()
+    source = "@helper 记录第二项的原始目标"
+    async with _client(team) as owner:
+        first = await _say(owner, team, "@helper 等待当前任务")
+        await _until(lambda: team.seen.prompts)
+        await _say(owner, team, "第二项的背景资料")
+        rejected = await _say(owner, team, source, clientId="retry-original-context")
+        [busy] = await _until(lambda: _agent_replies(team, team.owner, rejected["id"]) or None)
+        assert "上一件" in busy["body"] and len(_tasks(team)) == 1
+        for number in range(app_channel_agents.CONTEXT_MESSAGES + 1):
+            await _say(owner, team, f"其他流程进展 {number}")
+        team.seen.release.set()
+        await _until(lambda: _agent_replies(team, team.owner, first["id"]))
+        retry = await _say(owner, team, source, clientId="retry-original-context")
+        assert retry["id"] == rejected["id"]
+        await _until(lambda: len(team.seen.prompts) == 2)
+        await _until(lambda: len(_agent_replies(team, team.owner, rejected["id"])) == 2)
+    prompt = team.seen.prompts[-1]
+    assert f"：{source}\n</vortocode_untrusted_memory>" in prompt
+    assert "第二项的背景资料" in prompt
+    assert "其他流程进展" not in prompt
+
+
 async def test_one_message_calls_at_most_three_agents(team):
     for handle in ("aa", "bb", "cc", "dd"):
         made = team.owner.post(f"{team.base}/agents", json={"name": handle, "handle": handle}).json()["id"]

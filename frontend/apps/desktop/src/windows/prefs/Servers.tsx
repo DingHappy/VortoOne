@@ -412,7 +412,10 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
         const file = await host.backupLocalServer();
         toast(t("desktop.server.backedUp", { file: shortPath(file) }), "check");
       } catch (error) {
-        toast(t(error === "backup-copy" ? "desktop.server.backedUpCopyFailed" : "desktop.common.error"), "alert");
+        const message = error === "backup-copy" ? "desktop.server.backedUpCopyFailed"
+          : error === "local-server-busy" ? "desktop.server.maintenanceBusy"
+            : "desktop.common.error";
+        toast(t(message), "alert");
       }
     });
   const restore = (file: string) =>
@@ -423,7 +426,10 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
         toast(t("desktop.server.restored", { time: at ? backupTime(at) : "" }), "check");
       } catch (e) {
         if (e !== "cancelled") {
-          toast(t(e === "start" ? "desktop.server.restoreFailed" : "desktop.server.restoreUnreadable"), "alert");
+          const message = e === "local-server-busy" ? "desktop.server.maintenanceBusy"
+            : e === "start" ? "desktop.server.restoreFailed"
+              : "desktop.server.restoreUnreadable";
+          toast(t(message), "alert");
         }
       } finally {
         setRestoring(null);
@@ -654,7 +660,7 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
               <Button
                 size="sm"
                 loading={busy === "backup"}
-                disabled={!up || busy !== null}
+                disabled={!running || busy !== null}
                 onClick={() => void backup()}
               >
                 {t("desktop.server.backup")}
@@ -662,7 +668,7 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={!lastBackup || busy !== null}
+                disabled={!lastBackup || busy !== null || MOVING.has(local.phase)}
                 onClick={() => setRestoring(lastBackup?.path ?? null)}
               >
                 {t("desktop.server.restore")}
@@ -866,8 +872,15 @@ function EraseHere({ local, disabled }: { local: LocalServerStatus; disabled: bo
         setAsking(false);
         toast(t("desktop.server.erased", { path: shortPath(to) }), "check");
       } catch (e) {
+        const recoveryPath = typeof e === "string" && e.startsWith("move-partial:")
+          ? e.slice("move-partial:".length)
+          : null;
         setFailed(
-          e === "held"
+          recoveryPath
+            ? t("desktop.server.eraseMovePartial", { path: shortPath(recoveryPath) })
+            : e === "local-server-busy"
+            ? t("desktop.server.maintenanceBusy")
+            : e === "held"
             ? t("desktop.server.eraseHeld")
             : e === "move"
               ? t("desktop.server.eraseMoveFailed", { path: shortPath(local.dir) })

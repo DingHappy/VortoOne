@@ -37,10 +37,10 @@ def sdk_client(monkeypatch, stream):
         calls.append(kwargs)
         return stream
 
-    async def get_client():
+    async def get_client(_config):
         return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
 
-    client = LLMClient(LLMConfig(api_key="offline-fixture", base_url="http://offline.invalid/v1"))
+    client = LLMClient(LLMConfig(api_key="offline-fixture", base_url="https://offline.invalid/v1"))
     monkeypatch.setattr(client, "_get_client", get_client)
     return client, calls
 

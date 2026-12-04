@@ -8,6 +8,9 @@ export const MAX_MESSAGE_LENGTH = 100_000;
 /** A text counted as the server counts it (trimmed) is past the limit. */
 export const tooLongToSend = (text: string, max = MAX_MESSAGE_LENGTH) => text.trim().length > max;
 
+/** A server-advertised limit counts Unicode code points, as Python does. */
+export const gatewayMessageLength = (text: string) => Array.from(text.trim()).length;
+
 /**
  * A field shows how much it holds from this share of its limit. Mirror: `LIMIT_NEAR` in packages/ui Field.tsx (the
  * kit can't import the client).

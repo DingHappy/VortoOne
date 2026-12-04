@@ -133,7 +133,16 @@ private final class ApprovalProtocol: URLProtocol, @unchecked Sendable {
         if Self.log.holdsResponse { return }
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"id":"c","text":"update","risk":"normal","status":"approved","digest":"d","approval_scope":"turn"}"#.utf8))
+        let body: String
+        switch request.url?.path {
+        case "/api/mobile/native/chat/send":
+            body = #"{"rid":"app-fixture","request_id":"request-first","state":"running","reply":"","error":"","cards":[]}"#
+        case "/api/mobile/native/chat/turn":
+            body = #"{"rid":"app-fixture","request_id":"","state":"failed","reply":"","error":"","cards":[],"outcome":"unknown"}"#
+        default:
+            body = #"{"id":"c","text":"update","risk":"normal","status":"approved","digest":"d","approval_scope":"turn"}"#
+        }
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
@@ -163,6 +172,19 @@ private actor ApprovalIdentity {
     func check() throws {
         checks += 1
         guard current else { throw CancellationError() }
+    }
+}
+
+private actor ChatOutboxFixture {
+    private var data: Data?
+    func persistAttempt() throws {
+        var outbox = OwnerChatOutbox()
+        guard outbox.queue.enqueue("fixture", requestId: "request-first"),
+              outbox.queue.beginAttempt("request-first") else { throw MobileError.invalidResponse }
+        data = try JSONEncoder().encode(outbox)
+    }
+    func restore() throws -> OwnerChatOutbox? {
+        try data.map { try JSONDecoder().decode(OwnerChatOutbox.self, from: $0) }
     }
 }
 
@@ -226,5 +248,47 @@ final class ChatApprovalTransportTests: XCTestCase {
         task.cancel()
         do { _ = try await task.value; XCTFail("cancelled POST must stop") } catch is CancellationError {} catch { XCTFail("unexpected: \(error)") }
         XCTAssertEqual(ApprovalProtocol.log.requests.count, 1)
+    }
+
+    func testChatSendRequiresDurableAttemptBeforePosting() async throws {
+        let api = try api(), fixture = ChatOutboxFixture()
+        let credential = NativeCredential(schemaVersion: 1, token: "vcn_" + String(repeating: "a", count: 43),
+            instanceId: String(repeating: "b", count: 32), name: "fixture", expiresAt: Int(Date().timeIntervalSince1970) + 600)
+
+        let blockedSigner = DeferredApprovalSigner()
+        let blocked = Task {
+            try await api.chatSend(credential, signer: blockedSigner, deviceId: "fixture", text: "fixture",
+                                   requestId: "request-first", beforeSend: { throw MobileError.secureStorage })
+        }
+        await blockedSigner.waitUntilSigning(); await blockedSigner.finish()
+        do { _ = try await blocked.value; XCTFail("a failed write must stop before POST") }
+        catch { XCTAssertEqual(error as? MobileError, .secureStorage) }
+        XCTAssertTrue(ApprovalProtocol.log.requests.isEmpty)
+
+        let signer = DeferredApprovalSigner()
+        let accepted = Task {
+            try await api.chatSend(credential, signer: signer, deviceId: "fixture", text: "fixture",
+                requestId: "request-first", beforeSend: {
+                    XCTAssertTrue(ApprovalProtocol.log.requests.isEmpty)
+                    try await fixture.persistAttempt()
+                })
+        }
+        await signer.waitUntilSigning(); await signer.finish()
+        let receipt = try await accepted.value
+        let savedAttempt = try await fixture.restore()
+        var outbox = try XCTUnwrap(savedAttempt)
+        XCTAssertEqual(outbox.queue.reviewRequestId, receipt.requestId)
+        XCTAssertTrue(outbox.queue.submitted(receipt.requestId, turn: receipt))
+        XCTAssertEqual(ApprovalProtocol.log.requests.map(\.httpMethod), ["POST"])
+
+        var recovered = try JSONDecoder().decode(OwnerChatOutbox.self, from: JSONEncoder().encode(outbox))
+        recovered.queue.restoreAfterLaunch()
+        let rid = try XCTUnwrap(recovered.queue.submittedRid)
+        let latest = try await api.chatTurn(credential, rid: rid)
+        XCTAssertEqual(recovered.queue.settleSubmission(latest, retryId: "unused"), "request-first")
+        XCTAssertEqual(recovered.queue.reviewRequestId, "request-first")
+        XCTAssertEqual(recovered.queue.next(after: latest, needsReview: true), .none)
+        XCTAssertEqual(ApprovalProtocol.log.requests.map(\.httpMethod), ["POST", "GET"])
+        XCTAssertEqual(ApprovalProtocol.log.requests.last?.url?.query, "rid=app-fixture")
     }
 }

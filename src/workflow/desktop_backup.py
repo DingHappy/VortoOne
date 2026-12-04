@@ -1,6 +1,7 @@
-"""恢复旧 Desktop raw tar：只原子发布家状态，保留 home 和维护锁的 inode。"""
+"""Desktop raw tar backups and restore without replacing the home maintenance lock."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -9,7 +10,8 @@ import tempfile
 import unicodedata
 import uuid
 
-from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
+from src.utils.home_archive import add_regular_file, private_archive
+from src.utils.home_maintenance import MAINTENANCE_FILE, HomeMaintenanceError, home_maintenance
 from src.utils.state_dir import STATE_DIRNAMES, state_dir
 from src.workflow.home_identity import HomeIdentityError, prepare_replaced_home
 
@@ -22,7 +24,7 @@ class DesktopRestoreError(ValueError):
     """旧桌面包不能安全恢复；不把包里的路径或凭据放进错误正文。"""
 
 
-def _checked(archive: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, tuple[str, ...]]]:
+def _checked(archive: Iterable[tarfile.TarInfo]) -> list[tuple[tarfile.TarInfo, tuple[str, ...]]]:
     selected = []
     seen, files, parents, states = set(), set(), set(), set()
     total, count, has_state, legacy_alias = 0, 0, False, False
@@ -69,6 +71,36 @@ def _checked(archive: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, tuple[str,
     if len(states) != 1 or not has_state or (legacy_alias and states != {".vortoone"}):
         raise DesktopRestoreError("桌面备份没有唯一可恢复的家状态")
     return selected
+
+
+def _walk_error(error: OSError) -> None:
+    raise error
+
+
+def write_desktop_backup(data_dir, archive_path) -> None:
+    data = Path(data_dir)
+    home = data / "home"
+    if data.is_symlink() or home.is_symlink() or not home.is_dir():
+        raise DesktopRestoreError("桌面数据目录不可用")
+    with home_maintenance(home, require_stopped=True), private_archive(Path(archive_path)) as output:
+        with tarfile.open(fileobj=output, mode="w:gz", dereference=True) as archive:
+            for directory, subdirectories, files in os.walk(home, onerror=_walk_error, followlinks=False):
+                folder = Path(directory)
+                subdirectories[:] = sorted(name for name in subdirectories if not (folder / name).is_symlink())
+                entry = tarfile.TarInfo(folder.relative_to(data).as_posix())
+                entry.type = tarfile.DIRTYPE
+                entry.mode = 0o700
+                archive.addfile(entry)
+                for name in sorted(files):
+                    path = folder / name
+                    if path == home / MAINTENANCE_FILE or path.is_symlink() or not path.is_file():
+                        continue
+                    add_regular_file(archive, path, path.relative_to(data).as_posix())
+            for name in ("owner-key", "model.env"):
+                path = data / name
+                if not path.is_symlink() and path.is_file():
+                    add_regular_file(archive, path, name)
+            _checked(archive.members)
 
 
 def _extract(archive: tarfile.TarFile, selected, home: Path) -> None:

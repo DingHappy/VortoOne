@@ -86,6 +86,27 @@ def test_a_member_sees_the_agents_they_can_use_and_never_the_main_assistant(home
     assert member.post(f"{home['base']}/channels/{main_channel}/messages", json={"body": "你好"}).status_code == 404
 
 
+def test_chat_advertises_and_enforces_the_conversation_length_limit(home):
+    from tests.unit.test_team_channels import _create
+
+    owner, base = home["owner"], home["base"]
+    member = _join(home)
+    assert owner.get("/api/app/auth-config").json()["messageMaxLength"] == 20_000
+    staff_id = home["agent"]["id"]
+    for client in (owner, member):
+        agents = {agent["id"]: agent for agent in client.get(base + "/agents").json()["agents"]}
+        assert agents[staff_id]["messageMaxLength"] == 4_000
+        response = client.post(f"{base}/channels/{home['channel']}/messages", json={"body": "😊" * 4_001})
+        assert response.status_code == 413
+        assert response.json()["error"] == {"code": "message.too_long", "message": "每条消息最多 4000 字",
+                                            "params": {"length": 4_001, "max": 4_000}}
+    channel = _create(home, "length-boundary")
+    response = owner.post(channel + "/messages", json={"body": "问" * 20_001})
+    assert response.status_code == 413
+    assert response.json()["error"]["params"] == {"length": 20_001, "max": 20_000}
+    assert home["pool"].jobs == {}
+
+
 def test_team_directory_uses_existing_visible_rosters(home):
     ana = _join(home, name="安")
     url = f"{home['base']}/team"
@@ -636,6 +657,13 @@ async def test_a_member_message_becomes_a_task_they_started(home):
     task = service.collaboration("sid-owner").get(task_id)
     assert task.collaboration["dispatch"]["initiator"] == {"kind": MEMBER, "id": member.member_id}
     assert task.collaboration["dispatch"]["delivery"] == "notify"
+    path = f"{home['base']}/channels/{home['channel']}/messages"
+    post_body = {"body": "读一下这份材料", "clientId": "c1"}
+    mismatch = member.post(path, json=post_body, headers={"x-vortoone-expected-author-id": "other-account"})
+    assert mismatch.status_code == 409 and mismatch.json()["error"]["code"] == "message.account_changed"
+    assert member.post(path, json=post_body, headers={"x-vortoone-expected-author-id": member.member_id}).json() == message
+    assert member.post(path, json={"body": "换另一份材料", "clientId": "c1"}).status_code == 409
+    assert list(pool.jobs) == [task_id]
 
     runs = member.get(f"{home['base']}/channels/{home['channel']}/active-runs").json()["runs"]
     assert [r["runId"] for r in runs] == [task_id]
@@ -649,8 +677,10 @@ def test_everyone_sees_only_their_own_side_of_an_agent(home):
     ana, bo = _join(home), _join(home, "bo@example.com", "小博")
     base, channel = home["base"], home["channel"]
     assert home["owner"].post(f"{base}/channels/{channel}/messages", json={"body": "主人的私事"}).status_code == 200
-    assert ana.post(f"{base}/channels/{channel}/messages", json={"body": "安娜的事"}).status_code == 200
-    assert bo.post(f"{base}/channels/{channel}/messages", json={"body": "小博的事"}).status_code == 200
+    assert ana.post(f"{base}/channels/{channel}/messages",
+                    json={"body": "安娜的事", "clientId": "same-client-id"}).status_code == 200
+    assert bo.post(f"{base}/channels/{channel}/messages",
+                   json={"body": "小博的事", "clientId": "same-client-id"}).status_code == 200
 
     def bodies(client):
         return [m["body"] for m in client.get(f"{base}/channels/{channel}/messages").json()["messages"]]

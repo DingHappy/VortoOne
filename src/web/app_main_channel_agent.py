@@ -52,7 +52,10 @@ async def _reply(root, user_input) -> str:
         if target is None:
             raise EndpointUnavailable(UNAVAILABLE)
         provider, model = target
-        client = LLMClient(LLMConfig(base_url=provider.base_url, api_key=provider.api_key, model=model))
+        client = LLMClient(LLMConfig(
+            base_url=provider.base_url, api_key=provider.api_key, model=model,
+            custom_headers=provider.headers, desktop_choice=provider.desktop_choice,
+        ))
     elif default_chat_ready():
         client = LLMClient()
     else:

@@ -74,8 +74,8 @@ struct AssistantShell: View {
         .sheet(item: $openTeam) { route in NavigationStack { TeamChatView(teamId: route.id, entry: entry, session: session, owner: owner) } }
         .sheet(item: $openSideChat) { route in NavigationStack { SideChatView(sid: route.sid, entry: entry, session: session) } }
         // 每次登录 / 恢复会话：读写入能力，必要时绑定钥匙、登记推送、读对话
-        .task(id: session.credential?.token) {
-            owner.resetTimeline()
+        .task(id: session.credential.map { OwnerChatVault.key(entry, $0) }) {
+            owner.resetTimeline(entry, session.credential)
             owner.sessionExpired = { [session, entry] in session.refresh(entry) }
             if let credential = session.credential { await owner.load(entry, credential) }
         }
@@ -117,7 +117,7 @@ struct AssistantShell: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button { session.refresh(entry); Task { if let c = session.credential { await owner.refresh(entry, c); await owner.loadChat(entry, c) } } } label: {
+                Button { session.refresh(entry); Task { if let c = session.credential { await owner.refresh(entry, c); await owner.refreshChat(entry, c) } } } label: {
                     Label("刷新", systemImage: "arrow.clockwise")
                 }.disabled(session.busy)
                 ForEach(AssistantSegment.allCases) { segment in

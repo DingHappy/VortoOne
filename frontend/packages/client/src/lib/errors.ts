@@ -20,6 +20,9 @@ export const REAUTH_PASSWORD = "reauth.password";
  * takes `untranslatedText`; a guard test (`error-words.test.ts`) fails on a new code that isn't here or on its list.
  */
 const KNOWN = {
+  "message.local_save_failed": "channel.sendStorageFailed",
+  "message.send_unconfirmed": "channel.sendUnconfirmed",
+  "message.account_changed": "channel.sendUnconfirmed",
   no_ai: "noAi.sendFailure",
   // A new-password link an owner can't make (ADR 0158).
   "password_link.email": "errors.passwordLink.email",
@@ -52,6 +55,7 @@ const KNOWN = {
   setup_model_probe_failed: "onboarding.desktopSetup.modelTestFailed",
   setup_model_probe_auth: "onboarding.desktopSetup.modelTestAuth",
   setup_model_probe_endpoint: "onboarding.desktopSetup.modelTestEndpoint",
+  setup_model_probe_insecure_transport: "onboarding.desktopSetup.modelTestSecureAddress",
   setup_model_probe_rate_limit: "onboarding.desktopSetup.modelTestRateLimit",
   setup_model_probe_unavailable: "onboarding.desktopSetup.modelTestUnavailable",
   setup_model_probe_timeout: "onboarding.desktopSetup.modelTestTimeout",
@@ -323,6 +327,7 @@ const KNOWN = {
   "pricing.sync_failed": "modelPricing.errors.syncFailed",
   "pricing.token_plan": "modelPricing.plan",
   "message.too_long": "channel.tooLong.fix",
+  message_too_long: "channel.tooLong.fix",
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
   "message.reply_not_found": "errors.replyGone",
@@ -763,14 +768,15 @@ export const sendFailureOf = (error: unknown): SendFailure | undefined =>
 
 /** A failed message's line: "Não enviada." and the refusal kept on it in the person's words, else that something went wrong. */
 export const sendFailureText = (t: TFunction, failure: SendFailure | undefined, locale?: string): string =>
-  t("channel.notSentWhy", {
+  failure?.code === "message.send_unconfirmed" ? t("channel.sendUnconfirmed") : t("channel.notSentWhy", {
     why: failure
       ? errorText(t, new ApiError(failure.status, failure.code, failure.message, failure.params), locale)
       : t("channel.notSentUnknown"),
   });
 
 /** Sending the same text again can't work: it has to change first. */
-export const sendNeedsEdit = (failure: SendFailure | undefined) => failure?.code === "message.too_long";
+export const sendNeedsEdit = (failure: SendFailure | undefined) =>
+  failure?.status === 413 || failure?.code === "message.too_long" || failure?.code === "message_too_long";
 
 /**
  * A message that failed to go out with no answer at all (`fetch` throws a `TypeError`: no network), or only the

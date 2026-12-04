@@ -102,6 +102,36 @@ test("existing credentials stay hidden when managing a saved service", async (t)
   });
 });
 
+test("saved custom headers require retaining or replacing the local service key", async (t) => {
+  const profiles = [
+    { ...savedProfiles[1], hasKey: true, hasCustomHeaders: true },
+    { ...savedProfiles[1], id: "plain", hasKey: true },
+  ];
+  const { calls, element, emit, settle } = await openSettings(t, profiles);
+  element("manage-services").click();
+  element("edit-key").click();
+  assert.equal(element("clear-key-label").hidden, true);
+  assert.equal(element("clear-key-hint").hidden, false);
+  assert.match(element("clear-key-hint").textContent ?? "", /保留或更换 API Key/);
+  assert.equal((element("api-key") as unknown as HTMLInputElement).disabled, false);
+
+  element("profiles").querySelectorAll("button")[1].click();
+  element("edit-key").click();
+  assert.equal(element("clear-key-label").hidden, false);
+  assert.equal(element("clear-key-hint").hidden, true);
+  element("clear-key").click();
+  emit("model-form", "submit");
+  await settle();
+  assert.deepEqual(calls[1], {
+    command: "model_settings_save", args: { input: {
+      services: profiles.map(({ id, baseUrl, model }) => ({
+        baseUrl, apiKey: "", clearKey: id === "plain", credentialProfileId: id, models: [{ id, model }],
+      })),
+      defaultId: "local",
+    } },
+  });
+});
+
 test("first-time local preset can discover and save its only model without a key", async (t) => {
   const { calls, element, choosePreset, emit, settle } = await openSettings(t, [], (command) => {
     if (command === "model_settings_list_models") return { models: ["fixture-local"] };

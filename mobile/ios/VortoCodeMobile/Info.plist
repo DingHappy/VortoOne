@@ -57,5 +57,7 @@
 	</array>
 	<key>VCKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)com.vortoone.mobile.shared</string>
+	<key>VCOwnerChatKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 </dict>
 </plist>

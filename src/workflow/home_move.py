@@ -26,6 +26,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional
 
 from src.utils.state_dir import state_dir
+from src.utils.home_archive import add_regular_file, private_archive
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.workflow import desktop_setup
 from src.workflow.home_identity import HomeIdentityError
@@ -90,7 +91,7 @@ def _export_home(root: str, destination: str, *, moving: bool) -> Dict[str, Any]
     if moved(root) is not None:
         raise MoveError("这个家已经搬走了")
     target = Path(destination)
-    if target.exists():
+    if os.path.lexists(target):
         raise MoveError("目标文件已经存在，换个名字")
     if not target.name.endswith(".tar.gz"):
         raise MoveError("搬家包的文件名要以 .tar.gz 结尾")
@@ -114,19 +115,19 @@ def _export_home(root: str, destination: str, *, moving: bool) -> Dict[str, Any]
         raise MoveError("这个家太大，没法打成一个搬家包")
     manifest = {"format": FORMAT, "version": VERSION, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "files": len(files), "bytes": total, "left_behind": sorted(skipped)}
-    temporary = target.with_name(target.name + ".part")
     try:
-        with tarfile.open(temporary, "w:gz") as archive:
+        with private_archive(target) as output, tarfile.open(fileobj=output, mode="w:gz", dereference=True) as archive:
             data = json.dumps(manifest, ensure_ascii=False, indent=1).encode("utf-8")
             info = tarfile.TarInfo("manifest.json")
             info.size, info.mtime, info.mode = len(data), int(time.time()), 0o600
             import io
             archive.addfile(info, io.BytesIO(data))
             for path in files:
-                archive.add(path, arcname=f".vortoone/{path.relative_to(state).as_posix()}", recursive=False)
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
+                add_regular_file(archive, path, f".vortoone/{path.relative_to(state).as_posix()}")
+    except FileExistsError as error:
+        raise MoveError("目标文件已经存在，换个名字") from error
+    except ValueError as error:
+        raise MoveError(str(error)) from error
     if moving:
         from src.workflow.home_identity import invalidate_computer_trust
         invalidate_computer_trust(root, "move-out")

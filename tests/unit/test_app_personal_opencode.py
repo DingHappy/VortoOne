@@ -1,5 +1,6 @@
 """Owner-local OpenCode management preserves the native binding across turns."""
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -9,6 +10,12 @@ import pytest
 
 from tests.unit.test_app_personal_codex import local_client  # noqa: F401
 from tests.unit.test_app_staff import home  # noqa: F401
+from tests.unit.test_personal_opencode_history import (
+    _ID as NATIVE_HISTORY_ID,
+    _part,
+    _write_message,
+    native_store,  # noqa: F401
+)
 
 
 ALPHA = "ses_0123456789abABCDEFGHIJKLMNO"
@@ -191,6 +198,61 @@ def test_opencode_history_shares_native_turns_and_preserves_local_failures(home,
     fallback = local_client.get(endpoint).json()
     assert fallback["historySynced"] is False
     assert [row["body"] for row in fallback["messages"]] == ["相同内容", "收到", "失败请求", "无法连接模型"]
+
+
+def test_opencode_keeps_a_new_failure_after_native_undo_and_reload(home, local_client, native_store, monkeypatch):
+    from src.workflow.staff import personal_opencode_sessions as store
+
+    native, _, now = native_store
+    service = store.OpenCodeSessions(home["service"].root)
+    session = service.create("撤回后的会话")["id"]
+    cwd = service._chat(session)
+    cwd.mkdir(parents=True)
+    service._bind(session, NATIVE_HISTORY_ID)
+    native.execute("UPDATE session SET directory = ? WHERE id = ?", (str(cwd), NATIVE_HISTORY_ID))
+    _write_message(native, "msg_1", now - 4000, "user")
+    _write_message(native, "msg_2", now - 3000, "assistant", parent="msg_1")
+    _part(native, "part_1", "msg_1", text="原请求")
+    _part(native, "part_2", "msg_2", text="答复前半段")
+    _part(native, "part_3", "msg_2", text="答复后半段")
+    native.commit()
+
+    async def failed_run(prompt, workspace, *, resume_session_id, on_session):
+        assert workspace == str(cwd) and resume_session_id == NATIVE_HISTORY_ID
+        return SimpleNamespace(session_id=resume_session_id, error=f"{prompt}连接失败", final_text="")
+
+    monkeypatch.setattr(store, "run_personal_opencode", failed_run)
+    endpoint = f"{home['base']}/personal-opencode/sessions/{session}/messages"
+
+    def send(body, client_id):
+        response = local_client.post(endpoint, json={"body": body, "clientId": client_id})
+        assert response.status_code == 200, response.text
+        last = response.json()["messages"][-1]
+        assert (last["status"], last["body"]) == ("failed", f"{body}连接失败")
+        assert local_client.get(endpoint).json() == response.json()
+
+    def set_revert(boundary):
+        native.execute("UPDATE session SET revert = ? WHERE id = ?",
+                       (json.dumps(boundary) if boundary else None, NATIVE_HISTORY_ID))
+        native.commit()
+
+    def bodies():
+        return [row["body"] for row in local_client.get(endpoint).json()["messages"]]
+
+    send("撤回前", "before")
+    set_revert({"messageID": "msg_2", "partID": "part_3"})
+    assert bodies() == ["原请求", "答复前半段"]
+    send("部分撤回后", "after-part")
+    assert bodies() == ["原请求", "答复前半段", "部分撤回后", "部分撤回后连接失败"]
+
+    set_revert({"messageID": "msg_2"})
+    assert bodies() == ["原请求"]
+    send("完整撤回后", "after-full")
+    assert bodies() == ["原请求", "完整撤回后", "完整撤回后连接失败"]
+
+    set_revert(None)
+    assert bodies() == ["原请求", "答复前半段\n\n答复后半段", "撤回前", "撤回前连接失败",
+                        "部分撤回后", "部分撤回后连接失败", "完整撤回后", "完整撤回后连接失败"]
 
 
 async def test_opencode_pending_readback_concurrency_and_binding(home, monkeypatch):

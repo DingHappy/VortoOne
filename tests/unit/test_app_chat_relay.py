@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.gateway import app_turns as turns_module
-from src.gateway.app_turns import AppTurnError, AppTurns
+from src.gateway.app_turns import AppRequestNeedsReview, AppTurnError, AppTurns
 
 # —— 回合与待批准卡 ——
 
@@ -63,6 +63,21 @@ async def test_turn_goes_into_the_main_chat_as_the_app_entry(tmp_path, shared_ch
     await _settle(turn, ("done",))
     assert turn.state == "done" and turn.reply == "收到：明天早上提醒我交周报"
     assert shared_chat == [("app", "明天早上提醒我交周报")]
+
+
+async def test_a_completed_request_without_an_approval_cannot_rerun_after_restart(tmp_path, shared_chat):
+    old, _ = _turns(tmp_path)
+    request = "req-persisted-001"
+    first, repeat = await asyncio.gather(old.start(request, "检查样例"), old.start(request, "检查样例"))
+    assert repeat is first
+    await _settle(first, ("done",))
+    assert first.state == "done"
+
+    restarted, agents = _turns(tmp_path)
+    with pytest.raises(AppRequestNeedsReview, match="已被受理"):
+        await restarted.start(request, "检查样例")
+    assert agents == [] and shared_chat == [("app", "检查样例")]
+    assert b"req-persisted-001" not in (tmp_path / ".vortoone/app-turn-receipts.sqlite3").read_bytes()
 
 
 async def test_card_waits_for_a_signed_decision_then_the_turn_continues(tmp_path, shared_chat):

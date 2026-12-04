@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 _PAUSE_NOTES = {
     "failed": "这一步没做成，Mission 先暂停了。看一下上面的情况，点「继续」再试。",
     "interrupted": "服务重启打断了这一步，Mission 先暂停了。点「继续」接着做。",
+    "continuation_interrupted": "服务重启时没能核对下一步是否已派出，Mission 先暂停了。核对后可以点「继续」。",
     "no_plan": "这一步没有列出计划，Mission 先暂停了。点「继续」让我先把计划列出来。",
     "step_limit": "这次开始以来已经做了 10 步，先停下等你看看。点「继续」再接着做。",
     "planned_done": "计划里的事都做完了，等所有者看过后收尾。",
@@ -109,13 +110,15 @@ def _prepare(root: str, mission_id: str, task_id: str, trigger: str):
     return row, prompt
 
 
-async def dispatch(root: str, mission_id: str, task_id: str, trigger: str) -> bool:
+async def dispatch(root: str, mission_id: str, task_id: str, trigger: str, *, automatic: bool = False) -> bool:
     """派出已经登记好的一步（task_id 是登记时定的）。派不出去就记下、暂停，并在话题里说明。"""
     from src.scheduling.staff_runner import get_staff_service
     row = None
     try:
         row, prompt = await asyncio.to_thread(_prepare, root, mission_id, task_id, trigger)
         where = {"id": row["channel_id"], "thread": row["thread_id"], "message": row["thread_id"]}
+        if automatic and not runs(root).begin_automatic_dispatch(mission_id, task_id):
+            return False
         get_staff_service(root).assign(views.main_chat_key(root), {
             "member": row["staff_id"], "prompt": prompt, "acceptance": [], "delivery": "notify"},
             task_id=task_id, channel=where, mission=mission_id)
@@ -164,16 +167,11 @@ async def advance(root: str, task: Any) -> None:
     result = await asyncio.to_thread(store.finish, task.id, task.status)
     if result is None:
         return
-    mission_id, what = result
-    if what in ("continue", "resume"):
-        next_id = await asyncio.to_thread(store.claim_next, mission_id, what)
-        if next_id is not None:
-            await dispatch(root, mission_id, next_id, what)
-            return
-        row = await asyncio.to_thread(store.load, mission_id)
-        if row["current_status"] == "paused" and row["pause_reason"] == "step_limit":
-            what = "step_limit"
-    await asyncio.to_thread(_note, root, mission_id, task.id, what)
+    mission_id, what, next_id = result
+    if next_id is not None:
+        await dispatch(root, mission_id, next_id, what, automatic=True)
+    else:
+        await asyncio.to_thread(_note, root, mission_id, task.id, what)
 
 
 def post_cards(root: str, mission_id: str, task_id: str) -> None:
@@ -216,18 +214,28 @@ def on_update(root: str, task: Any) -> None:
 
 
 async def sweep(root: str) -> None:
-    """启动时补收尾：重启前结束、还没处理的一步；登记了却没派出去的一步记成没开始。"""
+    """补收尾、接着派已登记且确定没开始的下一步，或把不确定的旧任务交给所有者核对。"""
     from src.workflow.tasks.tasks import TaskLedger
     store = runs(root)
     ledger = TaskLedger(root)
     for mission_id in await asyncio.to_thread(store.active_ids):
         for step in await asyncio.to_thread(store.open_steps, mission_id):
-            task = await asyncio.to_thread(ledger.load, step["task_id"])
+            task_id = step["task_id"]
+            try:
+                task = await asyncio.to_thread(ledger.load, task_id, strict_io=True)
+            except OSError:
+                log.warning("暂时无法核对 Mission 的一步", exc_info=True)
+                continue
             if task is None:
-                await asyncio.to_thread(store.abandon, step["task_id"], "interrupted")
-                await asyncio.to_thread(_note, root, mission_id, step["task_id"], "interrupted")
+                if step.get("launch_ready") and not ledger.has_record(task_id):
+                    await dispatch(root, mission_id, task_id, step["trigger"], automatic=True)
+                else:
+                    await asyncio.to_thread(store.abandon, task_id, "interrupted")
+                    await asyncio.to_thread(_note, root, mission_id, task_id, "interrupted")
             elif task.status in app_channel_agents.TERMINAL:
                 await advance(root, task)
+    for mission_id, task_id in await asyncio.to_thread(store.pause_without_open_step):
+        await asyncio.to_thread(_note, root, mission_id, task_id, "continuation_interrupted")
 
 
 def running(root: str, mission_id: str, steps) -> int:

@@ -40,6 +40,7 @@ class NativeHistory:
     updated_at: str
     truncated: bool
     revert_message_id: str | None
+    revert_part_id: str | None = None
 
 
 def _iso_time(milliseconds: int) -> str:
@@ -123,7 +124,8 @@ def _read_snapshot(connection: sqlite3.Connection, cwd: str, native_id: str) -> 
     if session is None:
         return None
     revert_message = session["revert_message_id"]
-    revert_part = session["revert_part_id"]
+    revert_part_value = session["revert_part_id"]
+    revert_part = revert_part_value if isinstance(revert_part_value, str) and revert_part_value else None
     boundary = None
     if isinstance(revert_message, str):
         boundary = connection.execute("SELECT time_created FROM message WHERE session_id = ? AND id = ?",
@@ -132,15 +134,15 @@ def _read_snapshot(connection: sqlite3.Connection, cwd: str, native_id: str) -> 
         revert_message = revert_part = None
         cutoff, params = "", (native_id,)
     else:
-        partial_revert = isinstance(revert_part, str) and bool(revert_part)
-        cutoff = "AND (time_created, id) <= (?, ?)" if partial_revert else "AND (time_created, id) < (?, ?)"
-        if not partial_revert or connection.execute(
+        cutoff = "AND (time_created, id) <= (?, ?)" if revert_part else "AND (time_created, id) < (?, ?)"
+        params = (native_id, boundary["time_created"], revert_message)
+    visible_part_cutoff = revert_part
+    if revert_part is not None and connection.execute(
             "SELECT 1 FROM part WHERE session_id = ? AND message_id = ? AND id = ?",
             (native_id, revert_message, revert_part),
-        ).fetchone() is None:
-            # A part boundary may outlive its part after an interrupted cleanup.
-            revert_part = None
-        params = (native_id, boundary["time_created"], revert_message)
+    ).fetchone() is None:
+        # A part boundary may outlive its part after an interrupted cleanup.
+        visible_part_cutoff = None
     rows = connection.execute(_MESSAGES_QUERY.format(cutoff=cutoff), (*params, _MAX_MESSAGES + 1)).fetchall()
     messages: list[NativeMessage] = []
     now_ms = time.time_ns() // 1_000_000
@@ -152,7 +154,7 @@ def _read_snapshot(connection: sqlite3.Connection, cwd: str, native_id: str) -> 
         if row["role"] not in ("user", "assistant") or row["summary"]:
             continue
         body, body_truncated = _message_body(connection, row["id"], native_id,
-                                             revert_part if row["id"] == revert_message else None)
+                                             visible_part_cutoff if row["id"] == revert_message else None)
         truncated |= body_truncated
         status = None
         if row["role"] == "assistant":
@@ -178,7 +180,7 @@ def _read_snapshot(connection: sqlite3.Connection, cwd: str, native_id: str) -> 
                 message["parentId"] = row["parent_id"]
         messages.append(message)
     messages.reverse()
-    return NativeHistory(messages, running, _iso_time(updated), truncated, revert_message)
+    return NativeHistory(messages, running, _iso_time(updated), truncated, revert_message, revert_part)
 
 
 def read_native_history(cwd: str | Path, native_id: str) -> NativeHistory | None:

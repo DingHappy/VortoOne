@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import uuid
 from datetime import datetime, time, timedelta
 from contextlib import asynccontextmanager, AsyncExitStack
 from contextvars import ContextVar
@@ -12,6 +14,39 @@ from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger, is_private_channel_draft
 
 _BUDGET: ContextVar[object | None] = ContextVar('staff_active_budget', default=None)
+
+
+def assign_channel_mention(root, owner, args, *, initiator, channel, replayed, audit):
+    """Deduplicate a channel mention and keep each specialist's channel work serial."""
+    from src.scheduling.staff_runner import get_staff_service
+
+    staff = args['member']
+    identity = '\0'.join((channel['id'], channel['message'], staff))
+    task_id = 'task-channel-' + hashlib.sha256(identity.encode()).hexdigest()[:32]
+    ledger = TaskLedger(root)
+    with TASK_STATE_LOCK:
+        prior = ledger.load(task_id, strict_io=True)
+        if prior is not None:
+            dispatch = (prior.collaboration or {}).get('dispatch') or {}
+            if dispatch.get('channel') != channel or dispatch.get('member') != staff:
+                raise ValueError('频道任务与原消息不匹配')
+            return
+        if ledger.has_record(task_id):
+            raise OSError('无法核对已有的频道任务')
+        if replayed and any(
+            dispatch.get('channel') == channel and dispatch.get('member') == staff
+            and not dispatch.get('mission')
+            for task in ledger.list()
+            if (dispatch := (task.collaboration or {}).get('dispatch') or {})
+        ):
+            # Older runtimes assigned random task IDs to this same message.
+            return
+        if any(task.collaboration['dispatch']['member'] == staff
+               for task in ledger.active_channel_records(channel['id'])):
+            raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
+        if not audit():
+            raise OSError('审计未能保存，没有派出')
+        get_staff_service(root).assign(owner, args, initiator=initiator, channel=channel, task_id=task_id)
 
 
 class _ActiveBudget:
@@ -313,6 +348,32 @@ class StaffService:
                 async with condition:
                     count[0] -= 1
                     condition.notify_all()
+
+    def assign_member_chat(self, owner, args, *, initiator, client_id, via, audit):
+        """Find or create one member chat assignment and audit the first dispatch."""
+        from src.workflow.staff.conversations import StaffConversations
+
+        staff = args['member']
+        request = f'member-chat:{initiator}:{client_id}' if client_id else f'{initiator}:{uuid.uuid4().hex}'
+        task_id = StaffConversations.request_task_id(staff, request)
+        with TASK_STATE_LOCK:
+            if client_id:
+                ledger = TaskLedger(self.root)
+                existing = ledger.load(task_id, strict_io=True)
+                if existing is not None:
+                    dispatch = (existing.collaboration or {}).get('dispatch') or {}
+                    if (existing.kind != 'delegation' or dispatch.get('source') != 'staff'
+                            or dispatch.get('member') != staff
+                            or dispatch.get('initiator') != {'kind': 'member', 'id': initiator}
+                            or dispatch.get('channel') or dispatch.get('via')
+                            or existing.prompt != args['prompt']):
+                        raise ValueError('同一条消息的重试内容发生变化')
+                    return existing
+                if ledger.has_record(task_id):
+                    raise OSError('无法核对已有的私聊任务')
+            if not audit(task_id):
+                raise OSError('审计未能保存，没有派出')
+            return self.assign(owner, args, task_id=task_id, initiator=initiator, via=via)
 
     def assign_channel_draft(self, owner, args, *, task_id, initiator, channel, audit):
         """Register a confirmed private draft once, after the authorization audit is durable."""

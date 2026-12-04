@@ -420,7 +420,8 @@ async def _execute_channel_draft(task, role, member, check, service):
         target = chat_target(model)
         if target is not None:
             provider, model = target
-            client.use_endpoint(provider.base_url, provider.api_key)
+            client.use_endpoint(provider.base_url, provider.api_key, custom_headers=provider.headers,
+                                desktop_choice=provider.desktop_choice)
         elif model.startswith('custom:'):
             raise ValueError('智能体配置的模型端点不可用')
         if model:

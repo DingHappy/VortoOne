@@ -3,6 +3,7 @@ import io
 import multiprocessing
 import os
 from pathlib import Path
+import stat
 import subprocess
 import tarfile
 import uuid
@@ -16,6 +17,36 @@ from src.utils.state_dir import state_dir
 from src.workflow import desktop_backup as module
 from src.workflow.home_identity import HomeIdentityError, ensure_home_identity
 from src.workflow.members.owner_account import OwnerAccount
+
+
+def test_bundled_backup_produces_a_restorable_archive_without_links(tmp_path, capsys):
+    from desktop.runtime_entry import main
+
+    data = tmp_path / "source"
+    home = data / "home"
+    state = home / ".vortoone"
+    state.mkdir(parents=True)
+    original = state / "main_chat.json"
+    original.write_text("{}")
+    os.link(original, state / "second-chat.json")
+    (home / "linked-chat.json").symlink_to(original)
+    (home / "linked-state").symlink_to(state, target_is_directory=True)
+    archive = tmp_path / "vortoone-backup.tar.gz"
+
+    assert main(["desktop-home-backup", "--data-dir", str(data), "--archive", str(archive)]) == 0
+    assert '"ok": true' in capsys.readouterr().out
+    if os.name != "nt":
+        assert stat.S_IMODE(archive.stat().st_mode) == 0o600
+    with tarfile.open(archive) as saved:
+        assert all(member.isfile() or member.isdir() for member in saved)
+        assert saved.getmember("home/.vortoone/second-chat.json").isfile()
+        assert "home/linked-state" not in saved.getnames()
+        assert "home/linked-chat.json" not in saved.getnames()
+
+    restored = tmp_path / "restored"
+    assert module.restore_desktop(restored, archive) == {"ok": True}
+    state = restored / "home" / ".vortoone"
+    assert (state / "main_chat.json").read_text() == (state / "second-chat.json").read_text() == "{}"
 
 
 @pytest.fixture(autouse=True)

@@ -250,7 +250,8 @@ def _member_dm(request: Request, org_id: str, channel_id: str):
     return root, staff_id, who
 
 
-async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any]) -> None:
+async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any], *,
+                               replayed: bool = False) -> None:
     """消息已经发出：叫到的 agent 接活。出了什么问题都不影响这条消息本身（agent 会在话题里说明）。
     留在事件循环线程：派活要把任务登记进执行池。"""
     root = _pkg()._root(org_id)
@@ -265,7 +266,7 @@ async def _call_channel_agents(request: Request, org_id: str, channel_id: str, m
         staff = [handle for handle in handles if handle != MAIN_CHANNEL_AGENT]
         if staff:
             await _pkg()._dispatch_ready(root)
-            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff)
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff, replayed=replayed)
     except Exception:  # noqa: BLE001 —— 消息已存好，叫 agent 失败不能让发消息报错
         logging.getLogger(__name__).warning("频道里叫 agent 失败", exc_info=True)
 

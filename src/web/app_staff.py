@@ -76,10 +76,15 @@ def send_task(root: str, member_id: str, body: str, via: Optional[Dict[str, Any]
         options = {"codex_attachment_ids": attachment_ids(codex_files), "codex_attachment_only": not body}
         if not body:
             body = "请阅读所附文件，并简要概述主要内容。"
-    if client_id and (codex_session is not None or codex_files is not None):
+    if client_id:
         import hashlib
 
-        prefix = "codex-attachment" if codex_session is None else f"codex-session:{codex_session}"
+        if codex_session is not None:
+            prefix = f"codex-session:{codex_session}"
+        elif codex_files is not None:
+            prefix = "codex-attachment"
+        else:
+            prefix = "owner-staff-chat"
         request_id = hashlib.sha256(f"{prefix}:{client_id}".encode()).hexdigest()[:32]
     with owner_route(root):
         result = conversations.submit(member_id, {
