@@ -384,25 +384,15 @@ class TaskLedger:
         return LedgerScan(tuple(tasks), scanned, skipped, False)
 
     def recover_interrupted(self) -> List[BackgroundTask]:
-        """启动时调用：把上次崩在半路（仍标 running）的任务改标 interrupted（可交 dev_resume 续跑）。"""
-        from src.workflow.tasks.submissions import is_submission_task_id
-        from src.workflow.tasks.goal_submission import is_goal_submission_task_id
+        """启动时调用：把上次崩在半路（仍标 running）的任务和再也不会执行的排队开发任务改标 interrupted。"""
         recovered = []
         for t in self.list():
-            dispatch = t.collaboration.get("dispatch", {}) if isinstance(t.collaboration, dict) else {}
-            queued_submission = t.status == "queued" and t.kind == "dev" and is_submission_task_id(t.id)
-            queued_goal = t.status == "queued" and is_goal_submission_task_id(t.id)
-            if t.status == "running" or (
-                t.status == "queued" and (
-                    queued_submission
-                    or queued_goal
-                    or isinstance(t.recovery, dict) and t.recovery.get("source_task_id")
-                    or isinstance(t.development, dict) and t.development.get("execution_revision")
-                )
-            ):
+            # Nothing runs development tasks any more (ADR-015 W3): a queued one can never start.
+            queued_dev = t.status == "queued" and t.kind in {"dev", "dev-resume"}
+            if t.status == "running" or queued_dev:
                 t.status = "interrupted"
-                if (queued_submission or queued_goal) and not t.error:
-                    t.error = "运行时重启时发现未完成的排队提交；未自动重放，请核对原任务及持久计划。"
+                if queued_dev and not t.error:
+                    t.error = "开发流水线已退役，排队中的开发任务不会再执行。"
                 if t.development:
                     from src.workflow.tasks.task_questions import cancel_open_questions
                     cancel_open_questions(t)

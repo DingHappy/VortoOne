@@ -72,7 +72,7 @@ def build_delegation_executor(repo_root: str, *, llm: Any = None,
             return json.dumps({"task_id": task.id, "kind": task.kind, "round": state["round"],
                                "status": task.status, "plan_id": task.plan_id, "branch": task.branch,
                                "questions": question_views(task), "result": task.result, "error": task.error,
-                               "next_action": "读取精确问题后依据明确事实用 task_answer 回答；回答不扩大权限"
+                               "next_action": "开发流水线已退役，这个问题不会再被回答；任务只读保留"
                                if task.status == "blocked" else "核对计划与分支证据；执行完成不等于验收"}, ensure_ascii=False)
         if task.collaboration.get("tainted"):
             mark_tainted()

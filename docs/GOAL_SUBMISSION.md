@@ -1,5 +1,7 @@
 # 开发目标的保存与执行合同
 
+> **已删除（2026-12-04）**：本文描述的目标提交入口（`workflow/tasks/goal_submission.py`）随开发流水线残留一起删除，下文仅作历史记录。
+
 2026-10-30。复用 `.vortoone/goals`、原 TaskLedger、TaskRunner 与工作区执行租约，不新增执行器、队列或自动批准。
 
 ## 保存必须成功
