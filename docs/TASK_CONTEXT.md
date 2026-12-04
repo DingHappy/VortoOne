@@ -28,7 +28,7 @@
 | 已有 | 位置 | 对本设计的意义 |
 | --- | --- | --- |
 | 子任务生命周期 | `workflow/tasks/collaboration.py`、`tasks.py` | 成员的每次派活就是一条协作子任务，不新建记录 |
-| 根额度的规则 | `workflow/tasks/task_chain_budget.py` | 沿用其规则，额度另记在根任务的 `team` 字段 |
+| 根额度的规则 | 原 `workflow/tasks/task_chain_budget.py`（2026-12-04 已删，见 git 历史） | 沿用其规则，额度另记在根任务的 `team` 字段 |
 | 角色卡 | `.vortoone/agents/*.md`（`agents/subagents.py`） | 成员的职责、工具面、模型；工具面是封闭枚举 |
 | 结果推送 | `scheduling/task_notices.py`（G2） | 完成、失败、等回答推给主人 |
 | 在办汇总 | `scheduling/work_status.py`（G3） | 增加「任务上下文」一段 |

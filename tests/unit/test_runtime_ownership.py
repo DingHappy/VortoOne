@@ -79,7 +79,7 @@ async def test_startup_failure_releases_workspace_before_retry(tmp_path, monkeyp
         calls.append("recover")
         raise ValueError("broken ledger")
     runner = SimpleNamespace(recover=recover, shutdown=shutdown)
-    kwargs = dict(runner=runner, scheduler=None, audit_dependencies=lambda: {})
+    kwargs = dict(runner=runner, scheduler=None)
     with pytest.raises(ValueError, match="broken ledger"):
         async with runtime_lifespan(tmp_path, **kwargs):
             pytest.fail("Recovery failure must stop startup")
@@ -140,7 +140,7 @@ async def test_failed_im_startup_cleans_managers_and_workspace(tmp_path, monkeyp
     from src.gateway.im_service import IMConfigError
     with pytest.raises(IMConfigError):
         async with runtime_lifespan(
-                tmp_path, runner=runner, scheduler=None, audit_dependencies=lambda: {}):
+                tmp_path, runner=runner, scheduler=None):
             pytest.fail("Invalid explicit IM configuration must prevent startup")
     assert calls == ["runner stopped"]
     with ProcessLease(tmp_path / ".vortoone" / "runtime.lock"):
@@ -199,7 +199,7 @@ async def test_cleanup_failure_still_closes_other_managers_and_releases_lock(tmp
     runner = SimpleNamespace(recover=lambda: [], shutdown=shutdown)
     with pytest.raises(ValueError, match="runner shutdown failed"):
         async with runtime_lifespan(
-                tmp_path, runner=runner, scheduler=None, audit_dependencies=lambda: {}):
+                tmp_path, runner=runner, scheduler=None):
             pass
     assert sorted(calls) == ["browsers stopped", "runner stopped"]
     with ProcessLease(tmp_path / ".vortoone" / "runtime.lock"):

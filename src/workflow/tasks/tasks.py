@@ -91,8 +91,6 @@ class BackgroundTask:
     continuation: dict = field(default_factory=dict)  # Explicit result-bound check grants and attempts.
     recovery: dict = field(default_factory=dict)  # Durable, single-use development resumption contract.
     development: dict = field(default_factory=dict)  # Bounded, plan/block-bound development questions.
-    dependencies: dict = field(default_factory=dict)  # Explicit read-task requirements and consumed versions.
-    chain_budget: dict = field(default_factory=dict)  # Root execution allowances or a member's fixed root identity.
     goal_submission: dict = field(default_factory=dict)  # Snapshot-bound Goal submission; never replay enqueue.
     team: dict = field(default_factory=dict)  # Task-context root (ADR-014): roster, limits, usage, owner inbox.
     log: List[str] = field(default_factory=list)   # 进度尾部
@@ -298,54 +296,6 @@ class TaskLedger:
 
     def has_record(self, tid: str) -> bool:
         return isinstance(tid, str) and _clean_id(tid) == tid and self._path(tid).exists()
-
-    def scan_inventory(self):
-        from src.workflow.tasks.task_scan import inventory
-        return inventory(self)
-
-    def read_scan_record(self, entry):
-        from src.workflow.tasks.task_scan import read_record
-        return read_record(self, entry)
-
-    def load_scan(self, scan_id: str):
-        from src.workflow.tasks.task_scan import load
-        return load(self, scan_id)
-
-    def read_scan_checkpoint(self, scan_id: str, *, max_bytes: int):
-        from src.workflow.tasks.task_scan import read_checkpoint
-        return read_checkpoint(self, scan_id, max_bytes=max_bytes)
-
-    def save_scan(self, state: dict) -> None:
-        from src.workflow.tasks.task_scan import save
-        save(self, state)
-
-    def scan_ids(self) -> list[str]:
-        from src.workflow.tasks.task_scan import ids
-        return ids(self)
-
-    def load_scan_archive(self, archive_id: str):
-        from src.workflow.tasks.task_scan import load_archive
-        return load_archive(self, archive_id)
-
-    def save_scan_archive(self, artifact: dict) -> None:
-        from src.workflow.tasks.task_scan import save_archive
-        save_archive(self, artifact)
-
-    def scan_archive_ids(self) -> list[str]:
-        from src.workflow.tasks.task_scan import archive_ids
-        return archive_ids(self)
-
-    def load_scan_retirement(self, scan_id: str):
-        from src.workflow.tasks.task_scan import load_retirement
-        return load_retirement(self, scan_id)
-
-    def save_scan_retirement(self, record: dict) -> None:
-        from src.workflow.tasks.task_scan import save_retirement
-        save_retirement(self, record)
-
-    def scan_retirement_ids(self) -> list[str]:
-        from src.workflow.tasks.task_scan import retirement_ids
-        return retirement_ids(self)
 
     def active_channel_records(self, channel_id: str) -> List[BackgroundTask]:
         """Read live staff work without a history limit. Rebuild after offline replacements."""

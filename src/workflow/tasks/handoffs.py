@@ -55,10 +55,6 @@ def revision(task: BackgroundTask) -> str:
         # message timestamps are not delivery identity, so receipts survive them.
         payload.append(["delegation", state["round"], state["assignee"],
                         state["acceptance"], state["tainted"]])
-        if task.dependencies:
-            payload.append(["dependencies", task.dependencies.get("requires"), task.dependencies.get("inputs")])
-            if task.dependencies.get("invalidation"):
-                payload.append(["invalidation", task.dependencies["invalidation"]])
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -134,12 +130,6 @@ class CompletionInbox:
                          "acceptance": [_clip_text(item, 500) for item in state["acceptance"]],
                          "next_action": "用 task_status 核对当前轮次与证据，必要时 task_review 记录验收；"
                                         "向用户汇报后确认交接已处理。处理回执不等于验收通过。"})
-            from src.workflow.tasks.task_dependencies import dependency_view
-            dependencies = dependency_view(task, self.ledger)
-            if dependencies:
-                view["dependencies"] = dependencies
-                if dependencies.get("result_valid") is False:
-                    view["next_action"] = dependencies["next_action"]
         return view
 
     def acknowledge(self, task_id: str, expected_revision: str, note: str) -> dict:

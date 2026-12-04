@@ -26,7 +26,6 @@ async def execute_dispatch(repo_root, task, collaboration):
 
     def factory(*args, **kwargs):
         kwargs["permissions"] = load_permissions(repo_root)
-        kwargs["execution_check"] = lambda: collaboration.check_execution_dependencies(task.id, task.collaboration["round"])
         kwargs["untrusted_input"] = True
         agent = MainAgent(*args, **kwargs)
         # Environment overrides and role budgets cannot expand the service contract.
@@ -43,8 +42,6 @@ async def execute_dispatch(repo_root, task, collaboration):
         capabilities=SessionCapabilities.for_profile("unattended", repo_root),
         agent_factory=factory, subagent_factory=sub_factory)
     data = {"acceptance": task.collaboration["acceptance"]}
-    if task.dependencies:
-        data["dependency_inputs"] = task.dependencies["inputs"]
     if task.collaboration["round"] > 1:
         data["messages"] = task.collaboration["messages"]
         from src.workflow.tasks.task_questions import question_views

@@ -361,7 +361,7 @@ async def test_runtime_lifespan_consumes_config_and_owns_the_whole_host(tmp_path
     runner = FakeRunner()
     runner.recover = lambda: []
     runner.shutdown = shutdown
-    async with runtime_lifespan(root, runner=runner, scheduler=None, audit_dependencies=lambda: {}):
+    async with runtime_lifespan(root, runner=runner, scheduler=None):
         assert len(im_registry.entries()) == 4
         with pytest.raises(RuntimeError, match="Another Runtime"):
             ProcessLease(root / ".vortoone" / "runtime.lock").acquire()

@@ -49,7 +49,7 @@ WEB_ONLY_ARTIFACTS = {"publish_artifact", "list_artifacts", "delete_artifact"}
 
 # task_answer 必须复用 Web runtime 的共享 TaskRunner；独立 CLI/IM 没有该服务接线，
 # 不为凑齐工具面建立另一并发池。工厂仅在显式注入公共答复操作时提供该工具。
-INTENTIONAL_WEB_SERVICE_ONLY = {"task_answer", "task_release", "task_reconcile"}
+INTENTIONAL_WEB_SERVICE_ONLY = {"task_answer"}
 
 # ------------------------------------------------------------ 契约 A：工具集冻结
 def test_contract_A_cli_subset_of_web_registered_differences(monkeypatch, tmp_path):

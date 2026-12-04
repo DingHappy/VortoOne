@@ -32,34 +32,9 @@ def answer_task_question(repo_root: str, owner: str, task_id: str, round_number:
     return get_dispatch_service(repo_root).answer_question(owner, task_id, round_number, question_id, answer)
 
 
-def observe_dependency_change(repo_root: str, task) -> None:
-    """Main-Agent/runner adapters forward service events to the same bounded domain."""
-    state = task.collaboration
-    if (task.kind == "delegation" and isinstance(state, dict)
-            and isinstance(state.get("dispatch"), dict) and state["dispatch"].get("source") == "api"):
-        get_dispatch_service(repo_root).observe_dependency_change(task.id)
-
-
-def audit_dependencies_for_turn(repo_root: str, owner: str) -> dict | None:
-    """Keep a workspace mismatch unknown; never reuse/mutate a different pool."""
-    from src.workflow.tasks.task_dependents import audit_owner_dependencies
-    from src.web.routers.tasks import get_runner
-    return audit_owner_dependencies(
-        repo_root, owner,
-        runner_root=lambda: get_runner().ledger.repo_root,
-        service=lambda: get_dispatch_service(repo_root),
-    )
-
-
-def task_turn_hint(repo_root: str, owner: str, tools, *, dependency_audit=None) -> str:
+def task_turn_hint(repo_root: str, owner: str, tools) -> str:
     """Offer only availability in an existing user turn; never start a model."""
     hints = []
-    if dependency_audit is not None and ("task_inbox" in tools or "task_answer" in tools):
-        audit = dependency_audit(owner)
-        if audit and not audit["complete"]:
-            hints.append(
-                "【依赖核对提示】本次有界核对未覆盖全部记录，或存在损坏/保存失败。"
-                "先用 task_status 核对相关任务；未确认有效的旧结果不能复用。")
     if "task_inbox" in tools:
         from src.workflow.tasks.handoffs import CompletionInbox
         if CompletionInbox(repo_root, owner).pending(limit=1):

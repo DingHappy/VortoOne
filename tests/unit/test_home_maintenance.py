@@ -19,8 +19,7 @@ from src.workflow.members.owner_account import OwnerAccount
 def _runtime_options():
     async def shutdown():
         pass
-    return dict(runner=SimpleNamespace(recover=lambda: [], shutdown=shutdown), scheduler=None,
-                audit_dependencies=lambda: {})
+    return dict(runner=SimpleNamespace(recover=lambda: [], shutdown=shutdown), scheduler=None)
 
 
 def _clean_runtime_environment():
