@@ -109,8 +109,7 @@ def list_plan_sessions(repo_root: str) -> List[Dict[str, Any]]:
             ],
             "integration": plan.integration,
             "review": plan.review,
-            "can_resume": plan.status in {"running", "integration_failed", "failed"}
-                or any(not block.landed for block in plan.blocks),
+            "can_resume": False,  # 开发流水线已退役（ADR-015 W3），计划只读保留
         })
     return sessions
 
@@ -139,13 +138,7 @@ def task_session_view(
         "pending": counts.get("pending", 0),
         "total": len(plan.blocks) if plan else 0,
     }
-    can_resume = bool(
-        task.kind in {"dev", "dev-resume"}
-        and task.plan_id
-        and plan is not None
-        and plan.status != "done"
-        and task.status in {"paused", "interrupted", "failed", "cancelled"}
-    )
+    can_resume = False  # 开发流水线已退役（ADR-015 W3），旧计划只读保留
     resumed = None
     recovery_error = ""
     if task.kind in {"dev", "dev-resume"}:
@@ -166,8 +159,6 @@ def task_session_view(
         if recovery_error else
         f"查看恢复任务 {resumed.id}（{resumed.status}）；后续恢复从该任务发起"
         if resumed is not None else
-        "从持久计划恢复剩余任务"
-        if can_resume else
         "等待当前 worktree 步骤完成"
         if task.status in {"queued", "running"} else
         "审查分支并运行 Goal 验收"
@@ -176,7 +167,7 @@ def task_session_view(
     )
     collaboration = getattr(task, "collaboration", {}) or {}
     if task.kind in {"dev", "dev-resume"} and task.status == "blocked":
-        next_action = "回答当前计划块的问题后继续开发；未提交改动已清理，回答不扩大权限"
+        next_action = "开发流水线已退役，这个问题不会再被回答；任务只读保留"
     if task.kind == "delegation":
         from src.workflow.tasks.task_questions import question_views
         if "questions" in collaboration:

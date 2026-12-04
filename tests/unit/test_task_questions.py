@@ -1,9 +1,7 @@
-import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.agents.agent_loop import MainAgent
 from src.workflow.tasks.collaboration import CollaborationService
 from src.workflow.tasks.errors import CollaborationConflict
 from src.workflow.tasks.handoffs import CompletionInbox, completion_state
@@ -119,35 +117,3 @@ def test_failed_question_and_answer_save_never_publish_success(tmp_path, monkeyp
     assert service.get(task.id).status == "running" and updates == []
 
 
-@pytest.mark.asyncio
-async def test_native_question_yields_and_permission_denial_never_writes(tmp_path):
-    from src.agents.backends.execution import ExecutionState
-    from src.agents.permissions import Permissions
-    from src.agents.task_questions import build_question_tool
-    from src.agents.tool import ToolTurnYield
-    service = CollaborationService(str(tmp_path), "sid-owner")
-    task = service.create("研究", dispatch={"source": "api"})
-    task = service.start(task.id, 1)
-    tool = build_question_tool(service, task)
-    args = {"question": "环境？", "options": [], "context": "已有证据"}
-
-    class LLM:
-        calls = 0
-
-        async def chat(self, messages, tools=None, **kwargs):
-            self.calls += 1
-            assert tools is not None
-            return {"content": "", "tool_calls": [{"id": "question-call", "name": tool.name, "arguments": json.dumps(args)}]}
-
-    denied = MainAgent([tool], permissions=Permissions([(tool.name, None)]))
-    result = await denied._run_tool(tool.name, args, "plan", lambda _: None)
-    assert "权限拦截" in result and service.get(task.id).status == "running"
-    llm = LLM()
-    agent = MainAgent([tool], llm=llm, native=True)
-    with pytest.raises(ToolTurnYield):
-        await agent.run_turn("请研究")
-    assert llm.calls == 1 and service.get(task.id).status == "blocked"
-    report = agent.execution_report
-    assert report.state == ExecutionState.WAITING_USER
-    assert report.result is None and report.error is None
-    assert report.progress.summary

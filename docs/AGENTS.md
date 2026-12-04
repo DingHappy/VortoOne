@@ -30,7 +30,7 @@ Desktop本地模型交付补充（2026-10-08）：内置Gateway现在包含锁�
 | `src/llm/hard_budget.py` | 严格适配器门、请求前预留、累计 token/请求/工具/时间预算 | 默认 provider 能力推断、持久认领和授权 |
 | `src/llm/streaming.py` | 执行中断信号、受检查回调与本地流清理 | 任务台账、失效判定、远端费用停止 |
 | `src/agents/bounded_check.py` | 单次只读检查装配与结构化预算结果 | 自动调度、回执或任务验收 |
-| `src/workflow/tasks/goal_submission.py` / `workbench/goals.py` | 原 Goal/Task 台账的确认快照、固定提交身份、持久关联与保存失败处理；[提交合同](GOAL_SUBMISSION.md) | 新执行池、自动重放、自动批准或以任务结束推导目标达成 |
+| `workbench/goals.py` | 原 Goal 台账；把目标提交成开发任务的入口（`goal_submission`）已随开发流水线残留于 2026-12-04 删除 | 新执行池、自动重放、自动批准或以任务结束推导目标达成 |
 | `src/agents/agent_loop.py` | 模型回合、历史、上下文和媒体消息，接入共享工具运行层 | 客户端导航、任务持久化 |
 | `workflow/staff` / `agents/staff.py` | 岗位/专员/部门登记、来源隔离、版本笔记、专员组队、完整文件交接、共享池审批与额度、例行工作、批准后的旧作业迁移、常设三专员建议、固定项目开发与旧派活单兼容投影；[设计与实施边界](STAFF_DESIGN.md) | 新数据库、第二执行池、自动审核、统一触发器、项目旧作业迁移、替换主人保留动作 |
 | `src/agents/tool.py` / `tool_runtime.py` | Agent 无关的工具定义、声明适配、能力/权限检查、调度、Hook/审计与污点传播；[接入合同](TOOL_RUNTIME.md) | 模型调用、会话存储、外部 Agent 自带工具的执行权限 |
@@ -58,10 +58,10 @@ Desktop本地模型交付补充（2026-10-08）：内置Gateway现在包含锁�
 | `src/gateway/session_events.py` | 分段事件 journal、容量限制与磁盘恢复 | 实时订阅和模型执行 |
 | `src/workflow/tasks/tasks.py` | 精确任务身份校验、共享台账、后台执行与崩溃恢复 | 模型和角色选择 |
 | `src/workflow/tasks/task_summary.py` | 原 Inbox 的有界只读验收/交接/依赖观察与看板投影，复用共享锁和原领域合同 | 写入台账、磁盘追加扫描、自动推进、任务验收或 Goal 达成 |
-| `src/workflow/tasks/task_recovery.py` | 开发恢复身份、来源/计划版本校验、单次恢复与血缘投影；复用原执行池 | HTTP、模型、第二套台账或调度器 |
+| `src/workflow/tasks/task_recovery.py` | 只读：旧开发任务与其恢复任务的血缘投影（创建恢复已于 2026-12-04 删除） | HTTP、模型、第二套台账或调度器 |
 | `src/workflow/tasks/collaboration.py` | 委派状态、任务消息、轮次校验与发起 Agent 验收 | LLM、WebSocket、自动启动会话 |
 | `src/workflow/tasks/task_questions.py` | 台账内的问题合同、期限、答复幂等与轮次变更校验 | 存储实例、模型、调度器 |
-| `src/workflow/tasks/dev_questions.py` | 开发问题绑定任务/块/计划版本，清理后答复恢复与固定轮次合同 | 模型、Git 清理、第二套任务池 |
+| `src/workflow/tasks/dev_questions.py` | 只读：旧开发任务上保存的问答状态（提问与答复已于 2026-12-04 删除） | 模型、Git 清理、第二套任务池 |
 | `src/agents/task_questions.py` | 绑定当前任务的提问工具与持久暂停信号 | 接受任意任务身份、回答或扩大权限 |
 | `src/workflow/tasks/handoffs.py` | 后台完成收件箱、结果版本与持久处理回执 | 模型调度、任务成功判定 |
 | `src/workflow/tasks/continuations.py` | 结果版本授权、一次认领、撤销和启动中断对账 | 模型调度、汇报送达、任务验收 |
@@ -205,7 +205,7 @@ TUI 的委派工具已迁移到同一协作服务，终端只保留结果渲染�
 检查合同缺字段不使用默认预算；带既有尝试/结束标记的授权不允许重新认领。
 完成及报告恢复要求用量结清且未超限，失败记录仍保存真实超额消耗与未知预留。
 任务 ID、文件名与记录 ID 的一致性在 TaskLedger.load 统一校验，损坏文件不自动改写。
-开发恢复通过原 `/api/tasks/{id}/resume` 创建一个持久 `dev-resume` 子任务；同来源请求只返回
+（本段至「后台开发问题与恢复边界」一节为历史记录：开发流水线已在 ADR-015 W3 退役，恢复与提问的写入路径于 2026-12-04 删除；启动时排队中的开发任务一律标为 interrupted。）开发恢复曾通过原 `/api/tasks/{id}/resume` 创建一个持久 `dev-resume` 子任务；同来源请求只返回
 该子任务，不重新排队。重启遗留的恢复 queued/running 改为 interrupted；继续从最新停止
 任务显式恢复。来源归属和提交时计划摘要必须匹配，损坏记录拒绝重新创建；计划排队后
 发生变化时在开发工具执行前拒绝。服务研究的回答和开发恢复沿用同一 TaskRunner。
@@ -221,23 +221,11 @@ TUI 的委派工具已迁移到同一协作服务，终端只保留结果渲染�
 权威开发结果与恢复血缘的注意事项投影。
 `test_async_ops.py` 覆盖重复取消、晚到异常、Git 锁保留、创建/测试阶段清理顺序和暂停槽位。
 
-## 后台开发问题与恢复边界
+## 已删除：开发流水线残留
 
-仅明确 owner_session 的后台 dev/dev-resume 注入开发提问工具。agents/dev_tools.py 通过
-question_factory 接受任务绑定；workflow/tasks/dev_questions.py 校验台账合同，不能反向装配模型。
-问题先随 running 保存；ToolTurnYield 退出实现 Agent 和隔离工具，finally 清理未提交工作树。
-只有外层 worker 清理返回后，原 TaskRunner 保存 blocked、通知并释放槽位。阶段中崩溃则
-标记 interrupted 并关闭未证明清理的问题，不能恢复成已阻塞或自动执行。
-
-HTTP `/api/tasks/{id}/answer` 与主 Agent task_answer 共用同一答复服务。回答固定 owner、
-任务、问题、轮次、计划、块、分支和计划摘要；先持久保存再使用原 worker pool。回答后的
-计划摘要在模型执行前再检查，项目 permissions 在回答和块执行前重载。普通 dev_resume
-不能绕过等待回答的后台任务。独立 CLI/IM 和模型回合内开发没有注入此提问合同。
-
-问答路径的计划块按原依赖顺序串行实现；每个实现 Agent 最多 16 步、关闭自动继续，
-每块最多两次修复尝试。同一血缘最多两次提问、三轮执行；手动恢复继承问题历史、污点、
-根任务和限制。回答仅补充信息，不能扩大工具、写入、外向授权或重置预算。以上限制不等于
-跨整个计划的 token/费用硬上限；生产自动检查仍关闭。
+开发流水线在 ADR-015 W3 退役后，2026-12-04 又删掉了它留下的写入路径：把目标提交成开发任务（`goal_submission`）、
+开发任务的单次恢复（`TaskRecovery`）、开发提问与答复（`DevelopmentQuestions`、`bind_development_question`）。
+旧开发任务和 `.vortoone/dev_plans/` 计划仍可只读查看；启动时排队中的开发任务标为 interrupted，因为再也没有执行者。
 
 ## 已删除：依赖、链式额度与覆盖扫描
 

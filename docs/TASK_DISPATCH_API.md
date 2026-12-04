@@ -26,8 +26,6 @@
 | --- | --- | --- |
 | GET | `/api/task-inbox?session=...&limit=20` | 所属会话未处理的开发/服务研究终态结果 |
 | POST | `/api/task-inbox/{id}/acknowledge` | 为精确结果版本记录手动处理回执 |
-| POST | `/api/tasks/{id}/pause` | 等待开发任务停止并保存 paused 状态 |
-| POST | `/api/tasks/{id}/resume` | 为停止的开发任务创建一次恢复，重试返回原恢复任务 |
 
 接口提供 FastAPI OpenAPI 类型化请求模型；兼容默认启用的 `/openapi.json`。
 `capabilities.version=1` 表示这个服务合同版本，不改变 WebSocket 的协议版本。
@@ -260,80 +258,9 @@ CLI/IM/TUI 未注入共享服务时不提供该工具。后台开发问答见下
 `tests/unit/test_task_answer_tool.py` 覆盖主循环的 prompt/native 回灌、动态归属、共享池、
 HTTP 幂等重放、通知与终态交接、角色/权限/保存/容量边界。
 
-## 开发暂停与单次恢复
+## 已删除：开发暂停、恢复与提问
 
-后台开发仍使用原 `POST /api/tasks` 和隔离 dev 流水线。`pause` 等待取消清理，并在
-paused 保存成功后返回任务视图；保存失败返回 503，不报告已暂停。开发任务提交、
-实际执行和终态也要求保存成功，存储失败不会先执行再假报成功。
-已经启动的同步 Git/测试线程须先退出，再释放锁、清理工作树和报告暂停；暂停可能等待
-当前测试完成或其原有超时。协程取消不会强杀线程，重复取消也不能提前报告已停止。
-
-`POST /api/tasks/{id}/resume` 不需要请求体，成功返回 200 和 `dev-resume` 任务视图，
-包含 `parent_task_id`、`plan_id`、所属会话、目标及 `replayed`：
-
-- 首次恢复 `replayed=false`，先保存一个确定身份的子任务，再使用原 TaskRunner 排队。
-- 同一来源重试 `replayed=true`，返回该子任务当前状态，即使已完成/失败/中断也不再次执行。
-- 原任务视图返回 `can_resume=false` 和 `resumed_task_id`；Desktop 定位恢复任务。
-- 恢复任务再次暂停或失败时，先核对证据，再对这个最新任务显式恢复，创建下一条血缘。
-
-来源必须是 paused/interrupted/failed/cancelled 的 dev/dev-resume，存在未 done 的持久
-计划，计划保持原 `vorto/` 隔离分支。同计划有活动任务、队列满、合同不匹配或损坏记录
-返回 409；未知来源为 404，写盘失败为 503。沿用管理员 runtime token；没有新增会话
-身份认证。此幂等规则仅适用于恢复入口，普通 `POST /api/tasks` 不因此具备提交去重。
-
-恢复合同固定提交时的来源与计划摘要。执行前计划被修改，恢复任务记 failed，保留原因，
-开发工具不执行；核对最新计划后从失败子任务显式恢复。计划文件 ID 必须匹配请求及文件名。
-服务重启把残留恢复 queued/running 标记 interrupted；旧来源重试只查询，不自动重放。
-已 landed 块沿用原 dev_resume 跳过，开发计划检查点失败立即停止后续步骤。
-
-开发完成由持久计划判定：integrated/done、所有块 landed、无审查阻塞。仍有未完成块、
-集成失败或审查阻塞时 task=failed，保留工具结果与错误。task=done 不等于 Goal 达成或 PR
-已发布。dev-resume 结果进入同一完成收件箱，回执与父任务独立；父任务的历史交接不自动
-确认，已建立有效恢复血缘的旧暂停/失败不再重复占用注意事项计数。
-
-状态采用原子文件替换和单进程锁。Git 提交与计划写盘仍是两个操作；在二者之间崩溃时，
-恢复前需核对分支与块证据，本切片不保证跨进程或跨 Git/台账的恰好一次执行。
-后台开发提问已在下节接入；未增加自动回答或外向权限。
-
-## 后台开发提问与原任务回答
-
-明确所属会话的 `POST /api/tasks` 开发任务及其 dev-resume 已开放结构化问答。查询中的
-`development` 包含 version=1、owner_session、plan_id、root_task_id、round、questions、
-tainted 和 limits。限制为 max_steps=16、max_attempts=2、max_rounds=3、max_questions=2；
-它们约束实现 Agent、每块修复及问答血缘，不表示整个计划的费用硬预算。
-问题除通用字段还包括 plan_id、block_id、plan_revision 和 branch。顶层 questions、session、
-round 同步投影，供 HTTP 回答记录与任务卡核对。
-
-`blocked` 仅在原隔离执行器完成未提交工作树清理后保存；等待释放原任务槽，无模型请求。
-此状态不能走普通恢复；必须回答或显式取消。CLI/IM 的独立开发、模型回合内工具和无稳定
-owner 的旧任务不注入该工具。问答路径的块串行执行，避免并行工作树仍活动时接受答复。
-
-`POST /api/tasks/{id}/answer` 使用研究答复同形请求：
-
-```json
-{
-  "session": "owner",
-  "round": 1,
-  "question_id": "question-0123456789abcdef",
-  "answer": "实现测试环境的配置"
-}
-```
-
-只接受上述四项严格类型字段，round 为提问时的 1 或 2，answer 为非空白且最多 2000 字符。
-成功返回 202 和当前开发任务视图，附带 replayed、answered_question_id；首次任务 queued、
-原任务 ID 不变、round 加一，答复先保存再排队。Web/Desktop 主 Agent 的 task_answer 使用
-同一服务，所属会话由控制方注入，不接受模型传入 session、预算或权限。
-
-同一答案忽略首尾空白后幂等，即使已 done/cancelled/interrupted 也仅返回现状；不同答案、
-错归属/轮次/问题、过期、取消、计划摘要/块/分支变化、权限收紧或清理未完成返回 409。
-队列容量满为 429，保存失败为 503，非法字段为 400/422。回答保存后的计划摘要在实际
-执行前再次校验；答复和块执行前重载原项目权限。失败不消耗问题或启动模型。
-
-取消 blocked 会关闭未回答问题；同一血缘最多两次问答、三轮，手动恢复继承限制与记录。
-重启保留 blocked；已回答的残留 queued/running 转 interrupted，答复重放不能自动执行。
-需核对证据后从最新停止任务显式恢复。提问阶段崩溃但未证明清理则关闭问题并 interrupted。
-完成继续走原任务收件箱与独立处理回执，回答不构成验收、授权或 Goal 达成。
-测试见 `tests/unit/test_dev_questions.py`；当前实现和后续范围见 PRD 第 24 节。
+开发任务的暂停、单次恢复和提问/答复接口随开发流水线退役（ADR-015 W3），残留的服务层于 2026-12-04 删除。
 
 ## 已删除：依赖、链式额度与覆盖扫描
 

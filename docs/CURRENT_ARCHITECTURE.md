@@ -80,6 +80,7 @@ flowchart LR
 | 2026-12-04 | 委派任务上的模型画像、继续/换模型评估与候选成本比较：agent 工具 `task_model_profiles`、`task_model_assess`，评判器角色 `assess`，`workflow/tasks/model_comparison.py`；每轮用量记录（`model_observations`）保留 | 收敛第二轮 |
 | 2026-12-04 | 委派任务之间的依赖与显式推进（`depends_on`、`task_release`、`task_reconcile`、`/api/delegations/{id}/release`）、链式累计额度（`chain_limits`）、大台账覆盖扫描与归档/退役（`task_scan`、`vc coverage-*`） | 收敛第二轮 |
 | 2026-12-04 | 任务下派服务 `/api/delegations`（7 条路由）、`DispatchService`、主 Agent 工具 `task_answer`；`/api/task-inbox` 保留 | 收敛第二轮 |
+| 2026-12-04 | 开发流水线残留的写入路径：目标提交成开发任务（`goal_submission`）、开发任务恢复（`TaskRecovery`）、开发提问与答复（`DevelopmentQuestions`、`agents/task_questions.py`）；旧开发任务与计划只读保留 | 收敛第二轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 
