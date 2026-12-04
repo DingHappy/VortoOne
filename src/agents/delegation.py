@@ -102,8 +102,6 @@ def build_delegation_executor(repo_root: str, *, llm: Any = None,
             "assignee": task.collaboration["assignee"],
             "model_target": task.collaboration.get("model_target"),
             "model_observations": task.collaboration.get("model_observations", []),
-            "model_assessment": task.collaboration.get("model_assessment"),
-            "model_comparison": task.collaboration.get("model_comparison"),
             "acceptance": task.collaboration["acceptance"],
             "result": task.result, "error": task.error,
             "questions": question_views(task),
@@ -260,8 +258,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
     if not legacy_creation:
         tools = []  # Existing task lifecycle below remains available; new work uses staff_assign.
     if collaboration is not None:
-        from src.agents.tools.model_assessment import build_model_assessment_tools
-        tools += build_model_assessment_tools(collaboration, allow_judge=llm is None, confirm=confirm)
         from src.workflow.tasks.handoffs import CompletionInbox
         inbox = CompletionInbox(repo_root, collaboration.owner_identity,
                                 on_update=collaboration.notify_update)
@@ -370,7 +366,7 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                  {"task_id": "任务 ID", "round": "当前执行轮次整数", "verdict": "accept 或 rework",
                   "note": "具体审查理由与证据引用"}, _review, untrusted_source=True,
                  argument_schema={"round": {"type": "integer"}, "verdict": {"type": "string", "enum": ["accept", "rework"]}}, operation_kind='internal', possible_operations=('irreversible',), prepare=_review, classify=review_kind, internal_scope=InternalToolScope('collaboration', frozenset({'task_review'}), lambda _name, args: collaboration.get(str(args.get('task_id') or ''))), confirm=confirm),
-            Tool.prepared("task_followup", "给原执行 Agent 补充信息或返工要求并继续同一任务；继续前可用 task_model_assess 核对原模型收益，最多 3 轮，dev 仍需确认。",
+            Tool.prepared("task_followup", "给原执行 Agent 补充信息或返工要求并继续同一任务；最多 3 轮，dev 仍需确认。",
                  {"task_id": "任务 ID", "round": "当前执行轮次整数", "message": "补充信息或具体返工要求"}, _followup,
                  argument_schema={"round": {"type": "integer"}}, operation_kind='execute', confirm=confirm),
         ]
