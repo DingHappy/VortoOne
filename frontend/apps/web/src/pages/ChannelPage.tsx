@@ -382,6 +382,7 @@ import { ChannelAccessChoice } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { AuthorStatus } from "@/components/Presence";
@@ -2635,6 +2636,9 @@ function ChannelView({
 
   // A DM with an agent (not one of its threads): its side column.
   const agentDm = Boolean(chrome?.dmAgentId) && !thread;
+  // Pi uses the owner's local model for this text-only task.
+  const piTaskDraft = agentDm && isMainChannelAgent(dmAgent) && me.desktopManaged && isLocalCodexOwner(org.role) &&
+    !quote && !missionReply && files.length === 0 && /^\/pi\s/.test(draft.trimStart());
   const tasksControl = useMemo(
     () => (tasksAgentId ? { tasks: agentTasks, open: tasksOpen, toggle: toggleTasks } : null),
     [tasksAgentId, agentTasks, tasksOpen, toggleTasks],
@@ -2960,7 +2964,7 @@ function ChannelView({
                         )}
                         <div className="channel__composer">
                           <ConnectionBanner status={status} />
-                          {!chrome?.intro && !org.deletion && (
+                          {!chrome?.intro && !org.deletion && !piTaskDraft && (
                             <NoAiBanner agentIds={channelAgents.map((a) => a.id)} dmAgentId={chrome?.dmAgentId} />
                           )}
                           <ActivityBar
