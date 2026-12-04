@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-VortoOne 是一个 Python 编写的 AI 编码 agent 框架：一个交互式主 agent loop，对外入口是 Desktop + IM 桥接 + 无人值守隔离会话（无头 `vc agent` 已于 2026-12-01 随 ADR-015 W3 退役），底层共用同一 agent runtime。改代码交给项目的开发专员（OpenCode / Codex，在一次性 worktree 里做、落 `vorto/*` 分支）。仓库注释与文档以中文为主。
+VortoOne 是本地优先、可常驻在线的个人与小团队 AI 工作空间（不再是「AI 编码 agent 框架」）：一个人用是私人助理，邀请成员后是带身份组权限、频道与 Mission、共享 Wiki、每人一个私人助理的团队工作空间。入口是 Desktop 0.3.x（`frontend/`）、iPhone（`mobile/ios`）、IM 通知与转发和远程 MCP；后端是 Python（`src/`），各入口共用同一个 agent runtime 与安全内核。改代码交给项目登记的开发 agent（OpenCode / Codex，在一次性 worktree 里做、落 `vorto/*` 分支）。仓库注释与文档以中文为主。
 
 ## 常用命令
 
@@ -28,8 +28,8 @@ python -m mypy                   # 范围见 pyproject [tool.mypy]，只圈 llm 
 black src tests                  # 格式化，line-length=100
 
 # 运行
-vc server                        # 引擎服务（Desktop / attach 连它），默认 127.0.0.1:8080
-vc --help                        # 全部子命令：server/agent/im/cron/heartbeat/doctor/workers…
+vortoone-runtime server          # 后端服务（Desktop 连它），默认 127.0.0.1:8080
+vc --help                        # 兼容入口的其余子命令：im/doctor/workers/home-backup…（`vc agent` 已退役）
 ```
 
 **CI 状态**：私有仓库可通过 `CI_RUNNER` 使用受信任的自托管 runner；仓库公开后，工作流会强制改用 GitHub 托管 runner。**合并到 main 前仍要本地跑 `./scripts/ci-local.sh`**：它刻意清空 `OPENAI_API_KEY/VORTOONE_API_TOKEN/VORTOONE_ENABLE_SHELL/ENABLE_BROWSER`，保证测试离线、确定性——别依赖你 `.env` 里的 key 让本地变绿。
@@ -40,7 +40,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 
 ## 架构大图
 
-产品定位、当前执行接入矩阵与近期投入顺序见 `docs/CURRENT_ARCHITECTURE.md`；`docs/ARCHITECTURE.md` 是历史蓝图。
+产品定位、功能与代码落点、已退役/冻结/待收敛清单见 `docs/CURRENT_ARCHITECTURE.md`（先读它）；`docs/ARCHITECTURE.md` 是历史蓝图。两处现状别照着学：新版 Desktop 的业务装配大量写在 `src/web/app_*.py`；iPhone 走单独的 `/api/mobile/*` 与手机网关，Desktop 走 `/api/app/*`。
 
 **入口**：内部服务/诊断 `vortoone-runtime` → `src/runtime_entry.py:main`，见 `docs/INTERNAL_RUNTIME.md`。`vc`/`vortocode` → `src/cli.py:main` 与 `main.py` 暂留兼容，依赖迁完后退出用户入口。包采用**扁平布局**：包名就是 `src`，一律 `from src.xxx import ...`。
 
@@ -53,7 +53,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **记忆写入策略** `src/memory/write_policy.py`：durable/proposal/quarantine/reject 四级；污点回合的指令性文本与疑似凭据不进长期记忆。
 - **前缀缓存稳定**：system prompt 在**同一会话内必须字节级稳定**（静态注入，装配时读一次），否则破坏 relay 侧前缀缓存命中。仓库记忆（`src/agents/repo_memory.py`）等静态注入项都遵守这条。
 
-**运行循环、工具执行与能力装配分离**：`agents/agent_loop.py` 负责模型回合、历史、上下文预算和媒体消息；`agents/tool_runtime.py` 独立承担工具能力/权限检查、plan 升级、Hook/审计、串并行调度和污点传播。`agents/tool.py` 提供必填操作类别的 Tool 合同与声明/schema 导出；确认由 `tool_runtime` 统一调用内核，工具准备具体预览与待执行动作。其它 Agent 核心可通过可信宿主适配调用同一个工具运行层，不需要构造 MainAgent；外部核心自带的工具仍由其原生权限系统执行。接入合同见 `docs/TOOL_RUNTIME.md`。`main_agent.py`、`delegation.py`、`dev_tools.py` 和 `agents/tools/*` 等负责具体能力及业务装配，可组合公开的 workflow/scheduling 服务。工具实现并非一律无状态，不能把整个 `agents/` 都描述为不依赖业务层的底层内核。
+**运行循环、工具执行与能力装配分离**：`agents/agent_loop.py` 负责模型回合、历史、上下文预算和媒体消息；`agents/tool_runtime.py` 独立承担工具能力/权限检查、plan 升级、Hook/审计、串并行调度和污点传播。`agents/tool.py` 提供必填操作类别的 Tool 合同与声明/schema 导出；确认由 `tool_runtime` 统一调用内核，工具准备具体预览与待执行动作。其它 Agent 核心可通过可信宿主适配调用同一个工具运行层，不需要构造 MainAgent；外部核心自带的工具仍由其原生权限系统执行。接入合同见 `docs/TOOL_RUNTIME.md`。`main_agent.py`、`delegation.py`、`staff.py` 和 `agents/tools/*` 等负责具体能力及业务装配，可组合公开的 workflow/scheduling 服务。工具实现并非一律无状态，不能把整个 `agents/` 都描述为不依赖业务层的底层内核。
 
 **外部核心控制**：`agents/backends/control.py` 定义现有会话的状态/启动新轮次/补充指令/请求停止合同；`backends/codex.py` 通过注入的 RPC 连接适配 Codex。观察员的已批准动作由 `entry.control_existing` 核对显式来源后交回原控制器，执行前读取最新状态，自动建议与停止绑定原轮次。回执只代表受理，不代表完成；不自动重试、不调整外部核心的权限/模型/沙箱。Gateway 主会话仍使用 MainAgent，尚未实现整会话自由切换。边界见 `docs/AGENT_BACKENDS.md`。这些适配模块同样不得导入 workflow/gateway/scheduling/web/im，分层测试覆盖。
 
@@ -70,7 +70,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **工具调用解析**：`agents/tool_calls.py` 是无执行能力的纯解析层，与工具运行层遵守相同的下层依赖边界。模型调用整批通过结构校验后才能派发；不能把解析失败的参数当成空字典执行。MainAgent 只做有界格式纠正，不因此升级模式或自动续跑，详见 `docs/TOOL_RUNTIME.md`。
 - **工具工厂/能力装配**：`agents/main_agent.py`、`delegation.py`、`task_questions.py`、`dispatch.py`、`pipeline_exec.py`（非代码流水线的工序执行）、`agents/tools/*` 等可在函数内组合 `workflow` / `scheduling` 的公开 API，不向 `gateway` 或前端反向取业务能力。媒体发送通过下层注册钩子接线。
 - `agents/mcp_session.py` 是现有会话装配例外，仍使用 `gateway.workspace_scope` 的作用域规范化；因此本轮没有声称整个 `agents/` 都不得导入 `gateway`，也没有加条件不成立的全包断言。安全核心名单不因该例外放宽。
-- `gateway/`：只管会话装配与传输——`agent_session`/`session`/`sessions`/`session_actor`/事件流/`protocol`/`client`/`runtime`/`audit`/IM 内嵌服务。
+- `gateway/`：只管会话装配与传输——`agent_session`/`session`/`sessions`/`session_actor`/事件流/`protocol`/`runtime`/`audit`/IM 内嵌服务。
 - `workflow/tasks`：后台任务台账与协作（委派/依赖/续跑/提问/看板投影）；`workflow/review`：Git 评审与交付；`workflow/workbench`：开发目标、命令运行与日志（工作台的接口与终端已随旧 Desktop 删除，ADR-015 W2）；`workflow/pipeline`：非代码流水线。
 - `scheduling/`：cron/heartbeat/自愈/通知台账/中转巡检。
 - `sandbox/`：OS 沙箱**策略** `policy.py`（seatbelt/bwrap 决策、写路径白名单、子进程密钥剥离——安全内核，被 shell/hooks/skills/MCP 共用）。代码片段执行入口 `runner.py`/`docker_sandbox.py` 只有 TUI 在用，2026-10 已删除。
@@ -88,7 +88,7 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **结果配对**：`agents/tool_results.py` 是无执行能力的纯编解码层，遵守下层依赖边界。工具结果按版本、名称、字符长度和调用顺序读取；不要靠正文标题切分，也不要把无法配对的整批内容冒充第一项的结果。折叠与原生协议转换共用此合同，见 `docs/TOOL_RUNTIME.md`。
 
 - **本机工具参数合同**：显式 `Tool.argument_schema` 与 `required_args` 由 ToolRuntime 在授权/Hook/handler 前校验，声明与提示式目录复用同一合同；写文件必须显式提供正文，空字符串可用、省略不可用。它只校验文档规定的本机子集，不要把完整外部 `input_schema` 当作已完成本地 JSON Schema 校验，见 `docs/TOOL_RUNTIME.md`。
-- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口只做 Desktop（+ IM 通知与转发）。**主人终端（2026-11-02 起，ADR-011/012）**：Desktop 与 iOS App 同构、对话为中心、向 Muse 一类的个人 Agent 应用靠拢；App 已有签名写入、新手机批准与加密推送，手机对话按 ADR-012 的阶段 A 接入（前提：历史污点、`owner_device` 档案）。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及流水线审批台 `/review`（IM 通知里的审批链接指向它）和制品查看页 `/artifact/<id>`。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30 起按 ADR-015 W2 分批删除只有已停发的旧 Desktop（根目录 `desktop/`，v0.2）调用的接口，0.3.x 正式版的界面在 `frontend/`。
+- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口是 Desktop、iPhone（+ IM 通知与转发）。**产品形态**：2026-11 起从个人助理扩展为小团队工作空间（成员与身份组 ADR-019、频道与 Mission ADR-021/022、每人私人助理 ADR-032、成员手机 ADR-033）；Desktop 与 iPhone 同构（ADR-012/017），手机发起的回合受 `owner_device` 档案约束。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及流水线审批台 `/review`（IM 通知里的审批链接指向它）和制品查看页 `/artifact/<id>`。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30～12-01 按 ADR-015 W2 删完了只有旧 v0.2 Desktop 调用的接口（约 165 条），0.3.x 正式版的界面在 `frontend/`。
 - **任务协作高级功能已冻结（2026-10-22，ADR-008）**：`workflow/tasks` 下的 `task_scan`、`task_dependents`、`task_dependencies`、`task_chain_budget`、`continuations`、`check_reports`、`model_evidence`、`model_comparison`、`runtime_inbox`、`dashboard` 不加新功能，只修安全问题和明确的 bug。助理派活（交给开发专员）照常维护；隔离开发流水线已退役（ADR-015 W3）。新需求先看能不能放进常驻助理或 Codex 监管。
 - **改 Web/安全/Agent 前后必跑测试**。`tests/integration/` 是**路由契约安全网**：冻结 API 路由集合 + WS + 鉴权/执行闸/路径穿越。新增 API 路由要同步更新 `tests/integration/server_routes_baseline.json` 基线，否则契约测试红。
 - 修 bug 尽量补回归测试（见 `tests/unit/test_bugfix_regressions.py`）。
@@ -98,5 +98,5 @@ vc --help                        # 全部子命令：server/agent/im/cron/heartb
 - **产品名（2026-11-08 定，ADR-018）**：产品叫 **VortoOne**（原名 VortoCode），新写的内容一律用 VortoOne。环境变量已改为 `VORTOONE_*`（新代码只读新名字；旧名字 `VORTOCODE_*` 由 `src/env_compat.py` 在启动时统一换名，别再逐处写回落）。状态目录已改为 `.vortoone`（拼 `<根目录>/.vortoone` 一律用 `src/utils/state_dir.py` 的 `state_dir()`，它负责从旧目录 `.vortocode` 搬家；判断「是不是 VortoOne 自己的状态目录」的地方两个名字都要认，用 `STATE_DIRNAMES`）。iPhone 的 bundle id 已改为 `com.vortoone.mobile`（扩展、共享钥匙串分组同前缀）；Desktop 的 bundle id 已改为 `com.vorto.vortoone`，钥匙串服务名 `com.vortoone.desktop.*`（旧名字由 `KeychainItem` 读到后搬过去，按 bundle id 命名的数据目录由 `data_dirs.rs` 启动时搬家）。其余内部标识（包名与命令、仓库地址、登录回调的 URL scheme）按 ADR-018 的五批逐步改，每批都带兼容旧名字的读取或迁移；没轮到的批次别单独动。
 - **测试必须离线、确定性**：live/联网/烧 token 的测试默认跳过；不要引入真实 API 依赖。
 - **契约测试断行为、不断源码**：不要用 `inspect.getsource` 查子串来"证明"某个防护存在——那种测试会在它声称要防的回归里保持绿色（本仓已清理过一轮此类安慰剂）。
-- 历史文档（`docs/ARCHITECTURE.md`、`docs/DEVELOPMENT_SUMMARY.md` 等）里的 5 角色批处理编排引擎、workspaces、独立 verification_loop、终端执行接口等子系统**已删除**，别照着那些历史设计写代码；当前真实能力以 README「主要能力」+ 实际代码为准。
+- 历史文档（`docs/ARCHITECTURE.md`、`docs/DEVELOPMENT_SUMMARY.md` 等）里的 5 角色批处理编排引擎、workspaces、独立 verification_loop、终端执行接口等子系统**已删除**，别照着那些历史设计写代码；当前真实能力以 README「核心能力」、`docs/CURRENT_ARCHITECTURE.md` 与实际代码为准。
 - 对外暴露的服务默认只听 127.0.0.1；暴露前必须设 `VORTOONE_API_TOKEN`（设了则所有 `/api/*` 与 `/ws` 强制鉴权）。命令执行走 `require_shell()` 闸，文件路径必须经 `resolve_within()` 限定在工作目录内。
