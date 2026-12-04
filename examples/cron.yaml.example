@@ -34,8 +34,8 @@ jobs:
     enabled: false             # 默认关（避免意外自动改动），确认要开再改 true
 
   # 每日早报——**零 LLM**。把最新一份 signals 渲染成一屏给人读的。
-  # 原来这活是个 prompt 作业（让模型 web_search 搜"今日科技新闻"再挑 5 条），那正是 scout
-  # 治好过的毛病：搜索返回的是摘要不是事件，泛关键词搜出来大量是内容农场的 SEO 文。
+  # 原来这活是个 prompt 作业（让模型 web_search 搜"今日科技新闻"再挑 5 条），毛病是
+  # 搜索返回的是摘要不是事件，泛关键词搜出来大量是内容农场的 SEO 文。
   # signals 里已经带着分数/增量/标题/链接，**按分数挑是确定性的**——更准、零 token、编不了。
   - name: daily_digest
     schedule: "at 09:00"
@@ -52,41 +52,20 @@ jobs:
 
   # 信号采集——**确定性作业、零 LLM**。抓 HN / GitHub 新仓库 / 官方博客 RSS / V2EX，
   # 算分数与 star 的**增量**（50k star 的仓库不是新闻，这周涨 2k 的才是）、跨天去重，
-  # 落成一条 signals 产出物给 scout 读。
-  # 它必须排在 pipeline_tick **前面**跑：scout 读的是最新那条 signals。
+  # 落成一条 signals 产出物（`digest` 渲染成早报）。
   # 退出码：0=采到了（个别源失败也算）；1=一条都没采到。个别源挂掉不报红——
-  # 那会让台账里全是红的、人反而不看了；失败的源名会进产出物，scout 据此知道自己看到的是一部分。
+  # 那会让台账里全是红的、人反而不看了；失败的源名会进产出物，读的人据此知道自己看到的是一部分。
   - name: signal_collect
     schedule: "0 8,20 * * *"   # 早晚各一次
     command: "vortoone-runtime collect --quiet"
     announce: silent
     enabled: false             # 默认关，确认要采再改 true
 
-  # 开新一轮——**必须带 --if-idle**。昨天那轮还等你批、今天又开一轮的话，两轮抢同一个人的
-  # 注意力，而 signals 的跨天去重会让第二轮拿到的素材更差。有活着的就静静走开。
-  - name: pipeline_start
-    schedule: "10 8,20 * * *"  # 采集之后 10 分钟——scout 读的是最新那条 signals
-    command: "vortoone-runtime pipeline start content-ops --if-idle"
-    announce: silent
-    enabled: false
-
   # 渠道数据查询——确定性、零 LLM。把 /url 登记过的发布链接查一遍，落成 channel_stats。
   # **查不到的会如实标出来**（微信公众号/知乎/掘金要登录态，公网确实查不到），
-  # measure 据此知道"这条没数据"而不是"这条表现差"——0 次阅读和查不到是两件事。
+  # 据此能分清"这条没数据"和"这条表现差"——0 次阅读和查不到是两件事。
   - name: channel_stats
-    schedule: "5 8,20 * * *"   # 采集之后、开轮之前
+    schedule: "5 8,20 * * *"   # 采集之后
     command: "vortoone-runtime stats --quiet"
     announce: silent
     enabled: false
-
-  # 运营流水线定时推进——**确定性作业，零 LLM**（LLM 只在工序内部上场）。
-  # `tick` 扫一遍所有活着的运行各推一道工序，状态有变化才通报：挂三天的等批只说一次，
-  # 不会每半小时刷你一条。对外工序（发布）它连试都不试——无人值守没有确认通道，
-  # 试三次只会把重试次数烧光把自己废掉；它会推一条"这一步要你带授权来"。
-  # 退出码恒 0 是**故意的**：该说的话已经从通知通道说过了，再让 cron 报一次红就是重复通报。
-  - name: pipeline_tick
-    schedule: "20 8,20 * * *"  # 开轮之后 10 分钟。不用 every 2h：状态变化才通报，
-                               # 空转一天十几次只是白跑；真要更勤快改成 every 2h 也行。
-    command: "vortoone-runtime pipeline tick"
-    announce: silent           # 通报由 tick 自己按状态变化发，别再叠一层"作业跑完了"
-    enabled: false             # 默认关，配好 .vortoone/pipelines/*.yaml 再改 true

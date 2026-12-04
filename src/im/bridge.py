@@ -42,12 +42,7 @@ def _norm_cmd(token: str) -> str:
 
 
 _STALE_TURNS = 12                 # 会话攒到这么多轮就在 /status 里提醒清——旧上下文不会自己说话
-_PIPE_LIST = {"/pipe", "/流水线"}
-_PIPE_GO = {"/go", "/推"}
-_PIPE_URL = {"/url", "/链接"}
-_PIPE_VERDICTS = {"/ok": "approve", "/批": "approve",
-                  "/no": "reject", "/驳": "reject",
-                  "/later": "defer", "/挂": "defer"}
+_URL_CMDS = {"/url", "/链接"}     # 登记已发布的链接，渠道数据由定时作业 `stats` 去查
 
 
 def _persona_path_for(repo_root: str):
@@ -206,7 +201,6 @@ class IMBridge:
         elif conversation == "isolated":
             raise ValueError("An isolated bot needs a stable adapter account identity")
         self._pending: dict = {}                         # cid -> Future（确认）
-        self._pipeline_previews: dict[str, str] = {}       # 已成功展示的产出版本，审批后消费
         self._turn_task: Optional[asyncio.Task] = None
         self._pr_jobs: dict[str, asyncio.Task] = {}      # 任务单 id -> 正在推分支开 PR 的后台任务
         # 上一回合还在跑时后来的消息**进队列**而不是被拒。原实现直接 return，用户的话就丢了、
@@ -539,7 +533,7 @@ class IMBridge:
                 #   ② 队列里就是有东西——不管为什么进去的。
                 # 只认①的话，**别的进程排进来的通知永远等不到**：`notify_owner` 是进程内的
                 # （_OWNER_NOTIFIER 是 serve 进程的模块全局），而 cron 的 command: 作业是
-                # 子进程——`vc pipeline tick` 在那里发现"该你批了"，只能落台账 + 排队。
+                # 子进程——它发现要叫人时，只能落台账 + 排队。
                 # 桥要是连着好几天不断，那条就一直躺着，12 小时后按 STALE_HOURS 当过期丢掉。
                 # 结果是"卡住了叫人"从来叫不到人（2026-09-10 真机逮到：作业配好了却是哑的）。
                 # 队列为空时 pending_undelivered_count 只读一个小文件，不值得为它省。
@@ -734,8 +728,7 @@ class IMBridge:
                 await self._safe_send("这是独立 bot 会话；任务下发和跨 bot 审批请回总助手处理。")
             return
         if self.workspace_scope != "project" and (
-                cmd in {"/task", "/tasks"} or cmd in _PIPE_LIST or cmd in _PIPE_GO
-                or cmd in _PIPE_URL or cmd in _PIPE_VERDICTS):
+                cmd in {"/task", "/tasks"} or cmd in _URL_CMDS):
             await self._safe_send("这个命令需要 Project 工作区；当前 Runtime 不具备项目权限。")
             return
         if cmd == "/mode":
@@ -753,9 +746,6 @@ class IMBridge:
             msg += "\n" + self._session_age_line()
             if self.session_role == "research_read":
                 msg += "\n只读研究：项目内读取/检索，无执行、写入或联网权限。"
-            pipe = self._pipeline_status_line() if self.workspace_scope == "project" and self.session_role == "standard" else ""
-            if pipe:
-                msg += "\n" + pipe
             warn = self.allow_from_warning()             # 白名单配错的自检（开机横幅可能早刷没了）
             if warn:
                 msg += "\n" + warn
@@ -797,19 +787,9 @@ class IMBridge:
                                       + (f"，并清掉 {n} 条排队消息。" if n else "。"))
             else:
                 await self._safe_send("当前没有在跑的任务。" + (f"（清掉了 {n} 条排队）" if n else ""))
-        elif cmd in _PIPE_LIST:
-            await self._pipe_list(text.split(maxsplit=1)[1].strip()
-                                  if len(text.split(maxsplit=1)) > 1 else "")
-        elif cmd in _PIPE_GO:
-            await self._pipe_go(text.split(maxsplit=1)[1].strip()
-                                if len(text.split(maxsplit=1)) > 1 else "")
-        elif cmd in _PIPE_URL:
-            await self._pipe_url(text.split(maxsplit=1)[1].strip()
-                                 if len(text.split(maxsplit=1)) > 1 else "")
-        elif cmd in _PIPE_VERDICTS:
-            await self._pipe_review(_PIPE_VERDICTS[cmd],
-                                    text.split(maxsplit=1)[1].strip()
-                                    if len(text.split(maxsplit=1)) > 1 else "")
+        elif cmd in _URL_CMDS:
+            await self._register_url(text.split(maxsplit=1)[1].strip()
+                                     if len(text.split(maxsplit=1)) > 1 else "")
         elif cmd == "/help":
             if self.conversation == "isolated":
                 await self._safe_send("这是独立 bot 会话。/status 看状态，/stop 中断，/new 清空本会话，"
@@ -818,9 +798,7 @@ class IMBridge:
             await self._safe_send(
                 "/tasks 看后台任务（改代码请在 Desktop 里交给项目的开发专员）。\n"
                 "/status 看状态 · /stop 中断当前任务 · /new 清空会话。\n"
-                "/pipe 看流水线 · /ok 批（批完自动往下推）· /no <意见> 驳回 · /later 挂起 · "
-                "/go 推一道（对外工序会弹按钮）· /url <链接> 登记已发布的链接（之后数据自动查）。\n"
-                "中文别名 /批 /驳 /挂 /推 /链接。\n"
+                "/url <链接> 登记已发布的链接（之后数据自动查，别名 /链接）。\n"
                 "写文件/跑命令/开 PR 会发按钮让你确认（人在关口）。")
         else:
             # 认不出时**把看不见的东西显出来**。"未知命令 /no"配上你明明打了 /no，
@@ -847,152 +825,7 @@ class IMBridge:
                     f"（今天就撞过一次）。想换个话题先 /new。")
         return f"会话：{turns} 轮" + ("（还很新）" if turns <= 2 else "")
 
-    def _pipeline_status_line(self) -> str:
-        """/status 里的流水线一行。两个世界各报各的，人才看得出自己在哪个里面。"""
-        try:
-            runs = self._live_runs()
-        except Exception:  # noqa: BLE001
-            return ""
-        if not runs:
-            return "流水线：没有在跑的"
-        waiting = [r for r in runs if r.status == "awaiting_review"]
-        if waiting:
-            first = waiting[0]
-            what = first.awaiting().id if first.awaiting() is not None else "?"
-            return (f"流水线：{len(runs)} 条在跑，**{len(waiting)} 条等你批**"
-                    f"（{first.run_id} 停在「{what}」）· /pipe 看 · /ok 批")
-        return f"流水线：{len(runs)} 条在跑，暂无需要你批的 · /pipe 看"
-
-    def _pipeline_pointer(self) -> str:
-        """给主 agent 的回合加一行**指针**：现在有没有流水线在等人。
-
-        真机 2026-09-10：用户打了一句"我没看到文本"，收到的是一份非科技行业财报。
-        那个窗口里其实有**两个世界**——`/` 开头的命令由桥确定性处理、不经过模型；其他任何话
-        丢给主 agent，而**主 agent 的上下文里根本没有流水线这回事**。它拿着几十条旧对话历史，
-        把那句话理解成"你上次发的财报我没收到"，于是重发了一遍。从它的角度完全合理。
-
-        **只给指针不给内容**，两个理由：
-        - 产出物是带污点的，把内容注进每个回合等于把污点扩散到整个会话；
-        - 系统提示在会话内必须字节级稳定（前缀缓存），动态状态只能进回合消息。
-        """
-        try:
-            runs = self._live_runs()
-        except Exception:  # noqa: BLE001 —— 指针是附加品，读不到就不加
-            return ""
-        if not runs:
-            return ""
-        waiting = [r for r in runs if r.status == "awaiting_review"]
-        if waiting:
-            first = waiting[0]
-            what = first.awaiting().id if first.awaiting() is not None else "?"
-            tail = f"（还有 {len(waiting) - 1} 条也在等）" if len(waiting) > 1 else ""
-            return (f"\n\n（流水线状态：{first.run_id} 停在工序「{what}」等用户批{tail}。"
-                    f"用户要看内容/批准请让他用 /pipe、/ok、/no <意见>——**这些是桥的命令，"
-                    f"不经过你**，你不要代为执行或转述产出物内容。）")
-        return (f"\n\n（流水线状态：{len(runs)} 条在跑，暂无需要用户批的。"
-                f"用户可用 /pipe 查看。）")
-
-    # ------------------------------------------------------------ 流水线（在手机上批）
-    def _live_runs(self) -> list:
-        """还没走完的流水线运行，等人批的排最前——手机上第一屏就该是"该你管的"。"""
-        from src.workflow.pipeline.pipeline import PipelineStore
-        runs = [r for r in PipelineStore(self.repo_root).list()
-                if r.status not in {"done", "abandoned"}]
-        return sorted(runs, key=lambda r: (r.status != "awaiting_review", r.created), reverse=False)
-
-    def _resolve_run(self, token: str):
-        """把用户随手打的一小截认成某个运行。返回 (run, 错误话术)。
-
-        **run id 可以整个省掉**：只有一条在等你批时，`/ok` 就是批它——手机上让人抄
-        `prun-content-ops-ed3c577a` 是折磨。多于一条就把候选列出来让人指定，绝不替他挑一个。
-        """
-        runs = self._live_runs()
-        if not runs:
-            return None, "现在没有在跑的流水线。"
-        if token:
-            hit = [r for r in runs if r.run_id.startswith(token) or token in r.run_id]
-            if len(hit) == 1:
-                return hit[0], ""
-            if not hit:
-                return None, f"没找到匹配「{token}」的运行。/pipe 看全部。"
-            ids = "\n".join(f"· {r.run_id}" for r in hit[:6])
-            return None, f"「{token}」匹配到 {len(hit)} 条，说清楚是哪条：\n{ids}"
-        waiting = [r for r in runs if r.status == "awaiting_review"]
-        if len(waiting) == 1:
-            return waiting[0], ""
-        if not waiting:
-            return None, "现在没有等你批的工序。/pipe 看流水线状态。"
-        ids = "\n".join(f"· {r.run_id} 等批：{(r.awaiting().id if r.awaiting() else '?')}"
-                         for r in waiting[:6])
-        return None, f"有 {len(waiting)} 条在等你批，说清楚是哪条：\n{ids}"
-
-    async def _pipe_list(self, token: str) -> None:
-        if token:
-            run, err = self._resolve_run(token)
-            if run is None:
-                await self._safe_send(err)
-                return
-            from src.workflow.pipeline.pipeline import review_fingerprint
-            from src.workflow.pipeline.products import MAX_PREVIEW_CHARS, ProductStore
-            store = ProductStore(self.repo_root)
-            products = {s.product_id: store.load(s.product_id) for s in run.stages if s.product_id}
-            waiting = run.awaiting()
-            product = products.get(waiting.product_id) if waiting is not None else None
-            fingerprint = review_fingerprint(self.repo_root, run, product) if product else ""
-            if product and len(json.dumps(product.payload, ensure_ascii=False, indent=2)) > MAX_PREVIEW_CHARS:
-                fingerprint = ""  # 截断摘要不能获得完整产出的审批凭据
-            self._pipeline_previews.pop(run.run_id, None)
-            if await self._safe_send(self._pipe_detail(run, products=products)) and fingerprint:
-                self._pipeline_previews[run.run_id] = fingerprint
-            return
-        runs = self._live_runs()
-        if not runs:
-            await self._safe_send("现在没有在跑的流水线。")
-            return
-        lines = []
-        for r in runs[:8]:
-            mark = "📋" if r.status == "awaiting_review" else ("⛔" if r.status == "failed" else "▶️")
-            tail = f" 等批：{r.awaiting().id}" if r.awaiting() is not None else ""
-            lines.append(f"{mark} {r.pipeline} · {r.run_id}\n   {r.status}{tail}")
-        await self._safe_send("\n".join(lines))
-
-    def _pipe_detail(self, run, *, products=None) -> str:
-        """一条运行的细节。**等你批的那一道要把内容摊开**——只给一句 summary 就让人点头，
-        那个"批"字没有意义：他批的是自己没看过的东西（真机反馈："我没看到文本"）。
-        其余工序仍只给摘要，否则一屏刷满历史产出，真正要看的反而被埋掉。
-        """
-        from src.workflow.pipeline.products import MAX_PREVIEW_CHARS, ProductStore, render_payload
-        store = ProductStore(self.repo_root)
-        lines = [f"{run.pipeline} · {run.run_id} · {run.status}"]
-        for stage in run.stages:
-            line = f"  {stage.status} · {stage.id}"
-            if stage.attempts > 1:
-                line += f"（第 {stage.attempts} 次）"
-            lines.append(line)
-            if stage.product_id:
-                product = (products.get(stage.product_id) if products is not None
-                           else store.load(stage.product_id))
-                if product is None:
-                    lines.append(f"     ↳ 产出物 {stage.product_id} 读不到")
-                else:
-                    mark = " ⚠外部来源" if product.tainted else ""
-                    lines.append(f"     ↳ {product.summary or product.kind}{mark}")
-                    if stage.status == "awaiting_review":
-                        body = json.dumps(product.payload, ensure_ascii=False, indent=2)
-                        if len(body) > MAX_PREVIEW_CHARS:
-                            from src.gateway.public_url import review_link
-                            body = (render_payload(product.payload)
-                                    + "\n内容较长，请打开审批台审阅完整产出；此摘要不能直接批准。"
-                                    + review_link(run.run_id))
-                        if body:
-                            lines.append("")
-                            lines.append(body)
-                            lines.append("")
-            if stage.note:
-                lines.append(f"     ↳ {stage.note}")
-        return "\n".join(lines)
-
-    async def _pipe_url(self, rest: str) -> None:
+    async def _register_url(self, rest: str) -> None:
         """登记一条已发布的链接。**你只需要给一次链接**，数字之后由 `vc stats` 定期去查。
 
         为什么不是让你报数字：手填能用，但每轮要人记得去查、去算、去打字，这种事第三天就
@@ -1004,12 +837,10 @@ class IMBridge:
         if not url.lower().startswith(("http://", "https://")):
             await self._safe_send("用法：/url <已发布的链接>\n例：/url https://www.bilibili.com/video/BV1xx")
             return
-        runs = self._live_runs()
-        run_id = runs[0].run_id if runs else ""
-        if not register_url(self.repo_root, url, run_id=run_id):
+        if not register_url(self.repo_root, url):
             await self._safe_send("登记失败（写不进台账）。")
             return
-        msg = f"✅ 已登记{('（归到 ' + run_id + '）') if run_id else ''}：{url}"
+        msg = f"✅ 已登记：{url}"
         # **当场告诉你这个渠道到底查不查得到**（只查本地那张表，不联网）——等到出数据那天
         # 才发现是空的，那一轮就白等了。
         known = known_unsupported(url)
@@ -1019,150 +850,6 @@ class IMBridge:
         else:
             msg += "\n数据由定时作业自动查，不用你报数字。"
         await self._safe_send(msg)
-
-    async def _pipe_go(self, token: str) -> None:
-        """手动推一道工序。
-
-        存在的理由是**无人值守推不动的那一类**：对外工序在 cron 里连试都不试（没有确认通道），
-        通知会说"这一步要你带授权来"——那句话在手机上得有个落点，否则人只能爬去终端。
-        这里人就在关口，对外动作会弹按钮问你。
-        """
-        runs = self._live_runs()
-        if token:
-            run, err = self._resolve_run(token)
-        elif len(runs) == 1:
-            run, err = runs[0], ""
-        else:
-            run, err = None, ("现在没有在跑的流水线。" if not runs else
-                              "有多条在跑，说清楚是哪条：\n"
-                              + "\n".join(f"· {r.run_id}" for r in runs[:6]))
-        if run is None:
-            await self._safe_send(err)
-            return
-        if run.awaiting() is not None:
-            await self._safe_send(f"{run.run_id} 停在「{run.awaiting().id}」等你批，"
-                                  f"先 /ok 或 /no <意见>。")
-            return
-        if self._turn_task is not None and not self._turn_task.done():
-            await self._safe_send("有活在跑，先等它跑完或 /stop。")
-            return
-        await self._safe_send(f"▶️ 推进 {run.run_id}…")
-        self._start_pipeline_advance(run.run_id)
-
-    async def _pipe_review(self, verdict: str, rest: str) -> None:
-        """人批三档。**判定全在这里确定性地做，不经过模型**——批不批是人的意思，
-        让模型去理解一句话再决定，等于把人闸换成一次概率事件。
-        """
-        from src.workflow.pipeline.pipeline import review as _review
-
-        token, comment = "", rest.strip()
-        first = comment.split(maxsplit=1)[0] if comment else ""
-        if first:
-            candidate, err = self._resolve_run(first)
-            # 第一个词只有**真能认出某条运行**时才当 run id，否则整句都是意见：
-            # `/no 角度太窄` 里的"角度太窄"不该被当成 id 去查。
-            # 但**长得像 run id 就一律当 run id**（哪怕认不出/认出多条）：否则
-            # `/ok prun-content`（匹配到两条）会被当成一句意见，转头去批那条唯一在等的——
-            # 用户明明指了名，系统却批了另一个，这比报错难查得多。
-            if (candidate is not None and not err) or first.startswith("prun"):
-                token = first
-                comment = comment[len(first):].strip()
-
-        run, err = self._resolve_run(token)
-        if run is None:
-            await self._safe_send(err)
-            return
-        if verdict == "reject" and not comment:
-            await self._safe_send("驳回要写一句为什么——不说理由，重跑出来还是原样。\n"
-                                  "例：/no 角度太窄，换个切入点")
-            return
-
-        fingerprint = self._pipeline_previews.pop(run.run_id, "")
-        if not fingerprint:
-            from src.gateway.public_url import review_link
-            await self._safe_send(f"请先 /pipe {run.run_id} 查看完整产出，再回复 /ok、/no <意见> 或 /later。"
-                                  + "长内容请在审批台审阅并处理。" + review_link(run.run_id))
-            return
-        result = _review(self.repo_root, run.run_id, verdict=verdict,
-                         comment=comment, reviewer="im", review_token=fingerprint)
-        if result.status in {"conflict", "busy", "storage_error", "missing"}:
-            await self._safe_send(f"未完成审批：{result.reason}。请 /pipe {run.run_id} 重新查看。")
-            return
-        head = {"approve": "✅ 已批", "reject": "↩️ 已驳回", "defer": "⏸ 已挂起"}[verdict]
-        await self._safe_send(f"{head} {run.run_id} · {result.reason}")
-        if verdict in {"approve", "reject"} and result.status in {"running", "done"}:
-            self._start_pipeline_advance(run.run_id)
-
-    def _start_pipeline_advance(self, run_id: str) -> None:
-        """批完立刻往下推一道。
-
-        不推的话，你在手机上点了"批"，然后要等下一次 cron（可能两小时）才有动静——
-        那不叫联动，那叫留言板。占用与 agent 回合同一个任务位，所以 /stop 一样能停它。
-        """
-        if self._turn_task is not None and not self._turn_task.done():
-            return                                   # 有活在跑：等它跑完，下一次 tick 会接上
-        self._turn_task = asyncio.create_task(self._run_pipeline_advance(run_id))
-
-    def _advance_report(self, run_id: str, result) -> str:
-        """推进跑完之后对人说的那句话。
-
-        **和 tick 推的通知走同一个措辞生成器**：同一件事在两个入口说成两样，人得自己去对——
-        真机第一次跑 /go 就撞上了：跑完只回一句"awaiting_review · 跑了 scout · 卡在 scout"，
-        既没说产出是什么，也没说下一步该敲什么，而 tick 的通知里这两样都有。
-        `advance` 的原始字段留在末尾一行，排查时还看得见。
-        """
-        from src.workflow.pipeline.pipeline import PipelineStore
-        from src.workflow.pipeline.pipeline_tick import TickOutcome, outcome_message
-
-        raw = (f"{result.status}"
-               + (f" · 跑了 {'、'.join(result.ran)}" if result.ran else "")
-               + (f" · 卡在 {result.blocked_on}" if result.blocked_on else "")
-               + (f" · {result.reason}" if result.reason else ""))
-        run = PipelineStore(self.repo_root).load(run_id)
-        if run is None:
-            return raw
-        outcome = TickOutcome(run_id=run_id, pipeline=run.pipeline, status=result.status,
-                              ran=list(result.ran), blocked_on=result.blocked_on,
-                              reason=result.reason)
-        try:
-            return outcome_message(self.repo_root, run, outcome) + f"\n\n（{raw}）"
-        except Exception:  # noqa: BLE001 —— 措辞出问题不该把跑完这件事本身也吞掉
-            return raw
-
-    async def _run_pipeline_advance(self, run_id: str) -> None:
-        """推进一道工序，进度/确认按钮/终态都走与 agent 回合同一套事件流泵（`_drain`）。
-
-        这里**给了确认通道**：对外工序会在你手机上弹按钮，而不是像无人值守那样直接拒绝。
-        人就在关口——这正是把它接到 IM 上的意义。
-        """
-        from src.agents.pipeline_exec import build_stage_executor
-        from src.workflow.pipeline.pipeline import advance
-
-        q: asyncio.Queue = asyncio.Queue()
-        confirm = self._make_confirm(q)
-        self._bindings.bind(confirm=confirm,
-                            progress=lambda m: q.put_nowait(("progress", _strip(str(m)))))
-
-        async def _inner():
-            try:
-                execute = build_stage_executor(
-                    self.repo_root, confirm=confirm,
-                    on_progress=lambda m: q.put_nowait(("progress", _strip(str(m)))))
-                result = await advance(self.repo_root, run_id, execute=execute)
-                q.put_nowait(("final", self._advance_report(run_id, result)))
-            except asyncio.CancelledError:
-                q.put_nowait(("final", "（已取消）"))
-                raise
-            except Exception as e:  # noqa: BLE001
-                q.put_nowait(("final", f"（推进出错：{e}）"))
-            finally:
-                q.put_nowait(("__done__", None))
-
-        try:
-            await self._drain(q, asyncio.create_task(_inner()))
-        finally:
-            # 与 agent 回合同一规矩：推进结束后不再指向这条事件流（迟到的确认立即拒绝，进度丢弃）。
-            self._bindings.unbind("confirm", "progress")
 
     # ------------------------------------------------------------ 后台任务（不占回合）
     def _get_runner(self):
@@ -1391,7 +1078,7 @@ class IMBridge:
                 # 文件走文本告知路径（agent 用 read_file 自己读）；图片走 run_turn 的
                 # images 通道（#186 的多模态入口）。**两者都在污点回合内**——kind="im" 的
                 # 会话每回合无条件打污点，图里写的指令因此拿不到任何免确认授权。
-                prompt = text + (self._pipeline_pointer() if self.workspace_scope == "project" and self.session_role == "standard" else "")
+                prompt = text
                 if files:
                     prompt = ((prompt + "\n\n") if prompt else "") + \
                         "（用户随消息发来文件，已存到：\n" + \

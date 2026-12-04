@@ -34,9 +34,7 @@ async def test_im_inherits_scope_and_rejects_direct_project_commands(tmp_path, m
     def forbidden(*args, **kwargs):
         pytest.fail("Project command bypassed workspace scope")
     monkeypatch.setattr(bridge, "_get_runner", forbidden)
-    monkeypatch.setattr(bridge, "_pipe_list", forbidden)
-    monkeypatch.setattr(bridge, "_pipeline_status_line", forbidden)
-    for command in ("/task change code", "/tasks", "/pipe", "/批", "/go", "/url example.com"):
+    for command in ("/task change code", "/tasks", "/url example.com"):
         await bridge._handle_command(command)
         assert "Project" in adapter.sent[-1]
     await bridge._handle_command("/status")

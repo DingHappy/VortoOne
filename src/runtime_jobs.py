@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-JOB_COMMANDS = frozenset({"cron", "collect", "stats", "digest", "pipeline", "heartbeat"})
+JOB_COMMANDS = frozenset({"cron", "collect", "stats", "digest", "heartbeat"})
 
 
 def add_job_commands(commands):
@@ -34,68 +34,7 @@ def add_job_commands(commands):
     p.add_argument("-n", "--limit", type=int, default=12, help="最多列几条（默认 12）")
 
     p = commands.add_parser(
-        "pipeline", help="作业流水线（.vortoone/pipelines/*.yaml）：非代码流程的工序 + 人批闸门"
-    )
-    p.add_argument(
-        "action",
-        choices=["list", "show", "start", "advance", "review", "tick"],
-        help="list 看全部 / show <run> 看细节 / start <名字> 开一轮 / "
-        "advance <run> 推一道工序 / review <run> 给人批回执 / "
-        "tick 无人值守扫一遍（给 cron 用，状态有变化才通报）",
-    )
-    p.add_argument(
-        "name",
-        nargs="?",
-        default="",
-        help="run id（show/advance/review）、流水线名（start，或 tick 时只扫这一条）",
-    )
-    p.add_argument(
-        "--approve",
-        dest="verdict",
-        action="store_const",
-        const="approve",
-        help="review：放行，下次 advance 继续",
-    )
-    p.add_argument(
-        "--reject",
-        dest="verdict",
-        action="store_const",
-        const="reject",
-        help="review：驳回重做（意见落成产出物进血缘，旧版不删）",
-    )
-    p.add_argument(
-        "--defer",
-        dest="verdict",
-        action="store_const",
-        const="defer",
-        help="review：挂起——不推进也不失败",
-    )
-    p.add_argument("-m", "--comment", default="", help="人批意见（驳回时会进血缘）")
-    p.add_argument("--review-token", default="", help="show 显示的产出版本凭据，review 时必须提供")
-    p.add_argument(
-        "--rollback-to",
-        default="",
-        help="驳回时退回哪道工序（默认退回当前这道）；退回点由你指定，不让模型猜",
-    )
-    p.add_argument(
-        "--max-stages",
-        type=int,
-        default=1,
-        help="一次最多推几道工序（默认 1——每道都是一次真 LLM 回合）",
-    )
-    p.add_argument(
-        "--yes",
-        action="store_true",
-        help="自动批准允许的类别；outbound 工序仍需主人确认，非交互终端拒绝外发",
-    )
-    p.add_argument(
-        "--if-idle",
-        action="store_true",
-        help="start 时：已有未完成的运行就不开新的（定时开轮必备，防堆积）",
-    )
-
-    p = commands.add_parser(
-        "heartbeat", help="心跳值班一次（读 .vortoone/HEARTBEAT.md + 领 BACKLOG.md）"
+        "heartbeat", help="心跳值班一次（读 .vortoone/HEARTBEAT.md）"
     )
     p.add_argument("action", choices=["run"], help="run：立刻值班一次（隔离会话、便宜模型）")
 
@@ -103,12 +42,6 @@ def add_job_commands(commands):
 def validate_job_args(parser: argparse.ArgumentParser, args: argparse.Namespace):
     if args.command == "cron" and args.action == "run" and not args.name:
         parser.error("cron run requires a job name")
-    if (
-        args.command == "pipeline"
-        and args.action in {"start", "show", "advance", "review"}
-        and not args.name
-    ):
-        parser.error("pipeline action requires a name")
 
 
 def run_job_command(args):
@@ -126,22 +59,6 @@ def run_job_command(args):
         if args.command == "stats":
             return run_stats_cli(quiet=args.quiet)
         return run_digest_cli(limit=args.limit)
-    if args.command == "pipeline":
-        from src.workflow.pipeline.pipeline_cli import run_pipeline_cli
-
-        return asyncio.run(
-            run_pipeline_cli(
-                args.action,
-                args.name,
-                verdict=args.verdict or "",
-                comment=args.comment,
-                rollback_to=args.rollback_to,
-                max_stages=args.max_stages,
-                yes=args.yes,
-                if_idle=args.if_idle,
-                review_token=args.review_token,
-            )
-        )
     raise ValueError("unsupported internal job command")
 
 

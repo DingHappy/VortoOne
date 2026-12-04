@@ -63,7 +63,6 @@ def test_the_two_rules_are_not_interchangeable():
 
 # ------------------------------------------------------------------ 各调用点真的走了这一份
 @pytest.mark.parametrize("module, attr, kind", [
-    ("src.workflow.pipeline.pipeline", "_clean_id", "safe"),
     ("src.workflow.pipeline.products", "_clean_id", "safe"),
     ("src.workflow.workbench.goals", "_clean_id", "safe"),
     ("src.workflow.tasks.tasks", "_clean_id", "safe"),

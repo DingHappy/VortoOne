@@ -47,7 +47,7 @@ PUBLIC_DOWNLOAD_ROUTES = frozenset({("GET", "/api/desktop/latest")})
 
 # 鉴权豁免：页面 HTML 外壳（本身不含数据，数据走各自需鉴权的 API）、API 文档、健康检查、
 # 登录/状态端点（必须能在鉴权前访问，否则没法登录）。
-# 浏览器对话台与 PWA 已于 2026-10-17 退役；剩下的页面只有服务首页 / 与流水线审批台 /review。
+# 浏览器对话台与 PWA 已于 2026-10-17 退役，流水线审批台 /review 于 2026-12-04 退役；剩下的页面只有服务首页 /。
 # /api/auth/handover/<一次性交接码>：Desktop 外壳换登录用，凭码本身校验（routers/app_api.py）；
 # 发码的 POST /api/auth/handover 不在此列，仍要主人令牌。
 # /api/app/invitations/<邀请令牌>…：收到邀请的人还没有账号，凭令牌本身看邀请；接受邀请那一条由路由自己
@@ -56,7 +56,7 @@ _EXEMPT_PREFIXES = ("/docs", "/redoc", "/openapi.json", "/static", "/api/auth/ha
                     "/api/app/invitations/",
                     # 例行工作的 webhook 触发地址：凭地址里的随机串（和签名）进，不认登录（routine_hooks.py）
                     "/api/routine-hooks/")
-_EXEMPT_EXACT = {"/", "/review", "/mobile", "/mobile/", "/mobile/manage",
+_EXEMPT_EXACT = {"/", "/mobile", "/mobile/", "/mobile/manage",
                  "/api/health", "/api/health/quick",
                  "/api/auth/login", "/api/auth/logout", "/api/auth/status",
                  # 新版 Desktop 界面在登录前要读的服务信息与登录入口（routers/app_api.py）：不含任何数据

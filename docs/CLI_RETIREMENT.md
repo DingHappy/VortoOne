@@ -9,15 +9,14 @@
 ## 内部作业入口
 
 `vortoone-runtime` 在 P1 的 server / im / doctor / canary 之外支持 cron、collect、stats、
-digest、pipeline、heartbeat。参数沿用旧命令，调用同一实现：
+digest、heartbeat（`pipeline` 已随非代码流水线于 2026-12-04 退役）。参数沿用旧命令，调用同一实现：
 
 ```bash
 vortoone-runtime digest --limit 12
 vortoone-runtime cron list
-vortoone-runtime pipeline list
 ```
 
-这里只是入口替换：collect / stats 仍可能联网；cron run / heartbeat run / pipeline 的执行
+这里只是入口替换：collect / stats 仍可能联网；cron run / heartbeat run 的执行
 动作仍会产生原有副作用，不能把它们当成只读检查。确认门、无人值守默认拒绝、Project
 作用域、进程租约、共享执行池和清理规则保持。App 内置受限 runner 不增加这些命令。
 
