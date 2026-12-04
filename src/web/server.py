@@ -68,7 +68,6 @@ from src.web.routers.realtime import router as realtime_router
 from src.web.routers.artifacts import router as artifacts_router
 from src.web.routers.auth_routes import router as auth_router
 from src.web.routers.tasks import router as tasks_router
-from src.web.routers.delegations import router as delegations_router
 from src.web.routers.task_inbox import router as task_inbox_router
 from src.web.routers.hooks import router as hooks_router
 from src.web.routers.assistant import router as assistant_router
@@ -92,7 +91,7 @@ from src.web.routers.desktop_releases import router as desktop_releases_router
 
 for _router in (
     pages_router, ops_router, realtime_router,
-    artifacts_router, auth_router, tasks_router, delegations_router, task_inbox_router, hooks_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
+    artifacts_router, auth_router, tasks_router, task_inbox_router, hooks_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
     codex_router, mobile_router, mobile_pages_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
     mobile_member_router,
     app_relay_router, timeline_router, app_api_router,

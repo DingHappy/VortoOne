@@ -67,7 +67,6 @@ def _clean(monkeypatch, tmp_path_factory):
     taint.reset_taint()
     for name in (ew.ROLE_ENV, ew.TIMEOUT_ENV, ew.WORKER_HOME_ENV, "VORTOONE_CODEX_BIN", "VORTOONE_CLAUDE_BIN"):
         monkeypatch.delenv(name, raising=False)
-    ew._SUMMARY_CACHE.clear()
     ew._COOLDOWN_UNTIL.clear()
     monkeypatch.setenv(ew.EXPERIMENTAL_ENV, "1")     # 本文件测的就是这项实验功能；默认关闭另有专测
     # 测试绝不读真实的 ~/.codex / ~/.claude，也不能在 ~/.nvm 等兜底位置找到真 CLI：HOME 一并指到空目录
@@ -599,30 +598,7 @@ def test_workers_login_only_writes_into_the_dedicated_home(fake_cli, tmp_path, m
     assert argv[1:] == ["login", "--device-auth"] and env["CODEX_HOME"] == str(dedicated / "codex")
 
 
-async def test_capabilities_expose_mode_and_status_without_credentials(fake_cli, tmp_path, monkeypatch):
-    from src.web.routers.delegations import capabilities
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex,review=claude")
-    monkeypatch.setenv(ew.WORKER_HOME_ENV, str(tmp_path / "workers"))
-    summary = (await capabilities())["external_workers"]
-    assert summary["mode"] == "resident" and summary["roles"] == {"implement": "codex", "review": "claude"}
-    assert {w["worker"]: w["logged_in"] for w in summary["workers"]} == {"claude": True, "codex": True}
-    assert set(summary["workers"][0]) == {"worker", "found", "path", "logged_in", "auth", "model", "provider"}
-
-
-def test_summary_cache_drops_when_configuration_changes(fake_cli, monkeypatch):
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    assert ew.workers_summary()["roles"] == {"implement": "codex"}
-    monkeypatch.setenv(ew.ROLE_ENV, "review=claude")
-    assert ew.workers_summary()["roles"] == {"review": "claude"}
-
-
-# ── 唯一的检测实现（Desktop 只读 capabilities，不再自己找） ──
-
-def test_summary_reports_both_clis_even_before_any_role_is_configured(fake_cli):
-    summary = ew.workers_summary()
-    assert summary["roles"] == {} and [w["worker"] for w in summary["workers"]] == ["codex", "claude"]
-    assert all(w["found"] and w["path"] for w in summary["workers"])
-
+# ── CLI 查找 ──
 
 def test_binary_found_outside_path_like_a_gui_launch(tmp_path, monkeypatch):
     home = tmp_path / "home"
@@ -714,8 +690,6 @@ def test_role_table_is_ignored_until_the_experimental_switch_is_on(monkeypatch, 
     monkeypatch.setenv(ew.ROLE_ENV, "implement=codex,review=claude")
     assert ew.worker_for_role("implement") is None
     assert ew.external_agent_for_role("implement", str(tmp_path)) is None
-    summary = ew.workers_summary()
-    assert summary["experimental"] is False and summary["roles"] == {}
     for off in ("0", "false", "", "no"):
         monkeypatch.setenv(ew.EXPERIMENTAL_ENV, off)
         assert ew.worker_for_role("implement") is None

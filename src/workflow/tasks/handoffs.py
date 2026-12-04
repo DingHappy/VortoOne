@@ -39,22 +39,9 @@ def collaboration_state_valid(task: BackgroundTask) -> bool:
             and type(state.get("tainted")) is bool)
 
 
-def _service_delegation(task: BackgroundTask) -> bool:
-    if not collaboration_state_valid(task):
-        return False
-    dispatch = task.collaboration.get("dispatch")
-    return isinstance(dispatch, dict) and dispatch.get("source") == "api"
-
-
 def revision(task: BackgroundTask) -> str:
     payload = [task.id, task.status, task.prompt, task.result, task.error,
                task.plan_id, task.branch, task.goal_id]
-    if _service_delegation(task):
-        state = task.collaboration
-        # A new round with identical text is still a new delivery. Review and
-        # message timestamps are not delivery identity, so receipts survive them.
-        payload.append(["delegation", state["round"], state["assignee"],
-                        state["acceptance"], state["tainted"]])
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -62,7 +49,7 @@ def completion_state(task: BackgroundTask) -> dict | None:
     """Project handling separately from execution and collaboration acceptance."""
     if (not isinstance(task.status, str) or task.status not in TERMINAL or not isinstance(task.owner_session, str)
             or not task.owner_session.strip()
-            or (task.kind not in {"dev", "dev-resume"} and not _service_delegation(task))):
+            or task.kind not in {"dev", "dev-resume"}):
         return None
     receipt = task.handoff_receipt if isinstance(task.handoff_receipt, dict) else {}
     current_revision = revision(task)
@@ -123,13 +110,6 @@ class CompletionInbox:
                 "error": _clip_text(task.error, 2000), "plan_id": task.plan_id,
                 "branch": task.branch, "goal_id": task.goal_id,
                 "next_action": "核对结果与证据、向用户汇报或说明阻塞，再确认交接已处理；done 不等于验收通过。"}
-        if _service_delegation(task):
-            state = task.collaboration
-            view.update({"round": state["round"], "agent": _clip_text(state["assignee"], 120),
-                         "review": state["review"], "tainted": state["tainted"],
-                         "acceptance": [_clip_text(item, 500) for item in state["acceptance"]],
-                         "next_action": "用 task_status 核对当前轮次与证据，必要时 task_review 记录验收；"
-                                        "向用户汇报后确认交接已处理。处理回执不等于验收通过。"})
         return view
 
     def acknowledge(self, task_id: str, expected_revision: str, note: str) -> dict:

@@ -81,7 +81,7 @@ VORTOONE_MODEL_PRICES={"default:reader-model":{"input_per_million":1,"output_per
 | CLI 登录与配置 | 你的个人登录；透传个人配置里的模型选择 | 只用 `$VORTOONE_WORKER_HOME/codex`、`/claude` 两个专用目录（0700），不碰服务账号 home 下任何个人配置 |
 | 在哪配置 | Desktop「设置 → 高级模型选项」 | 服务的 env 文件 / systemd drop-in |
 | 登录 | 平时怎么登就怎么登 | `vc workers login codex`（设备码）/ `vc workers login claude` |
-| 查看状态 | `vc workers status`、设置页 | 服务器上 `vc workers status`；本机 Desktop 通过 `/api/delegations/capabilities` 的 `external_workers` 只读查看 |
+| 查看状态 | `vc workers status`、设置页 | 服务器上 `vc workers status`；原 `/api/delegations/capabilities` 只读查看已于 2026-12-04 退役 |
 
 Desktop 只改本机引擎，不远程改常驻电脑的配置。
 

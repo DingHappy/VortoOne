@@ -86,8 +86,8 @@ Desktop本地模型交付补充（2026-10-08）：内置Gateway现在包含锁�
 `main_agent` 形成循环依赖。客户端只消费服务端权威状态，不通过对话文案猜任务成功。
 后台收件箱直接依赖 TaskLedger 和静态/动态会话身份，不依赖委派服务的私有方法。
 后续产品范围、阶段与验收条件见 [任务协作与架构收敛 PRD](./TASK_COLLABORATION_PRD.md)。
-新增 [任务下派服务入口](./TASK_DISPATCH_API.md) 暴露 `/api/delegations`；模型工具和 HTTP
-共用角色执行器与协作合同。HTTP 提交可在共享后台池独立执行，默认只读并限制步骤与超时。
+原 [任务下派服务入口](./TASK_DISPATCH_API.md) `/api/delegations` 已于 2026-12-04 退役（没有前端调用，
+常驻主机上也没有经它创建的任务）；委派只在会话里由主 Agent 发起。
 
 ## 主 Agent 与角色子 Agent
 
@@ -131,9 +131,6 @@ Web/Desktop 发起身份由当前会话提供；没有稳定会话身份的入�
 5. `task_followup` 向原角色补充要求或请求返工；从持久记录重建子 Agent 上下文，保留任务 ID、
    目标和验收标准，增加轮次。成功的新结果重新进入 pending，旧轮次结果与审查一律拒绝。
 6. 已验收任务不能继续追加工作；新的工作创建新任务。每个任务最多执行三轮，超限交给用户决策。
-7. Web/Desktop 主 Agent 使用 `task_status` 读取服务研究问题，再用 `task_answer` 提交明确答复。
-   工具绑定当前会话，不接受 session 参数；通过注入的公共 DispatchService 回答操作保存并排队，
-   不在前台内联重跑子 Agent。原角色、轮次、权限、步骤和超时限制保持生效。
 
 任务消息记录 assigned、started、submitted、accept/rework、followup 和失败/取消事件，
 每条具有稳定 ID、发送者、轮次和时间。重复接受不再产生额外消息；重复启动和重复提交被拒绝。
@@ -163,7 +160,7 @@ ToolTurnYield 在工具成功落盘后终止该模型回合，含提问的工具
 回答消费原三轮预算中的下一轮；重复同一回答返回现状，不重跑。权限/角色在恢复前再次校验。
 blocked 进入决策队列和运行时收件箱，不进入终态完成收件箱。取消关闭问题，过期问题拒绝恢复。
 重启保留 blocked；答复已保存但未执行的 queued 按原规则恢复为 interrupted，不自动重放。
-Web/Desktop 主 Agent 已接入 task_answer，回答依据只能是用户已明确提供的信息或核实事实；
+（以下 task_answer 一段为历史记录：该工具已于 2026-12-04 随下派服务删除。）Web/Desktop 主 Agent 曾接入 task_answer，回答依据只能是用户已明确提供的信息或核实事实；
 未知偏好或授权仍须询问用户。下一次用户回合提示读取所属会话的有效问题，提示不含问题正文，
 不因提问自动启动主 Agent。所属会话明确的后台 dev/dev-resume 已接入同一提问协议和主 Agent 答复；模型回合内委派暂停尚未接入。未注入共享下派服务的
 CLI/IM/TUI 不提供直接回答工具。普通 followup 不接受 blocked 任务。

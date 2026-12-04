@@ -5,7 +5,7 @@ test_cmd → 集成校验静默退化成假绿）。本文件枚举三端（head
 agent 暴露的工具集与关键参数，任何**未登记**的新漂移都会让 CI 红，逼人做"有意决策"。
 
 三端装配现状（2026-07 核实，见 exec-plan-2026-07 PR-1）：
-- CLI 与 Web 都走共享工厂 build_agent_tools；Web 多制品工具和有共享服务接线的 task_answer。
+- CLI 与 Web 都走共享工厂 build_agent_tools；Web 只多制品工具。
 - TUI **刻意不走工厂**（build_agent_tools docstring, main_agent.py:1939）：它用富 UI 版写/dev/
   command 工具（着色 diff + ConfirmScreen），故直接暴露 edit_file/write_file/rename_symbol。
 
@@ -47,17 +47,14 @@ def _names(agent):
 # Web 相对 CLI 多出的制品工具（with_artifacts=True）——有意，已由 test_agent_factory 覆盖 CLI⊆Web。
 WEB_ONLY_ARTIFACTS = {"publish_artifact", "list_artifacts", "delete_artifact"}
 
-# task_answer 必须复用 Web runtime 的共享 TaskRunner；独立 CLI/IM 没有该服务接线，
-# 不为凑齐工具面建立另一并发池。工厂仅在显式注入公共答复操作时提供该工具。
-INTENTIONAL_WEB_SERVICE_ONLY = {"task_answer"}
 
 # ------------------------------------------------------------ 契约 A：工具集冻结
 def test_contract_A_cli_subset_of_web_registered_differences(monkeypatch, tmp_path):
-    """CLI ⊂ Web，差异精确为制品工具及已接线的共享服务回答。"""
+    """CLI ⊂ Web，差异精确为制品工具。"""
     monkeypatch.chdir(tmp_path)
     cli, web = _names(_cli_agent(tmp_path)), _names(_web_agent())
     assert cli <= web, f"CLI 有 Web 没有的工具（不该）：{cli - web}"
-    assert web - cli == WEB_ONLY_ARTIFACTS | INTENTIONAL_WEB_SERVICE_ONLY, f"CLI/Web 差异漂移：{web - cli}"
+    assert web - cli == WEB_ONLY_ARTIFACTS, f"CLI/Web 差异漂移：{web - cli}"
 
 
 
