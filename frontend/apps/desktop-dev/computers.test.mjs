@@ -331,6 +331,86 @@ test("a connect link only fills in the home and the code; pairing still waits fo
   assert.equal(ui.calls.filter((call) => call.name === "computer_pair_confirm").length, 1);
 });
 
+test("a connect link does not fill a code for a different verified home", async () => {
+  let link = { server: "https://home.example", code: "ABCDEFGH2345" };
+  const ui = await page(async (name, args) => {
+    if (name === "pair_link_take") { const taken = link; link = null; return taken; }
+    if (name === "computers_get") return { computers: [] };
+    if (name === "computer_pair_preview") return { previewId: "other-preview", origin: args.origin, homeInstanceId: HOME };
+    throw new Error(`unexpected host command ${name}`);
+  });
+  ui.element("name").value = "My Mac";
+  ui.element("origin").value = "https://other.example";
+  await ui.element("preview-form").fire("submit");
+  assert.equal(ui.element("verified-origin").textContent, "https://other.example");
+  assert.equal(ui.element("code").value, "");
+});
+
+test("reselecting a home releases each pending native preview", async () => {
+  let current;
+  let issued = 0;
+  const ui = await page(async (name, args) => {
+    if (name === "pair_link_take") return null;
+    if (name === "computers_get") return { computers: [] };
+    if (name === "computer_pair_preview") {
+      assert.equal(current, undefined);
+      current = `preview-${++issued}`;
+      return { previewId: current, origin: args.origin, homeInstanceId: HOME };
+    }
+    if (name === "computer_pair_cancel") {
+      assert.equal(args.previewId, current);
+      current = undefined;
+      return;
+    }
+    throw new Error(`unexpected host command ${name}`);
+  });
+  ui.element("name").value = "My Mac";
+  ui.element("origin").value = "https://home.example";
+  for (let i = 0; i < 5; i++) {
+    await ui.element("preview-form").fire("submit");
+    assert.equal(ui.element("pair-form").hidden, false);
+    await ui.element("cancel").fire("click");
+    assert.equal(ui.element("preview-form").hidden, false);
+    assert.equal(ui.element("pair-form").hidden, true);
+  }
+  assert.equal(issued, 5);
+  assert.equal(current, undefined);
+});
+
+test("a link read during identity verification waits before replacing the active preview", async () => {
+  let nextLink = null;
+  const ui = await page(async (name, args) => {
+    if (name === "pair_link_take") { const taken = nextLink; nextLink = null; return taken; }
+    if (name === "computers_get") return { computers: [] };
+    if (name === "computer_pair_preview") return verification;
+    if (name === "computer_pair_cancel") {
+      assert.equal(args.previewId, "older-preview");
+      return;
+    }
+    throw new Error(`unexpected host command ${name}`);
+  });
+  ui.element("name").value = "My Mac";
+  ui.element("origin").value = "https://home.example";
+  let linkArrives;
+  let identityArrives;
+  const verification = new Promise((resolve) => { identityArrives = resolve; });
+  nextLink = new Promise((resolve) => { linkArrives = resolve; });
+  const reading = ui.timers[0]();
+  const verifying = ui.element("preview-form").fire("submit");
+  linkArrives({ server: "https://other.example", code: "ABCDEFGH2345" });
+  await reading;
+  assert.equal(ui.element("origin").value, "https://home.example");
+  identityArrives({ previewId: "older-preview", origin: "https://home.example", homeInstanceId: HOME });
+  await verifying;
+  assert.equal(ui.element("pair-form").hidden, false);
+  assert.equal(ui.element("code").value, "");
+
+  await ui.timers[0]();
+  assert.equal(ui.element("pair-form").hidden, true);
+  assert.equal(ui.element("origin").value, "https://other.example");
+  assert.equal(ui.calls.filter((call) => call.name === "computer_pair_cancel").length, 1);
+});
+
 test("unchanged polling ticks keep existing connection DOM nodes intact to preserve focus", async () => {
   let state = "online";
   const ui = await page(async (name) => {

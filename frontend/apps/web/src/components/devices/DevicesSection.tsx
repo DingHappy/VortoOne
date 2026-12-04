@@ -35,15 +35,16 @@ import { useTranslation } from "react-i18next";
 import { AgentComputersCard } from "@/components/AgentComputer";
 import { ConnectedComputerPairing } from "@/components/ConnectedComputerPairing";
 import { HelpLink } from "@/components/HelpLink";
-import { ErrorState, LoadingList } from "@/components/Loading";
 import { HostComputerCard } from "@/components/Machines";
 import { useOrg } from "@/components/org-context";
 import { useComputerEdition, WorkspaceComputerCard } from "@/components/WorkspaceComputer";
 import { useToast } from "@/lib/toast";
 import { ConnectDialog, type ConnectStart } from "./ConnectDialog";
+import { DeviceListResult } from "./DeviceListResult";
 import { JoinRequestDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./dialogs";
 import { DevicePortrait, OwnerLine, ownerOf, StatusPill, WhoLine } from "./parts";
 import {
+  DEVICE_STATUS_POLL_MS,
   useDenyRequest,
   useDevices,
   useForgetPhone,
@@ -66,7 +67,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   const edition = useComputerEdition(org.id);
   const setup = useComputerSetup(org.id);
   const view = setupView(setup.data, setup.dataUpdatedAt);
-  const devices = useDevices(org.id);
+  const devices = useDevices(org.id, edition === "selfhost" ? DEVICE_STATUS_POLL_MS : false);
   const [filter, setFilter] = useState<DeviceFilter>("all");
   const [query, setQuery] = useState("");
   const [connect, setConnect] = useState<ConnectStart | null>(start ?? null);
@@ -116,17 +117,15 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
           }))}
         />
       </Toolbar>
-      {(devices.data?.requests.length ?? 0) > 0 && (
-        <List className="dv-list" role="list" aria-label={t("devices.request.list")}>
-          {devices.data?.requests.map((r) => (
-            <JoinRow key={r.id} request={r} onLetJoin={() => setJoining(r)} />
-          ))}
-        </List>
-      )}
-      {devices.isLoading && <LoadingList count={4} trailing />}
-      {devices.isError && !devices.data && <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />}
-      {devices.isSuccess &&
-        (rows.length > 0 ? (
+      <DeviceListResult devices={devices}>
+        {(devices.data?.requests.length ?? 0) > 0 && (
+          <List className="dv-list" role="list" aria-label={t("devices.request.list")}>
+            {devices.data?.requests.map((r) => (
+              <JoinRow key={r.id} request={r} onLetJoin={() => setJoining(r)} />
+            ))}
+          </List>
+        )}
+        {rows.length > 0 ? (
           <List className="dv-list" role="list" aria-label={t("settings.section.devices")}>
             {rows.map((row) => (
               <DeviceRowView
@@ -164,7 +163,8 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
                   : "devices.empty.text",
             )}
           </EmptyState>
-        ))}
+        )}
+      </DeviceListResult>
       {edition === "selfhost" && (
         <>
           <HostComputerCard onlyOff />
@@ -251,6 +251,7 @@ export function DeviceRowView({
   const label = t("devices.menu", { name: d.name });
   const canStop = row.kind === "phone" && d.status.kind === "in_use" && (d.mayManage || d.status.userId === me.user.id);
   const managed = row.kind === "computer" && row.device.machineKind === "managed";
+  const connectorOnly = row.kind === "computer" && row.device.connectorOnly;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a grid row of the kit's list (a div), named for screen readers
     <div
@@ -295,7 +296,7 @@ export function DeviceRowView({
       </span>
       <span className="dv-row__people">
         <OwnerLine device={{ ownerUserId: row.kind === "computer" ? ownerOf(row.device) : d.ownerUserId }} />
-        <WhoLine device={d} host={host} />
+        {!connectorOnly && <WhoLine device={d} host={host} />}
       </span>
       <span className="dv-row__end">
         {!managed && (d.mayManage || canStop) && (

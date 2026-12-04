@@ -451,6 +451,7 @@ export const desktopEn = {
     lastBackup: "Last one {{time}}",
     noBackup: "No backup yet",
     backupFailed: "The last backup didn't finish. Back up now to try again.",
+    maintenanceBusy: "The local service is starting or under maintenance. Try again in a moment.",
     copyTo: "Copy to",
     copyToText:
       "Each new backup is copied to this folder too, like a USB drive or iCloud Drive. The two newest stay there.",
@@ -479,7 +480,8 @@ export const desktopEn = {
     eraseConfirm: "Erase it",
     erased: "Erased. Its old data is in {{path}}.",
     eraseMoveFailed:
-      "Its data couldn't be moved, so nothing was erased and it stays in {{path}}. It's stopped until you start it again.",
+      "The data is still in {{path}}. The local service has stopped.",
+    eraseMovePartial: "Erasing did not finish. Keep {{path}} and check the local service before retrying.",
     /** Another vortoone-server, started outside the app, holds the folder's lock, so the folder can't move. */
     eraseHeld:
       "Another VortoOne server is using its folder, so nothing was erased. Stop that server, then try again.",

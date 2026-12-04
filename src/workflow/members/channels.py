@@ -795,17 +795,28 @@ class TeamChannels:
                                          limit=min(max(limit, 1), 200))
 
     def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None):
-        recipients: list[str] = []
+        message, _created = self.post_with_receipt(actor, channel_id, text, client_id=client_id, thread=thread,
+                                                   reply_to=reply_to, opened=opened, media=media)
+        return message
+
+    def post_with_receipt(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None,
+                          opened=False, media=None):
         with self.registry._locked_state() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
             author_key = self._actor_key(actor)
-            message = self.history.append(channel_id, author_key, text, client_id, thread, reply_to, opened, media)
-            if "@" in str(text or ""):
-                recipients = [person for person in channel["joined"]
-                              if person != OWNER_KEY and person != author_key]
+            with self.history.database(write=True) as conn:
+                message, created = self.history.append_in(
+                    conn, channel_id, author_key, text, client_id, thread, reply_to, opened, media)
+        if created:
+            self._notify_post_mentions(channel, author_key, text)
+        return message, created
+
+    def _notify_post_mentions(self, channel, author_key, text):
+        if "@" not in str(text or ""):
+            return
+        recipients = [person for person in channel["joined"] if person != OWNER_KEY and person != author_key]
         if recipients:
-            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
-        return message
+            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel["id"])
 
     def voice_receipt(self, actor, channel_id, thread, reply_to, client):
         with self.registry._locked_state() as state:

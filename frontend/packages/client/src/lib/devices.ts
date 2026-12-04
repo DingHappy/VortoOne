@@ -37,7 +37,7 @@ export const statusLook = (s: DeviceStatus): StatusLook =>
       ? "needs"
       : s.kind === "busy" || s.kind === "preparing" || s.kind === "paused" || s.kind === "offline"
         ? s.kind
-        : s.kind === "unsupported"
+        : s.kind === "unsupported" && s.reason !== "paired_connector_only"
           ? "unsupported"
           : "ready";
 
@@ -60,7 +60,7 @@ export function statusPill(t: TFunction, s: DeviceStatus): string {
     case "offline":
       return t("devices.status.offline");
     case "unsupported":
-      return t("devices.status.unsupported");
+      return s.reason === "paired_connector_only" ? t("machines.online") : t("devices.status.unsupported");
     default:
       return t("devices.status.ready");
   }
@@ -154,6 +154,7 @@ export function statusDetail(
       if (s.withHost && options.host) return t("devices.detail.withHost", { host: options.host });
       return s.lastSeenAt ? t("devices.detail.lastSeen", { time: clockAt(locale, s.lastSeenAt, now) }) : null;
     case "unsupported":
+      if (s.reason === "paired_connector_only") return null;
       return s.reason === "os_too_old" && options.ios != null
         ? t("devices.reason.iosTooOld", { version: tooOldVersion(t, options.ios) })
         : reasonText(t, s.reason);
@@ -394,13 +395,18 @@ export function joinFacts(
 
 /**
  * Another computer, connected from the desktop app on it: the first computer of `userId`'s that wasn't in the list
- * when the screen opened (`known`). The app pairs it with the person's own session, so it shows up as theirs.
+ * when the screen opened (`known`). A native pairing also needs to reach the home before it counts as connected.
  */
 export const newComputerOf = (
   list: readonly ComputerDevice[] | undefined,
   known: ReadonlySet<string>,
   userId: string | undefined,
-) => (userId ? list?.find((d) => d.ownerUserId === userId && !known.has(d.id)) : undefined);
+) =>
+  userId
+    ? list?.find(
+        (d) => d.ownerUserId === userId && !known.has(d.id) && (!d.connectorOnly || d.status.kind !== "offline"),
+      )
+    : undefined;
 
 // ── Connect a phone ─────────────────────────────────────────────────────────
 

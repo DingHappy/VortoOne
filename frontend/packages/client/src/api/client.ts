@@ -1087,6 +1087,7 @@ export interface ApiClient {
          */
         media?: PostMedia;
       },
+      expectedAuthorId?: string,
     ): Promise<Message>;
     reactions(orgId: string, messageId: string): Promise<ReactionCount[]>;
     react(orgId: string, messageId: string, reaction: string): Promise<ReactionCount[]>;
@@ -1605,7 +1606,7 @@ export interface ApiClient {
     /** "Tentar de novo" after preparing the mission's copy of the project failed. */
     retryWorktree(orgId: string, missionId: string): Promise<Mission>;
     /** "Mudar algo": to the executor's main session (queued when it can't hear now). */
-    message(orgId: string, missionId: string, text: string): Promise<{ delivered: boolean; taskId?: string }>;
+    message(orgId: string, missionId: string, text: string, clientId?: string): Promise<{ delivered: boolean; taskId?: string }>;
     participants(orgId: string, missionId: string): Promise<MissionParticipants>;
     setParticipant(
       orgId: string,

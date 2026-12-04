@@ -15,6 +15,7 @@ from src.llm.desktop_models import DesktopModel
 
 @pytest.fixture(autouse=True)
 def model_environment(monkeypatch):
+    monkeypatch.delenv("VORTOONE_BUNDLED_DESKTOP", raising=False)
     for name in tuple(os.environ):
         if name.startswith(("VORTOONE_PROVIDER_", "OPENAI_", "ANTHROPIC_", "DEEPSEEK_")):
             monkeypatch.delenv(name)
@@ -60,7 +61,7 @@ async def test_untrusted_app_never_loads_key_or_starts_acp(local_harness, monkey
     def unexpected(*_args, **_kwargs):
         pytest.fail("an untrusted CLI may not receive a credential")
 
-    monkeypatch.setattr(harness, "_official_key", unexpected)
+    monkeypatch.setattr(harness, "_official_credentials", unexpected)
     monkeypatch.setattr(harness, "AcpSession", unexpected)
     assert await harness.personal_deepseek_harness_status() == "cli_untrusted"
     assert (await harness.run_personal_deepseek_harness("Synthetic")).stop_reason == "cli_untrusted"
@@ -103,7 +104,44 @@ async def test_additional_official_native_profile_supplies_key_without_replacing
 
     second = DesktopModel("second", "https://api.deepseek.com", "deepseek-flash", "fixture-deepseek-second")
     monkeypatch.setattr(desktop_models, "saved", lambda: (default, (default, deepseek, second)))
-    assert await harness.personal_deepseek_harness_status() == "key_missing"
+    assert await harness.personal_deepseek_harness_status() == "key_choice_required"
+
+
+async def test_remembers_harness_only_credential_and_never_falls_back_to_another_account(
+    local_harness, tmp_path, monkeypatch,
+):
+    default = DesktopModel("chat", "https://relay.example/v1", "other-model", "fixture-relay")
+    first = DesktopModel("one", "https://api.deepseek.com/v1", "deepseek-a", "fixture-key-1")
+    second = DesktopModel("two", "https://api.deepseek.com", "deepseek-b", "fixture-key-2")
+    models = [default, first, second]
+    monkeypatch.setattr(desktop_models, "saved", lambda: (default, tuple(models)))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    monkeypatch.chdir(tmp_path)
+
+    view = await harness.personal_deepseek_harness_view()
+    assert view == {
+        "status": "key_choice_required", "credentialId": None,
+        "credentials": [{"id": model.choice, "label": model.model} for model in (first, second)],
+    }
+    with pytest.raises(ValueError):
+        harness.select_personal_deepseek_harness_credential(default.choice)
+    harness.select_personal_deepseek_harness_credential(second.choice)
+    assert (tmp_path / ".vortoone" / "deepseek-harness-credential").read_text() == second.choice
+    assert await harness.personal_deepseek_harness_key_binding() == harness._binding(second.api_key)
+    assert (await harness.personal_deepseek_harness_view())["credentialId"] == second.choice
+    assert desktop_models.saved()[0] == default
+    monkeypatch.setenv("OPENAI_API_BASE", first.base_url)
+    monkeypatch.setenv("OPENAI_API_KEY", first.api_key)
+    assert await harness.personal_deepseek_harness_key_binding() == harness._binding(second.api_key)
+    with pytest.raises(ValueError):
+        harness.select_personal_deepseek_harness_credential("provider:default")
+
+    models.remove(second)
+    assert await harness.personal_deepseek_harness_key_binding() is None
+    assert (await harness.personal_deepseek_harness_view())["status"] == "key_choice_required"
+    harness.select_personal_deepseek_harness_credential(first.choice)
+    assert await harness.personal_deepseek_harness_key_binding() == harness._binding(first.api_key)
 
 
 def test_desktop_reuses_the_official_deepseek_tui_key_without_overriding_explicit_settings(tmp_path, monkeypatch):

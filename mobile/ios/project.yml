@@ -40,11 +40,12 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # 与通知扩展共享的钥匙串分组；只有签名构建才会展开出团队前缀
         VCKeychainGroup: $(AppIdentifierPrefix)com.vortoone.mobile.shared
+        VCOwnerChatKeychainGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
     entitlements:
       path: VortoCodeMobile/VortoCodeMobile.entitlements
       properties:
         aps-environment: development
-        keychain-access-groups: [$(AppIdentifierPrefix)com.vortoone.mobile.shared]
+        keychain-access-groups: [$(AppIdentifierPrefix)com.vortoone.mobile.shared, $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vortoone.mobile

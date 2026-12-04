@@ -17,6 +17,7 @@ const checkMessages = new Map([
 ]);
 let busy = false;
 let refreshing = false;
+let renderedEnrollment = null;
 
 copyMachineCode?.addEventListener("click", async () => {
   if (!tauri || machineCodeControls.hidden || copyMachineCode.disabled) return;
@@ -48,21 +49,25 @@ copyMachineCode?.addEventListener("click", async () => {
   }
 });
 
-function mountEnrolledControls() {
+function mountEnrolledControls(legacy) {
   container.innerHTML = `
     <section aria-labelledby="gray-title">
       <h2 id="gray-title">灰度更新</h2>
-      <p>此电脑已登记。</p>
-      <p>要改用机器码，请先退出当前灰度登记。</p>
-      <div class="row"><button id="gray-check" type="button">检查更新</button><button id="gray-leave" type="button" class="secondary">退出灰度</button></div>
+      ${legacy
+        ? "<p>此电脑已登记。</p><p>要改用机器码，请先退出当前灰度登记。</p>"
+        : "<p>此电脑已通过机器码登记，由管理员分配更新版本。</p>"}
+      <div class="row">
+        <button id="gray-check" type="button">检查更新</button>
+        ${legacy ? '<button id="gray-leave" type="button" class="secondary">退出灰度</button>' : ""}
+      </div>
       <p class="status" role="status" aria-atomic="true"></p>
       <p class="check-time" hidden>最近完成检查 <time></time></p>
     </section>
-    <dialog aria-labelledby="gray-leave-title">
+    ${legacy ? `<dialog aria-labelledby="gray-leave-title">
       <h2 id="gray-leave-title">退出此电脑的灰度更新？</h2>
       <p>已安装的版本会保留。</p>
       <form method="dialog" class="row"><button type="submit" value="cancel" class="secondary" autofocus>取消</button><button type="submit" value="leave">退出灰度</button></form>
-    </dialog>
+    </dialog>` : ""}
   `;
   const status = container.querySelector(".status");
   const checkTime = container.querySelector(".check-time");
@@ -73,7 +78,8 @@ function mountEnrolledControls() {
 
   async function run(pending, failure, work) {
     if (busy) return;
-    busy = leave.disabled = check.disabled = true;
+    busy = check.disabled = true;
+    if (leave) leave.disabled = true;
     status.classList.remove("error");
     status.textContent = pending;
     try {
@@ -82,7 +88,8 @@ function mountEnrolledControls() {
       status.classList.add("error");
       status.textContent = failure;
     } finally {
-      busy = leave.disabled = check.disabled = false;
+      busy = check.disabled = false;
+      if (leave) leave.disabled = false;
     }
   }
 
@@ -93,46 +100,53 @@ function mountEnrolledControls() {
       if (!message) throw new Error("Unexpected update check result");
       const checkedAt = new Date();
       status.classList.toggle("error", result === "enrollment_invalid");
-      status.textContent = message;
+      status.textContent = result === "enrollment_invalid" && !legacy
+        ? "此电脑的灰度登记已失效。请复制机器码并联系管理员核对。"
+        : message;
       time.dateTime = checkedAt.toISOString();
       time.textContent = checkTimeFormat.format(checkedAt);
       checkTime.hidden = false;
     });
     if (check.isConnected && document.hasFocus()) check.focus();
   });
-  leave.addEventListener("click", () => {
+  leave?.addEventListener("click", () => {
     confirmation.returnValue = "";
     confirmation.showModal();
   });
-  confirmation.addEventListener("close", async () => {
+  confirmation?.addEventListener("close", async () => {
     if (confirmation.returnValue !== "leave") return;
     await run("正在退出灰度更新…", "无法退出灰度更新，请稍后再试。", async () => {
       const result = await tauri.invoke("gray_update_leave");
       if (result.enrolled) throw new Error("The device is still enrolled");
-      if (machineCodeControls) machineCodeControls.hidden = !result.supported;
-      container.replaceChildren();
+      renderStatus(result);
       document.getElementById("version-title").focus();
     });
     if (leave.isConnected) leave.focus();
   });
 }
 
+function renderStatus(state) {
+  const legacy = state.supported === true && state.enrolled === true;
+  const machine = state.supported === true && state.machine_enrolled === true;
+  if (machineCodeControls) machineCodeControls.hidden = state.supported !== true || legacy;
+  const enrollment = legacy ? "legacy" : machine ? "machine" : null;
+  if (enrollment === renderedEnrollment) return;
+  renderedEnrollment = enrollment;
+  if (enrollment) mountEnrolledControls(legacy);
+  else container.replaceChildren();
+}
+
 async function refresh() {
   if (!tauri || busy || refreshing) return;
   refreshing = true;
-  let enrolled = false;
   try {
     const state = await tauri.invoke("gray_update_status");
-    enrolled = state.supported === true && state.enrolled === true;
-    if (machineCodeControls) machineCodeControls.hidden = state.supported !== true || enrolled;
+    if (!busy) renderStatus(state);
   } catch {
     // Public version information remains available if local status cannot be read.
   } finally {
     refreshing = false;
   }
-  if (busy) return;
-  if (!enrolled) container.replaceChildren();
-  else if (!container.hasChildNodes()) mountEnrolledControls();
 }
 
 window.addEventListener("focus", refresh);

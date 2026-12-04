@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import uuid
 from datetime import datetime, timezone
 
@@ -188,13 +189,13 @@ class MissionRuns:
             conn.execute("UPDATE mission_steps SET stop_requested = 1 WHERE task_id = ?", (task_id,))
             self._pause(conn, step["mission_id"], "stopped")
 
-    def _claim(self, conn, mission_id, trigger):
+    def _claim(self, conn, mission_id, trigger, *, launch_ready=False):
         """登记一步，连任务 id 一起先定好：任务哪怕立刻结束，回调也认得出是这一步。返回任务 id。"""
         number = conn.execute("SELECT COALESCE(MAX(number), 0) + 1 FROM mission_steps WHERE mission_id = ?",
                               (mission_id,)).fetchone()[0]
         task_id = "task-" + uuid.uuid4().hex
-        conn.execute("INSERT INTO mission_steps (mission_id, number, trigger, task_id, created) VALUES (?, ?, ?, ?, ?)",
-                     (mission_id, number, trigger, task_id, _now()))
+        conn.execute("INSERT INTO mission_steps (mission_id, number, trigger, task_id, created, launch_ready)"
+                     " VALUES (?, ?, ?, ?, ?, ?)", (mission_id, number, trigger, task_id, _now(), int(launch_ready)))
         conn.execute("UPDATE mission_runs SET steps = steps + 1 WHERE mission_id = ?", (mission_id,))
         return task_id
 
@@ -215,14 +216,50 @@ class MissionRuns:
         with self.channels.registry._locked_state():
             with self.history.database(write=True) as conn:
                 row = self.drafts._load(conn, mission_id)
-                if row is None or row["current_status"] != "active" or self._open_step(conn, mission_id):
-                    return None
-                if _has_table(conn, "mission_decisions") and any(_open_cards(conn, mission_id)):
-                    return None                         # 等人拍板或验收
-                if row["run_steps"] >= MAX_STEPS:
-                    self._pause(conn, mission_id, "step_limit")
-                    return None
-                return self._claim(conn, mission_id, trigger)
+                return self._claim_next(conn, row, mission_id, trigger)
+
+    def _claim_next(self, conn, row, mission_id, trigger, *, launch_ready=False):
+        if row is None or row["current_status"] != "active" or self._open_step(conn, mission_id):
+            return None
+        if _has_table(conn, "mission_decisions") and any(_open_cards(conn, mission_id)):
+            return None                         # 等人拍板或验收
+        if row["run_steps"] >= MAX_STEPS:
+            self._pause(conn, mission_id, "step_limit")
+            return None
+        return self._claim(conn, mission_id, trigger, launch_ready=launch_ready)
+
+    def post_reply(self, actor, mission_id, text, client_id):
+        """Commit a reply and its one possible dispatch claim together."""
+        client = ("mission-reply-" + hashlib.sha256(f"{mission_id}\0{client_id}".encode()).hexdigest()
+                  if client_id else None)
+        with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
+            row = self._row(conn, state, actor, mission_id)
+            channel, thread = row["channel_id"], row["thread_id"]
+            channel_row, _ = self.channels._find(state, actor, channel, archived=False, joined=True, permission="post")
+            author = self.channels._actor_key(actor)
+            already_posted = client is not None and conn.execute(
+                "SELECT 1 FROM messages WHERE channel = ? AND author = ? AND client = ?",
+                (channel, author, client),
+            ).fetchone() is not None
+            if not already_posted and row["current_status"] in ("done", "canceled"):
+                raise WrongStatus("这个任务已经收尾")
+            message, created = self.history.append_in(conn, channel, author, text, client, thread, None, False)
+            message_id = message["id"]
+            if not created:
+                receipt = conn.execute("SELECT task_id, delivered FROM mission_reply_receipts WHERE message_id = ?",
+                                       (message_id,)).fetchone()
+                return message_id, None, receipt["task_id"] if receipt and receipt["delivered"] else None
+            task_id = self._claim_next(conn, row, mission_id, "message")
+            if client:
+                conn.execute("INSERT INTO mission_reply_receipts (message_id, task_id) VALUES (?, ?)",
+                             (message_id, task_id))
+        self.channels._notify_post_mentions(channel_row, author, text)
+        return message_id, task_id, None
+
+    def mark_reply_delivered(self, message_id, task_id):
+        with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
+            conn.execute("UPDATE mission_reply_receipts SET delivered = 1 WHERE message_id = ? AND task_id = ?",
+                         (message_id, task_id))
 
     def abandon(self, task_id, reason):
         """这一步没派出去：记成没开始并暂停，等人处理。"""
@@ -231,8 +268,8 @@ class MissionRuns:
                                 (task_id,)).fetchone()
             if step is None:
                 return
-            conn.execute("UPDATE mission_steps SET finished = ?, outcome = 'not_started' WHERE task_id = ?",
-                         (_now(), task_id))
+            conn.execute("UPDATE mission_steps SET finished = ?, outcome = 'not_started', launch_ready = 0"
+                         " WHERE task_id = ?", (_now(), task_id))
             row = self.drafts._load(conn, step["mission_id"])
             if row is not None and row["current_status"] == "active":
                 self._pause(conn, step["mission_id"], reason)
@@ -242,56 +279,93 @@ class MissionRuns:
         conn.execute("UPDATE mission_runs SET status = 'paused', paused_at = ?, pause_reason = ?"
                      " WHERE mission_id = ? AND status = 'active'", (_now(), reason, mission_id))
 
-    def finish(self, task_id, outcome):
-        """一步结束了：记下结果，决定下一步。返回 (mission_id, 下一步怎么办) 或 None（不是 Mission 的步、已收过尾）。
-
-        下一步怎么办：continue（接着派）、resume（被打断、按设置重新做这一步）、
-        以及停下的原因 failed / interrupted / no_plan / step_limit / planned_done / stopped / closed。"""
+    def begin_automatic_dispatch(self, mission_id, task_id):
+        """Consume proof that a claimed step has not reached the execution pool."""
         with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
-            if not _has_table(conn, "mission_steps"):
-                return None
+            step = self._open_step(conn, mission_id)
+            if step is None or step["task_id"] != task_id or not step["launch_ready"]:
+                return False
+            row = self.drafts._load(conn, mission_id)
+            resume_disabled = step["trigger"] == "resume" and not row["resume_tasks"]
+            if row["current_status"] != "active" or step["stop_requested"] or resume_disabled:
+                conn.execute("UPDATE mission_steps SET finished = ?, outcome = 'not_started', launch_ready = 0"
+                             " WHERE task_id = ?", (_now(), task_id))
+                self._pause(conn, mission_id, "interrupted")
+                return False
+            conn.execute("UPDATE mission_steps SET launch_ready = 0 WHERE task_id = ?", (task_id,))
+            return True
+
+    def pause_without_open_step(self):
+        """Give old stalled runs a visible recovery state when there is no launch proof."""
+        if not self.history.path.is_file():
+            return []
+        with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
+            idle = conn.execute(
+                "SELECT run.mission_id, (SELECT task_id FROM mission_steps AS last"
+                " WHERE last.mission_id = run.mission_id ORDER BY number DESC LIMIT 1) AS task_id"
+                " FROM mission_runs AS run WHERE run.status = 'active' AND NOT EXISTS ("
+                " SELECT 1 FROM mission_steps AS step WHERE step.mission_id = run.mission_id"
+                " AND step.finished IS NULL)"
+            ).fetchall()
+            paused = []
+            for row in idle:
+                mission_id, task_id = row["mission_id"], row["task_id"]
+                if any(_open_cards(conn, mission_id)):
+                    continue
+                self._pause(conn, mission_id, "interrupted")
+                if task_id:
+                    paused.append((mission_id, task_id))
+            return paused
+
+    def finish(self, task_id, outcome):
+        """Settle a step and durably claim its successor in the same transaction."""
+        with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
             step = conn.execute("SELECT * FROM mission_steps WHERE task_id = ?", (task_id,)).fetchone()
             if step is None or step["finished"] is not None:
                 return None
             mission_id = step["mission_id"]
             if outcome == "cancelled" and not step["stop_requested"]:
-                # 没人要停它：是服务关闭时执行池取消的，和重启打断一样处理
+                # 没人要停它：是服务关闭时执行池取消的，和重启打断一样处理。
                 outcome = "interrupted"
-            conn.execute("UPDATE mission_steps SET finished = ?, outcome = ? WHERE mission_id = ? AND number = ?",
-                         (_now(), outcome, mission_id, step["number"]))
+            conn.execute("UPDATE mission_steps SET finished = ?, outcome = ?, launch_ready = 0 WHERE task_id = ?",
+                         (_now(), outcome, task_id))
             row = self.drafts._load(conn, mission_id)
-            if row["current_status"] in ("done", "canceled"):
-                return mission_id, "closed"
-            if row["current_status"] != "active":
-                return mission_id, "stopped"
-            if outcome == "cancelled":
-                # 人停的这一步收尾前，所有者已经点了「继续」（状态又是进行中）：接着做下一步
-                return mission_id, "continue"
-            if outcome == "interrupted":
-                if row["resume_tasks"]:
-                    return mission_id, "resume"
-                self._pause(conn, mission_id, "interrupted")
-                return mission_id, "interrupted"
-            if outcome != "done":
-                self._pause(conn, mission_id, "failed")
-                return mission_id, "failed"
-            blocking, delivery = _open_cards(conn, mission_id) if _has_table(conn, "mission_decisions") else (0, 0)
-            if delivery:
-                conn.execute("UPDATE mission_runs SET status = 'awaiting_close' WHERE mission_id = ?", (mission_id,))
-                return mission_id, "delivered"
-            if blocking:
-                return mission_id, "waiting"            # 还是进行中：有人拍板后接着做
-            plans = self._plans(conn, mission_id)
-            if not plans:
-                self._pause(conn, mission_id, "no_plan")
-                return mission_id, "no_plan"
-            if all(item["status"] in FINISHED_ITEMS for item in plans[0]["items"]):
-                conn.execute("UPDATE mission_runs SET status = 'awaiting_close' WHERE mission_id = ?", (mission_id,))
-                return mission_id, "planned_done"
-            if row["run_steps"] >= MAX_STEPS:
-                self._pause(conn, mission_id, "step_limit")
-                return mission_id, "step_limit"
-            return mission_id, "continue"
+            what = self._after_finish(conn, row, mission_id, outcome)
+            next_id = None
+            if what in ("continue", "resume"):
+                next_id = self._claim_next(conn, row, mission_id, what, launch_ready=True)
+                if next_id is None and self.drafts._load(conn, mission_id)["pause_reason"] == "step_limit":
+                    what = "step_limit"
+            return mission_id, what, next_id
+
+    def _after_finish(self, conn, row, mission_id, outcome):
+        if row["current_status"] in ("done", "canceled"):
+            return "closed"
+        if row["current_status"] != "active":
+            return "stopped"
+        if outcome == "cancelled":
+            # 人停的这一步收尾前，所有者已经点了「继续」。
+            return "continue"
+        if outcome == "interrupted" and row["resume_tasks"]:
+            return "resume"
+        if outcome != "done":
+            reason = "interrupted" if outcome == "interrupted" else "failed"
+            self._pause(conn, mission_id, reason)
+            return reason
+        blocking, delivery = _open_cards(conn, mission_id)
+        if delivery:
+            conn.execute("UPDATE mission_runs SET status = 'awaiting_close' WHERE mission_id = ?", (mission_id,))
+            return "delivered"
+        if blocking:
+            return "waiting"
+        plans = self._plans(conn, mission_id)
+        if not plans:
+            self._pause(conn, mission_id, "no_plan")
+            return "no_plan"
+        if all(item["status"] in FINISHED_ITEMS for item in plans[0]["items"]):
+            conn.execute("UPDATE mission_runs SET status = 'awaiting_close' WHERE mission_id = ?", (mission_id,))
+            return "planned_done"
+        return "continue"
 
     def set_plan(self, task_id, items):
         """正在做的那一步交来新计划（只有这一步自己能改，Mission 还没收尾）。返回新版本号。"""

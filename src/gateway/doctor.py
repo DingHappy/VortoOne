@@ -65,15 +65,28 @@ async def _check_relay() -> Check:
     """LLM 接口连通：GET /models（带 key、短超时）。不烧 token，只验网络+鉴权。"""
     import aiohttp
     from src.llm.client import DEFAULT_LLM_BASE_URL
+    from src.llm.providers import (INSECURE_MODEL_TRANSPORT, cleartext_loopback_base, custom_headers,
+                                   local_model_endpoint, model_transport_allowed)
+    from src.utils.http import local_session
     base = os.getenv("OPENAI_API_BASE", DEFAULT_LLM_BASE_URL).rstrip("/")
     key = os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
         return Check("relay", "warn", f"跳过（无 key）：{base}")
+    custom = custom_headers(os.getenv("OPENAI_CUSTOM_HEADERS"))
+    if not model_transport_allowed(base, key, custom):
+        return Check("relay", "fail", INSECURE_MODEL_TRANSPORT)
+    direct = cleartext_loopback_base(base)
+    headers = {"authorization": f"Bearer {key}", **dict(custom)}
+    if direct and direct != base:
+        from urllib.parse import urlsplit
+
+        headers["host"] = urlsplit(base).netloc
+    session = local_session if local_model_endpoint(base) else outbound_session
     try:
         # 与 llm/client.py 真正发请求的那条走**同一个工厂**：口径分岔的后果是体检说"可达"、
         # 真调用却直连失败——报告和事实说的不是一回事（这正是本次要根除的那类问题）。
-        async with outbound_session() as s:
-            async with s.get(f"{base}/models", headers={"Authorization": f"Bearer {key}"},
+        async with session() as s:
+            async with s.get(f"{direct or base}/models", headers=headers, allow_redirects=False,
                              timeout=aiohttp.ClientTimeout(total=_TIMEOUT)) as r:
                 if r.status == 200:
                     return Check("relay", "ok", f"LLM 接口可达且鉴权通过：{base}")

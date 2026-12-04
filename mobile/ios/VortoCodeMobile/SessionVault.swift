@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Security
 import MobileCore
 
@@ -30,5 +31,54 @@ enum SessionVault {
     static func clear() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw MobileError.secureStorage }
+    }
+}
+
+enum OwnerChatVault {
+    static func key(_ entry: AssistantEntry, _ credential: NativeCredential) -> String {
+        let identity = [entry.id, credential.instanceId, credential.token].joined(separator: "\u{0}")
+        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func query(_ key: String) throws -> [String: Any] {
+        var request: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                     kSecAttrService as String: "com.vortoone.mobile.owner-chat",
+                                     kSecAttrAccount as String: key,
+                                     kSecAttrSynchronizable as String: false]
+        if let group = Bundle.main.object(forInfoDictionaryKey: "VCOwnerChatKeychainGroup") as? String,
+           group.range(of: "^[A-Z0-9]{10}\\.", options: .regularExpression) != nil {
+            request[kSecAttrAccessGroup as String] = group
+        } else {
+            #if !targetEnvironment(simulator)
+            throw MobileError.secureStorage
+            #endif
+        }
+        return request
+    }
+
+    static func load(_ key: String) throws -> OwnerChatOutbox {
+        var request = try query(key)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return OwnerChatOutbox() }
+        guard status == errSecSuccess, let data = result as? Data,
+              let outbox = try? JSONDecoder().decode(OwnerChatOutbox.self, from: data),
+              outbox.queue.isValid else { throw MobileError.secureStorage }
+        return outbox
+    }
+
+    static func save(_ outbox: OwnerChatOutbox, for key: String) throws {
+        let match = try query(key)
+        let attributes = [kSecValueData as String: try JSONEncoder().encode(outbox)]
+        var status = SecItemUpdate(match as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = match
+            item[kSecValueData as String] = attributes[kSecValueData as String]
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw MobileError.secureStorage }
     }
 }

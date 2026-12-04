@@ -61,7 +61,8 @@ def configured_model(monkeypatch):
     monkeypatch.setenv("OPENAI_API_BASE", "http://localhost:11434/v1")
     calls = []
 
-    async def probe(base, key, model):
+    async def probe(base, key, model, headers):
+        assert not headers
         calls.append((base, key, model))
 
     monkeypatch.setattr(app_credentials, "check_desktop_model", probe)
@@ -277,7 +278,8 @@ def test_failed_model_test_can_be_deferred_and_retried_from_home(installed, monk
     monkeypatch.setenv("OPENAI_API_KEY", exposed_key)
     calls = []
 
-    async def probe(base, key, model):
+    async def probe(base, key, model, headers):
+        assert not headers
         calls.append((base, key, model))
         return "setup_model_probe_failed"
 
@@ -352,6 +354,53 @@ def test_saved_default_gets_a_plain_chat_probe(installed, monkeypatch, base, key
     assert len(calls) == 1 and json.loads(marker.read_text())["step"] == "presets"
 
 
+def test_probe_uses_saved_headers_on_pinned_loopback_and_never_follows_redirect(installed, monkeypatch):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", "http://localhost:14444/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-model-key")
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "X-Gateway-Token: fixture-custom-token")
+    calls = []
+
+    def complete(request):
+        calls.append(request)
+        assert str(request.url) == "http://127.0.0.1:14444/v1/chat/completions"
+        assert request.headers["Host"] == "localhost:14444"
+        assert request.headers["Authorization"] == "Bearer fixture-model-key"
+        assert request.headers["X-Gateway-Token"] == "fixture-custom-token"
+        if len(calls) == 1:
+            return httpx.Response(307, headers={"Location": "http://outside.example.test/chat"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=False)
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_endpoint"
+    assert len(calls) == 1 and json.loads(marker.read_text())["step"] == "model"
+    advance(browser, "model", "presets")
+    assert len(calls) == 2
+
+
+def test_probe_never_sends_legacy_credentials_to_non_loopback_http(installed, monkeypatch):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", "http://outside.example.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-model-key")
+
+    def unexpected(_request):
+        pytest.fail("Desktop setup must not send credentials to an external HTTP model endpoint")
+
+    _mock_model_http(monkeypatch, unexpected, trust_env=True)
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_insecure_transport"
+    assert "fixture-model-key" not in refused.text and json.loads(marker.read_text())["step"] == "model"
+
+
 @pytest.mark.parametrize(("upstream", "reason"), [
     (401, "auth"), (403, "auth"), (302, "endpoint"), (404, "endpoint"),
     (429, "rate_limit"), (503, "unavailable"), ("timeout", "timeout"),
@@ -416,7 +465,7 @@ def test_probe_result_cannot_advance_using_a_different_saved_model(installed, mo
     advance(browser, "purpose", "model", mode="personal")
     configured_model(monkeypatch)
 
-    async def changed(base, key, model):
+    async def changed(base, key, model, headers):
         monkeypatch.setenv("DEFAULT_MODEL", "another-model")
 
     monkeypatch.setattr(app_credentials, "check_desktop_model", changed)

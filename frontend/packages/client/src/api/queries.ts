@@ -77,6 +77,7 @@ import { keys, ME_HASH } from "./keys";
 import { keepSending, outbox } from "./outbox";
 import type {
   AdminAsk,
+  AuthConfig,
   Agent,
   AgentAction,
   AgentAudience,
@@ -1387,6 +1388,15 @@ export const MESSAGES_PAGE = 100;
 /** A thread's root and replies, in one read. */
 export const THREAD_PAGE = 200;
 
+function localSends(qc: QueryClient, orgId: string, channelId: string, read: Message[], before?: Message[], threadId?: string) {
+  const userId = qc.getQueryData<Me | null>(keys.me)?.user.id;
+  if (!userId) return before;
+  for (const message of read) outbox.confirm(orgId, message);
+  let merged = before?.filter((message) => !message.local || message.author.id === userId);
+  for (const pending of outbox.messages(orgId, channelId, userId, threadId)) merged = upsertMessage(merged, pending);
+  return merged;
+}
+
 /**
  * The latest page of a conversation. Cached per channel and fresh for 30 s
  * (real-time events keep it current, and what they missed before the
@@ -1400,12 +1410,8 @@ export const messagesQuery = (api: ApiClient, orgId: string, channelId: string) 
     queryKey: keys.messages(orgId, channelId),
     queryFn: async ({ client, queryKey }) => {
       const start = client.getQueryData<Message[]>(queryKey);
-      return withLocalCopies(
-        await api.chat.messages(orgId, channelId, { limit: MESSAGES_PAGE }),
-        client.getQueryData<Message[]>(queryKey),
-        keepsLocalMessage,
-        start,
-      );
+      const read = await api.chat.messages(orgId, channelId, { limit: MESSAGES_PAGE });
+      return withLocalCopies(read, localSends(client, orgId, channelId, read, client.getQueryData(queryKey)), keepsLocalMessage, start);
     },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
@@ -1580,6 +1586,7 @@ export function useAddChannelMember(orgId: string) {
  * from there too, or it would stay "sending…" next to the real one.
  */
 export function cacheMessage(qc: ReturnType<typeof useQueryClient>, orgId: string, message: Message) {
+  outbox.confirm(orgId, message);
   const channelKey = keys.messages(orgId, message.channelId);
   const key = message.threadId ? keys.thread(orgId, message.channelId, message.threadId) : channelKey;
   const withoutLocal = (list: Message[] | undefined) =>
@@ -1688,6 +1695,7 @@ export async function catchUpChannel(
   if (settled.some((r) => r.status === "rejected"))
     void qc.invalidateQueries({ queryKey: prefix, predicate: (q) => isMessageList(q.queryKey) });
   const read = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  for (const message of read) outbox.confirm(orgId, message);
   const known = new Set(
     qc
       .getQueriesData<Message[]>({ queryKey: prefix, predicate: (q) => isMessageList(q.queryKey) })
@@ -1848,6 +1856,8 @@ export function usePostMessage(orgId: string, channelId: string, options: PostMe
 
 export interface PostMessageOptions {
   me: { id: string };
+  /** Member chat routes can have ambiguous results without a safe replay. */
+  member?: boolean;
   /** Agents the text mentions (client-side guess, for the instant "pensando…" row). */
   mentioned?: (body: string) => string[];
   onSent?: (message: Message, local: Message) => void;
@@ -1875,8 +1885,8 @@ export function postMessageMutation(
     networkMode: "always",
     // A POST a dead connection holds would keep it "enviando…" for good: past `SEND_ANSWER_MS` it waits in the outbox
     // and goes again with the same `clientId` (written once), unless its copy comes over the socket first.
-    mutationFn: (input: PostInput) => answerWithin(api.chat.post(orgId, channelId, postBody(input)), SEND_ANSWER_MS),
-    onMutate: ({ body, clientId, threadId, meta }) => {
+    mutationFn: (input: PostInput) => answerWithin(api.chat.post(orgId, channelId, postBody(input), options.me.id), SEND_ANSWER_MS),
+    onMutate: ({ body, clientId, threadId, meta, steer, onReserved }) => {
       const local: Message = {
         id: `local-${clientId}`,
         channelId,
@@ -1890,6 +1900,13 @@ export function postMessageMutation(
         local: "pending",
         createdAt: new Date().toISOString(),
       };
+      // Auth metadata is fetched from this origin on startup and isn't restored from a device snapshot.
+      const replaySafe = !options.member && qc.getQueryData<AuthConfig>(keys.authConfig)?.chatRequestIdempotency === true;
+      if (!outbox.begin(orgId, local, steer, replaySafe)) {
+        throw new ApiError(507, "message.local_save_failed", "Couldn't save this message on this device.");
+      }
+      const signedIn = qc.getQueryState(keys.me) !== undefined;
+      onReserved?.();
       qc.setQueryData<Message[]>(key, (list) =>
         upsertMessage(
           list?.filter((m) => m.id !== local.id),
@@ -1898,23 +1915,31 @@ export function postMessageMutation(
       );
       options.onOptimistic?.(local);
       playSound("send");
-      return { local };
+      return { local, signedIn };
     },
     onSuccess: (message, input, ctx) => {
       outbox.remove(input.clientId);
+      if (ctx?.signedIn && qc.getQueryData<Me | null>(keys.me)?.user.id !== options.me.id) return;
       const echoed = cacheSent(qc, orgId, message, input);
       if (ctx?.local) options.onSent?.(echoed, ctx.local);
     },
     onError: (error, { clientId }, ctx) => {
-      // No answer from the server (no internet, or it is restarting): it waits, and goes out again from whatever
-      // screen is open once the connection is back (`useSendWaiting`).
-      const waits = sendWaits(error);
-      if (waits && ctx?.local) outbox.add(orgId, ctx.local);
-      options.onFailed?.(error, { clientId, waits, local: ctx?.local });
+      if (!ctx?.local) {
+        options.onFailed?.(error, { clientId, waits: false });
+        return;
+      }
+      if (!outbox.hasLocal(clientId)) return;
+      const waits = sendWaits(error) && outbox.canReplay(clientId);
+      const refusal = !waits && (sendWaits(error) || errorCode(error) === "message.account_changed" ||
+        (error instanceof ApiError && error.status >= 500)) ? unconfirmedSend() : error;
+      if (waits) outbox.wait(clientId);
+      else outbox.refuse(clientId, sendFailureOf(refusal));
+      if (ctx.signedIn && qc.getQueryData<Me | null>(keys.me)?.user.id !== options.me.id) return;
+      options.onFailed?.(refusal, { clientId, waits, local: ctx.local });
       qc.setQueryData<Message[]>(key, (list) =>
         list?.map((m) =>
           m.local && m.clientId === clientId
-            ? { ...m, local: "failed" as const, sendFailure: waits ? undefined : sendFailureOf(error) }
+            ? { ...m, local: "failed" as const, sendFailure: waits ? undefined : sendFailureOf(refusal) }
             : m,
         ),
       );
@@ -1934,7 +1959,7 @@ export const VOICE_WAITING = "voiceWaiting";
 
 const blockedVoiceSends = new Map<string, { retry: () => void; discard: () => void }>();
 const keepsLocalMessage = (clientId: string | null | undefined) =>
-  outbox.has(clientId) || (clientId ? blockedVoiceSends.has(clientId) : false);
+  outbox.hasLocal(clientId) || (clientId ? blockedVoiceSends.has(clientId) : false);
 export const voiceSendActions = (clientId: string | null | undefined) =>
   clientId ? blockedVoiceSends.get(clientId) : undefined;
 const VOICE_RECONFIGURE = new Set([
@@ -2074,11 +2099,13 @@ interface PostInput {
   meta?: Record<string, unknown>;
   /** "Parar e mandar": an agent working here stops its current step and reads it now. */
   steer?: "now";
+  onReserved?: () => void;
 }
 
 /** How a message goes out while an agent works: joins its task (default) or stops it to read now. */
 export interface SendOptions {
   steer?: "now";
+  onReserved?: () => void;
 }
 
 /**
@@ -2098,6 +2125,7 @@ export function sendHelpers(mutation: ReturnType<typeof usePostMessage>) {
         threadId,
         meta: meta ? rest : undefined,
         ...(steer ? { steer } : {}),
+        onReserved: options.onReserved,
       });
     },
     retry: (local: Message) =>
@@ -2112,6 +2140,8 @@ export function sendHelpers(mutation: ReturnType<typeof usePostMessage>) {
 
 const flushing = new Map<string, Promise<boolean>>();
 
+const unconfirmedSend = () => new ApiError(409, "message.send_unconfirmed", "Delivery couldn't be confirmed. Check this conversation before retrying.");
+
 /**
  * Sends my messages that wait in the organization (`outbox`), whatever screen is open: in the order they were
  * written, and one run at a time, so none goes out twice at once. The server's copy takes the waiting one's place.
@@ -2124,36 +2154,58 @@ export function flushOutbox(
   orgId: string,
   onRefused?: (error: unknown, local: Message) => void,
 ): Promise<boolean> {
-  const running = flushing.get(orgId);
+  const me = qc.getQueryData<Me | null>(keys.me)?.user.id;
+  if (!me) return Promise.resolve(false);
+  const scope = JSON.stringify([orgId, me]);
+  const running = flushing.get(scope);
   if (running) return running;
   const run = (async () => {
-    const me = qc.getQueryData<Me | null>(keys.me)?.user.id;
-    for (const local of outbox.of(orgId)) {
-      if (!me) return true;
+    const pending = outbox.of(orgId).filter((message) => message.author.id === me);
+    if (pending.length === 0) return false;
+    let verified: Me | null;
+    let replay = false;
+    try {
+      const [current, config] = await Promise.all([api.account.me(), api.account.authConfig()]);
+      verified = current;
+      replay = config.chatRequestIdempotency === true;
+    } catch {
+      return true;
+    }
+    const currentSender = () => qc.getQueryData<Me | null>(keys.me)?.user.id === me;
+    if (verified?.user.id !== me || !currentSender()) return false;
+    const owner = verified.organizations.some((org) => org.id === orgId && org.role === "owner");
+    for (const local of pending) {
+      if (!currentSender()) return false;
       const clientId = local.clientId ?? "";
-      // Someone else's, from before a sign-in on this device: never sent as me.
-      if (local.author.id !== me) {
-        outbox.remove(clientId);
-        continue;
-      }
+      if (!outbox.claim(clientId)) continue;
       const input: PostInput = { body: local.body, clientId, threadId: local.threadId, meta: local.meta };
       try {
-        const message = await answerWithin(api.chat.post(orgId, local.channelId, postBody(input)), SEND_ANSWER_MS);
+        // An interruption made in a previous window may target an unrelated run now.
+        if (!owner || !replay || !outbox.canReplay(clientId) ||
+            (outbox.wasRecovered(clientId) && outbox.steer(clientId))) throw unconfirmedSend();
+        const message = await answerWithin(api.chat.post(orgId, local.channelId, postBody(input), me), SEND_ANSWER_MS);
         outbox.remove(clientId);
         // A conversation the cache let go meanwhile reads it from the server when it opens.
-        if (qc.getQueryData(keys.messages(orgId, local.channelId))) cacheSent(qc, orgId, message, input);
+        if (currentSender() && qc.getQueryData(keys.messages(orgId, local.channelId))) cacheSent(qc, orgId, message, input);
       } catch (error) {
-        if (sendWaits(error)) return true;
-        outbox.remove(clientId);
-        qc.setQueryData<Message[]>(keys.messages(orgId, local.channelId), (list) =>
-          list?.map((m) => (m.local && m.clientId === clientId ? { ...m, sendFailure: sendFailureOf(error) } : m)),
-        );
-        onRefused?.(error, local);
+        if (!outbox.hasLocal(clientId)) continue;
+        if (sendWaits(error)) {
+          outbox.wait(clientId);
+          return true;
+        }
+        const refusal = errorCode(error) === "message.account_changed" ? unconfirmedSend() : error;
+        outbox.refuse(clientId, sendFailureOf(refusal));
+        if (!currentSender()) return false;
+        const update = (list: Message[] | undefined) =>
+          list?.map((m) => (m.local && m.clientId === clientId ? { ...m, sendFailure: sendFailureOf(refusal) } : m));
+        qc.setQueryData<Message[]>(keys.messages(orgId, local.channelId), update);
+        if (local.threadId) qc.setQueryData<Message[]>(keys.thread(orgId, local.channelId, local.threadId), update);
+        onRefused?.(refusal, local);
       }
     }
     return false;
-  })().finally(() => flushing.delete(orgId));
-  flushing.set(orgId, run);
+  })().finally(() => flushing.delete(scope));
+  flushing.set(scope, run);
   return run;
 }
 
@@ -5845,7 +5897,7 @@ export function useThreadMessages(orgId: string, channelId: string | undefined, 
     queryFn: async ({ client, queryKey }) => {
       const start = client.getQueryData<Message[]>(queryKey);
       const read = await api.chat.messages(orgId, channelId ?? "", { threadId: rootId, limit: THREAD_PAGE });
-      return withLocalCopies(read, client.getQueryData<Message[]>(queryKey), keepsLocalMessage, start);
+      return withLocalCopies(read, localSends(client, orgId, channelId ?? "", read, client.getQueryData(queryKey), rootId), keepsLocalMessage, start);
     },
     enabled: Boolean(channelId),
     staleTime: 30_000,

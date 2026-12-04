@@ -3616,6 +3616,12 @@
     ]
   },
   {
+    "path": "/api/desktop/model-settings/refresh",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/instance",
     "methods": [
       "GET"
@@ -5149,6 +5155,12 @@
     "path": "/api/app/organizations/{org_id}/antigravity/status",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/deepseek-harness/credential",
+    "methods": [
+      "POST"
     ]
   },
   {

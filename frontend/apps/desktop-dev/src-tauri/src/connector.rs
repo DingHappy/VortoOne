@@ -128,10 +128,18 @@ struct ScreenShare {
 #[derive(Default)]
 struct Inner {
     config: Option<Configuration>,
-    previews: BTreeMap<String, Preview>,
+    preview: Option<(String, Preview)>,
     slots: BTreeMap<String, Slot>,
     generation: u64,
     auto_pairing: Option<AutoPairingView>,
+}
+
+impl Inner {
+    fn take_preview(&mut self, preview_id: &str) -> Option<Preview> {
+        self.preview
+            .take_if(|(id, _)| id.as_str() == preview_id)
+            .map(|(_, preview)| preview)
+    }
 }
 
 #[derive(Default)]
@@ -1435,13 +1443,8 @@ pub async fn computer_pair_preview(
         }
         let id = secrets::random_id()?;
         let mut inner = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?;
-        inner
-            .previews
-            .retain(|_, preview| preview.deadline > Instant::now());
-        if inner.previews.len() >= 4 {
-            return Err("待确认的配对过多，请稍后重试".into());
-        }
-        inner.previews.insert(
+        // Only the singleton computers window can verify or confirm a pairing.
+        inner.preview = Some((
             id.clone(),
             Preview {
                 origin: origin.clone(),
@@ -1449,7 +1452,7 @@ pub async fn computer_pair_preview(
                 deadline: Instant::now() + Duration::from_secs(300),
                 loopback,
             },
-        );
+        ));
         Ok(PairPreview {
             preview_id: id,
             origin,
@@ -1459,6 +1462,19 @@ pub async fn computer_pair_preview(
     })
     .await
     .map_err(|_| "无法核对家的身份")?
+}
+
+#[tauri::command]
+pub fn computer_pair_cancel(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    preview_id: String,
+) -> Result<(), String> {
+    check(&window)?;
+    let manager = app.state::<ConnectorManager>();
+    let mut inner = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?;
+    let _ = inner.take_preview(&preview_id);
+    Ok(())
 }
 
 fn ask(app: &tauri::AppHandle, title: &str, text: String, accept: &str) -> bool {
@@ -1705,7 +1721,7 @@ pub async fn computer_pair_confirm(
         if manager.closing.load(Ordering::Acquire) { return Err("App 正在退出".into()); }
         let directory = directory(&app)?;
         manager.ensure(&directory)?;
-        let preview = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?.previews.remove(&preview_id).ok_or("请先重新核对家的身份")?;
+        let preview = manager.inner.lock().map_err(|_| "电脑配置忙，请重试")?.take_preview(&preview_id).ok_or("请先重新核对家的身份")?;
         if preview.deadline <= Instant::now() { return Err("身份预览已过期，请重新核对".into()); }
         let name = name.trim().to_string();
         let code: String = code.chars().filter(|c| !matches!(c, ' ' | '-')).collect::<String>().to_ascii_uppercase();
@@ -1888,6 +1904,17 @@ mod tests {
     }
     fn grant() -> Value {
         json!({"type":"paired", "home_instance_id":HOME, "connector_id":CONNECTOR, "paired_principal_id":"33333333333343338333333333333333", "credential_epoch":"44444444444444448444444444444444", "trust_epoch":"55555555555545558555555555555555", "token":"only-pipe-secret-0123456789abcdef0123456789"})
+    }
+    #[test]
+    fn discarding_an_abandoned_preview_does_not_consume_the_current_one() {
+        let mut inner = Inner {
+            preview: Some(("older".into(), preview())),
+            ..Inner::default()
+        };
+        inner.preview = Some(("current".into(), preview()));
+        assert!(inner.take_preview("older").is_none());
+        assert!(inner.take_preview("current").is_some());
+        assert!(inner.take_preview("current").is_none());
     }
     #[test]
     fn only_exact_packaged_computer_settings_can_pair() {

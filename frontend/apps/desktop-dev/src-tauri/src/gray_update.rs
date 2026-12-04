@@ -41,6 +41,7 @@ fn supported(app: &AppHandle) -> bool {
 pub struct GrayStatus {
     supported: bool,
     enrolled: bool,
+    machine_enrolled: bool,
     version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     platform: Option<&'static str>,
@@ -421,9 +422,11 @@ pub fn open_enrollment(app: &AppHandle) -> Result<(), &'static str> {
 
 fn status(app: &AppHandle) -> Result<GrayStatus, &'static str> {
     let supported = supported(app);
+    let enrolled = supported && record_exists(&record_path(app)?)?;
     Ok(GrayStatus {
         supported,
-        enrolled: supported && record_exists(&record_path(app)?)?,
+        enrolled,
+        machine_enrolled: supported && !enrolled && machine::has_registration(app)?,
         version: app.package_info().version.to_string(),
         platform: supported.then_some(TARGET.0),
     })

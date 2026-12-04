@@ -717,7 +717,8 @@ class MainAgent:
         target = chat_target(str(model))
         if target is not None and hasattr(client, "use_endpoint"):
             provider, name = target
-            client.use_endpoint(provider.base_url, provider.api_key)
+            client.use_endpoint(provider.base_url, provider.api_key, custom_headers=provider.headers,
+                                desktop_choice=provider.desktop_choice)
             client.config.model = name
             return
         if hasattr(client, "reset_endpoint"):

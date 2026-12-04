@@ -491,6 +491,7 @@ async def patch_mission(org_id: str, mission_id: str, body: _MissionPatch, reque
 class _MissionMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     text: str = Field(min_length=1, max_length=8000)
+    clientId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,120}$")
 
 
 @router.post(_ORG + "/missions/{mission_id}/messages")
@@ -504,25 +505,24 @@ async def mission_message(org_id: str, mission_id: str, body: _MissionMessage, r
 
     def send(drafts, actor):
         from src.workflow.members.mission_runs import MissionRuns
-        row = drafts.get(actor, mission_id)
-        if row["current_status"] in ("done", "canceled"):
-            return _error(409, "mission.wrong_status", "这个任务已经收尾")
-        drafts.channels.post(actor, row["channel_id"], text, thread=row["thread_id"])
-        if row["current_status"] == "active":
-            task_id = MissionRuns(drafts).claim_next(mission_id, "message")
-            if task_id:
-                claimed.update(mission=mission_id, task=task_id, trigger="message")
-        return None
+        runs = MissionRuns(drafts)
+        message_id, task_id, delivered = runs.post_reply(actor, mission_id, text, body.clientId)
+        if task_id:
+            claimed.update(task=task_id, message=message_id, runs=runs)
+        return {"delivered": delivered is not None, **({"taskId": delivered} if delivered else {})}
 
     response = await _mission_request(org_id, request, send)
-    if response.status_code >= 300:
+    if response.status_code >= 300 or not claimed:
         return response
-    if not claimed:
-        return JSONResponse({"delivered": False}, headers={"Cache-Control": "no-store"})
     from src.web import app_missions
     root = _pkg()._root(org_id)
     await _mission_chat_ready(root)
     sent = await app_missions.dispatch(root, mission_id, claimed["task"], "message")
+    if sent and body.clientId:
+        try:
+            await asyncio.to_thread(claimed["runs"].mark_reply_delivered, claimed["message"], claimed["task"])
+        except (OSError, ValueError):
+            logging.getLogger(__name__).warning("任务回复已派发，回执暂时无法更新", exc_info=True)
     return JSONResponse({"delivered": sent, **({"taskId": claimed["task"]} if sent else {})},
                         headers={"Cache-Control": "no-store"})
 

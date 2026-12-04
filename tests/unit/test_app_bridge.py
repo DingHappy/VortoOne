@@ -1317,7 +1317,8 @@ async def test_missing_key_on_remote_model_does_not_start_a_turn(app_home, monke
 
 
 @pytest.mark.parametrize(("outcome", "status"), [
-    ("connected", 200), ("busy", 409), ("failed", 502), ("changed", 409), ("unavailable", 503),
+    ("connected", 200), ("login_required", 200), ("busy", 409), ("failed", 502),
+    ("changed", 409), ("unavailable", 503),
 ])
 async def test_antigravity_connect_requires_local_owner_browser(app_home, monkeypatch, outcome, status):
     from src.agents.backends.acp import AcpResult
@@ -1330,8 +1331,11 @@ async def test_antigravity_connect_requires_local_owner_browser(app_home, monkey
     monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
     launched = []
 
-    async def connect():
-        launched.append(True)
+    async def connect(*, verify_only=False):
+        launched.append(verify_only)
+        if outcome == "login_required":
+            assert verify_only
+            return AcpResult(stop_reason="login_required")
         if outcome == "changed":
             invalidate_computer_trust(app_home["bridge"].root, "test")
         if outcome == "busy":
@@ -1356,11 +1360,12 @@ async def test_antigravity_connect_requires_local_owner_browser(app_home, monkey
         assert (await local.post(path, headers=forwarded)).status_code == 403
         assert launched == []
 
-        response = await local.post(path, json={}, headers={"Origin": origin})
+        verify_only = outcome == "login_required"
+        response = await local.post(path, json={"verifyOnly": verify_only}, headers={"Origin": origin})
         assert response.status_code == status, response.text
-        assert launched == [True] and not app_home["agent"].started.is_set()
+        assert launched == [verify_only] and not app_home["agent"].started.is_set()
         if status == 200:
-            assert response.json() == {"connected": True}
+            assert response.json() == {"connected": not verify_only}
             assert response.headers["cache-control"] == "no-store"
         else:
             expected = {"busy": "antigravity_connect_busy", "failed": "antigravity_connect_failed",
@@ -1471,10 +1476,10 @@ async def test_deepseek_harness_status_requires_local_owner_and_hides_backend_de
     monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
     probes = []
 
-    async def status():
+    async def view():
         return probes.pop(0)
 
-    monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_status", status)
+    monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_view", view)
     path = f"{app_home['base']}/deepseek-harness/status"
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)), base_url="http://127.0.0.1",
@@ -1482,12 +1487,49 @@ async def test_deepseek_harness_status_requires_local_owner_and_hides_backend_de
         assert (await local.get(path)).status_code == 401
         local.cookies.set(SESSION_COOKIE, token)
         assert (await local.get(path, headers={"X-Forwarded-For": "192.0.2.9"})).status_code == 403
-        for actual, expected in (("ready", "ready"), ("cli_untrusted", "cli_untrusted"),
-                                 ("key_missing", "key_missing"), ("sandbox_unavailable", "unavailable")):
-            probes.append(actual)
+        for expected in (
+            {"status": "ready"}, {"status": "cli_untrusted"}, {"status": "key_missing"}, {"status": "unavailable"},
+            {"status": "key_choice_required", "credentials": [{"id": "saved", "label": "Fixture model"}]},
+        ):
+            probes.append(expected)
             response = await local.get(path)
             assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
-            assert response.json() == {"status": expected}
+            assert response.json() == expected
+
+
+async def test_deepseek_harness_selection_requires_same_origin_local_owner_browser(app_home, monkeypatch):
+    from src.web.auth import SESSION_COOKIE
+    from src.web.server import app
+
+    token = "synthetic-deepseek-harness-selection-owner"
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    selected = []
+
+    def select(credential_id):
+        if credential_id != "known-profile":
+            raise ValueError
+        selected.append(credential_id)
+
+    monkeypatch.setattr("src.agents.backends.deepseek_harness.select_personal_deepseek_harness_credential", select)
+    path = f"{app_home['base']}/deepseek-harness/credential"
+    origin = "http://127.0.0.1"
+    choice = {"credentialId": "known-profile"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)), base_url=origin,
+    ) as local:
+        assert (await local.post(path, json=choice, headers={"Authorization": f"Bearer {token}"})).status_code == 403
+        local.cookies.set(SESSION_COOKIE, token)
+        assert (await local.post(path, json=choice, headers={"Origin": "https://example.test"})).status_code == 403
+        assert (await local.post(
+            path, json=choice, headers={"Origin": origin, "X-Forwarded-For": "192.0.2.9"},
+        )).status_code == 403
+        assert selected == []
+        response = await local.post(path, json={"credentialId": "stale-profile"}, headers={"Origin": origin})
+        assert response.status_code == 409 and selected == []
+        response = await local.post(path, json=choice, headers={"Origin": origin})
+        assert response.status_code == 200 and response.json() == choice
+        assert response.headers["cache-control"] == "no-store" and selected == ["known-profile"]
 
 
 async def test_full_main_queue_returns_refusal_and_deduplicates_accepted_messages(app_home, monkeypatch):

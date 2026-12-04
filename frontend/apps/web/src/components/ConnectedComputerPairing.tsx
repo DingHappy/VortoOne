@@ -1,9 +1,11 @@
-import { createRequester, useComputerSetup, useMachines } from "@vortoone/client";
+import { createRequester, keys, useComputerSetup, useMachines } from "@vortoone/client";
 import { can } from "@vortoone/client/lib/permissions";
 import { Alert, Button, Card, CardHeader, Checkbox, Chip, Dialog, DialogFooter } from "@vortoone/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { PrivatePreviewKind } from "../screen/private-browser-preview";
 import { ComputerScreenPreview } from "./ComputerScreenPreview";
+import { DEVICE_STATUS_POLL_MS } from "./devices/queries";
 import { useOrg } from "./org-context";
 
 type Pairing = { pairing_id: string; code: string; expires_at: number; home_instance_id: string };
@@ -11,6 +13,7 @@ const request = createRequester();
 
 export function ConnectedComputerPairing() {
   const { org, me } = useOrg();
+  const query = useQueryClient();
   const owner = org.role === "owner";
   const setup = useComputerSetup(org.id);
   const available = owner || setup.data?.memberPairing === true;
@@ -43,7 +46,7 @@ export function ConnectedComputerPairing() {
           typeof machine.browserPreviewAvailable === "boolean" ||
           (canWatchDesktop && typeof machine.desktopPreviewAvailable === "boolean"),
       );
-    return pairing || tracksSharing ? 3000 : false;
+    return pairing || tracksSharing ? 3000 : setup.data?.memberPairing ? DEVICE_STATUS_POLL_MS : false;
   });
   const active = useRef<AbortController | null>(null);
   const base = `/api/app/organizations/${encodeURIComponent(org.id)}`;
@@ -82,6 +85,8 @@ export function ConnectedComputerPairing() {
   }
 
   const connectedRows = machines.data ?? [];
+  const refresh = () =>
+    Promise.all([machines.refetch(), query.invalidateQueries({ queryKey: keys.devices(org.id) })]);
 
   return (
     <Card aria-labelledby="sec-connected-computers">
@@ -98,7 +103,7 @@ export function ConnectedComputerPairing() {
         }
         action={
           <div className="row" style={{ gap: 8 }}>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void machines.refetch()}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void refresh()}>
               刷新状态
             </Button>
             {canPair && (
@@ -302,7 +307,7 @@ export function ConnectedComputerPairing() {
                 });
                 if (!signal.aborted) {
                   setRemoving(null);
-                  await machines.refetch();
+                  await refresh();
                 }
               });
             }}

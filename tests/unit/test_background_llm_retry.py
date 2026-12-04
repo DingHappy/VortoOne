@@ -137,7 +137,7 @@ async def test_sdk_unavailable_fallback_has_the_same_background_bound(statuses, 
         def post(self, *args, **kwargs):
             calls.append(kwargs['json'])
             return Response(statuses.pop(0))
-    async def no_sdk(): return None
+    async def no_sdk(_config): return None
     monkeypatch.setattr(client, '_get_client', no_sdk)
     monkeypatch.setattr(client, '_endpoint_session', lambda **kwargs: Session())
     if success:

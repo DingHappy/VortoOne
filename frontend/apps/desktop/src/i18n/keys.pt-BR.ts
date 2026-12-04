@@ -443,6 +443,7 @@ export const desktopPtBR = {
     lastBackup: "O último {{time}}",
     noBackup: "Nenhum backup ainda",
     backupFailed: "O último backup não terminou. Faça backup agora para tentar de novo.",
+    maintenanceBusy: "O serviço local está iniciando ou em manutenção. Tente novamente em instantes.",
     copyTo: "Copiar para",
     copyToText:
       "Cada backup novo também é copiado para esta pasta, como um pendrive ou o iCloud Drive. Os dois mais novos ficam lá.",
@@ -468,7 +469,8 @@ export const desktopPtBR = {
     eraseConfirm: "Apagar",
     erased: "Apagado. Os dados antigos estão em {{path}}.",
     eraseMoveFailed:
-      "Não deu para mover os dados, então nada foi apagado e eles continuam em {{path}}. Ele fica parado até você iniciar de novo.",
+      "Os dados continuam em {{path}}. O serviço local está parado.",
+    eraseMovePartial: "O apagamento não terminou. Guarde {{path}} e verifique o serviço local antes de tentar novamente.",
     eraseHeld:
       "Outro servidor do VortoOne está usando a pasta dele, então nada foi apagado. Pare esse servidor e tente de novo.",
     noPassword: "Crie uma senha para entrar pelo celular e por outros computadores.",

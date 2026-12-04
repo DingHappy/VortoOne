@@ -6,6 +6,8 @@ mod reach;
 mod shell;
 mod model_settings;
 #[cfg(target_os = "macos")]
+mod microphone_settings;
+#[cfg(target_os = "macos")]
 mod opencode_handoff;
 mod connector;
 mod connector_secrets;
@@ -66,7 +68,21 @@ fn computer_download(url: &tauri::Url) -> bool {
         })
 }
 #[derive(Default)]
-struct ConnectionGate(std::sync::Mutex<()>);
+struct ConnectionGate(std::sync::Mutex<()>, std::sync::Mutex<u64>);
+
+impl ConnectionGate {
+    fn intent(&self) -> Result<std::sync::MutexGuard<'_, u64>, String> {
+        self.1.lock().map_err(|_| "本机服务状态不可用，请稍后重试。".into())
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.intent().is_ok_and(|current| *current == generation)
+    }
+
+    fn maintenance(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.0.try_lock().map_err(|_| "local-server-busy".into())
+    }
+}
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct LiveFullscreen(std::sync::atomic::AtomicBool);
@@ -80,9 +96,9 @@ impl LiveAddress {
     fn set_origin(&self, origin: &str, local_port: u16) {
         if let Ok(mut slot) = self.0.lock() { *slot = (origin.to_string(), local_port); }
     }
-    fn reconnect_local(&self, previous: &str, port: u16) -> bool {
+    fn replace_if_current(&self, previous: &str, port: u16) -> bool {
         let Ok(mut slot) = self.0.lock() else { return false; };
-        if slot.0 != previous || slot.1 == 0 { return false; }
+        if slot.0 != previous { return false; }
         *slot = (backend::origin(port), port);
         true
     }
@@ -440,7 +456,18 @@ fn connect(app: tauri::AppHandle) {
 enum BackendStart {
     Workspace,
     Background,
-    ReloadModels,
+    Resume,
+    TimedResume(u64),
+}
+
+impl BackendStart {
+    fn opens_workspace(self, resume_local_window: bool, local_selected: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Workspace => true,
+            Self::Background => false,
+            Self::Resume | Self::TimedResume(_) => resume_local_window && local_selected(),
+        }
+    }
 }
 
 fn start_backend(app: tauri::AppHandle, open_workspace: bool) {
@@ -448,13 +475,22 @@ fn start_backend(app: tauri::AppHandle, open_workspace: bool) {
     spawn_backend_start(app, mode);
 }
 
-fn reload_model_settings(app: tauri::AppHandle) {
-    spawn_backend_start(app, BackendStart::ReloadModels);
+fn spawn_backend_start(app: tauri::AppHandle, mode: BackendStart) {
+    let generation = match app.state::<ConnectionGate>().intent() {
+        Ok(current) => *current,
+        Err(error) => { eprintln!("连接后端失败: {error}"); return; }
+    };
+    queue_backend_start(app, mode, generation);
 }
 
-fn spawn_backend_start(app: tauri::AppHandle, mode: BackendStart) {
+fn resume_backend(app: tauri::AppHandle, generation: u64) {
+    queue_backend_start(app, BackendStart::Resume, generation);
+}
+
+fn queue_backend_start(app: tauri::AppHandle, mode: BackendStart, generation: u64) {
     std::thread::spawn(move || {
-        if let Err(error) = start_backend_now(&app, mode) {
+        if let Err(error) = start_backend_now(&app, mode, generation) {
+            if !app.state::<ConnectionGate>().is_current(generation) { return; }
             eprintln!("连接后端失败: {error}");
             let message = format!("{} · 没有连上后端：{error}", app.package_info().name);
             if let Some(window) = app.get_webview_window("main") {
@@ -464,30 +500,16 @@ fn spawn_backend_start(app: tauri::AppHandle, mode: BackendStart) {
     });
 }
 
-fn connect_now(app: &tauri::AppHandle) -> Result<(), String> {
-    start_backend_now(app, BackendStart::Workspace)
+fn resume_backend_now(app: &tauri::AppHandle, generation: u64) -> Result<(), String> {
+    start_backend_now(app, BackendStart::Resume, generation)
 }
 
-fn should_reload_local(config: &std::path::Path, data: &std::path::Path) -> bool {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64).unwrap_or(0);
-    places::read_local(config, data).should_start(now)
-}
-
-fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart) -> Result<(), String> {
+fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart, generation: u64) -> Result<(), String> {
     let gate = app.state::<ConnectionGate>();
     let _guard = gate.0.lock().map_err(|_| "本机服务状态不可用，请稍后重试。")?;
     let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let backend = app.state::<backend::Backend>();
-    let previous_origin = if mode == BackendStart::ReloadModels {
-        let Some(origin) = backend.local_origin().filter(|_| should_reload_local(&config_dir, &data)) else {
-            return Ok(());
-        };
-        Some(origin)
-    } else {
-        None
-    };
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
     let ui = resources.join("web");
     let runtime = resources.join("runtime").join(backend::BUNDLED_RUNTIME);
@@ -495,69 +517,100 @@ fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart) -> Result<(), S
     let config = if runtime.is_file() { None } else {
         let Ok(text) = std::fs::read_to_string(config_dir.join(backend::CONFIG_FILE)) else { return Ok(()); };
         let mut config = backend::parse_config(&text)?;
-        if let Some(path) = &env_file {
-            config.env_file = Some(path.clone());
-        }
+        config.env_file = env_file.clone();
         Some(config)
     };
-    std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-    backend.stop();
-    shell::set_phase(app, "starting");
-    let key = backend::owner_key(&data.join(places::OWNER_KEY_FILE))?;
-    let started = if let Some(config) = config {
-        backend::start(&config, &data.join("home"), &ui, &data.join("backend.log"), &key)
-    } else {
-        backend::start_bundled(
-            &runtime, env_file.as_deref(), &data.join("home"), &ui, &data.join("backend.log"), &key,
-            &app.package_info().version.to_string(),
-        )
-    };
-    let (mut child, port, token, native) = match started {
-        Ok(found) => found,
-        Err(error) => {
-            shell::set_phase(app, "failing");
-            return Err(error);
-        }
-    };
-    if previous_origin.is_some() && !should_reload_local(&config_dir, &data) {
-        let _ = child.kill();
-        let _ = child.wait();
-        shell::set_phase(app, "stopped");
-        return Ok(());
-    }
-    if let Err(error) = shell::local_started(app, port) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
-    }
-    backend.install(child, native)?;
-    if previous_origin.is_some() && !should_reload_local(&config_dir, &data) {
-        backend.stop();
-        shell::set_phase(app, "stopped");
-        return Ok(());
-    }
     let address = app.state::<LiveAddress>();
-    let showing_local = previous_origin.as_ref().is_some_and(|origin| {
-        address.origin() == *origin && places::read_servers(&config_dir).current.as_deref()
-            .is_none_or(|current| places::read_local(&config_dir, &data).owns_server(current))
+    let expected_live = address.origin();
+    let (resume_local_window, initial_selection) = {
+        let intent = gate.intent()?;
+        if *intent != generation { return Ok(()); }
+        let local = places::read_local(&config_dir, &data);
+        if !local.installed && local.erased.is_some() { return Ok(()); }
+        if let BackendStart::TimedResume(deadline) = mode {
+            if !local.hold_due(deadline, shell::now_ms()) { return Ok(()); }
+        } else if local.held || (local.installed && !local.run) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+        backend.stop();
+        shell::record_phase(app, "starting");
+        (expected_live.is_empty() || local.owns_server(&expected_live), places::read_servers(&config_dir).current)
+    };
+    shell::notify_status(app);
+    let home = data.join("home");
+    let log = data.join("backend.log");
+    let started = backend::owner_key(&data.join(places::OWNER_KEY_FILE)).and_then(|key| {
+        let cancelled = || !gate.is_current(generation);
+        if let Some(config) = config {
+            backend::start(&config, &home, &ui, &log, &key, cancelled)
+        } else {
+            backend::start_bundled(
+                &runtime, env_file.as_deref(), &home, &ui, &log, &key,
+                &app.package_info().version.to_string(), cancelled,
+            )
+        }
     });
-    if mode == BackendStart::Background || (mode == BackendStart::ReloadModels && !showing_local) {
-        connector::resume(app.clone());
+    let installed = {
+        let intent = gate.intent()?;
+        if *intent != generation {
+            if let Ok((mut child, ..)) = started {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            return Ok(());
+        }
+        let result = started.and_then(|(child, port, token, native)| {
+            backend.install(child, native)?;
+            let deadline = match mode { BackendStart::TimedResume(deadline) => Some(deadline), _ => None };
+            if let Err(error) = shell::local_started(app, port, generation, deadline) {
+                backend.stop();
+                return Err(error);
+            }
+            Ok((port, token))
+        });
+        shell::record_phase(app, if result.is_ok() { "running" } else { "failing" });
+        result
+    };
+    shell::notify_status(app);
+    let (port, token) = installed?;
+    let local_selected = || places::read_servers(&config_dir).current.as_deref()
+        .is_none_or(|current| places::read_local(&config_dir, &data).owns_server(current));
+    if !mode.opens_workspace(resume_local_window, local_selected) {
+        if gate.is_current(generation) { connector::resume(app.clone()); }
         return Ok(());
     }
     let outcome = (|| {
         let url: tauri::Url = backend::sign_in_url(port, &token)?.parse().map_err(|_| "登录地址无效".to_string())?;
         app.add_capability(live_window_capability(port)).map_err(|e| e.to_string())?;
-        if let Some(previous) = previous_origin.as_deref() {
-            if !address.reconnect_local(previous, port) { return Ok(()); }
-        } else {
-            address.set(port);
+        {
+            let intent = gate.intent()?;
+            if *intent != generation || (matches!(mode, BackendStart::Resume | BackendStart::TimedResume(_)) && !local_selected()) {
+                return Ok(());
+            }
+            if mode == BackendStart::Workspace {
+                let selected = places::read_servers(&config_dir).current;
+                if selected != initial_selection && !selected.as_deref().is_some_and(|server| {
+                    places::read_local(&config_dir, &data).owns_server(server)
+                }) {
+                    return Ok(());
+                }
+            }
+            if !address.replace_if_current(&expected_live, port) { return Ok(()); }
         }
         watch_consents(app.clone(), port, token.clone());
-        show_live(app, url)
+        show_live_for_start(app, url, Some(generation))
     })();
-    if outcome.is_ok() || mode == BackendStart::ReloadModels { connector::resume(app.clone()); }
-    else { backend.stop(); }
+    if outcome.is_ok() || matches!(mode, BackendStart::Resume | BackendStart::TimedResume(_)) {
+        if gate.is_current(generation) { connector::resume(app.clone()); }
+    } else {
+        let intent = gate.intent()?;
+        if *intent != generation { return Ok(()); }
+        backend.stop();
+        shell::record_phase(app, "failing");
+        drop(intent);
+        shell::notify_status(app);
+    }
     outcome
 }
 
@@ -594,8 +647,15 @@ fn desktop_titlebar_script() -> String {
 
 /// 主窗口打开 url（本机服务的交接登录地址，或别处服务的页面）。已开着就原地导航。
 fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
+    show_live_for_start(app, url, None)
+}
+
+fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Option<u64>) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
+        if generation.is_some_and(|value| !handle.state::<ConnectionGate>().is_current(value)) {
+            return;
+        }
         let address = handle.state::<LiveAddress>().inner().clone();
         if !address.allows(&url) {
             return;
@@ -622,6 +682,15 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
             .center()
             // 窗口只在后端自己的地址里走；外部链接交给系统浏览器
             .on_navigation(move |target| {
+                #[cfg(target_os = "macos")]
+                if target.path() == microphone_settings::PATH {
+                    if address.allows(target) {
+                        let app = setup_handle.clone();
+                        let target = target.clone();
+                        tauri::async_runtime::spawn_blocking(move || microphone_settings::open(&app, &target));
+                    }
+                    return false;
+                }
                 #[cfg(target_os = "macos")]
                 if opencode_handoff::is_handoff_path(target.path()) {
                     if address.allows(target) {
@@ -866,6 +935,7 @@ fn main() {
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             model_settings::model_settings_list_models,
             connector::computers_get, connector::computer_pair_preview, connector::computer_pair_confirm,
+            connector::computer_pair_cancel,
             connector::computer_remove, connector::computers_open, connector::computer_folder_settings,
             connector::pair_link_take,
             connector::computer_browser_share,
@@ -954,7 +1024,9 @@ fn main() {
             // 先打开哪个：上次选的服务；什么都还没选就是首次引导（HOME_AND_MEMBERS_DESIGN 第 4 节）
             let (config, data) = (app.path().app_config_dir()?, app.path().app_data_dir()?);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-            match places::opening(&places::read_servers(&config), &places::read_local(&config, &data), now) {
+            let local = places::read_local(&config, &data);
+            let timed_hold = local.timed_hold();
+            match places::opening(&places::read_servers(&config), &local, now) {
                 places::Opening::Local => {
                     show(
                         app.handle(),
@@ -964,15 +1036,20 @@ fn main() {
                         1440.0,
                         960.0,
                     )?;
-                    connect(app.handle().clone());
+                    if timed_hold.is_none() { connect(app.handle().clone()); }
                 }
-                places::Opening::Remote(server) => {
+                places::Opening::Remote { server, start_local } => {
                     if let Err(error) = shell::open_remote(app.handle(), &server, None) {
                         eprintln!("无法打开 {server}: {error}");
                         shell::open_window(app.handle(), "welcome").map_err(std::io::Error::other)?;
                     }
+                    if start_local { start_backend(app.handle().clone(), false); }
                 }
                 places::Opening::Welcome => shell::open_window(app.handle(), "welcome").map_err(std::io::Error::other)?,
+            }
+            if let Some(deadline) = timed_hold {
+                let generation = *app.state::<ConnectionGate>().intent().map_err(std::io::Error::other)?;
+                shell::schedule_resume(app.handle().clone(), deadline, generation);
             }
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if stable && stable_update::supported() {
@@ -1193,19 +1270,44 @@ mod tests {
     }
 
     #[test]
-    fn model_reload_moves_the_managed_window_and_keeps_a_new_selection() {
-        let address = LiveAddress::default();
-        let old = backend::origin(4000);
-        address.set(4000);
-        assert!(address.reconnect_local(&old, 4001));
-        assert_eq!(address.origin(), backend::origin(4001));
-        assert_eq!(address.port(), 4001);
-
-        for other in ["https://workspace.example.test", "http://127.0.0.1:5000"] {
-            address.set_origin(other, 0);
-            assert!(!address.reconnect_local(&backend::origin(4001), 4002));
-            assert_eq!(address.origin(), other);
+    fn maintenance_and_startup_share_admission_but_stop_can_cancel_a_waiting_start() {
+        let gate = ConnectionGate::default();
+        let startup = *gate.intent().unwrap();
+        let starting = gate.0.lock().unwrap();
+        assert_eq!(gate.maintenance().unwrap_err(), "local-server-busy");
+        {
+            let mut intent = gate.intent().unwrap();
+            *intent += 1;
         }
+        assert!(!gate.is_current(startup));
+        drop(starting);
+
+        let backing_up = gate.maintenance().unwrap();
+        assert!(gate.0.try_lock().is_err());
+        drop(backing_up);
+        assert!(gate.0.try_lock().is_ok());
+        assert!(gate.is_current(startup + 1));
+    }
+
+    #[test]
+    fn background_resume_cannot_replace_a_workspace_selected_after_start() {
+        let address = LiveAddress::default();
+        let initially_visible = address.origin();
+        address.set_origin("http://127.0.0.1:5000", 0);
+        assert!(!address.replace_if_current(&initially_visible, 4000));
+        assert_eq!(address.origin(), "http://127.0.0.1:5000");
+    }
+
+    #[test]
+    fn local_service_resume_only_reopens_the_local_workspace() {
+        for mode in [BackendStart::Resume, BackendStart::TimedResume(1)] {
+            assert!(!mode.opens_workspace(false, || false));
+            assert!(!mode.opens_workspace(false, || true));
+            assert!(!mode.opens_workspace(true, || false));
+            assert!(mode.opens_workspace(true, || true));
+        }
+        assert!(BackendStart::Workspace.opens_workspace(false, || false));
+        assert!(!BackendStart::Background.opens_workspace(true, || true));
     }
 
     #[test]

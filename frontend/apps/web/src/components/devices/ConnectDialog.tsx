@@ -1,5 +1,5 @@
 import { useMe } from "@vortoone/client";
-import { joinFacts, linkPhase, newComputerOf } from "@vortoone/client/lib/devices";
+import { joinFacts, LINK_POLL_MS, linkPhase, newComputerOf } from "@vortoone/client/lib/devices";
 import { computerKind, isHandheld, platformOf } from "@vortoone/client/lib/machines";
 import { can } from "@vortoone/client/lib/permissions";
 import { appPairsWith } from "@vortoone/client/lib/server";
@@ -30,7 +30,7 @@ import { JoinRequestForm } from "./dialogs";
 import { FlowFooter, type FlowProps } from "./flow";
 import { installedAppPairLink, pairedComputer, type JoinedComputer } from "./pairing";
 import { StatusPill } from "./parts";
-import { useConnectLink, useDevices, useLinkState } from "./queries";
+import { DEVICE_STATUS_POLL_MS, useConnectLink, useDevices, useLinkState } from "./queries";
 
 export type ConnectStep = "choose" | "this" | "server" | "computer" | "link" | "android" | "iphone";
 /** Which flow the dialog opens on, and the computer a phone flow starts with. */
@@ -253,7 +253,7 @@ function ComputerFlow({
   const { t } = useTranslation();
   const { org } = useOrg();
   const myId = useMe().data?.user.id;
-  const devices = useDevices(org.id);
+  const devices = useDevices(org.id, LINK_POLL_MS);
   const known = useRef<Set<string> | null>(null);
   // From a list read now, not the cache: a computer that joined while nothing watched isn't the new one.
   if (!known.current && devices.data && !devices.isFetching)
@@ -464,7 +464,7 @@ function LinkFlow({ viaApp, onClose, onBack, setTitle }: FlowProps & { viaApp: b
 function Joined({ joined, onClose }: { joined: JoinedComputer; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const devices = useDevices(org.id);
+  const devices = useDevices(org.id, DEVICE_STATUS_POLL_MS);
   const device = devices.data?.devices.find((d) => d.id === joined.machineId);
   return (
     <>
@@ -484,7 +484,11 @@ function Joined({ joined, onClose }: { joined: JoinedComputer; onClose: () => vo
               {/* Just joined and not running yet: its service is starting, not a computer gone away. */}
               {device && (
                 <StatusPill
-                  status={device.status.kind === "offline" ? { kind: "preparing", reason: "starting" } : device.status}
+                  status={
+                    !device.connectorOnly && device.status.kind === "offline"
+                      ? { kind: "preparing", reason: "starting" }
+                      : device.status
+                  }
                 />
               )}
             </span>
