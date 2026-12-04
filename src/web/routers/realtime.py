@@ -575,10 +575,6 @@ def _new_agent():
         from src.workflow.tasks.worktree_sessions import task_session_view
         _task_events.broadcast_task_update(task_session_view(repo_root, task))
 
-    def _answer_task_question(owner, task_id, round_number, question_id, answer):
-        from src.web.task_dispatch import answer_task_question
-        return answer_task_question(repo_root, owner, task_id, round_number, question_id, answer)
-
     def _audit_tool(name: str, args: dict, result: str) -> None:
         from src.gateway.audit import record_tool_audit
 
@@ -620,7 +616,6 @@ def _new_agent():
                           on_decision=_audit_decision,
                           task_owner=lambda: bindings.session,
                           on_task_update=_task_update,
-                          answer_task_question=_answer_task_question,
                           capability_profile="local" if desktop_trusted else None,
                           # 传读取函数而不是值：用户在设置里改档位，正在跑的会话下一次判定
                           # 就按新档生效，不必重建 agent（重建会把对话历史丢掉）。

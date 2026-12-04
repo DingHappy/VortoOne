@@ -1374,48 +1374,6 @@
     ]
   },
   {
-    "path": "/api/delegations",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/capabilities",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/answer",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/delegations/{task_id}/review",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/health",
     "methods": [
       "GET"

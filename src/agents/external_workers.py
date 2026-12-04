@@ -1308,31 +1308,3 @@ def login_argv(worker: str) -> list[str]:
     if worker == "codex":
         return [binary, "login", "--device-auth"]
     return [binary, "auth", "login"]
-
-
-_SUMMARY_CACHE: dict = {}
-
-
-def workers_summary(max_age: float = 60.0) -> dict:
-    """给 /api/delegations/capabilities：本实例的执行者模式与状态（只读，不含凭据）。
-
-    这是唯一的检测实现：Desktop 不论看本机引擎还是常驻电脑，都读对应实例的这一份。
-    登录检查要起子进程，按 max_age 缓存；配置一变（角色表 / 模式目录）立即失效。
-    """
-    import time
-    table = active_role_workers()
-    key = (os.getenv(ROLE_ENV, ""), os.getenv(WORKER_HOME_ENV, ""), experimental_enabled())
-    cached = _SUMMARY_CACHE.get("value")
-    if cached and _SUMMARY_CACHE.get("key") == key and time.monotonic() - _SUMMARY_CACHE["at"] < max_age:
-        return cached
-    workers = []
-    for worker in WORKERS:                     # 两个都报：设置页要在选择之前就能看到哪个可用
-        info = describe_worker(worker)
-        workers.append({"worker": worker, "found": bool(info["binary"]), "path": info["binary"] or "",
-                        "logged_in": info["logged_in"], "auth": info["auth"], "model": info["model"],
-                        "provider": info.get("provider", "")})
-    value = {"experimental": experimental_enabled(),
-             "mode": worker_mode(), "home": str(worker_home()) if worker_home() else None,
-             "roles": table, "workers": workers}
-    _SUMMARY_CACHE.update(value=value, key=key, at=time.monotonic())
-    return value

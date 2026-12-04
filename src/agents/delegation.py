@@ -142,9 +142,6 @@ def build_delegation_executor(repo_root: str, *, llm: Any = None,
                 sub._raise_llm_errors = True
                 from src.llm.providers import request_target_view
                 collaboration.record_model_target(task.id, task.collaboration["round"], request_target_view(getattr(sub, "_llm", None)))
-                if task.collaboration.get("dispatch", {}).get("source") == "api" and task.collaboration["round"] < 3:
-                    from src.agents.task_questions import build_question_tool
-                    sub.add_tools([build_question_tool(collaboration, task)])
             from src.agents.worktree_bindings import bind_worktree_owner
             binding = bind_worktree_owner(task_id=task.id, owner_session=task.owner_session) if task else nullcontext()
             with binding, merge_nested_taint() as nested:
@@ -186,7 +183,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                          confirm: Any = None, on_progress: Any = None,
                          capabilities: Any = None, agent_factory=MainAgent,
                          subagent_factory=None, collaboration=None, on_child_tool=None,
-                         answer_task_question=None,
                          legacy_creation=True) -> list[Tool]:
     """Shared tool adapter around the role executor and collaboration service."""
     _spawn, _response = build_delegation_executor(
@@ -321,9 +317,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                                                                str(args.get("message") or ""))
                     return _response(task)
                 return PreparedToolCall(resume_staff, f"继续原专员任务 {previous.id}？\n{args.get('message') or ''}", "execute")
-            if isinstance(dispatch, dict) and dispatch.get("source") == "api":
-                from src.workflow.tasks.errors import CollaborationConflict
-                raise CollaborationConflict("服务下派任务请通过原下派入口补充要求，以保留步骤、超时和并发限制")
             if previous.collaboration.get("tainted"):
                 from src.agents.taint import mark_tainted
                 mark_tainted()
@@ -360,31 +353,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                  {"task_id": "任务 ID", "round": "当前执行轮次整数", "message": "补充信息或具体返工要求"}, _followup,
                  argument_schema={"round": {"type": "integer"}}, operation_kind='execute', confirm=confirm),
         ]
-        if answer_task_question is not None:
-            async def _answer(args: dict) -> str:
-                from src.workflow.tasks.errors import CollaborationConflict
-                if set(args) != {"task_id", "round", "question_id", "answer"}:
-                    raise CollaborationConflict("task_answer 必须提供 task_id、round、question_id 和 answer，不接受其他字段")
-                # Resolve the live owner for every invocation. The injected public
-                # dispatch operation owns validation, durable replay and scheduling.
-                task, replayed = answer_task_question(
-                    collaboration.owner_identity(), args["task_id"], args["round"],
-                    args["question_id"], args["answer"])
-                view = json.loads(_response(task))
-                view.update(replayed=replayed, answered_question_id=args["question_id"])
-                return json.dumps(view, ensure_ascii=False)
-
-            tools.append(Tool(
-                "task_answer",
-                "回答当前会话后台研究或开发子任务的具体问题。先用 task_status 读取精确问题 ID 与提问轮次；"
-                "只能依据用户已明确给出的信息或已核实事实回答，未知偏好/授权先询问用户，不得猜测。"
-                "回答后任务使用原预算的下一轮进入共享后台池，不等于执行完成或验收；最多三轮。"
-                "不扩大角色、工具或权限。相同答复重试不重复执行；过期或取消的问题拒绝。",
-                {"task_id": "task_status 返回的任务 ID", "round": "问题的提问轮次整数",
-                 "question_id": "该问题的精确 ID", "answer": "已确认的具体回答，最多 2000 字符"},
-                _answer, untrusted_source=True,
-                argument_schema={"round": {"type": "integer", "minimum": 1, "maximum": 2},
-                                 "answer": {"type": "string", "minLength": 1, "maxLength": 2000}}, operation_kind='internal', internal_scope=InternalToolScope('collaboration', frozenset({'task_answer'}), owned_record), confirm=confirm))
     return tools
 
 

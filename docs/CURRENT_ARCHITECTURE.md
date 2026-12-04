@@ -79,6 +79,7 @@ flowchart LR
 | 2026-12-04 | 非代码流水线的工序与人批：`vortoone-runtime pipeline`、审批台 `/review`、`/api/pipelines`、IM 的 `/pipe` `/ok` `/no` `/later` `/go`；信号采集、渠道数据与早报保留 | 收敛第二轮 |
 | 2026-12-04 | 委派任务上的模型画像、继续/换模型评估与候选成本比较：agent 工具 `task_model_profiles`、`task_model_assess`，评判器角色 `assess`，`workflow/tasks/model_comparison.py`；每轮用量记录（`model_observations`）保留 | 收敛第二轮 |
 | 2026-12-04 | 委派任务之间的依赖与显式推进（`depends_on`、`task_release`、`task_reconcile`、`/api/delegations/{id}/release`）、链式累计额度（`chain_limits`）、大台账覆盖扫描与归档/退役（`task_scan`、`vc coverage-*`） | 收敛第二轮 |
+| 2026-12-04 | 任务下派服务 `/api/delegations`（7 条路由）、`DispatchService`、主 Agent 工具 `task_answer`；`/api/task-inbox` 保留 | 收敛第二轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 

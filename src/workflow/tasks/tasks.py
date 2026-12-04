@@ -394,8 +394,7 @@ class TaskLedger:
             queued_goal = t.status == "queued" and is_goal_submission_task_id(t.id)
             if t.status == "running" or (
                 t.status == "queued" and (
-                    isinstance(dispatch, dict) and dispatch.get("source") == "api"
-                    or queued_submission
+                    queued_submission
                     or queued_goal
                     or isinstance(t.recovery, dict) and t.recovery.get("source_task_id")
                     or isinstance(t.development, dict) and t.development.get("execution_revision")

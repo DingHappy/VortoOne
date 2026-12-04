@@ -105,7 +105,6 @@ def tool_summary(name: str, args: Dict[str, Any]) -> str:
         "task_acknowledge": _with("记录交接处理：", str(args.get("task_id") or ""), 50),
         "task_review": _with("验收子任务：", str(args.get("task_id") or ""), 50),
         "task_followup": _with("继续子任务：", str(args.get("task_id") or ""), 50),
-        "task_answer": _with("回答子任务：", str(args.get("task_id") or ""), 50),
         "task": _with("交给子 agent：", task, 50),
         # —— 定时任务 ——
         "cron_add": _with("新建定时任务", title),

@@ -1,5 +1,9 @@
 # 任务下派服务接口
 
+> **已退役（2026-12-04）**：`/api/delegations` 整组接口、`DispatchService`、主 Agent 的 `task_answer` 工具
+> 都已删除——没有前端调用，常驻主机上也没有经它创建的任务。下文与下派相关的章节只作历史记录；
+> 仍在用的是 `/api/task-inbox`（开发任务完成交接）和 `/api/tasks` 只读查询。
+
 状态：本地实现 v1，未部署。Gateway 的一个服务入口，复用任务台账、角色执行器与后台并发池。
 调用方可以是现有 Desktop/CLI 的适配层、内部业务系统或一个新的服务入口；不需要先建立 WebSocket 对话。
 
@@ -20,14 +24,6 @@
 
 | 方法 | 路径 | 功能 |
 | --- | --- | --- |
-| GET | `/api/delegations/capabilities` | 支持的角色、执行限制与开发入口 |
-| POST | `/api/delegations` | 异步下派只读任务，返回 202 |
-| GET | `/api/delegations?session=...` | 当前所属会话最近的下派任务，最多 100 项 |
-| GET | `/api/delegations/{id}?session=...` | 查询任务合同、状态、结果、错误和消息 |
-| POST | `/api/delegations/{id}/review` | 接受或请求返工 |
-| POST | `/api/delegations/{id}/followup` | 增加同任务下一轮并异步执行，返回 202 |
-| POST | `/api/delegations/{id}/cancel` | 取消当前轮次，包括尚未启动的排队项 |
-| POST | `/api/delegations/{id}/answer` | 回答精确问题，使用下一轮预算继续原任务 |
 | GET | `/api/task-inbox?session=...&limit=20` | 所属会话未处理的开发/服务研究终态结果 |
 | POST | `/api/task-inbox/{id}/acknowledge` | 为精确结果版本记录手动处理回执 |
 | POST | `/api/tasks/{id}/pause` | 等待开发任务停止并保存 paused 状态 |
