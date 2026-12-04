@@ -18,6 +18,8 @@ _TASK = _PATH + "/tasks/{issue_id}"
 class _Dispatch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     prompt: str = Field(min_length=1, max_length=3000)
+    retry: bool = False
+    grantId: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
 def _view(delivery: dict | None) -> dict | None:
@@ -69,5 +71,5 @@ async def delivery(org_id: str, channel_id: str, issue_id: str, request: Request
 
 @router.post(_TASK)
 async def dispatch(org_id: str, channel_id: str, issue_id: str, body: _Dispatch, request: Request):
-    result = await _call(request, org_id, channel_id, channel.dispatch, issue_id, body.prompt)
+    result = await _call(request, org_id, channel_id, channel.dispatch, issue_id, body.prompt, body.retry, body.grantId)
     return _no_store(_view(result)) if isinstance(result, dict) else result

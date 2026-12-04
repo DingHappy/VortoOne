@@ -103,3 +103,45 @@ def test_unread_person_dms_show_until_read(home):
     assert [row for row in _mentions(owner, home)["items"] if row["kind"] == "dm"] == []   # 自己发的私聊不算
     assert ana.post(f"{home['base']}/channels/{channel}/read", json={}).status_code in (200, 204)
     assert [row for row in _mentions(ana, home)["items"] if row["kind"] == "dm"] == []
+
+
+def test_muse_reply_after_title_edit_notifies_only_the_current_reviewer(home, monkeypatch):
+    from src.web.muse_channel_bridge import app
+    from tests.unit.test_personal_muse_channel import _client, _owner, _source_task
+
+    monkeypatch.setenv("VORTOONE_MUSE_CHANNEL_TRIAL", "1")
+    monkeypatch.setenv("VORTOONE_MUSE_CHANNEL_PUBLIC_URL", "http://127.0.0.1:50882")
+    owner, reviewer, peer = _owner(home), _join(home), _join(home, "peer@example.test", "Peer")
+    room = _create(home, "Muse review notification", visibility="private", people=[reviewer.member_id, peer.member_id])
+    issue, _ = _source_task(home, room, reviewer, "notice")
+    settings = f"{room}/personal-muse"
+    issue_url = f"{home['base']}/issues/{issue['id']}"
+    token = owner.post(settings, json={}).json()["token"]
+    handoff = owner.post(f"{settings}/tasks/{issue['id']}", json={"prompt": "Run the review fixture"})
+    task_id = handoff.json()["taskId"]
+
+    def notices(client):
+        response = client.get(f"{home['base']}/notifications")
+        assert response.status_code == 200, response.text
+        return [row for row in response.json()["items"] if row["kind"] == "issue_status"]
+
+    assert notices(reviewer) == []
+    monkeypatch.setattr("src.workflow.board.store._now", lambda: "2099-01-01T00:00:00.000Z")
+    assert owner.patch(issue_url, json={"title": "Corrected title"}).status_code == 200
+    bridge = _client(app)
+    auth = {"Authorization": f"Bearer {token}"}
+    result = bridge.post(f"/tasks/{task_id}/reply", json={"text": "Private test result"}, headers=auth)
+    assert result.status_code == 200, result.text
+    assert bridge.post(f"/tasks/{task_id}/reply", json={"text": "Private test result"}, headers=auth).json() == result.json()
+    [notice] = notices(reviewer)
+    assert notice["source"] == {"channelId": room.rsplit("/", 1)[1], "issueId": issue["id"], "issueNumber": issue["number"]}
+    assert notice["latest"] == {"statusTo": "in_review"} and notice["readAt"] is None
+    assert notice["actors"] == [{"type": "agent", "id": "external:personal-muse"}]
+    assert notices(peer) == [] and notices(owner) == []
+
+    reopened = reviewer.get(f"{home['base']}/issues/by-number/{issue['number']}").json()
+    assert reopened["title"] == "Corrected title" and reopened["status"] == "in_review"
+    assert reviewer.post(f"{home['base']}/notifications/{notice['id']}/read", json={"read": True}).status_code == 200
+    assert notices(reviewer)[0]["readAt"] is not None
+    assert reviewer.patch(issue_url, json={"status": "done"}).status_code == 200
+    assert notices(reviewer) == []

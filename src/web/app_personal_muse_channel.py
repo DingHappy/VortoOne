@@ -101,7 +101,9 @@ def status(root, actor, channel_id):
             return {"connected": False}
         with board._db() as conn:
             grant = _active_grant(conn, home, channel_id=channel_id)
-        return {"connected": True, "expiresAt": _expiry(grant["expires_at"])} if grant else {"connected": False}
+        if grant is None:
+            return {"connected": False}
+        return {"connected": True, "grantId": grant["grant_id"], "expiresAt": _expiry(grant["expires_at"])}
 
 
 def connect(root, actor, channel_id):
@@ -109,6 +111,7 @@ def connect(root, actor, channel_id):
     _owner(service, actor)
     home = _home(root)
     token = "vmu_" + secrets.token_urlsafe(32)
+    grant_id = uuid.uuid4().hex
     expires_at = int(time.time()) + _TTL_SECONDS
     with service.registry._locked_state() as state:
         _room(service, state, actor, channel_id)
@@ -116,8 +119,8 @@ def connect(root, actor, channel_id):
             if _active_grant(conn, home, channel_id=channel_id) is not None:
                 raise MuseChannelError(409, "connector_exists", "频道已有有效授权。撤销后可以生成新令牌。")
             conn.execute("INSERT OR REPLACE INTO personal_muse_channel_grants VALUES (?, ?, ?, ?, ?)",
-                         (channel_id, uuid.uuid4().hex, _digest(token), home, expires_at))
-    return {"token": token, "expiresAt": _expiry(expires_at)}
+                         (channel_id, grant_id, _digest(token), home, expires_at))
+    return {"token": token, "grantId": grant_id, "expiresAt": _expiry(expires_at)}
 
 
 def revoke(root, actor, channel_id):
@@ -143,11 +146,11 @@ def _issue(board, conn, channel_id, issue_id):
     return issue
 
 
-def _source(service, state, history, channel, issue, *, task=None):
+def _source(service, state, history, channel, issue, *, task=None, allow_reassignment=False):
     reviewer = issue["assignee"] or {}
     if (issue["status"] not in _OPEN_STAGES or reviewer.get("type") != "person"
             or service._person_key(reviewer["id"]) not in channel["joined"]
-            or (task is not None and task["reviewer_id"] != reviewer["id"])):
+            or (task is not None and not allow_reassignment and task["reviewer_id"] != reviewer["id"])):
         raise MuseChannelError(409, "task_not_open", "任务需处于待处理状态，并分给仍在频道里的真人验收。")
     if reviewer["id"] != service.owner_id:
         member = state["members"].get(reviewer["id"])
@@ -174,14 +177,50 @@ def _source(service, state, history, channel, issue, *, task=None):
 
 
 def _view(row, grant=None):
-    state = ("replied" if row["reply_id"] else "read" if row["read_at"] else "pending")
-    if not row["reply_id"] and (grant is None or grant["grant_id"] != row["grant_id"]):
-        state = "disconnected"
-    return {"taskId": row["id"], "issueId": row["issue_id"], "status": state,
-            **({"replyId": row["reply_id"]} if row["reply_id"] else {})}
+    result = {"taskId": row["id"], "issueId": row["issue_id"]}
+    if row["reply_id"]:
+        return {**result, "status": "replied", "replyId": row["reply_id"]}
+    if grant is None or grant["grant_id"] != row["grant_id"]:
+        return {**result, "status": "disconnected", "wasRead": bool(row["read_at"] or row["reply_hash"])}
+    return {**result, "status": "read" if row["read_at"] else "pending"}
 
 
-def dispatch(root, actor, channel_id, issue_id, prompt):
+def _owner_delivery(board, conn, service, state, history, channel, issue, task, grant):
+    if not task["reply_id"] and (saved := _saved_reply(history, task)) is not None:
+        return _settle_saved_reply(board, conn, service, state, history, channel, issue, task, saved)
+    result = _view(task, grant)
+    if result["status"] in {"pending", "read"}:
+        try:
+            _source(service, state, history, channel, issue, task=task)
+        except MuseChannelError as error:
+            return {**result, "status": "blocked", "reason": error.code}
+    return result
+
+
+def _dispatch_in(conn, service, state, history, channel, issue, grant, prompt, task):
+    if grant is None:
+        raise MuseChannelError(409, "connector_required", "请先授权该频道的个人 Muse。")
+    total = conn.execute("SELECT count(*) FROM personal_muse_channel_tasks WHERE grant_id = ?",
+                         (grant["grant_id"],)).fetchone()[0]
+    if total >= _MAX_TASKS:
+        raise MuseChannelError(409, "task_limit", "这次试用的任务已达上限。")
+    message_id, thread_id, reviewer_id = _source(service, state, history, channel, issue, task=task,
+                                                  allow_reassignment=True)
+    task_id = uuid.uuid4().hex
+    conn.execute(
+        "INSERT INTO personal_muse_channel_tasks(id, issue_id, channel_id, grant_id, reviewer_id, "
+        "issue_updated_at, source_message, thread_id, prompt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(issue_id) DO UPDATE SET id = excluded.id, grant_id = excluded.grant_id, "
+        "reviewer_id = excluded.reviewer_id, issue_updated_at = excluded.issue_updated_at, "
+        "prompt = excluded.prompt, created_at = excluded.created_at, "
+        "read_at = NULL, reply_hash = NULL, reply_id = NULL",
+        (task_id, issue["id"], channel["id"], grant["grant_id"], reviewer_id, issue["updatedAt"],
+         message_id, thread_id, prompt, _now()),
+    )
+    return {"taskId": task_id, "issueId": issue["id"], "status": "pending"}
+
+
+def dispatch(root, actor, channel_id, issue_id, prompt, retry=False, grant_id=None):
     prompt = _text(prompt)
     service, board = app_channels.channels(root), Board(root)
     _owner(service, actor)
@@ -192,23 +231,24 @@ def dispatch(root, actor, channel_id, issue_id, prompt):
             issue = _issue(board, conn, channel_id, issue_id)
             grant = _active_grant(conn, home, channel_id=channel_id)
             existing = conn.execute("SELECT * FROM personal_muse_channel_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
-            if existing is not None:
-                if existing["prompt"] != prompt:
-                    raise MuseChannelError(409, "already_dispatched", "这张任务已交给 Muse，请核对原始交接。")
-                return _view(existing, grant)
-            if grant is None:
-                raise MuseChannelError(409, "connector_required", "请先授权该频道的个人 Muse。")
-            total = conn.execute("SELECT count(*) FROM personal_muse_channel_tasks WHERE grant_id = ?",
-                                 (grant["grant_id"],)).fetchone()[0]
-            if total >= _MAX_TASKS:
-                raise MuseChannelError(409, "task_limit", "这次试用的任务已达上限。")
-            message_id, thread_id, reviewer_id = _source(service, state, history, channel, issue)
-            task_id = uuid.uuid4().hex
-            conn.execute("INSERT INTO personal_muse_channel_tasks(id, issue_id, channel_id, grant_id, reviewer_id, "
-                         "issue_updated_at, source_message, thread_id, prompt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (task_id, issue_id, channel_id, grant["grant_id"], reviewer_id, issue["updatedAt"],
-                          message_id, thread_id, prompt, _now()))
-            return {"taskId": task_id, "issueId": issue_id, "status": "pending"}
+            if existing is None:
+                if retry:
+                    raise MuseChannelError(409, "retry_unavailable", "这张任务没有可重发的交接。请刷新任务。")
+                return _dispatch_in(conn, service, state, history, channel, issue, grant, prompt, task=None)
+
+            previous = _owner_delivery(board, conn, service, state, history, channel, issue, existing, grant)
+            if retry and previous["status"] != "replied":
+                if grant is None or grant["grant_id"] != grant_id:
+                    raise MuseChannelError(409, "connector_changed", "频道授权已变更。请刷新授权状态，再确认重发。")
+                if previous["status"] == "disconnected":
+                    return _dispatch_in(conn, service, state, history, channel, issue, grant, prompt, task=existing)
+
+    # Commit a recovered receipt before rejecting a request to replace that delivery.
+    if retry and previous["status"] == "replied":
+        raise MuseChannelError(409, "already_replied", "Muse 已回复这张任务。请刷新任务并查看原话题。")
+    if existing["prompt"] != prompt:
+        raise MuseChannelError(409, "already_dispatched", "这张任务已交给 Muse，请核对原始交接。")
+    return previous
 
 
 def delivery(root, actor, channel_id, issue_id):
@@ -222,9 +262,8 @@ def delivery(root, actor, channel_id, issue_id):
             row = conn.execute("SELECT * FROM personal_muse_channel_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
             if row is None:
                 return None
-            if not row["reply_id"] and (saved := _saved_reply(history, row)) is not None:
-                return _settle_saved_reply(board, conn, service, state, history, channel, issue, row, saved)
-            return _view(row, _active_grant(conn, home, channel_id=channel_id))
+            grant = _active_grant(conn, home, channel_id=channel_id)
+            return _owner_delivery(board, conn, service, state, history, channel, issue, row, grant)
 
 
 def _external_scope(root, token):

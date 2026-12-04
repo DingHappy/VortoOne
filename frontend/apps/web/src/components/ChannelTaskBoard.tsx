@@ -119,7 +119,7 @@ export function ChannelTaskBoard({
 
 function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { item: ChannelBoardItem } & OpenSource) {
   const { t, i18n } = useTranslation();
-  const { state, title, assigneeName, updatedAt, issueNumber, threadId, messageId, resultPreview } = item;
+  const { state, title, assigneeName, updatedAt, issueNumber, threadId, messageId, resultPreview, personalMuseReply } = item;
   const task = issueNumber != null ? {
     label: t("channelBoard.openTask"), onOpen: () => onOpenTask(issueNumber),
   } : undefined;
@@ -129,7 +129,13 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
   const message = messageId && onOpenMessage ? {
     label: t("channelBoard.openMessage"), onOpen: () => onOpenMessage(messageId, threadId),
   } : undefined;
-  const actions = (task ? [task, message ?? thread] : [thread ?? message]).filter((action) => action !== undefined);
+  const museReply = personalMuseReply ? {
+    label: t("personalMuse.openReply"),
+    onOpen: () => onOpenMessage
+      ? onOpenMessage(personalMuseReply.replyId, personalMuseReply.threadId)
+      : onOpenThread(personalMuseReply.threadId),
+  } : undefined;
+  const actions = (task ? [task, museReply, message ?? thread] : [thread ?? message]).filter((action) => action !== undefined);
   const status = STATE[state];
   const hasTime = Number.isFinite(Date.parse(updatedAt));
   const privateDraft = item.kind === "assignment" && !task;
@@ -153,7 +159,7 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
           </time>
         )}
       </div>
-      {(state === "done" || state === "in_review") && resultPreview && (
+      {(state === "done" || state === "in_review" || personalMuseReply) && resultPreview && (
         <p className="channel-task-board__result">{resultPreview}</p>
       )}
       {actions.length > 0 && (

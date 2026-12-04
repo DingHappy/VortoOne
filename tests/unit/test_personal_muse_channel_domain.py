@@ -83,14 +83,53 @@ def test_grants_are_private_channel_scoped_and_revocable(tmp_path):
         muse.pending(root, token_a)
     assert rotated.value.status == 401
     assert muse.pending(root, replacement) == []
-    assert muse.delivery(root, owner, first, a["id"])["status"] == "disconnected"
+    assert muse.delivery(root, owner, first, a["id"]) == {**task_a, "status": "disconnected", "wasRead": True}
     muse.revoke(root, owner, second)
     with pytest.raises(muse.MuseChannelError) as revoked:
         muse.reply(root, token_b, task_b["taskId"], "不能在撤销后回帖")
     assert revoked.value.status == 401
 
 
-@pytest.mark.parametrize("recovery", ["inbox", "owner", "owner_after_revoke", "owner_after_archive_thread", "reply_retry"])
+def test_redelivery_after_expiration_requires_live_source_and_reviewer(tmp_path):
+    root, channels, owner, board = _workspace(tmp_path)
+    channel, parent, _, issue = _issue_for(channels, owner, board, "授权到期频道")
+    first = muse.connect(root, owner, channel)
+    initial = muse.dispatch(root, owner, channel, issue["id"], "审核第一次说明")
+    channels.change_thread(owner, parent["id"], "close")
+    assert muse.delivery(root, owner, channel, issue["id"]) == {
+        **initial, "status": "blocked", "reason": "source_unavailable",
+    }
+    channels.change_thread(owner, parent["id"], "reopen")
+    assert muse.delivery(root, owner, channel, issue["id"]) == initial
+    board.update(issue["id"], issue["createdBy"], {"assignee": None})
+    assert muse.delivery(root, owner, channel, issue["id"]) == {
+        **initial, "status": "blocked", "reason": "task_not_open",
+    }
+
+    with board._db(write=True) as conn:
+        conn.execute("UPDATE personal_muse_channel_grants SET expires_at = 0 WHERE channel_id = ?", (channel,))
+    assert muse.status(root, owner, channel) == {"connected": False}
+    assert muse.delivery(root, owner, channel, issue["id"]) == {
+        **initial, "status": "disconnected", "wasRead": False,
+    }
+    fresh = muse.connect(root, owner, channel)
+    with pytest.raises(muse.MuseChannelError) as expired:
+        muse.pending(root, first["token"])
+    assert expired.value.status == 401
+    with pytest.raises(muse.MuseChannelError) as unassigned:
+        muse.dispatch(root, owner, channel, issue["id"], "审核新的说明", retry=True, grant_id=fresh["grantId"])
+    assert unassigned.value.code == "task_not_open"
+    assert len(board.issues()) == 1 and muse.pending(root, fresh["token"]) == []
+    board.update(issue["id"], issue["createdBy"], {"assignee": issue["assignee"]})
+    resent = muse.dispatch(root, owner, channel, issue["id"], "审核新的说明", retry=True, grant_id=fresh["grantId"])
+    delivered = muse.reply(root, fresh["token"], resent["taskId"], "已审核。")
+    assert delivered["issueId"] == issue["id"] and resent["taskId"] != initial["taskId"]
+    assert board.issue(issue["id"])["status"] == "in_review"
+
+
+@pytest.mark.parametrize("recovery", [
+    "inbox", "owner", "owner_after_revoke", "owner_after_archive_thread", "reply_retry", "retry_after_revoke",
+])
 def test_recovers_channel_post_after_losing_board_commit(tmp_path, monkeypatch, recovery):
     root, channels, owner, board = _workspace(tmp_path)
     channel, parent, _, issue = _issue_for(channels, owner, board, "重试频道")
@@ -123,6 +162,17 @@ def test_recovers_channel_post_after_losing_board_commit(tmp_path, monkeypatch, 
         with pytest.raises(muse.MuseChannelError, match="不能改成另一份回复"):
             muse.reply(root, token, task["taskId"], "换了一份回答。")
         assert muse.reply(root, token, task["taskId"], "已核对。")["replyId"] == original["id"]
+    elif recovery == "retry_after_revoke":
+        muse.revoke(root, owner, channel)
+        fresh = muse.connect(root, owner, channel)
+        token = fresh["token"]
+        with pytest.raises(muse.MuseChannelError) as refused:
+            muse.dispatch(root, owner, channel, issue["id"], "核对新说明", retry=True, grant_id=fresh["grantId"])
+        assert refused.value.code == "already_replied"
+        with board._db() as conn:
+            receipt = conn.execute("SELECT reply_id FROM personal_muse_channel_tasks WHERE id = ?",
+                                   (task["taskId"],)).fetchone()
+        assert receipt["reply_id"] == original["id"]
 
     receipt = muse.delivery(root, owner, channel, issue["id"])
     assert receipt["status"] == "replied" and receipt["replyId"] == original["id"]

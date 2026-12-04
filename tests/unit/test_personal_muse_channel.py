@@ -51,7 +51,9 @@ def test_personal_muse_private_channel_round_trip(home, monkeypatch):
     assert connection.headers["Cache-Control"] == "no-store"
     token = connection.json()["token"]
     auth = {"Authorization": f"Bearer {token}"}
-    assert token not in owner.get(base).text
+    status = owner.get(base)
+    assert status.json()["grantId"] == connection.json()["grantId"]
+    assert token not in status.text
     assert owner.post(f"{base}/tasks/{other_issue['id']}", json={"prompt": "other room"}).status_code in (403, 404)
     dispatch = owner.post(action, json={"prompt": "只复述这个测试代号 BLUE"})
     assert dispatch.status_code == 200, dispatch.text
@@ -116,6 +118,58 @@ def test_trial_requires_opt_in_and_private_channel(home, monkeypatch):
     assert plain.get("/tasks", headers={"Authorization": "Bearer arbitrary"}).status_code == 404
 
 
+def test_personal_muse_redelivers_same_card_to_a_confirmed_new_grant(home, monkeypatch):
+    from src.web.muse_channel_bridge import app
+
+    monkeypatch.setenv("VORTOONE_MUSE_CHANNEL_TRIAL", "1")
+    monkeypatch.setenv("VORTOONE_MUSE_CHANNEL_PUBLIC_URL", "http://127.0.0.1:50882")
+    human = _join(home)
+    owner = _owner(home)
+    room = _create(home, "muse-redelivery", visibility="private", people=[human.member_id])
+    issue, message_id = _source_task(home, room, human, "redelivery")
+    base = f"{room}/personal-muse"
+    action = f"{base}/tasks/{issue['id']}"
+    initial = owner.post(base, json={}).json()
+    original = {"prompt": "请核对初次内容。"}
+    old_task = owner.post(action, json=original).json()
+    bridge = _client(app)
+    old_auth = {"Authorization": f"Bearer {initial['token']}"}
+    assert bridge.get("/tasks", headers=old_auth).json()["tasks"][0]["taskId"] == old_task["taskId"]
+
+    assert owner.delete(base).status_code == 200
+    current = owner.post(base, json={}).json()
+    auth = {"Authorization": f"Bearer {current['token']}"}
+    assert current["grantId"] != initial["grantId"]
+    disconnected = {**old_task, "status": "disconnected", "wasRead": True}
+    assert owner.get(action).json()["delivery"] == disconnected
+    assert owner.post(action, json=original).json() == disconnected
+    retry = {"prompt": "请核对新授权中的内容。", "retry": True, "grantId": current["grantId"]}
+    rejected = owner.post(action, json={**retry, "grantId": initial["grantId"]})
+    assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "connector_changed"
+    assert bridge.get("/tasks", headers=auth).json() == {"tasks": []}
+
+    handoff = owner.post(action, json=retry)
+    assert handoff.status_code == 200, handoff.text
+    new_task = handoff.json()
+    assert new_task["issueId"] == issue["id"] and new_task["taskId"] != old_task["taskId"]
+    assert owner.post(action, json=retry).json() == new_task
+    assert owner.post(action, json={**retry, "prompt": "另一次交接"}).status_code == 409
+    [entry] = bridge.get("/tasks", headers=auth).json()["tasks"]
+    assert (entry["taskId"], entry["prompt"]) == (new_task["taskId"], retry["prompt"])
+    assert bridge.post(f"/tasks/{old_task['taskId']}/reply", headers=auth, json={"text": "旧回复"}).status_code == 404
+    endpoint = f"/tasks/{new_task['taskId']}/reply"
+    assert bridge.post(endpoint, headers=old_auth, json={"text": "旧授权"}).status_code == 401
+    delivered = bridge.post(endpoint, headers=auth, json={"text": "已核对。"})
+    assert delivered.status_code == 200, delivered.text
+    rejected = owner.post(action, json=retry)
+    assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "already_replied"
+    messages = owner.get(f"{room}/messages", params={"threadId": message_id}).json()["messages"]
+    [posted] = [row for row in messages if row["author"]["id"] == "external:personal-muse"]
+    assert posted["id"] == delivered.json()["replyId"]
+    cards = owner.get(f"{home['base']}/issues").json()
+    assert [row["id"] for row in cards["issues"]] == [issue["id"]]
+
+
 def test_personal_muse_requires_reviewer_to_keep_board_edit_access(home, monkeypatch):
     from src.agents.principal import OWNER, Principal
     from src.web import app_channels
@@ -152,6 +206,8 @@ def test_personal_muse_requires_reviewer_to_keep_board_edit_access(home, monkeyp
     assert bridge.get("/tasks", headers=auth).json()["tasks"][0]["taskId"] == task_id
 
     service.registry.set_permission_row(actor, "material.edit", 0, {})
+    blocked = owner.get(action).json()["delivery"]
+    assert (blocked["status"], blocked["reason"]) == ("blocked", "reviewer_cannot_edit")
     assert bridge.get("/tasks", headers=auth).json() == {"tasks": []}
     refused = bridge.post(f"/tasks/{task_id}/reply", headers=auth, json={"text": "已核对。"})
     assert refused.status_code == 409 and refused.json()["error"] == "reviewer_cannot_edit"
