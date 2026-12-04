@@ -2461,6 +2461,7 @@
     "changeUncertain": "授权变更结果未确认，请检查当前状态。",
     "sendUncertain": "分享结果未确认，请检查状态后再试。",
     "sendRefused": "这项任务暂时无法分享，请核对频道授权和任务状态。",
+    "reviewerCannotEdit": "请指定有编辑看板权限的验收人，或恢复当前验收人的权限。",
     "openReply": "查看 Muse 的回复",
     "status": {
       "waiting": "已分享，等待 Muse 读取。",

@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from hashlib import sha256
 
+from src.agents import identity_groups as rules
 from src.agents.principal import OWNER, Principal
 from src.web import app_channels
 from src.workflow.board.store import Board, NotFound, _now
@@ -19,6 +20,7 @@ from src.workflow.members.channel_history import AGENT_AUTHOR
 from src.workflow.members.registry import Missing, Refused
 
 EXTERNAL_MUSE_ID = "external:personal-muse"
+_REPLY_AUTHOR = AGENT_AUTHOR + EXTERNAL_MUSE_ID
 MAX_TEXT = 4000
 _MAX_TASKS = 20
 _TTL_SECONDS = 24 * 60 * 60
@@ -141,12 +143,17 @@ def _issue(board, conn, channel_id, issue_id):
     return issue
 
 
-def _source(service, history, channel, issue, *, task=None):
+def _source(service, state, history, channel, issue, *, task=None):
     reviewer = issue["assignee"] or {}
     if (issue["status"] not in _OPEN_STAGES or reviewer.get("type") != "person"
             or service._person_key(reviewer["id"]) not in channel["joined"]
             or (task is not None and task["reviewer_id"] != reviewer["id"])):
         raise MuseChannelError(409, "task_not_open", "任务需处于待处理状态，并分给仍在频道里的真人验收。")
+    if reviewer["id"] != service.owner_id:
+        member = state["members"].get(reviewer["id"])
+        # Board editing uses the workspace's material.edit permission (edit_wiki in the UI).
+        if member is None or not rules.has("material.edit", member.get("groups") or (), service.registry._posts(state)):
+            raise MuseChannelError(409, "reviewer_cannot_edit", "请指定有编辑看板权限的验收人，或恢复当前验收人的权限。")
     source = issue["source"]
     message_id = source["messageId"]
     try:
@@ -195,7 +202,7 @@ def dispatch(root, actor, channel_id, issue_id, prompt):
                                  (grant["grant_id"],)).fetchone()[0]
             if total >= _MAX_TASKS:
                 raise MuseChannelError(409, "task_limit", "这次试用的任务已达上限。")
-            message_id, thread_id, reviewer_id = _source(service, history, channel, issue)
+            message_id, thread_id, reviewer_id = _source(service, state, history, channel, issue)
             task_id = uuid.uuid4().hex
             conn.execute("INSERT INTO personal_muse_channel_tasks(id, issue_id, channel_id, grant_id, reviewer_id, "
                          "issue_updated_at, source_message, thread_id, prompt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -209,11 +216,15 @@ def delivery(root, actor, channel_id, issue_id):
     _owner(service, actor)
     home = _home(root)
     with service.registry._locked_state() as state:
-        _room(service, state, actor, channel_id)
-        with board._db() as conn:
-            _issue(board, conn, channel_id, issue_id)
+        channel = _room(service, state, actor, channel_id)
+        with board._db(write=True) as conn, service.history.database() as history:
+            issue = _issue(board, conn, channel_id, issue_id)
             row = conn.execute("SELECT * FROM personal_muse_channel_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
-            return _view(row, _active_grant(conn, home, channel_id=channel_id)) if row else None
+            if row is None:
+                return None
+            if not row["reply_id"] and (saved := _saved_reply(history, row)) is not None:
+                return _settle_saved_reply(board, conn, service, state, history, channel, issue, row, saved)
+            return _view(row, _active_grant(conn, home, channel_id=channel_id))
 
 
 def _external_scope(root, token):
@@ -236,7 +247,10 @@ def pending(root, token):
             for row in rows:
                 try:
                     issue = _issue(board, conn, channel["id"], row["issue_id"])
-                    _source(service, history, channel, issue, task=row)
+                    if (saved := _saved_reply(history, row)) is not None:
+                        _settle_saved_reply(board, conn, service, state, history, channel, issue, row, saved)
+                        continue
+                    _source(service, state, history, channel, issue, task=row)
                 except MuseChannelError:
                     continue
                 conn.execute("UPDATE personal_muse_channel_tasks SET read_at = coalesce(read_at, ?) WHERE id = ?",
@@ -255,42 +269,61 @@ def _target(board, conn, service, state, owner, home, token, task_id):
     return grant, channel, row, _issue(board, conn, channel["id"], row["issue_id"])
 
 
+def _reply_client(task_id):
+    return "personal-muse:" + task_id
+
+
+def _saved_reply(history, task):
+    if history is None:
+        return None
+    return history.execute("SELECT id, body FROM messages WHERE channel = ? AND author = ? AND client = ?",
+                           (task["channel_id"], _REPLY_AUTHOR, _reply_client(task["id"]))).fetchone()
+
+
+def _record_reply(board, conn, issue, task, message, *, reviewable):
+    reply_id = message["id"]
+    conn.execute("UPDATE personal_muse_channel_tasks SET reply_id = ?, reply_hash = ? WHERE id = ?",
+                 (reply_id, _digest(message["body"]), task["id"]))
+    if reviewable and issue["updatedAt"] == task["issue_updated_at"] and issue["status"] in {"todo", "in_progress"}:
+        column = board._column_for(conn, "in_review")
+        conn.execute("UPDATE issues SET status = 'in_review', column_id = ?, updated = ? WHERE id = ?",
+                     (column, _now(), issue["id"]))
+        board._event(conn, issue["id"], _AUTHOR, "status_changed", "submitted a Muse reply for review",
+                     {"from": issue["status"], "to": "in_review"})
+    return {"taskId": task["id"], "issueId": task["issue_id"], "status": "replied", "replyId": reply_id}
+
+
+def _settle_saved_reply(board, conn, service, state, history, channel, issue, task, saved):
+    # The channel can commit before the Board transaction. Recover the receipt even when the
+    # grant has expired or the reviewer/source is no longer eligible to advance the Board card.
+    try:
+        _source(service, state, history, channel, issue, task=task)
+    except MuseChannelError:
+        reviewable = False
+    else:
+        reviewable = True
+    return _record_reply(board, conn, issue, task, saved, reviewable=reviewable)
+
+
 def reply(root, token, task_id, text):
     service, board, owner, home = _external_scope(root, token)
     text = _text(text)
     fingerprint = _digest(text)
-    actor = AGENT_AUTHOR + EXTERNAL_MUSE_ID
-    client_id = "personal-muse:" + task_id
     with service.registry._locked_state() as state:
+        # Commit the original post before acknowledging it. A later owner check, inbox read,
+        # or retry can identify the committed post by its channel/author/client key.
         with board._db(write=True) as conn:
             grant, channel, row, issue = _target(board, conn, service, state, owner, home, token, task_id)
-            if row["reply_hash"] not in {None, fingerprint}:
-                raise MuseChannelError(409, "reply_conflict", "同一任务的回复内容已记录，不能改成另一份回复。")
             if row["reply_id"]:
+                if row["reply_hash"] not in {None, fingerprint}:
+                    raise MuseChannelError(409, "reply_conflict", "同一任务的回复内容已记录，不能改成另一份回复。")
                 return _view(row, grant)
-            if row["reply_hash"] is None:
-                with service.history.database() as history:
-                    _source(service, history, channel, issue, task=row)
-                conn.execute("UPDATE personal_muse_channel_tasks SET reply_hash = ? WHERE id = ?", (fingerprint, task_id))
-
-        # Reserve the answer durably before writing the channel. If the channel write commits and the board
-        # transaction fails, the same request recovers the receipt using the existing channel dedupe key.
-        with board._db(write=True) as conn, service.history.database(write=True) as history:
-            grant, channel, row, issue = _target(board, conn, service, state, owner, home, token, task_id)
-            saved = history.execute("SELECT id FROM messages WHERE channel = ? AND author = ? AND client = ?",
-                                    (channel["id"], actor, client_id)).fetchone()
-            if saved is None:
-                message_id, thread_id, _ = _source(service, history, channel, issue, task=row)
-                message, _ = service.history.append_in(history, channel["id"], actor, text, client_id,
+            with service.history.database(write=True) as history:
+                if (saved := _saved_reply(history, row)) is not None:
+                    if _digest(saved["body"]) != fingerprint:
+                        raise MuseChannelError(409, "reply_conflict", "同一任务的回复内容已记录，不能改成另一份回复。")
+                    return _settle_saved_reply(board, conn, service, state, history, channel, issue, row, saved)
+                message_id, thread_id, _ = _source(service, state, history, channel, issue, task=row)
+                message, _ = service.history.append_in(history, channel["id"], _REPLY_AUTHOR, text, _reply_client(task_id),
                                                        thread_id, message_id, False)
-                reply_id = message["id"]
-            else:
-                reply_id = saved["id"]
-            conn.execute("UPDATE personal_muse_channel_tasks SET reply_id = ? WHERE id = ?", (reply_id, task_id))
-            if issue["updatedAt"] == row["issue_updated_at"] and issue["status"] in {"todo", "in_progress"}:
-                col = board._column_for(conn, "in_review")
-                conn.execute("UPDATE issues SET status = 'in_review', column_id = ?, updated = ? WHERE id = ?",
-                             (col, _now(), issue["id"]))
-                board._event(conn, issue["id"], _AUTHOR, "status_changed", "submitted a Muse reply for review",
-                             {"from": issue["status"], "to": "in_review"})
-            return {"taskId": task_id, "issueId": row["issue_id"], "status": "replied", "replyId": reply_id}
+                return _record_reply(board, conn, issue, row, message, reviewable=True)

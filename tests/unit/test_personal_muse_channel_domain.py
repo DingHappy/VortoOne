@@ -90,23 +90,20 @@ def test_grants_are_private_channel_scoped_and_revocable(tmp_path):
     assert revoked.value.status == 401
 
 
-def test_retry_recovers_channel_post_after_losing_board_commit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("recovery", ["inbox", "owner", "owner_after_revoke", "owner_after_archive_thread", "reply_retry"])
+def test_recovers_channel_post_after_losing_board_commit(tmp_path, monkeypatch, recovery):
     root, channels, owner, board = _workspace(tmp_path)
     channel, parent, _, issue = _issue_for(channels, owner, board, "重试频道")
     token = muse.connect(root, owner, channel)["token"]
     task = muse.dispatch(root, owner, channel, issue["id"], "检查内容")
     original_db = Board._db
-    writes = 0
 
     @contextmanager
     def broken_commit(self, *, write=False):
-        nonlocal writes
         with original_db(self, write=write) as conn:
             yield conn
             if write:
-                writes += 1
-                if writes == 2:
-                    raise OSError("simulated loss of board commit after the channel commit")
+                raise OSError("simulated loss of board commit after the channel commit")
 
     with monkeypatch.context() as mocked:
         mocked.setattr(Board, "_db", broken_commit)
@@ -116,8 +113,23 @@ def test_retry_recovers_channel_post_after_losing_board_commit(tmp_path, monkeyp
     [original] = [m for m in channels.messages(owner, channel, thread=parent["id"])
                   if m["author"]["id"] == muse.EXTERNAL_MUSE_ID]
     assert board.issue(issue["id"])["status"] == "todo"
-    assert muse.reply(root, token, task["taskId"], "已核对。")["replyId"] == original["id"]
-    assert board.issue(issue["id"])["status"] == "in_review"
+    if recovery == "inbox":
+        assert muse.pending(root, token) == []
+    elif recovery == "owner_after_revoke":
+        muse.revoke(root, owner, channel)
+    elif recovery == "owner_after_archive_thread":
+        channels.change_thread(owner, parent["id"], "archive")
+    elif recovery == "reply_retry":
+        with pytest.raises(muse.MuseChannelError, match="不能改成另一份回复"):
+            muse.reply(root, token, task["taskId"], "换了一份回答。")
+        assert muse.reply(root, token, task["taskId"], "已核对。")["replyId"] == original["id"]
+
+    receipt = muse.delivery(root, owner, channel, issue["id"])
+    assert receipt["status"] == "replied" and receipt["replyId"] == original["id"]
+    expected_status = "todo" if recovery == "owner_after_archive_thread" else "in_review"
+    assert board.issue(issue["id"])["status"] == expected_status
+    if recovery != "owner_after_revoke":
+        assert muse.pending(root, token) == []
     assert len([m for m in channels.messages(owner, channel, thread=parent["id"])
                 if m["author"]["id"] == muse.EXTERNAL_MUSE_ID]) == 1
 

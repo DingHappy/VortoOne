@@ -2585,6 +2585,7 @@ export const ptBR = {
     changeUncertain: "A alteração de acesso não foi confirmada. Verifique o status.",
     sendUncertain: "O compartilhamento não foi confirmado. Verifique o status antes de tentar de novo.",
     sendRefused: "Não foi possível compartilhar a tarefa. Confira o acesso ao canal e o status da tarefa.",
+    reviewerCannotEdit: "Escolha alguém com permissão para editar tarefas ou restaure a permissão do responsável pela revisão.",
     openReply: "Abrir resposta do Muse",
     status: {
       waiting: "Compartilhada. Aguardando a leitura do Muse.",

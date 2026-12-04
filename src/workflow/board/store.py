@@ -396,6 +396,20 @@ class Board:
                                (issue_id, channel_id)).fetchone()
         return row["reply_id"] if row else None
 
+    @contextmanager
+    def forget_personal_muse_channel(self, channel_id: str) -> Iterator[None]:
+        """Remove a channel's Muse grants and handoff rows when its content deletion succeeds."""
+        if not self.path.exists():
+            yield
+            return
+        try:
+            with self._db(write=True) as conn:
+                conn.execute("DELETE FROM personal_muse_channel_tasks WHERE channel_id = ?", (channel_id,))
+                conn.execute("DELETE FROM personal_muse_channel_grants WHERE channel_id = ?", (channel_id,))
+                yield
+        except sqlite3.Error as error:
+            raise BoardError("无法清理频道的个人 Muse 交接记录") from error
+
     def message_task_progress(self, issue_id, task_id, state):
         """Record the real run without resetting a later explicit board move or reassignment."""
         with self._db() as conn:

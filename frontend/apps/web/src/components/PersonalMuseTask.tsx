@@ -109,7 +109,7 @@ function MuseTaskDialog({
   const [prompt, setPrompt] = useState("");
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [message, setMessage] = useState<"copied" | "copyFailed">();
-  const [error, setError] = useState<"checkFailed" | "changeUncertain" | "sendUncertain" | "sendRefused">();
+  const [error, setError] = useState<"checkFailed" | "changeUncertain" | "sendUncertain" | "sendRefused" | "reviewerCannotEdit">();
 
   function applyConnection(status: Connection) {
     if (!status.enabled) {
@@ -183,7 +183,9 @@ function MuseTaskDialog({
       if (unavailable(failure)) onHide();
       else if (checking) setError("checkFailed");
       else if (action === "share") {
-        if (failure instanceof ApiError && ([400, 422].includes(failure.status) ||
+        if (failure instanceof ApiError && failure.code === "reviewer_cannot_edit") {
+          setError("reviewerCannotEdit");
+        } else if (failure instanceof ApiError && ([400, 422].includes(failure.status) ||
           (failure.status === 409 && failure.code !== "already_dispatched"))) {
           setError("sendRefused");
         } else {

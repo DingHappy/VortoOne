@@ -114,3 +114,46 @@ def test_trial_requires_opt_in_and_private_channel(home, monkeypatch):
     assert owner.post(f"{room}/personal-muse", json={}).status_code in (403, 404, 409)
     plain = TestClient(app, base_url="http://muse-trial.example.test", client=("203.0.113.20", 49000))
     assert plain.get("/tasks", headers={"Authorization": "Bearer arbitrary"}).status_code == 404
+
+
+def test_personal_muse_requires_reviewer_to_keep_board_edit_access(home, monkeypatch):
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_channels
+    from src.web.muse_channel_bridge import app
+
+    monkeypatch.setenv("VORTOONE_MUSE_CHANNEL_TRIAL", "1")
+    monkeypatch.setenv("VORTOONE_MUSE_CHANNEL_PUBLIC_URL", "http://127.0.0.1:50882")
+    human = _join(home)
+    owner = _owner(home)
+    room = _create(home, "muse-review-permission", visibility="private", people=[human.member_id])
+    issue, message_id = _source_task(home, room, human, "review-permission")
+    base = f"{room}/personal-muse"
+    action = f"{base}/tasks/{issue['id']}"
+    issue_url = f"{home['base']}/issues/{issue['id']}"
+    service = app_channels.channels(home["root"])
+    actor = Principal(OWNER, service.owner_id, home["root"])
+    link = owner.post(base, json={})
+    assert link.status_code == 200, link.text
+    bridge = _client(app)
+    auth = {"Authorization": f"Bearer {link.json()['token']}"}
+    prompt = {"prompt": "请核对这项任务。"}
+
+    service.registry.set_permission_row(actor, "material.edit", 0, {})
+    assert human.patch(issue_url, json={"status": "done"}).status_code == 403
+    refused = owner.post(action, json=prompt)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "reviewer_cannot_edit"
+    assert owner.get(action).json()["delivery"] is None
+
+    service.registry.set_permission_row(actor, "material.edit", 1, {})
+    accepted = owner.post(action, json=prompt)
+    assert accepted.status_code == 200, accepted.text
+    task_id = accepted.json()["taskId"]
+    assert bridge.get("/tasks", headers=auth).json()["tasks"][0]["taskId"] == task_id
+
+    service.registry.set_permission_row(actor, "material.edit", 0, {})
+    assert bridge.get("/tasks", headers=auth).json() == {"tasks": []}
+    refused = bridge.post(f"/tasks/{task_id}/reply", headers=auth, json={"text": "已核对。"})
+    assert refused.status_code == 409 and refused.json()["error"] == "reviewer_cannot_edit"
+    messages = owner.get(f"{room}/messages", params={"threadId": message_id}).json()["messages"]
+    assert not any(message["author"]["id"] == "external:personal-muse" for message in messages)

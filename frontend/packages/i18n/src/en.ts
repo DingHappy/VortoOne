@@ -2709,6 +2709,7 @@ export const en = {
     changeUncertain: "The access change could not be confirmed. Check the current status.",
     sendUncertain: "The share could not be confirmed. Check the status before trying again.",
     sendRefused: "The task could not be shared. Check channel access and the task’s status.",
+    reviewerCannotEdit: "Assign someone who can edit tasks, or restore the current reviewer’s task permissions.",
     openReply: "Open Muse’s reply",
     status: {
       waiting: "Shared. Waiting for Muse to read it.",
