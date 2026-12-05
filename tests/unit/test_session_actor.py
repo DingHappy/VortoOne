@@ -112,6 +112,22 @@ async def drain(actors):
 
 
 @pytest.mark.asyncio
+async def test_shutdown_before_durable_input_runs_preserves_restart_reservation():
+    from dataclasses import replace
+
+    actors = SessionActors(clean_item=lambda raw: raw)
+    context, session, _ = immediate_context(actors)
+    context = replace(context, persist=lambda: True)
+    item = {**prompt("first"), "main_input": {"blocked": False}}
+    assert await actors.start(context, item)
+    actors.tasks["owner"].cancel()
+    await drain(actors)
+    assert session["active_main_prompt"] == item
+    assert not session["prompt_queue_paused"]
+    assert not session.get("prompt_queue")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["stop", "disconnect", "direct"])
 async def test_cancel_before_first_timeslice_preserves_input_and_releases_slot(reason):
     actors = SessionActors(clean_item=lambda raw: raw)

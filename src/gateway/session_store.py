@@ -71,7 +71,7 @@ def session_has_content(data: dict) -> bool:
     """Context/capability metadata alone is a draft, not a recent conversation."""
     compression = data.get('compression_state')
     return any(data.get(key) for key in (
-        "transcript", "history", "plan", "activities", "prompt_queue", "title", "im_inputs")) or (
+        "transcript", "history", "plan", "activities", "prompt_queue", "active_main_prompt", "title", "im_inputs")) or (
             isinstance(compression, dict) and bool(compression.get('summary') or compression.get('task_anchor')))
 
 
@@ -116,7 +116,7 @@ def save_session(repo_root: str, key: str, transcript: List[dict],
                  prompt_queue_paused: Optional[bool] = None,
                  im_inputs: Optional[dict] = None, managed_im: Optional[bool] = None,
                  durable: bool = False, compression_state: Optional[dict] = None,
-                 channel: Optional[dict] = None) -> bool:
+                 channel: Optional[dict] = None, active_main_prompt: Optional[dict] = None) -> bool:
     """保存一个 sid 会话。返回保存成功或新空草稿无需保存（非法键/出错 → False）。
 
     title：显式标题（重命名用）。不传则**保留磁盘上已有标题**，避免每回合存盘把用户改的名冲掉。
@@ -160,6 +160,9 @@ def save_session(repo_root: str, key: str, transcript: List[dict],
         "context_usage": dict(context_usage or {}),
         "title": title,
     }
+    active = existing.get("active_main_prompt") if active_main_prompt is None else active_main_prompt
+    if active:
+        data["active_main_prompt"] = active
     normalized_channel = channel_metadata(existing.get("channel") if channel is None else channel)
     if channel is not None and normalized_channel is None:
         return False
@@ -257,6 +260,8 @@ def load_session(repo_root: str, key: str, *, strict: bool = False, max_bytes: i
     for field in ("im_inputs", "managed_im"):
         if field in data:
             result[field] = data[field]
+    if isinstance(data.get("active_main_prompt"), dict):
+        result["active_main_prompt"] = data["active_main_prompt"]
     channel = channel_metadata(data.get("channel"))
     if channel is not None:
         result["channel"] = channel

@@ -46,6 +46,7 @@ from src.agents.tool_results import (
     RESULTS_PREFIX, UNKNOWN_RESULT, decode_tool_results, encode_tool_results,
 )
 from src.agents.wait_clock import start_turn
+from src.agents.turn_effects import TurnEffectFenceError, fence_turn_effect
 from src.agents.tools._common import _truthy
 from src.llm.streaming import StreamInterrupted, checked_callback, close_stream
 # 工具执行由独立 runtime 承担；旧辅助名字继续再导出以兼容存量调用方。
@@ -1458,6 +1459,7 @@ class MainAgent:
             return
         from src.agents.taint import has_external
         tainted = bool(self._untrusted_input or has_external(older))
+        fence_turn_effect()
         try:
             self._on_compaction_notes(notes, tainted)
         except Exception:  # noqa: BLE001 —— 记忆候选是旁路
@@ -1665,9 +1667,9 @@ class MainAgent:
         ))
 
     async def _run_bound_tool(self, tool: Tool, args: dict, mode: str,
-                              say: Callable[[str], None]) -> str:
+                              say: Callable[[str], None], *, automatic_recall: bool = False) -> str:
         """Compatibility entry; all cores share the independent tool runtime."""
-        return (await self._tool_runtime(say).execute_bound(tool, args, mode)).text
+        return (await self._tool_runtime(say).execute_bound(tool, args, mode, automatic_recall=automatic_recall)).text
 
     # 直接改主工作区的工具 / 任何"真的跑了点什么"的工具（见 _unverified_writes_note）。
     _DIRECT_WRITE_TOOLS = ("edit_file", "write_file")
@@ -1791,13 +1793,15 @@ class MainAgent:
 
         stoppable=True（pre）：若任一钩子 should_stop → 返回阻止消息（非空即拦下工具）；否则 None。
         stoppable=False（post/error/lifecycle）：只产生观察事件，始终返回 None；Hook message 不注入模型。
-        无钩子系统 / 触发出错都安全返回 None（钩子绝不该让工具链崩）。
+        无钩子系统或普通钩子错误返回 None；回合状态写入失败须中止执行。
         """
         if self._hook_system is None:
             return None
         try:
             from src.hooks import HookEventType
             r = await self._hook_system.trigger(HookEventType(event_name), source="main_agent", data=data)
+        except TurnEffectFenceError:
+            raise
         except Exception:  # noqa: BLE001
             return None
         if stoppable:
@@ -1932,6 +1936,10 @@ class MainAgent:
                 report_state, report_result = ExecutionState.CANCELLED, None
                 report_error = ExecutionFailure("cancelled", "本机回合清理被取消", effect="possible")
                 raise
+            except TurnEffectFenceError as error:
+                report_state, report_result = ExecutionState.FAILED, None
+                report_error = ExecutionFailure("execution_failed", str(error), effect="possible")
+                raise
             finally:
                 reset_principal(principal_token)
                 if self._execution_report is not None and self._execution_report.ref == ref:
@@ -1954,7 +1962,9 @@ class MainAgent:
             tool = self.tools.get("recall_memory")
             if tool is not None and tool.read_only:
                 # Existing permission, capability, audit and tool-budget gates apply.
-                recalled = await self._run_tool("recall_memory", {"query": str(user_text)[:256], "_automatic": True}, mode, say)
+                recalled = await self._run_bound_tool(
+                    tool, {"query": str(user_text)[:256], "_automatic": True}, mode, say, automatic_recall=True,
+                )
                 if recalled.startswith(("<vortocode_untrusted_memory>", "<vortocode_memory>")):
                     self._turn_memory_context = recalled
         from src.llm.content import build_user_content

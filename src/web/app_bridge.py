@@ -45,6 +45,7 @@ class MainChatBridge:
         self.announced: Set[str] = set()
         self.runs: Dict[str, Dict[str, Any]] = {}             # 进行中的回合：rid → 界面要的运行状态
         self._post_lock = asyncio.Lock()
+        self.recovery_pending = True
         self.client_ids: Dict[str, str] = {}                  # rid → 界面发消息时带的 clientId
         self.confirms: Dict[str, Dict[str, Any]] = {}         # 等主人决定的确认：id → 整理前的记录
         self.decisions: Dict[str, bool] = {}                  # 主人经界面作出的决定：id → 是否批准
@@ -189,10 +190,16 @@ class MainChatBridge:
             if rid is None and client_id:
                 # Retrying one HTTP submission must address the same durable session turn.
                 rid = uuid.uuid5(uuid.NAMESPACE_URL, f"vortoone:{self.key}:{client_id}").hex
+            if rid and (client_id or require_receipt):
                 message_id = views.message_id(rid, "user")
-                if views.main_user_message_exists(self.root, message_id):
+                if require_receipt:
+                    previous = views.main_saved_message(self.root, message_id)
+                    exists = previous is not None
+                else:
+                    exists = views.main_user_message_exists(self.root, message_id)
                     previous = next((row for row in views.main_messages(self.root, limit=400)
-                                     if row["id"] == message_id), None)
+                                     if row["id"] == message_id), None) if exists else None
+                if exists:
                     if previous is not None and previous["body"] != body:
                         raise MessageNotAccepted()
                     return {**(previous or views.owner_message(self.root, rid, body)), "clientId": client_id}
@@ -220,18 +227,20 @@ class MainChatBridge:
                 self.client_ids.pop(rid, None)
                 raise MessageNotAccepted()
             event = {"type": P.AGENT, "text": body, "rid": rid, "mode": "plan"}
+            receipt = {"blocked": personal_handoff is not None} if require_receipt else None
             if file_identity is not None or browser_grant is not None or handoff_identity is not None:
-                await realtime.client_message(self, event, owner_turn=OwnerTurn(
+                accepted = await realtime.client_message(self, event, owner_turn=OwnerTurn(
                     self.root, self.key, rid, file_identity=file_identity, task_browser=browser_grant,
                     paired_browser_epoch=paired_epoch if file_identity is not None else None,
                     personal_handoff=handoff_identity,
-                ))
+                ), main_input=receipt)
             else:
-                await realtime.client_message(self, event)
+                accepted = await realtime.client_message(self, event, main_input=receipt)
             # 应答和实时/重读用同一条记录，不能用接收请求的时刻覆盖它的时间与顺序。
-            recorded = next((row for row in views.main_messages(self.root, limit=400)
-                             if row["id"] == message["id"]), None)
-            if require_receipt and recorded is None and not views.main_user_message_exists(self.root, message["id"]):
+            recorded = (views.main_saved_message(self.root, message["id"]) if require_receipt else
+                        next((row for row in views.main_messages(self.root, limit=400)
+                              if row["id"] == message["id"]), None))
+            if require_receipt and (accepted is not True or recorded is None):
                 self.client_ids.pop(rid, None)
                 raise MessageNotAccepted()
             return {**(recorded or message), **({"clientId": client_id} if client_id else {})}
@@ -323,16 +332,19 @@ class MainChatBridge:
 async def main_chat_bridge(root: str) -> MainChatBridge:
     """取这座家的桥；第一次用时登记主要聊天（还没有的话）并附着到会话上。"""
     async with _LOCKS.setdefault(root, asyncio.Lock()):
-        bridge = _BRIDGES.get(root)
-        if bridge is not None:
-            return bridge
-        from src.gateway.main_conversation import claim_main_chat
         from src.web.routers import realtime
-        key = views.main_chat_key(root) or claim_main_chat(root, "sid-app" + uuid.uuid4().hex[:24])
-        bridge = MainChatBridge(root, key)
-        await realtime.attach_client(bridge)
-        bridge.announced = {message["id"] for message in views.main_messages(root, limit=400)}
-        _BRIDGES[root] = bridge
+
+        bridge = _BRIDGES.get(root)
+        if bridge is None:
+            from src.gateway.main_conversation import claim_main_chat
+
+            key = views.main_chat_key(root) or claim_main_chat(root, "sid-app" + uuid.uuid4().hex[:24])
+            bridge = MainChatBridge(root, key)
+            await realtime.attach_client(bridge)
+            bridge.announced = {message["id"] for message in views.main_messages(root, limit=400)}
+            _BRIDGES[root] = bridge
+        if bridge.recovery_pending:
+            bridge.recovery_pending = not await realtime.recover_main_inputs(bridge)
         return bridge
 
 

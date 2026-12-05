@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import datetime
+from shutil import copytree
 
 import httpx
 import pytest
@@ -96,8 +97,8 @@ async def app_home(tmp_path, monkeypatch, request):
                "socket": socket, "bridge": bridge}
         # 会话表是进程级的：替身助理留在里面，会被之后遍历在线会话的测试碰到。
         # 先清掉排队的输入（否则停掉当前回合后队列会接着开下一轮），再停回合、摘订阅、删会话。
-        for session in realtime._SESSIONS.values():
-            if session.get("agent") is agent:
+        for key, session in realtime._SESSIONS.items():
+            if key == bridge.key or session.get("agent") is agent:
                 session["prompt_queue"] = []
         for _ in range(20):
             tasks = [task for task in realtime._WS_AGENT_TASKS.values() if not task.done()]
@@ -107,7 +108,11 @@ async def app_home(tmp_path, monkeypatch, request):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
         await realtime._detach_session_subscriber(bridge)
-        for key in [key for key, session in realtime._SESSIONS.items() if session.get("agent") is agent]:
+        attached = app_bridge.existing_bridge(str(root))
+        if attached is not None and attached is not bridge:
+            await realtime._detach_session_subscriber(attached)
+        for key in [key for key, session in realtime._SESSIONS.items()
+                    if key == bridge.key or session.get("agent") is agent]:
             realtime._SESSIONS.pop(key, None)
     app_bridge.reset_bridges()
 
@@ -118,6 +123,212 @@ async def _until(check, seconds=3.0):
             return
         await asyncio.sleep(0.01)
     raise AssertionError("等待的状态没有出现")
+
+
+async def _restart_main_chat(bridge, agent, monkeypatch):
+    from src.utils.state_dir import state_dir
+    from src.web import app_bridge
+    from src.web.routers import realtime
+
+    task = realtime._WS_AGENT_TASKS.get(bridge.key)
+    await realtime._detach_session_subscriber(bridge)
+    if task is not None:
+        # Clean up the old coroutine without preserving shutdown events or state.
+        state = state_dir(bridge.root)
+        snapshot = copytree(state, state.with_name("crash-snapshot"))
+        assert realtime._cancel_agent_turn(bridge, reason="stop")
+        await asyncio.gather(task, return_exceptions=True)
+        await _until(lambda: not realtime._ACTORS.busy(bridge.key))
+        state.rename(state.with_name("shutdown-snapshot"))
+        snapshot.rename(state)
+    assert realtime._ACTORS.forget(bridge.key)
+    realtime._SESSIONS.pop(bridge.key, None)
+    realtime._EVENT_STREAM.forget_cached(bridge.key)
+    realtime._SESSION_EVENT_ROOTS.pop(bridge.key, None)
+    app_bridge.reset_bridges()
+    monkeypatch.setattr(realtime, "_new_agent", lambda: agent)
+    return await app_bridge.main_chat_bridge(bridge.root)
+
+
+@pytest.mark.parametrize("before_model", [True, False], ids=["before-executor", "while-model-runs"])
+async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, monkeypatch, before_model):
+    from src.web.routers import realtime
+
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    first = {"body": "resume this text", "clientId": "crash-running-text"}
+    second = {"body": "then handle this text", "clientId": "crash-queued-text"}
+    started = asyncio.Event()
+
+    original = realtime._run_agent_turn
+
+    async def block_before_executor(websocket, text, *args, **kwargs):
+        if started.is_set():
+            return await original(websocket, text, *args, **kwargs)
+        assert text == first["body"]
+        started.set()
+        await asyncio.Future()
+
+    async def block_running_model(text, *_args, **_kwargs):
+        assert text == first["body"]
+        started.set()
+        await asyncio.Future()
+
+    if before_model:
+        monkeypatch.setattr(realtime, "_run_agent_turn", block_before_executor)
+    else:
+        monkeypatch.setattr(agent, "run_turn", block_running_model)
+    response = await http.post(url, json=first)
+    assert response.status_code == 200, response.text
+    await _until(started.is_set)
+    accepted = [(first, response.json()["id"])]
+    if not before_model:
+        queued = await http.post(url, json=second)
+        assert queued.status_code == 200, queued.text
+        assert len(realtime.live_session_view(bridge.key)["queued"]) == 1
+        accepted.append((second, queued.json()["id"]))
+
+    resumed = _Agent()
+    invocations = []
+    run_turn = resumed.run_turn
+
+    async def count_recovered_text(text, *args, **kwargs):
+        invocations.append(text)
+        return await run_turn(text, *args, **kwargs)
+
+    monkeypatch.setattr(resumed, "run_turn", count_recovered_text)
+    restored = await _restart_main_chat(bridge, resumed, monkeypatch)
+    assert restored.key == bridge.key
+    await _until(lambda: bool(invocations))
+    assert invocations[0] == first["body"]
+    for sent, previous_id in accepted:
+        retry = await http.post(url, json=sent)
+        assert retry.status_code == 200, retry.text
+        assert retry.json()["id"] == previous_id
+
+    prompts = [message["body"] for message, _ in accepted]
+    await _until(lambda: invocations == prompts and not realtime._ACTORS.busy(bridge.key))
+    messages = (await http.get(url)).json()["messages"]
+    assert [(row["id"], row["body"]) for row in messages if row["author"]["type"] == "person"] == [
+        (mid, message["body"]) for message, mid in accepted
+    ]
+    assert [row["body"] for row in messages if row["author"]["type"] == "agent"] == [
+        "收到：" + prompt for prompt in prompts
+    ]
+
+    after_completion = _Agent()
+    await _restart_main_chat(restored, after_completion, monkeypatch)
+    assert (await http.get(url)).json()["messages"] == messages
+    assert not after_completion.started.is_set() and not realtime._ACTORS.busy(bridge.key)
+
+
+async def test_main_dm_does_not_repeat_a_fenced_turn_after_restart(app_home, monkeypatch):
+    from src.agents.turn_effects import fence_turn_effect
+    from src.web.routers import realtime
+
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    fenced = {"body": "apply this external effect", "clientId": "crash-after-effect-fence"}
+    queued = {"body": "then handle this text", "clientId": "text-after-effect-fence"}
+    effects = []
+    effect_seen = asyncio.Event()
+
+    async def apply_and_block(text, *_args, **_kwargs):
+        assert text == fenced["body"]
+        fence_turn_effect()
+        effects.append(text)
+        effect_seen.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(agent, "run_turn", apply_and_block)
+    accepted = await http.post(url, json=fenced)
+    assert accepted.status_code == 200, accepted.text
+    await _until(effect_seen.is_set)
+    waiting = await http.post(url, json=queued)
+    assert waiting.status_code == 200, waiting.text
+
+    resumed = _Agent()
+    invocations = []
+    run_turn = resumed.run_turn
+
+    async def count_resumed_turn(text, *args, **kwargs):
+        invocations.append(text)
+        return await run_turn(text, *args, **kwargs)
+
+    monkeypatch.setattr(resumed, "run_turn", count_resumed_turn)
+    await _restart_main_chat(bridge, resumed, monkeypatch)
+    retry = await http.post(url, json=fenced)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == accepted.json()["id"]
+    await _until(lambda: invocations == [queued["body"]] and not realtime._ACTORS.busy(bridge.key))
+    assert effects == [fenced["body"]]
+    messages = (await http.get(url)).json()["messages"]
+    assert [row["id"] for row in messages if row["author"]["type"] == "person"] == [
+        accepted.json()["id"], waiting.json()["id"],
+    ]
+    interruption, reply = [row["body"] for row in messages if row["author"]["type"] == "agent"]
+    assert "中断" in interruption
+    assert reply == "收到：" + queued["body"]
+
+
+async def test_main_dm_refuses_unsaved_input_before_running_and_allows_retry(app_home, monkeypatch):
+    from src.gateway import session_store
+    from src.web.routers import realtime
+
+    http, base, channel, bridge, agent, socket = (
+        app_home[key] for key in ("http", "base", "channel", "bridge", "agent", "socket")
+    )
+    url = f"{base}/channels/{channel}/messages"
+    message = {"body": "only run after saving", "clientId": "save-failure-then-retry"}
+    with monkeypatch.context() as blocked:
+        blocked.setattr(session_store, "save_session", lambda *args, **kwargs: False)
+        refused = await http.post(url, json=message)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "message.not_accepted"
+        assert not agent.started.is_set() and not realtime._ACTORS.busy(bridge.key)
+        assert (await http.get(url)).json()["messages"] == []
+
+    accepted = await http.post(url, json=message)
+    assert accepted.status_code == 200, accepted.text
+    await _until(lambda: bool(socket.events("run.finished")))
+    messages = (await http.get(url)).json()["messages"]
+    assert [row["body"] for row in messages] == [message["body"], "收到：" + message["body"]]
+
+
+async def test_main_dm_retries_writing_a_reply_without_rerunning_model(app_home, monkeypatch):
+    from src.gateway import session_store
+    from src.web.app_bridge import main_chat_bridge
+    from src.web.routers import realtime
+
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    prompt = "retry the final write"
+    invocations = []
+    original_run = agent.run_turn
+    save_session = session_store.save_session
+
+    async def count_turn(text, *args, **kwargs):
+        invocations.append(text)
+        return await original_run(text, *args, **kwargs)
+
+    def block_reply_write(root, key, transcript, *args, **kwargs):
+        if key == bridge.key and any(row["role"] == "assistant" for row in transcript):
+            return False
+        return save_session(root, key, transcript, *args, **kwargs)
+
+    monkeypatch.setattr(agent, "run_turn", count_turn)
+    with monkeypatch.context() as blocked:
+        blocked.setattr(session_store, "save_session", block_reply_write)
+        accepted = await http.post(url, json={"body": prompt, "clientId": "reply-write-failure"})
+        assert accepted.status_code == 200, accepted.text
+        await _until(lambda: invocations and not realtime._ACTORS.busy(bridge.key))
+        assert [row["body"] for row in (await http.get(url)).json()["messages"]] == [prompt]
+        assert session_store.load_session(bridge.root, bridge.key)["active_main_prompt"]["text"] == prompt
+
+    assert await main_chat_bridge(bridge.root) is bridge
+    assert invocations == [prompt]
+    assert [row["body"] for row in (await http.get(url)).json()["messages"]] == [prompt, "收到：" + prompt]
+    assert not session_store.load_session(bridge.root, bridge.key).get("active_main_prompt")
 
 
 async def test_voice_receipt_uses_the_protected_queued_turn_id(app_home, monkeypatch):
