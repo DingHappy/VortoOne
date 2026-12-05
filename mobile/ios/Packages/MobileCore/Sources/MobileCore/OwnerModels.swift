@@ -12,25 +12,8 @@ public struct NativeBootstrap: Codable, Sendable {
         guard schemaVersion == 1, instanceId == instance,
               device.id.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { throw MobileError.unauthorized }
     }
+    /// 「decide」是历史沿用的名字，现在只表示这台手机能签名写入（批 Codex 动作已按 ADR-035 删除）。
     public var canWrite: Bool { capabilities.writes.contains("decide") }
-}
-
-/// 等你批准的 Codex 动作。批准时把 `actionDigest` 原样签进去：服务端核对它仍是此刻的动作。
-public struct PendingDecision: Codable, Identifiable, Sendable, Equatable {
-    public let id: String
-    public let kind: String
-    public let thread: String
-    public let text: String
-    public let tainted: Bool
-    public let createdAt: String?
-    public let actionDigest: String
-    public var title: String { kind == "interrupt" ? "叫停这一轮" : "发给 Codex" }
-}
-
-public struct DecisionOutcome: Codable, Sendable {
-    public let id: String
-    public let status: String
-    public let statusText: String
 }
 
 /// 绑定钥匙的回执。手机入口在公网上：第一台手机直接生效，之后的新手机要在 Desktop 上对核对码批准。

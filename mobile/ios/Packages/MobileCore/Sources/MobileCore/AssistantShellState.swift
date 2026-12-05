@@ -10,7 +10,7 @@ public struct AssistantStatusLine: Equatable, Sendable {
     public init(text: String, tone: Tone) { self.text = text; self.tone = tone }
 
     /// - Parameters:
-    ///   - waiting: 等你处理的件数（对话里的确认卡、Codex 动作、专员动作）
+    ///   - waiting: 等你处理的件数（对话里的确认卡、专员动作）
     ///   - waitingUncertain: 有来源没读到，件数可能不全
     public static func make(contactProblem: Bool, canWrite: Bool, turnRunning: Bool, waiting: Int,
                             waitingUncertain: Bool = false) -> AssistantStatusLine {
@@ -32,8 +32,6 @@ public struct WaitingItem: Identifiable, Equatable, Sendable {
         case card
         /// 专员的单次动作；高级别卡片只能在电脑决定
         case staff
-        /// 等你批准的 Codex 动作
-        case decision
     }
     public let id: String
     public let kind: Kind
@@ -41,23 +39,17 @@ public struct WaitingItem: Identifiable, Equatable, Sendable {
     public let detail: String
     public let tainted: Bool
 
-    public static func collect(cards: [ChatCard], decisions: [PendingDecision],
-                               staff: [StaffActionCard] = []) -> [WaitingItem] {
+    public static func collect(cards: [ChatCard], staff: [StaffActionCard] = []) -> [WaitingItem] {
         let fromCards: [WaitingItem] = cards.map { card in
             WaitingItem(id: "card:" + card.id, kind: .card, title: "需要你确认 · " + card.categoryLabel,
                         detail: firstLine(card.text), tainted: card.tainted == true)
-        }
-        let fromDecisions: [WaitingItem] = decisions.map { decision in
-            let detail = decision.text.isEmpty ? "叫停正在跑的这一轮" : firstLine(decision.text)
-            return WaitingItem(id: "decision:" + decision.id, kind: .decision, title: decision.title + " · " + decision.thread,
-                               detail: detail, tainted: decision.tainted)
         }
         let fromStaff = staff.filter(\.isPending).map { card in
             WaitingItem(id: "staff:" + card.id, kind: .staff,
                 title: card.memberName + (card.requiresDesktop ? " · 需要在电脑上批准" : card.canDecideOnPhone() ? " · 需要你确认" : " · 审批状态待核对"),
                 detail: firstLine(card.message), tainted: card.tainted)
         }
-        return fromCards + fromStaff + fromDecisions
+        return fromCards + fromStaff
     }
 
     static func firstLine(_ text: String) -> String {

@@ -28,7 +28,7 @@ final class RequestSigningTests: XCTestCase {
         let key = P256.Signing.PrivateKey()
         XCTAssertEqual(key.publicKey.x963Representation.count, 65)
         XCTAssertEqual(key.publicKey.x963Representation.first, 0x04)
-        let message = RequestSigning.message(method: "POST", path: "/api/mobile/native/decide", body: Data("{}".utf8),
+        let message = RequestSigning.message(method: "POST", path: "/api/mobile/native/push", body: Data("{}".utf8),
                                              timestamp: "1", nonce: "abcdefghijklmnop", deviceId: String(repeating: "a", count: 32))
         let der = try key.signature(for: message).derRepresentation
         let parsed = try P256.Signing.ECDSASignature(derRepresentation: der)
@@ -36,13 +36,6 @@ final class RequestSigningTests: XCTestCase {
     }
 
     func testDecodesServerReplies() throws {
-        let decision = try MobileAPI.decoder.decode(PendingDecision.self, from: Data("""
-        {"id":"cdx-0123456789","kind":"message","thread":"Codex「写计算器」（/tmp/calc）","text":"继续实现 sub",
-         "tainted":true,"created_at":"2026-11-01T10:00:00+00:00","action_digest":"\(String(repeating: "f", count: 64))"}
-        """.utf8))
-        XCTAssertEqual(decision.title, "发给 Codex")
-        XCTAssertTrue(decision.tainted)
-
         let boot = try MobileAPI.decoder.decode(NativeBootstrap.self, from: Data("""
         {"schema_version":1,"instance_id":"\(String(repeating: "b", count: 32))",
          "device":{"id":"\(String(repeating: "c", count: 32))","name":"手机浏览器","created_at":1,"expires_at":2,"revoked_at":null,"scopes":["assistant:read"]},

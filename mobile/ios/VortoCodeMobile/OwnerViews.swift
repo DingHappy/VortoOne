@@ -112,7 +112,7 @@ struct AssistantAvatar: View {
     }
 }
 
-/// 审批卡的统一外形（对话里的确认卡、Codex 动作、任务单）。字段顺序和 Desktop 相同：
+/// 审批卡的统一外形（对话里的确认卡、专员动作）。字段顺序和 Desktop 相同：
 /// 标题与状态 → 类别和级别 → 读过外部内容的提醒 → 正文 → 说明 → 按钮（拒绝在左，同意在右）。
 struct ApprovalCardFrame<Extra: View, Actions: View>: View {
     let title: String
@@ -199,7 +199,7 @@ struct ChatView: View {
     @Bindable var owner: OwnerSession
     let waiting: [WaitingItem]
     let waitingUncertain: Bool
-    /// Codex 动作在助理详情的「动态」里处理
+    /// 专员动作在助理详情的「动态」里处理
     let openActivity: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var typing: Bool
@@ -542,7 +542,7 @@ struct ChatSearchView: View {
 
 // MARK: - 助理详情「动态」
 
-/// 动态：等你决定的 Codex 动作和专员动作。共用时间线与目标列表已按 ADR-034 从手机上删掉。
+/// 动态：等你决定的专员动作。共用时间线与目标列表已按 ADR-034、Codex 动作已按 ADR-035 从手机上删掉。
 struct ActivityView: View {
     let entry: AssistantEntry
     let session: AssistantSession
@@ -561,12 +561,10 @@ struct ActivityView: View {
                 Section { Text(owner.readOnlyReason).foregroundStyle(Palette.muted) }
             } else {
                 Section(VCCopy.Nav.waiting) {
-                    if owner.decisions.isEmpty && owner.staffActions.isEmpty
-                        && owner.staffActionsComplete && owner.staffActionsError.isEmpty {
-                        Text("现在没有等你批准的事。在对话里说「让 Codex 把…」，助理拟好会出现在这里。")
+                    if owner.staffActions.isEmpty && owner.staffActionsComplete && owner.staffActionsError.isEmpty {
+                        Text("现在没有等你批准的事。专员要你确认的动作会出现在这里。")
                             .foregroundStyle(Palette.muted)
                     }
-                    ForEach(owner.decisions) { decision in decisionRow(decision) }
                     if !owner.staffActionsError.isEmpty {
                         Text(owner.staffActionsError).font(.footnote).foregroundStyle(Palette.waitText)
                     } else if !owner.staffActionsComplete {
@@ -600,23 +598,6 @@ struct ActivityView: View {
             if let credential = session.credential { await owner.refresh(entry, credential) }
             await session.refreshAndWait(entry)
         }
-    }
-
-    private func decisionRow(_ decision: PendingDecision) -> some View {
-        ApprovalCardFrame(title: decision.title, meta: decision.thread + " · " + VCCopy.ApprovalRisk.high,
-                          tainted: decision.tainted ? "这条是助理读过外部内容后拟的，请看清楚再批" : nil,
-                          text: decision.text.isEmpty ? "（叫停正在跑的这一轮）" : decision.text) {
-            EmptyView()
-        } actions: {
-            Button("拒绝") { act(decision, approve: false) }.buttonStyle(VCSecondaryButtonStyle(danger: true))
-            Spacer()
-            Button("批准（Face ID）") { act(decision, approve: true) }.buttonStyle(VCPrimaryButtonStyle())
-        }.disabled(owner.working)
-    }
-
-    private func act(_ decision: PendingDecision, approve: Bool) {
-        guard let credential = session.credential else { return }
-        Task { await owner.decide(entry, credential, decision, approve: approve) }
     }
 }
 

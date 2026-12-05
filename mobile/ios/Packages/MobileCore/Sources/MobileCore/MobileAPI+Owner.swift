@@ -88,21 +88,6 @@ extension MobileAPI {
                                                     body: try json(["device_key": deviceKey, "approval_key": approvalKey])))
     }
 
-    public func decisions(_ credential: NativeCredential) async throws -> [PendingDecision] {
-        struct Reply: Decodable { let decisions: [PendingDecision] }
-        return try decode(Reply.self, try await owner("decisions", method: "GET", credential: credential)).decisions
-    }
-
-    /// 批准用批准钥匙（触发 Face ID），拒绝用日常钥匙。签的是用户在卡片上看到的那条动作的摘要。
-    public func decide(_ credential: NativeCredential, signer: RequestSigner, deviceId: String,
-                       decision: PendingDecision, approve: Bool) async throws -> DecisionOutcome {
-        var body: [String: Any] = ["action_id": decision.id, "approve": approve]
-        if approve { body["action_digest"] = decision.actionDigest }
-        let data = try await owner("decide", method: "POST", credential: credential, body: try json(body),
-                                   signer: signer, key: approve ? .approval : .device, deviceId: deviceId)
-        return try decode(DecisionOutcome.self, data)
-    }
-
     public func staffActions(_ credential: NativeCredential, after: String? = nil) async throws -> StaffActionsPage {
         let query = after.map { [URLQueryItem(name: "after", value: $0)] } ?? []
         return try decode(StaffActionsPage.self, try await owner("staff/actions", method: "GET", credential: credential, query: query))
