@@ -22,6 +22,17 @@ const quickSave = element("quick-save");
 const quickAdd = element("quick-add");
 const manageServices = element("manage-services");
 const quickStatus = element("quick-status");
+const standardMode = window.__vortooneQuickModelSettings === true;
+const standardForm = element("standard-model-form");
+const standardFields = element("standard-model-fields");
+const standardProvider = element("standard-provider");
+const standardKey = element("standard-key");
+const standardModel = element("standard-model");
+const standardModels = element("standard-models");
+const standardFetch = element("standard-fetch");
+const standardSave = element("standard-save");
+const standardAdvanced = element("standard-advanced");
+const standardStatus = element("standard-status");
 const intro = element("intro");
 const exitEditor = element("exit-editor");
 const fields = { baseUrl: element("base-url"), apiKey: element("api-key") };
@@ -55,6 +66,106 @@ let savedDefaultId;
 let hadSavedProfiles = false;
 let saving = false;
 let browsing = false;
+let standardBusy = false;
+
+function selectedStandardProvider() {
+  return presets.find((preset) => preset.base && preset.id === standardProvider.value);
+}
+
+function setStandardBusy(busy) {
+  standardBusy = busy;
+  standardFields.disabled = busy;
+  standardSave.disabled = busy || !selectedStandardProvider();
+  standardAdvanced.disabled = busy;
+}
+
+function writeStandardStatus(message = "", error = false) {
+  standardStatus.textContent = message;
+  standardStatus.dataset.error = String(error);
+}
+
+function standardOption(label, value) {
+  const option = document.createElement("option");
+  option.textContent = label;
+  option.value = value;
+  return option;
+}
+
+for (const [group, label] of [["cloud", "云端服务"], ["local", "本机服务"]]) {
+  const options = document.createElement("optgroup");
+  options.label = label;
+  for (const preset of presets.filter((preset) => preset.group === group)) {
+    options.append(standardOption(preset.label, preset.id));
+  }
+  standardProvider.append(options);
+}
+
+function resetStandardConnection() {
+  const preset = selectedStandardProvider();
+  const local = preset?.group === "local";
+  standardKey.value = "";
+  standardKey.required = !local;
+  element("standard-key-label").textContent = local ? "API Key（可选）" : "API Key";
+  standardModel.value = "";
+  standardModels.replaceChildren();
+  element("standard-connection").hidden = !preset;
+  setStandardBusy(false);
+  writeStandardStatus(local ? "请先启动这台电脑上的模型服务。" : "");
+}
+
+standardProvider.addEventListener("change", resetStandardConnection);
+
+standardFetch.addEventListener("click", async () => {
+  const preset = selectedStandardProvider();
+  if (!preset || standardBusy || !standardKey.reportValidity()) return;
+  const apiKey = standardKey.value.trim();
+  setStandardBusy(true);
+  writeStandardStatus("正在读取模型列表…");
+  try {
+    const { models } = await invoke("model_settings_list_models", { input: {
+      id: newId(), baseUrl: preset.base, apiKey, clearKey: false,
+    } });
+    standardModels.replaceChildren(...models.map((model) => standardOption(model, model)));
+    if (models.length === 1 && !standardModel.value) standardModel.value = models[0];
+    writeStandardStatus(models.length ? "可从「默认模型」选择，也可以直接输入模型 ID。" : "没有获取到模型列表。你可以直接输入模型 ID。");
+  } catch (error) {
+    writeStandardStatus(typeof error === "string" ? error : "无法获取列表。你可以直接输入模型 ID。", true);
+  } finally {
+    setStandardBusy(false);
+    standardModel.focus();
+  }
+});
+
+standardForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const preset = selectedStandardProvider();
+  const model = standardModel.value.trim();
+  const apiKey = standardKey.value.trim();
+  if (!preset || standardBusy || standardForm.hidden) return;
+  if (!model || (preset.group === "cloud" && !apiKey)) {
+    writeStandardStatus("请填写 API Key 和模型 ID。", true);
+    (model ? standardKey : standardModel).focus();
+    return;
+  }
+  setStandardBusy(true);
+  writeStandardStatus("正在测试模型连接…");
+  try {
+    await invoke("model_settings_quick_save", { input: { baseUrl: preset.base, apiKey, model } });
+    standardProvider.value = "";
+    resetStandardConnection();
+    writeStandardStatus("模型已保存并通过测试。");
+  } catch (error) {
+    writeStandardStatus(typeof error === "string" ? error : "无法保存并测试模型，请重试。", true);
+    setStandardBusy(false);
+    standardSave.focus();
+  }
+});
+
+standardAdvanced.addEventListener("click", () => {
+  standardForm.hidden = true;
+  openEditor();
+  if (browsing) providerSearch.focus();
+});
 
 function keylessLocal(value) {
   const match = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?(?:\/[^%?#]*)?$/i.exec(value.trim());
@@ -268,6 +379,7 @@ function openEditor(addService = false) {
   quickForm.hidden = true;
   form.hidden = false;
   exitEditor.hidden = false;
+  exitEditor.textContent = standardMode ? "放弃编辑，返回快速配置" : "放弃编辑";
   if (addService) startNewService();
   else profileList.querySelector('[aria-current="true"]')?.focus();
 }
@@ -650,7 +762,8 @@ quickAdd.addEventListener("click", () => openEditor(true));
 manageServices.addEventListener("click", () => openEditor());
 exitEditor.addEventListener("click", async () => {
   await load();
-  if (!quickForm.hidden) quickDefault.focus();
+  if (!standardForm.hidden) standardProvider.focus();
+  else if (!quickForm.hidden) quickDefault.focus();
 });
 quickForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -676,6 +789,7 @@ async function load() {
   retry.hidden = true;
   form.hidden = true;
   quickForm.hidden = true;
+  standardForm.hidden = true;
   loading.hidden = false;
   loading.textContent = "正在读取模型配置…";
   try {
@@ -694,10 +808,12 @@ async function load() {
     fillModelPicker(quickDefault, usable, savedDefaultId);
     quickStatus.textContent = "";
     updateQuickActions();
-    intro.textContent = usable.length ? "切换本机默认模型，或添加其他模型服务。" : "选择一个服务，为 VortoOne 添加模型。";
+    intro.textContent = standardMode ? "为主助理连接一个默认模型。" : usable.length
+      ? "切换本机默认模型，或添加其他模型服务。" : "选择一个服务，为 VortoOne 添加模型。";
     loading.hidden = true;
-    quickForm.hidden = usable.length === 0;
-    form.hidden = usable.length > 0;
+    standardForm.hidden = !standardMode;
+    quickForm.hidden = standardMode || usable.length === 0;
+    form.hidden = standardMode || usable.length > 0;
     exitEditor.hidden = true;
   } catch {
     loading.textContent = "暂时无法读取模型配置。";

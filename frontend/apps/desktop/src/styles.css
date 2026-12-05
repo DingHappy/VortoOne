@@ -705,9 +705,8 @@ body[data-window="popover"] {
   outline: 2px solid var(--agent2);
   outline-offset: 2px;
 }
-/* "Onde fica o seu workspace?": the team's sky on the left, the choice on the right, the window's whole height. */
-.dk-fr[data-screen="choose"] .dk-fr__body,
-.dk-fr[data-screen="language"] .dk-fr__body {
+/* Welcome: the workspace illustration on the left and direct actions on the right. */
+.dk-fr[data-screen="choose"] .dk-fr__body {
   padding: 0;
 }
 .dk-choose {
@@ -744,7 +743,10 @@ body[data-window="popover"] {
   justify-content: center;
   padding: 32px;
 }
-/* One line at the window's fixed 720 wide (376 px of text): every language's hosting.title stays under ~355 px. */
+.dk-choose__language {
+  align-self: flex-end;
+  margin-bottom: 16px;
+}
 .dk-fr__body .dk-choose__main h1 {
   font-size: 24px;
   max-width: none;
@@ -769,13 +771,18 @@ body[data-window="popover"] {
   text-align: start;
   cursor: pointer;
 }
-.dk-choose__destination:hover {
+button.dk-choose__destination:enabled:hover {
   background: var(--raised-2);
   border-color: var(--muted);
 }
-.dk-choose__destination[aria-pressed="true"] {
-  background: var(--side);
-  border-color: var(--line-strong);
+.dk-choose__destination:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.dk-choose__destination--primary,
+button.dk-choose__destination--primary:enabled:hover {
+  background: var(--agent-soft);
+  border-color: var(--agent);
 }
 .dk-choose__destination:focus-visible {
   outline: 2px solid var(--agent);
@@ -791,14 +798,9 @@ body[data-window="popover"] {
   font-size: 13px;
 }
 .dk-choose__destination--cloud {
-  background: var(--agent-soft);
-  color: var(--agent);
-  border-color: color-mix(in srgb, var(--agent) 25%, transparent);
-}
-.dk-choose__destination--cloud:hover,
-.dk-choose__destination--cloud[aria-pressed="true"] {
-  background: var(--agent-soft);
-  border-color: var(--agent);
+  background: transparent;
+  color: var(--muted);
+  cursor: default;
 }
 .dk-choose__status {
   max-width: 140px;
@@ -808,32 +810,9 @@ body[data-window="popover"] {
   font-size: 12px;
   font-weight: 600;
 }
-/* The first run's language list: two columns of names, each in its own script. */
-.dk-lang {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 18px;
-}
-.dk-lang__option {
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding: 8px 12px;
-  border-radius: 10px;
-}
-.dk-lang__option strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dk-lang,
-.dk-lang ~ .dk-choose__go {
-  flex-shrink: 0;
-}
-.dk-choose__go {
-  width: 100%;
-  height: 48px;
-  margin-top: 20px;
-  justify-content: center;
+.dk-choose__manual {
+  align-self: flex-start;
+  margin-top: 16px;
 }
 
 .dk-fr__back {
@@ -1092,8 +1071,7 @@ body[data-window="popover"] {
 .dk-pair__group > .dk-ctitle {
   margin: 0 0 8px;
 }
-/* Run VortoOne here. The window is 600 px tall: a smaller title on one line (the Portuguese one is
-   longer), and two fields side by side. */
+/* Local setup keeps optional contact and access settings collapsed. */
 .dk-fr__body h1.dk-fr__h1sm {
   font-size: 28px;
   max-width: none;
@@ -1107,8 +1085,24 @@ body[data-window="popover"] {
 }
 .dk-fr__who {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 12px;
+}
+.dk-fr__options summary {
+  width: fit-content;
+  padding: 5px 0;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+.dk-fr__options summary:focus-visible {
+  outline: 2px solid var(--agent);
+  outline-offset: 2px;
+}
+.dk-fr__option-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
 }
 .dk-fr__body .dk-fr__wide {
   max-width: 66ch;

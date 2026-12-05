@@ -41,7 +41,7 @@ fn desktop_menu_name(config: &tauri::utils::config::Config) -> &'static str {
 
 /// Keep these macOS windows alive when they are dismissed.
 fn hides_on_close(label: &str) -> bool {
-    cfg!(target_os = "macos") && matches!(label, LIVE | "welcome" | MODEL_SETTINGS_WINDOW)
+    cfg!(target_os = "macos") && matches!(label, LIVE | "welcome" | MODEL_SETTINGS_WINDOW | QUICK_MODEL_SETTINGS_WINDOW)
 }
 
 fn desktop_window<'a>(
@@ -145,6 +145,7 @@ enum NewWindowAction {
 
 fn is_native_action_path(path: &str) -> bool {
     path == SETUP_MODEL_PATH
+        || path == QUICK_SETUP_MODEL_PATH
         || path == NATIVE_UPDATE_CHECK_PATH
         || path.starts_with("/settings/native-open-codex/")
         || path.starts_with("/settings/native-open-opencode/")
@@ -185,7 +186,7 @@ fn show(
     height: f64,
 ) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(label) {
-        if label == MODEL_SETTINGS_WINDOW && hides_on_close(label) {
+        if matches!(label, MODEL_SETTINGS_WINDOW | QUICK_MODEL_SETTINGS_WINDOW) && hides_on_close(label) {
             if window.is_minimized()? {
                 window.unminimize()?;
             } else if !window.is_visible()? {
@@ -196,7 +197,11 @@ fn show(
         window.set_focus()?;
         return Ok(());
     }
-    desktop_window(app, label, WebviewUrl::App(path.into()))
+    let window = desktop_window(app, label, WebviewUrl::App(path.into()));
+    let window = if label == QUICK_MODEL_SETTINGS_WINDOW {
+        window.initialization_script("window.__vortooneQuickModelSettings = true;")
+    } else { window };
+    window
         .title(title)
         .inner_size(width, height)
         .min_inner_size(900.0_f64.min(width), 600.0_f64.min(height))
@@ -223,16 +228,23 @@ fn show_versions(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 const LIVE: &str = "live";
 const MODEL_SETTINGS_WINDOW: &str = "model-settings";
+const QUICK_MODEL_SETTINGS_WINDOW: &str = "quick-model-settings";
 const SETUP_MODEL_PATH: &str = "/onboarding/native-model-settings";
+const QUICK_SETUP_MODEL_PATH: &str = "/onboarding/native-quick-model-settings";
 const NATIVE_UPDATE_CHECK_PATH: &str = "/settings/native-check-update";
 const BROWSER_SIGN_IN_PATH: &str = "/desktop/sign-in";
 const SIGNED_IN_PATH: &str = "/desktop/signed-in";
 
 fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let open = |handle: &tauri::AppHandle| {
-        show(handle, MODEL_SETTINGS_WINDOW, "model-settings.html", "配置模型", 620.0, 690.0)
+    show_model_settings_mode(app, false)
+}
+
+fn show_model_settings_mode(app: &tauri::AppHandle, quick: bool) -> tauri::Result<()> {
+    let label = if quick { QUICK_MODEL_SETTINGS_WINDOW } else { MODEL_SETTINGS_WINDOW };
+    let open = move |handle: &tauri::AppHandle| {
+        show(handle, label, "model-settings.html", "配置模型", 620.0, 690.0)
     };
-    if !hides_on_close(MODEL_SETTINGS_WINDOW) {
+    if !hides_on_close(label) {
         return open(app);
     }
     // Serialize the visibility check and reopening on the AppKit thread.
@@ -349,12 +361,16 @@ fn open_personal_codex(app: &tauri::AppHandle, target: &tauri::Url) {
 }
 
 fn setup_model_navigation(source: &tauri::Url, target: &tauri::Url, live_origin: &str, managed_origin: &str) -> bool {
+    let quick = target.path() == QUICK_SETUP_MODEL_PATH;
     let workspace_page = source.path().strip_prefix("/org/")
         .and_then(|path| path.split_once('/'))
-        .is_some_and(|(org, page)| !org.is_empty() && matches!(page, "home" | "settings/usage"));
+        .is_some_and(|(org, page)| !org.is_empty() && (matches!(page, "home" | "settings/usage")
+            || page.strip_prefix("dm/agent/").is_some_and(|id| !id.is_empty() && id.bytes().all(|byte|
+                byte.is_ascii_hexdigit() || byte == b'-'))));
     (source.path() == "/onboarding" || workspace_page)
-        && target.path() == SETUP_MODEL_PATH
+        && (target.path() == SETUP_MODEL_PATH || quick)
         && target.query().is_none() && target.fragment().is_none()
+        && places::is_loopback(managed_origin)
         && live_origin == managed_origin
         && places::origin(source.as_str()).as_deref() == Some(managed_origin)
         && places::origin(target.as_str()).as_deref() == Some(managed_origin)
@@ -367,7 +383,7 @@ fn open_setup_model_settings(app: &tauri::AppHandle, target: &tauri::Url) {
     let Ok(data) = app.path().app_data_dir() else { return; };
     if setup_model_navigation(&source, target, &app.state::<LiveAddress>().origin(), &managed)
         && (source.path() != "/onboarding" || places::desktop_setup_at_model(&data.join("home"))) {
-        if let Err(error) = show_model_settings(app) {
+        if let Err(error) = show_model_settings_mode(app, target.path() == QUICK_SETUP_MODEL_PATH) {
             eprintln!("无法打开模型配置窗口: {error}");
         }
     }
@@ -719,7 +735,7 @@ fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Opti
                     }
                     return false;
                 }
-                if target.path() == SETUP_MODEL_PATH && address.allows(target) {
+                if matches!(target.path(), SETUP_MODEL_PATH | QUICK_SETUP_MODEL_PATH) && address.allows(target) {
                     // WebView2 must finish this navigation callback before opening another window.
                     let app = setup_handle.clone();
                     let target = target.clone();
@@ -931,6 +947,7 @@ fn main() {
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             gray_update::gray_update_open_enrollment,
             model_settings::model_settings_get, model_settings::model_settings_save,
+            model_settings::model_settings_quick_save,
             model_settings::model_settings_set_default,
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             model_settings::model_settings_list_models,
@@ -1223,7 +1240,7 @@ mod tests {
 
     #[test]
     fn closing_the_main_welcome_or_model_settings_window_hides_it_on_macos_only() {
-        for label in [LIVE, "welcome", MODEL_SETTINGS_WINDOW] {
+        for label in [LIVE, "welcome", MODEL_SETTINGS_WINDOW, QUICK_MODEL_SETTINGS_WINDOW] {
             assert_eq!(hides_on_close(label), cfg!(target_os = "macos"));
         }
         for label in ["prefs", "models", "computers", "versions"] {
@@ -1352,13 +1369,22 @@ mod tests {
         assert!(setup_model_navigation(&home, &command, managed, managed));
         let usage = format!("{managed}/org/123/settings/usage").parse().unwrap();
         assert!(setup_model_navigation(&usage, &command, managed, managed));
+        let quick = format!("{managed}{QUICK_SETUP_MODEL_PATH}").parse().unwrap();
+        assert!(setup_model_navigation(&page, &quick, managed, managed));
+        assert!(setup_model_navigation(&home, &quick, managed, managed));
+        let dm = format!("{managed}/org/123/dm/agent/456").parse().unwrap();
+        assert!(setup_model_navigation(&dm, &quick, managed, managed));
+        assert!(setup_model_navigation(&dm, &command, managed, managed));
+        let thread = format!("{managed}/org/123/dm/agent/456/extra").parse().unwrap();
+        assert!(!setup_model_navigation(&thread, &quick, managed, managed));
+        assert!(is_native_action_path(QUICK_SETUP_MODEL_PATH));
         for wrong_page in [
             format!("{managed}/settings"),
             format!("{managed}/org//home"),
             format!("{managed}/org//settings/usage"),
             format!("{managed}/org/123/home/extra"),
             format!("{managed}/org/123/settings/usage/extra"),
-            format!("{managed}/org/123/dm/agent/456"),
+            format!("{managed}/org/123/dm/agent/456/extra"),
             "http://127.0.0.1:4322/org/123/home".to_string(),
         ] {
             assert!(!setup_model_navigation(&wrong_page.parse().unwrap(), &command, managed, managed));

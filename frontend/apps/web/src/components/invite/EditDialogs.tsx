@@ -1,7 +1,8 @@
 import type { Agent, InvitationWithStatus, InviteLink, InviteLinkTtl } from "@vortoone/client";
-import { useChannels, useEditInviteLink, useUpdateInvitation } from "@vortoone/client";
+import { useChannels, useEditInviteLink, useInviteLinks, useUpdateInvitation } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatShortDate, timeLeft } from "@vortoone/client/lib/format";
+import { inviteLinkDestination } from "@vortoone/client/lib/invite-start";
 import { Button, Dialog, DialogBody, DialogFooter, Field, FormStack, Input, Locked, SwapLabel } from "@vortoone/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -11,6 +12,7 @@ import { useToast } from "@/lib/toast";
 import { useCopied } from "./copied";
 import { LinkLimits } from "./InviteDialog";
 import { AgentsField, ChannelsField, changedChoices, FieldLine, RoleField, useInviteChoices } from "./InviteFields";
+import { LocalInviteNotice } from "./LocalInviteNotice";
 import "./invite.css";
 
 /** An agent's page opens over the dialog's place: the dialog closes for it. */
@@ -47,8 +49,11 @@ export function EditLinkDialog({
   const { org } = useOrg();
   const toast = useToast();
   const channels = useChannels(org.id).data ?? [];
+  const links = useInviteLinks(org.id, open);
   const save = useEditInviteLink(org.id);
   const [copied, copy] = useCopied();
+  const freshLink = links.data?.find((current) => current.id === link.id);
+  const destination = inviteLinkDestination(freshLink ? freshLink.url : link.url, window.location.origin);
   const was = { roleIds: link.roleIds ?? [], channelIds: link.channelIds ?? [], agentIds: link.agentIds ?? [] };
   const choices = useInviteChoices(was, { exact: true });
   const [expiresIn, setExpiresIn] = useState<InviteLinkTtl | "keep">("keep");
@@ -88,20 +93,26 @@ export function EditLinkDialog({
       <Locked when={save.isPending}>
         <DialogBody className="invite-dialog">
           <FormStack>
-            {link.url && (
+            {destination && (
               <Field label={t("invites.link")} id="edit-link-url">
                 <div className="invite-linkrow">
-                  <Input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} />
-                  <Button onClick={() => link.url && copy(link.id, link.url)}>
+                  <Input
+                    readOnly
+                    value={destination.url}
+                    onFocus={(e) => e.currentTarget.select()}
+                    aria-describedby={destination.local ? "edit-invite-link-local" : undefined}
+                  />
+                  <Button disabled={links.isFetching} onClick={() => copy(link.id, destination.url)}>
                     <SwapLabel
                       icon="copy"
                       altIcon="check"
-                      label={t("members.copyLink")}
-                      alt={t("common.copied")}
+                      label={t(destination.local ? "invites.localLink.copy" : "members.copyLink")}
+                      alt={t(destination.local ? "invites.localLink.copied" : "common.copied")}
                       showAlt={copied === link.id}
                     />
                   </Button>
                 </div>
+                {destination.local && <LocalInviteNotice id="edit-invite-link-local" />}
               </Field>
             )}
             <RoleField choices={choices} id="edit-link-role" />

@@ -14,9 +14,11 @@ async function openSettings(
   t: TestContext,
   profiles = savedProfiles,
   onCommand: (command: string) => unknown = () => undefined,
+  standard = false,
 ) {
   const window = new Window({ url: page.href });
   window.document.write(markup);
+  Object.defineProperty(window, "__vortooneQuickModelSettings", { value: standard });
   const calls: { command: string; args: unknown }[] = [];
   Object.defineProperty(window, "__TAURI_INTERNALS__", {
     value: { invoke: async (command: string, args: unknown) => {
@@ -51,6 +53,36 @@ async function openSettings(
     settle: () => new Promise<void>((resolve) => setImmediate(resolve)),
   };
 }
+
+test("standard model setup keeps a rejected input and retries through save and test", async (t) => {
+  let attempts = 0;
+  const { calls, element, emit, settle } = await openSettings(t, [], (command) => {
+    if (command === "model_settings_list_models") return { models: ["test-model"] };
+    if (command === "model_settings_quick_save" && ++attempts === 1) throw "测试连接失败";
+  }, true);
+  assert.equal(element("standard-model-form").hidden, false);
+  assert.deepEqual(calls.map(({ command }) => command), ["model_settings_get"]);
+  const provider = element("standard-provider") as unknown as HTMLSelectElement;
+  const model = element("standard-model") as unknown as HTMLInputElement;
+  provider.value = "lm-studio";
+  emit("standard-provider", "change");
+  element("standard-fetch").click();
+  await settle();
+  assert.equal(model.value, "test-model");
+
+  emit("standard-model-form", "submit");
+  await settle();
+  assert.equal(element("standard-status").textContent, "测试连接失败");
+  assert.equal(model.value, "test-model");
+  assert.equal(provider.value, "lm-studio");
+  emit("standard-model-form", "submit");
+  await settle();
+  assert.deepEqual(calls.filter(({ command }) => command === "model_settings_quick_save"), Array(2).fill({
+    command: "model_settings_quick_save",
+    args: { input: { baseUrl: "http://127.0.0.1:1234/v1", apiKey: "", model: "test-model" } },
+  }));
+  assert.equal(model.value, "");
+});
 
 test("saved models open in the quick switcher and only send the chosen ID", async (t) => {
   let attempts = 0;

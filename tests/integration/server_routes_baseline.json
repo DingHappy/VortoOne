@@ -3460,6 +3460,12 @@
     ]
   },
   {
+    "path": "/api/desktop/model-settings/probe",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/desktop/model-settings/refresh",
     "methods": [
       "POST"

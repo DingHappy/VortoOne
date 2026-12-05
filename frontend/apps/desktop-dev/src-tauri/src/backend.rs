@@ -274,10 +274,21 @@ fn request(
     path: &str,
     bearer: Option<&str>,
 ) -> Result<(u16, String), String> {
+    request_with_body(port, method, path, bearer, None, IO_WAIT)
+}
+
+fn request_with_body(
+    port: u16,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    body: Option<&[u8]>,
+    read_timeout: Duration,
+) -> Result<(u16, String), String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, IO_WAIT).map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(IO_WAIT))
+        .set_read_timeout(Some(read_timeout))
         .map_err(|e| e.to_string())?;
     stream
         .set_write_timeout(Some(IO_WAIT))
@@ -285,18 +296,56 @@ fn request(
     let auth = bearer
         .map(|t| format!("Authorization: Bearer {t}\r\n"))
         .unwrap_or_default();
-    let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n");
+    let content_type = if body.is_some() { "Content-Type: application/json\r\n" } else { "" };
+    let body = body.unwrap_or_default();
+    let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}{content_type}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     stream
         .write_all(head.as_bytes())
+        .and_then(|_| stream.write_all(body))
         .map_err(|e| e.to_string())?;
     let mut raw = String::new();
     stream.read_to_string(&mut raw).map_err(|e| e.to_string())?;
     parse_response(&raw).ok_or_else(|| "后端应答无法解析".to_string())
 }
 
-pub fn refresh_model_settings(port: u16, owner_key: &str) -> Result<(), String> {
-    let (status, _) = request(port, "POST", "/api/desktop/model-settings/refresh", Some(owner_key))?;
-    if status == 204 { Ok(()) } else { Err("后端未应用模型配置".into()) }
+pub fn probe_model_settings(
+    port: u16, owner_key: &str, base_url: &str, api_key: &str, model: &str,
+) -> Result<(), String> {
+    let body = serde_json::to_vec(&serde_json::json!({
+        "baseUrl": base_url, "apiKey": api_key, "model": model,
+    })).map_err(|_| "无法发送模型测试请求。")?;
+    let (status, body) = request_with_body(port, "POST", "/api/desktop/model-settings/probe",
+        Some(owner_key), Some(&body), Duration::from_secs(25))
+        .map_err(|_| "本机服务没有及时回应模型测试。请重试。")?;
+    if status == 204 { return Ok(()); }
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    // Never forward provider content or raw transport diagnostics to the configuration window.
+    let message = match error.get("code").and_then(serde_json::Value::as_str) {
+        Some("setup_model_probe_auth") => "模型服务拒绝了身份验证。请检查 API Key 是否有效，以及是否有权限使用这个模型。",
+        Some("setup_model_probe_endpoint") => "找不到模型或对话接口。请核对模型 ID。",
+        Some("setup_model_probe_rate_limit") => "模型服务限制了请求。请检查额度，或稍后重试。",
+        Some("setup_model_probe_timeout") => "等待模型回复超时。请稍后重试。",
+        Some("setup_model_probe_unavailable") => "模型服务暂时不可用。请稍后重试。",
+        Some("setup_model_probe_network") => "无法连接模型服务。请检查网络，或确认本机模型服务已启动。",
+        Some("setup_model_probe_insecure_transport") => "发出模型凭据需要 HTTPS 或本机回环地址。",
+        _ => "模型未返回可用的对话回复。请确认所选模型支持对话，或重试。",
+    };
+    Err(message.into())
+}
+
+pub fn refresh_model_settings(port: u16, owner_key: &str, tested: bool) -> Result<(), String> {
+    let path = if tested { "/api/desktop/model-settings/refresh?tested=true" }
+        else { "/api/desktop/model-settings/refresh" };
+    let (status, body) = request(port, "POST", path, Some(owner_key))
+        .map_err(|_| "模型配置已保存，本机服务暂时无法应用。请重试。")?;
+    if status == 204 { return Ok(()); }
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    let message = if error.get("detail").and_then(serde_json::Value::as_str) == Some("desktop_model_probe_target_changed") {
+        "已保存模型配置，但当前工作区的默认模型未通过本次测试。请检查默认模型设置。"
+    } else {
+        "模型配置已保存，本机服务暂时无法应用。请重试。"
+    };
+    Err(message.into())
 }
 
 #[cfg(target_os = "macos")]

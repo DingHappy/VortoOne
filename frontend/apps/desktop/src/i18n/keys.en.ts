@@ -145,7 +145,7 @@ export const desktopEn = {
     quitConfirm: "Quit",
   },
   first: {
-    /** The first run's first screen: the app's language, before anything else. */
+    /** Language picker for the welcome window. */
     language: "Choose your language",
     languageLead: "You can change it any time in Preferences.",
     /** The welcome window opened by the site's "Add workspace" (ADR 0154). */
@@ -158,8 +158,13 @@ export const desktopEn = {
   },
   /** The first screen ("Onde seu workspace vai ficar?", FirstRun.tsx): the three places, the drawing following the one picked. */
   place: {
+    welcome: "Welcome to VortoOne",
+    startHereMac: "Start on this Mac",
+    startHereComputer: "Start on this computer",
+    startHereText: "Keep your workspace data on this computer.",
     cloudAccount: "Cloud account",
     cloudAccountPending: "Not yet available",
+    cloudService: "Cloud service",
     installHere: "Install on this {{device}}",
     installHereText: "Run the VortoOne server and keep your workspace data on this {{device}}.",
     remote: "Connect to a remote server",
@@ -216,6 +221,11 @@ export const desktopEn = {
     addressOrInvite: "Paste a VortoOne connection link or workspace invite, or use the server’s HTTPS address.",
     openLink: "I already have a workspace link",
     joinWorkspace: "Join a workspace",
+    inviteAction: "Join with an invitation link",
+    invitePlaceholder: "Paste your invitation link",
+    inviteHint: "Use the link shared by the workspace owner.",
+    invalidInvite: "Paste a valid VortoOne invitation link.",
+    manualAddress: "Enter a server address manually",
     checkUpdates: "Check for updates",
     /** Under the found servers: none yet, so the always-on install. */
     noneYet: "Don't have one yet?",
@@ -238,11 +248,13 @@ export const desktopEn = {
     title: "Let's get this {{device}} ready",
     how: "It takes a minute. Everything stays here, with you alone.",
     again: "It ran here before, and its data is still in {{path}}.",
-    ownerNone: "No account is left on it. Your name and email make you its new owner.",
+    ownerNone: "No owner is set. Enter your details to continue.",
     name: "Your name",
     nameNeeded: "Write your name.",
     email: "Your email",
+    optionalEmail: "Email (optional)",
     emailNeeded: "Write your email, like ana@example.com.",
+    optionalSettings: "Optional settings",
     reach: "Reach it from your phone and teammates",
     reachText:
       "With Tailscale, a private network for your devices: your phone and the people you invite join it, and nobody else can reach VortoOne.",

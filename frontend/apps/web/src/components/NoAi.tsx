@@ -2,6 +2,7 @@ import type { Message } from "@vortoone/client";
 import { useAiStatus, useAuthConfig, useMessages, useThreadMessages } from "@vortoone/client";
 import { withoutApiKeys } from "@vortoone/client/lib/api-key-text";
 import type { BillingHold } from "@vortoone/client/lib/billing";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { FIX_BRAIN_SCREEN, failedRunFix } from "@vortoone/client/lib/errors";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import {
@@ -32,10 +33,12 @@ import { useTranslation } from "react-i18next";
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { useOpenBilling } from "@/components/BillingLinkButton";
 import { type ConnectAiRequest, useConnectAi } from "@/components/ConnectAi";
+import { DesktopAiSetupDialog } from "@/components/DesktopAiSetup";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestNote, RequestOpen } from "@/components/RequestCard";
 import { TeamTemplatesDialog } from "@/components/TeamPlan";
 import { useDirectory } from "@/hooks/useDirectory";
+import { canOpenDesktopModelSettings, desktopMetadata } from "@/lib/desktop-metadata";
 import { usePaidReturn } from "@/lib/paid-return";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { useChannelEvents } from "@/realtime/context";
@@ -55,11 +58,13 @@ export function NoAiBanner({
   dmAgentId,
   resume,
   onConnectWorkspace,
+  usePiHere,
 }: {
   agentIds: string[];
   dmAgentId?: string;
   resume?: boolean;
   onConnectWorkspace?: () => void;
+  usePiHere?: () => boolean;
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -67,34 +72,48 @@ export function NoAiBanner({
   const status = useAiStatus(org.id);
   const connect = useConnectAi();
   const held = usePlanHold() !== null;
+  const [openLocal, setOpenLocal] = useState(false);
+  const localDialog = openLocal && !held && !org.deletion
+    ? <DesktopAiSetupDialog usePiHere={usePiHere} onClose={() => setOpenLocal(false)} />
+    : null;
   // On a billing hold an AI comes after the plan: the agent's card and the hold's banner say so.
-  if (!status.data || !connect || held) return null;
+  if (!status.data || !connect || held) return localDialog;
   // On Home, a specialist with AI can coexist with a main assistant that still needs to be set up.
-  const mainId = resume && status.data.any ? agentIds.find((id) => isRightHand(dir.agentById.get(id))) : undefined;
+  const mainId = resume && status.data.any ? agentIds.find((id) => {
+    const agent = dir.agentById.get(id);
+    return isRightHand(agent) || isMainChannelAgent(agent);
+  }) : undefined;
   const target = dmAgentId ?? mainId;
   if (target) {
-    if (aiStateOf(status.data, target) !== "no_ai") return null;
+    if (aiStateOf(status.data, target) !== "no_ai") return localDialog;
     const agent = dir.agentById.get(target);
+    const desktopMain = isMainChannelAgent(agent) && !!usePiHere && org.role === "owner" &&
+      canOpenDesktopModelSettings(me.desktopManaged) && desktopMetadata()?.desktopQuickModelSettings === true;
     const name = agent?.name ?? t("channel.unknownAgent");
+    const connectAction = desktopMain ? () => setOpenLocal(true) :
+      resume && onConnectWorkspace ? onConnectWorkspace : () => connect.open({ agentId: target, chat: !!dmAgentId });
+    const actionLabel = resume || desktopMain ? "noAi.banner.resumeAction" :
+      agent?.personalCodex ? "personalCodex.check" : "noAi.action";
     return (
-      <div className="noai-banner ac-actline" role="status">
-        <span className="noai-banner__text ac-iconline">
-          <Icon name="plug" size={16} />
-          <b>
-            {agent?.personalCodex
-              ? t("personalCodex.notReady")
-              : t(noAiStatusKey(status.data, target), agentGrammar(name))}
-          </b>
-        </span>
-        {mayConnectAi(agent, me.user.id, org) && (
-          <Button size="sm" onClick={() => connect.open({ agentId: target, chat: !!dmAgentId })}>
-            {t(resume ? "noAi.banner.resumeAction" : agent?.personalCodex ? "personalCodex.check" : "noAi.action")}
-          </Button>
-        )}
-      </div>
+      <>
+        <div className="noai-banner ac-actline" role="status">
+          <span className="noai-banner__text ac-iconline">
+            <Icon name="plug" size={16} />
+            <b>
+              {desktopMain ? t("onboarding.desktopSetup.deferredSetupTitle") : agent?.personalCodex
+                ? t("personalCodex.notReady")
+                : t(noAiStatusKey(status.data, target), agentGrammar(name))}
+            </b>
+          </span>
+          {mayConnectAi(agent, me.user.id, org) && (
+            <Button size="sm" onClick={connectAction}>{t(actionLabel)}</Button>
+          )}
+        </div>
+        {localDialog}
+      </>
     );
   }
-  if (status.data.any || agentIds.length === 0) return null;
+  if (status.data.any || agentIds.length === 0) return localDialog;
   const action = t(resume ? "noAi.banner.resumeAction" : "noAi.banner.orgAction");
   // The workspace has no AI at all: Connect for the whole team, whoever is in the channel (ADR 0160, "For the whole
   // team"). Only someone else's agent alone in it opens its own dialog, which says who connects it.
