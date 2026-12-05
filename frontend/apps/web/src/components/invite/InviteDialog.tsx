@@ -1,5 +1,5 @@
 import type { Agent, BatchInviteResult, Channel, InviteBatch, InviteLinkMade } from "@vortoone/client";
-import { keys, useAllInvitations, useApi, useAuthConfig, useChannels, useWorkspaceLimits } from "@vortoone/client";
+import { keys, useAllInvitations, useApi, useAuthConfig, useChannels, useInviteLinks, useWorkspaceLimits } from "@vortoone/client";
 import { errorText, noAnswer } from "@vortoone/client/lib/errors";
 import { formatShortDate } from "@vortoone/client/lib/format";
 import {
@@ -7,6 +7,7 @@ import {
   INVITE_LINK_MAX_USES,
   INVITE_LINK_TTL,
   INVITE_LINK_TTLS,
+  inviteLinkDestination,
   type InviteRefusal,
   inviteRefusal,
   type LinkChoices,
@@ -74,6 +75,7 @@ import {
   rolesToSend,
   useInviteChoices,
 } from "./InviteFields";
+import { LocalInviteNotice } from "./LocalInviteNotice";
 import "./invite.css";
 
 /**
@@ -497,6 +499,7 @@ function LinkForm({
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const channels = useChannels(org.id).data ?? [];
+  const links = useInviteLinks(org.id, live);
   const [expiresIn, setExpiresIn] = useState<LinkChoices["expiresIn"]>(INVITE_LINK_TTL);
   const [maxUses, setMaxUses] = useState<number | null>(null);
   const [workspace, setWorkspace] = useState<InviteLinkMade | null>(null);
@@ -520,6 +523,9 @@ function LinkForm({
     mutate(INVITE_LINK_DEFAULTS, { onSuccess: setWorkspace, onError: (e) => setError(errorText(t, e)) });
   }, [plain, mutate, t]);
   const shown = plain ? workspace : made && sameChoices(made.choices, now) ? made.link : null;
+  const refreshed = links.data?.find((link) => link.id === shown?.id);
+  const destination = inviteLinkDestination(refreshed?.url ?? shown?.url, window.location.origin);
+  const local = destination?.local === true;
   const create = () => {
     setError(null);
     const c = now;
@@ -540,7 +546,11 @@ function LinkForm({
     : copied === shown.id
       ? { icon: "check", key: "copied" }
       : { icon: "copy", key: "copy" };
-  const words = { copy: t("members.copyLink"), copied: t("common.copied"), make: t("members.link.make") };
+  const words = {
+    copy: t(local ? "invites.localLink.copy" : "members.copyLink"),
+    copied: t(local ? "invites.localLink.copied" : "common.copied"),
+    make: t("members.link.make"),
+  };
   return (
     <>
       <Field
@@ -551,17 +561,20 @@ function LinkForm({
         <div className="invite-linkrow">
           <Input
             readOnly
-            value={shown?.url ?? ""}
+            value={destination?.url ?? ""}
             placeholder={t("invites.linkEmpty")}
             data-empty={!shown || undefined}
             onFocus={(e) => e.currentTarget.select()}
-            aria-describedby="invite-link-until"
+            aria-describedby={local ? "invite-link-until invite-link-local" : "invite-link-until"}
           />
           <Button
             variant={shown ? "default" : "primary"}
             loading={make.isPending}
-            disabled={plain && !shown}
-            onClick={() => (shown ? copy(shown.id, shown.url) : create())}
+            disabled={shown ? !destination || links.isFetching : plain}
+            onClick={() => {
+              if (shown && destination) copy(shown.id, destination.url);
+              else if (!shown) create();
+            }}
           >
             <span className="ac-swap">
               {(["copy", "copied", "make"] as const).map((k) => (
@@ -575,11 +588,14 @@ function LinkForm({
         </div>
         {error ? (
           <FieldLine tone="danger">{t("invites.linkFailed", { cause: error })}</FieldLine>
+        ) : shown && !destination ? (
+          <FieldLine tone="danger">{t("common.loadFailed")}</FieldLine>
         ) : (
           <FieldLine id="invite-link-until" icon="clock">
             {until}
           </FieldLine>
         )}
+        {local && <LocalInviteNotice id="invite-link-local" />}
       </Field>
       <RoleField choices={choices} id="invite-link-role" />
       <ChannelsField choices={choices} id="invite-link-channels" fromChannelId={fromChannelId} />

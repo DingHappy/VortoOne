@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +37,10 @@ CHECK_TIMEOUT = 20.0
 # 服务配置里原来的默认端点：设为默认前记下，换回去时用。None 表示还没换过。
 _SERVER_ENV: Optional[Dict[str, Optional[str]]] = None
 _DEFAULT_KEYS = ("OPENAI_API_BASE", "OPENAI_API_KEY", "DEFAULT_MODEL", "OPENAI_CUSTOM_HEADERS")
+DesktopProbeTarget = tuple[str, str, str, tuple[tuple[str, str], ...]]
+_DESKTOP_PROBE_TTL = 120.0
+_DESKTOP_PROBE_LOCK = threading.Lock()
+_desktop_probe_receipt: tuple[bytes, float] | None = None
 
 
 class CredentialError(ValueError):
@@ -220,7 +226,7 @@ _PROBE_TOOL = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {"ready": {"type": "boolean"}}, "required": ["ready"]}}}
 
 
-def desktop_model_probe_target() -> tuple[str, str, str, tuple[tuple[str, str], ...]] | None:
+def desktop_model_probe_target() -> DesktopProbeTarget | None:
     """Read the active Desktop default as one snapshot, including a keyless local address."""
     from src.llm import endpoints
     from src.llm.client import LLMConfig
@@ -240,6 +246,45 @@ def desktop_model_probe_target() -> tuple[str, str, str, tuple[tuple[str, str], 
         if not key and keyless_loopback_base(base) is None:
             return None
         return base, key, model, headers
+
+
+def desktop_model_probe_candidate(base_url: str, key: str, model: str) -> DesktopProbeTarget:
+    from src.llm.providers import keyless_loopback_base, require_model_transport
+
+    base = _base_url(base_url, limit=2048)
+    key = _text(key, "API Key", 16384, required=False)
+    model = _text(model, "模型", 256)
+    if any(char in key or char in model for char in "\r\n\x00") or (not key and keyless_loopback_base(base) is None):
+        raise ValueError("Invalid Desktop model candidate")
+    require_model_transport(base, key)
+    return base, key, model, ()
+
+
+def _desktop_probe_digest(target: DesktopProbeTarget) -> bytes:
+    return hashlib.sha256(json.dumps(target, separators=(",", ":")).encode()).digest()
+
+
+def remember_desktop_model_probe(target: DesktopProbeTarget) -> None:
+    """Keep a short-lived result for the exact target, without retaining its key."""
+    global _desktop_probe_receipt
+    with _DESKTOP_PROBE_LOCK:
+        _desktop_probe_receipt = (_desktop_probe_digest(target), time.monotonic() + _DESKTOP_PROBE_TTL)
+
+
+def recent_desktop_model_probe(target: DesktopProbeTarget, *, consume: bool = False) -> bool:
+    global _desktop_probe_receipt
+    with _DESKTOP_PROBE_LOCK:
+        if _desktop_probe_receipt is None:
+            return False
+        digest, expires = _desktop_probe_receipt
+        if time.monotonic() >= expires:
+            _desktop_probe_receipt = None
+            return False
+        if digest != _desktop_probe_digest(target):
+            return False
+        if consume:
+            _desktop_probe_receipt = None
+        return True
 
 
 async def check_desktop_model(

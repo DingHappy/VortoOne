@@ -60,6 +60,14 @@ pub struct ModelInput {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuickModelInput {
+    base_url: String,
+    api_key: String,
+    model: String,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ServiceInput {
     base_url: String,
@@ -801,6 +809,47 @@ fn set_default(target: &Path, previous: Option<&Path>, default_id: &str) -> Resu
     Ok(true)
 }
 
+fn save_quick(
+    target: &Path,
+    previous: Option<&Path>,
+    input: QuickModelInput,
+    test: impl FnOnce(&Profile) -> Result<(), String>,
+) -> Result<bool, String> {
+    // These are the bundled presets shown by the quick form. All other addresses
+    // and credential options stay in the existing model management flow.
+    if !matches!(input.base_url.as_str(),
+        "https://api.openai.com/v1" | "https://api.deepseek.com/v1" |
+        "https://api.xiaomimimo.com/v1" | "https://token-plan-cn.xiaomimimo.com/v1" |
+        "http://127.0.0.1:11434/v1" | "http://127.0.0.1:1234/v1" | "http://127.0.0.1:8000/v1"
+    ) {
+        return Err("请选择受支持的模型服务，或打开高级设置。".into());
+    }
+    let ModelSettings { env, mut profiles } = ModelSettings::read(previous)?;
+    let mut random = [0u8; 12];
+    getrandom::fill(&mut random).map_err(|_| "无法创建新模型配置。")?;
+    let id = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut primary = validated_service(ServiceInput {
+        base_url: input.base_url,
+        api_key: input.api_key.trim().into(),
+        clear_key: false,
+        credential_profile_id: None,
+        models: vec![ServiceModelInput { id, model: input.model }],
+    }, &[])?.remove(0);
+    let matching = profiles.iter().position(|profile| {
+        profile.base_url == primary.base_url && profile.model == primary.model
+            && profile.api_key == primary.api_key && !profile.has_custom_headers()
+    });
+    if let Some(index) = matching {
+        primary = profiles.remove(index);
+    } else if profiles.len() >= PROFILE_LIMIT {
+        return Err("已达模型配置上限，请打开高级设置调整已有模型。".into());
+    }
+    let changed = previous != Some(target) || matching != Some(0);
+    test(&primary)?;
+    if changed { write_profiles(target, env, primary, profiles)?; }
+    Ok(changed)
+}
+
 fn usable_profile(profile: &Profile) -> bool {
     profile.base_url.len() <= 2048
         && strict_model_url(&profile.base_url).is_some()
@@ -890,7 +939,8 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == crate::MODEL_SETTINGS_WINDOW && crate::packaged_page(url, "model-settings.html")
+    matches!(label, crate::MODEL_SETTINGS_WINDOW | crate::QUICK_MODEL_SETTINGS_WINDOW)
+        && crate::packaged_page(url, "model-settings.html")
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -945,10 +995,30 @@ pub async fn model_settings_save(
     app: tauri::AppHandle,
     input: ModelInput,
 ) -> Result<(), String> {
-    update_model_settings(window, app, move |target, previous| {
+    update_model_settings(window, app, false, move |target, previous| {
         save(target, previous, input)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn model_settings_quick_save(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    input: QuickModelInput,
+) -> Result<(), String> {
+    if window.label() != crate::QUICK_MODEL_SETTINGS_WINDOW {
+        return Err("只有快速配置窗口可以保存并测试。".into());
+    }
+    let handle = app.clone();
+    update_model_settings(window, app, true, move |target, previous| {
+        let backend = handle.state::<crate::backend::Backend>();
+        let port = backend.local_port().ok_or("请先启动本机工作区。")?;
+        let key = crate::backend::owner_key(&target.with_file_name(crate::places::OWNER_KEY_FILE))?;
+        save_quick(target, previous, input, |profile| {
+            crate::backend::probe_model_settings(port, &key, &profile.base_url, &profile.api_key, &profile.model)
+        })
+    }).await
 }
 
 #[tauri::command]
@@ -957,7 +1027,7 @@ pub async fn model_settings_set_default(
     app: tauri::AppHandle,
     default_id: String,
 ) -> Result<(), String> {
-    update_model_settings(window, app, move |target, previous| {
+    update_model_settings(window, app, false, move |target, previous| {
         set_default(target, previous, &default_id)
     })
     .await
@@ -966,6 +1036,7 @@ pub async fn model_settings_set_default(
 async fn update_model_settings(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
+    tested: bool,
     update: impl FnOnce(&Path, Option<&Path>) -> Result<bool, String> + Send + 'static,
 ) -> Result<(), String> {
     check(&window)?;
@@ -982,9 +1053,9 @@ async fn update_model_settings(
         let backend = handle.state::<crate::backend::Backend>();
         // Retry activation even after an unchanged write if the previous response was lost.
         let Some(port) = backend.local_port() else { return Ok(None); };
-        let access = crate::backend::owner_key(&data.join(crate::places::OWNER_KEY_FILE));
-        access.and_then(|key| crate::backend::refresh_model_settings(port, &key))
+        let key = crate::backend::owner_key(&data.join(crate::places::OWNER_KEY_FILE))
             .map_err(|_| "模型配置已保存，本机服务暂时无法应用。请重试。".to_string())?;
+        crate::backend::refresh_model_settings(port, &key, tested)?;
         Ok::<_, String>(Some(port))
     })
     .await
@@ -992,6 +1063,9 @@ async fn update_model_settings(
     if active_port.is_some_and(|port| app.state::<crate::LiveAddress>().port() == port) {
         if let Some(workspace) = app.get_webview_window(crate::LIVE) {
             let _ = workspace.eval("window.dispatchEvent(new Event('vortoone:desktop-models-changed'))");
+            if tested {
+                let _ = workspace.eval("window.dispatchEvent(new Event('vortoone:desktop-model-tested'))");
+            }
         }
     }
     if crate::hides_on_close(window.label()) {
@@ -1029,6 +1103,39 @@ mod tests {
         crate::backend::allowed_env(&fs::read_to_string(path).unwrap())
             .into_iter()
             .collect()
+    }
+
+    #[test]
+    fn quick_model_preserves_old_settings_on_rejection_and_other_profiles_on_success() {
+        let root = test_root("quick-model");
+        let target = root.join("model.env");
+        let previous = profile("prior", "https://existing.example/v1", "old-model", "old-key");
+        save(&target, None, settings("prior", vec![previous])).unwrap();
+        let before = fs::read(&target).unwrap();
+        let input = || QuickModelInput {
+            base_url: "https://api.openai.com/v1".into(),
+            api_key: " fixture-key ".into(),
+            model: "selected-model".into(),
+        };
+        let result = save_quick(&target, Some(&target), input(), |_| Err("Rejected".into()));
+        assert_eq!(result.unwrap_err(), "Rejected");
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        assert!(save_quick(&target, Some(&target), input(), |draft| {
+            assert_eq!(draft.api_key, "fixture-key");
+            assert_eq!(fs::read(&target).unwrap(), before);
+            Ok(())
+        }).unwrap());
+        let saved = ModelSettings::read(Some(&target)).unwrap();
+        assert_eq!(saved.profiles.len(), 2);
+        assert_eq!(saved.profiles[0].model, "selected-model");
+        assert_eq!(saved.profiles[1].model, "old-model");
+        assert!(!save_quick(&target, Some(&target), input(), |_| Ok(())).unwrap());
+
+        let mut non_preset = input();
+        non_preset.base_url = "https://other.example/v1".into();
+        assert!(save_quick(&target, Some(&target), non_preset, |_| panic!("Unexpected probe")).is_err());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

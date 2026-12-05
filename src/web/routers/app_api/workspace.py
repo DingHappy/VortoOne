@@ -202,6 +202,7 @@ _DESKTOP_MODEL_PROBE_MESSAGES = {
 
 @router.patch("/api/app/desktop-setup")
 async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
+    from src.llm import endpoints
     from src.llm.providers import InsecureModelTransport
     from src.utils.home_maintenance import HomeMaintenanceError
     from src.web import app_credentials
@@ -217,6 +218,7 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
     try:
         answer = body.model_dump(exclude={"step", "skipModel"}, exclude_none=True)
         target = None
+        tested = False
         if body.step == "model" and not body.skipModel:
             if answer:
                 raise ValueError("试连使用这台服务已保存的配置")
@@ -234,7 +236,8 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
             else:
                 if target is None:
                     raise desktop_setup.ModelRequired
-                code = await app_credentials.check_desktop_model(*target)
+                tested = app_credentials.recent_desktop_model_probe(target)
+                code = None if tested else await app_credentials.check_desktop_model(*target)
             if code is not None:
                 return _error(502, code, _DESKTOP_MODEL_PROBE_MESSAGES[code])
 
@@ -248,8 +251,15 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
                     raise desktop_setup.SetupChanged
             return views.model_connected()
 
-        result = await asyncio.to_thread(desktop_setup.advance, root, body.step, answer, model_configured,
-                                         skip_model=body.skipModel)
+        def advance():
+            # Hold the endpoint constant from the comparison through the durable step change.
+            with endpoints.LOCK:
+                result = desktop_setup.advance(root, body.step, answer, model_configured, skip_model=body.skipModel)
+                if result is not None and tested and target is not None:
+                    app_credentials.recent_desktop_model_probe(target, consume=True)
+                return result
+
+        result = await asyncio.to_thread(advance)
     except desktop_setup.SetupChanged:
         return _error(409, "setup_changed", "引导进度已更新，请重试")
     except HomeMaintenanceError:

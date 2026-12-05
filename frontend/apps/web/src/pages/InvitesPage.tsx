@@ -16,7 +16,7 @@ import {
 } from "@vortoone/client";
 import { errorCode, errorText } from "@vortoone/client/lib/errors";
 import { formatShortDate, joinNames, relativeTime, timeLeft } from "@vortoone/client/lib/format";
-import { linkNeedsAttention } from "@vortoone/client/lib/invite-start";
+import { inviteLinkDestination, linkNeedsAttention } from "@vortoone/client/lib/invite-start";
 import { approvalNews, JOIN_REASON_MAX, sendsEmail } from "@vortoone/client/lib/join-requests";
 import { membersFull } from "@vortoone/client/lib/limits";
 import { sortRoles } from "@vortoone/client/lib/roles";
@@ -55,6 +55,7 @@ import { EditInvitationDialog, EditLinkDialog } from "@/components/invite/EditDi
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { MarkOf } from "@/components/invite/InviteFields";
 import { givesText, State, Who, whenWords } from "@/components/invite/InviteRows";
+import { InviteCopyDialog } from "@/components/invite/LocalInviteNotice";
 import { MembersFull } from "@/components/Limits";
 import { useOrg } from "@/components/org-context";
 import { RolesPicker } from "@/components/roles/RolesPicker";
@@ -230,16 +231,31 @@ function useShown<T>(rows: readonly T[]) {
 export function InviteActions() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const toast = useToast();
   const invite = useInviteDialog();
   const links = useInviteLinks(org.id);
   const make = useMakeInviteLink(org.id);
   const [copied, copy] = useCopied();
+  const [copyDialog, setCopyDialog] = useState<{ orgId: string; url: string; local: boolean } | null>(null);
   // Nobody joins on a billing hold: the invite dialog says so, and a link would open on a refusal.
   const held = usePlanHold() !== null;
   const copyLink = async () => {
-    const shown = links.data?.find((l) => l.url !== null && l.plain !== false)?.url;
+    const current = await links.refetch();
+    if (current.isError) {
+      toast.show(errorText(t, current.error), "error");
+      return;
+    }
+    const shown = current.data?.find((l) => l.url !== null && l.plain !== false)?.url;
     const url = shown ?? (await make.mutateAsync().catch(() => null))?.url;
-    if (url) copy("link", url);
+    if (!url) return;
+    const destination = inviteLinkDestination(url, window.location.origin);
+    if (!destination) {
+      toast.show(t("common.loadFailed"), "error");
+    } else {
+      const explain = () => setCopyDialog({ orgId: org.id, ...destination });
+      if (destination.local) explain();
+      else void copy("link", destination.url, undefined, explain);
+    }
   };
   const copyAsked = () => {
     if (invite) invite.ask(() => void copyLink());
@@ -248,13 +264,13 @@ export function InviteActions() {
   return (
     <>
       {!held && (
-        <Button loading={make.isPending} onClick={copyAsked}>
+        <Button loading={links.isFetching || make.isPending} onClick={copyAsked}>
           <SwapLabel
             icon="link"
             altIcon="check"
             label={t("members.copyInviteLink")}
             alt={t("common.copied")}
-            showAlt={copied !== null}
+            showAlt={copied === "link"}
           />
         </Button>
       )}
@@ -262,6 +278,15 @@ export function InviteActions() {
         <Button variant="primary" icon="plus" onClick={() => invite.open()}>
           {t("members.inviteTitle")}
         </Button>
+      )}
+      {copyDialog?.orgId === org.id && !held && (
+        <InviteCopyDialog
+          url={copyDialog.url}
+          local={copyDialog.local}
+          copied={copied === "dialog"}
+          onCopy={() => void copy("dialog", copyDialog.url)}
+          onClose={() => setCopyDialog(null)}
+        />
       )}
     </>
   );
@@ -528,11 +553,13 @@ function InviteLinks({ links, look }: { links: readonly InviteLink[]; look: Look
   const { org, me } = useOrg();
   const turnOff = useTurnOffInviteLink(org.id);
   const [copied, copy] = useCopied();
+  const [copyId, setCopyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<InviteLink | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [closing, setClosing] = useState<InviteLink | null>(null);
   const sorted = [...links].sort(newestFirst);
   const shown = useShown(sorted);
+  const copyDestination = inviteLinkDestination(links.find((link) => link.id === copyId)?.url, window.location.origin);
   if (links.length === 0) return <TurnOffLink link={closing} onClose={() => setClosing(null)} turnOff={turnOff} />;
   const date = (iso: string) => formatShortDate(i18n.language, iso);
   return (
@@ -554,6 +581,7 @@ function InviteLinks({ links, look }: { links: readonly InviteLink[]; look: Look
             .filter(Boolean)
             .join(" · ");
           const more = t("invites.linkMore", { name: title });
+          const destination = inviteLinkDestination(l.url, window.location.origin);
           if (l.url === null)
             return (
               // biome-ignore lint/a11y/useSemanticElements: a row of the list, named for the link
@@ -599,12 +627,21 @@ function InviteLinks({ links, look }: { links: readonly InviteLink[]; look: Look
                 </State>
               </Who>
               <span className="ac-mediarow__end ac-mediarow__end--wrap members-row__acts ac-acts">
-                <Button variant="ghost" size="sm" onClick={() => l.url && copy(l.id, l.url)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!destination}
+                  onClick={() => {
+                    if (!destination) return;
+                    if (destination.local) setCopyId(l.id);
+                    else void copy(l.id, destination.url, undefined, () => setCopyId(l.id));
+                  }}
+                >
                   <SwapLabel
                     icon="copy"
                     altIcon="check"
-                    label={t("members.copyLink")}
-                    alt={t("common.copied")}
+                    label={t(destination?.local ? "invites.localLink.copy" : "members.copyLink")}
+                    alt={t(destination?.local ? "invites.localLink.copied" : "common.copied")}
                     showAlt={copied === l.id}
                   />
                 </Button>
@@ -642,6 +679,15 @@ function InviteLinks({ links, look }: { links: readonly InviteLink[]; look: Look
             setEditOpen(false);
             setClosing(editing);
           }}
+        />
+      )}
+      {copyId && copyDestination && (
+        <InviteCopyDialog
+          url={copyDestination.url}
+          local={copyDestination.local}
+          copied={copied === copyId}
+          onCopy={() => void copy(copyId, copyDestination.url)}
+          onClose={() => setCopyId(null)}
         />
       )}
       <TurnOffLink link={closing} onClose={() => setClosing(null)} turnOff={turnOff} />

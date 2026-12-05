@@ -51,6 +51,12 @@ p { line-height: 1.5; }
 
 fieldset { min-inline-size: 0; padding: 0; border: 0; margin: 0; }
 legend { padding: 0; }
+.standard-connection { margin-top: 16px; display: grid; gap: 16px; }
+.standard-model-entry { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; }
+.standard-model-entry input { flex: 1 1 220px; min-width: 0; }
+.standard-model-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+#standard-status { color: var(--muted); }
+#standard-status[data-error="true"] { color: var(--danger); }
 .quick-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

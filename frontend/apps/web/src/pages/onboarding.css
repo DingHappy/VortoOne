@@ -255,34 +255,6 @@ html:not([data-pointer]) .onb__back:focus-visible {
   flex-direction: column;
   gap: var(--space-4);
 }
-.onb__local-ai-heading,
-.onb__local-ai-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.onb__model-option-title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-.onb__local-ai-list {
-  list-style: none;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  border-block-start: 1px solid var(--line);
-}
-.onb__local-ai-row {
-  padding-block: var(--space-3);
-  border-block-end: 1px solid var(--line);
-}
-.onb__local-ai-row p {
-  margin: 0;
-}
-.onb__local-ai-row > button {
-  flex-shrink: 0;
-}
 .onb__ws {
   display: flex;
   align-items: center;

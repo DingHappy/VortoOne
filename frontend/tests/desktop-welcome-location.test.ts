@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectionInput, connectOutcome, linkView, serverLocation, typedServer } from "../apps/desktop/src/control/first-run";
+import { connectionInput, connectOutcome, linkView, typedServer } from "../apps/desktop/src/control/first-run";
 import { connectLink, parseConnectLink } from "../packages/client/src/lib/server";
 
 test("workspace entry accepts a complete native link and keeps its sign-in token for the link flow", () => {
@@ -48,35 +48,23 @@ test("pasting an invitation carries its path and mail proof to the server it cam
   assert.deepEqual(typedServer(`${server}/login`), { ok: true, server });
 });
 
-test("a bundled server opens the local installer and a remote choice opens address entry", () => {
-  assert.deepEqual(serverLocation("here", true), {
-    place: "here",
-    next: "here",
-  });
-  assert.deepEqual(serverLocation("box", true), {
-    place: "box",
-    next: "connect",
-  });
+test("the invitation entry handles native and web invites without treating a bare address as an invitation", () => {
+  const server = "https://home.example";
+  const token = "a".repeat(32);
+  const raw = connectLink(server, { token });
+  assert.deepEqual(connectionInput(raw, true), { kind: "link", raw });
+  const path = `/invite/${token}?join=1`;
+  assert.deepEqual(connectionInput(`${server}${path}`, true), { kind: "server", target: { ok: true, server, page: path } });
+  const invalid = { kind: "server", target: { ok: false, problem: "invalid-invite", host: "" } };
+  assert.deepEqual(connectionInput(server, true), invalid);
+  assert.deepEqual(connectionInput(`${server}/invite`, true), invalid);
+  assert.deepEqual(connectionInput("not a URL", true), invalid);
+  assert.deepEqual(connectionInput(server), { kind: "server", target: { ok: true, server } });
 });
 
-test("without a bundled server local artwork and continuation fall back to remote", () => {
-  assert.deepEqual(serverLocation("here", false), {
-    place: "box",
-    next: "connect",
-  });
-  assert.deepEqual(serverLocation("box", false), {
-    place: "box",
-    next: "connect",
-  });
-});
-
-test("cloud artwork can be previewed and never has a destination", () => {
-  assert.deepEqual(serverLocation("cloud", true), {
-    place: "cloud",
-    next: null,
-  });
-  assert.deepEqual(serverLocation("cloud", false), {
-    place: "cloud",
-    next: null,
+test("invitation-only entry keeps the insecure remote HTTP error", () => {
+  assert.deepEqual(connectionInput("http://home.example/invite/a", true), {
+    kind: "server",
+    target: { ok: false, problem: "http", host: "home.example" },
   });
 });
