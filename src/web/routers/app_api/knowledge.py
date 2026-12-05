@@ -5,7 +5,7 @@ import asyncio
 import json
 import os
 import sqlite3
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Literal, Optional
 from fastapi import Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,13 +14,12 @@ from src.web import (
     app_calendar,
     app_channels,
     app_members,
-    app_notice_inbox,
     app_personal_vault,
     app_staff,
     member_auth,
 )
 from src.workflow.members.channels import is_team_channel
-from src.workflow.members.registry import MemberRegistry, is_member_id
+from src.workflow.members.registry import MemberRegistry
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, WikiError
 from ._common import (
@@ -35,7 +34,6 @@ from ._common import (
     _pkg,
     _staff_of,
     _team_receipt,
-    _waiting_for,
     _who,
     _wiki_for,
 )
@@ -317,42 +315,6 @@ async def ensure_webhook(org_id: str, provider: Literal["github", "sentry"], req
 async def add_github_webhook(org_id: str, request: Request):
     refused = _honest_gate(request, org_id, write=True)
     return refused or _error(409, "github.unavailable", _NO_GITHUB)
-
-
-# 网页推送（Web Push）这里关着：登记浏览器订阅如实拒绝；取消登记只管自己的，没有就什么都不做
-@router.post("/api/app/push/devices", member=member_auth.ALLOW)
-async def register_push_device(request: Request):
-    return _error(404, "web_push_off", "这台服务器没有开网页推送：手机通知用 iPhone App")
-
-
-class _PushForget(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    token: str = Field(min_length=1, max_length=4000)
-
-
-@router.post("/api/app/push/devices/forget", status_code=204, member=member_auth.ALLOW)
-async def forget_push_device(body: _PushForget, request: Request):
-    return Response(status_code=204)                         # 网页推送没登记过任何订阅：没有要停的
-
-
-class _PushStale(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    ids: List[str] = Field(max_length=100)
-
-
-@router.post("/api/app/push/stale", member=member_auth.ALLOW)
-async def stale_notices(body: _PushStale, request: Request):
-    """这些通知里已经读过、完成、推迟或没有了的：浏览器据此关掉还挂着的通知。"""
-    root = os.getcwd()
-    who = member_auth.principal(request, root)
-    try:
-        waiting = await _waiting_for(root, who)
-        stale = await asyncio.to_thread(app_notice_inbox.stale, root, body.ids, owner=who.is_owner,
-                                        member_id=who.id if who.is_member and is_member_id(who.id) else None,
-                                        waiting=waiting)
-    except (OSError, ValueError):
-        return _error(503, "unavailable", "通知记录暂时读不出来")
-    return _no_store({"stale": stale})
 
 
 def _register_empty(path: str, payload: Any) -> None:

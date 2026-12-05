@@ -1950,7 +1950,6 @@
   "noticePrefs": {
     "whereTitle": "Dónde llegan",
     "whatTitle": "Qué te notifica",
-    "browser": "Este navegador",
     "phone": "Teléfono",
     "phoneOn": "En la app del teléfono, incluso con el teléfono bloqueado",
     "phoneOff": "Actívalas en la app del teléfono",
@@ -2000,22 +1999,6 @@
         "title": "Resúmenes de tu asistente",
         "help": "Los resúmenes de mañana y noche que escribe tu propio asistente"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Activar notificaciones",
-    "later": "Ahora no",
-    "done": "Notificaciones activadas en este navegador",
-    "failed": "No se pudieron activar los avisos en este navegador.",
-    "someone": "Un agente",
-    "now": "ahora",
-    "finished": {
-      "title": "{{name}} terminó",
-      "body": "Lo que pediste está listo."
-    },
-    "inline": {
-      "title": "¿Quieres saber al momento cuando {{name}} responda?",
-      "why": "Incluso con la pestaña cerrada. Cámbialo cuando quieras en <link>Notificaciones</link>."
     }
   },
   "shell": {
@@ -2179,10 +2162,6 @@
     "soundSky": "Cielo",
     "soundPixel": "Píxel",
     "soundOff": "Desactivados",
-    "browserNoticesHint": "Incluso con la pestaña cerrada",
-    "browserNoticesBlocked": "Tu navegador las bloqueó. Para permitirlas, haz clic en el ícono junto a la dirección del sitio y activa las notificaciones.",
-    "browserNoticesFailed": "No se pudieron activar las notificaciones ahora. Inténtalo de nuevo.",
-    "browserNoticesUnanswered": "Tu navegador escondió la solicitud. Haz clic en la campana junto a la dirección del sitio y elige Permitir.",
     "languageCurrent": "Idioma: {{name}}",
     "orgSettings": "Configuración del espacio de trabajo",
     "switchOrg": "Cambiar de espacio de trabajo",

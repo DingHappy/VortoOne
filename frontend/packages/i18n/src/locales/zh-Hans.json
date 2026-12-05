@@ -1943,7 +1943,6 @@
   "noticePrefs": {
     "whereTitle": "通知去向",
     "whatTitle": "哪些事通知你",
-    "browser": "此浏览器",
     "phone": "手机",
     "phoneOn": "在手机应用中，锁屏时也会收到",
     "phoneOff": "请在手机应用中开启",
@@ -1993,22 +1992,6 @@
         "title": "私人助理的早晚报",
         "help": "你自己的私人助理写的早报和晚报"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "开启通知",
-    "later": "暂不",
-    "done": "已在此浏览器中开启通知",
-    "failed": "无法在这个浏览器中打开通知。",
-    "someone": "一个智能体",
-    "now": "现在",
-    "finished": {
-      "title": "{{name}} 已完成",
-      "body": "你要的东西已经准备好了。"
-    },
-    "inline": {
-      "title": "想在 {{name}} 回复时第一时间知道吗？",
-      "why": "即使标签页已关闭也会提醒。可随时在<link>通知</link>中更改。"
     }
   },
   "shell": {
@@ -2169,10 +2152,6 @@
     "soundSky": "天空",
     "soundPixel": "像素",
     "soundOff": "关闭",
-    "browserNoticesHint": "即使关闭了标签页",
-    "browserNoticesBlocked": "你的浏览器阻止了通知。要允许通知，请点击网址旁边的图标并开启通知。",
-    "browserNoticesFailed": "暂时无法开启通知，请重试。",
-    "browserNoticesUnanswered": "你的浏览器把请求收起来了。请点击网址旁边的铃铛图标，然后选择“允许”。",
     "languageCurrent": "语言：{{name}}",
     "orgSettings": "工作区设置",
     "switchOrg": "切换工作区",

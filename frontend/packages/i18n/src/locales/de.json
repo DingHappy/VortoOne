@@ -1899,7 +1899,6 @@
   "noticePrefs": {
     "whereTitle": "Wo sie ankommen",
     "whatTitle": "Worüber du benachrichtigt wirst",
-    "browser": "Dieser Browser",
     "phone": "Handy",
     "phoneOn": "In der Handy-App, auch bei gesperrtem Handy",
     "phoneOff": "Schalte sie in der Handy-App ein",
@@ -1949,22 +1948,6 @@
         "title": "Briefings deines Assistenten",
         "help": "Die Morgen- und Abendbriefings deines eigenen Assistenten"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Benachrichtigungen einschalten",
-    "later": "Nicht jetzt",
-    "done": "Benachrichtigungen in diesem Browser an",
-    "failed": "Benachrichtigungen ließen sich in diesem Browser nicht einschalten.",
-    "someone": "Ein Agent",
-    "now": "jetzt",
-    "finished": {
-      "title": "{{name}} ist fertig",
-      "body": "Worum du gebeten hast, ist fertig."
-    },
-    "inline": {
-      "title": "Willst du sofort wissen, wenn {{name}} antwortet?",
-      "why": "Auch bei geschlossenem Tab. Ändern kannst du das jederzeit unter <link>Benachrichtigungen</link>."
     }
   },
   "shell": {
@@ -2126,10 +2109,6 @@
     "soundSky": "Himmel",
     "soundPixel": "Pixel",
     "soundOff": "Aus",
-    "browserNoticesHint": "Auch bei geschlossenem Tab",
-    "browserNoticesBlocked": "Dein Browser hat sie blockiert. Um sie zu erlauben, klick auf das Symbol neben der Adresse der Website und schalte Benachrichtigungen ein.",
-    "browserNoticesFailed": "Benachrichtigungen konnten gerade nicht eingeschaltet werden. Versuch es noch einmal.",
-    "browserNoticesUnanswered": "Dein Browser hat die Anfrage versteckt. Klick auf die Glocke neben der Adresse der Website und wähle Zulassen.",
     "languageCurrent": "Sprache: {{name}}",
     "orgSettings": "Workspace-Einstellungen",
     "switchOrg": "Workspace wechseln",

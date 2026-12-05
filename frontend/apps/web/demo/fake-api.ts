@@ -412,10 +412,6 @@ export interface FakeState {
   storagePlatform?: StoragePlatform;
   /** What the workspace's files take (`storage.get`'s `usage`); unset = none yet, no disk told. */
   storageUsage?: StorageUsage;
-  /** `push.webKey`: the server's Web Push key; unset = Web Push off on this server (null). */
-  webPushKey?: string;
-  /** `push.stale`: the notification ids the server calls stale (read, done, snoozed, gone); unset = none. */
-  stalePushIds?: string[];
   /** What `orgs.previewInvitation` answers per token (an invitation link's page); else "valid" is an email one. */
   previews?: Record<string, InvitationPreview>;
   /** Thrown by `orgs.previewInvitation`, one per call, before it answers (no answer from the server…). */
@@ -1610,19 +1606,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           server: state.phoneServer ?? "https://chat.example.com",
           expiresIn: 180,
         };
-      },
-    },
-    push: {
-      webKey: async () => state.webPushKey ?? null,
-      register: async (input) => {
-        log("push.register", input);
-      },
-      unregister: async (token) => {
-        log("push.unregister", token);
-      },
-      stale: async (ids) => {
-        log("push.stale", ids);
-        return ids.filter((id) => state.stalePushIds?.includes(id));
       },
     },
     roles: {

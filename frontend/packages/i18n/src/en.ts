@@ -2168,7 +2168,6 @@ export const en = {
   noticePrefs: {
     whereTitle: "Where they arrive",
     whatTitle: "What notifies you",
-    browser: "This browser",
     phone: "Phone",
     phoneOn: "In the phone app, even with the phone locked",
     phoneOff: "Turn them on in the phone app",
@@ -2194,20 +2193,6 @@ export const en = {
       computers: { title: "Computers", help: "A new computer joined or the workspace's one is ready" },
       reactions: { title: "Reactions", help: "When someone reacts to a message of yours" },
       briefs: { title: "Your assistant's briefings", help: "The morning and evening briefings your own assistant writes" },
-    },
-  },
-  webPushAsk: {
-    on: "Turn on notifications",
-    later: "Not now",
-    done: "Notifications on in this browser",
-    failed: "Couldn't turn on notifications in this browser.",
-    someone: "An agent",
-    now: "now",
-    finished: { title: "{{name}} is done", body: "What you asked for is ready." },
-    /** Under an agent's first answer to the person (ADR 0071): never on arrival. */
-    inline: {
-      title: "Want to know the moment {{name}} answers?",
-      why: "Even with the tab closed. Change it anytime in <link>Notifications</link>.",
     },
   },
   shell: {
@@ -2381,12 +2366,6 @@ export const en = {
     soundSky: "Sky",
     soundPixel: "Pixel",
     soundOff: "Off",
-    browserNoticesHint: "Even with the tab closed",
-    browserNoticesBlocked:
-      "Your browser blocked them. To allow them, click the icon next to the site's address and turn notifications on.",
-    browserNoticesFailed: "Couldn't turn notifications on right now. Try again.",
-    browserNoticesUnanswered:
-      "Your browser tucked the request away. Click the bell next to the site's address and choose Allow.",
     languageCurrent: "Language: {{name}}",
     orgSettings: "Workspace settings",
     switchOrg: "Switch workspace",

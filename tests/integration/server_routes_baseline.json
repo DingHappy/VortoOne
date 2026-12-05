@@ -1302,24 +1302,6 @@
     ]
   },
   {
-    "path": "/api/app/push/devices",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/push/devices/forget",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/push/stale",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/artifacts",
     "methods": [
       "GET"

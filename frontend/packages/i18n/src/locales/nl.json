@@ -1899,7 +1899,6 @@
   "noticePrefs": {
     "whereTitle": "Waar ze binnenkomen",
     "whatTitle": "Waarover je meldingen krijgt",
-    "browser": "Deze browser",
     "phone": "Telefoon",
     "phoneOn": "In de telefoonapp, ook als je telefoon vergrendeld is",
     "phoneOff": "Zet ze aan in de telefoonapp",
@@ -1949,22 +1948,6 @@
         "title": "Briefings van je assistent",
         "help": "De ochtend- en avondbriefings die je eigen assistent schrijft"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Meldingen aanzetten",
-    "later": "Niet nu",
-    "done": "Meldingen aan in deze browser",
-    "failed": "Meldingen aanzetten lukte niet in deze browser.",
-    "someone": "Een agent",
-    "now": "nu",
-    "finished": {
-      "title": "{{name}} is klaar",
-      "body": "Wat je vroeg, is klaar."
-    },
-    "inline": {
-      "title": "Wil je meteen weten wanneer {{name}} antwoordt?",
-      "why": "Ook met het tabblad dicht. Pas het aan wanneer je wilt via <link>Meldingen</link>."
     }
   },
   "shell": {
@@ -2126,10 +2109,6 @@
     "soundSky": "Lucht",
     "soundPixel": "Pixel",
     "soundOff": "Uit",
-    "browserNoticesHint": "Ook als het tabblad dicht is",
-    "browserNoticesBlocked": "Je browser heeft ze geblokkeerd. Klik op het icoon naast het adres van de site en zet meldingen aan om ze toe te staan.",
-    "browserNoticesFailed": "Kon meldingen nu niet aanzetten. Probeer het opnieuw.",
-    "browserNoticesUnanswered": "Je browser heeft het verzoek weggestopt. Klik op de bel naast het adres van de site en kies Toestaan.",
     "languageCurrent": "Taal: {{name}}",
     "orgSettings": "Instellingen van de werkruimte",
     "switchOrg": "Andere werkruimte",

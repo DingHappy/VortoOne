@@ -13,7 +13,6 @@ export const keys = {
   accountDeletion: ["account-deletion"] as const,
   phoneSignIn: ["phone-sign-in"] as const,
   /** The server's Web Push key (ADR 0071); `null` = Web Push off on this server. */
-  webPushKey: ["push", "web-key"] as const,
   models: ["models"] as const,
   invitation: (token: string) => ["invitation", token] as const,
   invitationReceipt: (token: string, viewerId: string) => ["invitation", token, viewerId] as const,

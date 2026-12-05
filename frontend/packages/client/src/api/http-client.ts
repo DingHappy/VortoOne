@@ -674,13 +674,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       changeEmail: (input) => request<EmailChange>("/api/app/account/email", { json: input }),
       undoEmailChange: (token) => request<{ email: string }>("/api/app/email-undo", { json: { token } }),
     },
-    push: {
-      webKey: async () =>
-        (await nullOn(404, () => request<{ publicKey: string }>("/api/app/push/web")))?.publicKey ?? null,
-      register: (input) => request<void>("/api/app/push/devices", { json: input }),
-      unregister: (token) => request<void>("/api/app/push/devices/forget", { json: { token } }),
-      stale: async (ids) => (await request<{ stale: string[] }>("/api/app/push/stale", { json: { ids } })).stale,
-    },
     orgs: {
       create: (input) =>
         request<{ organization: Organization; generalChannelId: string } & OpenedWorkspace>("/api/app/organizations", {
