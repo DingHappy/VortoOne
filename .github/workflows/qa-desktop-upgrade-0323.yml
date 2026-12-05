@@ -1,0 +1,88 @@
+name: VortoOne 0.3.23 isolated gray update acceptance
+
+on:
+  push:
+    branches: [codex/qa-desktop-upgrade-0323]
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare the disposable device identity
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            export XDG_DATA_HOME="$RUNNER_TEMP/ota-data"
+            python3 .github/qa/desktop-upgrade/machine-seed.py
+          else
+            python .github/qa/desktop-upgrade/machine-seed.py
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gray-device-${{ matrix.os }}
+          path: ${{ runner.temp }}/public-machine-code.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Install signed 0.3.22 and confirm through the native Windows dialog
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'VortoOne_0.3.22_windows-x64.exe'
+          curl.exe -fLsS --retry 2 --max-time 160 'https://github.com/DingHappy/VortoOne/releases/download/v0.3.22/VortoOne_0.3.22_windows-x64.exe' -o $installer
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $installer -Algorithm SHA256).Hash -ine 'ff54d3f1cd8e87afaf4da63a86f0f71ef99385cccbd7dc75da87bfb6e0e4c21c') { throw 'Old release checksum failed' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'vortoone-ota-installed'
+          $process = Start-Process $installer -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw 'Old NSIS install failed' }
+          python .github/qa/desktop-upgrade/upgrade.py (Join-Path $installDir 'vortoone.exe')
+          exit $LASTEXITCODE
+      - name: Install signed 0.3.22 and confirm through the native Ubuntu dialog
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          test "$(uname -m)" = x86_64
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 openbox at-spi2-core libatk-adaptor python3-pyatspi wmctrl scrot xdotool imagemagick tesseract-ocr fonts-noto-cjk
+          installer="$RUNNER_TEMP/VortoOne_0.3.22_ubuntu-amd64.deb"
+          curl -fLsS --retry 2 --max-time 160 'https://github.com/DingHappy/VortoOne/releases/download/v0.3.22/VortoOne_0.3.22_ubuntu-amd64.deb' -o "$installer"
+          printf '%s  %s\n' b390e14b73d812a69f06fe54d4b1185845a04507069339f2fde4e3b820fc4c64 "$installer" | sha256sum -c
+          sudo apt-get install -y "$installer"
+          test "$(dpkg-query -W -f='${Version}' vorto-one)" = 0.3.22
+          export XDG_DATA_HOME="$RUNNER_TEMP/ota-data" XDG_CONFIG_HOME="$RUNNER_TEMP/ota-config"
+          export NO_AT_BRIDGE=0 GTK_MODULES=atk-bridge WEBKIT_DISABLE_COMPOSITING_MODE=1
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+          rules=/etc/polkit-1/rules.d/20-vortoone-ota-runner.rules
+          trap 'sudo rm -f "$rules"' EXIT
+          # The virtual display has no graphical authorization agent.
+          sudo tee "$rules" >/dev/null <<'RULE'
+          polkit.addRule(function(action, subject) {
+            if (subject.user == "runner" &&
+                action.id == "org.freedesktop.policykit.exec" &&
+                action.lookup("program") == "/usr/bin/dpkg" &&
+                /^\/usr\/bin\/dpkg --refuse-downgrade --install \/tmp\/vortoone-update-[A-Za-z0-9]+\/vorto-one\.deb$/.test(action.lookup("command_line") || "")) {
+              return polkit.Result.YES;
+            }
+          });
+          RULE
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -c '
+            openbox --sm-disable >"$RUNNER_TEMP/ota-wm.log" 2>&1 &
+            exec /usr/bin/python3 .github/qa/desktop-upgrade/upgrade.py /usr/bin/vortoone
+          '
+          test "$(dpkg-query -W -f='${Version}' vorto-one)" = 0.3.23
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade-${{ matrix.os }}
+          path: ${{ runner.temp }}/upgrade-evidence/
+          if-no-files-found: warn
+          retention-days: 7
