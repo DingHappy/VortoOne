@@ -169,8 +169,6 @@ public struct ChatQueue: Codable, Equatable, Sendable {
 public struct OwnerChatOutbox: Codable, Equatable, Sendable {
     public var queue = ChatQueue()
     public var draft = ""
-    public var captureOnly = false
-    public var captureRequestId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 
     public init() {}
 }

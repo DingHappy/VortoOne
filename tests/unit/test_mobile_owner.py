@@ -12,7 +12,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from src.gateway import mobile_signing
 from src.scheduling import codex_watch
-from src.workflow.workbench.personal_goals import PersonalGoals
 from tests.unit.test_mobile_browser import native_handoff, setup  # noqa: F401 —— 复用原生会话夹具
 
 
@@ -68,8 +67,7 @@ def test_keys_bind_once_and_unlock_write_capabilities(owner):
     assert response.status_code == 200
     assert bind(client, headers, device, approval)[0].status_code == 200          # 同一对钥匙重试
     assert bind(client, headers)[0].status_code == 409                            # 换钥匙要先撤销设备
-    assert client.get("/api/mobile/native/bootstrap", headers=headers).json()["capabilities"]["writes"] == \
-        ["capture", "decide", "undo"]
+    assert client.get("/api/mobile/native/bootstrap", headers=headers).json()["capabilities"]["writes"] == ["decide"]
     same = client.post("/api/mobile/native/keys", headers=headers,
                        json={"device_key": device.public, "approval_key": device.public})
     assert same.status_code == 409
@@ -82,48 +80,6 @@ def test_points_off_the_curve_are_rejected():
     bogus = base64.b64encode(b"\x04" + b"\x01" * 64).decode()
     with pytest.raises(mobile_signing.SignatureRejected):
         mobile_signing.normalize_public_key(bogus)
-
-
-def test_capture_records_an_owner_goal_once_and_can_be_undone(owner):
-    client, headers, device_id, root = owner
-    _, device, _ = bind(client, headers)
-    payload = {"request_id": "cap-0001-abcd", "text": "周五前交周报"}
-    first = signed(client, headers, device_id, "/api/mobile/native/capture", payload, device)
-    assert first.status_code == 200
-    again = signed(client, headers, device_id, "/api/mobile/native/capture", payload, device)   # 网络重试
-    assert again.json()["goal_id"] == first.json()["goal_id"]
-    [goal] = PersonalGoals(root).list()
-    assert goal["objective"] == "周五前交周报" and goal["origins"]["objective"] == "owner"
-    [op] = client.get("/api/mobile/native/changes", headers=headers).json()["ops"]
-    assert op["source"] == "mobile" and "周五前交周报" in op["summary"]
-
-    undone = signed(client, headers, device_id, "/api/mobile/native/undo", {"op_id": op["id"]}, device)
-    assert undone.status_code == 200 and undone.json()["ok"] is True
-    assert PersonalGoals(root).list() == []
-
-
-@pytest.mark.parametrize("attack", ["wrong_key", "tampered", "stale", "replay", "unsigned"])
-def test_capture_rejects_bad_signatures(owner, attack):
-    client, headers, device_id, root = owner
-    _, device, approval = bind(client, headers)
-    payload = {"request_id": "cap-0002-abcd", "text": "买牛奶"}
-    path = "/api/mobile/native/capture"
-    if attack == "wrong_key":
-        response = signed(client, headers, device_id, path, payload, approval)       # 批准钥匙不能代替日常钥匙
-    elif attack == "tampered":
-        response = signed(client, headers, device_id, path, payload, device,
-                          tamper=json.dumps({**payload, "text": "转账给陌生人"}).encode())
-    elif attack == "stale":
-        response = signed(client, headers, device_id, path, payload, device, timestamp=int(time.time()) - 3600)
-    elif attack == "replay":
-        assert signed(client, headers, device_id, path, payload, device, nonce="n" * 20).status_code == 200
-        PersonalGoals(root).withdraw(PersonalGoals(root).list()[0]["id"], 1)
-        response = signed(client, headers, device_id, path, {**payload, "request_id": "cap-0003-abcd"}, device,
-                          nonce="n" * 20)
-    else:
-        response = client.post(path, headers=headers, json=payload)
-    assert response.status_code == 401
-    assert PersonalGoals(root).list() == []
 
 
 def _proposed_action(root):
@@ -152,6 +108,30 @@ def test_approval_needs_the_biometric_key_and_the_current_action_digest(owner):
     approved = signed(client, headers, device_id, path, good, approval)
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
     assert signed(client, headers, device_id, path, good, approval).status_code == 409    # 不能批两次
+
+
+@pytest.mark.parametrize("attack", ["wrong_key", "tampered", "stale", "replay", "unsigned"])
+def test_signed_writes_reject_bad_signatures(owner, attack):
+    client, headers, device_id, root = owner
+    _, device, approval = bind(client, headers)
+    action = _proposed_action(root)
+    payload = {"action_id": action["id"], "approve": False}
+    path = "/api/mobile/native/decide"
+    if attack == "wrong_key":
+        response = signed(client, headers, device_id, path, payload, approval)       # 拒绝只认日常钥匙
+    elif attack == "tampered":
+        response = signed(client, headers, device_id, path, payload, device,
+                          tamper=json.dumps({**payload, "action_id": "cdx-ffffffffff"}).encode())
+    elif attack == "stale":
+        response = signed(client, headers, device_id, path, payload, device, timestamp=int(time.time()) - 3600)
+    elif attack == "replay":
+        assert signed(client, headers, device_id, path, payload, device, nonce="n" * 20).status_code == 200
+        response = signed(client, headers, device_id, path, payload, device, nonce="n" * 20)
+    else:
+        response = client.post(path, headers=headers, json=payload)
+    assert response.status_code == 401
+    if attack != "replay":
+        assert codex_watch.load_actions(root)[0]["status"] == "proposed"
 
 
 def test_rejecting_uses_the_everyday_key(owner):

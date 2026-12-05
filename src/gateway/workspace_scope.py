@@ -89,14 +89,14 @@ _GENERAL_HTTP_PATTERNS = (
                r"|browser/(status|bootstrap|snapshot|logout)"
                r"|account/(login|callback|registration|connect)"
                r"|native/(authorize|exchange|bootstrap|snapshot|logout"
-               # 主人终端写入：只动常驻助理自己的目标、撤销记录和 Codex 待批动作，不碰项目文件、Shell 或 Git
-               r"|keys|decisions|decide|capture|changes|undo|push"
+               # 主人终端写入：只动 Codex 待批动作和手机登记，不碰项目文件、Shell 或 Git
+               r"|keys|decisions|decide|push"
                # 对话：转给常驻助理以 owner_device 档案跑回合，不碰项目文件、Shell 或 Git
                r"|chat|chat/(send|turn|card)"
                # 专员卡片只读投影与验签后的普通单次决定，不授予岗位或任务权限（L6）
                r"|staff/(actions|action)"
-               # 动态时间线（只读汇总）与恢复被暂停的目标
-               r"|timeline|access|goal-advance/resume))"),
+               # 审核记录（只读）
+               r"|access))"),
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )
 _PROJECT_HTTP_PREFIXES = (

@@ -17,12 +17,9 @@ from src.gateway import mobile_signing as signing
 
 # 手机上签名的路径 → 常驻助理上的操作。只有这些能经转发执行。
 PATH_OPS = {
-    "/api/mobile/native/capture": "capture",
-    "/api/mobile/native/undo": "undo",
     "/api/mobile/native/decide": "decide_codex",
     "/api/mobile/native/chat/send": "chat_send",
     "/api/mobile/native/chat/card": "chat_card",
-    "/api/mobile/native/goal-advance/resume": "resume_goal",
     "/api/mobile/native/staff/action": "staff_action",
 }
 # 批准时必须是批准钥匙（Face ID）签的操作。对话里的卡片按卡片自己的风险级别在 AppTurns 里判。

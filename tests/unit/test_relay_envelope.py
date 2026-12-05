@@ -41,9 +41,9 @@ def envelope(device_id, key, path, payload, *, key_kind="device", timestamp=None
 
 def test_a_genuine_request_opens_with_the_op_taken_from_the_signed_path(tmp_path):
     device_id, device, _ = phone(tmp_path)
-    env = envelope(device_id, device, "/api/mobile/native/capture", {"text": "买牛奶", "request_id": "cap-0001-abcd"})
+    env = envelope(device_id, device, "/api/mobile/native/decide", {"action_id": "cdx-0123456789", "approve": False})
     op, data, who, kind = open_envelope(str(tmp_path), env)
-    assert (op, data["text"], who, kind) == ("capture", "买牛奶", device_id, "device")
+    assert (op, data["action_id"], who, kind) == ("decide_codex", "cdx-0123456789", device_id, "device")
 
 
 @pytest.mark.parametrize("attack", ["no_envelope", "tampered_body", "wrong_key", "stale", "unknown_path",
@@ -51,14 +51,14 @@ def test_a_genuine_request_opens_with_the_op_taken_from_the_signed_path(tmp_path
 def test_forgeries_are_rejected(tmp_path, attack):
     root = str(tmp_path)
     device_id, device, approval = phone(tmp_path)
-    path, payload, key, kind = "/api/mobile/native/capture", {"text": "x", "request_id": "cap-0002-abcd"}, device, "device"
+    path, payload, key, kind = "/api/mobile/native/decide", {"action_id": "cdx-0000000002", "approve": False}, device, "device"
     if attack == "no_envelope":
         with pytest.raises(EnvelopeRejected):
             open_envelope(root, {"op": "decide_codex", "args": {"action_id": "act-0123456789", "approve": True}})
         return
     env = envelope(device_id, key, path, payload, key_kind=kind)
     if attack == "tampered_body":
-        env["body"] = base64.b64encode(json.dumps({"text": "下发全部", "request_id": "cap-0002-abcd"}).encode()).decode()
+        env["body"] = base64.b64encode(json.dumps({"action_id": "cdx-0000000002", "approve": True}).encode()).decode()
     elif attack == "wrong_key":
         env = envelope(device_id, Key(), path, payload)
     elif attack == "stale":
@@ -81,7 +81,7 @@ def test_forgeries_are_rejected(tmp_path, attack):
 
 
 def test_the_gateway_cannot_choose_the_operation(tmp_path, monkeypatch):
-    """网关拿着令牌、也拿着一个真签名的「随手记」请求，想送到批 Codex 动作的接口：拒。"""
+    """网关拿着令牌、也拿着一个真签名的「拒绝 Codex 动作」请求，想送到对话接口或自己指定操作：拒。"""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VORTOONE_API_TOKEN", "admin-token")
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
@@ -90,8 +90,8 @@ def test_the_gateway_cannot_choose_the_operation(tmp_path, monkeypatch):
     from src.web.server import app
     local = TestClient(app, client=("127.0.0.1", 50000))
     auth = {"Authorization": "Bearer relay-token"}
-    capture = envelope(device_id, device, "/api/mobile/native/capture", {"text": "x", "request_id": "cap-0003-abcd"})
-    assert local.post("/api/assistant/app-relay/turn", headers=auth, json={"envelope": capture}).status_code == 401
+    reject = envelope(device_id, device, "/api/mobile/native/decide", {"action_id": "cdx-0000000003", "approve": False})
+    assert local.post("/api/assistant/app-relay/turn", headers=auth, json={"envelope": reject}).status_code == 401
     forged = local.post("/api/assistant/app-relay/op", headers=auth,
                         json={"op": "decide_codex", "args": {"action_id": "act-0123456789", "approve": True}})
     assert forged.status_code == 401
