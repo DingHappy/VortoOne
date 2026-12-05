@@ -205,6 +205,10 @@ def reorder_roles(root: str, actor: Principal, ids: Any) -> None:
     MemberRegistry(root).reorder_groups(actor, ids)
 
 
+def _profile_fields(profile: Dict[str, Any]) -> Dict[str, Any]:
+    return {**profile, "usesWorkspaceTimezone": "timezone" not in profile}
+
+
 def members(root: str) -> List[Dict[str, Any]]:
     """所有者与在册成员，附界面使用的个人头像、用户名和时区。"""
     from src.web import app_profile_avatar
@@ -214,8 +218,7 @@ def members(root: str) -> List[Dict[str, Any]]:
     default_timezone = owner["timezone"]
     requires_auth = views.owner_connection()
     profiles = profile_preferences(root) if requires_auth else {}
-    owner_profile = profiles.get(owner["userId"], {})
-    owner.update(usesWorkspaceTimezone="timezone" not in owner_profile, **owner_profile)
+    owner.update(_profile_fields(profiles.get(owner["userId"], {})))
     org_id = views.home_id(root)
     rows = [owner]
     for member_id, member in sorted(state["members"].items(), key=lambda pair: str(pair[1].get("joined") or "")):
@@ -227,7 +230,7 @@ def members(root: str) -> List[Dict[str, Any]]:
                      "role": "member", "roleIds": [group for group in member.get("groups") or []
                                                    if group in state["groups"]],
                      "joinedAt": str(member.get("joined") or ""), "handle": member_id,
-                     "timezone": default_timezone, "usesWorkspaceTimezone": "timezone" not in profile, **profile})
+                     "timezone": default_timezone, **_profile_fields(profile)})
     return rows
 
 
@@ -767,8 +770,8 @@ def set_person_status(root: str, actor: Principal, body: Dict[str, Any]) -> Dict
 
     if actor.is_owner:
         row = views.person(root)
-        if views.owner_connection():
-            row.update(profile_preferences(root).get(actor.id, {}))
+        profile = profile_preferences(root).get(actor.id, {}) if views.owner_connection() else {}
+        row.update(_profile_fields(profile))
     else:
         row = next((person for person in members(root) if person["userId"] == actor.id), None)
         if row is None:
