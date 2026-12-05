@@ -1405,7 +1405,7 @@ async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audi
     else:
         previous = await asyncio.to_thread(
             app_voice.find_sent_main_clip, root, channel=channel_id, author=author, client=client,
-            message_exists=lambda mid: views.main_user_message_exists(root, mid))
+            message_exists=lambda mid: views.main_saved_message(root, mid) is not None)
         if previous is not None:
             return {"clipId": previous["id"]}
         if not views.model_connected() and not main_model_available(root):

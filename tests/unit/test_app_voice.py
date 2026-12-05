@@ -512,28 +512,36 @@ def test_voice_uses_the_main_assistants_pinned_model_without_a_workspace_default
     assert len(bridge) == 1 and any(call[0] == "POST" for call in speech["calls"])
 
 
-def test_main_voice_requires_a_real_queue_receipt_and_recovers_a_legacy_record(home, speech, monkeypatch):
+@pytest.mark.parametrize("receipt_slot", ["queued", "active", "fenced"])
+def test_main_voice_requires_a_real_receipt_and_recovers_a_legacy_record(home, speech, monkeypatch, receipt_slot):
+    from src.gateway.main_conversation import claim_main_chat
+    from src.gateway.session_actor import new_prompt_item
+    from src.gateway.session_store import save_session
     from src.web.app_bridge import MainChatBridge
     from src.web.routers import realtime
 
     _key(home)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     owner, root, base = home["owner"], home["root"], home["base"]
-    bridge = MainChatBridge(root, "sid-owner")
-    queued = []
+    bridge = MainChatBridge(root, claim_main_chat(root, "sid-owner"))
     attempts = []
 
     async def main_bridge(_root):
         return bridge
 
-    async def dispatch(_bridge, message, **kwargs):
+    async def dispatch(_bridge, message, *, main_input, **_kwargs):
         attempts.append(message["rid"])
-        if len(attempts) > 1:
-            queued.append({"rid": message["rid"], "text": message["text"]})
+        if len(attempts) == 1:
+            return False
+        item = new_prompt_item(text=message["text"], mode="plan", images=[], audio=[],
+                               rid=message["rid"], want_reasoning=False, context_items=[])
+        item["main_input"] = {**main_input, "blocked": receipt_slot == "fenced"}
+        if receipt_slot == "queued":
+            return save_session(root, bridge.key, [], [], None, prompt_queue=[item], durable=True)
+        return save_session(root, bridge.key, [], [], None, active_main_prompt=item, durable=True)
 
     monkeypatch.setattr("src.web.routers.app_api.main_chat_bridge", main_bridge)
     monkeypatch.setattr(realtime, "client_message", dispatch)
-    monkeypatch.setattr(realtime, "live_session_view", lambda key: {"transcript": [], "queued": queued})
     url = f"{base}/channels/{bridge.channel}"
     refused = _send(owner, url, client_id="queued-voice")
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "voice.not_sent"

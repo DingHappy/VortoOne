@@ -21,6 +21,7 @@ from src.agents.taint import mark_tainted
 from src.agents.tool import ApprovedTaskScope, InternalToolScope, PreparedToolCall, Tool, ToolResult, ToolTurnYield, tool_definitions
 from src.agents.tool_calls import ToolCallError, argument_object
 from src.agents.tool_arguments import ToolArgumentError, validate_arguments
+from src.agents.turn_effects import TurnEffectFenceError, fence_turn_effect
 from src.agents.wait_clock import minus_wait, waited
 from src.agents.tools._common import _max_tool_result
 
@@ -157,7 +158,7 @@ class ToolExecutionContext:
     task_scopes: tuple[ApprovedTaskScope, ...] = ()
 
 
-async def invoke_tool_handler(tool: Tool, args: dict) -> object:
+async def invoke_tool_handler(tool: Tool, args: dict, *, automatic_recall: bool = False) -> object:
     """The one confirmation path, also used by explicitly bound direct callers."""
     from src.agents.gate import is_kernel_gate, request
     from src.agents.trust import INTERNAL, READ
@@ -183,10 +184,12 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
             return ToolResult("内部协作作用域不匹配，未执行。", "blocked")
         scope.check(tool.name, args)
         if classified in {None, INTERNAL}:
+            fence_turn_effect()
             return await tool._implementation(args)
         # A scoped tool may declare a heavier owner action. It uses this same
         # runtime guard; the internal scope never authorizes that action.
     if tool.prepare is not None:
+        fence_turn_effect()
         action = await tool.prepare(args)
         if not isinstance(action, PreparedToolCall):
             return action
@@ -200,6 +203,13 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
         kind = action.operation_kind or classified or tool.operation_kind
         if first_action and classified is not None and kind != classified:
             return ToolResult("动作与工具分类不一致，未执行。", "blocked")
+        # Only the host's preflight may use the built-in recall's read-only
+        # snapshot path; model args alone cannot skip the checkpoint.
+        replayable_recall = (
+            first_action and automatic_recall and tool._safe_automatic_recall
+            and tool.prepare is None and tool.classify is None and kind == READ
+            and args.get("_automatic") is True
+        )
         first_action = False
         if kind not in {tool.operation_kind, *tool.possible_operations} or kind == INTERNAL:
             return ToolResult("工具申报了未声明的操作类别，未执行。", "blocked")
@@ -238,6 +248,8 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
             approval_call = {'tool': tool.name, 'args': deepcopy(args), 'kind': kind,
                              'message': action.message, 'rejection': ''}
             approval_receipt: dict = {}
+            if confirm is not None or action.approval_context is not None:
+                fence_turn_effect()
             approval_token = _APPROVAL_CALL.set(approval_call)
             try:
                 with capture_approval_receipt(approval_receipt), (
@@ -252,12 +264,15 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
                 raise
             except ToolTurnYield:
                 raise
+            except TurnEffectFenceError:
+                raise
             except Exception:
                 ok = False
             finally:
                 _APPROVAL_CALL.reset(approval_token)
             if not ok:
                 if action.on_denied is not None:
+                    fence_turn_effect()
                     action.on_denied()
                 if approval_receipt.get('audit_failed'):
                     return ToolResult(AUDIT_FAILED_REASON, 'blocked')
@@ -281,6 +296,8 @@ async def invoke_tool_handler(tool: Tool, args: dict) -> object:
         token = _AUTHORITY.set((tool.authority_owner, tool.authority_name or tool.name,
                                 deepcopy(args), kind, is_tainted())) if tool.authority_owner is not None else None
         try:
+            if not replayable_recall:
+                fence_turn_effect()
             result = await action.invoke()
         finally:
             if token is not None:
@@ -316,6 +333,8 @@ class ToolRuntime:
         if self.context.on_hook is not None:
             try:
                 return await self.context.on_hook(stage, payload, stoppable=stoppable)
+            except TurnEffectFenceError:
+                raise
             except Exception:  # noqa: BLE001 —— Hook 出错按设计隔离、不阻断工具；但不许静默
                 logger.warning("Hook 调用失败，按隔离处理继续执行：%s %s", stage, payload.get("tool"), exc_info=True)
         return None
@@ -343,7 +362,9 @@ class ToolRuntime:
             ingested_untrusted=lambda: self.context.state.media_ingested or self.context.state.external_ingested,
             failed=lambda error: ToolOutcome(f"(工具出错: {error})", "failed", ""))
 
-    async def execute_bound(self, tool: Tool, args: dict, mode: str) -> ToolOutcome:
+    async def execute_bound(
+        self, tool: Tool, args: dict, mode: str, *, automatic_recall: bool = False,
+    ) -> ToolOutcome:
         """执行已绑定的可信工具实例，让显式客户端动作复用同一能力/权限/hook/审计内核。"""
         ctx = self.context
         # A new RPC task doesn't inherit mutations made in a previous request's
@@ -376,6 +397,13 @@ class ToolRuntime:
                 "duration_ms": int(minus_wait(time.monotonic() - started, waited_before) * 1000),
             })
             return ToolOutcome(result, status, call_id, reason)
+
+        async def fire_hook(stage: str, payload: dict, *, stoppable: bool = False) -> str | None:
+            try:
+                return await self._hook(stage, payload, stoppable=stoppable)
+            except TurnEffectFenceError as error:
+                finish("failed", str(error))
+                raise
 
         try:
             argument_object(args)
@@ -416,7 +444,7 @@ class ToolRuntime:
                 ctx.say(housekeeping(f"🔧 [b]{name}[/b][dim] —— 被权限规则拦下[/dim]"))
                 return finish("blocked", f"[权限拦截] {reason}")
         if ctx.on_hook is not None:       # PRE_TOOL_USE：钩子可阻止该工具（should_stop）
-            block = await self._hook("pre_tool_use", {"tool": name, "args": args}, stoppable=True)
+            block = await fire_hook("pre_tool_use", {"tool": name, "args": args}, stoppable=True)
             if block is not None:
                 ctx.say(housekeeping(f"🔧 [b]{name}[/b][dim] —— 被 hook 阻止[/dim]"))
                 return finish("blocked", block)
@@ -429,7 +457,7 @@ class ToolRuntime:
             context_token = _EXECUTION_CONTEXT.set(ctx)
             call_token = _CALL_ID.set(call_id)
             try:
-                raw = await invoke_tool_handler(tool, args)
+                raw = await invoke_tool_handler(tool, args, automatic_recall=automatic_recall)
             finally:
                 _CALL_ID.reset(call_token)
                 _EXECUTION_CONTEXT.reset(context_token)
@@ -449,12 +477,15 @@ class ToolRuntime:
         except asyncio.CancelledError:
             finish("cancelled", "工具执行已取消")
             raise
+        except TurnEffectFenceError as error:
+            finish("failed", str(error))
+            raise
         except ToolTurnYield as control:
             status, result, yielded = "blocked", str(control), control
         except Exception as e:  # noqa: BLE001
             status = "failed"
             result = f"工具 {name} 执行出错: {e}"
-            await self._hook("tool_error", {"tool": name, "args": args, "error": str(e)})
+            await fire_hook("tool_error", {"tool": name, "args": args, "error": str(e)})
         finally:
             self.mark_taint([tool], untrusted=result_untrusted)
         ctx.check_execution()
@@ -464,7 +495,7 @@ class ToolRuntime:
             ctx.on_success(tool, args, result)
         # POST_TOOL_USE 是被动贡献事件：Hook 可做已信任的格式化/通知并进入活动时间线，
         # 但返回文案不能写回模型将看到的工具结果或接管主循环。
-        await self._hook("post_tool_use", {"tool": name, "args": args, "result": result})
+        await fire_hook("post_tool_use", {"tool": name, "args": args, "result": result})
         if ctx.on_result is not None:           # 审计钩子（失败不影响工具）
             try:
                 ctx.on_result(name, args, result)
@@ -533,7 +564,7 @@ async def run_tool_batch(calls: list, *, tools: Callable[[], Mapping[str, Tool]]
         finally:
             mark(calls)
         for result in results:
-            if isinstance(result, asyncio.CancelledError):
+            if isinstance(result, (asyncio.CancelledError, TurnEffectFenceError)):
                 raise result
         return [(name, failed(result) if isinstance(result, BaseException) else result)
                 for (name, _), result in zip(calls, results)]
