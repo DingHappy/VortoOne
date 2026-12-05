@@ -455,6 +455,8 @@ def test_owner_and_member_keep_their_own_timezones_without_changing_routines(hom
     assert saved_owner.headers["Cache-Control"] == saved_ana.headers["Cache-Control"] == "no-store"
     assert saved_owner.json()["userId"] == owner_id and saved_owner.json()["timezone"] == "Asia/Tokyo"
     assert saved_ana.json()["userId"] == ana_id and saved_ana.json()["timezone"] == "Asia/Shanghai"
+    assert saved_owner.json()["usesWorkspaceTimezone"] is False
+    assert saved_ana.json()["usesWorkspaceTimezone"] is False
     for client, expected_zone in ((owner, "Asia/Tokyo"), (ana, "Asia/Shanghai")):
         status = client.put(f"{base}/me/status", json={"availability": "away"})
         assert status.status_code == 200
@@ -467,9 +469,13 @@ def test_owner_and_member_keep_their_own_timezones_without_changing_routines(hom
     for collection in ("members", "people"):
         rows = bei.get(f"{base}/{collection}").json()[collection]
         assert {row["userId"]: row["timezone"] for row in rows} == expected
+        assert {row["userId"]: row["usesWorkspaceTimezone"] for row in rows} == {
+            owner_id: False, ana_id: False, bei_id: True,
+        }
 
     reset = ana.patch(f"{base}/me", json={"timezone": None})
     assert reset.status_code == 200 and reset.json()["timezone"] == "Europe/London"
+    assert reset.json()["usesWorkspaceTimezone"] is True
     assert owner.patch(f"{base}/settings", json={"timezone": "UTC"}).status_code == 200
     rows = owner.get(f"{base}/members").json()["members"]
     assert {row["userId"]: row["timezone"] for row in rows} == {owner_id: "Asia/Tokyo", ana_id: "UTC", bei_id: "UTC"}

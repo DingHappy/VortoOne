@@ -1,11 +1,12 @@
 //! 模型配置只允许随包的配置窗口读写；远端网页拿不到凭据或这些宿主命令。
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{hash_map::RandomState, BTreeMap, HashMap, HashSet},
     fs,
+    hash::BuildHasher,
     io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{LazyLock, Mutex},
 };
 use tauri::Manager;
 
@@ -15,6 +16,7 @@ const PROFILE_HEADER: &str = "# VortoOne model profiles: ";
 const LEGACY_PROFILE_ID: &str = "existing";
 const PROFILE_LIMIT: usize = 20;
 static MODEL_SETTINGS_WRITE: Mutex<()> = Mutex::new(());
+static MODEL_SETTINGS_REVISION: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
 pub fn env_file(config: &Path, data: &Path) -> Option<PathBuf> {
     let saved = data.join("model.env");
@@ -37,6 +39,7 @@ pub fn env_file(config: &Path, data: &Path) -> Option<PathBuf> {
 pub struct ModelView {
     profiles: Vec<ProfileView>,
     default_id: Option<String>,
+    revision: String,
 }
 
 #[derive(Serialize)]
@@ -57,6 +60,7 @@ pub struct ModelInput {
     services: Option<Vec<ServiceInput>>,
     profiles: Option<Vec<ProfileInput>>,
     default_id: String,
+    revision: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,7 +97,7 @@ struct ProfileInput {
     clear_key: bool,
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, PartialEq, Eq, Hash)]
 struct Profile {
     id: String,
     base_url: String,
@@ -164,9 +168,15 @@ impl ModelSettings {
         Ok(Self { env, profiles })
     }
 
+    fn revision(&self) -> String {
+        // Opaque to the webview, including changes to keys and custom headers.
+        format!("{:016x}", MODEL_SETTINGS_REVISION.hash_one(&self.profiles))
+    }
+
     fn view(&self) -> ModelView {
         ModelView {
             default_id: self.profiles.first().map(|profile| profile.id.clone()),
+            revision: self.revision(),
             profiles: self
                 .profiles
                 .iter()
@@ -784,6 +794,9 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
                 && additional.len() == profiles.len()
                 && profiles.iter().all(|profile| additional.contains(profile))
         });
+    if !profiles_unchanged && input.revision.is_some_and(|revision| revision != current.revision()) {
+        return Err("已保存的模型配置有更新。请重新打开设置后再编辑。".into());
+    }
     let settings_changed = previous != Some(target) || !profiles_unchanged;
     write_profiles(target, current.env, primary, profiles)?;
     Ok(settings_changed)
@@ -939,7 +952,7 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    matches!(label, crate::MODEL_SETTINGS_WINDOW | crate::QUICK_MODEL_SETTINGS_WINDOW)
+    crate::is_model_settings_window(label)
         && crate::packaged_page(url, "model-settings.html")
 }
 
@@ -1096,6 +1109,7 @@ mod tests {
             default_id: default.into(),
             services: None,
             profiles: Some(profiles),
+            revision: None,
         }
     }
 
@@ -1103,6 +1117,41 @@ mod tests {
         crate::backend::allowed_env(&fs::read_to_string(path).unwrap())
             .into_iter()
             .collect()
+    }
+
+    #[test]
+    fn full_editor_save_rejects_a_stale_list_and_preserves_a_new_default() {
+        let root = test_root("stale-model-editor");
+        let target = root.join("model.env");
+        let with_models = |default: &str, add_deepseek: bool| {
+            let mut rows = vec![
+                profile("a", "https://provider-a.example/v1", "model-a", "key-a"),
+                profile("b", "https://provider-b.example/v1", "model-b", "key-b"),
+            ];
+            if add_deepseek {
+                rows.push(profile("deepseek", "https://api.deepseek.com/v1", "deepseek-flash", "key-d"));
+            }
+            settings(default, rows)
+        };
+        save(&target, None, with_models("a", false)).unwrap();
+        let stale = ModelSettings::read(Some(&target)).unwrap().view().revision;
+
+        set_default(&target, Some(&target), "b").unwrap();
+        let before = fs::read(&target).unwrap();
+        let mut outdated = with_models("a", true);
+        outdated.revision = Some(stale);
+        assert!(save(&target, Some(&target), outdated).unwrap_err().contains("有更新"));
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        let revision = ModelSettings::read(Some(&target)).unwrap().view().revision;
+        for changed in [true, false] {
+            let mut fresh = with_models("b", true);
+            fresh.revision = Some(revision.clone());
+            // If the save response was lost, repeating an already-applied edit may retry activation.
+            assert_eq!(save(&target, Some(&target), fresh).unwrap(), changed);
+        }
+        assert_eq!(ModelSettings::read(Some(&target)).unwrap().view().default_id.as_deref(), Some("b"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1175,6 +1224,10 @@ mod tests {
     fn remote_or_wrong_window_cannot_read_or_write_credentials() {
         assert!(trusted(
             "model-settings",
+            &"tauri://localhost/model-settings.html".parse().unwrap()
+        ));
+        assert!(trusted(
+            crate::DEEPSEEK_MODEL_SETTINGS_WINDOW,
             &"tauri://localhost/model-settings.html".parse().unwrap()
         ));
         for (label, url) in [

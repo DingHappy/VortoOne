@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connectionInput, connectOutcome, linkView, typedServer } from "../apps/desktop/src/control/first-run";
+import { hereView, NO_SERVER } from "../apps/desktop/src/control/local-server";
 import { connectLink, parseConnectLink } from "../packages/client/src/lib/server";
 
 test("workspace entry accepts a complete native link and keeps its sign-in token for the link flow", () => {
@@ -66,5 +67,40 @@ test("invitation-only entry keeps the insecure remote HTTP error", () => {
   assert.deepEqual(connectionInput("http://home.example/invite/a", true), {
     kind: "server",
     target: { ok: false, problem: "http", host: "home.example" },
+  });
+});
+
+test("local start offers Open only when the bundled server is running with an address", () => {
+  const local = { ...NO_SERVER, installed: "app", run: true, owner: true } as const;
+  const url = "http://127.0.0.1:50700";
+  const publicUrl = "https://here.example";
+  assert.deepEqual(hereView({ ...local, phase: "starting" }, null), {
+    kind: "waiting", reason: "starting",
+  });
+  assert.deepEqual(hereView({ ...local, phase: "restarting" }, null), {
+    kind: "waiting", reason: "starting",
+  });
+  assert.deepEqual(hereView({ ...local, phase: "updating", publicUrl }, null), {
+    kind: "waiting", reason: "migrating",
+  });
+  assert.deepEqual(hereView({ ...local, phase: "failing", publicUrl }, null), {
+    kind: "waiting", reason: "failing",
+  });
+  assert.deepEqual(hereView({ ...local, phase: "stopped", held: true }, null), {
+    kind: "waiting", reason: "stopped",
+  });
+  assert.deepEqual(hereView({ ...local, phase: "running" }, null), {
+    kind: "waiting", reason: "stopped",
+  });
+  assert.deepEqual(hereView({ ...local, phase: "running", url }, null), { kind: "running", server: url });
+  assert.deepEqual(hereView({ ...local, phase: "running", url, publicUrl }, null), {
+    kind: "running", server: publicUrl,
+  });
+});
+
+test("local start still handles an empty install and a workspace waiting for its owner", () => {
+  assert.deepEqual(hereView(NO_SERVER, null), { kind: "form", ask: true });
+  assert.deepEqual(hereView({ ...NO_SERVER, installed: "app", run: true, owner: false }, null), {
+    kind: "form", ask: true,
   });
 });

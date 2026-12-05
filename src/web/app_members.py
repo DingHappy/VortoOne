@@ -205,6 +205,10 @@ def reorder_roles(root: str, actor: Principal, ids: Any) -> None:
     MemberRegistry(root).reorder_groups(actor, ids)
 
 
+def _profile_fields(profile: Dict[str, Any]) -> Dict[str, Any]:
+    return {**profile, "usesWorkspaceTimezone": "timezone" not in profile}
+
+
 def members(root: str) -> List[Dict[str, Any]]:
     """所有者与在册成员，附界面使用的个人头像、用户名和时区。"""
     from src.web import app_profile_avatar
@@ -214,18 +218,19 @@ def members(root: str) -> List[Dict[str, Any]]:
     default_timezone = owner["timezone"]
     requires_auth = views.owner_connection()
     profiles = profile_preferences(root) if requires_auth else {}
-    owner.update(profiles.get(owner["userId"], {}))
+    owner.update(_profile_fields(profiles.get(owner["userId"], {})))
     org_id = views.home_id(root)
     rows = [owner]
     for member_id, member in sorted(state["members"].items(), key=lambda pair: str(pair[1].get("joined") or "")):
         avatar = app_profile_avatar.current(root, org_id, member_id) if requires_auth else None
+        profile = profiles.get(member_id, {})
         rows.append({"userId": member_id, "name": str(member.get("name") or member_id),
                      "email": str(member.get("email") or ""), "image": None,
                      "avatarUrl": avatar,
                      "role": "member", "roleIds": [group for group in member.get("groups") or []
                                                    if group in state["groups"]],
                      "joinedAt": str(member.get("joined") or ""), "handle": member_id,
-                     "timezone": default_timezone, **profiles.get(member_id, {})})
+                     "timezone": default_timezone, **_profile_fields(profile)})
     return rows
 
 
@@ -765,8 +770,8 @@ def set_person_status(root: str, actor: Principal, body: Dict[str, Any]) -> Dict
 
     if actor.is_owner:
         row = views.person(root)
-        if views.owner_connection():
-            row.update(profile_preferences(root).get(actor.id, {}))
+        profile = profile_preferences(root).get(actor.id, {}) if views.owner_connection() else {}
+        row.update(_profile_fields(profile))
     else:
         row = next((person for person in members(root) if person["userId"] == actor.id), None)
         if row is None:
@@ -841,7 +846,8 @@ def update_person_profile(root: str, actor: Principal, body: Dict[str, Any]) -> 
         raise Refused("还不是这个空间的成员")
     saved = save_profile(root, actor, body)
     timezone = saved["timezone"] if "timezone" in saved else views.person(root)["timezone"]
-    return {**person, "handle": saved.get("handle", "owner" if actor.is_owner else actor.id), "timezone": timezone}
+    return {**person, "handle": saved.get("handle", "owner" if actor.is_owner else actor.id), "timezone": timezone,
+            "usesWorkspaceTimezone": "timezone" not in saved}
 
 
 def member_send(root: str, actor: Principal, staff_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:

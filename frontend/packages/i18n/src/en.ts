@@ -44,6 +44,7 @@ export const en = {
     reload: "Reload",
     copy: "Copy",
     copied: "Copied",
+    copyFailed: "Couldn't copy to the clipboard.",
     code: "Code",
     fullScreen: "Full screen",
     wrapLines: "Wrap lines",

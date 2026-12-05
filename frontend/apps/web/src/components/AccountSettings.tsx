@@ -532,6 +532,9 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   const toast = useToast();
   const dir = useDirectory(org.id);
   const mine = dir.memberById.get(me.user.id);
+  const savedHandle = mine?.handle ?? "";
+  const savedZone = mine?.timezone || browserTimezone() || "UTC";
+  const followsWorkspaceZone = mine?.usesWorkspaceTimezone === true;
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
   const [zone, setZone] = useState("");
@@ -541,11 +544,11 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   useEffect(() => {
     if (!focus) return;
     setName(me.user.name);
-    setHandle(mine?.handle ?? "");
-    setZone(mine?.timezone || browserTimezone() || "UTC");
-    setUseOrgZone(false);
+    setHandle(savedHandle);
+    setZone(savedZone);
+    setUseOrgZone(followsWorkspaceZone);
     setError(null);
-  }, [focus, mine, me.user.name]);
+  }, [focus, savedHandle, savedZone, followsWorkspaceZone, me.user.name]);
   const zoneOk = useOrgZone || isTimeZone(zone.trim());
   const nameOk = name.trim() !== "";
   const save = useMutation({
@@ -554,10 +557,14 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
         const result = await auth.updateName(name.trim());
         if (!result.ok) throw new AuthRefused(result);
       }
-      await api.orgs.updateMe(org.id, {
-        handle: handle.trim() || undefined,
-        timezone: useOrgZone ? null : zone.trim(),
-      });
+      const nextHandle = handle.trim();
+      const changes = {
+        ...(nextHandle && nextHandle !== savedHandle ? { handle: nextHandle } : {}),
+        ...(useOrgZone !== followsWorkspaceZone || (!useOrgZone && zone.trim() !== savedZone)
+          ? { timezone: useOrgZone ? null : zone.trim() }
+          : {}),
+      };
+      if (Object.keys(changes).length > 0) await api.orgs.updateMe(org.id, changes);
     },
     meta: { silent: true },
     onSuccess: () => {
@@ -572,7 +579,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   return (
     <Dialog
       open={focus !== null}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !save.isPending && onClose()}
       title={t("shell.profileTitle")}
       closeLabel={t("common.close")}
       width={440}
@@ -620,7 +627,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
           </DialogBody>
         </Locked>
         <DialogFooter>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" disabled={save.isPending} onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button

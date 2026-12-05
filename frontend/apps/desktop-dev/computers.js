@@ -68,29 +68,40 @@ const taskBrowser = element("task-browser");
 const taskBrowserToggle = element("task-browser-toggle");
 const taskBrowserStatus = element("task-browser-status");
 let taskBrowserEnabled = null;
+let taskBrowserBusy = false;
 
-async function readTaskBrowser() {
+async function readTaskBrowser(actionError = "") {
+  if (taskBrowserBusy) return;
+  taskBrowserBusy = true;
+  taskBrowserToggle.disabled = true;
   try {
     taskBrowserEnabled = await invoke("task_browser_enabled");
     taskBrowser.hidden = typeof taskBrowserEnabled !== "boolean";
     taskBrowserToggle.textContent = taskBrowserEnabled ? "关闭任务浏览器" : "启用任务浏览器";
     taskBrowserToggle.disabled = taskBrowser.hidden;
+    taskBrowserStatus.textContent = actionError;
   } catch {
+    taskBrowserEnabled = null;
     taskBrowser.hidden = false;
-    taskBrowserToggle.disabled = true;
-    taskBrowserStatus.textContent = "任务浏览器设置暂时不可用。";
+    taskBrowserStatus.textContent = "暂时无法读取任务浏览器设置。请点「刷新」重试。";
+  } finally {
+    taskBrowserBusy = false;
   }
 }
 taskBrowserToggle.addEventListener("click", async () => {
   if (taskBrowserToggle.disabled || typeof taskBrowserEnabled !== "boolean") return;
+  taskBrowserBusy = true;
   taskBrowserToggle.disabled = true;
   taskBrowserStatus.textContent = "";
+  let actionError = "";
   try {
     await invoke("task_browser_set", { enabled: !taskBrowserEnabled });
   } catch (error) {
-    taskBrowserStatus.textContent = typeof error === "string" ? error : "无法更改任务浏览器设置。";
+    actionError = typeof error === "string" ? error : "无法更改任务浏览器设置。";
+  } finally {
+    taskBrowserBusy = false;
   }
-  await readTaskBrowser();
+  await readTaskBrowser(actionError);
 });
 void readTaskBrowser();
 
@@ -301,7 +312,7 @@ element("folder-close").addEventListener("click", () => {
   element("folder-panel").hidden = true;
   element("folder-list").replaceChildren();
 });
-element("refresh").addEventListener("click", refresh);
+element("refresh").addEventListener("click", () => Promise.all([refresh(), readTaskBrowser()]));
 element("cancel").addEventListener("click", async () => {
   if (busy) return;
   busy = element("cancel").disabled = true;

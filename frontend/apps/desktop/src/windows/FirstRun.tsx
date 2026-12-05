@@ -93,6 +93,8 @@ export function FirstRun() {
   // The VortoOne this computer runs (the app's, or one from the terminal): named as such, never by its address,
   // and its owner page opened directly while it waits for one.
   const [local, setLocal] = useState<LocalServerStatus | null>(null);
+  const [localReadFailed, setLocalReadFailed] = useState(false);
+  const [localReadAttempt, setLocalReadAttempt] = useState(0);
   // Connect's address: it stays when a sheet about it is cancelled (the screen comes back new).
   const [address, setAddress] = useState("");
   // The setup's screen is up (running, failed or done): Esc and the window shown again leave it on screen.
@@ -133,7 +135,10 @@ export function FirstRun() {
   /** A server confirmed in large type (a link, or a typed address whose own address is another host). */
   const confirm = useCallback(
     async (server: string) => {
+      const seq = linkSeq.current;
+      const from = screenRef.current;
       const { current } = await host.servers();
+      if (seq !== linkSeq.current || from !== screenRef.current) return;
       const view: LinkView = {
         kind: "ask",
         server,
@@ -207,16 +212,22 @@ export function FirstRun() {
 
   useEffect(() => {
     let live = true;
+    setLocalReadFailed(false);
+    const accept = (status: LocalServerStatus) => {
+      if (typeof status.bundled !== "boolean") return setLocalReadFailed(true);
+      setLocal(status);
+      setLocalReadFailed(false);
+    };
     void host
       .localServer()
-      .then((s) => live && setLocal(s))
-      .catch(() => {});
-    const off = host.onLocalServer(setLocal);
+      .then((s) => { if (live) accept(s); })
+      .catch(() => { if (live) setLocalReadFailed(true); });
+    const off = host.onLocalServer(accept);
     return () => {
       live = false;
       off();
     };
-  }, [host]);
+  }, [host, localReadAttempt]);
   const own = ownAddresses(local?.run || local?.installed === "terminal" ? local : null);
 
   // A link waiting when the window opens, and any that arrives while it's open.
@@ -260,7 +271,12 @@ export function FirstRun() {
     <div className="dk-fr" data-screen={screen}>
       <div className="dk-fr__body" key={screen}>
         {screen === "choose" && (
-          <WelcomeActions adding={adding} bundled={local?.bundled} onContinue={go} />
+          <WelcomeActions
+            adding={adding}
+            bundled={local?.bundled}
+            onContinue={go}
+            retryLocalStatus={localReadFailed ? () => setLocalReadAttempt((n) => n + 1) : undefined}
+          />
         )}
         {screen === "install" && <Install onBack={back} />}
         {(screen === "invite" || screen === "connect") && (
@@ -324,10 +340,12 @@ function WelcomeActions({
   adding,
   bundled,
   onContinue,
+  retryLocalStatus,
 }: {
   adding: boolean;
   bundled?: boolean;
   onContinue: (next: "here" | "invite" | "connect") => void;
+  retryLocalStatus?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { platform } = useHost();
@@ -374,6 +392,12 @@ function WelcomeActions({
               </span>
               <Icon name="arrowRight" size={16} />
             </button>
+          )}
+          {retryLocalStatus && (
+            <p className="dk-help" role="alert">
+              {t("desktop.common.error")}{" "}
+              <Button variant="link" onClick={retryLocalStatus}>{t("desktop.common.retry")}</Button>
+            </p>
           )}
           <button type="button" className="dk-choose__destination" onClick={() => onContinue("invite")}>
             <Icon name="globe" size={20} />
@@ -614,6 +638,7 @@ function Connect({
         <Input
           autoFocus
           value={address}
+          readOnly={checking}
           placeholder={t(inviteOnly ? "desktop.connect.invitePlaceholder" : "desktop.connect.placeholder")}
           aria-label={t(inviteOnly ? "desktop.connect.invitePlaceholder" : "desktop.connect.label")}
           aria-describedby={problem ? undefined : "connect-address-hint"}
@@ -750,10 +775,12 @@ function RunHere({
 }) {
   const { t } = useTranslation();
   const host = useHost();
+  const toast = useToast();
   const info = useAppInfo();
   const emailRequired = hostSupports(info, "localEmailRequired");
   const canUsage = hostSupports(info, "localUsage");
   const [status, setStatus] = useState<LocalServerStatus | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
   // A server (a Docker install) answering on this computer when the app doesn't run one: checked once.
   const [answering, setAnswering] = useState<string | null | undefined>(undefined);
   const [optionalOpen, setOptionalOpen] = useState(false);
@@ -769,18 +796,26 @@ function RunHere({
   const [checking, setChecking] = useState(false);
   // Reach ended with a warning: the window stays until the person read it (the main window is already open).
   const warned = useRef(false);
+  const mounted = useRef(false);
+  // This run's steps go on screen one by one (the setup itself is over in a blink).
+  const pacer = useRef<ReturnType<typeof stepPacer> | null>(null);
 
   const read = useCallback(() => {
+    setStatusFailed(false);
     void host
       .localServer()
       .then((s) => {
+        if (typeof s.bundled !== "boolean") {
+          setStatusFailed(true);
+          return;
+        }
         setStatus(s);
         if (s.systemName) setName((n) => n || (s.systemName ?? ""));
         // One that ran here before starts again as it was.
         setReach(s.reach);
         setUsage(s.usage);
       })
-      .catch(() => {});
+      .catch(() => setStatusFailed(true));
     void host
       .checkServer("http://127.0.0.1:3000")
       .then((c) => setAnswering(c.ok ? c.server : null))
@@ -793,9 +828,19 @@ function RunHere({
     onBusy(busy);
     return () => onBusy(false);
   }, [busy, onBusy]);
+  useEffect(() => {
+    mounted.current = true;
+    const off = host.onLocalServer((s) => {
+      if (pacer.current || typeof s.bundled !== "boolean") return;
+      setStatus(s);
+      setStatusFailed(false);
+    });
+    return () => {
+      mounted.current = false;
+      off();
+    };
+  }, [host]);
 
-  // This run's steps go on screen one by one (the setup itself is over in a blink).
-  const pacer = useRef<ReturnType<typeof stepPacer> | null>(null);
   useEffect(
     () =>
       host.onSetupStep((c) => {
@@ -806,18 +851,36 @@ function RunHere({
   );
   useEffect(() => () => pacer.current?.stop(), []);
 
-  if (!status || answering === undefined) {
+  if (statusFailed || !status || (answering === undefined && !status.run && status.installed === "none")) {
     return (
       <>
         <BackLink label={t("desktop.common.back")} onClick={onBack} />
         <h1>{t("desktop.here.title")}</h1>
-        <p className="dk-fr__looking" aria-live="polite">
-          <PixelSpinner size={14} color="sky" />
-        </p>
+        {statusFailed ? (
+          <>
+            <p className="dk-help" role="alert">{t("desktop.common.error")}</p>
+            <Button variant="primary" icon="refresh" onClick={read}>{t("desktop.common.retry")}</Button>
+          </>
+        ) : (
+          <p className="dk-fr__looking" aria-live="polite">
+            <PixelSpinner size={14} color="sky" />
+          </p>
+        )}
       </>
     );
   }
-  const view = hereView(status, answering);
+  const view = hereView(status, answering ?? null);
+  const act = async (action: () => Promise<void>) => {
+    setChecking(true);
+    setProblem(null);
+    try {
+      await action();
+    } catch {
+      if (mounted.current) toast(t("desktop.common.error"), "alert");
+    } finally {
+      if (mounted.current) setChecking(false);
+    }
+  };
 
   if (view.kind === "running") {
     return (
@@ -826,10 +889,29 @@ function RunHere({
         <h1>{t("desktop.here.running")}</h1>
         <p className="dk-lead">{t("desktop.here.runningText")}</p>
         <div className="dk-fr__end" data-near>
-          <Button variant="primary" autoFocus onClick={() => void onUse(view.server)}>
+          <Button variant="primary" autoFocus loading={checking} onClick={() => void act(() => onUse(view.server))}>
             {t("desktop.here.openIt")}
           </Button>
         </div>
+      </>
+    );
+  }
+
+  if (view.kind === "waiting") {
+    const waiting = view.reason === "starting" || view.reason === "migrating";
+    return (
+      <>
+        <BackLink label={t("desktop.common.back")} onClick={onBack} />
+        <h1>{t("desktop.here.title")}</h1>
+        <p className="dk-lead ac-iconline" role="status">
+          {waiting && <PixelSpinner size={14} color="sky" />}
+          {t(`desktop.cover.${view.reason}`)}
+        </p>
+        {!waiting && (
+          <Button variant="primary" loading={checking} onClick={() => void act(() => host.startLocalServer())}>
+            {t("desktop.cover.start")}
+          </Button>
+        )}
       </>
     );
   }
@@ -853,9 +935,8 @@ function RunHere({
   if (view.kind === "already") {
     const use = async () => {
       if (view.claim) return onLink(connectLink(view.server, { claim: view.claim }));
-      setChecking(true);
       const outcome = connectOutcome(view.server, await host.checkServer(view.server), ownAddresses(status));
-      setChecking(false);
+      if (!mounted.current) return;
       if (outcome.kind === "problem") setProblem(outcome);
       else if (outcome.kind === "use") await onUse(outcome.server);
       else await onConfirm(outcome.server);
@@ -870,7 +951,7 @@ function RunHere({
         </p>
         {problem && <ProblemLine problem={problem.problem} host={problem.host} />}
         <div className="dk-fr__end" data-near>
-          <Button variant="primary" autoFocus loading={checking} onClick={() => void use()}>
+          <Button variant="primary" autoFocus loading={checking} onClick={() => void act(use)}>
             {t("desktop.here.useIt")}
           </Button>
         </div>
@@ -919,7 +1000,10 @@ function RunHere({
     // After a failure the app has put everything back already.
     if (setup?.end === "failed") return backToForm();
     setSetup((s) => s && { ...s, end: "stopping" });
-    void host.cancelLocalSetup().catch(() => {});
+    void host.cancelLocalSetup().catch(() => {
+      setSetup((s) => s?.end === "stopping" ? { ...s, end: "running" } : s);
+      toast(t("desktop.common.error"), "alert");
+    });
   };
 
   if (setup) {

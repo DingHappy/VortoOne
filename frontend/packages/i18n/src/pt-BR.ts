@@ -45,6 +45,7 @@ export const ptBR = {
     reload: "Recarregar",
     copy: "Copiar",
     copied: "Copiado",
+    copyFailed: "Não deu para copiar para a área de transferência.",
     code: "Código",
     fullScreen: "Tela cheia",
     wrapLines: "Quebrar linhas",

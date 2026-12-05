@@ -505,6 +505,8 @@ export interface Member {
   handle: string;
   /** IANA zone (the organization's if the person didn't pick one). */
   timezone: string;
+  /** Whether the effective zone follows the organization rather than a personal preference. */
+  usesWorkspaceTimezone?: boolean;
 }
 
 export interface Invitation {
@@ -2787,6 +2789,7 @@ export interface Person {
   availability?: Availability;
   handle: string;
   timezone: string;
+  usesWorkspaceTimezone?: boolean;
 }
 
 /** A person as others see them (ADR 0084). */

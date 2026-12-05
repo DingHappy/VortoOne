@@ -149,6 +149,25 @@ test("a failed first list read shows the cause and can be retried from the refre
   assert.equal(ui.element("auto-status").textContent, "");
 });
 
+test("Refresh restores a failed task browser settings read without changing the setting", async () => {
+  let available = false;
+  const ui = await page(async (name) => {
+    if (name === "computers_get") return [];
+    if (name === "task_browser_enabled" && available) return true;
+    throw new Error("settings unavailable");
+  });
+  const toggle = ui.element("task-browser-toggle");
+  assert.ok(toggle.disabled);
+  assert.match(ui.element("task-browser-status").textContent, /刷新/);
+
+  available = true;
+  await ui.element("refresh").fire("click");
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.textContent, "关闭任务浏览器");
+  assert.equal(ui.element("task-browser-status").textContent, "");
+  assert.equal(ui.calls.some(({ name }) => name === "task_browser_set"), false);
+});
+
 for (const [label, command, reason] of [
   ["移除本机连接", "computer_remove", "已取消移除"],
   ["打开并分享专用浏览器", "computer_browser_share", "已取消分享"],

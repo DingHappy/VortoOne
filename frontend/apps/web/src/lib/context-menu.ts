@@ -4,6 +4,8 @@ import { matchesNow, TOUCH } from "@/hooks/useMatchMedia";
 import { inDesktopApp } from "./desktop";
 import { STORAGE_KEYS, storage } from "./storage";
 
+export { copyText } from "./clipboard";
+
 /**
  * The right click: each screen says what its menu has, once, and this draws it as our menu (`MenuAt`, the default)
  * or, in the desktop app, as the system's own (`context_menu` in apps/desktop/src-tauri/src/menus.rs), as the person
@@ -192,14 +194,4 @@ export function contextMenuHandler(build: (e: MouseEvent) => MenuEntry[]) {
     e.preventDefault();
     openContextMenu(e.clientX, e.clientY, entries, e.target);
   };
-}
-
-/** Copies `text` and says so (the toast's words come from the caller). */
-export async function copyText(text: string, done: () => void) {
-  try {
-    await navigator.clipboard?.writeText(text);
-    done();
-  } catch {
-    // Clipboard refused: nothing copied, nothing said.
-  }
 }
