@@ -110,7 +110,7 @@ XcodeBuildMCP 的独立状态查询有时将刚启动的设备报告为 Shutdown
 App 的 bundle id 从 `com.vortocode.mobile` 改成了 `com.vortoone.mobile`。对 iOS 来说这是另一个 App：钥匙串、设置都不通用，要重新登录、重新绑定这台手机。
 
 1. 装新 App（开发安装或 TestFlight），登录，在 Desktop 批准这台新手机。
-2. 让 Claude 把 97 上的推送 topic 改成 `com.vortoone.mobile`（改前会问主人）。改之前新 App 收不到推送，服务端只记一条「topic 与 bundle id 不符」，不会删掉登记。
+2. 把 97 上的推送 topic 改成 `com.vortoone.mobile`（**2026-12-05 已改**，旧 App 从此收不到推送）。没改 topic 时新 App 收不到推送，服务端只记一条「topic 与 bundle id 不符」，不会删掉登记。
 3. 在 Desktop 的「手机与设备」里撤销旧手机，再删掉旧 App。
 
 ### 发 TestFlight
