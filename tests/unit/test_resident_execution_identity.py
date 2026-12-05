@@ -1,4 +1,4 @@
-"""Identity-pinned dispatch against real routes, without models or live hosts."""
+"""Identity-pinned execution against real routes, without models or live hosts."""
 import json
 from types import SimpleNamespace
 
@@ -10,7 +10,6 @@ from src.gateway.execution_identity import (
 )
 from src.gateway.mobile_devices import MobileDevices
 from src.gateway.runtime import runtime_lifespan
-from src.workflow.tasks import assistant_dispatch as dispatch
 from src.workflow.tasks.tasks import TaskRunner
 from src.workflow.workbench.resident_projects import load_resident_projects
 
@@ -44,7 +43,7 @@ def world(tmp_path, monkeypatch):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
             response = await client.request(method, path, json=payload, headers=headers)
         if response.status_code >= 400:
-            raise dispatch.DispatchError(f"HTTP {response.status_code}")
+            raise RuntimeError(f"HTTP {response.status_code}")
         return response.json()
     yield SimpleNamespace(project=project, assistant=str(assistant), instance=instance, stamp=stamp,
                           registry=registry, registered=entry, runner=runner, http=http, calls=calls, app=app)

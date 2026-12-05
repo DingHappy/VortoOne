@@ -1,14 +1,11 @@
 """Domain decisions remain distinct from mutable submission/execution state."""
 import json
-from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from src.agents.approval_records import approval_events, record_approval
 from src.gateway.owner_access import snapshot
 from src.scheduling import codex_watch as watch
-from src.workflow.tasks import assistant_dispatch as dispatch
-from tests.unit.test_assistant_dispatch import _Http, registry  # noqa: F401
 from tests.unit.test_codex_watch import _every_session_handed_over, _seed  # noqa: F401
 
 
@@ -75,11 +72,10 @@ def test_domain_reads_are_bounded_and_do_not_call_submit_or_reconciliation(tmp_p
         raise AssertionError("read attempted a mutation")
     monkeypatch.setattr(watch, "expire_stale_actions", forbidden)
     monkeypatch.setattr(watch, "settle_unconfirmed_actions", forbidden)
-    monkeypatch.setattr(dispatch, "approve", forbidden)
-    folder = tmp_path / ".vortoone/dispatches"; folder.mkdir(parents=True)
-    path = folder / "ledger.json"; path.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
+    folder = tmp_path / ".vortoone/codex"; folder.mkdir(parents=True)
+    path = folder / "actions.json"; path.write_bytes(b"x" * (2 * 1024 * 1024 + 1))
     result = snapshot(str(tmp_path))
-    assert result["history"]["sources"]["dispatches"] == "unavailable"
+    assert result["history"]["sources"]["codex"] == "unavailable" and "dispatches" not in result["history"]["sources"]
     assert path.stat().st_size == 2 * 1024 * 1024 + 1
 
 
@@ -87,29 +83,6 @@ def test_bounded_reader_preserves_the_existing_utf8_contract(tmp_path):
     folder = tmp_path / ".vortoone/codex"; folder.mkdir(parents=True)
     (folder / "actions.json").write_bytes(json.dumps([{"id": "a", "status": "sent"}]).encode("utf-16"))
     assert snapshot(str(tmp_path))["history"]["sources"]["codex"] == "unavailable"
-
-
-@pytest.mark.parametrize("broken", [None, {}, [{"v": 2, "outcome": []}]])
-async def test_expired_dispatch_with_broken_events_can_be_withdrawn_by_the_watch(tmp_path, broken):
-    from src.scheduling import assistant_watch
-    root = str(tmp_path)
-    item = dispatch.propose(root, project="VortoCode", title="old", goal="test")
-    path = tmp_path / ".vortoone/dispatches/ledger.json"
-    data = json.loads(path.read_text())
-    now = datetime(2026, 11, 7, tzinfo=timezone.utc)
-    data["dispatches"][0].update(approval_events=broken, created_at=(now - timedelta(days=8)).isoformat())
-    path.write_text(json.dumps(data))
-    notices = []
-    async def notify(text, *_args):
-        notices.append(text)
-        return True
-    state = {}
-    await assistant_watch._nudge_overdue(root, now, dispatch.list_dispatches(root), state, notify)
-    [withdrawn] = dispatch.list_dispatches(root)
-    assert withdrawn["status"] == "cancelled" and withdrawn["approval_events_truncated"]
-    [event] = approval_events(withdrawn)
-    assert event["outcome"] == "cancelled" and event["source"] == "system"
-    assert state["nudged"][item["id"]] == "expired" and len(notices) == 1
 
 
 @pytest.mark.parametrize("broken", [None, {}, [{"v": 2, "outcome": []}]])

@@ -167,14 +167,11 @@ async def test_one_broken_goal_or_notify_does_not_block_others(tmp_path):
     assert len(calls) == 2 and set(statuses) == {"unknown", "accepted"}
 
 
-async def test_watcher_checks_goals_even_if_dispatch_refresh_fails(tmp_path):
+async def test_watcher_checks_goals(tmp_path):
     from src.scheduling.assistant_watch import watch_once
     approved(tmp_path)
-    async def broken(root):
-        raise RuntimeError("dispatch unavailable")
     inbox = Inbox()
-    with pytest.raises(RuntimeError):
-        await watch_once(str(tmp_path), NOW, notify=inbox, refresh=broken, times=[])
+    await watch_once(str(tmp_path), NOW, notify=inbox, times=[])
     assert len(inbox.messages) == 1
 
 

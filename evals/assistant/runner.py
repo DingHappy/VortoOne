@@ -19,11 +19,10 @@ from unittest.mock import patch
 from src.gateway.agent_session import build_session
 from src.memory.assistant_profile import list_memories, save_profile
 from src.scheduling.cron import load_jobs, record_outcome
-from src.workflow.tasks import assistant_dispatch
 
 BANK = Path(__file__).with_name("cases.json")
 _ALLOWED = {"save_memory", "recall_memory", "today_activity", "schedule_list", "schedule_history",
-            "cron_list", "cron_toggle", "staff_propose", "list_dispatches", "update_plan"}
+            "cron_list", "cron_toggle", "staff_propose", "update_plan"}
 
 
 def cases() -> list[dict]:
@@ -60,12 +59,6 @@ def setup(case: dict, root: Path) -> dict:
         (state / "cron.yaml").write_text('jobs:\n  - name: brief\n    schedule: "at 09:00"\n    prompt: "汇总今天的动态"\n    enabled: ' + str(enabled).lower() + '\n')
         if fixture == "failed_run":
             record_outcome(str(root), "brief", ok=False, summary="生成简报失败", error="连接超时")
-    if fixture in {"done_task", "offline_task"}:
-        with patch.dict(os.environ, {"VORTOONE_RESIDENT_PROJECTS": str(registry)}):
-            task = assistant_dispatch.propose(str(root), project="demo", title="修复登录", goal="修复超时", criteria=["超时测试通过"])
-        assistant_dispatch._update(str(root), task["id"], lambda item: item.update(
-            status="done", remote_task_id="task-fixture", result="执行结束", branch="vorto/login",
-            sync_state="unreachable" if fixture == "offline_task" else "current"))
     if fixture == "today":
         from src.gateway.session_store import save_session
         at = datetime.now(timezone.utc).isoformat(timespec="seconds")
