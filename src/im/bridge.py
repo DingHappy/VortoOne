@@ -608,8 +608,9 @@ class IMBridge:
                 await self._safe_send("任务单已经停用，这个按钮不再起作用。要派活，在对话里交给对应的 agent。")
                 return
             elif fut is None and str(ev.callback_id).startswith("cdx-"):
+                # Codex 监管已按 ADR-035 退役：旧通知上的按钮如实回一句，不再做任何事
                 await self.adapter.ack_callback(ev)
-                await self._decide_codex_action(str(ev.callback_id), bool(ev.approved))
+                await self._safe_send("Codex 监管已经停用，这个按钮不再起作用。")
                 return
             await self.adapter.ack_callback(ev)
             return
@@ -842,26 +843,6 @@ class IMBridge:
     def _get_runner(self):
         """共享的后台任务池（serve 内嵌时注入）；单独跑 IM 时没有任务池。"""
         return self._runner
-
-    async def _decide_codex_action(self, action_id: str, approved: bool) -> None:
-        """「助理想替你给 Codex 发…」通知上的按钮：批准后由 Mac 上的观察员交给 Codex。不经过模型。"""
-        from src.scheduling import codex_watch
-        try:
-            action = codex_watch.decide_action(self.repo_root, action_id, approved, origin="im", decision_source="user")
-        except codex_watch.CodexActionError as error:
-            await self._safe_send(f"没有{'批准' if approved else '拒绝'}：{error}")
-            return
-        try:
-            from src.gateway.audit import record_decision_audit
-            verb = "批准给 Codex 发话" if action.get("kind") == "message" else "批准叫停 Codex"
-            record_decision_audit(self.repo_root, session=self._sid, mode="",
-                                  operation=f"{verb if approved else '拒绝 Codex 动作'}「{action.get('thread_name')}」（手机）",
-                                  decision=approved, tainted=bool(action.get("tainted")))
-        except Exception:  # noqa: BLE001
-            import logging
-            logging.getLogger("vortocode.im").warning("Codex 动作决定未能记入审计：%s", action_id)
-        await self._safe_send("👍 已批准，Mac 上的 VortoOne 会在半分钟内交给 Codex，结果再通知你。" if approved
-                              else "好，不发了。")
 
     def _on_task_update(self, task) -> None:
         """runner 的状态回调（同步）：进度节流推送、终态发结论。调度到事件循环上异步发。"""

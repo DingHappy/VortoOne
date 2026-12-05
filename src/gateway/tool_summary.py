@@ -129,12 +129,6 @@ def tool_summary(name: str, args: Dict[str, Any]) -> str:
         # —— 个人目标 ——
         "personal_goal_create": _with("新建个人目标：", str(args.get("goal") or args.get("objective") or title), 50),
         "personal_goal_update": "更新个人目标进展",
-        # —— Codex（Mac 上的会话） ——
-        "codex_status": "查看 Codex 在做什么",
-        "codex_handover": "交接或收回 Codex 会话",
-        "codex_supervision": "查看或调整 Codex 监管节奏",
-        "propose_codex_message": "拟一句话给 Codex（等你批准）",
-        "propose_codex_interrupt": "建议叫停 Codex 这一轮（等你批准）",
         # —— 会话控制 ——
         "update_plan": "更新执行计划",
         "request_build": "请求切换到 Build",

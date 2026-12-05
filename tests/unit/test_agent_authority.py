@@ -78,9 +78,9 @@ def test_nothing_that_dispatches_or_schedules_leaks_into_an_agent():
 
     async def nothing(_args):
         return ""
-    refused = ["staff_assign", "team_propose", "task_followup", "task_review", "codex_supervision", "codex_handover",
+    refused = ["staff_assign", "team_propose", "task_followup", "task_review",
                "cron_add", "cron_toggle", "cron_set_web", "cron_set_prompt", "cron_run"]
-    kept = ["web_search", "cron_list", "task_status", "codex_status"]
+    kept = ["web_search", "cron_list", "task_status"]
     set_full_toolset(lambda root, ask, agent: ([Tool(name, name, {}, nothing, operation_kind="write")
                                                  for name in refused + kept], "ask", "external", {}))
     try:

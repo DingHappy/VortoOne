@@ -1,6 +1,6 @@
 """常驻助理的巡检与汇报：Desktop 关着也照常巡检，有事推到手机，早晚各报一次。
 
-- 每分钟跑一轮登记的巡检（``PATROLS``：运维心跳、目标提醒、Codex、用量、日程与邮件等）。
+- 每分钟跑一轮登记的巡检（``PATROLS``：运维心跳、目标提醒、用量、日程与邮件等）。
   派活台账（任务单）已按 ADR-034 第 3 批删除，不再刷新、推送或催办任务单。
 - 早报 / 晚报（默认 09:00、21:00，本机时区）：今天聊了几件事、哪些等你处理。
   模型整理台账素材，不可用时发数据版；投递失败复用已保存正文。
@@ -65,7 +65,7 @@ def owner_reporter(root: str) -> Notify:
         except Exception as error:  # noqa: BLE001 —— 推送是旁路
             logger.warning("助理汇报失败：%s", type(error).__name__)
             return False
-    report.accepts_confirm = True  # type: ignore[attr-defined]  # 通知可带「批准 / 拒绝」按钮（如 Codex 动作）
+    report.accepts_confirm = True  # type: ignore[attr-defined]  # 通知可带「批准 / 拒绝」按钮
     report.accepts_timed = True  # type: ignore[attr-defined]    # 主人定时的提醒不受安静时段影响
     return report
 
@@ -136,33 +136,14 @@ def report_material(root: str, now: datetime):
     return turns, waiting
 
 
-_CODEX_ACTION_ID = re.compile(r"(?<![0-9A-Za-z-])cdx-[0-9a-f]{6,}(?![0-9a-f])")   # 紧贴汉字时 \b 不算边界
-
-
-def _codex_now_status(root: str) -> Callable[[str], str]:
-    """对话结局是当时写的（「拟好了，待批准」），到晚报时早就发出或过时了。
-    真机 2026-10-29 晚报：把白天三条「待批准」当成现在还在等，其实都已发出。
-    这里按编号补上现在的状态；编号随后被 _scrub_ids 去掉，留下的是状态。"""
-    from src.scheduling.codex_watch import ACTION_STATUS_TEXT, load_actions
-    status = {str(item.get("id")): str(item.get("status") or "") for item in load_actions(root)}
-
-    def describe(text: str) -> str:
-        found = [ACTION_STATUS_TEXT.get(status[action_id], status[action_id])
-                 for action_id in dict.fromkeys(_CODEX_ACTION_ID.findall(text)) if action_id in status]
-        return f"（现在：{'；'.join(found)}）" if found else ""
-    return describe
-
-
 def build_report(root: str, now: datetime, label: str) -> str:
     """早报 / 晚报正文：今天的对话、等你处理的。"""
     turns, waiting = report_material(root, now)
     lines = [f"🗒 {label}（{now:%m月%d日 %H:%M}）"]
     if turns:
         lines.append(f"今天聊了 {len(turns)} 件事。")
-    now_status = _codex_now_status(root)
     for turn in turns[:5]:
-        title, outcome = turn.get("title"), str(turn.get("outcome") or "—")
-        lines.append(f"· {title}：{outcome}{now_status(f'{title} {outcome}')}")
+        lines.append(f"· {turn.get('title')}：{turn.get('outcome') or '—'}")
     lines.append("")
     lines.append(f"等你处理：{len(waiting)} 件。" if waiting else "没有等你处理的事。")
     for item in waiting[:5]:
@@ -184,7 +165,7 @@ _REPORT_SYSTEM = (
     "还在进行什么。最多 5 行，每行不超过 40 个字；素材里没有的类别直接不提，不写「暂无」；"
     "不用标题、表情符号和加粗。口语、具体；只依据素材，不要编造素材里没有的结果。"
     "同一件事在素材里可能出现好几次（聊过、等你处理），只说一次；不写内部编号。"
-    "对话结局是当时写的，后来可能变了：括号里「现在：」和「等你处理」才是现在的状态，以它们为准。"
+    "对话结局是当时写的，后来可能变了：「等你处理」才是现在的状态，以它为准。"
     "直接对用户说事，不要提「素材」这个词，也不要写「没有别的可说」这类话（没有就不写）。"
 )
 
@@ -254,12 +235,6 @@ async def compose_report(root: str, now: datetime, label: str, *, llm: Any = Non
     """
     body = await _compose_body(root, now, label, llm=llm)
     if label == "晚报":
-        # 今天 Codex 各会话做成了什么（确定性数字和 Codex 自己的话，不进模型上下文）；
-        # 别的都没发生、但 Codex 干了一天活的日子，晚报也发这一段
-        from src.scheduling.codex_watch import day_summary
-        codex_day = day_summary(root, now)
-        if codex_day:
-            body = f"{body or '🗒 晚报'}\n\n{codex_day}"
         changes = owner_changes_today(root, now)
         if changes:
             body = f"{body or '🗒 晚报'}\n\n{changes}"
@@ -267,14 +242,13 @@ async def compose_report(root: str, now: datetime, label: str, *, llm: Any = Non
         return body
     from src.scheduling.ops_heartbeats import brief_line
     # 运维摘要只在配了运维心跳的常驻机器上有（没有报到记录就是空串）；同样不进模型上下文
-    from src.scheduling.codex_watch import brief as codex_brief
     # 插件的今日段落（如日历）：外部内容，同样只附在正文后面
     from src.plugins import morning_briefs
     calendar = await morning_briefs(now)
     # 昨天的模型用量（只在早报带一行；数字来自本机台账，不进模型上下文）
     from src.llm.usage_ledger import summary_line
     usage = summary_line(now) if label == "早报" else ""
-    extras = [part for part in (*calendar, codex_brief(root, now), brief_line(root, now), usage, news_section(now))
+    extras = [part for part in (*calendar, brief_line(root, now), usage, news_section(now))
               if part]
     return "\n\n".join([body, *extras])
 
@@ -385,12 +359,6 @@ async def _patrol_goals(ctx: PatrolContext) -> None:
     await poll_goal_followups(ctx.root, ctx.now, notify=ctx.notify)
 
 
-async def _patrol_codex(ctx: PatrolContext) -> None:
-    """定时监管 Mac 上的 Codex：卡住 / 连续失败 / 做完后判断下一步 / 定时进度（节奏由它自己的配置管）。"""
-    from src.scheduling.codex_supervisor import supervise_once
-    await supervise_once(ctx.root, ctx.now, notify=ctx.notify)
-
-
 async def _patrol_usage(ctx: PatrolContext) -> None:
     await _usage_runaway(ctx.now, ctx.state, ctx.notify)
 
@@ -425,16 +393,6 @@ def _has_ops(root: str) -> bool:
     return bool(sources(root))
 
 
-def _has_codex(root: str) -> bool:
-    from src.scheduling.codex_watch import load_state
-    return bool(load_state(root).get("received_at"))
-
-
-def _codex_schedule(root: str) -> str:
-    from src.scheduling.codex_supervisor import load_config
-    return f"每 {load_config(root)['interval_minutes']} 分钟"
-
-
 def _has_reminder_plugins(_root: str) -> bool:
     from src.plugins import enabled_plugins
     return any(plugin.reminders is not None for plugin in enabled_plugins())
@@ -454,8 +412,6 @@ PATROLS: List[Patrol] = [
     Patrol("ops", "运维心跳", "家里其它机器的定时活（备份、恢复演练）报失败或该报没报时推一条",
            _patrol_ops, visible=_has_ops),
     Patrol("goals", "个人目标提醒", "到点推你批准过的目标提醒", _patrol_goals, visible=lambda _root: False),
-    Patrol("codex", "监管 Codex", "看着 Mac 上的 Codex：卡住、出错、要你定方向时找你，定时汇报进度",
-           _patrol_codex, visible=_has_codex, schedule=_codex_schedule, timeout_seconds=120),
     Patrol("usage", "模型用量报警", "当天用量超过 200 万 token 且是前 7 天日均的 3 倍时提醒一次", _patrol_usage),
     Patrol("phone_keys", "手机写入权限", "有手机申请或获得写入权限时告诉你", _patrol_phone_keys,
            visible=lambda _root: False),
@@ -540,10 +496,6 @@ def schedule_overview(root: str) -> List[Dict[str, Any]]:
         items.append({"id": "follow-up", "kind": "watch", "title": "跟进派出去的活",
                       "schedule": f"每 {INTERVAL_SECONDS // 60} 分钟", "detail": "状态有变化就推到手机", "enabled": True})
         items += patrol_overview(PATROLS, root)
-        for item in items:
-            if item["id"] == "patrol-codex":       # 监管 Codex 的说明按它当前的配置写
-                from src.scheduling.codex_supervisor import describe_config, load_config
-                item["detail"] = describe_config(load_config(root))
     try:
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.workflow.workbench.personal_goals import PersonalGoals
@@ -664,7 +616,7 @@ def build_status_tools(root: str) -> list:
         return "最近推给用户的通知（新的在前）：\n\n" + "\n\n".join(rows) if rows else "最近没有推过通知。"
 
     tools = [Tool("recent_notices",
-                  "你最近主动推给用户手机的通知（Codex 巡视汇报、提醒、早晚报），新的在前。"
+                  "你最近主动推给用户手机的通知（提醒、早晚报），新的在前。"
                   "用户的话像是在回复一条通知（「就按这个做」「让它补测试」「第二个怎么回事」）时先查它，弄清在回哪条。",
                   {"limit": "条数，可选，默认 8，最多 20"}, _notices, untrusted_source=True, operation_kind='read'),
              Tool("today_activity", "今天和用户聊过的事（每件一行：时间、标题、结果）。", {}, _today, untrusted_source=True, operation_kind='read'),

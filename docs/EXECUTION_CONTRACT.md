@@ -1,5 +1,7 @@
 # 可扩展执行合同 v1
 
+> **2026-12-05 更新（ADR-035）**：Codex 监管退役，「Codex 已有会话」来源、Codex 观察员上报与 `control_existing` 已删除；下文相关段落保留作历史记录。自有 Agent、外部 CLI、ACP 来源不受影响。
+
 目标：让助理用稳定的数据合同理解不同执行核心，同时保留各核心的会话、工具与审批。当前先统一只读执行快照，不增加任务数据库、执行池、调度器或自动插件加载器。
 
 实现入口：`src/agents/backends/execution.py`。现有 MainAgent、外部 CLI 包装器、ACP 与 Codex 会话适配器均提供 `execution_report`，遵守结构化的 `ExecutionReporter` 协议；无需继承同一个核心基类。

@@ -219,10 +219,7 @@ async def invoke_tool_handler(tool: Tool, args: dict, *, automatic_recall: bool 
                 (tool.name == "cron_toggle" and args.get("enabled") is False
                  and set(args) <= {"name", "enabled"} and bool(args.get("name")))
                 or (tool.name == "cron_set_web" and args.get("allow_web") is False
-                    and set(args) <= {"name", "allow_web"} and bool(args.get("name")))
-                or (tool.name == "codex_handover" and bool(args.get("thread"))
-                    and str(args.get("take_back") or "").strip().lower() in {"1", "true", "yes", "on", "是", "收回"}
-                    and set(args) <= {"thread", "take_back"}))
+                    and set(args) <= {"name", "allow_web"} and bool(args.get("name"))))
             if not protective:
                 return ToolResult("保护性操作只允许停用、撤权或停止指定任务，未执行。", "blocked")
         scoped = False

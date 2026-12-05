@@ -81,7 +81,6 @@ _EXEMPT_EXACT = {"/", "/mobile", "/mobile/", "/mobile/manage",
                  # 手机 App 对话的本机转发：只认专用令牌 + 回环来源（routers/app_relay.py）
                  "/api/assistant/app-relay/turn", "/api/assistant/app-relay/status",
                  "/api/assistant/app-relay/card", "/api/assistant/app-relay/chat",
-                 "/api/assistant/app-relay/op",
                  "/api/assistant/app-relay/access",
                  '/api/assistant/app-relay/staff-actions', '/api/assistant/app-relay/staff-action',
                  # AI 应用接入（routers/ai_apps.py）：发现文档与 OAuth 端点各自核对授权码、令牌；
@@ -114,10 +113,8 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("GET", "/api/mobile/native/authorize"), ("POST", "/api/mobile/native/exchange"),
     ("GET", "/api/mobile/native/bootstrap"), ("GET", "/api/mobile/native/snapshot"),
     ("POST", "/api/mobile/native/logout"),
-    # 原生 App 作为主人终端的写入：原生会话 + 设备签名（批准另需生物识别钥匙），默认关闭
-    ("POST", "/api/mobile/native/keys"), ("GET", "/api/mobile/native/decisions"),
-    ("POST", "/api/mobile/native/decide"),
-    ("POST", "/api/mobile/native/push"),
+    # 原生 App 作为主人终端的写入：原生会话 + 设备签名，默认关闭
+    ("POST", "/api/mobile/native/keys"), ("POST", "/api/mobile/native/push"),
     # 对话：发送与批卡要设备签名；读取要求钥匙已被信任；经本机专用接口转给常驻助理（ADR-012）
     ("POST", "/api/mobile/native/chat/send"), ("GET", "/api/mobile/native/chat/turn"),
     ("GET", "/api/mobile/native/chat"), ("POST", "/api/mobile/native/chat/card"),

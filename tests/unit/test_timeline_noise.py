@@ -101,7 +101,8 @@ def test_resident_assistant_tools_have_human_labels(monkeypatch, tmp_path):
     from src.gateway.agent_session import build_session
 
     tools = build_session(str(tmp_path), kind="web", workspace_scope="general").tools
-    assert {"work_status", "codex_status"} <= set(tools), sorted(tools)
+    assert "work_status" in tools, sorted(tools)
+    assert not any(name.startswith(("codex_", "propose_codex")) for name in tools), sorted(tools)   # ADR-035
     assert not any(name.startswith("team_") for name in tools), sorted(tools)
     missing = [name for name in tools
                if "_" in _summary(name) or _summary(name) == name.replace("_", " ")]

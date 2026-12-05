@@ -45,9 +45,9 @@ def set_wiki_tools(builder):
 # 完整能力里不给的几样：agent 再派活或开小组会绕成派活链，主助理批自己提议的规矩也跟着乱；
 # 切换工作区要人在 Desktop 上点，后台任务里没人点。
 _FULL_EXCLUDED_PREFIXES = ('staff_', 'team_', 'routine_')
-_FULL_EXCLUDED = frozenset({'request_workspace', 'propose_task', 'propose_codex_message', 'propose_codex_interrupt',
-                           # 同一件事的别的名字：接着派、替主人验收、改 Codex 的监管与交接、改无人值守的排期
-                           'task_followup', 'task_review', 'codex_supervision', 'codex_handover',
+_FULL_EXCLUDED = frozenset({'request_workspace', 'propose_task',
+                           # 同一件事的别的名字：接着派、替主人验收、改无人值守的排期
+                           'task_followup', 'task_review',
                            'cron_add', 'cron_toggle', 'cron_set_web', 'cron_set_prompt', 'cron_run'})
 
 
