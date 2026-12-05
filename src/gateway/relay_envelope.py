@@ -23,9 +23,6 @@ PATH_OPS = {
     "/api/mobile/native/chat/send": "chat_send",
     "/api/mobile/native/chat/card": "chat_card",
     "/api/mobile/native/goal-advance/resume": "resume_goal",
-    "/api/mobile/native/team/message": "team_message",
-    "/api/mobile/native/team/decide": "team_decide",
-    "/api/mobile/native/team/stop": "team_stop",
     "/api/mobile/native/staff/action": "staff_action",
 }
 # 批准时必须是批准钥匙（Face ID）签的操作。对话里的卡片按卡片自己的风险级别在 AppTurns 里判。
