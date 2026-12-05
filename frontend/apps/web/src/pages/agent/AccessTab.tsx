@@ -1,7 +1,7 @@
 import { useAgentSkills } from "@vortoone/client";
-import { type AccessResource, asksAt, LEVELS, type Level } from "@vortoone/client/lib/access-levels";
+import { type AccessResource, asksAt } from "@vortoone/client/lib/access-levels";
 import { modeKey } from "@vortoone/client/lib/workspace-mode";
-import { Button, Card, Chip, EmptyState, Icon, Menu, MenuItem, SearchField, Segmented, Toolbar } from "@vortoone/ui";
+import { Button, Card, Chip, EmptyState, Icon, SearchField, Segmented, Toolbar } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,27 +21,25 @@ import { lookOf } from "@/lib/look";
 import { ApprovalRulesCard } from "./ApprovalRulesCard";
 import { ApprovalsLevelCard } from "./ApprovalsLevelCard";
 import { CardHead, ChangedTag, useAgentEdit, WasLine } from "./context";
-import { DatabaseAccessCard } from "./DatabaseAccess";
 import { MailAccessCard } from "./MailAccess";
-import { ReadOnlyNote } from "./pieces";
 import { MergeReposBlock, ReposBlock } from "./Repos";
 
 type AccessFilter = "all" | "on" | "ask";
 
 /**
- * Ferramentas e acesso: one level per connector and built-in area, and the skills. Saved with the save bar. In a
+ * Ferramentas e acesso: one level per connector and built-in area (from its role, read only), and the skills (saved
+ * with the save bar). In a
  * personal workspace (ADR 0159 §3) it comes in two parts: `basic` (its apps and mailboxes, the "Can use" tab) and
- * `advanced` (built-in areas, databases, rules and skills, in the Advanced tab).
+ * `advanced` (built-in areas, rules and skills, in the Advanced tab).
  */
 export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced" }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const { agent, g, viewer, draft, setLevel, set, can, changeOf, resources, accessState } = useAgentEdit();
+  const { agent, g, viewer, draft, set, can, changeOf, resources, accessState } = useAgentEdit();
   const items = useConnectedById();
   const skills = useAgentSkills(org.id, agent.id);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<AccessFilter>("all");
-  const editable = can("levels");
   const level = (r: AccessResource) => draft.levels[r.id] ?? "none";
   const isGithub = (r: AccessResource) => r.kind === "connector" && r.connector === "github";
   const asksOf = (r: AccessResource) => asksAt(r, level(r)).map((x) => toolLabel(t, r, x));
@@ -73,7 +71,6 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
         asks={asksOf(r)}
         levels={r.levels}
         value={level(r)}
-        onChange={editable ? (l) => setLevel(r.id, l) : undefined}
         changed={changed || (isGithub(r) && Boolean(changeOf("repos")))}
         tag={changed ? <ChangedTag changeKey={key} /> : undefined}
         extra={changed ? <WasLine changeKey={key} /> : undefined}
@@ -106,9 +103,6 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
       {needle ? t("agentPage.access.noMatch", { q }) : t("agentPage.access.noneHere")}
     </EmptyState>
   );
-  const allConnectors = (l: Level) => {
-    for (const r of resources) if (r.kind === "connector" && r.levels.includes(l)) setLevel(r.id, l);
-  };
   const connectorsTitle = t(modeKey(org, "agentPage.access.connectors"), { org: org.name });
   const library = skills.data ?? [];
   const enabled = new Set(draft.skills ?? []);
@@ -117,7 +111,13 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
   const advanced = part !== "basic";
   return (
     <>
-      {basic && <ReadOnlyNote field="levels" />}
+      {/* Its levels come from its role: nobody changes them here, a change goes through a proposal. */}
+      {basic && (
+        <p className="agp-readonly ac-iconline">
+          <Icon name="info" size={16} />
+          <span>{t("agentPage.access.byRole", g)}</span>
+        </p>
+      )}
       {part === "all" && (
         <Toolbar
           size="sm"
@@ -170,22 +170,6 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                         ? { name: t("common.about", { label: connectorsTitle }), text: t("agentPage.access.fineTune") }
                         : undefined
                     }
-                    // Every connector at once: a quiet action ending on the rows' own edge.
-                    action={
-                      editable &&
-                      !noConnectors && (
-                        <Menu
-                          label={t("agentPage.access.setAll")}
-                          trigger={<Button variant="link">{t("agentPage.access.setAll")}</Button>}
-                        >
-                          {LEVELS.map((l) => (
-                            <MenuItem key={l} onSelect={() => allConnectors(l)}>
-                              {t(`access.level.${l}`)}
-                            </MenuItem>
-                          ))}
-                        </Menu>
-                      )
-                    }
                   />
                   {noConnectors ? (
                     <NoConnectors look={lookOf(agent) ?? true} />
@@ -209,7 +193,6 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                 </Card>
               )}
               {basic && <MailAccessCard />}
-              {advanced && <DatabaseAccessCard />}
               {advanced && (
                 <Card as="section" className="agp-card" aria-labelledby="ac-builtin">
                   <CardHead id="ac-builtin" icon="agent" title={t("agentPage.access.builtin")} />

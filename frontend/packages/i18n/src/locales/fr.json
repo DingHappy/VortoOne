@@ -909,7 +909,6 @@
   },
   "onboarding": {
     "stepsLabel": "Étapes pour commencer",
-    "deleteLink": "Supprimer cet espace de travail",
     "optionalTag": "facultatif",
     "stepDone": "(fait)",
     "stepNames": {
@@ -6200,7 +6199,7 @@
         "on": "Avec accès",
         "ask": "Demande une approbation"
       },
-      "setAll": "Tout modifier",
+      "byRole": "Les accès de {{name}} viennent de son rôle. Pour les modifier, demandez à votre assistant de proposer le changement.",
       "connectors": "Connecteurs de {{org}}",
       "connectorsPersonal": "Vos connecteurs",
       "builtin": "Intégré à VortoOne",
@@ -6668,26 +6667,6 @@
       "todoDesc": "Pour que je puisse réfléchir.",
       "action": "Connecter",
       "done": "J'ai une IA pour réfléchir"
-    },
-    "apps": {
-      "todo": "Lire {{apps}}",
-      "todoDesc": "Lire ne change jamais rien.",
-      "action": "Autoriser",
-      "todoNone": "Utiliser les apps de {{org}}",
-      "todoNonePersonal": "Utiliser vos apps",
-      "todoNoneDesc": "Celles que vous avez déjà connectées, comme Gmail et Drive.",
-      "done": "J'utilise {{apps}}",
-      "doneNone": "Pas d'apps pour l'instant",
-      "title": "Ce que {{name}} peut utiliser",
-      "title_female": "Ce que {{name}} peut utiliser",
-      "desc": "Lire ne change jamais rien. Envoyer, supprimer et payer demandent votre approbation.",
-      "ok_one": "Autoriser {{count}} app",
-      "ok_many": "Autoriser {{count}} d'apps",
-      "ok_other": "Autoriser {{count}} apps",
-      "okNone": "Continuer sans apps",
-      "empty": "{{org}} n'a encore aucune app connectée.",
-      "emptyPersonal": "Vous n'avez encore aucune app connectée.",
-      "connectOther": "Connecter une autre app"
     },
     "where": {
       "todo": "Rejoindre {{channel}}",
@@ -7337,44 +7316,14 @@
     "similar": "Proche de {{name}}, qui est déjà prêt.",
     "similar_female": "Proche de {{name}}, qui est déjà prête.",
     "similarAction": "Commencer avec {{name}}",
-    "uses": "Va utiliser",
-    "chooseApps": "Choisir des apps",
-    "otherApp": "Autre app",
     "usesNone": "Rien pour l'instant.",
     "worksIn": "Travaille dans",
     "how": "Comment {{name}} travaille",
     "howBlank": "Comment il travaille",
     "instructionsPlaceholder": "Ce qu'il fait, ce qu'il évite, à qui il demande de l'aide",
-    "picker": {
-      "title": "Apps de {{name}}",
-      "titleBlank": "Apps de l'agent",
-      "lead": "Une app connectée arrive tout de suite sur la carte. Les autres, tu les connectes ici même.",
-      "leadList": "Une app connectée arrive tout de suite dans la liste. Les autres, tu les connectes ici même.",
-      "suggested": "Suggérées pour {{name}}",
-      "suggestedBlank": "Suggérées",
-      "use": "Utiliser",
-      "added": "Sur la carte",
-      "addedList": "Dans la liste"
-    },
     "create": "Créer {{name}}",
     "createBlank": "Créer l'agent",
     "failed": "Impossible de le créer : {{reason}}",
-    "level": {
-      "read": "Lit",
-      "write": "Lit et écrit"
-    },
-    "app": {
-      "lead": "Jusqu'où {{name}} va dans {{app}}.",
-      "leadBlank": "Jusqu'où il va dans {{app}}.",
-      "read": "Lire",
-      "readDesc": "Voit ce qu'il y a dans {{app}}. Ne change rien.",
-      "write": "Lire et écrire",
-      "writeDesc": "Crée et modifie aussi dans {{app}}.",
-      "asks": "{{actions}} demandent ton accord, sauf si l'agent ne demande jamais.",
-      "asksAny": "Envoyer, supprimer et payer demandent ton accord, sauf si l'agent ne demande jamais.",
-      "remove": "Retirer {{app}}",
-      "done": "Terminé"
-    },
     "band": {
       "label": "Ce dont {{name}} a besoin pour commencer",
       "ai": "Une IA pour réfléchir",
@@ -12173,16 +12122,10 @@
     }
   },
   "access": {
-    "matrixTitle": "Accès des agents",
-    "matrixHint": "Par défaut, les actions sensibles (merge, déploiement, partage, paiement) demandent une approbation. Pour régler outil par outil, ouvrez le connecteur.",
-    "matrixHow": "Cliquez sur une case pour la modifier :",
-    "openConnectors": "Ouvrir Connecteurs",
-    "kindLabel": "Afficher",
     "kind": {
       "connectors": "Connecteurs",
       "builtin": "Intégrés"
     },
-    "agentCol": "Agent",
     "level": {
       "none": "Aucun accès",
       "read": "Lecture",
@@ -12190,20 +12133,15 @@
       "custom": "Personnalisé"
     },
     "levelOf": "Niveau dans {{name}}",
-    "cell": "{{agent}} dans {{resource}} : {{level}}",
-    "cellAsks": "{{agent}} dans {{resource}} : {{level}}, les actions sensibles demandent une approbation",
     "asksList": "Demande une approbation : {{tools}}",
     "asksMore_one": "et {{count}} autre",
     "asksMore_many": "et {{count}} autres",
     "asksMore_other": "et {{count}} autres",
-    "asksLegend": "demande une approbation",
     "customText": "Accordé outil par outil. Choisissez un niveau pour simplifier.",
     "noTools": "Aucun outil pour l'instant.",
     "toolsMore_one": "{{tools}} et {{count}} autre",
     "toolsMore_many": "{{tools}} et {{count}} autres",
     "toolsMore_other": "{{tools}} et {{count}} autres",
-    "noAgents": "Créez un agent pour décider quelles applications il utilise et ce qu'il y fait.",
-    "noAgentsTitle": "Donnez à chaque agent le bon accès",
     "noConnectors": "Connectez les applications de l'espace de travail une fois et définissez ici l'accès de chaque agent.",
     "noConnectorsTitle": "Choisissez ce que chaque agent peut utiliser",
     "noConnectorsViewerTitle": "Voyez ce que les agents peuvent utiliser",
@@ -12850,39 +12788,17 @@
     "count_many": "{{count}} dépôts",
     "count_other": "{{count}} dépôts",
     "wholeAccount": "Tout {{owner}}",
-    "wholeAccountHelp_one": "{{count}} dépôt aujourd'hui, et ceux ajoutés plus tard",
-    "wholeAccountHelp_many": "{{count}} dépôts aujourd'hui, et ceux ajoutés plus tard",
-    "wholeAccountHelp_other": "{{count}} dépôts aujourd'hui, et ceux ajoutés plus tard",
     "choose": "Choisir",
     "change": "Changer",
     "allHelp": "{{name}} utilise ce que vous dites dans le chat.",
     "allHelp_female": "{{name}} utilise ce que vous dites dans le chat.",
-    "startsHere": "Commence ici",
     "startsAt": "Commence dans {{repo}} quand personne ne précise lequel.",
-    "makeFirst": "Commencer ici",
-    "makeFirstHelp": "Quand personne ne nomme le dépôt",
-    "remove": "Retirer de la liste",
-    "options": "Options de {{repo}}",
     "gone": "{{repo}} n'existe plus",
-    "goneHelp": "Il n'existe plus ou a quitté le GitHub connecté",
     "emptyError": "Choisissez au moins un dépôt ou revenez à Tous.",
-    "dialogTitle": "Dépôts de {{name}}",
     "dialogTitle_female": "Dépôts de {{name}}",
     "search": "Rechercher des dépôts",
     "noMatch": "Aucun dépôt avec « {{q}} »",
-    "noMatchHelp": "Seuls les dépôts des comptes connectés à GitHub apparaissent. S'il est dans un autre compte, installez-y l'application GitHub.",
-    "installOther": "Installer sur un autre compte",
-    "dialogDesc": "Où {{name}} peut récupérer du code, pousser et ouvrir des PR.",
     "dialogDesc_female": "Où {{name}} peut récupérer du code, pousser et ouvrir des PR.",
-    "allRowHelp": "Y compris ceux ajoutés plus tard au GitHub de {{org}}",
-    "allFoot_one": "{{count}} aujourd'hui, et ceux ajoutés plus tard",
-    "allFoot_many": "{{count}} aujourd'hui, et ceux ajoutés plus tard",
-    "allFoot_other": "{{count}} aujourd'hui, et ceux ajoutés plus tard",
-    "useAll": "Tout utiliser",
-    "useCount_one": "Utiliser {{count}} dépôt",
-    "useCount_many": "Utiliser {{count}} dépôts",
-    "useCount_other": "Utiliser {{count}} dépôts",
-    "pickOne": "Choisissez-en au moins un",
     "private": "Privé",
     "public": "Public",
     "loading": "Chargement des dépôts…",
@@ -12891,7 +12807,6 @@
     "realTitle": "Les dépôts sont appliqués.",
     "realText": "Hors de la liste, {{name}} ne télécharge ni n'envoie de code et n'ouvre pas de PR. Il le dit dans le chat et montre qui peut l'autoriser.",
     "realText_female": "Hors de la liste, {{name}} ne télécharge ni n'envoie de code et n'ouvre pas de PR. Elle le dit dans le chat et montre qui peut l'autoriser.",
-    "allow": "Autoriser {{repo}}",
     "deniedRun": "{{repo}} ne fait pas partie des dépôts de {{name}}.",
     "deniedRun_female": "{{repo}} ne fait pas partie des dépôts de {{name}}.",
     "added": "{{repo}} rejoindra la liste à l'enregistrement."
@@ -14462,16 +14377,10 @@
     "all": "Tous :",
     "allLevel": "Tous : {{level}}",
     "levelOf": "Niveau de {{name}}",
-    "everyone": "Tous les agents",
-    "everyoneCount_one": "{{count}} agent",
-    "everyoneCount_many": "{{count}} agents",
-    "everyoneCount_other": "{{count}} agents",
-    "everyoneLevel": "Niveau pour tous les agents",
     "noAgents": "Aucun agent pour l'instant. Donnez l'accès quand vous voulez dans « Qui l'utilise ».",
     "asksCount_one": "{{count}} action demande toujours une approbation dans le chat.",
     "asksCount_many": "{{count}} actions demandent toujours une approbation dans le chat.",
     "asksCount_other": "{{count}} actions demandent toujours une approbation dans le chat.",
-    "asksDefault": "Par défaut, les actions sensibles demandent une approbation dans le chat.",
     "grant": "Donner l'accès",
     "saved_one": "{{name}} : {{count}} agent peut l'utiliser.",
     "saved_many": "{{name}} : {{count}} agents peuvent l'utiliser.",
@@ -14485,183 +14394,6 @@
       "asks_other": "{{count}} actions demandent une approbation dans le chat.",
       "adjust": "Ajuster",
       "ok": "Terminé"
-    }
-  },
-  "database": {
-    "name": "Base de données",
-    "cardText": "Postgres, en lecture seule : les agents interrogent vos données.",
-    "auth": "Adresse et mot de passe",
-    "connectText": "Les agents lisent votre base de données Postgres pour répondre aux questions sur vos données. Ils ne font que lire : rien n'est modifié.",
-    "providerLabel": "Où se trouve la base de données",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Un autre serveur"
-    },
-    "nameHelp": "Comment la base de données apparaît pour vous et pour les agents.",
-    "namePlaceholder": "Ex. : Production",
-    "url": "Adresse de la base de données",
-    "urlHelp": "Commence par postgres://. Le nom de la base à la fin est facultatif. Stockée chiffrée sur le serveur. Personne ne la revoit, pas même les agents.",
-    "urlPlaceholder": "postgres://utilisateur:mdp@hôte/base",
-    "urlInvalid": "Collez une adresse qui commence par postgres://, ou remplissez les champs sous Avancé.",
-    "scope": "Quelles bases",
-    "scopeOne": "Seulement cette base",
-    "scopeAll": "Toutes les bases de ce serveur",
-    "scopeAllHelp": "Pour une base par client. Les agents voient la liste et choisissent la base à chaque requête.",
-    "prefix": "Seulement les noms qui commencent par",
-    "prefixPlaceholder": "Ex. : client_",
-    "prefixHelp": "Laissez vide pour toutes. Les nouvelles bases qui commencent ainsi apparaissent d'elles-mêmes.",
-    "howTitle": "Comment créer un utilisateur en lecture seule ?",
-    "howText": "Les agents ne font que des requêtes, mais un utilisateur qui ne peut que lire le garantit dans la base de données elle-même.",
-    "how": {
-      "supabase": {
-        "1": "Ouvrez le SQL Editor de votre projet Supabase et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Project Settings → Database, copiez la chaîne de connexion URI.",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "neon": {
-        "1": "Ouvrez le SQL Editor de votre projet Neon et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Connect, copiez l'adresse de votre base de données.",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "railway": {
-        "1": "Dans le service Postgres, ouvrez Data → Query et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Variables, copiez DATABASE_PUBLIC_URL (DATABASE_URL est interne et ne fonctionne pas d'ici).",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "rds": {
-        "1": "Connectez-vous à la base de données avec votre outil habituel et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Connectivity & security, copiez l'endpoint. La base de données doit être accessible publiquement sur le port 5432.",
-        "3": "Construisez l'adresse postgres://vortoone_reader:motdepasse@endpoint:5432/base et collez-la ici."
-      },
-      "render": {
-        "1": "Connectez-vous avec la commande PSQL de la page de la base de données et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Connections, copiez l'External Database URL.",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "other": {
-        "1": "Demandez à la personne qui gère la base de données d'exécuter la commande ci-dessous (avec son propre mot de passe).",
-        "2": "Demandez-lui l'adresse publique du serveur, son port et le nom de la base de données.",
-        "3": "Construisez l'adresse postgres://vortoone_reader:motdepasse@serveur:5432/base et collez-la ici."
-      }
-    },
-    "howAll": "Pour lire toutes les bases (Postgres 14 ou plus récent).",
-    "openPage": "Ouvrir {{name}}",
-    "dedicated": "Astuce : si vous avez une copie en lecture seule de la base de données (réplica), connectez plutôt celle-ci.",
-    "advancedText": "À la place de l'adresse, ou pour y modifier quelque chose.",
-    "host": "Serveur",
-    "database": "Base de données",
-    "databaseOptional": "Facultatif pour toutes les bases.",
-    "password": "Mot de passe",
-    "passwordInvalid": "Saisissez le mot de passe de la base de données.",
-    "ssl": "Connexion sécurisée",
-    "sslRequire": "Obligatoire (recommandé)",
-    "sslDisable": "Sans chiffrement",
-    "sslOffHelp": "Les données circulent sans chiffrement. Uniquement pour les bases de test.",
-    "error": {
-      "auth": "L'utilisateur ou le mot de passe ne correspond pas. Vérifiez-les et réessayez.",
-      "unreachable": "Impossible de joindre le serveur de la base de données. Vérifiez l'adresse et qu'il accepte les connexions de l'extérieur.",
-      "blocked_host": "Ce serveur n'est pas autorisé. Utilisez l'adresse publique de la base de données (les adresses internes, comme le DATABASE_URL de Railway, ne fonctionnent pas d'ici).",
-      "tls": "La base de données n'a pas accepté de connexion sécurisée. Activez SSL sur la base de données, ou choisissez Sans chiffrement sous Avancé (bases de test uniquement).",
-      "unknown": "Connexion impossible pour le moment. Réessayez dans un instant.",
-      "no_databases": "Cet utilisateur ne peut ouvrir aucune base de ce serveur. Vérifiez ses droits ou le début du nom."
-    },
-    "connect": "Connecter",
-    "connectedToast": "{{name}} connecté.",
-    "connectedToastAll_one": "{{name}} connecté avec {{count}} base.",
-    "connectedToastAll_many": "{{name}} connecté avec {{count}} bases.",
-    "connectedToastAll_other": "{{name}} connecté avec {{count}} bases.",
-    "count_one": "{{count}} base",
-    "count_many": "{{count}} bases",
-    "count_other": "{{count}} bases",
-    "prefixRow": "bases qui commencent par {{prefix}}",
-    "refresh": "Actualiser la liste",
-    "refreshName": "Actualiser la liste des bases de {{name}}",
-    "scopeEdit": "Bases",
-    "scopeEditName": "Bases de {{name}}",
-    "scopeSaved": "{{name}} enregistré.",
-    "widenTitle": "Ouvrir tout le serveur ?",
-    "widenTitlePrefix": "Ouvrir plus de bases ?",
-    "widenText_one": "L'agent qui a accès lira toutes les bases de ce serveur. Vous pouvez limiter par agent dans Règles.",
-    "widenText_many": "Les {{count}} agents qui ont accès liront toutes les bases de ce serveur. Vous pouvez limiter par agent dans Règles.",
-    "widenText_other": "Les {{count}} agents qui ont accès liront toutes les bases de ce serveur. Vous pouvez limiter par agent dans Règles.",
-    "widenTextPrefix_one": "L'agent qui a accès lira toutes les bases qui commencent par {{prefix}}. Vous pouvez limiter par agent dans Règles.",
-    "widenTextPrefix_many": "Les {{count}} agents qui ont accès liront toutes les bases qui commencent par {{prefix}}. Vous pouvez limiter par agent dans Règles.",
-    "widenTextPrefix_other": "Les {{count}} agents qui ont accès liront toutes les bases qui commencent par {{prefix}}. Vous pouvez limiter par agent dans Règles.",
-    "testing": {
-      "reach": "Contact avec la base de données…",
-      "databases": "Lecture des bases…",
-      "tables": "Examen des tables…"
-    },
-    "canWrite": "Cet utilisateur peut modifier des données. Les agents ne font que lire de toute façon, mais le plus sûr est un utilisateur en lecture seule (voir comment le créer à l'étape 1).",
-    "toolsLead": "Ce que les agents peuvent faire dans {{name}}. Pour l'instant, ils ne font que lire : rien n'est modifié dans la base de données.",
-    "action": {
-      "list_tables": {
-        "name": "Lister les tables",
-        "text": "Voit quelles tables et vues existent."
-      },
-      "describe_table": {
-        "name": "Voir les colonnes d'une table",
-        "text": "Voit les colonnes, les types et les liens d'une table."
-      },
-      "query": {
-        "name": "Interroger les données",
-        "text": "Exécute des requêtes en lecture seule (SELECT) et lit jusqu'à 500 lignes."
-      }
-    },
-    "readOnly": "Les agents ne font que lire : rien n'est modifié dans la base de données.",
-    "whoLead": "Les règles de chaque agent (tables, colonnes masquées, limites) se trouvent aussi sur la page de l'agent.",
-    "rulesStep": "Règles",
-    "rulesTitle": "Règles dans {{name}}",
-    "rulesLead": "Facultatif. Choisissez ce que chaque agent lit dans {{name}}. Sans règles, il lit toutes les tables, sauf les colonnes masquées.",
-    "readOnlyChip": "Lecture seule",
-    "reconnectTitle": "Reconnecter {{name}}",
-    "reconnectText": "Saisissez le nouveau mot de passe de {{user}}. Nous le testons avant d'enregistrer.",
-    "reconnected": "{{name}} reconnecté.",
-    "rulesRead": "Ce qu'il lit",
-    "rulesLimits": "Limites",
-    "copy": {
-      "label": "Utiliser les règles de {{name}} pour",
-      "apply": "Copier les règles",
-      "done": "Copiées vers {{names}}. Enregistrez pour appliquer."
-    },
-    "rule": {
-      "tables": "Tables autorisées",
-      "tablesLoading": "Chargement des tables…",
-      "tablesError": "Impossible de lire les tables pour le moment.",
-      "tablesHelp": "Aucune cochée = toutes les tables.",
-      "tablesIn": "Tables (vues dans {{database}})",
-      "databases": "Bases",
-      "databasesAll": "Toutes",
-      "databasesSome": "Seulement celles-ci",
-      "databasePlaceholder": "Nom de la base",
-      "databasesHelp": "Les règles ci-dessous s'appliquent à chaque base que cet agent lit.",
-      "hidden": "Colonnes qu'il ne voit jamais",
-      "hiddenHelp": "table.colonne, avec les noms contenant des majuscules, des espaces ou des symboles entre guillemets doubles (clients.\"Numéro TVA\"). Nous avons déjà masqué celles qui ressemblent à des données personnelles ou à des mots de passe.",
-      "hiddenExample": "table.colonne, comme clients.\"Numéro TVA\"",
-      "hiddenPlaceholder": "clients.email",
-      "hiddenInvalid": "Saisissez table.colonne (ou schéma.table.colonne), avec des \"guillemets doubles\" autour des noms contenant des majuscules, des espaces ou des symboles.",
-      "cap": "Requêtes par jour",
-      "capHelp": "Vide = aucune limite.",
-      "capHelpAll": "Vide = pas de limite. Compté sur toutes les bases.",
-      "timeout": "Durée maximale par requête",
-      "timeoutHelp": "Une requête qui dure plus longtemps est annulée, pour ne pas surcharger la base de données.",
-      "seconds_one": "{{count}} seconde",
-      "seconds_many": "{{count}} secondes",
-      "seconds_other": "{{count}} secondes"
-    },
-    "agent": {
-      "title": "Bases de données",
-      "levelText": "Interroge les tables autorisées par les règles, en lecture seule.",
-      "rulesOf": "Règles dans {{name}}",
-      "saved": "Accès de {{name}} à la base de données enregistré.",
-      "allDatabases": "Toutes les bases de {{name}}",
-      "someDatabases_one": "{{count}} base de {{name}}",
-      "someDatabases_many": "{{count}} bases de {{name}}",
-      "someDatabases_other": "{{count}} bases de {{name}}"
     }
   },
   "mail": {
@@ -15240,7 +14972,6 @@
       "createInviteOnly": "Les nouveaux espaces de travail nécessitent une invitation pour le moment.",
       "membersFull": "Toutes les places de cet espace de travail sont prises pour le moment. Demandez à la personne qui vous a invité de libérer une place.",
       "deleting": "Cet espace de travail est en cours de suppression.",
-      "notRestorable": "Cet espace de travail ne peut plus être restauré.",
       "paused": "Cet espace de travail est en pause et ne peut pas connecter d’apps pour l’instant. La personne qui gère l’espace de travail peut le réactiver."
     },
     "reauth": {
@@ -16897,7 +16628,6 @@
       "invites": "Invitations",
       "roles": "Rôles",
       "vault": "Vault",
-      "access": "Agents et accès",
       "connectors": "Connecteurs et MCP",
       "skills": "Compétences",
       "storage": "Stockage",
@@ -18989,29 +18719,6 @@
     "writeAfter": ".",
     "ask": "Besoin d'aide ? Demandez aux personnes qui gèrent ce serveur."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Supprimer l'espace de travail",
-      "text": "{{name}} passe en lecture seule pour tout le monde dès maintenant. Il est supprimé définitivement après 7 jours.",
-      "button": "Supprimer l'espace de travail…"
-    },
-    "title": "Supprimer {{name}} ?",
-    "goes": {
-      "content": "Ses conversations, fichiers, agents et leur mémoire",
-      "people": "Dès maintenant, tout le monde peut seulement le lire et reçoit un e-mail",
-      "peopleQuiet": "Dès maintenant, tout le monde peut seulement le lire",
-      "computer": "Son ordinateur s'arrête dès maintenant et est effacé",
-      "computers": "Les ordinateurs connectés sont déconnectés. Les dossiers des agents y restent jusqu'à la suppression du runner.",
-      "connectors": "Les connecteurs et les boîtes mail sont déconnectés"
-    },
-    "undo": "N'importe quel propriétaire peut le restaurer jusqu'au {{date}} à {{time}}. Ensuite, impossible de revenir en arrière.",
-    "export": "Vous voulez garder ses agents ? <export>Exportez-les d'abord</export>. Le fichier contient les agents, les compétences et les routines, pas les conversations ni les fichiers.",
-    "bucket": "Les fichiers de votre propre stockage y restent.",
-    "github": "L'app GitHub reste installée sur GitHub. Supprimez-la là-bas.",
-    "plan": "Son abonnement n'est plus renouvelé. Rien n'est remboursé.",
-    "type": "Saisissez {{name}} pour confirmer",
-    "submit": "Supprimer l'espace de travail"
-  },
   "emailUndo": {
     "title": "Récupérer votre e-mail",
     "lead": "L’adresse qui a reçu ce lien redevient l’e-mail de votre compte. Toutes les sessions sont fermées, les apps d’IA déconnectées et les moyens de connexion ajoutés depuis le changement ne fonctionnent plus. Le mot de passe est aussi effacé, et « Mot de passe oublié » définit le suivant.",
@@ -19042,9 +18749,7 @@
     "row": "En cours de suppression, disparaît le {{date}}",
     "rowLate": "En cours de suppression",
     "someone": "Quelqu'un",
-    "restore": "Restaurer l'espace de travail",
     "membersOnly": "Seul un propriétaire peut le restaurer.",
-    "restored": "{{name}} est de retour",
     "composer": "Vous ne pouvez pas envoyer de messages pendant la suppression de cet espace de travail"
   },
   "accountDeleting": {

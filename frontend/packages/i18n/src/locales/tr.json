@@ -891,7 +891,6 @@
   },
   "onboarding": {
     "stepsLabel": "Başlangıç adımları",
-    "deleteLink": "Bu çalışma alanını sil",
     "optionalTag": "isteğe bağlı",
     "stepDone": "(tamamlandı)",
     "stepNames": {
@@ -5965,7 +5964,7 @@
         "on": "Erişimi olan",
         "ask": "Onay isteyen"
       },
-      "setAll": "Tümünü değiştir",
+      "byRole": "{{name}} adlı ajanın erişimi rolünden gelir. Değiştirmek için asistanınızdan bir değişiklik önermesini isteyin.",
       "connectors": "{{org}} bağlayıcıları",
       "connectorsPersonal": "Bağlayıcılarınız",
       "builtin": "VortoOne içinde yerleşik",
@@ -6393,25 +6392,6 @@
       "todoDesc": "Düşünebilmem için.",
       "action": "Bağlayın",
       "done": "Düşünebileceğim bir yapay zekam var"
-    },
-    "apps": {
-      "todo": "{{apps}} içindekileri okuyun",
-      "todoDesc": "Okumak hiçbir şeyi değiştirmez.",
-      "action": "İzin verin",
-      "todoNone": "{{org}} uygulamalarını kullanın",
-      "todoNonePersonal": "Uygulamalarınızı kullanın",
-      "todoNoneDesc": "Gmail ve Drive gibi, zaten bağladıklarınız.",
-      "done": "{{apps}} kullanıyorum",
-      "doneNone": "Şimdilik uygulama yok",
-      "title": "{{name}} neleri kullanabilir",
-      "title_female": "{{name}} neleri kullanabilir",
-      "desc": "Okumak hiçbir şeyi değiştirmez. Göndermek, silmek ve ödeme yapmak onayınızı ister.",
-      "ok_one": "{{count}} uygulamaya izin verin",
-      "ok_other": "{{count}} uygulamaya izin verin",
-      "okNone": "Uygulamasız devam edin",
-      "empty": "{{org}} için henüz bağlı uygulama yok.",
-      "emptyPersonal": "Henüz bağlı uygulamanız yok.",
-      "connectOther": "Başka bir uygulama bağlayın"
     },
     "where": {
       "todo": "{{channel}} kanalına katılın",
@@ -7053,44 +7033,14 @@
     "handleBlank": "Sohbetteki @ addan gelir",
     "similar": "{{name}} gibi, o hazır geliyor.",
     "similarAction": "{{name}} ile başla",
-    "uses": "Kullanacakları",
-    "chooseApps": "Uygulama seç",
-    "otherApp": "Başka uygulama",
     "usesNone": "Şimdilik bir şey yok.",
     "worksIn": "Çalıştığı yer",
     "how": "{{name}} nasıl çalışır",
     "howBlank": "Nasıl çalışır",
     "instructionsPlaceholder": "Ne yapar, neden kaçınır, kimden yardım ister",
-    "picker": {
-      "title": "{{name}} uygulamaları",
-      "titleBlank": "Ajanın uygulamaları",
-      "lead": "Bağlı bir uygulama hemen karta eklenir. Diğerlerini burada bağlarsın.",
-      "leadList": "Bağlı bir uygulama hemen listeye eklenir. Diğerlerini burada bağlarsın.",
-      "suggested": "{{name}} için önerilenler",
-      "suggestedBlank": "Önerilenler",
-      "use": "Kullan",
-      "added": "Kartta",
-      "addedList": "Listede"
-    },
     "create": "{{name}} oluştur",
     "createBlank": "Ajan oluştur",
     "failed": "Oluşturulamadı: {{reason}}",
-    "level": {
-      "read": "Okur",
-      "write": "Okur ve yazar"
-    },
-    "app": {
-      "lead": "{{name}}, {{app}} içinde nereye kadar gider.",
-      "leadBlank": "{{app}} içinde nereye kadar gider.",
-      "read": "Okuma",
-      "readDesc": "{{app}} içinde olanı görür. Hiçbir şeyi değiştirmez.",
-      "write": "Okuma ve yazma",
-      "writeDesc": "{{app}} içinde oluşturur ve düzenler de.",
-      "asks": "{{actions}}, ajan hiç sormayacak şekilde ayarlanmadıkça onayını ister.",
-      "asksAny": "Göndermek, silmek ve ödemek, ajan hiç sormayacak şekilde ayarlanmadıkça onayını ister.",
-      "remove": "{{app}} kaldır",
-      "done": "Tamam"
-    },
     "band": {
       "label": "{{name}} başlamak için neye ihtiyaç duyuyor",
       "ai": "Düşünmek için bir yapay zekâ",
@@ -11673,16 +11623,10 @@
     }
   },
   "access": {
-    "matrixTitle": "Ajan erişimi",
-    "matrixHint": "Varsayılan olarak hassas işlemler (birleştirme, dağıtım, paylaşım, ödeme) onay ister. Araç araç ayarlamak için bağlayıcıyı açın.",
-    "matrixHow": "Değiştirmek için bir hücreye tıklayın:",
-    "openConnectors": "Bağlayıcıları aç",
-    "kindLabel": "Göster",
     "kind": {
       "connectors": "Bağlayıcılar",
       "builtin": "Yerleşik"
     },
-    "agentCol": "Ajan",
     "level": {
       "none": "Erişim yok",
       "read": "Okuma",
@@ -11690,18 +11634,13 @@
       "custom": "Özel"
     },
     "levelOf": "{{name}} içindeki düzey",
-    "cell": "{{agent}}, {{resource}} içinde: {{level}}",
-    "cellAsks": "{{agent}}, {{resource}} içinde: {{level}}, hassas işlemler onay ister",
     "asksList": "Onay ister: {{tools}}",
     "asksMore_one": "ve {{count}} tane daha",
     "asksMore_other": "ve {{count}} tane daha",
-    "asksLegend": "onay ister",
     "customText": "Araç araç verildi. Sadeleştirmek için bir düzey seçin.",
     "noTools": "Henüz araç yok.",
     "toolsMore_one": "{{tools}} ve {{count}} tane daha",
     "toolsMore_other": "{{tools}} ve {{count}} tane daha",
-    "noAgents": "Hangi uygulamaları kullanacağına ve her birinde ne yapacağına karar vermek için bir ajan oluşturun.",
-    "noAgentsTitle": "Her ajana doğru erişimi verin",
     "noConnectors": "Çalışma alanının uygulamalarını bir kez bağlayın ve her ajanın erişimini burada ayarlayın.",
     "noConnectorsTitle": "Her ajanın neyi kullanacağını seçin",
     "noConnectorsViewerTitle": "Ajanların neleri kullanabileceğini görün",
@@ -12332,33 +12271,14 @@
     "count_one": "{{count}} depo",
     "count_other": "{{count}} depo",
     "wholeAccount": "{{owner}} hesabının tamamı",
-    "wholeAccountHelp_one": "Bugün {{count}} depo ve sonradan eklenecek her depo",
-    "wholeAccountHelp_other": "Bugün {{count}} depo ve sonradan eklenecek her depo",
     "choose": "Seç",
     "change": "Değiştir",
     "allHelp": "{{name}}, sohbette ne söylerseniz onu kullanır.",
-    "startsHere": "Buradan başlar",
     "startsAt": "Kimse hangisi olduğunu söylemezse {{repo}} deposundan başlar.",
-    "makeFirst": "Buradan başla",
-    "makeFirstHelp": "Kimse depoyu belirtmediğinde",
-    "remove": "Listeden kaldır",
-    "options": "{{repo}} seçenekleri",
     "gone": "{{repo}} artık yok",
-    "goneHelp": "Artık yok ya da bağlı GitHub hesabından çıktı",
     "emptyError": "En az bir depo seçin ya da Tümü seçeneğine dönün.",
-    "dialogTitle": "{{name}} depoları",
     "search": "Depo ara",
     "noMatch": "“{{q}}” ile eşleşen depo yok",
-    "noMatchHelp": "Yalnızca GitHub'a bağlı hesapların depoları görünür. Depo başka bir hesaptaysa GitHub uygulamasını oraya yükleyin.",
-    "installOther": "Başka bir hesaba yükle",
-    "dialogDesc": "{{name}} ajanının kod çekebileceği, gönderebileceği ve PR açabileceği yerler.",
-    "allRowHelp": "{{org}} GitHub hesabına sonradan eklenenler dahil",
-    "allFoot_one": "Bugün {{count}} ve sonradan eklenecek her biri",
-    "allFoot_other": "Bugün {{count}} ve sonradan eklenecek her biri",
-    "useAll": "Tümünü kullan",
-    "useCount_one": "{{count}} depoyu kullan",
-    "useCount_other": "{{count}} depoyu kullan",
-    "pickOne": "En az birini seçin",
     "private": "Özel",
     "public": "Herkese açık",
     "loading": "Depolar yükleniyor…",
@@ -12367,7 +12287,6 @@
     "realTitle": "Depo sınırları gerçekten uygulanır.",
     "realText": "{{name}} listenin dışında kod indirmez, göndermez ve PR açmaz. Bunu sohbette söyler ve kimin izin verebileceğini gösterir.",
     "realText_female": "{{name}} listenin dışında kod indirmez, göndermez ve PR açmaz. Bunu sohbette söyler ve kimin izin verebileceğini gösterir.",
-    "allow": "{{repo}} için izin ver",
     "deniedRun": "{{repo}}, {{name}} ajanının depolarından biri değil.",
     "added": "{{repo}} kaydettiğinizde listeye eklenir."
   },
@@ -13917,14 +13836,9 @@
     "all": "Herkes:",
     "allLevel": "Herkes: {{level}}",
     "levelOf": "Seviye: {{name}}",
-    "everyone": "Tüm ajanlar",
-    "everyoneCount_one": "{{count}} ajan",
-    "everyoneCount_other": "{{count}} ajan",
-    "everyoneLevel": "Tüm ajanlar için seviye",
     "noAgents": "Henüz ajan yok. “Kim kullanır” bölümünden istediğiniz zaman erişim verin.",
     "asksCount_one": "{{count}} işlem sohbette her zaman onay ister.",
     "asksCount_other": "{{count}} işlem sohbette her zaman onay ister.",
-    "asksDefault": "Varsayılan olarak hassas işlemler sohbette onay ister.",
     "grant": "Erişim ver",
     "saved_one": "{{name}}: {{count}} ajan kullanabilir.",
     "saved_other": "{{name}}: {{count}} ajan kullanabilir.",
@@ -13936,177 +13850,6 @@
       "asks_other": "{{count}} işlem sohbette onay ister.",
       "adjust": "Ayarla",
       "ok": "Tamam"
-    }
-  },
-  "database": {
-    "name": "Veritabanı",
-    "cardText": "Postgres, salt okunur: ajanlar verilerinizi sorgular.",
-    "auth": "Adres ve şifre",
-    "connectText": "Ajanlar, verilerinizle ilgili soruları yanıtlamak için Postgres veritabanınızı okur. Yalnızca okurlar: hiçbir şey değişmez.",
-    "providerLabel": "Veritabanının yeri",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Başka bir sunucu"
-    },
-    "nameHelp": "Veritabanının size ve ajanlara nasıl görüneceği.",
-    "namePlaceholder": "Örn.: Üretim",
-    "url": "Veritabanı adresi",
-    "urlHelp": "postgres:// ile başlar. Sondaki veritabanı adı isteğe bağlıdır. Sunucuda şifreli saklanır. Ajanlar dahil kimse bir daha göremez.",
-    "urlPlaceholder": "postgres://user:password@host/db",
-    "urlInvalid": "postgres:// ile başlayan bir adres yapıştırın ya da Gelişmiş altındaki alanları doldurun.",
-    "scope": "Hangi veritabanları",
-    "scopeOne": "Yalnızca bu veritabanı",
-    "scopeAll": "Bu sunucudaki tüm veritabanları",
-    "scopeAllHelp": "Her müşteri için ayrı veritabanı olanlar için. Ajanlar listeyi görür ve her sorguda veritabanını seçer.",
-    "prefix": "Yalnızca adı şununla başlayanlar",
-    "prefixPlaceholder": "Örn. musteri_",
-    "prefixHelp": "Hepsi için boş bırakın. Bu şekilde başlayan yeni veritabanları kendiliğinden görünür.",
-    "howTitle": "Salt okunur kullanıcıyı nasıl oluştururum?",
-    "howText": "Ajanlar yalnızca sorgu çalıştırır ama yalnızca okuyabilen bir kullanıcı bunu veritabanının kendisinde garanti eder.",
-    "how": {
-      "supabase": {
-        "1": "Supabase projenizde SQL Editor'ı açın ve aşağıdaki komutu çalıştırın (şifreyi değiştirin).",
-        "2": "Project Settings → Database bölümünde URI bağlantı dizesini kopyalayın.",
-        "3": "İçindeki kullanıcı ve şifreyi vortoone_reader ve seçtiğiniz şifreyle değiştirip buraya yapıştırın."
-      },
-      "neon": {
-        "1": "Neon projenizde SQL Editor'ı açın ve aşağıdaki komutu çalıştırın (şifreyi değiştirin).",
-        "2": "Connect bölümünde veritabanınızın adresini kopyalayın.",
-        "3": "İçindeki kullanıcı ve şifreyi vortoone_reader ve seçtiğiniz şifreyle değiştirip buraya yapıştırın."
-      },
-      "railway": {
-        "1": "Postgres hizmetinde Data → Query bölümünü açın ve aşağıdaki komutu çalıştırın (şifreyi değiştirin).",
-        "2": "Variables bölümünde DATABASE_PUBLIC_URL değerini kopyalayın (DATABASE_URL dahilidir ve buradan çalışmaz).",
-        "3": "İçindeki kullanıcı ve şifreyi vortoone_reader ve seçtiğiniz şifreyle değiştirip buraya yapıştırın."
-      },
-      "rds": {
-        "1": "Her zamanki aracınızla veritabanına bağlanın ve aşağıdaki komutu çalıştırın (şifreyi değiştirin).",
-        "2": "Connectivity & security bölümünde uç noktayı kopyalayın. Veritabanının 5432 numaralı bağlantı noktasında herkese açık erişimi olmalı.",
-        "3": "postgres://vortoone_reader:şifre@uç-nokta:5432/veritabanı adresini oluşturup buraya yapıştırın."
-      },
-      "render": {
-        "1": "Veritabanı sayfasındaki PSQL komutuyla bağlanın ve aşağıdaki komutu çalıştırın (şifreyi değiştirin).",
-        "2": "Connections bölümünde External Database URL değerini kopyalayın.",
-        "3": "İçindeki kullanıcı ve şifreyi vortoone_reader ve seçtiğiniz şifreyle değiştirip buraya yapıştırın."
-      },
-      "other": {
-        "1": "Veritabanıyla ilgilenen kişiden aşağıdaki komutu (kendi seçtiği bir şifreyle) çalıştırmasını isteyin.",
-        "2": "Ondan sunucunun herkese açık adresini, bağlantı noktasını ve veritabanı adını isteyin.",
-        "3": "postgres://vortoone_reader:şifre@sunucu:5432/veritabanı adresini oluşturup buraya yapıştırın."
-      }
-    },
-    "howAll": "Tüm veritabanlarını okumak için (Postgres 14 veya daha yeni).",
-    "openPage": "{{name}} aç",
-    "dedicated": "İpucu: Veritabanının salt okunur bir kopyası (replika) varsa onu bağlayın.",
-    "advancedText": "Adres yerine ya da içindeki bir şeyi değiştirmek için.",
-    "host": "Sunucu",
-    "database": "Veritabanı",
-    "databaseOptional": "Tüm veritabanlarında isteğe bağlıdır.",
-    "password": "Şifre",
-    "passwordInvalid": "Veritabanı şifresini yazın.",
-    "ssl": "Güvenli bağlantı",
-    "sslRequire": "Zorunlu (önerilir)",
-    "sslDisable": "Şifreleme yok",
-    "sslOffHelp": "Veriler şifrelenmeden aktarılır. Yalnızca test veritabanları için.",
-    "error": {
-      "auth": "Kullanıcı adı veya şifre eşleşmiyor. Kontrol edip tekrar deneyin.",
-      "unreachable": "Veritabanı sunucusuna ulaşamadık. Adresi ve dışarıdan bağlantı kabul edip etmediğini kontrol edin.",
-      "blocked_host": "Bu sunucuya izin verilmiyor. Veritabanının herkese açık adresini kullanın (Railway'in DATABASE_URL değeri gibi dahili adresler buradan çalışmaz).",
-      "tls": "Veritabanı güvenli bağlantıyı kabul etmedi. Veritabanında SSL'i açın ya da Gelişmiş altında Şifreleme yok seçeneğini seçin (yalnızca test veritabanları).",
-      "unknown": "Şu anda bağlanılamadı. Birazdan tekrar deneyin.",
-      "no_databases": "Bu kullanıcı bu sunucudaki hiçbir veritabanını açamıyor. İzinlerini veya adın başını kontrol edin."
-    },
-    "connect": "Bağla",
-    "connectedToast": "{{name}} bağlandı.",
-    "connectedToastAll_one": "{{name}} {{count}} veritabanıyla bağlandı.",
-    "connectedToastAll_other": "{{name}} {{count}} veritabanıyla bağlandı.",
-    "count_one": "{{count}} veritabanı",
-    "count_other": "{{count}} veritabanı",
-    "prefixRow": "{{prefix}} ile başlayan veritabanları",
-    "refresh": "Listeyi yenile",
-    "refreshName": "{{name}} veritabanı listesini yenile",
-    "scopeEdit": "Veritabanları",
-    "scopeEditName": "{{name}} veritabanları",
-    "scopeSaved": "{{name}} kaydedildi.",
-    "widenTitle": "Sunucunun tamamı açılsın mı?",
-    "widenTitlePrefix": "Daha fazla veritabanı açılsın mı?",
-    "widenText_one": "Erişimi olan ajan bu sunucudaki tüm veritabanlarını okuyabilecek. Ajan başına sınırı Kurallar bölümünden koyabilirsiniz.",
-    "widenText_other": "Erişimi olan {{count}} ajan bu sunucudaki tüm veritabanlarını okuyabilecek. Ajan başına sınırı Kurallar bölümünden koyabilirsiniz.",
-    "widenTextPrefix_one": "Erişimi olan ajan {{prefix}} ile başlayan tüm veritabanlarını okuyabilecek. Ajan başına sınırı Kurallar bölümünden koyabilirsiniz.",
-    "widenTextPrefix_other": "Erişimi olan {{count}} ajan {{prefix}} ile başlayan tüm veritabanlarını okuyabilecek. Ajan başına sınırı Kurallar bölümünden koyabilirsiniz.",
-    "testing": {
-      "reach": "Veritabanına ulaşılıyor…",
-      "databases": "Veritabanlarına bakılıyor…",
-      "tables": "Tablolara bakılıyor…"
-    },
-    "canWrite": "Bu kullanıcı verileri değiştirebilir. Ajanlar zaten yalnızca okur ama en güvenlisi salt okunur bir kullanıcıdır (nasıl oluşturulacağını 1. adımda görün).",
-    "toolsLead": "Ajanların {{name}} içinde yapabilecekleri. Şimdilik yalnızca okurlar: veritabanında hiçbir şey değişmez.",
-    "action": {
-      "list_tables": {
-        "name": "Tabloları listele",
-        "text": "Hangi tablo ve görünümlerin olduğunu görür."
-      },
-      "describe_table": {
-        "name": "Bir tablonun sütunlarını gör",
-        "text": "Bir tablonun sütunlarını, türlerini ve bağlantılarını görür."
-      },
-      "query": {
-        "name": "Veri sorgula",
-        "text": "Salt okunur sorgular (SELECT) çalıştırır ve en fazla 500 satır okur."
-      }
-    },
-    "readOnly": "Ajanlar yalnızca okur: veritabanında hiçbir şey değişmez.",
-    "whoLead": "Her ajanın kuralları (tablolar, gizli sütunlar, limitler) ajanın sayfasında da bulunur.",
-    "rulesStep": "Kurallar",
-    "rulesTitle": "{{name}} kuralları",
-    "rulesLead": "İsteğe bağlı. Her ajanın {{name}} içinde neyi okuyacağını seçin. Kural yoksa gizli sütunlar dışında her tabloyu okur.",
-    "readOnlyChip": "Salt okunur",
-    "reconnectTitle": "{{name}} yeniden bağla",
-    "reconnectText": "{{user}} kullanıcısının yeni şifresini yazın. Kaydetmeden önce test ederiz.",
-    "reconnected": "{{name}} yeniden bağlandı.",
-    "rulesRead": "Ne okur",
-    "rulesLimits": "Limitler",
-    "copy": {
-      "label": "{{name}} kurallarını şunlar için kullan",
-      "apply": "Kuralları kopyala",
-      "done": "{{names}} için kopyalandı. Uygulamak için kaydedin."
-    },
-    "rule": {
-      "tables": "Tablolar",
-      "tablesLoading": "Tablolar yükleniyor…",
-      "tablesError": "Tablolar şu anda okunamadı.",
-      "tablesHelp": "Hiçbiri işaretli değilse = tüm tablolar.",
-      "tablesIn": "Tablolar ({{database}} içinde görülen)",
-      "databases": "Veritabanları",
-      "databasesAll": "Tümü",
-      "databasesSome": "Yalnızca bunlar",
-      "databasePlaceholder": "Veritabanı adı",
-      "databasesHelp": "Aşağıdaki kurallar bu ajanın okuduğu her veritabanı için geçerlidir.",
-      "hidden": "Asla görmediği sütunlar",
-      "hiddenHelp": "tablo.sütun biçiminde. Büyük harf, boşluk veya simge içeren adları çift tırnak içine alın (customers.\"Tax ID\"). Kişisel veri veya şifre gibi görünenleri zaten gizledik.",
-      "hiddenExample": "tablo.sütun, örneğin customers.\"Tax ID\"",
-      "hiddenPlaceholder": "customers.cpf",
-      "hiddenInvalid": "tablo.sütun (veya şema.tablo.sütun) yazın. Büyük harf, boşluk veya simge içeren adları \"çift tırnak\" içine alın.",
-      "cap": "Günlük sorgu sayısı",
-      "capHelp": "Boş = limit yok.",
-      "capHelpAll": "Boş = sınır yok. Tüm veritabanları toplanır.",
-      "timeout": "Sorgu başına süre limiti",
-      "timeoutHelp": "Daha uzun süren bir sorgu, veritabanını yormasın diye iptal edilir.",
-      "seconds_one": "{{count}} saniye",
-      "seconds_other": "{{count}} saniye"
-    },
-    "agent": {
-      "title": "Veritabanları",
-      "levelText": "Kuralların izin verdiği tabloları salt okunur olarak sorgular.",
-      "rulesOf": "{{name}} kuralları",
-      "saved": "{{name}} için veritabanı erişimi kaydedildi.",
-      "allDatabases": "{{name}} içindeki tüm veritabanları",
-      "someDatabases_one": "{{name}} içinde {{count}} veritabanı",
-      "someDatabases_other": "{{name}} içinde {{count}} veritabanı"
     }
   },
   "mail": {
@@ -14678,7 +14421,6 @@
       "createInviteOnly": "Yeni çalışma alanları şimdilik davet gerektiriyor.",
       "membersFull": "Bu çalışma alanındaki tüm yerler şu anda dolu. Sizi davet eden kişiden bir yer açmasını isteyin.",
       "deleting": "Bu çalışma alanı siliniyor.",
-      "notRestorable": "Bu çalışma alanı artık geri yüklenemez.",
       "paused": "Bu çalışma alanı duraklatıldı, bu yüzden şu an uygulama bağlayamaz. Çalışma alanını yöneten kişi onu yeniden etkinleştirebilir."
     },
     "reauth": {
@@ -16316,7 +16058,6 @@
       "invites": "Davetler",
       "roles": "Roller",
       "vault": "Vault",
-      "access": "Ajanlar ve erişim",
       "connectors": "Bağlayıcılar ve MCP'ler",
       "skills": "Beceriler",
       "storage": "Depolama",
@@ -18315,29 +18056,6 @@
     "writeAfter": ".",
     "ask": "Yardım mı lazım? Bu sunucuyu yönetenlere sorun."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Çalışma alanını sil",
-      "text": "{{name}} şimdi herkes için salt okunur olur. 7 gün sonra kalıcı olarak silinir.",
-      "button": "Çalışma alanını sil…"
-    },
-    "title": "{{name}} silinsin mi?",
-    "goes": {
-      "content": "Konuşmaları, dosyaları, ajanları ve onların belleği",
-      "people": "Herkes artık yalnızca okuyabilir ve bir e-posta alır",
-      "peopleQuiet": "Herkes artık yalnızca okuyabilir",
-      "computer": "Bilgisayarı hemen durur ve silinir",
-      "computers": "Bağlı bilgisayarların bağlantısı kesilir. Ajanların klasörleri, çalıştırıcı kaldırılana kadar o bilgisayarlarda kalır.",
-      "connectors": "Bağlayıcıların ve posta kutularının bağlantısı kesilir"
-    },
-    "undo": "Herhangi bir sahip onu {{date}}, saat {{time}} öncesine kadar geri yükleyebilir. Ondan sonra geri alınamaz.",
-    "export": "Ajanlarını saklamak mı istiyorsunuz? <export>Önce dışa aktarın</export>. Dosyada ajanlar, beceriler ve rutinler bulunur, konuşmalar veya dosyalar bulunmaz.",
-    "bucket": "Kendi depolama alanınızdaki dosyalar orada kalır.",
-    "github": "GitHub uygulaması GitHub'da yüklü kalır. Onu oradan kaldırın.",
-    "plan": "Planı yenilenmez. Para iadesi yapılmaz.",
-    "type": "Onaylamak için {{name}} yazın",
-    "submit": "Çalışma alanını sil"
-  },
   "emailUndo": {
     "title": "E-postanı geri al",
     "lead": "Bu bağlantının gittiği adres yeniden hesabının e-postası olur. Tüm oturumlar kapatılır, yapay zekâ uygulamalarının bağlantısı kesilir ve değişiklikten sonra eklenen giriş yolları artık çalışmaz. Şifre de silinir, sonrakini “Şifremi unuttum” ile belirlersin.",
@@ -18368,9 +18086,7 @@
     "row": "Siliniyor, {{date}} tarihinde gider",
     "rowLate": "Siliniyor",
     "someone": "Biri",
-    "restore": "Çalışma alanını geri yükle",
     "membersOnly": "Onu yalnızca bir sahip geri yükleyebilir.",
-    "restored": "{{name}} geri döndü",
     "composer": "Bu çalışma alanı silinirken mesaj gönderemezsiniz"
   },
   "accountDeleting": {

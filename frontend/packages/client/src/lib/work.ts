@@ -3,7 +3,6 @@ import type { ConnectorDef, Message, OrgSummary, Run, RunStep } from "../api/typ
 import type { LiveCode, LiveOutput, LiveRun, LiveStep, LiveWork } from "../realtime/streams";
 import { type Activity, type ActivityKind, activityVerb, appLabel, PERMISSION_TOOL, toolActivity } from "./activity";
 import { appConnector } from "./connected";
-import { POSTGRES_MARK } from "./databases";
 import { capitalize, joinNames, lowerFirst, shortTarget } from "./format";
 import { workDuration } from "./long-work";
 import { MAIL_BRANDS } from "./mail";
@@ -737,7 +736,7 @@ export function callLogo(
   catalog: Pick<ConnectorDef, "id" | "label" | "iconUrl" | "brandColor">[],
 ): CallLogo {
   if (a.service === "mail") return { kind: "mail" };
-  const mark = a.service === "postgres" ? { iconUrl: POSTGRES_MARK, brandColor: null } : MAIL_BRANDS[a.service ?? ""];
+  const mark = a.service === "postgres" ? { iconUrl: "/brands/postgresql.svg", brandColor: null } : MAIL_BRANDS[a.service ?? ""];
   if (mark) return { kind: "service", def: mark, image: null, label: a.app ?? "" };
   const def =
     (a.service ? appConnector(catalog, a.service) : null) ??

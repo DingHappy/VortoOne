@@ -935,7 +935,6 @@
       "openMembers": "打开成员设置"
     },
     "stepsLabel": "入门步骤",
-    "deleteLink": "删除此工作区",
     "optionalTag": "可选",
     "stepDone": "（已完成）",
     "stepNames": {
@@ -5992,7 +5991,7 @@
         "on": "有权限",
         "ask": "需要审批"
       },
-      "setAll": "全部更改",
+      "byRole": "{{name}} 的权限来自它的岗位。要改，请让助理提一个变更。",
       "connectors": "{{org}} 的连接器",
       "connectorsPersonal": "你的连接器",
       "builtin": "VortoOne 内置",
@@ -6418,24 +6417,6 @@
       "todoDesc": "这样我才能思考。",
       "action": "连接",
       "done": "我有 AI 可以思考"
-    },
-    "apps": {
-      "todo": "读取{{apps}}",
-      "todoDesc": "读取不会改动任何内容。",
-      "action": "允许",
-      "todoNone": "使用{{org}}的应用",
-      "todoNonePersonal": "使用你的应用",
-      "todoNoneDesc": "你已经连接的那些，比如 Gmail 和 Drive。",
-      "done": "我使用{{apps}}",
-      "doneNone": "暂时不用应用",
-      "title": "{{name}}可以使用的应用",
-      "title_female": "{{name}}可以使用的应用",
-      "desc": "读取不会改动任何内容。发送、删除和付款需要你的批准。",
-      "ok_other": "允许 {{count}} 个应用",
-      "okNone": "不用应用，继续",
-      "empty": "{{org}}还没有连接任何应用。",
-      "emptyPersonal": "你还没有连接任何应用。",
-      "connectOther": "连接其他应用"
     },
     "where": {
       "todo": "加入{{channel}}",
@@ -7187,44 +7168,14 @@
     "handleBlank": "聊天里的 @ 由名字生成",
     "similar": "和 {{name}} 很像，{{name}} 已经准备好了。",
     "similarAction": "从 {{name}} 开始",
-    "uses": "会用到",
-    "chooseApps": "选择应用",
-    "otherApp": "其他应用",
     "usesNone": "暂时没有。",
     "worksIn": "工作在",
     "how": "{{name}} 的工作方式",
     "howBlank": "工作方式",
     "instructionsPlaceholder": "它做什么、避免什么、向谁求助",
-    "picker": {
-      "title": "{{name}} 的应用",
-      "titleBlank": "智能体的应用",
-      "lead": "已连接的应用会立刻加到卡片上。其他应用可以直接在这里连接。",
-      "leadList": "已连接的应用会立刻加到列表里。其他应用可以直接在这里连接。",
-      "suggested": "为 {{name}} 推荐",
-      "suggestedBlank": "推荐",
-      "use": "使用",
-      "added": "已在卡片上",
-      "addedList": "已在列表中"
-    },
     "create": "创建 {{name}}",
     "createBlank": "创建智能体",
     "failed": "创建失败：{{reason}}",
-    "level": {
-      "read": "读取",
-      "write": "读写"
-    },
-    "app": {
-      "lead": "{{name}} 在 {{app}} 里能做到哪一步。",
-      "leadBlank": "它在 {{app}} 里能做到哪一步。",
-      "read": "读取",
-      "readDesc": "查看 {{app}} 里的内容，不做任何更改。",
-      "write": "读写",
-      "writeDesc": "也能在 {{app}} 里创建和编辑。",
-      "asks": "{{actions}} 会先征得你的同意，除非智能体设为“从不询问”。",
-      "asksAny": "发送、删除和付款会先征得你的同意，除非智能体设为“从不询问”。",
-      "remove": "移除 {{app}}",
-      "done": "完成"
-    },
     "band": {
       "label": "{{name}} 开始工作需要什么",
       "ai": "用来思考的 AI",
@@ -11779,16 +11730,10 @@
     }
   },
   "access": {
-    "matrixTitle": "智能体权限",
-    "matrixHint": "默认情况下，敏感操作（合并、部署、分享、付款）需要审批。如需逐个工具设置，请打开连接器。",
-    "matrixHow": "点击单元格即可更改：",
-    "openConnectors": "打开连接器",
-    "kindLabel": "显示",
     "kind": {
       "connectors": "连接器",
       "builtin": "内置"
     },
-    "agentCol": "智能体",
     "level": {
       "none": "无权限",
       "read": "读取",
@@ -11796,16 +11741,11 @@
       "custom": "自定义"
     },
     "levelOf": "在 {{name}} 中的级别",
-    "cell": "{{agent}} 在 {{resource}}：{{level}}",
-    "cellAsks": "{{agent}} 在 {{resource}}：{{level}}，敏感操作需要审批",
     "asksList": "需要批准：{{tools}}",
     "asksMore_other": "等另外 {{count}} 项",
-    "asksLegend": "需要审批",
     "customText": "已逐个工具授权。选择一个级别即可简化。",
     "noTools": "还没有工具。",
     "toolsMore_other": "{{tools}} 等另外 {{count}} 项",
-    "noAgents": "创建智能体后，就能决定它用哪些应用以及在其中做什么。",
-    "noAgentsTitle": "为每个智能体设置合适的权限",
     "noConnectors": "连接一次工作区的应用，然后在这里设置每个智能体的访问权限。",
     "noConnectorsTitle": "选择每个智能体能使用什么",
     "noConnectorsViewerTitle": "查看智能体可以使用什么",
@@ -12421,30 +12361,14 @@
     "noneChosen": "未选择仓库。",
     "count_other": "{{count}} 个仓库",
     "wholeAccount": "{{owner}} 的全部仓库",
-    "wholeAccountHelp_other": "目前有 {{count}} 个仓库，以后新增的也包括在内",
     "choose": "选择",
     "change": "更改",
     "allHelp": "{{name}} 会使用你在聊天中指定的仓库。",
-    "startsHere": "从这里开始",
     "startsAt": "没人指定时，从 {{repo}} 开始。",
-    "makeFirst": "从这里开始",
-    "makeFirstHelp": "没人指定仓库时",
-    "remove": "从列表中移除",
-    "options": "{{repo}} 的选项",
     "gone": "{{repo}} 已不存在",
-    "goneHelp": "它已不存在，或已不在已连接的 GitHub 中",
     "emptyError": "请至少选择一个仓库，或改回“全部”。",
-    "dialogTitle": "{{name}} 的仓库",
     "search": "搜索仓库",
     "noMatch": "没有包含“{{q}}”的仓库",
-    "noMatchHelp": "只会显示已连接到 GitHub 的账号下的仓库。如果仓库在其他账号下，请在那里安装 GitHub 应用。",
-    "installOther": "安装到其他账号",
-    "dialogDesc": "{{name}} 可以在这些地方拉取代码、推送和创建 PR。",
-    "allRowHelp": "包括以后添加到 {{org}} GitHub 的仓库",
-    "allFoot_other": "目前有 {{count}} 个，以后新增的也包括在内",
-    "useAll": "全部使用",
-    "useCount_other": "使用 {{count}} 个仓库",
-    "pickOne": "请至少选择一个",
     "private": "私有",
     "public": "公开",
     "loading": "正在加载仓库…",
@@ -12453,7 +12377,6 @@
     "realTitle": "仓库限制会被严格执行。",
     "realText": "在列表之外，{{name}} 不会下载或推送代码，也不会创建 PR。他会在聊天中说明，并告诉你谁可以允许。",
     "realText_female": "在列表之外，{{name}} 不会下载或推送代码，也不会创建 PR。她会在聊天中说明，并告诉你谁可以允许。",
-    "allow": "允许 {{repo}}",
     "deniedRun": "{{repo}} 不在 {{name}} 的仓库中。",
     "added": "保存后，{{repo}} 会加入列表。"
   },
@@ -13983,12 +13906,8 @@
     "all": "所有智能体：",
     "allLevel": "所有智能体：{{level}}",
     "levelOf": "{{name}} 的权限级别",
-    "everyone": "所有智能体",
-    "everyoneCount_other": "{{count}} 个智能体",
-    "everyoneLevel": "所有智能体的权限级别",
     "noAgents": "还没有智能体。随时可以在“谁在使用”中授予访问权限。",
     "asksCount_other": "{{count}} 项操作始终会在聊天中请求审批。",
-    "asksDefault": "默认情况下，敏感操作会在聊天中请求审批。",
     "grant": "授予",
     "saved_other": "{{name}}：{{count}} 个智能体可以使用。",
     "done": {
@@ -13998,171 +13917,6 @@
       "asks_other": "{{count}} 项操作会在聊天中请求审批。",
       "adjust": "调整",
       "ok": "完成"
-    }
-  },
-  "database": {
-    "name": "数据库",
-    "cardText": "Postgres，只读：智能体查询你的数据。",
-    "auth": "地址和密码",
-    "connectText": "智能体读取你的 Postgres 数据库，回答关于你数据的问题。它们只读取，不会更改任何内容。",
-    "providerLabel": "数据库在哪里",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "其他服务器"
-    },
-    "nameHelp": "这个数据库对你和智能体显示的名称。",
-    "namePlaceholder": "例如：生产环境",
-    "url": "数据库地址",
-    "urlHelp": "以 postgres:// 开头。末尾的数据库名可以省略。加密保存在服务器上，之后没人能再看到，智能体也不能。",
-    "urlPlaceholder": "postgres://user:password@host/db",
-    "urlInvalid": "请粘贴以 postgres:// 开头的地址，或填写“高级”下的各项。",
-    "scope": "哪些数据库",
-    "scopeOne": "仅此数据库",
-    "scopeAll": "此服务器上的所有数据库",
-    "scopeAllHelp": "适合每个客户一个数据库的情况。智能体会看到列表，每次查询时选择一个数据库。",
-    "prefix": "仅名称以此开头的",
-    "prefixPlaceholder": "例如 customer_",
-    "prefixHelp": "留空表示全部。以此开头的新数据库会自动出现。",
-    "howTitle": "如何创建只读用户？",
-    "howText": "智能体只会执行查询，但只读用户能在数据库层面确保这一点。",
-    "how": {
-      "supabase": {
-        "1": "在你的 Supabase 项目中打开 SQL Editor，运行下面的命令（请修改密码）。",
-        "2": "在 Project Settings → Database 中，复制 URI 连接字符串。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "neon": {
-        "1": "在你的 Neon 项目中打开 SQL Editor，运行下面的命令（请修改密码）。",
-        "2": "在 Connect 中，复制你的数据库地址。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "railway": {
-        "1": "在 Postgres 服务中，打开 Data → Query，运行下面的命令（请修改密码）。",
-        "2": "在 Variables 中，复制 DATABASE_PUBLIC_URL（DATABASE_URL 是内部地址，从这里无法使用）。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "rds": {
-        "1": "用你常用的工具连接数据库，运行下面的命令（请修改密码）。",
-        "2": "在 Connectivity & security 中，复制 endpoint。数据库需要在 5432 端口开放公网访问。",
-        "3": "拼出地址 postgres://vortoone_reader:password@endpoint:5432/database，然后粘贴到这里。"
-      },
-      "render": {
-        "1": "使用数据库页面上的 PSQL 命令连接，运行下面的命令（请修改密码）。",
-        "2": "在 Connections 中，复制 External Database URL。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "other": {
-        "1": "请负责维护数据库的人运行下面的命令（使用他们自己设置的密码）。",
-        "2": "向他们要服务器的公网地址、端口和数据库名称。",
-        "3": "拼出地址 postgres://vortoone_reader:password@server:5432/database，然后粘贴到这里。"
-      }
-    },
-    "howAll": "用于读取所有数据库（Postgres 14 或更新版本）。",
-    "openPage": "打开 {{name}}",
-    "dedicated": "提示：如果你有数据库的只读副本（replica），请连接那个副本。",
-    "advancedText": "代替地址，或修改地址中的某项。",
-    "host": "服务器",
-    "database": "数据库",
-    "databaseOptional": "选择全部数据库时可不填。",
-    "password": "密码",
-    "passwordInvalid": "请输入数据库密码。",
-    "ssl": "安全连接",
-    "sslRequire": "必需（推荐）",
-    "sslDisable": "不加密",
-    "sslOffHelp": "数据将不加密传输。仅用于测试数据库。",
-    "error": {
-      "auth": "用户名或密码不匹配，请检查后重试。",
-      "unreachable": "无法连接到数据库服务器。请检查地址，以及它是否接受外部连接。",
-      "blocked_host": "不允许使用此服务器。请使用数据库的公网地址（内部地址，如 Railway 的 DATABASE_URL，从这里无法使用）。",
-      "tls": "数据库不接受安全连接。请在数据库中开启 SSL，或在“高级”中选择“不加密”（仅限测试数据库）。",
-      "unknown": "暂时无法连接，请稍后再试。",
-      "no_databases": "此用户无法打开此服务器上的任何数据库。请检查权限或名称开头。"
-    },
-    "connect": "连接",
-    "connectedToast": "{{name}} 已连接。",
-    "connectedToastAll_other": "{{name}} 已连接，共 {{count}} 个数据库。",
-    "count_other": "{{count}} 个数据库",
-    "prefixRow": "以 {{prefix}} 开头的数据库",
-    "refresh": "刷新列表",
-    "refreshName": "刷新 {{name}} 的数据库列表",
-    "scopeEdit": "数据库",
-    "scopeEditName": "{{name}} 的数据库",
-    "scopeSaved": "{{name}} 已保存。",
-    "widenTitle": "开放整个服务器？",
-    "widenTitlePrefix": "开放更多数据库？",
-    "widenText_other": "有访问权限的 {{count}} 个智能体将可以读取此服务器上的所有数据库。可以在规则中按智能体限制。",
-    "widenTextPrefix_other": "有访问权限的 {{count}} 个智能体将可以读取所有以 {{prefix}} 开头的数据库。可以在规则中按智能体限制。",
-    "testing": {
-      "reach": "正在连接数据库…",
-      "databases": "正在查看数据库…",
-      "tables": "正在查看数据表…"
-    },
-    "canWrite": "这个用户可以更改数据。智能体本身只会读取，但最安全的做法是使用只读用户（创建方法见第 1 步）。",
-    "toolsLead": "智能体在 {{name}} 中可以做什么。目前它们只读取，不会更改数据库中的任何内容。",
-    "action": {
-      "list_tables": {
-        "name": "列出数据表",
-        "text": "查看有哪些数据表和视图。"
-      },
-      "describe_table": {
-        "name": "查看数据表的列",
-        "text": "查看数据表的列、类型和关联。"
-      },
-      "query": {
-        "name": "查询数据",
-        "text": "运行只读查询（SELECT），最多读取 500 行。"
-      }
-    },
-    "readOnly": "智能体只读取，不会更改数据库中的任何内容。",
-    "whoLead": "每个智能体的规则（数据表、隐藏列、限制）也显示在该智能体的页面上。",
-    "rulesStep": "规则",
-    "rulesTitle": "{{name}} 中的规则",
-    "rulesLead": "可选。选择每个智能体可以在 {{name}} 中读取什么。没有规则时，它会读取所有数据表，隐藏列除外。",
-    "readOnlyChip": "只读",
-    "reconnectTitle": "重新连接 {{name}}",
-    "reconnectText": "请输入 {{user}} 的新密码，我们会在保存前进行测试。",
-    "reconnected": "{{name}} 已重新连接。",
-    "rulesRead": "可读取的内容",
-    "rulesLimits": "限制",
-    "copy": {
-      "label": "将 {{name}} 的规则用于",
-      "apply": "复制规则",
-      "done": "已复制到 {{names}}。保存后生效。"
-    },
-    "rule": {
-      "tables": "数据表",
-      "tablesLoading": "正在加载数据表…",
-      "tablesError": "暂时无法读取数据表。",
-      "tablesHelp": "不勾选 = 所有数据表。",
-      "tablesIn": "表（取自 {{database}}）",
-      "databases": "数据库",
-      "databasesAll": "全部",
-      "databasesSome": "仅这些",
-      "databasePlaceholder": "数据库名称",
-      "databasesHelp": "以下规则适用于此智能体读取的每个数据库。",
-      "hidden": "永远看不到的列",
-      "hiddenHelp": "格式为“表.列”，名称含大写字母、空格或符号时用双引号括起来（customers.\"Tax ID\"）。看起来像个人数据或密码的列，我们已经隐藏了。",
-      "hiddenExample": "格式为“表.列”，例如 customers.\"Tax ID\"",
-      "hiddenPlaceholder": "customers.cpf",
-      "hiddenInvalid": "请输入 table.column（或 schema.table.column），名称含大写字母、空格或符号时用\"双引号\"括起来。",
-      "cap": "每天查询次数",
-      "capHelp": "留空 = 不限制。",
-      "capHelpAll": "留空 = 不限。按所有数据库合计。",
-      "timeout": "每次查询的时间上限",
-      "timeoutHelp": "超时的查询会被取消，以免给数据库造成负担。",
-      "seconds_other": "{{count}} 秒"
-    },
-    "agent": {
-      "title": "数据库",
-      "levelText": "在规则允许的范围内查询数据表，只读。",
-      "rulesOf": "{{name}} 中的规则",
-      "saved": "已保存 {{name}} 的数据库访问权限。",
-      "allDatabases": "{{name}} 的所有数据库",
-      "someDatabases_other": "{{name}} 的 {{count}} 个数据库"
     }
   },
   "mail": {
@@ -14728,7 +14482,6 @@
       "createInviteOnly": "目前创建新工作区需要邀请。",
       "membersFull": "这个工作区的席位目前已全部占满。请邀请你的人空出一个席位。",
       "deleting": "这个工作区正在删除中。",
-      "notRestorable": "这个工作区已无法恢复。",
       "paused": "这个工作区已暂停，现在无法连接应用。工作区的管理者可以重新启用它。"
     },
     "reauth": {
@@ -16406,7 +16159,6 @@
       "invites": "邀请",
       "roles": "角色",
       "vault": "Vault",
-      "access": "智能体和访问权限",
       "connectors": "连接器和 MCP",
       "skills": "技能",
       "storage": "存储",
@@ -18436,29 +18188,6 @@
     "writeAfter": "。",
     "ask": "需要帮助？请询问这台服务器的管理员。"
   },
-  "deleteOrg": {
-    "card": {
-      "title": "删除工作区",
-      "text": "{{name}} 立即对所有人变为只读，7 天后永久删除。",
-      "button": "删除工作区…"
-    },
-    "title": "删除 {{name}}？",
-    "goes": {
-      "content": "它的对话、文件、智能体及其记忆",
-      "people": "所有人立即只能查看，并会收到邮件",
-      "peopleQuiet": "所有人立即只能查看",
-      "computer": "它的电脑立即停止并被清空",
-      "computers": "已连接的电脑会断开连接。智能体的文件夹会保留在电脑上，直到移除运行程序。",
-      "connectors": "连接器和邮箱会断开连接"
-    },
-    "undo": "在 {{date}} {{time}} 之前，任何所有者都可以恢复它。之后将无法撤销。",
-    "export": "想保留它的智能体？<export>先导出它们</export>。文件包含智能体、技能和例行工作，不包含对话和文件。",
-    "bucket": "你自己存储中的文件会保留在那里。",
-    "github": "GitHub 应用仍安装在 GitHub 上，请在那里移除。",
-    "plan": "它的套餐将不再续费，已付款项不予退还。",
-    "type": "输入 {{name}} 以确认",
-    "submit": "删除工作区"
-  },
   "emailUndo": {
     "title": "找回你的邮箱",
     "lead": "收到这个链接的地址会重新成为你账号的邮箱。所有会话都会退出，AI 应用会断开连接，更改之后添加的登录方式会失效。密码也会被清除，下一个密码可通过“忘记密码”设置。",
@@ -18489,9 +18218,7 @@
     "row": "正在删除，{{date}} 消失",
     "rowLate": "正在删除",
     "someone": "有人",
-    "restore": "恢复工作区",
     "membersOnly": "只有所有者可以恢复它。",
-    "restored": "{{name}} 已恢复",
     "composer": "这个工作区正在删除中，你不能发送消息"
   },
   "accountDeleting": {

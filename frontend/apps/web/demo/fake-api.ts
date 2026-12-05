@@ -128,7 +128,6 @@ import { createFakeBrowser, type FakeBrowser } from "./fakes/browser";
 import type { MockContext } from "./fakes/context";
 import { createMockCustomConnectors } from "./fakes/custom-connectors";
 import { createFakeDashboards, type FakeDashboards } from "./fakes/dashboards";
-import { createFakeDatabases, type FakeDatabases } from "./fakes/databases";
 import { createFakeDevices, type FakeDevices } from "./fakes/devices";
 import { createFakeMachines, type FakeMachines } from "./fakes/machines";
 import { createFakeMail, type FakeMail } from "./fakes/mail";
@@ -1265,7 +1264,6 @@ type FakedParts =
   | "calendar"
   | "customConnectors"
   | "mail"
-  | "databases"
   | "browser"
   | "desktop";
 
@@ -1728,36 +1726,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         };
       },
       get: async (orgId) => ({ id: orgId, name: "Acme", role: "owner", context: "" }),
-      deletionCode: async (orgId) => {
-        log("orgs.deletionCode", orgId);
-        if (state.codeError) throw state.codeError;
-        return { email: requireMe().user.email, resendIn: 60 };
-      },
-      deleteWorkspace: async (orgId, input) => {
-        log("orgs.deleteWorkspace", orgId, input);
-        const me = requireMe();
-        if (state.deletionError) throw state.deletionError;
-        // On the real clock: the line on top compares the date with it.
-        const dueAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
-        const deletion = {
-          dueAt,
-          requestedAt: new Date().toISOString(),
-          requestedBy: { id: me.user.id, name: me.user.name },
-        };
-        state.me = {
-          ...me,
-          organizations: me.organizations.map((o) => (o.id === orgId ? { ...o, deletion, onboarding: undefined } : o)),
-        };
-        return { dueAt };
-      },
-      restore: async (orgId) => {
-        log("orgs.restore", orgId);
-        const me = requireMe();
-        state.me = {
-          ...me,
-          organizations: me.organizations.map((o) => (o.id === orgId ? { ...o, deletion: undefined } : o)),
-        };
-      },
       update: async (orgId, input) => log("orgs.update", orgId, input),
       updateMe: async (orgId, input) => {
         log("orgs.updateMe", orgId, input);
@@ -4011,11 +3979,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     repositories: {
       get: async (_orgId, agentId) => structuredClone(state.agentRepos?.[agentId] ?? []),
-      set: async (orgId, agentId, repositories) => {
-        log("repositories.set", orgId, agentId, repositories);
-        state.agentRepos = { ...(state.agentRepos ?? {}), [agentId]: [...repositories] };
-        return structuredClone(repositories);
-      },
       merge: async (_orgId, agentId) => structuredClone(state.agentMergeRepos?.[agentId] ?? []),
       setMerge: async (orgId, agentId, repositories) => {
         log("repositories.setMerge", orgId, agentId, repositories);
@@ -4025,11 +3988,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     scopes: {
       get: async (_orgId, agentId) => structuredClone(state.scopes[agentId] ?? []),
-      set: async (orgId, agentId, grants) => {
-        log("scopes.set", orgId, agentId, grants);
-        state.scopes[agentId] = grants;
-        return grants;
-      },
     },
   };
 
@@ -4145,8 +4103,6 @@ export const fakeDevicesOf = new WeakMap<ApiClient, FakeDevices>();
 /** The mailboxes fake behind each `createFakeApi` client (tests add mailboxes and failures with it). */
 export const fakeMailOf = new WeakMap<ApiClient, FakeMail>();
 
-/** The databases fake behind each `createFakeApi` client (tests add failures and tables with it). */
-export const fakeDatabasesOf = new WeakMap<ApiClient, FakeDatabases>();
 
 /** The agent browser fake behind each `createFakeApi` client (tests add settings and handoffs with it). */
 export const fakeBrowserOf = new WeakMap<ApiClient, FakeBrowser>();
@@ -4189,7 +4145,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   );
   const access = createFakeAccess(
     (orgId) => http.connectors.list(orgId),
-    (method, ...args) => state.calls.push({ method, args }),
     (orgId) => customConnectors.list(orgId),
   );
   const mail = createFakeMail(
@@ -4197,7 +4152,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     ctx.now,
     () => state.me?.user.id ?? null,
   );
-  const databases = createFakeDatabases((method, ...args) => state.calls.push({ method, args }), ctx.now);
   const dashboards = createFakeDashboards(
     (method, ...args) => state.calls.push({ method, args }),
     ctx.now,
@@ -4447,7 +4401,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     ...createMockPlanning(ctx, (method, ...args) => state.calls.push({ method, args })),
     customConnectors,
     mail: mail.client,
-    databases: databases.client,
     dashboards: dashboards.client,
     browser: browser.client,
     desktop: browser.desktop,
@@ -4516,7 +4469,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   fakeMachinesOf.set(client, machines);
   fakeDevicesOf.set(client, devices);
   fakeMailOf.set(client, mail);
-  fakeDatabasesOf.set(client, databases);
   fakeDashboardsOf.set(client, dashboards);
   fakeBrowserOf.set(client, browser);
   fakeAppsOf.set(client, apps);

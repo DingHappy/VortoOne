@@ -2598,7 +2598,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
   const api = useApi();
   const navigate = useNavigate();
   const overview = useOverview(org.id);
-  const managesAgents = can(org, "manage_agents");
   const connections = useConnections(org.id);
   const skills = useSkills(org.id);
   const invite = useInviteDialog();
@@ -2659,11 +2658,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
         >
           {t("settings.section.connectors")}
         </MenuOverlayItem>
-        {managesAgents && (
-          <MenuOverlayItem icon="agent" shortcut={next()} onSelect={go("access")}>
-            {t("settings.section.access")}
-          </MenuOverlayItem>
-        )}
         <MenuOverlayItem icon="book" shortcut={next()} count={skills.data?.length || undefined} onSelect={go("skills")}>
           {t("settings.section.skills")}
         </MenuOverlayItem>

@@ -48,7 +48,6 @@ import { useAuth } from "@/auth/context";
 import { AppIconDialog, AppIconPicture, useAppIcon, useAppIconName } from "@/components/AppIconPicker";
 import { ChangeAvatarDialog } from "@/components/AvatarBuilder";
 import { ChatLookSettings } from "@/components/ChatLookSettings";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import { PrefRow } from "@/components/NoticePrefs";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { useOrg } from "@/components/org-context";
@@ -97,10 +96,9 @@ export function AccountSection() {
   const iconName = useAppIconName(icon);
   const [iconPicker, setIconPicker] = useState(false);
   // The e-mail, adding a password and deleting the account: their dialogs are the account button's, kept in the address
-  // so a sign-in again comes back to them, as deleting the workspace is (`?delete=1`).
+  // so a sign-in again comes back to them.
   const [, setAccount] = useOpenParam("account");
   const owner = org.role === "owner";
-  const [deletingOrg, setDeletingOrg] = useOpenParam("delete");
   const mine = dir.memberById.get(me.user.id);
   const zone = mine?.timezone || browserTimezone() || "UTC";
   return (
@@ -303,16 +301,7 @@ export function AccountSection() {
               {t("deleteAccount.menu")}
             </Button>
           </div>
-          {owner && (
-            <div className="danger-pair__way">
-              <p className="small muted">{t("deleteOrg.card.text", { name: org.name })}</p>
-              <Button size="sm" variant="danger" onClick={() => setDeletingOrg(1)}>
-                {t("deleteOrg.card.title")}
-              </Button>
-            </div>
-          )}
         </div>
-        {owner && <DeleteWorkspaceDialog org={org} open={deletingOrg !== null} onClose={() => setDeletingOrg(null)} />}
       </Card>
       <ProfileDialog focus={profile} onClose={() => setProfile(null)} />
       <OpenOnPhoneDialog open={phone} onClose={() => setPhone(false)} />

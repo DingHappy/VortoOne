@@ -873,7 +873,6 @@
   },
   "onboarding": {
     "stepsLabel": "Langkah untuk memulai",
-    "deleteLink": "Hapus ruang kerja ini",
     "optionalTag": "opsional",
     "stepDone": "(selesai)",
     "stepNames": {
@@ -5782,7 +5781,7 @@
         "on": "Dengan akses",
         "ask": "Minta persetujuan"
       },
-      "setAll": "Ubah semua",
+      "byRole": "Akses {{name}} berasal dari perannya. Untuk mengubahnya, minta asisten Anda mengusulkan perubahan.",
       "connectors": "Konektor {{org}}",
       "connectorsPersonal": "Konektormu",
       "builtin": "Bawaan VortoOne",
@@ -6205,24 +6204,6 @@
       "todoDesc": "Supaya aku bisa berpikir.",
       "action": "Hubungkan",
       "done": "Aku punya AI untuk berpikir"
-    },
-    "apps": {
-      "todo": "Baca {{apps}}",
-      "todoDesc": "Membaca tidak mengubah apa pun.",
-      "action": "Izinkan",
-      "todoNone": "Pakai aplikasi {{org}}",
-      "todoNonePersonal": "Pakai aplikasimu",
-      "todoNoneDesc": "Yang sudah kamu hubungkan, seperti Gmail dan Drive.",
-      "done": "Aku memakai {{apps}}",
-      "doneNone": "Belum ada aplikasi",
-      "title": "Yang bisa dipakai {{name}}",
-      "title_female": "Yang bisa dipakai {{name}}",
-      "desc": "Membaca tidak mengubah apa pun. Mengirim, menghapus, dan membayar meminta persetujuanmu.",
-      "ok_other": "Izinkan {{count}} aplikasi",
-      "okNone": "Lanjut tanpa aplikasi",
-      "empty": "{{org}} belum punya aplikasi yang terhubung.",
-      "emptyPersonal": "Kamu belum menghubungkan aplikasi apa pun.",
-      "connectOther": "Hubungkan aplikasi lain"
     },
     "where": {
       "todo": "Gabung ke {{channel}}",
@@ -6867,44 +6848,14 @@
     "handleBlank": "@ untuk chat diambil dari nama",
     "similar": "Mirip {{name}}, yang sudah siap pakai.",
     "similarAction": "Mulai dengan {{name}}",
-    "uses": "Akan memakai",
-    "chooseApps": "Pilih aplikasi",
-    "otherApp": "Aplikasi lain",
     "usesNone": "Belum ada.",
     "worksIn": "Bekerja di",
     "how": "Cara kerja {{name}}",
     "howBlank": "Cara kerjanya",
     "instructionsPlaceholder": "Apa yang ia lakukan, apa yang ia hindari, kepada siapa ia minta bantuan",
-    "picker": {
-      "title": "Aplikasi {{name}}",
-      "titleBlank": "Aplikasi agen",
-      "lead": "Aplikasi yang terhubung langsung masuk ke kartu. Yang lain bisa kamu hubungkan di sini.",
-      "leadList": "Aplikasi yang terhubung langsung masuk ke daftar. Yang lain bisa kamu hubungkan di sini.",
-      "suggested": "Disarankan untuk {{name}}",
-      "suggestedBlank": "Disarankan",
-      "use": "Pakai",
-      "added": "Di kartu",
-      "addedList": "Di daftar"
-    },
     "create": "Buat {{name}}",
     "createBlank": "Buat agen",
     "failed": "Gagal membuat: {{reason}}",
-    "level": {
-      "read": "Membaca",
-      "write": "Membaca dan menulis"
-    },
-    "app": {
-      "lead": "Sejauh mana {{name}} bekerja di {{app}}.",
-      "leadBlank": "Sejauh mana ia bekerja di {{app}}.",
-      "read": "Baca",
-      "readDesc": "Melihat isi {{app}}. Tidak mengubah apa pun.",
-      "write": "Baca dan tulis",
-      "writeDesc": "Juga membuat dan mengedit di {{app}}.",
-      "asks": "{{actions}} meminta persetujuanmu, kecuali agen diatur untuk tidak pernah bertanya.",
-      "asksAny": "Mengirim, menghapus, dan membayar meminta persetujuanmu, kecuali agen diatur untuk tidak pernah bertanya.",
-      "remove": "Hapus {{app}}",
-      "done": "Selesai"
-    },
     "band": {
       "label": "Yang dibutuhkan {{name}} untuk mulai",
       "ai": "AI untuk berpikir",
@@ -11310,16 +11261,10 @@
     }
   },
   "access": {
-    "matrixTitle": "Akses agen",
-    "matrixHint": "Secara default, tindakan sensitif (merge, deploy, berbagi, bayar) meminta persetujuan. Untuk mengaturnya per alat, buka konektornya.",
-    "matrixHow": "Klik sel untuk mengubahnya:",
-    "openConnectors": "Buka Konektor",
-    "kindLabel": "Tampilkan",
     "kind": {
       "connectors": "Konektor",
       "builtin": "Bawaan"
     },
-    "agentCol": "Agen",
     "level": {
       "none": "Tanpa akses",
       "read": "Baca",
@@ -11327,16 +11272,11 @@
       "custom": "Kustom"
     },
     "levelOf": "Level di {{name}}",
-    "cell": "{{agent}} di {{resource}}: {{level}}",
-    "cellAsks": "{{agent}} di {{resource}}: {{level}}, tindakan sensitif meminta persetujuan",
     "asksList": "Meminta persetujuan: {{tools}}",
     "asksMore_other": "dan {{count}} lainnya",
-    "asksLegend": "meminta persetujuan",
     "customText": "Diberikan per alat. Pilih level untuk menyederhanakannya.",
     "noTools": "Belum ada alat.",
     "toolsMore_other": "{{tools}} dan {{count}} lainnya",
-    "noAgents": "Buat agen untuk menentukan aplikasi yang dipakainya dan apa yang dilakukannya di tiap aplikasi.",
-    "noAgentsTitle": "Beri setiap agen akses yang tepat",
     "noConnectors": "Hubungkan aplikasi ruang kerja sekali dan atur akses setiap agen di sini.",
     "noConnectorsTitle": "Pilih yang boleh dipakai tiap agen",
     "noConnectorsViewerTitle": "Lihat apa yang bisa dipakai agen",
@@ -11951,33 +11891,17 @@
     "noneChosen": "Belum ada repositori yang dipilih.",
     "count_other": "{{count}} repositori",
     "wholeAccount": "Semua milik {{owner}}",
-    "wholeAccountHelp_other": "{{count}} repositori saat ini, dan yang ditambahkan nanti",
     "choose": "Pilih",
     "change": "Ubah",
     "allHelp": "{{name}} memakai apa pun yang kamu sebut di chat.",
     "allHelp_female": "{{name}} memakai apa pun yang kamu sebut di chat.",
-    "startsHere": "Mulai di sini",
     "startsAt": "Mulai di {{repo}} kalau tidak ada yang menyebut repositorinya.",
-    "makeFirst": "Mulai di sini",
-    "makeFirstHelp": "Saat tidak ada yang menyebut repositorinya",
-    "remove": "Hapus dari daftar",
-    "options": "Opsi untuk {{repo}}",
     "gone": "{{repo}} sudah tidak ada",
-    "goneHelp": "Repositori ini sudah tidak ada atau keluar dari GitHub yang terhubung",
     "emptyError": "Pilih setidaknya satu repositori atau kembali ke Semua.",
-    "dialogTitle": "Repositori {{name}}",
     "dialogTitle_female": "Repositori {{name}}",
     "search": "Cari repositori",
     "noMatch": "Tidak ada repositori dengan “{{q}}”",
-    "noMatchHelp": "Hanya repositori dari akun yang terhubung ke GitHub yang muncul. Kalau ada di akun lain, pasang aplikasi GitHub di sana.",
-    "installOther": "Pasang di akun lain",
-    "dialogDesc": "Tempat {{name}} bisa menarik kode, push, dan membuka PR.",
     "dialogDesc_female": "Tempat {{name}} bisa menarik kode, push, dan membuka PR.",
-    "allRowHelp": "Termasuk yang ditambahkan nanti ke GitHub {{org}}",
-    "allFoot_other": "{{count}} saat ini, dan yang ditambahkan nanti",
-    "useAll": "Pakai semua",
-    "useCount_other": "Pakai {{count}} repositori",
-    "pickOne": "Pilih setidaknya satu",
     "private": "Privat",
     "public": "Publik",
     "loading": "Memuat repositori…",
@@ -11986,7 +11910,6 @@
     "realTitle": "Daftar repositori ini benar-benar diberlakukan.",
     "realText": "Di luar daftar ini, {{name}} tidak mengunduh atau mengirim kode, juga tidak membuka PR. Dia akan bilang di chat dan menunjukkan siapa yang bisa mengizinkannya.",
     "realText_female": "Di luar daftar ini, {{name}} tidak mengunduh atau mengirim kode, juga tidak membuka PR. Dia akan bilang di chat dan menunjukkan siapa yang bisa mengizinkannya.",
-    "allow": "Izinkan {{repo}}",
     "deniedRun": "{{repo}} bukan salah satu repositori {{name}}.",
     "deniedRun_female": "{{repo}} bukan salah satu repositori {{name}}.",
     "added": "{{repo}} masuk ke daftar saat kamu menyimpan."
@@ -13517,12 +13440,8 @@
     "all": "Semua:",
     "allLevel": "Semua: {{level}}",
     "levelOf": "Level {{name}}",
-    "everyone": "Semua agen",
-    "everyoneCount_other": "{{count}} agen",
-    "everyoneLevel": "Level untuk semua agen",
     "noAgents": "Belum ada agen. Berikan akses kapan saja di “Siapa yang memakai”.",
     "asksCount_other": "{{count}} tindakan selalu meminta persetujuan di chat.",
-    "asksDefault": "Secara default, tindakan sensitif meminta persetujuan di chat.",
     "grant": "Berikan",
     "saved_other": "{{name}}: {{count}} agen bisa memakainya.",
     "done": {
@@ -13532,171 +13451,6 @@
       "asks_other": "{{count}} tindakan meminta persetujuan di chat.",
       "adjust": "Sesuaikan",
       "ok": "Selesai"
-    }
-  },
-  "database": {
-    "name": "Basis data",
-    "cardText": "Postgres, hanya baca: agen menjalankan query ke datamu.",
-    "auth": "Alamat dan kata sandi",
-    "connectText": "Agen membaca database Postgres-mu untuk menjawab pertanyaan tentang datamu. Mereka hanya membaca: tidak ada yang diubah.",
-    "providerLabel": "Lokasi database",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Server lain"
-    },
-    "nameHelp": "Nama database yang tampil untukmu dan untuk agen.",
-    "namePlaceholder": "Mis.: Produksi",
-    "url": "Alamat database",
-    "urlHelp": "Diawali postgres://. Nama database di akhir boleh dikosongkan. Disimpan terenkripsi di server. Tidak ada yang melihatnya lagi, termasuk agen.",
-    "urlPlaceholder": "postgres://user:sandi@host/db",
-    "urlInvalid": "Tempel alamat yang diawali postgres://, atau isi kolom di bagian Lanjutan.",
-    "scope": "Database mana",
-    "scopeOne": "Hanya database ini",
-    "scopeAll": "Semua database di server ini",
-    "scopeAllHelp": "Untuk satu database per pelanggan. Agen melihat daftarnya dan memilih database di setiap kueri.",
-    "prefix": "Hanya nama yang diawali",
-    "prefixPlaceholder": "Mis. pelanggan_",
-    "prefixHelp": "Kosongkan untuk semua. Database baru dengan awalan ini muncul sendiri.",
-    "howTitle": "Bagaimana cara membuat pengguna hanya baca?",
-    "howText": "Agen hanya menjalankan query, tapi pengguna yang hanya bisa membaca memastikannya langsung di database.",
-    "how": {
-      "supabase": {
-        "1": "Buka SQL Editor di proyek Supabase-mu dan jalankan perintah di bawah (ganti kata sandinya).",
-        "2": "Di Project Settings → Database, salin connection string URI.",
-        "3": "Ganti user dan kata sandi di dalamnya dengan vortoone_reader dan kata sandi pilihanmu, lalu tempel di sini."
-      },
-      "neon": {
-        "1": "Buka SQL Editor di proyek Neon-mu dan jalankan perintah di bawah (ganti kata sandinya).",
-        "2": "Di Connect, salin alamat database-mu.",
-        "3": "Ganti user dan kata sandi di dalamnya dengan vortoone_reader dan kata sandi pilihanmu, lalu tempel di sini."
-      },
-      "railway": {
-        "1": "Di layanan Postgres, buka Data → Query dan jalankan perintah di bawah (ganti kata sandinya).",
-        "2": "Di Variables, salin DATABASE_PUBLIC_URL (DATABASE_URL bersifat internal dan tidak bisa dipakai dari sini).",
-        "3": "Ganti user dan kata sandi di dalamnya dengan vortoone_reader dan kata sandi pilihanmu, lalu tempel di sini."
-      },
-      "rds": {
-        "1": "Hubungkan ke database dengan alat yang biasa kamu pakai dan jalankan perintah di bawah (ganti kata sandinya).",
-        "2": "Di Connectivity & security, salin endpoint-nya. Database harus punya akses publik di port 5432.",
-        "3": "Susun alamat postgres://vortoone_reader:sandi@endpoint:5432/database lalu tempel di sini."
-      },
-      "render": {
-        "1": "Hubungkan dengan perintah PSQL dari halaman database dan jalankan perintah di bawah (ganti kata sandinya).",
-        "2": "Di Connections, salin External Database URL.",
-        "3": "Ganti user dan kata sandi di dalamnya dengan vortoone_reader dan kata sandi pilihanmu, lalu tempel di sini."
-      },
-      "other": {
-        "1": "Minta pengelola database menjalankan perintah di bawah (dengan kata sandi pilihannya sendiri).",
-        "2": "Minta alamat publik server, port, dan nama database-nya.",
-        "3": "Susun alamat postgres://vortoone_reader:sandi@server:5432/database lalu tempel di sini."
-      }
-    },
-    "howAll": "Untuk membaca semua database (Postgres 14 atau lebih baru).",
-    "openPage": "Buka {{name}}",
-    "dedicated": "Tips: kalau kamu punya salinan database yang hanya baca (replika), hubungkan yang itu.",
-    "advancedText": "Sebagai pengganti alamat, atau untuk mengubah sesuatu di dalamnya.",
-    "host": "Server",
-    "database": "Basis data",
-    "databaseOptional": "Opsional untuk semua database.",
-    "password": "Kata sandi",
-    "passwordInvalid": "Ketik kata sandi database.",
-    "ssl": "Koneksi aman",
-    "sslRequire": "Wajib (disarankan)",
-    "sslDisable": "Tanpa enkripsi",
-    "sslOffHelp": "Data dikirim tanpa enkripsi. Hanya untuk database uji coba.",
-    "error": {
-      "auth": "User atau kata sandi tidak cocok. Periksa lalu coba lagi.",
-      "unreachable": "Kami tidak bisa menjangkau server database. Periksa alamatnya dan apakah server menerima koneksi dari luar.",
-      "blocked_host": "Server ini tidak diizinkan. Pakai alamat publik database (alamat internal, seperti DATABASE_URL di Railway, tidak bisa dipakai dari sini).",
-      "tls": "Database tidak menerima koneksi aman. Aktifkan SSL di database, atau pilih Tanpa enkripsi di bagian Lanjutan (hanya untuk database uji coba).",
-      "unknown": "Tidak bisa terhubung sekarang. Coba lagi sebentar lagi.",
-      "no_databases": "Pengguna ini tidak bisa membuka database apa pun di server ini. Periksa izinnya atau awalan namanya."
-    },
-    "connect": "Hubungkan",
-    "connectedToast": "{{name}} terhubung.",
-    "connectedToastAll_other": "{{name}} terhubung dengan {{count}} database.",
-    "count_other": "{{count}} database",
-    "prefixRow": "database yang diawali {{prefix}}",
-    "refresh": "Muat ulang daftar",
-    "refreshName": "Muat ulang daftar database {{name}}",
-    "scopeEdit": "Database",
-    "scopeEditName": "Database {{name}}",
-    "scopeSaved": "{{name}} disimpan.",
-    "widenTitle": "Buka seluruh server?",
-    "widenTitlePrefix": "Buka lebih banyak database?",
-    "widenText_other": "{{count}} agen yang punya akses akan membaca semua database di server ini. Kamu bisa membatasinya per agen di Aturan.",
-    "widenTextPrefix_other": "{{count}} agen yang punya akses akan membaca semua database yang diawali {{prefix}}. Kamu bisa membatasinya per agen di Aturan.",
-    "testing": {
-      "reach": "Menghubungi database…",
-      "databases": "Melihat database…",
-      "tables": "Melihat tabel…"
-    },
-    "canWrite": "User ini bisa mengubah data. Agen tetap hanya membaca, tapi yang paling aman adalah user hanya baca (lihat cara membuatnya di langkah 1).",
-    "toolsLead": "Apa yang bisa dilakukan agen di {{name}}. Untuk saat ini mereka hanya membaca: tidak ada yang diubah di database.",
-    "action": {
-      "list_tables": {
-        "name": "Daftar tabel",
-        "text": "Melihat tabel dan view apa saja yang ada."
-      },
-      "describe_table": {
-        "name": "Lihat kolom tabel",
-        "text": "Melihat kolom, tipe, dan relasi sebuah tabel."
-      },
-      "query": {
-        "name": "Ambil data",
-        "text": "Menjalankan query hanya baca (SELECT) dan membaca hingga 500 baris."
-      }
-    },
-    "readOnly": "Agen hanya membaca: tidak ada yang diubah di database.",
-    "whoLead": "Aturan tiap agen (tabel, kolom tersembunyi, batas) juga ada di halaman agen.",
-    "rulesStep": "Aturan",
-    "rulesTitle": "Aturan di {{name}}",
-    "rulesLead": "Opsional. Pilih apa yang dibaca tiap agen di {{name}}. Tanpa aturan, agen membaca semua tabel, kecuali kolom tersembunyi.",
-    "readOnlyChip": "Hanya baca",
-    "reconnectTitle": "Hubungkan ulang {{name}}",
-    "reconnectText": "Ketik kata sandi baru untuk {{user}}. Kami mengujinya sebelum menyimpan.",
-    "reconnected": "{{name}} terhubung kembali.",
-    "rulesRead": "Apa yang dibaca",
-    "rulesLimits": "Batas",
-    "copy": {
-      "label": "Pakai aturan {{name}} untuk",
-      "apply": "Salin aturan",
-      "done": "Disalin ke {{names}}. Simpan untuk menerapkan."
-    },
-    "rule": {
-      "tables": "Tabel",
-      "tablesLoading": "Memuat tabel…",
-      "tablesError": "Tidak bisa membaca tabel sekarang.",
-      "tablesHelp": "Tidak ada yang dicentang = semua tabel.",
-      "tablesIn": "Tabel (terlihat di {{database}})",
-      "databases": "Database",
-      "databasesAll": "Semua",
-      "databasesSome": "Hanya ini",
-      "databasePlaceholder": "Nama database",
-      "databasesHelp": "Aturan di bawah berlaku untuk setiap database yang dibaca agen ini.",
-      "hidden": "Kolom yang tidak pernah dilihat",
-      "hiddenHelp": "tabel.kolom, dengan nama yang memuat huruf kapital, spasi, atau simbol diapit tanda kutip ganda (customers.\"Tax ID\"). Kolom yang tampak seperti data pribadi atau kata sandi sudah kami sembunyikan.",
-      "hiddenExample": "tabel.kolom, seperti customers.\"Tax ID\"",
-      "hiddenPlaceholder": "customers.nik",
-      "hiddenInvalid": "Ketik tabel.kolom (atau skema.tabel.kolom), dengan \"tanda kutip ganda\" di sekitar nama yang memuat huruf kapital, spasi, atau simbol.",
-      "cap": "Query per hari",
-      "capHelp": "Kosong = tanpa batas.",
-      "capHelpAll": "Kosong = tanpa batas. Dihitung dari semua database.",
-      "timeout": "Batas waktu per query",
-      "timeoutHelp": "Query yang lebih lama dibatalkan, supaya tidak membebani database.",
-      "seconds_other": "{{count}} detik"
-    },
-    "agent": {
-      "title": "Database",
-      "levelText": "Menjalankan query ke tabel yang diizinkan aturan, hanya baca.",
-      "rulesOf": "Aturan di {{name}}",
-      "saved": "Akses database {{name}} tersimpan.",
-      "allDatabases": "Semua database {{name}}",
-      "someDatabases_other": "{{count}} database {{name}}"
     }
   },
   "mail": {
@@ -14261,7 +14015,6 @@
       "createInviteOnly": "Untuk saat ini, ruang kerja baru membutuhkan undangan.",
       "membersFull": "Semua kursi di ruang kerja ini sedang terisi. Minta orang yang mengundangmu untuk membuka kursi.",
       "deleting": "Ruang kerja ini sedang dihapus.",
-      "notRestorable": "Ruang kerja ini sudah tidak bisa dipulihkan.",
       "paused": "Ruang kerja ini sedang dijeda, jadi belum bisa menghubungkan aplikasi. Pengelola ruang kerja bisa mengaktifkannya lagi."
     },
     "reauth": {
@@ -15880,7 +15633,6 @@
       "invites": "Undangan",
       "roles": "Peran",
       "vault": "Vault",
-      "access": "Agen dan akses",
       "connectors": "Konektor dan MCP",
       "skills": "Skill",
       "storage": "Penyimpanan",
@@ -17857,29 +17609,6 @@
     "writeAfter": ".",
     "ask": "Butuh bantuan? Tanyakan ke pengelola server ini."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Hapus ruang kerja",
-      "text": "{{name}} jadi hanya-baca untuk semua orang sekarang. Dihapus selamanya setelah 7 hari.",
-      "button": "Hapus ruang kerja…"
-    },
-    "title": "Hapus {{name}}?",
-    "goes": {
-      "content": "Percakapan, file, agen, dan memori mereka",
-      "people": "Mulai sekarang semua orang hanya bisa membacanya dan menerima email",
-      "peopleQuiet": "Mulai sekarang semua orang hanya bisa membacanya",
-      "computer": "Komputernya berhenti sekarang dan dibersihkan",
-      "computers": "Komputer yang terhubung diputuskan. Folder agen tetap ada di sana sampai runner-nya dihapus.",
-      "connectors": "Konektor dan kotak surat diputuskan"
-    },
-    "undo": "Pemilik mana pun bisa memulihkannya sampai {{date}} pukul {{time}}. Setelah itu, tidak bisa dibatalkan.",
-    "export": "Mau menyimpan agennya? <export>Ekspor dulu</export>. File-nya berisi agen, skill, dan rutinitas, bukan percakapan atau file.",
-    "bucket": "File di penyimpananmu sendiri tetap ada di sana.",
-    "github": "Aplikasi GitHub tetap terpasang di GitHub. Hapus di sana.",
-    "plan": "Paketnya berhenti diperpanjang. Tidak ada pengembalian dana.",
-    "type": "Ketik {{name}} untuk konfirmasi",
-    "submit": "Hapus ruang kerja"
-  },
   "emailUndo": {
     "title": "Kembalikan emailmu",
     "lead": "Alamat yang menerima tautan ini kembali menjadi email akunmu. Semua sesi dikeluarkan, aplikasi AI diputuskan, dan cara masuk yang ditambahkan sejak perubahan itu tidak berlaku lagi. Kata sandi juga dihapus, dan “Lupa kata sandi” membuat yang berikutnya.",
@@ -17910,9 +17639,7 @@
     "row": "Sedang dihapus, hilang pada {{date}}",
     "rowLate": "Sedang dihapus",
     "someone": "Seseorang",
-    "restore": "Pulihkan ruang kerja",
     "membersOnly": "Hanya Pemilik yang bisa memulihkannya.",
-    "restored": "{{name}} sudah kembali",
     "composer": "Kamu tidak bisa mengirim pesan selama ruang kerja ini sedang dihapus"
   },
   "accountDeleting": {

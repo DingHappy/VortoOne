@@ -67,17 +67,6 @@ export const covers = (list: string[], fullName: string) => {
   return list.some((e) => e.toLowerCase() === f || e.toLowerCase() === `${ownerOf(f)}/*`);
 };
 
-/** The picker's list after checking or unchecking one entry (a whole account takes its repositories' place). */
-export function toggleRepo(list: string[], entry: string, on: boolean): string[] {
-  const without = list.filter((e) => e.toLowerCase() !== entry.toLowerCase());
-  if (!on) return without;
-  if (isAccount(entry)) {
-    const owner = ownerOf(entry).toLowerCase();
-    return [...without.filter((e) => ownerOf(e).toLowerCase() !== owner), entry];
-  }
-  return [...without, entry];
-}
-
 /**
  * The draft after "Usar estes": what was there and is still picked keeps its
  * place (the first stays first); entries that no longer exist stay until
@@ -93,6 +82,3 @@ export function applyPick(old: string[], picked: RepoChoice, exists: (entry: str
   const added = picked.list.filter((p) => !kept.some((e) => e.toLowerCase() === p.toLowerCase()));
   return { mode: "some", list: [...kept, ...added] };
 }
-
-/** Puts an entry first (where the agent starts). */
-export const makeFirst = (list: string[], entry: string) => [entry, ...list.filter((e) => e !== entry)];

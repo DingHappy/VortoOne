@@ -48,7 +48,6 @@ import { useAuth } from "@/auth/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { DeleteAccountDialog } from "@/components/DeleteAccount";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import { ErrorState } from "@/components/Loading";
 import { COMPACT_QUERY, DESKTOP_QUERY, useMediaQuery } from "@/components/NavDrawer";
 import { OrgProvider } from "@/components/org-context";
@@ -137,8 +136,7 @@ function WorkspaceOnboardingPage() {
   // whether the workspace had a key then.
   const [aiPick, setAiPick] = useState<{ choice: AiChoice; key: boolean } | null>(null);
   const [polling, setPolling] = useState(false);
-  // "Apagar este workspace" (`?delete=1`, which the phone's onboarding opens) and "Apagar conta", kept in the address.
-  const [deleting, setDeleting] = useOpenParam("delete");
+  // "Apagar conta", kept in the address.
   const [account, setAccount] = useOpenParam("account");
   const titleRef = useRef<HTMLHeadingElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -373,7 +371,7 @@ function WorkspaceOnboardingPage() {
   // person stays on a step of their own.
   const opening = useRef(false);
   useEffect(() => {
-    if (!known || at !== "open" || stay || opening.current || deleting !== null) return;
+    if (!known || at !== "open" || stay || opening.current) return;
     opening.current = true;
     open.mutate("done");
   });
@@ -433,7 +431,7 @@ function WorkspaceOnboardingPage() {
         />
       </div>
     );
-  if (!me.data || !known || (at === "open" && !stay && deleting === null)) return <BootSplash />;
+  if (!me.data || !known || (at === "open" && !stay)) return <BootSplash />;
 
   const lodiWords = { first: firstName(me.data.user.name), ...agentGrammar(lodiName) };
   const aiLabel = aiNamed && aiNamed !== "key" ? planLabel(t, aiNamed) : null;
@@ -529,11 +527,6 @@ function WorkspaceOnboardingPage() {
               </button>
             }
           >
-            {orgId && (
-              <MenuItem icon="trash" danger onSelect={() => setDeleting(1)}>
-                {t("onboarding.deleteLink")}
-              </MenuItem>
-            )}
             {accountOutOfReach(me.data.organizations) && (
               <MenuItem icon="trash" danger onSelect={() => setAccount("delete")}>
                 {t("deleteAccount.menu")}
@@ -565,14 +558,6 @@ function WorkspaceOnboardingPage() {
               {say}
             </p>
           </div>
-        )}
-        {orgId && (
-          <DeleteWorkspaceDialog
-            org={{ id: orgId, name }}
-            open={deleting !== null}
-            onClose={() => setDeleting(null)}
-            onDeleted={() => void navigate({ to: "/org/$orgId", params: { orgId } })}
-          />
         )}
         <DeleteAccountDialog open={account === "delete"} onClose={() => setAccount(null)} />
       </aside>

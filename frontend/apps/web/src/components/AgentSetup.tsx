@@ -6,7 +6,6 @@ import {
   useAgentDetail,
   useAiStatus,
   useApi,
-  useCatalog,
   useConfirmSetup,
   useCredentials,
   useModels,
@@ -15,14 +14,7 @@ import {
   useUpdateAgent,
   useWidenAudience,
 } from "@vortoone/client";
-import {
-  type AccessResource,
-  asksAt,
-  type Level,
-  type LevelState,
-  levelOf,
-  resourcesOf,
-} from "@vortoone/client/lib/access-levels";
+import { levelOf, resourcesOf } from "@vortoone/client/lib/access-levels";
 import { channelsAfter, sameAudience } from "@vortoone/client/lib/agent-edit";
 import { audienceModeKey, audienceModeTextKey, audienceOf, audiencePatch } from "@vortoone/client/lib/audience";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
@@ -34,9 +26,7 @@ import { addsAgentsTo, can } from "@vortoone/client/lib/permissions";
 import { rolePicksInSight } from "@vortoone/client/lib/personal-view";
 import { planOf } from "@vortoone/client/lib/plans";
 import { AUTO, modelChoices } from "@vortoone/client/lib/providers";
-import { isRightHand } from "@vortoone/client/lib/right-hand";
 import { isEveryone, sortRoles } from "@vortoone/client/lib/roles";
-import { connectorName } from "@vortoone/client/lib/scopes";
 import {
   askedLine,
   nextStep,
@@ -72,21 +62,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  LevelRow,
-  ResourceIcon,
-  resourceName,
-  toolLabel,
-  useConnectedById,
-  useSetLevels,
-} from "@/components/AccessLevels";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ModelSelect, modelOptions } from "@/components/AgentFields";
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { PlanReplies } from "@/components/ai/PlanReplies";
 import { useConnectAi } from "@/components/ConnectAi";
-import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
-import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { useChannelActions } from "@/components/channel-actions";
 import { SetupBand } from "@/components/new-agent/SetupBand";
 import { useOrg } from "@/components/org-context";
@@ -99,14 +79,13 @@ import "./agent-setup.css";
 
 /*
  * A new agent's setup checklist (ADR 0155 §2): the top of its chat, drawn by the app and never stored, in its voice.
- * Five steps (think, apps, channels, who talks to it, how it works); each button opens a small dialog with the
+ * Four steps (think, channels, who talks to it, how it works); each button opens a small dialog with the
  * suggestion marked, nothing changes without confirming. Only who may set the agent up sees it: who manages agents
  * all the steps, its owner the ones they may change. Its profile shows the same card while something is left.
  */
 
 const STEP_ICON: Record<AgentSetupStep, IconName> = {
   ai: "bolt",
-  apps: "plug",
   where: "channel",
   who: "members",
   how: "document",
@@ -130,11 +109,11 @@ export function useSetupSteps(agent: Agent | undefined): AgentSetupStep[] {
  */
 function useSetupProgress(agent: Agent) {
   const { org } = useOrg();
-  const dir = useDirectory(org.id);
   const admin = can(org, "manage_agents");
   const steps = useSetupSteps(agent);
   const status = useAiStatus(org.id);
-  const access = useAgentAccess(org.id, agent.id, admin && steps.includes("apps"));
+  // Read only, for the band's apps: its access comes from its role (a change goes through a proposal).
+  const access = useAgentAccess(org.id, agent.id, admin);
   const detail = useAgentDetail(org.id, agent.id);
   const visible = useVisibleChannels();
   const connectors = access.data ? resourcesOf(access.data).filter((r) => r.kind === "connector") : [];
@@ -144,12 +123,9 @@ function useSetupProgress(agent: Agent) {
   const aiState = aiStateOf(status.data, agent.id);
   // On a billing hold nothing thinks, a saved key included: the AI row leads to the plan.
   const held = usePlanHold() !== null;
-  // "Agora não" to apps on the right hand's card is for the team: its agents don't ask again.
-  const appsLater = dir.agents.find(isRightHand)?.setup?.done.includes("apps") ?? false;
   const done = agent.setup
     ? setupDone(agent.setup, {
         ai: !held && (aiState === "ready" || aiState === "waiting"),
-        apps: granted.length > 0 || appsLater,
         where: inChannels.length > 0,
       })
     : new Set<AgentSetupStep>();
@@ -160,9 +136,8 @@ function useSetupProgress(agent: Agent) {
     doneHere,
     all: doneHere.length === steps.length,
     // Everything it reads has loaded: a step that turns done after this was done now (its line and the burst).
-    ready: status.isSuccess && detail.isSuccess && visible.ready && (!steps.includes("apps") || !access.isPending),
+    ready: status.isSuccess && detail.isSuccess && visible.ready,
     held,
-    connectors,
     granted,
     inChannels,
     visible,
@@ -233,9 +208,7 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
   const actions = useChannelActions();
   const connect = useConnectAi();
   const dir = useDirectory(org.id);
-  const { steps, done, doneHere, all, ready, held, connectors, granted, inChannels, visible } = useSetupProgress(agent);
-  const catalog = useCatalog();
-  const items = useConnectedById();
+  const { steps, done, doneHere, all, ready, held, granted, inChannels, visible } = useSetupProgress(agent);
   const [open, setOpen] = useState<AgentSetupStep | null>(null);
   const burstRef = useRef<HTMLCanvasElement>(null);
   const g = agentGrammar(agent.name);
@@ -247,19 +220,8 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
 
   if (steps.length === 0 || (place === "profile" && all)) return null;
 
-  const names = (list: AccessResource[]) =>
-    joinNames(
-      list.map((r) => resourceName(t, r, items)),
-      t,
-    );
-  // The apps its card chose (ADR 0164), else its role's: the connected ones by name, else the catalog's names.
+  // The apps its card chose (ADR 0164), else its role's: the band shows which it may use.
   const cardApps = setupApps(agent.setup);
-  const suggestedApps = connectors.filter((r) => r.connector && cardApps[r.connector]);
-  const unconnected = Object.keys(cardApps).filter((id) => !connectors.some((r) => r.connector === id));
-  const catalogNames = unconnected.flatMap((id) => {
-    const def = catalog.data?.connectors.find((d) => d.id === id);
-    return def ? [connectorName(t, def)] : [];
-  });
   const placeable = visible.list.filter((c) => addsAgentsTo(c, me.user.id, org));
   const firstChannel = placeable.find((c) => suggestedChannels(role, placeable).includes(c.id));
   const audience = audienceOf(agent);
@@ -271,8 +233,6 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
     setupRow(t, step, done.has(step), {
       org: org.name,
       role,
-      granted: granted.length ? names(granted) : null,
-      suggested: suggestedApps.length ? names(suggestedApps) : catalogNames.length ? joinNames(catalogNames, t) : null,
       channels: inChannels.length
         ? joinNames(
             inChannels.map((c) => `#${c.name}`),
@@ -360,7 +320,6 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
             dim: true,
           };
         }
-        const connectFirst = s === "apps" && !isDone && suggestedApps.length === 0 && catalogNames.length > 0;
         return {
           key: s,
           icon: STEP_ICON[s],
@@ -371,7 +330,7 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
           ...(acts
             ? {
                 action: {
-                  label: connectFirst ? t("agentSetup.firstRun.apps.connect") : row.action,
+                  label: row.action,
                   primary: s === next,
                   onClick: () => act(s),
                 },
@@ -389,9 +348,6 @@ export function AgentSetupCard({ agent, place }: { agent: Agent; place: "dm" | "
         )
       }
     >
-      {open === "apps" && (
-        <AppsDialog agent={agent} connectors={connectors} onClose={() => setOpen(null)} onSaved={confirmed} />
-      )}
       {open === "where" && <WhereDialog agent={agent} onClose={() => setOpen(null)} onSaved={confirmed} />}
       {open === "who" && <WhoDialog agent={agent} onClose={() => setOpen(null)} onSaved={confirmed} />}
       {open === "how" && <HowDialog agent={agent} onClose={() => setOpen(null)} onSaved={confirmed} />}
@@ -695,123 +651,6 @@ export function useStepSave(agent: Agent, step: AgentSetupStep, onSaved: () => v
     }
   };
   return { busy, run };
-}
-
-/** "O que o Leo pode usar": the workspace's apps, its role's marked; reading never changes anything. */
-function AppsDialog({
-  agent,
-  connectors,
-  onClose,
-  onSaved,
-}: {
-  agent: Agent;
-  connectors: AccessResource[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const navigate = useNavigate();
-  const items = useConnectedById();
-  const setLevels = useSetLevels();
-  const g = agentGrammar(agent.name);
-  const suggested = setupApps(agent.setup);
-  const suggestionOf = (r: AccessResource) => (r.connector ? suggested[r.connector] : undefined);
-  // The role's apps first, each at its suggestion while it has none yet; the rest as they are.
-  const ordered = [...connectors.filter(suggestionOf), ...connectors.filter((r) => !suggestionOf(r))];
-  const [levels, setLevelsDraft] = useState<Record<string, LevelState>>(() =>
-    Object.fromEntries(
-      connectors.map((r) => {
-        const now = levelOf(r);
-        const wish = suggestionOf(r);
-        return [r.id, now === "none" && wish && r.levels.includes(wish) ? wish : now];
-      }),
-    ),
-  );
-  const { busy, run } = useStepSave(agent, "apps", onSaved);
-  const level = (r: AccessResource) => levels[r.id] ?? "none";
-  const count = connectors.filter((r) => level(r) !== "none").length;
-  const save = () =>
-    run(async () => {
-      const changes: Record<string, Level> = {};
-      for (const r of connectors) {
-        const l = level(r);
-        if (l !== "custom" && l !== levelOf(r)) changes[r.id] = l;
-      }
-      if (Object.keys(changes).length > 0) await setLevels.mutateAsync({ agentId: agent.id, changes });
-    });
-  const toConnectors = () =>
-    void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "connectors" } });
-  // The card's apps not connected here yet (ADR 0164): each connects right here, then shows above at its level.
-  const catalog = useCatalog();
-  const [flow, setFlow] = useState<FlowState | null>(null);
-  const toConnect = Object.keys(suggested)
-    .filter((id) => !connectors.some((r) => r.connector === id))
-    .flatMap((id) => {
-      const def = catalog.data?.connectors.find((d) => d.id === id && d.available && !d.soon);
-      return def ? [def] : [];
-    });
-  return (
-    <>
-      <StepDialog
-        title={t("agentSetup.apps.title", g)}
-        description={t("agentSetup.apps.desc")}
-        wide
-        ok={count ? t("agentSetup.apps.ok", { count }) : t("agentSetup.apps.okNone")}
-        busy={busy}
-        onOk={() => void save()}
-        onClose={onClose}
-      >
-        {toConnect.length > 0 && (
-          <ul className="setup-apps" aria-label={t("agentSetup.suggested")}>
-            {toConnect.map((def) => (
-              <li key={def.id} className="setup-apps__row">
-                <ConnectorIcon def={def} label={connectorName(t, def)} />
-                <b>{connectorName(t, def)}</b>
-                <small>{t("agentSetup.suggested")}</small>
-                <Button size="sm" onClick={() => setFlow({ step: 0, def })}>
-                  {t("agentSetup.firstRun.apps.connect")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {ordered.length === 0 ? (
-          toConnect.length === 0 && (
-            <p className="small muted">{t(modeKey(org, "agentSetup.apps.empty"), { org: org.name })}</p>
-          )
-        ) : (
-          <ul className="level-list setup-dlg__apps" aria-label={t("access.kind.connectors")}>
-            {ordered.map((r) => {
-              const name = resourceName(t, r, items);
-              return (
-                <LevelRow
-                  key={r.id}
-                  icon={<ResourceIcon resource={r} items={items} name={name} />}
-                  name={name}
-                  asks={asksAt(r, level(r)).map((x) => toolLabel(t, r, x))}
-                  levels={r.levels}
-                  value={level(r)}
-                  onChange={(l) => setLevelsDraft((d) => ({ ...d, [r.id]: l }))}
-                  tag={suggestionOf(r) ? <span className="setup-tag">{t("agentSetup.suggested")}</span> : undefined}
-                />
-              );
-            })}
-          </ul>
-        )}
-        <Button variant="ghost" size="sm" icon="plus" className="setup-dlg__add" onClick={toConnectors}>
-          {t("agentSetup.apps.connectOther")}
-        </Button>
-      </StepDialog>
-      {/* Signing in elsewhere comes back to this conversation. */}
-      <ConnectFlow
-        flow={flow}
-        onChange={setFlow}
-        onClose={() => setFlow(null)}
-        returnTo={typeof window === "undefined" ? undefined : window.location.pathname}
-      />
-    </>
-  );
 }
 
 /** "Onde o Leo trabalha": the channels this person may put it in, its role's marked; its DM always counts. */

@@ -202,43 +202,6 @@ async def machine_device_missing(user_code: str, request: Request):
     return _error(404, "not_found", "没有这个设备码：电脑用配对码配对")
 
 
-# 数据库：服务器没装 Postgres 驱动（依赖里没有），连不了；列表如实是空的
-_NO_DATABASES = "这台服务器还不能连数据库（没装 Postgres 驱动）"
-
-
-@router.get(_ORG + "/databases")
-async def databases(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id)
-    return refused or _no_store({"connections": []})
-
-
-@router.post(_ORG + "/databases")
-async def connect_database(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "databases.unavailable", _NO_DATABASES)
-
-
-@router.patch(_ORG + "/databases/{connection_id}")
-@router.delete(_ORG + "/databases/{connection_id}")
-@router.get(_ORG + "/databases/{connection_id}/tables")
-@router.get(_ORG + "/databases/{connection_id}/databases")
-async def database_connection(org_id: str, connection_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=request.method != "GET")
-    return refused or _error(404, "not_found", "没有这个数据库连接")
-
-
-@router.get(_ORG + "/agents/{agent_id}/databases")
-async def agent_databases(org_id: str, agent_id: str, request: Request):
-    refused = _agent_gate(request, org_id, agent_id)
-    return refused or _no_store({"databases": []})
-
-
-@router.put(_ORG + "/agents/{agent_id}/databases/{connection_id}")
-async def set_agent_database(org_id: str, agent_id: str, connection_id: str, request: Request):
-    refused = _agent_gate(request, org_id, agent_id, write=True)
-    return refused or _error(404, "not_found", "没有这个数据库连接")
-
-
 # GitHub App：这台服务器没有注册 GitHub App（状态接口已如实回「装不了」）
 _NO_GITHUB = "这台服务器还没有 GitHub App，连不了 GitHub"
 

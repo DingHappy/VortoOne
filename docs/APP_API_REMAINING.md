@@ -116,7 +116,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| — | PUT | `ORG/agents/{x}/access` | `access.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页 |
+| — | PUT | `ORG/agents/{x}/access` | `access.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
 | ☑ | GET | `ORG/agents/{x}/approval-rules` | `approvals.rules` | 没有按 agent 存的放行规则（只认主人的授权档位），是空的 |
 | ☑ | DELETE | `ORG/agents/{x}/approval-rules/{x}` | `approvals.removeRule` | 同上，一律 404 |
 | ☑ | POST | `ORG/agents/{x}/audience/mail-loss` | `agents.mailLoss` | agent 不接邮箱，回空列表 |
@@ -131,8 +131,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/agents/{x}/channels` | `agents.channels` | agent 所在的团队频道（只给所有者） |
 | ☑ | PUT | `ORG/agents/{x}/channels` | `agents.setChannels` | 所有者整组替换；主助理、本机 CLI、连登记项目的 agent 不进频道；不 @ 也回答回 409 |
 | ☑ | PUT | `ORG/agents/{x}/computer/target` | `sandbox.setTarget` | 如实 409 `computer.unavailable`。 |
-| ☑ | GET | `ORG/agents/{x}/databases` | `databases.agent` | 如实是空的：这台服务器还连不了数据库。 |
-| ☑ | PUT | `ORG/agents/{x}/databases/{x}` | `databases.setAgent` | 没有数据库连接：404。 |
+| — | GET | `ORG/agents/{x}/databases` | `databases.agent` | 不做：服务器连不了数据库（没装 Postgres 驱动）；路由、客户端方法与 agent 页的数据库卡片已于 2026-12-05 删除 |
+| — | PUT | `ORG/agents/{x}/databases/{x}` | `databases.setAgent` | 同上，已于 2026-12-05 删除 |
 | ☑ | GET | `ORG/agents/{x}/desktop/picture` | `desktop.picture` | 没有电脑和桌面：404 `desktop.no_machine`。 |
 | ☑ | GET | `ORG/agents/{x}/for-you` | `agentForYou.get` | agent 主动替人整理的东西还没有：空。 |
 | ☑ | PUT | `ORG/agents/{x}/group` | `agentGroups.move` | 分组就是部门，调整要经提议，回 409 |
@@ -143,8 +143,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/agents/{x}/merge-repositories` | `repositories.merge` | 不经审批就合并的仓库：没有（空）。合并一律要人确认。 |
 | ☑ | PUT | `ORG/agents/{x}/merge-repositories` | `repositories.setMerge` | 只接受空列表，否则 409 `repositories.merge_needs_approval`：不开免审批合并。 |
 | ☑ | PUT | `ORG/agents/{x}/mission-command-approval` | `missions.setAgentDefault` | 只接受 `always`，和 Mission 自己的设置一致；其它 409。 |
-| — | PUT | `ORG/agents/{x}/repositories` | `repositories.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页 |
-| — | PUT | `ORG/agents/{x}/scopes` | `scopes.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；界面代码里没调用 |
+| — | PUT | `ORG/agents/{x}/repositories` | `repositories.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
+| — | PUT | `ORG/agents/{x}/scopes` | `scopes.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；界面代码里没调用；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
 | ☑ | GET | `ORG/agents/{x}/secrets` | `secrets.list` | 如实是空的：agent 没有电脑，没有交到电脑上的密钥。 |
 | ☑ | DELETE | `ORG/agents/{x}/secrets/{x}${machineId ` | `secrets.remove` | 没有这项密钥：404。 |
 | ☑ | GET | `ORG/agents/{x}/usage` | `agents.planUsage` | 仅所有者。这个 agent 这个月的 token 和折算的美元（只有 API 一个来源）。 |
@@ -460,12 +460,12 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/databases` | `databases.list` | 如实是空的。服务器没装 Postgres 驱动（依赖里没有），连不了数据库。 |
-| ☑ | POST | `ORG/databases` | `databases.connect` | 如实 409 `databases.unavailable`：没装 Postgres 驱动。 |
-| ☑ | DELETE | `ORG/databases/{x}` | `databases.disconnect` | 没有数据库连接：404。 |
-| ☑ | PATCH | `ORG/databases/{x}` | `databases.update` | 没有数据库连接：404。 |
-| ☑ | GET | `ORG/databases/{x}/databases{x}` | `databases.serverDatabases` | 没有数据库连接：404。 |
-| ☑ | GET | `ORG/databases/{x}/tables${database ` | `databases.tables` | 没有数据库连接：404。 |
+| — | GET | `ORG/databases` | `databases.list` | 不做：服务器没装 Postgres 驱动（依赖里没有），连不了数据库；路由、客户端方法、连接器目录里的 Postgres 和连接流程已于 2026-12-05 删除 |
+| — | POST | `ORG/databases` | `databases.connect` | 同上，已于 2026-12-05 删除 |
+| — | DELETE | `ORG/databases/{x}` | `databases.disconnect` | 同上，已于 2026-12-05 删除 |
+| — | PATCH | `ORG/databases/{x}` | `databases.update` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/databases/{x}/databases{x}` | `databases.serverDatabases` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/databases/{x}/tables${database ` | `databases.tables` | 同上，已于 2026-12-05 删除 |
 
 ### org/join-requests（6 个，要做 0）
 
@@ -664,9 +664,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | DELETE | `ORG/deletion` | `orgs.restore` | 这个家从不进入删除：所有者调用直接 204，没有要恢复的。 |
-| ☑ | POST | `ORG/deletion` | `orgs.deleteWorkspace` | 删除整个家不做（主人 2026-11-24 定）：409 `org.delete_unsupported`，要删先在服务器上备份再手动删。 |
-| ☑ | POST | `ORG/deletion/code` | `orgs.deletionCode` | 同上，409 `org.delete_unsupported`，不发验证码。 |
+| — | DELETE | `ORG/deletion` | `orgs.restore` | 不做：这个家从不进入删除，没有要恢复的；路由、客户端方法与「正在删除」条上的恢复按钮已于 2026-12-05 删除 |
+| — | POST | `ORG/deletion` | `orgs.deleteWorkspace` | 不做（主人 2026-11-24 定）：要删先在服务器上备份再手动删；路由、客户端方法、设置/账号/首次设置里的「删除这个家」入口与对话框已于 2026-12-05 删除 |
+| — | POST | `ORG/deletion/code` | `orgs.deletionCode` | 同上，已于 2026-12-05 删除 |
 
 ### org/team-week（3 个，要做 0）
 

@@ -228,18 +228,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/databases",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/databases/{connection_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/desktop/picture",
     "methods": [
       "GET"
@@ -507,60 +495,6 @@
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/follow-ups",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/databases",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/databases",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/databases/{connection_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/databases/{connection_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/databases/{connection_id}/databases",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/databases/{connection_id}/tables",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/deletion",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/deletion",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/deletion/code",
-    "methods": [
-      "POST"
     ]
   },
   {

@@ -1,4 +1,4 @@
-import type { Agent, DatabaseConnection, MailAccount } from "@vortoone/client";
+import type { Agent, MailAccount } from "@vortoone/client";
 import {
   keys,
   useAgents,
@@ -7,7 +7,6 @@ import {
   useConnections,
   useCustomServerAction,
   useCustomServers,
-  useDatabases,
   useDisconnect,
   useGitHubApp,
   useMailAccounts,
@@ -57,14 +56,6 @@ import { useTranslation } from "react-i18next";
 import { ConnectedRow } from "@/components/ConnectedRow";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorCatalogDialog, ConnectorIcon } from "@/components/ConnectorCatalog";
-import {
-  DatabaseConnectFlow,
-  DatabaseDisconnectDialog,
-  type DatabaseFlowState,
-  DatabaseReconnectDialog,
-  DatabaseRow,
-  DatabaseScopeDialog,
-} from "@/components/DatabaseConnect";
 import { GitHubAppPanel, GitHubAppServerCard } from "@/components/GitHubAppPanel";
 import { LoadingList } from "@/components/Loading";
 import {
@@ -132,13 +123,6 @@ export function ConnectorsSection({
   const [reconnecting, setReconnecting] = useState<MailAccount | null>(null);
   const [addressesOf, setAddressesOf] = useState<MailAccount | null>(null);
   const [removingMail, setRemovingMail] = useState<MailAccount | null>(null);
-  // People's Postgres databases (ADR 0039): rows of the same list, the same kind of flow.
-  const databases = useDatabases(org.id);
-  const dbList = databases.data ?? [];
-  const [dbFlow, setDbFlow] = useState<DatabaseFlowState | null>(null);
-  const [reconnectingDb, setReconnectingDb] = useState<DatabaseConnection | null>(null);
-  const [scopingDb, setScopingDb] = useState<DatabaseConnection | null>(null);
-  const [removingDb, setRemovingDb] = useState<DatabaseConnection | null>(null);
   const reconnect = (account: MailAccount) => {
     // Gmail/Outlook sign in again on the provider's page; the rest take a new app password or API key.
     if (account.via === "composio" && (account.provider === "gmail" || account.provider === "outlook")) {
@@ -212,7 +196,6 @@ export function ConnectorsSection({
       total={agentList.length}
       admin={admin}
       onTools={() => setFlow({ step: 1, item })}
-      onWho={() => setFlow({ step: 2, item })}
       onRename={() => setRenaming(item)}
       onReconnect={() => setFlow({ step: 0, def: item.def, mode: "reconnect", item })}
       onAddAccount={() => setFlow({ step: 0, def: item.def, mode: "add", item })}
@@ -223,10 +206,8 @@ export function ConnectorsSection({
   const noneYet =
     loaded &&
     !mailAccounts.isLoading &&
-    !databases.isLoading &&
     apps.length === 0 &&
-    accounts.length === 0 &&
-    dbList.length === 0;
+    accounts.length === 0;
   const look = useRightHandLook();
 
   return (
@@ -266,7 +247,7 @@ export function ConnectorsSection({
             {t(admin ? "connectors.none" : "access.noConnectorsViewer")}
           </EmptyState>
         )}
-        {apps.length + accounts.length + dbList.length > 0 && (
+        {apps.length + accounts.length > 0 && (
           <List className="connected-list" aria-label={t("connectors.connectedList")}>
             {accounts.map((account) => (
               <MailRow
@@ -279,19 +260,6 @@ export function ConnectorsSection({
                 onAddresses={() => setAddressesOf(account)}
                 onReconnect={() => reconnect(account)}
                 onDisconnect={() => setRemovingMail(account)}
-              />
-            ))}
-            {dbList.map((connection) => (
-              <DatabaseRow
-                key={`db-${connection.id}`}
-                connection={connection}
-                agents={agentList}
-                admin={admin}
-                onTools={() => setDbFlow({ step: 1, connection })}
-                onWho={() => setDbFlow({ step: 2, connection })}
-                onReconnect={() => setReconnectingDb(connection)}
-                onScope={() => setScopingDb(connection)}
-                onDisconnect={() => setRemovingDb(connection)}
               />
             ))}
             {apps.map(row)}
@@ -355,23 +323,12 @@ export function ConnectorsSection({
               setMailFlow({ step: 0, choice });
             },
           }}
-          database={{
-            connected: dbList.length > 0,
-            onPick: () => {
-              setAdding(false);
-              setDbFlow({ step: 0 });
-            },
-          }}
         />
         <ConnectFlow flow={flow} onChange={setFlow} onClose={() => setFlow(null)} />
         <MailConnectFlow flow={mailFlow} onChange={setMailFlow} onClose={() => setMailFlow(null)} />
         <MailReconnectDialog account={reconnecting} onClose={() => setReconnecting(null)} />
         <MailAddressesDialog account={addressesOf} onClose={() => setAddressesOf(null)} />
         <MailDisconnectDialog account={removingMail} onClose={() => setRemovingMail(null)} />
-        <DatabaseConnectFlow flow={dbFlow} onChange={setDbFlow} onClose={() => setDbFlow(null)} />
-        <DatabaseReconnectDialog connection={reconnectingDb} onClose={() => setReconnectingDb(null)} />
-        <DatabaseScopeDialog connection={scopingDb} onClose={() => setScopingDb(null)} />
-        <DatabaseDisconnectDialog connection={removingDb} onClose={() => setRemovingDb(null)} />
         <DisconnectDialog
           item={removing}
           using={removing ? using(removing).length : 0}
@@ -393,7 +350,6 @@ function ServiceRow({
   total,
   admin,
   onTools,
-  onWho,
   onRename,
   onReconnect,
   onAddAccount,
@@ -404,7 +360,6 @@ function ServiceRow({
   total: number;
   admin: boolean;
   onTools: () => void;
-  onWho: () => void;
   onRename: () => void;
   onReconnect: () => void;
   onAddAccount: () => void;
@@ -470,9 +425,6 @@ function ServiceRow({
                 {t("connectors.review")}
               </Button>
             )}
-            <Button variant="link" aria-label={t("connectors.whoName", { name })} onClick={onWho}>
-              {t("connectors.who")}
-            </Button>
             <Button variant="link" aria-label={t("connectors.toolsName", { name })} onClick={onTools}>
               {t("connectors.tools")}
             </Button>

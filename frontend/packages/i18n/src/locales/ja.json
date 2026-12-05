@@ -873,7 +873,6 @@
   },
   "onboarding": {
     "stepsLabel": "はじめるための手順",
-    "deleteLink": "このワークスペースを削除",
     "optionalTag": "任意",
     "stepDone": "（完了）",
     "stepNames": {
@@ -5767,7 +5766,7 @@
         "on": "アクセスあり",
         "ask": "承認が必要"
       },
-      "setAll": "すべて変更",
+      "byRole": "{{name}} のアクセス権はロールで決まります。変更するには、アシスタントに変更を提案してもらってください。",
       "connectors": "{{org}}のコネクタ",
       "connectorsPersonal": "あなたのコネクタ",
       "builtin": "vortooneに組み込み",
@@ -6187,24 +6186,6 @@
       "todoDesc": "考えるために必要です。",
       "action": "接続",
       "done": "考えるAIがあります"
-    },
-    "apps": {
-      "todo": "{{apps}}を読み取る",
-      "todoDesc": "読み取りでは何も変更されません。",
-      "action": "許可",
-      "todoNone": "{{org}}のアプリを使う",
-      "todoNonePersonal": "あなたのアプリを使う",
-      "todoNoneDesc": "Gmail や Drive など、すでに接続したアプリです。",
-      "done": "{{apps}}を使います",
-      "doneNone": "今はアプリを使いません",
-      "title": "{{name}}が使えるもの",
-      "title_female": "{{name}}が使えるもの",
-      "desc": "読み取りでは何も変更されません。送信、削除、支払いはあなたの承認が必要です。",
-      "ok_other": "{{count}}個のアプリを許可",
-      "okNone": "アプリなしで続ける",
-      "empty": "{{org}}にはまだ接続されたアプリがありません。",
-      "emptyPersonal": "まだ接続されたアプリがありません。",
-      "connectOther": "別のアプリを接続"
     },
     "where": {
       "todo": "{{channel}}に参加",
@@ -6839,44 +6820,14 @@
     "handleBlank": "チャットの @ は名前から作られます",
     "similar": "{{name}} に似ています。{{name}} はすぐ使えます。",
     "similarAction": "{{name}} で始める",
-    "uses": "使うもの",
-    "chooseApps": "アプリを選ぶ",
-    "otherApp": "ほかのアプリ",
     "usesNone": "まだありません。",
     "worksIn": "働く場所",
     "how": "{{name}} の働き方",
     "howBlank": "働き方",
     "instructionsPlaceholder": "すること、避けること、誰に助けを求めるか",
-    "picker": {
-      "title": "{{name}} のアプリ",
-      "titleBlank": "エージェントのアプリ",
-      "lead": "接続済みのアプリはすぐカードに入ります。ほかのアプリはここで接続できます。",
-      "leadList": "接続済みのアプリはすぐリストに入ります。ほかのアプリはここで接続できます。",
-      "suggested": "{{name}} へのおすすめ",
-      "suggestedBlank": "おすすめ",
-      "use": "使う",
-      "added": "カードにあり",
-      "addedList": "リストにあり"
-    },
     "create": "{{name}} を作成",
     "createBlank": "エージェントを作成",
     "failed": "作成できませんでした: {{reason}}",
-    "level": {
-      "read": "読む",
-      "write": "読み書き"
-    },
-    "app": {
-      "lead": "{{name}} が {{app}} でどこまでするか。",
-      "leadBlank": "{{app}} でどこまでするか。",
-      "read": "読む",
-      "readDesc": "{{app}} の中身を見ます。何も変えません。",
-      "write": "読み書き",
-      "writeDesc": "{{app}} で作成と編集もします。",
-      "asks": "{{actions}} は、エージェントが「確認しない」に設定されている場合を除き、あなたの承認を求めます。",
-      "asksAny": "送信、削除、支払いは、エージェントが「確認しない」に設定されている場合を除き、あなたの承認を求めます。",
-      "remove": "{{app}} を外す",
-      "done": "完了"
-    },
     "band": {
       "label": "{{name}} が始めるのに必要なもの",
       "ai": "考えるための AI",
@@ -11256,16 +11207,10 @@
     }
   },
   "access": {
-    "matrixTitle": "エージェントのアクセス",
-    "matrixHint": "既定では、重要な操作（マージ、デプロイ、共有、支払い）は承認を求めます。ツールごとに設定するには、コネクタを開いてください。",
-    "matrixHow": "セルをクリックして変更します:",
-    "openConnectors": "コネクタを開く",
-    "kindLabel": "表示",
     "kind": {
       "connectors": "コネクタ",
       "builtin": "組み込み"
     },
-    "agentCol": "エージェント",
     "level": {
       "none": "アクセスなし",
       "read": "読み取り",
@@ -11273,16 +11218,11 @@
       "custom": "カスタム"
     },
     "levelOf": "{{name}}でのレベル",
-    "cell": "{{resource}}での{{agent}}: {{level}}",
-    "cellAsks": "{{resource}}での{{agent}}: {{level}}、重要な操作は承認が必要",
     "asksList": "承認が必要: {{tools}}",
     "asksMore_other": "ほか{{count}}件",
-    "asksLegend": "承認が必要",
     "customText": "ツールごとに許可されています。レベルを選ぶとシンプルにできます。",
     "noTools": "ツールはまだありません。",
     "toolsMore_other": "{{tools}}ほか{{count}}件",
-    "noAgents": "エージェントを作成すると、使うアプリとそこでできることを決められます。",
-    "noAgentsTitle": "エージェントごとに適切なアクセスを",
     "noConnectors": "ワークスペースのアプリを一度接続し、ここで各エージェントのアクセスを設定します。",
     "noConnectorsTitle": "各エージェントが使えるものを選びましょう",
     "noConnectorsViewerTitle": "エージェントが使えるものを確認できます",
@@ -11897,33 +11837,17 @@
     "noneChosen": "リポジトリが選択されていません。",
     "count_other": "{{count}}件のリポジトリ",
     "wholeAccount": "{{owner}}のすべて",
-    "wholeAccountHelp_other": "現在{{count}}件のリポジトリと、今後追加されるもの",
     "choose": "選択",
     "change": "変更",
     "allHelp": "{{name}}はチャットで指示されたリポジトリを使います。",
     "allHelp_female": "{{name}}はチャットで指示されたリポジトリを使います。",
-    "startsHere": "ここから開始",
     "startsAt": "指定がないときは{{repo}}から始めます。",
-    "makeFirst": "ここから開始にする",
-    "makeFirstHelp": "リポジトリの指定がないとき",
-    "remove": "リストから削除",
-    "options": "{{repo}}のオプション",
     "gone": "{{repo}}はもう存在しません",
-    "goneHelp": "削除されたか、接続中のGitHubから外れました",
     "emptyError": "リポジトリを1つ以上選ぶか、「すべて」に戻してください。",
-    "dialogTitle": "{{name}}のリポジトリ",
     "dialogTitle_female": "{{name}}のリポジトリ",
     "search": "リポジトリを検索",
     "noMatch": "「{{q}}」に一致するリポジトリはありません",
-    "noMatchHelp": "GitHubに接続されているアカウントのリポジトリだけが表示されます。別のアカウントにある場合は、そのアカウントにGitHubアプリをインストールしてください。",
-    "installOther": "別のアカウントにインストール",
-    "dialogDesc": "{{name}}がコードの取得、プッシュ、PRの作成を行える場所です。",
     "dialogDesc_female": "{{name}}がコードの取得、プッシュ、PRの作成を行える場所です。",
-    "allRowHelp": "今後{{org}}のGitHubに追加されるものも含みます",
-    "allFoot_other": "現在{{count}}件と、今後追加されるもの",
-    "useAll": "すべて使う",
-    "useCount_other": "{{count}}件のリポジトリを使う",
-    "pickOne": "1つ以上選んでください",
     "private": "非公開",
     "public": "公開",
     "loading": "リポジトリを読み込み中…",
@@ -11932,7 +11856,6 @@
     "realTitle": "リポジトリの制限は実際に適用されます。",
     "realText": "リスト外のリポジトリでは、{{name}}はコードの取得や送信、PRの作成を行いません。その旨をチャットで伝え、許可できる人を示します。",
     "realText_female": "リスト外のリポジトリでは、{{name}}はコードの取得や送信、PRの作成を行いません。その旨をチャットで伝え、許可できる人を示します。",
-    "allow": "{{repo}}を許可",
     "deniedRun": "{{repo}}は{{name}}のリポジトリに含まれていません。",
     "deniedRun_female": "{{repo}}は{{name}}のリポジトリに含まれていません。",
     "added": "保存すると{{repo}}がリストに追加されます。"
@@ -13463,12 +13386,8 @@
     "all": "全員:",
     "allLevel": "全員: {{level}}",
     "levelOf": "{{name}}のレベル",
-    "everyone": "すべてのエージェント",
-    "everyoneCount_other": "{{count}}体のエージェント",
-    "everyoneLevel": "すべてのエージェントのレベル",
     "noAgents": "エージェントはまだいません。「使う人」でいつでもアクセスを許可できます。",
     "asksCount_other": "{{count}}件の操作は、常にチャットで承認を求めます。",
-    "asksDefault": "既定では、重要な操作はチャットで承認を求めます。",
     "grant": "許可",
     "saved_other": "{{name}}: {{count}}体のエージェントが使えます。",
     "done": {
@@ -13478,171 +13397,6 @@
       "asks_other": "{{count}}件の操作は、チャットで承認を求めます。",
       "adjust": "調整",
       "ok": "完了"
-    }
-  },
-  "database": {
-    "name": "データベース",
-    "cardText": "Postgres（読み取り専用）: エージェントがあなたのデータにクエリします。",
-    "auth": "アドレスとパスワード",
-    "connectText": "エージェントはPostgresデータベースを読んで、データに関する質問に答えます。読むだけで、何も変更しません。",
-    "providerLabel": "データベースの場所",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "別のサーバー"
-    },
-    "nameHelp": "あなたとエージェントに表示されるデータベース名。",
-    "namePlaceholder": "例: 本番環境",
-    "url": "データベースのアドレス",
-    "urlHelp": "postgres:// で始まります。末尾のデータベース名は省略できます。サーバーに暗号化して保存され、エージェントを含め誰も再び見られません。",
-    "urlPlaceholder": "postgres://ユーザー:パスワード@ホスト/DB",
-    "urlInvalid": "postgres://で始まるアドレスを貼り付けるか、「詳細」の項目を入力してください。",
-    "scope": "対象のデータベース",
-    "scopeOne": "このデータベースだけ",
-    "scopeAll": "このサーバーのすべてのデータベース",
-    "scopeAllHelp": "顧客ごとにデータベースがある場合に。エージェントは一覧を見て、クエリごとにデータベースを選びます。",
-    "prefix": "名前の先頭がこれのものだけ",
-    "prefixPlaceholder": "例: customer_",
-    "prefixHelp": "空欄ならすべて。この名前で始まる新しいデータベースは自動で表示されます。",
-    "howTitle": "読み取り専用ユーザーの作り方は？",
-    "howText": "エージェントはクエリを実行するだけですが、読み取り専用ユーザーにすれば、データベース側でもそれが保証されます。",
-    "how": {
-      "supabase": {
-        "1": "SupabaseプロジェクトでSQL Editorを開き、下のコマンドを実行します（パスワードは変更してください）。",
-        "2": "Project Settings → DatabaseでURI接続文字列をコピーします。",
-        "3": "その中のユーザーとパスワードを、vortoone_readerと選んだパスワードに置き換えて、ここに貼り付けます。"
-      },
-      "neon": {
-        "1": "NeonプロジェクトでSQL Editorを開き、下のコマンドを実行します（パスワードは変更してください）。",
-        "2": "Connectでデータベースのアドレスをコピーします。",
-        "3": "その中のユーザーとパスワードを、vortoone_readerと選んだパスワードに置き換えて、ここに貼り付けます。"
-      },
-      "railway": {
-        "1": "PostgresサービスでData → Queryを開き、下のコマンドを実行します（パスワードは変更してください）。",
-        "2": "VariablesでDATABASE_PUBLIC_URLをコピーします（DATABASE_URLは内部用で、ここからは使えません）。",
-        "3": "その中のユーザーとパスワードを、vortoone_readerと選んだパスワードに置き換えて、ここに貼り付けます。"
-      },
-      "rds": {
-        "1": "いつものツールでデータベースに接続し、下のコマンドを実行します（パスワードは変更してください）。",
-        "2": "Connectivity & securityでエンドポイントをコピーします。データベースはポート5432でパブリックアクセスが必要です。",
-        "3": "postgres://vortoone_reader:password@endpoint:5432/database の形でアドレスを作り、ここに貼り付けます。"
-      },
-      "render": {
-        "1": "データベースのページにあるPSQLコマンドで接続し、下のコマンドを実行します（パスワードは変更してください）。",
-        "2": "ConnectionsでExternal Database URLをコピーします。",
-        "3": "その中のユーザーとパスワードを、vortoone_readerと選んだパスワードに置き換えて、ここに貼り付けます。"
-      },
-      "other": {
-        "1": "データベースの管理者に、下のコマンドを実行してもらいます（パスワードは管理者が決めます）。",
-        "2": "サーバーの公開アドレス、ポート、データベース名を教えてもらいます。",
-        "3": "postgres://vortoone_reader:password@server:5432/database の形でアドレスを作り、ここに貼り付けます。"
-      }
-    },
-    "howAll": "すべてのデータベースを読むには (Postgres 14 以降)。",
-    "openPage": "{{name}}を開く",
-    "dedicated": "ヒント: データベースの読み取り専用コピー（レプリカ）があれば、そちらを接続してください。",
-    "advancedText": "アドレスの代わりに、またはアドレスの一部を変えたいときに。",
-    "host": "サーバー",
-    "database": "データベース",
-    "databaseOptional": "すべてのデータベースの場合は省略できます。",
-    "password": "パスワード",
-    "passwordInvalid": "データベースのパスワードを入力してください。",
-    "ssl": "安全な接続",
-    "sslRequire": "必須（推奨）",
-    "sslDisable": "暗号化なし",
-    "sslOffHelp": "データは暗号化されずに送られます。テスト用データベースのみにしてください。",
-    "error": {
-      "auth": "ユーザーまたはパスワードが一致しません。確認して、もう一度お試しください。",
-      "unreachable": "データベースサーバーに接続できませんでした。アドレスと、外部からの接続を受け付けているかを確認してください。",
-      "blocked_host": "このサーバーは許可されていません。データベースの公開アドレスを使ってください（RailwayのDATABASE_URLのような内部アドレスは、ここからは使えません）。",
-      "tls": "データベースが安全な接続を受け付けませんでした。データベースでSSLを有効にするか、「詳細」で「暗号化なし」を選んでください（テスト用データベースのみ）。",
-      "unknown": "今は接続できませんでした。少し待ってからお試しください。",
-      "no_databases": "このユーザーはこのサーバーのどのデータベースも開けません。権限か名前の先頭を確認してください。"
-    },
-    "connect": "接続",
-    "connectedToast": "{{name}}を接続しました。",
-    "connectedToastAll_other": "{{name}} を {{count}} 個のデータベースと接続しました。",
-    "count_other": "{{count}} 個のデータベース",
-    "prefixRow": "{{prefix}} で始まるデータベース",
-    "refresh": "一覧を更新",
-    "refreshName": "{{name}} のデータベース一覧を更新",
-    "scopeEdit": "データベース",
-    "scopeEditName": "{{name}} のデータベース",
-    "scopeSaved": "{{name}} を保存しました。",
-    "widenTitle": "サーバー全体を開きますか？",
-    "widenTitlePrefix": "対象のデータベースを広げますか？",
-    "widenText_other": "アクセスできる {{count}} 体のエージェントが、このサーバーのすべてのデータベースを読めるようになります。エージェントごとの制限はルールで設定できます。",
-    "widenTextPrefix_other": "アクセスできる {{count}} 体のエージェントが、{{prefix}} で始まるすべてのデータベースを読めるようになります。エージェントごとの制限はルールで設定できます。",
-    "testing": {
-      "reach": "データベースに接続中…",
-      "databases": "データベースを確認中…",
-      "tables": "テーブルを確認中…"
-    },
-    "canWrite": "このユーザーはデータを変更できます。エージェントは読むだけですが、最も安全なのは読み取り専用ユーザーです（作り方はステップ1を参照）。",
-    "toolsLead": "{{name}}でエージェントができること。今は読むだけで、データベースは何も変更されません。",
-    "action": {
-      "list_tables": {
-        "name": "テーブルを一覧表示",
-        "text": "どのテーブルとビューがあるかを確認します。"
-      },
-      "describe_table": {
-        "name": "テーブルの列を見る",
-        "text": "テーブルの列、型、関連を確認します。"
-      },
-      "query": {
-        "name": "データをクエリ",
-        "text": "読み取り専用のクエリ（SELECT）を実行し、最大500行を読みます。"
-      }
-    },
-    "readOnly": "エージェントは読むだけで、データベースは何も変更されません。",
-    "whoLead": "各エージェントのルール（テーブル、非表示の列、上限）は、エージェントのページにもあります。",
-    "rulesStep": "ルール",
-    "rulesTitle": "{{name}}のルール",
-    "rulesLead": "任意です。{{name}}で各エージェントが読む範囲を選びます。ルールがなければ、非表示の列を除くすべてのテーブルを読みます。",
-    "readOnlyChip": "読み取り専用",
-    "reconnectTitle": "{{name}}を再接続",
-    "reconnectText": "{{user}}の新しいパスワードを入力してください。保存する前にテストします。",
-    "reconnected": "{{name}}を再接続しました。",
-    "rulesRead": "読む範囲",
-    "rulesLimits": "上限",
-    "copy": {
-      "label": "{{name}}のルールを適用する相手",
-      "apply": "ルールをコピー",
-      "done": "{{names}}にコピーしました。保存すると適用されます。"
-    },
-    "rule": {
-      "tables": "テーブル",
-      "tablesLoading": "テーブルを読み込み中…",
-      "tablesError": "今はテーブルを読めませんでした。",
-      "tablesHelp": "何もチェックしない＝すべてのテーブル。",
-      "tablesIn": "テーブル ({{database}} で確認)",
-      "databases": "データベース",
-      "databasesAll": "すべて",
-      "databasesSome": "これらだけ",
-      "databasePlaceholder": "データベース名",
-      "databasesHelp": "以下のルールは、このエージェントが読むすべてのデータベースに適用されます。",
-      "hidden": "見せない列",
-      "hiddenHelp": "テーブル.列の形式で。大文字、スペース、記号を含む名前はダブルクォートで囲みます（customers.\"Tax ID\"）。個人データやパスワードらしき列は、すでに非表示にしてあります。",
-      "hiddenExample": "テーブル.列の形式で。例: customers.\"Tax ID\"",
-      "hiddenPlaceholder": "customers.tax_id",
-      "hiddenInvalid": "テーブル.列（またはスキーマ.テーブル.列）の形式で入力してください。大文字、スペース、記号を含む名前は\"ダブルクォート\"で囲みます。",
-      "cap": "1日あたりのクエリ数",
-      "capHelp": "空欄＝上限なし。",
-      "capHelpAll": "空欄 = 上限なし。すべてのデータベースの合計です。",
-      "timeout": "クエリごとの制限時間",
-      "timeoutHelp": "これより時間がかかるクエリは、データベースに負荷をかけないようキャンセルされます。",
-      "seconds_other": "{{count}}秒"
-    },
-    "agent": {
-      "title": "データベース",
-      "levelText": "ルールで許可されたテーブルを、読み取り専用でクエリします。",
-      "rulesOf": "{{name}}のルール",
-      "saved": "{{name}}のデータベースアクセスを保存しました。",
-      "allDatabases": "{{name}} のすべてのデータベース",
-      "someDatabases_other": "{{name}} の {{count}} 個のデータベース"
     }
   },
   "mail": {
@@ -14207,7 +13961,6 @@
       "createInviteOnly": "新しいワークスペースの作成には、現在招待が必要です。",
       "membersFull": "このワークスペースの席は現在すべて埋まっています。招待した人に席を空けてもらってください。",
       "deleting": "このワークスペースは削除中です。",
-      "notRestorable": "このワークスペースはもう復元できません。",
       "paused": "このワークスペースは一時停止中のため、今はアプリを接続できません。ワークスペースの管理者が再開できます。"
     },
     "reauth": {
@@ -15826,7 +15579,6 @@
       "invites": "招待",
       "roles": "ロール",
       "vault": "Vault",
-      "access": "エージェントとアクセス",
       "connectors": "コネクタとMCP",
       "skills": "スキル",
       "storage": "ストレージ",
@@ -17803,29 +17555,6 @@
     "writeAfter": "までご連絡ください。",
     "ask": "お困りのことがあれば、このサーバーの管理者にお問い合わせください。"
   },
-  "deleteOrg": {
-    "card": {
-      "title": "ワークスペースを削除",
-      "text": "{{name}}は今すぐ全員に対して閲覧のみになります。7日後に完全に削除されます。",
-      "button": "ワークスペースを削除…"
-    },
-    "title": "{{name}}を削除しますか？",
-    "goes": {
-      "content": "会話、ファイル、エージェントとそのメモリ",
-      "people": "全員がすぐに閲覧だけできる状態になり、メールが届きます",
-      "peopleQuiet": "全員がすぐに閲覧だけできる状態になります",
-      "computer": "コンピューターはすぐに停止し、消去されます",
-      "computers": "接続されたコンピューターは切断されます。エージェントのフォルダは、ランナーが削除されるまで残ります。",
-      "connectors": "コネクタとメールボックスの接続が解除されます"
-    },
-    "undo": "{{date}} {{time}}までは、どのオーナーでも復元できます。その後は元に戻せません。",
-    "export": "エージェントを残しておきたいですか？<export>先にエクスポートしてください</export>。ファイルにはエージェント、スキル、ルーティンが含まれ、会話やファイルは含まれません。",
-    "bucket": "あなた自身のストレージにあるファイルはそのまま残ります。",
-    "github": "GitHubアプリはGitHubにインストールされたままです。GitHubで削除してください。",
-    "plan": "プランは更新されなくなります。返金はありません。",
-    "type": "確認のため{{name}}と入力してください",
-    "submit": "ワークスペースを削除"
-  },
   "emailUndo": {
     "title": "メールアドレスを元に戻す",
     "lead": "このリンクを受け取ったアドレスが、もう一度アカウントのメールアドレスになります。すべてのセッションがログアウトされ、AIアプリの接続が解除され、変更後に追加されたログイン方法は使えなくなります。パスワードも消去され、次のパスワードは「パスワードを忘れた場合」から設定します。",
@@ -17856,9 +17585,7 @@
     "row": "削除中、{{date}}に消えます",
     "rowLate": "削除中",
     "someone": "誰か",
-    "restore": "ワークスペースを復元",
     "membersOnly": "復元できるのはオーナーだけです。",
-    "restored": "{{name}}が復元されました",
     "composer": "このワークスペースは削除中のため、メッセージを送れません"
   },
   "accountDeleting": {

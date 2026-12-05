@@ -1,4 +1,4 @@
-"""等别的能力的几组如实回答（2026-11-24）：密钥申请、保险库连接、agent 的浏览器和电脑、数据库、GitHub、
+"""等别的能力的几组如实回答（2026-11-24）：密钥申请、保险库连接、agent 的浏览器和电脑、GitHub、
 服务级 webhook。没有的回真实的空，做不了的 409，不存在的记录 404；不收下用不了的东西。"""
 from fastapi.testclient import TestClient
 
@@ -29,14 +29,6 @@ def _calls(home):
         ("GET", f"{a}/browser/control", None, 200, {"canControl": False}),
         ("GET", f"{a}/desktop/control", None, 200, {"canControl": False}),
         ("GET", f"{a}/desktop/picture", None, 404, "desktop.no_machine"),
-        ("GET", f"{base}/databases", None, 200, {"connections": []}),
-        ("POST", f"{base}/databases", {"host": "db"}, 409, "databases.unavailable"),
-        ("PATCH", f"{base}/databases/d1", {}, 404, "not_found"),
-        ("DELETE", f"{base}/databases/d1", None, 404, "not_found"),
-        ("GET", f"{base}/databases/d1/tables", None, 404, "not_found"),
-        ("GET", f"{base}/databases/d1/databases", None, 404, "not_found"),
-        ("GET", f"{a}/databases", None, 200, {"databases": []}),
-        ("PUT", f"{a}/databases/d1", {}, 404, "not_found"),
         ("POST", f"{base}/github-app/install", {"returnTo": "/"}, 409, "github.unavailable"),
         ("POST", f"{base}/github-app/complete", {}, 409, "github.unavailable"),
         ("DELETE", f"{base}/github-app/installations/1", None, 404, "not_found"),
@@ -73,14 +65,14 @@ def test_the_owner_gets_honest_answers(home):
 
 def test_unknown_agents_and_missing_proof(home):
     owner, base = home["owner"], home["base"]
-    for path in ("secrets", "browser/control", "desktop/picture", "databases"):
+    for path in ("secrets", "browser/control", "desktop/picture"):
         assert owner.get(f"{base}/agents/nobody/{path}", headers=ORIGIN).status_code == 404, path
     browser = TestClient(home["app"])
     from tests.unit.test_member_agents import TOKEN
     assert browser.post("/api/auth/login", json={"token": TOKEN}).status_code == 200
     elsewhere = {"Origin": "https://evil.example"}
-    assert browser.post(f"{base}/databases", json={}, headers=elsewhere).status_code == 403   # 改要所有者证明
-    assert browser.get(f"{base}/databases", headers=elsewhere).status_code == 200
+    assert browser.post(f"{base}/github-app/install", json={}, headers=elsewhere).status_code == 403   # 改要所有者证明
+    assert browser.get(f"{base}/github/access", headers=elsewhere).status_code == 200
 
 
 def test_members_get_the_same_honest_answers_where_they_may_ask(home):
@@ -91,7 +83,7 @@ def test_members_get_the_same_honest_answers_where_they_may_ask(home):
     assert member.get(f"{base}/secret-requests/r1").json()["error"]["code"] == "secret.not_found"
     assert member.post(f"{base}/vault/connections", json={}).json()["error"]["code"] == "vault.connections_unavailable"
     assert member.post(f"{base}/agents/{agent}/browser/stop", json={}).json()["error"]["code"] == "computer.unavailable"
-    assert member.get(f"{base}/databases").status_code == 403                                 # 数据库只给所有者
+    assert member.get(f"{base}/github/access").status_code == 403                             # 只给所有者
 
 
 def test_asking_the_owner_for_a_webhook_is_refused_honestly(home):

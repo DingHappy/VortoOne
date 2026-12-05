@@ -15,7 +15,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { DeletionLine, DeletionProofField, ProofButton, useDeletionProof } from "@/components/DeleteWorkspace";
+import { DeletionLine, DeletionProofField, ProofButton, useDeletionProof } from "@/components/DeletionProof";
 import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
@@ -82,7 +82,7 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
       if (errorCode(error) === "sole_owner") void plan.refetch();
     },
   });
-  const proof = useDeletionProof(open, null, del.error);
+  const proof = useDeletionProof(open, del.error);
   const pending = del.isPending || proof.thisMac.pending;
   const { reset } = del;
   useEffect(() => {

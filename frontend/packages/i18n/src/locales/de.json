@@ -891,7 +891,6 @@
   },
   "onboarding": {
     "stepsLabel": "Schritte für den Start",
-    "deleteLink": "Diesen Workspace löschen",
     "optionalTag": "optional",
     "stepDone": "(erledigt)",
     "stepNames": {
@@ -5982,7 +5981,7 @@
         "on": "Mit Zugriff",
         "ask": "Fragt nach Freigabe"
       },
-      "setAll": "Alle ändern",
+      "byRole": "Die Zugriffe von {{name}} kommen aus der Rolle. Um sie zu ändern, bitte deinen Assistenten, eine Änderung vorzuschlagen.",
       "connectors": "Konnektoren von {{org}}",
       "connectorsPersonal": "Deine Konnektoren",
       "builtin": "In VortoOne integriert",
@@ -6422,25 +6421,6 @@
       "todoDesc": "Damit ich denken kann.",
       "action": "Verbinden",
       "done": "Ich habe eine KI zum Denken"
-    },
-    "apps": {
-      "todo": "{{apps}} lesen",
-      "todoDesc": "Lesen ändert nie etwas.",
-      "action": "Erlauben",
-      "todoNone": "Die Apps von {{org}} nutzen",
-      "todoNonePersonal": "Deine Apps nutzen",
-      "todoNoneDesc": "Die, die du schon verbunden hast, etwa Gmail und Drive.",
-      "done": "Ich nutze {{apps}}",
-      "doneNone": "Vorerst keine Apps",
-      "title": "Was {{name}} nutzen kann",
-      "title_female": "Was {{name}} nutzen kann",
-      "desc": "Lesen ändert nie etwas. Senden, Löschen und Bezahlen brauchen deine Freigabe.",
-      "ok_one": "{{count}} App erlauben",
-      "ok_other": "{{count}} Apps erlauben",
-      "okNone": "Ohne Apps fortfahren",
-      "empty": "{{org}} hat noch keine Apps verbunden.",
-      "emptyPersonal": "Du hast noch keine Apps verbunden.",
-      "connectOther": "Weitere App verbinden"
     },
     "where": {
       "todo": "{{channel}} beitreten",
@@ -7092,44 +7072,14 @@
     "handleBlank": "Das @ für den Chat kommt vom Namen",
     "similar": "Ähnlich wie {{name}}, der fertig mitkommt.",
     "similarAction": "Mit {{name}} anfangen",
-    "uses": "Nutzt",
-    "chooseApps": "Apps wählen",
-    "otherApp": "Andere App",
     "usesNone": "Noch nichts.",
     "worksIn": "Arbeitet in",
     "how": "Wie {{name}} arbeitet",
     "howBlank": "Wie er arbeitet",
     "instructionsPlaceholder": "Was er tut, was er vermeidet, wen er um Hilfe bittet",
-    "picker": {
-      "title": "Apps von {{name}}",
-      "titleBlank": "Apps des Agenten",
-      "lead": "Eine verbundene App kommt sofort auf die Karte. Jede andere verbindest du gleich hier.",
-      "leadList": "Eine verbundene App kommt sofort auf die Liste. Jede andere verbindest du gleich hier.",
-      "suggested": "Vorschläge für {{name}}",
-      "suggestedBlank": "Vorschläge",
-      "use": "Verwenden",
-      "added": "Auf der Karte",
-      "addedList": "Auf der Liste"
-    },
     "create": "{{name}} erstellen",
     "createBlank": "Agent erstellen",
     "failed": "Erstellen hat nicht geklappt: {{reason}}",
-    "level": {
-      "read": "Liest",
-      "write": "Liest und schreibt"
-    },
-    "app": {
-      "lead": "Wie weit {{name}} in {{app}} geht.",
-      "leadBlank": "Wie weit er in {{app}} geht.",
-      "read": "Lesen",
-      "readDesc": "Sieht, was in {{app}} ist. Ändert nichts.",
-      "write": "Lesen und schreiben",
-      "writeDesc": "Erstellt und bearbeitet auch in {{app}}.",
-      "asks": "{{actions}} fragen nach deiner Freigabe, außer der Agent fragt nie.",
-      "asksAny": "Senden, Löschen und Bezahlen fragen nach deiner Freigabe, außer der Agent fragt nie.",
-      "remove": "{{app}} entfernen",
-      "done": "Fertig"
-    },
     "band": {
       "label": "Was {{name}} zum Start braucht",
       "ai": "Eine KI zum Denken",
@@ -11732,16 +11682,10 @@
     }
   },
   "access": {
-    "matrixTitle": "Zugriff der Agenten",
-    "matrixHint": "Standardmäßig fragen sensible Aktionen (Merge, Deploy, Teilen, Bezahlen) nach einer Freigabe. Um es pro Tool festzulegen, öffne den Konnektor.",
-    "matrixHow": "Klicke auf eine Zelle, um sie zu ändern:",
-    "openConnectors": "Konnektoren öffnen",
-    "kindLabel": "Anzeigen",
     "kind": {
       "connectors": "Konnektoren",
       "builtin": "Integriert"
     },
-    "agentCol": "Agent",
     "level": {
       "none": "Kein Zugriff",
       "read": "Lesen",
@@ -11749,18 +11693,13 @@
       "custom": "Individuell"
     },
     "levelOf": "Stufe in {{name}}",
-    "cell": "{{agent}} in {{resource}}: {{level}}",
-    "cellAsks": "{{agent}} in {{resource}}: {{level}}, sensible Aktionen fragen nach einer Freigabe",
     "asksList": "Fragt nach einer Freigabe: {{tools}}",
     "asksMore_one": "und {{count}} weiteres",
     "asksMore_other": "und {{count}} weitere",
-    "asksLegend": "fragt nach einer Freigabe",
     "customText": "Pro Tool vergeben. Wähle eine Stufe, um es zu vereinfachen.",
     "noTools": "Noch keine Tools.",
     "toolsMore_one": "{{tools}} und {{count}} weiteres",
     "toolsMore_other": "{{tools}} und {{count}} weitere",
-    "noAgents": "Erstelle einen Agenten, um zu entscheiden, welche Apps er nutzt und was er darin tut.",
-    "noAgentsTitle": "Gib jedem Agenten den passenden Zugriff",
     "noConnectors": "Verbinde die Apps des Workspace einmal und lege hier den Zugriff jedes Agenten fest.",
     "noConnectorsTitle": "Wähle, was jeder Agent nutzen darf",
     "noConnectorsViewerTitle": "Sieh, was Agenten nutzen können",
@@ -12391,36 +12330,17 @@
     "count_one": "{{count}} Repository",
     "count_other": "{{count}} Repositorys",
     "wholeAccount": "Alle von {{owner}}",
-    "wholeAccountHelp_one": "{{count}} Repository heute und alle, die später dazukommen",
-    "wholeAccountHelp_other": "{{count}} Repositorys heute und alle, die später dazukommen",
     "choose": "Auswählen",
     "change": "Ändern",
     "allHelp": "{{name}} nutzt das, was du im Chat sagst.",
     "allHelp_female": "{{name}} nutzt das, was du im Chat sagst.",
-    "startsHere": "Beginnt hier",
     "startsAt": "Beginnt in {{repo}}, wenn niemand sagt, in welchem.",
-    "makeFirst": "Hier beginnen",
-    "makeFirstHelp": "Wenn niemand das Repository nennt",
-    "remove": "Aus der Liste entfernen",
-    "options": "Optionen für {{repo}}",
     "gone": "{{repo}} existiert nicht mehr",
-    "goneHelp": "Es existiert nicht mehr oder ist nicht mehr im verbundenen GitHub",
     "emptyError": "Wähle mindestens ein Repository oder geh zurück zu Alle.",
-    "dialogTitle": "Repositorys von {{name}}",
     "dialogTitle_female": "Repositorys von {{name}}",
     "search": "Repositorys suchen",
     "noMatch": "Kein Repository mit „{{q}}“",
-    "noMatchHelp": "Es erscheinen nur Repositorys von Konten, die mit GitHub verbunden sind. Liegt es in einem anderen Konto, installiere die GitHub-App dort.",
-    "installOther": "In einem anderen Konto installieren",
-    "dialogDesc": "Wo {{name}} Code holen, pushen und PRs öffnen kann.",
     "dialogDesc_female": "Wo {{name}} Code holen, pushen und PRs öffnen kann.",
-    "allRowHelp": "Auch die, die später zum GitHub von {{org}} dazukommen",
-    "allFoot_one": "{{count}} heute und alle, die später dazukommen",
-    "allFoot_other": "{{count}} heute und alle, die später dazukommen",
-    "useAll": "Alle verwenden",
-    "useCount_one": "{{count}} Repository verwenden",
-    "useCount_other": "{{count}} Repositorys verwenden",
-    "pickOne": "Wähle mindestens eins",
     "private": "Privat",
     "public": "Öffentlich",
     "loading": "Repositorys werden geladen…",
@@ -12429,7 +12349,6 @@
     "realTitle": "Die Repositorys werden durchgesetzt.",
     "realText": "Außerhalb der Liste lädt {{name}} keinen Code herunter, sendet keinen und öffnet keine PRs. Er sagt das im Chat und zeigt, wer es erlauben kann.",
     "realText_female": "Außerhalb der Liste lädt {{name}} keinen Code herunter, sendet keinen und öffnet keine PRs. Sie sagt das im Chat und zeigt, wer es erlauben kann.",
-    "allow": "{{repo}} erlauben",
     "deniedRun": "{{repo}} gehört nicht zu den Repositorys von {{name}}.",
     "deniedRun_female": "{{repo}} gehört nicht zu den Repositorys von {{name}}.",
     "added": "{{repo}} kommt beim Speichern auf die Liste."
@@ -13980,14 +13899,9 @@
     "all": "Alle:",
     "allLevel": "Alle: {{level}}",
     "levelOf": "Stufe von {{name}}",
-    "everyone": "Alle Agenten",
-    "everyoneCount_one": "{{count}} Agent",
-    "everyoneCount_other": "{{count}} Agenten",
-    "everyoneLevel": "Stufe für alle Agenten",
     "noAgents": "Noch keine Agenten. Gib jederzeit Zugriff unter „Wer ihn nutzt“.",
     "asksCount_one": "{{count}} Aktion fragt im Chat immer nach Freigabe.",
     "asksCount_other": "{{count}} Aktionen fragen im Chat immer nach Freigabe.",
-    "asksDefault": "Standardmäßig fragen sensible Aktionen im Chat nach Freigabe.",
     "grant": "Zugriff geben",
     "saved_one": "{{name}}: {{count}} Agent kann ihn nutzen.",
     "saved_other": "{{name}}: {{count}} Agenten können ihn nutzen.",
@@ -13999,177 +13913,6 @@
       "asks_other": "{{count}} Aktionen fragen im Chat nach Freigabe.",
       "adjust": "Anpassen",
       "ok": "Fertig"
-    }
-  },
-  "database": {
-    "name": "Datenbank",
-    "cardText": "Postgres, nur lesen: Agenten fragen deine Daten ab.",
-    "auth": "Adresse und Passwort",
-    "connectText": "Agenten lesen deine Postgres-Datenbank, um Fragen zu deinen Daten zu beantworten. Sie lesen nur: Nichts wird geändert.",
-    "providerLabel": "Wo die Datenbank liegt",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Anderer Server"
-    },
-    "nameHelp": "So erscheint die Datenbank für dich und die Agenten.",
-    "namePlaceholder": "Z. B.: Produktion",
-    "url": "Adresse der Datenbank",
-    "urlHelp": "Beginnt mit postgres://. Der Datenbankname am Ende ist optional. Verschlüsselt auf dem Server gespeichert. Niemand sieht sie wieder, nicht einmal die Agenten.",
-    "urlPlaceholder": "postgres://benutzer:passwort@host/db",
-    "urlInvalid": "Füg eine Adresse ein, die mit postgres:// beginnt, oder füll die Felder unter Erweitert aus.",
-    "scope": "Welche Datenbanken",
-    "scopeOne": "Nur diese Datenbank",
-    "scopeAll": "Alle Datenbanken dieses Servers",
-    "scopeAllHelp": "Für eine Datenbank pro Kunde. Agenten sehen die Liste und wählen bei jeder Abfrage die Datenbank.",
-    "prefix": "Nur Namen, die beginnen mit",
-    "prefixPlaceholder": "Z. B. kunde_",
-    "prefixHelp": "Leer lassen für alle. Neue Datenbanken mit diesem Anfang erscheinen von selbst.",
-    "howTitle": "Wie erstelle ich einen Benutzer mit reinem Lesezugriff?",
-    "howText": "Agenten führen nur Abfragen aus, aber ein Benutzer, der nur lesen darf, stellt das in der Datenbank selbst sicher.",
-    "how": {
-      "supabase": {
-        "1": "Öffne den SQL Editor in deinem Supabase-Projekt und führ den Befehl unten aus (ändere das Passwort).",
-        "2": "Kopier unter Project Settings → Database den URI-Verbindungsstring.",
-        "3": "Ersetz darin Benutzer und Passwort durch vortoone_reader und das Passwort, das du gewählt hast, und füg ihn hier ein."
-      },
-      "neon": {
-        "1": "Öffne den SQL Editor in deinem Neon-Projekt und führ den Befehl unten aus (ändere das Passwort).",
-        "2": "Kopier unter Connect die Adresse deiner Datenbank.",
-        "3": "Ersetz darin Benutzer und Passwort durch vortoone_reader und das Passwort, das du gewählt hast, und füg sie hier ein."
-      },
-      "railway": {
-        "1": "Öffne im Postgres-Dienst Data → Query und führ den Befehl unten aus (ändere das Passwort).",
-        "2": "Kopier unter Variables DATABASE_PUBLIC_URL (DATABASE_URL ist intern und funktioniert von hier aus nicht).",
-        "3": "Ersetz darin Benutzer und Passwort durch vortoone_reader und das Passwort, das du gewählt hast, und füg sie hier ein."
-      },
-      "rds": {
-        "1": "Verbinde dich mit deinem üblichen Tool mit der Datenbank und führ den Befehl unten aus (ändere das Passwort).",
-        "2": "Kopier unter Connectivity & security den Endpoint. Die Datenbank braucht öffentlichen Zugriff auf Port 5432.",
-        "3": "Bau die Adresse postgres://vortoone_reader:passwort@endpoint:5432/datenbank und füg sie hier ein."
-      },
-      "render": {
-        "1": "Verbinde dich mit dem PSQL-Befehl von der Seite der Datenbank und führ den Befehl unten aus (ändere das Passwort).",
-        "2": "Kopier unter Connections die External Database URL.",
-        "3": "Ersetz darin Benutzer und Passwort durch vortoone_reader und das Passwort, das du gewählt hast, und füg sie hier ein."
-      },
-      "other": {
-        "1": "Bitte die Person, die sich um die Datenbank kümmert, den Befehl unten auszuführen (mit einem eigenen Passwort).",
-        "2": "Frag sie nach der öffentlichen Adresse des Servers, seinem Port und dem Namen der Datenbank.",
-        "3": "Bau die Adresse postgres://vortoone_reader:passwort@server:5432/datenbank und füg sie hier ein."
-      }
-    },
-    "howAll": "Um alle Datenbanken zu lesen (Postgres 14 oder neuer).",
-    "openPage": "{{name}} öffnen",
-    "dedicated": "Tipp: Wenn du eine Kopie der Datenbank nur zum Lesen hast (Replica), verbinde diese.",
-    "advancedText": "Statt der Adresse, oder um etwas daran zu ändern.",
-    "host": "Server",
-    "database": "Datenbank",
-    "databaseOptional": "Optional bei allen Datenbanken.",
-    "password": "Passwort",
-    "passwordInvalid": "Gib das Passwort der Datenbank ein.",
-    "ssl": "Sichere Verbindung",
-    "sslRequire": "Erforderlich (empfohlen)",
-    "sslDisable": "Ohne Verschlüsselung",
-    "sslOffHelp": "Daten werden unverschlüsselt übertragen. Nur für Testdatenbanken.",
-    "error": {
-      "auth": "Benutzer oder Passwort stimmen nicht. Prüf sie und versuch es noch einmal.",
-      "unreachable": "Wir konnten den Datenbankserver nicht erreichen. Prüf die Adresse und ob er Verbindungen von außen annimmt.",
-      "blocked_host": "Dieser Server ist nicht erlaubt. Nutze die öffentliche Adresse der Datenbank (interne Adressen wie DATABASE_URL von Railway funktionieren von hier aus nicht).",
-      "tls": "Die Datenbank hat keine sichere Verbindung angenommen. Aktiviere SSL in der Datenbank oder wähl unter Erweitert „Ohne Verschlüsselung“ (nur für Testdatenbanken).",
-      "unknown": "Verbindung gerade nicht möglich. Versuch es gleich noch einmal.",
-      "no_databases": "Dieser Benutzer kann keine Datenbank auf diesem Server öffnen. Prüfe seine Rechte oder den Namensanfang."
-    },
-    "connect": "Verbinden",
-    "connectedToast": "{{name}} verbunden.",
-    "connectedToastAll_one": "{{name}} mit {{count}} Datenbank verbunden.",
-    "connectedToastAll_other": "{{name}} mit {{count}} Datenbanken verbunden.",
-    "count_one": "{{count}} Datenbank",
-    "count_other": "{{count}} Datenbanken",
-    "prefixRow": "Datenbanken, die mit {{prefix}} beginnen",
-    "refresh": "Liste aktualisieren",
-    "refreshName": "Liste der Datenbanken von {{name}} aktualisieren",
-    "scopeEdit": "Datenbanken",
-    "scopeEditName": "Datenbanken von {{name}}",
-    "scopeSaved": "{{name}} gespeichert.",
-    "widenTitle": "Den ganzen Server öffnen?",
-    "widenTitlePrefix": "Mehr Datenbanken öffnen?",
-    "widenText_one": "Der Agent mit Zugriff liest dann alle Datenbanken dieses Servers. Unter Regeln lässt sich das pro Agent begrenzen.",
-    "widenText_other": "Die {{count}} Agenten mit Zugriff lesen dann alle Datenbanken dieses Servers. Unter Regeln lässt sich das pro Agent begrenzen.",
-    "widenTextPrefix_one": "Der Agent mit Zugriff liest dann alle Datenbanken, die mit {{prefix}} beginnen. Unter Regeln lässt sich das pro Agent begrenzen.",
-    "widenTextPrefix_other": "Die {{count}} Agenten mit Zugriff lesen dann alle Datenbanken, die mit {{prefix}} beginnen. Unter Regeln lässt sich das pro Agent begrenzen.",
-    "testing": {
-      "reach": "Datenbank wird erreicht…",
-      "databases": "Datenbanken werden angesehen…",
-      "tables": "Tabellen werden angesehen…"
-    },
-    "canWrite": "Dieser Benutzer kann Daten ändern. Agenten lesen sowieso nur, aber am sichersten ist ein Benutzer mit reinem Lesezugriff (wie du einen erstellst, steht in Schritt 1).",
-    "toolsLead": "Was Agenten in {{name}} tun können. Vorerst lesen sie nur: In der Datenbank wird nichts geändert.",
-    "action": {
-      "list_tables": {
-        "name": "Tabellen auflisten",
-        "text": "Sieht, welche Tabellen und Views es gibt."
-      },
-      "describe_table": {
-        "name": "Spalten einer Tabelle ansehen",
-        "text": "Sieht die Spalten, Typen und Verknüpfungen einer Tabelle."
-      },
-      "query": {
-        "name": "Daten abfragen",
-        "text": "Führt reine Leseabfragen (SELECT) aus und liest bis zu 500 Zeilen."
-      }
-    },
-    "readOnly": "Agenten lesen nur: In der Datenbank wird nichts geändert.",
-    "whoLead": "Die Regeln jedes Agenten (Tabellen, versteckte Spalten, Limits) stehen auch auf der Seite des Agenten.",
-    "rulesStep": "Regeln",
-    "rulesTitle": "Regeln in {{name}}",
-    "rulesLead": "Optional. Wähl, was jeder Agent in {{name}} liest. Ohne Regeln liest er jede Tabelle, außer den versteckten Spalten.",
-    "readOnlyChip": "Nur lesen",
-    "reconnectTitle": "{{name}} erneut verbinden",
-    "reconnectText": "Gib das neue Passwort von {{user}} ein. Wir testen es vor dem Speichern.",
-    "reconnected": "{{name}} erneut verbunden.",
-    "rulesRead": "Was er liest",
-    "rulesLimits": "Limits",
-    "copy": {
-      "label": "Regeln von {{name}} nutzen für",
-      "apply": "Regeln kopieren",
-      "done": "Kopiert zu {{names}}. Speichere, um sie anzuwenden."
-    },
-    "rule": {
-      "tables": "Tabellen",
-      "tablesLoading": "Tabellen werden geladen…",
-      "tablesError": "Die Tabellen konnten gerade nicht gelesen werden.",
-      "tablesHelp": "Keine ausgewählt = alle Tabellen.",
-      "tablesIn": "Tabellen (gesehen in {{database}})",
-      "databases": "Datenbanken",
-      "databasesAll": "Alle",
-      "databasesSome": "Nur diese",
-      "databasePlaceholder": "Name der Datenbank",
-      "databasesHelp": "Die Regeln unten gelten für jede Datenbank, die dieser Agent liest.",
-      "hidden": "Spalten, die er nie sieht",
-      "hiddenHelp": "tabelle.spalte, Namen mit Großbuchstaben, Leerzeichen oder Symbolen in doppelten Anführungszeichen (kunden.\"Steuer-ID\"). Spalten, die nach persönlichen Daten oder Passwörtern aussehen, haben wir schon versteckt.",
-      "hiddenExample": "tabelle.spalte, zum Beispiel kunden.\"Steuer-ID\"",
-      "hiddenPlaceholder": "kunden.steuer_id",
-      "hiddenInvalid": "Gib tabelle.spalte (oder schema.tabelle.spalte) ein, mit \"doppelten Anführungszeichen\" um Namen mit Großbuchstaben, Leerzeichen oder Symbolen.",
-      "cap": "Abfragen pro Tag",
-      "capHelp": "Leer = kein Limit.",
-      "capHelpAll": "Leer = kein Limit. Über alle Datenbanken gezählt.",
-      "timeout": "Zeitlimit pro Abfrage",
-      "timeoutHelp": "Eine Abfrage, die länger dauert, wird abgebrochen, damit sie die Datenbank nicht belastet.",
-      "seconds_one": "{{count}} Sekunde",
-      "seconds_other": "{{count}} Sekunden"
-    },
-    "agent": {
-      "title": "Datenbanken",
-      "levelText": "Fragt die Tabellen ab, die die Regeln erlauben, nur lesend.",
-      "rulesOf": "Regeln in {{name}}",
-      "saved": "Datenbankzugriff von {{name}} gespeichert.",
-      "allDatabases": "Alle Datenbanken von {{name}}",
-      "someDatabases_one": "{{count}} Datenbank von {{name}}",
-      "someDatabases_other": "{{count}} Datenbanken von {{name}}"
     }
   },
   "mail": {
@@ -14741,7 +14484,6 @@
       "createInviteOnly": "Neue Workspaces brauchen vorerst eine Einladung.",
       "membersFull": "Alle Plätze in diesem Workspace sind gerade belegt. Bitte die Person, die dich eingeladen hat, einen Platz freizumachen.",
       "deleting": "Dieser Workspace wird gerade gelöscht.",
-      "notRestorable": "Dieser Workspace kann nicht mehr wiederhergestellt werden.",
       "paused": "Dieser Workspace ist pausiert und kann gerade keine Apps verbinden. Wer den Workspace verwaltet, kann ihn wieder aktivieren."
     },
     "reauth": {
@@ -16379,7 +16121,6 @@
       "invites": "Einladungen",
       "roles": "Rollen",
       "vault": "Vault",
-      "access": "Agenten und Zugriff",
       "connectors": "Konnektoren und MCP",
       "skills": "Skills",
       "storage": "Speicher",
@@ -18384,29 +18125,6 @@
     "writeAfter": ".",
     "ask": "Brauchst du Hilfe? Frag die Personen, die diesen Server betreiben."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Workspace löschen",
-      "text": "{{name}} ist ab sofort für alle schreibgeschützt. Nach 7 Tagen wird er endgültig gelöscht.",
-      "button": "Workspace löschen…"
-    },
-    "title": "{{name}} löschen?",
-    "goes": {
-      "content": "Seine Unterhaltungen, Dateien, Agenten und ihr Gedächtnis",
-      "people": "Alle können ihn ab sofort nur noch lesen und bekommen eine E-Mail",
-      "peopleQuiet": "Alle können ihn ab sofort nur noch lesen",
-      "computer": "Sein Computer stoppt sofort und wird gelöscht",
-      "computers": "Verbundene Computer werden getrennt. Die Ordner der Agenten bleiben darauf, bis der Runner entfernt wird.",
-      "connectors": "Konnektoren und Postfächer werden getrennt"
-    },
-    "undo": "Jeder Inhaber kann ihn bis {{date}} um {{time}} wiederherstellen. Danach gibt es kein Zurück.",
-    "export": "Willst du seine Agenten behalten? <export>Exportier sie zuerst</export>. Die Datei enthält Agenten, Skills und Routinen, keine Unterhaltungen oder Dateien.",
-    "bucket": "Dateien in deinem eigenen Speicher bleiben dort.",
-    "github": "Die GitHub-App bleibt auf GitHub installiert. Entferne sie dort.",
-    "plan": "Sein Tarif verlängert sich nicht mehr. Es wird nichts erstattet.",
-    "type": "Gib {{name}} ein, um zu bestätigen",
-    "submit": "Workspace löschen"
-  },
   "emailUndo": {
     "title": "Hol deine E-Mail-Adresse zurück",
     "lead": "Die Adresse, an die dieser Link ging, wird wieder die E-Mail-Adresse deines Kontos. Alle Sitzungen werden abgemeldet, die KI-Apps getrennt, und Anmeldewege, die seit der Änderung hinzugekommen sind, funktionieren nicht mehr. Auch das Passwort wird gelöscht: Mit „Passwort vergessen“ legst du das nächste fest.",
@@ -18437,9 +18155,7 @@
     "row": "Wird gelöscht, weg am {{date}}",
     "rowLate": "Wird gelöscht",
     "someone": "Jemand",
-    "restore": "Workspace wiederherstellen",
     "membersOnly": "Nur ein Inhaber kann ihn wiederherstellen.",
-    "restored": "{{name}} ist zurück",
     "composer": "Du kannst keine Nachrichten senden, während dieser Workspace gelöscht wird"
   },
   "accountDeleting": {

@@ -366,10 +366,6 @@ export const suggestedAiText = (t: TFunction, ai: SuggestedAi) =>
 export const routineLeft = (card: AgentProposalCard) =>
   card.state === "created" && !!card.agentId && !!card.params.draft.routine && !card.routineId;
 
-/** The draft's connector levels as "Criar agente" keeps them (by connection; the rest none). */
-export const draftLevels = (draft: AgentDraft): Record<string, Level> =>
-  Object.fromEntries(draft.access.map((a) => [a.connectionId, a.level]));
-
 /**
  * The draft's mailbox levels the reviewer gives (their own mailboxes: only a mailbox's owner gives an agent access to
  * it), as "Criar agente" keeps them.

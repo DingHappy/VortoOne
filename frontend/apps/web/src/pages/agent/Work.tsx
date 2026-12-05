@@ -12,7 +12,6 @@ import {
   useSetComputerTarget,
   useUpdateAgentBrowserSettings,
 } from "@vortoone/client";
-import { saveLevels } from "@vortoone/client/lib/access-levels";
 import type { BrainScreen } from "@vortoone/client/lib/agent-edit";
 import { ownSignInName } from "@vortoone/client/lib/ai-accounts";
 import { effortOf } from "@vortoone/client/lib/brain-advanced";
@@ -756,7 +755,6 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const edition = useComputerEdition(org.id);
-  const api = useApi();
   const toast = useToast();
   const refresh = useRefresh();
   const { agent, g, viewer } = useAgentEdit();
@@ -809,9 +807,6 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       if (moveTo) await setTarget.mutateAsync({ agentId: agent.id, machineId: moveTo.id });
-      if (admin && on !== work.granted) {
-        await saveLevels(api, org.id, agent.id, { "area:browser": on ? "write" : "none" });
-      }
       if (on && JSON.stringify(sitesNow) !== JSON.stringify(domains))
         await saveSites.mutateAsync(sitesNow.length ? sitesNow : null);
       if (on && profileId !== savedProfile)
@@ -859,28 +854,29 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
               aria-label={t("agentPage.work.browserDialog.title", g)}
               layout="cards"
               value={mode}
-              onValueChange={(v) => (admin || v !== "off" ? setMode(v) : undefined)}
+              // Whether it has a browser at all comes from its role (a change goes through a proposal): here, its sites.
+              onValueChange={(v) => (v !== "off" ? setMode(v) : undefined)}
               options={[
                 {
                   value: "any",
                   leading: lead("globe"),
                   title: t("agentPage.work.browserDialog.any"),
                   description: t("agentPage.work.browserDialog.anyText"),
-                  disabled: !admin && !work.granted,
+                  disabled: !work.granted,
                 },
                 {
                   value: "only",
                   leading: lead("lock"),
                   title: t("agentPage.work.browserDialog.only"),
                   description: t("agentPage.work.browserDialog.onlyText"),
-                  disabled: !admin && !work.granted,
+                  disabled: !work.granted,
                 },
                 {
                   value: "off",
                   leading: lead("block"),
                   title: t("agentPage.work.browserDialog.off"),
                   description: t("agentPage.work.browserDialog.offText"),
-                  disabled: !admin,
+                  disabled: true,
                 },
               ]}
             />
