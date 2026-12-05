@@ -221,10 +221,8 @@ struct ChatView: View {
     @Bindable var owner: OwnerSession
     let waiting: [WaitingItem]
     let waitingUncertain: Bool
-    /// Codex 动作和任务单在助理详情的「动态」里处理
+    /// Codex 动作在助理详情的「动态」里处理
     let openActivity: () -> Void
-    /// 小组在它自己的群聊里处理
-    var openTeam: (String) -> Void = { _ in }
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var typing: Bool
     @State private var waitingExpanded = false
@@ -235,7 +233,6 @@ struct ChatView: View {
                 WaitingBand(items: waiting, uncertain: waitingUncertain, expanded: $waitingExpanded) { item in
                     switch item.kind {
                     case .card: withAnimation { proxy.scrollTo(item.id, anchor: .top) }
-                    case .team: openTeam(String(item.id.dropFirst("team:".count)))
                     default: openActivity()
                     }
                 }
