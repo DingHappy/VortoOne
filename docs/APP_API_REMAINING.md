@@ -38,7 +38,7 @@
 
 ## 约定（这次踩出来的）
 
-1. **不假装成功**：没有对应能力的写入回 4xx 并说明原因，不存一份不生效的数据。客户端对这几个接口的 404 本来就当「没有这功能」并藏起入口：GIF Key、语音 Key、`push/web`、首次引导进度（遥测与 Jev 的前端代码已于 2026-12-05 删除），`settings` 里的 `*Available` 字段也是这个作用
+1. **不假装成功**：没有对应能力的写入回 4xx 并说明原因，不存一份不生效的数据。客户端对这几个接口的 404 本来就当「没有这功能」并藏起入口：GIF Key、语音 Key、首次引导进度（遥测、Jev 与网页推送的前端代码已于 2026-12-05 删除），`settings` 里的 `*Available` 字段也是这个作用
 2. **谁在调用**：一律用 `member_auth.principal(request, root)`，不要写死「登录的就是主人」
    - 成员能用的路由要加进 `member_auth.MEMBER_ROUTES`，处理函数里再按权限判断
    - `tests/unit/test_member_login.py` 会用成员会话把全服务扫一遍，并核对白名单里的路由都存在。它把路径参数填成 `x`，所以白名单正则别写成 `\d+`
@@ -576,10 +576,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `/api/app/push/devices` | `push.register` | 网页推送这里关着：404 `web_push_off`（手机通知用 iPhone App）。 |
-| ☑ | POST | `/api/app/push/devices/forget` | `push.unregister` | 没登记过网页推送订阅：204，什么都不做。 |
-| ☑ | POST | `/api/app/push/stale` | `push.stale` | 真做：按所有者的通知收件箱算出已读、完成、推迟或没有了的；成员这里没有通知，给的都算。 |
-| ☑ | GET | `/api/app/push/web` | `push.webKey` | 没有网页推送：按客户端约定回 404，界面据此隐藏入口（不另加路由）。 |
+| — | POST | `/api/app/push/devices` | `push.register` | 不做：Desktop App 里网页推送本来就不出现，通知走 App 自己的系统通知，手机走 iPhone App（APNs）；路由、客户端方法与浏览器订阅代码已于 2026-12-05 删除 |
+| — | POST | `/api/app/push/devices/forget` | `push.unregister` | 同上，已于 2026-12-05 删除 |
+| — | POST | `/api/app/push/stale` | `push.stale` | 同上：只给浏览器关掉挂着的网页推送用，已于 2026-12-05 删除 |
+| — | GET | `/api/app/push/web` | `push.webKey` | 同上：从没加过路由，客户端方法已于 2026-12-05 删除 |
 
 ### org/team-proposals（4 个，要做 0）
 

@@ -17,7 +17,7 @@ import { OpenDetailsContext } from "@/components/details-link";
 import { deviceTarget } from "@/components/devices/DeviceNotice";
 import { LoadingPage } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { fallbackTarget, type PushOpenData, setPushOpenHandler } from "@/lib/push-open";
+import { fallbackTarget, type PushOpenData } from "@/lib/push-open";
 
 /**
  * Opening a notification, wherever the click was: the inbox's "Abrir" and a click on a browser notification
@@ -180,38 +180,7 @@ export function useOpenPushed() {
 }
 
 /**
- * In the workspace shell: a click on a browser notification while this tab is open (`listenForPushOpens`).
- * One of this workspace opens at once, with no stop at the inbox; one of another workspace goes to that
- * workspace's inbox with `?open=`, which opens it there (`OpeningNotification`).
- */
-export function PushOpens() {
-  const { org } = useOrg();
-  const navigate = useNavigate();
-  const openPushed = useOpenPushed();
-  useEffect(
-    () =>
-      setPushOpenHandler((click) => {
-        const data = click.data;
-        // A push that names no notification: the tab just goes to its address.
-        if (!data) return false;
-        if (data.orgId !== org.id) {
-          void navigate({
-            to: "/org/$orgId/notifications",
-            params: { orgId: data.orgId },
-            search: { open: data.notificationId },
-          });
-          return true;
-        }
-        void openPushed(data, false);
-        return true;
-      }),
-    [org.id, navigate, openPushed],
-  );
-  return null;
-}
-
-/**
- * The inbox opened with `?open=<id>` (a click on a browser notification with no tab of the app open, public/sw.js):
+ * The inbox opened with `?open=<id>` (a notification's address):
  * opens that notification in place of this page, as the inbox would; the page shows loading meanwhile.
  */
 export function OpeningNotification({ id }: { id: string }) {

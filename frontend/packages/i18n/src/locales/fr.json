@@ -1951,7 +1951,6 @@
   "noticePrefs": {
     "whereTitle": "Où elles arrivent",
     "whatTitle": "Ce qui vous notifie",
-    "browser": "Ce navigateur",
     "phone": "Téléphone",
     "phoneOn": "Dans l'app mobile, même téléphone verrouillé",
     "phoneOff": "Activez-les dans l'app mobile",
@@ -2001,22 +2000,6 @@
         "title": "Points de votre assistant",
         "help": "Les points du matin et du soir rédigés par votre propre assistant"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Activer les notifications",
-    "later": "Pas maintenant",
-    "done": "Notifications activées dans ce navigateur",
-    "failed": "Impossible d'activer les notifications dans ce navigateur.",
-    "someone": "Un agent",
-    "now": "maintenant",
-    "finished": {
-      "title": "{{name}} a terminé",
-      "body": "Ce que vous avez demandé est prêt."
-    },
-    "inline": {
-      "title": "Vous voulez savoir tout de suite quand {{name}} répond ?",
-      "why": "Même avec l'onglet fermé. Modifiez-le quand vous voulez dans <link>Notifications</link>."
     }
   },
   "shell": {
@@ -2180,10 +2163,6 @@
     "soundSky": "Ciel",
     "soundPixel": "Pixel",
     "soundOff": "Désactivés",
-    "browserNoticesHint": "Même onglet fermé",
-    "browserNoticesBlocked": "Votre navigateur les a bloquées. Pour les autoriser, cliquez sur l'icône à côté de l'adresse du site et activez les notifications.",
-    "browserNoticesFailed": "Impossible d'activer les notifications pour l'instant. Réessayez.",
-    "browserNoticesUnanswered": "Votre navigateur a masqué la demande. Cliquez sur la cloche à côté de l'adresse du site et choisissez Autoriser.",
     "languageCurrent": "Langue : {{name}}",
     "orgSettings": "Paramètres de l'espace de travail",
     "switchOrg": "Changer d'espace de travail",

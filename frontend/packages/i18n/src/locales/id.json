@@ -1849,7 +1849,6 @@
   "noticePrefs": {
     "whereTitle": "Ke mana notifikasi dikirim",
     "whatTitle": "Apa yang memberimu notifikasi",
-    "browser": "Browser ini",
     "phone": "Ponsel",
     "phoneOn": "Di aplikasi ponsel, bahkan saat ponsel terkunci",
     "phoneOff": "Nyalakan di aplikasi ponsel",
@@ -1899,22 +1898,6 @@
         "title": "Ringkasan asisten Anda",
         "help": "Ringkasan pagi dan malam yang ditulis asisten Anda sendiri"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Aktifkan notifikasi",
-    "later": "Nanti saja",
-    "done": "Notifikasi aktif di browser ini",
-    "failed": "Notifikasi tidak bisa dinyalakan di browser ini.",
-    "someone": "Sebuah agen",
-    "now": "sekarang",
-    "finished": {
-      "title": "{{name}} sudah selesai",
-      "body": "Yang kamu minta sudah siap."
-    },
-    "inline": {
-      "title": "Mau langsung tahu saat {{name}} membalas?",
-      "why": "Bahkan saat tab ditutup. Ubah kapan saja di <link>Notifikasi</link>."
     }
   },
   "shell": {
@@ -2074,10 +2057,6 @@
     "soundSky": "Langit",
     "soundPixel": "Piksel",
     "soundOff": "Mati",
-    "browserNoticesHint": "Bahkan saat tab ditutup",
-    "browserNoticesBlocked": "Browsermu memblokirnya. Untuk mengizinkan, klik ikon di samping alamat situs dan aktifkan notifikasi.",
-    "browserNoticesFailed": "Notifikasi tidak bisa diaktifkan sekarang. Coba lagi.",
-    "browserNoticesUnanswered": "Browsermu menyembunyikan permintaannya. Klik ikon lonceng di samping alamat situs dan pilih Izinkan.",
     "languageCurrent": "Bahasa: {{name}}",
     "orgSettings": "Pengaturan ruang kerja",
     "switchOrg": "Ganti ruang kerja",

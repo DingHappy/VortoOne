@@ -2059,7 +2059,6 @@ export const ptBR = {
   noticePrefs: {
     whereTitle: "Onde chegam",
     whatTitle: "O que avisa",
-    browser: "Este navegador",
     phone: "Celular",
     phoneOn: "No app do celular, com o aparelho bloqueado também",
     phoneOff: "Ative no app do celular",
@@ -2085,21 +2084,6 @@ export const ptBR = {
       computers: { title: "Computadores", help: "Um computador novo entrou ou o do workspace ficou pronto" },
       reactions: { title: "Reações", help: "Quando reagem a uma mensagem sua" },
       briefs: { title: "Resumos do seu assistente", help: "Os resumos da manhã e da noite que seu assistente escreve" },
-    },
-  },
-  webPushAsk: {
-    on: "Ativar avisos",
-    later: "Agora não",
-    done: "Avisos ativados neste navegador",
-    failed: "Não deu para ativar os avisos neste navegador.",
-    someone: "Um agente",
-    now: "agora",
-    finished: { title: "{{name}} terminou", body: "Está pronto o que você pediu." },
-    /** Under an agent's first answer to the person (ADR 0071): never on arrival. */
-    inline: {
-      title: "Quer saber na hora quando o {{name}} responder?",
-      title_female: "Quer saber na hora quando a {{name}} responder?",
-      why: "Mesmo com a aba fechada. Você muda quando quiser em <link>Notificações</link>.",
     },
   },
   shell: {
@@ -2268,12 +2252,6 @@ export const ptBR = {
     soundSky: "Céu",
     soundPixel: "Pixel",
     soundOff: "Sem som",
-    browserNoticesHint: "Mesmo com a aba fechada",
-    browserNoticesBlocked:
-      "O navegador bloqueou os avisos. Para permitir, clique no ícone ao lado do endereço do site e ligue as notificações.",
-    browserNoticesFailed: "Não deu para ligar os avisos agora. Tente de novo.",
-    browserNoticesUnanswered:
-      "O navegador guardou o pedido sem mostrar. Clique no sininho ao lado do endereço do site e escolha Permitir.",
     languageCurrent: "Idioma: {{name}}",
     orgSettings: "Configurações do workspace",
     switchOrg: "Trocar de workspace",

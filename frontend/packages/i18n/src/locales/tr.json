@@ -1899,7 +1899,6 @@
   "noticePrefs": {
     "whereTitle": "Nereye gelir",
     "whatTitle": "Neler bildirim gönderir",
-    "browser": "Bu tarayıcı",
     "phone": "Telefon",
     "phoneOn": "Telefon uygulamasında, telefon kilitliyken bile",
     "phoneOff": "Telefon uygulamasında açın",
@@ -1949,22 +1948,6 @@
         "title": "Asistanınızın özetleri",
         "help": "Kendi asistanınızın yazdığı sabah ve akşam özetleri"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Bildirimleri aç",
-    "later": "Şimdi değil",
-    "done": "Bu tarayıcıda bildirimler açık",
-    "failed": "Bu tarayıcıda bildirimler açılamadı.",
-    "someone": "Bir ajan",
-    "now": "şimdi",
-    "finished": {
-      "title": "{{name}} bitirdi",
-      "body": "İstediğiniz şey hazır."
-    },
-    "inline": {
-      "title": "{{name}} cevap verdiği anda haberin olsun mu?",
-      "why": "Sekme kapalıyken bile. İstediğin zaman <link>Bildirimler</link> bölümünden değiştir."
     }
   },
   "shell": {
@@ -2126,10 +2109,6 @@
     "soundSky": "Gökyüzü",
     "soundPixel": "Piksel",
     "soundOff": "Kapalı",
-    "browserNoticesHint": "Sekme kapalıyken bile",
-    "browserNoticesBlocked": "Tarayıcınız bunları engelledi. İzin vermek için sitenin adresinin yanındaki simgeye tıklayın ve bildirimleri açın.",
-    "browserNoticesFailed": "Bildirimler şu anda açılamadı. Yeniden deneyin.",
-    "browserNoticesUnanswered": "Tarayıcınız isteği bir kenara kaldırdı. Sitenin adresinin yanındaki zile tıklayın ve İzin ver'i seçin.",
     "languageCurrent": "Dil: {{name}}",
     "orgSettings": "Çalışma alanı ayarları",
     "switchOrg": "Çalışma alanı değiştir",

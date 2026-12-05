@@ -2002,7 +2002,6 @@
   "noticePrefs": {
     "whereTitle": "Gdzie trafiają",
     "whatTitle": "O czym cię powiadamiać",
-    "browser": "Ta przeglądarka",
     "phone": "Telefon",
     "phoneOn": "W aplikacji na telefon, nawet przy zablokowanym ekranie",
     "phoneOff": "Włącz je w aplikacji na telefon",
@@ -2052,22 +2051,6 @@
         "title": "Podsumowania asystenta",
         "help": "Poranne i wieczorne podsumowania pisane przez Twojego asystenta"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Włącz powiadomienia",
-    "later": "Nie teraz",
-    "done": "Powiadomienia włączone w tej przeglądarce",
-    "failed": "Nie udało się włączyć powiadomień w tej przeglądarce.",
-    "someone": "Agent",
-    "now": "teraz",
-    "finished": {
-      "title": "{{name}}: gotowe",
-      "body": "To, o co prosisz, jest gotowe."
-    },
-    "inline": {
-      "title": "Chcesz od razu wiedzieć, gdy {{name}} odpowie?",
-      "why": "Nawet przy zamkniętej karcie. Zmienisz to w dowolnej chwili w <link>Powiadomieniach</link>."
     }
   },
   "shell": {
@@ -2233,10 +2216,6 @@
     "soundSky": "Niebo",
     "soundPixel": "Piksel",
     "soundOff": "Wyłączone",
-    "browserNoticesHint": "Nawet przy zamkniętej karcie",
-    "browserNoticesBlocked": "Twoja przeglądarka je zablokowała. Aby na nie pozwolić, kliknij ikonę obok adresu strony i włącz powiadomienia.",
-    "browserNoticesFailed": "Nie udało się teraz włączyć powiadomień. Spróbuj ponownie.",
-    "browserNoticesUnanswered": "Twoja przeglądarka schowała prośbę. Kliknij dzwonek obok adresu strony i wybierz Zezwól.",
     "languageCurrent": "Język: {{name}}",
     "orgSettings": "Ustawienia przestrzeni roboczej",
     "switchOrg": "Zmień przestrzeń roboczą",

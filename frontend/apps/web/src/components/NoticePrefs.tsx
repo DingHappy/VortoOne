@@ -13,8 +13,6 @@ import { MyPhonesDialog } from "@/components/MemberPhones";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { PhoneKeysCard } from "@/components/PhoneKeys";
 import { useOrg } from "@/components/org-context";
-import { useBrowserNotices } from "@/components/WebPush";
-import { inDesktopApp } from "@/lib/desktop";
 import { useToast } from "@/lib/toast";
 
 const ICONS: Record<NoticeCategory, IconName> = {
@@ -47,7 +45,6 @@ export function NoticePrefsSection() {
   const toast = useToast();
   const prefs = useNoticePrefs(org.id);
   const set = useSetNoticePref(org.id);
-  const browser = useBrowserNotices();
   const phones = prefs.data?.phones ?? 0;
   const [phoneCode, setPhoneCode] = useState(false);
   const [myPhones, setMyPhones] = useState(false);
@@ -59,23 +56,6 @@ export function NoticePrefsSection() {
       <Card aria-labelledby="notice-where">
         <CardHeader id="notice-where" icon="bell" title={t("noticePrefs.whereTitle")} />
         <div className="settings-rows">
-          {browser.shown && !inDesktopApp() && (
-            <PrefRow
-              id="notice-browser"
-              icon="globe"
-              label={t("noticePrefs.browser")}
-              hint={browser.blocked ? undefined : t("shell.browserNoticesHint")}
-              status={browser.blocked && t("shell.browserNoticesBlocked")}
-              control={
-                <Switch
-                  checked={browser.on}
-                  onCheckedChange={browser.change}
-                  disabled={browser.blocked || browser.busy}
-                  aria-label={t("noticePrefs.browser")}
-                />
-              }
-            />
-          )}
           {member ? (
             <PrefRow
               id="notice-phone"

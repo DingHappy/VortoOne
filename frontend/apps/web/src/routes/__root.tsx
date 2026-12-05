@@ -1,4 +1,4 @@
-import { useApi, useMe } from "@vortoone/client";
+import { useMe } from "@vortoone/client";
 import { Button, EmptyState } from "@vortoone/ui";
 import { createRootRouteWithContext, Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -9,10 +9,7 @@ import { DesktopDragStrip } from "@/components/DesktopTitleBar";
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { AccountDeletingScreen } from "@/components/Standing";
 import { useBackCloses } from "@/hooks/useBackCloses";
-import { switchAccount } from "@/lib/accounts";
 import { askForPhone, asksForPhone, inDesktopApp, pageReadyAfterPaint, routeNewWindowLinks } from "@/lib/desktop";
-import { dispatchPushOpen } from "@/lib/push-open";
-import { listenForPushOpens } from "@/lib/web-push";
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: Root,
@@ -26,8 +23,6 @@ function Root() {
   const router = useRouter();
   const me = useMe().data;
   const deletion = me?.user.deletion;
-  const api = useApi();
-  const myId = me?.user.id ?? null;
   useBackCloses();
   // In the app: once this first screen is on the glass, the app's cover over the window goes.
   useEffect(pageReadyAfterPaint, []);
@@ -49,18 +44,6 @@ function Root() {
       delete w.__vortooneNavigate;
     };
   }, [router]);
-  // A click on a browser notification while the app is open in a tab (ADR 0071): the open workspace opens it
-  // where its inbox would (`PushOpens`); on any other page the tab moves to its address.
-  // One for another account signed in on this browser (ADR 0183): the browser moves to it, then opens it.
-  useEffect(
-    () =>
-      listenForPushOpens((click) => {
-        const theirs = click.data?.user;
-        if (theirs && myId && theirs !== myId) return void switchAccount(api, theirs, click.path).catch(() => {});
-        dispatchPushOpen(click, (path) => router.history.push(path));
-      }),
-    [router, api, myId],
-  );
   return (
     <>
       {inDesktopApp() && !inWorkspace && <DesktopDragStrip />}

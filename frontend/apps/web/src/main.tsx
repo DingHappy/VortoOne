@@ -43,7 +43,6 @@ import { snapshotStore } from "./lib/snapshot-store";
 import { installSounds } from "./lib/sounds";
 import { STORAGE_KEYS, sessionStore } from "./lib/storage";
 import { createToastStore } from "./lib/toast";
-import { withWebPushSignOut } from "./lib/web-push";
 import { routeTree } from "./routeTree.gen";
 
 // Errors from the very start wait for the server to say where reports go (ADR 0104), asked before anything that can
@@ -176,13 +175,8 @@ showReturnNotices(i18n.t, toasts.show);
 
 const services: AppServices = {
   api,
-  // Signing out also stops this browser's notifications for the account (ADR 0071) and forgets unsent texts.
-  auth: withComposerDraftsSignOut(
-    withWebPushSignOut(
-      createBetterAuthClient(window.location.origin, () => i18n.language),
-      api,
-    ),
-  ),
+  // Signing out also forgets unsent texts.
+  auth: withComposerDraftsSignOut(createBetterAuthClient(window.location.origin, () => i18n.language)),
   queryClient,
   i18n,
   toasts,

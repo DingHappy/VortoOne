@@ -1951,7 +1951,6 @@
   "noticePrefs": {
     "whereTitle": "Dove arrivano",
     "whatTitle": "Cosa ti notifica",
-    "browser": "Questo browser",
     "phone": "Telefono",
     "phoneOn": "Nell'app per telefono, anche con il telefono bloccato",
     "phoneOff": "Attivale nell'app per telefono",
@@ -2001,22 +2000,6 @@
         "title": "Riepiloghi del tuo assistente",
         "help": "I riepiloghi del mattino e della sera scritti dal tuo assistente"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "Attiva le notifiche",
-    "later": "Non ora",
-    "done": "Notifiche attive in questo browser",
-    "failed": "Impossibile attivare le notifiche in questo browser.",
-    "someone": "Un agente",
-    "now": "ora",
-    "finished": {
-      "title": "{{name}} ha finito",
-      "body": "Ciò che hai chiesto è pronto."
-    },
-    "inline": {
-      "title": "Vuoi sapere subito quando {{name}} risponde?",
-      "why": "Anche con la scheda chiusa. Puoi cambiarlo quando vuoi in <link>Notifiche</link>."
     }
   },
   "shell": {
@@ -2180,10 +2163,6 @@
     "soundSky": "Cielo",
     "soundPixel": "Pixel",
     "soundOff": "Disattivati",
-    "browserNoticesHint": "Anche con la scheda chiusa",
-    "browserNoticesBlocked": "Il browser le ha bloccate. Per consentirle, fai clic sull'icona accanto all'indirizzo del sito e attiva le notifiche.",
-    "browserNoticesFailed": "Al momento non è stato possibile attivare le notifiche. Riprova.",
-    "browserNoticesUnanswered": "Il browser ha nascosto la richiesta. Fai clic sulla campanella accanto all'indirizzo del sito e scegli Consenti.",
     "languageCurrent": "Lingua: {{name}}",
     "orgSettings": "Impostazioni dello spazio di lavoro",
     "switchOrg": "Cambia spazio di lavoro",

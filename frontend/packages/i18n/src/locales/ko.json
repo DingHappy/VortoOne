@@ -1849,7 +1849,6 @@
   "noticePrefs": {
     "whereTitle": "받을 곳",
     "whatTitle": "알림 받을 항목",
-    "browser": "이 브라우저",
     "phone": "휴대폰",
     "phoneOn": "휴대폰 앱에서, 휴대폰이 잠겨 있어도",
     "phoneOff": "휴대폰 앱에서 켜세요",
@@ -1899,22 +1898,6 @@
         "title": "내 비서의 아침·저녁 브리핑",
         "help": "내 비서가 쓰는 아침과 저녁 브리핑"
       }
-    }
-  },
-  "webPushAsk": {
-    "on": "알림 켜기",
-    "later": "나중에",
-    "done": "이 브라우저에서 알림이 켜졌어요",
-    "failed": "이 브라우저에서 알림을 켜지 못했습니다.",
-    "someone": "에이전트",
-    "now": "지금",
-    "finished": {
-      "title": "{{name}}이(가) 작업을 마쳤어요",
-      "body": "요청하신 일이 준비됐어요."
-    },
-    "inline": {
-      "title": "{{name}}님이 답하면 바로 알고 싶으세요?",
-      "why": "탭을 닫아 둬도 알려 드려요. <link>알림</link>에서 언제든지 바꿀 수 있어요."
     }
   },
   "shell": {
@@ -2074,10 +2057,6 @@
     "soundSky": "하늘",
     "soundPixel": "픽셀",
     "soundOff": "끄기",
-    "browserNoticesHint": "탭을 닫아도 받아요",
-    "browserNoticesBlocked": "브라우저에서 차단했어요. 허용하려면 사이트 주소 옆 아이콘을 클릭하고 알림을 켜세요.",
-    "browserNoticesFailed": "지금은 알림을 켤 수 없어요. 다시 시도해 주세요.",
-    "browserNoticesUnanswered": "브라우저가 요청을 숨겨 두었어요. 사이트 주소 옆의 종 아이콘을 클릭하고 허용을 선택하세요.",
     "languageCurrent": "언어: {{name}}",
     "orgSettings": "워크스페이스 설정",
     "switchOrg": "워크스페이스 전환",

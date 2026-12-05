@@ -115,7 +115,6 @@ import { desktopNotice, inDesktopApp, thisMac } from "@/lib/desktop";
 import { feedIsland, island } from "@/lib/island";
 import { notificationAudience } from "@/lib/sounds";
 import { useToast } from "@/lib/toast";
-import { settleShownPushes } from "@/lib/web-push";
 
 /** Live state shared by the channel and the sidebar: runs, receipts and who is typing. */
 export interface LiveState {
@@ -507,9 +506,6 @@ export function RealtimeProvider({
         const sound = mine ? soundForEvent(event, background) : null;
         if (sound) playSound(sound);
       }
-      // Notifications in this browser (ADR 0071): what was read, done or snoozed closes there too; a drop in
-      // the badge ("Marcar tudo como lido") has one tab ask the server which shown ones went stale.
-      if (isNotificationEvent(event)) settleShownPushes(orgId, event, notificationAudience().mine);
       // In the desktop app: what a phone would get pushed, shown by the app while its window is in the background,
       // unless the person turned that kind off (`alert`, ADR 0071 §8).
       if (
