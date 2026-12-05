@@ -56,7 +56,7 @@ def main():
     base = Path(os.environ["LOCALAPPDATA" if WIN else "XDG_DATA_HOME"])
     if not WIN:
         assert base.is_relative_to(temp), "Expected isolated XDG storage under runner temp"
-    folder = base / IDENTIFIER / "desktop-rollout"
+    folder = base / IDENTIFIER / "desktop-home" / "desktop-rollout"
     folder.mkdir(parents=True, mode=0o700, exist_ok=False)
     secret, public = pair()
     stored = protect_windows(secret) if WIN else secret

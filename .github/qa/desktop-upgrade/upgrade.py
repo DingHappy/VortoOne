@@ -27,7 +27,7 @@ PUBLIC_FEEDS = (
 )
 OLD, NEW = "0.3.22", "0.3.23"
 PLATFORM = "windows-x86_64-nsis" if WIN else "linux-x86_64-deb"
-ROLLOUT = Path(os.environ["LOCALAPPDATA" if WIN else "XDG_DATA_HOME"]) / "com.vorto.vortoone/desktop-rollout"
+ROLLOUT = Path(os.environ["LOCALAPPDATA" if WIN else "XDG_DATA_HOME"]) / SUFFIX / "desktop-rollout"
 
 
 def wait_for(action, message, seconds=100):
