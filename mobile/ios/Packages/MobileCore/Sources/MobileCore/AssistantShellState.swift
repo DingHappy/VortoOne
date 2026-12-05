@@ -10,11 +10,10 @@ public struct AssistantStatusLine: Equatable, Sendable {
     public init(text: String, tone: Tone) { self.text = text; self.tone = tone }
 
     /// - Parameters:
-    ///   - waiting: 等你处理的件数（对话里的确认卡、Codex 动作、任务单）
+    ///   - waiting: 等你处理的件数（对话里的确认卡、Codex 动作、专员动作）
     ///   - waitingUncertain: 有来源没读到，件数可能不全
-    ///   - activeGoals: 跟进中的目标数；`nil` 表示目标还没读到
     public static func make(contactProblem: Bool, canWrite: Bool, turnRunning: Bool, waiting: Int,
-                            waitingUncertain: Bool = false, activeGoals: Int?) -> AssistantStatusLine {
+                            waitingUncertain: Bool = false) -> AssistantStatusLine {
         if contactProblem { return .init(text: "连不上常驻电脑", tone: .problem) }
         if waiting > 0 {
             return .init(text: "\(waiting)\(waitingUncertain ? "+" : "") 件\(VCCopy.Nav.waiting)", tone: .waiting)
@@ -22,9 +21,7 @@ public struct AssistantStatusLine: Equatable, Sendable {
         if turnRunning { return .init(text: "\(VCCopy.Status.running)：处理你刚说的事", tone: .running) }
         if !canWrite { return .init(text: "手机还不能发消息，只能查看", tone: .quiet) }
         if waitingUncertain { return .init(text: "部分来源还没读到", tone: .quiet) }
-        guard let activeGoals else { return .init(text: "目标还没读到", tone: .quiet) }
-        if activeGoals > 0 { return .init(text: "在跟进 \(activeGoals) 个目标", tone: .quiet) }
-        return .init(text: "现在没有在跟进的目标", tone: .quiet)
+        return .init(text: "现在没有要你处理的事", tone: .quiet)
     }
 }
 

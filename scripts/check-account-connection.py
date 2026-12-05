@@ -177,18 +177,9 @@ def run(args):
             from src.web.server import app
             from src.memory.assistant_profile import save_profile
             from src.gateway.main_conversation import claim_main_chat
-            from src.workflow.workbench.personal_goals import PersonalGoals
 
             save_profile(directory, name="Smoke assistant")
             claim_main_chat(directory, "sid-smoke-main")
-            PersonalGoals(directory).create(
-                {
-                    "request_id": "account-acceptance",
-                    "objective": "Account read",
-                    "next_action": "Inspect",
-                    "acceptance_criteria": ["User verifies"],
-                }
-            )
             with serve(app) as port:
                 path = "/api/mobile/account/registration"
                 registered = request(

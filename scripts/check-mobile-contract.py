@@ -33,20 +33,11 @@ def main() -> None:
             os.environ["VORTOONE_WORKSPACE_SCOPE"] = "general"
             from src.gateway.main_conversation import claim_main_chat
             from src.memory.assistant_profile import save_profile
-            from src.workflow.workbench.personal_goals import PersonalGoals
             from src.web.server import app
             import uvicorn
 
             save_profile(directory, name="Smoke assistant")
             claim_main_chat(directory, "sid-smoke-main")
-            PersonalGoals(directory).create(
-                {
-                    "request_id": "smoke",
-                    "objective": "Read-only contract",
-                    "acceptance_criteria": ["User verifies evidence"],
-                    "next_action": "Inspect",
-                }
-            )
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]

@@ -120,7 +120,7 @@ async def native_read(request: Request, *, snapshot=False, logout=False):
                 "schema_version": 1,
                 "instance_id": grant["instance_id"],
                 "device": grant["device"],
-                "capabilities": {"reads": ["profile", "main_chat", "goals"],
+                "capabilities": {"reads": ["profile", "main_chat"],
                                  "writes": native_writes(current.root, grant["device"]["id"])},
             }
         )

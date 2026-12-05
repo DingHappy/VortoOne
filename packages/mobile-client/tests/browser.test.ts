@@ -6,7 +6,7 @@ const id = "a".repeat(32);
 const status = { schema_version: 1, ready: true, signed_in: true, instance_id: id, name: "助手", account_origin: "https://account.test", discovery_scope: "current_runtime" };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 const hasCode = (code: string) => (error: unknown) => error instanceof MobileClientError && error.code === code;
-const boot = { schema_version: 1, instance_id: id, device: { id, name: "手机", created_at: 100, expires_at: 200, revoked_at: null, scopes: ["assistant:read"] }, capabilities: { reads: ["goals"], writes: [] } };
+const boot = { schema_version: 1, instance_id: id, device: { id, name: "手机", created_at: 100, expires_at: 200, revoked_at: null, scopes: ["assistant:read"] }, capabilities: { reads: ["profile"], writes: [] } };
 test("BFF uses same-origin cookies and fixed routes without JS credentials", async () => {
   const seen: string[] = [];
   const client = createBrowserClient({ origin: "https://gateway.test", fetch: async (url, init) => {

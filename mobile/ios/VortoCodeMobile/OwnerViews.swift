@@ -542,7 +542,7 @@ struct ChatSearchView: View {
 
 // MARK: - 助理详情「动态」
 
-/// 动态：等你决定的 Codex 动作和专员动作。共用时间线已按 ADR-034 从手机上删掉，目标在「目标」段。
+/// 动态：等你决定的 Codex 动作和专员动作。共用时间线与目标列表已按 ADR-034 从手机上删掉。
 struct ActivityView: View {
     let entry: AssistantEntry
     let session: AssistantSession

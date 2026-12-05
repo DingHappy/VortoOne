@@ -11,15 +11,11 @@ export interface Bootstrap {
   schema_version: 1; instance_id: string; device: Device;
   capabilities: { reads: string[]; writes: readonly [] };
 }
-export interface GoalSummary {
-  id: string; objective: string; status: string; next_action: string; blocker: string; revision: number;
-}
 /** unavailable + retained data is historical, never a current observation. */
 export interface Source<T> { status: "current" | "unavailable"; checked_at: string | null; data: T | null }
 export interface Snapshot {
   schema_version: 1; instance_id: string;
-  sources: { profile: Source<{ name: string }>; main_chat: Source<{ sid: string | null }>;
-    goals: Source<{ items: GoalSummary[]; truncated: boolean }> };
+  sources: { profile: Source<{ name: string }>; main_chat: Source<{ sid: string | null }> };
 }
 
 const fail = (code: ErrorCode = "protocol"): never => { throw new MobileClientError(code); };
@@ -75,19 +71,6 @@ export function readSnapshot(value: unknown, expected: string): Snapshot {
       const sid = object(value).sid;
       if (sid === null) return { sid: null };
       const result = text(sid, 80); if (!/^[A-Za-z0-9_-]{1,80}$/.test(result)) return fail(); return { sid: result };
-    }),
-    goals: source(sources.goals, value => {
-      const data = object(value);
-      if (!Array.isArray(data.items) || data.items.length > 100 || typeof data.truncated !== "boolean") return fail();
-      const seen = new Set<string>();
-      const items = data.items.map(value => {
-        const item = object(value), goalId = text(item.id, 80), revision = integer(item.revision);
-        if (!/^personal-[A-Za-z0-9_-]{1,64}$/.test(goalId) || seen.has(goalId) || revision < 1) return fail();
-        seen.add(goalId);
-        return { id: goalId, objective: text(item.objective), status: text(item.status, 80),
-          next_action: text(item.next_action), blocker: text(item.blocker), revision };
-      });
-      return { items, truncated: data.truncated };
     }),
   } };
 }
@@ -171,8 +154,7 @@ export function createMobileReader(client: Pick<ReturnType<typeof createMobileCl
   const publish = (next: ReadState) => { state = next; update(next); };
   const historical = (snapshot: Snapshot | null): Snapshot | null => snapshot && ({ ...snapshot,
     sources: { profile: { ...snapshot.sources.profile, status: "unavailable" },
-      main_chat: { ...snapshot.sources.main_chat, status: "unavailable" },
-      goals: { ...snapshot.sources.goals, status: "unavailable" } } });
+      main_chat: { ...snapshot.sources.main_chat, status: "unavailable" } } });
   return {
     async refresh() {
       const owner = ++generation;
@@ -182,7 +164,7 @@ export function createMobileReader(client: Pick<ReturnType<typeof createMobileCl
         const snapshot = await client.snapshot(request.signal);
         if (owner !== generation) return;
         const previous = state.snapshot;
-        for (const key of ["profile", "main_chat", "goals"] as const) {
+        for (const key of ["profile", "main_chat"] as const) {
           if (snapshot.sources[key].status === "unavailable" && previous?.instance_id === snapshot.instance_id) {
             // Retain only that source's old observation, explicitly marked unavailable.
             Object.assign(snapshot.sources[key], previous.sources[key], { status: "unavailable" });
