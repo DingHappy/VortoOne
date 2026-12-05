@@ -127,8 +127,6 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("GET", "/api/mobile/native/chat"), ("POST", "/api/mobile/native/chat/card"),
     # 普通专员卡片：受信设备读取，签名具体决定；高级别卡片只读（L6）
     ('GET', '/api/mobile/native/staff/actions'), ('POST', '/api/mobile/native/staff/action'),
-    # 任务单：读要求钥匙已被信任；下发要批准钥匙（Face ID），撤回用日常钥匙
-    ("GET", "/api/mobile/native/dispatches"), ("POST", "/api/mobile/native/dispatch"),
     # 动态时间线：读要求钥匙已被信任；恢复被暂停的目标要日常钥匙签名
     ("GET", "/api/mobile/native/timeline"), ("POST", "/api/mobile/native/goal-advance/resume"),
     ("GET", "/api/mobile/native/access"),
