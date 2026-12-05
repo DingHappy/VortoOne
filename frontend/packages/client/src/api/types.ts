@@ -964,9 +964,9 @@ export interface Agent {
  * A step of a new agent's setup checklist (ADR 0155 §2), in `SETUP_STEPS`' order, or of the right hand's first run
  * (§6: `about`, `team`, `ai`, `apps`, `people`, in `FIRST_RUN_STEPS`' order). Both in lib/setup-checklist.
  */
-export type SetupStep = AgentSetupStep | "about" | "team" | "people";
-/** A new agent's own steps (ADR 0155 §2). */
-export type AgentSetupStep = "ai" | "apps" | "where" | "who" | "how";
+export type SetupStep = AgentSetupStep | "about" | "team" | "apps" | "people";
+/** A new agent's own steps (ADR 0155 §2). Its apps come from its role, so they aren't a step of its own. */
+export type AgentSetupStep = "ai" | "where" | "who" | "how";
 
 /** A new agent's setup checklist (ADR 0155 §2). */
 export interface AgentSetupChecklist {
@@ -4813,15 +4813,6 @@ export interface AgentAccess {
 export interface ToolRef {
   connectionId: string | null;
   name: string;
-}
-
-/** `PUT …/agents/{id}/access`: replaces the agent's grants. */
-export interface AccessInput {
-  all: boolean;
-  /** Connection id → "all tools of this connector" (also future ones). */
-  connectors: Record<string, boolean>;
-  scopes: { connectionId: string | null; scope: string }[];
-  tools: { allow: ToolRef[]; deny: ToolRef[] };
 }
 
 // ── Skills (apps/server/src/routes/app/skills.ts) ────────────────────────────

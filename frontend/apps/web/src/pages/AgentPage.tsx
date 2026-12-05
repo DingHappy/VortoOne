@@ -11,7 +11,7 @@ import {
   useRuns,
   useUpdateAgent,
 } from "@vortoone/client";
-import { type Level, levelsOf, resourcesOf } from "@vortoone/client/lib/access-levels";
+import { levelsOf, resourcesOf } from "@vortoone/client/lib/access-levels";
 import { canEditAgentGroups, groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
 import { audienceOf, audiencePatch, seesDetails } from "@vortoone/client/lib/audience";
 import { errorText } from "@vortoone/client/lib/errors";
@@ -22,7 +22,7 @@ import { overLimitText, tooLongToSend } from "@vortoone/client/lib/message-lengt
 import { can } from "@vortoone/client/lib/permissions";
 import { pendingOnAgent } from "@vortoone/client/lib/proposals";
 import { isAuto } from "@vortoone/client/lib/providers";
-import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@vortoone/client/lib/repos";
+import { repoChoiceOf, reposText } from "@vortoone/client/lib/repos";
 import { isRightHand, tellsNameStory } from "@vortoone/client/lib/right-hand";
 import { isPersonal } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -46,7 +46,7 @@ import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { resourceName, useConnectedById, useSetLevels } from "@/components/AccessLevels";
+import { resourceName, useConnectedById } from "@/components/AccessLevels";
 import { audienceValid } from "@/components/AgentAudience";
 import { NO_OWNER } from "@/components/AgentFields";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
@@ -90,7 +90,6 @@ import { MemoryTab } from "./agent/MemoryTab";
 import { OverviewTab } from "./agent/OverviewTab";
 import { AgentPublicCard } from "./agent/PublicCard";
 import { useVisibleChannels } from "./agent/pieces";
-import { RepoDialog } from "./agent/Repos";
 import { SaveBar } from "./agent/SaveBar";
 import { SettingsTab } from "./agent/SettingsTab";
 import { UsageTab } from "./agent/UsageTab";
@@ -208,7 +207,6 @@ function AgentProfile({
   const items = useConnectedById();
   const update = useUpdateAgent(org.id, agent.id);
   const asks = useWidenAsk(agent);
-  const setLevels = useSetLevels();
   const [edits, setEdits] = useState<Edits>({});
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -216,7 +214,6 @@ function AgentProfile({
   /** The dialog of the sentence under the name that is open (who thinks, where it works, the browser). */
   const [work, setWork] = useState<WorkDialog | null>(null);
   /** The repositories picker: open, with a repository to add ("Liberar"). */
-  const [picking, setPicking] = useState<{ add?: string } | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   /* ---------- What the server has ---------- */
@@ -398,8 +395,6 @@ function AgentProfile({
   /* ---------- Editing ---------- */
 
   const set: AgentEdit["set"] = (field, value) => setEdits((e) => ({ ...e, [field]: value }));
-  const setLevel = (id: string, level: Level) =>
-    setEdits((e) => ({ ...e, levels: { ...(e.levels ?? {}), [id]: level } }));
   const revert = (key: string) => setEdits((e) => revertKey(e, key));
   const discard = () => setEdits({});
 
@@ -464,31 +459,6 @@ function AgentProfile({
         done.push(...patchFields);
       } catch (e) {
         fail(e, false);
-      }
-    }
-    // 2. Access levels: one write (reads the grants fresh, sets every changed level).
-    if (!failed && fields.has("levels")) {
-      const levels: Record<string, Level> = {};
-      for (const c of changes) {
-        const id = c.key.slice("levels:".length);
-        const l = edits.levels?.[id];
-        if (c.field === "levels" && l) levels[id] = l;
-      }
-      try {
-        await setLevels.mutateAsync({ agentId: agent.id, changes: levels });
-        done.push("levels");
-      } catch (e) {
-        fail(e, false);
-      }
-    }
-    // 2b. GitHub repositories: the whole ordered list (empty = every repository).
-    if (!failed && fields.has("repos") && draft.repos) {
-      try {
-        const next = await api.repositories.set(org.id, agent.id, repoListOf(draft.repos));
-        qc.setQueryData<string[]>(keys.agentRepos(org.id, agent.id), next);
-        done.push("repos");
-      } catch (e) {
-        fail(e, true);
       }
     }
     // 3. Skills: the whole library with on/off.
@@ -661,7 +631,6 @@ function AgentProfile({
     draft,
     edits,
     set,
-    setLevel,
     revert,
     changes,
     changeOf: (key) => byKey.get(key),
@@ -673,10 +642,6 @@ function AgentProfile({
     resources,
     accessState: access.isLoading ? "loading" : access.data ? "ready" : "unavailable",
     goTo,
-    pickRepos: (add) => {
-      goTo("access");
-      setPicking({ add });
-    },
     ownerFirst,
     openWork: setWork,
     workOpen: work,
@@ -799,16 +764,6 @@ function AgentProfile({
           </div>
           <SaveBar saving={saving} onSave={() => void save()} onDiscard={discard} onJump={(c) => goTo(c.tab, c.sec)} />
         </div>
-      )}
-      {picking && (
-        <RepoDialog
-          add={picking.add}
-          onClose={() => setPicking(null)}
-          onUse={(next: RepoChoice) => {
-            set("repos", next);
-            setPicking(null);
-          }}
-        />
       )}
 
       <WorkDialogs

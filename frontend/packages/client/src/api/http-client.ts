@@ -1575,8 +1575,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     access: {
       get: (orgId, agentId) => request<AgentAccess>(`${org(orgId)}/agents/${enc(agentId)}/access`),
-      set: (orgId, agentId, input) =>
-        request<AgentAccess>(`${org(orgId)}/agents/${enc(agentId)}/access`, { method: "PUT", json: input }),
     },
     invites: {
       createLink: (orgId, choices) => request<InviteLinkMade>(`${org(orgId)}/invite-links`, { json: choices ?? {} }),
@@ -2093,13 +2091,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     repositories: {
       get: async (orgId, agentId) =>
         (await request<{ repositories: string[] }>(`${org(orgId)}/agents/${enc(agentId)}/repositories`)).repositories,
-      set: async (orgId, agentId, repositories) =>
-        (
-          await request<{ repositories: string[] }>(`${org(orgId)}/agents/${enc(agentId)}/repositories`, {
-            method: "PUT",
-            json: { repositories },
-          })
-        ).repositories,
       merge: async (orgId, agentId) =>
         (await request<{ repositories: string[] }>(`${org(orgId)}/agents/${enc(agentId)}/merge-repositories`))
           .repositories,
@@ -2114,13 +2105,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     scopes: {
       get: async (orgId, agentId) =>
         (await request<{ scopes: ScopeGrant[] }>(`${org(orgId)}/agents/${enc(agentId)}/scopes`)).scopes,
-      set: async (orgId, agentId, grants) =>
-        (
-          await request<{ scopes: ScopeGrant[] }>(`${org(orgId)}/agents/${enc(agentId)}/scopes`, {
-            method: "PUT",
-            json: { scopes: grants },
-          })
-        ).scopes,
     },
   };
 }

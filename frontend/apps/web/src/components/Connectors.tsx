@@ -212,7 +212,6 @@ export function ConnectorsSection({
       total={agentList.length}
       admin={admin}
       onTools={() => setFlow({ step: 1, item })}
-      onWho={() => setFlow({ step: 2, item })}
       onRename={() => setRenaming(item)}
       onReconnect={() => setFlow({ step: 0, def: item.def, mode: "reconnect", item })}
       onAddAccount={() => setFlow({ step: 0, def: item.def, mode: "add", item })}
@@ -393,7 +392,6 @@ function ServiceRow({
   total,
   admin,
   onTools,
-  onWho,
   onRename,
   onReconnect,
   onAddAccount,
@@ -404,7 +402,6 @@ function ServiceRow({
   total: number;
   admin: boolean;
   onTools: () => void;
-  onWho: () => void;
   onRename: () => void;
   onReconnect: () => void;
   onAddAccount: () => void;
@@ -470,9 +467,6 @@ function ServiceRow({
                 {t("connectors.review")}
               </Button>
             )}
-            <Button variant="link" aria-label={t("connectors.whoName", { name })} onClick={onWho}>
-              {t("connectors.who")}
-            </Button>
             <Button variant="link" aria-label={t("connectors.toolsName", { name })} onClick={onTools}>
               {t("connectors.tools")}
             </Button>

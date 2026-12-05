@@ -169,7 +169,7 @@ export function ActivityTab() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const { org } = useOrg();
-  const { agent, g, viewer, ownerFirst, saved, can, pickRepos } = useAgentEdit();
+  const { agent, g, viewer, ownerFirst, saved, can } = useAgentEdit();
   const allowed = viewer !== "member";
   const runs = useRuns(org.id, agent.id, allowed);
   const detail = useAgentDetail(org.id, agent.id);
@@ -362,16 +362,6 @@ export function ActivityTab() {
                               {t("repos.deniedRun", { repo: r.deniedRepo, ...g })}
                             </span>
                           )}
-                          {r.deniedRepo &&
-                            can("repos") &&
-                            saved.repos?.mode === "some" &&
-                            !covers(saved.repos.list, r.deniedRepo) && (
-                              <span>
-                                <Button size="sm" icon="plus" onClick={() => pickRepos(r.deniedRepo ?? undefined)}>
-                                  {t("repos.allow", { repo: r.deniedRepo })}
-                                </Button>
-                              </span>
-                            )}
                         </span>
                         <span className="agp-run__r" title={t("agent.runTokensTip", tokens(formatInt))}>
                           {t(

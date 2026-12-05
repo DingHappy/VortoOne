@@ -70,8 +70,9 @@ export type Field = Exclude<keyof Edits, "levels"> | "levels";
 /**
  * Who edits what (the server's rules): admins everything; the agent's owner its look, audience, channels, computer
  * and who thinks, including its API model. Channels, for both, only the ones they may put an agent in
- * (`addsAgentsTo`). Access and
- * repositories are admins' like its scopes: giving an agent more is an admin's call.
+ * (`addsAgentsTo`). Access is admins' like its scopes: giving an agent more is an admin's call. Its connector and
+ * built-in levels and its repositories come from its role and are read only here (a change goes through a proposal);
+ * mailboxes and databases keep their own saves.
  */
 export type Viewer = "admin" | "owner" | "member";
 export const OWNER_EDITS: ReadonlySet<Field> = new Set<Field>([
@@ -83,7 +84,7 @@ export const OWNER_EDITS: ReadonlySet<Field> = new Set<Field>([
   "model",
 ]);
 export const canEdit = (viewer: Viewer, field: Field) =>
-  viewer === "admin" || (viewer === "owner" && OWNER_EDITS.has(field));
+  field !== "repos" && (viewer === "admin" || (viewer === "owner" && OWNER_EDITS.has(field)));
 
 /** Where each field lives: its tab, and its section in Configurações. */
 export const FIELD_PLACE: Record<Field, { tab: AgentTab; sec?: AgentSection }> = {

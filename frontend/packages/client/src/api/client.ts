@@ -26,7 +26,6 @@ import type {
 } from "../vault/types";
 import type { UploadOptions } from "./http";
 import type {
-  AccessInput,
   AccountDeletionPlan,
   AccountLoginStart,
   AccountLoginStatus,
@@ -1385,19 +1384,16 @@ export interface ApiClient {
   access: {
     /** The agent's tool tree with each node's state. 404 while the backend doesn't have it. */
     get(orgId: string, agentId: string): Promise<AgentAccess>;
-    set(orgId: string, agentId: string, input: AccessInput): Promise<AgentAccess>;
   };
   /** The GitHub repositories an agent may use, in order (`owner/name` or `owner/*`); empty = every repository. */
   repositories: {
     get(orgId: string, agentId: string): Promise<string[]>;
-    set(orgId: string, agentId: string, repositories: string[]): Promise<string[]>;
     /** Where it merges with no approval card (`owner/name`). */
     merge(orgId: string, agentId: string): Promise<string[]>;
     setMerge(orgId: string, agentId: string, repositories: string[]): Promise<string[]>;
   };
   scopes: {
     get(orgId: string, agentId: string): Promise<ScopeGrant[]>;
-    set(orgId: string, agentId: string, grants: ScopeGrant[]): Promise<ScopeGrant[]>;
   };
 
   memory: {

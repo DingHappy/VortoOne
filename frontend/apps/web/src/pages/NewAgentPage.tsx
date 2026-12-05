@@ -5,7 +5,6 @@ import {
   useAgents,
   useAiAccounts,
   useBrainMachines,
-  useCatalog,
   useChannels,
   useCreateAgent,
   useCredentials,
@@ -20,8 +19,8 @@ import {
   useSettings,
   useSkills,
 } from "@vortoone/client";
-import { LEVELS, type Level, saveLevels, sharedLevel } from "@vortoone/client/lib/access-levels";
-import { draftLevels, draftMailLevels } from "@vortoone/client/lib/action-cards";
+import { LEVELS, type Level, sharedLevel } from "@vortoone/client/lib/access-levels";
+import { draftMailLevels } from "@vortoone/client/lib/action-cards";
 import {
   autonomyName,
   autonomyWords,
@@ -40,7 +39,7 @@ import {
   newPlanAccountOption,
   planAccountOption,
 } from "@vortoone/client/lib/brain-picker";
-import { type ConnectedItem, itemName } from "@vortoone/client/lib/connected";
+import { itemName } from "@vortoone/client/lib/connected";
 import { errorText as failureText } from "@vortoone/client/lib/errors";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
 import { joinNames } from "@vortoone/client/lib/format";
@@ -50,7 +49,6 @@ import { type PlanChoice as AiPlan, planOfKind } from "@vortoone/client/lib/no-a
 import { addsAgentsTo, can } from "@vortoone/client/lib/permissions";
 import { keeperKey } from "@vortoone/client/lib/personal-view";
 import { AUTO, apiProviderOf, isAuto, modelChoices, usableModels } from "@vortoone/client/lib/providers";
-import { scopeText } from "@vortoone/client/lib/scopes";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
   AffixInput,
@@ -106,12 +104,10 @@ import {
 } from "@/components/AgentFields";
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { useConnectAi } from "@/components/ConnectAi";
-import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { ImportFlow, useImportFlow } from "@/components/ImportFlow";
 import { MailIcon } from "@/components/MailConnect";
 import { useMediaQuery } from "@/components/NavDrawer";
-import { AppsPickerDialog } from "@/components/new-agent/AppsPicker";
 import { useOrg } from "@/components/org-context";
 import { InstallSkillDialog, SkillPicker } from "@/components/Skills";
 import { AgentBornSky, AgentPreviewSky, OnboardingHorizon } from "@/components/Sky";
@@ -136,7 +132,6 @@ import {
   PERSONAL_STARTERS,
   type PersonalStarter,
   presetChannels,
-  presetLevels,
   ROLE_GROUPS,
   ROLE_PRESETS,
   type RoleGroupId,
@@ -208,7 +203,6 @@ interface SavedDraft {
   handleTouched: boolean;
   look: Required<AgentAppearance>;
   instructions: string;
-  levels: Record<string, Level>;
   mailLevels: Record<string, Level>;
   skillIds: string[] | null;
   channelIds: string[];
@@ -370,9 +364,6 @@ function NewAgentFlow({
   const [importing, setImporting] = useState(false);
   const importFlow = useImportFlow(org.id);
   // Connecting another app and installing a skill open over the steps: nothing here leaves for Settings.
-  const catalog = useCatalog();
-  const [picking, setPicking] = useState(false);
-  const [connecting, setConnecting] = useState<FlowState | null>(null);
   // Back from GitHub's sign-in for a skill's repository: Instalar skill again, on that link.
   const installLink = returned?.params.install;
   const [installing, setInstalling] = useState(Boolean(installLink));
@@ -389,9 +380,6 @@ function NewAgentFlow({
   );
   const [instructions, setInstructions] = useState(was?.instructions ?? draft?.instructions ?? "");
   const instructionsLimit = useTextLimit(FIELD_LIMITS.instructions);
-  const [levels, setLevels] = useState<Record<string, Level>>(
-    was?.levels ?? (draft && managesAgents ? draftLevels(draft) : {}),
-  );
   // A proposal's own mailboxes of mine come at its level: only a mailbox's owner gives an agent access to it.
   const [mailLevels, setMailLevels] = useState<Record<string, Level>>(
     was?.mailLevels ?? (draft ? draftMailLevels(draft, me.user.id) : {}),
@@ -504,19 +492,11 @@ function NewAgentFlow({
     startWith(startOf(me.user.id));
   }, [startsReady]);
 
-  // Defaults once the data arrives: the skills on for new agents, the levels.
+  // Defaults once the data arrives: the skills on for new agents.
   useEffect(() => {
     if (library.data && skillIds === null)
       setSkillIds(new Set(library.data.filter((s) => s.defaultForNewAgents).map((s) => s.id)));
   }, [library.data, skillIds]);
-  useEffect(() => {
-    if (!managesAgents) return;
-    setLevels((prev) => {
-      const missing = connectedList.filter((i) => prev[i.id] === undefined);
-      if (missing.length === 0) return prev;
-      return { ...prev, ...presetLevels(role ?? "custom", missing, personal) };
-    });
-  }, [connectedList, role, managesAgents, personal]);
 
   // Before a sign-in on another site may reload the app. A proposal's review is not kept: its card still holds it.
   const keepForReturn = () => {
@@ -532,7 +512,6 @@ function NewAgentFlow({
       handleTouched,
       look,
       instructions,
-      levels,
       mailLevels,
       skillIds: skillIds ? [...skillIds] : null,
       channelIds: [...channelIds],
@@ -552,10 +531,6 @@ function NewAgentFlow({
     setInstalling(true);
   };
 
-  const connectedApps = useMemo(
-    () => new Set(connectedList.flatMap((i) => (i.def ? [i.def.id] : []))),
-    [connectedList],
-  );
   const ownerId = owner === NO_OWNER ? null : owner;
   // Alone, both are the person's and leave the screen while they hold that: mine, answering only me.
   const ownerHidden = solo && ownerId === me.user.id;
@@ -674,13 +649,10 @@ function NewAgentFlow({
     (credentials.data ?? []).find((c) => c.id === (key === DEFAULT_KEY ? settings.data?.defaultCredentialId : key))
       ?.provider ?? apiProvider;
   const keyLabel = keys.find((k) => k.value === key)?.label ?? t("newAgent.defaultKey");
-  const granted = connectedList.filter((i) => (levels[i.id] ?? "none") !== "none");
   const grantedMail = mailboxes.filter((a) => (mailLevels[a.id] ?? "none") !== "none");
   const mailAsks = MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`));
   const skills = (library.data ?? []).filter((s) => skillIds?.has(s.id));
   const joined = myChannels.filter((c) => channelIds.has(c.id));
-  const asksOf = (item: ConnectedItem) =>
-    (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label);
 
   const scrollTop = () => {
     try {
@@ -781,14 +753,7 @@ function NewAgentFlow({
       ))
         ? joined
         : [];
-    // New agents start with the built-in defaults; the chosen connector levels go on top, in one
-    // write that reads the agent's grants first (nothing written afterwards replaces them).
-    const chosen = Object.fromEntries(
-      connectedList
-        .filter((item) => (levels[item.id] ?? "none") !== "none")
-        .map((item) => [`connector:${item.id}`, levels[item.id] as Level]),
-    );
-    if (Object.keys(chosen).length > 0) await savePart(failures, () => saveLevels(api, org.id, agent.id, chosen));
+    // Its connectors come from its role (a change goes through a proposal): only its mailboxes are given here.
     // Mailboxes: the chosen level with the default rules (every send asks); rules are set on the agent page.
     for (const account of grantedMail) {
       await savePart(failures, () =>
@@ -868,7 +833,6 @@ function NewAgentFlow({
     setHandleTouched(false);
     setLook(BLANK_LOOK);
     setInstructions("");
-    setLevels(presetLevels("custom", connectedList, personal));
     setSkillIds(library.data ? new Set(library.data.filter((s) => s.defaultForNewAgents).map((s) => s.id)) : null);
     setChannelIds(new Set(asked));
     setOwner(me.user.id);
@@ -935,7 +899,6 @@ function NewAgentFlow({
     setHandleTouched(false);
     setLook({ ...preset.look });
     setInstructions(t(`newAgent.roles.${id}.instructions`));
-    if (managesAgents) setLevels(presetLevels(id, connectedList, personal));
     setChannelIds(new Set([...asked, ...presetChannels(id, myChannels)]));
     startWith(startOf(ownerId));
     setAiPicked(false);
@@ -957,7 +920,6 @@ function NewAgentFlow({
     setHandleTouched(false);
     setLook({ ...s.look });
     setInstructions(t(`teamTemplates.agents.${s.id}.line`));
-    if (managesAgents) setLevels(presetLevels("custom", connectedList, personal));
     setChannelIds(new Set(asked));
     startWith(startOf(ownerId));
     setAiPicked(false);
@@ -968,10 +930,6 @@ function NewAgentFlow({
     if (!handleTouched) setHandle(handleForName(value));
     if (!had && value.trim()) mood.react("happy", 1200);
     else mood.onTyping();
-  };
-  const setLevel = (id: string, level: Level) => {
-    setLevels((prev) => ({ ...prev, [id]: level }));
-    if (level === "write") mood.react("star", 900);
   };
   const toggle = (set: Set<string>, id: string, on: boolean) => {
     const nextSet = new Set(set);
@@ -1011,15 +969,6 @@ function NewAgentFlow({
       })}
     </span>
   );
-  const connectorChip = (item: ConnectedItem) => {
-    const n = itemName(t, item);
-    return (
-      <span key={item.id} className="ac-chip">
-        <ConnectorIcon def={item.def} image={item.image} label={n} />
-        {t(levels[item.id] === "write" ? "newAgent.preview.readsWrites" : "newAgent.preview.reads", { name: n })}
-      </span>
-    );
-  };
   const chip = (icon: IconName, text: string, k?: string) => (
     <span key={k ?? text} className="ac-chip">
       <Icon name={icon} />
@@ -1363,11 +1312,11 @@ function NewAgentFlow({
             : t("newAgent.steps.tools.leadNoAccess", g),
         )}
         <Card as="div" className="newag__card">
-          {connectedList.length + mailboxes.length > 0 ? (
+          {mailboxes.length > 0 ? (
             <>
               <div className="newag__list-head">
                 <span className="small muted ac-hintline">
-                  <span>{t("newAgent.connectedCount", { count: connectedList.length + mailboxes.length })}</span>
+                  <span>{t("newAgent.connectedCount", { count: mailboxes.length })}</span>
                   {accessHint}
                 </span>
                 {managesAgents && (
@@ -1376,20 +1325,11 @@ function NewAgentFlow({
                     <Segmented
                       size="sm"
                       label={t("newAgent.connectorsLabel")}
-                      value={
-                        sharedLevel([
-                          ...connectedList.map((i) => levels[i.id] ?? "none"),
-                          ...mailboxes.map((a) => mailLevels[a.id] ?? "none"),
-                        ]) ?? "custom"
-                      }
+                      value={sharedLevel(mailboxes.map((a) => mailLevels[a.id] ?? "none")) ?? "custom"}
                       onValueChange={(l) => {
-                        if (l === "none") {
-                          setLevels(presetLevels("custom", connectedList, personal));
-                          setMailLevels({});
-                        } else if (l === "read") {
-                          setLevels(Object.fromEntries(connectedList.map((i) => [i.id, "read" as Level])));
+                        if (l === "none") setMailLevels({});
+                        else if (l === "read")
                           setMailLevels(Object.fromEntries(mailboxes.map((a) => [a.id, "read" as Level])));
-                        }
                       }}
                       options={[
                         { value: "none", label: t("access.level.none") },
@@ -1400,22 +1340,6 @@ function NewAgentFlow({
                 )}
               </div>
               <ul className="level-list" aria-label={t("newAgent.connectorsLabel")}>
-                {connectedList.map((item) => {
-                  const n = itemName(t, item);
-                  const level = levels[item.id] ?? "none";
-                  return (
-                    <LevelRow
-                      key={item.id}
-                      icon={<ConnectorIcon def={item.def} image={item.image} label={n} />}
-                      name={n}
-                      meta={item.account}
-                      asks={level === "write" ? asksOf(item) : []}
-                      levels={LEVELS}
-                      value={level}
-                      onChange={managesAgents ? (l) => setLevel(item.id, l) : undefined}
-                    />
-                  );
-                })}
                 {mailboxes.map((account) => {
                   const level = mailLevels[account.id] ?? "none";
                   return (
@@ -1445,12 +1369,6 @@ function NewAgentFlow({
               <span>{t(managesAgents ? "access.noConnectors" : "access.noConnectorsViewer")}</span>
               {accessHint}
             </p>
-          )}
-          {managesAgents && (
-            <button type="button" className="newag__addrow ac-iconline" onClick={() => setPicking(true)}>
-              <Icon name="plug" />
-              {t("newAgent.connectOther")}
-            </button>
           )}
         </Card>
         <p className="newag__note ac-iconline">
@@ -1760,7 +1678,6 @@ function NewAgentFlow({
               t("newAgent.tools"),
               chips(
                 [
-                  ...granted.map(connectorChip),
                   ...grantedMail.map(mailChip),
                   ...skills.map((s) => chip("book", s.name, s.id)),
                 ],
@@ -1872,8 +1789,8 @@ function NewAgentFlow({
       </>
     ),
     tools:
-      granted.length + grantedMail.length
-        ? t("newAgent.hints.tools", { count: granted.length + grantedMail.length })
+      grantedMail.length
+        ? t("newAgent.hints.tools", { count: grantedMail.length })
         : t("newAgent.hints.noTools"),
     where: joined.length ? t("newAgent.hints.where", { count: joined.length }) : t("newAgent.noChannelsYet"),
     model: modelLabel,
@@ -2011,16 +1928,14 @@ function NewAgentFlow({
                 )}
                 {instructions.trim() && <p className="newag__pv-instr">{instructions.trim().split("\n")[0]}</p>}
                 <PreviewSection label={t("newAgent.preview.uses")}>
-                  {granted.length || grantedMail.length || skills.length ? (
+                  {grantedMail.length || skills.length ? (
                     <>
                       <span className="newag__chips">
-                        {granted.map(connectorChip)}
                         {grantedMail.map(mailChip)}
                         {skills.map((s) => chip("book", s.name, s.id))}
                       </span>
                       {(() => {
                         const asks = [
-                          ...granted.filter((i) => levels[i.id] === "write").flatMap(asksOf),
                           ...(grantedMail.some((a) => mailLevels[a.id] === "write") ? mailAsks : []),
                         ];
                         return asks.length ? (
@@ -2066,33 +1981,6 @@ function NewAgentFlow({
           </aside>
         )}
       </div>
-      {picking && (
-        <AppsPickerDialog
-          agentName={name.trim()}
-          connectors={catalog.data?.connectors ?? []}
-          suggested={Object.entries(rolePreset?.levels ?? {}).flatMap(([id, level]) => (level === "none" ? [] : [id]))}
-          connected={connectedApps}
-          // Every connected app is a row of the step's list already.
-          onCard={connectedApps}
-          inList
-          canConnect={can(org, "manage_connectors")}
-          onUse={() => {}}
-          onConnect={(def) => {
-            keepForReturn();
-            setConnecting({ step: 0, def });
-          }}
-          onClose={() => setPicking(false)}
-        />
-      )}
-      <ConnectFlow
-        flow={connecting}
-        onChange={setConnecting}
-        onClose={() => {
-          setConnecting(null);
-          wizardReturn.forget();
-        }}
-        returnTo={from ? undefined : wizardReturn.path()}
-      />
       {managesAgents && (
         <InstallSkillDialog
           open={installing}

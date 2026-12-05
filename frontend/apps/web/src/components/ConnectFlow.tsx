@@ -1,7 +1,5 @@
-import type { ConnectOutcome, ConnectorDef, CustomConnectStart, CustomServer } from "@vortoone/client";
+import type { ConnectOutcome, ConnectorDef, CustomConnectStart } from "@vortoone/client";
 import {
-  keys,
-  useAgents,
   useCatalog,
   useConnections,
   useConnectWithKey,
@@ -13,20 +11,10 @@ import {
   useRenameConnection,
   useStartOAuth,
 } from "@vortoone/client";
-import {
-  catalogToolClass,
-  LEVELS,
-  type Level,
-  type LevelState,
-  levelIn,
-  resourcesOf,
-  saveLevels,
-  sharedLevel,
-} from "@vortoone/client/lib/access-levels";
+import { catalogToolClass } from "@vortoone/client/lib/access-levels";
 import { composioConnectText } from "@vortoone/client/lib/composio";
 import {
   accountUnchecked,
-  asksCount,
   type ConnectedItem,
   connectedSummary,
   fromConnection,
@@ -59,20 +47,15 @@ import {
   Input,
   Locked,
   OptionList,
-  Segmented,
   Skeleton,
 } from "@vortoone/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useApi } from "@/api/context";
-import { AgentAvatar } from "@/components/AgentAvatar";
 import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { FlowTitle } from "@/components/FlowTitle";
-import { LoadingList, useStepText } from "@/components/Loading";
+import { useStepText } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { useAgentsAccess } from "@/hooks/useAgentsAccess";
 import { oauthReturnPath } from "@/lib/desktop";
 import { forgetGithubOrgs, keepGithubOrgs, readGithubOrgs } from "@/lib/github-orgs";
 import { navigateAway } from "@/lib/navigate";
@@ -82,8 +65,8 @@ import { reviewNote, ToolLevelsView, ToolReview, type ToolReviewState } from "./
 /**
  * Connecting a service, in one dialog: connect (OAuth or an API key), then a short confirmation ("done": every agent
  * can use it, so many actions ask) that ends the flow. "Ajustar" there, and the rows of "Conectados", open the two
- * steps of detail: what it does (each tool reads, writes or always asks for approval; off = never offered) and who can
- * use it (one level per agent).
+ * step of detail: what it does (each tool reads, writes or always asks for approval; off = never offered). Which agents
+ * use it comes from their roles.
  */
 export type FlowState =
   /**
@@ -100,7 +83,7 @@ export type FlowState =
       account?: boolean;
     }
   /** `naming`: a new account the provider didn't name ("Stripe 2"): its name comes first, above its tools. */
-  | { step: "done" | 1 | 2; item: ConnectedItem; naming?: boolean };
+  | { step: "done" | 1; item: ConnectedItem; naming?: boolean };
 
 /** Back from OAuth the app lands here; the server adds `?connected=…`. In the desktop app, through its window. */
 const returnPath = (orgId: string) => oauthReturnPath(`/org/${orgId}/settings/connectors`);
@@ -137,11 +120,9 @@ export function ConnectFlow({
           : t("connectFlow.customTitle")
       : flow.step === "done"
         ? t("connectFlow.done.title", { name })
-        : flow.step === 1
-          ? flow.item.server
-            ? t("toolReview.title")
-            : t("connectFlow.toolsTitle", { name })
-          : t("connectFlow.whoTitle", { name });
+        : flow.item.server
+          ? t("toolReview.title")
+          : t("connectFlow.toolsTitle", { name });
   // The confirmation is no step of the dots.
   const at = flow.step === "done" ? null : flow.step;
   return (
@@ -169,7 +150,7 @@ export function ConnectFlow({
     >
       {at !== null && (
         <ol className="cflow__steps" aria-label={t("connectFlow.steps")}>
-          {([0, 1, 2] as const).map((i) => (
+          {([0, 1] as const).map((i) => (
             <li key={i} data-on={i <= at || undefined} aria-current={i === at ? "step" : undefined}>
               <span className="ac-visually-hidden">{t(`connectFlow.step.${i}`)}</span>
             </li>
@@ -201,15 +182,6 @@ export function ConnectFlow({
           key={flow.item.id}
           item={flow.item}
           naming={flow.naming === true}
-          onNext={(item) => onChange({ step: 2, item })}
-          onClose={onClose}
-        />
-      )}
-      {flow.step === 2 && (
-        <WhoStep
-          key={flow.item.id}
-          item={flow.item}
-          onBack={() => onChange({ step: 1, item: flow.item })}
           onClose={onClose}
         />
       )}
@@ -699,19 +671,16 @@ function catalogReviewTools(t: TFunction, item: ConnectedItem): ReviewTool[] {
 function ToolsStep({
   item,
   naming,
-  onNext,
   onClose,
 }: {
   item: ConnectedItem;
   /** A new account the provider didn't name: its name, editable, above its tools. */
   naming: boolean;
-  onNext: (item: ConnectedItem) => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
-  const catalog = useCatalog();
   const { save, refresh } = useCustomServerAction(org.id);
   const rename = useRenameConnection(org.id);
   const [server, setServer] = useState(item.server);
@@ -719,7 +688,8 @@ function ToolsStep({
   const [labelError, setLabelError] = useState<string | null>(null);
   const tools = server ? reviewToolsOf(t, server) : [];
   const [state, setState] = useState<ToolReviewState>({ levels: {}, decided: new Set() });
-  const next = (saved?: CustomServer) => onNext(saved ? fromServer(saved, catalog.data?.connectors ?? []) : item);
+  // Who uses it comes from each agent's role: choosing its tools is the last step.
+  const next = () => onClose();
   const name = itemName(t, item);
 
   if (!server) {
@@ -733,7 +703,7 @@ function ToolsStep({
         <DialogFooter bar>
           <Button onClick={onClose}>{t("common.cancel")}</Button>
           <Button variant="primary" onClick={() => next()}>
-            {t("connectFlow.next")}
+            {t("common.save")}
           </Button>
         </DialogFooter>
       </>
@@ -753,7 +723,7 @@ function ToolsStep({
     }
     save.mutate(
       { id: server.id, label: named, tools: reviewDecisions(tools, state.levels, state.decided) },
-      { onSuccess: (saved) => next(saved) },
+      { onSuccess: () => next() },
     );
   };
 
@@ -815,138 +785,10 @@ function ToolsStep({
           loading={save.isPending || rename.isPending}
           onClick={() => void saveAll()}
         >
-          {t("connectFlow.next")}
+          {t("common.save")}
         </Button>
       </DialogFooter>
     </>
   );
 }
 
-/**
- * Step 3: "Todos os agentes" on top (the main choice: it sets every agent), then one level per agent; "Liberar"
- * merges them into each agent's grants.
- */
-function WhoStep({ item, onBack, onClose }: { item: ConnectedItem; onBack: () => void; onClose: () => void }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const agents = useAgents(org.id);
-  const list = agents.data ?? [];
-  const access = useAgentsAccess(list);
-  const resourceId = `connector:${item.id}`;
-  const current = (agentId: string) => levelIn(access.byAgent.get(agentId), resourceId);
-  const [who, setWho] = useState<Record<string, LevelState> | null>(null);
-  const loaded = agents.isSuccess && !access.loading && !access.fetching;
-  // Starts once from each agent's level, read fresh: a connection made a moment ago is already every agent's.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the fresh trees arrive
-  useEffect(() => {
-    if (loaded && who === null) setWho(Object.fromEntries(list.map((a) => [a.id, current(a.id)])));
-  }, [loaded]);
-  const ready = who !== null;
-  const picked = (agentId: string) => who?.[agentId] ?? "none";
-  const levelLabel = (l: LevelState) => t(`access.level.${l}`);
-  // The connection's own levels (no "Ler" when none of its tools only reads), from any agent's fresh tree.
-  const tree = list.map((a) => access.byAgent.get(a.id)).find((x) => x !== undefined);
-  const levels = (tree && resourcesOf(tree).find((r) => r.id === resourceId)?.levels) ?? LEVELS;
-  const options = (agentId: string) => [
-    ...levels.map((l) => ({ value: l as LevelState, label: levelLabel(l) })),
-    // Granted tool by tool before: shown as is until a level is picked.
-    ...(current(agentId) === "custom" ? [{ value: "custom" as LevelState, label: levelLabel("custom") }] : []),
-  ];
-  const asks = asksCount(t, item);
-
-  const grant = useMutation({
-    mutationFn: async () => {
-      const changed = list.filter((a) => {
-        const level = picked(a.id);
-        return level !== "custom" && level !== current(a.id);
-      });
-      for (const a of changed) {
-        const saved = await saveLevels(api, org.id, a.id, { [resourceId]: picked(a.id) as Level });
-        qc.setQueryData(keys.agentAccess(org.id, a.id), saved);
-      }
-      return changed.length;
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.access(org.id) });
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "org" && q.queryKey[4] === "scopes" });
-      const count = list.filter((a) => picked(a.id) !== "none").length;
-      toast.show(t("connectFlow.saved", { count, name: itemName(t, item) }));
-      onClose();
-    },
-  });
-
-  return (
-    <>
-      <Locked when={grant.isPending}>
-        <DialogBody className="cflow__body">
-          {!ready ? (
-            <LoadingList count={3} />
-          ) : list.length === 0 ? (
-            <p className="muted">{t("connectFlow.noAgents")}</p>
-          ) : (
-            <>
-              {list.length > 1 && (
-                <div className="cflow-agent cflow-agent--all">
-                  <span className="cflow-agent__all-icon" aria-hidden="true">
-                    <Icon name="members" size={16} />
-                  </span>
-                  <span className="cflow-agent__name">
-                    <span>{t("connectFlow.everyone")}</span>
-                    <span className="small muted">{t("connectFlow.everyoneCount", { count: list.length })}</span>
-                  </span>
-                  <Segmented<LevelState | "">
-                    size="sm"
-                    label={t("connectFlow.everyoneLevel")}
-                    value={sharedLevel(list.map((a) => picked(a.id))) ?? ""}
-                    onValueChange={(l) => {
-                      if (l) setWho(Object.fromEntries(list.map((a) => [a.id, l])));
-                    }}
-                    options={levels.map((l) => ({ value: l, label: levelLabel(l) }))}
-                  />
-                </div>
-              )}
-              <ul className="cflow-agents">
-                {list.map((a) => (
-                  <li key={a.id} className="cflow-agent">
-                    <AgentAvatar agentId={a.id} name={a.name} size="sm" />
-                    <span className="cflow-agent__name">
-                      <span>{a.name}</span>
-                      {a.role && <span className="small muted">{a.role}</span>}
-                    </span>
-                    <Segmented
-                      size="sm"
-                      label={t("connectFlow.levelOf", { name: a.name })}
-                      value={picked(a.id)}
-                      onValueChange={(l) => setWho((w) => ({ ...w, [a.id]: l }))}
-                      options={options(a.id)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          <p className="small muted cflow__asks ac-iconline">
-            <Icon name="lock" />
-            {asks > 0 ? t("connectFlow.asksCount", { count: asks }) : t("connectFlow.asksDefault")}
-          </p>
-        </DialogBody>
-      </Locked>
-      <DialogFooter bar>
-        <Button disabled={grant.isPending} onClick={onBack}>
-          {t("connectFlow.back")}
-        </Button>
-        <Button
-          variant="primary"
-          disabled={!ready || grant.isPending}
-          loading={grant.isPending}
-          onClick={() => grant.mutate()}
-        >
-          {t("connectFlow.grant")}
-        </Button>
-      </DialogFooter>
-    </>
-  );
-}

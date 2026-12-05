@@ -4011,11 +4011,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     repositories: {
       get: async (_orgId, agentId) => structuredClone(state.agentRepos?.[agentId] ?? []),
-      set: async (orgId, agentId, repositories) => {
-        log("repositories.set", orgId, agentId, repositories);
-        state.agentRepos = { ...(state.agentRepos ?? {}), [agentId]: [...repositories] };
-        return structuredClone(repositories);
-      },
       merge: async (_orgId, agentId) => structuredClone(state.agentMergeRepos?.[agentId] ?? []),
       setMerge: async (orgId, agentId, repositories) => {
         log("repositories.setMerge", orgId, agentId, repositories);
@@ -4025,11 +4020,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     scopes: {
       get: async (_orgId, agentId) => structuredClone(state.scopes[agentId] ?? []),
-      set: async (orgId, agentId, grants) => {
-        log("scopes.set", orgId, agentId, grants);
-        state.scopes[agentId] = grants;
-        return grants;
-      },
     },
   };
 
@@ -4189,7 +4179,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   );
   const access = createFakeAccess(
     (orgId) => http.connectors.list(orgId),
-    (method, ...args) => state.calls.push({ method, args }),
     (orgId) => customConnectors.list(orgId),
   );
   const mail = createFakeMail(
