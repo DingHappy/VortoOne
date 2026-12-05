@@ -8,11 +8,10 @@ const observation = <T>(data: T) => ({ status: "current", checked_at: "2026-10-2
 const unavailable = () => ({ status: "unavailable", checked_at: null, data: null });
 const wire = () => ({ schema_version: 1, instance_id: instance, sources: {
   profile: observation({ name: "VortoOne" }), main_chat: observation({ sid: "main" }),
-  goals: observation({ items: [{ id: "personal-1", objective: "核对", status: "active", next_action: "查看依据", blocker: "", revision: 1 }], truncated: false }),
 } });
 const boot = () => ({ schema_version: 1, instance_id: instance,
   device: { id: "b".repeat(32), name: "手机", created_at: 100, expires_at: 200, revoked_at: null, scopes: ["assistant:read"] },
-  capabilities: { reads: ["profile", "main_chat", "goals"], writes: [] },
+  capabilities: { reads: ["profile", "main_chat"], writes: [] },
 });
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 const hasCode = (code: string) => (error: unknown) => error instanceof MobileClientError && error.code === code;
@@ -40,18 +39,16 @@ test("only two fixed read paths, no cookies, redirects or credential in URL", as
 test("unknown fields are additive, unknown writes never become methods or authority", () => {
   const data = boot(); data.capabilities.writes = ["approve"] as never[];
   assert.deepEqual(readBootstrap({ ...data, future: true }, instance).capabilities.writes, []);
-  const snapshot = readSnapshot(wire(), instance);
-  assert.equal(snapshot.sources.goals.data?.items[0].status, "active");
+  const snapshot = readSnapshot({ ...wire(), sources: { ...wire().sources, goals: observation({ items: [] }) } }, instance);
+  assert.deepEqual(Object.keys(snapshot.sources).sort(), ["main_chat", "profile"]);   // retired sources are ignored
 });
 
 test("reject version drift, wrong instance, malformed sources and missing capability scope", () => {
   assert.throws(() => readSnapshot({ ...wire(), schema_version: 2 }, instance), hasCode("protocol"));
   assert.throws(() => readSnapshot(wire(), "c".repeat(32)), hasCode("wrong_instance"));
-  const duplicate = wire(); duplicate.sources.goals.data.items.push(duplicate.sources.goals.data.items[0]);
-  assert.throws(() => readSnapshot(duplicate, instance), hasCode("protocol"));
   const malformed = wire(); malformed.sources.main_chat.data.sid = "../other";
   assert.throws(() => readSnapshot(malformed, instance), hasCode("protocol"));
-  assert.throws(() => readSnapshot({ ...wire(), sources: { ...wire().sources, goals: { ...unavailable(), data: { items: [] } } } }, instance), hasCode("protocol"));
+  assert.throws(() => readSnapshot({ ...wire(), sources: { ...wire().sources, main_chat: { ...unavailable(), data: { sid: "main" } } } }, instance), hasCode("protocol"));
   const noScope = boot(); noScope.device.scopes = [];
   assert.throws(() => readBootstrap(noScope, instance), hasCode("protocol"));
 });
@@ -123,14 +120,14 @@ test("partial failures preserve historical observations, auth errors erase the c
   let calls = 0;
   const reader = createMobileReader({ snapshot: async () => {
     if (++calls === 1) return readSnapshot(wire(), instance);
-    if (calls === 2) return readSnapshot({ ...wire(), sources: { ...wire().sources, goals: unavailable() } }, instance);
+    if (calls === 2) return readSnapshot({ ...wire(), sources: { ...wire().sources, main_chat: unavailable() } }, instance);
     if (calls === 3) throw new MobileClientError("unavailable");
     throw new MobileClientError("unauthorized");
   } }, state => states.push(state));
   await reader.refresh(); await reader.refresh();
-  const goals = states.at(-1)!.snapshot!.sources.goals;
-  assert.equal(goals.status, "unavailable"); assert.equal(goals.data!.items[0].id, "personal-1");
-  assert.equal(goals.checked_at, "2026-10-25T15:00:00+00:00");
+  const chat = states.at(-1)!.snapshot!.sources.main_chat;
+  assert.equal(chat.status, "unavailable"); assert.equal(chat.data!.sid, "main");
+  assert.equal(chat.checked_at, "2026-10-25T15:00:00+00:00");
   await reader.refresh();
   assert.equal(states.at(-1)!.snapshot!.sources.profile.status, "unavailable");
   await reader.refresh(); assert.equal(states.at(-1)!.snapshot, null);

@@ -16,7 +16,6 @@
 		3672E0E8E501E23730FE5255 /* VortoCodeNotification.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 48D4FB18DAAA1BED1FB3EC63 /* VortoCodeNotification.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		43A52D33DA758DA64FEED9FF /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA5CB1939BF36840106DF36 /* HomeView.swift */; };
 		5024BC2D5CCE34DEB1008E89 /* AssistantSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E59862E33085E5E53BBF5B0A /* AssistantSession.swift */; };
-		53EB19FD43C03A0EC7E10893 /* GoalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A86C0108C1BDF94ED5657255 /* GoalViews.swift */; };
 		6B7E7D748828CAF1F416CB52 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8466DF1CB3B102FD253D9F /* NotificationService.swift */; };
 		7799569DE44BCD5A86C8EAC5 /* EntryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E92810A89CA01863E62F84 /* EntryUITests.swift */; };
 		8E4CE712F816EE6816CD7D24 /* MobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = CF354889F2FC92AA0AE9EF7D /* MobileCore */; };
@@ -88,7 +87,6 @@
 		704EF6472F7F4D23B05FBC47 /* PendingLogoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingLogoutView.swift; sourceTree = "<group>"; };
 		76E92810A89CA01863E62F84 /* EntryUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryUITests.swift; sourceTree = "<group>"; };
 		827C48F7E3DD70604AC2DCA9 /* AssistantTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantTabs.swift; sourceTree = "<group>"; };
-		A86C0108C1BDF94ED5657255 /* GoalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalViews.swift; sourceTree = "<group>"; };
 		AFE7514BEA1AAD4DEC2E25E3 /* OwnerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerViews.swift; sourceTree = "<group>"; };
 		B412F3F554FC472C1EDED98F /* NativeFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFlowUITests.swift; sourceTree = "<group>"; };
 		B473695B15D574C0915F7FC7 /* OwnerSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerSession.swift; sourceTree = "<group>"; };
@@ -159,7 +157,6 @@
 				B89328018B06374EAEC8B217 /* ConnectionView.swift */,
 				29B6CC58A0B00EC0641E6621 /* DeviceKeys.swift */,
 				5F795C627616253A1BF93353 /* EntryPolicy.swift */,
-				A86C0108C1BDF94ED5657255 /* GoalViews.swift */,
 				DCA5CB1939BF36840106DF36 /* HomeView.swift */,
 				1B8A7F5E95B4F1F07C5AFF93 /* NativeAuthentication.swift */,
 				B473695B15D574C0915F7FC7 /* OwnerSession.swift */,
@@ -363,7 +360,6 @@
 				94C12EA28AF9BF52B67ED44F /* ConnectionView.swift in Sources */,
 				CD8F57F366E8D6DC7E795CA5 /* DeviceKeys.swift in Sources */,
 				E3264189BCA4A4673CFDED02 /* EntryPolicy.swift in Sources */,
-				53EB19FD43C03A0EC7E10893 /* GoalViews.swift in Sources */,
 				43A52D33DA758DA64FEED9FF /* HomeView.swift in Sources */,
 				2BB80E7536A9029461C3F90D /* NativeAuthentication.swift in Sources */,
 				A7A8B9ECA424034B52F9AA5F /* OwnerSession.swift in Sources */,

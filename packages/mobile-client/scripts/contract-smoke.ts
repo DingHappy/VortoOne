@@ -15,7 +15,5 @@ if (configuration.revoked) {
   assert.deepEqual(bootstrap.capabilities.writes, []);
   assert.equal(snapshot.sources.profile.data?.name, "Smoke assistant");
   assert.equal(snapshot.sources.main_chat.data?.sid, "smoke-main");
-  assert.equal(snapshot.sources.goals.data?.items.length, 1);
-  assert.equal(snapshot.sources.goals.data?.items[0].status, "active");
-  console.log("Device bootstrap and three read sources passed real HTTP / TypeScript contract checks.");
+  console.log("Device bootstrap and two read sources passed real HTTP / TypeScript contract checks.");
 }

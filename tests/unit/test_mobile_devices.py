@@ -146,7 +146,7 @@ def test_device_routes_require_device_grant_and_admin_routes_do_not_accept_it(ap
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["capabilities"] == {
-        "reads": ["profile", "main_chat", "goals"],
+        "reads": ["profile", "main_chat"],
         "writes": [],
     }
     assert response.json()["instance_id"] == grant["instance_id"]
@@ -217,18 +217,9 @@ def test_snapshot_projects_existing_domains_without_mutating_or_exporting_privat
     client, root = api
     from src.memory.assistant_profile import save_profile
     from src.gateway.main_conversation import claim_main_chat
-    from src.workflow.workbench.personal_goals import PersonalGoals
 
     save_profile(str(root), name="助手", soul="private-soul", about_you="private-persona")
     claim_main_chat(str(root), "sid-main")
-    goal = PersonalGoals(str(root)).create(
-        {
-            "request_id": "mobile-test",
-            "objective": "继续推进",
-            "next_action": "核对依据",
-            "acceptance_criteria": ["用户确认"],
-        }
-    )
     grant = _grant(client)
     before = {
         str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()
@@ -241,7 +232,7 @@ def test_snapshot_projects_existing_domains_without_mutating_or_exporting_privat
     sources = response.json()["sources"]
     assert sources["profile"]["data"] == {"name": "助手"}
     assert sources["main_chat"]["data"] == {"sid": "main"}
-    assert sources["goals"]["data"]["items"][0]["id"] == goal["id"]
+    assert set(sources) == {"profile", "main_chat"}          # 目标摘要已按 ADR-034 删除
     assert all(item["status"] == "current" and item["checked_at"] for item in sources.values())
     after = {
         str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()
@@ -256,7 +247,7 @@ def test_source_failure_is_not_a_successful_empty_list(api, monkeypatch):
     def broken(_root):
         raise OSError("private/path/secret")
 
-    monkeypatch.setattr(mobile, "_goals", broken)
+    monkeypatch.setattr(mobile, "_profile", broken)
     grant = _grant(client)
     (root / ".vortoone" / "main_chat.json").write_text("broken")
     response = client.get(
@@ -264,9 +255,8 @@ def test_source_failure_is_not_a_successful_empty_list(api, monkeypatch):
     )
     assert "private/path" not in response.text
     sources = response.json()["sources"]
-    assert sources["profile"]["status"] == "current"
     assert (
         sources["main_chat"]
-        == sources["goals"]
+        == sources["profile"]
         == {"status": "unavailable", "checked_at": None, "data": None}
     )

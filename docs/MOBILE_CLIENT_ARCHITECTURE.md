@@ -60,13 +60,13 @@
 
 ## 只读 v1 合同
 
-两条设备 GET 返回 `schema_version: 1` 和 `instance_id`。bootstrap 同时返回设备记录、`scopes: ["assistant:read"]` 和 `capabilities: {reads: ["profile", "main_chat", "goals"], writes: []}`。
+两条设备 GET 返回 `schema_version: 1` 和 `instance_id`。bootstrap 同时返回设备记录、`scopes: ["assistant:read"]` 和 `capabilities: {reads: ["profile", "main_chat"], writes: []}`。
 
 snapshot 的 `sources` 分别报告来源：
 
 - `profile`：复用原助理资料的名称与默认名称规则，仅输出 `{name}`，不输出 SOUL、persona 或记忆。
 - `main_chat`：复用原主会话登记，仅输出 `{sid}`；没有登记是 `sid: null`，损坏的已有登记是 unavailable。
-- `goals`：复用 PersonalGoals，只输出 id、objective、status、next_action、blocker、revision，最多 100 条并提供 truncated 标识。不计算新的达成状态，不修改证据或验收。
+- 原有的 `goals` 来源（个人目标摘要）已于 2026-12-05 按 ADR-034 删除；旧客户端多收到的字段一律忽略。
 
 成功来源的形状为 `{status: "current", checked_at: <带时区 ISO 时间>, data: ...}`；失败来源为 `{status: "unavailable", checked_at: null, data: null}`。一处失败不取消其余来源，也不变成成功空列表。不向客户端泄漏底层异常、文件路径或凭据。缓存历史由客户端管理并明确标旧，不由服务端伪造新的核对时间。
 

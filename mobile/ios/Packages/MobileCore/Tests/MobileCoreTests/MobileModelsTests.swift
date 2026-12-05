@@ -7,8 +7,7 @@ final class MobileModelsTests: XCTestCase {
         let stamp = "2026-10-26T10:00:00.123456+00:00"
         func source(_ data: [String: Any]) -> [String: Any] { ["status":"current","checked_at":stamp,"data":data] }
         return ["schema_version":1,"instance_id":instance,"sources":[
-            "profile": source(["name":"助手"]), "main_chat":source(["sid":NSNull()]),
-            "goals":source(["items":[["id":"personal-1","objective":"核对原生端","status":"active","next_action":"查看依据","blocker":"","revision":1]],"truncated":false])]]
+            "profile": source(["name":"助手"]), "main_chat":source(["sid":NSNull()])]]
     }
     private func decode(_ raw: [String: Any]) throws -> MobileSnapshot { try MobileAPI.decoder.decode(MobileSnapshot.self, from: JSONSerialization.data(withJSONObject: raw)) }
     /// 服务端两种回执：已生效（bound_at）和等 Desktop 批准（pending + 核对码）
@@ -38,7 +37,7 @@ final class MobileModelsTests: XCTestCase {
     }
     func testSnapshotMatchesOriginalContract() throws {
         let snapshot = try decode(wire()); try snapshot.validate(instance: instance)
-        XCTAssertEqual(snapshot.sources.goals.data?.items.first?.statusLabel, "跟进中")
+        XCTAssertEqual(snapshot.sources.profile.data?.name, "助手")
         XCTAssertNotNil(snapshot.sources.profile.checkedDate)
         XCTAssertThrowsError(try snapshot.validate(instance: String(repeating:"b",count:32)))
         var raw = wire(); raw["schema_version"] = 2
@@ -46,9 +45,9 @@ final class MobileModelsTests: XCTestCase {
     }
     func testUnavailableSourcesCannotCarryFreshDataOrTimestamps() throws {
         var raw = wire(), sources = raw["sources"] as! [String: Any]
-        sources["goals"] = ["status":"unavailable","checked_at":NSNull(),"data":NSNull()]; raw["sources"] = sources
+        sources["profile"] = ["status":"unavailable","checked_at":NSNull(),"data":NSNull()]; raw["sources"] = sources
         try decode(raw).validate(instance: instance)
-        sources["goals"] = ["status":"unavailable","checked_at":"2026-10-26T10:00:00Z","data":NSNull()]; raw["sources"] = sources
+        sources["profile"] = ["status":"unavailable","checked_at":"2026-10-26T10:00:00Z","data":NSNull()]; raw["sources"] = sources
         XCTAssertThrowsError(try decode(raw).validate(instance: instance))
     }
     func testNativeCredentialRejectsOtherTokenKindsAndDoesNotPrintSecrets() throws {

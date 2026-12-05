@@ -39,7 +39,7 @@ function renderPhone() {
     app.append(button("高级：手动连接自托管助手", () => { leavePageState(); phase = "connect"; renderPhone(); }, "full"));
   } else if (phase === "connect") {
     app.append(el("p", "先在电脑的设备管理页开放配对窗口，再从这里发起连接。", "muted"));
-    app.append(card("这次允许查看", "助手名称、主聊天是否已登记，以及目标摘要。此入口不发送任务、批准事项或接管电脑。"));
+    app.append(card("这次允许查看", "助手名称和主聊天是否已登记。此入口不发送任务、批准事项或接管电脑。"));
     const input = field("设备名称", name); input.input.maxLength = 80; input.input.autocomplete = "off";
     input.input.addEventListener("input", () => { name = input.input.value; });
     const start = button(session ? "用原请求重试" : "发起配对", () => runPhone(async signal => {
@@ -82,18 +82,7 @@ function renderPhone() {
     const identity = card(sources?.profile.data?.name ?? "助手名称待核对");
     identity.append(el("p", sources?.main_chat.data ? (sources.main_chat.data.sid ? "主聊天已登记" : "尚未登记主聊天") : "主聊天状态待核对"));
     if (sources) { identity.append(sourceTime(sources.profile)); identity.append(sourceTime(sources.main_chat, "主聊天")); }
-    app.append(identity, el("h2", "目标"));
-    if (sources) app.append(sourceTime(sources.goals));
-    const goals = sources?.goals.data;
-    if (!goals) app.append(el("p", "目标来源尚不可用，不能据此判断是否有待办。", "empty"));
-    else if (!goals.items.length) app.append(el("p", "本次来源中没有个人目标。", "empty"));
-    else for (const goal of goals.items) {
-      const status = ({ active: "跟进中", blocked: "有阻塞", achieved: "已达成", paused: "已暂停", cancelled: "已取消" } as Record<string, string>)[goal.status] ?? "待核对";
-      const item = card(goal.objective); item.append(el("span", `原记录状态：${status}`, "badge"));
-      if (goal.next_action) item.append(el("p", `下一步：${goal.next_action}`));
-      if (goal.blocker) item.append(el("p", `阻塞：${goal.blocker}`)); app.append(item);
-    }
-    if (goals?.truncated) notice("这里只显示最近 100 条目标，请到电脑端查看完整记录。");
+    app.append(identity);
     const refresh = button("刷新概览", () => { void reader?.refresh(); }, "primary full", readState.status === "loading"); refresh.dataset.action = "refresh";
     app.append(refresh);
     if (accountRead) {

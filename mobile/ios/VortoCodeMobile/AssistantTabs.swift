@@ -24,10 +24,9 @@ struct AssistantShell: View {
         owner.canWrite && (!owner.staffActionsError.isEmpty || !owner.staffActionsComplete)
     }
     private var statusLine: AssistantStatusLine {
-        let goals = session.reading.goals.data.map { $0.items.filter { $0.status == "active" }.count }
-        return .make(contactProblem: session.contact.isProblem, canWrite: owner.canWrite,
-                     turnRunning: !(owner.turn?.isFinished ?? true), waiting: waiting.count,
-                     waitingUncertain: waitingUncertain, activeGoals: goals)
+        .make(contactProblem: session.contact.isProblem, canWrite: owner.canWrite,
+              turnRunning: !(owner.turn?.isFinished ?? true), waiting: waiting.count,
+              waitingUncertain: waitingUncertain)
     }
 
     var body: some View {
@@ -234,7 +233,7 @@ struct AssistantDetailView: View {
         case .feed:
             ActivityView(entry: entry, session: session, owner: owner)
         case .goals:
-            GoalListView(entry: entry, session: session)
+            placeholder("target", "手机上不再显示目标（ADR-034）。目标的记录和进展在电脑上助理面板的「\(VCCopy.Panel.goals)」里。")
         case .audit:
             if owner.canWrite { OwnerAccessView(entry: entry, session: session) }
             else { placeholder("checkmark.shield", owner.readOnlyReason) }
@@ -267,7 +266,7 @@ struct IdentityView: View {
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
             Section("手机能做什么") {
-                LabeledContent("权限", value: owner.canWrite ? "对话与批准" : "只读助手概览与目标")
+                LabeledContent("权限", value: owner.canWrite ? "对话与批准" : "只读助手概览")
                 Text("手机发起的对话只能查资料、改你自己的事项和记忆；执行命令、改文件、操控电脑和对外发送要到电脑上做。")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
@@ -275,7 +274,6 @@ struct IdentityView: View {
                 ReadingStatus(session: session)
                 SourceStatus(title: "助手资料", source: session.reading.profile)
                 SourceStatus(title: "主聊天", source: session.reading.mainChat)
-                SourceStatus(title: "目标", source: session.reading.goals)
                 Button("重新核对来源") { session.refresh(entry) }.disabled(session.busy)
                     .accessibilityIdentifier("native-retry-sources")
             }
@@ -410,17 +408,6 @@ struct ReadingStatus: View {
             } else { Text("尚未取得助手记录").foregroundStyle(.secondary) }
             if !session.note.isEmpty { Text(session.note).foregroundStyle(Palette.waitText).font(.subheadline) }
         }.accessibilityIdentifier("native-freshness")
-    }
-}
-
-struct RefreshAssistantButton: ToolbarContent {
-    let entry: AssistantEntry
-    let session: AssistantSession
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { session.refresh(entry) } label: { Image(systemName: "arrow.clockwise") }
-                .disabled(session.busy).accessibilityLabel("刷新助手").accessibilityIdentifier("native-refresh")
-        }
     }
 }
 

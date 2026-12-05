@@ -92,12 +92,12 @@ python scripts/build-ios-app.py verify --output build/ios-delivery/<同一目录
 
 ## 验收
 
-详见 [ACCEPTANCE.md](ACCEPTANCE.md)。已有真实账号服务源码 + 临时 SQLite + 真实 Gateway + Swift API 的 HTTP 联调；iOS 模拟器也实际执行系统登录、原生目标详情、进程重开恢复和退出。所有账号/目标均为临时合成数据，未使用真实账号或 97 线上服务。
+详见 [ACCEPTANCE.md](ACCEPTANCE.md)。已有真实账号服务源码 + 临时 SQLite + 真实 Gateway + Swift API 的 HTTP 联调；iOS 模拟器也实际执行系统登录、身份段读取、进程重开恢复和退出。所有账号与资料均为临时合成数据，未使用真实账号或 97 线上服务。
 
 UI 测试 `NativeFlowUITests` 需要 `VORTO_FIXTURE_URL` 指向隔离脚本提供的临时回环凭据端点；没有该参数会明确跳过，不能将跳过算为登录验收。该端点仅存在于验收脚本临时服务，不在产品 Gateway。
 
 隔离脚本 `--preview` 另提供只绑定回环的 `/mode` 控制，模拟来源不可用或 503；故障仅在正常认证成功后改变临时读取响应，不会绕过产品授权。它用于验证历史保留与恢复，不是手机真实飞行模式/网络切换验收。
 
-原生交互验收使用原 PersonalGoals 创建两个临时目标（跟进中/有阻塞）；脚本中的 `/goal-progress` 仅更新其中一个固定合成目标，验证详情页能读到实际新版本。`empty-goals` 模式模拟该目标未出现在读取列表中，用于验证历史保留。控制接口只存在于临时验收脚本，不在产品 Gateway。
+原生交互验收读取临时助手资料（名字），`profile-unavailable` 模式用来验证历史保留与恢复。手机上的目标列表已于 2026-12-05 按 ADR-034 删除，`/goal-progress` 与 `empty-goals` 随之去掉。控制接口只存在于临时验收脚本，不在产品 Gateway。
 
 `logout-failed` 模式会在临时服务的真实退出处理器前返回 503，保持原授权未撤销；恢复 `normal` 后，App 的手动重试必须到达真实处理器。最终还检查临时设备记录均已撤销，不能只以欢迎页出现判定远端退出成功。
