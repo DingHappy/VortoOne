@@ -283,26 +283,6 @@ async def test_tainted_development_waits_for_actual_owner_before_queueing(develo
         reset_taint()
 
 
-@pytest.mark.parametrize('explicit', [False, True])
-def test_team_cannot_override_a_registered_developers_fixed_project(development, explicit):
-    root, project, config, data = development
-    registry, role, member, pool, service = registered(development)
-    reviewer = registry.register_member({'id': 'review-staff', 'name': '审查', 'role': 'reviewer', 'engine': 'vortocode'})
-    from src.workflow.tasks.team import TeamService
-    from src.workflow.tasks.errors import CollaborationConflict
-    teams = TeamService(str(root))
-    args = {'objective': '开发并审查', 'acceptance': ['有分支'], 'members': [member['id'], reviewer['id']],
-            'mode': 'private', 'reason': 'independent_review'}
-    with pytest.raises(CollaborationConflict, match='固定项目'):
-        teams.create('owner', **args, project={'name': 'Other', 'repo_root': str(project)})
-    team = teams.create('owner', **args, **({'project': role['project_binding']} if explicit else {}))
-    assert team.team['project'] == {'name': 'Example', 'repo_root': str(project)}
-    child = teams.assign(team.id, member['name'], '改说明', '交回分支')
-    identity, assigned = teams.execution_identity(child.id)
-    service.check(identity, assigned, task=child)
-    assert assigned['project_binding'] == role['project_binding']
-
-
 def test_unbound_legacy_project_proposal_keeps_its_original_confirmation_class(development):
     from tests.unit.test_staff_contract import role as read_role
     from src.workflow.staff.approvals import digest

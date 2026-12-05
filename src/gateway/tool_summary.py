@@ -129,14 +129,6 @@ def tool_summary(name: str, args: Dict[str, Any]) -> str:
         # —— 个人目标 ——
         "personal_goal_create": _with("新建个人目标：", str(args.get("goal") or args.get("objective") or title), 50),
         "personal_goal_update": "更新个人目标进展",
-        # —— 任务小组（小组 ID 是内部编号，不进标题） ——
-        "team_propose": _with("拟定任务小组：", str(args.get("objective") or ""), 50),
-        "team_list": "查看任务小组",
-        "team_open": "查看任务小组详情",
-        "team_reply": "回复任务小组",
-        "team_decide": "验收任务小组交付" if args.get("accept") in (True, "true") else
-        "退回任务小组交付" if args.get("accept") in (False, "false") else "处理任务小组交付",
-        "team_stop": "停止任务小组",
         # —— Codex（Mac 上的会话） ——
         "codex_status": "查看 Codex 在做什么",
         "codex_handover": "交接或收回 Codex 会话",

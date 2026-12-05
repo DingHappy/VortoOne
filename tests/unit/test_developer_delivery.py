@@ -1,11 +1,8 @@
-"""任务小组的开发成员（ADR-014 S2）：一次性 worktree 里改代码 → VortoOne 验证 → 落本地分支。
+"""开发 agent 的副本与交付（``team_delivery`` / ``team_engines``）：交付 diff、只在副本里改、验证结论。
 
-假的 ACP 框架放在 ``$VORTOONE_WORKER_HOME/bin/opencode``：它像 OpenCode 一样先请求权限、获准后自己写文件。
-离线验证：只能改 worktree 里的文件、不能执行命令；``.env`` 不进 worktree；改动落成分支并记交付；
-返工轮在上一轮分支上继续；只有 Desktop 会话能开这种小组。
+原先挂在任务小组的开发成员下（ADR-014 S2）；小组删除后（ADR-034 第 3 批）登记的开发 agent 继续用这套。
 """
 import json
-import os
 import stat
 import subprocess
 import sys
@@ -13,10 +10,8 @@ import textwrap
 
 import pytest
 
-from src.agents import team_delivery, team_engines, team_members
+from src.agents import team_delivery, team_engines
 from src.agents.backends.acp import PermissionAsk
-from src.workflow.tasks.errors import CollaborationConflict
-from src.workflow.tasks.team import TeamService
 
 FAKE = textwrap.dedent(r'''
     import json, os, sys
@@ -97,15 +92,6 @@ def project(tmp_path, monkeypatch):
     return repo
 
 
-def _team(tmp_path, repo):
-    service = TeamService(str(tmp_path / "assistant"))
-    root = service.create("sid-owner", objective="把 VALUE 改成 2", acceptance=["改好并通过测试"], mode="private",
-                          members=[{"name": "开发", "role": "developer", "engine": "opencode"},
-                                   {"name": "审查员", "role": "reviewer"}],
-                          project={"name": "Proj", "repo_root": str(repo)})
-    return service, root
-
-
 def test_complete_review_diff_keeps_the_tail_beyond_the_legacy_preview(project):
     def git(*args):
         return subprocess.run(['git', '-C', str(project), *args], check=True, capture_output=True, text=True).stdout
@@ -124,24 +110,6 @@ def test_missing_complete_review_diff_is_not_reported_as_no_changes(project):
         team_delivery.branch_diff(str(project), 'fixture-missing-branch', None)
 
 
-def test_developer_teams_are_private_need_a_project_and_only_opencode(tmp_path, project):
-    service = TeamService(str(tmp_path / "assistant"))
-    dev = [{"name": "开发", "role": "developer", "engine": "opencode"}]
-    proj = {"name": "Proj", "repo_root": str(project)}
-    with pytest.raises(CollaborationConflict, match="private"):
-        service.create("o", objective="x", acceptance=["y"], members=dev, project=proj)
-    with pytest.raises(CollaborationConflict, match="登记过的常驻项目"):
-        service.create("o", objective="x", acceptance=["y"], members=dev, mode="private")
-    with pytest.raises(CollaborationConflict, match="只能由 OpenCode"):
-        service.create("o", objective="x", acceptance=["y"], mode="private", project=proj,
-                       members=[{"name": "开发", "role": "developer"}])
-    with pytest.raises(CollaborationConflict, match="联网成员"):
-        service.create("o", objective="x", acceptance=["y"], mode="private", project=proj,
-                       members=dev + [{"name": "研究员", "role": "web-researcher"}])
-    root = service.create("o", objective="x", acceptance=["y"], mode="private", project=proj, members=dev)
-    assert root.team["project"] == proj and service.view(root)["project"] == "Proj"
-
-
 def test_developer_decisions_stay_inside_the_worktree(tmp_path):
     work = tmp_path / "wt"
     work.mkdir()
@@ -156,90 +124,6 @@ def test_developer_decisions_stay_inside_the_worktree(tmp_path):
         assert not decide(PermissionAsk(title="pytest", kind=kind, locations=[inside]))
     with pytest.raises(team_engines.EngineUnavailable):
         team_engines.decide_for("developer")
-
-
-async def test_developer_round_edits_in_a_worktree_verifies_and_lands_a_branch(tmp_path, project):
-    service, root = _team(tmp_path, project)
-    child = service.assign(root.id, "开发", "把 app.py 的 VALUE 改成 2", "改动说明")
-    calls = []
-
-    def fake_tests(path, cmd):
-        calls.append((str(path), list(cmd), open(os.path.join(path, "app.py")).read()))
-        return {"ok": True, "output": "1 passed", "cmd": " ".join(cmd)}
-
-    done = await team_members.run_member(str(tmp_path / "assistant"), root.id, child.id, run_tests=fake_tests)
-    assert done.status == "done", done.error
-    seen = json.loads(done.result.split("\n\n")[0])
-    assert seen["env_file"] is False                                    # .env 不进 worktree
-    picks = seen["picks"]
-    assert [value for key, value in picks.items() if key.startswith("edit:") and key.endswith("app.py")] == ["yes"]
-    assert picks["edit:/etc/hosts"] == "no" and picks["execute:pytest -q"] == "no" and picks["fetch:https://example.com"] == "no"
-    branch = team_delivery.branch_name(child.id, 1)
-    assert "【交付】分支 " + branch in done.result and "验证：通过" in done.result
-    assert calls and calls[0][1][-3:] == ["pytest", "-q", "tests/unit"] and "VALUE = 2" in calls[0][2]
-    assert "VALUE = 2" in _git(project, "show", f"{branch}:app.py")
-    assert _git(project, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
-    assert "VALUE = 2" not in (project / "app.py").read_text()          # 主工作区没动
-    assert not (project / ".vortoone" / "worktrees" / f"team-{child.id}-r1").exists()
-    delivery = service.ledger.load(child.id).collaboration["delivery"]
-    assert delivery["branch"] == branch and delivery["files"] == ["app.py"] and delivery["verified"] is True
-    assert done.collaboration["tainted"] is True                        # 请求过执行 / 联网（虽被拒）
-
-    # 返工：第二轮在上一轮分支上继续，落到新分支
-    service.review(root.id, child.id, "rework", "再加一行")
-    os.environ["FAKE_LINE"] = "EXTRA = 3"
-    try:
-        again = await team_members.run_member(str(tmp_path / "assistant"), root.id, child.id, run_tests=fake_tests)
-    finally:
-        del os.environ["FAKE_LINE"]
-    assert again.status == "done", again.error
-    assert "VALUE = 2" in json.loads(again.result.split("\n\n")[0])["before"]
-    second = _git(project, "show", f"{team_delivery.branch_name(child.id, 2)}:app.py")
-    assert "VALUE = 2" in second and "EXTRA = 3" in second
-    assert "EXTRA = 3" in team_delivery.branch_diff(str(project), team_delivery.branch_name(child.id, 2))
-
-
-async def test_failed_verification_is_reported_and_no_edit_means_no_branch(tmp_path, project, monkeypatch):
-    service, root = _team(tmp_path, project)
-    child = service.assign(root.id, "开发", "改", "说明")
-    done = await team_members.run_member(str(tmp_path / "assistant"), root.id, child.id,
-                                         run_tests=lambda path, cmd: {"ok": False, "output": "1 failed: boom", "cmd": "pytest"})
-    assert done.status == "done" and "验证：没通过" in done.result and "1 failed: boom" in done.result
-
-    other = service.assign(root.id, "开发", "改", "说明")
-
-    async def lazy(engine, role, model, prompt, **kwargs):
-        from src.agents.backends.acp import AcpResult
-        return AcpResult(text="看了一下，不用改", stop_reason="end_turn")
-    nothing = await team_members.run_member(str(tmp_path / "assistant"), root.id, other.id, run_external=lazy)
-    assert nothing.status == "failed" and "没有改动任何文件" in nothing.error
-    assert team_delivery.branch_name(other.id, 1) not in _git(project, "branch", "--list")
-
-
-async def test_only_desktop_sessions_can_open_a_developer_team(tmp_path, project):
-    from src.agents.tools.team import build_team_tools
-    from src.scheduling import team_runner
-
-    class Runner:
-        woke = []
-
-        def wake(self, root_id, event):
-            self.woke.append(root_id)
-    team_runner.set_team_runner(Runner())
-    try:
-        async def yes(*_args, **_kwargs):
-            return True
-        args = {"objective": "改代码", "acceptance": ["测试通过"], "reason": "independent_review", "mode": "private", "project": "proj",
-                "members": [{"name": "开发", "role": "developer", "engine": "opencode"}, {"name": "审查", "role": "reviewer"}]}
-        phone = {t.name: t for t in build_team_tools(str(tmp_path / "a"), confirm=yes, owner="o")}
-        assert "只能在 Desktop" in await phone["team_propose"].handler(args)
-        desk = {t.name: t for t in build_team_tools(str(tmp_path / "a"), confirm=yes, owner="o", allow_developers=True)}
-        assert "Proj" in await desk["team_propose"].handler({**args, "project": "nope"})
-        assert "小组已开工" in await desk["team_propose"].handler(args)
-        root = TeamService(str(tmp_path / "a")).list()[0]
-        assert root.team["project"]["repo_root"] == str(project)
-    finally:
-        team_runner.set_team_runner(None)
 
 
 def test_verification_discounts_failures_that_also_fail_before_the_change(tmp_path, project, monkeypatch):

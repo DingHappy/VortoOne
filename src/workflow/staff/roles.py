@@ -96,28 +96,6 @@ def builtin_roles(*, legacy=False) -> list[dict]:
     return records
 
 
-def team_role_view(records: list[dict]) -> dict:
-    """Only the existing three team faces are migrated in S1; staff teams are S6."""
-    result = {}
-    for role in records:
-        if not role['builtin'] or role['id'] not in {'web-researcher', 'reviewer', 'developer'} or not role['enabled']:
-            continue
-        item = {'title': role['title'], 'tools': 'code_write' if role['grants']['project'] else
-                'web_read' if role['grants']['web'] else 'none', 'web': role['grants']['web'],
-                'max_steps': role['max_steps'], 'timeout_seconds': role['timeout_seconds']}
-        if role['id'] == 'reviewer':
-            item['max_steps'] = 2  # Old teams retain the S1 compatibility contract.
-        if role['id'] == 'developer':
-            # 任务小组只接 ACP 框架；本机 CLI 只给登记的开发 agent 用（团队协作已冻结，ADR-008）
-            item['engines'] = tuple(engine for engine in role['engine'] if engine not in CLI_ENGINES)
-        result[role['id']] = item
-    return result
-
-
-def builtin_team_roles() -> dict:
-    return team_role_view(builtin_roles())
-
-
 def routine_roles():
     """Shipped definitions; existing registries get them only after migration approval."""
     common = {'engine': ['vortocode'], 'max_steps': 64, 'timeout_seconds': 3600,

@@ -1,7 +1,7 @@
-"""任务小组的外部框架成员（ADR-014 S2）：OpenCode / DeepSeek Harness 经 ACP 接成成员。
+"""外部执行框架（``team_engines``）：OpenCode / DeepSeek Harness 经 ACP 接入，开发 agent 也走这里。
 
-用一个假的 ACP 框架放在 ``$VORTOONE_WORKER_HOME/bin/opencode``，离线验证：权限按角色判定、框架配置
-全部设成「要问」、令牌只在环境里、工作目录用完即删、研究员结果带污点、没装 / 没配端点时如实失败。
+离线验证：权限按角色判定、框架配置全部设成「要问」、令牌只在环境里、没装 / 没配端点时如实失败。
+原先挂在任务小组下（ADR-014 S2），小组删除后（ADR-034 第 3 批）保留与小组无关的部分。
 """
 import json
 import os
@@ -11,10 +11,8 @@ import textwrap
 
 import pytest
 
-from src.agents import team_engines, team_members
+from src.agents import team_engines
 from src.agents.backends.acp import PermissionAsk
-from src.workflow.tasks.errors import CollaborationConflict
-from src.workflow.tasks.team import TeamService
 
 FAKE = textwrap.dedent(r'''
     import json, os, sys
@@ -76,25 +74,6 @@ def engine_home(tmp_path, monkeypatch):
     return home, log
 
 
-def _team(tmp_path, members):
-    service = TeamService(str(tmp_path / "repo"))
-    return service, service.create("sid-owner", objective="查资料", acceptance=["给结论并附来源"], members=members)
-
-
-def test_engine_is_a_closed_choice_and_defaults_to_vortocode(tmp_path):
-    service, root = _team(tmp_path, [{"name": "研究员", "role": "web-researcher"},
-                                     {"name": "外援", "role": "web-researcher", "engine": "opencode", "model": "qwen3-coder-plus"}])
-    assert [item["engine"] for item in root.team["members"]] == ["vortocode", "opencode"]
-    child = service.assign(root.id, "外援", "查", "结论")
-    assert child.collaboration["dispatch"]["engine"] == "opencode"
-    assert child.collaboration["dispatch"]["model"] == "qwen3-coder-plus"
-    assert service.view(service.get(root.id))["members"][1]["engine"] == "opencode"
-    with pytest.raises(CollaborationConflict, match="未知执行框架"):
-        _team(tmp_path, [{"name": "x", "role": "reviewer", "engine": "codex"}])
-    with pytest.raises(CollaborationConflict, match="不支持指定模型"):
-        _team(tmp_path, [{"name": "x", "role": "reviewer", "engine": "deepseek-harness", "model": "deepseek-v4-pro"}])
-
-
 def test_role_decides_which_action_kinds_are_allowed():
     researcher, reviewer = team_engines.decide_for("web-researcher"), team_engines.decide_for("reviewer")
     for kind in ("execute", "edit", "delete", "move", "other", "switch_mode"):
@@ -145,49 +124,6 @@ def test_no_relay_key_means_no_external_member(engine_home, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY")
     with pytest.raises(team_engines.EngineUnavailable, match="中转站"):
         team_engines.engine_env("opencode", "")
-
-
-async def test_external_researcher_runs_through_acp_with_role_permissions(tmp_path, engine_home):
-    home, log = engine_home
-    service, root = _team(tmp_path, [{"name": "外援", "role": "web-researcher", "engine": "opencode"}])
-    child = service.assign(root.id, "外援", "查 Python 3.13 的发布日期", "日期和来源")
-    done = await team_members.run_member(str(tmp_path / "repo"), root.id, child.id)
-    assert done.status == "done", done.error
-    report = json.loads(done.result.split("\n\n")[0])
-    assert report["picks"] == {"execute": "no", "edit": "no", "fetch": "yes", "read": "yes"}   # 从不选 always
-    assert report["role_prompt_first"] is True
-    assert "被拒绝的动作" in done.result
-    assert done.collaboration["tainted"] is True
-    seen = json.loads(log.read_text())
-    assert seen["argv"][0] == str(home / "bin" / "opencode")
-    assert seen["path0"] == str(home / "bin")                       # 框架同目录的 node 排在前面
-    assert seen["home"] == str(home / "opencode")
-    assert seen["key"] == "sk-relay-secret" and seen["base"] == "https://relay.example/v1" and seen["gh"] is None
-    assert seen["cwd_exists"] is True and seen["cwd"].startswith(str(home / "runs"))
-    assert not os.path.exists(seen["cwd"])                           # 专用工作目录用完即删
-
-
-async def test_external_reviewer_cannot_fetch_and_missing_engine_fails_honestly(tmp_path, engine_home, monkeypatch):
-    (tmp_path / "empty").mkdir()
-    monkeypatch.setenv("PATH", str(tmp_path / "empty"))            # 这台机器上没有 dsh
-    service, root = _team(tmp_path, [{"name": "审", "role": "reviewer", "engine": "opencode"},
-                                     {"name": "深", "role": "reviewer", "engine": "deepseek-harness"}])
-    child = service.assign(root.id, "审", "审这份材料", "问题清单")
-    done = await team_members.run_member(str(tmp_path / "repo"), root.id, child.id)
-    assert json.loads(done.result.split("\n\n")[0])["picks"]["fetch"] == "no"
-    assert done.collaboration["tainted"] is True                     # 请求过联网（虽被拒）也按污点记
-    missing = service.assign(root.id, "深", "审", "问题清单")
-    failed = await team_members.run_member(str(tmp_path / "repo"), root.id, missing.id)
-    assert failed.status == "failed" and "没有装 dsh" in failed.error
-
-
-def test_the_approval_card_names_the_external_engine():
-    from src.agents.tools.team import _card
-    card = _card("查资料", ["给结论"], [{"name": "外援", "role": "web-researcher", "engine": "deepseek-harness"},
-                                      {"name": "研究员", "role": "web-researcher"}], "open",
-                 {"tasks": 8, "rounds": 12, "timeout_seconds": 3600, "wakes": 16, "parallel": 2})
-    assert "外援（联网查资料，由 DeepSeek Harness 执行）" in card
-    assert "研究员（联网查资料）" in card
 
 
 def test_deepseek_harness_tools_are_cut_by_role(engine_home):

@@ -154,20 +154,6 @@ def test_one_changed_selection_stops_the_whole_batch_before_any_write(tmp_path):
     assert all(t.status == 'interrupted' for t in TaskLedger(str(tmp_path)).list())
 
 
-def test_interrupted_team_member_requires_owner_and_keeps_the_same_round_on_denial(tmp_path):
-    from tests.unit.test_team_staff_contract import specialist
-    from src.workflow.tasks.team import TeamService
-    specialist(tmp_path)
-    teams = TeamService(str(tmp_path))
-    root = teams.create('owner', objective='核对公开资料', acceptance=['核对结果'],
-        members=[{'member': 'staff-reader'}, {'name': '审查', 'role': 'reviewer'}], reason='independent_review')
-    task = teams.assign(root.id, 'reader', '核对资料', '核对报告')
-    task.status = 'interrupted'; teams.ledger.save(task)
-    with pytest.raises(ValueError, match='主人'):
-        teams.review(root.id, task.id, 'rework', '模型建议重跑')
-    assert teams.ledger.load(task.id).collaboration['round'] == 1
-
-
 def test_owner_can_rework_the_original_routine_slot_without_creating_a_second_task(tmp_path):
     staff, _, routines, data, task = pending(tmp_path, routine=True)
     staff.collaboration('owner').start(task.id, 1)

@@ -57,7 +57,7 @@ class CollaborationService:
         """Trusted staff approval adapter: mutate the existing owned task in one transaction."""
         with _LOCK:
             task = self._load(task_id, expected_round)
-            from src.workflow.staff.team_roster import is_managed
+            from src.workflow.staff.managed import is_managed
             if not is_managed(task):
                 raise CollaborationConflict('不是专员任务，不能写入审批状态')
             update(task)
@@ -193,7 +193,7 @@ class CollaborationService:
             if task.status != "running":
                 raise CollaborationConflict("任务不在运行中，拒绝重复提交结果")
             source = task.collaboration.get('dispatch', {}).get('source')
-            if result and (source == 'team' or result_summary is not None):
+            if result and result_summary is not None:
                 from src.workflow.tasks.task_outputs import TaskOutputs
                 try:
                     task.collaboration['output'] = TaskOutputs(self.ledger.repo_root).store(

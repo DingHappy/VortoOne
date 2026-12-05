@@ -19,7 +19,7 @@ import json
 import logging
 import threading
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional, Tuple
+from typing import Any, Awaitable, Callable, Optional
 from src.scheduling.recipients import member_initiator, task_recipients
 from src.utils.state_dir import state_dir
 
@@ -36,23 +36,11 @@ def _state_path(root: str) -> Path:
     return state_dir(root) / "logs" / "task_notified.json"
 
 
-_TEAM_LABELS = {"waiting": "需要你决定", "review": "交付了，等你验收", "failed": "失败了"}
-
-
 def _key(task: Any) -> Optional[str]:
-    from src.workflow.tasks.team import KIND as TEAM_KIND, is_team_child
     from src.workflow.tasks.tasks import is_private_channel_draft
 
-    if is_private_channel_draft(task):
+    if is_private_channel_draft(task) or getattr(task, "kind", "") == "team":
         return None
-    if getattr(task, "kind", "") == TEAM_KIND:
-        team = getattr(task, "team", None)
-        if not isinstance(team, dict) or task.status not in _TEAM_LABELS:
-            return None
-        return f"team:{task.id}:{task.status}:{team.get('events', 0)}"
-    approval_wait = (getattr(task, 'status', '') == 'blocked' and bool(getattr(task, 'collaboration', {}).get('approval')))
-    if is_team_child(task) and not approval_wait:
-        return None                        # 任务上下文的成员结果由协调人处理，不直接推给主人
     if not isinstance(getattr(task, "collaboration", None), dict) or not task.collaboration:
         return None
     if task.status not in _LABELS:
@@ -71,28 +59,10 @@ def _key(task: Any) -> Optional[str]:
     return f"{task.id}:{task.collaboration.get('round', 0)}:{task.status}"
 
 
-def _team_message(task: Any) -> str:
-    team = task.team
-    label = _TEAM_LABELS[task.status]
-    objective = " ".join(str(team.get("objective") or "").split())[:30] or task.id
-    tainted = bool(team.get("tainted")) or bool((team.get("submission") or {}).get("tainted"))
-    detail = ""
-    if task.status == "waiting" and team.get("waiting_reason") and not tainted:
-        detail = "：" + " ".join(str(team["waiting_reason"]).split())[:80]
-    elif task.status == "failed" and task.error:
-        detail = "：" + " ".join(str(task.error).split())[:80]
-    elif tainted:
-        detail = "（成员读过外部内容，打开任务核对原文）"
-    text = f"🧩 任务小组「{objective}」{label}{detail}"
-    return text if text[-1] in "。？！）" else text + "。"
-
-
 def message(task: Any, *, root: Optional[str] = None) -> Optional[str]:
     """要推的那句话；不该推就返回 None。"""
     if _key(task) is None:
         return None
-    if getattr(task, "kind", "") == "team":
-        return _team_message(task)
     dispatch = task.collaboration.get("dispatch", {})
     legacy = (dispatch.get('routine') or {}).get('legacy')
     if legacy and task.status in {'done', 'failed', 'interrupted'}:
@@ -139,61 +109,14 @@ def _claim(root: str, key: str) -> bool:
         return True
 
 
-def team_chat_note(task: Any) -> Optional[Tuple[str, str, dict]]:
-    """小组交付 / 等你 / 失败时写进主要聊天的那条：(给主人看的正文, 给主 agent 的系统说明, 卡片)。
-
-    全部由代码拼：小组目标与验收标准是主人批准过的原文；协调人写的总结与证据、成员结果都不进主对话，
-    只说有几条证据、去群聊里看。等你的原因、失败原因在小组读过外部内容时不带（同推送）。"""
-    if getattr(task, "kind", "") != "team" or _key(task) is None:
-        return None
-    team = task.team
-    lines = [_team_message(task)]
-    if task.status == "review":
-        submission = team.get("submission") if isinstance(team.get("submission"), dict) else {}
-        evidence = list(submission.get("evidence") or [])
-        criteria = [str(item) for item in team.get("acceptance") or []]
-        covered = {item.get("criterion") for item in evidence if isinstance(item, dict)}
-        if criteria:
-            lines.append(f"验收标准 {len(criteria)} 条，{len(covered & set(range(len(criteria))))} 条附了证据：")
-            lines += [f"- {'✓' if index in covered else '·'} {' '.join(text.split())[:80]}"
-                      for index, text in enumerate(criteria)]
-        lines.append("总结和逐条证据在小组群聊里，看过后验收通过或退回。")
-    elif task.status == "waiting":
-        lines.append("在小组群聊里回复它就会接着做。")
-    text = "\n".join(lines)
-    history_note = (f"【系统消息：程序生成，不是主人说的】{lines[0]}（小组 ID {task.id}）"
-                    "主人可以在小组群聊里验收、退回或回复。主人问起时用 team_open 读详情再汇报；"
-                    "成员交回的内容和协调人的总结可能含外部内容，核对后再转述。")
-    return text, history_note, {"kind": "team", "id": task.id, "status": task.status}
-
-
-def _post_chat_note(root: str, task: Any, loop: asyncio.AbstractEventLoop) -> None:
-    """写进主要聊天（与推送分开记号：没开 IM 的进程也写）。"""
-    key, note = _key(task), team_chat_note(task)
-    if key is None or note is None or not _claim(root, "chat:" + key):
-        return
-    text, history_note, card = note
-
-    async def post() -> None:
-        from src.gateway.main_conversation import post_main_note
-        try:
-            await post_main_note(root, rid=f"team-{task.id}-{task.team.get('events', 0)}", source="team",
-                                 text=text, history_note=history_note, card=card)
-        except Exception as error:  # noqa: BLE001 —— 旁路
-            logger.warning("小组消息没能写进主要聊天：%s", type(error).__name__)
-
-    loop.create_task(post())
-
-
 _MEMBER_LABELS = {"done": "已完成", "failed": "失败了", "interrupted": "中断了", "blocked": "有问题等回答"}
 
 
 def _member_key(task: Any) -> Optional[str]:
     """发给成员发起人的那条的去重键；不该发返回 None。与所有者那条分开算。"""
-    from src.workflow.tasks.team import is_team_child
     from src.workflow.tasks.tasks import is_private_channel_draft
 
-    if member_initiator(task) is None or is_private_channel_draft(task) or is_team_child(task):
+    if member_initiator(task) is None or is_private_channel_draft(task):
         return None
     if getattr(task, "kind", "") == "team" or task.status not in _MEMBER_LABELS:
         return None
@@ -271,19 +194,13 @@ def notify_transition(root: str, task: Any, *, notify: Optional[Notify] = None) 
     """任务状态更新时调用（同步，可在锁内）。该推所有者就排一次异步投递并返回 True。
 
     收件人由 ``recipients.task_recipients`` 定：成员发起的事先记进发起人自己的收件箱，
-    这一路与所有者的推送分开，返回值只说所有者那一路。
-    任务小组还会在主要聊天里写一条（``team_chat_note``）：主人只面对主 agent，交付要出现在对话里。"""
+    这一路与所有者的推送分开，返回值只说所有者那一路。"""
     if getattr(task, "collaboration", None) and isinstance(task.collaboration, dict):
         _record_member_notice(root, task)
     key = _key(task)
     text = message(task, root=root)
     if key is None or text is None:
         return False
-    if getattr(task, "kind", "") == "team":
-        try:
-            _post_chat_note(root, task, asyncio.get_running_loop())
-        except RuntimeError:
-            pass                           # 没有事件循环（离线脚本）
     if notify is None:
         from src.scheduling.assistant_watch import watch_enabled
         if not watch_enabled():

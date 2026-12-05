@@ -79,7 +79,7 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 - **宿主机命令执行开关全仓唯一一份**：`sandbox/policy.py:shell_enabled`（Web 的 `require_shell`、cron 的 command 作业都只认它，均函数内导入以便统一打桩）。别在别处再读 `VORTOONE_ENABLE_SHELL`。
 - 外层（web/im/cli/gateway/agents）只用 `workflow` 的**公开名字**：不导入下划线私有函数，也不拿台账锁 `TASK_STATE_LOCK` 自己拼锁内读写——要在锁内完成的操作由 workflow 提供成一个函数（如 `snapshot_runtime_inbox`、`audit_owner_dependencies`）。`tests/unit/test_workflow_boundary.py` 钉住。刻意**不**在 `workflow/__init__` 堆再导出：只改 import 路径不改依赖，不算解耦。
 
-**隔离 dev 流水线已退役（ADR-015 W3，2026-12-01）**：`dev_auto` / `dev_isolated` / `dev_parallel`、后台开发任务（`POST /api/tasks`、IM `/task`、心跳领 BACKLOG）、派活到常驻电脑项目运行时（8082）都已删除；自定义角色里的 `tools: dev` 现在只读。改代码交给项目的开发专员（派活经主人下发，`workflow/staff/dispatch.py`），任务小组交付仍用 `agents/worktree.py` 与 `verify_profiles.py`。`.vortoone/dev_plans/` 下的旧计划只读保留。各阶段 token 用量经 `src/llm/client.py` 的 `usage_scope()` 分段计量。`.vortoone/` 是 gitignored（本地经验：`memory/repo.md`、`agents/*.md` 自定义角色、`artifacts/` 制品）。
+**隔离 dev 流水线已退役（ADR-015 W3，2026-12-01）**：`dev_auto` / `dev_isolated` / `dev_parallel`、后台开发任务（`POST /api/tasks`、IM `/task`、心跳领 BACKLOG）、派活到常驻电脑项目运行时（8082）都已删除；自定义角色里的 `tools: dev` 现在只读。改代码交给项目的开发专员（主人在对话里交给 agent；任务单与任务小组已按 ADR-034 第 3 批删除），开发 agent 的交付用 `agents/team_delivery.py`、`agents/worktree.py` 与 `verify_profiles.py`。`.vortoone/dev_plans/` 下的旧计划只读保留。各阶段 token 用量经 `src/llm/client.py` 的 `usage_scope()` 分段计量。`.vortoone/` 是 gitignored（本地经验：`memory/repo.md`、`agents/*.md` 自定义角色、`artifacts/` 制品）。
 
 **LLM 接入**：自有 Agent 的模型调用统一经 `src/llm/`，连接配置的云端或本机 OpenAI 兼容端点；可使用自建 One API 中转，也可直连兼容服务。角色端点不借用其它 provider 的密钥。默认走**原生 function-calling**，模型不支持则**自动回退提示式协议**；`VORTOONE_NATIVE_TOOLS=0` 强制提示式。外部 CLI 则继续使用其受限透传的原生模型配置。
 
