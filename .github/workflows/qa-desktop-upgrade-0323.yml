@@ -11,6 +11,8 @@ jobs:
   upgrade:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      VORTOONE_QA_PREFLIGHT: ${{ contains(github.event.head_commit.message, '[gray-preflight]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +80,9 @@ jobs:
             openbox --sm-disable >"$RUNNER_TEMP/ota-wm.log" 2>&1 &
             exec /usr/bin/python3 .github/qa/desktop-upgrade/upgrade.py /usr/bin/vortoone
           '
-          test "$(dpkg-query -W -f='${Version}' vorto-one)" = 0.3.23
+          if [ "$VORTOONE_QA_PREFLIGHT" != true ]; then
+            test "$(dpkg-query -W -f='${Version}' vorto-one)" = 0.3.23
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

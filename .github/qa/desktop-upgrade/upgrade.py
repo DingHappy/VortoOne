@@ -165,6 +165,14 @@ def main():
         origin = wait_for(lambda: origin_at(OLD), "Old app did not open its local workspace")
         before = snapshot(origin)
         assert MODEL_FILE.read_bytes() == model_bytes
+        if os.environ.get("VORTOONE_QA_PREFLIGHT") == "true":
+            old.terminate()
+            old.wait(timeout=15)
+            receipt = {"platform": PLATFORM, "old": OLD, "verifiedSignedInstallAndBootstrap": True,
+                       "syntheticWorkspaceAndModelsReady": True, "updateAttempted": False}
+            (EVIDENCE / "preflight.json").write_text(json.dumps(receipt, indent=2) + "\n")
+            print(json.dumps(receipt), flush=True)
+            return
         print("Old workspace and channel verified. Waiting for device-only gray authorization.", flush=True)
         old = await_device_grant(app, old, log)
     verify_public_baseline()
