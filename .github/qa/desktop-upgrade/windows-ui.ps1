@@ -66,14 +66,20 @@ do {
   foreach ($win in $root.FindAll([Windows.Automation.TreeScope]::Children, $condition)) {
     try {
       $info = $win.Current
-      if ($Phase -eq 'approve' -and $info.ProcessId -eq $OldPid -and $info.Name.StartsWith("VortoOne ") -and $info.Name.EndsWith($title.Substring(9))) {
+      if ($Phase -in @('approve', 'offer') -and $info.ProcessId -eq $OldPid -and $info.Name.StartsWith("VortoOne ") -and $info.Name.EndsWith($title.Substring(9))) {
         $nodes = $win.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
-        $offer = @($nodes | Where-Object { $_.Current.Name -match 'VortoOne 0\.3\.23' })
+        $offer = @($nodes | Where-Object { $_.Current.Name -match 'VortoOne 0\.3\.23(?![\d.])' })
         $button = $nodes | Where-Object {
           $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
           $_.Current.Name.Replace('&', '') -eq $approve
         } | Select-Object -First 1
         if ($offer.Count -gt 0) {
+          if ($Phase -eq 'offer') {
+            if ($info.IsOffscreen) { continue }
+            Save-Desktop 'public-update-offer.png'
+            '{"offeredVersion":"0.3.23","confirmed":false}'
+            exit 0
+          }
           $dialog = [IntPtr]$info.NativeWindowHandle
           if (-not $attemptedRaise) {
             $attemptedRaise = $true

@@ -115,12 +115,12 @@ def ui(phase, old_pid):
     return json.loads(result.decode("utf-8-sig").splitlines()[-1])
 
 
-def verify_public_baseline():
+def verify_public_feed(version):
     for url in PUBLIC_FEEDS:
         with urlopen(url, timeout=20) as response:
             feed = json.load(response)
-        assert feed["version"] == OLD and feed["platforms"][PLATFORM]["signature"], (
-            "The public feeds must still offer the old version for this private gray test"
+        assert feed["version"] == version and feed["platforms"][PLATFORM]["signature"], (
+            f"Expected both public feeds to offer signed version {version}"
         )
 
 
@@ -153,12 +153,40 @@ def await_device_grant(app, child, log, seconds=720):
     raise RuntimeError("No rollout authorization arrived for this disposable device")
 
 
+def smoke_public_offer(app):
+    assert not (ROLLOUT / "machine-seed").exists() and not (ROLLOUT / "machine-token").exists()
+    verify_public_feed(NEW)
+    model_bytes = fixture()
+    with (TEMP / "ota-app.log").open("wb") as log:
+        old = launch(app, log)
+        try:
+            origin = wait_for(lambda: origin_at(OLD), "Old app did not open its local workspace")
+            snapshot(origin)
+            assert ui("offer", old.pid) == {"offeredVersion": NEW, "confirmed": False}
+            assert origin_at(OLD) and old.poll() is None
+            assert MODEL_FILE.read_bytes() == model_bytes
+            assert not (ROLLOUT / "machine-token").exists()
+        finally:
+            if old.poll() is None:
+                old.terminate()
+                old.wait(timeout=15)
+    receipt = {"platform": PLATFORM, "installedVersion": OLD, "visibleOfferedVersion": NEW,
+               "bothPublicFeedsSigned": True, "managedDevice": False, "installedUpdate": False}
+    (EVIDENCE / "public-prompt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    print(json.dumps(receipt), flush=True)
+
+
 def main():
     assert os.environ.get("CI") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     app = Path(sys.argv[1])
-    assert app.is_file() and (ROLLOUT / "machine-seed").is_file()
+    assert app.is_file()
+    if os.environ.get("VORTOONE_QA_PUBLIC") == "true":
+        assert os.environ.get("VORTOONE_QA_PREFLIGHT") != "true"
+        smoke_public_offer(app)
+        return
+    assert (ROLLOUT / "machine-seed").is_file()
     assert not (ROLLOUT / "machine-token").exists()
-    verify_public_baseline()
+    verify_public_feed(OLD)
     model_bytes = fixture()
     with (TEMP / "ota-app.log").open("wb") as log:
         old = launch(app, log)
@@ -175,7 +203,7 @@ def main():
             return
         print("Old workspace and channel verified. Waiting for device-only gray authorization.", flush=True)
         old = await_device_grant(app, old, log)
-    verify_public_baseline()
+    verify_public_feed(OLD)
     clicked = ui("approve", old.pid)
     assert clicked == {"offeredVersion": NEW, "confirmed": True}
     print("Confirmed the native in-app update dialog.", flush=True)

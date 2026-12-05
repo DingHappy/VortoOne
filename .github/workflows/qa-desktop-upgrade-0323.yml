@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 30
     env:
       VORTOONE_QA_PREFLIGHT: ${{ contains(github.event.head_commit.message, '[gray-preflight]') }}
+      VORTOONE_QA_PUBLIC: ${{ contains(github.event.head_commit.message, '[public-feed-smoke]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare the disposable device identity
+        if: env.VORTOONE_QA_PUBLIC != 'true'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -31,12 +33,13 @@ jobs:
             python .github/qa/desktop-upgrade/machine-seed.py
           fi
       - uses: actions/upload-artifact@v4
+        if: env.VORTOONE_QA_PUBLIC != 'true'
         with:
           name: gray-device-${{ matrix.os }}
           path: ${{ runner.temp }}/public-machine-code.txt
           if-no-files-found: error
           retention-days: 1
-      - name: Install signed 0.3.22 and confirm through the native Windows dialog
+      - name: Install signed 0.3.22 and run the native Windows check
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -48,7 +51,7 @@ jobs:
           if ($process.ExitCode -ne 0) { throw 'Old NSIS install failed' }
           python .github/qa/desktop-upgrade/upgrade.py (Join-Path $installDir 'vortoone.exe')
           exit $LASTEXITCODE
-      - name: Install signed 0.3.22 and confirm through the native Ubuntu dialog
+      - name: Install signed 0.3.22 and run the native Ubuntu check
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -80,7 +83,9 @@ jobs:
             openbox --sm-disable >"$RUNNER_TEMP/ota-wm.log" 2>&1 &
             exec /usr/bin/python3 .github/qa/desktop-upgrade/upgrade.py /usr/bin/vortoone
           '
-          if [ "$VORTOONE_QA_PREFLIGHT" != true ]; then
+          if [ "$VORTOONE_QA_PREFLIGHT" = true ] || [ "$VORTOONE_QA_PUBLIC" = true ]; then
+            test "$(dpkg-query -W -f='${Version}' vorto-one)" = 0.3.22
+          else
             test "$(dpkg-query -W -f='${Version}' vorto-one)" = 0.3.23
           fi
       - uses: actions/upload-artifact@v4

@@ -1,5 +1,6 @@
 """Find the native 0.3.23 dialog and activate its GTK button."""
 import json
+import re
 import subprocess
 import sys
 import time
@@ -22,8 +23,18 @@ def capture(name):
     subprocess.run(["scrot", "--overwrite", f"{evidence}/{name}"], check=True, timeout=8)
 
 
+def is_offer(text):
+    return bool(re.search(r"(?<![\d.])0\.3\.23(?![\d.])", text))
+
+
+def report_public_offer():
+    capture("public-update-offer.png")
+    print('{"offeredVersion":"0.3.23","confirmed":false}')
+    sys.exit(0)
+
+
 for _ in range(125):
-    if phase == "approve":
+    if phase in {"approve", "offer"}:
         try:
             for app in pyatspi.Registry.getDesktop(0):
                 if app is None or app.get_process_id() != old_pid:
@@ -32,8 +43,10 @@ for _ in range(125):
                     if dialog is None or "VortoOne 更新" not in dialog.name:
                         continue
                     nodes = list(tree(dialog))
-                    if not any("VortoOne 0.3.23" in (node.name or "") for node in nodes):
+                    if not any(is_offer(node.name or "") for node in nodes):
                         continue
+                    if phase == "offer":
+                        report_public_offer()
                     for button in nodes:
                         if (button.name or "").replace("_", "") == "更新并重启":
                             capture("before-update.png")
@@ -52,8 +65,10 @@ for _ in range(125):
             subprocess.run(["import", "-window", wid, f"{evidence}/dialog.png"], check=True, timeout=10)
             image = f"{evidence}/dialog.png"
             dialog_text = subprocess.check_output(["tesseract", image, "stdout", "--psm", "11"], text=True)
-            if "0.3.23" not in dialog_text:
+            if not is_offer(dialog_text):
                 continue
+            if phase == "offer":
+                report_public_offer()
             width, height = map(int, subprocess.check_output(["identify", "-format", "%w %h", image], text=True).split())
             subprocess.run(["xdotool", "mousemove", "--window", wid, str(width // 4), str(height - 17), "click", "1"], check=True)
             print('{"offeredVersion":"0.3.23","confirmed":true}')
