@@ -1,5 +1,7 @@
 const container = document.getElementById("private-version-controls");
 const tauri = window.__TAURI_INTERNALS__;
+const statusError = document.getElementById("gray-status-error");
+const statusRetry = document.getElementById("gray-status-retry");
 const machineCodeControls = document.getElementById("machine-code-controls");
 const copyMachineCode = document.getElementById("copy-machine-code");
 const machineCodeValue = document.getElementById("machine-code-value");
@@ -138,17 +140,24 @@ function renderStatus(state) {
 
 async function refresh() {
   if (!tauri || busy || refreshing) return;
-  refreshing = true;
+  refreshing = statusRetry.disabled = true;
   try {
     const state = await tauri.invoke("gray_update_status");
-    if (!busy) renderStatus(state);
+    if (!busy) {
+      renderStatus(state);
+      if (document.activeElement === statusRetry) {
+        (container.querySelector("#gray-check") ?? document.getElementById("version-title")).focus();
+      }
+      statusError.hidden = true;
+    }
   } catch {
-    // Public version information remains available if local status cannot be read.
+    statusError.hidden = false;
   } finally {
-    refreshing = false;
+    refreshing = statusRetry.disabled = false;
   }
 }
 
+statusRetry.addEventListener("click", refresh);
 window.addEventListener("focus", refresh);
 void refresh();
 

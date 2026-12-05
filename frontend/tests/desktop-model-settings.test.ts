@@ -15,15 +15,17 @@ async function openSettings(
   profiles = savedProfiles,
   onCommand: (command: string) => unknown = () => undefined,
   standard = false,
+  deepseek = false,
 ) {
   const window = new Window({ url: page.href });
   window.document.write(markup);
   Object.defineProperty(window, "__vortooneQuickModelSettings", { value: standard });
+  Object.defineProperty(window, "__vortooneDeepSeekModelSettings", { value: deepseek });
   const calls: { command: string; args: unknown }[] = [];
   Object.defineProperty(window, "__TAURI_INTERNALS__", {
     value: { invoke: async (command: string, args: unknown) => {
       calls.push({ command, args });
-      if (command === "model_settings_get") return { profiles, defaultId: profiles[0]?.id };
+      if (command === "model_settings_get") return { profiles, defaultId: profiles[0]?.id, revision: "fixture-revision" };
       return onCommand(command);
     } },
   });
@@ -130,6 +132,7 @@ test("existing credentials stay hidden when managing a saved service", async (t)
         baseUrl, apiKey: "", clearKey: false, credentialProfileId: id, models: [{ id, model }],
       })),
       defaultId: "mimo",
+      revision: "fixture-revision",
     } },
   });
 });
@@ -160,6 +163,7 @@ test("saved custom headers require retaining or replacing the local service key"
         baseUrl, apiKey: "", clearKey: id === "plain", credentialProfileId: id, models: [{ id, model }],
       })),
       defaultId: "local",
+      revision: "fixture-revision",
     } },
   });
 });
@@ -201,6 +205,46 @@ test("add service opens provider choices and can return to the saved default", a
   await settle();
   assert.equal(element("quick-form").hidden, false);
   assert.equal(element("model-form").hidden, true);
+  assert.deepEqual(calls.map(({ command }) => command), ["model_settings_get", "model_settings_get"]);
+});
+
+test("DeepSeek Harness setup opens the DeepSeek service without changing a saved default", async (t) => {
+  const { calls, element, emit, settle } = await openSettings(t, savedProfiles, (command) => {
+    if (command === "model_settings_list_models") return { models: ["deepseek-flash"] };
+  }, false, true);
+  assert.equal(element("model-form").hidden, false);
+  assert.equal(element("providers").hidden, true);
+  assert.equal(element("selected-service-title").textContent, "DeepSeek");
+  assert.equal(element("key-field").hidden, false);
+  const picker = element("default-model") as unknown as HTMLSelectElement;
+  assert.equal(picker.value, "mimo");
+
+  (element("api-key") as unknown as HTMLInputElement).value = "fixture-key";
+  emit("api-key", "input");
+  element("fetch-models").click();
+  await settle();
+  emit("model-form", "submit");
+  await settle();
+  const saved = calls.at(-1) as { command: string; args: { input: {
+    defaultId: string;
+    revision: string;
+    services: { baseUrl: string; apiKey: string; models: { id: string; model: string }[] }[];
+  } } };
+  assert.equal(saved.command, "model_settings_save");
+  assert.equal(saved.args.input.defaultId, "mimo");
+  assert.equal(saved.args.input.revision, "fixture-revision");
+  const added = saved.args.input.services.at(-1);
+  assert.equal(added?.baseUrl, "https://api.deepseek.com/v1");
+  assert.equal(added?.apiKey, "fixture-key");
+  assert.equal(added?.models[0]?.model, "deepseek-flash");
+});
+
+test("discarding DeepSeek Harness setup returns to the saved model switcher", async (t) => {
+  const { calls, element, settle } = await openSettings(t, savedProfiles, undefined, false, true);
+  element("exit-editor").click();
+  await settle();
+  assert.equal(element("model-form").hidden, true);
+  assert.equal(element("quick-form").hidden, false);
   assert.deepEqual(calls.map(({ command }) => command), ["model_settings_get", "model_settings_get"]);
 });
 

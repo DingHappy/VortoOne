@@ -214,18 +214,20 @@ def members(root: str) -> List[Dict[str, Any]]:
     default_timezone = owner["timezone"]
     requires_auth = views.owner_connection()
     profiles = profile_preferences(root) if requires_auth else {}
-    owner.update(profiles.get(owner["userId"], {}))
+    owner_profile = profiles.get(owner["userId"], {})
+    owner.update(usesWorkspaceTimezone="timezone" not in owner_profile, **owner_profile)
     org_id = views.home_id(root)
     rows = [owner]
     for member_id, member in sorted(state["members"].items(), key=lambda pair: str(pair[1].get("joined") or "")):
         avatar = app_profile_avatar.current(root, org_id, member_id) if requires_auth else None
+        profile = profiles.get(member_id, {})
         rows.append({"userId": member_id, "name": str(member.get("name") or member_id),
                      "email": str(member.get("email") or ""), "image": None,
                      "avatarUrl": avatar,
                      "role": "member", "roleIds": [group for group in member.get("groups") or []
                                                    if group in state["groups"]],
                      "joinedAt": str(member.get("joined") or ""), "handle": member_id,
-                     "timezone": default_timezone, **profiles.get(member_id, {})})
+                     "timezone": default_timezone, "usesWorkspaceTimezone": "timezone" not in profile, **profile})
     return rows
 
 
@@ -841,7 +843,8 @@ def update_person_profile(root: str, actor: Principal, body: Dict[str, Any]) -> 
         raise Refused("还不是这个空间的成员")
     saved = save_profile(root, actor, body)
     timezone = saved["timezone"] if "timezone" in saved else views.person(root)["timezone"]
-    return {**person, "handle": saved.get("handle", "owner" if actor.is_owner else actor.id), "timezone": timezone}
+    return {**person, "handle": saved.get("handle", "owner" if actor.is_owner else actor.id), "timezone": timezone,
+            "usesWorkspaceTimezone": "timezone" not in saved}
 
 
 def member_send(root: str, actor: Principal, staff_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:

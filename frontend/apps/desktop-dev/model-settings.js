@@ -23,6 +23,7 @@ const quickAdd = element("quick-add");
 const manageServices = element("manage-services");
 const quickStatus = element("quick-status");
 const standardMode = window.__vortooneQuickModelSettings === true;
+let openDeepSeekOnLoad = window.__vortooneDeepSeekModelSettings === true;
 const standardForm = element("standard-model-form");
 const standardFields = element("standard-model-fields");
 const standardProvider = element("standard-provider");
@@ -63,6 +64,7 @@ const services = new Map();
 let selectedId;
 let defaultId;
 let savedDefaultId;
+let savedRevision;
 let hadSavedProfiles = false;
 let saving = false;
 let browsing = false;
@@ -743,7 +745,7 @@ form.addEventListener("submit", async (event) => {
         credentialProfileId: credentialProfileId(service),
         models: selectedModels(service).map(({ id, model }) => ({ id, model: model.trim() })),
       })),
-      defaultId,
+      defaultId, revision: savedRevision,
     } });
   } catch (error) {
     saving = false;
@@ -797,6 +799,7 @@ async function load() {
     services.clear();
     hadSavedProfiles = current.profiles.length > 0;
     savedDefaultId = defaultId = current.defaultId;
+    savedRevision = current.revision;
     for (const { id, serviceId = id, baseUrl, model, hasKey, hasCustomHeaders, isSelectable } of current.profiles) {
       const service = services.get(serviceId) ?? createService(serviceId, baseUrl, hasKey, serviceId, hasCustomHeaders);
       if (model.trim()) service.models.set(id, { id, model, selected: true, isSelectable });
@@ -815,6 +818,19 @@ async function load() {
     quickForm.hidden = standardMode || usable.length === 0;
     form.hidden = standardMode || usable.length > 0;
     exitEditor.hidden = true;
+    if (openDeepSeekOnLoad) {
+      openDeepSeekOnLoad = false;
+      const atLimit = allSelectedModels().length >= profileLimit;
+      openEditor(hadSavedProfiles && !atLimit);
+      if (atLimit) {
+        writeStatus("已达模型配置上限。请先取消勾选其他模型，再添加 DeepSeek。", true);
+      } else {
+        chooseService(presets.find(({ id }) => id === "deepseek"));
+        intro.textContent = usable.some(({ model }) => model.id === savedDefaultId)
+          ? "填写 DeepSeek API Key 并添加一个模型。你可以保留当前的默认模型。"
+          : "填写 DeepSeek API Key 并添加一个模型，供 DeepSeek Harness 使用。";
+      }
+    }
   } catch {
     loading.textContent = "暂时无法读取模型配置。";
     retry.hidden = false;

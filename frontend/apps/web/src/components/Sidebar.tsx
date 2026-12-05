@@ -288,8 +288,8 @@ export function Sidebar() {
   const [creatingChannel, setCreatingChannel] = useState<boolean | string>(false);
   // A new category: empty, or with the channel whose menu asked for it.
   const [newCategory, setNewCategory] = useState<{ withChannel?: string } | null>(null);
-  // Archived channels this person may bring back: "Canais arquivados" in Canais' + while there are some.
-  const archivedChannels = useArchivedChannels(orgId).data ?? [];
+  // Keep the archives reachable when a failed request can be retried there.
+  const archivedChannels = useArchivedChannels(orgId);
   const [showArchived, setShowArchived] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const navigate = useNavigate();
@@ -603,7 +603,7 @@ export function Sidebar() {
     ? [item("new-category", t("channelCategories.newCategory"), "layers", () => setNewCategory({}))]
     : [];
   const archivedItem =
-    archivedChannels.length > 0
+    (archivedChannels.data?.length ?? 0) > 0 || archivedChannels.isError
       ? [item("archived-channels", t("channel.archivedTitle"), "archive", () => setShowArchived(true))]
       : [];
   const createAgentItem = makesAgents(org) ? [item("create-agent", t("shell.createAgent"), "plus", newAgent)] : [];
@@ -619,7 +619,7 @@ export function Sidebar() {
   const listedChannels = (channels.data ?? []).filter(
     (c) => !dmChannels.has(c.id) && !(personal && alone && quietGeneral(c)),
   );
-  const channelsShown = !personal || listedChannels.length > 0 || newChannelItem.length > 0;
+  const channelsShown = !personal || listedChannels.length > 0 || newChannelItem.length > 0 || archivedItem.length > 0;
   // A tool's link keeps the browser's menu, from the mouse and the keyboard alike.
   const spaceEvent = (e: { target: EventTarget }) => !(e.target instanceof Element && e.target.closest("a[href]"));
   const sidebarMenu = entityMenu(() => [

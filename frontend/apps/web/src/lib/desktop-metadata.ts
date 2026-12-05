@@ -7,6 +7,7 @@ interface DesktopMetadata {
   desktopSetupModelSettings?: unknown;
   desktopHomeModelSettings?: unknown;
   desktopQuickModelSettings?: unknown;
+  desktopDeepSeekModelSettings?: unknown;
   desktopMicrophoneSettings?: unknown;
   personalOpenCodeHandoff?: unknown;
   personalOpenCodeDesktopHandoff?: unknown;
@@ -53,6 +54,12 @@ export function canOpenDesktopModelSettings(managed?: boolean) {
 export function openDesktopModelSetup(configured: boolean) {
   const quick = !configured && desktopMetadata()?.desktopQuickModelSettings === true;
   window.location.assign(quick ? NATIVE_QUICK_MODEL_SETTINGS_PATH : NATIVE_MODEL_SETTINGS_PATH);
+}
+
+export function openDesktopDeepSeekModelSetup() {
+  window.location.assign(desktopMetadata()?.desktopDeepSeekModelSettings === true
+    ? "/settings/native-configure-deepseek"
+    : NATIVE_MODEL_SETTINGS_PATH);
 }
 
 export function canOpenDesktopMicrophoneSettings(host?: DesktopMetadataWindow) {
