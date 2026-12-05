@@ -22,11 +22,10 @@ TURN_PATH = "/api/assistant/app-relay/turn"
 STATUS_PATH = "/api/assistant/app-relay/status"
 CARD_PATH = "/api/assistant/app-relay/card"
 CHAT_PATH = "/api/assistant/app-relay/chat"
-OP_PATH = "/api/assistant/app-relay/op"
 ACCESS_PATH = "/api/assistant/app-relay/access"
 STAFF_ACTIONS_PATH = '/api/assistant/app-relay/staff-actions'
 STAFF_ACTION_PATH = '/api/assistant/app-relay/staff-action'
-PATHS = (TURN_PATH, STATUS_PATH, CARD_PATH, CHAT_PATH, OP_PATH, ACCESS_PATH,
+PATHS = (TURN_PATH, STATUS_PATH, CARD_PATH, CHAT_PATH, ACCESS_PATH,
          STAFF_ACTIONS_PATH, STAFF_ACTION_PATH)
 
 _turns = None
@@ -195,22 +194,6 @@ async def recent_chat(request: Request):
              for item in (data or {}).get("transcript") or []
              if isinstance(item, dict) and item.get("role") in ("user", "assistant")]
     return {"registered": key is not None, "items": items[-limit:]}
-
-
-_OP_ARGS = {"decide_codex": ("action_id", "approve", "action_digest")}
-
-
-@router.post(OP_PATH)
-async def owner_op(request: Request):
-    """手机上的写操作（批 / 拒 Codex 动作；其余已按 ADR-034 删除）。网关转来的是手机签过名的原始请求，
-    这里再验一遍签名；做哪个操作由签进去的路径决定，参数只取签名请求体里的。"""
-    _guard(request)
-    op, data, _kind = _opened(await _body(request), set(_OP_ARGS))
-    from src.web import owner_ops
-    status, result = await owner_ops.run(os.getcwd(), op, {key: data.get(key) for key in _OP_ARGS[op]})
-    if status >= 400:
-        raise HTTPException(status, str(result.get("detail") or "请求没有被接受"))
-    return result
 
 
 @router.post(ACCESS_PATH)

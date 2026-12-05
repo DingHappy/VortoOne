@@ -214,7 +214,7 @@ _STRIPPED_ENV_KEYS = frozenset({
     "VORTOONE_DESKTOP_MODEL_SETTINGS_FILE",              # 本机模型凭据文件
     "VORTOONE_API_TOKEN", "AUTODEV_API_TOKEN",          # Web 永久 admin 主钥（含旧名）
     "VORTOONE_RELAY_ADMIN_TOKEN",                       # 中转站 admin
-    "VORTOONE_CODEX_REPORT_TOKEN",                      # 本机到常驻助理的控制凭证
+    "VORTOONE_CODEX_REPORT_TOKEN",                      # 旧 Codex 观察员凭证（ADR-035 已退役，旧环境里可能还设着）
     "VORTOONE_OPS_TOKEN", "VORTOONE_VOICE_MCP_TOKEN",  # 常驻端的独立操作入口
     "VORTOONE_DD_CLIENT_SECRET", "VORTOONE_TG_TOKEN",  # IM 桥接凭据
     "VORTOONE_SMTP_URL",                                # 发信服务器地址里带着密码

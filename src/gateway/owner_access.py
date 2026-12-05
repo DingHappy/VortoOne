@@ -12,39 +12,6 @@ from src.gateway.audit import audit_snapshot
 from src.gateway.trust_setting import get_trust_level
 
 
-def _domain_entries(items: list[dict], record_type: str) -> tuple[list[dict], bool]:
-    from src.agents.approval_records import approval_events
-    output, partial = [], False
-    states = {"proposed", "approved", "sending", "sent", "failed", "unknown", "cancelled", "expired",
-              "send_failed", "submission_unknown", "running", "waiting", "done", "stopped"}
-    for item in items:
-        if not isinstance(item.get("id"), str) or not isinstance(item.get("status"), str):
-            partial = True
-            continue
-        try:
-            events = approval_events(item)
-        except (ValueError, TypeError):
-            partial, events = True, []
-        partial = partial or item.get("approval_events_truncated") is True
-        if not events:
-            if item["status"] == "proposed" and "approval_events" not in item:
-                continue  # A proposal is not a past approval.
-            events = [{"id": "legacy", "outcome": "unknown", "at": "", "origin": "unknown",
-                       "source": "unknown", "scope": "unknown", "tainted": item.get("tainted") is True}]
-        for event in reversed(events):
-            outcome = event["outcome"]
-            identity = f"{record_type}:{item['id']}:{event['id']}"
-            output.append({"id": "history-" + hashlib.sha256(identity.encode()).hexdigest()[:24],
-                "ts": event["at"], "record_type": record_type,
-                "domain_kind": item.get("kind") if record_type == "codex_action" and isinstance(item.get("kind"), str) and item["kind"] in {"message", "interrupt"} else "unknown",
-                "origin": event["origin"], "approval_outcome": outcome,
-                "decision": "allowed" if outcome == "approved" else "denied" if outcome in {"denied", "cancelled"} else "unknown",
-                "decision_source": event["source"], "approval_scope": event["scope"], "tainted": event["tainted"],
-                "source_status": item["status"] if item["status"] in states else "unknown",
-                "decision_metadata_missing": event["id"] == "legacy"})
-    return output, partial
-
-
 def _event_order(row: dict) -> datetime:
     try:
         parsed = datetime.fromisoformat(row.get("ts") or "")
@@ -73,16 +40,10 @@ def snapshot(root: str, *, live_cards: set[str] | None = None) -> dict:
                         "origin": "app" if item["session"].startswith("app-") else "runtime"})
         if len(entries) == 100:
             break
-    from src.scheduling.codex_watch import read_action_snapshot
     from src.gateway.app_approval_journal import recovery_rows
     waiting, partial = recovery_rows(history["entries"], live_cards)
     entries.extend(waiting)
     sources = {"audit": history["status"], "app_cards": "partial" if partial and history["status"] == "current" else history["status"]}
-    for name, record_type, read in (("codex", "codex_action", read_action_snapshot),):
-        source = read(root)
-        rows, partial = _domain_entries(source["items"], record_type)
-        sources[name] = "partial" if partial and source["status"] == "current" else source["status"]
-        entries.extend(rows)
     entries.sort(key=_event_order, reverse=True)
     incomplete = any(value != "current" for value in sources.values())
     status = ("unavailable" if not entries and "unavailable" in sources.values() else "partial") if incomplete else "current"

@@ -1,6 +1,6 @@
 """统一的只读在办事项投影（Framework Review 5.2）。
 
-把分散在注意力中心、个人目标、Codex 观察与定时异常里的「在办事项」（任务单、任务小组已按 ADR-034 删除）
+把分散在注意力中心、个人目标与定时异常里的「在办事项」（任务单、任务小组已按 ADR-034 删除，Codex 观察按 ADR-035 删除）
 收口为同一份只读、无副作用的结构化快照（``WorkProjection``），同时供：
 - ``src/scheduling/work_status.py``（主 agent 的 ``work_status`` 工具文本汇报）；
 - 早晚报、手机概览、Desktop 看板或未来的统一工作 API 直接消费 ``.to_dict()``，不再各自拼装。
@@ -60,22 +60,6 @@ class GoalWorkItem:
 
 
 @dataclass(frozen=True)
-class CodexWorkItem:
-    id: str
-    label: str
-    status: str
-    handed_over: bool = False
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "label": self.label,
-            "status": self.status,
-            "handedOver": self.handed_over,
-        }
-
-
-@dataclass(frozen=True)
 class ScheduleTroubleItem:
     id: str
     title: str
@@ -92,18 +76,15 @@ class WorkProjection:
     generated_at: str
     waiting: Tuple[WaitingItem, ...] = ()
     goals: Tuple[GoalWorkItem, ...] = ()
-    codex: Tuple[CodexWorkItem, ...] = ()
-    codex_stale: bool = False
     schedule_trouble: Tuple[ScheduleTroubleItem, ...] = ()
     unavailable: Tuple[str, ...] = field(default_factory=tuple)
 
     @property
     def counts(self) -> Dict[str, int]:
-        live_count = len(self.goals) + len(self.codex)
+        live_count = len(self.goals)
         return {
             "waiting": len(self.waiting),
             "goals": len(self.goals),
-            "codex": len(self.codex),
             "live": live_count,
             "scheduleTrouble": len(self.schedule_trouble),
             "unavailable": len(self.unavailable),
@@ -115,10 +96,6 @@ class WorkProjection:
             "counts": self.counts,
             "waiting": [item.to_dict() for item in self.waiting],
             "goals": [item.to_dict() for item in self.goals],
-            "codex": {
-                "stale": self.codex_stale,
-                "items": [item.to_dict() for item in self.codex],
-            },
             "scheduleTrouble": [item.to_dict() for item in self.schedule_trouble],
             "unavailable": list(self.unavailable),
         }
@@ -159,24 +136,6 @@ def _read_goals(root: str, limit: int) -> Tuple[GoalWorkItem, ...]:
     return tuple(items)
 
 
-def _read_codex(root: str, now: Optional[datetime], limit: int) -> Tuple[Tuple[CodexWorkItem, ...], bool]:
-    from src.scheduling.codex_watch import thread_states
-
-    view = thread_states(root, now=now)
-    if not view.get("received"):
-        return (), False
-    items = tuple(
-        CodexWorkItem(
-            id=str(thread.get("id") or ""),
-            label=str(thread.get("label") or ""),
-            status=str(thread.get("status") or ""),
-            handed_over=bool(thread.get("handed_over")),
-        )
-        for thread in (view.get("threads") or [])[:limit]
-    )
-    return items, bool(view.get("stale")) and bool(items)
-
-
 def _read_schedule_trouble(root: str, limit: int) -> Tuple[ScheduleTroubleItem, ...]:
     from src.scheduling.assistant_watch import schedule_overview
 
@@ -213,20 +172,12 @@ def collect_work_projection(
 
     waiting = _safe_tuple("等你处理", lambda: _read_waiting(root, limit))
     goals = _safe_tuple("个人目标", lambda: _read_goals(root, limit))
-    try:
-        codex_items, codex_stale = _read_codex(root, now, limit)
-    except Exception as error:  # noqa: BLE001 —— 单来源失败不影响其它来源回报
-        logger.warning("在办汇总读取 %s 失败：%s", "Codex", type(error).__name__)
-        unavailable.append("Codex")
-        codex_items, codex_stale = (), False
     trouble = _safe_tuple("定时", lambda: _read_schedule_trouble(root, limit))
 
     return WorkProjection(
         generated_at=moment.isoformat(timespec="seconds").replace("+00:00", "Z"),
         waiting=waiting,
         goals=goals,
-        codex=codex_items,
-        codex_stale=codex_stale,
         schedule_trouble=trouble,
         unavailable=tuple(unavailable),
     )
@@ -248,14 +199,6 @@ def render_work_status(projection: WorkProjection) -> str:
         if goal.due_at:
             line += f"，截止 {goal.due_at}"
         live_lines.append(line + f"（id {goal.id}）")
-    if projection.codex:
-        codex_lines = [
-            f"- Codex {c.label}：{c.status}{'，已交给助理' if c.handed_over else ''}（id {c.id}）"
-            for c in projection.codex
-        ]
-        if projection.codex_stale:
-            codex_lines.insert(0, "- （Codex 的进度超过 30 分钟没更新，Mac 可能合盖或 Desktop 没开）")
-        live_lines.extend(codex_lines)
     trouble_lines = [
         f"- 定时「{item.title}」连续失败 {item.failures} 次（id {item.id}）"
         for item in projection.schedule_trouble
@@ -271,5 +214,5 @@ def render_work_status(projection: WorkProjection) -> str:
         parts += ["定时异常：", *trouble_lines]
     if projection.unavailable:
         parts.append(f"暂时读不到：{'、'.join(projection.unavailable)}（不代表这些来源没有事）")
-    parts.append("每条带 id；要细节用对应工具查（personal_goals / codex_status / schedule_list）。")
+    parts.append("每条带 id；要细节用对应工具查（personal_goals / schedule_list）。")
     return "\n".join(parts)

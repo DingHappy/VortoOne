@@ -156,7 +156,7 @@ async def test_overview_lists_visible_patrols_with_last_run_and_failures(tmp_pat
 
 async def test_assistant_watch_runs_its_patrols_and_keeps_going_when_one_breaks(tmp_path, monkeypatch):
     root = str(tmp_path)
-    assert [patrol.name for patrol in watch.PATROLS] == ["ops", "goals", "codex", "usage", "phone_keys", "plugins",
+    assert [patrol.name for patrol in watch.PATROLS] == ["ops", "goals", "usage", "phone_keys", "plugins",
                                                          "member_briefs", "member_push"]
 
     async def broken(_ctx):
@@ -175,7 +175,7 @@ async def test_assistant_watch_runs_its_patrols_and_keeps_going_when_one_breaks(
 
 
 def test_schedule_page_shows_patrols_that_have_work_on_this_machine(tmp_path, monkeypatch):
-    from src.scheduling import codex_watch, ops_heartbeats
+    from src.scheduling import ops_heartbeats
 
     root = str(tmp_path)
     monkeypatch.setenv("VORTOONE_IM", "telegram")
@@ -183,7 +183,5 @@ def test_schedule_page_shows_patrols_that_have_work_on_this_machine(tmp_path, mo
     assert "模型用量报警" in titles and "运维心跳" not in titles and "监管 Codex" not in titles
     assert "日程与新邮件提醒" not in titles and "个人目标提醒" not in titles
     ops_heartbeats.record(root, "nas-backup", ok=True)
-    codex_watch.record_report(root, {"threads": []}, now=T0)
     items = {item["title"]: item for item in watch.schedule_overview(root)}
-    assert "运维心跳" in items and items["监管 Codex"]["schedule"] == "每 30 分钟"
-    assert items["监管 Codex"]["id"] == "patrol-codex" and items["监管 Codex"]["detail"]
+    assert "运维心跳" in items and "监管 Codex" not in items                  # Codex 监管已按 ADR-035 退役
