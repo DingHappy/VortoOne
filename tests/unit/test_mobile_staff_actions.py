@@ -1,7 +1,6 @@
 """L6: signed owner-device decisions on the existing live staff continuation."""
 import asyncio
 import json
-from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -176,8 +175,7 @@ async def test_gateway_verifies_then_forwards_the_original_signature_to_the_resi
         await service.runner.shutdown()
 
 
-async def test_pages_preserve_full_unicode_content_and_report_incomplete_scans(tmp_path, monkeypatch):
-    from src.workflow.tasks.tasks import TaskLedger
+async def test_pages_preserve_full_unicode_content(tmp_path, monkeypatch):
     text = '完整资料🙂' * 600
     service, member, waiting, _, invoked, _, _ = live_staff(tmp_path, monkeypatch, text=text)
     try:
@@ -192,9 +190,32 @@ async def test_pages_preserve_full_unicode_content_and_report_incomplete_scans(t
         assert {card['task_id'] for card in cards} == {task.id for task in tasks}
         assert all(json.loads(card['args_text'])['text'] == text for card in cards)
         assert first['source_complete'] and second['source_complete'] and not invoked
-        scan = TaskLedger(str(tmp_path)).scan()
-        monkeypatch.setattr(TaskLedger, 'scan', lambda self: replace(scan, truncated=True))
-        assert service.actions.mobile_snapshot()['source_complete'] is False
+    finally:
+        await service.runner.shutdown()
+
+
+async def test_desktop_and_phone_list_the_same_waiting_cards_and_one_bad_card_hides_nothing(tmp_path, monkeypatch):
+    """ADR-034：Desktop 审批页和手机读同一份等待中的卡。以前 Desktop 遇到一张读不出的卡会整列清空。"""
+    from src.web import app_waiting
+    from src.workflow.tasks.tasks import TaskLedger
+    service, member, waiting, _, invoked, _, _ = live_staff(tmp_path, monkeypatch)
+    monkeypatch.setattr('src.scheduling.staff_runner.get_staff_service', lambda _: service)
+    try:
+        broken, gone, *kept = [service.assign('owner', {'member': member['id'], 'prompt': f'核对第 {n} 份'})
+                               for n in range(4)]
+        for _ in range(4):
+            await next_card(waiting)
+        ledger = TaskLedger(str(tmp_path))
+        task = ledger.load(broken.id)
+        task.collaboration['approval']['payload']['message'] = '被改过的内容'
+        ledger.save(task)                                                  # 摘要对不上：这张读不出来
+        service.actions.waiters.pop(service.actions.view(gone.id)['payload']['id'])   # 没人在等了
+
+        phone = service.actions.mobile_snapshot()
+        desktop = app_waiting.staff_actions(str(tmp_path))
+        assert {card['task_id'] for card in phone['cards']} == {task.id for task in kept}
+        assert {task.id for task, _card in desktop} == {task.id for task in kept}
+        assert phone['source_complete'] is False and not invoked
     finally:
         await service.runner.shutdown()
 
