@@ -14,7 +14,7 @@ from src.agents import team_engines
 from src.agents.principal import MEMBER, OWNER, Principal
 from src.workflow.members.registry import MemberRegistry, Refused
 from src.workflow.staff.registry import StaffRegistry
-from src.workflow.staff.roles import CLI_ENGINES, builtin_roles, builtin_team_roles
+from src.workflow.staff.roles import CLI_ENGINES, builtin_roles
 from tests.unit.test_staff_development import development, git, registered  # noqa: F401 —— 复用夹具
 
 
@@ -59,10 +59,6 @@ def test_a_tampered_builtin_is_still_refused(tmp_path):
     registry._write("roles.json", {"version": 1, "roles": stored})
     with pytest.raises(ValueError, match="内置岗位被改写"):
         registry.roles()
-
-
-def test_task_teams_do_not_offer_the_clis():
-    assert not set(builtin_team_roles()["developer"]["engines"]) & set(CLI_ENGINES)
 
 
 def test_a_cli_agent_needs_a_development_or_a_plain_reading_role(tmp_path):

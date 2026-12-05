@@ -45,33 +45,6 @@ async def test_compacted_session_reconstruction_keeps_summary_original_anchor_an
     assert summary not in messages[0]['content']  # History data never becomes a system instruction.
 
 
-async def test_coordinator_next_wake_uses_the_previous_compressed_context(tmp_path, monkeypatch):
-    from src.agents.team_coordinator import coordinator_turn
-    from src.workflow.tasks.team import TeamService, save_history
-    monkeypatch.setenv('VORTOONE_MAX_CONTEXT_TOKENS', '800')
-    service = TeamService(str(tmp_path))
-    team = service.create('owner', objective='比较公开方案', acceptance=['保留来源'],
-        members=[{'name': '研究', 'role': 'web-researcher'}])
-    history = [{'role': 'user', 'content': '原协调要求：保留完整成本口径'}]
-    history += [{'role': 'user', 'content': f'材料 {number}：' + '公开背景。' * 100} for number in range(20)]
-    save_history(str(tmp_path), team.id, history)
-    created = []
-    def factory(tools, **kwargs):
-        kwargs['native'] = False
-        kwargs['max_history'] = 1
-        agent = MainAgent(tools, **kwargs)
-        created.append(agent)
-        return agent
-    first, second = Model(), Model()
-    assert await coordinator_turn(str(tmp_path), team.id, ['继续比较'], kick=lambda _: None,
-                                  llm=first, agent_factory=factory) is None
-    assert created[0]._summary
-    assert await coordinator_turn(str(tmp_path), team.id, ['再核对来源'], kick=lambda _: None,
-                                  llm=second, agent_factory=factory) is None
-    assert any(created[0]._summary in str(message.get('content')) for message in second.calls[-1][1:])
-    assert any('原协调要求：保留完整成本口径' in str(message.get('content')) for message in second.calls[-1][1:])
-
-
 async def test_im_restores_compression_and_new_conversation_clears_it(tmp_path, monkeypatch):
     from src.im.bridge import IMBridge
     from tests.unit.test_im_bridge import OWNER, FakeAdapter, _drive_no_turn, _msg
@@ -129,29 +102,6 @@ async def test_shared_chat_exchanges_compression_without_execution_authority(tmp
         assert host.untrusted_input is False and incoming.untrusted_input is True
     finally:
         realtime._TABLE.pop(key)
-
-
-def test_legacy_and_metadata_only_saves_preserve_and_explicitly_clear_compression(tmp_path):
-    from src.agents.conversation_state import compression_state
-    from src.gateway.session_store import load_session, save_session
-    from src.workflow.tasks.team import load_coordinator_context, save_history
-    state = {'version': 1, 'summary': '已压缩材料', 'task_anchor': '最初请求', 'task_anchor_external': True}
-    root, key, history = str(tmp_path), 'sid-legacy', [{'role': 'user', 'content': '旧格式'}]
-    assert save_session(root, key, [], history, None)
-    assert load_session(root, key)['compression_state'] is None
-    assert save_session(root, key, [], history, None, compression_state=state)
-    assert save_session(root, key, [], history, None, title='新标题')
-    assert load_session(root, key)['compression_state'] == state
-    invalid = dict(state, task_anchor_external='false')
-    assert save_session(root, key, [], history, None, compression_state=invalid) is False
-    assert load_session(root, key)['compression_state'] == state
-    save_history(root, 'legacy-team', history)
-    assert load_coordinator_context(root, 'legacy-team') == {'history': history, 'compression_state': None}
-    save_history(root, 'legacy-team', history, compression_state=state)
-    save_history(root, 'legacy-team', history)
-    assert load_coordinator_context(root, 'legacy-team')['compression_state'] == state
-    assert save_session(root, key, [], history, None, compression_state=compression_state())
-    assert load_session(root, key)['compression_state'] == compression_state()
 
 
 @pytest.mark.parametrize('change', [{'version': True}, {'version': 2}, {'task_anchor_external': 0},

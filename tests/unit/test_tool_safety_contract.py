@@ -104,7 +104,6 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
     monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
     monkeypatch.setenv("VORTOONE_ENABLE_BROWSER_CONTROL", "1")
     monkeypatch.setenv("VORTOONE_ENABLE_DESKTOP_CONTROL", "1")
-    monkeypatch.setattr("src.scheduling.team_runner.get_team_runner", lambda: object())
 
     root = str(workspace)
     member_root = workspace / ".vortoone" / "members" / "spaces" / "m_111111111111"
@@ -138,7 +137,6 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
         "save_memory", "personal_goal_create", "edit_file", "write_file",
         "run_command", "delete_artifact", "publish_artifact", "open_pr",
         "codex_supervision",
-        "team_propose", "team_decide", "team_stop",
     } <= seen_non_read_only
 
     # 再补齐未默认挂载进 build_session 的全部可选工具工厂

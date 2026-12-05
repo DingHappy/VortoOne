@@ -38,7 +38,6 @@ def test_projection_empty_workspace_is_structured_and_clean(tmp_path):
     assert data["generatedAt"] == "2026-11-30T09:00:00Z"
     assert data["counts"] == {
         "waiting": 0,
-        "teams": 0,
         "goals": 0,
         "codex": 0,
         "live": 0,
