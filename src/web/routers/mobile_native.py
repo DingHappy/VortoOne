@@ -144,7 +144,7 @@ def native_writes(root: str, device_id: str) -> list[str]:
 
     if not writes_enabled() or not MobileDevices(root).signing_key(device_id, "device"):
         return []
-    return ["capture", "decide", "undo"]
+    return ["decide"]
 
 
 @router.get("/api/mobile/native/bootstrap")

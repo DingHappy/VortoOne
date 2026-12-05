@@ -7,8 +7,6 @@ from fastapi.testclient import TestClient
 
 from src.scheduling import goal_advancer, timeline
 from src.workflow.workbench.personal_goals import PersonalGoals
-from tests.unit.test_mobile_browser import native_handoff, setup  # noqa: F401
-from tests.unit.test_mobile_owner import bind, owner, signed  # noqa: F401
 
 NOW = datetime(2026, 11, 3, 2, 0, tzinfo=timezone.utc)
 
@@ -72,21 +70,6 @@ def test_expired_pause_disappears_and_resume_clears_it(world):
     assert goal_advancer.resume(root, goal["id"]) is True
     assert goal_advancer.resume(root, goal["id"]) is False
     assert not any(i["kind"] == "paused" for i in timeline.build(root, now=NOW)["items"])
-
-
-def test_phone_reads_the_same_line_and_resumes_with_a_signature(owner):  # noqa: F811
-    client, headers, device_id, root = owner
-    assert client.get("/api/mobile/native/timeline", headers=headers).status_code == 403   # 钥匙还没信任
-    _, device, _ = bind(client, headers)
-    goal = PersonalGoals(root).create({"request_id": "req-00000002", "objective": "交周报",
-                                       "acceptance_criteria": ["已提交"], "next_action": "写"}, origin="owner")
-    goal_advancer._save_paused(root, {goal["id"]: (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()})
-    items = client.get("/api/mobile/native/timeline", headers=headers).json()["items"]
-    assert items[0]["kind"] == "paused"
-    assert client.post("/api/mobile/native/goal-advance/resume", json={"goal_id": goal["id"]},
-                       headers=headers).status_code == 401                              # 没签名
-    ok = signed(client, headers, device_id, "/api/mobile/native/goal-advance/resume", {"goal_id": goal["id"]}, device)
-    assert ok.status_code == 200 and goal_advancer.load_paused(root) == {}
 
 
 def test_stable_notice_ids_and_malformed_rows_do_not_hide_valid_entries(tmp_path):
@@ -160,51 +143,16 @@ def test_review_bad_rows_and_unavailable_pause_storage(world):
     assert "paused" in data["unavailable"] and data["items"]
 
 
-def test_new_routes_keep_admin_and_loopback_relay_boundaries(world, monkeypatch):
+def test_new_routes_keep_the_admin_boundary(world, monkeypatch):
+    """手机读动态、恢复推进的接口已按 ADR-034 删除，只剩 Desktop 用的管理口。"""
     root, _ = world
     monkeypatch.chdir(root)
     monkeypatch.setenv("VORTOONE_API_TOKEN", "admin-test-token")
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
-    monkeypatch.setenv("VORTOONE_APP_RELAY_TOKEN", "relay-test-token")
     from src.web.server import app
     client = TestClient(app)
     assert client.get("/api/assistant/timeline").status_code == 401
     assert client.post("/api/assistant/goal-advance/resume", json={"goal_id": "personal-x"}).status_code == 401
-    relay_auth = {"Authorization": "Bearer relay-test-token"}
-    assert client.post("/api/assistant/app-relay/timeline", headers=relay_auth, json={}).status_code == 404
-    local = TestClient(app, client=("127.0.0.1", 50001))
-    assert local.post("/api/assistant/app-relay/timeline", json={}).status_code == 404
-    result = local.post("/api/assistant/app-relay/timeline", headers=relay_auth, json={"limit": 20})
-    assert result.status_code == 200 and result.json()["items"]
-    assert local.post("/api/assistant/app-relay/timeline", headers=relay_auth, json={"limit": 999}).status_code == 400
-
-
-def test_phone_timeline_and_signed_resume_use_the_resident_relay(owner, monkeypatch):  # noqa: F811
-    from src.gateway.relay_envelope import open_envelope
-    client, headers, device_id, root = owner
-    _, device, _ = bind(client, headers)
-    goal_id = "personal-test-resume"
-    goal_advancer.pause_goal(root, goal_id, (NOW + timedelta(hours=1)).isoformat())
-    monkeypatch.setenv("VORTOONE_APP_RELAY_URL", "http://127.0.0.1:8081")
-    monkeypatch.setenv("VORTOONE_APP_RELAY_TOKEN", "relay-test-token")
-    calls = []
-
-    async def relay(path, body, **kwargs):
-        calls.append(path)
-        if path.endswith("timeline"):
-            return 200, {"items": [], "unavailable": [], "generated_at": NOW.isoformat()}
-        op, args, who, kind = open_envelope(root, body["envelope"])
-        assert op == "resume_goal" and args["goal_id"] == goal_id
-        assert who == device_id and kind == "device"
-        from src.web.owner_ops import run
-        return await run(root, op, args)
-
-    from src.gateway import app_relay_client
-    monkeypatch.setattr(app_relay_client, "relay", relay)
-    assert client.get("/api/mobile/native/timeline", headers=headers).status_code == 200
-    assert signed(client, headers, device_id, "/api/mobile/native/goal-advance/resume", {"goal_id": goal_id}, device).status_code == 200
-    assert calls == ["/api/assistant/app-relay/timeline", "/api/assistant/app-relay/op"]
-    assert goal_advancer.load_paused(root) == {}
 
 
 def test_codex_progress_ages_out_and_a_finished_turn_is_not_task_acceptance(tmp_path, monkeypatch):

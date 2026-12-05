@@ -28,7 +28,7 @@ final class RequestSigningTests: XCTestCase {
         let key = P256.Signing.PrivateKey()
         XCTAssertEqual(key.publicKey.x963Representation.count, 65)
         XCTAssertEqual(key.publicKey.x963Representation.first, 0x04)
-        let message = RequestSigning.message(method: "POST", path: "/api/mobile/native/undo", body: Data("{}".utf8),
+        let message = RequestSigning.message(method: "POST", path: "/api/mobile/native/decide", body: Data("{}".utf8),
                                              timestamp: "1", nonce: "abcdefghijklmnop", deviceId: String(repeating: "a", count: 32))
         let der = try key.signature(for: message).derRepresentation
         let parsed = try P256.Signing.ECDSASignature(derRepresentation: der)
@@ -36,14 +36,6 @@ final class RequestSigningTests: XCTestCase {
     }
 
     func testDecodesServerReplies() throws {
-        let change = try MobileAPI.decoder.decode(OwnerChange.self, from: Data("""
-        {"id":"op-0123456789ab","ts":"2026-11-01T10:00:00+00:00","action":"personal_goal.create",
-         "summary":"手机随手记「买牛奶」","tainted":false,"source":"mobile","status":"undone",
-         "undone_at":"2026-11-01T10:01:00+00:00","undo_detail":"目标已撤回","not_recallable":["提醒已经推送过"]}
-        """.utf8))
-        XCTAssertEqual(change.statusLabel, "已撤销")
-        XCTAssertEqual(change.notRecallable, ["提醒已经推送过"])
-
         let decision = try MobileAPI.decoder.decode(PendingDecision.self, from: Data("""
         {"id":"cdx-0123456789","kind":"message","thread":"Codex「写计算器」（/tmp/calc）","text":"继续实现 sub",
          "tainted":true,"created_at":"2026-11-01T10:00:00+00:00","action_digest":"\(String(repeating: "f", count: 64))"}
@@ -54,7 +46,7 @@ final class RequestSigningTests: XCTestCase {
         let boot = try MobileAPI.decoder.decode(NativeBootstrap.self, from: Data("""
         {"schema_version":1,"instance_id":"\(String(repeating: "b", count: 32))",
          "device":{"id":"\(String(repeating: "c", count: 32))","name":"手机浏览器","created_at":1,"expires_at":2,"revoked_at":null,"scopes":["assistant:read"]},
-         "capabilities":{"reads":["profile"],"writes":["capture","decide","undo"]}}
+         "capabilities":{"reads":["profile"],"writes":["decide"]}}
         """.utf8))
         XCTAssertNoThrow(try boot.validate(instance: String(repeating: "b", count: 32)))
         XCTAssertThrowsError(try boot.validate(instance: String(repeating: "d", count: 32)))

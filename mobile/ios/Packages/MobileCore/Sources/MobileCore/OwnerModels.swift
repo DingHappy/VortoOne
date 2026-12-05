@@ -12,7 +12,7 @@ public struct NativeBootstrap: Codable, Sendable {
         guard schemaVersion == 1, instanceId == instance,
               device.id.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { throw MobileError.unauthorized }
     }
-    public var canWrite: Bool { capabilities.writes.contains("capture") }
+    public var canWrite: Bool { capabilities.writes.contains("decide") }
 }
 
 /// 等你批准的 Codex 动作。批准时把 `actionDigest` 原样签进去：服务端核对它仍是此刻的动作。
@@ -27,27 +27,6 @@ public struct PendingDecision: Codable, Identifiable, Sendable, Equatable {
     public var title: String { kind == "interrupt" ? "叫停这一轮" : "发给 Codex" }
 }
 
-/// 「我替你做了什么」里的一条改动。
-public struct OwnerChange: Codable, Identifiable, Sendable, Equatable {
-    public let id: String
-    public let ts: String
-    public let summary: String
-    public let status: String
-    public let tainted: Bool
-    public let source: String?
-    public let undoDetail: String?
-    public let notRecallable: [String]?
-    public var statusLabel: String {
-        ["done": "可撤销", "undoing": "正在撤销", "undone": "已撤销", "failed": "撤销没成功，请核对"][status] ?? "待核对"
-    }
-}
-
-public struct UndoOutcome: Codable, Sendable {
-    public let ok: Bool
-    public let detail: String
-    public let notRecallable: [String]
-}
-
 public struct DecisionOutcome: Codable, Sendable {
     public let id: String
     public let status: String
@@ -59,11 +38,6 @@ public struct KeyBinding: Codable, Sendable {
     public let pending: Bool?
     public let code: String?
     public var waitingApproval: Bool { pending == true }
-}
-
-public struct CaptureOutcome: Codable, Sendable {
-    public let goalId: String
-    public let objective: String
 }
 
 /// 主要聊天里的一条（Desktop、Telegram、App 都在这一段，`source` 标来源）。
@@ -165,47 +139,5 @@ public enum OwnerWriteError: Error, LocalizedError, Equatable {
         case .requestNeedsReview(let detail): return detail
         case .unavailable: return "暂时无法连接助手，这次操作没有提交。"
         }
-    }
-}
-
-/// Desktop 与 App 共用的动态投影。种类和动作使用开放字符串，未来新增条目仍可显示。
-public struct ActivityTimeline: Codable, Sendable, Equatable {
-    public let items: [ActivityTimelineItem]
-    public let unavailable: [String]
-    public let generatedAt: String
-    public var unavailableLabels: [String] {
-        let labels = ["notices": "通知", "changes": "改动记录", "dispatches": "任务单",
-                      "codex": "Codex 动作", "codex_progress": "Codex 进展", "reviews": "自动审核", "paused": "暂停目标"]
-        return unavailable.map { labels[$0] ?? "其他来源" }
-    }
-}
-
-public struct ActivityTimelineItem: Codable, Identifiable, Sendable, Equatable {
-    public struct Action: Codable, Sendable, Equatable {
-        public let type: String
-        public let id: String
-    }
-    public let id: String
-    public let at: String
-    public let kind: String
-    public let title: String
-    public let detail: String
-    public let status: String
-    public let tainted: Bool
-    public let actions: [Action]
-    public var kindLabel: String {
-        ["notice": "通知", "change": "替你做的", "dispatch": "任务单", "codex": "Codex",
-         "review": "自动审核", "paused": "已暂停"][kind] ?? "动态"
-    }
-    public var date: Date? { ISO8601DateFormatter.activityDate(at) }
-}
-
-private extension ISO8601DateFormatter {
-    static func activityDate(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
     }
 }

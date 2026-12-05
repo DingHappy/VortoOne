@@ -23,11 +23,10 @@ STATUS_PATH = "/api/assistant/app-relay/status"
 CARD_PATH = "/api/assistant/app-relay/card"
 CHAT_PATH = "/api/assistant/app-relay/chat"
 OP_PATH = "/api/assistant/app-relay/op"
-TIMELINE_PATH = "/api/assistant/app-relay/timeline"
 ACCESS_PATH = "/api/assistant/app-relay/access"
 STAFF_ACTIONS_PATH = '/api/assistant/app-relay/staff-actions'
 STAFF_ACTION_PATH = '/api/assistant/app-relay/staff-action'
-PATHS = (TURN_PATH, STATUS_PATH, CARD_PATH, CHAT_PATH, OP_PATH, TIMELINE_PATH, ACCESS_PATH,
+PATHS = (TURN_PATH, STATUS_PATH, CARD_PATH, CHAT_PATH, OP_PATH, ACCESS_PATH,
          STAFF_ACTIONS_PATH, STAFF_ACTION_PATH)
 
 _turns = None
@@ -198,14 +197,12 @@ async def recent_chat(request: Request):
     return {"registered": key is not None, "items": items[-limit:]}
 
 
-_OP_ARGS = {"capture": ("text", "request_id"), "undo": ("op_id",),
-            "decide_codex": ("action_id", "approve", "action_digest"), "dispatch": ("dispatch_id", "approve", "digest"),
-            "resume_goal": ("goal_id",)}
+_OP_ARGS = {"decide_codex": ("action_id", "approve", "action_digest")}
 
 
 @router.post(OP_PATH)
 async def owner_op(request: Request):
-    """手机上的写操作（随手记、撤销、批 Codex 动作、下发 / 撤回任务单）。网关转来的是手机签过名的原始请求，
+    """手机上的写操作（批 / 拒 Codex 动作；其余已按 ADR-034 删除）。网关转来的是手机签过名的原始请求，
     这里再验一遍签名；做哪个操作由签进去的路径决定，参数只取签名请求体里的。"""
     _guard(request)
     op, data, _kind = _opened(await _body(request), set(_OP_ARGS))
@@ -214,18 +211,6 @@ async def owner_op(request: Request):
     if status >= 400:
         raise HTTPException(status, str(result.get("detail") or "请求没有被接受"))
     return result
-
-
-@router.post(TIMELINE_PATH)
-async def relay_timeline(request: Request):
-    """动态时间线，给 App（只读；网关沙箱里读不了要加锁的目标存储，所以经这里读）。"""
-    _guard(request)
-    body = await _body(request)
-    limit = body.get("limit", 60)
-    if type(limit) is not int or not 1 <= limit <= 200:
-        raise HTTPException(400, "limit 需要 1–200")
-    from src.scheduling import timeline
-    return await asyncio.to_thread(timeline.build, os.getcwd(), limit=limit)
 
 
 @router.post(ACCESS_PATH)

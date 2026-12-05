@@ -19,10 +19,9 @@ struct AssistantShell: View {
         WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], decisions: owner.decisions,
                             staff: owner.staffActions)
     }
-    /// 动态里有来源没读到时，「等你处理」的件数可能不全
+    /// 专员审批来源没读全时，「等你处理」的件数可能不全
     private var waitingUncertain: Bool {
-        owner.canWrite && (!owner.timelineError.isEmpty || !(owner.timeline?.unavailable.isEmpty ?? false)
-                           || !owner.staffActionsError.isEmpty || !owner.staffActionsComplete)
+        owner.canWrite && (!owner.staffActionsError.isEmpty || !owner.staffActionsComplete)
     }
     private var statusLine: AssistantStatusLine {
         let goals = session.reading.goals.data.map { $0.items.filter { $0.status == "active" }.count }
@@ -268,7 +267,7 @@ struct IdentityView: View {
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
             Section("手机能做什么") {
-                LabeledContent("权限", value: owner.canWrite ? "对话、随手记、批准与撤销" : "只读助手概览与目标")
+                LabeledContent("权限", value: owner.canWrite ? "对话与批准" : "只读助手概览与目标")
                 Text("手机发起的对话只能查资料、改你自己的事项和记忆；执行命令、改文件、操控电脑和对外发送要到电脑上做。")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }

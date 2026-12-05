@@ -103,20 +103,6 @@ extension MobileAPI {
         return try decode(DecisionOutcome.self, data)
     }
 
-    /// 随手记。`requestId` 由调用方生成并在重试时复用：服务端只建一次、只记一次撤销。
-    public func capture(_ credential: NativeCredential, signer: RequestSigner, deviceId: String,
-                        text: String, requestId: String) async throws -> CaptureOutcome {
-        let data = try await owner("capture", method: "POST", credential: credential,
-                                   body: try json(["request_id": requestId, "text": text]),
-                                   signer: signer, deviceId: deviceId)
-        return try decode(CaptureOutcome.self, data)
-    }
-
-    public func changes(_ credential: NativeCredential) async throws -> [OwnerChange] {
-        struct Reply: Decodable { let ops: [OwnerChange] }
-        return try decode(Reply.self, try await owner("changes", method: "GET", credential: credential)).ops
-    }
-
     public func staffActions(_ credential: NativeCredential, after: String? = nil) async throws -> StaffActionsPage {
         let query = after.map { [URLQueryItem(name: "after", value: $0)] } ?? []
         return try decode(StaffActionsPage.self, try await owner("staff/actions", method: "GET", credential: credential, query: query))
@@ -146,30 +132,6 @@ extension MobileAPI {
                 if let beforeSend { try await beforeSend() }
             })
         return try decode(StaffActionReceipt.self, data)
-    }
-
-    public func undo(_ credential: NativeCredential, signer: RequestSigner, deviceId: String,
-                     change: OwnerChange) async throws -> UndoOutcome {
-        let data = try await owner("undo", method: "POST", credential: credential, body: try json(["op_id": change.id]),
-                                   signer: signer, deviceId: deviceId)
-        return try decode(UndoOutcome.self, data)
-    }
-
-    public func timeline(_ credential: NativeCredential) async throws -> ActivityTimeline {
-        try decode(ActivityTimeline.self, try await owner("timeline", method: "GET", credential: credential))
-    }
-
-    public func resumeGoalAdvance(_ credential: NativeCredential, signer: RequestSigner, deviceId: String,
-                                  goalId: String) async throws {
-        _ = try await owner("goal-advance/resume", method: "POST", credential: credential,
-                            body: try json(["goal_id": goalId]), signer: signer, deviceId: deviceId)
-    }
-
-    public func undoChange(_ credential: NativeCredential, signer: RequestSigner, deviceId: String,
-                           operationId: String) async throws -> UndoOutcome {
-        let data = try await owner("undo", method: "POST", credential: credential,
-                                   body: try json(["op_id": operationId]), signer: signer, deviceId: deviceId)
-        return try decode(UndoOutcome.self, data)
     }
 
     // —— 对话：App 是主要聊天的又一个入口（ADR-012）——

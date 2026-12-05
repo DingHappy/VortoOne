@@ -91,7 +91,7 @@ async def _envelope(request: Request, grant: dict, key_kind: str) -> dict:
 
 
 async def _execute(request: Request, grant: dict, key_kind: str, op: str, args: dict):
-    """写操作交给常驻助理执行（网关的沙箱写不了目标、撤销记录、Codex 动作和任务单，见 web/owner_ops.py）。
+    """写操作交给常驻助理执行（网关的沙箱写不了 Codex 动作，见 web/owner_ops.py）。
     转发的是手机签过名的原始请求，助理自己再验签、按签进去的路径决定操作；没配转发（本机开发、测试）
     就地执行同一份代码。"""
     from src.gateway.app_relay_client import RelayUnavailable, configured, relay
@@ -156,32 +156,6 @@ async def decide(request: Request):
         body = await _signed(request, grant, kind)
         return await _execute(request, grant, kind, "decide_codex",
                               {key: body.get(key) for key in ("action_id", "approve", "action_digest")})
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/capture")
-async def capture(request: Request):
-    """随手记：直接记成一个个人目标（来源是主人），不运行模型；之后可以在助理里再整理，也能撤销。"""
-    async def handle(grant):
-        body = await _signed(request, grant, "device")
-        return await _execute(request, grant, "device", "capture",
-                              {"text": body.get("text"), "request_id": body.get("request_id")})
-    return await _guarded(request, handle)
-
-
-@router.get("/api/mobile/native/changes")
-async def changes(request: Request):
-    async def handle(grant):
-        from src.agents import undo_log
-        return _reply({"ops": await asyncio.to_thread(undo_log.recent, os.getcwd(), limit=20)})
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/undo")
-async def undo(request: Request):
-    async def handle(grant):
-        body = await _signed(request, grant, "device")
-        return await _execute(request, grant, "device", "undo", {"op_id": body.get("op_id")})
     return await _guarded(request, handle)
 
 
@@ -292,24 +266,6 @@ async def staff_action(request: Request):
     return await _guarded(request, handle)
 
 
-# —— 任务单（ADR-012）：助理在对话里拟好的任务单，手机上核对后下发（Face ID）或撤回 ——
-
-# —— 动态时间线（ADR-012）：与 Desktop「动态」同一份 ——
-
-@router.get("/api/mobile/native/timeline")
-async def timeline(request: Request):
-    async def handle(grant):
-        if not _trusted(grant):
-            return _reply({"detail": "这台手机还没获得写入权限"}, 403)
-        from src.gateway.app_relay_client import configured
-        if configured():
-            return await _relayed("/api/assistant/app-relay/timeline", {"limit": 60})
-        from src.web import owner_ops
-        status, data = await asyncio.to_thread(owner_ops.timeline, os.getcwd(), 60)
-        return _reply(data, status)
-    return await _guarded(request, handle)
-
-
 @router.get("/api/mobile/native/access")
 async def owner_access(request: Request):
     async def handle(grant):
@@ -327,12 +283,4 @@ async def owner_access(request: Request):
         if not writes_enabled() or not _trusted(grant) or not MobileDevices(os.getcwd()).is_active(grant["device"]["id"]):
             raise BrowserDenied()
         return result
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/goal-advance/resume")
-async def resume_goal(request: Request):
-    async def handle(grant):
-        body = await _signed(request, grant, "device")
-        return await _execute(request, grant, "device", "resume_goal", {"goal_id": body.get("goal_id")})
     return await _guarded(request, handle)

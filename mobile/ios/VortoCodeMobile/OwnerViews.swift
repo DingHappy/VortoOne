@@ -138,28 +138,6 @@ struct ApprovalCardFrame<Extra: View, Actions: View>: View {
     }
 }
 
-/// 动态里的一条（和 Desktop 的动态记录行同字段）：标题 → 种类 · 时间 · 状态 → 提醒 → 详情 → 可做的动作。
-struct ActivityRow<Actions: View>: View {
-    let item: ActivityTimelineItem
-    @ViewBuilder var actions: Actions
-    var body: some View {
-        VStack(alignment: .leading, spacing: VCSpace.space2) {
-            Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
-            HStack(spacing: VCSpace.space2) {
-                Text(item.kindLabel)
-                if let date = item.date { Text(date, format: .dateTime.month().day().hour().minute()) }
-                if !item.status.isEmpty { Text(item.status) }
-            }.font(.caption).foregroundStyle(Palette.muted)
-            if item.tainted { Text("读过外部内容后拟的，请核对").font(.caption).foregroundStyle(Palette.waitText) }
-            if !item.detail.isEmpty {
-                DisclosureGroup("详情") { Text(item.detail).font(.footnote).textSelection(.enabled) }
-                    .font(.footnote).tint(Palette.secondary)
-            }
-            actions
-        }.padding(.vertical, VCSpace.space1)
-    }
-}
-
 /// 主要聊天顶部的「等你处理」（对应 Desktop 的 WaitingInbox，ADR-016）：只是入口，在原来的卡片上决定。
 struct WaitingBand: View {
     let items: [WaitingItem]
@@ -363,7 +341,7 @@ struct ChatView: View {
 
     private var waitingForCard: Bool { !(owner.turn?.pendingCards.isEmpty ?? true) }
     /// 现在点发送会排队（这一轮没结束，或前面还有排着的）
-    private var willQueue: Bool { !owner.captureOnly && (owner.turnInProgress || !owner.queue.items.isEmpty) }
+    private var willQueue: Bool { owner.turnInProgress || !owner.queue.items.isEmpty }
 
     /// 排着的消息：浅色虚线气泡；停住时第一条可以手动「发出」。
     private func queued(_ item: ChatQueue.Item, first: Bool) -> some View {
@@ -397,22 +375,12 @@ struct ChatView: View {
                 Text(waitingForCard ? "有卡等你处理；现在发的消息会排队，这一轮结束后发出。" : "这一轮还没结束；现在发的消息会排队（最多 \(ChatQueue.limit) 条）。")
                     .font(.caption).foregroundStyle(waitingForCard ? Palette.waitText : Palette.muted)
             }
-            if owner.captureOnly { Text("只记下来：记成你的一个目标，不让助理去做").font(.caption).foregroundStyle(Palette.muted) }
-            if !owner.captureOnly && ChatQueue.textTooLong(owner.draft) {
+            if ChatQueue.textTooLong(owner.draft) {
                 Text("每条消息最多 \(ChatQueue.maxTextLength) 字，请缩短或分段发送。")
                     .font(.caption).foregroundStyle(Palette.waitText)
             }
             HStack(alignment: .bottom, spacing: VCSpace.space1) {
-                Button { owner.captureOnly.toggle() } label: {
-                    Image(systemName: owner.captureOnly ? "note.text" : "note.text.badge.plus")
-                        .font(.body).frame(width: 36, height: 36)
-                        .foregroundStyle(owner.captureOnly ? Palette.onInk : Palette.secondary)
-                        .background(owner.captureOnly ? Palette.ink : Color.clear, in: Circle())
-                }.frame(width: 44, height: 44)
-                    .disabled(!owner.chatStorageReady)
-                    .accessibilityLabel("只记下来，不让助理去做").accessibilityValue(owner.captureOnly ? "已打开" : "已关闭")
-                    .accessibilityIdentifier("native-capture-toggle")
-                TextField(owner.captureOnly ? "比如：周五前交周报" : "跟助理说…", text: $owner.draft, axis: .vertical)
+                TextField("跟助理说…", text: $owner.draft, axis: .vertical)
                     .lineLimit(1...5).font(.body).foregroundStyle(Palette.text)
                     .focused($typing)
                     .disabled(!owner.canWrite || !owner.chatStorageReady)
@@ -423,7 +391,7 @@ struct ChatView: View {
                         .foregroundStyle(Palette.onInk)
                         .background(canSend ? Palette.ink : Palette.muted.opacity(0.4), in: Circle())
                 }.frame(width: 44, height: 44)
-                    .disabled(!canSend).accessibilityLabel(owner.captureOnly ? "记下" : willQueue ? "排队" : "发送")
+                    .disabled(!canSend).accessibilityLabel(willQueue ? "排队" : "发送")
                     .accessibilityIdentifier("native-send")
             }
             .padding(.horizontal, VCSpace.space1)
@@ -437,7 +405,6 @@ struct ChatView: View {
     private var canSend: Bool {
         guard owner.canWrite, owner.chatStorageReady, !owner.sending,
               !owner.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        if owner.captureOnly { return !owner.working }
         guard !ChatQueue.textTooLong(owner.draft) else { return false }
         if willQueue { return !owner.queue.isFull }        // 排队不发请求，有卡等你时也能写
         return !owner.working && !owner.chatNeedsReview
@@ -575,7 +542,7 @@ struct ChatSearchView: View {
 
 // MARK: - 助理详情「动态」
 
-/// 动态：等你决定的 Codex 动作和任务单、共用时间线。签名操作沿用原有接口。目标在「目标」段。
+/// 动态：等你决定的 Codex 动作和专员动作。共用时间线已按 ADR-034 从手机上删掉，目标在「目标」段。
 struct ActivityView: View {
     let entry: AssistantEntry
     let session: AssistantSession
@@ -626,7 +593,6 @@ struct ActivityView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: VCSpace.space2, leading: VCSpace.space4, bottom: VCSpace.space2, trailing: VCSpace.space4))
-                timelineSection
             }
         }
         .scrollContentBackground(.hidden).background(Palette.bg)
@@ -634,37 +600,6 @@ struct ActivityView: View {
             if let credential = session.credential { await owner.refresh(entry, credential) }
             await session.refreshAndWait(entry)
         }
-    }
-
-    private var timelineSection: some View {
-        Section("时间线") {
-            if !owner.timelineError.isEmpty {
-                Text(owner.timelineError).font(.footnote).foregroundStyle(Palette.waitText)
-            }
-            if let timeline = owner.timeline {
-                if !timeline.unavailable.isEmpty {
-                    Text("部分来源暂时读不到（" + timeline.unavailableLabels.joined(separator: "、") + "），不代表没有动静。")
-                        .font(.footnote).foregroundStyle(Palette.waitText)
-                }
-                if timeline.items.isEmpty && timeline.unavailable.isEmpty {
-                    Text("还没有动静。").foregroundStyle(Palette.muted)
-                }
-                ForEach(timeline.items) { item in
-                    ActivityRow(item: item) {
-                        ForEach(Array(item.actions.enumerated()), id: \.offset) { _, action in
-                            if action.type == "undo" || action.type == "resume_goal" {
-                                Button(action.type == "undo" ? "撤销" : "恢复推进") {
-                                    guard let credential = session.credential else { return }
-                                    Task { await owner.actOnTimeline(entry, credential, action) }
-                                }.buttonStyle(VCSecondaryButtonStyle()).disabled(owner.working)
-                            }
-                        }
-                    }
-                }
-            } else if owner.timelineError.isEmpty {
-                ProgressView("正在读取时间线…")
-            }
-        }.listRowBackground(Palette.surface)
     }
 
     private func decisionRow(_ decision: PendingDecision) -> some View {

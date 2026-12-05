@@ -1650,12 +1650,6 @@
     ]
   },
   {
-    "path": "/api/assistant/app-relay/timeline",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/voice/mcp",
     "methods": [
       "GET"
@@ -1812,24 +1806,6 @@
     ]
   },
   {
-    "path": "/api/mobile/native/capture",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/changes",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/undo",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/mobile/native/push",
     "methods": [
       "POST"
@@ -1855,18 +1831,6 @@
   },
   {
     "path": "/api/mobile/native/chat/card",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/timeline",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/goal-advance/resume",
     "methods": [
       "POST"
     ]

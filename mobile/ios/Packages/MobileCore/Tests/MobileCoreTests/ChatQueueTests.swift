@@ -152,7 +152,6 @@ final class ChatQueueTests: XCTestCase {
         XCTAssertTrue(outbox.queue.enqueue("First message", requestId: "q"))
         XCTAssertTrue(outbox.queue.enqueue("Second message", requestId: "next"))
         outbox.draft = "Still editing"
-        outbox.captureOnly = true
         let undelivered = try JSONDecoder().decode(OwnerChatOutbox.self, from: JSONEncoder().encode(outbox))
         XCTAssertEqual(undelivered, outbox)
         var restored = undelivered

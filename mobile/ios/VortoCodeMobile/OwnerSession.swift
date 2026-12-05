@@ -34,16 +34,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 final class OwnerSession {
     var bootstrap: NativeBootstrap?
     var decisions: [PendingDecision] = []
-    var changes: [OwnerChange] = []
-    var timeline: ActivityTimeline?
-    var timelineError = ""
     var staffActions: [StaffActionCard] = []
     var staffActionsError = ""
     var staffActionsComplete = false
     var staffApproval = StaffApprovalState()
     private var staffRequest = UUID()
     private var staffApprovalWork: UUID?
-    private var timelineRequest = UUID()
     private var timelineEpoch = UUID()
     var chatApproval = ChatApprovalState()
     private var chatApprovalWork: UUID?
@@ -62,9 +58,6 @@ final class OwnerSession {
         chatVaultKey = nil
         sending = false
         timelineEpoch = UUID()
-        timelineRequest = UUID()
-        timeline = nil
-        timelineError = ""
         staffActions = []; staffActionsError = ""; staffActionsComplete = false
         staffRequest = UUID(); staffApproval.reset()
         if staffApprovalWork != nil { working = false; staffApprovalWork = nil }
@@ -87,15 +80,6 @@ final class OwnerSession {
     var chatRegistered = true
     var turn: ChatTurn?
     var sending = false
-    /// 打开时输入框只记下来（随手记），不让助理去做
-    var captureOnly: Bool {
-        get { outbox.captureOnly }
-        set {
-            var changed = outbox
-            changed.captureOnly = newValue
-            _ = saveChat(changed)
-        }
-    }
     var chatNeedsReview: Bool { !sending && queue.reviewRequestId != nil }
     /// 回合进行中写下的消息，这一轮结束后再发（ADR-017 M2）
     var queue: ChatQueue { outbox.queue }
@@ -202,12 +186,8 @@ final class OwnerSession {
         // 还不能写（比如钥匙刚在 Desktop 上批准）：下拉刷新时重新走一遍绑定
         guard canWrite else { await load(entry, credential); return }
         do {
-            async let pending = api(entry).decisions(credential)
-            async let done = api(entry).changes(credential)
-            decisions = try await pending
-            changes = Array(try await done.reversed())
+            decisions = try await api(entry).decisions(credential)
         } catch { say(error) }
-        await refreshTimeline(entry, credential)
         await refreshStaffActions(entry, credential)
     }
 
@@ -304,74 +284,6 @@ final class OwnerSession {
         await refresh(entry, credential)
     }
 
-    func capture(_ entry: AssistantEntry, _ credential: NativeCredential) async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard chatVaultKey == OwnerChatVault.key(entry, credential), let device = bootstrap?.device.id,
-              !working, !text.isEmpty, saveChat(outbox) else { return }
-        let epoch = timelineEpoch
-        working = true; defer { working = false }
-        do {
-            let outcome = try await api(entry).capture(credential, signer: signer, deviceId: device,
-                                                       text: String(text.prefix(500)), requestId: outbox.captureRequestId)
-            guard epoch == timelineEpoch else { return }
-            var changed = outbox
-            if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { changed.draft = "" }
-            changed.captureRequestId = Self.newRequestId()
-            if saveChat(changed) { note = "记下了：\(outcome.objective)" }
-        } catch { say(error) }
-        guard epoch == timelineEpoch else { return }
-        await refresh(entry, credential)
-    }
-
-    func undo(_ entry: AssistantEntry, _ credential: NativeCredential, _ change: OwnerChange) async {
-        guard let device = bootstrap?.device.id, !working else { return }
-        working = true; defer { working = false }
-        do {
-            let outcome = try await api(entry).undo(credential, signer: signer, deviceId: device, change: change)
-            note = ([outcome.detail] + outcome.notRecallable).joined(separator: "；")
-        } catch { say(error) }
-        await refresh(entry, credential)
-    }
-
-    /// 新请求和登录切换使旧响应失效；单独的错误提示不把读取失败当成没有动静。
-    func refreshTimeline(_ entry: AssistantEntry, _ credential: NativeCredential) async {
-        guard canWrite, !Task.isCancelled else { return }
-        let request = UUID()
-        timelineRequest = request
-        do {
-            let value = try await api(entry).timeline(credential)
-            guard timelineRequest == request, !Task.isCancelled else { return }
-            timeline = value
-            timelineError = ""
-        } catch {
-            guard timelineRequest == request, !Task.isCancelled else { return }
-            timelineError = "时间线暂时读不到；已有内容可能过期，请下拉刷新。"
-            if error as? MobileError == .unauthorized { sessionExpired?() }
-        }
-    }
-
-    func actOnTimeline(_ entry: AssistantEntry, _ credential: NativeCredential,
-                       _ action: ActivityTimelineItem.Action) async {
-        guard canWrite, let device = bootstrap?.device.id, !working else { return }
-        working = true; defer { working = false }
-        let epoch = timelineEpoch
-        do {
-            if action.type == "undo" {
-                let result = try await api(entry).undoChange(credential, signer: signer, deviceId: device, operationId: action.id)
-                guard epoch == timelineEpoch, !Task.isCancelled else { return }
-                note = ([result.detail] + result.notRecallable).joined(separator: "；")
-            } else if action.type == "resume_goal" {
-                try await api(entry).resumeGoalAdvance(credential, signer: signer, deviceId: device, goalId: action.id)
-                guard epoch == timelineEpoch, !Task.isCancelled else { return }
-                note = "已恢复自动推进，助理会在后续巡检中继续处理。"
-            } else { return }
-        } catch {
-            guard epoch == timelineEpoch, !Task.isCancelled else { return }
-            say(error)
-        }
-        await refresh(entry, credential)
-    }
-
     func loadChat(_ entry: AssistantEntry, _ credential: NativeCredential) async {
         guard canWrite, chatVaultScope == OwnerChatVault.key(entry, credential) else { return }
         if !chatStorageReady { loadChatStorage(entry, credential) }
@@ -390,11 +302,10 @@ final class OwnerSession {
     /// 这一轮还没结束（在跑或有卡等你）：新消息先排队
     var turnInProgress: Bool { !(turn?.isFinished ?? (queue.submittedRid == nil)) }
 
-    /// 发一句话给助理；打开「只记下来」时改为随手记。这一轮没结束就先排队。
+    /// 发一句话给助理。这一轮没结束就先排队。
     /// 重试复用同一个请求 id，服务端只起一个回合。
     func send(_ entry: AssistantEntry, _ credential: NativeCredential) async {
         guard chatVaultKey == OwnerChatVault.key(entry, credential), !sending else { return }
-        if captureOnly { await capture(entry, credential); await loadChat(entry, credential); return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard !ChatQueue.textTooLong(text) else {

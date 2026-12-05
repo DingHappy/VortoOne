@@ -8,7 +8,7 @@ import pytest
 from src.gateway.mobile_devices import MobileDevices, key_code
 from src.scheduling import assistant_watch
 from src.scheduling.patrols import PatrolContext
-from tests.unit.test_mobile_owner import Key, bind, owner, signed  # noqa: F401 —— 复用写入夹具
+from tests.unit.test_mobile_owner import Key, _proposed_action, bind, owner, signed  # noqa: F401 —— 复用写入夹具
 from tests.unit.test_mobile_browser import native_handoff, setup  # noqa: F401
 from tests.unit.test_member_agents import home  # noqa: F401 - pytest fixture
 
@@ -87,12 +87,11 @@ def test_pending_phone_cannot_write_through_the_gateway(owner, tmp_path):  # noq
     response, device_key, _ = bind(client, headers)
     assert response.status_code == 200 and response.json()["pending"] is True
     assert client.get("/api/mobile/native/bootstrap", headers=headers).json()["capabilities"]["writes"] == []
-    denied = signed(client, headers, device_id, "/api/mobile/native/capture",
-                    {"request_id": "cap-0009-abcd", "text": "x"}, device_key)
+    reject = {"action_id": _proposed_action(root)["id"], "approve": False}
+    denied = signed(client, headers, device_id, "/api/mobile/native/decide", reject, device_key)
     assert denied.status_code == 401
     store.decide_keys(device_id, True)
-    allowed = signed(client, headers, device_id, "/api/mobile/native/capture",
-                     {"request_id": "cap-0009-abcd", "text": "x"}, device_key)
+    allowed = signed(client, headers, device_id, "/api/mobile/native/decide", reject, device_key)
     assert allowed.status_code == 200
 
 
