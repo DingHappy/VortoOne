@@ -332,6 +332,8 @@
 
 ## ADR-014：大任务开任务上下文，由主 agent 协调职责分明的成员（2026-11-03）
 
+> **已删除（2026-12-05，ADR-034 第 3 批）**：任务小组（`TeamService`、协调人、小组工具、`TeamRunner`）已从代码中删掉，主人选择「Remove it」。S2 里登记的开发 agent 用的一次性副本、外部框架接入保留。下文保留作历史记录。
+
 **背景**：主人希望大任务由多个角色协作完成，成员可用不同模型和框架（自有 agent、Codex、Claude Code、DeepSeek
 Harness、OpenCode、Pi 等），由主 agent 管理与协调；不要固定流水线，也不设群主层。ADR-013 的 G1（主 agent 提议
 新角色）只在项目会话生效，常驻助理用不上。设计见 [任务上下文](TASK_CONTEXT.md)。

@@ -1,6 +1,6 @@
 """统一的只读在办事项投影（Framework Review 5.2）。
 
-把分散在注意力中心、任务小组、个人目标、Codex 观察与定时异常里的「在办事项」（任务单已按 ADR-034 删除）
+把分散在注意力中心、个人目标、Codex 观察与定时异常里的「在办事项」（任务单、任务小组已按 ADR-034 删除）
 收口为同一份只读、无副作用的结构化快照（``WorkProjection``），同时供：
 - ``src/scheduling/work_status.py``（主 agent 的 ``work_status`` 工具文本汇报）；
 - 早晚报、手机概览、Desktop 看板或未来的统一工作 API 直接消费 ``.to_dict()``，不再各自拼装。
@@ -19,7 +19,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 logger = logging.getLogger(__name__)
 
 DEFAULT_PER_SECTION = 8
-_TEAM_STATUS = {"active": "进行中", "waiting": "等你决定", "review": "待你验收"}
 
 T = TypeVar("T")
 
@@ -36,28 +35,6 @@ class WaitingItem:
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "kind": self.kind, "title": self.title}
-
-
-@dataclass(frozen=True)
-class TeamWorkItem:
-    id: str
-    title: str
-    status: str
-    status_label: str
-    tasks_used: int
-    rounds_used: int
-    waiting_reason: str = ""
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "title": self.title,
-            "status": self.status,
-            "statusLabel": self.status_label,
-            "tasksUsed": self.tasks_used,
-            "roundsUsed": self.rounds_used,
-            "waitingReason": self.waiting_reason,
-        }
 
 
 @dataclass(frozen=True)
@@ -114,7 +91,6 @@ class WorkProjection:
 
     generated_at: str
     waiting: Tuple[WaitingItem, ...] = ()
-    teams: Tuple[TeamWorkItem, ...] = ()
     goals: Tuple[GoalWorkItem, ...] = ()
     codex: Tuple[CodexWorkItem, ...] = ()
     codex_stale: bool = False
@@ -123,10 +99,9 @@ class WorkProjection:
 
     @property
     def counts(self) -> Dict[str, int]:
-        live_count = len(self.teams) + len(self.goals) + len(self.codex)
+        live_count = len(self.goals) + len(self.codex)
         return {
             "waiting": len(self.waiting),
-            "teams": len(self.teams),
             "goals": len(self.goals),
             "codex": len(self.codex),
             "live": live_count,
@@ -139,7 +114,6 @@ class WorkProjection:
             "generatedAt": self.generated_at,
             "counts": self.counts,
             "waiting": [item.to_dict() for item in self.waiting],
-            "teams": [item.to_dict() for item in self.teams],
             "goals": [item.to_dict() for item in self.goals],
             "codex": {
                 "stale": self.codex_stale,
@@ -161,34 +135,6 @@ def _read_waiting(root: str, limit: int) -> Tuple[WaitingItem, ...]:
         )
         for item in attention_items(root, limit=limit)
     )
-
-
-def _read_teams(root: str, limit: int) -> Tuple[TeamWorkItem, ...]:
-    from src.workflow.tasks.team import LIVE, TeamService
-
-    service = TeamService(root)
-    items: List[TeamWorkItem] = []
-    for task in service.list():
-        if task.status not in LIVE:
-            continue
-        view = service.view(task)
-        waiting_reason = (
-            _clip(view["waiting_reason"], 60)
-            if task.status == "waiting" and view.get("waiting_reason") and not view.get("tainted")
-            else ""
-        )
-        items.append(TeamWorkItem(
-            id=str(task.id),
-            title=_clip(view.get("objective"), 40),
-            status=str(task.status),
-            status_label=_TEAM_STATUS[task.status],
-            tasks_used=int((view.get("used") or {}).get("tasks", 0)),
-            rounds_used=int((view.get("used") or {}).get("rounds", 0)),
-            waiting_reason=waiting_reason,
-        ))
-        if len(items) >= limit:
-            break
-    return tuple(items)
 
 
 def _read_goals(root: str, limit: int) -> Tuple[GoalWorkItem, ...]:
@@ -266,7 +212,6 @@ def collect_work_projection(
             return ()
 
     waiting = _safe_tuple("等你处理", lambda: _read_waiting(root, limit))
-    teams = _safe_tuple("任务小组", lambda: _read_teams(root, limit))
     goals = _safe_tuple("个人目标", lambda: _read_goals(root, limit))
     try:
         codex_items, codex_stale = _read_codex(root, now, limit)
@@ -279,7 +224,6 @@ def collect_work_projection(
     return WorkProjection(
         generated_at=moment.isoformat(timespec="seconds").replace("+00:00", "Z"),
         waiting=waiting,
-        teams=teams,
         goals=goals,
         codex=codex_items,
         codex_stale=codex_stale,
@@ -295,14 +239,6 @@ def render_work_status(projection: WorkProjection) -> str:
         for item in projection.waiting
     ]
     live_lines: List[str] = []
-    for team in projection.teams:
-        line = (
-            f"- 任务小组「{team.title}」：{team.status_label}，"
-            f"已派 {team.tasks_used} 个子任务、{team.rounds_used} 轮"
-        )
-        if team.waiting_reason:
-            line += f"，在等：{team.waiting_reason}"
-        live_lines.append(line + f"（id {team.id}）")
     for goal in projection.goals:
         line = f"- 目标「{goal.title}」：{goal.status_label}"
         if goal.blocker:
@@ -335,5 +271,5 @@ def render_work_status(projection: WorkProjection) -> str:
         parts += ["定时异常：", *trouble_lines]
     if projection.unavailable:
         parts.append(f"暂时读不到：{'、'.join(projection.unavailable)}（不代表这些来源没有事）")
-    parts.append("每条带 id；要细节用对应工具查（team_open / personal_goals / codex_status / schedule_list）。")
+    parts.append("每条带 id；要细节用对应工具查（personal_goals / codex_status / schedule_list）。")
     return "\n".join(parts)

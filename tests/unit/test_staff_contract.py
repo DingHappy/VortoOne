@@ -90,7 +90,6 @@ def test_builtin_definitions_are_immutable_and_custom_updates_are_revisioned(tmp
     item['brief'] = '逐条列出证据。'
     assert registry.register_role(item)['revision'] == 2
     assert registry.set_role_enabled('reviewer', False)['enabled'] is False
-    assert 'reviewer' not in registry.team_roles()
 
 
 def test_failed_atomic_save_and_corrupt_file_do_not_restore_default_permissions(tmp_path, monkeypatch):
@@ -123,24 +122,6 @@ def test_calendar_reading_is_available_but_combined_writing_waits_for_later_desi
     for operations in [['read', 'write'], ['read', 'write', 'interact']]:
         with pytest.raises(ValueError, match='5.2'):
             registry.register_role({**role(operations=operations, tools=['calendar_events', 'calendar_add'], sees=['plugin:calendar']), 'id': 'calendar-writer'})
-
-
-def test_team_compatibility_view_keeps_existing_faces_and_execution_choices(tmp_path):
-    from src.workflow.staff.registry import StaffRegistry
-    from src.workflow.tasks.team import ROLES, TeamService
-    expected = {
-        'web-researcher': {'title': '研究员', 'tools': 'web_read', 'web': True, 'max_steps': 12, 'timeout_seconds': 600},
-        'reviewer': {'title': '审查员', 'tools': 'none', 'web': False, 'max_steps': 2, 'timeout_seconds': 600},
-        'developer': {'title': '开发', 'tools': 'code_write', 'web': False, 'max_steps': 40, 'timeout_seconds': 1800, 'engines': ('opencode',)},
-    }
-    assert ROLES == StaffRegistry(str(tmp_path)).team_roles() == expected
-    service = TeamService(str(tmp_path))
-    team = service.create('owner', objective='研究', acceptance=['来源'], members=[{'name': '研究员', 'role': 'web-researcher', 'engine': 'opencode'}])
-    assert team.team['members'][0]['engine'] == 'opencode'
-    StaffRegistry(str(tmp_path)).set_role_enabled('reviewer', False)
-    from src.workflow.tasks.errors import CollaborationConflict
-    with pytest.raises(CollaborationConflict):
-        service.create('owner', objective='审查', acceptance=['证据'], members=[{'name': '审查', 'role': 'reviewer'}])
 
 
 def staff_setup(tmp_path, *, tools=(), **grants):

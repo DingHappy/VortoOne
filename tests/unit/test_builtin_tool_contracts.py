@@ -44,7 +44,6 @@ def test_builtin_contracts_advertise_executable_types_and_only_existing_required
     from src.agents.tools.web import build_web_tools, build_screenshot_tool
     from src.agents.tools.memory import build_memory_tools
     from src.agents.tools.cron import build_cron_tools
-    from src.agents.tools.team import build_team_tools
     from src.agents.tools.skills import build_skill_tools
     from src.agents.delegation import build_research_tools
 
@@ -53,7 +52,7 @@ def test_builtin_contracts_advertise_executable_types_and_only_existing_required
              + build_confirmed_write_tools(root, noop) + build_command_tool(root, noop)
              + build_pr_tool(root, noop) + build_web_tools() + build_screenshot_tool(root)
              + build_memory_tools(root, noop) + build_cron_tools(root, noop) + build_skill_tools(root, noop)
-             + build_team_tools(root, confirm=noop, owner="fixture") + build_research_tools(root))
+             + build_research_tools(root))
     declared = tool_definitions(tools)
     for declaration in declared:
         schema = declaration["input_schema"]
@@ -66,21 +65,10 @@ def test_builtin_contracts_advertise_executable_types_and_only_existing_required
     for name, field, kind in [("read_file", "start", "integer"), ("grep", "context", "integer"),
                               ("edit_file", "replace_all", "boolean"), ("run_command", "background", "boolean"),
                               ("screenshot_page", "full_page", "boolean"), ("cron_toggle", "enabled", "boolean"),
-                              ("team_decide", "accept", "boolean"), ("research_parallel", "tasks", "array")]:
+                              ("research_parallel", "tasks", "array")]:
         assert schemas[name]["properties"][field]["type"] == kind
     assert schemas["read_conversation_excerpt"]["properties"]["offset"]["minimum"] == 0
     assert schemas["cron_add"]["properties"]["budget"]["minimum"] == 0
-    member = schemas["team_propose"]["properties"]["members"]["items"]
-    # Either a registered member reference or a temporary name/role; the service
-    # validates these exclusive forms before asking for approval.
-    assert member.get("required", []) == []
-    assert member["properties"]["member"]["type"] == "string"
-    assert "reason" in schemas["team_propose"]["required"]
-    assert member["properties"]["engine"]["enum"] == ["vortocode", "opencode", "deepseek-harness"]
-    limits = schemas["team_propose"]["properties"]["limits"]
-    assert set(limits["properties"]) == {"parallel"}
-    assert all(spec["type"] == "integer" for spec in limits["properties"].values())
-    assert limits["properties"]["parallel"]["maximum"] == 4
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("native", [True, False])

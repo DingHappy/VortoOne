@@ -9,7 +9,7 @@ from copy import deepcopy
 from src.agents.trust import KINDS, INTERNAL, DELIVER, IRREVERSIBLE
 from src.utils.state_dir import state_dir
 from src.workflow.tasks.tasks import TASK_STATE_LOCK
-from src.workflow.staff.roles import builtin_roles, canonical_roles, published_roles, standing_roles, team_role_view
+from src.workflow.staff.roles import builtin_roles, canonical_roles, published_roles, standing_roles
 
 _ID = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}$')
 _ENGINES = {'vortocode', 'opencode', 'deepseek-harness', 'claude-code', 'codex'}
@@ -317,9 +317,6 @@ class StaffRegistry:
             item.update(enabled=enabled, revision=item['revision'] + 1)
             self._write('roles.json', {'version': 1, 'roles': entries})
             return deepcopy(item)
-
-    def team_roles(self) -> dict:
-        return team_role_view(self.roles())
 
     def validate_member(self, data: dict, *, new: bool = False) -> dict:
         from datetime import datetime, timezone
