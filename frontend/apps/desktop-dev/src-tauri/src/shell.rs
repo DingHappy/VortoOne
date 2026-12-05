@@ -1085,7 +1085,6 @@ pub fn app_info(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<V
             "nightlyBackups": false,
             "awake": false,
             "localEmailRequired": false,
-            "jev": false,
             "nativeUpdater": native_updater,
             "versionsWindow": true,
             "modelSettingsWindow": true,

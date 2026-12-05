@@ -314,20 +314,12 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
           "Bir ajandan @ ile bahseden mesaj o ajana gider. Kimseden bahsetmeyen bir mesajı, çalışma alanında olanlar arasında bu listedeki ilki okur:",
           {
             list: [
-              "**Jev**, bu tür kararlar için yapılmış küçük ve hızlı bir model.",
               "**Çalışma alanının API anahtarlarından birindeki küçük bir model**, örneğin Claude Haiku 5.5 ya da GPT-6 Luna.",
               "**Kendi Claude ya da ChatGPT planınız**, kendi çalıştırdığınız bir sunucuda yazdığınız mesajlar için. Mesajları giriş yapılmış olduğu bilgisayarda okur ve birkaç saniye sürer.",
               "**Basit kurallar**: bir ajana verilen yanıt o ajana gider, onunla konuştuktan hemen sonra yazdığınız devam mesajı da, tek bir ajanla yalnız olduğunuz bir kanaldaki mesaj da.",
             ],
           },
           "Bunların hiçbiri uymazsa hiçbir ajan yanıt vermez. Bir ajanı çağırmak için ondan bahsedin.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "Çalışma alanınızı VortoOne barındırıyorsa Jev dahildir. Kendi çalıştırdığınız bir sunucuda sahibin TypeSafe anahtarını kullanır, mesaj başına yaklaşık US$ 0,0001: [Jev'i kurun](/help/jev#setup).",
         ],
       },
       {
@@ -341,103 +333,6 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "see",
         heading: "Kimin seçtiğini görmek",
         blocks: ["Bir mesajın altındaki onay işaretini açın. Son satırı, ajanları kimin seçtiğini söyler."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "TypeSafe'in, ajanlarınız için hızlı kararlar veren hızlı modeli. Kendi sunucunuzda isteğe bağlıdır ve kendi anahtarınızla çalışır.",
-    sections: [
-      {
-        id: "what",
-        heading: "Ne yapar",
-        blocks: [
-          {
-            list: [
-              "**Kimin yanıtlayacağını seçer.** Kimseden @ ile bahsetmeyen bir mesaj, ajanlarınız bir planla düşünse ve hiç API anahtarınız olmasa bile bir saniyeden kısa sürede doğru ajana gider.",
-              "**Belleği düzenli tutar.** Bir tekrarı ya da daha yeni bir bilgiyi başka sözcüklerle söylense bile fark eder: tekrar, ajanın bildiğiyle birleşir, daha yeni bilgi eskisinin yerini alır. Günde bir kez geri kalanı toplar.",
-              "**Ekranı görür.** Ajanlar tarayıcılarında ve masaüstlerinde düğmeleri ve alanları bir tariften bulur, küçük olanlara daha yakından bakar ve bir adımın işe yaradığını ekran görüntüsünden kontrol eder.",
-              "**Daha az okutur.** Her turda yalnızca ajanın büyük olasılıkla ihtiyaç duyacağı araçları yükler, böylece yapay zekanız daha az okur ve daha az tutar.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Jev olmadan",
-        blocks: [
-          "Her şey çalışmaya devam eder, daha yavaş ve daha az özenle.",
-          {
-            list: [
-              "**Kim yanıtlar:** API anahtarlarınızdan birindeki küçük bir model seçer, örneğin Claude Haiku 5.5 ya da GPT-6 Luna. Anahtar yoksa her kişinin kendi Claude ya da ChatGPT planı, o kişinin yazdığı mesajlar için birkaç saniyede seçer. Bunlar da yoksa bir yanıt ya da devam mesajı yine ajanına ulaşır. Bir ajanı çağırmak için ondan bahsedin. [Ajanlar nasıl seçilir](/help/who-answers)",
-              "**Bellek:** aynı sözcüklerle yapılan tekrarlar yine birleşir. Başka sözcüklerle yapılan tekrarlar ve güncellemeler ayrı kalır.",
-              "**Ekran:** ajanlar ekranda gösterilen numaraları ve tam adları kullanır. Görsellerden hiçbir şey okunmaz.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Kurulum",
-        blocks: [
-          {
-            list: [
-              "https://console.typesafe.ai adresini açın ve Google ya da e-postanızla giriş yapın. Yeni hesap da aynı şekilde açılır.",
-              "Konsolda kredi ekleyin. Jev ön ödemelidir.",
-              "https://console.typesafe.ai/keys adresini açın, bir anahtar oluşturun ve hemen kopyalayın.",
-              "VortoOne'te **Ayarlar › Yapay zeka ve kullanım** bölümünü açın ve anahtarı **Jev** altına yapıştırın. Onu yalnızca bu sunucuyu kuran kişi görür.",
-            ],
-          },
-          "Docker ile çalıştırdığınız bir sunucuda anahtarı bunun yerine `.env` dosyasına `TYPESAFE_API_KEY` olarak koyabilirsiniz. Bu anahtar, Ayarlar'dakinin önüne geçer.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "Ne kadar tutar",
-        blocks: [
-          {
-            list: [
-              "Jev'in okuduğu her milyon token için US$ 0,042. Yanıtları ücretsizdir. Kimin yanıtlayacağını seçmek yaklaşık 2.500 token okur, yani yaklaşık US$ 0,0001. Bir ekran görüntüsü yaklaşık 3.900 token eder.",
-              "Satın aldığınız krediler 12 ay geçerlidir. Jev'in kredisi bitmesin diye konsolda otomatik yüklemeyi açın.",
-              "**Ayarlar › Yapay zeka ve kullanım**, Jev'in bu ay kaç karar verdiğini ve bunların ne kadar tuttuğunu gösterir.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Verileriniz",
-        blocks: [
-          "Jev'in karar vermek için okudukları:",
-          {
-            list: [
-              "Kanalın adı ve açıklaması, mesaj ve ondan önceki birkaç mesaj",
-              "Ajanlarınızın adları ve rolleri, talimatlarının başı ve kullanabildikleri araçlar",
-              "Karşılaştırdığı bellek öğeleri",
-              "Bir ajanın görevi ve araç sonuçlarının başı",
-              "Bir misyonun hedefi ve bir ajanın bunun için çalıştırmak istediği komutlar",
-              "Bağlı bir uygulamanın sunduğu araçlar",
-              "Bir ajanın kullandığı sayfa ya da ekran, ekran görüntüleri dahil",
-            ],
-          },
-          "TypeSafe, Jev'i Amerika Birleşik Devletleri'nde çalıştırır ve modellerini gönderdiklerinizle eğitmez. Verileri hizmeti sürdürmek için gerektiği kadar saklar. Kurumsal planlarında sıfır saklama seçeneği vardır.",
-          "TypeSafe'in gizlilik politikası: https://typesafe.ai/legal/privacy-policy. Veri işleme sözleşmesi: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "Durduğunda",
-        blocks: [
-          {
-            list: [
-              "**Anahtar kabul edilmedi:** yeni bir anahtar oluşturun ve **Ayarlar › Yapay zeka ve kullanım** bölümüne yapıştırın.",
-              "**Kredi bitti:** konsolda kredi ekleyin. Jev 30 dakika içinde yeniden dener ya da **Tekrar kontrol et** düğmesine tıklayın.",
-              "**Meşgul ya da ulaşılamıyor:** TypeSafe saniye başına istekleri sınırlayabilir ya da bir süre yanıt vermeyebilir. Jev kendiliğinden yeniden devreye girer. Limitleriniz: https://console.typesafe.ai/rate-limits. Daha yüksek limitler için sales@typesafe.ai adresine yazın.",
-            ],
-          },
-          "Bu sırada ajanlar [Jev olmadan](/help/jev#without) bölümündeki gibi çalışır.",
-        ],
       },
     ],
   },

@@ -1416,10 +1416,6 @@
       "confirming": "このワークスペースのVortoOneプランの支払いを確認しています。",
       "leadNoComputer": "エージェントは、APIキーか、接続したコンピューター上のあなたのAIプランで考えます。"
     },
-    "jev": {
-      "title": "エージェントがチームとして働けるようにする",
-      "lead": "TypeSafeのJevが、エージェントの代わりにすばやく判断します。"
-    },
     "budget": {
       "title": "エージェントごとの支出上限",
       "label": "エージェントごとの月間上限（ドル）",
@@ -9822,53 +9818,6 @@
     "keepEditing": "編集を続ける",
     "discard": "破棄"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "TypeSafeの高速モデルで、すばやい判断のために作られています。VortoOneは、誰が返信するかといった小さな質問をJevに尋ねます。料金はTypeSafeに直接お支払いください。",
-    "lead": "エージェントがチームとして働けるよう手助けします。",
-    "how": "Jevのしくみ",
-    "why": {
-      "route": "返信する人を選ぶ",
-      "routeText": "@メンションがなくても大丈夫です。",
-      "memory": "メモリを整理する",
-      "memoryText": "言い方を変えた重複も見つけます。",
-      "screen": "画面を見る",
-      "screenText": "エージェントが説明からボタンを見つけられます。"
-    },
-    "withoutHint": "Jevがない場合は、お使いのAPIキーのいずれかで動く小さなモデルが返信する人を選びます。キーもない場合は、各自のClaudeまたはChatGPTプランが、その人の書いたメッセージについて数秒で選びます。いずれでもない場合も、返信やフォローアップはそのエージェントに届きます。エージェントを呼ぶにはメンションしてください。",
-    "setUp": "Jevを設定",
-    "steps": {
-      "account": "TypeSafeのアカウントを作成してクレジットを追加",
-      "accountHint": "Jevは前払い制です。100万トークンあたりUS$ {{price}}で、返信する人の選択1回あたり約US$ {{call}}かかります。",
-      "openSite": "TypeSafeを開く",
-      "key": "キーを作成",
-      "openKeys": "APIキーを開く",
-      "paste": "ここに貼り付け",
-      "placeholder": "TypeSafeのキー",
-      "sealed": "このサーバーで暗号化されます。二度と表示されません。",
-      "invalid": "TypeSafeがこのキーを受け付けませんでした。キーのページからもう一度コピーしてください。",
-      "savedNoCredit": "保存しました。TypeSafeでクレジットを追加すると、Jevが自動で動き始めます。"
-    },
-    "keyName": "TypeSafeのキー",
-    "month_other": "今月の判断 {{count, number}}件 · {{cost}}",
-    "state": {
-      "off": "オフ",
-      "on": "オン",
-      "invalid": "キーが受け付けられませんでした",
-      "no_credit": "クレジット切れ"
-    },
-    "line": {
-      "invalid": "TypeSafeがこのキーを受け付けませんでした。新しいキーを作成してください。",
-      "no_credit": "TypeSafeでクレジットを追加してください。Jevは自動で再開します。",
-      "env": "このサーバーの設定（TYPESAFE_API_KEY）で設定されています。",
-      "envInvalid": "TypeSafeがこのキーを受け付けませんでした。このサーバーの設定（TYPESAFE_API_KEY）で変更してください。"
-    },
-    "checkAgain": "もう一度確認",
-    "remove": {
-      "title": "Jevのキーを削除しますか？",
-      "text": "キーがなくてもエージェントは動き続けます。"
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "他の人にも返信する",
@@ -16051,17 +16000,6 @@
       "toTeam": "チームに切り替え",
       "toPersonal": "個人に切り替え"
     },
-    "telemetry": {
-      "title": "利用統計",
-      "label": "匿名の利用統計をVortoOneに送信する",
-      "help": "人数、エージェント数、マシンのサイズ、使用したAIトークン数、エージェントのブラウザが送受信したデータ量などの数値です。メッセージ、ファイル、名前、サイトは一切送信しません。",
-      "envOff": "このサーバーの設定でオフになっています（TELEMETRY=off）。",
-      "envOffDesktop": "このサーバーのコンピューターにあるVortoOneアプリでオフになっています（環境設定 › サーバー）。",
-      "envOffHere": "このコンピューターのVortoOneアプリでオフになっています。",
-      "see": "送信内容を見る",
-      "dialogTitle": "送信内容",
-      "dialogText": "1日1回送信します。次回のレポートは以下のとおりです。"
-    },
     "tileState": {
       "members_other": "メンバー{{count}}人"
     },
@@ -16196,9 +16134,7 @@
         "remove": {
           "title": "GIPHYキーを削除しますか？",
           "text": "このサーバーのすべてのワークスペースで、ピッカーからGIFが消えます。ステッカーは残ります。"
-        },
-        "jev": "エージェントが自分からステッカーを送るのは、Jevを使っている場合だけです。",
-        "jevLink": "Jevを設定"
+        }
       }
     }
   },

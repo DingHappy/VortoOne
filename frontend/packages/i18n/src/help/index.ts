@@ -32,7 +32,6 @@ export const HELP_PAGES = {
   memory: "both",
   approvals: "both",
   "who-answers": "both",
-  jev: "selfhost",
   "apps-de-ia": "both",
   computers: "both",
 } as const;

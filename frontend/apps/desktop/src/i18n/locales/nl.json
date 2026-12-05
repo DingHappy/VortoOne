@@ -358,8 +358,6 @@
     "phoneOff": "Zet eerst de toegang aan.",
     "showQr": "QR-code tonen",
     "usageRestart": "Wijzigen herstart VortoOne heel even.",
-    "jev": "Jev",
-    "jevText": "Een snel model van TypeSafe dat kiest wie antwoordt, het geheugen netjes houdt en agents het scherm laat zien. Optioneel, met je eigen sleutel.",
     "reachFailed": "Toegang vanaf je apparaten is niet aangezet: {{reason}}.",
     "backup": "Nu een back-up maken",
     "backedUp": "Back-up gemaakt: {{file}}",

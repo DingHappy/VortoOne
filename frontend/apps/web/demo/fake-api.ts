@@ -56,7 +56,6 @@ import type {
   InvitationWithStatus,
   InviteLink,
   IssuesView,
-  JevKey,
   JoinApproval,
   JoinClaim,
   JoinRequest,
@@ -94,7 +93,6 @@ import type {
   ScopeGrant,
   SearchHit,
   SecretRequest,
-  ServerTelemetry,
   SidebarItem,
   SidebarItems,
   SidebarSection,
@@ -397,15 +395,6 @@ export interface FakeState {
   newAgentSetup?: NewAgentSetup | null;
   /** `agents.applySetup`, per agent: what the setup does to it; unset = it takes it. */
   setupResults?: Record<string, Omit<AgentSetupResult, "agentId">>;
-  /** `system.telemetry`: the usage report's switch; unset = I'm not the installation's owner (null). */
-  telemetry?: ServerTelemetry;
-  /** `system.jev`: the installation's Jev key; unset = I'm not its owner on a self-hosted server (null). */
-  jev?: JevKey;
-  /**
-   * What TypeSafe says of a key `system.saveJev` checks: refused (422, nothing kept) or out of credit; else it works.
-   * `rate_limited`: the server's limit answers the first try (429), and the next one goes through.
-   */
-  jevVerdicts?: Record<string, "invalid" | "no_credit" | "rate_limited">;
   /**
    * `system.gifKey`: the installation's GIPHY key (ADR 0091); unset = I'm not its owner on a self-hosted server
    * (null). Saving one makes GIFs available here (`media.gifsAvailable`), removing it takes them away.
@@ -1459,13 +1448,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         cloud: true,
         ...state.instance,
       }),
-      telemetry: async () => state.telemetry ?? null,
-      setTelemetry: async (enabled) => {
-        log("system.setTelemetry", enabled);
-        if (!state.telemetry) throw new ApiError(404, "not_found", "Not found");
-        state.telemetry = { ...state.telemetry, enabled };
-        return state.telemetry;
-      },
       sendFeedback: async (input) => {
         log("system.sendFeedback", input);
       },
@@ -1488,30 +1470,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("system.decideFeedbackOffer", orgId, messageId, decision);
         const offer = state.messages.find((m) => m.id === messageId)?.meta?.feedbackOffer as FeedbackOffer;
         return { ...offer, state: decision === "send" ? "sent" : "dismissed", decidedAt: new Date().toISOString() };
-      },
-      jev: async () => state.jev ?? null,
-      saveJev: async (apiKey) => {
-        log("system.saveJev", apiKey);
-        if (!state.jev) throw new ApiError(404, "not_found", "Not found");
-        const verdict = state.jevVerdicts?.[apiKey];
-        if (verdict === "invalid") throw new ApiError(422, "jev_key_invalid", "TypeSafe didn't accept this key.");
-        if (verdict === "rate_limited") {
-          delete state.jevVerdicts?.[apiKey];
-          throw new ApiError(429, "rate_limited", "Too many tries. Wait a minute.");
-        }
-        state.jev = { ...state.jev, source: "settings", hint: apiKey.slice(-4), state: verdict ?? "ok" };
-        return state.jev;
-      },
-      checkJev: async () => {
-        log("system.checkJev");
-        if (!state.jev) throw new ApiError(404, "not_found", "Not found");
-        return state.jev;
-      },
-      removeJev: async () => {
-        log("system.removeJev");
-        if (!state.jev) throw new ApiError(404, "not_found", "Not found");
-        state.jev = { ...state.jev, source: null, hint: null, state: "off" };
-        return state.jev;
       },
       gifKey: async () => state.gifKey ?? null,
       saveGifKey: async (apiKey) => {
@@ -3064,10 +3022,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           if (notice?.kind === "run_stopped" && notice.refs?.runId === runId)
             m.meta = { ...m.meta, notice: { ...notice, refs: { ...notice.refs, reason } } };
         }
-      },
-      continueRun: async (orgId, runId) => {
-        log("agents.continueRun", orgId, runId);
-        return { runId: `${runId}-continued` };
       },
       activeRuns: async (_orgId, channelId) => {
         log("agents.activeRuns", channelId);

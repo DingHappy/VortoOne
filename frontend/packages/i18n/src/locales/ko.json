@@ -1416,10 +1416,6 @@
       "confirming": "이 워크스페이스의 VortoOne 요금제 결제를 확인하고 있어요.",
       "leadNoComputer": "에이전트는 API 키로 생각하거나, 연결한 컴퓨터에서 내 AI 요금제로 생각해요."
     },
-    "jev": {
-      "title": "에이전트가 팀으로 일하도록 도와주세요",
-      "lead": "TypeSafe의 Jev가 에이전트를 위해 빠르게 결정해요."
-    },
     "budget": {
       "title": "에이전트별 지출 한도",
       "label": "에이전트별 월 한도(달러)",
@@ -9816,53 +9812,6 @@
     "keepEditing": "계속 편집",
     "discard": "버리기"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "TypeSafe가 만든 빠른 모델로, 빠른 결정을 위해 만들어졌어요. VortoOne은 누가 답할지 같은 작은 질문을 Jev에게 물어요. 비용은 TypeSafe에 직접 결제해요.",
-    "lead": "에이전트들이 팀으로 일하도록 도와요.",
-    "how": "Jev 작동 방식",
-    "why": {
-      "route": "누가 답할지 골라요",
-      "routeText": "@멘션이 없어도요.",
-      "memory": "메모리를 깔끔하게 유지해요",
-      "memoryText": "다른 말로 반복된 내용을 찾아내요.",
-      "screen": "화면을 봐요",
-      "screenText": "에이전트가 설명만으로 버튼을 찾아요."
-    },
-    "withoutHint": "Jev가 없으면 API 키 중 하나로 작은 모델이 누가 답할지 골라요. 키도 없으면 각 사람의 Claude 또는 ChatGPT 요금제가 그 사람이 쓴 메시지에 대해 몇 초 안에 골라요. 그 밖의 경우에도 답장이나 후속 메시지는 해당 에이전트에게 전달돼요. 에이전트를 부르려면 멘션하세요.",
-    "setUp": "Jev 설정",
-    "steps": {
-      "account": "TypeSafe 계정을 만들고 크레딧 충전하기",
-      "accountHint": "Jev는 선불이에요. 100만 토큰당 US$ {{price}}예요. 누가 답할지 고르는 데 약 US$ {{call}}이 들어요.",
-      "openSite": "TypeSafe 열기",
-      "key": "키 만들기",
-      "openKeys": "API 키 열기",
-      "paste": "여기에 붙여넣기",
-      "placeholder": "TypeSafe 키",
-      "sealed": "이 서버에 암호화되어 저장돼요. 다시는 표시되지 않아요.",
-      "invalid": "TypeSafe가 이 키를 받지 않았어요. 키 페이지에서 다시 복사하세요.",
-      "savedNoCredit": "저장했어요. TypeSafe에서 크레딧을 충전하면 Jev가 알아서 시작해요."
-    },
-    "keyName": "TypeSafe 키",
-    "month_other": "이번 달 결정 {{count, number}}건 · {{cost}}",
-    "state": {
-      "off": "꺼짐",
-      "on": "켜짐",
-      "invalid": "키가 거부됨",
-      "no_credit": "크레딧 부족"
-    },
-    "line": {
-      "invalid": "TypeSafe가 이 키를 받지 않았어요. 새 키를 만드세요.",
-      "no_credit": "TypeSafe에서 크레딧을 충전하세요. Jev가 알아서 다시 시작해요.",
-      "env": "이 서버의 설정(TYPESAFE_API_KEY)에서 지정돼요.",
-      "envInvalid": "TypeSafe가 이 키를 받지 않았어요. 이 서버의 설정(TYPESAFE_API_KEY)에서 바꾸세요."
-    },
-    "checkAgain": "다시 확인",
-    "remove": {
-      "title": "Jev 키를 삭제할까요?",
-      "text": "키가 없어도 에이전트는 계속 일해요."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "다른 사람에게도 답해요",
@@ -16043,17 +15992,6 @@
       "toTeam": "팀으로 바꾸기",
       "toPersonal": "개인으로 바꾸기"
     },
-    "telemetry": {
-      "title": "사용 통계",
-      "label": "VortoOne에 익명 사용 통계 보내기",
-      "help": "사람 수, 에이전트 수, 머신 크기, 사용한 AI 토큰, 에이전트 브라우저가 주고받은 데이터 양 같은 수치예요. 메시지, 파일, 이름, 사이트는 절대 보내지 않아요.",
-      "envOff": "이 서버의 설정에서 꺼져 있어요(TELEMETRY=off).",
-      "envOffDesktop": "이 서버 컴퓨터의 VortoOne 앱에서 꺼져 있어요(환경설정 › 서버).",
-      "envOffHere": "이 컴퓨터의 VortoOne 앱에서 꺼져 있어요.",
-      "see": "보내는 내용 보기",
-      "dialogTitle": "보내는 내용",
-      "dialogText": "하루에 한 번 보내요. 다음 보고서의 실제 내용이에요."
-    },
     "tileState": {
       "members_other": "멤버 {{count}}명"
     },
@@ -16188,9 +16126,7 @@
         "remove": {
           "title": "GIPHY 키를 삭제할까요?",
           "text": "이 서버의 모든 워크스페이스에서 선택 창의 GIF가 사라져요. 스티커는 남아요."
-        },
-        "jev": "에이전트가 스스로 스티커를 보내는 건 Jev를 쓸 때만 가능해요.",
-        "jevLink": "Jev 설정"
+        }
       }
     }
   },

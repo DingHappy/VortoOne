@@ -81,6 +81,7 @@ flowchart LR
 | 2026-12-04 | 任务下派服务 `/api/delegations`（7 条路由）、`DispatchService`、主 Agent 工具 `task_answer`；`/api/task-inbox` 保留 | 收敛第二轮 |
 | 2026-12-04 | 小件：外部 CLI 的流水线「实现 / 审查」角色（`ExternalWorkerAgent`、角色表、实验开关、冷却、`VORTO_QUESTION` 提问约定）；内核 `kind="cli"` 装配及契约表里那一列；只有测试在引用的 `agents/bounded_check`、`HardBudgetedLLM` 与 `memory/base`；`pyproject.toml` 版本号与正式版 Desktop 对齐（0.3.22，测试核对两处一致） | 收敛第二轮 |
 | 2026-12-04 | 开发流水线残留的写入路径：目标提交成开发任务（`goal_submission`）、开发任务恢复（`TaskRecovery`）、开发提问与答复（`DevelopmentQuestions`、`agents/task_questions.py`）；旧开发任务与计划只读保留 | 收敛第二轮 |
+| 2026-12-05 | Desktop 前端里没有后端、已定不做的功能：使用统计开关、Jev 钥匙（设置卡片、帮助页、偏好窗口入口）、停下的回复「继续」与跳过的补答「仍然回答」 | 收敛第三轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 

@@ -1510,10 +1510,6 @@
       "confirming": "Confirmation du paiement de l'abonnement VortoOne de cet espace de travail.",
       "leadNoComputer": "Vos agents réfléchissent avec une clé API, ou avec votre abonnement IA sur un ordinateur que vous connectez."
     },
-    "jev": {
-      "title": "Aidez vos agents à travailler en équipe",
-      "lead": "Jev, de TypeSafe, prend des décisions rapides pour eux."
-    },
     "budget": {
       "title": "Limite de dépenses par agent",
       "label": "Limite mensuelle par agent, en dollars",
@@ -10604,55 +10600,6 @@
     "keepEditing": "Continuer à modifier",
     "discard": "Abandonner"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "Un modèle rapide de TypeSafe, conçu pour les décisions rapides. VortoOne lui pose de petites questions, comme qui doit répondre. Vous payez TypeSafe directement.",
-    "lead": "Aide vos agents à travailler en équipe.",
-    "how": "Comment fonctionne Jev",
-    "why": {
-      "route": "Choisit qui répond",
-      "routeText": "Même sans @mention.",
-      "memory": "Garde la mémoire en ordre",
-      "memoryText": "Repère les redites formulées autrement.",
-      "screen": "Voit l'écran",
-      "screenText": "Les agents trouvent les boutons à partir d'une description."
-    },
-    "withoutHint": "Sans Jev, un petit modèle sur l'une de vos clés API choisit qui répond. Sans clé, l'abonnement Claude ou ChatGPT de chaque personne choisit pour les messages qu'elle écrit, en quelques secondes. Sinon, une réponse ou une relance arrive quand même à son agent. Mentionnez un agent pour l'appeler.",
-    "setUp": "Configurer Jev",
-    "steps": {
-      "account": "Créez un compte TypeSafe et ajoutez du crédit",
-      "accountHint": "Jev est prépayé : {{price}} US$ par million de jetons. Choisir qui répond coûte environ {{call}} US$.",
-      "openSite": "Ouvrir TypeSafe",
-      "key": "Créez une clé",
-      "openKeys": "Ouvrir les clés API",
-      "paste": "Collez-la ici",
-      "placeholder": "Votre clé TypeSafe",
-      "sealed": "Chiffrée sur ce serveur. Plus jamais affichée.",
-      "invalid": "TypeSafe n'a pas accepté cette clé. Copiez-la de nouveau depuis la page des clés.",
-      "savedNoCredit": "Enregistrée. Ajoutez du crédit chez TypeSafe et Jev démarre tout seul."
-    },
-    "keyName": "Clé TypeSafe",
-    "month_one": "{{count, number}} décision ce mois-ci · {{cost}}",
-    "month_many": "{{count, number}} décisions ce mois-ci · {{cost}}",
-    "month_other": "{{count, number}} décisions ce mois-ci · {{cost}}",
-    "state": {
-      "off": "Désactivé",
-      "on": "Activé",
-      "invalid": "Clé refusée",
-      "no_credit": "Plus de crédit"
-    },
-    "line": {
-      "invalid": "TypeSafe n'a pas accepté cette clé. Créez-en une nouvelle.",
-      "no_credit": "Ajoutez du crédit chez TypeSafe. Jev reprend tout seul.",
-      "env": "Défini dans les paramètres de ce serveur (TYPESAFE_API_KEY).",
-      "envInvalid": "TypeSafe n'a pas accepté cette clé. Changez-la dans les paramètres de ce serveur (TYPESAFE_API_KEY)."
-    },
-    "checkAgain": "Vérifier à nouveau",
-    "remove": {
-      "title": "Supprimer la clé Jev ?",
-      "text": "Les agents continuent de travailler sans elle."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "Répond aux autres personnes",
@@ -17124,17 +17071,6 @@
       "toTeam": "Passer en équipe",
       "toPersonal": "Passer en personnel"
     },
-    "telemetry": {
-      "title": "Statistiques d'utilisation",
-      "label": "Envoyer des statistiques d'utilisation anonymes à VortoOne",
-      "help": "Des chiffres comme le nombre de personnes, d'agents, la taille des machines, les jetons d'IA utilisés et la quantité de données envoyées et reçues par les navigateurs des agents. Jamais de messages, fichiers, noms ou sites.",
-      "envOff": "Désactivé dans les paramètres de ce serveur (TELEMETRY=off).",
-      "envOffDesktop": "Désactivé dans l'app VortoOne sur l'ordinateur de ce serveur (Préférences › Serveurs).",
-      "envOffHere": "Désactivé dans l'app VortoOne de cet ordinateur.",
-      "see": "Voir ce qui est envoyé",
-      "dialogTitle": "Ce qui est envoyé",
-      "dialogText": "Une fois par jour. Voici exactement le prochain rapport."
-    },
     "tileState": {
       "members_one": "{{count}} membre",
       "members_many": "{{count}} membres",
@@ -17281,9 +17217,7 @@
         "remove": {
           "title": "Retirer la clé GIPHY ?",
           "text": "Les GIF disparaissent du sélecteur dans tous les espaces de travail de ce serveur. Les stickers restent."
-        },
-        "jev": "Les agents n'envoient de stickers d'eux-mêmes qu'avec Jev.",
-        "jevLink": "Configurer Jev"
+        }
       }
     }
   },

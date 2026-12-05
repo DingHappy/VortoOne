@@ -350,7 +350,7 @@ function StoppedHere({ local }: { local: LocalServerStatus }) {
 
 /**
  * VortoOne on this computer (the app runs it): its state and address, reach from the person's other
- * devices (Tailscale) and the phone's QR code with it, the usage-statistics switch, the way to Jev's key, its
+ * devices (Tailscale) and the phone's QR code with it, the usage-statistics switch, its
  * version, data and backups, Restart and Stop, "Stop running it here…" (its data stays) and "Erase and start over…".
  */
 function HereServer({ local, current }: { local: LocalServerStatus; current: string | null }) {
@@ -358,7 +358,6 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
   const host = useHost();
   const info = useAppInfo();
   const canUsage = hostSupports(info, "localUsage");
-  const canJev = hostSupports(info, "jev");
   const canNightly = hostSupports(info, "nightlyBackups");
   const toast = useToast();
   const tailnet = useTailnet();
@@ -565,23 +564,6 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
                 disabled={busy !== null}
                 onCheckedChange={(on) => void act("usage", () => host.setLocalUsage(on))}
               />
-            }
-          />
-        )}
-        {/* Only the way there, no state: Jev's key is the server's, its owner sets it on the web, and the app has no
-            session there to read it with. */}
-        {canJev && (
-          <PrefRow
-            title={t("desktop.server.jev")}
-            hint={hintFor(t, t("desktop.server.jev"), t("desktop.server.jevText"))}
-            end={
-              <Button
-                size="sm"
-                disabled={!running}
-                onClick={() => void host.openExternal(`${address}/?open=jev`).catch(() => {})}
-              >
-                {t("desktop.servers.open")}
-              </Button>
             }
           />
         )}

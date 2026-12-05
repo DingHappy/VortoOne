@@ -14187,76 +14187,45 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
 .ai-accounts__name {
   font-weight: 600;
 }
-/* Who picks the agents (Settings › AI and usage): the title with how they are picked beside it, one line on who picks
-   now, and Jev's key under it for the installation's owner. */
-.who-card .ac-card__action > .ac-link,
-.jev__foot {
+/* Who picks the agents (Settings › AI and usage): the title with how they are picked beside it, and one line on who
+   picks now. */
+.who-card .ac-card__action > .ac-link {
   font-size: 13px;
   line-height: 18px;
 }
-.who-line,
-.jev__foot {
-  margin: 0;
-}
 .who-line {
+  margin: 0;
   font-size: 14px;
   line-height: 20px;
   color: var(--ink-muted);
 }
-.jev {
+/* A key of the server's own (GIPHY, the GitHub App): its steps while there's none, its last 4 and its state once set. */
+.key-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.jev:focus {
+.key-card:focus {
   outline: none;
 }
-/* TypeSafe's tile beside Jev's name and line: the name's capitals at the tile's top, the state and the key's actions
-   on the name's line (`.ac-captail`). */
-.jev__key {
+.key-card__key {
   align-items: flex-start;
 }
-/* A fact breaks between facts, never inside one ("US$ 0,13"). */
-.jev__fact {
-  white-space: nowrap;
-}
-.jev__title {
-  margin: 0;
-  font: inherit;
-  font-weight: 600;
-}
-.jev__body {
+.key-card__body {
   flex-direction: column;
   align-items: stretch;
 }
-.jev__body > .ac-btn {
+.key-card__body > .ac-btn {
   align-self: flex-start;
 }
 /* On a phone its lone main button takes the card's width (rule 23). */
 @media (max-width: 640px) {
-  .jev__body > .ac-btn:not(.ac-btn--ghost) {
+  .key-card__body > .ac-btn:not(.ac-btn--ghost) {
     align-self: stretch;
   }
 }
-/* Why Jev helps: an icon, the reason in bold and its few words, a line each. */
-.jev-why {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  line-height: 20px;
-}
-.jev-why .ac-icon {
-  color: var(--ink2);
-}
-.jev-why b {
-  font-weight: 600;
-}
 /* Under the key's field: where it is kept, or why it wasn't saved. */
-.jev-steps__below {
+.key-card-steps__below {
   margin: 0;
 }
 /* Leading a receipt's line under its message, the icon's 2px of padding reach out, so the icon starts on the text's

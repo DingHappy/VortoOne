@@ -1587,10 +1587,6 @@ export const ptBR = {
       leadNoComputer:
         "Os agentes pensam com uma chave\u00a0de\u00a0API, ou com o seu plano de IA num computador que você conectar.",
     },
-    jev: {
-      title: "Ajude os agentes a trabalhar em equipe",
-      lead: "O Jev, da TypeSafe, toma decisões rápidas por eles.",
-    },
     budget: {
       title: "Limite de gasto por agente",
       label: "Limite mensal por agente, em dólares",
@@ -10850,57 +10846,6 @@ export const ptBR = {
     keepEditing: "Continuar editando",
     discard: "Descartar",
   },
-  jev: {
-    title: "Jev",
-    about:
-      "Um modelo rápido da TypeSafe, feito para decisões rápidas. O VortoOne faz perguntas pequenas a ele, como quem deve responder. Você paga direto à TypeSafe.",
-    lead: "Ajuda os agentes a trabalhar em equipe.",
-    how: "Como o Jev funciona",
-    why: {
-      route: "Escolhe quem responde",
-      routeText: "Mesmo sem @menção.",
-      memory: "Organiza a memória",
-      memoryText: "Percebe repetições ditas de outro jeito.",
-      screen: "Enxerga a tela",
-      screenText: "Os agentes acham botões pela descrição.",
-    },
-    withoutHint:
-      "Sem o Jev, um modelo pequeno numa das suas chaves de API escolhe quem responde. Sem chave, o plano do Claude ou do ChatGPT de cada pessoa escolhe nas mensagens que ela escreve, em alguns segundos. Fora isso, uma resposta ou uma continuação ainda chega ao agente. Mencione um agente para chamá-lo.",
-    setUp: "Configurar o Jev",
-    steps: {
-      account: "Crie uma conta na TypeSafe e adicione crédito",
-      accountHint:
-        "O Jev é pré-pago: US$ {{price}} por milhão de tokens. Escolher quem responde custa cerca de US$ {{call}}.",
-      openSite: "Abrir a TypeSafe",
-      key: "Crie uma chave",
-      openKeys: "Abrir as chaves de API",
-      paste: "Cole aqui",
-      placeholder: "A sua chave da TypeSafe",
-      sealed: "Cifrada neste servidor. Nunca mais aparece.",
-      invalid: "A TypeSafe não aceitou esta chave. Copie de novo na página de chaves.",
-      savedNoCredit: "Salva. Adicione crédito na TypeSafe e o Jev começa sozinho.",
-    },
-    keyName: "Chave da TypeSafe",
-    month_one: "{{count, number}} decisão este mês · {{cost}}",
-    month_other: "{{count, number}} decisões este mês · {{cost}}",
-    state: {
-      off: "Desligado",
-      on: "Ligado",
-      invalid: "Chave recusada",
-      no_credit: "Sem crédito",
-    },
-    line: {
-      invalid: "A TypeSafe não aceitou esta chave. Crie uma nova.",
-      no_credit: "Adicione crédito na TypeSafe. O Jev volta sozinho.",
-      env: "Definida nas configurações deste servidor (TYPESAFE_API_KEY).",
-      envInvalid: "A TypeSafe não aceitou esta chave. Troque nas configurações deste servidor (TYPESAFE_API_KEY).",
-    },
-    checkAgain: "Verificar de novo",
-    remove: {
-      title: "Remover a chave do Jev?",
-      text: "Os agentes continuam trabalhando sem ele.",
-    },
-  },
   aiAccounts: {
     share: {
       /** Off by default: the agent answers only its owner while it thinks with their plan. */
@@ -17186,18 +17131,6 @@ export const ptBR = {
       toTeam: "Mudar para time",
       toPersonal: "Mudar para pessoal",
     },
-    telemetry: {
-      title: "Estatísticas de uso",
-      label: "Enviar estatísticas de uso anônimas ao VortoOne",
-      help: "Contagens como pessoas, agentes, tamanho das máquinas, tokens de IA usados e o volume de dados que os navegadores dos agentes enviam e recebem. Nunca mensagens, arquivos, nomes ou sites.",
-      envOff: "Desligado nas configurações deste servidor (TELEMETRY=off).",
-      envOffDesktop:
-        "Desligado no app do VortoOne no computador deste servidor (Preferências\u00a0›\u00a0Servidores).",
-      envOffHere: "Desligado no app do VortoOne deste computador.",
-      see: "Ver o que é enviado",
-      dialogTitle: "O que é enviado",
-      dialogText: "Uma vez por dia. Este é o próximo envio, exatamente.",
-    },
     tileState: {
       members_one: "{{count}} membro",
       members_other: "{{count}} membros",
@@ -17336,8 +17269,6 @@ export const ptBR = {
           title: "Remover a chave do GIPHY?",
           text: "Os GIFs somem do seletor em todos os workspaces deste servidor. As figurinhas continuam.",
         },
-        jev: "Os agentes só mandam figurinhas por conta própria com o Jev.",
-        jevLink: "Configurar o Jev",
       },
     },
   },
