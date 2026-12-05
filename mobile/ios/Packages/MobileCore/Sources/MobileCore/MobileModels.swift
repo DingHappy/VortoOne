@@ -27,17 +27,6 @@ public struct NativeCredential: Codable, Sendable, CustomDebugStringConvertible 
     }
 }
 
-public struct Goal: Codable, Identifiable, Sendable {
-    public let id: String
-    public let objective: String
-    public let status: String
-    public let nextAction: String
-    public let blocker: String
-    public let revision: Int
-    public var statusLabel: String {
-        ["active":"跟进中", "blocked":"有阻塞", "achieved":"已达成", "paused":"已暂停", "cancelled":"已取消"][status] ?? "待核对"
-    }
-}
 public struct Source<Value: Codable & Sendable>: Codable, Sendable {
     public let status: String
     public let checkedAt: String?
@@ -57,11 +46,9 @@ public struct Source<Value: Codable & Sendable>: Codable, Sendable {
 }
 public struct Profile: Codable, Sendable { public let name: String }
 public struct MainChat: Codable, Sendable { public let sid: String? }
-public struct Goals: Codable, Sendable { public let items: [Goal]; public let truncated: Bool }
 public struct Sources: Codable, Sendable {
     public let profile: Source<Profile>
     public let mainChat: Source<MainChat>
-    public let goals: Source<Goals>
 }
 public struct MobileSnapshot: Codable, Sendable {
     public let schemaVersion: Int
@@ -69,15 +56,8 @@ public struct MobileSnapshot: Codable, Sendable {
     public let sources: Sources
     public func validate(instance: String) throws {
         guard schemaVersion == 1, instanceId == instance else { throw MobileError.unauthorized }
-        try sources.profile.validate(); try sources.mainChat.validate(); try sources.goals.validate()
+        try sources.profile.validate(); try sources.mainChat.validate()
         guard sources.profile.data?.name.count ?? 0 <= 80 else { throw MobileError.invalidResponse }
         if let sid = sources.mainChat.data?.sid, sid.range(of: "^[A-Za-z0-9_-]{1,80}$", options: .regularExpression) == nil { throw MobileError.invalidResponse }
-        if let goals = sources.goals.data {
-            guard goals.items.count <= 100, Set(goals.items.map(\.id)).count == goals.items.count else { throw MobileError.invalidResponse }
-            for goal in goals.items {
-                guard goal.id.range(of: "^personal-[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil,
-                      goal.revision > 0, [goal.objective, goal.nextAction, goal.blocker].allSatisfy({ $0.count <= 4096 }) else { throw MobileError.invalidResponse }
-            }
-        }
     }
 }

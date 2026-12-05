@@ -60,13 +60,13 @@
 
 ## 只读 v1 合同
 
-两条设备 GET 返回 `schema_version: 1` 和 `instance_id`。bootstrap 同时返回设备记录、`scopes: ["assistant:read"]` 和 `capabilities: {reads: ["profile", "main_chat", "goals"], writes: []}`。
+两条设备 GET 返回 `schema_version: 1` 和 `instance_id`。bootstrap 同时返回设备记录、`scopes: ["assistant:read"]` 和 `capabilities: {reads: ["profile", "main_chat"], writes: []}`。
 
 snapshot 的 `sources` 分别报告来源：
 
 - `profile`：复用原助理资料的名称与默认名称规则，仅输出 `{name}`，不输出 SOUL、persona 或记忆。
 - `main_chat`：复用原主会话登记，仅输出 `{sid}`；没有登记是 `sid: null`，损坏的已有登记是 unavailable。
-- `goals`：复用 PersonalGoals，只输出 id、objective、status、next_action、blocker、revision，最多 100 条并提供 truncated 标识。不计算新的达成状态，不修改证据或验收。
+- 原有的 `goals` 来源（个人目标摘要）已于 2026-12-05 按 ADR-034 删除；旧客户端多收到的字段一律忽略。
 
 成功来源的形状为 `{status: "current", checked_at: <带时区 ISO 时间>, data: ...}`；失败来源为 `{status: "unavailable", checked_at: null, data: null}`。一处失败不取消其余来源，也不变成成功空列表。不向客户端泄漏底层异常、文件路径或凭据。缓存历史由客户端管理并明确标旧，不由服务端伪造新的核对时间。
 
@@ -103,13 +103,14 @@ AES-GCM），键是会话凭据的摘要，凭据本身不落盘；网关重启�
 **新手机要批准**：信任挂在钥匙上。第一台手机首次使用即信任；之后新的钥匙对停在「待确认」，`/keys` 回
 `{pending: true, code}`，App 显示核对码。主人在 Desktop 助理面板（`/api/assistant/phone-keys`，管理员令牌）对过核对码批准后生效，
 也可以拒绝或移除已信任的手机。同一台手机重新登录用同一对钥匙，不用再批。常驻助理对每份申请、每台新信任的手机各推一次通知。
-`bootstrap` 的 `capabilities.writes` 只有在开启且这台设备已绑定钥匙时才列出 `decide`（随手记 `capture` 与撤销 `undo` 已按 ADR-034 删除）。
+`bootstrap` 的 `capabilities.writes` 只有在开启且这台设备已绑定钥匙时才列出 `decide`。这个名字是历史沿用，现在只表示「这台手机能签名写入」（对话、卡片、员工动作、推送登记）；随手记 `capture` 与撤销 `undo` 已按 ADR-034 删除，批 Codex 动作已按 ADR-035 删除。
 
 | 方法与路径 | 身份 | 效果 |
 | --- | --- | --- |
 | `POST /api/mobile/native/keys` | 原生会话 | 绑定日常钥匙与批准钥匙（P-256 公钥）。已信任的钥匙或第一台手机直接生效，其余等 Desktop 批准（回 `pending` 与核对码）。同一会话的设备只能绑一次 |
-| `GET /api/mobile/native/decisions` | 原生会话 | 等你批准的 Codex 动作，每条带 `action_digest` |
-| `POST /api/mobile/native/decide` | 会话 + 签名 | `{action_id, approve, action_digest}`；批准只认批准钥匙，摘要必须与此刻的动作一致；拒绝用日常钥匙 |
+| `POST /api/mobile/native/push` | 会话 + 签名 | 登记或刷新 APNs 令牌与推送解密公钥，只认日常钥匙 |
+
+批 Codex 动作（`decisions`、`decide`）随 Codex 监管按 ADR-035 删除（2026-12-05）。
 
 随手记（`capture`）、「我替你做了什么」（`changes`）、撤销（`undo`）、动态时间线（`timeline`）和恢复自动推进（`goal-advance/resume`）已按 ADR-034 从手机删除（2026-12-04）；Desktop 侧不变。
 
@@ -131,11 +132,10 @@ Desktop 同一段对话可见。回合中途要确认的动作变成待批准卡
 时间新鲜、nonce 没用过（与网关各记一份），**操作由签进去的路径决定**，批准类操作要批准钥匙（`gateway/relay_envelope.py`）。
 网关被攻破也只能转发主人真正签过的请求，伪造不了对话、下发或批准。
 
-**写操作在常驻助理里执行（2026-11-02）**：批 / 拒 Codex 动作由手机网关核对签名后，
-经 `/api/assistant/app-relay/op` 转给常驻助理执行（`web/owner_ops.py`）。网关的 systemd 沙箱只能写设备授权目录，
-写不了 Codex 动作；没配转发时（本机开发、测试）网关就地执行同一份代码。
+**写操作在常驻助理里执行（2026-11-02）**：对话、卡片和员工动作由手机网关核对签名后，把手机签过名的原始请求转给常驻助理，
+助理再验一遍签名再执行。原来批 / 拒 Codex 动作的转发接口 `/api/assistant/app-relay/op` 已随 ADR-035 删除。
 
-**派活**：手机下发任务单（`dispatches` / `dispatch`）已按 ADR-034 删除（2026-12-04）；助理在手机对话里仍可拟给 Codex 的话（`propose_codex_message`、`propose_codex_interrupt`），出现在「等你决定」。
+**派活**：手机下发任务单（`dispatches` / `dispatch`）已按 ADR-034 删除（2026-12-04）；拟给 Codex 的话（`propose_codex_message`、`propose_codex_interrupt`）已随 Codex 监管按 ADR-035 删除（2026-12-05）。
 
 **钥匙**：两把都在 Secure Enclave 里生成，私钥不出设备。批准钥匙创建时要求生物识别
 （`kSecAccessControlBiometryCurrentSet`），所以「批准必须过 Face ID」由密码学保证，服务端只认这把钥匙签的批准。
@@ -147,7 +147,7 @@ Desktop 同一段对话可见。回合中途要确认的动作变成待批准卡
 ```text
 vortocode-mobile-v1
 <METHOD 大写>
-<路径，如 /api/mobile/native/decide>
+<路径，如 /api/mobile/native/push>
 <请求体字节的 SHA-256 十六进制>
 <X-VC-Timestamp>
 <X-VC-Nonce>

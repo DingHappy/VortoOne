@@ -26,7 +26,7 @@ class StaffActions:
 
     def _task(self, task_id):
         task = TaskLedger(self.service.root).load(task_id)
-        from src.workflow.staff.team_roster import is_managed
+        from src.workflow.staff.managed import is_managed
         if task is None or not is_managed(task):
             raise ValueError('专员任务不存在')
         return task
@@ -76,7 +76,7 @@ class StaffActions:
         只看最近改动的 ``WAITING_SCAN`` 个任务：卡在暂停时会写任务，最长等 ``ACTION_TTL``，所以等着的卡
         总在最近改动的那批里（台账不清理旧任务，按目录顺序读会漏）。只列这个进程里还有人在等的卡；
         某张卡读不出来就跳过它并标为不完整，不让一张坏卡藏掉其它的。"""
-        from src.workflow.staff.team_roster import is_managed
+        from src.workflow.staff.managed import is_managed
         with TASK_STATE_LOCK:
             rows, complete = [], True
             for task in TaskLedger(self.service.root).list(limit=WAITING_SCAN):
@@ -300,7 +300,7 @@ class StaffActions:
     def recover(self):
         """A process cannot recover a Python continuation; never replay an old approved action."""
         for task in TaskLedger(self.service.root).list():
-            from src.workflow.staff.team_roster import is_managed
+            from src.workflow.staff.managed import is_managed
             if not is_managed(task):
                 continue
             card = task.collaboration.get('approval') or {}

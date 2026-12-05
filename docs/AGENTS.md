@@ -18,7 +18,6 @@ Desktop本地模型交付补充（2026-10-08）：内置Gateway现在包含锁�
 | 模块 | 职责 | 不承担的职责 |
 | --- | --- | --- |
 | `agents/tool_arguments.py` / `Tool.argument_schema` 与 `required_args` | 本机显式类型、必填、枚举、范围和列表合同的有界纯校验；由 ToolRuntime 在授权与执行前调用；[工具合同](TOOL_RUNTIME.md) | 完整外部 JSON Schema、参数修复、默认值注入、权限授予或执行结果验收 |
-| `workflow/workbench/skill_learning.py` / 原 PersonalSkills | 原派活证据绑定的手动技能草稿、差异审核与停用保存，沿用原锁和版本启用；[学习审核](SKILL_LEARNING.md) | 模型提炼、自动学习/启用/重试、新任务库、独立账号身份或权限委托 |
 | 原 Tool 的 `ToolResource` / `gateway/session_resources.py` | 当前 WS 会话已装配资源的有界只读投影，复用原连接代次；[资源总览](SESSION_RESOURCES.md) | 凭据读取、设备发现/连接、工具执行、批准、资源数据库或新注册表 |
 | `agents/confirmation_context.py` / 原网站 BrowserSession | 当前工具链的确认展示与真实回合标识，任务内网站接管及本回合拒绝去重；[接管合同](WEBSITE_HANDOFF.md) | 批准决定、任务库、新执行循环、通用凭据管理或后台自动恢复 |
 | `gateway/execution_identity.py` / `workflow/workbench/resident_projects.py` | 原持久实例的启动收据与宿主固定目标，原任务路由/派活核验；[身份合同](RESIDENT_EXECUTION_IDENTITY.md) | 受限授权凭证、跨宿主发现、任务库或新的执行循环 |
@@ -35,18 +34,14 @@ Desktop本地模型交付补充（2026-10-08）：内置Gateway现在包含锁�
 | `src/agents/tool.py` / `tool_runtime.py` | Agent 无关的工具定义、声明适配、能力/权限检查、调度、Hook/审计与污点传播；[接入合同](TOOL_RUNTIME.md) | 模型调用、会话存储、外部 Agent 自带工具的执行权限 |
 | `src/agents/tool_results.py` | 原模型历史文本的版本化结果编解码、调用顺序核对和旧格式读取 | 工具执行、真实性证明、权限、状态台账或模型请求 |
 | `src/agents/tool_calls.py` | 模型调用信封、批次与参数对象的纯解析，坏调用整体拒绝，兼容原解析入口 | 工具执行、权限批准、模型请求或完整业务参数校验 |
-| `src/agents/backends/control.py` / `backends/codex.py` | 现有会话的状态与轮次控制合同、Codex 协议适配；[核心控制合同](AGENT_BACKENDS.md) | 启动额外进程、工具执行、审批代决、会话存储或任意核心切换 |
 | `src/agents/team_engines.py` / `backends/acp.py` | ACP 框架配置/角色装配与协议进程调用，保留 AcpResult 并提供共同快照；开发成员只用 OpenCode | 新专员权限、测试/分支交付或主会话替换 |
 | `src/agents/backends/entry.py` | 显式可信绑定的一次性执行转交与能力核对；首批用于固定项目 OpenCode 开发专员 | 权限判定、新任务库/执行池、重试、接手、恢复或动态程序加载 |
 | `src/workflow/staff/executions.py` | 在原专员任务内绑定执行尝试、核对回调并提供只读投影 | 新任务库、调度、恢复、权限、验收或界面状态机 |
 | `src/agents/external_workers.py` | 实验性 Codex / Claude CLI 的一次性实现/审查、事件解析和执行报告 | 默认启用、已有会话续聊、任务台账或审批代决 |
 | `src/agents/backends/execution.py` | 可扩展的执行身份/状态/进展/结果与证据投影、版本编解码；[执行合同](EXECUTION_CONTRACT.md) | 任务数据库、调度、授权、验收判定或自动插件加载 |
 | `src/agents/backends/recovery.py` | 可信执行观察上的失败/备用/人工核对纯决策，以及停止内层自动重试的信号；[恢复合同](EXECUTION_RECOVERY.md) | 进程启动、模型调用、持久调度、权限或跨回合预算授权 |
-| `src/agents/backends/observation_order.py` / `scheduling/codex_observer.py` / `codex_watch.py` | 整份快照的前序/代次/序号核对、不可变重传与原状态槽加锁替换；[观测顺序](OBSERVATION_ORDER.md) | 完整事件回放、多主机报告合并、自动抢回上报权或执行指令重试 |
-| `src/scheduling/codex_goal.py` / `codex_supervisor.py` | 原私人目标与 Codex 交接关联、当前验收材料、累计判断额度、重复缺口暂停；[跟进合同](CODEX_GOAL_SUPERVISION.md) | 目标验收写入、外部执行、自动批准、供应商金额硬预算或第二套任务库 |
 | `desktop/src/components/AssistantWorkday.tsx` / `lib/assistantWorkday.ts` / `assistantWorkdayReads.ts` | 现有目标、任务单、确认和 Codex 报告的今日投影、独立读取与来源失效；[统计合同](ASSISTANT_WORKDAY.md) | 第二套任务库、自动验收、代替用户审批或判定真实部署完成 |
 | `desktop/src/lib/personalGoalSnapshot.ts` | 今日工作与目标详情共用的读取结构校验、逐条及整体用户验收依据判断；未知状态保守显示 | 目标持久化、自动修复记录、执行或批准操作 |
-| `desktop/src/components/settings/CodexWatchCard.tsx` / `lib/codexObserverHealth.ts` | 本机 General 观察员运行诊断、来源复核、状态时效和刷新隔离；[观测合同](OBSERVATION_ORDER.md) | 启动或重启引擎、自动接管、保存凭据、使用远端状态冒充本机健康 |
 | `src/agents/main_agent.py` | 标准主 Agent 工具装配、旧导入兼容 | 开发流水线和角色执行实现 |
 | `src/agents/dev_policy.py` | 环境预检、重试策略、测试改动与诚实结果摘要 | 模型执行、客户端通知 |
 | `src/agents/dev_tools.py` | 隔离实现、并行/依赖接力、集成验证、审查与 PR 门 | 会话和角色注册 |

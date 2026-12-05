@@ -130,7 +130,7 @@ MEMBER_ASSISTANT_NOTE = (
 def _member_assistant_tools(personal_root: str, confirm, space: "MemberSpace | None" = None) -> list:
     """成员私人助理的工具白名单：只有他自己个人空间里的记忆与目标。
 
-    用白名单而不是「装满再减」：主助理那份装配里的插件（所有者的邮箱、日历凭据）、Codex、常驻项目、
+    用白名单而不是「装满再减」：主助理那份装配里的插件（所有者的邮箱、日历凭据）、常驻项目、
     定时、团队、制品、自定义连接器、本机文件、浏览器与桌面操作，都连着所有者的资源，一样都不能漏给成员。"""
     from src.agents.tools.memory import build_memory_tools
     from src.agents.tools.personal_goals import build_personal_goal_tools
@@ -302,30 +302,10 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
             tools += build_legacy_cron_tools(repo_root, gated_confirm)
         # Read-only continuity remains useful even when this host does not run cron.
         from src.scheduling.assistant_watch import build_status_tools
-        tools += [tool for tool in build_status_tools(repo_root) if tool.name != "list_dispatches"]
-        # 常驻助理：登记了常驻电脑项目才有。只能提议任务单，下发由人在 Desktop 点。
-        from src.agents.taint import is_tainted
-        from src.workflow.tasks.assistant_dispatch import build_dispatch_tools
-        tools += build_dispatch_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
-                                      confirm=gated_confirm)
-        # Mac 上 Codex 观察员报来的进度：用户问 Codex 在干嘛、让助理检查 / 提醒时用
-        from src.scheduling.codex_watch import build_codex_action_tools, build_codex_tools
-        tools += build_codex_tools(repo_root)
-        from src.scheduling.codex_supervisor import build_supervisor_tools
-        tools += build_supervisor_tools(repo_root, confirm=gated_confirm)
-        tools += build_codex_action_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
-                                          confirm=gated_confirm)
+        tools += build_status_tools(repo_root)
         # 在办汇总（ADR-013 G3）：上面几处来源一次读清，细节仍用各自的工具
         from src.scheduling.work_status import build_work_status_tool
         tools.append(build_work_status_tool(repo_root))
-        # 任务小组（ADR-014）：只在本进程装配了任务调度器（常驻助理）时给
-        from src.scheduling.team_runner import get_team_runner
-        if get_team_runner() is not None:
-            from src.agents.tools.team import build_team_tools
-            # 带开发成员的小组只在 Desktop 会话里开：手机（owner_device）与 IM 都不行（ADR-014 §6.2）
-            tools += build_team_tools(repo_root, confirm=gated_confirm, owner=task_owner or f"{kind}-owner",
-                                      allow_developers=(kind == "web" and capabilities.profile != "owner_device"
-                                                        and not untrusted_input))
         # 插件（日历等外部数据）：放了凭据才挂，带回来的内容按外部不可信处理；
         # 写入（存邮件草稿）每次过内核确认门
         from src.plugins import build_plugin_tools, enabled_plugins
@@ -425,7 +405,7 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
     if any(tool.name == 'staff_assign' for tool in tools):
         parts.append('【派活与例行工作】新任务用 staff_assign 指定已登记专员；改代码只能交给固定绑定登记项目的开发专员。'
                      '没有合适专员时先提议岗位和专员，等主人批准，不能临时加项目、目录或外发权限。'
-                     '新定时事项用 routine_propose；旧任务用 task_status/task_review/task_followup 或 list_dispatches 核对和收尾。')
+                     '新定时事项用 routine_propose；旧任务用 task_status/task_review/task_followup 核对和收尾。')
     if allow_local_files and kind == "web":
         if workspace_scope == GENERAL:
             parts[0] = (

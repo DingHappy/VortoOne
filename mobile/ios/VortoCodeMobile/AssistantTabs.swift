@@ -16,18 +16,16 @@ struct AssistantShell: View {
 
     private var name: String? { session.reading.profile.data?.name ?? session.credential?.name }
     private var waiting: [WaitingItem] {
-        WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], decisions: owner.decisions,
-                            staff: owner.staffActions)
+        WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], staff: owner.staffActions)
     }
     /// 专员审批来源没读全时，「等你处理」的件数可能不全
     private var waitingUncertain: Bool {
         owner.canWrite && (!owner.staffActionsError.isEmpty || !owner.staffActionsComplete)
     }
     private var statusLine: AssistantStatusLine {
-        let goals = session.reading.goals.data.map { $0.items.filter { $0.status == "active" }.count }
-        return .make(contactProblem: session.contact.isProblem, canWrite: owner.canWrite,
-                     turnRunning: !(owner.turn?.isFinished ?? true), waiting: waiting.count,
-                     waitingUncertain: waitingUncertain, activeGoals: goals)
+        .make(contactProblem: session.contact.isProblem, canWrite: owner.canWrite,
+              turnRunning: !(owner.turn?.isFinished ?? true), waiting: waiting.count,
+              waitingUncertain: waitingUncertain)
     }
 
     var body: some View {
@@ -234,7 +232,7 @@ struct AssistantDetailView: View {
         case .feed:
             ActivityView(entry: entry, session: session, owner: owner)
         case .goals:
-            GoalListView(entry: entry, session: session)
+            placeholder("target", "手机上不再显示目标（ADR-034）。目标的记录和进展在电脑上助理面板的「\(VCCopy.Panel.goals)」里。")
         case .audit:
             if owner.canWrite { OwnerAccessView(entry: entry, session: session) }
             else { placeholder("checkmark.shield", owner.readOnlyReason) }
@@ -267,7 +265,7 @@ struct IdentityView: View {
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
             Section("手机能做什么") {
-                LabeledContent("权限", value: owner.canWrite ? "对话与批准" : "只读助手概览与目标")
+                LabeledContent("权限", value: owner.canWrite ? "对话与批准" : "只读助手概览")
                 Text("手机发起的对话只能查资料、改你自己的事项和记忆；执行命令、改文件、操控电脑和对外发送要到电脑上做。")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
@@ -275,7 +273,6 @@ struct IdentityView: View {
                 ReadingStatus(session: session)
                 SourceStatus(title: "助手资料", source: session.reading.profile)
                 SourceStatus(title: "主聊天", source: session.reading.mainChat)
-                SourceStatus(title: "目标", source: session.reading.goals)
                 Button("重新核对来源") { session.refresh(entry) }.disabled(session.busy)
                     .accessibilityIdentifier("native-retry-sources")
             }
@@ -309,7 +306,7 @@ struct SettingsView: View {
             Section("关于") {
                 LabeledContent("版本", value: "0.3.0")
                 Text("原生会话存于设备钥匙串；账号服务的访问和刷新令牌由常驻服务保管。")
-                Text("发出的消息和批准由这台手机安全芯片里的钥匙签名，批准 Codex 动作要 Face ID；推送正文加密，只有这台手机能解开。手机发起的对话只能查资料、改你自己的事项和记忆，不能执行命令或对外发送。")
+                Text("发出的消息和批准由这台手机安全芯片里的钥匙签名，加强确认要 Face ID；推送正文加密，只有这台手机能解开。手机发起的对话只能查资料、改你自己的事项和记忆，不能执行命令或对外发送。")
             }.font(.subheadline)
             if !session.pendingLogouts.isEmpty { Section { PendingLogoutView(session: session) } }
         }
@@ -345,7 +342,7 @@ struct OwnerAccessView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("最近审批记录") {
-                    Text("有限汇总内核决定、App 回合卡片、Codex 动作和任务单，不含操作正文。当前领域记录之外的归档尚未汇总；批准不代表执行完成。")
+                    Text("有限汇总内核决定与 App 回合卡片，不含操作正文。当前领域记录之外的归档尚未汇总；批准不代表执行完成。")
                         .font(.footnote).foregroundStyle(.secondary)
                     if value.history.status != "current" {
                         Text("审批记录来源待核对，当前列表可能不完整。")
@@ -410,17 +407,6 @@ struct ReadingStatus: View {
             } else { Text("尚未取得助手记录").foregroundStyle(.secondary) }
             if !session.note.isEmpty { Text(session.note).foregroundStyle(Palette.waitText).font(.subheadline) }
         }.accessibilityIdentifier("native-freshness")
-    }
-}
-
-struct RefreshAssistantButton: ToolbarContent {
-    let entry: AssistantEntry
-    let session: AssistantSession
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { session.refresh(entry) } label: { Image(systemName: "arrow.clockwise") }
-                .disabled(session.busy).accessibilityLabel("刷新助手").accessibilityIdentifier("native-refresh")
-        }
     }
 }
 

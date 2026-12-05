@@ -4,14 +4,12 @@ import base64
 import json
 import secrets
 import time
-from datetime import datetime, timezone
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from src.gateway import mobile_signing
-from src.scheduling import codex_watch
 from tests.unit.test_mobile_browser import native_handoff, setup  # noqa: F401 —— 复用原生会话夹具
 
 
@@ -82,46 +80,21 @@ def test_points_off_the_curve_are_rejected():
         mobile_signing.normalize_public_key(bogus)
 
 
-def _proposed_action(root):
-    now = datetime.now(timezone.utc).isoformat()
-    thread = {"id": "thread-1", "name": "写计算器", "cwd": "/tmp/calc", "status": "idle",
-              "turn": {"id": "turn-1", "status": "completed", "request": "写 add"}}
-    codex_watch._save_state(root, {"received_at": now, "threads": [thread]})
-    codex_watch.hand_over(root, thread)                    # 只有交接过的会话才能拟动作（ADR-010）
-    return codex_watch.propose_action(root, thread="thread-1", kind="message", text="继续实现 sub")
-
-
-def test_approval_needs_the_biometric_key_and_the_current_action_digest(owner):
-    client, headers, device_id, root = owner
-    _, device, approval = bind(client, headers)
-    action = _proposed_action(root)
-    [listed] = client.get("/api/mobile/native/decisions", headers=headers).json()["decisions"]
-    assert listed["id"] == action["id"] and listed["action_digest"] == mobile_signing.action_digest(action)
-
-    path = "/api/mobile/native/decide"
-    good = {"action_id": action["id"], "approve": True, "action_digest": listed["action_digest"]}
-    assert signed(client, headers, device_id, path, good, device).status_code == 401      # 日常钥匙批不了
-    stale = {**good, "action_digest": mobile_signing.action_digest({**action, "text": "删库"})}
-    assert signed(client, headers, device_id, path, stale, approval).status_code == 409   # 批的不是现在这条
-    assert codex_watch.load_actions(root)[0]["status"] == "proposed"
-
-    approved = signed(client, headers, device_id, path, good, approval)
-    assert approved.status_code == 200 and approved.json()["status"] == "approved"
-    assert signed(client, headers, device_id, path, good, approval).status_code == 409    # 不能批两次
+def _push_payload():
+    return {"apns_token": "ab" * 32, "push_key": Key().public, "environment": "sandbox"}
 
 
 @pytest.mark.parametrize("attack", ["wrong_key", "tampered", "stale", "replay", "unsigned"])
 def test_signed_writes_reject_bad_signatures(owner, attack):
+    from src.gateway.mobile_devices import MobileDevices
     client, headers, device_id, root = owner
     _, device, approval = bind(client, headers)
-    action = _proposed_action(root)
-    payload = {"action_id": action["id"], "approve": False}
-    path = "/api/mobile/native/decide"
+    payload, path = _push_payload(), "/api/mobile/native/push"
     if attack == "wrong_key":
-        response = signed(client, headers, device_id, path, payload, approval)       # 拒绝只认日常钥匙
+        response = signed(client, headers, device_id, path, payload, approval)       # 推送登记只认日常钥匙
     elif attack == "tampered":
         response = signed(client, headers, device_id, path, payload, device,
-                          tamper=json.dumps({**payload, "action_id": "cdx-ffffffffff"}).encode())
+                          tamper=json.dumps({**payload, "apns_token": "cd" * 32}).encode())
     elif attack == "stale":
         response = signed(client, headers, device_id, path, payload, device, timestamp=int(time.time()) - 3600)
     elif attack == "replay":
@@ -131,16 +104,17 @@ def test_signed_writes_reject_bad_signatures(owner, attack):
         response = client.post(path, headers=headers, json=payload)
     assert response.status_code == 401
     if attack != "replay":
-        assert codex_watch.load_actions(root)[0]["status"] == "proposed"
+        assert MobileDevices(root).push_targets() == []
 
 
-def test_rejecting_uses_the_everyday_key(owner):
-    client, headers, device_id, root = owner
+def test_retired_codex_decisions_are_gone(owner):
+    """Codex 监管已按 ADR-035 退役：手机上批 / 拒 Codex 动作的两个接口都不在了。"""
+    client, headers, device_id, _ = owner
     _, device, _ = bind(client, headers)
-    action = _proposed_action(root)
-    response = signed(client, headers, device_id, "/api/mobile/native/decide",
-                      {"action_id": action["id"], "approve": False}, device)
-    assert response.status_code == 200 and response.json()["status"] == "cancelled"
+    paths = {getattr(route, "path", "") for route in client.app.routes}
+    assert not paths & {"/api/mobile/native/decisions", "/api/mobile/native/decide", "/api/assistant/app-relay/op"}
+    assert signed(client, headers, device_id, "/api/mobile/native/decide",
+                  {"action_id": "cdx-0123456789", "approve": False}, device).status_code != 200
 
 
 def test_push_registration_is_signed_and_validated(owner):

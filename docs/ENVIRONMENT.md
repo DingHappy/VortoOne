@@ -106,8 +106,8 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_BG_TASKS` | `2` | 后台任务池的并发上限。 | `workflow/tasks/tasks.py` |
 | `VORTOONE_EXTERNAL_WORKER_TIMEOUT` | `1800` | 外部执行者单次运行的超时（秒）。 | `agents/external_workers.py` |
 | `VORTOONE_CODEX_BIN` / `VORTOONE_CLAUDE_BIN` | 走 `PATH` | 外部 CLI 的路径。 | `agents/external_workers.py` |
-| `VORTOONE_WORKER_HOME` | — | 常驻模式下外部 CLI 登录用的专用 HOME 目录；任务小组的外部框架成员（OpenCode、DeepSeek Harness）的 HOME 在 `<它>/<框架>`，可执行文件优先找 `<它>/bin`，临时工作目录在 `<它>/runs`。 | `agents/external_workers.py`、`agents/team_engines.py`、`cli.py` |
-| `VORTOONE_RELAY_BASE` / `VORTOONE_RELAY_KEY` | — | 不由主人设置：VortoOne 起 OpenCode 成员时写进子进程环境，取自默认模型配置的端点与令牌；注入给 OpenCode 的配置只以 `{env:…}` 引用它们。 | `agents/team_engines.py` |
+| `VORTOONE_WORKER_HOME` | — | 常驻模式下外部 CLI 登录用的专用 HOME 目录；开发 agent 的外部框架（OpenCode、DeepSeek Harness）的 HOME 在 `<它>/<框架>`，可执行文件优先找 `<它>/bin`，临时工作目录在 `<它>/runs`。 | `agents/external_workers.py`、`agents/team_engines.py`、`cli.py` |
+| `VORTOONE_RELAY_BASE` / `VORTOONE_RELAY_KEY` | — | 不由主人设置：VortoOne 起 OpenCode 时写进子进程环境，取自默认模型配置的端点与令牌；注入给 OpenCode 的配置只以 `{env:…}` 引用它们。 | `agents/team_engines.py` |
 
 ## 浏览器、桌面控制
 
@@ -164,9 +164,6 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_HEARTBEAT_MODEL` | 默认模型 | 值班巡视用的模型。 | `scheduling/heartbeat.py` |
 | `VORTOONE_ASSISTANT_REPORT_TIMES` | `09:00,21:00` | 助理早报、晚报的时间。 | `scheduling/assistant_watch.py` |
 | `VORTOONE_ASSISTANT_NEWS_ROOT` | — | 早报末尾附新闻：指向一个有信号采集产出的项目目录。 | `scheduling/assistant_watch.py` |
-| `VORTOONE_GOAL_ADVANCE` | 开 | 常驻助理主动推进个人目标（ADR-012）：每个进行中的目标最多 12 小时判断一次下一步，每轮最多 3 个、安静时段不跑；只拟任务单 / 问你 / 给建议，下发仍要你批。设为 `0` 关闭。 | `scheduling/goal_advancer.py` |
-| `VORTOONE_AUTO_REVIEW` | 开 | 自动审核（ADR-012 修订）：后台推进拟出的任务单和「下一步」先交隔离审核模型，放行 / 拒绝 / 交给主人。只有「改自己的事项」「给常驻电脑项目派活」可被放行；带污点的一律交给主人。设为 `0` 全部交给主人。 | `scheduling/auto_review.py` |
-| `VORTOONE_AUTO_DISPATCH_PER_DAY` | `3` | 自动审核每天最多放行几张任务单（0–20），用完交给主人。 | `scheduling/auto_review.py` |
 | `VORTOONE_SELF_HEAL` | 开 | 环境预检发现可自愈问题时自动处置。设 `0` 关闭。 | `scheduling/remediation.py` |
 
 ## 中转站巡检
@@ -224,11 +221,10 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_BUNDLED_DESKTOP` | Desktop 内部 | 随包启动器设为 `1`，只在本机所有者窗口开放安装时创建的引导。 | `workflow/desktop_setup.py` |
 | `VORTOONE_BUNDLED_DESKTOP_VERSION` | Desktop 内部 | 随包启动器传入桌面应用的版本。在随包模式下由 `/api/instance` 报告，单独安装的服务仍读取 Python 包版本。 | `web/routers/app_api.py` |
 | `VORTOONE_DESKTOP_MODEL_SETTINGS_FILE` | Desktop 内部 | 随包启动器传入本机模型配置的绝对路径。后端用它读取已保存的模型和对应凭据。 | `llm/desktop_models.py` |
+| `VORTOONE_CODEX_REPORT_TOKEN` | 已退役 | 旧 Codex 观察员的上报令牌（ADR-035 删除）。代码不再使用，但旧环境里可能还设着，所以仍从子进程环境里剥掉。 | `sandbox/policy.py` |
 | `VORTOONE_SUPERVISOR_PID` | Desktop | 监护进程 pid；它退出时 runtime 随之退出，不留孤儿。 | `gateway/supervisor_watchdog.py` |
 | `VORTOONE_MODEL_CONFIGURATION_REVISION` | Desktop | 不含凭据的模型配置版本。运行时就绪后回传启动回执；不代表模型服务可用或推理成功。 | `gateway/configuration_receipt.py` |
 | `VORTOONE_CONFIGURATION_LAUNCH_ID` | Desktop | 每次启动独有的身份，与配置版本共同核对，防止旧进程响应被当作新进程的回执。 | `gateway/configuration_receipt.py` |
 | `VORTOONE_MODEL_CHOICES` | Desktop | 默认服务上允许点名的模型列表。 | `llm/routing.py` |
 | `VORTOONE_MODEL_CONTEXT_WINDOW_SOURCE` | Desktop | 窗口值的来源标记，供设置页显示。 | `llm/client.py` |
-| `VORTOONE_CODEX_REPORT_URL` / `VORTOONE_CODEX_REPORT_TOKEN` | Desktop | 本机 Codex 观察结果的上报地址与令牌。 | `scheduling/codex_observer.py` |
-| `VORTOONE_CODEX_REPORT_SOCKET` | Desktop | 受管本机常驻的私有 Unix socket。启用时 URL 只作身份索引，报告和动作请求不走 TCP；私有通道失效直接报错，不回退网络连接。 | `scheduling/codex_observer.py` |
 | `VORTOONE_IN_SANDBOX` | 隔离流水线 | 标记当前进程在 worktree 隔离测试里。 | `agents/worktree.py` |

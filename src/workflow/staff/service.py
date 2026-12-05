@@ -128,7 +128,7 @@ class StaffService:
     def recover(self):
         """Only durably unchanged, never-started work may re-enter the original pool."""
         from src.workflow.staff.recovery import never_started
-        from src.workflow.staff.team_roster import is_managed
+        from src.workflow.staff.managed import is_managed
         with TASK_STATE_LOCK:
             for task in TaskLedger(self.root).list():
                 if not is_managed(task) or task.status not in {'queued', 'running', 'blocked'}:
@@ -270,11 +270,6 @@ class StaffService:
         if task is not None and task.collaboration.get('dispatch', {}).get('routine'):
             from src.workflow.staff.routines import Routines
             Routines(self.root).check_task(task)
-        if member.get('team_task'):
-            from src.workflow.tasks.team import TeamService
-            from src.workflow.staff.team_roster import check
-            check(self.root, TeamService(self.root).get(member['team_task']), member, role)
-            return
         latest = self.registry.member(member['id'])
         current = self.registry.role(role['id'])
         if latest != member or current != role or latest['status'] != 'active' or not current['enabled']:
@@ -311,9 +306,6 @@ class StaffService:
         if task.collaboration['dispatch'].get('routine'):
             from src.workflow.staff.routines import Routines
             Routines(self.root).check_task(task)
-        if task.collaboration['dispatch']['source'] == 'team':
-            from src.workflow.tasks.team import TeamService
-            return TeamService(self.root).execution_identity(task.id)
         return self.assignment({'member': task.collaboration['dispatch']['member'], 'prompt': task.prompt})
 
     @asynccontextmanager
@@ -331,23 +323,6 @@ class StaffService:
             async with condition:
                 count[0] -= 1
                 condition.notify_all()
-
-    @asynccontextmanager
-    async def coordinator_admission(self, root):
-        lead = root.team['coordinator'].get('member_snapshot')
-        if lead:
-            condition, count = self._slots.setdefault(lead['id'], (asyncio.Condition(), [0]))
-            async with condition:
-                await condition.wait_for(lambda: count[0] < lead['limits']['parallel'])
-                count[0] += 1
-        try:
-            async with self.department_admission(root.team.get('department', '')):
-                yield
-        finally:
-            if lead:
-                async with condition:
-                    count[0] -= 1
-                    condition.notify_all()
 
     def assign_member_chat(self, owner, args, *, initiator, client_id, via, audit):
         """Find or create one member chat assignment and audit the first dispatch."""
@@ -630,7 +605,7 @@ def staff_directory(root, *, include_prompts=False):
     tasks = TaskLedger(root).list(limit=500)
     members = StaffRegistry(root).members()
     for member in members:
-        from src.workflow.staff.team_roster import is_managed
+        from src.workflow.staff.managed import is_managed
         own = [t for t in tasks if is_managed(t)
                and t.collaboration['dispatch'].get('member') == member['id']]
         member['busy'] = sum(t.status in {'queued', 'running', 'blocked'} for t in own)

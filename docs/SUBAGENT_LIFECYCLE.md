@@ -25,7 +25,7 @@ TaskLedger 上，跨主机的派活单另有记录是因为它跨进程、跨宿
 | 生命周期记录 | `workflow/tasks/collaboration.py` 的 `CollaborationService`，建在 `TaskLedger`（write-ahead，每任务一份 JSON）上：create → start → finish，轮次校验拒绝迟到结果，最多 3 轮，执行完成与验收分开（`task_review`），子任务可提问（blocked） | 已有，相当于 OpenMausBot 的 Assignment |
 | 崩溃恢复 | 启动扫描把残留 running 标为 interrupted | 已有 |
 | 预算 | 每回合步数；单任务最多 3 轮（`task_chain_budget` 根额度已于 2026-12-04 删除） | 已有，不扩 |
-| 跨主机派活 | `assistant_dispatch` 任务单：proposed → 主人下发 → 常驻电脑执行；状态变化由 `assistant_watch` 推到手机 | 已有，单独记录是有意为之 |
+| 跨主机派活 | 已删除：`assistant_dispatch` 任务单随派活台账按 ADR-034 第 3 批删除（2026-12-05）；派活改走 agent | — |
 | 共同观测 | 执行快照 v1（`agents/backends/execution.py`）已接自有 Agent、外部 CLI、Codex | 已有读合同，尚未给主 agent 一个统一入口 |
 | 结果怎么回到主人 | 进程内子任务的状态变化只经 Desktop `/ws` 广播（`web/routers/realtime.py` 的 `_task_update`）；IM / App 会话装配时没有传 `on_task_update`；主 agent 在下一个用户回合用 `task_inbox` 读到 | **缺口** |
 
@@ -110,6 +110,5 @@ G2 实现：`src/scheduling/task_notices.py`，接在 `web/task_dispatch.get_dis
 只覆盖带协作记录的后台子任务；独立 `vc im` 进程自带的任务池不经过这里。
 
 G3 实现：`src/scheduling/work_status.py` 的只读工具 `work_status`，挂在常驻助理（General 范围的 Desktop / IM / App
-会话）上。来源为等你处理清单、进行中的任务单、未达成的个人目标、Codex 会话（与 `codex_status` 共用
-`codex_watch.thread_states` 的状态判断）和连续失败的定时；读不到的来源单独列出。常驻助理本身没有进程内 `task`
+会话）上。来源为等你处理清单、进行中的任务单、未达成的个人目标和连续失败的定时（Codex 会话已随 ADR-035 删除）；读不到的来源单独列出。常驻助理本身没有进程内 `task`
 子 agent，项目范围的会话仍用 `task_status`。

@@ -55,15 +55,13 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 
 **运行循环、工具执行与能力装配分离**：`agents/agent_loop.py` 负责模型回合、历史、上下文预算和媒体消息；`agents/tool_runtime.py` 独立承担工具能力/权限检查、plan 升级、Hook/审计、串并行调度和污点传播。`agents/tool.py` 提供必填操作类别的 Tool 合同与声明/schema 导出；确认由 `tool_runtime` 统一调用内核，工具准备具体预览与待执行动作。其它 Agent 核心可通过可信宿主适配调用同一个工具运行层，不需要构造 MainAgent；外部核心自带的工具仍由其原生权限系统执行。接入合同见 `docs/TOOL_RUNTIME.md`。`main_agent.py`、`delegation.py`、`staff.py` 和 `agents/tools/*` 等负责具体能力及业务装配，可组合公开的 workflow/scheduling 服务。工具实现并非一律无状态，不能把整个 `agents/` 都描述为不依赖业务层的底层内核。
 
-**外部核心控制**：`agents/backends/control.py` 定义现有会话的状态/启动新轮次/补充指令/请求停止合同；`backends/codex.py` 通过注入的 RPC 连接适配 Codex。观察员的已批准动作由 `entry.control_existing` 核对显式来源后交回原控制器，执行前读取最新状态，自动建议与停止绑定原轮次。回执只代表受理，不代表完成；不自动重试、不调整外部核心的权限/模型/沙箱。Gateway 主会话仍使用 MainAgent，尚未实现整会话自由切换。边界见 `docs/AGENT_BACKENDS.md`。这些适配模块同样不得导入 workflow/gateway/scheduling/web/im，分层测试覆盖。
+**外部核心控制已退役（ADR-035，2026-12-05）**：Codex 监管（Mac 观察员上报、`/api/codex/*`、监管判断、交接、拟话/叫停、手机批 Codex 动作）连同 `backends/control.py`、`backends/codex.py`、`entry.control_existing` 一起删除。Desktop 的个人 Codex agent 与用 Codex 写代码的开发 agent 不受影响。Gateway 主会话仍使用 MainAgent。
 
-**共同执行观测**：`agents/backends/execution.py` 提供 ExecutionRef / ExecutionSnapshot v1 和只读 ExecutionReporter。自有 Agent、外部 CLI 包装器、ACP、Codex 会话适配器已接入；旧执行方法与台账保留。native 与固定项目开发专员的报告在原协作任务内关联，`workflow/staff/executions.py` 核对回调并提供只读投影。backend/feature 名称开放，未知状态保守 unknown，不兼容版本拒绝；默认身份仅进程有效，持久宿主身份必须显式提供。结果/证据不从模型自述或退出码推断验收，费用未知保留 null。此层不得导入上层、加载插件、授予权限或创建调度器，详见 `docs/EXECUTION_CONTRACT.md`。
+**共同执行观测**：`agents/backends/execution.py` 提供 ExecutionRef / ExecutionSnapshot v1 和只读 ExecutionReporter。自有 Agent、外部 CLI 包装器、ACP 已接入；旧执行方法与台账保留。native 与固定项目开发专员的报告在原协作任务内关联，`workflow/staff/executions.py` 核对回调并提供只读投影。backend/feature 名称开放，未知状态保守 unknown，不兼容版本拒绝；默认身份仅进程有效，持久宿主身份必须显式提供。结果/证据不从模型自述或退出码推断验收，费用未知保留 null。此层不得导入上层、加载插件、授予权限或创建调度器，详见 `docs/EXECUTION_CONTRACT.md`。
 
-**执行报告展示**：Desktop `executionObservation` 是共同解码入口，原专员最近任务按 task_id 与 round/stale 包装核对；ExecutionDetails 只读显示，不参与批准或验收。今日工作不判断 Codex 原生状态/旗标，旧格式解释集中在 `codexExecution` 来源适配；显式无效报告不能回退旧字段。原任务状态、主人验收和执行状态分开，断线或过期保持未知。只删除已核对无生产调用的兼容包装，不因统一入口删除仍使用的旧来源。
+**执行报告展示**：Desktop `executionObservation` 是共同解码入口，原专员最近任务按 task_id 与 round/stale 包装核对；ExecutionDetails 只读显示，不参与批准或验收。显式无效报告不能回退旧字段。原任务状态、主人验收和执行状态分开，断线或过期保持未知。只删除已核对无生产调用的兼容包装，不因统一入口删除仍使用的旧来源。
 
-**薄执行入口**：`agents/backends/entry.py` 按生命周期提供 `execute_once` 和 `control_existing`，不创建执行池、不重试或自动接手。一次执行核对显式绑定与原宿主授权，已迁固定项目 OpenCode 开发专员（实验性 CLI 实现/审查及其开关已随开发流水线残留于 2026-12-04 删除）；原配置/权限/清理及测试分支交付保留。已有 Codex 会话用固定来源的 SessionRequest 交回原控制合同，不经过一次执行、不新建 CLI；受理与完成继续分开。主核心和旧团队开发路径未迁。维护职责与顺序见 `docs/CURRENT_ARCHITECTURE.md`；入口同样不得反向导入 workflow/gateway/scheduling/web/im。
-
-**观测上报顺序**：`agents/backends/observation_order.py` 是纯数据的前序游标/代次/序号合同。Codex 观察循环先读现有 status 游标再采集，上报在原 state.json 的文件锁内核对并替换；重复包不更新时间或再次生成提醒。发送端冻结 pending 至回执，409 后旧来源停止上报、不自动抢回；已启用有序来源的状态槽拒绝旧格式覆盖。旧服务无协议声明时兼容旧方式。它不是完整事件补收或执行指令重试，见 `docs/OBSERVATION_ORDER.md`。
+**薄执行入口**：`agents/backends/entry.py` 提供 `execute_once`，不创建执行池、不重试或自动接手。一次执行核对显式绑定与原宿主授权，已迁固定项目 OpenCode 开发专员（实验性 CLI 实现/审查及其开关已随开发流水线残留于 2026-12-04 删除）；原配置/权限/清理及测试分支交付保留。主核心和旧团队开发路径未迁。维护职责与顺序见 `docs/CURRENT_ARCHITECTURE.md`；入口同样不得反向导入 workflow/gateway/scheduling/web/im。
 
 **包布局**：这是共享 runtime 的装配分层，不是按包名划一条绝对单向链。
 - **安全核心**：`agents/gate.py`、`agents/taint.py`、`agents/capabilities.py`、`memory/write_policy.py`、`sandbox/policy.py` 是底层策略；`agents/tool.py` / `tool_runtime.py` 是可复用的工具定义与执行层。这七个模块不得导入 `workflow`、`gateway`、`scheduling`、`web`、`tui`、`im`，含函数内和相对 import，由 `tests/unit/test_layering.py` 的 AST 契约钉住。
@@ -79,7 +77,7 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 - **宿主机命令执行开关全仓唯一一份**：`sandbox/policy.py:shell_enabled`（Web 的 `require_shell`、cron 的 command 作业都只认它，均函数内导入以便统一打桩）。别在别处再读 `VORTOONE_ENABLE_SHELL`。
 - 外层（web/im/cli/gateway/agents）只用 `workflow` 的**公开名字**：不导入下划线私有函数，也不拿台账锁 `TASK_STATE_LOCK` 自己拼锁内读写——要在锁内完成的操作由 workflow 提供成一个函数（如 `snapshot_runtime_inbox`、`audit_owner_dependencies`）。`tests/unit/test_workflow_boundary.py` 钉住。刻意**不**在 `workflow/__init__` 堆再导出：只改 import 路径不改依赖，不算解耦。
 
-**隔离 dev 流水线已退役（ADR-015 W3，2026-12-01）**：`dev_auto` / `dev_isolated` / `dev_parallel`、后台开发任务（`POST /api/tasks`、IM `/task`、心跳领 BACKLOG）、派活到常驻电脑项目运行时（8082）都已删除；自定义角色里的 `tools: dev` 现在只读。改代码交给项目的开发专员（派活经主人下发，`workflow/staff/dispatch.py`），任务小组交付仍用 `agents/worktree.py` 与 `verify_profiles.py`。`.vortoone/dev_plans/` 下的旧计划只读保留。各阶段 token 用量经 `src/llm/client.py` 的 `usage_scope()` 分段计量。`.vortoone/` 是 gitignored（本地经验：`memory/repo.md`、`agents/*.md` 自定义角色、`artifacts/` 制品）。
+**隔离 dev 流水线已退役（ADR-015 W3，2026-12-01）**：`dev_auto` / `dev_isolated` / `dev_parallel`、后台开发任务（`POST /api/tasks`、IM `/task`、心跳领 BACKLOG）、派活到常驻电脑项目运行时（8082）都已删除；自定义角色里的 `tools: dev` 现在只读。改代码交给项目的开发专员（主人在对话里交给 agent；任务单与任务小组已按 ADR-034 第 3 批删除），开发 agent 的交付用 `agents/team_delivery.py`、`agents/worktree.py` 与 `verify_profiles.py`。`.vortoone/dev_plans/` 下的旧计划只读保留。各阶段 token 用量经 `src/llm/client.py` 的 `usage_scope()` 分段计量。`.vortoone/` 是 gitignored（本地经验：`memory/repo.md`、`agents/*.md` 自定义角色、`artifacts/` 制品）。
 
 **LLM 接入**：自有 Agent 的模型调用统一经 `src/llm/`，连接配置的云端或本机 OpenAI 兼容端点；可使用自建 One API 中转，也可直连兼容服务。角色端点不借用其它 provider 的密钥。默认走**原生 function-calling**，模型不支持则**自动回退提示式协议**；`VORTOONE_NATIVE_TOOLS=0` 强制提示式。外部 CLI 则继续使用其受限透传的原生模型配置。
 
@@ -89,12 +87,12 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 
 - **本机工具参数合同**：显式 `Tool.argument_schema` 与 `required_args` 由 ToolRuntime 在授权/Hook/handler 前校验，声明与提示式目录复用同一合同；写文件必须显式提供正文，空字符串可用、省略不可用。它只校验文档规定的本机子集，不要把完整外部 `input_schema` 当作已完成本地 JSON Schema 校验，见 `docs/TOOL_RUNTIME.md`。
 - **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口是 Desktop、iPhone（+ IM 通知与转发）。**产品形态**：2026-11 起从个人助理扩展为小团队工作空间（成员与身份组 ADR-019、频道与 Mission ADR-021/022、每人私人助理 ADR-032、成员手机 ADR-033）；Desktop 与 iPhone 同构（ADR-012/017），手机发起的回合受 `owner_device` 档案约束。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及制品查看页 `/artifact/<id>`（流水线审批台 `/review` 已于 2026-12-04 退役）。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30～12-01 按 ADR-015 W2 删完了只有旧 v0.2 Desktop 调用的接口（约 165 条），0.3.x 正式版的界面在 `frontend/`。
-- **任务协作高级功能已冻结（2026-10-22，ADR-008）**：`workflow/tasks` 下的 `continuations`、`check_reports`、`dashboard` 不加新功能（依赖、链式额度、覆盖扫描与模型对比已于 2026-12-04 删除），只修安全问题和明确的 bug。助理派活（交给开发专员）照常维护；隔离开发流水线已退役（ADR-015 W3）。新需求先看能不能放进常驻助理或 Codex 监管。
+- **任务协作高级功能已冻结（2026-10-22，ADR-008）**：`workflow/tasks` 下的 `continuations`、`check_reports`、`dashboard` 不加新功能（依赖、链式额度、覆盖扫描与模型对比已于 2026-12-04 删除），只修安全问题和明确的 bug。助理派活（交给开发专员）照常维护；隔离开发流水线已退役（ADR-015 W3）。新需求先看能不能放进常驻助理（Codex 监管已按 ADR-035 退役）。
 - **改 Web/安全/Agent 前后必跑测试**。`tests/integration/` 是**路由契约安全网**：冻结 API 路由集合 + WS + 鉴权/执行闸/路径穿越。新增 API 路由要同步更新 `tests/integration/server_routes_baseline.json` 基线，否则契约测试红。
 - 修 bug 尽量补回归测试（见 `tests/unit/test_bugfix_regressions.py`）。
 - **多个 Agent 同时在本仓库工作（2026-10-27 定）**：每个 Agent 用自己的 `vorto/*` 或 `codex/*` 分支，只走 PR；不在别人的 PR 分支上叠提交，也不在别人未提交的工作区里改文件（需要时另开 worktree）。v0.2.21～0.2.23 曾在一个未合并的 PR 分支上叠提交并直接发版，main 因此落后好几天。
 - **Desktop 界面（2026-10-27 定）**：界面改动以 `docs/DESIGN_SYSTEM.md` 为准：功能按五层入口放（侧栏一级入口不超过 5 个，右侧只保留助理面板一个），颜色只表达状态，字号、圆角、颜色用变量不写死。变量只改 `design/tokens.json`，再用 `python scripts/design_tokens.py` 生成 Desktop 的 `tokens.css` 和 iPhone 的 `DesignTokens.swift`；两端共用的界面词只改 `design/copy.json`，同一个脚本生成（ADR-017，iPhone 结构也按它对齐 Desktop）。现有界面按其第 8 节分批迁移。
-- **发版（2026-10-27 定）**：只从 main 发，需要时就发、不按固定周期；先合并再打包，`npm run release:verify -- --mode release` 的 `commitOnMain` 关卡会拦下不在 main 上的提交。装好后跑 `npm run check:installed`；改到连接、恢复或 Codex 控制时，按 `docs/P1_ACCEPTANCE.md` 跑对应场景。
+- **发版（2026-10-27 定）**：只从 main 发，需要时就发、不按固定周期；先合并再打包，`npm run release:verify -- --mode release` 的 `commitOnMain` 关卡会拦下不在 main 上的提交。装好后跑 `npm run check:installed`；改到连接或恢复时，按 `docs/P1_ACCEPTANCE.md` 跑对应场景。
 - **产品名（2026-11-08 定，ADR-018）**：产品叫 **VortoOne**（原名 VortoCode），新写的内容一律用 VortoOne。环境变量已改为 `VORTOONE_*`（新代码只读新名字；旧名字 `VORTOCODE_*` 由 `src/env_compat.py` 在启动时统一换名，别再逐处写回落）。状态目录已改为 `.vortoone`（拼 `<根目录>/.vortoone` 一律用 `src/utils/state_dir.py` 的 `state_dir()`，它负责从旧目录 `.vortocode` 搬家；判断「是不是 VortoOne 自己的状态目录」的地方两个名字都要认，用 `STATE_DIRNAMES`）。iPhone 的 bundle id 已改为 `com.vortoone.mobile`（扩展、共享钥匙串分组同前缀）；Desktop 的 bundle id 已改为 `com.vorto.vortoone`，钥匙串服务名 `com.vortoone.desktop.*`（旧名字由 `KeychainItem` 读到后搬过去，按 bundle id 命名的数据目录由 `data_dirs.rs` 启动时搬家）。其余内部标识（包名与命令、仓库地址、登录回调的 URL scheme）按 ADR-018 的五批逐步改，每批都带兼容旧名字的读取或迁移；没轮到的批次别单独动。
 - **测试必须离线、确定性**：live/联网/烧 token 的测试默认跳过；不要引入真实 API 依赖。
 - **契约测试断行为、不断源码**：不要用 `inspect.getsource` 查子串来"证明"某个防护存在——那种测试会在它声称要防的回归里保持绿色（本仓已清理过一轮此类安慰剂）。

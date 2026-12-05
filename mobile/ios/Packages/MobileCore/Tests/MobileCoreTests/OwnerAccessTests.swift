@@ -46,31 +46,27 @@ final class OwnerAccessTests: XCTestCase {
         XCTAssertTrue(turn.isFinished); XCTAssertTrue(turn.pendingCards.isEmpty)
     }
 
-    func testDomainDecisionAndExecutionStateDoNotCollapseIntoOneResult() throws {
+    /// 任务单（ADR-034）与 Codex 动作（ADR-035）两类领域记录已删除：旧服务端还发来时不冒充已知类型。
+    func testRetiredDomainRecordsAreNotPresentedAsKnownTypes() throws {
         var raw = wire()
         raw["history"] = ["status": "partial", "bounded": true, "sources": ["codex": "current", "dispatches": "unavailable"],
             "entries": [["id": "domain", "ts": "today", "decision": "allowed", "tainted": false,
                 "record_type": "codex_action", "domain_kind": "message", "origin": "im", "approval_outcome": "approved",
-                "decision_source": "user", "approval_scope": "once", "source_status": "unknown"],
-                ["id": "auto", "ts": "today", "decision": "allowed", "tainted": false, "record_type": "dispatch", "origin": "runtime",
-                 "approval_outcome": "approved", "decision_source": "automatic_review", "source_status": "done"]]]
+                "decision_source": "user", "approval_scope": "once", "source_status": "unknown"]]]
         let value = try decode(raw); try value.validate()
-        XCTAssertEqual(value.history.unavailableLabels, ["任务单"])
-        let codex = value.history.entries[0]
-        XCTAssertEqual(codex.label, "Codex 消息"); XCTAssertEqual(codex.outcomeLabel, "已允许")
-        XCTAssertEqual(codex.originLabel, "IM"); XCTAssertEqual(codex.sourceStatusLabel, "发送结果无法核对")
-        let automatic = value.history.entries[1]
-        XCTAssertEqual(automatic.sourceLabel, "后台审核")
-        XCTAssertEqual(automatic.sourceStatusLabel, "运行端报告结束，验收仍需核对")
+        XCTAssertEqual(value.history.unavailableLabels, ["未知来源"])
+        let row = value.history.entries[0]
+        XCTAssertEqual(row.recordLabel, "记录类型待核对"); XCTAssertEqual(row.outcomeLabel, "已允许")
+        XCTAssertEqual(row.originLabel, "IM"); XCTAssertEqual(row.sourceStatusLabel, "来源状态待核对")
     }
 
     func testLegacyUnknownDecisionIsNeitherApprovedNorDenied() throws {
         var raw = wire()
         raw["history"] = ["status": "current", "bounded": true, "entries": [["id": "old", "ts": "", "decision": "unknown", "tainted": false,
-            "record_type": "codex_action", "origin": "unknown", "source_status": "sent", "decision_metadata_missing": true]]]
+            "record_type": "decision", "origin": "unknown", "decision_metadata_missing": true]]]
         let row = try decode(raw).history.entries[0]
         XCTAssertEqual(row.outcomeLabel, "结果待核对"); XCTAssertEqual(row.originLabel, "入口待核对")
-        XCTAssertEqual(row.sourceStatusLabel, "Codex 已受理，执行结果仍需核对")
+        XCTAssertNil(row.sourceStatusLabel)
         XCTAssertEqual(row.decisionMetadataMissing, true)
     }
 

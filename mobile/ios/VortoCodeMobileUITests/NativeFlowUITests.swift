@@ -54,51 +54,30 @@ final class NativeFlowUITests: XCTestCase {
         try require(allow.waitForExistence(timeout: 20), "account-consent", app); allow.tap()
         try require(app.buttons["native-assistant-header"].waitForExistence(timeout: 25), "native-shell", app)
         capture(app, name: "native-overview")
-        try openGoals(app)
-        try verifyGoalBrowsing(app)
-        let goal = app.staticTexts["核对同账号手机入口"].firstMatch
-        XCTAssertTrue(goal.waitForExistence(timeout: 10)); goal.tap()
-        XCTAssertTrue(app.navigationBars["目标详情"].waitForExistence(timeout: 5))
-        capture(app, name: "native-goal-detail")
-        try await postFixture("goal-progress", payload: [:], fixture: url)
-        app.buttons["native-refresh"].tap()
-        let nextAction = app.staticTexts["goal-next-action"]
-        try reveal(nextAction, app: app)
-        let updated = NSPredicate(format: "label == %@", "在详情页核对最新进展")
-        let updateResult = await XCTWaiter.fulfillment(of: [XCTNSPredicateExpectation(predicate: updated, object: nextAction)], timeout: 10)
-        try require(updateResult == .completed, "detail-live-progress", app)
-        capture(app, name: "native-detail-updated")
-        try await setMode("empty-goals", fixture: url)
-        app.buttons["native-refresh"].tap()
-        app.swipeDown()
-        try require(app.staticTexts["goal-not-in-read"].waitForExistence(timeout: 15), "goal-not-in-latest-read", app)
-        capture(app, name: "native-detail-retained")
-        try reveal(nextAction, app: app)
-        try require(nextAction.label == "在详情页核对最新进展", "latest-detail-retained", app)
-        try await setMode("normal", fixture: url)
-        app.buttons["native-refresh"].tap()
+        try openIdentity(app)
+        let name = app.staticTexts["手机验收助手"].firstMatch
+        try require(name.waitForExistence(timeout: 10), "identity-name", app)
+        capture(app, name: "native-identity")
+        app.buttons["native-detail-done"].tap()
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["native-assistant-header"].waitForExistence(timeout: 20))
-        try openGoals(app)
-        XCTAssertTrue(app.staticTexts["核对同账号手机入口"].firstMatch.waitForExistence(timeout: 15))
+        try openIdentity(app)
+        XCTAssertTrue(app.staticTexts["手机验收助手"].firstMatch.waitForExistence(timeout: 15))
         capture(app, name: "native-session-restored")
         // Real authenticated reads, with only the isolated server response altered.
         // The product has no test mode, seeded credentials or diagnostic endpoints.
-        try await setMode("goals-unavailable", fixture: url)
-        app.buttons["native-refresh"].tap()
-        try require(app.staticTexts["目标：历史内容，等待重新核对"].waitForExistence(timeout: 15), "historical-goals", app)
-        try require(app.staticTexts["核对同账号手机入口"].firstMatch.exists, "retained-goal", app)
+        try await setMode("profile-unavailable", fixture: url)
+        app.buttons["native-retry-sources"].tap()
+        try require(app.staticTexts["助手资料：历史内容，等待重新核对"].waitForExistence(timeout: 15), "historical-profile", app)
+        try require(app.staticTexts["手机验收助手"].firstMatch.exists, "retained-profile", app)
         capture(app, name: "native-source-unavailable")
-        app.staticTexts["核对同账号手机入口"].firstMatch.tap()
-        try require(app.staticTexts["goal-history"].waitForExistence(timeout: 5), "historical-detail", app)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
         try await setMode("read-failed", fixture: url)
-        app.buttons["native-refresh"].tap()
+        app.buttons["native-retry-sources"].tap()
         try require(app.staticTexts["暂时无法连接助手，请检查网络后刷新。"].waitForExistence(timeout: 15), "failed-read", app)
-        try require(app.staticTexts["核对同账号手机入口"].firstMatch.exists, "failure-retains-goal", app)
+        try require(app.staticTexts["手机验收助手"].firstMatch.exists, "failure-retains-profile", app)
         capture(app, name: "native-read-failed")
         try await setMode("normal", fixture: url)
-        app.buttons["native-refresh"].tap()
+        app.buttons["native-retry-sources"].tap()
         try require(app.staticTexts["各来源最近读取有效"].waitForExistence(timeout: 15), "read-recovered", app)
         capture(app, name: "native-read-recovered")
         app.buttons["native-detail-done"].tap()
@@ -127,10 +106,10 @@ final class NativeFlowUITests: XCTestCase {
         let (_, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw NSError(domain: "NativeFixture", code: 1) }
     }
-    /// 没有底部标签栏（ADR-017）：点顶部头像打开助理详情，再选「目标」段
-    @MainActor private func openGoals(_ app: XCUIApplication) throws {
+    /// 没有底部标签栏（ADR-017）：点顶部头像打开助理详情，再选「身份」段
+    @MainActor private func openIdentity(_ app: XCUIApplication) throws {
         app.buttons["native-assistant-header"].tap()
-        let segment = app.segmentedControls["native-detail-segments"].buttons["目标"]
+        let segment = app.segmentedControls["native-detail-segments"].buttons["身份"]
         try require(segment.waitForExistence(timeout: 5), "detail-segments", app)
         capture(app, name: "native-detail-feed")
         segment.tap()
@@ -146,26 +125,6 @@ final class NativeFlowUITests: XCTestCase {
         try require(app.buttons["native-logout"].waitForExistence(timeout: 5), "settings-open", app)
     }
 
-    @MainActor private func verifyGoalBrowsing(_ app: XCUIApplication) throws {
-        let search = app.searchFields.firstMatch
-        try require(search.waitForExistence(timeout: 10), "goal-search", app)
-        search.tap(); search.typeText("oauth 授权\n")
-        let blocked = app.staticTexts["核对 PT 签到连接"].firstMatch
-        try reveal(blocked, app: app)
-        try require(!app.staticTexts["核对同账号手机入口"].firstMatch.exists, "search-across-fields", app)
-        capture(app, name: "native-goal-search")
-        let clear = app.buttons["goal-clear-filters"]
-        try reveal(clear, app: app); clear.tap()
-        try require(app.buttons["goal-filter"].waitForExistence(timeout: 5), "goal-search-dismissed", app)
-        app.buttons["goal-filter"].tap(); app.buttons["有阻塞"].firstMatch.tap()
-        try require(app.staticTexts["goal-selected-filter"].waitForExistence(timeout: 5), "goal-filter-selected", app)
-        try require(app.staticTexts["核对 PT 签到连接"].firstMatch.exists && !app.staticTexts["核对同账号手机入口"].firstMatch.exists, "blocked-filter", app)
-        capture(app, name: "native-goal-filter")
-        app.buttons["goal-filter"].tap(); app.buttons["已达成"].firstMatch.tap()
-        try require(app.staticTexts["没有匹配的目标"].waitForExistence(timeout: 5), "filter-empty", app)
-        try reveal(clear, app: app); clear.tap()
-        try require(app.staticTexts["核对同账号手机入口"].firstMatch.waitForExistence(timeout: 5), "filter-reset", app)
-    }
     @MainActor private func reveal(_ element: XCUIElement, app: XCUIApplication) throws {
         for _ in 0..<4 { if element.exists && element.isHittable { return }; app.swipeUp() }
         try require(element.exists && element.isHittable, "scroll-to-element", app)

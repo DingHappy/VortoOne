@@ -1,11 +1,11 @@
-"""手机 App 作为主人终端的写入（ADR-011 / ADR-009 修订）：绑定钥匙、随手记、等你决定、撤销。
+"""手机 App 作为主人终端的写入（ADR-011 / ADR-009 修订）：绑定钥匙、推送登记、对话与卡片、员工动作。
 
 都是确定性的文件操作，不运行模型——手机网关进程本来就没有 Agent、调度和 IM。默认关闭：
 只有设置 ``VORTOONE_MOBILE_WRITES=1`` 才开放，部署上去不等于开放写入；ADR-009 修订要求先完成
 WireGuard 直连（不开放公网 HTTP 端口）再开启。
 
 身份三层：原生会话（Bearer）证明是哪台设备；每个写请求再带这台设备的签名（见 gateway/mobile_signing）；
-批准动作只认需要生物识别才能用的那把「批准钥匙」，并且签进去的动作摘要必须和服务端当前的动作一致。
+高风险卡片只认需要生物识别才能用的那把「批准钥匙」（批 Codex 动作已随 ADR-035 删除）。
 """
 from __future__ import annotations
 
@@ -90,24 +90,6 @@ async def _envelope(request: Request, grant: dict, key_kind: str) -> dict:
                  device_id=grant["device"]["id"], key_kind=key_kind)
 
 
-async def _execute(request: Request, grant: dict, key_kind: str, op: str, args: dict):
-    """写操作交给常驻助理执行（网关的沙箱写不了 Codex 动作，见 web/owner_ops.py）。
-    转发的是手机签过名的原始请求，助理自己再验签、按签进去的路径决定操作；没配转发（本机开发、测试）
-    就地执行同一份代码。"""
-    from src.gateway.app_relay_client import RelayUnavailable, configured, relay
-    from src.web import owner_ops
-
-    if not configured():
-        status, data = await owner_ops.run(os.getcwd(), op, args)
-        return _reply(data, status)
-    try:
-        status, data = await relay("/api/assistant/app-relay/op",
-                                   {"envelope": await _envelope(request, grant, key_kind)})
-    except RelayUnavailable as error:
-        return _reply({"detail": str(error)}, 503)
-    return _reply(data if status < 400 else {"detail": str(data.get("detail") or "请求没有被接受")[:200]}, status)
-
-
 @router.post("/api/mobile/native/keys")
 async def bind_keys(request: Request):
     """第一次绑定两把公钥（只凭原生会话；之后所有写入都要签名）。已绑定的设备不能换钥匙。"""
@@ -123,39 +105,6 @@ async def bind_keys(request: Request):
         except KeyError:
             return _reply({"detail": "设备授权无效或已到期"}, 401)
         return _reply({"ok": True, **receipt})
-    return await _guarded(request, handle)
-
-
-def _decisions(root: str) -> list[dict]:
-    from src.scheduling import codex_watch
-
-    return [{"id": item["id"], "kind": item.get("kind"), "thread": codex_watch.thread_label(
-                {"name": item.get("thread_name"), "cwd": item.get("thread_cwd"), "id": item.get("thread_id")}),
-             "text": item.get("text") or "", "tainted": bool(item.get("tainted")),
-             "created_at": item.get("created_at"), "action_digest": signing.action_digest(item)}
-            for item in codex_watch.load_actions(root) if item.get("status") == "proposed"]
-
-
-@router.get("/api/mobile/native/decisions")
-async def decisions(request: Request):
-    async def handle(grant):
-        return _reply({"decisions": await asyncio.to_thread(_decisions, os.getcwd())})
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/decide")
-async def decide(request: Request):
-    """批准用批准钥匙（要过生物识别），拒绝用日常钥匙。签进去的摘要必须是这条动作此刻的样子。"""
-    async def handle(grant):
-        try:
-            peek = json.loads(await request.body() or b"{}")
-        except ValueError:
-            return _reply({"detail": "请求无效"}, 400)
-        approve = isinstance(peek, dict) and peek.get("approve") is True
-        kind = "approval" if approve else "device"
-        body = await _signed(request, grant, kind)
-        return await _execute(request, grant, kind, "decide_codex",
-                              {key: body.get(key) for key in ("action_id", "approve", "action_digest")})
     return await _guarded(request, handle)
 
 

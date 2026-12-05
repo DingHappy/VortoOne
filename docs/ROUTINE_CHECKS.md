@@ -10,11 +10,12 @@
 
 ## 1. 现状：哪些周期性路径在调模型
 
+> 2026-12-05：目标推进（`goal_advancer.py`）随派活台账按 ADR-034 第 3 批删除，下文 §4.1 的指纹设计只作历史记录。
+
 | 路径 | 位置 | 现在什么时候调模型 | 已有的节制 |
 | --- | --- | --- | --- |
 | 插件提醒（日程、新邮件） | `plugins/*.reminders` 经 `assistant_watch._plugin_reminders` | 不调 | 去重键、读不到不提醒 |
 | 早报 / 晚报 | `assistant_watch._compose_body` | 当天有素材才调；无事早报一行、晚报不发 | 模型失败发数据版；外部内容只附在正文后、不进模型 |
-| 目标推进 | `scheduling/goal_advancer.py` | 每个进行中目标每 12 小时判断一次（有在途任务单时跳过） | 安静时段不跑、每轮最多 3 个 |
 | cron prompt 作业 | `scheduling/cron.py:run_job` | 每次到点都开一个带工具的隔离会话（build 模式），不管有没有新东西 | token 预算、出网逐作业申报 |
 | 心跳 | `scheduling/heartbeat.py:run_heartbeat` | 无 backlog 时每次值班跑一回合 | 便宜模型、activeHours、`HEARTBEAT_OK` 静默 |
 

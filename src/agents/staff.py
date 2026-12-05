@@ -45,9 +45,9 @@ def set_wiki_tools(builder):
 # 完整能力里不给的几样：agent 再派活或开小组会绕成派活链，主助理批自己提议的规矩也跟着乱；
 # 切换工作区要人在 Desktop 上点，后台任务里没人点。
 _FULL_EXCLUDED_PREFIXES = ('staff_', 'team_', 'routine_')
-_FULL_EXCLUDED = frozenset({'request_workspace', 'propose_task', 'propose_codex_message', 'propose_codex_interrupt',
-                           # 同一件事的别的名字：接着派、替主人验收、改 Codex 的监管与交接、改无人值守的排期
-                           'task_followup', 'task_review', 'codex_supervision', 'codex_handover',
+_FULL_EXCLUDED = frozenset({'request_workspace', 'propose_task',
+                           # 同一件事的别的名字：接着派、替主人验收、改无人值守的排期
+                           'task_followup', 'task_review',
                            'cron_add', 'cron_toggle', 'cron_set_web', 'cron_set_prompt', 'cron_run'})
 
 
@@ -243,9 +243,6 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
         # 频道里的话谁都能写：抓网页的网址（GET 的查询串）就是外传通道，只留搜索（主人 2026-11-22 定）。成员叫的也一样
         turn_role = {**turn_role, 'grants': {**turn_role['grants'],
                                              'tools': [name for name in turn_role['grants']['tools'] if name != 'web_fetch']}}
-    if task.collaboration['dispatch'].get('source') == 'team' and role['id'] == 'developer':
-        from src.agents.team_members import execute_team_developer
-        return await execute_team_developer(root, task, work)
     if task.collaboration['dispatch'].get('mission') and (role.get('project_binding') or member['engine'] != 'vortocode'):
         # 写代码的 Mission 要在某台电脑的项目副本里做，等连接电脑那条线（主人 2026-11-23 定）
         raise ValueError('这个 agent 的岗位要写代码，Mission 暂时只支持不写代码的原生 agent')
@@ -314,9 +311,6 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
                 execution.publish(replace(agent.execution_report, observed_at=time.time()))
     options = {'confirm_action': confirm, 'notes': task.collaboration['dispatch'].get('notes'),
                'budget_check': lambda: approval_service.wait_for_budget(task, role, member)} if approval_service is not None else {}
-    if task.collaboration['dispatch'].get('source') == 'team':
-        from src.workflow.tasks.team import TeamService
-        options['read_delivery'] = lambda source, number, **kw: TeamService(root).read_material(task.id, source, number, **kw)
     def observe(_stage, _payload):
         if execution is not None and agent.execution_report is not None:
             execution.publish(agent.execution_report)
@@ -494,7 +488,7 @@ async def _execute_cli_general(root, task, work, role, member, check, approval_s
     from src.workflow.staff.roles import cli_general_allowed
     dispatch = task.collaboration['dispatch']
     if dispatch.get('source') != 'staff':
-        raise ValueError('本机 CLI 只接直接交给它的事，不接任务小组的活')
+        raise ValueError('本机 CLI 只接直接交给它的事')
     if dispatch.get('routine'):
         raise ValueError('例行工作不交给本机 CLI：它用的是所有者的个人订阅，无人值守时不跑')
     if dispatch.get('via'):

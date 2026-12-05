@@ -32,7 +32,6 @@ VortoOne 是本地优先、可以常驻在线的个人与小团队 AI 工作空�
 | Wiki、看板、日历、团队邮箱 | Wiki 可按页开放给 agent 读、Mission 验收存进 Wiki；邮箱只读加草稿，只在所有者发起的事里用 | `workflow/wiki.py`、`web/wiki_agent_tools.py`、`web/app_board.py`、`web/app_calendar.py`、`web/app_mail.py` | ADR-027、ADR-028、ADR-029 |
 | 连接的电脑与浏览器 | 多台电脑接入，目录、浏览器、桌面控制逐项授权；服务器本机浏览器只给所有者发起的事 | `web/routers/computers.py`、`devices/`、`browser/` | ADR-020、ADR-031、[连接的电脑](CONNECTED_COMPUTERS.md) |
 | 用量与花费 | 按登记价格折美元，可给成员设每月上限，另有花费总闸 | `web/app_usage.py`、`llm/` | ADR-024 |
-| Codex 观察 | 默认只看已有 Codex 会话，逐个交接后助理才插手 | `scheduling/codex_*.py`、`agents/backends/codex.py` | ADR-010，见下文「待收敛」 |
 
 ## 后端结构
 
@@ -47,7 +46,7 @@ flowchart LR
     W --> F[workflow<br/>成员 · 频道 · Mission · agent · 任务]
     A --> F
     S[scheduling<br/>例行 · 巡检 · 通知] --> G
-    A --> X[执行适配<br/>内置 · ACP · Codex]
+    A --> X[执行适配<br/>内置 · ACP · 外部 CLI]
 ```
 
 | 层 | 职责 | 边界 |
@@ -60,7 +59,7 @@ flowchart LR
 | `src/scheduling/` | 定时、例行、巡检、通知台账、中转巡检 | 无人值守档 fail-closed、不给出网工具 |
 | `src/llm/` | OpenAI 兼容端点、角色路由、备用中转、用量 | 角色端点不借用别家的密钥 |
 
-安全内核（确认门、污点、能力档案、记忆写入策略、沙箱策略）的规则见 `CLAUDE.md` 的「安全内核」一节。执行适配的合同见 [执行合同](EXECUTION_CONTRACT.md)、[Agent 核心控制适配](AGENT_BACKENDS.md)、[工具运行层](TOOL_RUNTIME.md)：`agents/backends/entry.py` 的 `execute_once` 给开发 agent 做一次性执行，`control_existing` 把已批准的 Codex 动作交回原会话；受理不等于完成。
+安全内核（确认门、污点、能力档案、记忆写入策略、沙箱策略）的规则见 `CLAUDE.md` 的「安全内核」一节。执行适配的合同见 [执行合同](EXECUTION_CONTRACT.md)、[Agent 核心控制适配](AGENT_BACKENDS.md)、[工具运行层](TOOL_RUNTIME.md)：`agents/backends/entry.py` 的 `execute_once` 给开发 agent 做一次性执行（交回已有 Codex 会话的 `control_existing` 已随 ADR-035 删除）。
 
 两处现状要知道，它们是历史原因，不是要照着学的样子：
 
@@ -91,15 +90,14 @@ flowchart LR
 | --- | --- |
 | ADR-008 冻结的任务协作模块（`continuations`、`check_reports`、`dashboard`，约 540 行） | 不加功能，只修安全问题和明确的 bug；仍挂在旧派活与委派路径上 |
 | 旧任务台账与临时团队（`workflow/tasks`、teams） | 常驻主机上最后一次写入在 2026-11-04；新的协作走频道、Mission 和 agent |
-| Codex 观察与监管 | 巡视仍在跑；之前一批修复（#670、#672–#675）已关闭未合，重新启用交接前要重做 |
 
 ## 待收敛（需要主人拍板）
 
 按价值排序，每一项单独决定、单独做：
 
 1. **手机改用 Desktop 的接口**：iPhone 逐步改走 `/api/app/*`。已定 [ADR-034](IPHONE_APP_API_ADR.md)（2026-12-04）：32 个手机接口只有员工动作一组能直接换，所以先把 Desktop 没有的功能从手机上删掉，只留登录、推送、主要聊天和批准；手机网关保留为公网边界。
-2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。流水线已退役（2026-12-04）；ADR-008 冻结功能里从没用过的模型对比、任务依赖、链式额度与覆盖扫描已删（2026-12-04），临时团队、手机下发和个人目标要等 iPhone 先改。
-3. **Codex 监管**：退役，或冻结到确定要用时再修。
+2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。流水线已退役（2026-12-04）；ADR-008 冻结功能里从没用过的模型对比、任务依赖、链式额度与覆盖扫描已删（2026-12-04），手机下发与派活台账（含目标自动推进、自动审核、语音记任务）已删（2026-12-05）；临时团队（ADR-014 任务小组：协调人、小组工具、调度器）同日删，开发 agent 仍用原来的一次性副本与外部框架（`agents/team_delivery.py`、`team_engines.py`）；个人目标保留（记录、单次提醒、Desktop 目标页）。
+3. **Codex 监管**：已定 [ADR-035](DECISIONS.md)（2026-12-05）整体退役。服务端与 Desktop 部分已删；iPhone 上的 Codex 动作界面另一个 PR 删。
 4. **小件**：界面文案 14 种语言的维护量。其余小件已于 2026-12-04 清掉（见上文退役表）；常驻主机上只剩两个定时任务的项目服务同日停用，那两个任务改由系统定时器运行，失败照旧推送给主人。
 
 web 层业务装配的问题不单独搬家：纯移动不算收敛，等拆具体功能时顺手挪到 `workflow/`。

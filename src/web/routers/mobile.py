@@ -183,7 +183,7 @@ async def bootstrap(grant: dict = Depends(_device)):
     return {
         "schema_version": 1,
         **grant,
-        "capabilities": {"reads": ["profile", "main_chat", "goals"], "writes": []},
+        "capabilities": {"reads": ["profile", "main_chat"], "writes": []},
     }
 
 
@@ -203,17 +203,6 @@ def _main_chat(root: str) -> dict:
     return {"sid": key[4:] if key else None}
 
 
-def _goals(root: str) -> dict:
-    from src.workflow.workbench.personal_goals import PersonalGoals
-
-    items = PersonalGoals(root).list()
-    fields = ("id", "objective", "status", "next_action", "blocker", "revision")
-    return {
-        "items": [{key: item[key] for key in fields} for item in items[:100]],
-        "truncated": len(items) > 100,
-    }
-
-
 async def _source(reader, root: str) -> dict:
     try:
         data = await asyncio.to_thread(reader, root)
@@ -230,10 +219,10 @@ async def snapshot(grant: dict = Depends(_device)):
 
 async def read_mobile_snapshot(root: str, instance_id: str):
     sources = await asyncio.gather(
-        *(_source(reader, root) for reader in (_profile, _main_chat, _goals))
+        *(_source(reader, root) for reader in (_profile, _main_chat))
     )
     return {
         "schema_version": 1,
         "instance_id": instance_id,
-        "sources": dict(zip(("profile", "main_chat", "goals"), sources)),
+        "sources": dict(zip(("profile", "main_chat"), sources)),
     }
