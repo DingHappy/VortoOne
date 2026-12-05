@@ -29,11 +29,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         -> UNNotificationPresentationOptions { [.banner, .sound, .list] }
 }
 
-/// 主人终端的写入：等你决定、随手记、我替你做了什么。与只读会话分开，写入失败不清除登录。
+/// 主人终端的写入：对话、卡片批准、专员动作。与只读会话分开，写入失败不清除登录。
 @MainActor @Observable
 final class OwnerSession {
     var bootstrap: NativeBootstrap?
-    var decisions: [PendingDecision] = []
     var staffActions: [StaffActionCard] = []
     var staffActionsError = ""
     var staffActionsComplete = false
@@ -185,9 +184,6 @@ final class OwnerSession {
     func refresh(_ entry: AssistantEntry, _ credential: NativeCredential) async {
         // 还不能写（比如钥匙刚在 Desktop 上批准）：下拉刷新时重新走一遍绑定
         guard canWrite else { await load(entry, credential); return }
-        do {
-            decisions = try await api(entry).decisions(credential)
-        } catch { say(error) }
         await refreshStaffActions(entry, credential)
     }
 
@@ -271,17 +267,6 @@ final class OwnerSession {
             guard sessionCurrent(), epoch == timelineEpoch, staffApproval.failed(attempt) else { return }
             if !(error is CancellationError) { say(error) }
         }
-    }
-
-    func decide(_ entry: AssistantEntry, _ credential: NativeCredential, _ decision: PendingDecision, approve: Bool) async {
-        guard let device = bootstrap?.device.id, !working else { return }
-        working = true; defer { working = false }
-        do {
-            let outcome = try await api(entry).decide(credential, signer: signer, deviceId: device,
-                                                      decision: decision, approve: approve)
-            note = approve ? "已批准：\(outcome.statusText)" : "已拒绝，这条不会发出。"
-        } catch { say(error) }
-        await refresh(entry, credential)
     }
 
     func loadChat(_ entry: AssistantEntry, _ credential: NativeCredential) async {

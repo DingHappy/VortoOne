@@ -27,14 +27,11 @@ final class AssistantShellStateTests: XCTestCase {
     func testWaitingItemsKeepChatCardsFirst() throws {
         let card = try decode(ChatCard.self, ["id": "c1", "text": "改一下周报\n第二行", "risk": "normal", "status": "pending",
                                               "digest": "d", "operation_kind": "own_data", "tainted": true])
-        let decision = try decode(PendingDecision.self, ["id": "d1", "kind": "interrupt", "thread": "VortoOne", "text": "",
-                                                         "tainted": false, "action_digest": "x"])
-        let items = WaitingItem.collect(cards: [card], decisions: [decision])
-        XCTAssertEqual(items.map(\.id), ["card:c1", "decision:d1"])
+        let items = WaitingItem.collect(cards: [card])
+        XCTAssertEqual(items.map(\.id), ["card:c1"])
         XCTAssertEqual(items[0].title, "需要你确认 · 你的事项")
         XCTAssertEqual(items[0].detail, "改一下周报")
         XCTAssertTrue(items[0].tainted)
-        XCTAssertEqual(items[1].detail, "叫停正在跑的这一轮")
     }
 
     func testSegmentsMatchDesktopPanelAndInitials() {

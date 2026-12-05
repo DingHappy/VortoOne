@@ -16,8 +16,7 @@ struct AssistantShell: View {
 
     private var name: String? { session.reading.profile.data?.name ?? session.credential?.name }
     private var waiting: [WaitingItem] {
-        WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], decisions: owner.decisions,
-                            staff: owner.staffActions)
+        WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], staff: owner.staffActions)
     }
     /// 专员审批来源没读全时，「等你处理」的件数可能不全
     private var waitingUncertain: Bool {
@@ -307,7 +306,7 @@ struct SettingsView: View {
             Section("关于") {
                 LabeledContent("版本", value: "0.3.0")
                 Text("原生会话存于设备钥匙串；账号服务的访问和刷新令牌由常驻服务保管。")
-                Text("发出的消息和批准由这台手机安全芯片里的钥匙签名，批准 Codex 动作要 Face ID；推送正文加密，只有这台手机能解开。手机发起的对话只能查资料、改你自己的事项和记忆，不能执行命令或对外发送。")
+                Text("发出的消息和批准由这台手机安全芯片里的钥匙签名，加强确认要 Face ID；推送正文加密，只有这台手机能解开。手机发起的对话只能查资料、改你自己的事项和记忆，不能执行命令或对外发送。")
             }.font(.subheadline)
             if !session.pendingLogouts.isEmpty { Section { PendingLogoutView(session: session) } }
         }
@@ -343,7 +342,7 @@ struct OwnerAccessView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("最近审批记录") {
-                    Text("有限汇总内核决定、App 回合卡片、Codex 动作和任务单，不含操作正文。当前领域记录之外的归档尚未汇总；批准不代表执行完成。")
+                    Text("有限汇总内核决定与 App 回合卡片，不含操作正文。当前领域记录之外的归档尚未汇总；批准不代表执行完成。")
                         .font(.footnote).foregroundStyle(.secondary)
                     if value.history.status != "current" {
                         Text("审批记录来源待核对，当前列表可能不完整。")
