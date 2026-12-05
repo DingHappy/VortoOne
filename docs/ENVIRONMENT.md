@@ -221,11 +221,10 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_BUNDLED_DESKTOP` | Desktop 内部 | 随包启动器设为 `1`，只在本机所有者窗口开放安装时创建的引导。 | `workflow/desktop_setup.py` |
 | `VORTOONE_BUNDLED_DESKTOP_VERSION` | Desktop 内部 | 随包启动器传入桌面应用的版本。在随包模式下由 `/api/instance` 报告，单独安装的服务仍读取 Python 包版本。 | `web/routers/app_api.py` |
 | `VORTOONE_DESKTOP_MODEL_SETTINGS_FILE` | Desktop 内部 | 随包启动器传入本机模型配置的绝对路径。后端用它读取已保存的模型和对应凭据。 | `llm/desktop_models.py` |
+| `VORTOONE_CODEX_REPORT_TOKEN` | 已退役 | 旧 Codex 观察员的上报令牌（ADR-035 删除）。代码不再使用，但旧环境里可能还设着，所以仍从子进程环境里剥掉。 | `sandbox/policy.py` |
 | `VORTOONE_SUPERVISOR_PID` | Desktop | 监护进程 pid；它退出时 runtime 随之退出，不留孤儿。 | `gateway/supervisor_watchdog.py` |
 | `VORTOONE_MODEL_CONFIGURATION_REVISION` | Desktop | 不含凭据的模型配置版本。运行时就绪后回传启动回执；不代表模型服务可用或推理成功。 | `gateway/configuration_receipt.py` |
 | `VORTOONE_CONFIGURATION_LAUNCH_ID` | Desktop | 每次启动独有的身份，与配置版本共同核对，防止旧进程响应被当作新进程的回执。 | `gateway/configuration_receipt.py` |
 | `VORTOONE_MODEL_CHOICES` | Desktop | 默认服务上允许点名的模型列表。 | `llm/routing.py` |
 | `VORTOONE_MODEL_CONTEXT_WINDOW_SOURCE` | Desktop | 窗口值的来源标记，供设置页显示。 | `llm/client.py` |
-| `VORTOONE_CODEX_REPORT_URL` / `VORTOONE_CODEX_REPORT_TOKEN` | Desktop | 本机 Codex 观察结果的上报地址与令牌。 | `scheduling/codex_observer.py` |
-| `VORTOONE_CODEX_REPORT_SOCKET` | Desktop | 受管本机常驻的私有 Unix socket。启用时 URL 只作身份索引，报告和动作请求不走 TCP；私有通道失效直接报错，不回退网络连接。 | `scheduling/codex_observer.py` |
 | `VORTOONE_IN_SANDBOX` | 隔离流水线 | 标记当前进程在 worktree 隔离测试里。 | `agents/worktree.py` |

@@ -1482,36 +1482,6 @@
     "methods": []
   },
   {
-    "path": "/api/codex/actions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/codex/actions/{action_id}/claim",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/codex/actions/{action_id}/result",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/codex/report",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/codex/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/im/notify",
     "methods": [
       "POST"
@@ -1639,12 +1609,6 @@
   },
   {
     "path": "/api/assistant/app-relay/chat",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/app-relay/op",
     "methods": [
       "POST"
     ]
@@ -1789,18 +1753,6 @@
   },
   {
     "path": "/api/mobile/native/keys",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/decisions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/decide",
     "methods": [
       "POST"
     ]

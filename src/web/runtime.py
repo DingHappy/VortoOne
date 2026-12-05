@@ -67,9 +67,6 @@ async def runtime_lifespan():
         # 有通知通道的常驻助理（General）：跟进派出去的活、推送变化、早晚汇报
         if current_workspace_scope() == GENERAL and watch_enabled():
             watch = asyncio.create_task(watch_loop(os.getcwd(), stop))
-        # Mac 上的本机引擎：Desktop 注入了常驻助理的地址和令牌，就看着 Codex、把进度报过去
-        from src.scheduling.codex_observer import observe_loop, observer_enabled
-        observer = asyncio.create_task(observe_loop(stop)) if observer_enabled() else None
         # 成员注销自己的账号，7 天到期后真正移出：启动时一次，之后每小时一次
         deletions = asyncio.create_task(_finish_account_deletions(os.getcwd(), stop))
         # 常驻 agent 的调度（只在通用工作区装配）
@@ -111,7 +108,7 @@ async def runtime_lifespan():
                 set_full_toolset(None)
                 set_wiki_tools(None)
             stop.set()
-            for task in (watch, observer, deletions, continuations):
+            for task in (watch, deletions, continuations):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

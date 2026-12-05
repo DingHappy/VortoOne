@@ -110,6 +110,5 @@ G2 实现：`src/scheduling/task_notices.py`，接在 `web/task_dispatch.get_dis
 只覆盖带协作记录的后台子任务；独立 `vc im` 进程自带的任务池不经过这里。
 
 G3 实现：`src/scheduling/work_status.py` 的只读工具 `work_status`，挂在常驻助理（General 范围的 Desktop / IM / App
-会话）上。来源为等你处理清单、进行中的任务单、未达成的个人目标、Codex 会话（与 `codex_status` 共用
-`codex_watch.thread_states` 的状态判断）和连续失败的定时；读不到的来源单独列出。常驻助理本身没有进程内 `task`
+会话）上。来源为等你处理清单、进行中的任务单、未达成的个人目标和连续失败的定时（Codex 会话已随 ADR-035 删除）；读不到的来源单独列出。常驻助理本身没有进程内 `task`
 子 agent，项目范围的会话仍用 `task_status`。

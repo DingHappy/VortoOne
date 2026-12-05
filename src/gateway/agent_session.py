@@ -130,7 +130,7 @@ MEMBER_ASSISTANT_NOTE = (
 def _member_assistant_tools(personal_root: str, confirm, space: "MemberSpace | None" = None) -> list:
     """成员私人助理的工具白名单：只有他自己个人空间里的记忆与目标。
 
-    用白名单而不是「装满再减」：主助理那份装配里的插件（所有者的邮箱、日历凭据）、Codex、常驻项目、
+    用白名单而不是「装满再减」：主助理那份装配里的插件（所有者的邮箱、日历凭据）、常驻项目、
     定时、团队、制品、自定义连接器、本机文件、浏览器与桌面操作，都连着所有者的资源，一样都不能漏给成员。"""
     from src.agents.tools.memory import build_memory_tools
     from src.agents.tools.personal_goals import build_personal_goal_tools
@@ -303,14 +303,6 @@ def build_session(repo_root: str, *, kind: str, confirm=None, on_progress=None,
         # Read-only continuity remains useful even when this host does not run cron.
         from src.scheduling.assistant_watch import build_status_tools
         tools += build_status_tools(repo_root)
-        from src.agents.taint import is_tainted
-        # Mac 上 Codex 观察员报来的进度：用户问 Codex 在干嘛、让助理检查 / 提醒时用
-        from src.scheduling.codex_watch import build_codex_action_tools, build_codex_tools
-        tools += build_codex_tools(repo_root)
-        from src.scheduling.codex_supervisor import build_supervisor_tools
-        tools += build_supervisor_tools(repo_root, confirm=gated_confirm)
-        tools += build_codex_action_tools(repo_root, is_tainted=is_tainted, session=task_owner or "",
-                                          confirm=gated_confirm)
         # 在办汇总（ADR-013 G3）：上面几处来源一次读清，细节仍用各自的工具
         from src.scheduling.work_status import build_work_status_tool
         tools.append(build_work_status_tool(repo_root))

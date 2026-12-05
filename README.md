@@ -88,7 +88,7 @@ VortoOne 原名 VortoCode（2026-11-08 改名，见 ADR-018）。日常入口是
 
 ### 📋 持续跟进、例行工作与按人推送
 
-定时任务、例行工作、巡检、早晚报与 Codex 监管在后台持续运行。通知按人投递至 Desktop、iPhone 与 Telegram，支持安静时段汇总；成员可在自己的桌面端扫码配对手机接收专属推送（见 [成员的手机](docs/MEMBER_PHONE_PUSH.md)）。
+定时任务、例行工作、巡检与早晚报在后台持续运行。通知按人投递至 Desktop、iPhone 与 Telegram，支持安静时段汇总；成员可在自己的桌面端扫码配对手机接收专属推送（见 [成员的手机](docs/MEMBER_PHONE_PUSH.md)）。
 
 </td>
 </tr>
@@ -136,7 +136,7 @@ flowchart LR
     subgraph host ["本机随包后端 或 常驻主机"]
         G[Gateway<br/>身份 · 会话 · 事件流] --> A[主 Agent / 私人助理]
         A --> K[安全内核<br/>确认门 · 污点 · 能力档案 · 个人空间 · 沙箱]
-        A --> W[频道 · Mission · Wiki · 任务与专员 · Codex 监管]
+        A --> W[频道 · Mission · Wiki · 任务与专员]
         S[调度与通知<br/>定时 · 例行 · 巡检 · 按人推送] --> G
     end
     subgraph executors ["执行器"]
