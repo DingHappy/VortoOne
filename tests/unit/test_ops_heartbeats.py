@@ -93,10 +93,8 @@ async def test_assistant_watch_pushes_overdue_heartbeats(tmp_path, monkeypatch):
         sent.append(text)
         return True
 
-    async def refresh(_root):
-        return []
 
-    await watch.watch_once(root, T0 + timedelta(days=33), notify=notify, refresh=refresh, times=[])
+    await watch.watch_once(root, T0 + timedelta(days=33), notify=notify, times=[])
     assert len(sent) == 1 and "restore-drill" in sent[0]
 
 

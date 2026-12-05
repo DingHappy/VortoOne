@@ -197,15 +197,13 @@ async def test_reminders_fire_once_inside_the_lead_window(home, monkeypatch):
     root = home / "assistant"
     root.mkdir()
 
-    async def no_items(_root):
-        return []
 
     inbox = TimedInbox()
     for minute in (40, 46, 50, 59):              # 9:40 太早；9:46 进入 15 分钟窗口；之后不重复
         now = datetime(2026, 10, 21, 9, minute, tzinfo=TZ)
-        await watch.watch_once(str(root), now, notify=inbox, refresh=no_items, times=[])
+        await watch.watch_once(str(root), now, notify=inbox, times=[])
     assert inbox == [("⏰ 14 分钟后（10:00）：评审会 @3 楼", True)]
-    await watch.watch_once(str(root), datetime(2026, 10, 21, 10, 1, tzinfo=TZ), notify=inbox, refresh=no_items, times=[])
+    await watch.watch_once(str(root), datetime(2026, 10, 21, 10, 1, tzinfo=TZ), notify=inbox, times=[])
     assert len(inbox) == 1                        # 已经开始的不补
 
 

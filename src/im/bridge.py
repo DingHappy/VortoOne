@@ -202,7 +202,6 @@ class IMBridge:
             raise ValueError("An isolated bot needs a stable adapter account identity")
         self._pending: dict = {}                         # cid -> Future（确认）
         self._turn_task: Optional[asyncio.Task] = None
-        self._pr_jobs: dict[str, asyncio.Task] = {}      # 任务单 id -> 正在推分支开 PR 的后台任务
         # 上一回合还在跑时后来的消息**进队列**而不是被拒。原实现直接 return，用户的话就丢了、
         # 还得重打一遍——尤其外包看图会多一次 LLM 往返，"忙"的窗口被拉长，撞上的概率更高
         # （真机 2026-07-27）。有界是为了防刷屏堆积：满了才如实说满了。
@@ -460,11 +459,6 @@ class IMBridge:
             t, self._heartbeat_task = self._heartbeat_task, None
             if t is not None:
                 t.cancel()                                # 桥停了心跳也得停，别留孤儿协程
-            jobs = [job for job in self._pr_jobs.values() if not job.done()]
-            if jobs:                                      # 开 PR 在项目运行时那边做：给点时间收尾报结果，不无限等
-                _done, rest = await asyncio.wait(jobs, timeout=5)
-                for job in rest:
-                    job.cancel()
 
     # ------------------------------------------------------------ 活性 / 未送达补发
     def liveness(self) -> dict:
@@ -608,17 +602,10 @@ class IMBridge:
             elif fut is None and self.conversation == "isolated":
                 await self.adapter.ack_callback(ev)
                 return  # A specialist entry never consumes another bot's durable approval.
-            elif fut is None and str(ev.callback_id).startswith("dsp-"):
+            elif fut is None and str(ev.callback_id).startswith(("dsp-", "dpr-", "dgl-")):
+                # 派活台账（任务单）已按 ADR-034 第 3 批删除：旧通知上的按钮如实回一句，不再做任何事
                 await self.adapter.ack_callback(ev)
-                await self._decide_dispatch(str(ev.callback_id), bool(ev.approved))
-                return
-            elif fut is None and str(ev.callback_id).startswith("dpr-"):
-                await self.adapter.ack_callback(ev)
-                await self._open_dispatch_pr("dsp-" + str(ev.callback_id)[4:], bool(ev.approved))
-                return
-            elif fut is None and str(ev.callback_id).startswith("dgl-"):
-                await self.adapter.ack_callback(ev)
-                await self._confirm_dispatch_goal("dsp-" + str(ev.callback_id)[4:], bool(ev.approved))
+                await self._safe_send("任务单已经停用，这个按钮不再起作用。要派活，在对话里交给对应的 agent。")
                 return
             elif fut is None and str(ev.callback_id).startswith("cdx-"):
                 await self.adapter.ack_callback(ev)
@@ -710,7 +697,7 @@ class IMBridge:
         if self._input_controller is not None:
             await self._input_controller.close()
         turn = self._turn_task if self._input_controller is None else None
-        tasks = [task for task in (turn, self._heartbeat_task, *self._pr_jobs.values())
+        tasks = [task for task in (turn, self._heartbeat_task)
                  if task is not None and task is not asyncio.current_task() and not task.done()]
         for task in tasks:
             if not cancel_requested(task):
@@ -855,106 +842,6 @@ class IMBridge:
     def _get_runner(self):
         """共享的后台任务池（serve 内嵌时注入）；单独跑 IM 时没有任务池。"""
         return self._runner
-
-    async def _decide_dispatch(self, dispatch_id: str, approved: bool) -> None:
-        """任务单通知上的按钮：批准 = 下发给常驻电脑上的项目，拒绝 = 撤回。
-
-        由桥直接调派活台账，**不经过模型**（模型只能提议）；调用方已确认点按钮的是 owner。
-        读过外部内容的任务单（tainted）不接受手机下发，只能在 Desktop 确认。决定记进审核记录。
-        """
-        from src.workflow.tasks import assistant_dispatch as dispatch
-        verb = "下发" if approved else "撤回"
-        try:
-            entry = next((item for item in dispatch.list_dispatches(self.repo_root)
-                          if item.get("id") == dispatch_id), None)
-            if entry is None:
-                await self._safe_send("这张任务单找不到了，可能已经处理过。")
-                return
-            if entry.get("tainted"):
-                await self._safe_send("这张任务单是在读过网页等外部内容后写的，为安全起见只能在 Desktop 助理的「动态」里确认。")
-                return
-            entry = (await dispatch.approve(self.repo_root, dispatch_id, origin="im", decision_source="user") if approved
-                     else dispatch.cancel(self.repo_root, dispatch_id, origin="im", decision_source="user"))
-        except dispatch.DispatchError as error:
-            await self._safe_send(f"没有{verb}：{error}")
-            return
-        try:
-            from src.gateway.audit import record_decision_audit
-            record_decision_audit(self.repo_root, session=self._sid, mode="",
-                                  operation=f"{verb}任务单「{entry.get('title')}」到 {entry.get('project')}（手机）",
-                                  decision=approved, tainted=False)
-        except Exception:  # noqa: BLE001 —— 审计失败不撤销已做的决定，但要留痕
-            import logging
-            logging.getLogger("vortocode.im").warning("任务单决定未能记入审计：%s", dispatch_id)
-        title = f"{entry.get('project')}：{entry.get('title')}"
-        await self._safe_send(f"✅ 已下发——{title}。做完、失败或需要你回答时会通知你。" if approved
-                              else f"已撤回——{title}。")
-
-    async def _open_dispatch_pr(self, dispatch_id: str, approved: bool) -> None:
-        """做完的任务单通知上的「开 PR」按钮：批准 = 推分支并开 draft PR。不经过模型；合并仍由人在 GitHub 上做。
-
-        推分支要走网络、可能几分钟：放后台做，别让桥在这期间收不了你的消息；同一张单连点只开一次。"""
-        if not approved:
-            await self._safe_send("好，先不开 PR。之后想开，跟我说一声或在 Desktop 任务卡上点。")
-            return
-        running = self._pr_jobs.get(dispatch_id)
-        if running is not None and not running.done():
-            await self._safe_send("这张单的 PR 正在开，好了告诉你。")
-            return
-        await self._safe_send("⏳ 正在推分支、开 draft PR……")
-        self._pr_jobs[dispatch_id] = asyncio.create_task(self._open_dispatch_pr_job(dispatch_id))
-
-    async def _open_dispatch_pr_job(self, dispatch_id: str) -> None:
-        from src.workflow.tasks import assistant_dispatch as dispatch
-        try:
-            try:
-                entry = await dispatch.open_pr(self.repo_root, dispatch_id)
-            except dispatch.DispatchError as error:
-                await self._safe_send(f"没开成 PR：{error}")
-                return
-            try:
-                from src.gateway.audit import record_decision_audit
-                record_decision_audit(self.repo_root, session=self._sid, mode="",
-                                      operation=f"为任务单「{entry.get('title')}」开 draft PR（手机）", decision=True,
-                                      tainted=False)
-            except Exception:  # noqa: BLE001
-                import logging
-                logging.getLogger("vortocode.im").warning("开 PR 决定未能记入审计：%s", dispatch_id)
-            await self._safe_send(f"🔀 draft PR 开好了：{entry.get('pr_url')}")
-        except Exception as error:  # noqa: BLE001 —— 后台任务的意外也要告诉主人，别静默吞掉
-            await self._safe_send(f"没开成 PR：{_exc_text(error)}")
-        finally:
-            self._pr_jobs.pop(dispatch_id, None)
-
-    async def _confirm_dispatch_goal(self, dispatch_id: str, approved: bool) -> None:
-        """「算不算达成这条验收标准」按钮：批准 = 你亲自确认，记一条通过证据进个人目标。不经过模型。"""
-        from src.workflow.tasks import assistant_dispatch as dispatch
-        if not approved:
-            await self._safe_send("好，这条先不算达成。之后觉得达成了，在目标卡上确认就行。")
-            return
-        try:
-            entry = dispatch.confirm_goal(self.repo_root, dispatch_id)
-        except dispatch.DispatchError as error:
-            await self._safe_send(f"没记上：{error}")
-            return
-        link = entry.get("goal_link") or {}
-        try:
-            from src.gateway.audit import record_decision_audit
-            record_decision_audit(self.repo_root, session=self._sid, mode="",
-                                  operation=f"确认任务单「{entry.get('title')}」达成目标标准「{link.get('criterion')}」（手机）",
-                                  decision=True, tainted=False)
-        except Exception:  # noqa: BLE001
-            import logging
-            logging.getLogger("vortocode.im").warning("目标确认未能记入审计：%s", dispatch_id)
-        progress = ""
-        try:
-            from src.workflow.workbench.personal_goals import PersonalGoals
-            goal = PersonalGoals(self.repo_root).get(str(link.get("id")))
-            progress = f"目标进度 {goal['progress']['passed']}/{goal['progress']['total']}" + (
-                "，🎉 目标达成！" if goal.get("status") == "achieved" else "。")
-        except Exception:  # noqa: BLE001 —— 读不到进度不影响已经记上的确认
-            pass
-        await self._safe_send(f"✅ 已记为通过：{link.get('criterion')}。{progress}")
 
     async def _decide_codex_action(self, action_id: str, approved: bool) -> None:
         """「助理想替你给 Codex 发…」通知上的按钮：批准后由 Mac 上的观察员交给 Codex。不经过模型。"""

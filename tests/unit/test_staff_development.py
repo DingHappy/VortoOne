@@ -188,39 +188,6 @@ async def test_changed_project_never_starts_queued_development(development, monk
     assert not list((project / '.vortoone' / 'worktrees').glob('*'))
 
 
-async def test_new_dispatch_waits_for_owner_then_uses_shared_staff_task_once(development, monkeypatch):
-    root, project, config, data = development
-    registry, role, member, pool, service = registered(development)
-    from src.scheduling import staff_runner
-    from src.workflow.tasks import assistant_dispatch as dispatch
-    monkeypatch.setattr(staff_runner, 'get_staff_service', lambda _root: service)
-    entry = dispatch.propose_staff(str(root), project='Example', title='开发事项', goal='补充说明', session='owner')
-    assert entry['status'] == 'proposed' and not pool.jobs
-    assert entry['staff_binding']['role'] == role
-    with pytest.raises(dispatch.DispatchError, match='主人'):
-        await dispatch.approve(str(root), entry['id'], decision_source='automatic_review')
-    sent = await dispatch.approve(str(root), entry['id'], decision_source='user')
-    assert sent['staff_task_id'] in pool.jobs and len(pool.jobs) == 1
-    task = service.collaboration('owner').get(sent['staff_task_id'])
-    assert task.kind == 'delegation' and not task.team and task.prompt == '补充说明'
-    service.collaboration('owner').start(task.id, 1)
-    service.collaboration('owner').finish(task.id, 1, '保存的开发结果')
-    current = (await dispatch.refresh(str(root), dispatch_id=entry['id']))[0]
-    assert current['status'] == 'done' and current['result'] == '保存的开发结果'
-    assert len(pool.jobs) == 1
-
-
-def test_new_dispatch_needs_an_unambiguous_approved_project_specialist(development):
-    root, project, config, data = development
-    from src.workflow.tasks import assistant_dispatch as dispatch
-    with pytest.raises(dispatch.DispatchError, match='专员'):
-        dispatch.propose_staff(str(root), project='Example', title='开发事项', goal='补充说明')
-    registry, role, member, pool, service = registered(development)
-    registry.register_member({'id': 'another-dev', 'name': '另一专员', 'role': role['id'], 'engine': 'opencode'})
-    with pytest.raises(dispatch.DispatchError, match='staff_assign'):
-        dispatch.propose_staff(str(root), project='Example', title='开发事项', goal='补充说明')
-
-
 def test_desktop_can_only_propose_fixed_development_authority(development, monkeypatch):
     from fastapi.testclient import TestClient
     from tests.unit.staff_harness import app
@@ -314,71 +281,6 @@ async def test_tainted_development_waits_for_actual_owner_before_queueing(develo
         assert asked == ['write'] and bool(pool.jobs) is answer
     finally:
         reset_taint()
-
-
-async def test_lost_dispatch_receipt_never_replays_the_existing_staff_job(development, monkeypatch):
-    root, project, config, data = development
-    registry, role, member, pool, service = registered(development)
-    from src.scheduling import staff_runner
-    from src.workflow.tasks import assistant_dispatch as dispatch
-    monkeypatch.setattr(staff_runner, 'get_staff_service', lambda root: service)
-    entry = dispatch.propose_staff(str(root), project='Example', title='开发', goal='改说明', session='owner')
-    original = dispatch._update
-    failed = False
-    def update(root, id, change):
-        nonlocal failed
-        probe = deepcopy(next(row for row in dispatch.list_dispatches(root) if row['id'] == id))
-        change(probe)
-        if probe.get('staff_task_id') and not failed:
-            failed = True
-            raise OSError('synthetic lost receipt')
-        return original(root, id, change)
-    monkeypatch.setattr(dispatch, '_update', update)
-    with pytest.raises(dispatch.DispatchError):
-        await dispatch.approve(str(root), entry['id'], decision_source='user')
-    assert len(pool.jobs) == 1
-    sent = await dispatch.approve(str(root), entry['id'], decision_source='user')
-    assert sent['staff_task_id'] in pool.jobs and len(pool.jobs) == 1
-
-
-@pytest.mark.parametrize('changed', [False, True])
-async def test_staff_branch_is_only_published_by_separate_owner_action_and_current_evidence(development, monkeypatch, changed):
-    root, project, config, data = development
-    registry, role, member, pool, service = registered(development)
-    from src.scheduling import staff_runner
-    from src.workflow.tasks import assistant_dispatch as dispatch
-    from src.agents import vcs
-    monkeypatch.setattr(staff_runner, 'get_staff_service', lambda root: service)
-    calls = []
-    def publish(*args, **kwargs):
-        calls.append((args, kwargs))
-        return {'ok': True, 'url': 'https://example.invalid/review/1'}
-    monkeypatch.setattr(vcs, 'push_and_open_pr', publish)
-    entry = dispatch.propose_staff(str(root), project='Example', title='开发', goal='改说明', session='owner')
-    sent = await dispatch.approve(str(root), entry['id'], decision_source='user')
-    task = service.collaboration('owner').get(sent['staff_task_id'])
-    git(project, 'checkout', '-qb', 'vorto/fixture')
-    (project / 'app.txt').write_text('changed\n')
-    git(project, 'add', 'app.txt')
-    git(project, 'commit', '-qm', 'fixture branch')
-    head = git(project, 'rev-parse', 'HEAD')
-    git(project, 'checkout', '-q', 'main')
-    work = service.collaboration('owner')
-    work.start(task.id, 1)
-    work.update_staff_action(task.id, 1, lambda row: row.collaboration.update(delivery={
-        'branch': 'vorto/fixture', 'head': head, 'verified': True}))
-    work.finish(task.id, 1, '交回本地分支')
-    await dispatch.refresh(str(root), dispatch_id=entry['id'])
-    assert not calls
-    if changed:
-        git(project, 'branch', '-f', 'vorto/fixture', 'main')
-        with pytest.raises(dispatch.DispatchError, match='分支已变化'):
-            await dispatch.open_pr(str(root), entry['id'])
-        assert not calls
-    else:
-        opened = await dispatch.open_pr(str(root), entry['id'])
-        assert opened['pr_url'] == 'https://example.invalid/review/1'
-        assert len(calls) == 1 and calls[0][0][:2] == (str(project), 'vorto/fixture') and calls[0][1]['draft'] is True
 
 
 @pytest.mark.parametrize('explicit', [False, True])

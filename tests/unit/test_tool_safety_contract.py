@@ -45,7 +45,7 @@ async def _deny(*_args, **_kwargs) -> bool:
 
 
 def _register_resident_project(tmp_path: Path, monkeypatch) -> Path:
-    """在工作区之外的隔离 HOME 下登记一个常驻项目，确保 build_dispatch_tools 与 BrowserConnections 正常挂载。"""
+    """在工作区之外的隔离 HOME 下登记一个常驻项目，确保 BrowserConnections 正常挂载。"""
     home = tmp_path / "fake_home"
     home.mkdir(parents=True, exist_ok=True)
     workspace = tmp_path / "workspace"

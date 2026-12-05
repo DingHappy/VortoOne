@@ -74,13 +74,11 @@ def snapshot(root: str, *, live_cards: set[str] | None = None) -> dict:
         if len(entries) == 100:
             break
     from src.scheduling.codex_watch import read_action_snapshot
-    from src.workflow.tasks.assistant_dispatch import read_dispatch_snapshot
     from src.gateway.app_approval_journal import recovery_rows
     waiting, partial = recovery_rows(history["entries"], live_cards)
     entries.extend(waiting)
     sources = {"audit": history["status"], "app_cards": "partial" if partial and history["status"] == "current" else history["status"]}
-    for name, record_type, read in (("codex", "codex_action", read_action_snapshot),
-                                    ("dispatches", "dispatch", read_dispatch_snapshot)):
+    for name, record_type, read in (("codex", "codex_action", read_action_snapshot),):
         source = read(root)
         rows, partial = _domain_entries(source["items"], record_type)
         sources[name] = "partial" if partial and source["status"] == "current" else source["status"]

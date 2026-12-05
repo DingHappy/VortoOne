@@ -41,11 +41,6 @@ def _skill_error(error):
     return HTTPException(400, "个人技能无法处理，请检查格式、长度、版本和存储权限")
 
 
-def _skill_learning():
-    from src.workflow.workbench.skill_learning import SkillLearning
-    return SkillLearning(_personal_skills())
-
-
 @router.get("/api/assistant/profile")
 async def get_profile():
     return assistant_profile.load_profile(os.getcwd())
