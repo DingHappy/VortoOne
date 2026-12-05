@@ -49,7 +49,9 @@ def clean_prompt_item(raw: Any, *, sanitize_images: Callable, sanitize_audio: Ca
         "model": clean_model_request(raw.get("model")),
     }
     main = raw.get("main_input")
-    if isinstance(main, dict) and item["rid"] == item_id:
+    # Local owner grants have a separate process-local queue ID. The receipt
+    # belongs to the public turn RID and outlives that grant.
+    if isinstance(main, dict) and item["rid"]:
         item["main_input"] = {"blocked": main.get("blocked") is not False}
     return item
 
@@ -296,9 +298,12 @@ class SessionActors:
 
     async def remove(self, context: ActorContext, item_id: str) -> None:
         queue = self.queue(context)
+        removed = next((item for item in queue if item["id"] == item_id), None)
+        original_queue = list(queue)
         queue[:] = [item for item in queue if item["id"] != item_id]
         context.touch()
-        context.persist()
+        if context.persist() is not True and removed is not None and "main_input" in removed:
+            queue[:] = original_queue
         await context.publish()
 
     async def send_now(self, context: ActorContext, item_id: str) -> None:

@@ -1,8 +1,11 @@
 """新版界面发消息、实时事件、停止与审批：用替身助理走真实的会话回合路径。"""
 
 import asyncio
+from collections import OrderedDict
 from datetime import datetime
+import os
 from shutil import copytree
+import stat
 
 import httpx
 import pytest
@@ -126,6 +129,7 @@ async def _until(check, seconds=3.0):
 
 
 async def _restart_main_chat(bridge, agent, monkeypatch):
+    from src.gateway import computer_file_authority
     from src.utils.state_dir import state_dir
     from src.web import app_bridge
     from src.web.routers import realtime
@@ -146,14 +150,30 @@ async def _restart_main_chat(bridge, agent, monkeypatch):
     realtime._EVENT_STREAM.forget_cached(bridge.key)
     realtime._SESSION_EVENT_ROOTS.pop(bridge.key, None)
     app_bridge.reset_bridges()
+    monkeypatch.setattr(computer_file_authority, "_queued", OrderedDict())
     monkeypatch.setattr(realtime, "_new_agent", lambda: agent)
     return await app_bridge.main_chat_bridge(bridge.root)
 
 
+def _authenticate_local_owner(app_home, monkeypatch):
+    from tests.unit.test_computer_web import claim_native_home
+
+    token = "synthetic-local-owner-restart-token"
+    claim_native_home({"root": app_home["bridge"].root}, monkeypatch)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    http = app_home["http"]
+    http.base_url = "http://127.0.0.1"
+    http.headers["Authorization"] = f"Bearer {token}"
+
+
+@pytest.mark.parametrize("owner_proof", [False, True], ids=["plain", "local-owner-proof"])
 @pytest.mark.parametrize("before_model", [True, False], ids=["before-executor", "while-model-runs"])
-async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, monkeypatch, before_model):
+async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, monkeypatch, before_model, owner_proof):
+    from src.gateway.computer_file_authority import current_owner_turn
     from src.web.routers import realtime
 
+    if owner_proof:
+        _authenticate_local_owner(app_home, monkeypatch)
     http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
     url = f"{base}/channels/{channel}/messages"
     first = {"body": "resume this text", "clientId": "crash-running-text"}
@@ -166,11 +186,13 @@ async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, mon
         if started.is_set():
             return await original(websocket, text, *args, **kwargs)
         assert text == first["body"]
+        assert (current_owner_turn.get() is not None) is owner_proof
         started.set()
         await asyncio.Future()
 
     async def block_running_model(text, *_args, **_kwargs):
         assert text == first["body"]
+        assert (current_owner_turn.get() is not None) is owner_proof
         started.set()
         await asyncio.Future()
 
@@ -193,6 +215,7 @@ async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, mon
     run_turn = resumed.run_turn
 
     async def count_recovered_text(text, *args, **kwargs):
+        assert current_owner_turn.get() is None
         invocations.append(text)
         return await run_turn(text, *args, **kwargs)
 
@@ -222,10 +245,14 @@ async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, mon
     assert not after_completion.started.is_set() and not realtime._ACTORS.busy(bridge.key)
 
 
-async def test_main_dm_does_not_repeat_a_fenced_turn_after_restart(app_home, monkeypatch):
+@pytest.mark.parametrize("owner_proof", [False, True], ids=["plain", "local-owner-proof"])
+async def test_main_dm_does_not_repeat_a_fenced_turn_after_restart(app_home, monkeypatch, owner_proof):
     from src.agents.turn_effects import fence_turn_effect
+    from src.gateway.computer_file_authority import current_owner_turn
     from src.web.routers import realtime
 
+    if owner_proof:
+        _authenticate_local_owner(app_home, monkeypatch)
     http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
     url = f"{base}/channels/{channel}/messages"
     fenced = {"body": "apply this external effect", "clientId": "crash-after-effect-fence"}
@@ -235,6 +262,7 @@ async def test_main_dm_does_not_repeat_a_fenced_turn_after_restart(app_home, mon
 
     async def apply_and_block(text, *_args, **_kwargs):
         assert text == fenced["body"]
+        assert (current_owner_turn.get() is not None) is owner_proof
         fence_turn_effect()
         effects.append(text)
         effect_seen.set()
@@ -271,6 +299,49 @@ async def test_main_dm_does_not_repeat_a_fenced_turn_after_restart(app_home, mon
     assert reply == "收到：" + queued["body"]
 
 
+async def test_main_dm_keeps_queued_slash_receipt_without_restoring_owner_grant(app_home, monkeypatch):
+    from src.gateway import personal_handoff, session_store
+    from src.web.routers import realtime
+
+    _authenticate_local_owner(app_home, monkeypatch)
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    calls = []
+
+    async def stop_before_model(*args, **kwargs):
+        agent.started.set()
+        await asyncio.Future()
+
+    async def unexpected_executor(*args, **kwargs):
+        calls.append("executor")
+        raise AssertionError("Restored input must not invoke a local executor with an expired grant")
+
+    monkeypatch.setattr(agent, "run_turn", stop_before_model)
+    monkeypatch.setattr(personal_handoff, "run_owner_task", unexpected_executor)
+    first = await http.post(url, json={"body": "resume this text", "clientId": "text-before-local-executor"})
+    assert first.status_code == 200, first.text
+    await _until(agent.started.is_set)
+    handoff = {"body": "/pi queued local task", "clientId": "queued-local-executor"}
+    queued = await http.post(url, json=handoff)
+    assert queued.status_code == 200, queued.text
+    await _restart_main_chat(bridge, _Agent(), monkeypatch)
+    await _until(lambda: not realtime._ACTORS.busy(bridge.key))
+
+    retry = await http.post(url, json=handoff)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == queued.json()["id"]
+    messages = (await http.get(url)).json()["messages"]
+    assert [row["id"] for row in messages if row["author"]["type"] == "person"] == [
+        first.json()["id"], queued.json()["id"],
+    ]
+    reply, interruption = [row["body"] for row in messages if row["author"]["type"] == "agent"]
+    assert reply == "收到：resume this text"
+    assert "中断" in interruption
+    assert not calls
+    saved = session_store.load_session(bridge.root, bridge.key)
+    assert not saved.get("active_main_prompt") and not saved["prompt_queue"]
+
+
 async def test_main_dm_refuses_unsaved_input_before_running_and_allows_retry(app_home, monkeypatch):
     from src.gateway import session_store
     from src.web.routers import realtime
@@ -293,6 +364,54 @@ async def test_main_dm_refuses_unsaved_input_before_running_and_allows_retry(app
     await _until(lambda: bool(socket.events("run.finished")))
     messages = (await http.get(url)).json()["messages"]
     assert [row["body"] for row in messages] == [message["body"], "收到：" + message["body"]]
+
+
+@pytest.mark.parametrize("failure", ["directory", "file"])
+async def test_main_dm_receipt_agrees_with_atomically_replaced_session(app_home, monkeypatch, failure):
+    from src.web import app_views
+    from src.web.routers import realtime
+
+    if failure == "directory" and not hasattr(os, "O_DIRECTORY"):
+        pytest.skip("Platform does not support syncing a directory descriptor")
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    message = {"body": "save before running", "clientId": "synthetic-session-sync-failure"}
+    original_fsync, original_turn = os.fsync, agent.run_turn
+    sync_failures = []
+    turns = []
+
+    def selective_fsync(fd):
+        kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
+        if kind == failure:
+            sync_failures.append(kind)
+            raise OSError(f"synthetic {kind} sync failure")
+        original_fsync(fd)
+
+    async def count_turn(text, *args, **kwargs):
+        turns.append(text)
+        return await original_turn(text, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fsync", selective_fsync)
+    monkeypatch.setattr(agent, "run_turn", count_turn)
+    first = await http.post(url, json=message)
+    assert sync_failures
+    if failure == "file":
+        assert first.status_code == 409, first.text
+        assert first.json()["error"]["code"] == "message.not_accepted"
+        assert (await http.get(url)).json()["messages"] == []
+        assert not turns and not realtime._ACTORS.busy(bridge.key)
+        return
+
+    assert first.status_code == 200, first.text
+    receipt = first.json()
+    assert app_views.main_saved_message(bridge.root, receipt["id"])["body"] == message["body"]
+    await _until(lambda: not realtime._ACTORS.busy(bridge.key))
+    retry = await http.post(url, json=message)
+    assert retry.status_code == 200 and retry.json()["id"] == receipt["id"]
+    assert [row["body"] for row in (await http.get(url)).json()["messages"]] == [
+        message["body"], "收到：" + message["body"],
+    ]
+    assert turns == [message["body"]]
 
 
 async def test_main_dm_retries_writing_a_reply_without_rerunning_model(app_home, monkeypatch):

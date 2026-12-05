@@ -163,6 +163,7 @@ class SessionTable:
                          prompt_queue=sess.get("prompt_queue") or [],
                          prompt_queue_paused=sess.get("prompt_queue_paused") is True,
                          active_main_prompt=active or {}, durable=durable,
+                         require_directory_sync=False,
                          context_usage=agent_context_summary(agent, mode),
                          tool_names=session_tool_names(agent),
                          behavior_fp=session_behavior_fp(agent), compression_state=compression) is True

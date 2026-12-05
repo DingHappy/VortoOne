@@ -694,7 +694,13 @@ def _get_session(websocket) -> Dict[str, Any]:
 def _persist_session(websocket, *, durable: bool = False) -> bool:
     """把当前会话存盘（跨重启用）。失败安全吞掉，绝不影响对话。"""
     import os
-    return _TABLE.persist(_session_key(websocket), os.getcwd(), durable=durable)
+    root = os.getcwd()
+    saved = _TABLE.persist(_session_key(websocket), root, durable=durable)
+    if durable and not saved:
+        from src.web.app_bridge import existing_bridge
+        if (bridge := existing_bridge(root)) is not None:
+            bridge.recovery_pending = True
+    return saved
 
 
 def _schedule_turn_digest(key: str, rid: Optional[str]) -> None:
@@ -829,9 +835,6 @@ def _finish_main_input(websocket, item: dict, turn_record: Optional[dict], statu
         turn_record.pop("outcome", None)
     # If storage becomes available in this process, save this same result instead of running the model again.
     session["main_unsaved_result"] = (status, replies)
-    from src.web.app_bridge import existing_bridge
-    if (bridge := existing_bridge(os.getcwd())) is not None:
-        bridge.recovery_pending = True
     logger.error("Could not finish durable main chat turn")
     return False
 
@@ -1235,6 +1238,7 @@ async def recover_main_inputs(client) -> bool:
             if not await _interrupt_main_input(client, item, stopped=stopped):
                 return False
         else:
+            discard_prompt(item["id"])
             return await _start_prompt_item(client, item)
     if not session.get("prompt_queue_paused") and any("main_input" in queued for queued in _prompt_queue(client)):
         await _resume_prompt_queue(client)

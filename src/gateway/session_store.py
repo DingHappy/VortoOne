@@ -9,6 +9,7 @@
 """
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -20,6 +21,7 @@ _MAX_HISTORY = 40         # agent 历史只存尾部 N 条（与 TUI 持久化�
 _MAX_TRANSCRIPT = 200
 _MAX_ACTIVITIES = 300     # 生命周期事件含 start/finish 更新；留足最近若干回合且有硬上限
 _MAX_PROMPT_QUEUE = 20
+logger = logging.getLogger(__name__)
 
 
 class ChannelNameConflict(ValueError):
@@ -116,7 +118,8 @@ def save_session(repo_root: str, key: str, transcript: List[dict],
                  prompt_queue_paused: Optional[bool] = None,
                  im_inputs: Optional[dict] = None, managed_im: Optional[bool] = None,
                  durable: bool = False, compression_state: Optional[dict] = None,
-                 channel: Optional[dict] = None, active_main_prompt: Optional[dict] = None) -> bool:
+                 channel: Optional[dict] = None, active_main_prompt: Optional[dict] = None,
+                 require_directory_sync: bool = True) -> bool:
     """保存一个 sid 会话。返回保存成功或新空草稿无需保存（非法键/出错 → False）。
 
     title：显式标题（重命名用）。不传则**保留磁盘上已有标题**，避免每回合存盘把用户改的名冲掉。
@@ -203,11 +206,18 @@ def save_session(repo_root: str, key: str, transcript: List[dict],
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)                       # 原子替换，避免读到半截文件
         if durable and hasattr(os, "O_DIRECTORY"):
-            fd = os.open(p.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
+                fd = os.open(p.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                if require_directory_sync:
+                    return False
+                # The synced file is already visible after a process restart.
+                # Reporting a rollback here would diverge from the published receipt.
+                logger.warning("Session was replaced but its directory could not be synced")
         return True
     except (OSError, TypeError, ValueError):
         return False
