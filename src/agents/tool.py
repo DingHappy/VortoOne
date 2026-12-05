@@ -149,6 +149,7 @@ class Tool:
     classify: Callable[[dict], str] | None = field(default=None, repr=False)
     denied_result: object = "主人没有确认，操作已取消。"
     protective: bool = False
+    _safe_automatic_recall: bool = field(default=False, kw_only=True, repr=False)
     _implementation: Callable[[dict], Awaitable[object]] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:

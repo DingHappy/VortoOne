@@ -84,7 +84,8 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 async def handle_websocket_message(websocket: WebSocket, message: Dict[str, Any], *,
-                                   owner_turn: OwnerTurn | None = None, owner_confirmation: bool = False):
+                                   owner_turn: OwnerTurn | None = None, owner_confirmation: bool = False,
+                                   main_input: dict | None = None):
     """处理 WebSocket 消息（协议面见 gateway/protocol.py；不合法消息按旧行为静默忽略）"""
     try:
         msg_type, message = P.parse_event(message)
@@ -127,10 +128,9 @@ async def handle_websocket_message(websocket: WebSocket, message: Dict[str, Any]
             await _replay_history(websocket)
 
     elif msg_type == P.AGENT:
-        if owner_turn is None:
-            await handle_agent_message(websocket, message)
-        else:
-            await handle_agent_message(websocket, message, owner_turn=owner_turn)
+        if owner_turn is None and main_input is None:
+            return await handle_agent_message(websocket, message)
+        return await handle_agent_message(websocket, message, owner_turn=owner_turn, main_input=main_input)
 
     elif msg_type == P.AGENT_CANCEL:          # 「停止」：中断当前回合；待运行队列保留为暂停态
         _cancel_agent_turn(websocket, reason="stop")
@@ -650,6 +650,8 @@ async def _ensure_mcp(agent, say) -> None:
     import os
     if os.getenv("VORTOONE_WEB_MCP") not in ("1", "true", "yes"):
         return                              # 默认关闭（避免坏配置卡死每回合）
+    from src.agents.turn_effects import fence_turn_effect
+    fence_turn_effect()
     try:
         from src.agents.mcp_session import connect_agent
 
@@ -689,10 +691,16 @@ def _get_session(websocket) -> Dict[str, Any]:
                       factory=_new_agent, max_sessions=_MAX_SESSIONS)
 
 
-def _persist_session(websocket) -> None:
+def _persist_session(websocket, *, durable: bool = False) -> bool:
     """把当前会话存盘（跨重启用）。失败安全吞掉，绝不影响对话。"""
     import os
-    _TABLE.persist(_session_key(websocket), os.getcwd())
+    root = os.getcwd()
+    saved = _TABLE.persist(_session_key(websocket), root, durable=durable)
+    if durable and not saved:
+        from src.web.app_bridge import existing_bridge
+        if (bridge := existing_bridge(root)) is not None:
+            bridge.recovery_pending = True
+    return saved
 
 
 def _schedule_turn_digest(key: str, rid: Optional[str]) -> None:
@@ -772,7 +780,7 @@ def _ws_agent(websocket):
 
 
 def _record(websocket, role: str, text: str, *, rid: Optional[str] = None,
-            source_tainted: bool | None = None) -> Optional[Dict[str, Any]]:
+            source_tainted: bool | None = None, created_at: str | None = None) -> Optional[Dict[str, Any]]:
     """把一条用户输入/最终回复记进展示 transcript，供重连回放（截断防膨胀）。"""
     sess = _SESSIONS.get(_session_key(websocket))
     if sess is None:
@@ -781,7 +789,7 @@ def _record(websocket, role: str, text: str, *, rid: Optional[str] = None,
     from datetime import datetime, timezone
     # at：助理模式的动态按时间分组；旧存档没有这个字段，读的一侧当未知处理。
     from src.gateway.transcript_order import next_transcript_sequence
-    item = {"role": role, "text": str(text), "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    item = {"role": role, "text": str(text), "at": created_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sequence": next_transcript_sequence(t)}
     if rid:
         item["rid"] = str(rid)
@@ -799,6 +807,48 @@ def _finish_transcript_turn(item: Optional[Dict[str, Any]], status: str) -> None
     if item is not None and item.get("rid") and "outcome" not in item:
         from datetime import datetime, timezone
         item["outcome"] = {"status": status, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def _main_input_record(websocket, item: dict) -> Optional[Dict[str, Any]]:
+    session = _get_session(websocket)
+    existing = next((row for row in reversed(session["transcript"])
+                     if row.get("rid") == item["rid"] and row.get("role") == "user"), None)
+    return existing or _record(websocket, "user", item["text"], rid=item["rid"], created_at=item["created_at"])
+
+
+def _finish_main_input(websocket, item: dict, turn_record: Optional[dict], status: str,
+                       replies: list[tuple[str, bool]]) -> bool:
+    session = _get_session(websocket)
+    transcript = list(session["transcript"])
+    previous_outcome = turn_record.get("outcome") if turn_record is not None else None
+    _finish_transcript_turn(turn_record, status)
+    for reply, tainted in replies:
+        _record(websocket, "assistant", reply, rid=item["rid"], source_tainted=tainted)
+    # Commit the reply and remove the recovery input in the same file replacement.
+    session["active_main_prompt"] = None
+    if _persist_session(websocket, durable=True):
+        session.pop("main_unsaved_result", None)
+        return True
+    session["active_main_prompt"] = item
+    session["transcript"] = transcript
+    if turn_record is not None and previous_outcome is None:
+        turn_record.pop("outcome", None)
+    # If storage becomes available in this process, save this same result instead of running the model again.
+    session["main_unsaved_result"] = (status, replies)
+    logger.error("Could not finish durable main chat turn")
+    return False
+
+
+async def _interrupt_main_input(websocket, item: dict, *, stopped: bool = False) -> bool:
+    notice = ("上一轮已停止，消息已保留。" if stopped else
+              "上一轮因应用退出而中断，消息已保留。它可能已执行部分操作，请核对结果后再继续。")
+    status = "canceled" if stopped else "failed"
+    if not _finish_main_input(websocket, item, _main_input_record(websocket, item), status, [(notice, False)]):
+        return False
+    key = _session_key(websocket)
+    await _publish_session_event(key, P.make_event(P.AGENT_HISTORY, items=_get_session(websocket)["transcript"]),
+                                 fallback=websocket)
+    return True
 
 
 def _record_activity(websocket, event: Dict[str, Any]) -> None:
@@ -952,17 +1002,28 @@ def _clean_prompt_item(raw: Any) -> Optional[Dict[str, Any]]:
 def _actor_context(websocket) -> ActorContext:
     async def execute(item: dict) -> None:
         with owner_prompt(os.getcwd(), _session_key(websocket), item):
+            from src.gateway.personal_handoff import command_task
+            # Authority for explicit local executors is bound to the originating process only.
+            if "main_input" in item and command_task(item["text"]) and current_owner_turn.get() is None:
+                await _interrupt_main_input(websocket, item)
+                return
             await _run_agent_turn(
                 websocket, item["text"], item["mode"], item.get("images"), item.get("audio"),
                 rid=item.get("rid"), want_reasoning=bool(item.get("want_reasoning")),
                 context_items=item.get("context_items") or [], model=item.get("model"),
             )
 
+    def persist() -> bool:
+        from src.gateway.main_conversation import main_chat_key
+        if _session_key(websocket) == main_chat_key(os.getcwd()):
+            return _persist_session(websocket, durable=True)
+        return _persist_session(websocket)
+
     return ActorContext(
         key=_session_key(websocket),
         get_session=lambda: _get_session(websocket),
         touch=lambda: _touch_session(_get_session(websocket)),
-        persist=lambda: _persist_session(websocket),
+        persist=persist,
         publish=lambda: _send_prompt_queue(websocket),
         execute=execute,
         cancel_unstarted=lambda item, reason: _publish_session_event(
@@ -1157,6 +1218,34 @@ async def _resume_prompt_queue(websocket) -> None:
     await _ACTORS.resume(_actor_context(websocket), automatic=True)
 
 
+async def recover_main_inputs(client) -> bool:
+    """Activate saved main-chat inputs once when the new process attaches its bridge."""
+    session = _get_session(client)
+    key = _session_key(client)
+    unsaved_result = session.get("main_unsaved_result")
+    if _ACTORS.busy(key):
+        return unsaved_result is None
+    item = _clean_prompt_item(session.get("active_main_prompt"))
+    if item is not None and "main_input" in item:
+        stopped = session.get("prompt_queue_paused") is True
+        if unsaved_result is not None:
+            status, replies = unsaved_result
+            if not _finish_main_input(client, item, _main_input_record(client, item), status, replies):
+                return False
+            await _publish_session_event(key, P.make_event(P.AGENT_HISTORY, items=session["transcript"]),
+                                         fallback=client)
+        elif stopped or item["main_input"]["blocked"]:
+            if not await _interrupt_main_input(client, item, stopped=stopped):
+                return False
+        else:
+            discard_prompt(item["id"])
+            return await _start_prompt_item(client, item)
+    if not session.get("prompt_queue_paused") and any("main_input" in queued for queued in _prompt_queue(client)):
+        await _resume_prompt_queue(client)
+        return _ACTORS.busy(key)
+    return True
+
+
 async def _remove_queued_prompt(websocket, item_id: str) -> None:
     await _ACTORS.remove(_actor_context(websocket), item_id)
 
@@ -1169,7 +1258,8 @@ def _cancel_agent_turn(websocket, *, reason: str = "stop") -> bool:
     return _ACTORS.cancel(_session_key(websocket), reason=reason, context=_actor_context(websocket))
 
 
-async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn: OwnerTurn | None = None):
+async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn: OwnerTurn | None = None,
+                               main_input: dict | None = None):
     """启动一个 agent 回合（**后台任务**），随即返回——好让接收循环在回合执行期间
     仍能收到新消息（尤其是 agent_cancel「停止」）。回合事件由 _run_agent_turn 发回。
     """
@@ -1202,6 +1292,8 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
         want_reasoning=bool(message.get("want_reasoning")), context_items=context_items,
         model=message.get("model"),
     )
+    if main_input is not None and rid is not None:
+        item["main_input"] = main_input
     if owner_turn is not None:
         bind_prompt(owner_turn, item)
     if _ACTORS.busy(key):       # 包含检查/取消清理；前台输入进入服务端权威 FIFO
@@ -1211,7 +1303,7 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
         if outcome == "full":
             await websocket.send_json(P.make_event(
                 P.AGENT_ERROR, text=f"待运行队列已满（最多 {_MAX_PROMPT_QUEUE} 条）", rid=rid))
-        return
+        return outcome in ("queued", "duplicate")
     if personal_handoff is None:
         from src.llm.providers import default_chat_ready
         ready = default_chat_ready()
@@ -1227,8 +1319,10 @@ async def handle_agent_message(websocket, message: Dict[str, Any], *, owner_turn
                                     "或登录 VortoOne 账号直接用会员模型；命令行请设置 OPENAI_API_KEY。"), rid=rid))
             await websocket.send_json(P.make_event(P.AGENT_DONE, rid=rid))
             return
-    if not await _start_prompt_item(websocket, item) and owner_turn is not None:
+    started = await _start_prompt_item(websocket, item)
+    if not started and owner_turn is not None:
         discard_prompt(item["id"])
+    return started
 
 
 # 单个附件上限 ~8MB（base64 后），整轮图/音各最多 6 个——挡住误传大文件撑爆 WS/上下文
@@ -1511,6 +1605,7 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
     import time
     import uuid
     from src.gateway.personal_handoff import command_task, run_owner_task
+    from src.agents.turn_effects import guard_turn_effects
 
     personal_handoff = command_task(text)
     agent = _ws_agent(websocket)              # 确保会话存在
@@ -1518,7 +1613,19 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
              ([f"🎧×{len(audio)}"] if audio else []) +
              ([f"📎×{len(context_items)}"] if context_items else []))  # 正文不落 transcript
     rec = f"{text}　{' '.join(marks)}" if marks else text
-    turn_record = _record(websocket, "user", rec, rid=rid)  # 供回放和回合轨迹定位
+    active = _get_session(websocket).get("active_main_prompt")
+    main_item = active if active and rid == active["rid"] else None
+    turn_record = (_main_input_record(websocket, main_item) if main_item else
+                   _record(websocket, "user", rec, rid=rid))
+    replies: list[tuple[str, bool]] = []
+
+    def block_replay() -> None:
+        if main_item is None or main_item["main_input"]["blocked"]:
+            return
+        main_item["main_input"]["blocked"] = True
+        if not _persist_session(websocket, durable=True):
+            main_item["main_input"]["blocked"] = False
+            raise OSError("未能保存当前回合，尚未执行此操作。")
     q: asyncio.Queue = asyncio.Queue()
     turn_key = rid or ("turn-" + uuid.uuid4().hex[:12])
     phase_started: Dict[str, float] = {}
@@ -1666,7 +1773,10 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
     def agent_emit(m):
         start_responding()
         from src.agents.taint import is_tainted
-        _record(websocket, "assistant", m, rid=rid, source_tainted=is_tainted())
+        if main_item is not None:
+            replies.append((m, is_tainted()))
+        else:
+            _record(websocket, "assistant", m, rid=rid, source_tainted=is_tainted())
         q.put_nowait(P.make_event(P.AGENT_EMIT, text=m))
         finish_phase("responding", "已整理回复")
 
@@ -1686,7 +1796,10 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                 status="running", label="模型响应较慢，可随时停止或重试",
             ))
 
+    turn_status = "done"
+
     async def _run():
+        nonlocal turn_status
         outcome = "completed"
         slow_notice = asyncio.create_task(_slow_model_notice())
         try:
@@ -1749,7 +1862,9 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
             raise
         except Exception as e:  # noqa: BLE001
             outcome = "failed"
-            _finish_transcript_turn(turn_record, "failed")
+            turn_status = "failed"
+            if main_item is None:
+                _finish_transcript_turn(turn_record, turn_status)
             q.put_nowait(P.make_event(P.AGENT_ERROR, text=str(e)))
         finally:
             slow_notice.cancel()
@@ -1761,7 +1876,10 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
             finish_phase("responding", f"整理回复{suffix}", outcome)
             q.put_nowait(None)
 
-    inner = asyncio.create_task(_run())
+    with guard_turn_effects(block_replay) if main_item is not None else contextlib.nullcontext():
+        inner = asyncio.create_task(_run())
+    terminal_events = []
+    committed = False
     try:
         while True:
             evt = await q.get()
@@ -1769,10 +1887,22 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                 break
             if rid is not None:               # 单点注入：本回合队列里的全部事件都回带 rid
                 evt.setdefault("rid", rid)
+            if main_item is not None and evt["type"] in (P.AGENT_EMIT, P.AGENT_ERROR):
+                terminal_events.append(evt)
+                continue
             _record_activity(websocket, evt)
             await _publish_session_event(_session_key(websocket), evt, fallback=websocket)
         await inner
-        _finish_transcript_turn(turn_record, "done")
+        if main_item is not None:
+            committed = _finish_main_input(websocket, main_item, turn_record, turn_status, replies)
+            if not committed:
+                await _publish_session_event(_session_key(websocket), P.make_event(
+                    P.AGENT_ERROR, text="没能保存回复，原消息仍在。", rid=rid), fallback=websocket)
+                return
+            for evt in terminal_events:
+                await _publish_session_event(_session_key(websocket), evt, fallback=websocket)
+        else:
+            _finish_transcript_turn(turn_record, "done")
         await _publish_session_event(
             _session_key(websocket), P.make_event(P.AGENT_DONE, rid=rid), fallback=websocket)
     except asyncio.CancelledError:            # 收到「停止」：连同在飞的 LLM 调用一起取消
@@ -1780,7 +1910,15 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
         # 注意 CancelledError 是 BaseException，suppress(Exception) 抓不到，必须显式列出
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await inner
-        _finish_transcript_turn(turn_record, "canceled")
+        if main_item is not None:
+            # A server shutdown is not an explicit Stop. Leave the input for the next process.
+            key = _session_key(websocket)
+            if key not in _ACTORS.stop_reasons:
+                _ACTORS.stop_reasons[key] = "shutdown"
+                return
+            committed = _finish_main_input(websocket, main_item, turn_record, "canceled", replies)
+        else:
+            _finish_transcript_turn(turn_record, "canceled")
         # inner 的 finally 会留下阶段取消更新；当前 drain 已被取消，补发队列尾部后再发 cancelled。
         while not q.empty():
             evt = q.get_nowait()
@@ -1805,8 +1943,9 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
         # 迟到的确认在前端看不见地挂到超时。全部解绑——确认按 TurnBindings 语义立即拒绝，事件丢弃。
         # release 与这里之间没有 await，下一回合要到 _advance_prompt_queue 才会重新绑定。
         bindings.unbind()
-        _persist_session(websocket)           # 回合收尾存盘（含中断）：跨服务器重启不丢对话
-        if personal_handoff is None:
+        if main_item is None:
+            _persist_session(websocket)
+        if personal_handoff is None and (main_item is None or committed):
             _schedule_turn_digest(key, rid)   # 交接给外部框架的内容留在原对话。
         await _advance_prompt_queue(websocket, reason=stop_reason)
 
@@ -1822,11 +1961,11 @@ async def attach_client(client) -> None:
 
 
 async def client_message(client, message: Dict[str, Any], *, owner_turn: OwnerTurn | None = None,
-                         owner_confirmation: bool = False) -> None:
-    if owner_turn is None and not owner_confirmation:
-        await handle_websocket_message(client, message)
-    else:
-        await handle_websocket_message(client, message, owner_turn=owner_turn, owner_confirmation=owner_confirmation)
+                         owner_confirmation: bool = False, main_input: dict | None = None) -> bool | None:
+    if owner_turn is None and not owner_confirmation and main_input is None:
+        return await handle_websocket_message(client, message)
+    return await handle_websocket_message(client, message, owner_turn=owner_turn, owner_confirmation=owner_confirmation,
+                                          main_input=main_input)
 
 
 def live_session_view(key: str, *, include_activities: bool = False) -> Optional[Dict[str, Any]]:
@@ -1840,6 +1979,7 @@ def live_session_view(key: str, *, include_activities: bool = False) -> Optional
             "queued": [{**public_prompt_item(item, index), "rid": item.get("rid")}
                        for index, item in enumerate(sess.get("prompt_queue") or []) if isinstance(item, dict)],
             "runningRid": running.get("rid"),
+            "active": sess.get("active_main_prompt"),
             "busy": _ACTORS.busy(key)}
     if include_activities:
         view["activities"] = [dict(item) for item in sess.get("activities") or [] if isinstance(item, dict)]

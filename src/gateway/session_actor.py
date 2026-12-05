@@ -38,7 +38,7 @@ def clean_prompt_item(raw: Any, *, sanitize_images: Callable, sanitize_audio: Ca
     if not item_id:
         return None
     version = raw.get("version")
-    return {
+    item = {
         "id": item_id,
         "rid": str(raw.get("rid"))[:64] if raw.get("rid") is not None else None,
         "version": max(0, int(version)) if isinstance(version, int) and not isinstance(version, bool) else 0,
@@ -48,6 +48,12 @@ def clean_prompt_item(raw: Any, *, sanitize_images: Callable, sanitize_audio: Ca
         "want_reasoning": bool(raw.get("want_reasoning")),
         "model": clean_model_request(raw.get("model")),
     }
+    main = raw.get("main_input")
+    # Local owner grants have a separate process-local queue ID. The receipt
+    # belongs to the public turn RID and outlives that grant.
+    if isinstance(main, dict) and item["rid"]:
+        item["main_input"] = {"blocked": main.get("blocked") is not False}
+    return item
 
 
 def public_prompt_item(item: Prompt, position: int = 0) -> Prompt:
@@ -74,7 +80,7 @@ class ActorContext:
     key: str
     get_session: Callable[[], dict]
     touch: Callable[[], None]
-    persist: Callable[[], None]
+    persist: Callable[[], bool | None]
     publish: Callable[[], Awaitable[None]]
     execute: Callable[[Prompt], Awaitable[None]]
     cancel_unstarted: Callable[[Prompt, str | None], Awaitable[None]] | None = None
@@ -140,9 +146,11 @@ class SessionActors:
         if len(queue) >= self.max_queue - int(reserved):
             return "full"
         queue.append(item)
-        self._foreground_contexts[context.key] = context
         context.touch()
-        context.persist()
+        if context.persist() is not True and "main_input" in item:
+            queue.pop()
+            return "unavailable"
+        self._foreground_contexts[context.key] = context
         if self._operation_kind.get(context.key, "").startswith("background"):
             self.cancel(context.key, reason="foreground")
         await context.publish()
@@ -151,12 +159,25 @@ class SessionActors:
     async def start(self, context: ActorContext, item: Prompt) -> bool:
         if self.busy(context.key):
             return False
+        session = context.get_session()
+        paused = session.get("prompt_queue_paused", False)
+        previous = session.get("active_main_prompt")
+        durable_input = "main_input" in item
+        if previous and previous.get("id") != item["id"]:
+            return False
+        if durable_input:
+            session["active_main_prompt"] = item
+        session["prompt_queue_paused"] = False
+        context.touch()
+        if context.persist() is not True and durable_input:
+            session["active_main_prompt"] = previous
+            if not previous:
+                session.pop("main_prompt_checkpoint", None)
+            session["prompt_queue_paused"] = paused
+            return False
         self.running[context.key] = item
         self._foreground_contexts[context.key] = context
         self.auto_stopped.discard(context.key)
-        context.get_session()["prompt_queue_paused"] = False
-        context.touch()
-        context.persist()
         # Reserve before yielding, so another observer sees the same busy actor.
         self._launch(context, lambda: context.execute(item), kind="foreground", pending_item=item)
         await context.publish()
@@ -167,7 +188,7 @@ class SessionActors:
                                on_cancel_before_start: Callable[[str | None], None] | None = None) -> bool:
         """Reserve the same actor slot; foreground queue and explicit stop win."""
         key = context.key
-        if (self.busy(key) or self.queue(context) or key in self.priority
+        if (self.busy(key) or self.queue(context) or key in self.priority or context.get_session().get("active_main_prompt")
                 or self.is_paused(context)):
             return False
 
@@ -216,12 +237,19 @@ class SessionActors:
         async def finish_cleanup():
             try:
                 if task.cancelled() and key not in self.stop_reasons:
+                    if pending_item is not None and "main_input" in pending_item:
+                        # Process shutdown must leave the saved reservation eligible to resume.
+                        self.stop_reasons[key] = "shutdown"
+                        return
                     self.stop_reasons[key] = "stop"
                     self.auto_stopped.add(key)
                 if not entered and pending_item is not None:
                     queue = self.queue(context)
                     if not any(item["id"] == pending_item["id"] for item in queue):
                         queue.insert(0, pending_item)
+                    session = context.get_session()
+                    if session.get("active_main_prompt") is pending_item:
+                        session["active_main_prompt"] = None
                     context.persist()
                     if context.cancel_unstarted is not None:
                         await context.cancel_unstarted(pending_item, self.stop_reasons.get(key))
@@ -239,6 +267,8 @@ class SessionActors:
         if self.busy(context.key):
             return  # A stale completion must not clear or dequeue a newer turn.
         self.running.pop(context.key, None)
+        if reason == "shutdown":
+            return
         if reason in ("stop", "disconnect"):
             context.get_session()["prompt_queue_paused"] = True
             context.persist()
@@ -248,11 +278,13 @@ class SessionActors:
         queue = self.queue(context)
         if item is None and queue:
             item = queue.pop(0)
-        context.persist()
         foreground = self._foreground_contexts.get(context.key, context)
         if item is None:
+            context.persist()
             self._foreground_contexts.pop(context.key, None)
         if item is None or not await self.start(foreground, item):
+            if item is not None and "main_input" in item:
+                self.queue(context).insert(0, item)
             await context.publish()
 
     async def resume(self, context: ActorContext, *, automatic: bool = False) -> None:
@@ -266,9 +298,12 @@ class SessionActors:
 
     async def remove(self, context: ActorContext, item_id: str) -> None:
         queue = self.queue(context)
+        removed = next((item for item in queue if item["id"] == item_id), None)
+        original_queue = list(queue)
         queue[:] = [item for item in queue if item["id"] != item_id]
         context.touch()
-        context.persist()
+        if context.persist() is not True and removed is not None and "main_input" in removed:
+            queue[:] = original_queue
         await context.publish()
 
     async def send_now(self, context: ActorContext, item_id: str) -> None:
@@ -277,16 +312,29 @@ class SessionActors:
         if selected is None:
             await context.publish()
             return
+        original_queue = list(queue)
         queue.remove(selected)
-        previous = self.priority.get(context.key)
+        previous = self.priority.pop(context.key, None)
         if previous is not None:
             queue.insert(0, previous)
-        self.priority[context.key] = selected
+        durable_input = "main_input" in selected
+        if durable_input:
+            queue.insert(0, selected)
+        else:
+            self.priority[context.key] = selected
         context.touch()
-        context.persist()
+        if context.persist() is not True and durable_input:
+            queue[:] = original_queue
+            if previous is not None:
+                self.priority[context.key] = previous
+            await context.publish()
+            return
         if not self.cancel(context.key, reason="send_now"):
-            self.priority.pop(context.key, None)
-            await self.start(context, selected)
+            if durable_input:
+                await self.advance(context, reason=None)
+            else:
+                self.priority.pop(context.key, None)
+                await self.start(context, selected)
         else:
             await context.publish()
 
@@ -302,7 +350,8 @@ class SessionActors:
         """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_timeout
-        while self.busy(context.key) or self.queue(context) or context.key in self.priority:
+        while (self.busy(context.key) or self.queue(context) or context.key in self.priority
+               or context.get_session().get("active_main_prompt")):
             if not self.busy(context.key) and self.is_paused(context):
                 return False  # Paused input needs an explicit foreground resume.
             if loop.time() >= deadline:
