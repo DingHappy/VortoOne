@@ -40,8 +40,6 @@ import type {
   AgentBrowserSettings,
   AgentChannel,
   AgentComputer,
-  AgentDatabase,
-  AgentDatabaseInput,
   AgentDetail,
   AgentForYou,
   AgentGroup,
@@ -133,10 +131,6 @@ import type {
   Credential,
   CustomConnectStart,
   CustomServer,
-  DatabaseActionName,
-  DatabaseConnection,
-  DatabaseConnectionInput,
-  DatabaseTable,
   DeletionProofInput,
   DesktopPictureView,
   DesktopRelease,
@@ -555,15 +549,6 @@ export interface ApiClient {
     ): Promise<({ step: OnboardingStepId; finished: boolean } & OpenedWorkspace) | null>;
     get(orgId: string): Promise<Organization>;
     update(orgId: string, input: { name?: string; context?: string }): Promise<void>;
-    /** Owners: emails me the code that deleting this workspace takes (as `account.deletionCode`). */
-    deletionCode(orgId: string): Promise<CodeSent>;
-    /**
-     * Owners: closes the workspace for everyone now and deletes it for good 7 days later (`dueAt`); already being
-     * deleted, its date. Proof as `account.delete`'s; 429 after 3 deletions of it in a day.
-     */
-    deleteWorkspace(orgId: string, input?: DeletionProofInput): Promise<{ dueAt: string }>;
-    /** Owners, before its date: it opens again. `org.not_restorable` (409) once the date passed. */
-    restore(orgId: string): Promise<void>;
     /** My handle and time zone in this organization (`timezone: null` = the organization's). */
     updateMe(orgId: string, input: { handle?: string; timezone?: string | null }): Promise<Person>;
     /** Your availability (auto, busy, hidden) and what you are doing (ADR 0084). */
@@ -2088,26 +2073,6 @@ export interface ApiClient {
     /** An agent's access and rules per mailbox. */
     agent(orgId: string, agentId: string): Promise<AgentMailbox[]>;
     setAgent(orgId: string, agentId: string, accountId: string, input: AgentMailboxInput): Promise<AgentMailbox>;
-  };
-  /** People's Postgres databases for agents (ADR 0039): read-only queries. */
-  databases: {
-    list(orgId: string): Promise<DatabaseConnection[]>;
-    /** Tested first; a `422` carries `DatabaseConnectError` as its code. */
-    connect(orgId: string, input: DatabaseConnectionInput): Promise<DatabaseConnection>;
-    /** A new name, tools on or off, or a new address or password (tested first). */
-    update(
-      orgId: string,
-      connectionId: string,
-      input: DatabaseConnectionInput & { offActions?: DatabaseActionName[] },
-    ): Promise<DatabaseConnection>;
-    disconnect(orgId: string, connectionId: string): Promise<void>;
-    /** On a whole server, of `database` (default: the sample). */
-    tables(orgId: string, connectionId: string, database?: string): Promise<DatabaseTable[]>;
-    /** A whole-server connection's databases; `refresh` reads the list again. */
-    serverDatabases(orgId: string, connectionId: string, refresh?: boolean): Promise<string[]>;
-    /** An agent's access and rules per database. */
-    agent(orgId: string, agentId: string): Promise<AgentDatabase[]>;
-    setAgent(orgId: string, agentId: string, connectionId: string, input: AgentDatabaseInput): Promise<AgentDatabase>;
   };
   /** The agent browser on connected computers (ADR 0040). The live view itself is on the realtime socket. */
   browser: {

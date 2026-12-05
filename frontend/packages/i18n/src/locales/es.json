@@ -909,7 +909,6 @@
   },
   "onboarding": {
     "stepsLabel": "Pasos para empezar",
-    "deleteLink": "Borrar este espacio de trabajo",
     "optionalTag": "opcional",
     "stepDone": "(hecho)",
     "stepNames": {
@@ -14326,183 +14325,6 @@
       "ok": "Listo"
     }
   },
-  "database": {
-    "name": "Base de datos",
-    "cardText": "Postgres, solo lectura: los agentes consultan tus datos.",
-    "auth": "Dirección y contraseña",
-    "connectText": "Los agentes leen tu base de datos Postgres para responder preguntas sobre tus datos. Solo leen: no se cambia nada.",
-    "providerLabel": "Dónde está la base de datos",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Otro servidor"
-    },
-    "nameHelp": "Cómo aparece la base de datos para ti y para los agentes.",
-    "namePlaceholder": "Ej.: Producción",
-    "url": "Dirección de la base de datos",
-    "urlHelp": "Empieza con postgres://. El nombre de la base al final es opcional. Se guarda cifrada en el servidor. Nadie la vuelve a ver, ni siquiera los agentes.",
-    "urlPlaceholder": "postgres://usuario:clave@host/bd",
-    "urlInvalid": "Pega una dirección que empiece con postgres://, o completa los campos en Avanzado.",
-    "scope": "Qué bases de datos",
-    "scopeOne": "Solo esta base",
-    "scopeAll": "Todas las bases de este servidor",
-    "scopeAllHelp": "Para quien tiene una base por cliente. Los agentes ven la lista y eligen la base en cada consulta.",
-    "prefix": "Solo las que empiezan con",
-    "prefixPlaceholder": "Ej.: cliente_",
-    "prefixHelp": "Déjalo vacío para todas. Las bases nuevas con ese comienzo aparecen solas.",
-    "howTitle": "¿Cómo creo un usuario de solo lectura?",
-    "howText": "Los agentes solo hacen consultas, pero un usuario que solo puede leer lo garantiza en la propia base de datos.",
-    "how": {
-      "supabase": {
-        "1": "Abre el SQL Editor de tu proyecto de Supabase y ejecuta el comando de abajo (cambia la contraseña).",
-        "2": "En Project Settings → Database, copia el connection string URI.",
-        "3": "Cambia el usuario y la contraseña por vortoone_reader y la contraseña que elegiste, y pégalo aquí."
-      },
-      "neon": {
-        "1": "Abre el SQL Editor de tu proyecto de Neon y ejecuta el comando de abajo (cambia la contraseña).",
-        "2": "En Connect, copia la dirección de tu base de datos.",
-        "3": "Cambia el usuario y la contraseña por vortoone_reader y la contraseña que elegiste, y pégalo aquí."
-      },
-      "railway": {
-        "1": "En el servicio de Postgres, abre Data → Query y ejecuta el comando de abajo (cambia la contraseña).",
-        "2": "En Variables, copia DATABASE_PUBLIC_URL (DATABASE_URL es interna y no funciona desde aquí).",
-        "3": "Cambia el usuario y la contraseña por vortoone_reader y la contraseña que elegiste, y pégalo aquí."
-      },
-      "rds": {
-        "1": "Conéctate a la base de datos con tu herramienta de siempre y ejecuta el comando de abajo (cambia la contraseña).",
-        "2": "En Connectivity & security, copia el endpoint. La base de datos necesita acceso público en el puerto 5432.",
-        "3": "Arma la dirección postgres://vortoone_reader:contraseña@endpoint:5432/basededatos y pégala aquí."
-      },
-      "render": {
-        "1": "Conéctate con el comando PSQL de la página de la base de datos y ejecuta el comando de abajo (cambia la contraseña).",
-        "2": "En Connections, copia la External Database URL.",
-        "3": "Cambia el usuario y la contraseña por vortoone_reader y la contraseña que elegiste, y pégalo aquí."
-      },
-      "other": {
-        "1": "Pídele a quien cuida la base de datos que ejecute el comando de abajo (con una contraseña propia).",
-        "2": "Pídele la dirección pública del servidor, su puerto y el nombre de la base de datos.",
-        "3": "Arma la dirección postgres://vortoone_reader:contraseña@servidor:5432/basededatos y pégala aquí."
-      }
-    },
-    "howAll": "Para leer todas las bases (Postgres 14 o más nuevo).",
-    "openPage": "Abrir {{name}}",
-    "dedicated": "Consejo: si tienes una copia de solo lectura de la base de datos (réplica), conecta esa.",
-    "advancedText": "En lugar de la dirección, o para cambiar algo en ella.",
-    "host": "Servidor",
-    "database": "Base de datos",
-    "databaseOptional": "Opcional cuando son todas las bases.",
-    "password": "Contraseña",
-    "passwordInvalid": "Escribe la contraseña de la base de datos.",
-    "ssl": "Conexión segura",
-    "sslRequire": "Obligatoria (recomendado)",
-    "sslDisable": "Sin cifrado",
-    "sslOffHelp": "Los datos viajan sin cifrar. Solo para bases de datos de prueba.",
-    "error": {
-      "auth": "El usuario o la contraseña no coinciden. Revísalos e intenta de nuevo.",
-      "unreachable": "No pudimos llegar al servidor de la base de datos. Revisa la dirección y si acepta conexiones desde fuera.",
-      "blocked_host": "Este servidor no está permitido. Usa la dirección pública de la base de datos (las direcciones internas, como la DATABASE_URL de Railway, no funcionan desde aquí).",
-      "tls": "La base de datos no aceptó una conexión segura. Activa SSL en la base de datos, o elige Sin cifrado en Avanzado (solo bases de datos de prueba).",
-      "unknown": "No se pudo conectar ahora. Intenta de nuevo en un momento.",
-      "no_databases": "Este usuario no puede abrir ninguna base de este servidor. Revisa sus permisos o el comienzo del nombre."
-    },
-    "connect": "Conectar",
-    "connectedToast": "{{name}} conectada.",
-    "connectedToastAll_one": "{{name}} conectado con {{count}} base.",
-    "connectedToastAll_many": "{{name}} conectado con {{count}} bases.",
-    "connectedToastAll_other": "{{name}} conectado con {{count}} bases.",
-    "count_one": "{{count}} base",
-    "count_many": "{{count}} bases",
-    "count_other": "{{count}} bases",
-    "prefixRow": "bases que empiezan con {{prefix}}",
-    "refresh": "Actualizar lista",
-    "refreshName": "Actualizar la lista de bases de {{name}}",
-    "scopeEdit": "Bases de datos",
-    "scopeEditName": "Bases de datos de {{name}}",
-    "scopeSaved": "{{name}} guardado.",
-    "widenTitle": "¿Abrir todo el servidor?",
-    "widenTitlePrefix": "¿Abrir más bases?",
-    "widenText_one": "El agente con acceso pasa a leer todas las bases de este servidor. Puedes limitarlo por agente en Reglas.",
-    "widenText_many": "Los {{count}} agentes con acceso pasan a leer todas las bases de este servidor. Puedes limitarlo por agente en Reglas.",
-    "widenText_other": "Los {{count}} agentes con acceso pasan a leer todas las bases de este servidor. Puedes limitarlo por agente en Reglas.",
-    "widenTextPrefix_one": "El agente con acceso pasa a leer todas las bases que empiezan con {{prefix}}. Puedes limitarlo por agente en Reglas.",
-    "widenTextPrefix_many": "Los {{count}} agentes con acceso pasan a leer todas las bases que empiezan con {{prefix}}. Puedes limitarlo por agente en Reglas.",
-    "widenTextPrefix_other": "Los {{count}} agentes con acceso pasan a leer todas las bases que empiezan con {{prefix}}. Puedes limitarlo por agente en Reglas.",
-    "testing": {
-      "reach": "Hablando con la base de datos…",
-      "databases": "Viendo las bases…",
-      "tables": "Mirando las tablas…"
-    },
-    "canWrite": "Este usuario puede cambiar datos. Los agentes solo leen de todos modos, pero lo más seguro es un usuario de solo lectura (mira cómo crearlo en el paso 1).",
-    "toolsLead": "Lo que los agentes pueden hacer en {{name}}. Por ahora solo leen: no se cambia nada en la base de datos.",
-    "action": {
-      "list_tables": {
-        "name": "Listar tablas",
-        "text": "Ve qué tablas y vistas existen."
-      },
-      "describe_table": {
-        "name": "Ver las columnas de una tabla",
-        "text": "Ve las columnas, los tipos y las relaciones de una tabla."
-      },
-      "query": {
-        "name": "Consultar datos",
-        "text": "Ejecuta consultas de solo lectura (SELECT) y lee hasta 500 filas."
-      }
-    },
-    "readOnly": "Los agentes solo leen: no se cambia nada en la base de datos.",
-    "whoLead": "Las reglas de cada agente (tablas, columnas ocultas, límites) también están en la página del agente.",
-    "rulesStep": "Reglas",
-    "rulesTitle": "Reglas en {{name}}",
-    "rulesLead": "Opcional. Elige qué lee cada agente en {{name}}. Sin reglas, lee todas las tablas, salvo las columnas ocultas.",
-    "readOnlyChip": "Solo lectura",
-    "reconnectTitle": "Volver a conectar {{name}}",
-    "reconnectText": "Escribe la nueva contraseña de {{user}}. La probamos antes de guardarla.",
-    "reconnected": "{{name}} se volvió a conectar.",
-    "rulesRead": "Qué lee",
-    "rulesLimits": "Límites",
-    "copy": {
-      "label": "Usar las reglas de {{name}} para",
-      "apply": "Copiar reglas",
-      "done": "Copiadas a {{names}}. Guarda para aplicarlas."
-    },
-    "rule": {
-      "tables": "Tablas",
-      "tablesLoading": "Cargando las tablas…",
-      "tablesError": "No se pudieron leer las tablas ahora.",
-      "tablesHelp": "Ninguna marcada = todas las tablas.",
-      "tablesIn": "Tablas (vistas en {{database}})",
-      "databases": "Bases de datos",
-      "databasesAll": "Todas",
-      "databasesSome": "Solo estas",
-      "databasePlaceholder": "Nombre de la base",
-      "databasesHelp": "Las reglas de abajo valen para todas las bases que lee este agente.",
-      "hidden": "Columnas que nunca ve",
-      "hiddenHelp": "tabla.columna, con los nombres que tienen mayúsculas, espacios o símbolos entre comillas dobles (clientes.\"Tax ID\"). Ya ocultamos las que parecen datos personales o contraseñas.",
-      "hiddenExample": "tabla.columna, como clientes.\"Tax ID\"",
-      "hiddenPlaceholder": "clientes.documento",
-      "hiddenInvalid": "Escribe tabla.columna (o esquema.tabla.columna), con \"comillas dobles\" en los nombres que tienen mayúsculas, espacios o símbolos.",
-      "cap": "Consultas por día",
-      "capHelp": "Vacío = sin límite.",
-      "capHelpAll": "Vacío = sin límite. Sumando todas las bases.",
-      "timeout": "Tiempo máximo por consulta",
-      "timeoutHelp": "Una consulta que tarda más se cancela, para no cargar la base de datos.",
-      "seconds_one": "{{count}} segundo",
-      "seconds_many": "{{count}} segundos",
-      "seconds_other": "{{count}} segundos"
-    },
-    "agent": {
-      "title": "Bases de datos",
-      "levelText": "Consulta las tablas que permiten las reglas, solo lectura.",
-      "rulesOf": "Reglas en {{name}}",
-      "saved": "Se guardó el acceso de {{name}} a las bases de datos.",
-      "allDatabases": "Todas las bases de {{name}}",
-      "someDatabases_one": "{{count}} base de {{name}}",
-      "someDatabases_many": "{{count}} bases de {{name}}",
-      "someDatabases_other": "{{count}} bases de {{name}}"
-    }
-  },
   "mail": {
     "choice": {
       "gmail": {
@@ -15079,7 +14901,6 @@
       "createInviteOnly": "Por ahora, los espacios de trabajo nuevos necesitan una invitación.",
       "membersFull": "Todos los lugares de este espacio de trabajo están ocupados ahora. Pide a quien te invitó que libere un lugar.",
       "deleting": "Este espacio de trabajo se está eliminando.",
-      "notRestorable": "Este espacio de trabajo ya no se puede restaurar.",
       "paused": "Este espacio de trabajo está en pausa y ahora no puede conectar apps. Quien administra el espacio de trabajo puede reactivarlo."
     },
     "reauth": {
@@ -18768,29 +18589,6 @@
     "writeAfter": ".",
     "ask": "¿Necesitas ayuda? Pregúntales a quienes administran este servidor."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Eliminar espacio de trabajo",
-      "text": "{{name}} queda en solo lectura para todos ahora. Se elimina para siempre después de 7 días.",
-      "button": "Eliminar espacio de trabajo…"
-    },
-    "title": "¿Eliminar {{name}}?",
-    "goes": {
-      "content": "Sus conversaciones, archivos, agentes y la memoria de ellos",
-      "people": "Desde ahora todos solo pueden leerlo y reciben un correo",
-      "peopleQuiet": "Desde ahora todos solo pueden leerlo",
-      "computer": "Su computadora se detiene ahora y se borra",
-      "computers": "Las computadoras conectadas se desconectan. Las carpetas de los agentes se quedan en ellas hasta que se quite el runner.",
-      "connectors": "Los conectores y buzones se desconectan"
-    },
-    "undo": "Cualquier propietario puede restaurarlo hasta el {{date}} a las {{time}}. Después, ya no se puede deshacer.",
-    "export": "¿Quieres conservar sus agentes? <export>Expórtalos primero</export>. El archivo tiene agentes, habilidades y rutinas, no conversaciones ni archivos.",
-    "bucket": "Los archivos en tu propio almacenamiento se quedan ahí.",
-    "github": "La app de GitHub sigue instalada en GitHub. Quítala allí.",
-    "plan": "Su plan deja de renovarse. No se reembolsa nada.",
-    "type": "Escribe {{name}} para confirmar",
-    "submit": "Eliminar espacio de trabajo"
-  },
   "emailUndo": {
     "title": "Recupera tu correo",
     "lead": "La dirección que recibió este enlace vuelve a ser el correo de tu cuenta. Se cierran todas las sesiones, se desconectan las apps de IA y las formas de iniciar sesión añadidas desde el cambio dejan de funcionar. La contraseña también se borra, y “Olvidé mi contraseña” crea la siguiente.",
@@ -18821,9 +18619,7 @@
     "row": "Eliminándose, desaparece el {{date}}",
     "rowLate": "Eliminándose",
     "someone": "Alguien",
-    "restore": "Restaurar espacio de trabajo",
     "membersOnly": "Solo un propietario puede restaurarlo.",
-    "restored": "{{name}} está de vuelta",
     "composer": "No puedes enviar mensajes mientras este espacio de trabajo se está eliminando"
   },
   "accountDeleting": {

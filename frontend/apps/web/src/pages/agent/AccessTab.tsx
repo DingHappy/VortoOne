@@ -21,7 +21,6 @@ import { lookOf } from "@/lib/look";
 import { ApprovalRulesCard } from "./ApprovalRulesCard";
 import { ApprovalsLevelCard } from "./ApprovalsLevelCard";
 import { CardHead, ChangedTag, useAgentEdit, WasLine } from "./context";
-import { DatabaseAccessCard } from "./DatabaseAccess";
 import { MailAccessCard } from "./MailAccess";
 import { MergeReposBlock, ReposBlock } from "./Repos";
 
@@ -31,7 +30,7 @@ type AccessFilter = "all" | "on" | "ask";
  * Ferramentas e acesso: one level per connector and built-in area (from its role, read only), and the skills (saved
  * with the save bar). In a
  * personal workspace (ADR 0159 §3) it comes in two parts: `basic` (its apps and mailboxes, the "Can use" tab) and
- * `advanced` (built-in areas, databases, rules and skills, in the Advanced tab).
+ * `advanced` (built-in areas, rules and skills, in the Advanced tab).
  */
 export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced" }) {
   const { t } = useTranslation();
@@ -194,7 +193,6 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                 </Card>
               )}
               {basic && <MailAccessCard />}
-              {advanced && <DatabaseAccessCard />}
               {advanced && (
                 <Card as="section" className="agp-card" aria-labelledby="ac-builtin">
                   <CardHead id="ac-builtin" icon="agent" title={t("agentPage.access.builtin")} />

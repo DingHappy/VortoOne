@@ -84,7 +84,6 @@ import { EndpointForm } from "@/components/ai/EndpointForm";
 import { WhoPicksSection } from "@/components/ai/WhoPicks";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectorsSection } from "@/components/Connectors";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
 import { DevicesSection } from "@/components/devices/DevicesSection";
@@ -113,7 +112,6 @@ import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { canOpenDesktopModelSettings } from "@/lib/desktop-metadata";
-import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { InvitesPage } from "./InvitesPage";
 import { MembersPage } from "./MembersPage";
@@ -660,7 +658,6 @@ function GeneralSection() {
 
       <TeamMemoryCard />
 
-      {org.role === "owner" && !org.deletion && <DeleteWorkspaceCard />}
       <OrgLogoDialog open={logo} onClose={() => setLogo(false)} />
       <WorkspaceModeDialog
         open={switching}
@@ -669,32 +666,6 @@ function GeneralSection() {
         onSwitched={(next) => setName(next.name)}
       />
     </>
-  );
-}
-
-/**
- * Owners, at the bottom of Geral: deleting the workspace. Its dialog is kept in the address (`?delete=1`), which the
- * phone, the account's blockers and a sign-in again open.
- */
-function DeleteWorkspaceCard() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const [open, setOpen] = useOpenParam("delete");
-  return (
-    <Card aria-labelledby="sec-delete" className="settings-danger">
-      <CardHeader
-        id="sec-delete"
-        icon="trash"
-        title={t("deleteOrg.card.title")}
-        subtitle={t("deleteOrg.card.text", { name: org.name })}
-        action={
-          <Button size="sm" variant="danger" onClick={() => setOpen(1)}>
-            {t("deleteOrg.card.button")}
-          </Button>
-        }
-      />
-      <DeleteWorkspaceDialog org={org} open={open !== null} onClose={() => setOpen(null)} />
-    </Card>
   );
 }
 

@@ -83,6 +83,7 @@ flowchart LR
 | 2026-12-04 | 开发流水线残留的写入路径：目标提交成开发任务（`goal_submission`）、开发任务恢复（`TaskRecovery`）、开发提问与答复（`DevelopmentQuestions`、`agents/task_questions.py`）；旧开发任务与计划只读保留 | 收敛第二轮 |
 | 2026-12-05 | Desktop 前端里没有后端、已定不做的功能：使用统计开关、Jev 钥匙（设置卡片、帮助页、偏好窗口入口）、停下的回复「继续」与跳过的补答「仍然回答」 | 收敛第三轮 |
 | 2026-12-05 | 网页推送（Web Push）：浏览器订阅、通知 Service Worker（`sw.js`）、「要不要开通知」提示、通知设置里的「这个浏览器」，以及后端 `/api/app/push/*` 三条路由；Desktop App 的系统通知与 `?open=` 打开通知照常 | 收敛第三轮 |
+| 2026-12-05 | 后端一律拒绝、主人已定不做的 Desktop 入口：agent 权限页与新建 agent 里改连接器级别、选仓库、选应用的控件（后端从没接受过这些写入，权限来自岗位，改要让助理提变更；页面改为只读）；「删除这个家」的设置卡片、账号页按钮、首次设置菜单与对话框，以及后端 `ORG/deletion` 三条路由；Postgres 数据库的连接器目录项、连接流程、agent 页数据库卡片，以及后端 `ORG/databases` 与 agent 的 `databases` 共 8 条路由 | 收敛第三轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 

@@ -972,7 +972,6 @@ export const ptBR = {
       openMembers: "Abrir configurações de membros",
     },
     stepsLabel: "Passos para começar",
-    deleteLink: "Apagar este workspace",
     optionalTag: "opcional",
     stepDone: "(concluído)",
     stepNames: {
@@ -14415,185 +14414,6 @@ export const ptBR = {
       ok: "Pronto",
     },
   },
-  database: {
-    name: "Banco de dados",
-    cardText: "Postgres, só leitura: os agentes consultam seus dados.",
-    auth: "Endereço e senha",
-    connectText:
-      "Os agentes leem o seu banco Postgres para responder sobre os seus dados. Eles só leem: nada é alterado.",
-    providerLabel: "Onde fica o banco",
-    provider: {
-      supabase: "Supabase",
-      neon: "Neon",
-      railway: "Railway",
-      rds: "Amazon RDS",
-      render: "Render",
-      other: "Outro servidor",
-    },
-    nameHelp: "É como o banco aparece para você e para os agentes.",
-    namePlaceholder: "Ex.: Produção",
-    url: "Endereço do banco",
-    urlHelp:
-      "Começa com postgres://. O nome do banco no fim é opcional. Fica cifrado no servidor. Ninguém vê depois, nem os agentes.",
-    urlPlaceholder: "postgres://usuario:senha@host/banco",
-    urlInvalid: "Cole um endereço que comece com postgres://, ou preencha os campos em Avançado.",
-    scope: "Quais bancos",
-    scopeOne: "Só este banco",
-    scopeAll: "Todos os bancos deste servidor",
-    scopeAllHelp: "Para quem tem um banco por cliente. Os agentes veem a lista e escolhem o banco em cada consulta.",
-    prefix: "Só os que começam com",
-    prefixPlaceholder: "Ex.: cliente_",
-    prefixHelp: "Deixe vazio para todos. Bancos novos com esse começo aparecem sozinhos.",
-    howTitle: "Como criar um usuário só de leitura?",
-    howText: "Os agentes só fazem consultas, mas um usuário só de leitura garante isso no próprio banco.",
-    how: {
-      supabase: {
-        "1": "Abra o SQL Editor do seu projeto no Supabase e rode o comando abaixo (troque a senha).",
-        "2": "Em Project Settings → Database, copie a connection string do tipo URI.",
-        "3": "Troque nela o usuário e a senha por vortoone_reader e a senha que você escolheu, e cole aqui.",
-      },
-      neon: {
-        "1": "Abra o SQL Editor do seu projeto no Neon e rode o comando abaixo (troque a senha).",
-        "2": "Em Connect, copie o endereço do seu banco.",
-        "3": "Troque nele o usuário e a senha por vortoone_reader e a senha que você escolheu, e cole aqui.",
-      },
-      railway: {
-        "1": "No serviço Postgres, abra Data → Query e rode o comando abaixo (troque a senha).",
-        "2": "Em Variables, copie o DATABASE_PUBLIC_URL (o DATABASE_URL é interno e não funciona daqui).",
-        "3": "Troque nele o usuário e a senha por vortoone_reader e a senha que você escolheu, e cole aqui.",
-      },
-      rds: {
-        "1": "Conecte no banco com a ferramenta de sempre e rode o comando abaixo (troque a senha).",
-        "2": "Em Connectivity & security, copie o endpoint. O banco precisa de acesso público na porta 5432.",
-        "3": "Monte o endereço postgres://vortoone_reader:senha@endpoint:5432/banco e cole aqui.",
-      },
-      render: {
-        "1": "Conecte com o comando PSQL da página do banco e rode o comando abaixo (troque a senha).",
-        "2": "Em Connections, copie o External Database URL.",
-        "3": "Troque nele o usuário e a senha por vortoone_reader e a senha que você escolheu, e cole aqui.",
-      },
-      other: {
-        "1": "Peça para quem cuida do banco rodar o comando abaixo (com uma senha escolhida por ele).",
-        "2": "Peça o endereço público do servidor, a porta e o nome do banco.",
-        "3": "Monte o endereço postgres://vortoone_reader:senha@servidor:5432/banco e cole aqui.",
-      },
-    },
-    howAll: "Para ler todos os bancos (Postgres 14 ou mais novo).",
-    openPage: "Abrir o {{name}}",
-    dedicated: "Dica: se tiver uma cópia só de leitura do banco (réplica), conecte ela.",
-    advancedText: "No lugar do endereço, ou para mudar algo nele.",
-    host: "Servidor",
-    database: "Banco",
-    databaseOptional: "Opcional quando são todos os bancos.",
-    password: "Senha",
-    passwordInvalid: "Digite a senha do banco.",
-    ssl: "Conexão segura",
-    sslRequire: "Obrigatória (recomendado)",
-    sslDisable: "Sem criptografia",
-    sslOffHelp: "Os dados passam sem criptografia. Só para bancos de teste.",
-    error: {
-      auth: "O usuário ou a senha não conferem. Confira e tente de novo.",
-      unreachable:
-        "Não conseguimos falar com o servidor do banco. Confira o endereço e se ele aceita conexões de fora.",
-      blocked_host:
-        "Esse servidor não é permitido. Use o endereço público do banco (endereços internos, como o DATABASE_URL do Railway, não funcionam daqui).",
-      tls: "O banco não aceitou uma conexão segura. Ligue o SSL no banco, ou escolha Sem criptografia em Avançado (só bancos de teste).",
-      unknown: "Não deu para conectar agora. Tente de novo em instantes.",
-      no_databases:
-        "Esse usuário não consegue abrir nenhum banco desse servidor. Confira as permissões ou o começo do nome.",
-    },
-    connect: "Conectar",
-    connectedToast: "{{name}} conectado.",
-    connectedToastAll_one: "{{name}} conectado com {{count}} banco.",
-    connectedToastAll_other: "{{name}} conectado com {{count}} bancos.",
-    count_one: "{{count}} banco",
-    count_other: "{{count}} bancos",
-    prefixRow: "bancos que começam com {{prefix}}",
-    refresh: "Atualizar lista",
-    refreshName: "Atualizar a lista de bancos de {{name}}",
-    scopeEdit: "Bancos",
-    scopeEditName: "Bancos de {{name}}",
-    scopeSaved: "{{name}} salvo.",
-    widenTitle: "Abrir o servidor inteiro?",
-    widenTitlePrefix: "Abrir mais bancos?",
-    widenText_one:
-      "O agente com acesso passa a ler todos os bancos deste servidor. Dá para limitar por agente em Regras.",
-    widenText_other:
-      "Os {{count}} agentes com acesso passam a ler todos os bancos deste servidor. Dá para limitar por agente em Regras.",
-    widenTextPrefix_one:
-      "O agente com acesso passa a ler todos os bancos que começam com {{prefix}}. Dá para limitar por agente em Regras.",
-    widenTextPrefix_other:
-      "Os {{count}} agentes com acesso passam a ler todos os bancos que começam com {{prefix}}. Dá para limitar por agente em Regras.",
-    testing: {
-      reach: "Falando com o banco…",
-      databases: "Vendo os bancos…",
-      tables: "Vendo as tabelas…",
-    },
-    canWrite:
-      "Esse usuário pode alterar dados. Os agentes só leem mesmo assim, mas o mais seguro é um usuário só de leitura (veja como criar no passo 1).",
-    toolsLead: "O que os agentes podem fazer em {{name}}. Por enquanto eles só leem: nada é alterado no banco.",
-    action: {
-      list_tables: { name: "Listar tabelas", text: "Vê quais tabelas e views existem." },
-      describe_table: {
-        name: "Ver as colunas de uma tabela",
-        text: "Vê as colunas, os tipos e as ligações de uma tabela.",
-      },
-      query: { name: "Consultar dados", text: "Faz consultas só de leitura (SELECT) e lê até 500 linhas." },
-    },
-    readOnly: "Os agentes só leem: nada é alterado no banco.",
-    whoLead: "As regras de cada agente (tabelas, colunas escondidas, limites) também ficam na página do agente.",
-    rulesStep: "Regras",
-    rulesTitle: "Regras em {{name}}",
-    rulesLead:
-      "Opcional. Escolha o que cada agente lê em {{name}}. Sem regras, ele lê todas as tabelas, menos as colunas escondidas.",
-    readOnlyChip: "Só lê",
-    reconnectTitle: "Reconectar {{name}}",
-    reconnectText: "Digite a nova senha de {{user}}. A gente testa antes de salvar.",
-    reconnected: "{{name}} reconectado.",
-    rulesRead: "O que lê",
-    rulesLimits: "Limites",
-    copy: {
-      label: "Usar as regras de {{name}} também em",
-      apply: "Copiar regras",
-      done: "Copiadas para {{names}}. Salve para aplicar.",
-    },
-    rule: {
-      tables: "Tabelas",
-      tablesLoading: "Carregando as tabelas…",
-      tablesError: "Não deu para ler as tabelas agora.",
-      tablesHelp: "Nenhuma marcada = todas as tabelas.",
-      tablesIn: "Tabelas (vistas em {{database}})",
-      databases: "Bancos",
-      databasesAll: "Todos",
-      databasesSome: "Só estes",
-      databasePlaceholder: "Nome do banco",
-      databasesHelp: "As regras abaixo valem para todos os bancos que este agente lê.",
-      hidden: "Colunas que ele nunca vê",
-      hiddenHelp:
-        'tabela.coluna, com aspas duplas nos nomes que têm maiúsculas, espaços ou símbolos (clientes."CPF/CNPJ"). Já escondemos as que parecem dados pessoais ou senhas.',
-      /** The example under the field, with `hiddenHelp` behind its ⓘ. */
-      hiddenExample: 'tabela.coluna, como clientes."CPF/CNPJ"',
-      hiddenPlaceholder: "clientes.cpf",
-      hiddenInvalid:
-        'Digite tabela.coluna (ou schema.tabela.coluna), com "aspas duplas" nos nomes que têm maiúsculas, espaços ou símbolos.',
-      cap: "Consultas por dia",
-      capHelp: "Vazio = sem limite.",
-      capHelpAll: "Vazio = sem limite. Somando todos os bancos.",
-      timeout: "Tempo máximo por consulta",
-      timeoutHelp: "Uma consulta que passar disso é cancelada, para não pesar no banco.",
-      seconds_one: "{{count}} segundo",
-      seconds_other: "{{count}} segundos",
-    },
-    agent: {
-      title: "Bancos de dados",
-      levelText: "Consulta as tabelas que as regras deixam, só leitura.",
-      rulesOf: "Regras em {{name}}",
-      saved: "Acesso de {{name}} ao banco salvo.",
-      allDatabases: "Todos os bancos de {{name}}",
-      someDatabases_one: "{{count}} banco de {{name}}",
-      someDatabases_other: "{{count}} bancos de {{name}}",
-    },
-  },
   mail: {
     choice: {
       gmail: { name: "Gmail", text: "Ler, organizar e responder emails do Gmail." },
@@ -15117,7 +14937,6 @@ export const ptBR = {
       membersFull:
         "Todas as vagas deste workspace estão ocupadas agora. Peça a quem convidou você para abrir uma vaga.",
       deleting: "Este workspace está sendo apagado.",
-      notRestorable: "Este workspace não pode mais ser restaurado.",
       /** Apps can't connect to a workspace on hold or suspended (`workspace_paused`). */
       paused: "Este workspace está pausado, então não conecta apps agora. Quem administra o workspace pode reativá-lo.",
     },
@@ -19036,33 +18855,6 @@ export const ptBR = {
     writeAfter: ".",
     ask: "Precisa de ajuda? Fale com quem cuida deste servidor.",
   },
-  /** Deleting a workspace (owners): it turns read-only for everyone now and is deleted for good 7 days later. */
-  deleteOrg: {
-    card: {
-      title: "Apagar workspace",
-      text: "{{name}} fica só para leitura para todos agora. Ele é apagado de vez depois de 7 dias.",
-      button: "Apagar workspace…",
-    },
-    title: "Apagar {{name}}?",
-    goes: {
-      content: "As conversas, os arquivos, os agentes e a memória deles",
-      people: "Todos passam a só ler e recebem um email",
-      peopleQuiet: "Todos passam a só ler",
-      computer: "O computador dele para agora e é apagado",
-      computers:
-        "Os computadores conectados são desconectados. As pastas dos agentes ficam neles até o runner ser removido.",
-      connectors: "Os conectores e as caixas de email são desconectados",
-    },
-    undo: "Qualquer dono pode restaurar até {{date}} às {{time}}. Depois disso, não tem volta.",
-    /** `<export>` is the link that downloads the export. */
-    export:
-      "Quer guardar os agentes? <export>Exporte antes</export>. O arquivo tem agentes, skills e rotinas, sem conversas nem arquivos.",
-    bucket: "Os arquivos no seu próprio armazenamento continuam lá.",
-    github: "O app do GitHub continua instalado lá. Remova pelo GitHub.",
-    plan: "O plano dele para de renovar. Nada é reembolsado.",
-    type: "Digite {{name}} para confirmar",
-    submit: "Apagar workspace",
-  },
   /** “This wasn't me”: the page the notice to an account's old address links to (`/email-undo?token=`). */
   emailUndo: {
     title: "Trazer seu e-mail de volta",
@@ -19105,9 +18897,7 @@ export const ptBR = {
     rowLate: "Sendo apagado",
     /** `{{by}}` once the account that deleted it is gone. */
     someone: "Alguém",
-    restore: "Restaurar workspace",
     membersOnly: "Só um dono pode restaurar.",
-    restored: "{{name}} voltou",
     /** In place of the message box. */
     composer: "Você não pode enviar mensagens enquanto este workspace está sendo apagado",
   },

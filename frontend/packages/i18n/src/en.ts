@@ -999,7 +999,6 @@ export const en = {
       openMembers: "Open member settings",
     },
     stepsLabel: "Steps to get started",
-    deleteLink: "Delete this workspace",
     optionalTag: "optional",
     stepDone: "(done)",
     stepNames: {
@@ -14594,181 +14593,6 @@ export const en = {
       ok: "Done",
     },
   },
-  database: {
-    name: "Database",
-    cardText: "Postgres, read-only: agents query your data.",
-    auth: "Address and password",
-    connectText:
-      "Agents read your Postgres database to answer questions about your data. They only read: nothing is changed.",
-    providerLabel: "Where the database is",
-    provider: {
-      supabase: "Supabase",
-      neon: "Neon",
-      railway: "Railway",
-      rds: "Amazon RDS",
-      render: "Render",
-      other: "Another server",
-    },
-    nameHelp: "How the database shows for you and for the agents.",
-    namePlaceholder: "E.g.: Production",
-    url: "Database address",
-    urlHelp:
-      "Starts with postgres://. The database name at the end is optional. Stored encrypted on the server. Nobody sees it again, not even the agents.",
-    urlPlaceholder: "postgres://user:password@host/db",
-    urlInvalid: "Paste an address that starts with postgres://, or fill in the fields under Advanced.",
-    scope: "Which databases",
-    scopeOne: "Just this database",
-    scopeAll: "Every database on this server",
-    scopeAllHelp: "For one database per customer. Agents see the list and pick the database in each query.",
-    prefix: "Only names starting with",
-    prefixPlaceholder: "E.g. customer_",
-    prefixHelp: "Leave empty for all. New databases starting this way show up on their own.",
-    howTitle: "How do I create a read-only user?",
-    howText: "Agents only run queries, but a user that can only read makes sure of it in the database itself.",
-    how: {
-      supabase: {
-        "1": "Open the SQL Editor in your Supabase project and run the command below (change the password).",
-        "2": "In Project Settings → Database, copy the URI connection string.",
-        "3": "Swap the user and password in it for vortoone_reader and the password you chose, and paste it here.",
-      },
-      neon: {
-        "1": "Open the SQL Editor in your Neon project and run the command below (change the password).",
-        "2": "In Connect, copy the address of your database.",
-        "3": "Swap the user and password in it for vortoone_reader and the password you chose, and paste it here.",
-      },
-      railway: {
-        "1": "In the Postgres service, open Data → Query and run the command below (change the password).",
-        "2": "In Variables, copy DATABASE_PUBLIC_URL (DATABASE_URL is internal and doesn't work from here).",
-        "3": "Swap the user and password in it for vortoone_reader and the password you chose, and paste it here.",
-      },
-      rds: {
-        "1": "Connect to the database with your usual tool and run the command below (change the password).",
-        "2": "In Connectivity & security, copy the endpoint. The database needs public access on port 5432.",
-        "3": "Build the address postgres://vortoone_reader:password@endpoint:5432/database and paste it here.",
-      },
-      render: {
-        "1": "Connect with the PSQL command from the database page and run the command below (change the password).",
-        "2": "In Connections, copy the External Database URL.",
-        "3": "Swap the user and password in it for vortoone_reader and the password you chose, and paste it here.",
-      },
-      other: {
-        "1": "Ask whoever looks after the database to run the command below (with a password of their own).",
-        "2": "Ask them for the public address of the server, its port and the database name.",
-        "3": "Build the address postgres://vortoone_reader:password@server:5432/database and paste it here.",
-      },
-    },
-    howAll: "To read every database (Postgres 14 or newer).",
-    openPage: "Open {{name}}",
-    dedicated: "Tip: if you have a read-only copy of the database (replica), connect that one.",
-    advancedText: "Instead of the address, or to change something in it.",
-    host: "Server",
-    database: "Database",
-    databaseOptional: "Optional for every database.",
-    password: "Password",
-    passwordInvalid: "Type the database password.",
-    ssl: "Secure connection",
-    sslRequire: "Required (recommended)",
-    sslDisable: "No encryption",
-    sslOffHelp: "Data travels without encryption. Only for test databases.",
-    error: {
-      auth: "The user or password doesn't match. Check them and try again.",
-      unreachable:
-        "We couldn't reach the database server. Check the address and whether it accepts connections from outside.",
-      blocked_host:
-        "This server isn't allowed. Use the database's public address (internal addresses, like Railway's DATABASE_URL, don't work from here).",
-      tls: "The database didn't accept a secure connection. Turn on SSL in the database, or choose No encryption under Advanced (test databases only).",
-      unknown: "Couldn't connect right now. Try again in a moment.",
-      no_databases: "This user can't open any database on this server. Check its permissions or the start of the name.",
-    },
-    connect: "Connect",
-    connectedToast: "{{name}} connected.",
-    connectedToastAll_one: "{{name}} connected with {{count}} database.",
-    connectedToastAll_other: "{{name}} connected with {{count}} databases.",
-    count_one: "{{count}} database",
-    count_other: "{{count}} databases",
-    prefixRow: "databases starting with {{prefix}}",
-    refresh: "Refresh list",
-    refreshName: "Refresh the list of databases of {{name}}",
-    scopeEdit: "Databases",
-    scopeEditName: "Databases of {{name}}",
-    scopeSaved: "{{name}} saved.",
-    widenTitle: "Open the whole server?",
-    widenTitlePrefix: "Open more databases?",
-    widenText_one:
-      "The agent with access will read every database on this server. You can limit it per agent in Rules.",
-    widenText_other:
-      "The {{count}} agents with access will read every database on this server. You can limit it per agent in Rules.",
-    widenTextPrefix_one:
-      "The agent with access will read every database starting with {{prefix}}. You can limit it per agent in Rules.",
-    widenTextPrefix_other:
-      "The {{count}} agents with access will read every database starting with {{prefix}}. You can limit it per agent in Rules.",
-    testing: {
-      reach: "Reaching the database…",
-      databases: "Looking at the databases…",
-      tables: "Looking at the tables…",
-    },
-    canWrite:
-      "This user can change data. Agents only read anyway, but the safest is a read-only user (see how to create one in step 1).",
-    toolsLead: "What agents can do in {{name}}. For now they only read: nothing is changed in the database.",
-    action: {
-      list_tables: { name: "List tables", text: "Sees which tables and views exist." },
-      describe_table: { name: "See a table's columns", text: "Sees the columns, types and links of a table." },
-      query: { name: "Query data", text: "Runs read-only queries (SELECT) and reads up to 500 rows." },
-    },
-    readOnly: "Agents only read: nothing is changed in the database.",
-    whoLead: "Each agent's rules (tables, hidden columns, limits) are also on the agent's page.",
-    rulesStep: "Rules",
-    rulesTitle: "Rules in {{name}}",
-    rulesLead:
-      "Optional. Choose what each agent reads in {{name}}. Without rules it reads every table, except the hidden columns.",
-    readOnlyChip: "Read-only",
-    reconnectTitle: "Reconnect {{name}}",
-    reconnectText: "Type the new password of {{user}}. We test it before saving.",
-    reconnected: "{{name}} reconnected.",
-    rulesRead: "What it reads",
-    rulesLimits: "Limits",
-    copy: {
-      label: "Use {{name}}'s rules for",
-      apply: "Copy rules",
-      done: "Copied to {{names}}. Save to apply.",
-    },
-    rule: {
-      tables: "Tables",
-      tablesLoading: "Loading the tables…",
-      tablesError: "Couldn't read the tables right now.",
-      tablesHelp: "None checked = every table.",
-      tablesIn: "Tables (seen in {{database}})",
-      databases: "Databases",
-      databasesAll: "All",
-      databasesSome: "Only these",
-      databasePlaceholder: "Database name",
-      databasesHelp: "The rules below apply to every database this agent reads.",
-      hidden: "Columns it never sees",
-      hiddenHelp:
-        'table.column, with names that have capitals, spaces or symbols in double quotes (customers."Tax ID"). We already hid the ones that look like personal data or passwords.',
-      /** The example under the field, with `hiddenHelp` behind its ⓘ. */
-      hiddenExample: 'table.column, like customers."Tax ID"',
-      hiddenPlaceholder: "customers.cpf",
-      hiddenInvalid:
-        'Type table.column (or schema.table.column), with "double quotes" around names that have capitals, spaces or symbols.',
-      cap: "Queries per day",
-      capHelp: "Empty = no limit.",
-      capHelpAll: "Empty = no limit. Counted across every database.",
-      timeout: "Time limit per query",
-      timeoutHelp: "A query that takes longer is cancelled, so it doesn't load the database.",
-      seconds_one: "{{count}} second",
-      seconds_other: "{{count}} seconds",
-    },
-    agent: {
-      title: "Databases",
-      levelText: "Queries the tables the rules allow, read-only.",
-      rulesOf: "Rules in {{name}}",
-      saved: "{{name}}'s database access saved.",
-      allDatabases: "Every database of {{name}}",
-      someDatabases_one: "{{count}} database of {{name}}",
-      someDatabases_other: "{{count}} databases of {{name}}",
-    },
-  },
   mail: {
     choice: {
       gmail: { name: "Gmail", text: "Read, organize and answer Gmail email." },
@@ -15295,7 +15119,6 @@ export const en = {
       createInviteOnly: "New workspaces need an invitation for now.",
       membersFull: "Every seat in this workspace is taken right now. Ask whoever invited you to open a seat.",
       deleting: "This workspace is being deleted.",
-      notRestorable: "This workspace can't be restored anymore.",
       /**
        * Apps can't connect to a workspace on hold or suspended (`workspace_paused`). It names who brings it back: the phone
        * has no hold banner to point to.
@@ -19227,32 +19050,6 @@ export const en = {
     writeAfter: ".",
     ask: "Need help? Ask the people who run this server.",
   },
-  /** Deleting a workspace (owners): it turns read-only for everyone now and is deleted for good 7 days later. */
-  deleteOrg: {
-    card: {
-      title: "Delete workspace",
-      text: "{{name}} turns read-only for everyone now. It's deleted for good after 7 days.",
-      button: "Delete workspace…",
-    },
-    title: "Delete {{name}}?",
-    goes: {
-      content: "Its conversations, files, agents and their memory",
-      people: "Everyone can only read it from now on and gets an email",
-      peopleQuiet: "Everyone can only read it from now on",
-      computer: "Its computer stops now and is wiped",
-      computers: "Connected computers are disconnected. The agents' folders stay on them until the runner is removed.",
-      connectors: "Connectors and mailboxes are disconnected",
-    },
-    undo: "Any owner can restore it until {{date}} at {{time}}. After that, there's no undo.",
-    /** `<export>` is the link that downloads the export. */
-    export:
-      "Want to keep its agents? <export>Export them first</export>. The file has agents, skills and routines, not conversations or files.",
-    bucket: "Files in your own storage stay there.",
-    github: "The GitHub app stays installed on GitHub. Remove it there.",
-    plan: "Its plan stops renewing. Nothing is refunded.",
-    type: "Type {{name}} to confirm",
-    submit: "Delete workspace",
-  },
   /** “This wasn't me”: the page the notice to an account's old address links to (`/email-undo?token=`). */
   emailUndo: {
     title: "Bring your email back",
@@ -19295,9 +19092,7 @@ export const en = {
     rowLate: "Being deleted",
     /** `{{by}}` once the account that deleted it is gone. */
     someone: "Someone",
-    restore: "Restore workspace",
     membersOnly: "Only an owner can restore it.",
-    restored: "{{name}} is back",
     /** In place of the message box. */
     composer: "You can't send messages while this workspace is being deleted",
   },

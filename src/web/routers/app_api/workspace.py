@@ -492,31 +492,6 @@ async def restore_my_account(request: Request):
     return Response(status_code=204)
 
 
-@router.post(_ORG + "/deletion/code")
-@router.post(_ORG + "/deletion")
-async def delete_workspace(org_id: str, request: Request):
-    """删除整个家（频道、成员、agent、Wiki、文件、记录）不在这里做（主人 2026-11-24 定）：不可恢复的整家删除
-    如实拒绝，要删请在服务器上先备份再手动删。不发验证码，免得像是能删。"""
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None or not who.is_owner:
-        return _error(403, "forbidden", "只有所有者能处理这个家")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return _error(409, "org.delete_unsupported", "这个家不能在这里删除：要删，请先在服务器上备份，再手动删")
-
-
-@router.delete(_ORG + "/deletion", status_code=204)
-async def restore_workspace(org_id: str, request: Request):
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None or not who.is_owner:
-        return _error(403, "forbidden", "只有所有者能处理这个家")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return Response(status_code=204)                   # 这个家从不进入删除：没有要恢复的
-
-
 @router.put("/api/app/me/work-area", status_code=204, member=member_auth.ALLOW)
 async def set_work_area(body: Dict[str, Any], request: Request):
     root = os.getcwd()

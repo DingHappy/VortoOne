@@ -28,7 +28,6 @@ import type {
   AgentBrowserSettings,
   AgentChannel,
   AgentComputer,
-  AgentDatabase,
   AgentDetail,
   AgentForYou,
   AgentGroup,
@@ -100,8 +99,6 @@ import type {
   Credential,
   CustomConnectStart,
   CustomServer,
-  DatabaseConnection,
-  DatabaseTable,
   DesktopPictureView,
   DesktopRelease,
   DesktopStatus,
@@ -458,40 +455,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           json: input,
         }),
     },
-    databases: {
-      list: async (orgId) =>
-        (await request<{ connections: DatabaseConnection[] }>(`${org(orgId)}/databases`)).connections,
-      connect: async (orgId, input) =>
-        (await request<{ connection: DatabaseConnection }>(`${org(orgId)}/databases`, { json: input })).connection,
-      update: async (orgId, connectionId, input) =>
-        (
-          await request<{ connection: DatabaseConnection }>(`${org(orgId)}/databases/${enc(connectionId)}`, {
-            method: "PATCH",
-            json: input,
-          })
-        ).connection,
-      disconnect: (orgId, connectionId) =>
-        request<void>(`${org(orgId)}/databases/${enc(connectionId)}`, { method: "DELETE" }),
-      tables: async (orgId, connectionId, database) =>
-        (
-          await request<{ tables: DatabaseTable[] }>(
-            `${org(orgId)}/databases/${enc(connectionId)}/tables${database ? `?database=${enc(database)}` : ""}`,
-          )
-        ).tables,
-      serverDatabases: async (orgId, connectionId, refresh) =>
-        (
-          await request<{ databases: string[] }>(
-            `${org(orgId)}/databases/${enc(connectionId)}/databases${refresh ? "?refresh=1" : ""}`,
-          )
-        ).databases,
-      agent: async (orgId, agentId) =>
-        (await request<{ databases: AgentDatabase[] }>(`${org(orgId)}/agents/${enc(agentId)}/databases`)).databases,
-      setAgent: (orgId, agentId, connectionId, input) =>
-        request<AgentDatabase>(`${org(orgId)}/agents/${enc(agentId)}/databases/${enc(connectionId)}`, {
-          method: "PUT",
-          json: input,
-        }),
-    },
     browser: {
       settings: (orgId, agentId) => request<AgentBrowserSettings>(`${org(orgId)}/agents/${enc(agentId)}/browser`),
       setDomains: (orgId, agentId, allowedDomains) =>
@@ -687,10 +650,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           }),
         ),
       get: (orgId) => request<Organization>(org(orgId)),
-      deletionCode: (orgId) => request<CodeSent>(`${org(orgId)}/deletion/code`, { json: {} }),
-      deleteWorkspace: async (orgId, input = {}) =>
-        (await request<{ deletion: { dueAt: string } }>(`${org(orgId)}/deletion`, { json: input })).deletion,
-      restore: (orgId) => request<void>(`${org(orgId)}/deletion`, { method: "DELETE" }),
       setAvatar: (orgId, input) =>
         request<{ avatarUrl: string }>(`${org(orgId)}/me/avatar`, { method: "PUT", json: input }),
       removeAvatar: (orgId) => request<void>(`${org(orgId)}/me/avatar`, { method: "DELETE" }),

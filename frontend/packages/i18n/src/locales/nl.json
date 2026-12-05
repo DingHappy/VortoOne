@@ -891,7 +891,6 @@
   },
   "onboarding": {
     "stepsLabel": "Stappen om te beginnen",
-    "deleteLink": "Deze werkruimte verwijderen",
     "optionalTag": "optioneel",
     "stepDone": "(klaar)",
     "stepNames": {
@@ -13980,177 +13979,6 @@
       "ok": "Klaar"
     }
   },
-  "database": {
-    "name": "Database",
-    "cardText": "Postgres, alleen lezen: agents bevragen je data.",
-    "auth": "Adres en wachtwoord",
-    "connectText": "Agents lezen je Postgres-database om vragen over je data te beantwoorden. Ze lezen alleen: er wordt niets gewijzigd.",
-    "providerLabel": "Waar de database staat",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Een andere server"
-    },
-    "nameHelp": "Hoe de database er voor jou en de agents uitziet.",
-    "namePlaceholder": "Bijv.: Productie",
-    "url": "Adres van de database",
-    "urlHelp": "Begint met postgres://. De databasenaam aan het eind is optioneel. Versleuteld op de server opgeslagen. Niemand ziet het nog, ook de agents niet.",
-    "urlPlaceholder": "postgres://user:wachtwoord@host/db",
-    "urlInvalid": "Plak een adres dat begint met postgres://, of vul de velden onder Geavanceerd in.",
-    "scope": "Welke databases",
-    "scopeOne": "Alleen deze database",
-    "scopeAll": "Alle databases op deze server",
-    "scopeAllHelp": "Voor één database per klant. Agents zien de lijst en kiezen bij elke query de database.",
-    "prefix": "Alleen namen die beginnen met",
-    "prefixPlaceholder": "Bijv. klant_",
-    "prefixHelp": "Leeg laten voor alle. Nieuwe databases met dit begin verschijnen vanzelf.",
-    "howTitle": "Hoe maak ik een gebruiker die alleen kan lezen?",
-    "howText": "Agents voeren alleen queries uit, maar een gebruiker die alleen kan lezen, zorgt daar in de database zelf voor.",
-    "how": {
-      "supabase": {
-        "1": "Open de SQL Editor in je Supabase-project en voer de opdracht hieronder uit (verander het wachtwoord).",
-        "2": "Kopieer bij Project Settings → Database de URI-verbindingsstring.",
-        "3": "Vervang daarin de gebruiker en het wachtwoord door vortoone_reader en het wachtwoord dat je koos, en plak hem hier."
-      },
-      "neon": {
-        "1": "Open de SQL Editor in je Neon-project en voer de opdracht hieronder uit (verander het wachtwoord).",
-        "2": "Kopieer bij Connect het adres van je database.",
-        "3": "Vervang daarin de gebruiker en het wachtwoord door vortoone_reader en het wachtwoord dat je koos, en plak hem hier."
-      },
-      "railway": {
-        "1": "Open in de Postgres-service Data → Query en voer de opdracht hieronder uit (verander het wachtwoord).",
-        "2": "Kopieer bij Variables DATABASE_PUBLIC_URL (DATABASE_URL is intern en werkt niet vanaf hier).",
-        "3": "Vervang daarin de gebruiker en het wachtwoord door vortoone_reader en het wachtwoord dat je koos, en plak hem hier."
-      },
-      "rds": {
-        "1": "Maak verbinding met de database via je gebruikelijke tool en voer de opdracht hieronder uit (verander het wachtwoord).",
-        "2": "Kopieer bij Connectivity & security het endpoint. De database moet publiek bereikbaar zijn op poort 5432.",
-        "3": "Stel het adres postgres://vortoone_reader:wachtwoord@endpoint:5432/database samen en plak het hier."
-      },
-      "render": {
-        "1": "Maak verbinding met de PSQL-opdracht van de databasepagina en voer de opdracht hieronder uit (verander het wachtwoord).",
-        "2": "Kopieer bij Connections de External Database URL.",
-        "3": "Vervang daarin de gebruiker en het wachtwoord door vortoone_reader en het wachtwoord dat je koos, en plak hem hier."
-      },
-      "other": {
-        "1": "Vraag wie de database beheert om de opdracht hieronder uit te voeren (met een eigen wachtwoord).",
-        "2": "Vraag om het publieke adres van de server, de poort en de naam van de database.",
-        "3": "Stel het adres postgres://vortoone_reader:wachtwoord@server:5432/database samen en plak het hier."
-      }
-    },
-    "howAll": "Om alle databases te lezen (Postgres 14 of nieuwer).",
-    "openPage": "{{name}} openen",
-    "dedicated": "Tip: heb je een kopie van de database die alleen gelezen kan worden (replica), koppel die dan.",
-    "advancedText": "In plaats van het adres, of om er iets in te veranderen.",
-    "host": "Server",
-    "database": "Database",
-    "databaseOptional": "Optioneel bij alle databases.",
-    "password": "Wachtwoord",
-    "passwordInvalid": "Typ het wachtwoord van de database.",
-    "ssl": "Beveiligde verbinding",
-    "sslRequire": "Vereist (aanbevolen)",
-    "sslDisable": "Geen versleuteling",
-    "sslOffHelp": "Data gaat onversleuteld over. Alleen voor testdatabases.",
-    "error": {
-      "auth": "De gebruiker of het wachtwoord klopt niet. Controleer ze en probeer het opnieuw.",
-      "unreachable": "We konden de databaseserver niet bereiken. Controleer het adres en of hij verbindingen van buitenaf accepteert.",
-      "blocked_host": "Deze server is niet toegestaan. Gebruik het publieke adres van de database (interne adressen, zoals DATABASE_URL van Railway, werken niet vanaf hier).",
-      "tls": "De database accepteerde geen beveiligde verbinding. Zet SSL aan in de database, of kies Geen versleuteling onder Geavanceerd (alleen voor testdatabases).",
-      "unknown": "Kon nu geen verbinding maken. Probeer het zo opnieuw.",
-      "no_databases": "Deze gebruiker kan geen enkele database op deze server openen. Controleer de rechten of het begin van de naam."
-    },
-    "connect": "Koppelen",
-    "connectedToast": "{{name}} gekoppeld.",
-    "connectedToastAll_one": "{{name}} verbonden met {{count}} database.",
-    "connectedToastAll_other": "{{name}} verbonden met {{count}} databases.",
-    "count_one": "{{count}} database",
-    "count_other": "{{count}} databases",
-    "prefixRow": "databases die beginnen met {{prefix}}",
-    "refresh": "Lijst vernieuwen",
-    "refreshName": "Lijst met databases van {{name}} vernieuwen",
-    "scopeEdit": "Databases",
-    "scopeEditName": "Databases van {{name}}",
-    "scopeSaved": "{{name}} opgeslagen.",
-    "widenTitle": "De hele server openen?",
-    "widenTitlePrefix": "Meer databases openen?",
-    "widenText_one": "De agent met toegang leest dan alle databases op deze server. Per agent beperken kan bij Regels.",
-    "widenText_other": "De {{count}} agents met toegang lezen dan alle databases op deze server. Per agent beperken kan bij Regels.",
-    "widenTextPrefix_one": "De agent met toegang leest dan alle databases die beginnen met {{prefix}}. Per agent beperken kan bij Regels.",
-    "widenTextPrefix_other": "De {{count}} agents met toegang lezen dan alle databases die beginnen met {{prefix}}. Per agent beperken kan bij Regels.",
-    "testing": {
-      "reach": "De database bereiken…",
-      "databases": "Databases bekijken…",
-      "tables": "De tabellen bekijken…"
-    },
-    "canWrite": "Deze gebruiker kan data wijzigen. Agents lezen hoe dan ook alleen, maar het veiligst is een gebruiker die alleen kan lezen (zie in stap 1 hoe je die maakt).",
-    "toolsLead": "Wat agents kunnen doen in {{name}}. Voorlopig lezen ze alleen: er wordt niets gewijzigd in de database.",
-    "action": {
-      "list_tables": {
-        "name": "Tabellen tonen",
-        "text": "Ziet welke tabellen en views er zijn."
-      },
-      "describe_table": {
-        "name": "Kolommen van een tabel bekijken",
-        "text": "Ziet de kolommen, types en koppelingen van een tabel."
-      },
-      "query": {
-        "name": "Data bevragen",
-        "text": "Voert leesquery's (SELECT) uit en leest tot 500 rijen."
-      }
-    },
-    "readOnly": "Agents lezen alleen: er wordt niets gewijzigd in de database.",
-    "whoLead": "De regels van elke agent (tabellen, verborgen kolommen, limieten) staan ook op de pagina van de agent.",
-    "rulesStep": "Regels",
-    "rulesTitle": "Regels in {{name}}",
-    "rulesLead": "Optioneel. Kies wat elke agent leest in {{name}}. Zonder regels leest hij elke tabel, behalve de verborgen kolommen.",
-    "readOnlyChip": "Alleen lezen",
-    "reconnectTitle": "{{name}} opnieuw koppelen",
-    "reconnectText": "Typ het nieuwe wachtwoord van {{user}}. We testen het voordat we opslaan.",
-    "reconnected": "{{name}} opnieuw gekoppeld.",
-    "rulesRead": "Wat hij leest",
-    "rulesLimits": "Limieten",
-    "copy": {
-      "label": "Regels van {{name}} gebruiken voor",
-      "apply": "Regels kopiëren",
-      "done": "Gekopieerd naar {{names}}. Sla op om toe te passen."
-    },
-    "rule": {
-      "tables": "Tabellen",
-      "tablesLoading": "De tabellen laden…",
-      "tablesError": "Kon de tabellen nu niet lezen.",
-      "tablesHelp": "Niets aangevinkt = elke tabel.",
-      "tablesIn": "Tabellen (gezien in {{database}})",
-      "databases": "Databases",
-      "databasesAll": "Alle",
-      "databasesSome": "Alleen deze",
-      "databasePlaceholder": "Naam van de database",
-      "databasesHelp": "De regels hieronder gelden voor elke database die deze agent leest.",
-      "hidden": "Kolommen die hij nooit ziet",
-      "hiddenHelp": "tabel.kolom, met namen die hoofdletters, spaties of tekens bevatten tussen dubbele aanhalingstekens (klanten.\"Btw-nummer\"). We hebben de kolommen die op persoonsgegevens of wachtwoorden lijken al verborgen.",
-      "hiddenExample": "tabel.kolom, zoals klanten.\"Btw-nummer\"",
-      "hiddenPlaceholder": "klanten.bsn",
-      "hiddenInvalid": "Typ tabel.kolom (of schema.tabel.kolom), met \"dubbele aanhalingstekens\" rond namen die hoofdletters, spaties of tekens bevatten.",
-      "cap": "Query's per dag",
-      "capHelp": "Leeg = geen limiet.",
-      "capHelpAll": "Leeg = geen limiet. Opgeteld over alle databases.",
-      "timeout": "Tijdslimiet per query",
-      "timeoutHelp": "Een query die langer duurt, wordt geannuleerd, zodat hij de database niet belast.",
-      "seconds_one": "{{count}} seconde",
-      "seconds_other": "{{count}} seconden"
-    },
-    "agent": {
-      "title": "Databases",
-      "levelText": "Bevraagt de tabellen die de regels toestaan, alleen lezen.",
-      "rulesOf": "Regels in {{name}}",
-      "saved": "Databasetoegang van {{name}} opgeslagen.",
-      "allDatabases": "Alle databases van {{name}}",
-      "someDatabases_one": "{{count}} database van {{name}}",
-      "someDatabases_other": "{{count}} databases van {{name}}"
-    }
-  },
   "mail": {
     "choice": {
       "gmail": {
@@ -14720,7 +14548,6 @@
       "createInviteOnly": "Nieuwe werkruimtes hebben voorlopig een uitnodiging nodig.",
       "membersFull": "Alle plekken in deze werkruimte zijn nu bezet. Vraag wie je heeft uitgenodigd om een plek vrij te maken.",
       "deleting": "Deze werkruimte wordt verwijderd.",
-      "notRestorable": "Deze werkruimte kan niet meer hersteld worden.",
       "paused": "Deze werkruimte is gepauzeerd en kan nu geen apps koppelen. Wie de werkruimte beheert, kan hem weer activeren."
     },
     "reauth": {
@@ -18415,29 +18242,6 @@
     "writeAfter": ".",
     "ask": "Hulp nodig? Vraag het aan de mensen die deze server beheren."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Werkruimte verwijderen",
-      "text": "{{name}} wordt nu voor iedereen alleen-lezen. Na 7 dagen wordt hij definitief verwijderd.",
-      "button": "Werkruimte verwijderen…"
-    },
-    "title": "{{name}} verwijderen?",
-    "goes": {
-      "content": "De gesprekken, bestanden, agents en hun geheugen",
-      "people": "Iedereen kan hem vanaf nu alleen nog lezen en krijgt een e-mail",
-      "peopleQuiet": "Iedereen kan hem vanaf nu alleen nog lezen",
-      "computer": "De computer stopt nu en wordt gewist",
-      "computers": "Gekoppelde computers worden ontkoppeld. De mappen van de agents blijven erop staan tot de runner verwijderd wordt.",
-      "connectors": "Connectors en mailboxen worden ontkoppeld"
-    },
-    "undo": "Elke eigenaar kan hem herstellen tot {{date}} om {{time}}. Daarna kan het niet meer ongedaan gemaakt worden.",
-    "export": "Wil je de agents houden? <export>Exporteer ze eerst</export>. Het bestand bevat agents, skills en routines, geen gesprekken of bestanden.",
-    "bucket": "Bestanden in je eigen opslag blijven daar staan.",
-    "github": "De GitHub-app blijft geïnstalleerd op GitHub. Verwijder hem daar.",
-    "plan": "Het abonnement wordt niet meer verlengd. Er wordt niets terugbetaald.",
-    "type": "Typ {{name}} om te bevestigen",
-    "submit": "Werkruimte verwijderen"
-  },
   "emailUndo": {
     "title": "Haal je e-mailadres terug",
     "lead": "Het adres waar deze link naartoe ging, wordt weer het e-mailadres van je account. Alle sessies worden uitgelogd, de AI-apps ontkoppeld en inlogmethoden die sinds de wijziging zijn toegevoegd, werken niet meer. Ook het wachtwoord wordt gewist, en met “Wachtwoord vergeten” stel je het volgende in.",
@@ -18468,9 +18272,7 @@
     "row": "Wordt verwijderd, weg op {{date}}",
     "rowLate": "Wordt verwijderd",
     "someone": "Iemand",
-    "restore": "Werkruimte herstellen",
     "membersOnly": "Alleen een eigenaar kan hem herstellen.",
-    "restored": "{{name}} is terug",
     "composer": "Je kunt geen berichten sturen terwijl deze werkruimte wordt verwijderd"
   },
   "accountDeleting": {

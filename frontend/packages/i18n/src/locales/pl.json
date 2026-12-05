@@ -927,7 +927,6 @@
   },
   "onboarding": {
     "stepsLabel": "Pierwsze kroki",
-    "deleteLink": "Usuń tę przestrzeń roboczą",
     "optionalTag": "opcjonalnie",
     "stepDone": "(gotowe)",
     "stepNames": {
@@ -14885,189 +14884,6 @@
       "ok": "Gotowe"
     }
   },
-  "database": {
-    "name": "Baza danych",
-    "cardText": "Postgres, tylko do odczytu: agenci odpytują twoje dane.",
-    "auth": "Adres i hasło",
-    "connectText": "Agenci czytają twoją bazę Postgres, żeby odpowiadać na pytania o twoje dane. Tylko czytają: nic nie jest zmieniane.",
-    "providerLabel": "Gdzie jest baza danych",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Inny serwer"
-    },
-    "nameHelp": "Jak baza danych będzie się wyświetlać tobie i agentom.",
-    "namePlaceholder": "Np. Produkcja",
-    "url": "Adres bazy danych",
-    "urlHelp": "Zaczyna się od postgres://. Nazwa bazy na końcu jest opcjonalna. Zapisany w postaci zaszyfrowanej na serwerze. Nikt go już nie zobaczy, nawet agenci.",
-    "urlPlaceholder": "postgres://user:haslo@host/db",
-    "urlInvalid": "Wklej adres zaczynający się od postgres:// albo wypełnij pola w sekcji Zaawansowane.",
-    "scope": "Które bazy",
-    "scopeOne": "Tylko ta baza",
-    "scopeAll": "Wszystkie bazy na tym serwerze",
-    "scopeAllHelp": "Gdy każdy klient ma własną bazę. Agenci widzą listę i wybierają bazę przy każdym zapytaniu.",
-    "prefix": "Tylko nazwy zaczynające się od",
-    "prefixPlaceholder": "Np. klient_",
-    "prefixHelp": "Zostaw puste, aby objąć wszystkie. Nowe bazy z takim początkiem pojawią się same.",
-    "howTitle": "Jak utworzyć użytkownika tylko do odczytu?",
-    "howText": "Agenci tylko wykonują zapytania, ale użytkownik, który może tylko czytać, gwarantuje to w samej bazie danych.",
-    "how": {
-      "supabase": {
-        "1": "Otwórz SQL Editor w swoim projekcie Supabase i uruchom poniższe polecenie (zmień hasło).",
-        "2": "W Project Settings → Database skopiuj connection string URI.",
-        "3": "Zamień w nim użytkownika i hasło na vortoone_reader i wybrane hasło, a potem wklej go tutaj."
-      },
-      "neon": {
-        "1": "Otwórz SQL Editor w swoim projekcie Neon i uruchom poniższe polecenie (zmień hasło).",
-        "2": "W Connect skopiuj adres swojej bazy danych.",
-        "3": "Zamień w nim użytkownika i hasło na vortoone_reader i wybrane hasło, a potem wklej go tutaj."
-      },
-      "railway": {
-        "1": "W usłudze Postgres otwórz Data → Query i uruchom poniższe polecenie (zmień hasło).",
-        "2": "W Variables skopiuj DATABASE_PUBLIC_URL (DATABASE_URL jest wewnętrzny i stąd nie działa).",
-        "3": "Zamień w nim użytkownika i hasło na vortoone_reader i wybrane hasło, a potem wklej go tutaj."
-      },
-      "rds": {
-        "1": "Połącz się z bazą danych swoim zwykłym narzędziem i uruchom poniższe polecenie (zmień hasło).",
-        "2": "W Connectivity & security skopiuj endpoint. Baza danych potrzebuje publicznego dostępu na porcie 5432.",
-        "3": "Zbuduj adres postgres://vortoone_reader:haslo@endpoint:5432/baza i wklej go tutaj."
-      },
-      "render": {
-        "1": "Połącz się poleceniem PSQL ze strony bazy danych i uruchom poniższe polecenie (zmień hasło).",
-        "2": "W Connections skopiuj External Database URL.",
-        "3": "Zamień w nim użytkownika i hasło na vortoone_reader i wybrane hasło, a potem wklej go tutaj."
-      },
-      "other": {
-        "1": "Poproś osobę, która opiekuje się bazą danych, żeby uruchomiła poniższe polecenie (z własnym hasłem).",
-        "2": "Poproś ją o publiczny adres serwera, jego port i nazwę bazy danych.",
-        "3": "Zbuduj adres postgres://vortoone_reader:haslo@serwer:5432/baza i wklej go tutaj."
-      }
-    },
-    "howAll": "Aby czytać wszystkie bazy (Postgres 14 lub nowszy).",
-    "openPage": "Otwórz {{name}}",
-    "dedicated": "Wskazówka: jeśli masz kopię bazy danych tylko do odczytu (replikę), połącz właśnie ją.",
-    "advancedText": "Zamiast adresu albo żeby coś w nim zmienić.",
-    "host": "Serwer",
-    "database": "Baza danych",
-    "databaseOptional": "Opcjonalne przy wszystkich bazach.",
-    "password": "Hasło",
-    "passwordInvalid": "Wpisz hasło do bazy danych.",
-    "ssl": "Bezpieczne połączenie",
-    "sslRequire": "Wymagane (zalecane)",
-    "sslDisable": "Bez szyfrowania",
-    "sslOffHelp": "Dane przesyłane są bez szyfrowania. Tylko dla testowych baz danych.",
-    "error": {
-      "auth": "Użytkownik lub hasło się nie zgadzają. Sprawdź je i spróbuj ponownie.",
-      "unreachable": "Nie udało się połączyć z serwerem bazy danych. Sprawdź adres i czy przyjmuje połączenia z zewnątrz.",
-      "blocked_host": "Ten serwer jest niedozwolony. Użyj publicznego adresu bazy danych (adresy wewnętrzne, jak DATABASE_URL w Railway, stąd nie działają).",
-      "tls": "Baza danych nie przyjęła bezpiecznego połączenia. Włącz SSL w bazie albo wybierz Bez szyfrowania w sekcji Zaawansowane (tylko testowe bazy danych).",
-      "unknown": "Nie udało się teraz połączyć. Spróbuj za chwilę.",
-      "no_databases": "Ten użytkownik nie może otworzyć żadnej bazy na tym serwerze. Sprawdź uprawnienia lub początek nazwy."
-    },
-    "connect": "Połącz",
-    "connectedToast": "Połączono: {{name}}.",
-    "connectedToastAll_one": "{{name}} połączono z {{count}} bazą.",
-    "connectedToastAll_few": "{{name}} połączono z {{count}} bazami.",
-    "connectedToastAll_many": "{{name}} połączono z {{count}} bazami.",
-    "connectedToastAll_other": "{{name}} połączono z {{count}} bazy.",
-    "count_one": "{{count}} baza",
-    "count_few": "{{count}} bazy",
-    "count_many": "{{count}} baz",
-    "count_other": "{{count}} bazy",
-    "prefixRow": "bazy zaczynające się od {{prefix}}",
-    "refresh": "Odśwież listę",
-    "refreshName": "Odśwież listę baz {{name}}",
-    "scopeEdit": "Bazy",
-    "scopeEditName": "Bazy w {{name}}",
-    "scopeSaved": "Zapisano: {{name}}.",
-    "widenTitle": "Otworzyć cały serwer?",
-    "widenTitlePrefix": "Otworzyć więcej baz?",
-    "widenText_one": "Agent z dostępem będzie czytać wszystkie bazy na tym serwerze. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenText_few": "{{count}} agenci z dostępem będą czytać wszystkie bazy na tym serwerze. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenText_many": "{{count}} agentów z dostępem będzie czytać wszystkie bazy na tym serwerze. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenText_other": "{{count}} agenta z dostępem będzie czytać wszystkie bazy na tym serwerze. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenTextPrefix_one": "Agent z dostępem będzie czytać wszystkie bazy zaczynające się od {{prefix}}. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenTextPrefix_few": "{{count}} agenci z dostępem będą czytać wszystkie bazy zaczynające się od {{prefix}}. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenTextPrefix_many": "{{count}} agentów z dostępem będzie czytać wszystkie bazy zaczynające się od {{prefix}}. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "widenTextPrefix_other": "{{count}} agenta z dostępem będzie czytać wszystkie bazy zaczynające się od {{prefix}}. Możesz to ograniczyć dla każdego agenta w Regułach.",
-    "testing": {
-      "reach": "Łączymy się z bazą danych…",
-      "databases": "Sprawdzam bazy…",
-      "tables": "Przeglądamy tabele…"
-    },
-    "canWrite": "Ten użytkownik może zmieniać dane. Agenci i tak tylko czytają, ale najbezpieczniejszy jest użytkownik tylko do odczytu (jak go utworzyć, znajdziesz w kroku 1).",
-    "toolsLead": "Co agenci mogą robić w {{name}}. Na razie tylko czytają: nic nie jest zmieniane w bazie danych.",
-    "action": {
-      "list_tables": {
-        "name": "Wyświetlanie tabel",
-        "text": "Sprawdza, jakie istnieją tabele i widoki."
-      },
-      "describe_table": {
-        "name": "Podgląd kolumn tabeli",
-        "text": "Sprawdza kolumny, typy i powiązania tabeli."
-      },
-      "query": {
-        "name": "Zapytania o dane",
-        "text": "Wykonuje zapytania tylko do odczytu (SELECT) i czyta do 500 wierszy."
-      }
-    },
-    "readOnly": "Agenci tylko czytają: nic nie jest zmieniane w bazie danych.",
-    "whoLead": "Reguły każdego agenta (tabele, ukryte kolumny, limity) są też na stronie agenta.",
-    "rulesStep": "Reguły",
-    "rulesTitle": "Reguły w {{name}}",
-    "rulesLead": "Opcjonalnie. Wybierz, co każdy agent czyta w {{name}}. Bez reguł czyta wszystkie tabele, z wyjątkiem ukrytych kolumn.",
-    "readOnlyChip": "Tylko odczyt",
-    "reconnectTitle": "Połącz ponownie {{name}}",
-    "reconnectText": "Wpisz nowe hasło użytkownika {{user}}. Sprawdzimy je przed zapisaniem.",
-    "reconnected": "Połączono ponownie: {{name}}.",
-    "rulesRead": "Co czyta",
-    "rulesLimits": "Limity",
-    "copy": {
-      "label": "Użyj reguł z {{name}} także dla",
-      "apply": "Kopiuj reguły",
-      "done": "Skopiowano do: {{names}}. Zapisz, aby zastosować."
-    },
-    "rule": {
-      "tables": "Tabele",
-      "tablesLoading": "Ładowanie tabel…",
-      "tablesError": "Nie udało się teraz odczytać tabel.",
-      "tablesHelp": "Nic nie zaznaczono = wszystkie tabele.",
-      "tablesIn": "Tabele (widoczne w {{database}})",
-      "databases": "Bazy",
-      "databasesAll": "Wszystkie",
-      "databasesSome": "Tylko te",
-      "databasePlaceholder": "Nazwa bazy",
-      "databasesHelp": "Poniższe reguły dotyczą każdej bazy, którą czyta ten agent.",
-      "hidden": "Kolumny, których nigdy nie widzi",
-      "hiddenHelp": "tabela.kolumna, z nazwami zawierającymi wielkie litery, spacje lub symbole w cudzysłowie (customers.\"Tax ID\"). Kolumny, które wyglądają na dane osobowe lub hasła, już ukryliśmy.",
-      "hiddenExample": "tabela.kolumna, na przykład customers.\"Tax ID\"",
-      "hiddenPlaceholder": "customers.pesel",
-      "hiddenInvalid": "Wpisz tabela.kolumna (albo schemat.tabela.kolumna), z \"cudzysłowem\" wokół nazw zawierających wielkie litery, spacje lub symbole.",
-      "cap": "Zapytania dziennie",
-      "capHelp": "Puste = bez limitu.",
-      "capHelpAll": "Puste = bez limitu. Liczone łącznie dla wszystkich baz.",
-      "timeout": "Limit czasu na zapytanie",
-      "timeoutHelp": "Zapytanie, które trwa dłużej, jest anulowane, żeby nie obciążać bazy danych.",
-      "seconds_one": "{{count}} sekunda",
-      "seconds_few": "{{count}} sekundy",
-      "seconds_many": "{{count}} sekund",
-      "seconds_other": "{{count}} sekundy"
-    },
-    "agent": {
-      "title": "Bazy danych",
-      "levelText": "Odpytuje tabele dozwolone przez reguły, tylko do odczytu.",
-      "rulesOf": "Reguły w {{name}}",
-      "saved": "Zapisano dostęp do bazy danych: {{name}}.",
-      "allDatabases": "Wszystkie bazy {{name}}",
-      "someDatabases_one": "{{count}} baza {{name}}",
-      "someDatabases_few": "{{count}} bazy {{name}}",
-      "someDatabases_many": "{{count}} baz {{name}}",
-      "someDatabases_other": "{{count}} bazy {{name}}"
-    }
-  },
   "mail": {
     "choice": {
       "gmail": {
@@ -15651,7 +15467,6 @@
       "createInviteOnly": "Nowe przestrzenie robocze wymagają na razie zaproszenia.",
       "membersFull": "Wszystkie miejsca w tej przestrzeni roboczej są teraz zajęte. Poproś osobę, która cię zaprosiła, o zwolnienie miejsca.",
       "deleting": "Ta przestrzeń robocza jest usuwana.",
-      "notRestorable": "Tej przestrzeni roboczej nie da się już przywrócić.",
       "paused": "Ta przestrzeń robocza jest wstrzymana, więc teraz nie połączy aplikacji. Osoba, która nią zarządza, może ją wznowić."
     },
     "reauth": {
@@ -19440,29 +19255,6 @@
     "writeAfter": ".",
     "ask": "Potrzebujesz pomocy? Zapytaj osoby, które prowadzą ten serwer."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Usuń przestrzeń roboczą",
-      "text": "{{name}} od razu staje się dla wszystkich tylko do odczytu. Po 7 dniach zostaje trwale usunięta.",
-      "button": "Usuń przestrzeń roboczą…"
-    },
-    "title": "Usunąć {{name}}?",
-    "goes": {
-      "content": "Jej rozmowy, pliki, agenci i ich pamięć",
-      "people": "Wszyscy od razu mogą już tylko czytać i dostają e-mail",
-      "peopleQuiet": "Wszyscy od razu mogą już tylko czytać",
-      "computer": "Jej komputer zostaje od razu zatrzymany i wyczyszczony",
-      "computers": "Podłączone komputery zostaną odłączone. Foldery agentów zostaną na nich, dopóki runner nie zostanie usunięty.",
-      "connectors": "Konektory i skrzynki pocztowe zostaną odłączone"
-    },
-    "undo": "Każdy właściciel może ją przywrócić do {{date}}, godz. {{time}}. Potem nie da się tego cofnąć.",
-    "export": "Chcesz zachować jej agentów? <export>Najpierw ich wyeksportuj</export>. Plik zawiera agentów, umiejętności i rutyny, ale nie rozmowy ani pliki.",
-    "bucket": "Pliki w twoim własnym magazynie tam zostaną.",
-    "github": "Aplikacja GitHub zostaje zainstalowana na GitHub. Usuń ją tam.",
-    "plan": "Jej plan nie będzie odnawiany. Nic nie zostanie zwrócone.",
-    "type": "Wpisz {{name}}, aby potwierdzić",
-    "submit": "Usuń przestrzeń roboczą"
-  },
   "emailUndo": {
     "title": "Odzyskaj swój e-mail",
     "lead": "Adres, na który trafił ten link, znowu staje się e-mailem Twojego konta. Wszystkie sesje zostają wylogowane, aplikacje AI odłączone, a sposoby logowania dodane po zmianie przestają działać. Hasło też zostaje usunięte, a następne ustawisz przez „Nie pamiętam hasła”.",
@@ -19493,9 +19285,7 @@
     "row": "Usuwana, zniknie {{date}}",
     "rowLate": "Usuwana",
     "someone": "Ktoś",
-    "restore": "Przywróć przestrzeń roboczą",
     "membersOnly": "Przywrócić ją może tylko właściciel.",
-    "restored": "{{name}} wróciła",
     "composer": "Nie możesz wysyłać wiadomości, gdy ta przestrzeń robocza jest usuwana"
   },
   "accountDeleting": {

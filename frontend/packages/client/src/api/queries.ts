@@ -69,7 +69,7 @@ import { voiceOf } from "../lib/voice";
 import type { AudienceChoice } from "../lib/who-sees";
 import type { WikiAccess } from "../lib/wiki";
 import type { RealtimeConnection } from "../realtime/connection";
-import { readUnknownMembers, setOrgDeletion } from "../realtime/machines";
+import { readUnknownMembers } from "../realtime/machines";
 import type { ApiClient } from "./client";
 import { type AgentReactionEffect, useAgentReaction, useApi, useCardVia } from "./context";
 import { ApiError, type UploadOptions } from "./http";
@@ -82,8 +82,6 @@ import type {
   AgentAction,
   AgentAudience,
   AgentComputer,
-  AgentDatabase,
-  AgentDatabaseInput,
   AgentGroup,
   AgentGroupPatch,
   AgentInput,
@@ -116,9 +114,6 @@ import type {
   ChannelInput,
   ChannelOverride,
   ComputerSetup,
-  DatabaseActionName,
-  DatabaseConnectionInput,
-  DeletionProofInput,
   DirectMessage,
   DmRead,
   DmTarget,
@@ -449,42 +444,6 @@ export const useAccountDeletionPlan = (enabled = true) => {
     gcTime: 0,
   });
 };
-
-/**
- * Deletes the workspace (owners), with the proof that it's them (the emailed code, or the password). Its line on top
- * shows here at once, and through `org.deleting` everywhere else. The dialog says its refusals.
- */
-export function useDeleteWorkspace(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (proof: DeletionProofInput) => api.orgs.deleteWorkspace(orgId, proof),
-    meta: { silent: true },
-    onSuccess: ({ dueAt }) => {
-      const me = qc.getQueryData<Me | null>(keys.me);
-      setOrgDeletion(qc, orgId, {
-        dueAt,
-        requestedAt: new Date().toISOString(),
-        requestedBy: me ? { id: me.user.id, name: me.user.name } : null,
-      });
-      void qc.invalidateQueries({ queryKey: keys.me });
-    },
-  });
-}
-
-/** Restores a workspace being deleted (owners): it opens again for everyone. */
-export function useRestoreWorkspace(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.orgs.restore(orgId),
-    onSuccess: () => {
-      setOrgDeletion(qc, orgId, null);
-      // An unfinished one resumes its onboarding: `GET /me` says so again.
-      void qc.invalidateQueries({ queryKey: keys.me });
-    },
-  });
-}
 
 export function useUpdateOrganization(orgId: string) {
   const api = useApi();
@@ -7083,114 +7042,6 @@ export function useGifSearch(
     staleTime: 5 * 60_000,
     // The words already on screen stay while the next search loads (no flash of the empty state).
     placeholderData: (prev) => prev,
-  });
-}
-
-// ── Databases (ADR 0039) ────────────────────────────────────────────────────
-
-/** The organization's databases (no passwords), with the agents that read each. */
-export const useDatabases = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.databaseList(orgId),
-    queryFn: () => api.databases.list(orgId),
-    enabled,
-    staleTime: 30_000,
-    retry: false,
-  });
-};
-
-/** A database's tables (the rules' table picker); on a whole server, of `database` (default: the sample). */
-export const useDatabaseTables = (orgId: string, connectionId: string | null, database?: string) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.databaseTables(orgId, connectionId ?? "", database),
-    queryFn: () => api.databases.tables(orgId, connectionId ?? "", database),
-    enabled: Boolean(connectionId),
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-};
-
-/** A whole-server connection's databases; `refresh()` reads the list again on the server. */
-export const useServerDatabases = (orgId: string, connectionId: string, enabled = true) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: keys.serverDatabases(orgId, connectionId),
-    queryFn: () => api.databases.serverDatabases(orgId, connectionId),
-    enabled,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const refresh = useMutation({
-    mutationFn: () => api.databases.serverDatabases(orgId, connectionId, true),
-    onSuccess: (names) => qc.setQueryData(keys.serverDatabases(orgId, connectionId), names),
-  });
-  return { ...query, refresh };
-};
-
-/** An agent's access and rules per database. */
-export const useAgentDatabases = (orgId: string, agentId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.agentDatabases(orgId, agentId),
-    queryFn: () => api.databases.agent(orgId, agentId),
-    enabled,
-    retry: false,
-  });
-};
-
-/** Connect, rename or reconnect, and disconnect a database; each refreshes every database read. */
-export function useDatabaseAction(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: keys.databases(orgId) });
-  return {
-    connect: useMutation({
-      mutationFn: (input: DatabaseConnectionInput) => api.databases.connect(orgId, input),
-      onSuccess: done,
-      // The form says why (wrong password, server not reachable…).
-      meta: { silent: true },
-    }),
-    update: useMutation({
-      mutationFn: ({
-        connectionId,
-        ...input
-      }: DatabaseConnectionInput & { connectionId: string; offActions?: DatabaseActionName[] }) =>
-        api.databases.update(orgId, connectionId, input),
-      onSuccess: done,
-      meta: { silent: true },
-    }),
-    disconnect: useMutation({
-      mutationFn: (connectionId: string) => api.databases.disconnect(orgId, connectionId),
-      onSuccess: done,
-    }),
-  };
-}
-
-/** Saves an agent's access and rules for one database. */
-export function useSetAgentDatabase(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      agentId,
-      connectionId,
-      input,
-    }: {
-      agentId: string;
-      connectionId: string;
-      input: AgentDatabaseInput;
-    }) => api.databases.setAgent(orgId, agentId, connectionId, input),
-    meta: { silent: true },
-    onSuccess: (saved, { agentId }) => {
-      qc.setQueryData<AgentDatabase[]>(keys.agentDatabases(orgId, agentId), (list) =>
-        list ? list.map((d) => (d.connectionId === saved.connectionId ? saved : d)) : list,
-      );
-      void qc.invalidateQueries({ queryKey: keys.databaseList(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.scopes(orgId, agentId) });
-    },
   });
 }
 

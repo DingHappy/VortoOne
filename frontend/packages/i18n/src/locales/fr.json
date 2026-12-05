@@ -909,7 +909,6 @@
   },
   "onboarding": {
     "stepsLabel": "Étapes pour commencer",
-    "deleteLink": "Supprimer cet espace de travail",
     "optionalTag": "facultatif",
     "stepDone": "(fait)",
     "stepNames": {
@@ -14397,183 +14396,6 @@
       "ok": "Terminé"
     }
   },
-  "database": {
-    "name": "Base de données",
-    "cardText": "Postgres, en lecture seule : les agents interrogent vos données.",
-    "auth": "Adresse et mot de passe",
-    "connectText": "Les agents lisent votre base de données Postgres pour répondre aux questions sur vos données. Ils ne font que lire : rien n'est modifié.",
-    "providerLabel": "Où se trouve la base de données",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "Un autre serveur"
-    },
-    "nameHelp": "Comment la base de données apparaît pour vous et pour les agents.",
-    "namePlaceholder": "Ex. : Production",
-    "url": "Adresse de la base de données",
-    "urlHelp": "Commence par postgres://. Le nom de la base à la fin est facultatif. Stockée chiffrée sur le serveur. Personne ne la revoit, pas même les agents.",
-    "urlPlaceholder": "postgres://utilisateur:mdp@hôte/base",
-    "urlInvalid": "Collez une adresse qui commence par postgres://, ou remplissez les champs sous Avancé.",
-    "scope": "Quelles bases",
-    "scopeOne": "Seulement cette base",
-    "scopeAll": "Toutes les bases de ce serveur",
-    "scopeAllHelp": "Pour une base par client. Les agents voient la liste et choisissent la base à chaque requête.",
-    "prefix": "Seulement les noms qui commencent par",
-    "prefixPlaceholder": "Ex. : client_",
-    "prefixHelp": "Laissez vide pour toutes. Les nouvelles bases qui commencent ainsi apparaissent d'elles-mêmes.",
-    "howTitle": "Comment créer un utilisateur en lecture seule ?",
-    "howText": "Les agents ne font que des requêtes, mais un utilisateur qui ne peut que lire le garantit dans la base de données elle-même.",
-    "how": {
-      "supabase": {
-        "1": "Ouvrez le SQL Editor de votre projet Supabase et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Project Settings → Database, copiez la chaîne de connexion URI.",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "neon": {
-        "1": "Ouvrez le SQL Editor de votre projet Neon et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Connect, copiez l'adresse de votre base de données.",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "railway": {
-        "1": "Dans le service Postgres, ouvrez Data → Query et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Variables, copiez DATABASE_PUBLIC_URL (DATABASE_URL est interne et ne fonctionne pas d'ici).",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "rds": {
-        "1": "Connectez-vous à la base de données avec votre outil habituel et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Connectivity & security, copiez l'endpoint. La base de données doit être accessible publiquement sur le port 5432.",
-        "3": "Construisez l'adresse postgres://vortoone_reader:motdepasse@endpoint:5432/base et collez-la ici."
-      },
-      "render": {
-        "1": "Connectez-vous avec la commande PSQL de la page de la base de données et exécutez la commande ci-dessous (changez le mot de passe).",
-        "2": "Dans Connections, copiez l'External Database URL.",
-        "3": "Remplacez-y l'utilisateur et le mot de passe par vortoone_reader et le mot de passe choisi, puis collez-la ici."
-      },
-      "other": {
-        "1": "Demandez à la personne qui gère la base de données d'exécuter la commande ci-dessous (avec son propre mot de passe).",
-        "2": "Demandez-lui l'adresse publique du serveur, son port et le nom de la base de données.",
-        "3": "Construisez l'adresse postgres://vortoone_reader:motdepasse@serveur:5432/base et collez-la ici."
-      }
-    },
-    "howAll": "Pour lire toutes les bases (Postgres 14 ou plus récent).",
-    "openPage": "Ouvrir {{name}}",
-    "dedicated": "Astuce : si vous avez une copie en lecture seule de la base de données (réplica), connectez plutôt celle-ci.",
-    "advancedText": "À la place de l'adresse, ou pour y modifier quelque chose.",
-    "host": "Serveur",
-    "database": "Base de données",
-    "databaseOptional": "Facultatif pour toutes les bases.",
-    "password": "Mot de passe",
-    "passwordInvalid": "Saisissez le mot de passe de la base de données.",
-    "ssl": "Connexion sécurisée",
-    "sslRequire": "Obligatoire (recommandé)",
-    "sslDisable": "Sans chiffrement",
-    "sslOffHelp": "Les données circulent sans chiffrement. Uniquement pour les bases de test.",
-    "error": {
-      "auth": "L'utilisateur ou le mot de passe ne correspond pas. Vérifiez-les et réessayez.",
-      "unreachable": "Impossible de joindre le serveur de la base de données. Vérifiez l'adresse et qu'il accepte les connexions de l'extérieur.",
-      "blocked_host": "Ce serveur n'est pas autorisé. Utilisez l'adresse publique de la base de données (les adresses internes, comme le DATABASE_URL de Railway, ne fonctionnent pas d'ici).",
-      "tls": "La base de données n'a pas accepté de connexion sécurisée. Activez SSL sur la base de données, ou choisissez Sans chiffrement sous Avancé (bases de test uniquement).",
-      "unknown": "Connexion impossible pour le moment. Réessayez dans un instant.",
-      "no_databases": "Cet utilisateur ne peut ouvrir aucune base de ce serveur. Vérifiez ses droits ou le début du nom."
-    },
-    "connect": "Connecter",
-    "connectedToast": "{{name}} connecté.",
-    "connectedToastAll_one": "{{name}} connecté avec {{count}} base.",
-    "connectedToastAll_many": "{{name}} connecté avec {{count}} bases.",
-    "connectedToastAll_other": "{{name}} connecté avec {{count}} bases.",
-    "count_one": "{{count}} base",
-    "count_many": "{{count}} bases",
-    "count_other": "{{count}} bases",
-    "prefixRow": "bases qui commencent par {{prefix}}",
-    "refresh": "Actualiser la liste",
-    "refreshName": "Actualiser la liste des bases de {{name}}",
-    "scopeEdit": "Bases",
-    "scopeEditName": "Bases de {{name}}",
-    "scopeSaved": "{{name}} enregistré.",
-    "widenTitle": "Ouvrir tout le serveur ?",
-    "widenTitlePrefix": "Ouvrir plus de bases ?",
-    "widenText_one": "L'agent qui a accès lira toutes les bases de ce serveur. Vous pouvez limiter par agent dans Règles.",
-    "widenText_many": "Les {{count}} agents qui ont accès liront toutes les bases de ce serveur. Vous pouvez limiter par agent dans Règles.",
-    "widenText_other": "Les {{count}} agents qui ont accès liront toutes les bases de ce serveur. Vous pouvez limiter par agent dans Règles.",
-    "widenTextPrefix_one": "L'agent qui a accès lira toutes les bases qui commencent par {{prefix}}. Vous pouvez limiter par agent dans Règles.",
-    "widenTextPrefix_many": "Les {{count}} agents qui ont accès liront toutes les bases qui commencent par {{prefix}}. Vous pouvez limiter par agent dans Règles.",
-    "widenTextPrefix_other": "Les {{count}} agents qui ont accès liront toutes les bases qui commencent par {{prefix}}. Vous pouvez limiter par agent dans Règles.",
-    "testing": {
-      "reach": "Contact avec la base de données…",
-      "databases": "Lecture des bases…",
-      "tables": "Examen des tables…"
-    },
-    "canWrite": "Cet utilisateur peut modifier des données. Les agents ne font que lire de toute façon, mais le plus sûr est un utilisateur en lecture seule (voir comment le créer à l'étape 1).",
-    "toolsLead": "Ce que les agents peuvent faire dans {{name}}. Pour l'instant, ils ne font que lire : rien n'est modifié dans la base de données.",
-    "action": {
-      "list_tables": {
-        "name": "Lister les tables",
-        "text": "Voit quelles tables et vues existent."
-      },
-      "describe_table": {
-        "name": "Voir les colonnes d'une table",
-        "text": "Voit les colonnes, les types et les liens d'une table."
-      },
-      "query": {
-        "name": "Interroger les données",
-        "text": "Exécute des requêtes en lecture seule (SELECT) et lit jusqu'à 500 lignes."
-      }
-    },
-    "readOnly": "Les agents ne font que lire : rien n'est modifié dans la base de données.",
-    "whoLead": "Les règles de chaque agent (tables, colonnes masquées, limites) se trouvent aussi sur la page de l'agent.",
-    "rulesStep": "Règles",
-    "rulesTitle": "Règles dans {{name}}",
-    "rulesLead": "Facultatif. Choisissez ce que chaque agent lit dans {{name}}. Sans règles, il lit toutes les tables, sauf les colonnes masquées.",
-    "readOnlyChip": "Lecture seule",
-    "reconnectTitle": "Reconnecter {{name}}",
-    "reconnectText": "Saisissez le nouveau mot de passe de {{user}}. Nous le testons avant d'enregistrer.",
-    "reconnected": "{{name}} reconnecté.",
-    "rulesRead": "Ce qu'il lit",
-    "rulesLimits": "Limites",
-    "copy": {
-      "label": "Utiliser les règles de {{name}} pour",
-      "apply": "Copier les règles",
-      "done": "Copiées vers {{names}}. Enregistrez pour appliquer."
-    },
-    "rule": {
-      "tables": "Tables autorisées",
-      "tablesLoading": "Chargement des tables…",
-      "tablesError": "Impossible de lire les tables pour le moment.",
-      "tablesHelp": "Aucune cochée = toutes les tables.",
-      "tablesIn": "Tables (vues dans {{database}})",
-      "databases": "Bases",
-      "databasesAll": "Toutes",
-      "databasesSome": "Seulement celles-ci",
-      "databasePlaceholder": "Nom de la base",
-      "databasesHelp": "Les règles ci-dessous s'appliquent à chaque base que cet agent lit.",
-      "hidden": "Colonnes qu'il ne voit jamais",
-      "hiddenHelp": "table.colonne, avec les noms contenant des majuscules, des espaces ou des symboles entre guillemets doubles (clients.\"Numéro TVA\"). Nous avons déjà masqué celles qui ressemblent à des données personnelles ou à des mots de passe.",
-      "hiddenExample": "table.colonne, comme clients.\"Numéro TVA\"",
-      "hiddenPlaceholder": "clients.email",
-      "hiddenInvalid": "Saisissez table.colonne (ou schéma.table.colonne), avec des \"guillemets doubles\" autour des noms contenant des majuscules, des espaces ou des symboles.",
-      "cap": "Requêtes par jour",
-      "capHelp": "Vide = aucune limite.",
-      "capHelpAll": "Vide = pas de limite. Compté sur toutes les bases.",
-      "timeout": "Durée maximale par requête",
-      "timeoutHelp": "Une requête qui dure plus longtemps est annulée, pour ne pas surcharger la base de données.",
-      "seconds_one": "{{count}} seconde",
-      "seconds_many": "{{count}} secondes",
-      "seconds_other": "{{count}} secondes"
-    },
-    "agent": {
-      "title": "Bases de données",
-      "levelText": "Interroge les tables autorisées par les règles, en lecture seule.",
-      "rulesOf": "Règles dans {{name}}",
-      "saved": "Accès de {{name}} à la base de données enregistré.",
-      "allDatabases": "Toutes les bases de {{name}}",
-      "someDatabases_one": "{{count}} base de {{name}}",
-      "someDatabases_many": "{{count}} bases de {{name}}",
-      "someDatabases_other": "{{count}} bases de {{name}}"
-    }
-  },
   "mail": {
     "choice": {
       "gmail": {
@@ -15150,7 +14972,6 @@
       "createInviteOnly": "Les nouveaux espaces de travail nécessitent une invitation pour le moment.",
       "membersFull": "Toutes les places de cet espace de travail sont prises pour le moment. Demandez à la personne qui vous a invité de libérer une place.",
       "deleting": "Cet espace de travail est en cours de suppression.",
-      "notRestorable": "Cet espace de travail ne peut plus être restauré.",
       "paused": "Cet espace de travail est en pause et ne peut pas connecter d’apps pour l’instant. La personne qui gère l’espace de travail peut le réactiver."
     },
     "reauth": {
@@ -18898,29 +18719,6 @@
     "writeAfter": ".",
     "ask": "Besoin d'aide ? Demandez aux personnes qui gèrent ce serveur."
   },
-  "deleteOrg": {
-    "card": {
-      "title": "Supprimer l'espace de travail",
-      "text": "{{name}} passe en lecture seule pour tout le monde dès maintenant. Il est supprimé définitivement après 7 jours.",
-      "button": "Supprimer l'espace de travail…"
-    },
-    "title": "Supprimer {{name}} ?",
-    "goes": {
-      "content": "Ses conversations, fichiers, agents et leur mémoire",
-      "people": "Dès maintenant, tout le monde peut seulement le lire et reçoit un e-mail",
-      "peopleQuiet": "Dès maintenant, tout le monde peut seulement le lire",
-      "computer": "Son ordinateur s'arrête dès maintenant et est effacé",
-      "computers": "Les ordinateurs connectés sont déconnectés. Les dossiers des agents y restent jusqu'à la suppression du runner.",
-      "connectors": "Les connecteurs et les boîtes mail sont déconnectés"
-    },
-    "undo": "N'importe quel propriétaire peut le restaurer jusqu'au {{date}} à {{time}}. Ensuite, impossible de revenir en arrière.",
-    "export": "Vous voulez garder ses agents ? <export>Exportez-les d'abord</export>. Le fichier contient les agents, les compétences et les routines, pas les conversations ni les fichiers.",
-    "bucket": "Les fichiers de votre propre stockage y restent.",
-    "github": "L'app GitHub reste installée sur GitHub. Supprimez-la là-bas.",
-    "plan": "Son abonnement n'est plus renouvelé. Rien n'est remboursé.",
-    "type": "Saisissez {{name}} pour confirmer",
-    "submit": "Supprimer l'espace de travail"
-  },
   "emailUndo": {
     "title": "Récupérer votre e-mail",
     "lead": "L’adresse qui a reçu ce lien redevient l’e-mail de votre compte. Toutes les sessions sont fermées, les apps d’IA déconnectées et les moyens de connexion ajoutés depuis le changement ne fonctionnent plus. Le mot de passe est aussi effacé, et « Mot de passe oublié » définit le suivant.",
@@ -18951,9 +18749,7 @@
     "row": "En cours de suppression, disparaît le {{date}}",
     "rowLate": "En cours de suppression",
     "someone": "Quelqu'un",
-    "restore": "Restaurer l'espace de travail",
     "membersOnly": "Seul un propriétaire peut le restaurer.",
-    "restored": "{{name}} est de retour",
     "composer": "Vous ne pouvez pas envoyer de messages pendant la suppression de cet espace de travail"
   },
   "accountDeleting": {

@@ -935,7 +935,6 @@
       "openMembers": "打开成员设置"
     },
     "stepsLabel": "入门步骤",
-    "deleteLink": "删除此工作区",
     "optionalTag": "可选",
     "stepDone": "（已完成）",
     "stepNames": {
@@ -13920,171 +13919,6 @@
       "ok": "完成"
     }
   },
-  "database": {
-    "name": "数据库",
-    "cardText": "Postgres，只读：智能体查询你的数据。",
-    "auth": "地址和密码",
-    "connectText": "智能体读取你的 Postgres 数据库，回答关于你数据的问题。它们只读取，不会更改任何内容。",
-    "providerLabel": "数据库在哪里",
-    "provider": {
-      "supabase": "Supabase",
-      "neon": "Neon",
-      "railway": "Railway",
-      "rds": "Amazon RDS",
-      "render": "Render",
-      "other": "其他服务器"
-    },
-    "nameHelp": "这个数据库对你和智能体显示的名称。",
-    "namePlaceholder": "例如：生产环境",
-    "url": "数据库地址",
-    "urlHelp": "以 postgres:// 开头。末尾的数据库名可以省略。加密保存在服务器上，之后没人能再看到，智能体也不能。",
-    "urlPlaceholder": "postgres://user:password@host/db",
-    "urlInvalid": "请粘贴以 postgres:// 开头的地址，或填写“高级”下的各项。",
-    "scope": "哪些数据库",
-    "scopeOne": "仅此数据库",
-    "scopeAll": "此服务器上的所有数据库",
-    "scopeAllHelp": "适合每个客户一个数据库的情况。智能体会看到列表，每次查询时选择一个数据库。",
-    "prefix": "仅名称以此开头的",
-    "prefixPlaceholder": "例如 customer_",
-    "prefixHelp": "留空表示全部。以此开头的新数据库会自动出现。",
-    "howTitle": "如何创建只读用户？",
-    "howText": "智能体只会执行查询，但只读用户能在数据库层面确保这一点。",
-    "how": {
-      "supabase": {
-        "1": "在你的 Supabase 项目中打开 SQL Editor，运行下面的命令（请修改密码）。",
-        "2": "在 Project Settings → Database 中，复制 URI 连接字符串。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "neon": {
-        "1": "在你的 Neon 项目中打开 SQL Editor，运行下面的命令（请修改密码）。",
-        "2": "在 Connect 中，复制你的数据库地址。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "railway": {
-        "1": "在 Postgres 服务中，打开 Data → Query，运行下面的命令（请修改密码）。",
-        "2": "在 Variables 中，复制 DATABASE_PUBLIC_URL（DATABASE_URL 是内部地址，从这里无法使用）。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "rds": {
-        "1": "用你常用的工具连接数据库，运行下面的命令（请修改密码）。",
-        "2": "在 Connectivity & security 中，复制 endpoint。数据库需要在 5432 端口开放公网访问。",
-        "3": "拼出地址 postgres://vortoone_reader:password@endpoint:5432/database，然后粘贴到这里。"
-      },
-      "render": {
-        "1": "使用数据库页面上的 PSQL 命令连接，运行下面的命令（请修改密码）。",
-        "2": "在 Connections 中，复制 External Database URL。",
-        "3": "把其中的用户名和密码换成 vortoone_reader 和你设置的密码，然后粘贴到这里。"
-      },
-      "other": {
-        "1": "请负责维护数据库的人运行下面的命令（使用他们自己设置的密码）。",
-        "2": "向他们要服务器的公网地址、端口和数据库名称。",
-        "3": "拼出地址 postgres://vortoone_reader:password@server:5432/database，然后粘贴到这里。"
-      }
-    },
-    "howAll": "用于读取所有数据库（Postgres 14 或更新版本）。",
-    "openPage": "打开 {{name}}",
-    "dedicated": "提示：如果你有数据库的只读副本（replica），请连接那个副本。",
-    "advancedText": "代替地址，或修改地址中的某项。",
-    "host": "服务器",
-    "database": "数据库",
-    "databaseOptional": "选择全部数据库时可不填。",
-    "password": "密码",
-    "passwordInvalid": "请输入数据库密码。",
-    "ssl": "安全连接",
-    "sslRequire": "必需（推荐）",
-    "sslDisable": "不加密",
-    "sslOffHelp": "数据将不加密传输。仅用于测试数据库。",
-    "error": {
-      "auth": "用户名或密码不匹配，请检查后重试。",
-      "unreachable": "无法连接到数据库服务器。请检查地址，以及它是否接受外部连接。",
-      "blocked_host": "不允许使用此服务器。请使用数据库的公网地址（内部地址，如 Railway 的 DATABASE_URL，从这里无法使用）。",
-      "tls": "数据库不接受安全连接。请在数据库中开启 SSL，或在“高级”中选择“不加密”（仅限测试数据库）。",
-      "unknown": "暂时无法连接，请稍后再试。",
-      "no_databases": "此用户无法打开此服务器上的任何数据库。请检查权限或名称开头。"
-    },
-    "connect": "连接",
-    "connectedToast": "{{name}} 已连接。",
-    "connectedToastAll_other": "{{name}} 已连接，共 {{count}} 个数据库。",
-    "count_other": "{{count}} 个数据库",
-    "prefixRow": "以 {{prefix}} 开头的数据库",
-    "refresh": "刷新列表",
-    "refreshName": "刷新 {{name}} 的数据库列表",
-    "scopeEdit": "数据库",
-    "scopeEditName": "{{name}} 的数据库",
-    "scopeSaved": "{{name}} 已保存。",
-    "widenTitle": "开放整个服务器？",
-    "widenTitlePrefix": "开放更多数据库？",
-    "widenText_other": "有访问权限的 {{count}} 个智能体将可以读取此服务器上的所有数据库。可以在规则中按智能体限制。",
-    "widenTextPrefix_other": "有访问权限的 {{count}} 个智能体将可以读取所有以 {{prefix}} 开头的数据库。可以在规则中按智能体限制。",
-    "testing": {
-      "reach": "正在连接数据库…",
-      "databases": "正在查看数据库…",
-      "tables": "正在查看数据表…"
-    },
-    "canWrite": "这个用户可以更改数据。智能体本身只会读取，但最安全的做法是使用只读用户（创建方法见第 1 步）。",
-    "toolsLead": "智能体在 {{name}} 中可以做什么。目前它们只读取，不会更改数据库中的任何内容。",
-    "action": {
-      "list_tables": {
-        "name": "列出数据表",
-        "text": "查看有哪些数据表和视图。"
-      },
-      "describe_table": {
-        "name": "查看数据表的列",
-        "text": "查看数据表的列、类型和关联。"
-      },
-      "query": {
-        "name": "查询数据",
-        "text": "运行只读查询（SELECT），最多读取 500 行。"
-      }
-    },
-    "readOnly": "智能体只读取，不会更改数据库中的任何内容。",
-    "whoLead": "每个智能体的规则（数据表、隐藏列、限制）也显示在该智能体的页面上。",
-    "rulesStep": "规则",
-    "rulesTitle": "{{name}} 中的规则",
-    "rulesLead": "可选。选择每个智能体可以在 {{name}} 中读取什么。没有规则时，它会读取所有数据表，隐藏列除外。",
-    "readOnlyChip": "只读",
-    "reconnectTitle": "重新连接 {{name}}",
-    "reconnectText": "请输入 {{user}} 的新密码，我们会在保存前进行测试。",
-    "reconnected": "{{name}} 已重新连接。",
-    "rulesRead": "可读取的内容",
-    "rulesLimits": "限制",
-    "copy": {
-      "label": "将 {{name}} 的规则用于",
-      "apply": "复制规则",
-      "done": "已复制到 {{names}}。保存后生效。"
-    },
-    "rule": {
-      "tables": "数据表",
-      "tablesLoading": "正在加载数据表…",
-      "tablesError": "暂时无法读取数据表。",
-      "tablesHelp": "不勾选 = 所有数据表。",
-      "tablesIn": "表（取自 {{database}}）",
-      "databases": "数据库",
-      "databasesAll": "全部",
-      "databasesSome": "仅这些",
-      "databasePlaceholder": "数据库名称",
-      "databasesHelp": "以下规则适用于此智能体读取的每个数据库。",
-      "hidden": "永远看不到的列",
-      "hiddenHelp": "格式为“表.列”，名称含大写字母、空格或符号时用双引号括起来（customers.\"Tax ID\"）。看起来像个人数据或密码的列，我们已经隐藏了。",
-      "hiddenExample": "格式为“表.列”，例如 customers.\"Tax ID\"",
-      "hiddenPlaceholder": "customers.cpf",
-      "hiddenInvalid": "请输入 table.column（或 schema.table.column），名称含大写字母、空格或符号时用\"双引号\"括起来。",
-      "cap": "每天查询次数",
-      "capHelp": "留空 = 不限制。",
-      "capHelpAll": "留空 = 不限。按所有数据库合计。",
-      "timeout": "每次查询的时间上限",
-      "timeoutHelp": "超时的查询会被取消，以免给数据库造成负担。",
-      "seconds_other": "{{count}} 秒"
-    },
-    "agent": {
-      "title": "数据库",
-      "levelText": "在规则允许的范围内查询数据表，只读。",
-      "rulesOf": "{{name}} 中的规则",
-      "saved": "已保存 {{name}} 的数据库访问权限。",
-      "allDatabases": "{{name}} 的所有数据库",
-      "someDatabases_other": "{{name}} 的 {{count}} 个数据库"
-    }
-  },
   "mail": {
     "choice": {
       "gmail": {
@@ -14648,7 +14482,6 @@
       "createInviteOnly": "目前创建新工作区需要邀请。",
       "membersFull": "这个工作区的席位目前已全部占满。请邀请你的人空出一个席位。",
       "deleting": "这个工作区正在删除中。",
-      "notRestorable": "这个工作区已无法恢复。",
       "paused": "这个工作区已暂停，现在无法连接应用。工作区的管理者可以重新启用它。"
     },
     "reauth": {
@@ -18355,29 +18188,6 @@
     "writeAfter": "。",
     "ask": "需要帮助？请询问这台服务器的管理员。"
   },
-  "deleteOrg": {
-    "card": {
-      "title": "删除工作区",
-      "text": "{{name}} 立即对所有人变为只读，7 天后永久删除。",
-      "button": "删除工作区…"
-    },
-    "title": "删除 {{name}}？",
-    "goes": {
-      "content": "它的对话、文件、智能体及其记忆",
-      "people": "所有人立即只能查看，并会收到邮件",
-      "peopleQuiet": "所有人立即只能查看",
-      "computer": "它的电脑立即停止并被清空",
-      "computers": "已连接的电脑会断开连接。智能体的文件夹会保留在电脑上，直到移除运行程序。",
-      "connectors": "连接器和邮箱会断开连接"
-    },
-    "undo": "在 {{date}} {{time}} 之前，任何所有者都可以恢复它。之后将无法撤销。",
-    "export": "想保留它的智能体？<export>先导出它们</export>。文件包含智能体、技能和例行工作，不包含对话和文件。",
-    "bucket": "你自己存储中的文件会保留在那里。",
-    "github": "GitHub 应用仍安装在 GitHub 上，请在那里移除。",
-    "plan": "它的套餐将不再续费，已付款项不予退还。",
-    "type": "输入 {{name}} 以确认",
-    "submit": "删除工作区"
-  },
   "emailUndo": {
     "title": "找回你的邮箱",
     "lead": "收到这个链接的地址会重新成为你账号的邮箱。所有会话都会退出，AI 应用会断开连接，更改之后添加的登录方式会失效。密码也会被清除，下一个密码可通过“忘记密码”设置。",
@@ -18408,9 +18218,7 @@
     "row": "正在删除，{{date}} 消失",
     "rowLate": "正在删除",
     "someone": "有人",
-    "restore": "恢复工作区",
     "membersOnly": "只有所有者可以恢复它。",
-    "restored": "{{name}} 已恢复",
     "composer": "这个工作区正在删除中，你不能发送消息"
   },
   "accountDeleting": {

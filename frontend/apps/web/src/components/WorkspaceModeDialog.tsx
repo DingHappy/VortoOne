@@ -5,7 +5,7 @@ import { modeSwitchLines } from "@vortoone/client/lib/personal-view";
 import { Button, Dialog, DialogBody, DialogFooter, Field, Input, Locked, OptionList } from "@vortoone/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DeletionLine } from "@/components/DeleteWorkspace";
+import { DeletionLine } from "@/components/DeletionProof";
 import { useOrg } from "@/components/org-context";
 import { PurposeScene } from "@/components/PurposeScene";
 import { usePurposeLife } from "@/components/purpose-life";

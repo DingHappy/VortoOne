@@ -8,7 +8,6 @@ import {
   useClosingMe,
   useComputerSetup,
   useRestoreAccount,
-  useRestoreWorkspace,
 } from "@vortoone/client";
 import { billingHoldOf } from "@vortoone/client/lib/billing";
 import { computerEdition } from "@vortoone/client/lib/computer";
@@ -18,7 +17,6 @@ import {
   deletedByText,
   deletingText,
   otherWorkspaces,
-  restorable,
   workspaceLabel,
   workspaceNotes,
   workspaceOpens,
@@ -194,10 +192,7 @@ export function DeletingBanner() {
 function Deleting({ org, deletion }: { org: OrgSummary; deletion: OrgDeletion }) {
   const { t, i18n } = useTranslation();
   const { me } = useOrg();
-  const toast = useToast();
-  const restore = useRestoreWorkspace(org.id);
   useClosingMe();
-  const owner = restorable(org);
   const due = !!deletion.dueAt && Date.parse(deletion.dueAt) > Date.now();
   const by = deletedByText(t, i18n.language, deletion, me.user.id);
   return (
@@ -207,25 +202,8 @@ function Deleting({ org, deletion }: { org: OrgSummary; deletion: OrgDeletion })
         <span className="outage__text">
           <b>{deletingText(t, i18n.language, org.name, deletion)}</b>
           {by && <span>{by}</span>}
-          {due && !owner && <span>{t("deleting.membersOnly")}</span>}
+          {due && <span>{t("deleting.membersOnly")}</span>}
         </span>
-        {owner && (
-          <span className="outage__acts">
-            <Button
-              size="sm"
-              variant="primary"
-              loading={restore.isPending}
-              disabled={restore.isPending}
-              onClick={() =>
-                restore.mutate(undefined, {
-                  onSuccess: () => toast.show(t("deleting.restored", { name: org.name })),
-                })
-              }
-            >
-              {t("deleting.restore")}
-            </Button>
-          </span>
-        )}
       </div>
     </section>
   );
