@@ -221,10 +221,8 @@ struct ChatView: View {
     @Bindable var owner: OwnerSession
     let waiting: [WaitingItem]
     let waitingUncertain: Bool
-    /// Codex 动作和任务单在助理详情的「动态」里处理
+    /// Codex 动作在助理详情的「动态」里处理
     let openActivity: () -> Void
-    /// 小组在它自己的群聊里处理
-    var openTeam: (String) -> Void = { _ in }
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var typing: Bool
     @State private var waitingExpanded = false
@@ -235,7 +233,6 @@ struct ChatView: View {
                 WaitingBand(items: waiting, uncertain: waitingUncertain, expanded: $waitingExpanded) { item in
                     switch item.kind {
                     case .card: withAnimation { proxy.scrollTo(item.id, anchor: .top) }
-                    case .team: openTeam(String(item.id.dropFirst("team:".count)))
                     default: openActivity()
                     }
                 }
@@ -597,12 +594,11 @@ struct ActivityView: View {
                 Section { Text(owner.readOnlyReason).foregroundStyle(Palette.muted) }
             } else {
                 Section(VCCopy.Nav.waiting) {
-                    if owner.decisions.isEmpty && owner.dispatches.isEmpty && owner.staffActions.isEmpty
+                    if owner.decisions.isEmpty && owner.staffActions.isEmpty
                         && owner.staffActionsComplete && owner.staffActionsError.isEmpty {
-                        Text("现在没有等你批准的事。在对话里说「让 Codex 把…」「派个任务去…」，助理拟好会出现在这里。")
+                        Text("现在没有等你批准的事。在对话里说「让 Codex 把…」，助理拟好会出现在这里。")
                             .foregroundStyle(Palette.muted)
                     }
-                    ForEach(owner.dispatches) { proposal in dispatchRow(proposal) }
                     ForEach(owner.decisions) { decision in decisionRow(decision) }
                     if !owner.staffActionsError.isEmpty {
                         Text(owner.staffActionsError).font(.footnote).foregroundStyle(Palette.waitText)
@@ -681,27 +677,6 @@ struct ActivityView: View {
             Spacer()
             Button("批准（Face ID）") { act(decision, approve: true) }.buttonStyle(VCPrimaryButtonStyle())
         }.disabled(owner.working)
-    }
-
-    private func dispatchRow(_ proposal: DispatchProposal) -> some View {
-        ApprovalCardFrame(title: "任务单 · \(proposal.project ?? "项目")", meta: proposal.title,
-                          tainted: proposal.tainted ? "助理读过外部内容后拟的，请到电脑上核对后下发" : nil,
-                          text: proposal.goal) {
-            if !proposal.criteria.isEmpty {
-                Text("验收：" + proposal.criteria.joined(separator: "；")).font(.footnote).foregroundStyle(Palette.muted)
-            }
-        } actions: {
-            Button("撤回") { dispatch(proposal, approve: false) }.buttonStyle(VCSecondaryButtonStyle(danger: true))
-            Spacer()
-            if !proposal.tainted {
-                Button("下发（Face ID）") { dispatch(proposal, approve: true) }.buttonStyle(VCPrimaryButtonStyle())
-            }
-        }.disabled(owner.working)
-    }
-
-    private func dispatch(_ proposal: DispatchProposal, approve: Bool) {
-        guard let credential = session.credential else { return }
-        Task { await owner.decideDispatch(entry, credential, proposal, approve: approve) }
     }
 
     private func act(_ decision: PendingDecision, approve: Bool) {

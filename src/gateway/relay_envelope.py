@@ -20,17 +20,13 @@ PATH_OPS = {
     "/api/mobile/native/capture": "capture",
     "/api/mobile/native/undo": "undo",
     "/api/mobile/native/decide": "decide_codex",
-    "/api/mobile/native/dispatch": "dispatch",
     "/api/mobile/native/chat/send": "chat_send",
     "/api/mobile/native/chat/card": "chat_card",
     "/api/mobile/native/goal-advance/resume": "resume_goal",
-    "/api/mobile/native/team/message": "team_message",
-    "/api/mobile/native/team/decide": "team_decide",
-    "/api/mobile/native/team/stop": "team_stop",
     "/api/mobile/native/staff/action": "staff_action",
 }
 # 批准时必须是批准钥匙（Face ID）签的操作。对话里的卡片按卡片自己的风险级别在 AppTurns 里判。
-_APPROVAL_OPS = {"decide_codex", "dispatch"}
+_APPROVAL_OPS = {"decide_codex"}
 # 不论批准还是拒绝都要批准钥匙：在小组群里说话、退回都会叫醒小组接着干活，验收会结束小组（ADR-017 M3）
 _ALWAYS_APPROVAL_OPS = {"team_message", "team_decide"}
 _MAX_BODY = 16 * 1024

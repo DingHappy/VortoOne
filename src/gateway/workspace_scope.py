@@ -95,12 +95,8 @@ _GENERAL_HTTP_PATTERNS = (
                r"|chat|chat/(send|turn|card)"
                # 专员卡片只读投影与验签后的普通单次决定，不授予岗位或任务权限（L6）
                r"|staff/(actions|action)"
-               # 任务单：只读常驻助理已有的任务单，下发 / 撤回交给常驻助理执行
-               r"|dispatches|dispatch"
                # 动态时间线（只读汇总）与恢复被暂停的目标
-               r"|timeline|access|goal-advance/resume"
-               # 任务小组（群聊、回话、验收 / 退回、停止）与旁聊（只读），都转给常驻助理（ADR-017 M3）
-               r"|teams|team|team/(message|decide|stop)|side-chats|side-chat))"),
+               r"|timeline|access|goal-advance/resume))"),
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )
 _PROJECT_HTTP_PREFIXES = (

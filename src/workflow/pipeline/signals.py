@@ -195,9 +195,9 @@ def _v2ex_hot(fetch: Callable[[str], bytes]) -> List[Signal]:
 # `anthropic.com/news/rss.xml` 是 404（Anthropic 目前不提供 RSS），单测全绿也照样是错的：
 # 单测喂的是我自己造的格式，验不了"这个地址真的存在"。逐源容错让它只是少一个源、不是崩一轮，
 # 但少的那个源不会有人告诉你——所以宁可实测过再加。
+# huggingface 博客已于 2026-12-04 去掉：常驻主机直连超时、经代理 TLS 被断，自 12-01 起每轮都失败。
 _RSS_FEEDS = {
     "openai": "https://openai.com/news/rss.xml",
-    "huggingface": "https://huggingface.co/blog/feed.xml",
     "lobsters": "https://lobste.rs/rss",
     "simonwillison": "https://simonwillison.net/atom/everything/",   # AI 工程实践，信噪比高
 }
