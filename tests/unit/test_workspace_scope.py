@@ -60,3 +60,33 @@ def test_general_allows_only_schedule_card_cron_endpoints():
     assert http_workspace_requirement("/api/cron", GENERAL) == SCRATCH
     assert http_workspace_requirement("/api/cron/a/b/history", GENERAL) == SCRATCH
     assert http_workspace_requirement("/api/cron/x/history/extra", GENERAL) == SCRATCH
+
+
+def test_general_allows_only_exact_native_model_writes():
+    for operation in ("probe", "refresh"):
+        path = f"/api/desktop/model-settings/{operation}"
+        assert http_workspace_requirement(path, GENERAL, method="POST") is None
+        assert http_workspace_requirement(path, GENERAL, method="GET") == SCRATCH
+        assert http_workspace_requirement(path, GENERAL, method="PATCH") == SCRATCH
+        assert http_workspace_requirement(f"{path}/extra", GENERAL, method="POST") == SCRATCH
+    assert http_workspace_requirement("/api/desktop/model-settings", GENERAL, method="POST") == SCRATCH
+
+
+def test_general_native_model_writes_still_require_local_shell_owner(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", GENERAL)
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    monkeypatch.setenv("VORTOONE_DESKTOP_MODEL_SETTINGS_FILE", str(tmp_path / "model.env"))
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "fixture-native-owner")
+    url = "http://127.0.0.1:9381"
+    client = TestClient(app, base_url=url, client=("127.0.0.1", 8012))
+    bearer = {"Authorization": "Bearer fixture-native-owner"}
+    for operation in ("probe", "refresh"):
+        path = f"/api/desktop/model-settings/{operation}"
+        assert client.post(path, headers={**bearer, "Origin": url}).status_code == 403
+        wrong_method = client.get(path, headers=bearer)
+        assert wrong_method.status_code == 409
+        assert wrong_method.json()["error"]["code"] == "workspace_required"

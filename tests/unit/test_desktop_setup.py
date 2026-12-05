@@ -17,6 +17,7 @@ BASE = "http://127.0.0.1:9381"
 ORIGIN = {"Origin": BASE}
 BEARER = {"Authorization": f"Bearer {OWNER_TOKEN}"}
 ROUTE = "/api/app/desktop-setup"
+NATIVE_PROBE = "/api/desktop/model-settings/probe"
 
 
 @pytest.fixture
@@ -471,6 +472,84 @@ def test_probe_result_cannot_advance_using_a_different_saved_model(installed, mo
     monkeypatch.setattr(app_credentials, "check_desktop_model", changed)
     refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "setup_changed"
+    assert json.loads(marker.read_text())["step"] == "model"
+
+
+def test_native_probe_is_reused_after_matching_default_is_applied(installed, monkeypatch):
+    from src.llm import desktop_models
+    from src.web import app_credentials
+    from tests.unit.test_desktop_model_routing import _native_settings
+
+    spawn, marker = installed
+    model_file = marker.with_name("model.env")
+    monkeypatch.setenv("VORTOONE_DESKTOP_MODEL_SETTINGS_FILE", str(model_file))
+    monkeypatch.setattr(desktop_models, "_refreshed", None)
+    monkeypatch.setattr(app_credentials, "_SERVER_ENV", None)
+    monkeypatch.setattr(app_credentials, "_desktop_probe_receipt", None)
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    candidate = {"baseUrl": "https://api.openai.com/v1", "apiKey": "quick-test-key", "model": "quick-test-model"}
+    requests = []
+
+    def complete(request):
+        requests.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=True)
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=ORIGIN).status_code == 403
+    assert browser.post(NATIVE_PROBE, json=candidate, headers={**BEARER, **ORIGIN}).status_code == 403
+    assert spawn(peer="192.0.2.2").post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 403
+    assert requests == []
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 204
+    # A repeated activation attempt can reuse a successful probe while the original result is recent.
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 204
+    assert json.loads(marker.read_text())["step"] == "model"
+    for name in app_credentials._DEFAULT_KEYS:
+        monkeypatch.setenv(name, "")
+    saved = {"id": "tested", "base_url": candidate["baseUrl"], "model": candidate["model"], "api_key": candidate["apiKey"]}
+    _native_settings(model_file, {**saved, "model": "not-the-tested-model"})
+    activate = "/api/desktop/model-settings/refresh?tested=true"
+    mismatch = browser.post(activate, headers=BEARER)
+    assert mismatch.status_code == 409 and mismatch.json()["detail"] == "desktop_model_probe_target_changed"
+    _native_settings(model_file, saved)
+    assert browser.post(activate, headers=BEARER).status_code == 204
+    advance(browser, "model", "presets")
+    assert requests == ["Bearer quick-test-key"]
+    assert app_credentials._desktop_probe_receipt is None
+
+
+def test_native_probe_cannot_verify_different_credentials_or_rejected_candidate(installed, monkeypatch):
+    from src.web import app_credentials
+
+    spawn, marker = installed
+    monkeypatch.setenv("VORTOONE_DESKTOP_MODEL_SETTINGS_FILE", str(marker.with_name("model.env")))
+    monkeypatch.setattr(app_credentials, "_desktop_probe_receipt", None)
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    candidate = {"baseUrl": "https://api.openai.com/v1", "apiKey": "valid-quick-key", "model": "quick-test-model"}
+    requests = []
+
+    def complete(request):
+        auth = request.headers["Authorization"]
+        requests.append(auth)
+        if auth != "Bearer valid-quick-key":
+            return httpx.Response(401, json={"error": auth})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=True)
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 204
+    rejected_key = "rejected-quick-key"
+    rejected = browser.post(NATIVE_PROBE, json={**candidate, "apiKey": rejected_key}, headers=BEARER)
+    assert rejected.status_code == 502 and rejected.json() == {"code": "setup_model_probe_auth"}
+    assert rejected_key not in rejected.text
+    monkeypatch.setenv("OPENAI_API_BASE", candidate["baseUrl"])
+    monkeypatch.setenv("OPENAI_API_KEY", rejected_key)
+    monkeypatch.setenv("DEFAULT_MODEL", candidate["model"])
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_auth"
+    assert requests == ["Bearer valid-quick-key", "Bearer rejected-quick-key", "Bearer rejected-quick-key"]
     assert json.loads(marker.read_text())["step"] == "model"
 
 

@@ -6,6 +6,23 @@ import { answersOthers, audienceOf, modeOf } from "./audience";
 import { engineOfBrain } from "./brain";
 import { agentGrammar } from "./grammar";
 import { grants, isEveryone, sortRoles } from "./roles";
+import { isLoopback } from "./server";
+
+/** Resolve legacy relative links, then identify addresses that can't be shared with another computer. */
+export function inviteLinkDestination(value: string | null | undefined, origin?: string) {
+  const raw = value?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw, raw.startsWith("/invite/") ? origin : undefined);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    const host = url.hostname.replace(/\.$/, "");
+    const local = isLoopback(url.origin) || host === "localhost" || host.endsWith(".localhost") ||
+      host === "0.0.0.0" || host === "[::]" || /^\[::ffff:(?:7f[\da-f]{2}:[\da-f]{1,4}|0:0)\]$/.test(host);
+    return { url: url.href, local };
+  } catch {
+    return null;
+  }
+}
 
 /** What an invitation starts someone with besides #general and the right hand (ADR 0184), as its chips show it. */
 export interface InviteStart {

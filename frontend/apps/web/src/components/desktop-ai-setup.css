@@ -1,0 +1,45 @@
+.desktop-ai-choices {
+  display: grid;
+  gap: var(--space-4);
+}
+.desktop-ai-choices h2 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.desktop-ai-choices p {
+  margin: 0;
+  color: var(--muted);
+}
+.desktop-ai-choices__list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border-block-start: 1px solid var(--line);
+}
+.desktop-ai-choices__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+.desktop-ai-choices__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.desktop-ai-choices__details summary {
+  cursor: pointer;
+}
+.desktop-ai-choices__details summary span {
+  margin-inline-start: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.desktop-ai-choices__details > button {
+  margin-top: var(--space-1);
+}

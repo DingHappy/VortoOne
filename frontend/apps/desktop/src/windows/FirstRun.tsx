@@ -23,8 +23,8 @@ import {
   type IconName,
   Input,
   PixelSpinner,
-  type Place,
   PlaceScene,
+  Select,
   Switch,
   useNow,
 } from "@vortoone/ui";
@@ -45,7 +45,6 @@ import {
   linkView,
   ownAddresses,
   PROBLEM_TEXT,
-  serverLocation,
   terminalStartCommand,
 } from "../control/first-run";
 import {
@@ -67,7 +66,7 @@ import {
 } from "../control/local-server";
 import { parsePairLink } from "../control/pair";
 import { serverKind, serverName } from "../control/server";
-import { readPref, useAppInfo, useOnShown, useTailnet, writePref } from "../hooks";
+import { useAppInfo, useOnShown, usePref, useTailnet, writePref } from "../hooks";
 import { hostSupports } from "../host/types";
 import { type AppLocale, detectedLocale, LOCALE_PREF, locales, switchDesktopLocale } from "../i18n";
 import { BrandFace, CommandCopy } from "../ui/bits";
@@ -77,18 +76,13 @@ import { elapsedClock, shortPath } from "../ui/time";
 import { useToast } from "../ui/Toast";
 import { PairLinkSheet } from "./Pair";
 
-const PROBLEM_HOSTLESS: ReadonlySet<ConnectProblem> = new Set(["invalid"]);
+const PROBLEM_HOSTLESS: ReadonlySet<ConnectProblem> = new Set(["invalid", "invalid-invite"]);
 
 export function FirstRun() {
   const { t } = useTranslation();
   const host = useHost();
   const toast = useToast();
-  // The very first run starts with the language; once one was picked (here or in Preferences) it isn't asked again.
-  const [screen, setScreen] = useState<FirstScreen>(() =>
-    readPref<string | null>(LOCALE_PREF, null) === null ? "language" : "choose",
-  );
-  // Where the language screen leads: the place choice, or Run here's form when the app's server has no owner left.
-  const afterLanguage = useRef<"choose" | "here">("choose");
+  const [screen, setScreen] = useState<FirstScreen>("choose");
   // Opened by the site's "Add a workspace" (ADR 0154): its first screen says so.
   const [adding, setAdding] = useState(false);
   const [trail, setTrail] = useState<FirstScreen[]>([]);
@@ -203,12 +197,6 @@ export function FirstRun() {
         // No account left on the server the app runs, or it was just erased: straight to Run here's form, which
         // makes the new owner.
         const at = screenRef.current;
-        // Adding a workspace isn't a first run: no language screen.
-        if (at === "language" && mode === "add") return setScreen("choose");
-        if (at === "language") {
-          afterLanguage.current = mode === "owner" ? "here" : "choose";
-          return;
-        }
         if (mode !== "owner" || at === "link" || at === "pair" || settingUp.current) return;
         setTrail(["choose"]);
         setScreen("here");
@@ -248,8 +236,7 @@ export function FirstRun() {
   useOnShown("welcome", () => {
     takeMode();
     // A link or pair screen whose sheet is gone has nothing to draw: it starts over too.
-    // The language screen is the first run's start: showing the window again keeps it.
-    if (screen === "language" || (screen === "link" && link) || (screen === "pair" && pair) || settingUp.current) return;
+    if ((screen === "link" && link) || (screen === "pair" && pair) || settingUp.current) return;
     setTrail([]);
     setScreen("choose");
     setAddress("");
@@ -272,23 +259,15 @@ export function FirstRun() {
   return (
     <div className="dk-fr" data-screen={screen}>
       <div className="dk-fr__body" key={screen}>
-        {screen === "language" && (
-          <ChooseLanguage
-            onContinue={() => {
-              if (afterLanguage.current === "here") {
-                setTrail(["language", "choose"]);
-                setScreen("here");
-              } else go("choose");
-            }}
-          />
-        )}
         {screen === "choose" && (
-          <ChooseServerLocation adding={adding} canRunHere={local?.bundled === true} onContinue={go} />
+          <WelcomeActions adding={adding} bundled={local?.bundled} onContinue={go} />
         )}
         {screen === "install" && <Install onBack={back} />}
-        {screen === "connect" && (
+        {(screen === "invite" || screen === "connect") && (
           <Connect
+            inviteOnly={screen === "invite"}
             onBack={back}
+            onManualAddress={() => go("connect")}
             onInstall={() => go("install")}
             local={local}
             own={own}
@@ -341,152 +320,75 @@ export function FirstRun() {
   );
 }
 
-/**
- * The first screen of the first run: the app's language, each by its own name. A pick shows at once in this window;
- * Continue keeps it as Preferences' language (every window follows it).
- */
-function ChooseLanguage({ onContinue }: { onContinue: () => void }) {
-  const { t, i18n } = useTranslation();
-  const { platform } = useHost();
-  const [pick, setPick] = useState<AppLocale>(() =>
-    locales.some((l) => l.code === i18n.language) ? (i18n.language as AppLocale) : detectedLocale(),
-  );
-  const choose = (code: AppLocale) => {
-    setPick(code);
-    switchDesktopLocale(i18n, code, platform);
-  };
-  return (
-    <div className="dk-choose">
-      <div className="dk-choose__sky">
-        <PlaceScene place="here" computer={platform} shape="tall" />
-        <span className="dk-choose__brand" aria-hidden="true">
-          <BrandFace size="sm" />
-          VortoOne
-        </span>
-      </div>
-      <div className="dk-choose__main">
-        <h1 id="choose-language">{t("desktop.first.language")}</h1>
-        <p className="dk-lead">{t("desktop.first.languageLead")}</p>
-        <div className="dk-lang" role="radiogroup" aria-labelledby="choose-language">
-          {locales.map((l) => (
-            <button
-              key={l.code}
-              type="button"
-              role="radio"
-              lang={l.code}
-              className="dk-choose__destination dk-lang__option"
-              aria-checked={pick === l.code}
-              aria-pressed={pick === l.code}
-              onClick={() => choose(l.code)}
-            >
-              <strong>{l.label}</strong>
-              {pick === l.code && <Icon name="check" size={16} />}
-            </button>
-          ))}
-        </div>
-        <Button
-          variant="primary"
-          className="dk-btn-lg dk-choose__go"
-          onClick={() => {
-            writePref(LOCALE_PREF, pick);
-            onContinue();
-          }}
-        >
-          {t("desktop.common.continue")}
-          <Icon name="arrowRight" size={16} />
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** The selected row previews its destination on the left. Only local install and remote connect can continue. */
-function ChooseServerLocation({
+function WelcomeActions({
   adding,
-  canRunHere,
+  bundled,
   onContinue,
 }: {
   adding: boolean;
-  canRunHere: boolean;
-  onContinue: (next: "here" | "connect") => void;
+  bundled?: boolean;
+  onContinue: (next: "here" | "invite" | "connect") => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { platform } = useHost();
-  const [pick, setPick] = useState<Place>("here");
-  const { place, next } = serverLocation(pick, canRunHere);
+  const [, setLanguage] = usePref<AppLocale>(LOCALE_PREF, detectedLocale());
+  const language = locales.find(({ code }) => code === i18n.resolvedLanguage)?.code ?? detectedLocale();
   return (
     <div className="dk-choose">
       <div className="dk-choose__sky">
-        <PlaceScene place={place} computer={platform} shape="tall" />
+        <PlaceScene place={bundled === false ? "box" : "here"} computer={platform} shape="tall" />
         <span className="dk-choose__brand" aria-hidden="true">
           <BrandFace size="sm" />
           VortoOne
         </span>
       </div>
       <div className="dk-choose__main">
+        <div className="dk-choose__language">
+          <Select
+            aria-label={t("shell.language")}
+            value={language}
+            size="sm"
+            align="end"
+            options={locales.map(({ code, label }) => ({ value: code, label }))}
+            onValueChange={(code) => {
+              setLanguage(code);
+              switchDesktopLocale(i18n, code, platform);
+            }}
+          />
+        </div>
         <h1 id="choose-server-location">
-          {t(adding ? "desktop.first.addTitle" : "desktop.place.title")}
+          {t(adding ? "desktop.first.addTitle" : "desktop.place.welcome")}
         </h1>
-        <div
-          className="dk-choose__destinations"
-          role="group"
-          aria-labelledby="choose-server-location"
-        >
-          {canRunHere && (
+        <div className="dk-choose__destinations" role="group" aria-labelledby="choose-server-location">
+          {bundled !== false && (
             <button
               type="button"
-              className="dk-choose__destination"
-              aria-pressed={place === "here"}
-              onClick={() => setPick("here")}
+              className="dk-choose__destination dk-choose__destination--primary"
+              disabled={!bundled}
+              onClick={() => onContinue("here")}
             >
               <Icon name="computer" size={20} />
               <span>
-                <strong>{t("desktop.place.installHere")}</strong>
-                <small>{t("desktop.place.installHereText")}</small>
+                <strong>{t(platform === "mac" ? "desktop.place.startHereMac" : "desktop.place.startHereComputer")}</strong>
+                <small>{t("desktop.place.startHereText")}</small>
               </span>
-              {place === "here" && <Icon name="check" size={16} />}
+              <Icon name="arrowRight" size={16} />
             </button>
           )}
-          <button
-            type="button"
-            className="dk-choose__destination"
-            aria-pressed={place === "box"}
-            onClick={() => setPick("box")}
-          >
+          <button type="button" className="dk-choose__destination" onClick={() => onContinue("invite")}>
             <Icon name="globe" size={20} />
-            <span>
-              <strong>{t("desktop.place.remote")}</strong>
-              <small>{t("desktop.place.remoteText")}</small>
-            </span>
-            {place === "box" && <Icon name="check" size={16} />}
+            <strong>{t("desktop.connect.inviteAction")}</strong>
+            <Icon name="arrowRight" size={16} />
           </button>
-          <button
-            type="button"
-            className="dk-choose__destination dk-choose__destination--cloud"
-            aria-pressed={place === "cloud"}
-            onClick={() => setPick("cloud")}
-          >
+          <div className="dk-choose__destination dk-choose__destination--cloud">
             <Icon name="cloud" size={20} />
-            <strong>{t("desktop.place.cloudAccount")}</strong>
-            <span className="dk-choose__status">
-              {t("desktop.place.cloudAccountPending")}
-            </span>
-          </button>
+            <strong>{t("desktop.place.cloudService")}</strong>
+            <span className="dk-choose__status">{t("desktop.place.cloudAccountPending")}</span>
+          </div>
         </div>
-        <Button
-          variant="primary"
-          className="dk-btn-lg dk-choose__go"
-          disabled={next === null}
-          onClick={() => {
-            if (next) onContinue(next);
-          }}
-        >
-          {t("desktop.common.continue")}
-          <Icon name="arrowRight" size={16} />
-        </Button>
-        <Button variant="ghost" onClick={() => onContinue("connect")}>
-          {t("desktop.connect.openLink")}
-        </Button>
+        <button type="button" className="ac-link dk-link dk-choose__manual" onClick={() => onContinue("connect")}>
+          {t("desktop.connect.manualAddress")}
+        </button>
       </div>
     </div>
   );
@@ -522,7 +424,7 @@ function Install({ onBack }: { onBack: () => void }) {
   };
   return (
     <>
-      <BackLink label={t("desktop.place.title")} onClick={onBack} />
+      <BackLink label={t("desktop.common.back")} onClick={onBack} />
       <h1 className="dk-fr__h1sm">{guide.title}</h1>
       <p className="dk-lead">{guide.summary}</p>
       <div className="dk-fr__acts">
@@ -546,7 +448,7 @@ function Install({ onBack }: { onBack: () => void }) {
 function ProblemLine({ problem, host: where }: { problem: ConnectProblem; host: string }) {
   const { t } = useTranslation();
   const host = useHost();
-  const tailnet = useTailnet();
+  const tailnet = useTailnet(problem === "unreachable-tailnet");
   const action =
     problem === "app-too-old"
       ? {
@@ -586,7 +488,9 @@ const wait = (ms: number) => new Promise<"late">((r) => setTimeout(() => r("late
  * is cancelled (`address` lives in the window).
  */
 function Connect({
+  inviteOnly,
   onBack,
+  onManualAddress,
   onInstall,
   local,
   own,
@@ -596,7 +500,9 @@ function Connect({
   onConfirm,
   onLink,
 }: {
+  inviteOnly: boolean;
   onBack: () => void;
+  onManualAddress: () => void;
   /** "Don't have one yet?": the always-on install. */
   onInstall: () => void;
   /** The VortoOne this computer runs or has from the terminal (its owner claim, while it waits for one). */
@@ -611,19 +517,23 @@ function Connect({
 }) {
   const { t } = useTranslation();
   const host = useHost();
-  const tailnet = useTailnet();
-  const [checking, setChecking] = useState<string | null>(null);
+  const toast = useToast();
+  const tailnet = useTailnet(!inviteOnly);
+  const [checking, setChecking] = useState(false);
+  const submitting = useRef(false);
   const [problem, setProblem] = useState<{ problem: ConnectProblem; host: string } | null>(null);
-  const [looking, setLooking] = useState(true);
+  const [looking, setLooking] = useState(!inviteOnly);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [checks, setChecks] = useState<(ServerCheck | null)[]>([]);
   // "Look again" bumps it: discovery runs once more from the start.
   const [scan, setScan] = useState(0);
+  useEffect(() => () => { submitting.current = false; }, []);
 
   // Discovery: this computer and the Tailscale network. The list comes within LOOK_MS, then each candidate's check
   // within CHECK_MS of its own; only servers that answered show, each as soon as it did.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `scan` asks for the search again
   useEffect(() => {
+    if (inviteOnly) return;
     let live = true;
     setLooking(true);
     setCandidates([]);
@@ -648,7 +558,7 @@ function Connect({
     return () => {
       live = false;
     };
-  }, [host, scan]);
+  }, [host, inviteOnly, scan]);
   const found = foundServers(candidates, checks);
 
   // A server on this computer still waiting for its owner: the app knows its owner link, so its page opens.
@@ -658,30 +568,37 @@ function Connect({
       : null;
 
   const submit = async (input: string) => {
-    if (checking) return;
-    const connection = connectionInput(input);
-    if (connection.kind === "link") {
-      setProblem(null);
-      setChecking("link");
-      try {
-        await onLink(connection.raw, true);
-      } finally {
-        setChecking(null);
-      }
-      return;
-    }
-    const typed = connection.target;
-    if (!typed.ok) return setProblem({ problem: typed.problem, host: typed.host });
+    if (submitting.current) return;
+    const connection = connectionInput(input, inviteOnly);
+    const typed = connection.kind === "server" ? connection.target : null;
+    if (typed && !typed.ok) return setProblem({ problem: typed.problem, host: typed.host });
+    submitting.current = true;
     setProblem(null);
-    setChecking(typed.server);
-    const check = await host.checkServer(typed.server);
-    setChecking(null);
-    const outcome = connectOutcome(typed.server, check, own, typed.page);
-    const claim = outcome.kind === "problem" && outcome.problem === "no-owner" ? claimHere(typed.server) : null;
-    if (claim) await onLink(claim);
-    else if (outcome.kind === "problem") setProblem(outcome);
-    else if (outcome.kind === "use") await onUse(outcome.server, outcome.page);
-    else await onConfirm(outcome.server);
+    setChecking(true);
+    try {
+      if (connection.kind === "link") {
+        await onLink(connection.raw, true);
+        return;
+      }
+      if (!typed) return;
+      const check = await host.checkServer(typed.server).catch(() => ({
+        ok: false, server: typed.server, problem: "unreachable",
+      }) as const);
+      if (!submitting.current) return;
+      const outcome = connectOutcome(typed.server, check, own, typed.page);
+      const claim = outcome.kind === "problem" && outcome.problem === "no-owner" ? claimHere(typed.server) : null;
+      if (claim) await onLink(claim);
+      else if (outcome.kind === "problem") setProblem(outcome);
+      else if (outcome.kind === "use") await onUse(outcome.server, outcome.page);
+      else await onConfirm(outcome.server);
+    } catch {
+      if (submitting.current) toast(t("desktop.common.error"), "alert");
+    } finally {
+      if (submitting.current) {
+        submitting.current = false;
+        setChecking(false);
+      }
+    }
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -691,14 +608,14 @@ function Connect({
 
   return (
     <>
-      <BackLink label={t("desktop.place.title")} onClick={onBack} />
-      <h1>{t("desktop.connect.title")}</h1>
+      <BackLink label={t("desktop.common.back")} onClick={onBack} />
+      <h1>{t(inviteOnly ? "desktop.connect.joinWorkspace" : "desktop.connect.title")}</h1>
       <form className="dk-fr__form" onSubmit={onSubmit}>
         <Input
           autoFocus
           value={address}
-          placeholder={t("desktop.connect.placeholder")}
-          aria-label={t("desktop.connect.label")}
+          placeholder={t(inviteOnly ? "desktop.connect.invitePlaceholder" : "desktop.connect.placeholder")}
+          aria-label={t(inviteOnly ? "desktop.connect.invitePlaceholder" : "desktop.connect.label")}
           aria-describedby={problem ? undefined : "connect-address-hint"}
           autoCapitalize="none"
           autoCorrect="off"
@@ -709,7 +626,7 @@ function Connect({
             setProblem(null);
           }}
         />
-        <Button type="submit" variant="primary" disabled={!address.trim() || checking !== null}>
+        <Button type="submit" variant="primary" disabled={!address.trim() || checking}>
           {checking ? (
             <>
               <PixelSpinner size={14} color="sky" />
@@ -724,7 +641,7 @@ function Connect({
         <ProblemLine problem={problem.problem} host={problem.host} />
       ) : (
         <span className="dk-help" id="connect-address-hint">
-          {t("desktop.connect.addressOrInvite")}
+          {t(inviteOnly ? "desktop.connect.inviteHint" : "desktop.connect.addressOrInvite")}
         </span>
       )}
       {found.length > 0 && (
@@ -756,7 +673,7 @@ function Connect({
                 {usable && (
                   <Button
                     size="sm"
-                    disabled={checking !== null}
+                    disabled={checking}
                     onClick={() => void (claim ? onLink(claim) : submit(f.server))}
                   >
                     {claim ? t("desktop.connect.setUp") : t("desktop.connect.use")}
@@ -767,7 +684,7 @@ function Connect({
           })}
         </section>
       )}
-      {looking ? (
+      {!inviteOnly && (looking ? (
         <p className="dk-fr__looking" aria-live="polite">
           <PixelSpinner size={14} color="sky" />
           <span className="dk-shimmer">{t("desktop.connect.looking")}</span>
@@ -779,7 +696,7 @@ function Connect({
             {t("desktop.connect.lookAgain")}
           </button>
         </p>
-      )}
+      ))}
       {tailnet?.state === "off" && (
         <p className="dk-help dk-fr__tailnet ac-iconline">
           <Icon name="globe" size={14} />
@@ -801,9 +718,9 @@ function Connect({
         </p>
       )}
       <p className="dk-help dk-fr__noneyet">
-        {t("desktop.connect.noneYet")}{" "}
-        <button type="button" className="ac-link dk-link" onClick={onInstall}>
-          {t("desktop.place.goBox")}
+        {!inviteOnly && <>{t("desktop.connect.noneYet")} </>}
+        <button type="button" className="ac-link dk-link" onClick={inviteOnly ? onManualAddress : onInstall}>
+          {t(inviteOnly ? "desktop.connect.manualAddress" : "desktop.place.goBox")}
         </button>
       </p>
     </>
@@ -839,7 +756,8 @@ function RunHere({
   const [status, setStatus] = useState<LocalServerStatus | null>(null);
   // A server (a Docker install) answering on this computer when the app doesn't run one: checked once.
   const [answering, setAnswering] = useState<string | null | undefined>(undefined);
-  const tailnet = useTailnet();
+  const [optionalOpen, setOptionalOpen] = useState(false);
+  const tailnet = useTailnet(optionalOpen);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [reach, setReach] = useState(false);
@@ -891,7 +809,7 @@ function RunHere({
   if (!status || answering === undefined) {
     return (
       <>
-        <BackLink label={t("desktop.place.title")} onClick={onBack} />
+        <BackLink label={t("desktop.common.back")} onClick={onBack} />
         <h1>{t("desktop.here.title")}</h1>
         <p className="dk-fr__looking" aria-live="polite">
           <PixelSpinner size={14} color="sky" />
@@ -904,7 +822,7 @@ function RunHere({
   if (view.kind === "running") {
     return (
       <>
-        <BackLink label={t("desktop.place.title")} onClick={onBack} />
+        <BackLink label={t("desktop.common.back")} onClick={onBack} />
         <h1>{t("desktop.here.running")}</h1>
         <p className="dk-lead">{t("desktop.here.runningText")}</p>
         <div className="dk-fr__end" data-near>
@@ -919,7 +837,7 @@ function RunHere({
   if (view.kind === "stopped") {
     return (
       <>
-        <BackLink label={t("desktop.place.title")} onClick={onBack} />
+        <BackLink label={t("desktop.common.back")} onClick={onBack} />
         <h1>{t("desktop.here.notRunning")}</h1>
         <p className="dk-lead">{t("desktop.here.notRunningText", { path: shortPath(status.dir) })}</p>
         <CommandCopy command={terminalStartCommand(status.dir)} />
@@ -944,7 +862,7 @@ function RunHere({
     };
     return (
       <>
-        <BackLink label={t("desktop.place.title")} onClick={onBack} />
+        <BackLink label={t("desktop.common.back")} onClick={onBack} />
         <h1>{t("desktop.here.already")}</h1>
         {/* From the terminal, or the Docker install answering on this computer: how it runs, never its address. */}
         <p className="dk-lead">
@@ -1020,11 +938,31 @@ function RunHere({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!view.ask || (nameOk && emailOk)) void start();
-    else setTried(true);
+    else {
+      if (!emailRequired && !emailOk) setOptionalOpen(true);
+      setTried(true);
+    }
   };
+  const emailField = (
+    <Field
+      label={t(emailRequired ? "desktop.here.email" : "desktop.here.optionalEmail")}
+      error={tried && !emailOk ? t("desktop.here.emailNeeded") : undefined}
+    >
+      <Input
+        type="email"
+        inputMode="email"
+        value={email}
+        maxLength={254}
+        autoComplete="email"
+        spellCheck={false}
+        required={emailRequired}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+    </Field>
+  );
   return (
     <>
-      <BackLink label={t("desktop.place.title")} onClick={onBack} />
+      <BackLink label={t("desktop.common.back")} onClick={onBack} />
       <h1 className="dk-fr__h1sm">{t("desktop.here.title")}</h1>
       <p className="dk-lead dk-fr__wide">
         {!view.ask
@@ -1044,38 +982,32 @@ function RunHere({
                 value={name}
                 maxLength={80}
                 autoComplete="name"
+                required
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <Field
-              label={t("desktop.here.email")}
-              error={tried && !emailOk ? t("desktop.here.emailNeeded") : undefined}
-            >
-              <Input
-                type="email"
-                inputMode="email"
-                value={email}
-                maxLength={254}
-                autoComplete="email"
-                spellCheck={false}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </Field>
+            {emailRequired && emailField}
           </div>
         )}
-        <div className="dk-card">
-          <ReachRow tailnet={tailnet} on={reach} onChange={setReach} />
-          {canUsage && (
-            <PrefRow
-              title={t("desktop.here.usage")}
-              hint={hintFor(t, t("desktop.here.usage"), t("desktop.here.usageText"))}
-              htmlFor="here-usage"
-              end={
-                <Switch id="here-usage" aria-describedby="here-usage-hint" checked={usage} onCheckedChange={setUsage} />
-              }
-            />
-          )}
-        </div>
+        <details className="dk-fr__options" open={optionalOpen} onToggle={(e) => setOptionalOpen(e.currentTarget.open)}>
+          <summary>{t("desktop.here.optionalSettings")}</summary>
+          <div className="dk-fr__option-fields">
+            {view.ask && !emailRequired && emailField}
+            <div className="dk-card">
+              <ReachRow tailnet={tailnet} on={reach} onChange={setReach} />
+              {canUsage && (
+                <PrefRow
+                  title={t("desktop.here.usage")}
+                  hint={hintFor(t, t("desktop.here.usage"), t("desktop.here.usageText"))}
+                  htmlFor="here-usage"
+                  end={
+                    <Switch id="here-usage" aria-describedby="here-usage-hint" checked={usage} onCheckedChange={setUsage} />
+                  }
+                />
+              )}
+            </div>
+          </div>
+        </details>
         <p className="dk-fr__rest">
           <Avatar
             kind="agent"

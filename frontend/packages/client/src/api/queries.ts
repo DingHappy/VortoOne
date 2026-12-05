@@ -3198,7 +3198,13 @@ export function useResendInvitation(orgId: string) {
 /** The workspace's invitation links (admins, ADR 0068). */
 export const useInviteLinks = (orgId: string, enabled = true) => {
   const api = useApi();
-  return useQuery({ queryKey: keys.inviteLinks(orgId), queryFn: () => api.invites.links(orgId), enabled });
+  return useQuery({
+    queryKey: keys.inviteLinks(orgId),
+    queryFn: () => api.invites.links(orgId),
+    enabled,
+    // Desktop's Servers settings can change the origin without changing a link's token.
+    refetchOnWindowFocus: true,
+  });
 };
 
 /** "Make a link": the active one, or a new one; with choices, a link of its own (ADR 0184). */

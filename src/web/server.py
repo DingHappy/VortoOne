@@ -46,7 +46,7 @@ async def workspace_scope_middleware(request, call_next):
     # 公开发行元数据不读工作区，仅沿用鉴权闸已登记的精确读取方法。
     if (request.method, path) in PUBLIC_DOWNLOAD_ROUTES:
         return await call_next(request)
-    required = http_workspace_requirement(path)
+    required = http_workspace_requirement(path, method=request.method)
     if required is not None:
         label = "已有 Git 项目" if required == "project" else "隔离 Scratch"
         return JSONResponse(

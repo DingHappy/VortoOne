@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { copyText } from "@/lib/context-menu";
+import { useTranslation } from "react-i18next";
 import { useToast } from "@/lib/toast";
 
 /** How long a button says "Copiado" before it reads as itself again. */
@@ -10,6 +10,7 @@ const COPIED_MS = 1800;
  * then goes back. `said`: a toast once it's on the clipboard, for what the button has no room to say.
  */
 export function useCopied() {
+  const { t } = useTranslation();
   const toast = useToast();
   const [copied, setCopied] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -20,15 +21,20 @@ export function useCopied() {
     [],
   );
   const copy = useCallback(
-    (key: string, text: string, said?: string) => {
-      void copyText(text, () => {
-        if (timer.current) clearTimeout(timer.current);
-        setCopied(key);
-        timer.current = setTimeout(() => setCopied(null), COPIED_MS);
-        if (said) toast.show(said);
-      });
+    async (key: string, text: string, said?: string, onFailure?: () => void) => {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        if (onFailure) onFailure();
+        else toast.show(t("members.invitations.copyManually"), "error");
+        return;
+      }
+      if (timer.current) clearTimeout(timer.current);
+      setCopied(key);
+      timer.current = setTimeout(() => setCopied(null), COPIED_MS);
+      if (said) toast.show(said);
     },
-    [toast],
+    [t, toast],
   );
   return [copied, copy] as const;
 }

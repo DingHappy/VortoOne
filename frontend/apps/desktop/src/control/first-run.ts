@@ -12,17 +12,9 @@ import {
   type ServerProblem,
   serverHost,
 } from "@vortoone/client/lib/server";
-import type { Place } from "@vortoone/ui";
 import { appServer, serverName } from "./server";
 
-export type FirstScreen = "language" | "choose" | "install" | "connect" | "here" | "link" | "pair";
-
-const LOCATION_SCREEN = { here: "here", box: "connect", cloud: null } as const;
-
-export function serverLocation(selection: Place, bundled: boolean) {
-  const place = selection === "here" && !bundled ? "box" : selection;
-  return { place, next: LOCATION_SCREEN[place] };
-}
+export type FirstScreen = "choose" | "invite" | "install" | "connect" | "here" | "link" | "pair";
 
 /**
  * Esc in the first run: back a screen, or the window closes (when a server is open already); never while
@@ -79,6 +71,7 @@ export function foundServers(candidates: readonly Candidate[], checks: readonly 
 export type ConnectProblem =
   | ServerProblem
   | "invalid"
+  | "invalid-invite"
   | "http"
   | "no-owner"
   | "unreachable-here"
@@ -87,6 +80,7 @@ export type ConnectProblem =
 /** Each problem's sentence (`desktop.connect.*`, each takes `{ host }`). */
 export const PROBLEM_TEXT: Record<ConnectProblem, string> = {
   invalid: "desktop.connect.invalid",
+  "invalid-invite": "desktop.connect.invalidInvite",
   http: "desktop.connect.httpRefused",
   "no-owner": "desktop.connect.noOwner",
   unreachable: "desktop.connect.unreachable",
@@ -127,10 +121,14 @@ export function typedServer(
   return { ok: false, problem: "invalid", host: raw };
 }
 
-export function connectionInput(input: string) {
+export function connectionInput(input: string, inviteOnly = false) {
   const raw = input.trim();
   if (/^vortoone:\/\/\/?connect(?=\/?(?:[?#]|$))/i.test(raw)) return { kind: "link", raw } as const;
-  return { kind: "server", target: typedServer(raw) } as const;
+  const target = typedServer(raw);
+  if (inviteOnly && (target.ok ? !target.page : target.problem !== "http")) {
+    return { kind: "server", target: { ok: false, problem: "invalid-invite", host: "" } } as const;
+  }
+  return { kind: "server", target } as const;
 }
 
 /**

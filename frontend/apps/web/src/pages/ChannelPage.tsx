@@ -175,7 +175,7 @@ import {
   parseMissionCommand,
   taskNoticeOf,
 } from "@vortoone/client/lib/missions";
-import { noAiCardOf } from "@vortoone/client/lib/no-ai";
+import { aiStateOf, noAiCardOf } from "@vortoone/client/lib/no-ai";
 import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@vortoone/client/lib/notices";
 import { brainUnavailableOf, isOfflineNotice } from "@vortoone/client/lib/outages";
 import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@vortoone/client/lib/permissions";
@@ -382,6 +382,7 @@ import { ChannelAccessChoice } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
+import { piTaskDraft } from "@/components/DesktopAiSetup";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
@@ -440,7 +441,7 @@ import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
 import { selectingIn } from "@/lib/context-menu";
 import { desktopPlatform, useDocumentTitle } from "@/lib/desktop";
-import { canOpenDesktopMicrophoneSettings, NATIVE_MICROPHONE_SETTINGS_PATH } from "@/lib/desktop-metadata";
+import { canOpenDesktopMicrophoneSettings, canOpenDesktopModelSettings, NATIVE_MICROPHONE_SETTINGS_PATH } from "@/lib/desktop-metadata";
 import { holdOnScreen } from "@/lib/island";
 import { composes, typingInField } from "@/lib/keys";
 import { lookOf } from "@/lib/look";
@@ -903,6 +904,10 @@ function ChannelView({
   // Older servers allow administrators to read without joining. Team homes return their access explicitly.
   const teamChannel = channel.canRead !== undefined;
   const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
+  const nativeMain = !thread && isMainChannelAgent(dmAgent) && org.role === "owner" &&
+    canOpenDesktopModelSettings(me.desktopManaged);
+  const mainAi = useAiStatus(org.id, nativeMain);
+  const mainNeedsModel = nativeMain && dmAgent && aiStateOf(mainAi.data, dmAgent.id) === "no_ai";
   const authConfig = useAuthConfig();
   const gatewayLimit = dmAgent?.messageMaxLength ?? authConfig.data?.messageMaxLength;
   const personalCodex = dmAgent?.personalCodex === true;
@@ -2637,8 +2642,14 @@ function ChannelView({
   // A DM with an agent (not one of its threads): its side column.
   const agentDm = Boolean(chrome?.dmAgentId) && !thread;
   // Pi uses the owner's local model for this text-only task.
-  const piTaskDraft = agentDm && isMainChannelAgent(dmAgent) && me.desktopManaged && isLocalCodexOwner(org.role) &&
+  const editingPiTask = agentDm && isMainChannelAgent(dmAgent) && me.desktopManaged && isLocalCodexOwner(org.role) &&
     !quote && !missionReply && files.length === 0 && /^\/pi\s/.test(draft.trimStart());
+  const usePiHere = nativeMain ? () => {
+    if (quote || missionReply || files.length > 0 || channel.can?.post === false) return false;
+    setDraft(piTaskDraft);
+    requestAnimationFrame(() => composer.current?.focus());
+    return true;
+  } : undefined;
   const tasksControl = useMemo(
     () => (tasksAgentId ? { tasks: agentTasks, open: tasksOpen, toggle: toggleTasks } : null),
     [tasksAgentId, agentTasks, tasksOpen, toggleTasks],
@@ -2862,10 +2873,12 @@ function ChannelView({
                                     title={
                                       channel.can?.post === false
                                         ? t("chat.readOnlyEmpty")
-                                        : (chrome?.emptyTitle ?? t("chat.sayHiChannel", { channel: channel.name }))
+                                        : mainNeedsModel
+                                          ? t("onboarding.desktopSetup.deferredChatTitle")
+                                          : (chrome?.emptyTitle ?? t("chat.sayHiChannel", { channel: channel.name }))
                                     }
                                     actions={
-                                      emptySuggestions.length > 0 && channel.can?.post !== false ? (
+                                      emptySuggestions.length > 0 && channel.can?.post !== false && !mainNeedsModel ? (
                                         <fieldset className="channel__suggestions">
                                           <legend className="ac-visually-hidden">{t("chat.suggestions")}</legend>
                                           {emptySuggestions.map((s) => (
@@ -2886,7 +2899,9 @@ function ChannelView({
                                   >
                                     {channel.can?.post === false
                                       ? undefined
-                                      : (chrome?.emptyText ?? (chrome?.dmPersonId ? undefined : t("chat.sayHiText")))}
+                                      : mainNeedsModel
+                                        ? t("onboarding.desktopSetup.deferredChatLead")
+                                        : (chrome?.emptyText ?? (chrome?.dmPersonId ? undefined : t("chat.sayHiText")))}
                                   </EmptyState>
                                 </div>
                               )}
@@ -2964,8 +2979,9 @@ function ChannelView({
                         )}
                         <div className="channel__composer">
                           <ConnectionBanner status={status} />
-                          {!chrome?.intro && !org.deletion && !piTaskDraft && (
-                            <NoAiBanner agentIds={channelAgents.map((a) => a.id)} dmAgentId={chrome?.dmAgentId} />
+                          {!chrome?.intro && !org.deletion && !editingPiTask && (
+                            <NoAiBanner agentIds={channelAgents.map((a) => a.id)} dmAgentId={chrome?.dmAgentId}
+                              usePiHere={usePiHere} />
                           )}
                           <ActivityBar
                             channelId={channel.id}

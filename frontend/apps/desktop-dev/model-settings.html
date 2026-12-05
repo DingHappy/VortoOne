@@ -16,6 +16,37 @@
     <p id="loading" role="status">正在读取模型配置…</p>
     <button id="retry" class="secondary" type="button" hidden>重新读取</button>
 
+    <form id="standard-model-form" class="form-content" hidden>
+      <fieldset id="standard-model-fields">
+        <div class="field">
+          <label for="standard-provider">模型服务</label>
+          <select id="standard-provider" required>
+            <option value="" disabled selected>选择模型服务</option>
+          </select>
+        </div>
+        <div id="standard-connection" class="standard-connection" hidden>
+          <div class="field">
+            <label id="standard-key-label" for="standard-key">API Key</label>
+            <input id="standard-key" type="password" autocomplete="off" spellcheck="false" maxlength="16384">
+          </div>
+          <div class="field">
+            <label for="standard-model">默认模型</label>
+            <div class="standard-model-entry">
+              <input id="standard-model" list="standard-models" placeholder="选择或输入模型 ID"
+                autocomplete="off" spellcheck="false" maxlength="256" required>
+              <datalist id="standard-models"></datalist>
+              <button id="standard-fetch" type="button" class="secondary">获取列表</button>
+            </div>
+          </div>
+        </div>
+      </fieldset>
+      <p id="standard-status" role="status" aria-live="polite"></p>
+      <div class="standard-model-actions">
+        <button id="standard-save" type="submit" disabled>保存并测试</button>
+        <button id="standard-advanced" type="button" class="text-action">高级设置</button>
+      </div>
+    </form>
+
     <form id="quick-form" class="form-content" hidden>
       <div class="quick-settings">
         <div class="field">
