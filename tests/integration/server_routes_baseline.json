@@ -1860,18 +1860,6 @@
     ]
   },
   {
-    "path": "/api/mobile/native/dispatches",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/dispatch",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/mobile/native/timeline",
     "methods": [
       "GET"

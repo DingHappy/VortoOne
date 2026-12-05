@@ -37,8 +37,6 @@ public struct WaitingItem: Identifiable, Equatable, Sendable {
         case staff
         /// 等你批准的 Codex 动作
         case decision
-        /// 等你下发的任务单
-        case dispatch
         /// 任务小组：交付了等你验收，或在等你回答
         case team
     }
@@ -49,7 +47,7 @@ public struct WaitingItem: Identifiable, Equatable, Sendable {
     public let tainted: Bool
 
     public static func collect(cards: [ChatCard], decisions: [PendingDecision],
-                               dispatches: [DispatchProposal], teams: [TeamSummary] = [], staff: [StaffActionCard] = []) -> [WaitingItem] {
+                               teams: [TeamSummary] = [], staff: [StaffActionCard] = []) -> [WaitingItem] {
         let fromCards: [WaitingItem] = cards.map { card in
             WaitingItem(id: "card:" + card.id, kind: .card, title: "需要你确认 · " + card.categoryLabel,
                         detail: firstLine(card.text), tainted: card.tainted == true)
@@ -59,23 +57,19 @@ public struct WaitingItem: Identifiable, Equatable, Sendable {
             return WaitingItem(id: "decision:" + decision.id, kind: .decision, title: decision.title + " · " + decision.thread,
                                detail: detail, tainted: decision.tainted)
         }
-        let fromDispatches: [WaitingItem] = dispatches.map { proposal in
-            WaitingItem(id: "dispatch:" + proposal.id, kind: .dispatch, title: "任务单 · " + (proposal.project ?? "项目"),
-                        detail: proposal.title, tainted: proposal.tainted)
-        }
         let fromTeams: [WaitingItem] = teams.filter(\.needsOwner).map { team in
             let detail = team.status == "waiting" && !(team.waitingReason ?? "").isEmpty && !team.tainted
                 ? team.waitingReason ?? "" : team.objective
             return WaitingItem(id: "team:" + team.id, kind: .team, title: "\(VCCopy.Nav.teams) · " + team.statusLabel,
                                detail: firstLine(detail), tainted: team.tainted)
         }
-        // 和 Desktop 一样：小组排在确认卡之后、Codex 动作和任务单之前
+        // 和 Desktop 一样：小组排在确认卡之后、Codex 动作之前
         let fromStaff = staff.filter(\.isPending).map { card in
             WaitingItem(id: "staff:" + card.id, kind: .staff,
                 title: card.memberName + (card.requiresDesktop ? " · 需要在电脑上批准" : card.canDecideOnPhone() ? " · 需要你确认" : " · 审批状态待核对"),
                 detail: firstLine(card.message), tainted: card.tainted)
         }
-        return fromCards + fromStaff + fromTeams + fromDecisions + fromDispatches
+        return fromCards + fromStaff + fromTeams + fromDecisions
     }
 
     static func firstLine(_ text: String) -> String {

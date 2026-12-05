@@ -18,7 +18,7 @@ struct AssistantShell: View {
 
     private var name: String? { session.reading.profile.data?.name ?? session.credential?.name }
     private var waiting: [WaitingItem] {
-        WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], decisions: owner.decisions, dispatches: owner.dispatches,
+        WaitingItem.collect(cards: owner.turn?.pendingCards ?? [], decisions: owner.decisions,
                             teams: owner.teams, staff: owner.staffActions)
     }
     /// 动态里有来源没读到时，「等你处理」的件数可能不全

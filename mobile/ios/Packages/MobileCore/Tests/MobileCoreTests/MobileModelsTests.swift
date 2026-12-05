@@ -21,16 +21,6 @@ final class MobileModelsTests: XCTestCase {
         XCTAssertTrue(waiting.waitingApproval)
         XCTAssertEqual(waiting.code, "AB12-CD34")
     }
-    /// 对话接口的回包：回合、卡片、主要聊天记录（字段与服务端 app_turns / app_relay 一致）
-    func testDispatchProposalContract() throws {
-        let raw: [String: Any] = ["dispatches": [["id": "dsp-0123456789", "project": "VortoOne", "title": "修登录",
-            "goal": "登录不再 500", "status": "proposed", "tainted": false, "created_at": "2026-11-02T08:00:00",
-            "criteria": ["登录 200"], "digest": String(repeating: "a", count: 64)]]]
-        struct Reply: Decodable { let dispatches: [DispatchProposal] }
-        let reply = try MobileAPI.decoder.decode(Reply.self, from: JSONSerialization.data(withJSONObject: raw))
-        XCTAssertEqual(reply.dispatches.first?.title, "修登录")
-        XCTAssertFalse(reply.dispatches[0].tainted)
-    }
     func testTimelineContractIncludesFailuresActionsAndUnknownKinds() throws {
         let data = Data(#"{"items":[{"id":"paused:1","at":"2026-11-02T10:00:00.123456+00:00","kind":"paused","title":"暂停推进","detail":"拒绝原因","status":"暂停中","tainted":false,"actions":[{"type":"resume_goal","id":"personal-one"}]},{"id":"new:1","at":"2026-11-02T10:00:00Z","kind":"future_kind","title":"新动态","detail":"","status":"","tainted":true,"actions":[]}],"unavailable":["codex_progress"],"generated_at":"2026-11-02T10:00:00Z"}"#.utf8)
         let timeline = try MobileAPI.decoder.decode(ActivityTimeline.self, from: data)
@@ -40,6 +30,7 @@ final class MobileModelsTests: XCTestCase {
         XCTAssertEqual(timeline.items[1].kindLabel, "动态")
         XCTAssertEqual(timeline.unavailableLabels, ["Codex 进展"])
     }
+    /// 对话接口的回包：回合、卡片、主要聊天记录（字段与服务端 app_turns / app_relay 一致）
     func testChatContracts() throws {
         let turn = try MobileAPI.decoder.decode(ChatTurn.self, from: JSONSerialization.data(withJSONObject: [
             "rid": "app-0123456789abcdef", "request_id": "req-00000001", "state": "waiting", "reply": "", "error": "",

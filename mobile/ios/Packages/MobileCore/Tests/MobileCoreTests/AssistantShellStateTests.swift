@@ -31,15 +31,12 @@ final class AssistantShellStateTests: XCTestCase {
                                               "digest": "d", "operation_kind": "own_data", "tainted": true])
         let decision = try decode(PendingDecision.self, ["id": "d1", "kind": "interrupt", "thread": "VortoOne", "text": "",
                                                          "tainted": false, "action_digest": "x"])
-        let proposal = try decode(DispatchProposal.self, ["id": "p1", "title": "修登录", "goal": "g", "status": "proposed",
-                                                          "tainted": false, "criteria": [], "digest": "y"])
-        let items = WaitingItem.collect(cards: [card], decisions: [decision], dispatches: [proposal])
-        XCTAssertEqual(items.map(\.id), ["card:c1", "decision:d1", "dispatch:p1"])
+        let items = WaitingItem.collect(cards: [card], decisions: [decision])
+        XCTAssertEqual(items.map(\.id), ["card:c1", "decision:d1"])
         XCTAssertEqual(items[0].title, "需要你确认 · 你的事项")
         XCTAssertEqual(items[0].detail, "改一下周报")
         XCTAssertTrue(items[0].tainted)
         XCTAssertEqual(items[1].detail, "叫停正在跑的这一轮")
-        XCTAssertEqual(items[2].title, "任务单 · 项目")
     }
 
     func testSegmentsMatchDesktopPanelAndInitials() {
@@ -75,7 +72,7 @@ final class TeamModelsTests: XCTestCase {
             ["id": "t4", "objective": "整理资料", "status": "active", "mode": "auto", "waiting_reason": "", "project": NSNull(),
              "tainted": false, "updated_at": NSNull()]]])
         XCTAssertEqual(list.teams.map(\.statusLabel), ["交付了，等你验收", "需要你回复", "需要你回复", "在忙"])
-        let items = WaitingItem.collect(cards: [], decisions: [], dispatches: [], teams: list.teams)
+        let items = WaitingItem.collect(cards: [], decisions: [], teams: list.teams)
         XCTAssertEqual(items.map(\.id), ["team:t1", "team:t2", "team:t3"])
         XCTAssertEqual(items[1].detail, "预算多少？")
         XCTAssertEqual(items[2].detail, "查机票")          // 读过外部内容的小组不把它的问题原文放进提醒

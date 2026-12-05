@@ -1,8 +1,8 @@
-"""主人终端（手机 App）的写操作：随手记、撤销、批 Codex 动作、下发 / 撤回任务单（ADR-012）。
+"""主人终端（手机 App）的写操作：随手记、撤销、批 Codex 动作（ADR-012；手机下发任务单已按 ADR-034 删除）。
 
 都是确定性操作，不运行模型。**在常驻助理进程里执行**：手机网关只核对会话与设备签名，然后经本机
 专用接口（routers/app_relay.py 的 ``/api/assistant/app-relay/op``）转过来——网关的 systemd 沙箱只能
-写设备授权目录，写不了目标、撤销记录、Codex 动作和任务单（2026-11-02 发现：之前这些在网关里直接写，
+写设备授权目录，写不了目标、撤销记录和 Codex 动作（2026-11-02 发现：之前这些在网关里直接写，
 线上会因只读文件系统失败）。没配转发时（本机开发、测试）网关就地执行同一份代码。
 
 每个操作返回 ``(HTTP 状态码, JSON)``；参数在这里校验，两条路径一致。
@@ -15,8 +15,8 @@ from typing import Any, Dict, Tuple
 
 Result = Tuple[int, Dict[str, Any]]
 
-# 下发任务单与批 Codex 动作要批准钥匙（Face ID）；撤回 / 拒绝用日常钥匙。网关按这张表决定验哪把钥匙。
-APPROVAL_OPS = {"decide_codex", "dispatch"}
+# 批 Codex 动作要批准钥匙（Face ID）；拒绝用日常钥匙。网关按这张表决定验哪把钥匙。
+APPROVAL_OPS = {"decide_codex"}
 
 
 def needs_approval_key(op: str, args: Dict[str, Any]) -> bool:
@@ -82,54 +82,6 @@ def decide_codex(root: str, args: Dict[str, Any]) -> Result:
                  "status_text": codex_watch.ACTION_STATUS_TEXT.get(action["status"], action["status"])}
 
 
-def dispatch_view(item: Dict[str, Any]) -> Dict[str, Any]:
-    from src.gateway import mobile_signing as signing
-
-    view = {key: item.get(key) for key in ("id", "project", "title", "goal", "status", "tainted", "created_at")}
-    view["criteria"] = [str(c) for c in item.get("criteria") or []][:10]
-    text = f"{item.get('title')}\n{item.get('goal')}"
-    if item.get('staff_binding'):
-        from src.workflow.staff.approvals import digest
-        text += '\n' + digest({'binding': item['staff_binding'], 'criteria': view['criteria']})
-        view['title'] = str(item.get('title') or '') + ' · ' + item['staff_binding']['member']['name']
-    view["digest"] = signing.action_digest({"id": item.get("id"), "kind": "dispatch", "thread_id": item.get("project"), "text": text})
-    return view
-
-
-def dispatches(root: str) -> Result:
-    """等你下发的任务单（最新在前，最多 20 张）。读过外部内容后拟的也列出来，但只能在 Desktop 上下发。"""
-    from src.workflow.tasks import assistant_dispatch
-
-    items = [dispatch_view(item) for item in assistant_dispatch.list_dispatches(root)
-             if item.get("status") == "proposed"][:20]
-    return 200, {"dispatches": items}
-
-
-async def dispatch(root: str, args: Dict[str, Any]) -> Result:
-    """下发（approve=true）或撤回（false）一张任务单。下发签的摘要必须对上此刻的标题和目标。"""
-    from src.workflow.tasks import assistant_dispatch
-
-    dispatch_id, approve, digest = args.get("dispatch_id"), args.get("approve"), args.get("digest")
-    if not isinstance(dispatch_id, str) or not re.fullmatch(r"dsp-[0-9a-f]{6,32}", dispatch_id) or type(approve) is not bool:
-        return 400, {"detail": "请求无效"}
-    current = next((item for item in assistant_dispatch.list_dispatches(root) if item.get("id") == dispatch_id), None)
-    if current is None:
-        return 404, {"detail": "没有这张任务单"}
-    try:
-        if not approve:
-            entry = assistant_dispatch.cancel(root, dispatch_id, origin="app", decision_source="user")
-            return 200, {"id": entry["id"], "status": entry["status"], "status_text": "已撤回"}
-        if current.get("tainted"):
-            return 409, {"detail": "这张任务单是助理读过外部内容后拟的，请到 Desktop 上核对后下发"}
-        if dispatch_view(current)["digest"] != digest:
-            return 409, {"detail": "任务单内容已经变了，请刷新后重新核对"}
-        entry = await assistant_dispatch.approve(root, dispatch_id, origin="app", decision_source="user")
-    except assistant_dispatch.DispatchError as error:
-        return 409, {"detail": str(error)[:200]}
-    return 200, {"id": entry["id"], "status": entry["status"],
-                 "status_text": "已下发" if entry.get("status") not in ("send_failed", "submission_unknown") else "下发结果待核对"}
-
-
 def resume_goal(root: str, args: Dict[str, Any]) -> Result:
     """被自动审核暂停的目标现在就恢复自动推进。"""
     from src.scheduling.goal_advancer import resume
@@ -162,8 +114,6 @@ async def run(root: str, op: str, args: Dict[str, Any]) -> Result:
         return 400, {"detail": "请求无效"}
     if op in _SYNC:
         return await asyncio.to_thread(_SYNC[op], root, args)
-    if op == "dispatch":
-        return await dispatch(root, args)
     return 404, {"detail": "没有这个操作"}
 
 

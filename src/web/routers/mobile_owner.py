@@ -294,33 +294,6 @@ async def staff_action(request: Request):
 
 # —— 任务单（ADR-012）：助理在对话里拟好的任务单，手机上核对后下发（Face ID）或撤回 ——
 
-@router.get("/api/mobile/native/dispatches")
-async def dispatches(request: Request):
-    async def handle(grant):
-        if not _trusted(grant):
-            return _reply({"detail": "这台手机还没获得写入权限"}, 403)
-        from src.web import owner_ops
-        status, data = await asyncio.to_thread(owner_ops.dispatches, os.getcwd())
-        return _reply(data, status)
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/dispatch")
-async def dispatch(request: Request):
-    """下发用批准钥匙（Face ID），撤回用日常钥匙；下发签进去的摘要必须对上任务单此刻的标题和目标。"""
-    async def handle(grant):
-        try:
-            peek = json.loads(await request.body() or b"{}")
-        except ValueError:
-            return _reply({"detail": "请求无效"}, 400)
-        approve = isinstance(peek, dict) and peek.get("approve") is True
-        kind = "approval" if approve else "device"
-        body = await _signed(request, grant, kind)
-        return await _execute(request, grant, kind, "dispatch",
-                              {key: body.get(key) for key in ("dispatch_id", "approve", "digest")})
-    return await _guarded(request, handle)
-
-
 # —— 动态时间线（ADR-012）：与 Desktop「动态」同一份 ——
 
 @router.get("/api/mobile/native/timeline")
