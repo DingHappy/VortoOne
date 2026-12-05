@@ -38,7 +38,7 @@
 
 ## 约定（这次踩出来的）
 
-1. **不假装成功**：没有对应能力的写入回 4xx 并说明原因，不存一份不生效的数据。客户端对这几个接口的 404 本来就当「没有这功能」并藏起入口：遥测、Jev、GIF Key、语音 Key、`push/web`、首次引导进度，`settings` 里的 `*Available` 字段也是这个作用
+1. **不假装成功**：没有对应能力的写入回 4xx 并说明原因，不存一份不生效的数据。客户端对这几个接口的 404 本来就当「没有这功能」并藏起入口：GIF Key、语音 Key、`push/web`、首次引导进度（遥测与 Jev 的前端代码已于 2026-12-05 删除），`settings` 里的 `*Available` 字段也是这个作用
 2. **谁在调用**：一律用 `member_auth.principal(request, root)`，不要写死「登录的就是主人」
    - 成员能用的路由要加进 `member_auth.MEMBER_ROUTES`，处理函数里再按权限判断
    - `tests/unit/test_member_login.py` 会用成员会话把全服务扫一遍，并核对白名单里的路由都存在。它把路径参数填成 `x`，所以白名单正则别写成 `\d+`
@@ -567,10 +567,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| — | DELETE | `/api/app/jev` | `system.removeJev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
-| — | GET | `/api/app/jev` | `system.jev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
-| — | PUT | `/api/app/jev` | `system.saveJev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
-| — | POST | `/api/app/jev/check` | `system.checkJev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
+| — | DELETE | `/api/app/jev` | `system.removeJev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
+| — | GET | `/api/app/jev` | `system.jev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
+| — | PUT | `/api/app/jev` | `system.saveJev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
+| — | POST | `/api/app/jev/check` | `system.checkJev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
 
 ### /api/app/push（4 个，要做 0）
 
@@ -595,7 +595,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `ORG/runs/{x}` | `agents.run` | 与列表同一行；没有逐步记录，`steps` 为空（进度尾部在主人可看的任务输出里） |
-| — | POST | `ORG/runs/{x}/continue` | `agents.continueRun` | 不做（2026-11-22 主人定）：停下的事重新交代 |
+| — | POST | `ORG/runs/{x}/continue` | `agents.continueRun` | 不做（2026-11-22 主人定）：停下的事重新交代；「继续」「仍然回答」按钮与客户端方法已于 2026-12-05 删除 |
 | ☑ | POST | `ORG/runs/{x}/device-wait` | `devices.deviceWait` | 这里没有在等设备的事：404。 |
 | ☑ | POST | `ORG/runs/{x}/stop-reason` | `agents.stopReason` | 所有者停下 agent 手上的事后说一句为什么（只能一次）：记在任务上，这个人下次再找这个 agent 时它在「之前的对话」里读得到。 |
 
@@ -735,8 +735,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| — | GET | `/api/app/telemetry` | `system.telemetry` | 不做：依赖原产品云端（使用报告发给他们）；404 时界面藏起入口 |
-| — | PUT | `/api/app/telemetry` | `system.setTelemetry` | 不做：依赖原产品云端（使用报告发给他们）；404 时界面藏起入口 |
+| — | GET | `/api/app/telemetry` | `system.telemetry` | 不做：依赖原产品云端（使用报告发给他们）；客户端方法与设置页入口已于 2026-12-05 删除 |
+| — | PUT | `/api/app/telemetry` | `system.setTelemetry` | 不做：依赖原产品云端（使用报告发给他们）；客户端方法与设置页入口已于 2026-12-05 删除 |
 
 ### /api/app/device-accounts（2 个，要做 0）
 

@@ -1416,10 +1416,6 @@
       "confirming": "Mengonfirmasi pembayaran untuk paket VortoOne ruang kerja ini.",
       "leadNoComputer": "Agenmu berpikir dengan kunci API, atau dengan paket AI-mu di komputer yang kamu hubungkan."
     },
-    "jev": {
-      "title": "Bantu agenmu bekerja sebagai tim",
-      "lead": "Jev, dari TypeSafe, membuat keputusan cepat untuk mereka."
-    },
     "budget": {
       "title": "Batas pengeluaran per agen",
       "label": "Batas bulanan per agen, dalam dolar",
@@ -9871,53 +9867,6 @@
     "keepEditing": "Lanjut mengedit",
     "discard": "Buang"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "Model cepat dari TypeSafe, dibuat untuk keputusan cepat. VortoOne mengajukan pertanyaan kecil padanya, seperti siapa yang sebaiknya menjawab. Kamu membayar langsung ke TypeSafe.",
-    "lead": "Membantu agen-agenmu bekerja sebagai tim.",
-    "how": "Cara kerja Jev",
-    "why": {
-      "route": "Memilih siapa yang menjawab",
-      "routeText": "Bahkan tanpa @sebutan.",
-      "memory": "Menjaga memori tetap rapi",
-      "memoryText": "Mengenali hal berulang yang diucapkan dengan kata lain.",
-      "screen": "Melihat layar",
-      "screenText": "Agen menemukan tombol dari sebuah deskripsi."
-    },
-    "withoutHint": "Tanpa Jev, model kecil di salah satu kunci API-mu yang memilih siapa yang menjawab. Tanpa kunci, paket Claude atau ChatGPT milik tiap orang yang memilih untuk pesan yang mereka tulis, dalam beberapa detik. Selain itu, balasan atau tindak lanjut tetap sampai ke agennya. Sebut agen untuk memanggilnya.",
-    "setUp": "Siapkan Jev",
-    "steps": {
-      "account": "Buat akun TypeSafe dan tambahkan saldo",
-      "accountHint": "Jev prabayar: US$ {{price}} per sejuta token. Memilih siapa yang menjawab biayanya sekitar US$ {{call}}.",
-      "openSite": "Buka TypeSafe",
-      "key": "Buat kunci",
-      "openKeys": "Buka kunci API",
-      "paste": "Tempel di sini",
-      "placeholder": "Kunci TypeSafe-mu",
-      "sealed": "Dienkripsi di server ini. Tidak akan ditampilkan lagi.",
-      "invalid": "TypeSafe tidak menerima kunci ini. Salin lagi dari halaman kunci.",
-      "savedNoCredit": "Tersimpan. Tambahkan saldo di TypeSafe dan Jev mulai dengan sendirinya."
-    },
-    "keyName": "Kunci TypeSafe",
-    "month_other": "{{count, number}} keputusan bulan ini · {{cost}}",
-    "state": {
-      "off": "Mati",
-      "on": "Aktif",
-      "invalid": "Kunci tidak diterima",
-      "no_credit": "Saldo habis"
-    },
-    "line": {
-      "invalid": "TypeSafe tidak menerima kunci ini. Buat yang baru.",
-      "no_credit": "Tambahkan saldo di TypeSafe. Jev lanjut dengan sendirinya.",
-      "env": "Diatur di pengaturan server ini (TYPESAFE_API_KEY).",
-      "envInvalid": "TypeSafe tidak menerima kunci ini. Ubah di pengaturan server ini (TYPESAFE_API_KEY)."
-    },
-    "checkAgain": "Periksa lagi",
-    "remove": {
-      "title": "Hapus kunci Jev?",
-      "text": "Agen tetap bekerja tanpanya."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "Menjawab orang lain",
@@ -16105,17 +16054,6 @@
       "toTeam": "Beralih ke tim",
       "toPersonal": "Beralih ke pribadi"
     },
-    "telemetry": {
-      "title": "Statistik pemakaian",
-      "label": "Kirim statistik pemakaian anonim ke VortoOne",
-      "help": "Angka seperti jumlah orang, agen, ukuran mesin, token AI yang terpakai, dan berapa banyak data yang dikirim dan diterima browser agen. Tidak pernah pesan, file, nama, atau situs.",
-      "envOff": "Dimatikan di pengaturan server ini (TELEMETRY=off).",
-      "envOffDesktop": "Dimatikan di aplikasi VortoOne di komputer server ini (Preferensi › Server).",
-      "envOffHere": "Dimatikan di aplikasi VortoOne di komputer ini.",
-      "see": "Lihat apa yang dikirim",
-      "dialogTitle": "Apa yang dikirim",
-      "dialogText": "Sekali sehari. Ini laporan berikutnya, persis apa adanya."
-    },
     "tileState": {
       "members_other": "{{count}} anggota"
     },
@@ -16250,9 +16188,7 @@
         "remove": {
           "title": "Hapus kunci GIPHY?",
           "text": "GIF hilang dari pemilih di setiap ruang kerja di server ini. Stiker tetap ada."
-        },
-        "jev": "Agen mengirim stiker sendiri hanya dengan Jev.",
-        "jevLink": "Siapkan Jev"
+        }
       }
     }
   },

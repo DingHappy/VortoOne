@@ -17,28 +17,6 @@ export interface Health {
   edition: Edition;
 }
 
-/** The usage report's switch, for the installation's owner (`GET /api/app/telemetry`). */
-export interface ServerTelemetry {
-  /** The owner's switch. */
-  enabled: boolean;
-  /** `TELEMETRY=off` on the server: nothing is sent, whatever the switch says. */
-  envOff: boolean;
-  /** Exactly what the next report sends (shown as is). */
-  report: Record<string, unknown>;
-}
-
-/** The installation's Jev key, for its pinned owner on a self-hosted server (`GET /api/app/jev`, ADR 0073). */
-export interface JevKey {
-  /** `env`: `TYPESAFE_API_KEY`, read-only here. `settings`: added in Settings. Null: none. */
-  source: "env" | "settings" | null;
-  /** The key's last 4 characters (the key itself is never returned). */
-  hint: string | null;
-  /** What its owner can fix: TypeSafe refused the key, or its account is out of credit. Else `ok`. */
-  state: "off" | "ok" | "invalid" | "no_credit";
-  /** Jev's calls this month (UTC), every workspace together. */
-  month: { decisions: number; costUsd: number };
-}
-
 /**
  * The installation's GIPHY key, for its pinned owner on a server that isn't VortoOne's own (`GET
  * /api/app/gif-key`, ADR 0091): with it, every workspace has GIFs (`OrgSettings.gifsAvailable`).

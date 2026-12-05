@@ -354,8 +354,6 @@
     "phoneOff": "먼저 접속을 켜 주세요.",
     "showQr": "QR 코드 보기",
     "usageRestart": "바꾸면 VortoOne이 잠깐 다시 시작돼요.",
-    "jev": "Jev",
-    "jevText": "TypeSafe의 빠른 모델이에요. 누가 답할지 고르고, 메모리를 정리하고, 에이전트가 화면을 볼 수 있게 해요. 선택 사항이며 내 키로 사용해요.",
     "reachFailed": "내 기기에서 접속이 켜지지 않았어요: {{reason}}.",
     "backup": "지금 백업",
     "backedUp": "백업 완료: {{file}}",

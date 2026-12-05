@@ -211,7 +211,6 @@ import {
   DialogFooter,
   DialogSearchList,
   EmptyState,
-  EventPillAction,
   Field,
   FORMAT_KINDS,
   type FormatKind,
@@ -405,7 +404,7 @@ import {
 import { ReturnLine } from "@/components/ReturnLine";
 import { SidePanel } from "@/components/SidePanel";
 import { ActivitySky, ChannelWelcome, colorOf } from "@/components/Sky";
-import { isStoppable, StopButton, useContinueRun, useStopRun, useWasContinued } from "@/components/StopRun";
+import { isStoppable, StopButton, useStopRun } from "@/components/StopRun";
 import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
@@ -3976,9 +3975,8 @@ function LiveRunStatus({ run }: { run: LiveRun }) {
 }
 
 /**
- * Under a stopped answer: "Parado por você · Continuar", or "No limite de passos · Continuar" under the
- * reply of a run that reached its step limit, or just Continuar under the end of a long work its AI provider failed. Continuar starts a new run of the same agent from where it
- * stopped; it goes away for everyone once someone pressed it.
+ * Under a stopped answer: "Parado por você", or "No limite de passos" under the reply of a run that reached its step
+ * limit. A stopped run doesn't pick up again: the person asks anew (2026-11-22).
  */
 function StoppedLine({
   runId,
@@ -4000,19 +3998,16 @@ function StoppedLine({
    * provider (`meta.workEnd`, whose text already says so): nobody stopped it.
    */
   limit?: "steps" | "stuck" | "failed";
-  /** Who may continue: the same people who may stop it. */
+  /** The agent and conversation it ran in. */
   owner: { agentId: string; channelId: string; threadId: string; triggerMessageId?: string | null } | null;
-  /** The stopped reply, once it is saved (its meta says when it was continued). */
+  /** The stopped reply, once it is saved. */
   message?: MessageType;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const { canStop } = useStopRun();
-  const cont = useContinueRun();
-  const continued = useWasContinued(runId, message);
   const stop = useStopNotice(runId);
-  // The agent works here again, or wrote after the stop: it went on, so the stop is over and offers nothing.
+  // The agent works here again, or wrote after the stop: it went on, so the stop is over.
   const movedOn = useStopMovedOn(runId);
   // Its words when no person stopped it: the step limit, stuck, or its cause (an archived agent, a closed workspace);
   // long work its provider cut off says it in its text.
@@ -4023,37 +4018,13 @@ function StoppedLine({
     : !byUserId && !stop
       ? (runErrorText(t, code) ?? t("run.stopped"))
       : null;
-  const said = Boolean(stop || byUserId || fallback);
-  // Only a run a person stopped, one at its step limit, or long work its provider cut off, picks up again.
-  const can = Boolean(runId && (byUserId || stop || limit) && owner && !continued && !movedOn && canStop(owner));
-  if (!said && !can) return null;
-  // Nothing to say (its text already says why): Continuar alone.
-  if (!said && runId)
-    return (
-      <p className="ac-msg__activity run-canceled">
-        <button type="button" className="run-continue" disabled={cont.isPending} onClick={() => cont.mutate(runId)}>
-          <Icon name="play" size={14} />
-          {t("run.continueRun")}
-        </button>
-      </p>
-    );
-  const go =
-    can && runId ? (
-      <EventPillAction
-        lead={<Icon name="play" size={14} />}
-        disabled={cont.isPending}
-        onClick={() => cont.mutate(runId)}
-      >
-        {t("run.continueRun")}
-      </EventPillAction>
-    ) : undefined;
+  if (movedOn || !(stop || byUserId || fallback)) return null;
   const agent = owner ? (dir.anyAgent(owner.agentId)?.name ?? t("channel.unknownAgent")) : t("channel.unknownAgent");
   return (
     <StopPill
       agent={agent}
       who={{ notice: stop?.notice, at: stop?.at, byUserId, byAgentId }}
       fallback={fallback}
-      cont={go}
       channelId={owner?.channelId ?? message?.channelId ?? ""}
       className="run-canceled"
     />

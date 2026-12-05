@@ -4,7 +4,6 @@ import { errorText } from "@vortoone/client/lib/errors";
 import {
   Button,
   Card,
-  CardFooter,
   CardHeader,
   Chip,
   type ChipTone,
@@ -16,16 +15,14 @@ import {
   Locked,
   SettingNote,
 } from "@vortoone/ui";
-import { Link } from "@tanstack/react-router";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenPage, Step, StepTitle } from "@/components/ai/AddAccountFlow";
-import { useOrg } from "@/components/org-context";
 
 /*
  * The installation's GIPHY key (ADR 0091, amended 2026-10-31), in Settings › GIFs and stickers for its owner on a
- * server that isn't VortoOne's own (the API answers null to everyone else). The same rows as Jev's key
- * (`ai/Jev.tsx`): its steps while there's none, its last 4 and its state once set.
+ * server that isn't VortoOne's own (the API answers null to everyone else). Its steps while
+ * there's none, its last 4 and its state once set.
  */
 
 /** GIPHY's site for developers: where an app, and its key, is made for free. */
@@ -66,7 +63,7 @@ function GifKeySteps({
   const below = `${id}-below`;
   const key = value.trim();
   return (
-    <div className="agp-addacct jev-steps">
+    <div className="agp-addacct key-card-steps">
       <Step
         n={1}
         side={
@@ -107,7 +104,7 @@ function GifKeySteps({
             {t("common.cancel")}
           </Button>
         </span>
-        <p id={below} className={error ? "jev-steps__below ac-field__error" : "jev-steps__below ac-field__example"}>
+        <p id={below} className={error ? "key-card-steps__below ac-field__error" : "key-card-steps__below ac-field__example"}>
           {error ?? t("settings.media.giphy.steps.sealed")}
         </p>
       </Step>
@@ -116,13 +113,11 @@ function GifKeySteps({
 }
 
 /**
- * The GIPHY key's card: where to get one and its steps while there's none, its last 4 and its state once set, and,
- * while the server has no Jev key (`jevMissing`), a way to Jev's card, since agents send stickers on their own only
- * with it. A save or a removal reads the workspaces' settings again, so the picker's GIFs tab follows at once.
+ * The GIPHY key's card: where to get one and its steps while there's none, its last 4 and its state once set. A save
+ * or a removal reads the workspaces' settings again, so the picker's GIFs tab follows at once.
  */
-export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
+export function GifKeyCard() {
   const { t } = useTranslation();
-  const { org } = useOrg();
   // Read here rather than handed down: a save or a removal shows its key at once, so focus lands on what stays.
   const view = useGifKey().data;
   const save = useSaveGifKey();
@@ -197,10 +192,10 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
           </Chip>
         }
       />
-      <div ref={box} tabIndex={-1} className="jev">
+      <div ref={box} tabIndex={-1} className="key-card">
         <List>
           {view.source === null ? (
-            <div className="ac-list__row jev__body">
+            <div className="ac-list__row key-card__body">
               <span className="small muted">{t("settings.media.giphy.without")}</span>
               {steps ? (
                 keySteps
@@ -212,7 +207,7 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
             </div>
           ) : (
             <>
-              <div className="ac-list__row jev__key">
+              <div className="ac-list__row key-card__key">
                 <span className="list-col">
                   <span className="ai-accounts__name">{t("media.giphy")}</span>
                   {view.hint && <span className="small muted">{t("settings.keyEndsIn", { hint: view.hint })}</span>}
@@ -225,24 +220,11 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
                   </span>
                 )}
               </div>
-              {steps === "replace" && <div className="ac-list__row jev__body">{keySteps}</div>}
+              {steps === "replace" && <div className="ac-list__row key-card__body">{keySteps}</div>}
             </>
           )}
         </List>
       </div>
-      {jevMissing && (
-        <CardFooter>
-          {t("settings.media.giphy.jev")}{" "}
-          <Link
-            className="ac-link"
-            to="/org/$orgId/settings/$section"
-            params={{ orgId: org.id, section: "usage" }}
-            hash="jev"
-          >
-            {t("settings.media.giphy.jevLink")}
-          </Link>
-        </CardFooter>
-      )}
       <Dialog
         open={removing}
         onOpenChange={setRemoving}

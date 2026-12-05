@@ -50,7 +50,6 @@ export interface HostCapabilities {
   nightlyBackups?: boolean;
   awake?: boolean;
   localEmailRequired?: boolean;
-  jev?: boolean;
   nativeUpdater?: boolean;
   versionsWindow?: boolean;
   modelSettingsWindow?: boolean;

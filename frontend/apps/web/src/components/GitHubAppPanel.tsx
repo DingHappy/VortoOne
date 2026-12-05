@@ -232,7 +232,7 @@ export function GitHubAppServerCard() {
       />
       <List>
         {setup.canCreate ? (
-          <div className="ac-list__row jev__body">
+          <div className="ac-list__row key-card__body">
             <span className="small muted">{t("githubApp.server.without")}</span>
             <Button
               size="sm"
@@ -245,7 +245,7 @@ export function GitHubAppServerCard() {
             </Button>
           </div>
         ) : (
-          <div className="ac-list__row jev__key">
+          <div className="ac-list__row key-card__key">
             <span className="list-col">
               <span className="ai-accounts__name">{setup.slug ?? t("githubApp.server.title")}</span>
               {setup.htmlUrl && (

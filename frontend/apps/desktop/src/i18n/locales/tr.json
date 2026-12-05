@@ -358,8 +358,6 @@
     "phoneOff": "Önce erişimi açın.",
     "showQr": "QR kodu göster",
     "usageRestart": "Değiştirmek VortoOne'i kısa bir süre yeniden başlatır.",
-    "jev": "Jev",
-    "jevText": "TypeSafe'in hızlı bir modeli: kimin yanıt vereceğini seçer, belleği düzenli tutar ve ajanların ekranı görmesini sağlar. İsteğe bağlı, kendi anahtarınızla.",
     "reachFailed": "Cihazlarınızdan erişim açılmadı: {{reason}}.",
     "backup": "Şimdi yedekle",
     "backedUp": "Yedeklendi: {{file}}",

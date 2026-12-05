@@ -409,9 +409,6 @@ export const desktopEn = {
     phoneOff: "Turn on reach first.",
     showQr: "Show QR code",
     usageRestart: "Changing it restarts VortoOne for a moment.",
-    jev: "Jev",
-    jevText:
-      "A fast model by TypeSafe that picks who answers, keeps memory tidy and lets agents see the screen. Optional, with your own key.",
     reachFailed: "Access from your devices didn't turn on: {{reason}}.",
     backup: "Back up now",
     backedUp: "Backed up: {{file}}",

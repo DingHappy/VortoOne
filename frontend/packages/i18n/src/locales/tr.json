@@ -1462,10 +1462,6 @@
       "confirming": "Bu çalışma alanının VortoOne planı için ödeme onaylanıyor.",
       "leadNoComputer": "Ajanlarınız bir API anahtarıyla ya da bağladığınız bir bilgisayarda yapay zeka planınızla düşünür."
     },
-    "jev": {
-      "title": "Ajanlarınızın ekip olarak çalışmasına yardım edin",
-      "lead": "TypeSafe'in Jev'i onlar için hızlı kararlar verir."
-    },
     "budget": {
       "title": "Ajan başına harcama sınırı",
       "label": "Ajan başına aylık sınır, dolar olarak",
@@ -10171,54 +10167,6 @@
     "keepEditing": "Düzenlemeye devam et",
     "discard": "Vazgeç"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "TypeSafe'in hızlı kararlar için yaptığı hızlı bir model. VortoOne ona kimin yanıt vereceği gibi küçük sorular sorar. Ücreti doğrudan TypeSafe'e ödersiniz.",
-    "lead": "Ajanlarınızın ekip olarak çalışmasına yardım eder.",
-    "how": "Jev nasıl çalışır",
-    "why": {
-      "route": "Kimin yanıt vereceğini seçer",
-      "routeText": "@bahsetme olmasa bile.",
-      "memory": "Belleği düzenli tutar",
-      "memoryText": "Başka sözlerle tekrarlananları fark eder.",
-      "screen": "Ekranı görür",
-      "screenText": "Ajanlar düğmeleri tariften bulur."
-    },
-    "withoutHint": "Jev olmadan, API anahtarlarınızdan birindeki küçük bir model kimin yanıt vereceğini seçer. Anahtar yoksa, her kişinin kendi Claude veya ChatGPT planı, yazdığı mesajlar için birkaç saniyede seçer. Her durumda bir yanıt ya da devam mesajı yine ajanına ulaşır. Bir ajanı çağırmak için ondan bahsedin.",
-    "setUp": "Jev'i kur",
-    "steps": {
-      "account": "Bir TypeSafe hesabı oluşturup kredi ekleyin",
-      "accountHint": "Jev ön ödemelidir: milyon token başına US$ {{price}}. Kimin yanıt vereceğini seçmek yaklaşık US$ {{call}} tutar.",
-      "openSite": "TypeSafe'i aç",
-      "key": "Bir anahtar oluşturun",
-      "openKeys": "API anahtarlarını aç",
-      "paste": "Buraya yapıştırın",
-      "placeholder": "TypeSafe anahtarınız",
-      "sealed": "Bu sunucuda şifrelenir. Bir daha gösterilmez.",
-      "invalid": "TypeSafe bu anahtarı kabul etmedi. Anahtarlar sayfasından tekrar kopyalayın.",
-      "savedNoCredit": "Kaydedildi. TypeSafe'te kredi ekleyin, Jev kendiliğinden başlar."
-    },
-    "keyName": "TypeSafe anahtarı",
-    "month_one": "Bu ay {{count, number}} karar · {{cost}}",
-    "month_other": "Bu ay {{count, number}} karar · {{cost}}",
-    "state": {
-      "off": "Kapalı",
-      "on": "Açık",
-      "invalid": "Anahtar kabul edilmedi",
-      "no_credit": "Kredi bitti"
-    },
-    "line": {
-      "invalid": "TypeSafe bu anahtarı kabul etmedi. Yeni bir tane oluşturun.",
-      "no_credit": "TypeSafe'te kredi ekleyin. Jev kendiliğinden devam eder.",
-      "env": "Bu sunucunun ayarlarında tanımlı (TYPESAFE_API_KEY).",
-      "envInvalid": "TypeSafe bu anahtarı kabul etmedi. Bu sunucunun ayarlarından değiştirin (TYPESAFE_API_KEY)."
-    },
-    "checkAgain": "Tekrar kontrol et",
-    "remove": {
-      "title": "Jev anahtarı kaldırılsın mı?",
-      "text": "Ajanlar onsuz da çalışmaya devam eder."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "Başka kişilere de yanıt verir",
@@ -16542,17 +16490,6 @@
       "toTeam": "Ekibe geç",
       "toPersonal": "Kişisele geç"
     },
-    "telemetry": {
-      "title": "Kullanım istatistikleri",
-      "label": "VortoOne'e anonim kullanım istatistikleri gönder",
-      "help": "Kişi ve ajan sayısı, makine boyutları, kullanılan yapay zeka token'ları ve ajanların tarayıcılarının ne kadar veri gönderip aldığı gibi sayılar. Asla mesajlar, dosyalar, adlar ya da siteler değil.",
-      "envOff": "Bu sunucunun ayarlarında kapatıldı (TELEMETRY=off).",
-      "envOffDesktop": "Bu sunucunun bilgisayarındaki VortoOne uygulamasında kapatıldı (Tercihler › Sunucular).",
-      "envOffHere": "Bu bilgisayardaki VortoOne uygulamasında kapatıldı.",
-      "see": "Neyin gönderildiğini gör",
-      "dialogTitle": "Ne gönderiliyor",
-      "dialogText": "Günde bir kez. Bir sonraki rapor tam olarak bu."
-    },
     "tileState": {
       "members_one": "{{count}} üye",
       "members_other": "{{count}} üye"
@@ -16693,9 +16630,7 @@
         "remove": {
           "title": "GIPHY anahtarı kaldırılsın mı?",
           "text": "Bu sunucudaki her çalışma alanında GIF'ler seçiciden kalkar. Çıkartmalar kalır."
-        },
-        "jev": "Ajanlar kendiliğinden çıkartmayı yalnızca Jev ile gönderir.",
-        "jevLink": "Jev'i kur"
+        }
       }
     }
   },

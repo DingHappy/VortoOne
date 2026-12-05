@@ -1462,10 +1462,6 @@
       "confirming": "De betaling voor het VortoOne-abonnement van deze werkruimte wordt bevestigd.",
       "leadNoComputer": "Je agents denken met een API-sleutel, of met je AI-abonnement op een computer die je koppelt."
     },
-    "jev": {
-      "title": "Help je agents samenwerken als team",
-      "lead": "Jev, van TypeSafe, neemt snelle beslissingen voor ze."
-    },
     "budget": {
       "title": "Uitgavenlimiet per agent",
       "label": "Maandlimiet per agent, in dollars",
@@ -10272,54 +10268,6 @@
     "keepEditing": "Verder bewerken",
     "discard": "Weggooien"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "Een snel model van TypeSafe, gemaakt voor snelle beslissingen. VortoOne stelt het kleine vragen, zoals wie moet antwoorden. Je betaalt TypeSafe rechtstreeks.",
-    "lead": "Helpt je agents samen te werken als team.",
-    "how": "Hoe Jev werkt",
-    "why": {
-      "route": "Kiest wie antwoordt",
-      "routeText": "Ook zonder @vermelding.",
-      "memory": "Houdt het geheugen netjes",
-      "memoryText": "Herkent herhalingen die anders verwoord zijn.",
-      "screen": "Ziet het scherm",
-      "screenText": "Agents vinden knoppen aan de hand van een beschrijving."
-    },
-    "withoutHint": "Zonder Jev kiest een klein model op een van je API-sleutels wie antwoordt. Zonder sleutel kiest het eigen Claude- of ChatGPT-abonnement van elke persoon voor de berichten die die persoon schrijft, binnen een paar seconden. Verder komt een antwoord of vervolgbericht altijd bij de juiste agent aan. Vermeld een agent om die erbij te halen.",
-    "setUp": "Jev instellen",
-    "steps": {
-      "account": "Maak een TypeSafe-account aan en voeg tegoed toe",
-      "accountHint": "Jev is prepaid: US$ {{price}} per miljoen tokens. Kiezen wie antwoordt kost ongeveer US$ {{call}}.",
-      "openSite": "TypeSafe openen",
-      "key": "Maak een sleutel aan",
-      "openKeys": "API-sleutels openen",
-      "paste": "Plak hem hier",
-      "placeholder": "Je TypeSafe-sleutel",
-      "sealed": "Versleuteld op deze server. Wordt nooit meer getoond.",
-      "invalid": "TypeSafe heeft deze sleutel niet geaccepteerd. Kopieer hem opnieuw van de sleutelpagina.",
-      "savedNoCredit": "Opgeslagen. Voeg tegoed toe bij TypeSafe en Jev begint vanzelf."
-    },
-    "keyName": "TypeSafe-sleutel",
-    "month_one": "{{count, number}} beslissing deze maand · {{cost}}",
-    "month_other": "{{count, number}} beslissingen deze maand · {{cost}}",
-    "state": {
-      "off": "Uit",
-      "on": "Aan",
-      "invalid": "Sleutel niet geaccepteerd",
-      "no_credit": "Tegoed op"
-    },
-    "line": {
-      "invalid": "TypeSafe heeft deze sleutel niet geaccepteerd. Maak een nieuwe aan.",
-      "no_credit": "Voeg tegoed toe bij TypeSafe. Jev gaat vanzelf weer verder.",
-      "env": "Ingesteld in de instellingen van deze server (TYPESAFE_API_KEY).",
-      "envInvalid": "TypeSafe heeft deze sleutel niet geaccepteerd. Wijzig hem in de instellingen van deze server (TYPESAFE_API_KEY)."
-    },
-    "checkAgain": "Opnieuw controleren",
-    "remove": {
-      "title": "De Jev-sleutel verwijderen?",
-      "text": "Agents blijven ook zonder werken."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "Antwoordt andere mensen",
@@ -16669,17 +16617,6 @@
       "toTeam": "Naar team wisselen",
       "toPersonal": "Naar persoonlijk wisselen"
     },
-    "telemetry": {
-      "title": "Gebruiksstatistieken",
-      "label": "Anonieme gebruiksstatistieken naar VortoOne sturen",
-      "help": "Aantallen zoals mensen, agents, machinegroottes, gebruikte AI-tokens en hoeveel data de browsers van de agents versturen en ontvangen. Nooit berichten, bestanden, namen of sites.",
-      "envOff": "Uitgezet in de instellingen van deze server (TELEMETRY=off).",
-      "envOffDesktop": "Uitgezet in de VortoOne-app op de computer van deze server (Voorkeuren › Servers).",
-      "envOffHere": "Uitgezet in de VortoOne-app op deze computer.",
-      "see": "Bekijk wat er wordt verstuurd",
-      "dialogTitle": "Wat er wordt verstuurd",
-      "dialogText": "Eén keer per dag. Dit is precies het volgende rapport."
-    },
     "tileState": {
       "members_one": "{{count}} lid",
       "members_other": "{{count}} leden"
@@ -16820,9 +16757,7 @@
         "remove": {
           "title": "De GIPHY-sleutel verwijderen?",
           "text": "GIF's verdwijnen uit de kiezer in elke werkruimte op deze server. Stickers blijven."
-        },
-        "jev": "Agents sturen alleen zelf stickers met Jev.",
-        "jevLink": "Jev instellen"
+        }
       }
     }
   },

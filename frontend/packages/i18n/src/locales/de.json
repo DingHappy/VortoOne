@@ -1462,10 +1462,6 @@
       "confirming": "Die Zahlung für den VortoOne-Tarif dieses Workspace wird bestätigt.",
       "leadNoComputer": "Deine Agenten denken mit einem API-Schlüssel oder mit deinem KI-Abo auf einem Computer, den du verbindest."
     },
-    "jev": {
-      "title": "Hilf deinen Agenten, als Team zu arbeiten",
-      "lead": "Jev von TypeSafe trifft schnelle Entscheidungen für sie."
-    },
     "budget": {
       "title": "Ausgabenlimit pro Agent",
       "label": "Monatslimit pro Agent, in Dollar",
@@ -10226,54 +10222,6 @@
     "keepEditing": "Weiter bearbeiten",
     "discard": "Verwerfen"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "Ein schnelles Modell von TypeSafe, gemacht für schnelle Entscheidungen. VortoOne stellt ihm kleine Fragen, etwa wer antworten soll. Du bezahlst TypeSafe direkt.",
-    "lead": "Hilft deinen Agenten, als Team zu arbeiten.",
-    "how": "So funktioniert Jev",
-    "why": {
-      "route": "Wählt, wer antwortet",
-      "routeText": "Auch ohne @Erwähnung.",
-      "memory": "Hält das Gedächtnis ordentlich",
-      "memoryText": "Erkennt Wiederholungen, auch mit anderen Worten.",
-      "screen": "Sieht den Bildschirm",
-      "screenText": "Agenten finden Buttons anhand einer Beschreibung."
-    },
-    "withoutHint": "Ohne Jev wählt ein kleines Modell mit einem deiner API-Schlüssel, wer antwortet. Ohne Schlüssel wählt das eigene Claude- oder ChatGPT-Abo jeder Person für ihre Nachrichten, in wenigen Sekunden. Eine Antwort oder Rückfrage erreicht ihren Agenten trotzdem. Erwähne einen Agenten, um ihn zu rufen.",
-    "setUp": "Jev einrichten",
-    "steps": {
-      "account": "Erstelle ein TypeSafe-Konto und lade Guthaben auf",
-      "accountHint": "Jev ist Prepaid: US$ {{price}} pro Million Tokens. Die Wahl, wer antwortet, kostet etwa US$ {{call}}.",
-      "openSite": "TypeSafe öffnen",
-      "key": "Schlüssel erstellen",
-      "openKeys": "API-Schlüssel öffnen",
-      "paste": "Hier einfügen",
-      "placeholder": "Dein TypeSafe-Schlüssel",
-      "sealed": "Auf diesem Server verschlüsselt. Wird nie wieder angezeigt.",
-      "invalid": "TypeSafe hat diesen Schlüssel nicht akzeptiert. Kopiere ihn noch einmal von der Schlüsselseite.",
-      "savedNoCredit": "Gespeichert. Lade Guthaben bei TypeSafe auf, dann startet Jev von selbst."
-    },
-    "keyName": "TypeSafe-Schlüssel",
-    "month_one": "{{count, number}} Entscheidung diesen Monat · {{cost}}",
-    "month_other": "{{count, number}} Entscheidungen diesen Monat · {{cost}}",
-    "state": {
-      "off": "Aus",
-      "on": "An",
-      "invalid": "Schlüssel nicht akzeptiert",
-      "no_credit": "Kein Guthaben mehr"
-    },
-    "line": {
-      "invalid": "TypeSafe hat diesen Schlüssel nicht akzeptiert. Erstelle einen neuen.",
-      "no_credit": "Lade Guthaben bei TypeSafe auf. Jev macht dann von selbst weiter.",
-      "env": "In den Einstellungen dieses Servers gesetzt (TYPESAFE_API_KEY).",
-      "envInvalid": "TypeSafe hat diesen Schlüssel nicht akzeptiert. Ändere ihn in den Einstellungen dieses Servers (TYPESAFE_API_KEY)."
-    },
-    "checkAgain": "Erneut prüfen",
-    "remove": {
-      "title": "Jev-Schlüssel entfernen?",
-      "text": "Die Agenten arbeiten ohne ihn weiter."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "Antwortet anderen Personen",
@@ -16605,17 +16553,6 @@
       "toTeam": "Zu Team wechseln",
       "toPersonal": "Zu persönlich wechseln"
     },
-    "telemetry": {
-      "title": "Nutzungsstatistiken",
-      "label": "Anonyme Nutzungsstatistiken an VortoOne senden",
-      "help": "Zahlen wie Personen, Agenten, Maschinengrößen, verbrauchte KI-Tokens und wie viele Daten die Browser der Agenten senden und empfangen. Nie Nachrichten, Dateien, Namen oder Websites.",
-      "envOff": "In den Einstellungen dieses Servers ausgeschaltet (TELEMETRY=off).",
-      "envOffDesktop": "In der VortoOne-App auf dem Computer dieses Servers ausgeschaltet (Einstellungen › Server).",
-      "envOffHere": "In der VortoOne-App auf diesem Computer ausgeschaltet.",
-      "see": "Ansehen, was gesendet wird",
-      "dialogTitle": "Was gesendet wird",
-      "dialogText": "Einmal am Tag. Das ist genau der nächste Bericht."
-    },
     "tileState": {
       "members_one": "{{count}} Mitglied",
       "members_other": "{{count}} Mitglieder"
@@ -16756,9 +16693,7 @@
         "remove": {
           "title": "GIPHY-Schlüssel entfernen?",
           "text": "GIFs verschwinden aus der Auswahl in jedem Workspace auf diesem Server. Sticker bleiben."
-        },
-        "jev": "Agenten senden nur mit Jev von selbst Sticker.",
-        "jevLink": "Jev einrichten"
+        }
       }
     }
   },

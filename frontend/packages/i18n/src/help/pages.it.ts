@@ -316,20 +316,12 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
           "Un messaggio che menziona un agente con @ va a quell’agente. Un messaggio che non menziona nessuno viene letto dal primo di questi che lo spazio di lavoro ha:",
           {
             list: [
-              "**Jev**, un modello piccolo e veloce fatto per decisioni come questa.",
               "**Un modello piccolo su una delle chiavi API dello spazio di lavoro**, come Claude Haiku 5.5 o GPT-6 Luna.",
               "**Il tuo piano Claude o ChatGPT**, per i messaggi che scrivi tu, su un server che gestisci tu. Li legge sul computer dove hai fatto l’accesso, e ci mette qualche secondo.",
               "**Regole semplici**: una risposta a un agente va a lui, e così un seguito subito dopo che ci hai parlato, o un messaggio in un canale dove sei solo con un agente.",
             ],
           },
           "Quando nessuno di questi va bene, non risponde nessun agente. Menziona un agente per chiamarlo.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "Quando è VortoOne a ospitare il tuo spazio di lavoro, Jev è incluso. Su un server che gestisci tu, usa la chiave TypeSafe del proprietario, circa 0,0001 US$ a messaggio: [Configura Jev](/help/jev#setup).",
         ],
       },
       {
@@ -343,103 +335,6 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "see",
         heading: "Vedere chi ha scelto",
         blocks: ["Apri la spunta sotto un messaggio. L’ultima riga dice chi ha scelto gli agenti."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "Un modello veloce di TypeSafe che prende decisioni rapide per i tuoi agenti. Sul tuo server è facoltativo, con una chiave tua.",
-    sections: [
-      {
-        id: "what",
-        heading: "Cosa fa",
-        blocks: [
-          {
-            list: [
-              "**Sceglie chi risponde.** Un messaggio senza menzioni arriva all’agente giusto in meno di un secondo, anche quando i tuoi agenti ragionano con un piano e non hai una chiave API.",
-              "**Tiene in ordine la memoria.** Riconosce un doppione o un fatto più recente anche se detto con altre parole: il doppione si unisce a quello che l’agente sapeva, e il fatto più recente sostituisce quello vecchio. Una volta al giorno sistema il resto.",
-              "**Vede lo schermo.** Nel loro browser e desktop, gli agenti trovano pulsanti e campi da una descrizione, guardano più da vicino quelli piccoli e controllano sull’immagine dello schermo che un passo sia riuscito.",
-              "**Legge meno.** Ogni turno carica solo gli strumenti che probabilmente serviranno all’agente, così la tua IA legge meno e costa meno.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Senza Jev",
-        blocks: [
-          "Tutto continua a funzionare, più lentamente e con meno cura.",
-          {
-            list: [
-              "**Chi risponde:** sceglie un modello piccolo su una delle tue chiavi API, come Claude Haiku 5.5 o GPT-6 Luna. Senza chiave, il piano Claude o ChatGPT di ogni persona sceglie per i messaggi che scrive, in qualche secondo. Altrimenti una risposta o un seguito arriva comunque al suo agente. Menziona un agente per chiamarlo. [Come vengono scelti gli agenti](/help/who-answers)",
-              "**Memoria:** i doppioni con le stesse parole si uniscono comunque. Doppioni e aggiornamenti con parole diverse restano separati.",
-              "**Schermo:** gli agenti usano i numeri mostrati sullo schermo e i nomi esatti. Dalle immagini non si legge nulla.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Configuralo",
-        blocks: [
-          {
-            list: [
-              "Apri https://console.typesafe.ai e accedi con Google o con la tua email. Un nuovo account si crea allo stesso modo.",
-              "Aggiungi credito nella console. Jev è prepagato.",
-              "Apri https://console.typesafe.ai/keys, crea una chiave e copiala subito.",
-              "In VortoOne, apri **Impostazioni › IA e consumi** e incollala sotto **Jev**. La vede solo chi ha configurato questo server.",
-            ],
-          },
-          "Su un server che gestisci con Docker, puoi invece mettere la chiave in `.env` come `TYPESAFE_API_KEY`. Questa ha la precedenza su quella in Impostazioni.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "Quanto costa",
-        blocks: [
-          {
-            list: [
-              "0,042 US$ per milione di token letti da Jev. Le sue risposte sono gratuite. Scegliere chi risponde legge circa 2.500 token, quindi circa 0,0001 US$. Uno screenshot è circa 3.900 token.",
-              "Il credito che acquisti dura 12 mesi. Attiva le ricariche automatiche nella console così Jev non resta a secco.",
-              "**Impostazioni › IA e consumi** mostra quante decisioni ha preso Jev questo mese, e quanto sono costate.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "I tuoi dati",
-        blocks: [
-          "Cosa legge Jev per decidere:",
-          {
-            list: [
-              "Il nome e la descrizione del canale, il messaggio e i pochi precedenti",
-              "I nomi e i ruoli dei tuoi agenti, l’inizio delle loro istruzioni e gli strumenti che possono usare",
-              "Gli elementi di memoria che confronta",
-              "L’attività di un agente e l’inizio dei risultati dei suoi strumenti",
-              "L’obiettivo di una missione e i comandi che un agente vuole eseguire per portarla avanti",
-              "Gli strumenti offerti da un’app collegata",
-              "La pagina o lo schermo che un agente sta usando, screenshot inclusi",
-            ],
-          },
-          "TypeSafe fa girare Jev negli Stati Uniti e non addestra i suoi modelli su quello che invii. Conserva i dati per il tempo necessario a far funzionare il servizio. La conservazione zero è disponibile nei suoi piani enterprise.",
-          "Informativa sulla privacy di TypeSafe: https://typesafe.ai/legal/privacy-policy. Il suo accordo sul trattamento dei dati: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "Quando si ferma",
-        blocks: [
-          {
-            list: [
-              "**Chiave non accettata:** crea una nuova chiave e incollala in **Impostazioni › IA e consumi**.",
-              "**Credito esaurito:** aggiungi credito nella console. Jev riprova entro 30 minuti, oppure fai clic su **Controlla di nuovo**.",
-              "**Occupato o irraggiungibile:** TypeSafe può limitare le richieste al secondo, o smettere di rispondere per un po’. Jev riparte da solo. I tuoi limiti: https://console.typesafe.ai/rate-limits. Per limiti più alti, scrivi a sales@typesafe.ai.",
-            ],
-          },
-          "Nel frattempo, gli agenti lavorano come in [Senza Jev](/help/jev#without).",
-        ],
       },
     ],
   },

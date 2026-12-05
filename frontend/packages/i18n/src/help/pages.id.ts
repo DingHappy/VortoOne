@@ -314,20 +314,12 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
           "Pesan yang @menyebut agen masuk ke agen itu. Pesan yang tidak menyebut siapa pun dibaca oleh yang pertama dari daftar ini yang dimiliki ruang kerja:",
           {
             list: [
-              "**Jev**, model kecil dan cepat yang dibuat untuk keputusan seperti ini.",
               "**Model kecil dengan salah satu kunci API ruang kerja**, seperti Claude Haiku 5.5 atau GPT-6 Luna.",
               "**Paket Claude atau ChatGPT milikmu**, untuk pesan yang kamu tulis, di server yang kamu jalankan sendiri. Paket ini membacanya di komputer tempat paket itu masuk, dan butuh beberapa detik.",
               "**Aturan sederhana**: balasan ke agen masuk ke agen itu, begitu juga pesan lanjutan tepat setelah kamu bicara dengannya, atau pesan di kanal tempat kamu hanya berdua dengan satu agen.",
             ],
           },
           "Kalau tidak ada yang cocok, tidak ada agen yang menjawab. Sebut agen untuk memanggilnya.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "Saat VortoOne menjadi host ruang kerjamu, Jev sudah termasuk. Di server yang kamu jalankan sendiri, Jev memakai kunci TypeSafe milik pemilik, sekitar US$ 0,0001 per pesan: [Siapkan Jev](/help/jev#setup).",
         ],
       },
       {
@@ -339,103 +331,6 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "see",
         heading: "Melihat siapa yang memilih",
         blocks: ["Buka tanda centang di bawah pesan. Baris terakhirnya menyebut siapa yang memilih agennya."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "Model cepat dari TypeSafe yang membuat keputusan cepat untuk agen-agenmu. Di servermu sendiri sifatnya opsional, dengan kunci milikmu.",
-    sections: [
-      {
-        id: "what",
-        heading: "Apa yang dilakukannya",
-        blocks: [
-          {
-            list: [
-              "**Memilih siapa yang menjawab.** Pesan yang tidak @menyebut siapa pun masuk ke agen yang tepat dalam waktu kurang dari sedetik, bahkan saat agen-agenmu berpikir dengan paket dan kamu tidak punya kunci API.",
-              "**Merapikan memori.** Jev mengenali pengulangan atau fakta yang lebih baru meski dengan kata-kata lain: pengulangan digabung dengan yang sudah diketahui agen, dan fakta yang lebih baru menggantikan yang lama. Sekali sehari Jev merapikan sisanya.",
-              "**Melihat layar.** Di browser dan desktop mereka, agen menemukan tombol dan kolom dari deskripsi, melihat lebih dekat yang kecil, dan memeriksa di gambar layar bahwa sebuah langkah berhasil.",
-              "**Membaca lebih sedikit.** Tiap giliran hanya memuat alat yang kemungkinan dibutuhkan agen, jadi AI kamu membaca lebih sedikit dan biayanya lebih rendah.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Tanpa Jev",
-        blocks: [
-          "Semuanya tetap berjalan, lebih lambat dan kurang teliti.",
-          {
-            list: [
-              "**Siapa yang menjawab:** model kecil dengan salah satu kunci API kamu yang memilih, seperti Claude Haiku 5.5 atau GPT-6 Luna. Tanpa kunci, paket Claude atau ChatGPT milik tiap orang memilih untuk pesan yang ditulisnya, dalam beberapa detik. Kalau tidak, balasan atau pesan lanjutan tetap sampai ke agennya. Sebut agen untuk memanggilnya. [Cara agen dipilih](/help/who-answers)",
-              "**Memori:** pengulangan dengan kata-kata yang sama tetap digabung. Pengulangan dan pembaruan dengan kata-kata lain tetap terpisah.",
-              "**Layar:** agen memakai angka yang tampil di layar dan nama persisnya. Tidak ada yang dibaca dari gambar.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Siapkan Jev",
-        blocks: [
-          {
-            list: [
-              "Buka https://console.typesafe.ai lalu masuk dengan Google atau emailmu. Akun baru dibuat dengan cara yang sama.",
-              "Tambahkan saldo di konsol. Jev memakai sistem prabayar.",
-              "Buka https://console.typesafe.ai/keys, buat kunci, lalu langsung salin.",
-              "Di VortoOne, buka **Pengaturan › AI dan pemakaian** lalu tempel di bawah **Jev**. Hanya orang yang menyiapkan server ini yang bisa melihatnya.",
-            ],
-          },
-          "Di server yang kamu jalankan dengan Docker, kamu juga bisa menaruh kuncinya di `.env` sebagai `TYPESAFE_API_KEY`. Kunci itu lebih diutamakan daripada yang ada di Pengaturan.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "Biayanya",
-        blocks: [
-          {
-            list: [
-              "US$ 0,042 per sejuta token yang dibaca Jev. Jawabannya gratis. Memilih siapa yang menjawab membaca sekitar 2.500 token, jadi sekitar US$ 0,0001. Satu tangkapan layar sekitar 3.900 token.",
-              "Saldo yang kamu beli berlaku 12 bulan. Nyalakan isi ulang otomatis di konsol supaya saldo Jev tidak habis.",
-              "**Pengaturan › AI dan pemakaian** menampilkan berapa banyak keputusan yang dibuat Jev bulan ini, dan biayanya.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Datamu",
-        blocks: [
-          "Yang dibaca Jev untuk memutuskan:",
-          {
-            list: [
-              "Nama dan deskripsi kanal, pesannya, dan beberapa pesan sebelumnya",
-              "Nama dan peran agen-agenmu, awal instruksinya, dan alat yang bisa mereka pakai",
-              "Butir memori yang dibandingkannya",
-              "Tugas agen dan awal hasil alatnya",
-              "Tujuan misi dan perintah yang ingin dijalankan agen untuk misi itu",
-              "Alat yang ditawarkan aplikasi yang terhubung",
-              "Halaman atau layar yang sedang dipakai agen, termasuk tangkapan layar",
-            ],
-          },
-          "TypeSafe menjalankan Jev di Amerika Serikat dan tidak melatih modelnya dengan apa yang kamu kirim. TypeSafe menyimpan data selama dibutuhkan untuk menjalankan layanannya. Retensi nol tersedia di paket enterprise-nya.",
-          "Kebijakan privasi TypeSafe: https://typesafe.ai/legal/privacy-policy. Perjanjian pemrosesan datanya: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "Saat Jev berhenti",
-        blocks: [
-          {
-            list: [
-              "**Kunci tidak diterima:** buat kunci baru lalu tempel di **Pengaturan › AI dan pemakaian**.",
-              "**Saldo habis:** tambahkan saldo di konsol. Jev mencoba lagi dalam 30 menit, atau klik **Periksa lagi**.",
-              "**Sibuk atau tidak bisa dijangkau:** TypeSafe bisa membatasi permintaan per detik, atau berhenti menjawab sementara. Jev akan lanjut lagi dengan sendirinya. Batasmu: https://console.typesafe.ai/rate-limits. Untuk batas yang lebih tinggi, kirim email ke sales@typesafe.ai.",
-            ],
-          },
-          "Sementara itu, agen bekerja seperti di [Tanpa Jev](/help/jev#without).",
-        ],
       },
     ],
   },

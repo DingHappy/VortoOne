@@ -104,7 +104,7 @@ export function MediaSettingsSection() {
         </div>
       </Card>
       {/* The server's own GIPHY key, for its owner on a server that isn't VortoOne's own (null to anyone else). */}
-      <GifKeyCard jevMissing={!shown.agentMediaAvailable} />
+      <GifKeyCard />
       <Card aria-labelledby="media-agents">
         <CardHeader id="media-agents" icon="agent" title={t("settings.media.agentsTitle")} />
         <div className="settings-rows">

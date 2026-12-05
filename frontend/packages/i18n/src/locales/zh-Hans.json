@@ -1510,10 +1510,6 @@
       "confirming": "正在确认此工作区 VortoOne 套餐的付款。",
       "leadNoComputer": "你的智能体可以用 API 密钥思考，或者在你连接的电脑上用你的 AI 套餐思考。"
     },
-    "jev": {
-      "title": "帮你的智能体像团队一样协作",
-      "lead": "TypeSafe 推出的 Jev 会为它们快速做决定。"
-    },
     "budget": {
       "title": "每个智能体的支出上限",
       "label": "每个智能体每月上限（美元）",
@@ -10263,53 +10259,6 @@
     "keepEditing": "继续编辑",
     "discard": "放弃"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "TypeSafe 推出的快速模型，专为快速决策而生。VortoOne 会问它一些小问题，比如该由谁来回复。费用直接付给 TypeSafe。",
-    "lead": "帮你的智能体像团队一样协作。",
-    "how": "Jev 如何工作",
-    "why": {
-      "route": "决定谁来回复",
-      "routeText": "即使没有 @提及。",
-      "memory": "让记忆保持整洁",
-      "memoryText": "发现换了说法的重复内容。",
-      "screen": "看得见屏幕",
-      "screenText": "智能体凭描述就能找到按钮。"
-    },
-    "withoutHint": "没有 Jev 时，由你某个 API 密钥上的小模型决定谁来回复。没有密钥时，每个人自己的 Claude 或 ChatGPT 套餐会为他发的消息做决定，只需几秒。除此之外，回复或跟进消息仍会送达对应的智能体。提及某个智能体即可叫它。",
-    "setUp": "设置 Jev",
-    "steps": {
-      "account": "创建 TypeSafe 账号并充值",
-      "accountHint": "Jev 采用预付费：每百万 token US$ {{price}}。决定一次谁来回复大约花费 US$ {{call}}。",
-      "openSite": "打开 TypeSafe",
-      "key": "创建密钥",
-      "openKeys": "打开 API 密钥",
-      "paste": "粘贴到这里",
-      "placeholder": "你的 TypeSafe 密钥",
-      "sealed": "已在此服务器上加密，不会再次显示。",
-      "invalid": "TypeSafe 不接受这个密钥。请从密钥页面重新复制。",
-      "savedNoCredit": "已保存。在 TypeSafe 充值后，Jev 会自动开始工作。"
-    },
-    "keyName": "TypeSafe 密钥",
-    "month_other": "本月 {{count, number}} 次决策 · {{cost}}",
-    "state": {
-      "off": "关闭",
-      "on": "开启",
-      "invalid": "密钥未被接受",
-      "no_credit": "余额不足"
-    },
-    "line": {
-      "invalid": "TypeSafe 不接受这个密钥。请创建一个新的。",
-      "no_credit": "在 TypeSafe 充值后，Jev 会自动恢复。",
-      "env": "已在此服务器的设置中配置（TYPESAFE_API_KEY）。",
-      "envInvalid": "TypeSafe 不接受这个密钥。请在此服务器的设置中更改（TYPESAFE_API_KEY）。"
-    },
-    "checkAgain": "重新检查",
-    "remove": {
-      "title": "移除 Jev 密钥？",
-      "text": "没有它，智能体也会继续工作。"
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "回复其他成员",
@@ -16631,17 +16580,6 @@
       "toTeam": "切换为团队",
       "toPersonal": "切换为个人"
     },
-    "telemetry": {
-      "title": "使用统计",
-      "label": "向 VortoOne 发送匿名使用统计",
-      "help": "成员数、智能体数、机器规格、使用的 AI token 数，以及智能体浏览器收发的数据量等计数。绝不包括消息、文件、名称或网站。",
-      "envOff": "已在此服务器的设置中关闭（TELEMETRY=off）。",
-      "envOffDesktop": "已在此服务器所在电脑上的 VortoOne 应用中关闭（偏好设置 › 服务器）。",
-      "envOffHere": "已在这台电脑的 VortoOne 应用中关闭。",
-      "see": "查看发送的内容",
-      "dialogTitle": "发送的内容",
-      "dialogText": "每天一次。下面就是下一份报告的完整内容。"
-    },
     "tileState": {
       "members_other": "{{count}} 位成员"
     },
@@ -16776,9 +16714,7 @@
         "remove": {
           "title": "移除 GIPHY 密钥？",
           "text": "这台服务器上所有工作区的选择器中都将不再有 GIF。贴纸会保留。"
-        },
-        "jev": "只有使用 Jev 时，智能体才会主动发送贴纸。",
-        "jevLink": "设置 Jev"
+        }
       }
     }
   },

@@ -1557,10 +1557,6 @@
       "confirming": "Potwierdzamy płatność za plan VortoOne tej przestrzeni roboczej.",
       "leadNoComputer": "Twoi agenci myślą z kluczem API albo z twoim planem AI na komputerze, który podłączysz."
     },
-    "jev": {
-      "title": "Pomóż swoim agentom działać jak zespół",
-      "lead": "Jev od TypeSafe podejmuje za nich szybkie decyzje."
-    },
     "budget": {
       "title": "Limit wydatków na agenta",
       "label": "Miesięczny limit na agenta, w dolarach",
@@ -10961,56 +10957,6 @@
     "keepEditing": "Edytuj dalej",
     "discard": "Odrzuć"
   },
-  "jev": {
-    "title": "Jev",
-    "about": "Szybki model od TypeSafe, stworzony do szybkich decyzji. VortoOne zadaje mu drobne pytania, na przykład kto ma odpowiedzieć. Płacisz bezpośrednio TypeSafe.",
-    "lead": "Pomaga twoim agentom działać jak zespół.",
-    "how": "Jak działa Jev",
-    "why": {
-      "route": "Wybiera, kto odpowiada",
-      "routeText": "Nawet bez @wzmianki.",
-      "memory": "Dba o porządek w pamięci",
-      "memoryText": "Wyłapuje powtórzenia ujęte innymi słowami.",
-      "screen": "Widzi ekran",
-      "screenText": "Agenci znajdują przyciski na podstawie opisu."
-    },
-    "withoutHint": "Bez Jeva o tym, kto odpowiada, decyduje mały model na jednym z twoich kluczy API. Bez klucza wybiera plan Claude lub ChatGPT danej osoby, dla wiadomości, które sama pisze, w kilka sekund. W pozostałych przypadkach odpowiedź lub kontynuacja i tak trafia do swojego agenta. Wspomnij agenta, żeby go zawołać.",
-    "setUp": "Skonfiguruj Jeva",
-    "steps": {
-      "account": "Załóż konto TypeSafe i doładuj środki",
-      "accountHint": "Jev jest na przedpłatę: {{price}} USD za milion tokenów. Wybór osoby, która odpowie, kosztuje około {{call}} USD.",
-      "openSite": "Otwórz TypeSafe",
-      "key": "Utwórz klucz",
-      "openKeys": "Otwórz klucze API",
-      "paste": "Wklej go tutaj",
-      "placeholder": "Twój klucz TypeSafe",
-      "sealed": "Zaszyfrowany na tym serwerze. Nie zostanie już pokazany.",
-      "invalid": "TypeSafe nie przyjął tego klucza. Skopiuj go ponownie ze strony kluczy.",
-      "savedNoCredit": "Zapisano. Doładuj środki w TypeSafe, a Jev ruszy sam."
-    },
-    "keyName": "Klucz TypeSafe",
-    "month_one": "{{count, number}} decyzja w tym miesiącu · {{cost}}",
-    "month_few": "{{count, number}} decyzje w tym miesiącu · {{cost}}",
-    "month_many": "{{count, number}} decyzji w tym miesiącu · {{cost}}",
-    "month_other": "{{count, number}} decyzji w tym miesiącu · {{cost}}",
-    "state": {
-      "off": "Wyłączony",
-      "on": "Włączony",
-      "invalid": "Klucz nie przyjęty",
-      "no_credit": "Brak środków"
-    },
-    "line": {
-      "invalid": "TypeSafe nie przyjął tego klucza. Utwórz nowy.",
-      "no_credit": "Doładuj środki w TypeSafe. Jev wznowi pracę sam.",
-      "env": "Ustawiony w ustawieniach tego serwera (TYPESAFE_API_KEY).",
-      "envInvalid": "TypeSafe nie przyjął tego klucza. Zmień go w ustawieniach tego serwera (TYPESAFE_API_KEY)."
-    },
-    "checkAgain": "Sprawdź ponownie",
-    "remove": {
-      "title": "Usunąć klucz Jeva?",
-      "text": "Agenci będą działać dalej bez niego."
-    }
-  },
   "aiAccounts": {
     "share": {
       "switch": "Odpowiada innym osobom",
@@ -17651,17 +17597,6 @@
       "toTeam": "Przełącz na zespół",
       "toPersonal": "Przełącz na osobistą"
     },
-    "telemetry": {
-      "title": "Statystyki użycia",
-      "label": "Wysyłaj anonimowe statystyki użycia do VortoOne",
-      "help": "Liczby, takie jak osoby, agenci, rozmiary maszyn, zużyte tokeny AI i ile danych wysyłają i odbierają przeglądarki agentów. Nigdy wiadomości, pliki, nazwy ani strony.",
-      "envOff": "Wyłączone w ustawieniach tego serwera (TELEMETRY=off).",
-      "envOffDesktop": "Wyłączone w aplikacji VortoOne na komputerze tego serwera (Preferencje › Serwery).",
-      "envOffHere": "Wyłączone w aplikacji VortoOne na tym komputerze.",
-      "see": "Zobacz, co jest wysyłane",
-      "dialogTitle": "Co jest wysyłane",
-      "dialogText": "Raz dziennie. Dokładnie tak wygląda następny raport."
-    },
     "tileState": {
       "members_one": "{{count}} członek",
       "members_few": "{{count}} członków",
@@ -17814,9 +17749,7 @@
         "remove": {
           "title": "Usunąć klucz GIPHY?",
           "text": "GIF-y znikną z selektora w każdej przestrzeni roboczej na tym serwerze. Naklejki zostaną."
-        },
-        "jev": "Agenci wysyłają naklejki sami tylko z Jev.",
-        "jevLink": "Skonfiguruj Jev"
+        }
       }
     }
   },

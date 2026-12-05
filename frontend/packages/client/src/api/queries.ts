@@ -138,7 +138,6 @@ import type {
   IssueProjectRef,
   IssueStatus,
   IssuesView,
-  JevKey,
   Machine,
   MachineAccessReduce,
   MachineTool,
@@ -346,45 +345,6 @@ export const useHealth = () => {
   const api = useApi();
   return useQuery({ queryKey: keys.health, queryFn: () => api.system.health(), staleTime: 5 * 60_000 });
 };
-
-/** The usage report's switch: `null` for everyone but the installation's owner. */
-export const useServerTelemetry = () => {
-  const api = useApi();
-  return useQuery({ queryKey: keys.telemetry, queryFn: () => api.system.telemetry() });
-};
-
-export function useSetServerTelemetry() {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (enabled: boolean) => api.system.setTelemetry(enabled),
-    onSuccess: (telemetry) => qc.setQueryData(keys.telemetry, telemetry),
-  });
-}
-
-/** The installation's Jev key: `null` for everyone but its owner on a self-hosted server. */
-export const useJevKey = () => {
-  const api = useApi();
-  return useQuery({ queryKey: keys.jev, queryFn: () => api.system.jev() });
-};
-
-function useJevChange<T>(change: (api: ApiClient, input: T) => Promise<JevKey>, silent = false) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: T) => change(api, input),
-    onSuccess: (jev) => {
-      qc.setQueryData(keys.jev, jev);
-      // The key is the server's: who picks the agents may change in every workspace.
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[3] === "ai-status" });
-    },
-    // A refused key is said under its field.
-    ...(silent ? { meta: { silent: true } } : {}),
-  });
-}
-export const useSaveJevKey = () => useJevChange((api, apiKey: string) => api.system.saveJev(apiKey), true);
-export const useCheckJevKey = () => useJevChange<void>((api) => api.system.checkJev());
-export const useRemoveJevKey = () => useJevChange<void>((api) => api.system.removeJev());
 
 /** The installation's GIPHY key (ADR 0091): `null` for everyone but its owner on a self-hosted server. */
 export const useGifKey = () => {

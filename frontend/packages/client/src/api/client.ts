@@ -202,7 +202,6 @@ import type {
   IssueProjects,
   IssueStatus,
   IssuesView,
-  JevKey,
   JoinApproval,
   JoinClaim,
   JoinRequest,
@@ -335,7 +334,6 @@ import type {
   SecretBox,
   SecretRequest,
   SeriesScope,
-  ServerTelemetry,
   SetupStep,
   SidebarItem,
   SidebarItems,
@@ -431,8 +429,6 @@ export interface ApiClient {
     health(): Promise<Health>;
     instance(): Promise<Instance>;
     /** `null` unless I am the installation's owner (and not on VortoOne itself). */
-    telemetry(): Promise<ServerTelemetry | null>;
-    setTelemetry(enabled: boolean): Promise<ServerTelemetry>;
     /** Submits feedback through the mode reported by the server. */
     sendFeedback(input: FeedbackInput): Promise<void>;
     feedbackInbox(orgId: string, cursor?: number): Promise<FeedbackInboxPage>;
@@ -444,12 +440,6 @@ export interface ApiClient {
      * the offer as it stands.
      */
     decideFeedbackOffer(orgId: string, messageId: string, decision: "send" | "dismiss"): Promise<FeedbackOffer>;
-    /** `null` unless I am the installation's owner on a self-hosted server. */
-    jev(): Promise<JevKey | null>;
-    /** Checked with TypeSafe first: `jev_key_invalid` (422) when it refuses, `jev_key_env` (409) with an env key. */
-    saveJev(apiKey: string): Promise<JevKey>;
-    checkJev(): Promise<JevKey>;
-    removeJev(): Promise<JevKey>;
     /** The GIPHY key (ADR 0091): `null` unless I am the installation's owner on a self-hosted server. */
     gifKey(): Promise<GifKey | null>;
     /** Checked with GIPHY first: `gif_key_invalid` (422) when it refuses, `gif_key_env` (409) with an env key. */
@@ -969,7 +959,6 @@ export interface ApiClient {
      * where it stopped. 409 `run.not_continuable` (already continued, not stopped by a person) or
      * `run.agent_busy` (the agent already works in that conversation).
      */
-    continueRun(orgId: string, runId: string): Promise<{ runId: string }>;
     /** Runs still active in a channel (reconciles the live rows); `null` while the server lacks the endpoint. */
     activeRuns(orgId: string, channelId: string): Promise<ActiveRun[] | null>;
     /** The questions agents asked other agents from a conversation, latest first; `[]` while the server lacks it. */

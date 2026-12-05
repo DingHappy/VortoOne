@@ -150,7 +150,6 @@ import type {
   IssueProjectRef,
   IssueProjects,
   IssuesView,
-  JevKey,
   JoinApproval,
   JoinClaim,
   JoinRequest,
@@ -244,7 +243,6 @@ import type {
   SearchFilterInput,
   SearchHit,
   SecretRequest,
-  ServerTelemetry,
   SidebarItem,
   SidebarItems,
   SidebarSection,
@@ -621,8 +619,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }
       },
       instance: () => request<Instance>("/api/instance"),
-      telemetry: () => nullOn(404, () => request<ServerTelemetry>("/api/app/telemetry")),
-      setTelemetry: (enabled) => request<ServerTelemetry>("/api/app/telemetry", { method: "PUT", json: { enabled } }),
       sendFeedback: (input) => request<void>("/api/app/feedback", { json: input }),
       feedbackInbox: (orgId, cursor) =>
         request<FeedbackInboxPage>("/api/app/feedback", {
@@ -640,10 +636,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             json: { orgId, decision },
           })
         ).offer,
-      jev: () => nullOn(404, () => request<JevKey>("/api/app/jev")),
-      saveJev: (apiKey) => request<JevKey>("/api/app/jev", { method: "PUT", json: { apiKey } }),
-      checkJev: () => request<JevKey>("/api/app/jev/check", { method: "POST" }),
-      removeJev: () => request<JevKey>("/api/app/jev", { method: "DELETE" }),
       gifKey: () => nullOn(404, () => request<GifKey>("/api/app/gif-key")),
       saveGifKey: (apiKey) => request<GifKey>("/api/app/gif-key", { method: "PUT", json: { apiKey } }),
       removeGifKey: () => request<GifKey>("/api/app/gif-key", { method: "DELETE" }),
@@ -1078,8 +1070,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       stopReason: (orgId, runId, reason) =>
         request<void>(`${org(orgId)}/runs/${enc(runId)}/stop-reason`, { json: { reason } }),
-      continueRun: (orgId, runId) =>
-        request<{ runId: string }>(`${org(orgId)}/runs/${enc(runId)}/continue`, { json: {} }),
       activeRuns: async (orgId, channelId) => {
         const askedAt = Date.now();
         const res = await nullOn(404, () =>

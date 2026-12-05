@@ -309,20 +309,12 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
           "A message that @mentions an agent goes to that agent. A message that mentions nobody is read by the first of these the workspace has:",
           {
             list: [
-              "**Jev**, a small, fast model made for decisions like this one.",
               "**A small model on one of the workspace's API keys**, such as Claude Haiku 5.5 or GPT-6 Luna.",
               "**Your own Claude or ChatGPT plan**, for the messages you write, on a server you run yourself. It reads them on the computer where it's signed in, and takes a few seconds.",
               "**Simple rules**: a reply to an agent goes to it, and so does a follow-up right after you talked with it, or a message in a channel where you are alone with one agent.",
             ],
           },
           "When none of these fits, no agent answers. Mention an agent to call it.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "When VortoOne hosts your workspace, Jev is included. On a server you run yourself, it uses the owner's TypeSafe key, about US$ 0.0001 a message: [Set up Jev](/help/jev#setup).",
         ],
       },
       {
@@ -334,103 +326,6 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "see",
         heading: "Seeing who picked",
         blocks: ["Open the check under a message. Its last line says who picked the agents."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "A fast model by TypeSafe that makes quick decisions for your agents. On your own server it's optional, with a key of your own.",
-    sections: [
-      {
-        id: "what",
-        heading: "What it does",
-        blocks: [
-          {
-            list: [
-              "**Picks who answers.** A message nobody @mentioned goes to the right agent in under a second, even when your agents think with a plan and you have no API key.",
-              "**Keeps memory tidy.** It spots a repeat or a newer fact even in other words: the repeat merges with what the agent knew, and the newer fact replaces the old one. Once a day it tidies the rest.",
-              "**Sees the screen.** On their browser and desktop, agents find buttons and fields from a description, look closer at small ones, and check on the screen's image that a step worked.",
-              "**Reads less.** Each turn loads only the tools the agent will likely need, so your AI reads less and costs less.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Without it",
-        blocks: [
-          "Everything keeps working, more slowly and with less care.",
-          {
-            list: [
-              "**Who answers:** a small model on one of your API keys picks, such as Claude Haiku 5.5 or GPT-6 Luna. Without a key, each person's own Claude or ChatGPT plan picks for the messages they write, in a few seconds. Otherwise a reply or a follow-up still reaches its agent. Mention an agent to call it. [How agents are picked](/help/who-answers)",
-              "**Memory:** repeats in the same words still merge. Repeats and updates in other words stay apart.",
-              "**Screen:** agents use the numbers shown on the screen and exact names. Nothing is read from images.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Set it up",
-        blocks: [
-          {
-            list: [
-              "Open https://console.typesafe.ai and sign in with Google or your email. A new account is made the same way.",
-              "Add credit in the console. Jev is prepaid.",
-              "Open https://console.typesafe.ai/keys, create a key and copy it right away.",
-              "In VortoOne, open **Settings\u00a0›\u00a0AI and usage** and paste it under **Jev**. Only the person who set up this server sees it.",
-            ],
-          },
-          "On a server you run with Docker, you can put the key in `.env` as `TYPESAFE_API_KEY` instead. That one wins over the one in Settings.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "What it costs",
-        blocks: [
-          {
-            list: [
-              "US$ 0.042 per million tokens Jev reads. Its answers are free. Picking who answers reads about 2,500 tokens, so about US$ 0.0001. A screenshot is about 3,900 tokens.",
-              "Credits you buy last 12 months. Turn on automatic refills in the console so Jev doesn't run out.",
-              "**Settings\u00a0›\u00a0AI and usage** shows how many decisions Jev made this month, and what they cost.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Your data",
-        blocks: [
-          "What Jev reads to decide:",
-          {
-            list: [
-              "The channel's name and description, the message and the few before it",
-              "Your agents' names and roles, the start of their instructions and the tools they can use",
-              "The memory items it compares",
-              "An agent's task and the start of its tool results",
-              "A mission's goal and the commands an agent wants to run for it",
-              "The tools a connected app offers",
-              "The page or screen an agent is using, screenshots included",
-            ],
-          },
-          "TypeSafe runs Jev in the United States and doesn't train its models on what you send. It keeps data as long as it needs to run the service. Zero retention is available on its enterprise plans.",
-          "TypeSafe's privacy policy: https://typesafe.ai/legal/privacy-policy. Its data processing agreement: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "When it stops",
-        blocks: [
-          {
-            list: [
-              "**Key not accepted:** create a new key and paste it in **Settings\u00a0›\u00a0AI and usage**.",
-              "**Out of credit:** add credit in the console. Jev tries again within 30 minutes, or click **Check again**.",
-              "**Busy or unreachable:** TypeSafe may limit requests per second, or stop answering for a while. Jev picks up again by itself. Your limits: https://console.typesafe.ai/rate-limits. For higher ones, write to sales@typesafe.ai.",
-            ],
-          },
-          "Meanwhile, agents work as in [Without it](/help/jev#without).",
-        ],
       },
     ],
   },
