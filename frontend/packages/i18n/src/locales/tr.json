@@ -1937,8 +1937,8 @@
       "supervisor": "Yönetici: {{name}}"
     },
     "map": {
-      "lead": "Ajanlarla kim ilgileniyor, hangi kanallarda bulunuyorlar, her biri kendi başına ne yapıyor ve ne bir kişiyi bekliyor. Kesikli çizgiler son bir günde birbirinden yardım isteyen ajanlardır.",
-      "short": "Her ajanla kim ilgileniyor ve ajan nerede çalışıyor.",
+      "lead": "Her ajan ilk kanalında bir kez görünür, diğer kanalları kartındadır: ona kim bakıyor, şu an ne yapıyor, rutinleri ve bir kişiyi bekleyenler. Çizgiler bir yöneticiden ona bağlı ajanlara gider.",
+      "short": "Her ajan nerede çalışıyor ve şu an ne yapıyor.",
       "lodi": "Ekibi sizinle düzenler",
       "waiting_one": "{{count}} istek onay bekliyor",
       "waiting_other": "{{count}} istek onay bekliyor",
@@ -1950,7 +1950,10 @@
       "emptyViewer": "Ajanları yöneten kişi onları kanallara ekler ve harita burada görünür.",
       "others": "Diğer kanallar",
       "band": "Yöneticiler",
-      "reportsTo": "{{name}} adlı ajana rapor verir"
+      "reportsTo": "{{name}} adlı ajana rapor verir",
+      "looksAfter": "Sorumlu: {{name}}",
+      "looksAfterYou": "Sorumlu: sen",
+      "alsoIn": "Ayrıca"
     },
     "sectors": {
       "lead": "Her departmanın bir sorumlusu, bir yedeği, ajanları ve onların kanalları ile rutinleri vardır.",

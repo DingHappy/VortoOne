@@ -1,6 +1,6 @@
 import type { Routine, Team, TeamAgent } from "@vortoone/client";
 import { useAgentGroups, useApprovals, useRoutines } from "@vortoone/client";
-import { can } from "@vortoone/client/lib/permissions";
+import { can, setsReportsTo } from "@vortoone/client/lib/permissions";
 import {
   mapColumns,
   mayReportTo,
@@ -8,38 +8,35 @@ import {
   supervisorOf,
   supervisors,
 } from "@vortoone/client/lib/team-views";
-import { excerpt } from "@vortoone/client/lib/text";
 import { Button, EmptyState, HintLine, Icon } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
-import { type DragEvent, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { lookOf } from "@/lib/look";
 import { useWhen } from "@/pages/RoutinesPage";
 import { useSetReportsTo } from "./ReportsTo";
-import { ChannelName, useTeamLookups } from "./shared";
+import { AgentNow, ChannelName, useTeamLookups } from "./shared";
 
-/** "What it does" on a card: its instructions' first line, in whole sentences while they fit. */
-const SUMMARY_MAX = 120;
 /** Routines shown on a card before "and N more". */
 const CARD_ROUTINES = 2;
 const NO_CHANNEL = "none";
 const AGENT_DRAG = "application/x-vortoone-map-agent";
 
+/** A supervisor to its report (ADR 0148 addendum): the map's only lines. */
 interface Line {
   key: string;
   d: string;
-  /** `line`: a supervisor to its report (solid, ADR 0148 addendum); `ask`: a recent consultation (dashed). */
-  kind: "owner" | "ask" | "line";
 }
 
 /**
- * Equipe › Mapa (ADR 0148): the people who look after the agents on top, one column per channel with its agents,
- * what each does on its own (routines) and what waits for a person, dashed lines between agents that asked each
- * other in the last day, and the right hand under them. When an agent reports to another, a band of supervisors sits
- * between the people and the channels, with a solid line to each report. Who manages agents drops an agent on a
- * supervisor in the band to make it report there at once, with Desfazer; its channels change in its settings.
+ * Equipe › Mapa (ADR 0148): where each agent works and what it is doing. One column per channel, each agent once in
+ * its home channel (its first, in the sidebar's order) with its other channels on its card, who looks after it, what
+ * it is doing now, what it does on its own (routines) and what waits for a person; the right hand under them. When an
+ * agent reports to another, a band of supervisors sits above the channels, with a line to each report. The owner drops
+ * an agent on a supervisor in the band to make it report there at once, with Desfazer; its channels change in its
+ * settings.
  */
 export function TeamMap({ team }: { team: Team }) {
   const { t } = useTranslation();
@@ -52,23 +49,19 @@ export function TeamMap({ team }: { team: Team }) {
   const columns = mapColumns(team.agents, look.channelOrder, look.isLodi);
   const sups = supervisors(team.agents.filter((a) => !look.isLodi(a)));
   const setReportsTo = useSetReportsTo();
-  const arranges = can(org, "manage_agents");
-  const owners = [
-    ...new Set(columns.flatMap((c) => c.agents.map((a) => a.ownerUserId)).filter((id): id is string => !!id)),
-  ].filter((id) => look.members.has(id));
+  const arranges = setsReportsTo(org);
   const waiting = (id: string) => approvals.filter((a) => a.agentId === id && a.status === "pending").length;
-  // A routine shows in the column of the channel it posts to, else in its agent's first column.
-  const routinesIn = (agent: TeamAgent, channelId: string | null, first: boolean) =>
-    routines.filter((r) => {
-      if (r.agentId !== agent.id || !r.active) return false;
-      const target = "channelId" in r.target ? r.target.channelId : null;
-      const here = target !== null && agent.channelIds?.includes(target);
-      return here ? target === channelId : first;
-    });
+  const routinesOf = (agent: TeamAgent) => routines.filter((r) => r.agentId === agent.id && r.active);
+  /** "Looked after by …": me, or the member I know; null for nobody. */
+  const looksAfter = (agent: TeamAgent): string | null => {
+    if (agent.ownerUserId === me.user.id) return t("team.map.looksAfterYou");
+    const name = agent.ownerUserId ? look.dir.memberById.get(agent.ownerUserId)?.name : undefined;
+    return name ? t("team.map.looksAfter", { name }) : null;
+  };
 
   const [dragging, setDragging] = useState<{ agentId: string } | null>(null);
-  // While who manages agents drags one, the band also offers every agent it may report to: the first supervisor is
-  // made here too, not only on the Organograma.
+  // While the owner drags one, the band also offers every agent it may report to: the first supervisor is made here
+  // too, not only on the Organograma.
   const band =
     dragging && arranges
       ? [
@@ -84,8 +77,8 @@ export function TeamMap({ team }: { team: Team }) {
       : sups;
   const box = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<Line[]>([]);
-  const shape = `${band.map((a) => a.id).join()}#${columns.map((c) => `${c.channelId}:${c.agents.map((a) => a.id).join()}`).join("|")}#${team.consultations.length}#${team.agents.map((a) => a.reportsToAgentId ?? "").join()}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measured when the columns or the consultations change
+  const shape = `${band.map((a) => a.id).join()}#${columns.map((c) => `${c.channelId}:${c.agents.map((p) => p.agent.id).join()}`).join("|")}#${team.agents.map((a) => a.reportsToAgentId ?? "").join()}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measured when the band or the columns change
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -93,25 +86,6 @@ export function TeamMap({ team }: { team: Team }) {
       const base = el.getBoundingClientRect();
       const rect = (q: string) => el.querySelector<HTMLElement>(q)?.getBoundingClientRect();
       const out: Line[] = [];
-      for (const id of owners) {
-        const p = rect(`[data-map-person="${id}"]`);
-        if (!p) continue;
-        const x0 = p.left + p.width / 2 - base.left;
-        const y0 = p.bottom - base.top;
-        for (const c of columns) {
-          if (!c.agents.some((a) => a.ownerUserId === id)) continue;
-          const col = rect(`[data-map-col="${c.channelId ?? NO_CHANNEL}"]`);
-          if (!col) continue;
-          const x1 = col.left + col.width / 2 - base.left;
-          const y1 = col.top - base.top;
-          const mid = (y0 + y1) / 2;
-          out.push({
-            key: `o-${id}-${c.channelId}`,
-            kind: "owner",
-            d: `M${x0},${y0} C${x0},${mid} ${x1},${mid} ${x1},${y1}`,
-          });
-        }
-      }
       for (const s of sups) {
         const p = rect(`[data-map-sup="${s.id}"]`);
         if (!p) continue;
@@ -124,39 +98,8 @@ export function TeamMap({ team }: { team: Team }) {
           const x1 = card.left + card.width / 2 - base.left;
           const y1 = card.top - base.top;
           const mid = (y0 + y1) / 2;
-          out.push({
-            key: `l-${s.id}-${a.id}`,
-            kind: "line",
-            d: `M${x0},${y0} C${x0},${mid} ${x1},${mid} ${x1},${y1}`,
-          });
+          out.push({ key: `${s.id}-${a.id}`, d: `M${x0},${y0} C${x0},${mid} ${x1},${mid} ${x1},${y1}` });
         }
-      }
-      const pairs = new Set<string>();
-      for (const c of team.consultations) {
-        const key = [c.askerAgentId, c.targetAgentId].sort().join("|");
-        if (pairs.has(key)) continue;
-        pairs.add(key);
-        const a = rect(`[data-map-agent="${c.askerAgentId}"]`);
-        const b = rect(`[data-map-agent="${c.targetAgentId}"]`);
-        if (!a || !b) continue;
-        if (Math.abs(a.left - b.left) < 4) {
-          // The same column: a loop out of their right edges.
-          const x = a.right - base.left;
-          const ya = a.top + a.height / 2 - base.top;
-          const yb = b.top + b.height / 2 - base.top;
-          out.push({ key: `a-${key}`, kind: "ask", d: `M${x},${ya} C${x + 28},${ya} ${x + 28},${yb} ${x},${yb}` });
-          continue;
-        }
-        const [l, r] = a.left <= b.left ? [a, b] : [b, a];
-        const x0 = l.right - base.left;
-        const y0 = l.top + l.height / 2 - base.top;
-        const x1 = r.left - base.left;
-        const y1 = r.top + r.height / 2 - base.top;
-        out.push({
-          key: `a-${key}`,
-          kind: "ask",
-          d: `M${x0},${y0} C${(x0 + x1) / 2},${y0} ${(x0 + x1) / 2},${y1} ${x1},${y1}`,
-        });
       }
       setLines(out);
     };
@@ -165,10 +108,10 @@ export function TeamMap({ team }: { team: Team }) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [shape, owners.join()]);
+  }, [shape]);
 
   const [over, setOver] = useState<string | null>(null);
-  /** A supervisor in the band takes an agent that may report to it (who manages agents). */
+  /** A supervisor in the band takes an agent that may report to it (the owner). */
   const supZone = (supId: string) => {
     const takes = () =>
       !!dragging &&
@@ -198,7 +141,7 @@ export function TeamMap({ team }: { team: Team }) {
     };
   };
   // Every agent still outside the channels: there's no map to draw yet. One in a channel I don't see is placed.
-  if (columns.every((c) => c.channelId === null && c.agents.every((a) => !a.channelIds?.length))) {
+  if (columns.every((c) => c.channelId === null && c.agents.every((p) => !p.agent.channelIds?.length))) {
     // The one agent this person may place: an agent's channels are its owner's or who manages agents' to change.
     const first = team.agents.find(
       (a) => !look.isLodi(a) && (can(org, "manage_agents") || a.ownerUserId === me.user.id),
@@ -226,9 +169,24 @@ export function TeamMap({ team }: { team: Team }) {
       </EmptyState>
     );
   }
-  // Channels with no agent yet: chips under the columns, to drop an agent on.
+  // Channels that are no agent's home: links under the columns (an agent there shows them on its card).
   const others = look.channelOrder.filter((id) => !columns.some((c) => c.channelId === id));
-  const seen = new Set<string>();
+  const channelLink = (id: string, className: string) => {
+    const channel = look.channelById.get(id);
+    return (
+      channel && (
+        <Link
+          key={id}
+          to="/org/$orgId/c/$channelId"
+          params={{ orgId: org.id, channelId: id }}
+          className={className}
+          draggable={false}
+        >
+          <ChannelName name={channel.name} private={channel.visibility === "private"} />
+        </Link>
+      )
+    );
+  };
   return (
     <section className="team-map" aria-label={t("team.view.map")}>
       <p className="muted team-map__lead">
@@ -239,25 +197,9 @@ export function TeamMap({ team }: { team: Team }) {
       <div className="team-map__canvas" ref={box}>
         <svg className="team-map__lines" aria-hidden="true">
           {lines.map((l) => (
-            <path key={l.key} d={l.d} data-kind={l.kind} />
+            <path key={l.key} d={l.d} />
           ))}
         </svg>
-        {owners.length > 0 && (
-          <div className="team-map__people">
-            {owners.map((id) => {
-              const m = look.dir.memberById.get(id);
-              return (
-                <span key={id} className="team-node team-node--person" data-map-person={id}>
-                  <PersonAvatar id={id} name={m?.name ?? ""} size="sm" presence />
-                  <span className="team-node__text">
-                    <b className="ac-captop">{m?.name}</b>
-                    <span className="muted">{m ? t(`roles.${m.role}`) : ""}</span>
-                  </span>
-                </span>
-              );
-            })}
-          </div>
-        )}
         {band.length > 0 && (
           <section className="team-map__band" aria-label={t("team.map.band")}>
             {band.map((s) => (
@@ -286,12 +228,17 @@ export function TeamMap({ team }: { team: Team }) {
         <div className="team-map__cols">
           {columns.map((c) => {
             const channel = c.channelId ? look.channelById.get(c.channelId) : undefined;
-            const face = sups.length > 0 ? sharedSupervisor(c.agents, team.agents) : null;
+            const face =
+              sups.length > 0
+                ? sharedSupervisor(
+                    c.agents.map((p) => p.agent),
+                    team.agents,
+                  )
+                : null;
             return (
               <section
                 key={c.channelId ?? NO_CHANNEL}
                 className="team-map__col"
-                data-map-col={c.channelId ?? NO_CHANNEL}
                 data-none={c.channelId ? undefined : ""}
                 aria-label={channel ? `#${channel.name}` : t("team.list.noChannel")}
               >
@@ -309,34 +256,31 @@ export function TeamMap({ team }: { team: Team }) {
                     </span>
                   )}
                 </header>
-                {c.agents.map((a) => {
-                  const first = !seen.has(a.id);
-                  seen.add(a.id);
-                  return (
-                    <MapCard
-                      key={a.id}
-                      agent={a}
-                      reportsTo={supervisorOf(a, team.agents)?.name ?? null}
-                      first={first}
-                      routines={routinesIn(a, c.channelId, first)}
-                      when={when}
-                      waiting={first ? waiting(a.id) : 0}
-                      onDragStart={
-                        arranges
-                          ? (e) => {
-                              e.dataTransfer.setData(AGENT_DRAG, a.id);
-                              e.dataTransfer.effectAllowed = "link";
-                              setDragging({ agentId: a.id });
-                            }
-                          : undefined
-                      }
-                      onDragEnd={() => {
-                        setDragging(null);
-                        setOver(null);
-                      }}
-                    />
-                  );
-                })}
+                {c.agents.map(({ agent: a, elsewhere }) => (
+                  <MapCard
+                    key={a.id}
+                    agent={a}
+                    owner={looksAfter(a)}
+                    reportsTo={supervisorOf(a, team.agents)?.name ?? null}
+                    elsewhere={elsewhere.map((id) => channelLink(id, "team-chip team-map__chan"))}
+                    routines={routinesOf(a)}
+                    when={when}
+                    waiting={waiting(a.id)}
+                    onDragStart={
+                      arranges
+                        ? (e) => {
+                            e.dataTransfer.setData(AGENT_DRAG, a.id);
+                            e.dataTransfer.effectAllowed = "link";
+                            setDragging({ agentId: a.id });
+                          }
+                        : undefined
+                    }
+                    onDragEnd={() => {
+                      setDragging(null);
+                      setOver(null);
+                    }}
+                  />
+                ))}
               </section>
             );
           })}
@@ -344,16 +288,7 @@ export function TeamMap({ team }: { team: Team }) {
         {others.length > 0 && (
           <div className="team-map__others">
             <span className="muted">{t("team.map.others")}</span>
-            {others.map((id) => {
-              const channel = look.channelById.get(id);
-              return (
-                channel && (
-                  <span key={id} className="team-chip" data-map-col={id}>
-                    <ChannelName name={channel.name} private={channel.visibility === "private"} />
-                  </span>
-                )
-              );
-            })}
+            {others.map((id) => channelLink(id, "team-chip"))}
           </div>
         )}
         {look.lodi && (
@@ -376,8 +311,9 @@ export function TeamMap({ team }: { team: Team }) {
 
 function MapCard({
   agent,
+  owner,
   reportsTo,
-  first,
+  elsewhere,
   routines,
   when,
   waiting,
@@ -385,45 +321,58 @@ function MapCard({
   onDragEnd,
 }: {
   agent: TeamAgent;
-  /** Its supervisor's name: below 720 px, where the lines hide, the card says it. */
+  /** "Looked after by …"; null for nobody I know. */
+  owner: string | null;
+  /** Its supervisor's name, said on the card too (the lines hide below 720 px). */
   reportsTo: string | null;
-  first: boolean;
+  /** Its other channels, as links. */
+  elsewhere: ReactNode[];
   routines: Routine[];
   when: (r: Routine) => string;
   waiting: number;
-  /** Who manages agents drags it onto a supervisor in the band. */
+  /** The owner drags it onto a supervisor in the band. */
   onDragStart?: (e: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const groups = useAgentGroups(org.id).data ?? [];
-  const look = useTeamLookups(groups);
-  const summary = excerpt(look.dir.agentById.get(agent.id)?.instructions ?? "", SUMMARY_MAX, 1);
   return (
     <article
       className="team-map__card"
       draggable={onDragStart ? true : undefined}
+      data-drags={onDragStart ? "" : undefined}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      data-map-agent={first ? agent.id : undefined}
+      data-map-agent={agent.id}
     >
-      <Link
-        to="/org/$orgId/agents/$agentId"
-        params={{ orgId: org.id, agentId: agent.id }}
-        className="team-map__who"
-        draggable={false}
-      >
-        <AgentAvatar agentId={agent.id} name={agent.name} size="md" />
-        <span className="team-node__text">
-          <b className={agent.role ? "ac-captop" : undefined}>{agent.name}</b>
-          {agent.role && <span className="muted">{agent.role}</span>}
+      <div className="team-map__top">
+        <Link
+          to="/org/$orgId/agents/$agentId"
+          params={{ orgId: org.id, agentId: agent.id }}
+          className="team-map__who"
+          draggable={false}
+        >
+          <AgentAvatar agentId={agent.id} name={agent.name} size="md" />
+          <span className="team-node__text">
+            <b className={agent.role ? "ac-captop" : undefined}>{agent.name}</b>
+            {agent.role && <span className="muted">{agent.role}</span>}
+          </span>
+        </Link>
+        <AgentNow agent={agent} />
+      </div>
+      {(owner || reportsTo) && (
+        <span className="team-map__care muted small">
+          {owner}
+          {owner && reportsTo && " · "}
+          {reportsTo && t("team.map.reportsTo", { name: reportsTo })}
         </span>
-      </Link>
-      {reportsTo && (
-        <span className="team-map__reports-to muted small">{t("team.map.reportsTo", { name: reportsTo })}</span>
       )}
-      {first && summary && <p className="team-map__does">{summary}</p>}
+      {elsewhere.length > 0 && (
+        <span className="team-map__elsewhere">
+          <span className="muted small">{t("team.map.alsoIn")}</span>
+          {elsewhere}
+        </span>
+      )}
       {(routines.length > 0 || waiting > 0) && (
         <ul className="team-map__facts">
           {routines.slice(0, CARD_ROUTINES).map((r) => (

@@ -1053,20 +1053,10 @@ export interface AgentLineChange {
   reportsToAgentId: string | null;
 }
 
-/** One agent asked another (`ask_agent`); the question itself stays private. */
-export interface TeamConsultation {
-  id: string;
-  askerAgentId: string;
-  targetAgentId: string;
-  status: string;
-  createdAt: string;
-}
-
-/** The team screen: agents, the people responsible for them, the last day's consultations. */
+/** The team screen: agents and the people responsible for them. */
 export interface Team {
   agents: TeamAgent[];
   people: { id: string; name: string; image: string | null }[];
-  consultations: TeamConsultation[];
 }
 
 /** `Agent.brain`: shown next to its name instead of the API model when a computer thinks. */

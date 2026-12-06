@@ -1982,8 +1982,8 @@
       "supervisor": "Supervisore: {{name}}"
     },
     "map": {
-      "lead": "Chi si occupa degli agenti, i canali in cui sono, cosa fa ognuno da solo e cosa aspetta una persona. Le linee tratteggiate sono agenti che si sono chiesti aiuto nell'ultimo giorno.",
-      "short": "Chi si occupa di ogni agente e dove lavora.",
+      "lead": "Ogni agente compare una volta, nel suo primo canale, con gli altri canali sulla scheda: chi se ne occupa, cosa sta facendo ora, le sue routine e cosa aspetta una persona. Le linee vanno da un supervisore agli agenti che gli riportano.",
+      "short": "Dove lavora ogni agente e cosa sta facendo.",
       "lodi": "Organizza il team con te",
       "waiting_one": "{{count}} richiesta attende l'approvazione",
       "waiting_many": "{{count}} richieste attendono l'approvazione",
@@ -1997,7 +1997,10 @@
       "emptyViewer": "Chi gestisce gli agenti li aggiunge ai canali, e la mappa compare qui.",
       "others": "Altri canali",
       "band": "Supervisori",
-      "reportsTo": "Risponde a {{name}}"
+      "reportsTo": "Risponde a {{name}}",
+      "looksAfter": "Seguito da {{name}}",
+      "looksAfterYou": "Seguito da te",
+      "alsoIn": "Anche in"
     },
     "sectors": {
       "lead": "Ogni reparto ha un responsabile, un sostituto, i suoi agenti e i loro canali e routine.",

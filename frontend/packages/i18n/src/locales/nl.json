@@ -1937,8 +1937,8 @@
       "supervisor": "Supervisor: {{name}}"
     },
     "map": {
-      "lead": "Wie voor de agenten zorgt, in welke kanalen ze zitten, wat elk zelfstandig doet en wat op een persoon wacht. Stippellijnen zijn agenten die elkaar de afgelopen dag om hulp vroegen.",
-      "short": "Wie voor elke agent zorgt en waar die werkt.",
+      "lead": "Elke agent staat er één keer, in zijn eerste kanaal, met zijn andere kanalen op de kaart: wie voor hem zorgt, wat hij nu doet, zijn routines en wat op een persoon wacht. Lijnen lopen van een leidinggevende naar de agents die aan hem rapporteren.",
+      "short": "Waar elke agent werkt en wat hij nu doet.",
       "lodi": "Organiseert het team met jou",
       "waiting_one": "{{count}} verzoek wacht op goedkeuring",
       "waiting_other": "{{count}} verzoeken wachten op goedkeuring",
@@ -1950,7 +1950,10 @@
       "emptyViewer": "Wie de agents beheert, voegt ze toe aan kanalen, en de kaart verschijnt hier.",
       "others": "Andere kanalen",
       "band": "Supervisors",
-      "reportsTo": "Rapporteert aan {{name}}"
+      "reportsTo": "Rapporteert aan {{name}}",
+      "looksAfter": "Beheerd door {{name}}",
+      "looksAfterYou": "Beheerd door jou",
+      "alsoIn": "Ook in"
     },
     "sectors": {
       "lead": "Elke afdeling heeft een hoofd, een vervanger, haar agenten en hun kanalen en routines.",

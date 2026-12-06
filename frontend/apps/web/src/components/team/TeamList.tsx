@@ -1,7 +1,7 @@
 import type { AgentGroup, Team, TeamAgent } from "@vortoone/client";
 import { useApprovals, useRoles } from "@vortoone/client";
 import { agentSections } from "@vortoone/client/lib/agent-groups";
-import { can } from "@vortoone/client/lib/permissions";
+import { setsReportsTo } from "@vortoone/client/lib/permissions";
 import { filterTeam, sortTeam, type TeamFilter, type TeamSort } from "@vortoone/client/lib/team-views";
 import {
   Button,
@@ -61,7 +61,8 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const look = useTeamLookups(groups);
-  const manages = can(org, "manage_agents");
+  // The row menu holds "Reports to" alone, the owner's to change.
+  const manages = setsReportsTo(org);
   const approvals = useApprovals(org.id).data ?? [];
   const waiting = new Set(approvals.filter((a) => a.status === "pending" && a.canDecide).map((a) => a.agentId));
   const [q, setQ] = useState("");

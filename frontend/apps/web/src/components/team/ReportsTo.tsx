@@ -1,7 +1,7 @@
 import type { AgentLineChange, TeamAgent } from "@vortoone/client";
 import { useSetAgentLines, useTeam } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
-import { can } from "@vortoone/client/lib/permissions";
+import { setsReportsTo } from "@vortoone/client/lib/permissions";
 import { rightHandOf } from "@vortoone/client/lib/right-hand";
 import { mayReportTo, reportsOf, supervisorOf } from "@vortoone/client/lib/team-views";
 import { Field, Icon, MenuRadioGroup, Select } from "@vortoone/ui";
@@ -16,7 +16,7 @@ import "@/pages/team.css";
 const NOBODY = "";
 
 /**
- * Responde a (ADR 0148 addendum): sets who agents report to at once, for who manages agents, and says so with
+ * Responde a (ADR 0148 addendum): sets who agents report to at once, for the owner, and says so with
  * Desfazer (the same call with what they were). `said`: the toast's words; absent, one agent's line by name.
  */
 export function useSetReportsTo() {
@@ -50,7 +50,7 @@ export const supervisorChoices = (agent: Pick<TeamAgent, "id">, team: readonly T
   team.filter((a) => a.id !== lodiId && a.id !== agent.id && mayReportTo(team, agent.id, a.id));
 
 /**
- * "Responde a": a picker of agents, empty by default, applied at once with Desfazer. Who doesn't manage agents reads
+ * "Responde a": a picker of agents, empty by default, applied at once with Desfazer. Anyone but the owner reads
  * the name. The line under it says it grants nothing.
  */
 export function ReportsToField({ agentId, id }: { agentId: string; id: string }) {
@@ -62,7 +62,7 @@ export function ReportsToField({ agentId, id }: { agentId: string; id: string })
   const agent = team.find((a) => a.id === agentId);
   if (!agent || agent.id === lodiId) return null;
   const current = supervisorOf(agent, team);
-  const manages = can(org, "manage_agents");
+  const manages = setsReportsTo(org);
   if (!manages && !current) return null;
   return (
     <div className="agp-field">

@@ -2208,7 +2208,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         people: state.members
           .filter((m) => state.agents.some((a) => a.ownerUserId === m.userId))
           .map((m) => ({ id: m.userId, name: m.name, image: m.image ?? null })),
-        consultations: [],
       }),
       list: async () =>
         state.agents.map((a) => {

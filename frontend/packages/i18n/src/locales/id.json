@@ -1895,8 +1895,8 @@
       "supervisor": "Supervisor: {{name}}"
     },
     "map": {
-      "lead": "Siapa yang mengurus agen, kanal tempat mereka berada, apa yang dikerjakan masing-masing sendiri, dan apa yang menunggu seseorang. Garis putus-putus adalah agen yang saling minta bantuan dalam sehari terakhir.",
-      "short": "Siapa yang mengurus tiap agen dan di mana ia bekerja.",
+      "lead": "Setiap agen muncul sekali, di saluran pertamanya, dengan saluran lainnya di kartunya: siapa yang mengurusnya, apa yang sedang dikerjakan, rutinitasnya, dan apa yang menunggu seseorang. Garis menghubungkan supervisor ke agen yang melapor kepadanya.",
+      "short": "Di mana setiap agen bekerja dan apa yang sedang dikerjakannya.",
       "lodi": "Menata tim bersamamu",
       "waiting_other": "{{count}} permintaan menunggu persetujuan",
       "moreRoutines_other": "dan {{count}} rutinitas lagi",
@@ -1906,7 +1906,10 @@
       "emptyViewer": "Orang yang mengelola agen menambahkannya ke kanal, lalu peta muncul di sini.",
       "others": "Kanal lain",
       "band": "Supervisor",
-      "reportsTo": "Melapor ke {{name}}"
+      "reportsTo": "Melapor ke {{name}}",
+      "looksAfter": "Diurus oleh {{name}}",
+      "looksAfterYou": "Diurus oleh Anda",
+      "alsoIn": "Juga di"
     },
     "sectors": {
       "lead": "Setiap departemen punya penanggung jawab, pengganti, agen, serta kanal dan rutinitas mereka.",

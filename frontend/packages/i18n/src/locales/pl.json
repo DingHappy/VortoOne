@@ -2028,8 +2028,8 @@
       "supervisor": "Przełożony: {{name}}"
     },
     "map": {
-      "lead": "Kto opiekuje się agentami, w jakich kanałach są, co każdy robi sam i co czeka na człowieka. Linie przerywane to agenci, którzy w ostatniej dobie prosili się nawzajem o pomoc.",
-      "short": "Kto opiekuje się każdym agentem i gdzie on pracuje.",
+      "lead": "Każdy agent pojawia się raz, w swoim pierwszym kanale, a pozostałe kanały są na jego karcie: kto się nim opiekuje, co teraz robi, jego rutyny i co czeka na osobę. Linie prowadzą od przełożonego do agentów, którzy mu podlegają.",
+      "short": "Gdzie pracuje każdy agent i co teraz robi.",
       "lodi": "Porządkuje zespół razem z tobą",
       "waiting_one": "{{count}} prośba czeka na zatwierdzenie",
       "waiting_few": "{{count}} prośby czekają na zatwierdzenie",
@@ -2045,7 +2045,10 @@
       "emptyViewer": "Osoba zarządzająca agentami dodaje ich do kanałów, a mapa pojawi się tutaj.",
       "others": "Inne kanały",
       "band": "Przełożeni",
-      "reportsTo": "Podlega: {{name}}"
+      "reportsTo": "Podlega: {{name}}",
+      "looksAfter": "Opiekun: {{name}}",
+      "looksAfterYou": "Opiekun: ty",
+      "alsoIn": "Także w"
     },
     "sectors": {
       "lead": "Każdy dział ma kierownika, zastępcę, swoich agentów oraz ich kanały i rutyny.",

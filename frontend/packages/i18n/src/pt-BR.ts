@@ -2063,9 +2063,9 @@ export const ptBR = {
       supervisor: "Supervisor: {{name}}",
     },
     map: {
-      lead: "Quem cuida dos agentes, os canais onde eles estão, o que cada um faz sozinho e o que espera uma pessoa. As linhas tracejadas são agentes que pediram ajuda um ao outro no último dia.",
+      lead: "Cada agente aparece uma vez, no primeiro canal, com os outros canais no cartão: quem cuida dele, o que está fazendo agora, as rotinas e o que espera por uma pessoa. As linhas vão de um supervisor aos agentes que respondem a ele.",
       /** The one line over the map, with `lead` behind its ⓘ. */
-      short: "Quem cuida de cada agente e onde ele trabalha.",
+      short: "Onde cada agente trabalha e o que está fazendo.",
       lodi: "Organiza o time com você",
       waiting_one: "{{count}} pedido espera aprovação",
       waiting_other: "{{count}} pedidos esperam aprovação",
@@ -2078,6 +2078,9 @@ export const ptBR = {
       others: "Outros canais",
       band: "Supervisores",
       reportsTo: "Responde a {{name}}",
+      looksAfter: "Cuidado por {{name}}",
+      looksAfterYou: "Cuidado por você",
+      alsoIn: "Também em",
     },
     sectors: {
       lead: "Cada setor tem um responsável, um substituto, seus agentes e os canais e rotinas deles.",
