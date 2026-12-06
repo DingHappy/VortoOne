@@ -1983,8 +1983,8 @@
       "supervisor": "Superviseur : {{name}}"
     },
     "map": {
-      "lead": "Qui s'occupe des agents, les canaux où ils sont, ce que chacun fait seul et ce qui attend une personne. Les lignes pointillées relient les agents qui se sont demandé de l'aide ces dernières 24 h.",
-      "short": "Qui s'occupe de chaque agent et où il travaille.",
+      "lead": "Chaque agent apparaît une fois, dans son premier canal, avec ses autres canaux sur sa carte : qui s'en occupe, ce qu'il fait maintenant, ses routines et ce qui attend une personne. Les lignes relient un superviseur aux agents qui lui rendent compte.",
+      "short": "Où travaille chaque agent et ce qu'il fait.",
       "lodi": "Organise l'équipe avec vous",
       "waiting_one": "{{count}} demande attend une approbation",
       "waiting_many": "{{count}} demandes attendent une approbation",
@@ -1998,7 +1998,10 @@
       "emptyViewer": "Les personnes qui gèrent les agents les ajoutent aux canaux, et la carte apparaît ici.",
       "others": "Autres canaux",
       "band": "Superviseurs",
-      "reportsTo": "Rend compte à {{name}}"
+      "reportsTo": "Rend compte à {{name}}",
+      "looksAfter": "Suivi par {{name}}",
+      "looksAfterYou": "Suivi par vous",
+      "alsoIn": "Aussi dans"
     },
     "sectors": {
       "lead": "Chaque service a un responsable, un suppléant, ses agents, leurs canaux et leurs routines.",

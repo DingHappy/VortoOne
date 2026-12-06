@@ -2148,9 +2148,9 @@ export const en = {
     },
     /** The team map: people on top, a column per channel, the right hand below. */
     map: {
-      lead: "Who looks after the agents, the channels they are in, what each one does on its own and what waits for a person. Dashed lines are agents that asked each other in the last day.",
+      lead: "Each agent shows once, in its first channel, with its other channels on its card: who looks after it, what it is doing now, its routines and what waits for a person. Lines run from a supervisor to the agents that report to it.",
       /** The one line over the map, with `lead` behind its ⓘ. */
-      short: "Who looks after each agent and where it works.",
+      short: "Where each agent works and what it is doing.",
       lodi: "Organizes the team with you",
       waiting_one: "{{count}} request waits for approval",
       waiting_other: "{{count}} requests wait for approval",
@@ -2164,6 +2164,9 @@ export const en = {
       others: "Other channels",
       band: "Supervisors",
       reportsTo: "Reports to {{name}}",
+      looksAfter: "Looked after by {{name}}",
+      looksAfterYou: "Looked after by you",
+      alsoIn: "Also in",
     },
     sectors: {
       lead: "Each department has a lead, a substitute, its agents and their channels and routines.",

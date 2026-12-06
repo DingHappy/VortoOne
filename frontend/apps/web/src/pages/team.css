@@ -369,7 +369,7 @@
   color: color-mix(in srgb, var(--sector) 70%, var(--ink));
 }
 
-/* Mapa: people on top, a column per channel, the lines drawn under the cards. */
+/* Mapa: the supervisors on top, a column per channel, the lines drawn under the cards. */
 .team-map {
   display: flex;
   flex-direction: column;
@@ -399,18 +399,10 @@
 }
 .team-map__lines path {
   fill: none;
-  stroke: color-mix(in srgb, var(--ink) 35%, transparent);
-  stroke-width: 1.25;
-}
-.team-map__lines path[data-kind="ask"] {
-  stroke: var(--agent);
-  stroke-dasharray: 4 4;
-}
-.team-map__lines path[data-kind="line"] {
   stroke: color-mix(in srgb, var(--ink) 55%, transparent);
   stroke-width: 1.75;
 }
-/* The supervisors' band, between the people and the channels (ADR 0148 addendum). */
+/* The supervisors' band, above the channels (ADR 0148 addendum). */
 .team-map__band {
   position: relative;
   display: flex;
@@ -428,27 +420,6 @@
 .team-map__face {
   display: inline-flex;
   margin-left: auto;
-}
-.team-map__reports-to {
-  display: none;
-}
-@media (max-width: 720px) {
-  .team-map__lines path[data-kind="line"] {
-    display: none;
-  }
-  .team-map__reports-to {
-    display: block;
-  }
-}
-.team-map__people {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-}
-.team-map__people .team-node {
-  min-width: 180px;
 }
 .team-map__cols {
   position: relative;
@@ -489,19 +460,37 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--sunken);
+}
+/* Only the owner drags a card onto a supervisor. */
+.team-map__card[data-drags] {
   cursor: grab;
+}
+/* Who it is, and what it is doing now at the row's end (wrapping under a long name). */
+.team-map__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
 }
 .team-map__who {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   color: inherit;
   text-decoration: none;
 }
-.team-map__does {
-  margin: 0;
-  font-size: 13.5px;
+/* Who looks after it, and who it reports to. */
+.team-map__care {
   line-height: 1.4;
+}
+/* Its other channels, as links. */
+.team-map__elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
 }
 .team-map__facts {
   display: flex;

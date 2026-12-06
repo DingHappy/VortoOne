@@ -1937,8 +1937,8 @@
       "supervisor": "Supervisor: {{name}}"
     },
     "map": {
-      "lead": "Wer sich um die Agenten kümmert, in welchen Kanälen sie sind, was jeder selbstständig macht und was auf eine Person wartet. Gestrichelte Linien verbinden Agenten, die sich am letzten Tag um Hilfe gebeten haben.",
-      "short": "Wer sich um jeden Agenten kümmert und wo er arbeitet.",
+      "lead": "Jeder Agent erscheint einmal, in seinem ersten Kanal, mit seinen anderen Kanälen auf der Karte: wer sich um ihn kümmert, was er gerade tut, seine Routinen und was auf eine Person wartet. Linien führen von einem Vorgesetzten zu den Agenten, die ihm berichten.",
+      "short": "Wo jeder Agent arbeitet und was er gerade tut.",
       "lodi": "Organisiert das Team mit dir",
       "waiting_one": "{{count}} Anfrage wartet auf Freigabe",
       "waiting_other": "{{count}} Anfragen warten auf Freigabe",
@@ -1950,7 +1950,10 @@
       "emptyViewer": "Wer die Agenten verwaltet, fügt sie zu Kanälen hinzu, und die Karte erscheint hier.",
       "others": "Andere Kanäle",
       "band": "Supervisoren",
-      "reportsTo": "Berichtet an {{name}}"
+      "reportsTo": "Berichtet an {{name}}",
+      "looksAfter": "Betreut von {{name}}",
+      "looksAfterYou": "Betreut von dir",
+      "alsoIn": "Auch in"
     },
     "sectors": {
       "lead": "Jede Abteilung hat eine Leitung, eine Vertretung, ihre Agenten und deren Kanäle und Routinen.",

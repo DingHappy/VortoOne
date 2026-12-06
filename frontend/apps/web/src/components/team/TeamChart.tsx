@@ -1,7 +1,7 @@
 import type { AgentGroup, Team, TeamAgent } from "@vortoone/client";
 import { useRoles } from "@vortoone/client";
 import { agentSections } from "@vortoone/client/lib/agent-groups";
-import { can } from "@vortoone/client/lib/permissions";
+import { setsReportsTo } from "@vortoone/client/lib/permissions";
 import {
   type ChartNode,
   chartByPerson,
@@ -192,7 +192,7 @@ function ByPerson({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const columns = chartByPerson(team.agents, groups, look.members, look.isLodi);
   const lodi = look.lodi;
   const line = useLineDrag(team.agents, lodi?.id);
-  const arranges = can(org, "manage_agents");
+  const arranges = setsReportsTo(org);
   return (
     <div className="team-tree">
       <div className="team-tree__top">

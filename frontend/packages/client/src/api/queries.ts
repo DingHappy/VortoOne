@@ -693,7 +693,7 @@ export function useUnarchiveAgent(orgId: string) {
   });
 }
 
-/** The team screen: refetched every 30 s and on focus, so new consultations show up. */
+/** The team screen: refetched every 30 s and on focus, so what each agent is doing stays current. */
 export const useTeam = (orgId: string) => {
   const api = useApi();
   return useQuery({
