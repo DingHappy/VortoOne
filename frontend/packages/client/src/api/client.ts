@@ -155,11 +155,6 @@ import type {
   Health,
   HostComputer,
   IdRef,
-  ImportedFile,
-  ImportedSource,
-  ImportFileInput,
-  ImportInput,
-  ImportPlan,
   InstallableCli,
   Instance,
   Invitation,
@@ -867,18 +862,6 @@ export interface ApiClient {
     consultation(orgId: string, channelId: string, consultationId: string): Promise<ConsultationConversation | null>;
     /** This month's usage per agent; `null` without the `view_usage` permission. */
     usage(orgId: string): Promise<AgentUsage[] | null>;
-  };
-  /** Bringing agents and what's around them from another app or another VortoOne (ADR 0055); admins. */
-  imports: {
-    /** The plan of a bundle (`dryRun`), or the picked items applied: either way every item with its action. */
-    apply(orgId: string, input: ImportInput): Promise<ImportPlan>;
-    /** What this workspace brought from other apps, by source package (admins). */
-    sources(orgId: string): Promise<ImportedSource[]>;
-    /**
-     * One of an imported agent's files into its folder in the Drive (multipart, ≤ 50 MB). A name already in the
-     * folder is never overwritten (`exists`); a credential store is refused (`import.secret_file`).
-     */
-    copyFile(orgId: string, input: ImportFileInput): Promise<ImportedFile>;
   };
   chat: {
     channels(orgId: string): Promise<Channel[]>;

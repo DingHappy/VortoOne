@@ -1047,7 +1047,6 @@ export const en = {
       lodi: {
         name: "Hi, {{first}}. I'm {{name}}. I'll help you set up your workspace.",
         business: "With that I'll know who to bring onto the team.",
-        team: "This is the team I'd put together. You can change anything later.",
         /** Back on the team step once the team is made: the list of who is in it. */
         teamMade: "The team is already put together. We move on whenever you're ready.",
         teamMadePersonal: "Your agents are already here. We move on whenever you're ready.",
@@ -1057,19 +1056,6 @@ export const en = {
         /** The person's own area, asked once: on a team's rail after what it does, on a personal one after its purpose. */
         you: "Before the team, a little about you.",
         youPersonal: "Before your agents, a little about you.",
-        /** The team step's question: does the person already have agents in another app. */
-        ask: "Already have a team somewhere else? I'll bring all of it here.",
-        /** How a team with no agents yet starts: the template for what it does, or just the two of them. */
-        start: "I have a team ready for what you do. Or we start with just the two of us.",
-        askPersonal: "Already use agents somewhere else? I'll bring them all here.",
-        /** `{{app}}`: the other app ("Grok Bot"). */
-        bring: "Copy the request, paste it in {{app}} and bring back the answer. I'll do the rest.",
-        /** The same, for an app that hands back a file or a folder, dropped on the step. */
-        bringFiles: "Drop here what the app exported. I'll do the rest.",
-        /** The same, while the import's "Connect with MCP" steps are on screen: the app creates the agents itself. */
-        bringMcp: "Follow the steps in the app and it creates the agents here itself. I'll watch for them.",
-        found: "Found your team. Check that everyone is here.",
-        foundPersonal: "Found your agents. Check that they're all here.",
         /** The AI step: picking an AI wakes the team (or, alone, Lodi). */
         ai: "Last step. Pick the AI you already use and the team wakes up.",
         aiPersonal: "Connect the AI you use so I can start helping.",
@@ -1117,78 +1103,6 @@ export const en = {
         name: "Your workspace",
         ghost: "Your team shows up here",
         ghostPersonal: "Your agents show up here",
-      },
-      team: {
-        title: "Your team",
-        /** Under the title once the team is made (back from a later step): the list of who is in it. */
-        madeLead: "They're already in the workspace. You can adjust each one later.",
-        /**
-         * After "I don't use any yet", how a team starts: the template for what it does (its templates next) or from
-         * scratch (the next step with only the right hand; the agents are created by hand later). Two radio cards, each
-         * with who comes in it.
-         */
-        start: {
-          title: "How do you want to start the team?",
-          lead: "You can change all of it later, nothing is lost.",
-          template: "Start with a ready-made team",
-          /** `{{template}}`: the template's name ("Marketing agency"). */
-          templateText_one:
-            "{{count}} agent from the {{template}} template, in its own channel, with its routine ready.",
-          templateText_other:
-            "{{count}} agents from the {{template}} template, each in its own channel, with their routines ready.",
-          scratch: "Start from scratch",
-          /** `{{name}}`: the right hand's name. */
-          scratchText: "Just {{name}}, your right hand. You create each agent later, your way.",
-          /** Beside the right hand's face and an empty place: who the team starts with. */
-          scratchWho: "{{name}} and whoever you create",
-          /** The button, with the template's team picked. */
-          see: "See the ready-made team",
-          /** The button, with "Start from scratch" picked. */
-          scratchGo: "Go on with just {{name}}",
-        },
-        /** The team step opens on this question; the cards are the import page's apps, then "none". */
-        ask: {
-          title: "Do you already have agents in another app?",
-          lead: "If you do, I'll bring the whole team: instructions, skills and routines.",
-          leadPersonal: "If you do, I'll bring them all: instructions, skills and routines.",
-          none: "I don't use any yet",
-          /** `{{org}}`: the workspace's name. */
-          noneText: "I'll put together a team for {{org}} from what you do.",
-          noneTextPersonal: "We start with just the two of us. Agents can come later, whenever you want.",
-          /** The button, with an app picked. `{{app}}`: the other app. */
-          from: "Bring from {{app}}",
-          /** The button, with "I don't use any yet" picked. */
-          fresh: "Build a new team",
-          freshPersonal: "Continue without agents",
-          /** A team's quiet link under the button: on to the next step with only the right hand, no agents brought. */
-          skip: "Skip this step",
-          /** Beside "Skip this step": what skipping means. */
-          skipText: "You can create the agents later, one by one.",
-        },
-        /** Bringing the team from an app that answers a request: copy the request there, paste its answer here. */
-        bring: {
-          title: "Bring your team from {{app}}",
-          titlePersonal: "Bring your agents from {{app}}",
-          /** The same, for "Another app". */
-          titleOther: "Bring your team from another app",
-          titleOtherPersonal: "Bring your agents from another app",
-          lead: "It takes a minute. Nothing changes there.",
-          ask: "Ask {{app}} to export",
-          paste: "Paste it in your chat with {{app}}.",
-          reply: "It answers with a JSON: copy the whole answer and paste it in the field below.",
-          field: "Paste the answer from {{app}} here",
-          placeholder: "The answer's JSON",
-          read: "Read the answer",
-          fresh: "I'd rather build a new team",
-        },
-        /** What the other app sent, before anything is made. */
-        found: {
-          title_one: "Found {{count}} agent in {{app}}",
-          title_other: "Found {{count}} agents in {{app}}",
-          lead: "They arrive with the instructions, skills and routines they already have. You can change everything later.",
-          bring: "Bring the team",
-          bringPersonal: "Bring the agents",
-        },
       },
       plan: {
         title: "Turn your team on",
@@ -1358,276 +1272,7 @@ export const en = {
         "E.g. {{org}} sells inventory software to retailers. We talk to customers in English. Deploys only on Tuesdays, approved by John.",
     },
     import: {
-      title: "Already using agents in another app?",
-      lead: "They come with their instructions, skills, routines and memory.",
-      sourcesLabel: "Where the agents come from",
-      bundleUnavailable: "This server does not support importing a workspace bundle. You can still import Wiki pages and skills from their own pages.",
-      openWiki: "Open Wiki",
-      openSkills: "Open Skills",
-      /** Each source's two ways in: its app connects to this server's MCP and creates the agents, or the request. */
-      method: {
-        label: "How to bring them",
-        mcp: "Connect with MCP",
-        prompt: "Prompt only",
-        file: "From a file",
-      },
-      aiApp: {
-        /** What connecting does, in a person's words. {{app}}: the source's name, as Grok Bot. */
-        lead: "MCP lets {{app}} reach this workspace, so it creates the agents here itself.",
-        leadAny: "MCP lets your AI app reach this workspace, so it creates the agents here itself.",
-        /** ChatGPT dots: a dot reaches MCP servers only through the plugins added in ChatGPT. */
-        leadDots:
-          "MCP lets your dot reach this workspace through a plugin you add in ChatGPT, so it creates the agents here itself.",
-        howTo: "How to connect, app by app",
-        paste: "Paste this request into the app:",
-        prompt:
-          "Use the VortoOne MCP server you just connected ({{url}}) to move what you have to VortoOne. First call import_summary to see what is already there, so nothing is duplicated. Then, for every agent, instruction, skill and routine you have, create the equivalent with create_agent, create_skill and create_routine, and save what each agent should remember with add_memory.",
-        promptLabel: "Request for your AI app",
-        copy: "Copy the request",
-        copied: "Now paste it into your AI app.",
-        waiting: "Waiting for the agents to arrive…",
-        arrived_one: "{{count}} agent arrived",
-        arrived_other: "{{count}} agents arrived",
-        /** Shown after a few minutes with nothing. {{access}}: the consent page's option, as it reads there. */
-        stuck: "Nothing after a few minutes? Connect the app again, pick {{access}}, then send the request again.",
-        private:
-          "Connect with MCP isn't available on this server, because apps on the internet only reach a public https address.",
-        /** A workspace on a billing hold, as a new Cloud one is until its first plan: apps can't sign in to it. */
-        held: "Connect with MCP works once the workspace's plan is active. Bring the agents this way for now.",
-        /** A workspace paused for any other reason. */
-        paused: "Connect with MCP is off while this workspace is paused. Bring the agents this way for now.",
-      },
-      otherName: "Another app",
-      vortooneName: "VortoOne",
-      where: {
-        openbotrun:
-          "Drop openbot-import.json (from Migrator by OpenBot) or openbot-transfer.json (from the instance transfer), or the .zip it came in.",
-        openmausbot: "In OpenMausBot: right-click the team → Share team… → Save file.",
-        hermes:
-          "In a terminal, run hermes profile export with the profile's name and drop the .tar.gz here. Or drag the ~/.hermes folder to bring every profile.",
-        openclaw:
-          "Drag the whole ~/.openclaw folder (it brings every agent) or just one workspace. On a Mac, ⌘⇧. shows hidden folders in the file picker.",
-        paperclip: "Drag the package folder (the one with COMPANY.md) or drop a .zip of it.",
-        vortoone:
-          "In the other workspace: Settings → Import and export → Download the file. Then drop the .json here.",
-      },
-      whereOther: "Download the file from the other workspace and drop the .json here.",
-      whereOtherLink: "Download from {{org}}",
-      request: {
-        "grok-bot": {
-          title: "Ask your bot to export",
-          paste: "Paste it in the chat with your bot.",
-          back: "It replies with the JSON: copy the whole reply and paste it in the field below.",
-          copied: "Now paste it in the chat with your bot.",
-        },
-        "chatgpt-dots": {
-          title: "Ask your dot to export",
-          paste: "Paste it in a new chat.",
-          back: "Download the file it makes and drop it here.",
-          copied: "Now paste it in a new chat.",
-        },
-        other: {
-          title: "Ask the other app to export",
-          paste: "Paste it in a new conversation in the other app.",
-          back: "Bring back what it returns: drop the file here or paste the reply in the field below.",
-          copied: "Now paste it in the other app.",
-        },
-        copyStep: "Copy the request below.",
-        prompt: "Export request",
-        copy: "Copy the request",
-        copyFailed: "Couldn't copy. Click the request, which selects all of it, and copy with ⌘C or Ctrl+C.",
-        where: "Where each app puts it",
-      },
-      drop: "Drop the folder, file or .zip here",
-      dropHelp: "or click to choose",
-      dropping: "Drop it",
       pickFolder: "Choose a folder",
-      fileLabel: "Files to import",
-      folderLabel: "Folder to import",
-      paste: "Or paste the other app's reply",
-      pastePlaceholder: "The reply's JSON",
-      readPasted: "Read",
-      privacy: "Read in your browser. Key and login files are never opened.",
-      privacyLabel: "Privacy",
-      privacyMore: "Nothing changes here until you confirm.",
-      reading: "Reading the files…",
-      planning: "Comparing with what's already here…",
-      from: "From {{app}}",
-      fromOther: "From another app",
-      change: "Change file",
-      sameWorkspace: "This file is from this same workspace: importing makes copies of the agents, with another @.",
-      pickLegend: "Choose what comes along",
-      groups: {
-        agent: "Agents",
-        skill: "Skills",
-        channel: "Channels",
-        routine: "Routines",
-        note: "Memory",
-      },
-      bringAll: "Bring everything in {{group}}",
-      bring: "Bring {{name}}",
-      more_one: "Show {{count}} more",
-      more_other: "Show {{count}} more",
-      less: "Show less",
-      status: {
-        update: "will update",
-        unchanged: "already here",
-        skip: "skipped",
-        join: "already exists",
-      },
-      why: {
-        exists: "One with this name already exists here, and it stays as it is.",
-        model_not_in_catalog: "Its model isn't available here: it uses the workspace's default.",
-        invalid_skill: "The SKILL.md isn't in a format we read.",
-        schedule_unsupported: "That schedule can't be set up here.",
-        schedule_in_past: "Its date has passed.",
-        secret_like: "It has something that looks like a key or password, so it stays out.",
-        agent_not_picked: "Its agent isn't coming.",
-        channel_not_picked: "Its channel isn't coming.",
-        invalid: "It came incomplete, or in a shape we can't use here.",
-        failed: "Couldn't be created right now. Try again.",
-        too_many_routines: "Arrives paused: its agent is at the limit of active routines.",
-      },
-      whyExists: {
-        skill: "A skill with this name already exists here. It stays as it is.",
-        channel: "A private or archived channel with this name already exists here. It stays as it is.",
-      },
-      renamed: "Becomes @{{handle}}: @{{wanted}} already exists here.",
-      joins: "The agents join the existing #{{name}}.",
-      updates: "Changed in the other app since the last import: the version here makes way for the new one.",
-      trimmed: "Cut to fit: {{fields}}.",
-      fields: {
-        name: "name",
-        role: "role",
-        instructions: "instructions",
-        handle: "@",
-        topic: "topic",
-        prompt: "request",
-        title: "title",
-        content: "text",
-        appearance: "look",
-      },
-      with: "With {{names}}",
-      inChannel: "{{agent}} · posts in #{{channel}}",
-      inDm: "{{agent}} · posts in a DM with you",
-      memoryOf: "{{name}}'s memory",
-      memoryWorkspace: "Workspace memory",
-      needLabel: "To set up",
-      need: {
-        someone: "This import",
-        connection_one: "{{who}} uses {{label}}.",
-        connection_other: "{{who}} use {{label}}.",
-        app_one: "{{who}} uses {{label}}.",
-        app_other: "{{who}} use {{label}}.",
-        secret_one: "{{who}} uses {{label}}. It doesn't come in the file: the agent asks for it in the chat.",
-        secret_other: "{{who}} use {{label}}. It doesn't come in the file: the agents ask for it in the chat.",
-        model_one: "{{who}} uses {{label}}, which isn't available here.",
-        model_other: "{{who}} use {{label}}, which isn't available here.",
-        file_one: "{{who}} uses {{label}}.",
-        file_other: "{{who}} use {{label}}.",
-      },
-      needDo: {
-        connection: "Connect",
-        app: "Connect",
-        model: "Pick a model",
-        file: "Open the Drive",
-      },
-      systemFiles_one: "{{count}} system file left out",
-      systemFiles_other: "{{count}} system files left out",
-      systemFilesHelp:
-        "Dependencies, caches and folders like node_modules and .git. We only read what belongs to the agents.",
-      never: "Keys, passwords and chat history never come along.",
-      go_one: "Import {{count}} item",
-      go_other: "Import {{count}} items",
-      nothingNew: "All of this is already here.",
-      nothingToBring: "Nothing here can come along. Each item says why.",
-      withTeam: "It arrives when you bring the team.",
-      applying: "Importing… {{done}} of {{total}}",
-      files: {
-        copy: "Copy the files to the Drive",
-        help: "Each agent gets a folder with its name, which the whole workspace sees. What's already there stays as it is.",
-        many: "That's {{count}} files, so copying starts off. Each agent would get a folder with its name, which the whole workspace sees.",
-        folder: "Drive\u00a0›\u00a0{{folder}}",
-        count_one: "{{count}} file · {{size}}",
-        count_other: "{{count}} files · {{size}}",
-        left: {
-          secret: "Keys and logins never go to the Drive",
-          junk: "System files",
-          too_large: "Over {{max}} MB",
-          unreadable: "Couldn't be read",
-          exists: "Already in the Drive",
-          storage_full: "The workspace's storage is full",
-          daily_full: "Today's uploads hit the limit",
-          failed: "Couldn't be copied",
-        },
-        more_one: "and {{count}} more",
-        more_other: "and {{count}} more",
-        copying: "Copying the files to the Drive… {{done}} of {{total}}",
-        keepOpen: "Keep this page open. If you close it, import again to finish.",
-        copied_one: "{{count}} file in the Drive",
-        copied_other: "{{count}} files in the Drive",
-        none: "No new files in the Drive",
-        leftTitle: "Files that stayed behind",
-        done_one: "{{count}} file copied to the Drive.",
-        done_other: "{{count}} files copied to the Drive.",
-        note: "Brought from {{app}}",
-        pointer: "Your files from {{app}} are in Drive\u00a0›\u00a0{{folder}}.",
-      },
-      report: {
-        title: "Everything arrived",
-        partial: "{{done}} of {{total}} arrived",
-        kinds: {
-          agent_one: "{{count}} agent",
-          agent_other: "{{count}} agents",
-          skill_one: "{{count}} skill",
-          skill_other: "{{count}} skills",
-          channel_one: "{{count}} channel",
-          channel_other: "{{count}} channels",
-          routine_one: "{{count}} routine",
-          routine_other: "{{count}} routines",
-          note_one: "{{count}} memory",
-          note_other: "{{count}} memories",
-        },
-        openRoutines: "Open Routines",
-        openSkills: "Open Skills",
-        kept_one: "{{count}} item was already here and stays as it is.",
-        kept_other: "{{count}} items were already here and stay as they are.",
-        capped_one: "{{count}} routine arrived paused: its agent was at the limit of active routines.",
-        capped_other: "{{count}} routines arrived paused: their agents were at the limit of active routines.",
-        notCame: "Didn't come",
-        another: "Import another file",
-      },
-      errors: {
-        empty: "There's nothing to read there. Check that you picked the right folder or file.",
-        tooLarge: "It's too big to read here. Try just the agents' folder, without the rest.",
-        limit: {
-          files:
-            "Leaving out system files, that's {{have}} files. One import reads up to {{max}}. Drop just the agents' folder, without the rest.",
-          bytes:
-            "{{name}} is {{have}}. One import opens up to {{max}}. Drop just the agents' folder, without the rest.",
-          unpacked:
-            "Unpacked, it comes to {{have}}. One import reads up to {{max}}. Drop just the agents' folder, without the rest.",
-          text: "The pasted text is {{have}}. One import reads up to {{max}}. Ask for the export in parts, one agent at a time.",
-          file: "{{name}} is {{have}}. One import reads up to {{max}} per file. Ask for the export in parts, one agent at a time.",
-        },
-        unknown:
-          "We don't recognize these files. Pick the app they come from to see where the right file is, or use Another app.",
-        newerVersion:
-          "This file is from a newer version of the app, which we can't read yet. Meanwhile, you can use Another app.",
-        noAgents: "We read the files but found no agent in them. Check that it's the whole team's folder or file.",
-        unsafe: "The archive has paths that leave its own folder, so it wasn't opened. Zip the folder again and retry.",
-        corrupt: "Couldn't open the archive: it looks damaged. Zip it again, or drag the folder instead.",
-        unknownPasted:
-          "We don't recognize that text. Paste the other app's whole reply, with the JSON, or copy the request again and ask once more.",
-        invalidBundle:
-          "The file has something outside the format we can import. If it came from another app, ask it to export again.",
-        read: "Couldn't read the file. Try again or choose another one.",
-        plan: "We read the files but couldn't compare them with the workspace. Try again.",
-        offline: "No internet. Check your connection and try again.",
-        tooBig: "That's too much for one import (up to 32 MB). Bring it in parts, one agent or one folder at a time.",
-        apply: "Couldn't finish the import. What arrived stays here, and trying again brings the rest.",
-        tooMany: "That's too many items at once. Uncheck some, import, then bring the rest.",
-      },
     },
     agents: {
       title: "Keep this team?",
@@ -2325,8 +1970,6 @@ export const en = {
     agents: "Agents",
     directMessages: "Direct messages",
     createAgent: "Create agent",
-    importAgents: "Bring agents from another app",
-    importOptions: "View import options",
     account: "Account",
     theme: "Theme",
     themeSystem: "System",
@@ -7328,8 +6971,6 @@ export const en = {
     approverAdmins: "An admin approves.",
     skillsTitle: "Workspace skills",
     skillsHelp: "Manuals {{name}} opens when needed.",
-    importCard: "From another app",
-    importCardLine: "Bring the agents you already have in another app.",
     channels: "Channels",
     channelsJoin: "Joins these channels",
     channelsHelp: "Joins now. You can add it to other channels later.",
@@ -7659,7 +7300,6 @@ export const en = {
     list: "Starting points",
     zero: "From scratch",
     zeroSub: "You say what it does",
-    import: "Bring agents from another app",
     hi: "Hi, I'm",
     hiBlank: "Hi, I'm",
     name: "Name",
@@ -15943,16 +15583,9 @@ export const en = {
         orFile: "Or paste into <code>{{file}}</code>:",
         pasteConfig: "Paste:",
         mode: "In the chat, switch to {{mode}} mode.",
-        /** Grok Bot adds a server when asked in its chat: the message to send follows. */
-        sendInChat: "In the chat with your bot, send:",
-        reload: "Then type <code>{{command}}</code> in the chat.",
         loginRun: "To sign in, run <code>{{command}}</code>.",
         loginType: "To sign in, type <code>{{command}}</code> in the app.",
         signIn: "Sign in with your VortoOne account on the page that opens.",
-        /** {{access}}: the consent page's option, as it reads there. */
-        signInManage: "Sign in with your VortoOne account on the page that opens, and pick {{access}}.",
-        /** Grok Bot uses a connected server only once it is attached to the message. */
-        mention: "In the chat, type <code>@</code> and pick <code>{{name}}</code>.",
         signInFirst: "The app asks you to sign in the first time you use it.",
         /** {{placeholder}} is the spot in the config above where the token goes. */
         token: "Create a personal token and put it in place of {{placeholder}}.",
@@ -16330,7 +15963,6 @@ export const en = {
       devices: "Devices",
       usage: "AI and usage",
       audit: "Audit log",
-      import: "Import",
       billing: "Plan and billing",
       media: "GIFs and stickers",
       voice: "Voice",
@@ -16364,7 +15996,6 @@ export const en = {
       storage: "Where the workspace's files live.",
       usage: "The workspace's AI accounts, and how much each person and agent uses.",
       audit: "What agents did outside the conversation and what people changed.",
-      import: "Bring agents from another app or workspace.",
       billing: "The plan, card and invoices, on a page of ours outside the app.",
       media: "What can be sent in a conversation, and the agents' GIFs and stickers.",
       voice: "Voice messages in conversations, and who turns voice into text.",
@@ -16490,9 +16121,6 @@ export const en = {
     tileState: {
       members_one: "{{count}} member",
       members_other: "{{count}} members",
-    },
-    import: {
-      title: "Import",
     },
     readOnly: "Only admins change settings.",
     default: "Workspace default",
@@ -19723,7 +19351,6 @@ export const en = {
       lead: "A ready team for your kind of business. Then {{name}} fits it with you.",
       heldLead: "Pick the closest to your business. You can change everything later.",
       create: "Create the team",
-      import: "Bring agents from another app",
       scratch: "Create an agent from scratch",
       failed: "The team wasn't created. The reason is on the card in the chat.",
       none: "None of these",

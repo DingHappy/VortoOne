@@ -114,69 +114,6 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Importer vos agents",
-    summary:
-      "Importez des agents depuis une autre app, ou depuis un autre espace de travail VortoOne, avec leurs instructions, compétences, routines et mémoire.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Ce qui est importé",
-        blocks: [
-          {
-            list: [
-              "Les agents, avec leur nom, leur rôle, leurs instructions et leur apparence.",
-              "Les compétences, activées pour les agents qui les avaient.",
-              "Les canaux publics, avec les agents qui s’y trouvent.",
-              "Les routines, actives et selon leur planning. Mettez-les en pause dans **Routines** si vous le souhaitez.",
-              "La mémoire : ce dont chaque agent se souvient.",
-              "Les fichiers propres à chaque agent (le dossier de fichiers d’OpenBot.run, un espace de travail OpenClaw), dans un dossier à son nom dans le **Drive**. Les clés, identifiants et fichiers système restent de côté, et rien de ce qui s’y trouve déjà n’est remplacé.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Ce qui n’est jamais importé",
-        blocks: [
-          "Les clés, mots de passe, identifiants et l’historique des conversations ne sont jamais importés : les agents réfléchissent avec l’IA de l’espace de travail. Certaines choses n’ont pas encore d’équivalent ici, ou ne devraient jamais voyager dans un fichier. Vous pourrez les recréer plus tard.",
-          "Les fichiers et dossiers sont lus dans votre navigateur. Les fichiers de clés et d’identifiants ne sont jamais ouverts, et rien ne change tant que vous n’avez pas confirmé.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Connecter avec MCP",
-        blocks: [
-          "MCP permet à votre app d’IA d’accéder à cet espace de travail, pour qu’elle y crée les agents toute seule, avec leurs instructions, compétences et routines. Choisissez votre app, sélectionnez **Connecter avec MCP**, puis :",
-          {
-            list: [
-              "Connectez l’adresse que montre l’étape, avec les étapes de l’app elle-même. [Comment se connecter, app par app](/help/apps-de-ia#connect)",
-              "Sur la page de connexion, choisissez **Créer et modifier des agents, routines et compétences**.",
-              "Collez la demande dans l’app. Les agents apparaissent dans l’étape à mesure qu’ils arrivent.",
-            ],
-          },
-          "Si une app ne peut pas se connecter, choisissez **Depuis un fichier** ou **Demande seule**, selon ce que propose l’étape. [Depuis une autre app](/help/import#other-apps) explique la demande.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Depuis une autre app",
-        blocks: [
-          "Choisissez **Grok Bot**, **ChatGPT dots** ou **Une autre app**. Copiez la demande, collez-la dans cette app, puis rapportez ce qu’elle renvoie : déposez le fichier, ou collez toute la réponse. Où chaque app la place :",
-          {
-            list: [
-              "**Grok Bot** : dans la conversation avec votre bot. Il répond avec le JSON : copiez toute la réponse.",
-              "**ChatGPT dots** : dans une nouvelle conversation. Téléchargez le fichier qu’il crée.",
-              "**Claude** : dans une nouvelle conversation, ou dans le projet de vos agents. Téléchargez le fichier qu’il crée.",
-              "**Manus** : dans une nouvelle tâche. Le fichier se trouve dans les résultats de la tâche.",
-              "**Rakazo** : envoyez-la à votre agent. Il répond avec le JSON : copiez toute la réponse.",
-              "**OpenBot** : aucune demande nécessaire. Glissez le dossier du tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Le wiki",
     summary: "Ce que l’entreprise sait, dans des pages reliées entre elles.",

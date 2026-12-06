@@ -114,69 +114,6 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Przenieś swoich agentów",
-    summary:
-      "Przenieś agentów z innej aplikacji albo z innej przestrzeni roboczej VortoOne, z ich instrukcjami, umiejętnościami, rutynami i pamięcią.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Co zostaje przeniesione",
-        blocks: [
-          {
-            list: [
-              "Agenci, z nazwą, rolą, instrukcjami i wyglądem.",
-              "Umiejętności, włączone dla agentów, którzy je mieli.",
-              "Kanały publiczne, razem z agentami, którzy w nich są.",
-              "Rutyny, aktywne i według swojego harmonogramu. Jeśli chcesz, wstrzymaj je w **Rutyny**.",
-              "Pamięć: to, co pamięta każdy agent.",
-              "Własne pliki każdego agenta (folder plików OpenBot.run, workspace OpenClaw), w folderze z jego nazwą na **Drive**. Klucze, loginy i pliki systemowe zostają, a nic, co już tam jest, nie zostanie zastąpione.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Czego nigdy się nie przenosi",
-        blocks: [
-          "Klucze, hasła, loginy i historia czatów nigdy nie są przenoszone: agenci myślą dzięki AI przestrzeni roboczej. Niektóre rzeczy nie mają tu jeszcze odpowiednika albo nigdy nie powinny trafiać do pliku. Możesz je odtworzyć później.",
-          "Pliki i foldery są odczytywane w twojej przeglądarce. Pliki z kluczami i loginami nigdy nie są otwierane, a nic się nie zmieni, dopóki nie potwierdzisz.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Połącz przez MCP",
-        blocks: [
-          "Dzięki MCP twoja aplikacja AI ma dostęp do tej przestrzeni roboczej i sama utworzy tu agentów, z ich instrukcjami, umiejętnościami i rutynami. Wybierz swoją aplikację, zaznacz **Połącz przez MCP**, a potem:",
-          {
-            list: [
-              "Połącz adres, który pokazuje krok, według kroków samej aplikacji. [Jak połączyć, aplikacja po aplikacji](/help/apps-de-ia#connect)",
-              "Na stronie logowania wybierz **Tworzenie i edycja agentów, rutyn i umiejętności**.",
-              "Wklej prośbę w aplikacji. Agenci pojawią się w kroku, gdy dotrą.",
-            ],
-          },
-          "Jeśli aplikacja nie może się połączyć, wybierz **Z pliku** lub **Tylko prośba**, zależnie od tego, co pokazuje krok. Prośbę opisuje [Z innej aplikacji](/help/import#other-apps).",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Z innej aplikacji",
-        blocks: [
-          "Wybierz **Grok Bot**, **ChatGPT dots** albo **Inna aplikacja**. Skopiuj prośbę, wklej ją w tamtej aplikacji, a potem przynieś to, co zwróci: upuść plik albo wklej całą odpowiedź. Gdzie wkleić ją w każdej aplikacji:",
-          {
-            list: [
-              "**Grok Bot**: w czacie ze swoim botem. Odpowie plikiem JSON: skopiuj całą odpowiedź.",
-              "**ChatGPT dots**: w nowym czacie. Pobierz plik, który utworzy.",
-              "**Claude**: w nowej rozmowie albo w projekcie twoich agentów. Pobierz plik, który utworzy.",
-              "**Manus**: w nowym zadaniu. Plik znajdziesz w wynikach zadania.",
-              "**Rakazo**: wyślij ją swojemu agentowi. Odpowie plikiem JSON: skopiuj całą odpowiedź.",
-              "**OpenBot**: prośba nie jest potrzebna. Przeciągnij folder najemcy (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Wiki",
     summary: "To, co wie firma, na stronach połączonych ze sobą.",

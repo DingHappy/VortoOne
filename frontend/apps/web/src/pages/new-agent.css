@@ -4,27 +4,6 @@
  * agent page uses them too). Loads after layout.css, so the phone overrides of
  * these classes live here as well.
  */
-/* "De outro app" beside "Do zero": the first sources' marks overlapping, each ringed in the page's colour so the one
-   under it reads as behind. It opens the import and is never chosen, so its head keeps no room for a check. */
-.newag__marks {
-  display: flex;
-  flex: none;
-  align-items: center;
-  /* As tall as the tile of the card beside it, so the two names sit on one line. */
-  min-height: 44px;
-}
-.newag__marks > .imp-mark {
-  margin: 0;
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 0 0 2px var(--bg);
-}
-.newag__marks > .imp-mark + .imp-mark {
-  margin-left: calc(-1 * var(--space-2));
-}
-.newag__role--import .newag__role-head {
-  padding-right: 0;
-}
 /* Review. A row's name, value and Editar each start on a line of one height (`--rv-line`), so the three share the
    first line whatever their type size. */
 .newag__review {

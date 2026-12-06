@@ -113,69 +113,6 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
-  import: {
-    title: "Trazer os seus agentes",
-    summary:
-      "Traga agentes de outro app, ou de outro workspace do VortoOne, com instruções, skills, rotinas e memória.",
-    sections: [
-      {
-        id: "comes",
-        heading: "O que vem junto",
-        blocks: [
-          {
-            list: [
-              "Agentes, com nome, função, instruções e aparência.",
-              "Skills, ligadas para os agentes que as tinham.",
-              "Canais públicos, com os agentes dentro.",
-              "Rotinas, ativas e no horário delas. Dá para pausar em **Rotinas** quando quiser.",
-              "Memória: o que cada agente lembra.",
-              "Os arquivos de cada agente (a pasta files do OpenBot.run, o workspace do OpenClaw), numa pasta com o nome dele no **Drive**. Chaves, logins e arquivos do sistema ficam de fora, e o que já estiver lá não é substituído.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "O que nunca vem",
-        blocks: [
-          "Chaves, senhas, logins e histórico de conversa nunca vêm: os agentes pensam com a IA do workspace. Algumas coisas ainda não têm equivalente aqui, ou nunca devem viajar num arquivo. Dá para recriar depois.",
-          "Arquivos e pastas são lidos no seu navegador. Arquivos de chaves e de login nunca são abertos, e nada muda até você confirmar.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Conectar com MCP",
-        blocks: [
-          "O MCP deixa o seu app de IA acessar este workspace, e ele cria os agentes aqui sozinho, com instruções, skills e rotinas. Escolha o seu app, marque **Conectar com MCP** e então:",
-          {
-            list: [
-              "Conecte o endereço que o passo mostra, nos passos do próprio app. [Como conectar, app por app](/help/apps-de-ia#connect)",
-              "Na página de entrada, escolha **Criar e editar agentes, rotinas e skills**.",
-              "Cole o pedido no app. Os agentes aparecem no passo conforme chegam.",
-            ],
-          },
-          "Quando um app não conecta, escolha **Por arquivo** ou **Só o pedido**, o que o passo mostrar. [De outro app](/help/import#other-apps) explica o pedido.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "De outro app",
-        blocks: [
-          "Escolha **Grok Bot**, **ChatGPT dots** ou **Outro app**. Copie o pedido, cole nesse app e traga o que ele devolver: solte o arquivo ou cole a resposta inteira. Onde cada app entrega:",
-          {
-            list: [
-              "**Grok Bot**: na conversa com o seu bot. Ele responde com o JSON: copie a resposta inteira.",
-              "**ChatGPT dots**: num chat novo. Baixe o arquivo que ele criar.",
-              "**Claude**: numa conversa nova, ou no projeto dos seus agentes. Baixe o arquivo que ele criar.",
-              "**Manus**: numa tarefa nova. O arquivo fica nos resultados da tarefa.",
-              "**Rakazo**: mande para o seu agente. Ele responde com o JSON: copie a resposta inteira.",
-              "**OpenBot**: sem pedido. Arraste a pasta do tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "A wiki",
     summary: "O que a empresa sabe, em páginas ligadas umas às outras.",

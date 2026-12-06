@@ -43,9 +43,6 @@ import type {
   GifKey,
   HttpApi,
   IdRef,
-  ImportedSource,
-  ImportItemKind,
-  ImportItemResult,
   Instance,
   InvitationPreview,
   InvitationState,
@@ -113,7 +110,6 @@ import type { PlanModel } from "@vortoone/client/lib/plans";
 import { type LodiPrefs, lodiPrefsOf } from "@vortoone/client/lib/right-hand-prefs";
 import { grants, rowMax, SUMMARY_ORDER, withRowHolders } from "@vortoone/client/lib/roles";
 import { sidebarItemOrder, sidebarSections } from "@vortoone/client/lib/sidebar-items";
-import { driveFolder, isSecretFile } from "@vortoone/ui/names";
 import { createFakeAccess } from "./fakes/access";
 import { createFakeApps, type FakeApps } from "./fakes/apps";
 import { createMockArtifacts } from "./fakes/artifacts";
@@ -281,8 +277,6 @@ export interface FakeState {
   platformKey: boolean;
   /** What `agents.importFromGithub` returns per link (else a 400 like the backend's). */
   githubFiles?: Record<string, { path: string; text: string }[]>;
-  /** Each item an applied import brought, as the server keeps them (`imports.sources`). */
-  imported?: { app: string; ref: string; kind: ImportItemKind }[];
   online: Set<string>;
   /** People's chosen availability and line (`orgs.setStatus`); unset = auto, nothing written. */
   statuses?: Map<string, { availability: Availability; status: MemberStatus | null }>;
@@ -2889,81 +2883,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
                 costUsd: 3.1,
               },
             ],
-    },
-    // Like the backend on an empty workspace: every picked item is new; a taken handle gets the next free one.
-    imports: {
-      apply: async (orgId, input) => {
-        log("imports.apply", orgId, input);
-        if (state.me?.organizations[0]?.role === "member") {
-          throw new ApiError(403, "forbidden", "You don't have permission to do this");
-        }
-        const { bundle } = input;
-        const items: ImportItemResult[] = [];
-        const add = (kind: ImportItemKind, key: string, label: string, extra: Partial<ImportItemResult> = {}) => {
-          if (input.pick && !input.pick.includes(`${kind}:${key}`)) return;
-          items.push({ kind, key, label, action: "create", ...extra, ...(input.dryRun ? {} : { targetId: id(kind) }) });
-        };
-        for (const s of bundle.skills) add("skill", s.key, /^name:\s*(.+)$/m.exec(s.markdown)?.[1]?.trim() ?? s.key);
-        const taken = new Set(state.agents.map((a) => a.handle));
-        for (const a of bundle.agents) {
-          let handle = a.handle;
-          for (let i = 2; taken.has(handle); i++) handle = `${a.handle}${i}`;
-          taken.add(handle);
-          add("agent", a.key, a.name, handle === a.handle ? {} : { renamedTo: handle });
-          const created = items.at(-1);
-          if (input.dryRun || created?.kind !== "agent" || created.key !== a.key) continue;
-          state.agents.push({
-            id: created.targetId ?? id("agent"),
-            name: a.name,
-            handle,
-            role: a.role,
-            instructions: a.instructions,
-            model: a.model ?? "claude-sonnet-5-5",
-            ownerUserId: state.me?.user.id ?? null,
-            hasCredential: false,
-            monthlyBudgetUsd: null,
-            createdAt: NOW.toISOString(),
-            audience: { mode: "everyone", userIds: [] },
-          });
-        }
-        for (const c of bundle.channels) add("channel", c.key, c.name);
-        for (const r of bundle.routines) add("routine", r.key, r.name);
-        for (const n of bundle.notes) add("note", n.key, n.title || n.content.split("\n")[0]?.slice(0, 80) || n.key);
-        if (!input.dryRun) {
-          state.imported = [
-            ...(state.imported ?? []),
-            ...items.map((i) => ({ app: bundle.source.app, ref: bundle.source.ref, kind: i.kind })),
-          ];
-        }
-        return { items };
-      },
-      sources: async (orgId) => {
-        log("imports.sources", orgId);
-        const sources: ImportedSource[] = [];
-        for (const { app, ref, kind } of state.imported ?? []) {
-          let source = sources.find((x) => x.app === app && x.ref === ref);
-          if (!source) {
-            source = { app, ref, counts: { agent: 0, skill: 0, channel: 0, routine: 0, note: 0 } };
-            sources.push(source);
-          }
-          source.counts[kind] += 1;
-        }
-        return sources;
-      },
-      // Like the backend: `<agent's name>/<path>` in the Drive, never over a name already there, never a key file.
-      copyFile: async (orgId, { file, ...input }) => {
-        log("imports.copyFile", orgId, input);
-        if (isSecretFile(input.path)) throw new ApiError(400, "import.secret_file", "Never copied to the Drive");
-        const agent = state.agents.find((a) => a.id === input.agentId);
-        const drive = state.drive;
-        if (!agent || !drive) throw new ApiError(404, "not_found", "Agent not found");
-        const folder = driveFolder(agent.name);
-        const title = `${folder}/${input.path}`;
-        const there = (await drive.list(orgId)).find((a) => a.title === title && a.channelId === null);
-        if (there) return { status: "exists", artifactId: there.id, title, folder };
-        const created = await drive.upload(orgId, new File([file], input.name), { title });
-        return { status: "created", artifactId: created.id, title, folder };
-      },
     },
     chat: {
       channels: async () => state.channels,

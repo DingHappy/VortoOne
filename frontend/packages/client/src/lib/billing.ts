@@ -14,13 +14,6 @@ export const billingHoldOf = (
   standing?.state === "hold" ? (BILLING_HOLDS.find((code) => code === standing.reason) ?? null) : null;
 
 /**
- * Nothing held over the workspace and no suspension: with billing on, the server's only word that its plan is in
- * force.
- */
-export const standingActive = (standing: Pick<OrgStanding, "state"> | null | undefined) =>
-  (standing?.state ?? "active") === "active";
-
-/**
  * Back from a paid Checkout, the billing service adds `?paid=1` to the return path (ADR 0079). It is the address's
  * word, not the server's: until the hold lifts, the hold banner says the payment arrived, and the onboarding says it's
  * being confirmed, for a minute at most. The router reads `1` as a number, and the onboarding forwards it as `true`.

@@ -3464,8 +3464,7 @@ html:not([data-pointer]) .profile-trigger:focus-visible {
   .skill-history,
   .wiki-editor,
   .cal-side__section,
-  .cflow__key,
-  .imp-block
+  .cflow__key
 ) > :where(p, ul, ol) {
   margin-block: 0;
 }

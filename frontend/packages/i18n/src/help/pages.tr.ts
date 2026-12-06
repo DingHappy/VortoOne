@@ -114,69 +114,6 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
   "summary": "Güncel VortoOne Desktop sürümünün kurulum paketini ve bağlantı talimatlarını kullanın. Bu sürüm barındırılan bulut hizmeti veya tek komutla sunucu kurulumu sunmaz.",
   "sections": []
 },
-  import: {
-    title: "Ajanlarınızı getirin",
-    summary:
-      "Ajanları başka bir uygulamadan ya da başka bir VortoOne çalışma alanından talimatları, becerileri, rutinleri ve bellekleriyle birlikte getirin.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Neler gelir",
-        blocks: [
-          {
-            list: [
-              "Ajanlar, adları, rolleri, talimatları ve görünümleriyle.",
-              "Beceriler, onlara sahip olan ajanlar için açık olarak.",
-              "Herkese açık kanallar, içlerindeki ajanlarla.",
-              "Rutinler, etkin ve kendi zamanlamalarıyla. İsterseniz **Rutinler** bölümünden duraklatın.",
-              "Bellek: her ajanın hatırladıkları.",
-              "Her ajanın kendi dosyaları (OpenBot.run'ın dosya klasörü, bir OpenClaw çalışma alanı), **Drive** içinde ajanın adını taşıyan bir klasörde. Anahtarlar, oturum bilgileri ve sistem dosyaları geride kalır ve orada zaten olan hiçbir şeyin yerine yenisi konmaz.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Asla gelmeyenler",
-        blocks: [
-          "Anahtarlar, şifreler, oturum bilgileri ve sohbet geçmişi asla gelmez: ajanlar çalışma alanının yapay zekasıyla düşünür. Bazı şeylerin burada henüz karşılığı yok ya da bir dosyada hiç taşınmamalı. Bunları sonra yeniden oluşturabilirsiniz.",
-          "Dosyalar ve klasörler tarayıcınızda okunur. Anahtar ve oturum dosyaları asla açılmaz ve siz onaylayana kadar hiçbir şey değişmez.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "MCP ile bağlan",
-        blocks: [
-          "MCP, yapay zeka uygulamanızın bu çalışma alanına erişmesini sağlar, böylece ajanları talimatları, becerileri ve rutinleriyle birlikte burada kendisi oluşturur. Uygulamanızı seçin, **MCP ile bağlan** seçeneğini işaretleyin ve sonra:",
-          {
-            list: [
-              "Adımın gösterdiği adresi, uygulamanın kendi adımlarıyla bağlayın. [Uygulama uygulama nasıl bağlanır](/help/apps-de-ia#connect)",
-              "Giriş sayfasında **Ajan, rutin ve beceri oluşturma ve düzenleme** seçeneğini seçin.",
-              "İsteği uygulamaya yapıştırın. Ajanlar geldikçe adımda görünür.",
-            ],
-          },
-          "Bir uygulama bağlanamıyorsa adımda hangisi görünüyorsa **Dosyadan** ya da **Yalnızca istek** seçeneğini seçin. İstek, [Başka bir uygulamadan](/help/import#other-apps) bölümünde anlatılıyor.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Başka bir uygulamadan",
-        blocks: [
-          "**Grok Bot**, **ChatGPT dots** ya da **Başka bir uygulama** seçeneğini seçin. İsteği kopyalayıp o uygulamaya yapıştırın, sonra döndürdüğünü geri getirin: dosyayı sürükleyip bırakın ya da yanıtın tamamını yapıştırın. Her uygulamada nereye yapıştırılır:",
-          {
-            list: [
-              "**Grok Bot**: botunuzla olan sohbete. JSON ile yanıt verir: yanıtın tamamını kopyalayın.",
-              "**ChatGPT dots**: yeni bir sohbete. Oluşturduğu dosyayı indirin.",
-              "**Claude**: yeni bir sohbete ya da ajanlarınızın projesine. Oluşturduğu dosyayı indirin.",
-              "**Manus**: yeni bir göreve. Dosya, görevin sonuçlarında.",
-              "**Rakazo**: ajanınıza gönderin. JSON ile yanıt verir: yanıtın tamamını kopyalayın.",
-              "**OpenBot**: istek gerekmez. Tenant klasörünü (agents.yaml, agents/, model.yaml, skills.yaml) sürükleyin.",
-            ],
-          },
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Wiki",
     summary: "Şirketin bildikleri, birbirine bağlı sayfalarda.",

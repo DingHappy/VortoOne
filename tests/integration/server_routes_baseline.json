@@ -540,24 +540,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/imports",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/imports",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/imports/files",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/invite-links",
     "methods": [
       "GET"

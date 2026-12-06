@@ -688,9 +688,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/imports` | `imports.sources` | 整包导入还没有：空。 |
-| ☑ | POST | `ORG/imports` | `imports.apply` | 如实 409：Wiki、技能各有自己的导入。 |
-| ☑ | POST | `ORG/imports/files` | `imports.copyFile` | 如实 409。 |
+| — | GET | `ORG/imports` | `imports.sources` | 不做：从别的应用导入 agent 已整块删除（2026-12-06），路由与客户端方法一并删除 |
+| — | POST | `ORG/imports` | `imports.apply` | 同上；Wiki、技能各有自己的导入 |
+| — | POST | `ORG/imports/files` | `imports.copyFile` | 同上 |
 
 ### org/blocks（3 个，要做 0）
 
