@@ -39,7 +39,6 @@ import type {
   AgentChannel,
   AgentComputer,
   AgentDetail,
-  AgentForYou,
   AgentGroup,
   AgentHolds,
   AgentInput,
@@ -1762,10 +1761,6 @@ export interface ApiClient {
     /** Pinning again keeps the first pin. `pins.limit` past 100. */
     pin(orgId: string, channelId: string, messageId: string): Promise<MessagePin>;
     unpin(orgId: string, channelId: string, messageId: string): Promise<void>;
-  };
-  /** "O que fez por você": what an agent did that involves the viewer (agent profile). */
-  agentForYou?: {
-    get(orgId: string, agentId: string, limit?: number): Promise<AgentForYou>;
   };
   /** Follow or mute a thread (replies notify and count as unread only while you follow). */
   threadFollows?: {
