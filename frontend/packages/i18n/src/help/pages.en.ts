@@ -113,96 +113,6 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
-  import: {
-    title: "Bring your agents",
-    summary:
-      "Bring agents from another app, or from another VortoOne workspace, with their instructions, skills, routines and memory.",
-    sections: [
-      {
-        id: "comes",
-        heading: "What comes along",
-        blocks: [
-          {
-            list: [
-              "Agents, with their name, role, instructions and look.",
-              "Skills, on for the agents that had them.",
-              "Public channels, with the agents in them.",
-              "Routines, active and on their schedule. Pause them in **Routines** if you want.",
-              "Memory: what each agent remembers.",
-              "Each agent's own files (OpenBot.run's files folder, an OpenClaw workspace), in a folder with its name in the **Drive**. Keys, logins and system files stay behind, and nothing already there is replaced.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "What never comes along",
-        blocks: [
-          "Keys, passwords, logins and chat history never come along: the agents think with the workspace's AI. Some things have no equivalent here yet, or should never travel in a file. You can recreate them later.",
-          "Files and folders are read in your browser. Key and login files are never opened, and nothing changes until you confirm.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Connect with MCP",
-        blocks: [
-          "MCP lets your AI app reach this workspace, so it creates the agents here itself, with their instructions, skills and routines. Choose your app, pick **Connect with MCP**, then:",
-          {
-            list: [
-              "Connect the address the step shows, in that app's own steps. [How to connect, app by app](/help/apps-de-ia#connect)",
-              "On the sign-in page, pick **Create and edit agents, routines and skills**.",
-              "Paste the request into the app. The agents show up on the step as they arrive.",
-            ],
-          },
-          "When an app can't connect, choose **From a file** or **Prompt only**, whichever the step shows. [From another app](/help/import#other-apps) covers the request.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "From another app",
-        blocks: [
-          "Choose **Grok Bot**, **ChatGPT dots** or **Another app**. Copy the request, paste it in that app, then bring back what it returns: drop the file, or paste the whole reply. Where each app puts it:",
-          {
-            list: [
-              "**Grok Bot**: in the chat with your bot. It replies with the JSON: copy the whole reply.",
-              "**ChatGPT dots**: in a new chat. Download the file it makes.",
-              "**Claude**: in a new conversation, or in your agents' project. Download the file it makes.",
-              "**Manus**: in a new task. The file is in the task's results.",
-              "**Rakazo**: send it to your agent. It replies with the JSON: copy the whole reply.",
-              "**OpenBot**: no request needed. Drag the tenant folder (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Export a workspace",
-        blocks: [
-          "**Settings\u00a0›\u00a0Import and export\u00a0›\u00a0Export** downloads a .json file, to take your agents to another workspace or to keep a copy. In the file:",
-          {
-            list: [
-              "Agents, with their instructions, model and look",
-              "Skills, with the whole SKILL.md",
-              "Public channels, with their agents",
-              "Scheduled routines (they arrive active on the other side)",
-              "The memory everyone in the workspace can see",
-            ],
-          },
-          "Never in it:",
-          {
-            list: [
-              "API keys and passwords",
-              "Connectors and logins",
-              "Computers",
-              "Conversations, messages and private channels",
-              "Usage, costs and activity history",
-            ],
-          },
-          "To use the file, open **Settings\u00a0›\u00a0Import and export** in the other workspace and drop the .json.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "The wiki",
     summary: "What the company knows, in pages linked to each other.",
@@ -264,10 +174,9 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
       {
         id: "always",
-        heading: "Once, or always",
+        heading: "One action per approval",
         blocks: [
           "Approving covers one exact action, with its values. If the agent changes anything, it asks again.",
-          "**Always approve** lets the agent do that kind of action from now on, with any values, without asking. On a routine's request, **Always in this routine** does the same for that routine only. **Always approve** is there for any kind of action, merge and deploy too, while the agent is at **Only what is risky**. **Always in this routine** is not offered for merge, deploy, roll back and the like. To undo it, go to **Tools and access** on the agent's page, or to the routine's settings.",
         ],
       },
       {

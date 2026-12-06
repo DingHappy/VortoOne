@@ -45,7 +45,6 @@ const KNOWN = {
   "agent_proposal.not_requester": "errors.agentProposal.notRequester",
   "proposal.not_requester": "errors.agentProposal.notRequester",
   "agent_proposal.decided": "errors.agentProposal.decided",
-  "approval.always_unavailable": "errors.approval.alwaysUnavailable",
   setup_model_required: "onboarding.desktopSetup.modelMissing",
   setup_model_probe_failed: "onboarding.desktopSetup.modelTestFailed",
   setup_model_probe_auth: "onboarding.desktopSetup.modelTestAuth",
@@ -440,7 +439,6 @@ const KNOWN = {
   "right_hand.undone": "errors.said.alreadyDone",
   run_finished: "errors.said.alreadyDone",
   "secret.closed": "errors.said.alreadyDone",
-  "team_week.done": "errors.said.alreadyDone",
   "upload.not_pending": "errors.said.alreadyDone",
   // What an invite card names (a role) moved since: the server rewrote the card, so a refresh shows it as it is.
   "action_card.changed": "errors.said.changed",
@@ -526,7 +524,6 @@ const KNOWN = {
   "ai.still_missing": "errors.said.noAiYet",
   "artifact.purged": "errors.said.filePurged",
   "block.secret": "errors.said.looksSecret",
-  "block.spec": "errors.said.blockSpec",
   "browser.not_in_control": "errors.said.takeControl",
   "browser_profile.busy": "errors.said.profileBusy",
   "browser_profile.name_taken": "errors.said.nameTaken",
@@ -552,9 +549,6 @@ const KNOWN = {
   "voice.bad_duration": "errors.said.voiceLength",
   "voice.too_large": "errors.said.voiceLength",
   "upload.expired": "errors.said.sendAgain",
-  // The feedback form (ADR 0160): a file that went before the feedback was sent, or too many waiting to be sent.
-  "feedback.files_gone": "errors.feedback.filesGone",
-  "feedback.files_pending": "errors.feedback.filesPending",
   "upload.sha_mismatch": "errors.said.sendAgain",
   gif_key_env: "errors.said.serverKey",
   "oauth.link_expired": "oauthReturn.expired",

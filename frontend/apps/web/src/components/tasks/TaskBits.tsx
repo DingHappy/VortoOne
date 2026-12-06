@@ -1,5 +1,5 @@
 import type { ManagedTask } from "@vortoone/client";
-import { useCatalog, useContinueTasks, useStopReason, useStopTasks } from "@vortoone/client";
+import { useCatalog, useStopReason, useStopTasks } from "@vortoone/client";
 import { activityVerb, appLabel } from "@vortoone/client/lib/activity";
 import { capitalize, joinNames } from "@vortoone/client/lib/format";
 import { brainName } from "@vortoone/client/lib/outages";
@@ -212,14 +212,9 @@ export function TaskWaitLines({ tasks }: { tasks: ManagedTask[] }) {
   return taskWaitGroups(tasks).map((group) => <TaskWaitLine key={group.key} group={group} />);
 }
 
-/**
- * Why they wait, once, and Continuar agora on a pause for who may press it (the pause card's rule and hint): nobody
- * else sees the button. What the server refuses comes back as the app's own toast.
- */
+/** Why they wait, once. */
 function TaskWaitLine({ group }: { group: TaskWaitGroup }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const go = useContinueTasks(org.id);
   const now = useNow(30_000);
   return (
     <p className="tm-waitline">
@@ -227,17 +222,6 @@ function TaskWaitLine({ group }: { group: TaskWaitGroup }) {
         <Icon name={group.wait.code === "usage_pause" ? "pause" : "clock"} size={14} />
         <span>{taskWaitGroupText(t, i18n.language, group, now)}</span>
       </span>
-      {group.continuable.length > 0 && (
-        <Button
-          size="sm"
-          variant="primary"
-          loading={go.isPending}
-          title={t(group.tasks[0]?.held === "budget" ? "usageCard.hintBudget" : "usageCard.hint")}
-          onClick={() => go.mutate(group.continuable)}
-        >
-          {t("usageCard.continue")}
-        </Button>
-      )}
     </p>
   );
 }

@@ -30,9 +30,6 @@
   border-radius: var(--control-r-sm);
   background: var(--sunken);
 }
-.team-who--chip[draggable="true"] {
-  cursor: grab;
-}
 .team-sector {
   display: inline-flex;
   align-items: center;
@@ -250,9 +247,6 @@
   border-color: var(--agent);
   box-shadow: 0 0 0 2px var(--agent-soft);
 }
-.team-frame__head[draggable="true"] {
-  cursor: grab;
-}
 .team-frame__sup {
   display: inline-flex;
   align-items: center;
@@ -359,9 +353,6 @@
   border-color: var(--line);
   background: none;
 }
-.team-frame[data-drop="true"] {
-  border-color: var(--agent);
-}
 .team-frame__head {
   display: flex;
   flex-direction: column;
@@ -378,20 +369,14 @@
   color: color-mix(in srgb, var(--sector) 70%, var(--ink));
 }
 
-/* Mapa: people on top, a column per channel, the lines drawn under the cards. */
+/* Mapa: the supervisors on top, a column per channel, the lines drawn under the cards. */
 .team-map {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.team-map__lead,
-.team-map__hint {
+.team-map__lead {
   margin: 0;
-}
-.team-map__hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .team-map__canvas {
   position: relative;
@@ -414,18 +399,10 @@
 }
 .team-map__lines path {
   fill: none;
-  stroke: color-mix(in srgb, var(--ink) 35%, transparent);
-  stroke-width: 1.25;
-}
-.team-map__lines path[data-kind="ask"] {
-  stroke: var(--agent);
-  stroke-dasharray: 4 4;
-}
-.team-map__lines path[data-kind="line"] {
   stroke: color-mix(in srgb, var(--ink) 55%, transparent);
   stroke-width: 1.75;
 }
-/* The supervisors' band, between the people and the channels (ADR 0148 addendum). */
+/* The supervisors' band, above the channels (ADR 0148 addendum). */
 .team-map__band {
   position: relative;
   display: flex;
@@ -443,27 +420,6 @@
 .team-map__face {
   display: inline-flex;
   margin-left: auto;
-}
-.team-map__reports-to {
-  display: none;
-}
-@media (max-width: 720px) {
-  .team-map__lines path[data-kind="line"] {
-    display: none;
-  }
-  .team-map__reports-to {
-    display: block;
-  }
-}
-.team-map__people {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-}
-.team-map__people .team-node {
-  min-width: 180px;
 }
 .team-map__cols {
   position: relative;
@@ -487,10 +443,6 @@
   background: none;
   box-shadow: none;
 }
-.team-map__col[data-drop="true"] {
-  outline: 2px solid var(--agent);
-  outline-offset: 2px;
-}
 .team-map__head {
   display: flex;
   align-items: center;
@@ -508,19 +460,37 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--sunken);
+}
+/* Only the owner drags a card onto a supervisor. */
+.team-map__card[data-drags] {
   cursor: grab;
+}
+/* Who it is, and what it is doing now at the row's end (wrapping under a long name). */
+.team-map__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
 }
 .team-map__who {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   color: inherit;
   text-decoration: none;
 }
-.team-map__does {
-  margin: 0;
-  font-size: 13.5px;
+/* Who looks after it, and who it reports to. */
+.team-map__care {
   line-height: 1.4;
+}
+/* Its other channels, as links. */
+.team-map__elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
 }
 .team-map__facts {
   display: flex;
@@ -544,9 +514,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.team-map__drop[data-drop="true"] {
-  outline: 2px solid var(--agent);
 }
 .team-map__lodi {
   position: relative;
@@ -588,10 +555,6 @@
   border: 1px dashed var(--line);
   background: none;
   box-shadow: none;
-}
-.team-sector-card[data-drop="true"] {
-  outline: 2px solid var(--agent);
-  outline-offset: 2px;
 }
 /* A MediaRow: the sector's mark, its name and its menu on one line, who is in it under them. */
 .team-sector-card__title h3 {
@@ -640,12 +603,6 @@
 .team-gap {
   font-weight: 600;
   color: var(--warn);
-}
-.agent-group-look {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
 }
 
 /* Governança e uso: Settings' Uso › Pessoas, with a line to where it also lives. */

@@ -931,21 +931,12 @@
       "lodi": {
         "name": "Hallo {{first}}. Ich bin {{name}}. Ich stelle das Team in etwa zwei Minuten mit dir zusammen.",
         "business": "Damit weiß ich, wen ich ins Team hole.",
-        "team": "So würde ich das Team zusammenstellen. Du kannst später alles ändern.",
         "teamMade": "Das Team steht schon. Wir machen weiter, wann immer du bereit bist.",
         "teamMadePersonal": "Deine Agenten sind schon da. Wir machen weiter, wann immer du bereit bist.",
         "plan": "Nach dem Tarif fehlt nur noch eine KI. Ich zeige dir, wo.",
         "planThen": "Sobald der Tarif läuft, verbindest du auf dem nächsten Bildschirm deine KI.",
         "you": "Vor dem Team ein bisschen über dich.",
         "youPersonal": "Vor deinen Agenten ein bisschen über dich.",
-        "ask": "Du hast schon ein Team woanders? Ich hole es komplett hierher.",
-        "start": "Ich habe ein Team, das zu dem passt, was ihr macht. Oder wir fangen zu zweit an.",
-        "askPersonal": "Du nutzt schon Agenten woanders? Ich hole sie alle hierher.",
-        "bring": "Kopiere die Anfrage, füge sie in {{app}} ein und bring die Antwort mit. Den Rest mache ich.",
-        "bringFiles": "Leg hier ab, was die App exportiert hat. Den Rest mache ich.",
-        "bringMcp": "Folge den Schritten in der App, dann legt sie die Agenten selbst hier an. Ich halte Ausschau nach ihnen.",
-        "found": "Ich habe dein Team gefunden. Schau, ob alle da sind.",
-        "foundPersonal": "Ich habe deine Agenten gefunden. Schau, ob alle da sind.",
         "ai": "Letzter Schritt. Wähle die KI, die du schon nutzt, und das Team wacht auf.",
         "aiPersonal": "Letzter Schritt. Wähle die KI, die du schon nutzt, und ich wache auf.",
         "aiThen": "Wähle die KI, die du schon nutzt, und das Team wacht auf. Danach fehlen nur noch die Leute.",
@@ -982,56 +973,6 @@
         "name": "Dein Workspace",
         "ghost": "Hier erscheint dein Team",
         "ghostPersonal": "Hier erscheinen deine Agenten"
-      },
-      "team": {
-        "title": "Dein Team",
-        "madeLead": "Sie sind schon im Workspace. Du kannst jeden später anpassen.",
-        "start": {
-          "title": "Wie willst du mit dem Team anfangen?",
-          "lead": "Du kannst später alles ändern, nichts geht verloren.",
-          "template": "Mit einem fertigen Team anfangen",
-          "templateText_one": "{{count}} Agent aus der Vorlage {{template}}, in seinem eigenen Kanal, mit fertiger Routine.",
-          "templateText_other": "{{count}} Agenten aus der Vorlage {{template}}, jeder in seinem eigenen Kanal, mit fertigen Routinen.",
-          "scratch": "Bei null anfangen",
-          "scratchText": "Nur {{name}}, deine rechte Hand. Jeden Agenten erstellst du später, auf deine Art.",
-          "scratchWho": "{{name}} und wen du erstellst",
-          "see": "Das fertige Team ansehen",
-          "scratchGo": "Nur mit {{name}} weiter"
-        },
-        "ask": {
-          "title": "Hast du schon Agenten in einer anderen App?",
-          "lead": "Wenn ja, hole ich das ganze Team: Anweisungen, Skills und Routinen.",
-          "leadPersonal": "Wenn ja, hole ich sie alle: Anweisungen, Skills und Routinen.",
-          "none": "Ich nutze noch keine",
-          "noneText": "Ich stelle für {{org}} ein Team zusammen, passend zu dem, was ihr macht.",
-          "noneTextPersonal": "Wir fangen zu zweit an. Agenten kommen später dazu, wann du willst.",
-          "from": "Aus {{app}} holen",
-          "fresh": "Neues Team zusammenstellen",
-          "freshPersonal": "Ohne Agenten weiter",
-          "skip": "Diesen Schritt überspringen",
-          "skipText": "Die Agenten kannst du später einzeln erstellen."
-        },
-        "bring": {
-          "title": "Hol dein Team aus {{app}}",
-          "titlePersonal": "Hol deine Agenten aus {{app}}",
-          "titleOther": "Hol dein Team aus einer anderen App",
-          "titleOtherPersonal": "Hol deine Agenten aus einer anderen App",
-          "lead": "Dauert eine Minute. Dort ändert sich nichts.",
-          "ask": "Bitte {{app}} um den Export",
-          "paste": "Füge sie in deinen Chat mit {{app}} ein.",
-          "reply": "Die Antwort ist ein JSON: Kopiere die ganze Antwort und füge sie unten ins Feld ein.",
-          "field": "Füge hier die Antwort von {{app}} ein",
-          "placeholder": "Das JSON der Antwort",
-          "read": "Antwort lesen",
-          "fresh": "Lieber ein neues Team zusammenstellen"
-        },
-        "found": {
-          "title_one": "{{count}} Agent in {{app}} gefunden",
-          "title_other": "{{count}} Agenten in {{app}} gefunden",
-          "lead": "Sie kommen mit den Anweisungen, Skills und Routinen, die sie schon haben. Du kannst später alles ändern.",
-          "bring": "Team holen",
-          "bringPersonal": "Agenten holen"
-        }
       },
       "plan": {
         "title": "Schalte dein Team ein",
@@ -1164,252 +1105,7 @@
       "placeholder": "Z. B. {{org}} verkauft Lagerverwaltungssoftware an Händler. Mit Kunden sprechen wir Deutsch. Deploys nur dienstags, freigegeben von Jan."
     },
     "import": {
-      "title": "Nutzt du schon Agenten in einer anderen App?",
-      "lead": "Sie kommen mit ihren Anweisungen, Skills, Routinen und ihrem Gedächtnis.",
-      "sourcesLabel": "Woher die Agenten kommen",
-      "method": {
-        "label": "So holst du sie",
-        "mcp": "Mit MCP verbinden",
-        "prompt": "Nur die Anfrage",
-        "file": "Aus einer Datei"
-      },
-      "aiApp": {
-        "lead": "MCP lässt {{app}} auf diesen Workspace zugreifen, damit es die Agenten hier selbst anlegt.",
-        "leadAny": "MCP lässt deine KI-App auf diesen Workspace zugreifen, damit sie die Agenten hier selbst anlegt.",
-        "leadDots": "MCP lässt deinen Dot über ein Plugin, das du in ChatGPT hinzufügst, auf diesen Workspace zugreifen, damit er die Agenten hier selbst anlegt.",
-        "howTo": "So verbindest du jede App",
-        "paste": "Füge diese Anfrage in die App ein:",
-        "prompt": "Nutze den MCP-Server von VortoOne, den du gerade verbunden hast ({{url}}), um das, was du hast, zu VortoOne zu übertragen. Rufe zuerst import_summary auf, um zu sehen, was dort schon existiert, damit nichts doppelt angelegt wird. Lege dann für jeden Agenten, jede Anweisung, jeden Skill und jede Routine, die du hast, das Gegenstück mit create_agent, create_skill und create_routine an, und speichere mit add_memory, was sich jeder Agent merken soll.",
-        "promptLabel": "Anfrage für deine KI-App",
-        "copy": "Anfrage kopieren",
-        "copied": "Füge sie jetzt in deine KI-App ein.",
-        "waiting": "Warte auf die Agenten…",
-        "arrived_one": "{{count}} Agent ist angekommen",
-        "arrived_other": "{{count}} Agenten sind angekommen",
-        "stuck": "Nach ein paar Minuten noch nichts? Verbinde die App noch einmal, wähle {{access}} und schick die Anfrage erneut.",
-        "private": "Mit MCP verbinden ist auf diesem Server nicht verfügbar, weil Apps im Internet nur eine öffentliche https-Adresse erreichen.",
-        "held": "Mit MCP verbinden geht, sobald der Tarif des Workspaces aktiv ist. Hol die Agenten vorerst auf diesem Weg.",
-        "paused": "Mit MCP verbinden ist aus, solange dieser Workspace pausiert ist. Hol die Agenten vorerst auf diesem Weg."
-      },
-      "otherName": "Andere App",
-      "vortooneName": "VortoOne",
-      "where": {
-        "openbotrun": "Leg openbot-import.json (aus dem Migrator von OpenBot) oder openbot-transfer.json (aus dem Instanz-Transfer) hier ab, oder die .zip-Datei, in der sie kam.",
-        "openmausbot": "In OpenMausBot: Rechtsklick auf das Team → Team teilen… → Datei speichern.",
-        "hermes": "Führe in einem Terminal hermes profile export mit dem Namen des Profils aus und leg die .tar.gz hier ab. Oder zieh den Ordner ~/.hermes hierher, um alle Profile mitzubringen.",
-        "openclaw": "Zieh den ganzen Ordner ~/.openclaw hierher (er bringt alle Agenten mit) oder nur einen Workspace. Auf dem Mac zeigt ⌘⇧. versteckte Ordner in der Dateiauswahl.",
-        "paperclip": "Zieh den Paketordner (den mit COMPANY.md) hierher oder leg eine .zip davon ab.",
-        "vortoone": "Im anderen Workspace: Einstellungen → Import und Export → Datei herunterladen. Leg dann die .json hier ab."
-      },
-      "whereOther": "Lade die Datei aus dem anderen Workspace herunter und leg die .json hier ab.",
-      "whereOtherLink": "Aus {{org}} herunterladen",
-      "request": {
-        "grok-bot": {
-          "title": "Bitte deinen Bot um einen Export",
-          "paste": "Füge sie in den Chat mit deinem Bot ein.",
-          "back": "Er antwortet mit dem JSON: Kopiere die ganze Antwort und füge sie unten in das Feld ein.",
-          "copied": "Füge sie jetzt in den Chat mit deinem Bot ein."
-        },
-        "chatgpt-dots": {
-          "title": "Bitte deinen Dot um einen Export",
-          "paste": "Füge sie in einen neuen Chat ein.",
-          "back": "Lade die erstellte Datei herunter und leg sie hier ab.",
-          "copied": "Füge sie jetzt in einen neuen Chat ein."
-        },
-        "other": {
-          "title": "Bitte die andere App um einen Export",
-          "paste": "Füge sie in eine neue Unterhaltung in der anderen App ein.",
-          "back": "Bring zurück, was sie liefert: Leg die Datei hier ab oder füge die Antwort unten in das Feld ein.",
-          "copied": "Füge sie jetzt in die andere App ein."
-        },
-        "copyStep": "Kopiere die Anfrage unten.",
-        "prompt": "Export-Anfrage",
-        "copy": "Anfrage kopieren",
-        "copyFailed": "Kopieren fehlgeschlagen. Klicke auf die Anfrage, damit alles markiert wird, und kopiere mit ⌘C oder Strg+C.",
-        "where": "Wo jede App es ablegt"
-      },
-      "drop": "Ordner, Datei oder .zip hier ablegen",
-      "dropHelp": "oder klicken zum Auswählen",
-      "dropping": "Loslassen",
-      "pickFolder": "Ordner auswählen",
-      "fileLabel": "Dateien zum Importieren",
-      "folderLabel": "Ordner zum Importieren",
-      "paste": "Oder füge die Antwort der anderen App ein",
-      "pastePlaceholder": "Das JSON der Antwort",
-      "readPasted": "Lesen",
-      "privacy": "Wird in deinem Browser gelesen. Schlüssel- und Login-Dateien werden nie geöffnet.",
-      "privacyLabel": "Datenschutz",
-      "privacyMore": "Hier ändert sich nichts, bis du bestätigst.",
-      "reading": "Dateien werden gelesen…",
-      "planning": "Abgleich mit dem, was schon hier ist…",
-      "from": "Aus {{app}}",
-      "fromOther": "Aus einer anderen App",
-      "change": "Datei ändern",
-      "sameWorkspace": "Diese Datei stammt aus genau diesem Workspace: Der Import erstellt Kopien der Agenten, mit einem anderen @.",
-      "pickLegend": "Wähle, was mitkommt",
-      "groups": {
-        "agent": "Agenten",
-        "skill": "Skills",
-        "channel": "Kanäle",
-        "routine": "Routinen",
-        "note": "Gedächtnis"
-      },
-      "bringAll": "Alles aus {{group}} mitbringen",
-      "bring": "{{name}} mitbringen",
-      "more_one": "{{count}} weiteren anzeigen",
-      "more_other": "{{count}} weitere anzeigen",
-      "less": "Weniger anzeigen",
-      "status": {
-        "update": "wird aktualisiert",
-        "unchanged": "schon hier",
-        "skip": "übersprungen",
-        "join": "existiert schon"
-      },
-      "why": {
-        "exists": "Hier gibt es schon einen mit diesem Namen, und er bleibt, wie er ist.",
-        "model_not_in_catalog": "Sein Modell ist hier nicht verfügbar: Er nutzt den Standard des Workspace.",
-        "invalid_skill": "Die SKILL.md hat kein Format, das wir lesen können.",
-        "schedule_unsupported": "Dieser Zeitplan lässt sich hier nicht einrichten.",
-        "schedule_in_past": "Das Datum ist schon vorbei.",
-        "secret_like": "Enthält etwas, das wie ein Schlüssel oder Passwort aussieht, deshalb bleibt es draußen.",
-        "agent_not_picked": "Der zugehörige Agent kommt nicht mit.",
-        "channel_not_picked": "Der zugehörige Kanal kommt nicht mit.",
-        "invalid": "Kam unvollständig oder in einer Form, die wir hier nicht nutzen können.",
-        "failed": "Konnte gerade nicht erstellt werden. Versuch es noch einmal.",
-        "too_many_routines": "Kommt pausiert an: Der zugehörige Agent hat das Limit aktiver Routinen erreicht."
-      },
-      "whyExists": {
-        "skill": "Hier gibt es schon einen Skill mit diesem Namen. Er bleibt, wie er ist.",
-        "channel": "Hier gibt es schon einen privaten oder archivierten Kanal mit diesem Namen. Er bleibt, wie er ist."
-      },
-      "renamed": "Wird zu @{{handle}}: @{{wanted}} gibt es hier schon.",
-      "joins": "Die Agenten treten dem bestehenden #{{name}} bei.",
-      "updates": "Seit dem letzten Import in der anderen App geändert: Die Version hier macht Platz für die neue.",
-      "trimmed": "Gekürzt, damit es passt: {{fields}}.",
-      "fields": {
-        "name": "Name",
-        "role": "Rolle",
-        "instructions": "Anweisungen",
-        "handle": "@",
-        "topic": "Thema",
-        "prompt": "Anfrage",
-        "title": "Titel",
-        "content": "Text",
-        "appearance": "Aussehen"
-      },
-      "with": "Mit {{names}}",
-      "inChannel": "{{agent}} · postet in #{{channel}}",
-      "inDm": "{{agent}} · postet in einer Direktnachricht an dich",
-      "memoryOf": "Gedächtnis von {{name}}",
-      "memoryWorkspace": "Gedächtnis des Workspace",
-      "needLabel": "Einzurichten",
-      "need": {
-        "someone": "Dieser Import",
-        "connection_one": "{{who}} nutzt {{label}}.",
-        "connection_other": "{{who}} nutzen {{label}}.",
-        "app_one": "{{who}} nutzt {{label}}.",
-        "app_other": "{{who}} nutzen {{label}}.",
-        "secret_one": "{{who}} nutzt {{label}}. Das ist nicht in der Datei: Der Agent fragt im Chat danach.",
-        "secret_other": "{{who}} nutzen {{label}}. Das ist nicht in der Datei: Die Agenten fragen im Chat danach.",
-        "model_one": "{{who}} nutzt {{label}}, das hier nicht verfügbar ist.",
-        "model_other": "{{who}} nutzen {{label}}, das hier nicht verfügbar ist.",
-        "file_one": "{{who}} nutzt {{label}}.",
-        "file_other": "{{who}} nutzen {{label}}."
-      },
-      "needDo": {
-        "connection": "Verbinden",
-        "app": "Verbinden",
-        "model": "Modell wählen",
-        "file": "Drive öffnen"
-      },
-      "systemFiles_one": "{{count}} Systemdatei ausgelassen",
-      "systemFiles_other": "{{count}} Systemdateien ausgelassen",
-      "systemFilesHelp": "Abhängigkeiten, Caches und Ordner wie node_modules und .git. Wir lesen nur, was den Agenten gehört.",
-      "never": "Schlüssel, Passwörter und Chatverläufe kommen nie mit.",
-      "go_one": "{{count}} Element importieren",
-      "go_other": "{{count}} Elemente importieren",
-      "nothingNew": "Das alles ist schon hier.",
-      "nothingToBring": "Nichts davon kann mitkommen. Bei jedem Element steht, warum.",
-      "withTeam": "Kommt an, wenn du das Team holst.",
-      "applying": "Wird importiert… {{done}} von {{total}}",
-      "files": {
-        "copy": "Dateien ins Drive kopieren",
-        "help": "Jeder Agent bekommt einen Ordner mit seinem Namen, den der ganze Workspace sieht. Was schon da ist, bleibt, wie es ist.",
-        "many": "Das sind {{count}} Dateien, deshalb ist das Kopieren zunächst aus. Jeder Agent bekäme einen Ordner mit seinem Namen, den der ganze Workspace sieht.",
-        "folder": "Drive › {{folder}}",
-        "count_one": "{{count}} Datei · {{size}}",
-        "count_other": "{{count}} Dateien · {{size}}",
-        "left": {
-          "secret": "Schlüssel und Logins kommen nie ins Drive",
-          "junk": "Systemdateien",
-          "too_large": "Über {{max}} MB",
-          "unreadable": "Konnte nicht gelesen werden",
-          "exists": "Schon im Drive",
-          "storage_full": "Der Speicher des Workspace ist voll",
-          "daily_full": "Die Uploads von heute haben das Limit erreicht",
-          "failed": "Konnte nicht kopiert werden"
-        },
-        "more_one": "und {{count}} weitere",
-        "more_other": "und {{count}} weitere",
-        "copying": "Dateien werden ins Drive kopiert… {{done}} von {{total}}",
-        "keepOpen": "Lass diese Seite offen. Wenn du sie schließt, importiere noch einmal, um fertig zu werden.",
-        "copied_one": "{{count}} Datei im Drive",
-        "copied_other": "{{count}} Dateien im Drive",
-        "none": "Keine neuen Dateien im Drive",
-        "leftTitle": "Zurückgebliebene Dateien",
-        "done_one": "{{count}} Datei ins Drive kopiert.",
-        "done_other": "{{count}} Dateien ins Drive kopiert.",
-        "note": "Aus {{app}} mitgebracht",
-        "pointer": "Deine Dateien aus {{app}} liegen in Drive › {{folder}}."
-      },
-      "report": {
-        "title": "Alles ist angekommen",
-        "partial": "{{done}} von {{total}} angekommen",
-        "kinds": {
-          "agent_one": "{{count}} Agent",
-          "agent_other": "{{count}} Agenten",
-          "skill_one": "{{count}} Skill",
-          "skill_other": "{{count}} Skills",
-          "channel_one": "{{count}} Kanal",
-          "channel_other": "{{count}} Kanäle",
-          "routine_one": "{{count}} Routine",
-          "routine_other": "{{count}} Routinen",
-          "note_one": "{{count}} Erinnerung",
-          "note_other": "{{count}} Erinnerungen"
-        },
-        "openRoutines": "Routinen öffnen",
-        "openSkills": "Skills öffnen",
-        "kept_one": "{{count}} Element war schon hier und bleibt, wie es ist.",
-        "kept_other": "{{count}} Elemente waren schon hier und bleiben, wie sie sind.",
-        "capped_one": "{{count}} Routine kam pausiert an: Ihr Agent hatte das Limit aktiver Routinen erreicht.",
-        "capped_other": "{{count}} Routinen kamen pausiert an: Ihre Agenten hatten das Limit aktiver Routinen erreicht.",
-        "notCame": "Nicht mitgekommen",
-        "another": "Weitere Datei importieren"
-      },
-      "errors": {
-        "empty": "Dort gibt es nichts zu lesen. Prüfe, ob du den richtigen Ordner oder die richtige Datei gewählt hast.",
-        "tooLarge": "Das ist zu groß, um es hier zu lesen. Versuch es nur mit dem Ordner der Agenten, ohne den Rest.",
-        "limit": {
-          "files": "Ohne Systemdateien sind es {{have}} Dateien. Ein Import liest bis zu {{max}}. Zieh nur den Ordner der Agenten hierher, ohne den Rest.",
-          "bytes": "{{name}} hat {{have}}. Ein Import öffnet bis zu {{max}}. Zieh nur den Ordner der Agenten hierher, ohne den Rest.",
-          "unpacked": "Entpackt sind es {{have}}. Ein Import liest bis zu {{max}}. Zieh nur den Ordner der Agenten hierher, ohne den Rest.",
-          "text": "Der eingefügte Text hat {{have}}. Ein Import liest bis zu {{max}}. Lass den Export in Teilen machen, einen Agenten nach dem anderen.",
-          "file": "{{name}} hat {{have}}. Ein Import liest bis zu {{max}} pro Datei. Lass den Export in Teilen machen, einen Agenten nach dem anderen."
-        },
-        "unknown": "Diese Dateien erkennen wir nicht. Wähle die App, aus der sie stammen, um zu sehen, wo die richtige Datei liegt, oder nutze Andere App.",
-        "newerVersion": "Diese Datei stammt aus einer neueren Version der App, die wir noch nicht lesen können. Solange kannst du Andere App nutzen.",
-        "noAgents": "Wir haben die Dateien gelesen, aber keinen Agenten darin gefunden. Prüfe, ob es der Ordner oder die Datei des ganzen Teams ist.",
-        "unsafe": "Das Archiv enthält Pfade, die aus seinem eigenen Ordner herausführen, deshalb wurde es nicht geöffnet. Pack den Ordner neu und versuch es noch einmal.",
-        "corrupt": "Das Archiv konnte nicht geöffnet werden: Es sieht beschädigt aus. Pack es neu oder zieh stattdessen den Ordner hierher.",
-        "unknownPasted": "Diesen Text erkennen wir nicht. Füge die ganze Antwort der anderen App mit dem JSON ein, oder kopiere die Anfrage noch einmal und frag erneut.",
-        "invalidBundle": "Die Datei enthält etwas außerhalb des Formats, das wir importieren können. Wenn sie aus einer anderen App kommt, bitte sie um einen neuen Export.",
-        "read": "Die Datei konnte nicht gelesen werden. Versuch es noch einmal oder wähle eine andere.",
-        "plan": "Wir haben die Dateien gelesen, konnten sie aber nicht mit dem Workspace abgleichen. Versuch es noch einmal.",
-        "offline": "Kein Internet. Prüfe deine Verbindung und versuch es noch einmal.",
-        "tooBig": "Das ist zu viel für einen Import (bis zu 32 MB). Bring es in Teilen mit, einen Agenten oder einen Ordner nach dem anderen.",
-        "apply": "Der Import konnte nicht abgeschlossen werden. Was angekommen ist, bleibt hier, und ein neuer Versuch bringt den Rest.",
-        "tooMany": "Das sind zu viele Elemente auf einmal. Wähle einige ab, importiere und bring dann den Rest."
-      }
+      "pickFolder": "Ordner auswählen"
     },
     "agents": {
       "title": "Dieses Team behalten?",
@@ -2072,7 +1768,6 @@
     "agents": "Agenten",
     "directMessages": "Direktnachrichten",
     "createAgent": "Agent erstellen",
-    "importAgents": "Agenten aus einer anderen App holen",
     "account": "Konto",
     "theme": "Design",
     "themeSystem": "System",
@@ -2109,27 +1804,11 @@
   "agentGroups": {
     "group": "Abteilung",
     "none": "Keine Abteilung",
-    "newGroup": "Neue Abteilung",
-    "newFromAgent": "Neue Abteilung…",
-    "nameLabel": "Name",
-    "namePlaceholder": "Z. B. Vertrieb",
-    "create": "Abteilung erstellen",
-    "renameTitle": "Abteilung bearbeiten",
-    "rename": "Bearbeiten",
     "options": "Optionen für {{name}}",
-    "moveUp": "Nach oben",
-    "moveDown": "Nach unten",
-    "delete": "Abteilung löschen",
-    "deleteTitle": "Die Abteilung {{name}} löschen?",
-    "deleteText": "Ihre Agenten kommen zurück zu Agenten.",
-    "dropHere": "Agenten hierher ziehen",
-    "moved": "{{name}} ist jetzt in {{group}}",
-    "movedOut": "{{name}} hat {{group}} verlassen",
     "undo": "Rückgängig"
   },
   "sidebarAgents": {
     "options": "Optionen für Agenten",
-    "add": "Neuer Agent oder neue Abteilung",
     "order": "Reihenfolge",
     "sort": {
       "workspace": "Wie im Workspace",
@@ -2151,8 +1830,6 @@
     "talksOnly": "spricht nur mit {{name}}",
     "talksOnlyMore_one": "spricht nur mit {{name}} und {{count}} weiteren",
     "talksOnlyMore_other": "spricht nur mit {{name}} und {{count}} weiteren",
-    "changeGroup": "In Abteilung verschieben",
-    "newGroupWith": "Neue Abteilung mit {{name}}",
     "dmsEmpty": "Deine Unterhaltungen mit Personen erscheinen hier."
   },
   "sidebarPins": {
@@ -2257,18 +1934,12 @@
       "workspace": "Arbeitsbereich",
       "responsible": "Verantwortlich: {{names}}",
       "lodi": "begleitet alles mit dir",
-      "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Auf einen Agenten ziehen, damit die Agenten dieses Bereichs ihm berichten"
+      "supervisor": "Supervisor: {{name}}"
     },
     "map": {
-      "lead": "Wer sich um die Agenten kümmert, in welchen Kanälen sie sind, was jeder selbstständig macht und was auf eine Person wartet. Gestrichelte Linien verbinden Agenten, die sich am letzten Tag um Hilfe gebeten haben.",
-      "short": "Wer sich um jeden Agenten kümmert und wo er arbeitet.",
+      "lead": "Jeder Agent erscheint einmal, in seinem ersten Kanal, mit seinen anderen Kanälen auf der Karte: wer sich um ihn kümmert, was er gerade tut, seine Routinen und was auf eine Person wartet. Linien führen von einem Vorgesetzten zu den Agenten, die ihm berichten.",
+      "short": "Wo jeder Agent arbeitet und was er gerade tut.",
       "lodi": "Organisiert das Team mit dir",
-      "hint": "Zieh einen Agenten in einen anderen Kanal und {{name}} bereitet die Änderung vor, die du anwendest",
-      "proposed": "{{name}} hat die Änderung in deiner Unterhaltung vorbereitet. Wende sie dort an.",
-      "open": "Öffnen",
-      "reasonMove": "{{agent}} von #{{from}} nach #{{to}} verschieben, aus der Teamkarte.",
-      "reasonJoin": "{{agent}} zu #{{to}} hinzufügen, aus der Teamkarte.",
       "waiting_one": "{{count}} Anfrage wartet auf Freigabe",
       "waiting_other": "{{count}} Anfragen warten auf Freigabe",
       "moreRoutines_one": "und {{count}} weitere Routine",
@@ -2279,7 +1950,10 @@
       "emptyViewer": "Wer die Agenten verwaltet, fügt sie zu Kanälen hinzu, und die Karte erscheint hier.",
       "others": "Andere Kanäle",
       "band": "Supervisoren",
-      "reportsTo": "Berichtet an {{name}}"
+      "reportsTo": "Berichtet an {{name}}",
+      "looksAfter": "Betreut von {{name}}",
+      "looksAfterYou": "Betreut von dir",
+      "alsoIn": "Auch in"
     },
     "sectors": {
       "lead": "Jede Abteilung hat eine Leitung, eine Vertretung, ihre Agenten und deren Kanäle und Routinen.",
@@ -2287,30 +1961,19 @@
       "askText": "Hilf mir, das Team in Abteilungen zu ordnen.",
       "leadLabel": "Leitung",
       "backupLabel": "Vertretung",
-      "leadOf": "Leitung von {{name}}",
-      "backupOf": "Vertretung in {{name}}",
       "supervisor": "Supervisor",
-      "supervisorOf": "Supervisor von {{name}}",
       "unsupervised_one": "{{count}} Agent ohne Supervisor",
       "unsupervised_other": "{{count}} Agenten ohne Supervisor",
-      "apply": "Anwenden",
-      "supervisorDone_one": "{{count}} Agent von {{sector}} berichtet jetzt an {{name}}",
-      "supervisorDone_other": "{{count}} Agenten von {{sector}} berichten jetzt an {{name}}",
-      "supervisorCleared_one": "{{count}} Agent von {{sector}} berichtet keinem Supervisor mehr",
-      "supervisorCleared_other": "{{count}} Agenten von {{sector}} berichten keinem Supervisor mehr",
       "nobody": "Niemand",
       "none": "Keine",
       "channels": "Kanäle",
       "routines": "Routinen",
       "leads": "Leitet {{name}}",
       "covers": "Vertritt in {{name}}",
-      "placeHint": "Zieh einen Agenten auf eine Abteilung, um ihn dort einzuordnen.",
       "gap": {
         "noLead": "Noch keine Leitung. Wähle, wer sich um diese Abteilung kümmert.",
         "noBackup": "Keine Vertretung. Wenn die Leitung weg ist, springt niemand ein."
       },
-      "emptyTitle": "Ordne das Team nach Bereichen",
-      "empty": "Jede Abteilung hat eine Leitung, so sehen alle, wer sich um was kümmert.",
       "emptyViewerTitle": "Sieh, wer sich um was kümmert",
       "emptyViewer": "Wer die Agenten verwaltet, erstellt die Abteilungen. Sie erscheinen dann hier."
     },
@@ -2782,7 +2445,6 @@
     "card": {
       "settings": "{{name}} · Einstellungen",
       "apply": "Anwenden",
-      "delete": "Löschen",
       "dismiss": "Verwerfen",
       "decline": "Ablehnen",
       "askAdmin": "Einen Admin fragen",
@@ -2792,8 +2454,6 @@
       "appliedByYou": "Von dir angewendet",
       "declinedBy": "Abgelehnt von {{name}}",
       "declinedByYou": "Von dir abgelehnt",
-      "undo": "Rückgängig",
-      "undone": "Rückgängig gemacht",
       "stale": "Veraltet",
       "staleHelp": "{{name}} hat sich seit dieser Karte geändert. Nichts wurde angewendet.",
       "redo": "Neu machen",
@@ -2893,176 +2553,18 @@
       "open": "Öffnen",
       "web": "Auf der Website öffnen",
       "notAllowed": "Du hast keinen Zugriff auf diese Seite"
-    },
-    "action": {
-      "title": "Änderung im Workspace",
-      "only": "Nur wer diese Änderung vornehmen darf, wendet sie an",
-      "ask": "An jemanden senden, der darf",
-      "other": "Eine Änderung im Workspace vornehmen",
-      "create_role": "Rolle <b>{{name}}</b> erstellen",
-      "update_role": "Rolle <b>{{name}}</b> ändern",
-      "delete_role": "Rolle <b>{{name}}</b> endgültig löschen",
-      "move_role": "Rolle <b>{{name}}</b> verschieben",
-      "set_permission_holders": "Ändern, wer <b>{{short}}</b> darf",
-      "set_permission_holders_computers": "Ändern, wer <b>die Computer der Agenten</b> nutzt",
-      "holdersOwnersOnly": "Nur die Inhaber",
-      "set_member_roles": "Rollen von <b>{{name}}</b> ändern: {{change}}",
-      "set_channel_permissions": "Ändern, was {{who}} in <b>#{{channel}}</b> darf",
-      "set_my_status": "Deinen Status setzen: <b>{{what}}</b>",
-      "set_notifications_on": "Deine Benachrichtigungen für <b>{{category}}</b> einschalten",
-      "set_notifications_off": "Deine Benachrichtigungen für <b>{{category}}</b> ausschalten",
-      "set_my_timezone": "Deine Zeitzone auf <b>{{timezone}}</b> setzen",
-      "set_my_timezone_workspace": "Wieder der Zeitzone des Workspace folgen",
-      "set_invitation_roles": "Rollen der Einladung von <b>{{email}}</b> ändern: {{change}}",
-      "update_channel": "Kanal <b>#{{channel}}</b> ändern",
-      "archive_channel": "<b>#{{channel}}</b> archivieren",
-      "archive_channel_back": "<b>#{{channel}}</b> zurückholen",
-      "channel_people": "Ändern, wer in <b>#{{channel}}</b> ist: {{change}}",
-      "delete_channel": "Kanal <b>#{{channel}}</b> endgültig löschen, mit seinen Nachrichten und Dateien",
-      "revoke_invitation": "Einladung von <b>{{email}}</b> zurückziehen",
-      "resend_invitation": "Einladung an <b>{{email}}</b> erneut senden",
-      "decide_join_request_approve": "<b>{{email}}</b> in den Workspace lassen",
-      "decide_join_request_deny": "Beitrittsanfrage von <b>{{email}}</b> ablehnen",
-      "stop_work": "Stoppen, was <b>{{agent}}</b> gerade tut",
-      "continue_work": "<b>{{agent}}</b> weitermachen lassen",
-      "update_workspace": "Workspace <b>{{name}}</b> ändern",
-      "set_action_check_on": "Die Prüfung, was das Team schon getan hat, einschalten",
-      "set_action_check_off": "Die Prüfung, was das Team schon getan hat, ausschalten",
-      "invite_people": "<b>{{emails}}</b> in den Workspace einladen.",
-      "invite_roles_one": "Mit der Rolle {{roles}}.",
-      "invite_roles_other": "Mit den Rollen {{roles}}.",
-      "invite_people_sent_one": "Einladung an <b>{{emails}}</b> gesendet.",
-      "invite_people_sent_other": "Einladungen an <b>{{emails}}</b> gesendet.",
-      "remove_ai_key": "API-Schlüssel „{{name}}“ löschen."
     }
   },
   "teamWeek": {
-    "title": "Teamwoche",
-    "dayTitle": "Tageszusammenfassung",
-    "suggestions_one": "{{count}} Vorschlag",
-    "suggestions_other": "{{count}} Vorschläge",
-    "stat": {
-      "done": "Aufgaben erledigt",
-      "stuck": "hängen geblieben",
-      "waiting": "warten auf dich",
-      "budget": "von {{budget}} diesen Monat"
-    },
-    "worked": "Hat geklappt",
-    "workedRuns_one": "{{name}} hat {{count}} Auftrag in #{{channel}} erledigt",
-    "workedRuns_other": "{{name}} hat {{count}} Aufträge in #{{channel}} erledigt",
-    "workedTasks_one": "{{name}} hat {{count}} Aufgabe geschlossen",
-    "workedTasks_other": "{{name}} hat {{count}} Aufgaben geschlossen",
-    "improve": "Zu verbessern",
-    "needsYou": "Braucht dich",
-    "approvals": {
-      "title_one": "{{count}} Anfrage von {{name}} wartet auf dich",
-      "title_other": "{{count}} Anfragen von {{name}} warten auf dich",
-      "line": "Wartet seit {{since}}.",
-      "action": "Ansehen und freigeben",
-      "hide": "Ausblenden"
-    },
-    "budget": {
-      "title": "Budget von {{name}}: {{from}} → {{to}}",
-      "line_one": "{{count}}-mal am Monatslimit gestoppt.",
-      "line_other": "{{count}}-mal am Monatslimit gestoppt."
-    },
-    "channel": {
-      "title": "{{name}} in #{{channel}} aufnehmen",
-      "line": "{{name}} ist in keinem Kanal, darum hat die ganze Woche niemand damit gesprochen."
-    },
-    "unanswered": {
-      "title": "Ein Agent für die Fragen in #{{channel}}",
-      "line_one": "{{count}} Frage blieb diese Woche in #{{channel}} unbeantwortet.",
-      "line_other": "{{count}} Fragen blieben diese Woche in #{{channel}} unbeantwortet.",
-      "action": "Agent vorschlagen",
-      "message": "Schlag einen Agenten vor, der die Fragen beantwortet, die diese Woche in #{{channel}} unbeantwortet blieben.",
-      "done": "{{name}} gefragt"
-    },
-    "routine": {
-      "title": "Routine von {{name}} jeden Tag um {{time}}",
-      "line_one": "Du hast das diese Woche {{count}}-mal gefragt: „{{text}}“",
-      "line_other": "Du hast das diese Woche an {{count}} Tagen gefragt: „{{text}}“",
-      "action": "Routine erstellen",
-      "done": "Routine erstellt"
-    },
-    "howto": {
-      "title": "{{name}} hat gelernt: {{what}}",
-      "line": "{{uses}}× genutzt. Zum Skill machen?",
-      "action": "Zum Skill machen",
-      "done": "Bestätigt"
-    },
-    "stalled": {
-      "title": "Schritte stehen still in #{{number}} {{title}}",
-      "line_one": "Schritt {{steps}} steht seit {{hours}} h still und wartet auf #{{on}}.",
-      "line_other": "Die Schritte {{steps}} stehen seit {{hours}} h still und warten auf #{{on}}.",
-      "action": "Parallel starten",
-      "message": "@{{handle}} die Schritte {{steps}} müssen nicht auf #{{on}} warten. Mach parallel mit ihnen weiter.",
-      "messageNoAgent": "Die Schritte {{steps}} müssen nicht auf #{{on}} warten. Sie können parallel weiterlaufen.",
-      "done": "Nachricht gesendet"
-    },
-    "waiting": {
-      "title_one": "{{count}} Sache wartet auf dich",
-      "title_other": "{{count}} Sachen warten auf dich",
-      "line_one": "Wartet seit {{since}}.",
-      "line_other": "Die älteste seit {{since}}.",
-      "action": "Öffnen",
-      "done": "Nichts wartet mehr"
-    },
-    "stuck": {
-      "title_one": "{{name}} hat mit einem Fehler gestoppt",
-      "title_other": "{{name}} hat {{count}}-mal mit einem Fehler gestoppt",
-      "heldTitle": "{{name}} hat gestoppt und wartet auf die Fortsetzung",
-      "why": {
-        "budget": "Das Monatsbudget ist aufgebraucht.",
-        "plan": "Das Abo hat sein Limit erreicht.",
-        "computer": "Der Computer hat nicht geantwortet.",
-        "key": "Der KI-Schlüssel oder die Anmeldung wurde abgelehnt.",
-        "ai": "Die KI hat nicht geantwortet.",
-        "other": "Etwas ist schiefgelaufen. Die Unterhaltung zeigt, was."
-      },
-      "action": "Unterhaltung öffnen"
-    },
-    "retire": {
-      "title": "{{name}} archivieren",
-      "line": "Seit 4 Wochen keine Arbeit, keine Routine und keine offene Aufgabe.",
-      "action": "Archivieren"
-    },
-    "model": {
-      "title": "{{name}} kann {{to}} nutzen.",
-      "line": "Nutzt heute {{from}}."
-    },
-    "skip": "Verwerfen",
-    "skipped": "Verworfen",
     "why": {
       "idle": "Seit 4 Wochen keine Arbeit, keine Routine und keine offene Aufgabe.",
       "lightWork": "Die Arbeit ist leicht genug für ein kleineres Modell."
     },
-    "applied": "Angewendet",
-    "undo": "Rückgängig",
-    "gone": "Gilt nicht mehr",
-    "applyAll_one": "Vorschlag anwenden",
-    "applyAll_other": "Alle {{count}} anwenden",
-    "notNow": "Jetzt nicht",
-    "dismissed": "Vorerst ändert sich nichts. Frag hier alles zur Woche.",
-    "change": "Ändern",
-    "every": {
-      "sun": "Jeden Sonntag um {{time}}",
-      "mon": "Jeden Montag um {{time}}",
-      "tue": "Jeden Dienstag um {{time}}",
-      "wed": "Jeden Mittwoch um {{time}}",
-      "thu": "Jeden Donnerstag um {{time}}",
-      "fri": "Jeden Freitag um {{time}}",
-      "sat": "Jeden Samstag um {{time}}",
-      "day": "Jeden Tag um {{time}}"
-    },
-    "off": "Aus",
     "schedule": {
-      "title": "Wann sie kommt",
       "day": "Tag",
       "hour": "Uhrzeit",
       "stop": "Nicht mehr erhalten",
-      "start": "Wieder erhalten",
-      "daily": "Jeden Tag"
+      "start": "Wieder erhalten"
     },
     "settings": {
       "label": "Teamwoche",
@@ -3406,20 +2908,6 @@
     "save": "Als Schlüssel speichern",
     "remove": "Entfernen",
     "send": "Trotzdem senden"
-  },
-  "costlyCard": {
-    "go": "Mach es",
-    "always": "Immer",
-    "notNow": "Jetzt nicht",
-    "never": "Nie",
-    "waiting": "Wartet auf die verantwortliche Person",
-    "you": "Du",
-    "decided": {
-      "go": "{{name}} hat zugestimmt",
-      "always": "{{name}} hat dafür immer gesagt",
-      "not_now": "{{name}} hat jetzt nicht gesagt",
-      "never": "{{name}} hat dafür nie gesagt"
-    }
   },
   "approvalsLevel": {
     "title": "Freigaben",
@@ -4719,24 +4207,6 @@
       "approve": "Alle freigeben",
       "show": "Einzeln ansehen"
     },
-    "always": {
-      "button": "Immer freigeben",
-      "reads": "Lesezugriffe immer freigeben",
-      "note": "Gilt ab jetzt für {{actions}}, mit beliebigen Werten. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteTarget": "Gilt ab jetzt für {{actions}}. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteCommand": "Gilt ab jetzt für {{actions}} auf dem Computer, mit beliebigen Argumenten. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteReads": "Gilt ab jetzt nur für Lesezugriffe von {{actions}} in diesem Projekt ({{target}}). Was Daten ändert, fragt weiter nach. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteReadsAll": "Gilt ab jetzt nur für Lesezugriffe von {{actions}} über diese Verbindung. Was Daten ändert, fragt weiter nach. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "pushTo": "Push auf {{branch}} in {{repo}}",
-      "done": "Freigegeben. {{name}} fragt dafür nicht mehr nach.",
-      "undoHere": "Zum Rückgängigmachen geh auf der Seite von {{name}} zu Tools und Zugriff.",
-      "open": "Öffnen",
-      "routine": "Immer in dieser Routine",
-      "thisRoutine": "Diese Routine",
-      "noteRoutine": "{{routine}} erledigt das ab jetzt selbstständig, mit beliebigen Werten: {{actions}}. Außerhalb dieser Routine wird weiter gefragt. Rückgängig machen: in den Einstellungen der Routine.",
-      "doneRoutine": "Freigegeben. {{routine}} fragt danach nicht mehr.",
-      "undoRoutine": "Zum Rückgängigmachen geh in die Einstellungen der Routine."
-    },
     "email": {
       "from": "Von",
       "to": "An",
@@ -4807,7 +4277,6 @@
       "line": "Gibt eine künftige Aktion frei: Sie läuft {{when}} von selbst, ohne erneut zu fragen",
       "scheduled": "Geplant für {{when}}",
       "ran": "Ausgeführt {{when}}",
-      "cancel": "Abbrechen",
       "canceled": "Abgebrochen. Die Aktion wird nicht ausgeführt.",
       "lapsed": "Freigegeben, aber nicht rechtzeitig ausgeführt. Es ist nichts passiert.",
       "unapproved": "Niemand hat es rechtzeitig freigegeben, also ist nichts passiert."
@@ -5815,7 +5284,6 @@
     },
     "skillsOn_one": "{{count}} an",
     "skillsOn_other": "{{count}} an",
-    "perMonth": "{{amount}}/Monat",
     "budgetDefault": "Standard des Workspace",
     "budgetDefaultAmount": "Standard ({{amount}})",
     "tier": {
@@ -6445,8 +5913,6 @@
         "action": "Erzählen",
         "title": "Was macht {{org}}?",
         "desc": "Alle Agenten lesen das. Du kannst es jederzeit ändern.",
-        "line": "In einem Satz",
-        "optional": "Optional. Ohne Satz zählt der Typ, den du gewählt hast.",
         "todoPersonal": "Erzähl mir ein bisschen von dir.",
         "todoDescPersonal": "Alle deine Agenten lesen das.",
         "donePersonal": "Ich weiß ein bisschen über dich",
@@ -6777,8 +6243,6 @@
     "skillsTitle": "Skills des Workspace",
     "skillsHelp": "Handbücher, die {{name}} bei Bedarf öffnet.",
     "skillsHelp_female": "Handbücher, die {{name}} bei Bedarf öffnet.",
-    "importCard": "Aus einer anderen App",
-    "importCardLine": "Hol die Agenten, die du schon in einer anderen App hast.",
     "channels": "Kanäle",
     "channelsJoin": "Tritt diesen Kanälen bei",
     "channelsHelp": "Tritt jetzt bei. Du kannst ihn später zu weiteren Kanälen hinzufügen.",
@@ -6996,7 +6460,6 @@
     "list": "Ausgangspunkte",
     "zero": "Von Grund auf",
     "zeroSub": "Du sagst, was er tut",
-    "import": "Agenten aus einer anderen App holen",
     "hi": "Hallo, ich bin",
     "hiBlank": "Hallo, ich bin",
     "name": "Name",
@@ -8578,11 +8041,7 @@
       "lineLimit": "Sie läuft von selbst, wenn das Limit zurückgesetzt ist. In der Unterhaltung wird nichts gepostet.",
       "dontRun": "Nicht ausführen",
       "dontRunName": "{{name}} nicht ausführen, wenn das Limit zurückgesetzt ist",
-      "canceledToast": "Abgebrochen. Es läuft nicht, wenn das Limit zurückgesetzt ist.",
-      "continuedToast": "Ausführung geht weiter.",
-      "forbidden": "Nur wer die Routine erstellt hat, der Inhaber des Agenten oder ein Admin kann sie jetzt fortsetzen",
-      "extra_off": "Das Zeitfenster dieses Abos ist aufgebraucht und die längere Arbeit dieses Agenten nutzt keine bezahlte Zusatznutzung. Schalte sie in seinen KI-Einstellungen ein, um jetzt weiterzumachen, sonst geht es nach dem Zurücksetzen weiter",
-      "extra_used_up": "Das Zeitfenster dieses Abos ist aufgebraucht und seine bezahlte Zusatznutzung ist verbraucht oder nicht verfügbar. Es geht nach dem Zurücksetzen weiter"
+      "canceledToast": "Abgebrochen. Es läuft nicht, wenn das Limit zurückgesetzt ist."
     },
     "pausedRunningToast": "Routine pausiert. Die laufende Ausführung wurde auch gestoppt.",
     "deleteBodyRunning": "Sie läuft nicht mehr, verschwindet aus der Liste, und die laufende Ausführung stoppt auch. Frühere Ausführungen bleiben im Verlauf.",
@@ -9710,24 +9169,6 @@
     "allDayAria": "{{title}}, ganztägig",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Terminvorschlag",
-    "proposes": "<0>{{name}}</0> schlägt einen Termin vor",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "Bestätigen und einladen",
-    "otherTime": "Andere Zeit",
-    "confirmed": "Termin erstellt und Einladungen gesendet.",
-    "proposalDismissed": "Vorschlag verworfen",
-    "proposalWaits": "{{name}} bestätigt diesen Termin.",
-    "rsvp": {
-      "accept": "Ich komme",
-      "decline": "Ich komme nicht",
-      "accepted": "kommt",
-      "declined": "kommt nicht",
-      "mine": {
-        "needs_action": "Du bist zu diesem Termin eingeladen.",
-        "accepted": "Du kommst.",
-        "declined": "Du kommst nicht."
-      }
-    },
     "every": {
       "hour": "stündlich",
       "hours": "alle {{count}} Std.",
@@ -9738,10 +9179,6 @@
     "runs_other": "{{count}} Ausführungen in diesen Tagen.",
     "routineDetail": "Routine · liefert an {{target}}",
     "deadlineDetail": "Die Aufgabe ist fällig.",
-    "reminderBy": "Erstellt von {{name}}",
-    "reminderPosted": "Erinnerung · erscheint in {{target}}",
-    "cancelReminder": "Erinnerung abbrechen",
-    "reminderCancelled": "Erinnerung abgebrochen",
     "openIssue": "Aufgabe öffnen",
     "openRoutines": "In Routinen ansehen",
     "openRoutine": "Routine öffnen",
@@ -11657,7 +11094,6 @@
       "diagram": "Diagramm",
       "html": "HTML-Seite",
       "file": "Datei",
-      "block": "Block",
       "poll": "Umfrage",
       "choices": "Auswahl"
     },
@@ -11722,22 +11158,7 @@
     "markdownSource": "Markdown-Text"
   },
   "blocks": {
-    "send": "Senden",
-    "more": "Mehr",
-    "thousand": "Tsd.",
     "building": "Wird zusammengestellt…",
-    "openBig": "Groß öffnen",
-    "inDrive": "In Drive",
-    "goesTo": "Geht an {{name}}:",
-    "sentAt": "Du hast das um {{time}} gesendet",
-    "sendFailed": "Das wurde nicht gesendet. Versuch es noch einmal.",
-    "brokenTitle": "Dieser Teil ließ sich nicht öffnen",
-    "brokenBody": "Die Antwort steht oben. Du kannst sie noch einmal anfordern.",
-    "retry": "Erneut anfordern",
-    "retryText": "Dieser Block ließ sich hier nicht öffnen. Kannst du ihn noch einmal senden?",
-    "pageTitle": "Block mit eigenem Code",
-    "pageBody": "Er läuft getrennt von der App, ohne Zugriff auf dein Konto oder das Internet.",
-    "runPage": "Block öffnen",
     "someone": "Jemand",
     "pollCloses": "Endet {{time}}",
     "pollClosed": "Abstimmung beendet",
@@ -11794,7 +11215,6 @@
       "diagram": "Diagramme",
       "html": "HTML-Seiten",
       "file": "Dateien",
-      "block": "Blöcke",
       "poll": "Umfragen",
       "choices": "Auswahlen"
     },
@@ -13305,7 +12725,6 @@
       "send_gif": "GIF senden",
       "send_sticker": "Sticker senden",
       "start_poll": "Umfrage starten",
-      "show_block": "Karte anzeigen",
       "hand_off": "Arbeit weitergeben",
       "work_in_background": "Im Hintergrund arbeiten",
       "post_update": "Update posten",
@@ -13882,7 +13301,6 @@
       "noAiYet": "Es ist noch keine KI verbunden.",
       "filePurged": "Diese Datei wurde vor mehr als 30 Tagen gelöscht und kann nicht zurückkommen.",
       "looksSecret": "Das sieht nach einem Passwort oder Schlüssel aus, und alle hier würden es sehen.",
-      "blockSpec": "Dieser Block hat einen Fehler in seinen Teilen oder Formeln und kann daher nicht angezeigt werden. Korrigiere ihn und versuche es erneut.",
       "takeControl": "Übernimm zuerst die Kontrolle über das Profil.",
       "profileBusy": "Jemand anderes nutzt dieses Profil.",
       "nameTaken": "Dieser Name ist schon vergeben. Wähl einen anderen.",
@@ -13974,9 +13392,6 @@
       "routineMade": "Die Routine dieses Agenten wurde schon erstellt.",
       "noRoutine": "Dieser Vorschlag hat keine Routine zum Erstellen.",
       "notRequester": "Nur wer darum gebeten hat, kann es senden."
-    },
-    "approval": {
-      "alwaysUnavailable": "Diese Anfrage kann nicht dauerhaft freigegeben werden. Gib nur diese eine frei."
     },
     "mail": {
       "accountNotFound": "Dieses Postfach ist nicht mehr verbunden. Verbinde es unter Konnektoren erneut.",
@@ -14230,10 +13645,6 @@
         "invalidInput": "Prüf die Felder und versuch es noch einmal.",
         "tooManyItems": "Der Vault ist voll. Lösch Einträge, bevor du mehr synchronisierst."
       }
-    },
-    "feedback": {
-      "filesGone": "Eine Datei, die du hinzugefügt hast, ist weg. Füg sie noch einmal hinzu.",
-      "filesPending": "Zu viele Dateien warten darauf, gesendet zu werden. Sende oder entferne einige und versuch es noch einmal."
     }
   },
   "machines": {
@@ -15323,13 +14734,9 @@
         "orFile": "Oder in <code>{{file}}</code> einfügen:",
         "pasteConfig": "Einfügen:",
         "mode": "Wechsle im Chat in den Modus {{mode}}.",
-        "sendInChat": "Schick im Chat mit deinem Bot:",
-        "reload": "Tippe dann <code>{{command}}</code> in den Chat.",
         "loginRun": "Zum Anmelden führe <code>{{command}}</code> aus.",
         "loginType": "Zum Anmelden gib in der App <code>{{command}}</code> ein.",
         "signIn": "Melde dich auf der Seite, die sich öffnet, mit deinem VortoOne-Konto an.",
-        "signInManage": "Melde dich auf der Seite, die sich öffnet, mit deinem VortoOne-Konto an und wähle {{access}}.",
-        "mention": "Tippe im Chat <code>@</code> und wähle <code>{{name}}</code>.",
         "signInFirst": "Die App bittet dich beim ersten Mal, dich anzumelden.",
         "token": "Erstelle einen persönlichen Token und setze ihn anstelle von {{placeholder}} ein.",
         "install": "Zu {{app}} hinzufügen"
@@ -15650,7 +15057,6 @@
       "devices": "Geräte",
       "usage": "KI und Verbrauch",
       "audit": "Audit-Log",
-      "import": "Import und Export",
       "billing": "Tarif und Abrechnung",
       "media": "GIFs und Sticker",
       "voice": "Sprachnachrichten",
@@ -15682,7 +15088,6 @@
       "storage": "Wo die Dateien des Workspace liegen.",
       "usage": "Die KI-Konten des Workspace und wie viel jede Person und jeder Agent nutzt.",
       "audit": "Was Agenten außerhalb der Unterhaltung taten und was Personen änderten.",
-      "import": "Hol Agenten aus einer anderen App oder einem anderen Workspace, oder nimm diesen mit.",
       "billing": "Plan, Karte und Rechnungen, auf einer Seite von uns außerhalb der App.",
       "media": "Was man in Unterhaltungen senden kann, und die GIFs und Sticker der Agenten.",
       "voice": "Sprachnachrichten in Unterhaltungen und wer Sprache in Text umwandelt.",
@@ -15794,13 +15199,6 @@
     "tileState": {
       "members_one": "{{count}} Mitglied",
       "members_other": "{{count}} Mitglieder"
-    },
-    "import": {
-      "title": "Import",
-      "exportTitle": "Export",
-      "download": "Datei herunterladen",
-      "neverLine": "Enthält nie Schlüssel, Passwörter, Anmeldungen oder Unterhaltungen.",
-      "whatsIn": "Was in der Datei steht"
     },
     "readOnly": "Nur Admins ändern Einstellungen.",
     "default": "Workspace-Standard",
@@ -16748,15 +16146,8 @@
       "chipLabel": "Unterhaltung der Aufgabe #{{number}} öffnen, {{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "Niemand hat direkt darum gebeten. Darf ich einen Pull Request öffnen?",
-        "install": "Niemand hat direkt darum gebeten. Darf ich diese Pakete installieren?",
-        "long": "Das braucht viele Schritte, und niemand hat direkt darum gebeten. Darf ich weitermachen?"
-      },
       "autonomy_digest_one": "{{count}} Alarm wirkte bekannt oder harmlos, deshalb habe ich nicht daran gearbeitet:",
       "autonomy_digest_other": "{{count}} Alarme wirkten bekannt oder harmlos, deshalb habe ich nicht daran gearbeitet:",
-      "team_week": "So lief die Woche des Teams, {{from}} bis {{to}}",
-      "team_day": "Wie der Tag des Teams lief, bis {{day}}",
       "autonomy_loop": "Ich habe aufgehört, von mir aus daran zu arbeiten. Es kam {{count}} Mal an einem Tag zurück ({{title}}). Sag mir, wie ich damit umgehen soll.",
       "mission_plan": "Plan für „{{title}}“ auf {{computer}}",
       "mission_planNoComputer": "Plan für „{{title}}“",
@@ -16856,7 +16247,6 @@
       "action_approvals": "Freigaben, die auf dich warten",
       "welcome_member": "Du bist gerade {{org}} beigetreten. **Worum kümmerst du dich hier?** Sag es mir und ich richte deinen ersten Agenten mit dir ein.",
       "action_open_page": "Eine Seite öffnen",
-      "calendar_proposal": "Terminvorschlag: {{title}}",
       "action_workspace": "Hat eine Änderung im Workspace vorgeschlagen",
       "agent_proposal": "Hat einen neuen Agenten vorgeschlagen: {{name}}",
       "team_proposal": "Hat ein Team vorgeschlagen: {{names}}",
@@ -18756,19 +18146,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Team-Vorlagen ansehen",
-      "templatesPersonal": "Fertige Agenten ansehen"
-    },
-    "business": {
-      "agency": "Agentur",
-      "store": "Onlineshop",
-      "clinic": "Klinik oder Praxis",
-      "software": "Software und Apps",
-      "support": "Kundenservice",
-      "services": "Dienstleistungsbüro",
-      "other": "Etwas anderes"
-    },
     "step": "Frage {{step}} von {{of}}",
     "lifeArea": {
       "routine": "Kalender und Alltag",
@@ -18837,25 +18214,6 @@
       "people": "Personen",
       "reviewer": "{{name}} schaut sich die Woche des Teams an",
       "waits": "Wartet auf deine Freigabe"
-    },
-    "templates": {
-      "title": "Team-Vorlagen",
-      "lead": "Ein fertiges Team für deine Art von Geschäft. Danach passt {{name}} es mit dir an.",
-      "heldLead": "Wähl das, was deinem Geschäft am nächsten kommt. Du kannst später alles ändern.",
-      "create": "Team erstellen",
-      "import": "Agenten aus einer anderen App holen",
-      "scratch": "Einen Agenten von Grund auf erstellen",
-      "failed": "Das Team wurde nicht erstellt. Der Grund steht auf der Karte im Chat.",
-      "none": "Keine davon",
-      "noneSub": "Erzähl, was du machst, und {{name}} baut es",
-      "tailor": "Später bitte mich einfach, es an dein Geschäft anzupassen.",
-      "titlePersonal": "Deine Agenten",
-      "leadPersonal": "Fertige Agenten für das, wobei du Hilfe möchtest. Danach passt {{name}} sie an dich an.",
-      "heldLeadPersonal": "Wähl, was am ehesten zu dem passt, was du brauchst. Du kannst später alles ändern.",
-      "createPersonal": "Meine Agenten erstellen",
-      "failedPersonal": "Deine Agenten wurden nicht erstellt. Der Grund steht auf der Karte im Chat.",
-      "noneSubPersonal": "Erzähl, was du brauchst, und {{name}} richtet sie ein",
-      "tailorPersonal": "Später bitte mich einfach, sie an deinen Alltag anzupassen."
     },
     "weekly": {
       "name": "Die Woche des Teams",
@@ -19224,39 +18582,10 @@
     "aboutItem": "Zu: {{name}}",
     "aboutThis": "Zu dem, was du angeklickt hast",
     "aboutDrop": "Diesen Ausschnitt nicht senden",
-    "attach": "Foto oder Video anhängen",
-    "filesHint": "Bis zu {{images}} Fotos mit {{imageMb}} MB und ein Video mit {{videoMb}} MB, {{days}} Tage aufbewahrt.",
-    "removeFile": "{{name}} entfernen",
-    "uploading": "{{name}} wird gesendet",
-    "fileType": "Es lassen sich nur Fotos und Videos anhängen.",
-    "fileTooLarge": "{{name}} ist zu groß: Das Limit liegt bei {{mb}} MB.",
-    "fileTooMany": "Ein Feedback fasst bis zu {{images}} Fotos und ein Video.",
-    "attachPhoto": "Foto anhängen",
-    "photosHint": "Bis zu {{images}} Fotos mit {{imageMb}} MB.",
-    "photoType": "Es lassen sich nur Fotos anhängen.",
-    "photosTooMany": "Ein Feedback fasst bis zu {{images}} Fotos.",
     "send": "Senden",
     "thanks": "Zugestellt. Danke.",
     "reply": "Alles wird gelesen. Eine Antwort, falls nötig, kommt an {{email}}.",
-    "another": "Noch eins senden",
-    "offer": {
-      "group": "Bericht über die App",
-      "ready": "<b>Bericht bereit</b>: {{summary}}",
-      "goesCloud": "Geht in deinem Namen an das Team von VortoOne",
-      "goesServer": "Geht in deinem Namen an die Person, die diesen Server betreibt",
-      "see": "Bericht ansehen",
-      "hide": "Bericht schließen",
-      "send": "Senden",
-      "notNow": "Jetzt nicht",
-      "answer": "Die Antwort kommt an deine E-Mail-Adresse.",
-      "sentCloud": "<b>Bericht gesendet</b> an das Team von VortoOne",
-      "sentServer": "<b>Bericht gesendet</b> an die Person, die diesen Server betreibt",
-      "sentAuto": "<b>Bericht ohne Nachfrage gesendet</b>: {{summary}}",
-      "view": "Ansehen",
-      "always": "Immer senden",
-      "alwaysOn": "Ab jetzt gehen solche Berichte ohne Nachfrage raus.",
-      "askFirst": "Vor dem Senden fragen"
-    }
+    "another": "Noch eins senden"
   },
   "phoneKeys": {
     "title": "Handy-Schlüssel",

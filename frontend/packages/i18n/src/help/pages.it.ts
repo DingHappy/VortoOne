@@ -114,96 +114,6 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Porta i tuoi agenti",
-    summary:
-      "Porta qui agenti da un’altra app, o da un altro spazio di lavoro VortoOne, con istruzioni, skill, routine e memoria.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Cosa arriva",
-        blocks: [
-          {
-            list: [
-              "Gli agenti, con nome, ruolo, istruzioni e aspetto.",
-              "Le skill, attive per gli agenti che le avevano.",
-              "I canali pubblici, con i loro agenti.",
-              "Le routine, attive e con i loro orari. Se vuoi, mettile in pausa in **Routine**.",
-              "La memoria: quello che ricorda ogni agente.",
-              "I file di ogni agente (la cartella dei file di OpenBot.run, uno spazio di lavoro OpenClaw), in una cartella con il suo nome nel **Drive**. Chiavi, accessi e file di sistema restano fuori, e niente di quello che c’è già viene sostituito.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Cosa non arriva mai",
-        blocks: [
-          "Chiavi, password, accessi e cronologia delle chat non arrivano mai: gli agenti ragionano con l’IA dello spazio di lavoro. Alcune cose qui non hanno ancora un equivalente, o non dovrebbero mai viaggiare in un file. Puoi ricrearle dopo.",
-          "File e cartelle vengono letti nel tuo browser. I file di chiavi e accessi non vengono mai aperti, e non cambia nulla finché non confermi.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Connetti con MCP",
-        blocks: [
-          "MCP permette alla tua app di IA di accedere a questo spazio di lavoro, così crea gli agenti qui da sola, con le loro istruzioni, skill e routine. Scegli la tua app, seleziona **Connetti con MCP** e poi:",
-          {
-            list: [
-              "Collega l’indirizzo che mostra il passaggio, con i passaggi dell’app stessa. [Come collegarla, app per app](/help/apps-de-ia#connect)",
-              "Nella pagina di accesso, scegli **Creare e modificare agenti, routine e skill**.",
-              "Incolla la richiesta nell’app. Gli agenti compaiono nel passaggio man mano che arrivano.",
-            ],
-          },
-          "Se un’app non si collega, scegli **Da un file** o **Solo la richiesta**, a seconda di cosa mostra il passaggio. [Da un’altra app](/help/import#other-apps) spiega la richiesta.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Da un’altra app",
-        blocks: [
-          "Scegli **Grok Bot**, **ChatGPT dots** o **Un’altra app**. Copia la richiesta, incollala in quell’app, poi riporta qui quello che restituisce: trascina il file, o incolla tutta la risposta. Dove la mette ogni app:",
-          {
-            list: [
-              "**Grok Bot**: nella chat con il tuo bot. Risponde con il JSON: copia tutta la risposta.",
-              "**ChatGPT dots**: in una nuova chat. Scarica il file che crea.",
-              "**Claude**: in una nuova conversazione, o nel progetto dei tuoi agenti. Scarica il file che crea.",
-              "**Manus**: in una nuova attività. Il file è nei risultati dell’attività.",
-              "**Rakazo**: mandala al tuo agente. Risponde con il JSON: copia tutta la risposta.",
-              "**OpenBot**: nessuna richiesta necessaria. Trascina la cartella del tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Esporta uno spazio di lavoro",
-        blocks: [
-          "**Impostazioni › Importa ed esporta › Esporta** scarica un file .json, per portare i tuoi agenti in un altro spazio di lavoro o per tenerne una copia. Nel file:",
-          {
-            list: [
-              "Gli agenti, con istruzioni, modello e aspetto",
-              "Le skill, con tutto lo SKILL.md",
-              "I canali pubblici, con i loro agenti",
-              "Le routine programmate (dall’altra parte arrivano attive)",
-              "La memoria che tutti nello spazio di lavoro possono vedere",
-            ],
-          },
-          "Mai nel file:",
-          {
-            list: [
-              "Chiavi API e password",
-              "Connettori e accessi",
-              "Computer",
-              "Conversazioni, messaggi e canali privati",
-              "Utilizzo, costi e cronologia delle attività",
-            ],
-          },
-          "Per usare il file, apri **Impostazioni › Importa ed esporta** nell’altro spazio di lavoro e trascina lì il .json.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Il wiki",
     summary: "Quello che l’azienda sa, in pagine collegate tra loro.",
@@ -269,10 +179,9 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Una volta, o sempre",
+        heading: "Un’azione per approvazione",
         blocks: [
           "Approvare copre un’azione esatta, con i suoi valori. Se l’agente cambia qualcosa, chiede di nuovo.",
-          "**Approva sempre** lascia che l’agente faccia quel tipo di azione da ora in poi, con qualsiasi valore, senza chiedere. Nella richiesta di una routine, **Sempre in questa routine** fa lo stesso solo per quella routine. **Approva sempre** compare per qualsiasi tipo di azione, anche merge e deploy, finché l’agente è al livello **Solo ciò che è rischioso**. **Sempre in questa routine** non compare per merge, deploy, rollback e simili. Per annullare, vai in **Strumenti e accesso** nella pagina dell’agente, o nelle impostazioni della routine.",
         ],
       },
       {

@@ -912,21 +912,12 @@
       "lodi": {
         "name": "こんにちは、{{first}}さん。{{name}}です。2分ほどで一緒にチームを作りましょう。",
         "business": "これで、チームに誰を呼べばいいかわかりました。",
-        "team": "私ならこのチームにします。あとから何でも変えられます。",
         "teamMade": "チームはもうそろっています。準備ができたら次へ進みましょう。",
         "teamMadePersonal": "あなたのエージェントはもうそろっています。準備ができたら次へ進みましょう。",
         "plan": "プランのあとは、AIを接続するだけです。どこで接続するかお見せします。",
         "planThen": "プランが動き出したら、次の画面でAIを接続します。",
         "you": "チームの前に、あなたのことを少しだけ。",
         "youPersonal": "エージェントの前に、あなたのことを少しだけ。",
-        "ask": "ほかの場所にもうチームがありますか？まるごとここに連れてきます。",
-        "start": "あなたの仕事に合わせたチームを用意しています。それとも、まずは私たち二人で始めましょうか。",
-        "askPersonal": "ほかの場所でもうエージェントを使っていますか？全員ここに連れてきます。",
-        "bring": "リクエストをコピーして{{app}}に貼り付け、返ってきた答えを持ってきてください。あとは私がやります。",
-        "bringFiles": "アプリが書き出したものをここにドロップしてください。あとは私がやります。",
-        "bringMcp": "アプリで手順どおりに進めると、アプリ自身がここにエージェントを作ります。届くのを見守っていますね。",
-        "found": "あなたのチームが見つかりました。全員そろっているか確認してください。",
-        "foundPersonal": "あなたのエージェントが見つかりました。全員そろっているか確認してください。",
         "ai": "最後のステップです。いま使っているAIを選ぶと、チームが目を覚まします。",
         "aiPersonal": "最後のステップです。いま使っているAIを選ぶと、私が目を覚まします。",
         "aiThen": "いま使っているAIを選ぶと、チームが目を覚まします。そのあとはメンバーを招待するだけです。",
@@ -963,54 +954,6 @@
         "name": "あなたのワークスペース",
         "ghost": "ここにチームが表示されます",
         "ghostPersonal": "ここにあなたのエージェントが表示されます"
-      },
-      "team": {
-        "title": "あなたのチーム",
-        "madeLead": "もうワークスペースにいます。一人ずつ、あとから調整できます。",
-        "start": {
-          "title": "チームをどう始めますか？",
-          "lead": "あとから何でも変えられます。何も失われません。",
-          "template": "できあがったチームで始める",
-          "templateText_other": "{{template}}テンプレートのエージェント{{count}}体。それぞれ専用のチャンネルを持ち、ルーティンも用意済みです。",
-          "scratch": "ゼロから始める",
-          "scratchText": "あなたの右腕、{{name}}だけ。エージェントはあとから1体ずつ、自分のやり方で作れます。",
-          "scratchWho": "{{name}}と、あなたが作るエージェント",
-          "see": "できあがったチームを見る",
-          "scratchGo": "{{name}}だけで進む"
-        },
-        "ask": {
-          "title": "ほかのアプリでもうエージェントを使っていますか？",
-          "lead": "使っていれば、チームをまるごと連れてきます。指示、スキル、ルーティンも一緒です。",
-          "leadPersonal": "使っていれば、全員連れてきます。指示、スキル、ルーティンも一緒です。",
-          "none": "まだ何も使っていません",
-          "noneText": "{{org}}の事業内容に合わせて、私がチームを作ります。",
-          "noneTextPersonal": "まずは私たち二人で始めます。エージェントは、あとで好きなときに追加できます。",
-          "from": "{{app}}から連れてくる",
-          "fresh": "新しいチームを作る",
-          "freshPersonal": "エージェントなしで進む",
-          "skip": "このステップをスキップ",
-          "skipText": "エージェントはあとから1体ずつ作れます。"
-        },
-        "bring": {
-          "title": "{{app}}からチームを連れてきましょう",
-          "titlePersonal": "{{app}}からエージェントを連れてきましょう",
-          "titleOther": "ほかのアプリからチームを連れてきましょう",
-          "titleOtherPersonal": "ほかのアプリからエージェントを連れてきましょう",
-          "lead": "1分ほどで終わります。向こうでは何も変わりません。",
-          "ask": "{{app}}にエクスポートを頼む",
-          "paste": "{{app}}とのチャットに貼り付けます。",
-          "reply": "JSONで返ってくるので、答えをすべてコピーして下の欄に貼り付けます。",
-          "field": "{{app}}の答えをここに貼り付け",
-          "placeholder": "答えのJSON",
-          "read": "答えを読み込む",
-          "fresh": "新しいチームを作るほうがいい"
-        },
-        "found": {
-          "title_other": "{{app}}で{{count}}体のエージェントが見つかりました",
-          "lead": "いま持っている指示、スキル、ルーティンと一緒に来ます。あとから何でも変えられます。",
-          "bring": "チームを連れてくる",
-          "bringPersonal": "エージェントを連れてくる"
-        }
       },
       "plan": {
         "title": "チームを動かしましょう",
@@ -1139,232 +1082,7 @@
       "placeholder": "例: {{org}}は小売店向けの在庫管理ソフトを販売しています。顧客とは英語でやり取りします。デプロイは火曜日のみで、Johnが承認します。"
     },
     "import": {
-      "title": "すでに別のアプリでエージェントを使っていますか？",
-      "lead": "指示、スキル、ルーティン、メモリごと移行できます。",
-      "sourcesLabel": "エージェントの移行元",
-      "method": {
-        "label": "取り込み方",
-        "mcp": "MCPで接続",
-        "prompt": "リクエストのみ",
-        "file": "ファイルから"
-      },
-      "aiApp": {
-        "lead": "MCPを使うと{{app}}がこのワークスペースにアクセスでき、ここにエージェントを自分で作成します。",
-        "leadAny": "MCPを使うとAIアプリがこのワークスペースにアクセスでき、ここにエージェントを自分で作成します。",
-        "leadDots": "MCPを使うと、ChatGPTで追加したプラグインを通じてdotがこのワークスペースにアクセスでき、ここにエージェントを自分で作成します。",
-        "howTo": "アプリごとの接続方法",
-        "paste": "このリクエストをアプリに貼り付けてください:",
-        "prompt": "いま接続したVortoOneのMCPサーバー（{{url}}）を使って、あなたが持っているものをVortoOneに移してください。まずimport_summaryを呼び出して、すでにあるものを確認し、重複させないでください。次に、あなたが持っている各エージェント、指示、スキル、ルーティンについて、create_agent、create_skill、create_routineで同じものを作成し、各エージェントが覚えておくべきことをadd_memoryで保存してください。",
-        "promptLabel": "AIアプリへのリクエスト",
-        "copy": "リクエストをコピー",
-        "copied": "AIアプリに貼り付けてください。",
-        "waiting": "エージェントの到着を待っています…",
-        "arrived_other": "{{count}}件のエージェントが届きました",
-        "stuck": "数分たっても何も届きませんか？アプリをもう一度接続し、{{access}}を選んで、リクエストをもう一度送ってください。",
-        "private": "このサーバーでは「MCPで接続」を使えません。インターネット上のアプリは公開されたhttpsアドレスにしか届かないためです。",
-        "held": "「MCPで接続」は、ワークスペースのプランが有効になると使えます。今はこの方法でエージェントを取り込んでください。",
-        "paused": "このワークスペースは一時停止中のため、「MCPで接続」は使えません。今はこの方法でエージェントを取り込んでください。"
-      },
-      "otherName": "別のアプリ",
-      "vortooneName": "VortoOne",
-      "where": {
-        "openbotrun": "openbot-import.json（OpenBotのMigratorから）またはopenbot-transfer.json（インスタンスの移行から）、もしくはそれが入っていた.zipをドロップしてください。",
-        "openmausbot": "OpenMausBotで、チームを右クリック → チームを共有… → ファイルを保存。",
-        "hermes": "ターミナルでプロファイル名を指定してhermes profile exportを実行し、.tar.gzをここにドロップしてください。すべてのプロファイルを移すには、~/.hermesフォルダをドラッグしてください。",
-        "openclaw": "~/.openclawフォルダ全体（すべてのエージェントを移行）か、ワークスペース1つだけをドラッグしてください。Macでは、ファイル選択画面で⌘⇧.を押すと隠しフォルダが表示されます。",
-        "paperclip": "パッケージのフォルダ（COMPANY.mdがあるもの）をドラッグするか、その.zipをドロップしてください。",
-        "vortoone": "もう一方のワークスペースで、設定 → インポートとエクスポート → ファイルをダウンロード。その.jsonをここにドロップしてください。"
-      },
-      "whereOther": "もう一方のワークスペースからファイルをダウンロードして、ここに.jsonをドロップしてください。",
-      "whereOtherLink": "{{org}}からダウンロード",
-      "request": {
-        "grok-bot": {
-          "title": "ボットにエクスポートを頼む",
-          "paste": "ボットとのチャットに貼り付けてください。",
-          "back": "ボットがJSONで返信します。返信全体をコピーして、下の欄に貼り付けてください。",
-          "copied": "ボットとのチャットに貼り付けてください。"
-        },
-        "chatgpt-dots": {
-          "title": "dotにエクスポートを頼む",
-          "paste": "新しいチャットに貼り付けてください。",
-          "back": "作成されたファイルをダウンロードして、ここにドロップしてください。",
-          "copied": "新しいチャットに貼り付けてください。"
-        },
-        "other": {
-          "title": "もう一方のアプリにエクスポートを頼む",
-          "paste": "もう一方のアプリで新しい会話を開き、貼り付けてください。",
-          "back": "返ってきたものを持ってきてください。ファイルならここにドロップし、返信なら下の欄に貼り付けます。",
-          "copied": "もう一方のアプリに貼り付けてください。"
-        },
-        "copyStep": "下のリクエストをコピーしてください。",
-        "prompt": "エクスポートのリクエスト",
-        "copy": "リクエストをコピー",
-        "copyFailed": "コピーできませんでした。リクエストをクリックすると全体が選択されるので、⌘CまたはCtrl+Cでコピーしてください。",
-        "where": "各アプリでの保存場所"
-      },
-      "drop": "フォルダ、ファイル、.zipをここにドロップ",
-      "dropHelp": "またはクリックして選択",
-      "dropping": "ドロップしてください",
-      "pickFolder": "フォルダを選ぶ",
-      "fileLabel": "インポートするファイル",
-      "folderLabel": "インポートするフォルダ",
-      "paste": "または、もう一方のアプリの返信を貼り付け",
-      "pastePlaceholder": "返信のJSON",
-      "readPasted": "読み込む",
-      "privacy": "ブラウザ内で読み込みます。キーやログイン情報のファイルは開きません。",
-      "privacyLabel": "プライバシー",
-      "privacyMore": "確定するまで、ここでは何も変更されません。",
-      "reading": "ファイルを読み込んでいます…",
-      "planning": "すでにあるものと比較しています…",
-      "from": "{{app}}から",
-      "fromOther": "別のアプリから",
-      "change": "ファイルを変更",
-      "sameWorkspace": "このファイルは同じワークスペースのものです。インポートすると、別の@を持つエージェントのコピーが作成されます。",
-      "pickLegend": "移行するものを選ぶ",
-      "groups": {
-        "agent": "エージェント",
-        "skill": "スキル",
-        "channel": "チャンネル",
-        "routine": "ルーティン",
-        "note": "メモリ"
-      },
-      "bringAll": "{{group}}をすべて移行",
-      "bring": "{{name}}を移行",
-      "more_other": "さらに{{count}}件表示",
-      "less": "表示を減らす",
-      "status": {
-        "update": "更新されます",
-        "unchanged": "すでにあります",
-        "skip": "スキップ",
-        "join": "すでに存在します"
-      },
-      "why": {
-        "exists": "同じ名前のものがすでにここにあるため、そのまま残ります。",
-        "model_not_in_catalog": "そのモデルはここでは使えないため、ワークスペースのデフォルトを使います。",
-        "invalid_skill": "SKILL.mdが読み取れる形式ではありません。",
-        "schedule_unsupported": "そのスケジュールはここでは設定できません。",
-        "schedule_in_past": "日付が過ぎています。",
-        "secret_like": "キーやパスワードのようなものが含まれているため、除外します。",
-        "agent_not_picked": "そのエージェントが移行されません。",
-        "channel_not_picked": "そのチャンネルが移行されません。",
-        "invalid": "不完全か、ここでは使えない形式です。",
-        "failed": "今は作成できませんでした。もう一度お試しください。",
-        "too_many_routines": "一時停止した状態で届きます。そのエージェントは有効なルーティンの上限に達しています。"
-      },
-      "whyExists": {
-        "skill": "同じ名前のスキルがすでにここにあります。そのまま残ります。",
-        "channel": "同じ名前の非公開またはアーカイブ済みのチャンネルがすでにここにあります。そのまま残ります。"
-      },
-      "renamed": "@{{handle}}になります。@{{wanted}}はすでにここにあります。",
-      "joins": "エージェントは既存の#{{name}}に参加します。",
-      "updates": "前回のインポート以降、もう一方のアプリで変更されています。ここにあるバージョンは新しいものに置き換わります。",
-      "trimmed": "収まるように短縮: {{fields}}。",
-      "fields": {
-        "name": "名前",
-        "role": "役割",
-        "instructions": "指示",
-        "handle": "@",
-        "topic": "トピック",
-        "prompt": "リクエスト",
-        "title": "タイトル",
-        "content": "テキスト",
-        "appearance": "見た目"
-      },
-      "with": "{{names}}と一緒に",
-      "inChannel": "{{agent}} · #{{channel}}に投稿",
-      "inDm": "{{agent}} · あなたとのDMに投稿",
-      "memoryOf": "{{name}}のメモリ",
-      "memoryWorkspace": "ワークスペースのメモリ",
-      "needLabel": "要設定",
-      "need": {
-        "someone": "このインポート",
-        "connection_other": "{{who}}は{{label}}を使います。",
-        "app_other": "{{who}}は{{label}}を使います。",
-        "secret_other": "{{who}}は{{label}}を使います。これはファイルに含まれないため、エージェントがチャットで尋ねます。",
-        "model_other": "{{who}}は{{label}}を使いますが、ここでは利用できません。",
-        "file_other": "{{who}}は{{label}}を使います。"
-      },
-      "needDo": {
-        "connection": "接続",
-        "app": "接続",
-        "model": "モデルを選ぶ",
-        "file": "Driveを開く"
-      },
-      "systemFiles_other": "{{count}} 個のシステムファイルを除外しました",
-      "systemFilesHelp": "依存関係、キャッシュ、node_modules や .git などのフォルダーです。エージェントのものだけを読み込みます。",
-      "never": "キー、パスワード、チャット履歴は移行されません。",
-      "go_other": "{{count}}件をインポート",
-      "nothingNew": "これはすべてすでにここにあります。",
-      "nothingToBring": "ここには移行できるものがありません。各項目に理由が表示されています。",
-      "withTeam": "チームを連れてくると届きます。",
-      "applying": "インポートしています… {{total}}件中{{done}}件",
-      "files": {
-        "copy": "ファイルをDriveにコピー",
-        "help": "各エージェントに名前の付いたフォルダが作られ、ワークスペース全体から見えます。すでにあるものはそのまま残ります。",
-        "many": "ファイルが{{count}}件あるため、コピーはオフの状態で始まります。オンにすると、各エージェントに名前の付いたフォルダが作られ、ワークスペース全体から見えます。",
-        "folder": "Drive › {{folder}}",
-        "count_other": "{{count}}ファイル · {{size}}",
-        "left": {
-          "secret": "キーやログイン情報はDriveに入りません",
-          "junk": "システムファイル",
-          "too_large": "{{max}} MB超",
-          "unreadable": "読み込めませんでした",
-          "exists": "すでにDriveにあります",
-          "storage_full": "ワークスペースのストレージがいっぱいです",
-          "daily_full": "今日のアップロードが上限に達しました",
-          "failed": "コピーできませんでした"
-        },
-        "more_other": "ほか{{count}}件",
-        "copying": "ファイルをDriveにコピーしています… {{total}}件中{{done}}件",
-        "keepOpen": "このページを開いたままにしてください。閉じた場合は、もう一度インポートして完了してください。",
-        "copied_other": "Driveに{{count}}ファイル",
-        "none": "Driveに新しいファイルはありません",
-        "leftTitle": "残されたファイル",
-        "done_other": "{{count}}ファイルをDriveにコピーしました。",
-        "note": "{{app}}から移行",
-        "pointer": "{{app}}のファイルはDrive › {{folder}}にあります。"
-      },
-      "report": {
-        "title": "すべて届きました",
-        "partial": "{{total}}件中{{done}}件が届きました",
-        "kinds": {
-          "agent_other": "エージェント{{count}}体",
-          "skill_other": "スキル{{count}}件",
-          "channel_other": "チャンネル{{count}}件",
-          "routine_other": "ルーティン{{count}}件",
-          "note_other": "メモリ{{count}}件"
-        },
-        "openRoutines": "ルーティンを開く",
-        "openSkills": "スキルを開く",
-        "kept_other": "{{count}}件はすでにここにあったため、そのまま残ります。",
-        "capped_other": "{{count}}件のルーティンが一時停止した状態で届きました。エージェントが有効なルーティンの上限に達していました。",
-        "notCame": "移行されなかったもの",
-        "another": "別のファイルをインポート"
-      },
-      "errors": {
-        "empty": "読み込めるものがありません。正しいフォルダかファイルを選んだか確認してください。",
-        "tooLarge": "大きすぎてここでは読み込めません。ほかのものを除いて、エージェントのフォルダだけでお試しください。",
-        "limit": {
-          "files": "システムファイルを除くと {{have}} 個のファイルがあります。1回のインポートで読めるのは {{max}} 個までです。エージェントのフォルダーだけをドロップしてください。",
-          "bytes": "{{name}} は {{have}} あります。1回のインポートで開けるのは {{max}} までです。エージェントのフォルダーだけをドロップしてください。",
-          "unpacked": "展開すると {{have}} になります。1回のインポートで読めるのは {{max}} までです。エージェントのフォルダーだけをドロップしてください。",
-          "text": "貼り付けたテキストは {{have}} あります。1回のインポートで読めるのは {{max}} までです。エージェントごとに分けてエクスポートしてください。",
-          "file": "{{name}} は {{have}} あります。1回のインポートで読めるのは1ファイル {{max}} までです。エージェントごとに分けてエクスポートしてください。"
-        },
-        "unknown": "これらのファイルを認識できません。移行元のアプリを選んで正しいファイルの場所を確認するか、「別のアプリ」を使ってください。",
-        "newerVersion": "このファイルはアプリの新しいバージョンのもので、まだ読み込めません。当面は「別のアプリ」を使えます。",
-        "noAgents": "ファイルは読み込めましたが、エージェントが見つかりませんでした。チーム全体のフォルダかファイルか確認してください。",
-        "unsafe": "アーカイブに自身のフォルダ外を指すパスが含まれているため、開きませんでした。フォルダをもう一度圧縮して再試行してください。",
-        "corrupt": "アーカイブを開けませんでした。破損しているようです。もう一度圧縮するか、代わりにフォルダをドラッグしてください。",
-        "unknownPasted": "そのテキストを認識できません。もう一方のアプリの返信をJSONごとすべて貼り付けるか、リクエストをもう一度コピーして頼み直してください。",
-        "invalidBundle": "ファイルにインポートできない形式のものが含まれています。別のアプリから来たものなら、もう一度エクスポートを頼んでください。",
-        "read": "ファイルを読み込めませんでした。もう一度試すか、別のファイルを選んでください。",
-        "plan": "ファイルは読み込めましたが、ワークスペースと比較できませんでした。もう一度お試しください。",
-        "offline": "インターネットに接続されていません。接続を確認して、もう一度お試しください。",
-        "tooBig": "1回のインポートには多すぎます（32 MBまで）。エージェント1体ずつ、またはフォルダ1つずつに分けて移行してください。",
-        "apply": "インポートを完了できませんでした。届いたものはここに残り、もう一度試すと残りを移行します。",
-        "tooMany": "一度に移行するには項目が多すぎます。いくつかのチェックを外してインポートし、そのあと残りを移行してください。"
-      }
+      "pickFolder": "フォルダを選ぶ"
     },
     "agents": {
       "title": "このチームでよろしいですか？",
@@ -2021,7 +1739,6 @@
     "agents": "エージェント",
     "directMessages": "ダイレクトメッセージ",
     "createAgent": "エージェントを作成",
-    "importAgents": "ほかのアプリからエージェントを取り込む",
     "account": "アカウント",
     "theme": "テーマ",
     "themeSystem": "システム",
@@ -2052,27 +1769,11 @@
   "agentGroups": {
     "group": "部署",
     "none": "部署なし",
-    "newGroup": "新しい部署",
-    "newFromAgent": "新しい部署…",
-    "nameLabel": "名前",
-    "namePlaceholder": "例: 営業",
-    "create": "部署を作成",
-    "renameTitle": "部署を編集",
-    "rename": "編集",
     "options": "{{name}}のオプション",
-    "moveUp": "上へ移動",
-    "moveDown": "下へ移動",
-    "delete": "部署を削除",
-    "deleteTitle": "部署「{{name}}」を削除しますか?",
-    "deleteText": "グループ内のエージェントは「エージェント」に戻ります。",
-    "dropHere": "ここにエージェントをドラッグ",
-    "moved": "{{name}} は {{group}} に移動しました",
-    "movedOut": "{{name}} は {{group}} から外れました",
     "undo": "元に戻す"
   },
   "sidebarAgents": {
     "options": "エージェントのオプション",
-    "add": "新しいエージェントまたは部署",
     "order": "並び順",
     "sort": {
       "workspace": "ワークスペースの順",
@@ -2090,8 +1791,6 @@
     "workingIn": "#{{channel}} で作業中",
     "talksOnly": "{{name}} とだけ話します",
     "talksOnlyMore_other": "{{name}} とほか {{count}} 件とだけ話します",
-    "changeGroup": "部署を移動",
-    "newGroupWith": "{{name}} を含む新しい部署",
     "dmsEmpty": "メンバーとの会話はここに表示されます。"
   },
   "sidebarPins": {
@@ -2193,18 +1892,12 @@
       "workspace": "ワークスペース",
       "responsible": "担当者: {{names}}",
       "lodi": "あなたと一緒にすべてを見ています",
-      "supervisor": "監督：{{name}}",
-      "dragSector": "エージェントにドラッグすると、この部門のエージェントがそのエージェントに報告します"
+      "supervisor": "監督：{{name}}"
     },
     "map": {
-      "lead": "エージェントの担当者、エージェントがいるチャンネル、それぞれが自分で行うこと、人の対応を待っていることを表示します。点線は直近 1 日に助けを求め合ったエージェントです。",
-      "short": "各エージェントの担当者と、働いている場所です。",
+      "lead": "各エージェントは最初のチャンネルに一度だけ表示され、ほかのチャンネルはカードに載ります。担当者、いまの作業、ルーティン、人を待っていることが分かります。線は上司から報告するエージェントへつながります。",
+      "short": "各エージェントがどこで働き、いま何をしているか。",
       "lodi": "あなたと一緒にチームを整えます",
-      "hint": "エージェントを別のチャンネルにドラッグすると、{{name}} が変更を用意し、あなたが適用します",
-      "proposed": "{{name}} があなたとの会話に変更を用意しました。そこで適用してください。",
-      "open": "開く",
-      "reasonMove": "チームマップから: {{agent}} を #{{from}} から #{{to}} に移動します。",
-      "reasonJoin": "チームマップから: {{agent}} を #{{to}} に追加します。",
       "waiting_other": "{{count}} 件のリクエストが承認待ちです",
       "moreRoutines_other": "ほか {{count}} 件のルーティン",
       "empty": "エージェントをチャンネルに追加すると、担当者と一緒にここに表示されます。",
@@ -2213,7 +1906,10 @@
       "emptyViewer": "エージェントの管理者がチャンネルに追加すると、ここにマップが表示されます。",
       "others": "ほかのチャンネル",
       "band": "監督",
-      "reportsTo": "{{name}} に報告"
+      "reportsTo": "{{name}} に報告",
+      "looksAfter": "担当: {{name}}",
+      "looksAfterYou": "担当: あなた",
+      "alsoIn": "ほかのチャンネル"
     },
     "sectors": {
       "lead": "各部署には担当者、代理、エージェント、そのチャンネルとルーティンがあります。",
@@ -2221,27 +1917,18 @@
       "askText": "チームを部署に分けるのを手伝って。",
       "leadLabel": "担当者",
       "backupLabel": "代理",
-      "leadOf": "{{name}} の担当者",
-      "backupOf": "{{name}} の代理",
       "supervisor": "監督",
-      "supervisorOf": "{{name}} の監督",
       "unsupervised_other": "監督のいないエージェント {{count}} 件",
-      "apply": "適用",
-      "supervisorDone_other": "{{sector}} のエージェント {{count}} 件が {{name}} に報告するようになりました",
-      "supervisorCleared_other": "{{sector}} のエージェント {{count}} 件は監督に報告しなくなりました",
       "nobody": "なし",
       "none": "なし",
       "channels": "チャンネル",
       "routines": "ルーティン",
       "leads": "{{name}} の担当者",
       "covers": "{{name}} の代理",
-      "placeHint": "エージェントを部署にドラッグすると、その部署に入ります。",
       "gap": {
         "noLead": "担当者がまだいません。この部署を担当する人を選んでください。",
         "noBackup": "代理がいません。担当者が不在のとき、代わりに対応する人がいません。"
       },
-      "emptyTitle": "チームを分野ごとに整理しましょう",
-      "empty": "部署ごとに担当者がいるので、誰が何を見ているかが全員にわかります。",
       "emptyViewerTitle": "誰が何を担当しているかを確認",
       "emptyViewer": "部署はエージェントを管理する人が作成します。作成するとここに表示されます。"
     },
@@ -2689,7 +2376,6 @@
     "card": {
       "settings": "{{name}} · 設定",
       "apply": "適用",
-      "delete": "削除",
       "dismiss": "破棄",
       "decline": "却下",
       "askAdmin": "管理者に頼む",
@@ -2699,8 +2385,6 @@
       "appliedByYou": "あなたが適用",
       "declinedBy": "{{name}}が却下",
       "declinedByYou": "あなたが却下",
-      "undo": "元に戻す",
-      "undone": "元に戻しました",
       "stale": "古くなっています",
       "staleHelp": "このカードのあとで{{name}}が変わりました。何も適用されていません。",
       "redo": "やり直す",
@@ -2792,162 +2476,18 @@
       "open": "開く",
       "web": "サイトで開く",
       "notAllowed": "この画面へのアクセス権がありません"
-    },
-    "action": {
-      "title": "ワークスペースの変更",
-      "only": "この変更ができる人だけが適用できます",
-      "ask": "権限のある人に送る",
-      "other": "ワークスペースを変更する",
-      "create_role": "ロール<b>{{name}}</b>を作成",
-      "update_role": "ロール<b>{{name}}</b>を変更",
-      "delete_role": "ロール<b>{{name}}</b>を完全に削除",
-      "move_role": "ロール<b>{{name}}</b>の順番を変える",
-      "set_permission_holders": "「<b>{{short}}</b>」ができる人を変更",
-      "set_permission_holders_computers": "<b>エージェントのコンピューター</b>を使える人を変更",
-      "holdersOwnersOnly": "オーナーのみ",
-      "set_member_roles": "<b>{{name}}</b>のロールを変更: {{change}}",
-      "set_channel_permissions": "<b>#{{channel}}</b>で{{who}}ができることを変更",
-      "set_my_status": "ステータスを設定: <b>{{what}}</b>",
-      "set_notifications_on": "<b>{{category}}</b>の通知をオンにする",
-      "set_notifications_off": "<b>{{category}}</b>の通知をオフにする",
-      "set_my_timezone": "タイムゾーンを<b>{{timezone}}</b>にする",
-      "set_my_timezone_workspace": "ワークスペースのタイムゾーンに合わせる",
-      "set_invitation_roles": "<b>{{email}}</b>への招待で付与するロールを変更: {{change}}",
-      "update_channel": "チャンネル<b>#{{channel}}</b>を変更",
-      "archive_channel": "<b>#{{channel}}</b>をアーカイブ",
-      "archive_channel_back": "<b>#{{channel}}</b>を元に戻す",
-      "channel_people": "<b>#{{channel}}</b>のメンバーを変更: {{change}}",
-      "delete_channel": "チャンネル<b>#{{channel}}</b>をメッセージとファイルごと完全に削除",
-      "revoke_invitation": "<b>{{email}}</b>への招待を取り消す",
-      "resend_invitation": "<b>{{email}}</b>に招待を再送",
-      "decide_join_request_approve": "<b>{{email}}</b>をワークスペースに入れる",
-      "decide_join_request_deny": "<b>{{email}}</b>の参加リクエストを断る",
-      "stop_work": "<b>{{agent}}</b>の作業を止める",
-      "continue_work": "<b>{{agent}}</b>に続けさせる",
-      "update_workspace": "ワークスペース<b>{{name}}</b>を変更",
-      "set_action_check_on": "チームの過去の対応の確認をオンにする",
-      "set_action_check_off": "チームの過去の対応の確認をオフにする",
-      "invite_people": "<b>{{emails}}</b>をワークスペースに招待します。",
-      "invite_roles_other": "{{roles}}のロールで招待します。",
-      "invite_people_sent_other": "<b>{{emails}}</b>に招待を送信しました。",
-      "remove_ai_key": "APIキー「{{name}}」を削除します。"
     }
   },
   "teamWeek": {
-    "title": "チームの1週間",
-    "dayTitle": "今日のまとめ",
-    "suggestions_other": "{{count}}件の提案",
-    "stat": {
-      "done": "完了したタスク",
-      "stuck": "止まった",
-      "waiting": "あなたを待っています",
-      "budget": "今月の予算 {{budget}} のうち"
-    },
-    "worked": "うまくいったこと",
-    "workedRuns_other": "{{name}} が #{{channel}} で {{count}} 件の仕事をしました",
-    "workedTasks_other": "{{name}} がタスクを {{count}} 件完了しました",
-    "improve": "改善できること",
-    "needsYou": "あなたの対応が必要",
-    "approvals": {
-      "title_other": "{{name}} の依頼 {{count}} 件があなたを待っています",
-      "line": "{{since}} から待っています。",
-      "action": "確認して承認",
-      "hide": "閉じる"
-    },
-    "budget": {
-      "title": "{{name}} の予算: {{from}} → {{to}}",
-      "line_other": "今月の上限で {{count}} 回止まりました。"
-    },
-    "channel": {
-      "title": "{{name}} を #{{channel}} に追加",
-      "line": "{{name}} はどのチャンネルにも入っていないため、今週は誰も話しかけませんでした。"
-    },
-    "unanswered": {
-      "title": "#{{channel}} の質問に答えるエージェント",
-      "line_other": "今週 #{{channel}} で {{count}} 件の質問に誰も答えませんでした。",
-      "action": "エージェントを提案",
-      "message": "今週 #{{channel}} で誰も答えなかった質問に答えるエージェントを提案して。",
-      "done": "{{name}} に依頼しました"
-    },
-    "routine": {
-      "title": "{{name}} のルーティン: 毎日 {{time}}",
-      "line_other": "今週 {{count}} 日、これを頼みました: 「{{text}}」",
-      "action": "ルーティンを作成",
-      "done": "ルーティンを作成しました"
-    },
-    "howto": {
-      "title": "{{name}}が覚えたこと: {{what}}",
-      "line": "{{uses}}回使用。スキルにしますか?",
-      "action": "スキルにする",
-      "done": "確認しました"
-    },
-    "stalled": {
-      "title": "#{{number}} {{title}} のステップが止まっています",
-      "line_other": "ステップ {{steps}} が #{{on}} を待って {{hours}} 時間止まっています。",
-      "action": "並行して進める",
-      "message": "@{{handle}} ステップ {{steps}} は #{{on}} を待つ必要はありません。並行して進めてください。",
-      "messageNoAgent": "ステップ {{steps}} は #{{on}} を待つ必要はありません。並行して進められます。",
-      "done": "メッセージを送信しました"
-    },
-    "waiting": {
-      "title_other": "{{count}} 件があなたを待っています",
-      "line_other": "{{since}} から待っています。",
-      "action": "開く",
-      "done": "待っているものはありません"
-    },
-    "stuck": {
-      "title_other": "{{name}} がエラーで {{count}} 回止まりました",
-      "heldTitle": "{{name}} は止まって再開を待っています",
-      "why": {
-        "budget": "月間予算を使い切りました。",
-        "plan": "プランが上限に達しました。",
-        "computer": "コンピューターが応答しませんでした。",
-        "key": "AI のキーまたはログインが拒否されました。",
-        "ai": "AI が応答しませんでした。",
-        "other": "問題が起きました。会話で内容を確認できます。"
-      },
-      "action": "会話を開く"
-    },
-    "retire": {
-      "title": "{{name}} をアーカイブ",
-      "line": "4 週間仕事がなく、ルーティンも未完了のタスクもありません。",
-      "action": "アーカイブ"
-    },
-    "model": {
-      "title": "{{name}} は {{to}} を使えます。",
-      "line": "現在は {{from}} を使っています。"
-    },
-    "skip": "却下",
-    "skipped": "却下済み",
     "why": {
       "idle": "4 週間仕事がなく、ルーティンも未完了のタスクもありません。",
       "lightWork": "より小さいモデルで足りる軽さの仕事です。"
     },
-    "applied": "適用済み",
-    "undo": "元に戻す",
-    "gone": "もう当てはまりません",
-    "applyAll_other": "{{count}}件すべて適用",
-    "notNow": "今はしない",
-    "dismissed": "今のところ何も変わりません。今週のことはここで何でも聞いてください。",
-    "change": "変更",
-    "every": {
-      "sun": "毎週日曜 {{time}}",
-      "mon": "毎週月曜 {{time}}",
-      "tue": "毎週火曜 {{time}}",
-      "wed": "毎週水曜 {{time}}",
-      "thu": "毎週木曜 {{time}}",
-      "fri": "毎週金曜 {{time}}",
-      "sat": "毎週土曜 {{time}}",
-      "day": "毎日 {{time}}"
-    },
-    "off": "オフ",
     "schedule": {
-      "title": "届くタイミング",
       "day": "曜日",
       "hour": "時刻",
       "stop": "受け取らない",
-      "start": "また受け取る",
-      "daily": "毎日"
+      "start": "また受け取る"
     },
     "settings": {
       "label": "チームの1週間",
@@ -3281,20 +2821,6 @@
     "save": "キーとして保存",
     "remove": "削除する",
     "send": "このまま送信"
-  },
-  "costlyCard": {
-    "go": "進めて",
-    "always": "常に",
-    "notNow": "今はしない",
-    "never": "しない",
-    "waiting": "担当者を待っています",
-    "you": "あなた",
-    "decided": {
-      "go": "{{name}}さんが進めてと答えました",
-      "always": "{{name}}さんがこれは常にと答えました",
-      "not_now": "{{name}}さんが今はしないと答えました",
-      "never": "{{name}}さんがこれはしないと答えました"
-    }
   },
   "approvalsLevel": {
     "title": "承認",
@@ -4556,24 +4082,6 @@
       "approve": "すべて承認",
       "show": "1 件ずつ見る"
     },
-    "always": {
-      "button": "常に承認",
-      "reads": "読み取りを常に承認",
-      "note": "今後の{{actions}}を、どんな値でも対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteTarget": "今後の{{actions}}を対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteCommand": "今後、コンピューター上の{{actions}}を引数を問わず対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteReads": "このプロジェクト（{{target}}）での{{actions}}の読み取りだけを、今後対象にします。データを変更するものは引き続き確認します。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteReadsAll": "この接続での{{actions}}の読み取りだけを、今後対象にします。データを変更するものは引き続き確認します。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "pushTo": "{{repo}}の{{branch}}へのプッシュ",
-      "done": "承認しました。{{name}}は今後これについて確認しません。",
-      "undoHere": "取り消すには、{{name}}のページの「ツールとアクセス」を開いてください。",
-      "open": "開く",
-      "routine": "このルーティンでは常に承認",
-      "thisRoutine": "このルーティン",
-      "noteRoutine": "今後、{{routine}}は{{actions}}を値にかかわらず確認なしで実行します。このルーティン以外では引き続き確認します。取り消しはルーティンの設定から行えます。",
-      "doneRoutine": "承認しました。{{routine}}は今後これを確認しません。",
-      "undoRoutine": "取り消すには、ルーティンの設定を開いてください。"
-    },
     "email": {
       "from": "差出人",
       "to": "宛先",
@@ -4644,7 +4152,6 @@
       "line": "今後の操作を承認します。{{when}}に自動で実行され、再度確認はしません",
       "scheduled": "{{when}}に予定",
       "ran": "{{when}}に実行済み",
-      "cancel": "キャンセル",
       "canceled": "キャンセルしました。この操作は実行されません。",
       "lapsed": "承認されましたが、時間内に実行されませんでした。何も行われていません。",
       "unapproved": "時間までに誰も承認しなかったため、何も行われていません。"
@@ -5608,7 +5115,6 @@
       "edited": "文章を調整"
     },
     "skillsOn_other": "{{count}}件オン",
-    "perMonth": "{{amount}}/月",
     "budgetDefault": "ワークスペースのデフォルト",
     "budgetDefaultAmount": "デフォルト（{{amount}}）",
     "tier": {
@@ -6210,8 +5716,6 @@
         "action": "伝える",
         "title": "{{org}}は何をしていますか？",
         "desc": "すべてのエージェントがこれを読みます。いつでも変更できます。",
-        "line": "一文で",
-        "optional": "任意です。文がなければ選んだ種類が使われます。",
         "todoPersonal": "あなたのことを少し教えてください。",
         "todoDescPersonal": "すべてのエージェントがこれを読みます。",
         "donePersonal": "あなたのことを少し知っています",
@@ -6531,8 +6035,6 @@
     "approverAdmins": "管理者が承認します。",
     "skillsTitle": "ワークスペースのスキル",
     "skillsHelp": "{{name}}が必要に応じて開くマニュアルです。",
-    "importCard": "ほかのアプリから",
-    "importCardLine": "ほかのアプリにあるエージェントを取り込みます。",
     "channels": "チャンネル",
     "channelsJoin": "参加するチャンネル",
     "channelsHelp": "今すぐ参加します。ほかのチャンネルにはあとで追加できます。",
@@ -6745,7 +6247,6 @@
     "list": "はじめの一歩",
     "zero": "ゼロから",
     "zeroSub": "何をするかはあなたが決めます",
-    "import": "別のアプリからエージェントを移す",
     "hi": "こんにちは、",
     "hiBlank": "こんにちは、",
     "name": "名前",
@@ -8277,11 +7778,7 @@
       "lineLimit": "上限がリセットされると自動で実行します。会話には何も投稿されません。",
       "dontRun": "実行しない",
       "dontRunName": "上限がリセットされても{{name}}を実行しない",
-      "canceledToast": "キャンセルしました。上限がリセットされても実行されません。",
-      "continuedToast": "実行を続けています。",
-      "forbidden": "今すぐ続けられるのは、ルーティンの作成者、エージェントのオーナー、管理者だけです",
-      "extra_off": "このプランの利用枠を使い切りました。このエージェントの長い作業には有料の追加使用量が使われません。今すぐ続けるにはAI設定でオンにしてください。オフのままならリセット後に再開します",
-      "extra_used_up": "このプランの利用枠を使い切り、有料の追加使用量も使い切ったか利用できません。リセット後に再開します"
+      "canceledToast": "キャンセルしました。上限がリセットされても実行されません。"
     },
     "pausedRunningToast": "ルーティンを一時停止しました。実行中の処理も停止しました。",
     "deleteBodyRunning": "実行が止まり、リストから消えます。実行中の処理も停止します。過去の実行は履歴に残ります。",
@@ -9317,24 +8814,6 @@
     "allDayAria": "{{title}}、終日",
     "deadline": "#{{number}} {{title}}",
     "proposal": "予定の提案",
-    "proposes": "<0>{{name}}</0>が日時を提案しています",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "確定して招待",
-    "otherTime": "別の日時",
-    "confirmed": "予定を作成し、招待を送信しました。",
-    "proposalDismissed": "提案を見送りました",
-    "proposalWaits": "{{name}}さんがこの予定を確定します。",
-    "rsvp": {
-      "accept": "参加する",
-      "decline": "参加しない",
-      "accepted": "参加",
-      "declined": "不参加",
-      "mine": {
-        "needs_action": "この予定に招待されています。",
-        "accepted": "参加します。",
-        "declined": "参加しません。"
-      }
-    },
     "every": {
       "hour": "1時間ごと",
       "hours": "{{count}}時間ごと",
@@ -9344,10 +8823,6 @@
     "runs_other": "この期間の実行 {{count}}回。",
     "routineDetail": "ルーティン · {{target}}に届けます",
     "deadlineDetail": "タスクの期日です。",
-    "reminderBy": "{{name}}が設定",
-    "reminderPosted": "リマインダー · {{target}}に投稿",
-    "cancelReminder": "リマインダーをキャンセル",
-    "reminderCancelled": "リマインダーをキャンセルしました",
     "openIssue": "タスクを開く",
     "openRoutines": "「ルーティン」で見る",
     "openRoutine": "ルーティンを開く",
@@ -11179,7 +10654,6 @@
       "diagram": "図",
       "html": "HTMLページ",
       "file": "ファイル",
-      "block": "ブロック",
       "poll": "投票",
       "choices": "選択肢"
     },
@@ -11240,22 +10714,7 @@
     "markdownSource": "Markdownテキスト"
   },
   "blocks": {
-    "send": "送信",
-    "more": "その他",
-    "thousand": "K",
     "building": "まとめています…",
-    "openBig": "大きく開く",
-    "inDrive": "Drive内",
-    "goesTo": "{{name}}に送信:",
-    "sentAt": "{{time}}に送信しました",
-    "sendFailed": "送信できませんでした。もう一度お試しください。",
-    "brokenTitle": "この部分を開けませんでした",
-    "brokenBody": "回答は上にあります。もう一度依頼することもできます。",
-    "retry": "もう一度依頼",
-    "retryText": "このブロックがここで開けませんでした。もう一度送ってもらえますか？",
-    "pageTitle": "独自のコードを持つブロック",
-    "pageBody": "アプリとは切り離されて動き、あなたのアカウントやインターネットにはアクセスできません。",
-    "runPage": "ブロックを開く",
     "someone": "誰か",
     "pollCloses": "{{time}}に締め切り",
     "pollClosed": "投票は締め切られました",
@@ -11310,7 +10769,6 @@
       "diagram": "ダイアグラム",
       "html": "HTMLページ",
       "file": "ファイル",
-      "block": "ブロック",
       "poll": "投票",
       "choices": "選択肢"
     },
@@ -12810,7 +12268,6 @@
       "send_gif": "GIFを送信",
       "send_sticker": "スタンプを送信",
       "start_poll": "投票を開始",
-      "show_block": "カードを表示",
       "hand_off": "作業を引き継ぐ",
       "work_in_background": "バックグラウンドで作業",
       "post_update": "更新を投稿",
@@ -13363,7 +12820,6 @@
       "noAiYet": "まだAIが接続されていません。",
       "filePurged": "このファイルは30日以上前に削除されたため、元に戻せません。",
       "looksSecret": "パスワードかキーのようです。ここにいる全員に見えてしまいます。",
-      "blockSpec": "このブロックのパーツか数式に誤りがあるため、表示できません。直してからもう一度お試しください。",
       "takeControl": "先にプロフィールの操作権を取ってください。",
       "profileBusy": "別の人がこのプロフィールを使用中です。",
       "nameTaken": "その名前はすでに使われています。別の名前を選んでください。",
@@ -13455,9 +12911,6 @@
       "routineMade": "このエージェントのルーティンはすでに作成されています。",
       "noRoutine": "この提案には作成するルーティンがありません。",
       "notRequester": "送信できるのは、依頼した人だけです。"
-    },
-    "approval": {
-      "alwaysUnavailable": "このリクエストは常に承認することはできません。今回だけ承認してください。"
     },
     "mail": {
       "accountNotFound": "このメールボックスはもう接続されていません。コネクタでもう一度接続してください。",
@@ -13710,10 +13163,6 @@
         "invalidInput": "入力欄を確認して、もう一度お試しください。",
         "tooManyItems": "Vaultがいっぱいです。さらに同期する前に項目を削除してください。"
       }
-    },
-    "feedback": {
-      "filesGone": "追加したファイルがなくなりました。もう一度追加してください。",
-      "filesPending": "送信待ちのファイルが多すぎます。いくつか送信するか外してから、もう一度お試しください。"
     }
   },
   "machines": {
@@ -14785,13 +14234,9 @@
         "orFile": "または<code>{{file}}</code>に貼り付け:",
         "pasteConfig": "貼り付け:",
         "mode": "チャットで{{mode}}モードに切り替えます。",
-        "sendInChat": "ボットとのチャットで次を送信します。",
-        "reload": "次に、チャットで<code>{{command}}</code>と入力します。",
         "loginRun": "ログインするには<code>{{command}}</code>を実行します。",
         "loginType": "ログインするには、アプリで<code>{{command}}</code>と入力します。",
         "signIn": "開いたページでVortoOneのアカウントにログインします。",
-        "signInManage": "開いたページでVortoOneのアカウントにログインし、{{access}}を選びます。",
-        "mention": "チャットで<code>@</code>と入力し、<code>{{name}}</code>を選びます。",
         "signInFirst": "初回使用時にアプリからログインを求められます。",
         "token": "個人トークンを作成し、{{placeholder}}の部分に入れます。",
         "install": "{{app}}に追加"
@@ -15112,7 +14557,6 @@
       "devices": "デバイス",
       "usage": "AIと使用量",
       "audit": "監査ログ",
-      "import": "インポートとエクスポート",
       "billing": "プランと請求",
       "media": "GIFとステッカー",
       "voice": "音声",
@@ -15144,7 +14588,6 @@
       "storage": "ワークスペースのファイルの保存先。",
       "usage": "ワークスペースのAIアカウントと、各メンバーと各エージェントの利用量。",
       "audit": "会話の外でエージェントが行ったことと、人が変更したこと。",
-      "import": "他のアプリやワークスペースからエージェントを取り込み、ここから持ち出すこともできます。",
       "billing": "プラン、カード、請求書は、アプリ外の当社ページにあります。",
       "media": "会話で送れるものと、エージェントのGIFやステッカー。",
       "voice": "会話でのボイスメッセージと、音声をテキストにするサービス。",
@@ -15255,13 +14698,6 @@
     },
     "tileState": {
       "members_other": "メンバー{{count}}人"
-    },
-    "import": {
-      "title": "インポート",
-      "exportTitle": "エクスポート",
-      "download": "ファイルをダウンロード",
-      "neverLine": "キー、パスワード、ログイン情報、会話は含まれません。",
-      "whatsIn": "ファイルの内容"
     },
     "readOnly": "設定を変更できるのは管理者だけです。",
     "default": "ワークスペースのデフォルト",
@@ -16190,14 +15626,7 @@
       "chipLabel": "タスク #{{number}} の会話を開く、{{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "誰も直接頼んでいません。プルリクエストを開いてもいいですか?",
-        "install": "誰も直接頼んでいません。これらのパッケージを入れてもいいですか?",
-        "long": "多くのステップがかかっていて、誰も直接頼んでいません。続けてもいいですか?"
-      },
       "autonomy_digest_other": "{{count}}件のアラートは既知か無害に見えたので、作業しませんでした:",
-      "team_week": "チームの1週間、{{from}}〜{{to}}",
-      "team_day": "{{day}} までのチームの1日",
       "autonomy_loop": "この件は自分の判断で作業をやめました。1日に{{count}}回繰り返されました({{title}})。どう扱うか教えてください。",
       "mission_plan": "{{computer}}での「{{title}}」の計画",
       "mission_planNoComputer": "「{{title}}」の計画",
@@ -16297,7 +15726,6 @@
       "action_approvals": "あなたの承認待ち",
       "welcome_member": "{{org}}に参加しましたね。**ここでは何を担当していますか？** 教えてもらえれば、最初のエージェントを一緒に設定します。",
       "action_open_page": "画面を開く",
-      "calendar_proposal": "予定の提案: {{title}}",
       "action_workspace": "ワークスペースの変更を提案しました",
       "agent_proposal": "新しいエージェントを提案しました: {{name}}",
       "team_proposal": "チームを提案しました：{{names}}",
@@ -18161,19 +17589,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "チームのテンプレートを見る",
-      "templatesPersonal": "用意されたエージェントを見る"
-    },
-    "business": {
-      "agency": "代理店",
-      "store": "オンラインショップ",
-      "clinic": "クリニック・診療所",
-      "software": "ソフトウェア・アプリ",
-      "support": "カスタマーサポート",
-      "services": "サービス事務所",
-      "other": "その他"
-    },
     "step": "質問 {{step}}/{{of}}",
     "lifeArea": {
       "routine": "予定と日課",
@@ -18239,25 +17654,6 @@
       "people": "メンバー",
       "reviewer": "{{name}}がチームの1週間を振り返ります",
       "waits": "あなたの承認待ち"
-    },
-    "templates": {
-      "title": "チームのテンプレート",
-      "lead": "あなたの業種向けのすぐ使えるチーム。そのあと{{name}}が一緒に調整します。",
-      "heldLead": "あなたのビジネスに一番近いものを選んでください。あとで何でも変えられます。",
-      "create": "チームを作成",
-      "import": "別のアプリからエージェントを移す",
-      "scratch": "エージェントを一から作る",
-      "failed": "チームは作成されませんでした。理由は会話のカードにあります。",
-      "none": "どれも違う",
-      "noneSub": "していることを伝えれば{{name}}が組みます",
-      "tailor": "あとは、ビジネスに合わせるよう頼むだけです。",
-      "titlePersonal": "あなたのエージェント",
-      "leadPersonal": "手伝ってほしいことに合わせた、すぐ使えるエージェント。そのあと{{name}}があなたに合わせて調整します。",
-      "heldLeadPersonal": "必要なものに一番近いものを選んでください。あとで何でも変えられます。",
-      "createPersonal": "自分のエージェントを作成",
-      "failedPersonal": "エージェントは作成されませんでした。理由は会話のカードにあります。",
-      "noneSubPersonal": "必要なことを伝えれば{{name}}が用意します",
-      "tailorPersonal": "あとは、生活リズムに合わせるよう頼むだけです。"
     },
     "weekly": {
       "name": "チームの1週間",
@@ -18625,39 +18021,10 @@
     "aboutItem": "対象：{{name}}",
     "aboutThis": "クリックした箇所について",
     "aboutDrop": "この抜粋は送らない",
-    "attach": "写真や動画を添付",
-    "filesHint": "写真は{{imageMb}} MBまでを{{images}}枚、動画は{{videoMb}} MBまでを1本。{{days}}日間保管されます。",
-    "removeFile": "{{name}}を削除",
-    "uploading": "{{name}}を送信中",
-    "fileType": "添付できるのは写真と動画だけです。",
-    "fileTooLarge": "{{name}}は大きすぎます。上限は{{mb}} MBです。",
-    "fileTooMany": "1件のフィードバックに添付できるのは、写真{{images}}枚と動画1本までです。",
-    "attachPhoto": "写真を添付",
-    "photosHint": "写真は{{imageMb}} MBまでを{{images}}枚。",
-    "photoType": "添付できるのは写真だけです。",
-    "photosTooMany": "1件のフィードバックに添付できるのは、写真{{images}}枚までです。",
     "send": "送信",
     "thanks": "届きました。ありがとうございます。",
     "reply": "すべて読まれます。返信が必要な場合は{{email}}に届きます。",
-    "another": "もう1件送る",
-    "offer": {
-      "group": "アプリについての報告",
-      "ready": "<b>報告の準備ができました</b>: {{summary}}",
-      "goesCloud": "あなたの名前でVortoOneのチームに届きます",
-      "goesServer": "あなたの名前でこのサーバーの管理者に届きます",
-      "see": "報告を見る",
-      "hide": "報告を閉じる",
-      "send": "送信",
-      "notNow": "今はしない",
-      "answer": "返信はあなたのメールに届きます。",
-      "sentCloud": "VortoOneのチームに<b>報告を送信しました</b>",
-      "sentServer": "このサーバーの管理者に<b>報告を送信しました</b>",
-      "sentAuto": "<b>確認なしで報告を送信しました</b>: {{summary}}",
-      "view": "見る",
-      "always": "常に送信",
-      "alwaysOn": "今後、このような報告は確認なしで送信されます。",
-      "askFirst": "送信前に確認する"
-    }
+    "another": "もう1件送る"
   },
   "phoneKeys": {
     "title": "スマホの鍵",

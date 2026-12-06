@@ -34,7 +34,7 @@ import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { GitHubMark } from "@/components/GitHubMark";
 import { useOrg } from "@/components/org-context";
 import { WikiSky } from "@/components/Sky";
-import { githubRoot, isGithubLink } from "@/lib/import-flow";
+import { githubRoot, isGithubSourceLink } from "@vortoone/client/lib/github-link";
 import {
   filesFromDrop,
   filesFromList,
@@ -51,7 +51,6 @@ import {
 } from "@/lib/obsidian";
 import { useToast } from "@/lib/toast";
 import { ObsidianMark } from "./ObsidianMark";
-import "@/components/import-flow.css";
 import "./vault.css";
 
 /** Picking a vault: a .zip or .md files, or a whole folder. Both inputs stay hidden. */
@@ -445,7 +444,7 @@ export function WikiImportDialog({
   const readLink = async () => {
     const link = url.trim();
     setHidden(null);
-    if (!isGithubLink(link)) {
+    if (!isGithubSourceLink(link)) {
       setLinkError(t("wiki.import.github.error.notGithub"));
       return;
     }
@@ -768,10 +767,10 @@ export function WikiImportDialog({
     body =
       from === null ? (
         // biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset
-        <div className="imp-sources" role="group" aria-label={t("wiki.import.from")}>
+        <div className="wiki-sources" role="group" aria-label={t("wiki.import.from")}>
           {SOURCES.map((source) => (
-            <OptionCard key={source} stacked pressed={false} className="imp-source" onClick={() => setFrom(source)}>
-              <span className="imp-mark" aria-hidden="true">
+            <OptionCard key={source} stacked pressed={false} className="wiki-source" onClick={() => setFrom(source)}>
+              <span className="wiki-source__mark" aria-hidden="true">
                 {source === "obsidian" ? (
                   <ObsidianMark size={20} />
                 ) : source === "github" ? (

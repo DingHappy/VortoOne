@@ -2,7 +2,6 @@ import type { FormerAgent } from "@vortoone/client";
 import {
   useAgentGroups,
   useAiStatus,
-  useAuthConfig,
   useChannels,
   useFormerAgents,
   useTeam,
@@ -13,7 +12,6 @@ import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { can, makesAgents } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
 import { Button, Card, EmptyState, Icon, PageHeader, Segmented } from "@vortoone/ui";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -44,7 +42,6 @@ const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView
 export function TeamPage() {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const authConfig = useAuthConfig();
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
   const channels = useChannels(org.id);
@@ -83,16 +80,7 @@ export function TeamPage() {
   // Its words match its button: one who may not make agents now (a workspace being deleted) reads a viewer's.
   const maker = makesAgents(org);
   // The empty state takes over the head's buttons: one way in, in the middle of the page.
-  const makes = maker && (
-    <>
-      <Button asChild icon="archiveBox">
-        <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "import" }}>
-          {t(authConfig.data?.workspaceBundleImport === false ? "shell.importOptions" : "shell.importAgents")}
-        </Link>
-      </Button>
-      <CreateAgentButton />
-    </>
-  );
+  const makes = maker && <CreateAgentButton />;
   return (
     <div className="page team">
       <PageHeader

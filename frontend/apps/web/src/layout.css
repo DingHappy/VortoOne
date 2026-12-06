@@ -3464,8 +3464,7 @@ html:not([data-pointer]) .profile-trigger:focus-visible {
   .skill-history,
   .wiki-editor,
   .cal-side__section,
-  .cflow__key,
-  .imp-block
+  .cflow__key
 ) > :where(p, ul, ol) {
   margin-block: 0;
 }
@@ -12711,12 +12710,11 @@ html:not([data-pointer]) .sidebar__section-toggle:focus-visible {
 /* Every drag in the sidebar (a section, a channel, a category, an agent) marks where it lands the same way: one 2px
    line of the accent at reduced strength with round ends, in the gap before or after the row, from the names' column
    to the row's end. A line, not an opened gap: the rows stay under the pointer while it moves. A category that takes
-   a channel (`into`), or the group of agents it would land in, takes a faint tint of the accent. */
+   a channel (`into`) takes a faint tint of the accent. */
 .sidebar :is([data-drop="before"], [data-drop="after"]) {
   position: relative;
 }
-.sidebar :is([data-drop="before"], [data-drop="after"])::after,
-.sidebar__drop-line {
+.sidebar :is([data-drop="before"], [data-drop="after"])::after {
   content: "";
   position: absolute;
   left: var(--drop-inset, 36px);
@@ -12732,7 +12730,7 @@ html:not([data-pointer]) .sidebar__section-toggle:focus-visible {
 .sidebar [data-drop="after"]::after {
   bottom: -2px;
 }
-.sidebar :is([data-drop="into"], .sidebar__section[data-drop="true"]) {
+.sidebar [data-drop="into"] {
   background: color-mix(in srgb, var(--agent) 9%, transparent);
 }
 .channel-category__channel {
@@ -13049,25 +13047,6 @@ html:not([data-pointer]) .channel-perms__target:focus-visible {
   .sidebar__row-acts {
     display: none;
   }
-}
-/* Dragging an agent: the group it would land in, and inside it the line where it would go, an element in the list
-   with no height of its own (its margins take back its 2px and the gap it adds). */
-.sidebar__section[data-drop="true"] {
-  border-radius: var(--control-r-sm);
-}
-.sidebar__drop-line {
-  position: relative;
-  left: auto;
-  right: auto;
-  flex: none;
-  margin: -2px 8px -2px var(--drop-inset, 36px);
-}
-/* An empty group, for whoever organizes: where its agents go, in the column of the agents' names. */
-.sidebar__drop-hint {
-  padding: 6px 8px 6px 36px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--faint);
 }
 /* VORTOONE' groups (ADR 0083): the count at the header's end and, closed, how many work, in the trail's color. Closed,
    a group keeps in sight its agents that work, wait or wrote to me (`data-live`), as a category keeps its unread. */
@@ -14757,6 +14736,14 @@ html:not([data-pointer]) .rh-set__face-edit:focus-visible {
 .rh-set__budget .ac-input-affix {
   width: 260px;
   min-width: 0;
+}
+/* Settings › right hand: the card's day and hour beside its name, before the row's switch. */
+.rh-set__week {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
 }
 .rh-set__face {
   display: flex;

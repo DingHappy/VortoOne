@@ -3,7 +3,6 @@
 import type { ChatPrefs } from "../lib/chat-look";
 import type { RoleId } from "../lib/new-agent";
 import type { OnboardingStepId } from "../lib/onboarding";
-import type { Permission } from "../lib/permissions";
 import type { Seat } from "../lib/seat";
 import type { AudienceChoice } from "../lib/who-sees";
 
@@ -86,30 +85,11 @@ export interface FeedbackInput {
   about?: FeedbackAbout;
   /** What the app knows of where the person is, label and value, as the form listed it. */
   facts?: [string, string][];
-  /** Files added with `uploadFeedbackFile`. */
-  files?: string[];
 }
 
 export interface FeedbackInboxPage {
   items: { id: string; text: string; createdAt: string; author: "owner" | "member" }[];
   nextCursor: number | null;
-}
-
-/**
- * `message.meta.feedbackOffer` (server-made): a report about the app the agent offered on its own, under its reply.
- * Only `forUserId` sees its row and decides it (`decideFeedbackOffer`); `auto`: it went with the reply, because they
- * chose Always send.
- */
-export interface FeedbackOffer {
-  id: string;
-  forUserId: string;
-  /** The problem in a few words, as the row's one line. */
-  summary: string;
-  /** The report, as the email carries it. */
-  text: string;
-  state: "offered" | "sent" | "dismissed";
-  auto?: true;
-  decidedAt?: string;
 }
 
 export interface FeedbackAbout {
@@ -118,15 +98,6 @@ export interface FeedbackAbout {
   /** Its name on screen: an author, a title. */
   label?: string;
   text?: string;
-}
-
-/** A picture or a video added to the feedback being written (`POST /api/app/feedback/files`). */
-export interface FeedbackFile {
-  id: string;
-  name: string;
-  size: number;
-  kind: "image" | "video";
-  contentType: string;
 }
 
 export interface AuthConfig {
@@ -156,8 +127,6 @@ export interface AuthConfig {
   workspaceComputer?: boolean;
   /** Whether workspace admins can configure their own S3-compatible storage. */
   workspaceS3Storage?: boolean;
-  /** Whether this server can preview and apply an imported workspace bundle. */
-  workspaceBundleImport?: boolean;
   /** The billing service (ADR 0079): owners and admins open a workspace's plan there; null or absent: no billing. */
   billingUrl?: string | null;
   /** One of VortoOne's own servers (`Instance.cloud`); absent: a self-hosted server too old to say. */
@@ -311,8 +280,6 @@ export interface OrgSummary {
   teamChannels?: boolean;
   /** This server lets the owner enroll eligible agents when creating a team channel. */
   initialChannelAgents?: boolean;
-  /** This server supports direct department and agent-group edits. */
-  directAgentGroupEdits?: boolean;
   /** Their highest role's position (0 the top), null with none: they manage the roles and people below it. */
   rank?: number | null;
   /** The workspace logo (`/api/app/org-logos/…`); null or absent = the agent mark. */
@@ -1041,16 +1008,6 @@ export interface AgentGroup {
   backupUserId?: string | null;
 }
 
-/** What a setor's look and people may change to; null clears a person. */
-export interface AgentGroupPatch {
-  name?: string;
-  index?: number;
-  color?: string;
-  icon?: string;
-  leadUserId?: string | null;
-  backupUserId?: string | null;
-}
-
 /** An agent on the team screen: what it can do. What it does comes from its instructions (`Agent`). */
 export interface TeamAgent {
   id: string;
@@ -1078,20 +1035,10 @@ export interface AgentLineChange {
   reportsToAgentId: string | null;
 }
 
-/** One agent asked another (`ask_agent`); the question itself stays private. */
-export interface TeamConsultation {
-  id: string;
-  askerAgentId: string;
-  targetAgentId: string;
-  status: string;
-  createdAt: string;
-}
-
-/** The team screen: agents, the people responsible for them, the last day's consultations. */
+/** The team screen: agents and the people responsible for them. */
 export interface Team {
   agents: TeamAgent[];
   people: { id: string; name: string; image: string | null }[];
-  consultations: TeamConsultation[];
 }
 
 /** `Agent.brain`: shown next to its name instead of the API model when a computer thinks. */
@@ -1225,9 +1172,6 @@ export interface AgentInput {
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
 }
 
-/** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */
-export type CostlyDecision = "go" | "not_now" | "never" | "always";
-
 /**
  * The AI a proposed agent starts with (ADR 0081): an account of the person it was proposed for that thinks for
  * no agent, else the workspace's model (it has a key), else none (connected after it is created).
@@ -1342,15 +1286,6 @@ export interface TeamProposalCard {
   /** The last try failed at `step`, creating nothing: `reason` in English, `status`/`code`/`params` to translate. */
   error?: { step: string; reason: string; status?: number; code?: string; params?: Record<string, unknown> } | null;
   undoneAt?: string;
-}
-
-/** A team template by business type ("Ver modelos de time"), in the person's language. */
-export interface TeamTemplate {
-  id: string;
-  name: string;
-  sub: string;
-  description: string;
-  team: TeamPlan;
 }
 
 /** `meta.replyChips` of a right hand's question: answers to tap, each sent as the person's own message. */
@@ -1870,8 +1805,6 @@ export type ChannelEvent =
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   /** A vote came in or the poll closed (ADR 0113). */
   | { type: "poll.updated"; channelId: string; poll: Poll }
-  /** Someone changed what a live block shows, for everyone (ADR 0113): keep the newest `rev`. */
-  | { type: "block.state"; channelId: string; block: BlockState }
   /** A choice card was answered (ADR 0124). */
   | { type: "choices.updated"; channelId: string; choices: Choices }
   /** A long work changed (ADR 0121): moved, updated, waiting, queued or ended. Its anchor's line redraws. */
@@ -1954,22 +1887,6 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
     } & AgentProposalDecision)
-  /** An agent's event proposal was confirmed or dismissed: its card (`meta.calendarProposal`) as it is now. */
-  | {
-      type: "calendar.proposal.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      proposal: CalendarProposal;
-    }
-  /** A report an agent offered was sent or turned down: its row (`meta.feedbackOffer`) as it is now. */
-  | {
-      type: "feedback_offer.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      offer: FeedbackOffer;
-    }
   /** The right hand's team card changed (ADR 0137 §10): the whole card. */
   | {
       type: "team.proposal.updated";
@@ -1977,14 +1894,6 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
       card: TeamProposalCard;
-    }
-  /** A right hand's card of a workspace change was applied, dismissed or sent to whoever may: the whole card. */
-  | {
-      type: "action_card.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      card: WorkspaceActionCard;
     }
   /** The right hand looked at a card for someone (ADR 0139): its `meta.actionCard.delegate` now. */
   | {
@@ -2317,17 +2226,10 @@ export interface Approval {
   issue?: { id: string; number: number; title: string } | null;
   /** One approval only: what the agent said at each turn before asking. */
   trail?: { text: string; at: string }[];
-  /**
-   * "Aprovar sempre" is offered: approving with `always` lets the agent run this server tool (each of these wrapped
-   * actions; none: the tool itself) without asking again, with any values. Null or absent: not offered.
-   */
-  approveAlways?: { tool: string; actions: string[]; routineId?: string } | null;
   /** Approved ahead (`schedule_action`): when the routine's run does it by itself; null: it runs once approved. */
   runAt?: string | null;
   /** The routine whose run at `runAt` it is for. */
   routineId?: string | null;
-  /** Approved ahead and not run yet, and you may withdraw it (`approvals.cancel`). */
-  canCancel?: boolean;
   /**
    * Asked with `request_approval` (ADR 0126): who decides, in words ("Diretoria"), and whose request it was, who
    * decides it only as an approver by role (`requesterDecides`). Null or absent: any other approval.
@@ -3463,79 +3365,6 @@ export interface AgentAction {
   redoneAt: string | null;
 }
 
-/** One line of "O que fez por você" (`GET …/agents/{id}/for-you`). */
-export type AgentForYouItem =
-  | { type: "action"; at: string; channelId: string; action: AgentAction }
-  | {
-      type: "file";
-      at: string;
-      file: { id: string; kind: ArtifactKind; title: string; channelId: string | null; threadId: string | null };
-    }
-  | {
-      type: "approval";
-      at: string;
-      approval: {
-        id: string;
-        title: string;
-        status: ApprovalStatus;
-        channelId: string;
-        /** Where its card is; null: the main timeline. */
-        threadId: string | null;
-        /** Pending, and the viewer may decide it ("espera seu ok"). */
-        waitingOnYou: boolean;
-      };
-    };
-
-/** What an agent did for the viewer: their receipts, its files where both are, approvals on them; newest first. */
-export interface AgentForYou {
-  items: AgentForYouItem[];
-  /** Items since the first day of this month. */
-  monthCount: number;
-}
-
-/**
- * The right hand's card of a workspace change (`workspace_action`): an action of its catalog (`create_role`…) for whoever
- * may make it, applied as them. Its receipt, with Desfazer, lands on the card's message.
- */
-export interface WorkspaceActionCard {
-  kind: "workspace_action";
-  forUserId: string;
-  params: {
-    /** The sentence: `rightHand.action.{action}` with `words`; done, `agentActions.workspace.changed_{action}`. */
-    action: string;
-    input: Record<string, unknown>;
-    words: Record<string, string>;
-    /** The key its screen asks for (the server checks it again); null: anyone. */
-    needs: Permission | null;
-    why: string;
-    /** The person it was for tried and the screen's own rule refused them: they send it on, not apply it. */
-    refused?: boolean;
-    /** It changes whoever applies it (their own status…): only the person it was for may. */
-    self?: boolean;
-  };
-  state: "pending" | "applied" | "dismissed";
-  decidedByUserId: string | null;
-  decidedAt: string | null;
-  /** Sent to whoever may ("Pedir a quem pode"). */
-  askedAt?: string | null;
-}
-
-/** `GET …/action-cards/{messageId}`: the card where it is, for its conversation or the inbox it was sent to. */
-export interface WorkspaceActionCardView {
-  messageId: string;
-  channelId: string;
-  threadId: string | null;
-  card: WorkspaceActionCard;
-}
-
-/** `POST …/messages/{messageId}/actions/undo` (Desfazer tudo). */
-export interface UndoAllResult {
-  /** The message's receipts now. */
-  actions: AgentAction[];
-  /** Changes that could not be undone, with the error code (`action.changed_since`, …). */
-  failed: { id: string; code: string; message: string }[];
-}
-
 export interface ReactionCount {
   /** `+1` / `-1` on agent replies are feedback for the agent. */
   reaction: string;
@@ -3763,7 +3592,7 @@ export interface StorageMigration {
 
 // ── Artifacts (expected: `…/artifacts`, events `artifact.created` / `artifact.updated`, `meta.artifacts`) ──
 
-export type ArtifactKind = "document" | "table" | "diff" | "diagram" | "html" | "file" | "block" | "poll" | "choices";
+export type ArtifactKind = "document" | "table" | "diff" | "diagram" | "html" | "file" | "poll" | "choices";
 
 /**
  * An uploaded file as is (ADR 0025): metadata only; the bytes come from the
@@ -3799,11 +3628,6 @@ export type ArtifactContent =
   | { kind: "diff"; files: ArtifactDiffFile[] }
   | { kind: "diagram"; mermaid: string }
   | { kind: "html"; html: string }
-  /**
-   * Parts the apps draw (`spec`, checked and drawn by `@vortoone/ui/blocks/spec`), or the agent's own page (`html`),
-   * which runs only when a person asks (ADR 0113). Exactly one of the two.
-   */
-  | { kind: "block"; spec?: Record<string, unknown>; html?: string; subtitle?: string }
   | { kind: "poll"; question: string; options: string[]; multiple: boolean }
   | { kind: "choices"; questions: ChoiceQuestion[] }
   | ArtifactFileContent;
@@ -3827,24 +3651,6 @@ export interface Choices {
     at: string;
     others?: (string | null)[];
   } | null;
-}
-
-/** Who set a block's value last; `drawn`: the server picked it among that many options. */
-export interface BlockChange {
-  by: string;
-  name: string;
-  at: string;
-  drawn?: number;
-}
-
-/** What a live block shows, the same for everyone in its conversation (ADR 0113). */
-export interface BlockState {
-  id: string;
-  version: number;
-  state: Record<string, unknown>;
-  changes: Record<string, BlockChange>;
-  /** Goes up on every change: the newest one wins. */
-  rev: number;
 }
 
 /** One person's mark in a poll: a row per option they chose. */
@@ -4497,8 +4303,6 @@ export interface CalendarEvent {
   timezone: string;
   recurrence: Recurrence;
   participants: Actor[];
-  /** Each invited person's answer. */
-  rsvp: (Actor & { status: "needs_action" | "accepted" | "declined" })[];
   channelId: string | null;
   issueId: string | null;
   createdBy: Actor;
@@ -4535,45 +4339,13 @@ export type CalendarEventPatch = Partial<
   >
 >;
 
-/** An agent's suggested slot; a person confirms before anyone is invited. */
-export interface CalendarProposal {
-  id: string;
-  agentId: string;
-  /** Who asked: they confirm it (or who configures the workspace). Absent on an older server. */
-  requesterUserId?: string;
-  title: string;
-  start: string;
-  end: string;
-  participants: Actor[];
-  /** "livre para todos". */
-  note: string | null;
-  status: "pending" | "confirmed" | "dismissed";
-}
-
-export interface CalendarReminder {
-  id: string;
-  message: string;
-  at: string;
-  forUserId: string;
-  channelId: string;
-  threadId: string | null;
-  /** The agent that posts it. */
-  agentId: string;
-  /** The person who set it. */
-  createdBy: string | null;
-  canCancel: boolean;
-}
-
 export interface CalendarRange {
   privateOnly?: boolean;
   events: CalendarEvent[];
   /** Scheduled routine runs in the range. */
   routines: { routineId: string; name: string; agentId: string; at: string; target: RoutineTarget }[];
-  /** Pending reminders the viewer may see (absent on an older server). */
-  reminders?: CalendarReminder[];
   /** Issues due in the range (all-day), with who has each (absent on an older server). */
   deadlines: { issueId: string; number: number; title: string; date: string; assignee?: Actor | null }[];
-  proposals: CalendarProposal[];
 }
 
 export interface CalendarEventInput {
@@ -5417,171 +5189,6 @@ export interface WikiImportResult {
   created: WikiPageSummary[];
   skipped: string[];
   failed: { title: string; reason: "title" | "too_long" }[];
-}
-
-/**
- * Everything an import can create, in one shape for every source (ADR 0055).
- * The app parses another product's files into it where the person is (their
- * browser); `POST …/imports` plans it (`dryRun`) and applies the picked items;
- * `GET …/export` returns this workspace as one. Keys are the source's own ids:
- * they only link items to each other and tell a re-import what it created.
- * Never carries keys, tokens or passwords.
- */
-export interface MigrationBundle {
-  format: "vortoone.bundle";
-  version: 1;
-  source: {
-    /** The app it came from: an import source id ("openmausbot", "openclaw"…) or "vortoone". */
-    app: string;
-    /** Stable id of the package or workspace in that app; with `app`, which earlier import an item belongs to. */
-    ref: string;
-    /** For the header ("Equipe de vendas", "~/.openclaw"). */
-    name: string;
-    files: string[];
-  };
-  agents: BundleAgent[];
-  skills: BundleSkill[];
-  channels: BundleChannel[];
-  routines: BundleRoutine[];
-  notes: BundleNote[];
-  /** What the person does afterwards: connect an app, add a key, sign in. */
-  todo: BundleTodo[];
-  /** What doesn't come along, as labels only. */
-  leftOut: { kind: string; label: string }[];
-}
-
-export interface BundleAgent {
-  key: string;
-  name: string;
-  handle: string;
-  role: string;
-  instructions: string;
-  /** A model id of our catalog, else null (the workspace's suggestion). */
-  model: string | null;
-  appearance: { color?: string; eyes?: string; accessory?: string };
-  /** Keys in `skills` this agent had on. */
-  skills: string[];
-}
-
-export interface BundleSkill {
-  key: string;
-  /** The whole SKILL.md: frontmatter with `name` and `description`, then the body. */
-  markdown: string;
-}
-
-export interface BundleChannel {
-  key: string;
-  name: string;
-  topic: string;
-  agents: { key: string; autoReply: boolean }[];
-}
-
-export interface BundleRoutine {
-  key: string;
-  name: string;
-  /** Key of the agent that runs it. */
-  agent: string;
-  prompt: string;
-  /** Key of a channel in the bundle; null posts in the importer's DM with the agent. */
-  channel: string | null;
-  trigger: { cron: string; timezone: string | null } | { rule: ApiRule } | { at: string };
-}
-
-export interface BundleNote {
-  key: string;
-  /** Key of the agent it belongs to; null for the whole workspace. */
-  agent: string | null;
-  kind: "fact" | "preference" | "decision" | "note" | "lesson";
-  title?: string;
-  content: string;
-}
-
-export interface BundleTodo {
-  kind: "connection" | "app" | "secret" | "model" | "file";
-  label: string;
-  url?: string;
-  /** Keys of the agents it matters to. */
-  agents: string[];
-}
-
-export type ImportItemKind = "agent" | "skill" | "channel" | "routine" | "note";
-
-export type ImportSkipReason =
-  | "exists"
-  | "model_not_in_catalog"
-  | "invalid_skill"
-  | "schedule_unsupported"
-  | "schedule_in_past"
-  | "secret_like"
-  | "agent_not_picked"
-  /** A routine whose channel isn't coming (unpicked, or a private channel with that name exists). */
-  | "channel_not_picked"
-  | "invalid"
-  | "failed"
-  /** A note on a created routine: its agent already had the most active routines, so it arrived paused. */
-  | "too_many_routines";
-
-export interface ImportItemResult {
-  kind: ImportItemKind;
-  key: string;
-  label: string;
-  action: "create" | "update" | "unchanged" | "skip";
-  /**
-   * Why it is skipped. On a create or update, a note: `model_not_in_catalog` (the workspace's
-   * default model instead), `exists` (a public channel with that name: the agents join it).
-   */
-  reason?: ImportSkipReason;
-  /** Fields cut to fit our limits. */
-  trimmed?: string[];
-  /** The @handle an agent gets (or got) when it isn't the bundle's: that one was taken, or is an id. */
-  renamedTo?: string;
-  /** The row created or updated (after an apply). */
-  targetId?: string;
-}
-
-export interface ImportInput {
-  bundle: MigrationBundle;
-  dryRun: boolean;
-  /**
-   * `kind:key` of the items to apply; default every item (items left out aren't in the plan). One
-   * apply creates or updates at most 200 (`import.too_many_items`): apply a big import in chunks,
-   * in the plan's order (each call is safe to repeat).
-   */
-  pick?: string[];
-}
-
-export interface ImportPlan {
-  items: ImportItemResult[];
-}
-
-/** One of an imported agent's own files, copied into its folder in the Drive (`POST …/imports/files`). */
-export interface ImportFileInput {
-  file: Blob;
-  /** The file's name, for its download. */
-  name: string;
-  /** The agent the import made (or an earlier one did). */
-  agentId: string;
-  /** Where it goes in the agent's folder, keeping the source's folders. */
-  path: string;
-  /** For its first version (the importer's language). */
-  note?: string;
-}
-
-export interface ImportedFile {
-  /** `exists`: the folder had a file with that name already, and it stays as it was. */
-  status: "created" | "exists";
-  artifactId: string;
-  /** `<folder>/<path>`. */
-  title: string;
-  /** The agent's folder in the Drive: its name. */
-  folder: string;
-}
-
-/** A source package this workspace brought things from, with how many of each kind came. */
-export interface ImportedSource {
-  app: string;
-  ref: string;
-  counts: Record<ImportItemKind, number>;
 }
 
 /** Where a page is mentioned: other pages, messages, issues. */
@@ -7587,37 +7194,6 @@ export interface TaskManagerView {
   canceledFollowUps?: CanceledReturn[];
   /** Your tasks done since `since`, all of them (`ended` is cut at 50); only when asked (`doneToday`). */
   doneToday?: number;
-}
-
-/** A one-off reminder in a conversation (`reminders.*`; also a routine in Rotinas). */
-export interface Reminder {
-  id: string;
-  message: string;
-  /** When it fires; null once done. */
-  at: string | null;
-  timezone: string;
-  /** When, in English ("tomorrow, Oct 16, at 09:00 (…)"): show `at` in the app's words instead. */
-  description: string;
-  forUserId: string;
-  channelId: string;
-  threadId: string | null;
-  done: boolean;
-}
-
-/**
- * "Lembrar": at `at` (ISO with offset) an agent of the conversation posts
- * "@you Reminder: …" where the message is. Agent: `agentId`, else the
- * message's agent author, else the first agent there you can talk to
- * (`reminder.no_agent` when none). Errors: `when.past`, `when.too_far`.
- */
-export interface ReminderInput {
-  channelId: string;
-  threadId?: string | null;
-  messageId?: string | null;
-  agentId?: string | null;
-  at: string;
-  text?: string | null;
-  timezone?: string | null;
 }
 
 // ── Mailboxes (ADR 0038) ────────────────────────────────────────────────────

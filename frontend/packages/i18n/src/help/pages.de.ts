@@ -114,96 +114,6 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Bring deine Agenten mit",
-    summary:
-      "Hol Agenten aus einer anderen App oder einem anderen VortoOne-Workspace, mit ihren Anweisungen, Skills, Routinen und ihrem Gedächtnis.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Was mitkommt",
-        blocks: [
-          {
-            list: [
-              "Agenten, mit Name, Rolle, Anweisungen und Aussehen.",
-              "Skills, eingeschaltet für die Agenten, die sie hatten.",
-              "Öffentliche Kanäle, mit den Agenten darin.",
-              "Routinen, aktiv und nach ihrem Zeitplan. Pausiere sie unter **Routinen**, wenn du willst.",
-              "Gedächtnis: was sich jeder Agent merkt.",
-              "Die eigenen Dateien jedes Agenten (der Dateiordner von OpenBot.run, ein OpenClaw-Workspace), in einem Ordner mit seinem Namen im **Drive**. Schlüssel, Logins und Systemdateien bleiben zurück, und nichts, was schon da ist, wird ersetzt.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Was nie mitkommt",
-        blocks: [
-          "Schlüssel, Passwörter, Logins und Chatverläufe kommen nie mit: Die Agenten denken mit der KI des Workspace. Manches hat hier noch keine Entsprechung oder sollte nie in einer Datei reisen. Du kannst es später neu anlegen.",
-          "Dateien und Ordner werden in deinem Browser gelesen. Schlüssel- und Login-Dateien werden nie geöffnet, und nichts ändert sich, bevor du bestätigst.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Mit MCP verbinden",
-        blocks: [
-          "MCP lässt deine KI-App auf diesen Workspace zugreifen, damit sie die Agenten hier selbst anlegt, mit ihren Anweisungen, Skills und Routinen. Wähle deine App, nimm **Mit MCP verbinden** und dann:",
-          {
-            list: [
-              "Verbinde die Adresse, die der Schritt zeigt, mit den Schritten der App selbst. [So verbindest du jede App](/help/apps-de-ia#connect)",
-              "Wähle auf der Anmeldeseite **Agenten, Routinen und Skills erstellen und bearbeiten**.",
-              "Füge die Anfrage in die App ein. Die Agenten erscheinen im Schritt, sobald sie ankommen.",
-            ],
-          },
-          "Wenn sich eine App nicht verbinden lässt, wähle **Aus einer Datei** oder **Nur die Anfrage**, je nachdem, was der Schritt zeigt. [Aus einer anderen App](/help/import#other-apps) erklärt die Anfrage.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Aus einer anderen App",
-        blocks: [
-          "Wähle **Grok Bot**, **ChatGPT dots** oder **Andere App**. Kopiere die Anfrage, füge sie in dieser App ein und bring dann zurück, was sie liefert: Zieh die Datei hinein oder füge die ganze Antwort ein. Wo das in jeder App geht:",
-          {
-            list: [
-              "**Grok Bot**: im Chat mit deinem Bot. Er antwortet mit dem JSON: Kopiere die ganze Antwort.",
-              "**ChatGPT dots**: in einem neuen Chat. Lade die Datei herunter, die es erstellt.",
-              "**Claude**: in einer neuen Unterhaltung oder im Projekt deiner Agenten. Lade die Datei herunter, die es erstellt.",
-              "**Manus**: in einer neuen Aufgabe. Die Datei steht in den Ergebnissen der Aufgabe.",
-              "**Rakazo**: Schick sie an deinen Agenten. Er antwortet mit dem JSON: Kopiere die ganze Antwort.",
-              "**OpenBot**: keine Anfrage nötig. Zieh den Tenant-Ordner hinein (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Einen Workspace exportieren",
-        blocks: [
-          "**Einstellungen\u00a0›\u00a0Import und Export\u00a0›\u00a0Export** lädt eine .json-Datei herunter, um deine Agenten in einen anderen Workspace mitzunehmen oder eine Kopie zu behalten. In der Datei:",
-          {
-            list: [
-              "Agenten, mit Anweisungen, Modell und Aussehen",
-              "Skills, mit der ganzen SKILL.md",
-              "Öffentliche Kanäle, mit ihren Agenten",
-              "Geplante Routinen (sie kommen auf der anderen Seite aktiv an)",
-              "Das Gedächtnis, das alle im Workspace sehen können",
-            ],
-          },
-          "Nie darin:",
-          {
-            list: [
-              "API-Schlüssel und Passwörter",
-              "Konnektoren und Logins",
-              "Computer",
-              "Unterhaltungen, Nachrichten und private Kanäle",
-              "Nutzung, Kosten und Aktivitätsverlauf",
-            ],
-          },
-          "Um die Datei zu nutzen, öffne im anderen Workspace **Einstellungen\u00a0›\u00a0Import und Export** und zieh die .json hinein.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Das Wiki",
     summary: "Was das Unternehmen weiß, in Seiten, die miteinander verlinkt sind.",
@@ -269,10 +179,9 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Einmal oder immer",
+        heading: "Eine Aktion pro Freigabe",
         blocks: [
           "Eine Freigabe gilt für genau eine Aktion, mit ihren Werten. Ändert der Agent irgendetwas, fragt er erneut.",
-          "**Immer freigeben** lässt den Agenten diese Art von Aktion ab jetzt mit beliebigen Werten tun, ohne zu fragen. Bei der Anfrage einer Routine macht **Immer in dieser Routine** dasselbe nur für diese Routine. **Immer freigeben** gibt es für jede Art von Aktion, auch für Merge und Deploy, solange der Agent auf der Stufe **Nur Riskantes** steht. **Immer in dieser Routine** gibt es nicht für Merge, Deploy, Rollback und Ähnliches. Rückgängig machen kannst du es unter **Tools und Zugriff** auf der Seite des Agenten oder in den Einstellungen der Routine.",
         ],
       },
       {

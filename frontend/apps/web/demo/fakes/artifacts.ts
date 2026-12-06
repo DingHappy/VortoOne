@@ -67,10 +67,6 @@ export function serializeContent(content: ArtifactContent): { text: string; type
       return { text: content.html, type: "text/html" };
     case "file":
       return { text: content.text ?? "", type: content.contentType };
-    case "block":
-      return content.spec
-        ? { text: JSON.stringify(content.spec, null, 2), type: "application/json" }
-        : { text: content.html ?? "", type: "text/html" };
     case "poll":
       return { text: content.question, type: "text/plain" };
     case "choices":
@@ -239,16 +235,6 @@ export function createMockArtifacts(
       };
     },
     get: async (orgId, id, version) => detail(orgId, await find(orgId, id), version),
-    reply: async () => ({ id: mockId("msg") }),
-    blockState: async (_orgId, id, version) => ({ id, version, state: {}, changes: {}, rev: 0 }),
-    setBlockState: async (_orgId, id, version, values) => ({ id, version, state: values, changes: {}, rev: 1 }),
-    drawBlock: async (_orgId, id, version, name, options) => ({
-      id,
-      version,
-      state: { [name]: options[0] },
-      changes: { [name]: { by: "me", name: "", at: new Date().toISOString(), drawn: options.length } },
-      rev: 1,
-    }),
     poll: async (_orgId, id) => openPoll(id),
     vote: async (_orgId, id) => openPoll(id),
     choices: async (_orgId, id) => ({ id, answer: null }),

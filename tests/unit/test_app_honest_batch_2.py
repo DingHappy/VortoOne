@@ -6,21 +6,8 @@ from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fix
 
 
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
-    ("post", "/team-week/m1", {"act": "apply"}, 404, "team_week.not_found"),
     ("put", "/agents/{agent}/mission-command-approval", {"commandApproval": "low_risk_auto"}, 409, "mission.approval_fixed"),
     ("delete", "/agents/{agent}/holds/h1", None, 404, "hold.not_found"),
-    ("post", "/imports", {"dryRun": True}, 409, "import.unavailable"),
-    ("post", "/imports/files", {}, 409, "import.unavailable"),
-    ("get", "/blocks/b1/state", None, 404, "block.not_found"),
-    ("put", "/blocks/b1/state", {"version": 1, "values": {}}, 404, "block.not_found"),
-    ("post", "/blocks/b1/draw", {"version": 1}, 404, "block.not_found"),
-    ("post", "/actions/a1/undo", {}, 404, "action.not_found"),
-    ("post", "/actions/a1/redo", {}, 404, "action.not_found"),
-    ("get", "/action-cards/m1", None, 404, "action_card.not_found"),
-    ("post", "/action-cards/m1/approve", {}, 404, "action_card.not_found"),
-    ("post", "/memories/x1/revert", {}, 409, "memory.no_history"),
-    ("post", "/task-manager/continue", {"runIds": ["task-1"]}, 409, "task.continue_unavailable"),
-    ("post", "/team/channel-move", {"channelId": "c"}, 409, "channel_move.unavailable"),
 ])
 def test_missing_features_say_so_and_members_cannot_reach_them(home, method, path, body, status, code):
     url = home["base"] + path.replace("{agent}", home["agent"]["id"])
@@ -35,8 +22,6 @@ def test_reads_are_honest(home, monkeypatch):
     agent = home["agent"]["id"]
     assert owner.put(f"{base}/agents/{agent}/mission-command-approval", json={"commandApproval": "always"}).json() == {
         "commandApproval": "always"}
-    assert owner.get(f"{base}/agents/{agent}/for-you").json() == {"items": [], "monthCount": 0}
-    assert owner.get(f"{base}/imports").json() == {"sources": []}
     monkeypatch.setenv("VORTOONE_ASSISTANT_REPORT_TIMES", "08:00,22:00")
     monkeypatch.delenv("VORTOONE_IM", raising=False)
     monkeypatch.delenv("VORTOONE_NOTIFY_URL", raising=False)
@@ -49,6 +34,45 @@ def test_reads_are_honest(home, monkeypatch):
 
 def test_text_only_feedback(home):
     owner = home["owner"]
-    assert owner.post("/api/app/feedback/files").json()["error"]["code"] == "feedback.files_unavailable"
-    assert owner.delete("/api/app/feedback/files/f1").status_code == 404
-    assert owner.post("/api/app/feedback/offers/m1", json={"send": True}).status_code == 404
+    assert owner.post("/api/app/feedback/files").status_code in (404, 405)
+    assert owner.post(f"{home['base']}/team/channel-move", json={}).status_code in (404, 405)
+
+
+def test_agent_import_is_gone(home):
+    owner, base = home["owner"], home["base"]
+    assert owner.get(f"{base}/imports").status_code in (404, 405)
+    assert owner.post(f"{base}/imports", json={"dryRun": True}).status_code in (404, 405)
+    assert owner.post(f"{base}/imports/files").status_code in (404, 405)
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("post", "/calendar/events/e1/rsvp"),
+    ("post", "/calendar/proposals/p1/confirm"),
+    ("post", "/calendar/proposals/p1/dismiss"),
+    ("get", "/reminders"),
+    ("post", "/reminders"),
+    ("delete", "/reminders/r1"),
+    ("post", "/team-week/m1"),
+    ("post", "/actions/a1/undo"),
+    ("post", "/actions/a1/redo"),
+    ("post", "/messages/m1/actions/undo"),
+    ("get", "/action-cards/m1"),
+    ("post", "/action-cards/m1/apply"),
+    ("post", "/memories/x1/revert"),
+    ("post", "/task-manager/continue"),
+    ("post", "/approvals/a1/cancel"),
+    ("post", "/autonomy-proposals/s1"),
+    ("post", "/routines/r1/continue"),
+    ("post", "/api/app/feedback/offers/m1"),
+    ("get", "/blocks/b1/state"),
+    ("put", "/blocks/b1/state"),
+    ("post", "/blocks/b1/draw"),
+    ("get", "/team-templates"),
+    ("post", "/team-templates/t1/use"),
+    ("get", "/agents/a1/for-you"),
+])
+def test_routes_that_only_refused_are_gone(home, method, path):
+    """2026-12-06：只会回 404/409 或空的接口和 Desktop 里调用它们的地方一起删了。"""
+    url = path if path.startswith("/api/") else home["base"] + path
+    kwargs = {} if method in ("get", "delete") else {"json": {}}
+    assert getattr(home["owner"], method)(url, **kwargs).status_code in (404, 405)

@@ -880,7 +880,7 @@ def team_directory(root: str, actor: Principal, *, activity: bool, main_running:
             for agent in agents
         ],
         "people": [{"id": row["userId"], "name": row["name"], "image": row["image"]} for row in members(root)],
-        # 当前没有在这个家内登记发给其他 agent 的咨询。
+        # 没有登记 agent 之间的咨询；新版 Desktop 已不读，旧版地图读它的 length，缺字段会报错，所以照发空列表。
         "consultations": [],
     }
 

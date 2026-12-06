@@ -114,96 +114,6 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
   "summary": "Gunakan paket instalasi dan petunjuk koneksi dari rilis VortoOne Desktop saat ini. Versi ini tidak menyediakan layanan cloud terkelola atau pemasang server satu perintah.",
   "sections": []
 },
-  import: {
-    title: "Bawa agen-agenmu",
-    summary:
-      "Bawa agen dari aplikasi lain, atau dari ruang kerja VortoOne lain, lengkap dengan instruksi, skill, rutinitas, dan memorinya.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Apa yang ikut dibawa",
-        blocks: [
-          {
-            list: [
-              "Agen, dengan nama, peran, instruksi, dan tampilannya.",
-              "Skill, menyala untuk agen yang memilikinya.",
-              "Kanal publik, dengan agen-agen di dalamnya.",
-              "Rutinitas, aktif dan sesuai jadwalnya. Jeda di **Rutinitas** kalau kamu mau.",
-              "Memori: apa yang diingat tiap agen.",
-              "File milik tiap agen (folder files di OpenBot.run, ruang kerja OpenClaw), di folder dengan namanya di **Drive**. Kunci, info masuk, dan file sistem tidak dibawa, dan tidak ada yang sudah ada di sana yang ditimpa.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Apa yang tidak pernah dibawa",
-        blocks: [
-          "Kunci, kata sandi, info masuk, dan riwayat chat tidak pernah dibawa: agen berpikir dengan AI milik ruang kerja. Beberapa hal belum punya padanan di sini, atau tidak boleh dipindahkan lewat file. Kamu bisa membuatnya lagi nanti.",
-          "File dan folder dibaca di browsermu. File kunci dan info masuk tidak pernah dibuka, dan tidak ada yang berubah sampai kamu mengonfirmasi.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Hubungkan dengan MCP",
-        blocks: [
-          "MCP memberi aplikasi AI-mu akses ke ruang kerja ini, jadi ia membuat agen di sini sendiri, lengkap dengan instruksi, skill, dan rutinitasnya. Pilih aplikasimu dan **Hubungkan dengan MCP**, lalu:",
-          {
-            list: [
-              "Hubungkan alamat yang ditampilkan langkah ini, dengan langkah aplikasi itu sendiri. [Cara menghubungkan, per aplikasi](/help/apps-de-ia#connect)",
-              "Di halaman masuk, pilih **Membuat dan mengedit agen, rutinitas, dan skill**.",
-              "Tempel permintaannya di aplikasi. Agen muncul di langkah ini begitu tiba.",
-            ],
-          },
-          "Kalau aplikasi tidak bisa terhubung, pilih **Dari file** atau **Hanya permintaan**, sesuai yang ditampilkan langkahnya. [Dari aplikasi lain](/help/import#other-apps) menjelaskan permintaannya.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Dari aplikasi lain",
-        blocks: [
-          "Pilih **Grok Bot**, **ChatGPT dots**, atau **Aplikasi lain**. Salin permintaannya, tempel di aplikasi itu, lalu bawa kembali hasilnya: taruh filenya, atau tempel seluruh balasannya. Tempat menaruhnya di tiap aplikasi:",
-          {
-            list: [
-              "**Grok Bot**: di chat dengan bot kamu. Bot membalas dengan JSON: salin seluruh balasannya.",
-              "**ChatGPT dots**: di chat baru. Unduh file yang dibuatnya.",
-              "**Claude**: di percakapan baru, atau di proyek agen-agenmu. Unduh file yang dibuatnya.",
-              "**Manus**: di tugas baru. Filenya ada di hasil tugas.",
-              "**Rakazo**: kirim ke agenmu. Agen membalas dengan JSON: salin seluruh balasannya.",
-              "**OpenBot**: tidak perlu permintaan. Seret folder tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Ekspor ruang kerja",
-        blocks: [
-          "**Pengaturan › Impor dan ekspor › Ekspor** mengunduh file .json, untuk membawa agen-agenmu ke ruang kerja lain atau menyimpan salinannya. Isi filenya:",
-          {
-            list: [
-              "Agen, dengan instruksi, model, dan tampilannya",
-              "Skill, dengan SKILL.md lengkap",
-              "Kanal publik, dengan agen-agennya",
-              "Rutinitas terjadwal (langsung aktif di ruang kerja tujuan)",
-              "Memori yang bisa dilihat semua orang di ruang kerja",
-            ],
-          },
-          "Tidak pernah ada di dalamnya:",
-          {
-            list: [
-              "Kunci API dan kata sandi",
-              "Konektor dan info masuk",
-              "Komputer",
-              "Percakapan, pesan, dan kanal privat",
-              "Pemakaian, biaya, dan riwayat aktivitas",
-            ],
-          },
-          "Untuk memakai filenya, buka **Pengaturan › Impor dan ekspor** di ruang kerja lain lalu taruh file .json-nya.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Wiki",
     summary: "Apa yang diketahui perusahaan, dalam halaman yang saling terhubung.",
@@ -267,10 +177,9 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Sekali, atau selalu",
+        heading: "Satu tindakan per persetujuan",
         blocks: [
           "Menyetujui berlaku untuk satu tindakan persis, dengan nilai-nilainya. Kalau agen mengubah apa pun, agen meminta lagi.",
-          "**Selalu setujui** membuat agen boleh melakukan jenis tindakan itu mulai sekarang, dengan nilai apa pun, tanpa meminta. Pada permintaan rutinitas, **Selalu di rutinitas ini** melakukan hal yang sama hanya untuk rutinitas itu. **Selalu setujui** ditawarkan untuk jenis tindakan apa pun, termasuk merge dan deploy, selama agen berada di tingkat **Hanya yang berisiko**. **Selalu di rutinitas ini** tidak ditawarkan untuk merge, deploy, rollback, dan sejenisnya. Untuk membatalkannya, buka **Alat dan akses** di halaman agen, atau pengaturan rutinitas.",
         ],
       },
       {
