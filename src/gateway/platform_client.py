@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 from urllib.parse import quote
 
 import httpx
@@ -102,12 +102,25 @@ class ThinPlatformClient:
             raise PlatformClientError(detail, status_code=response.status_code)
         return data if isinstance(data, dict) else {"data": data}
 
-    async def heartbeat(self, home_id: str, *, name: str = "", endpoint: str = "") -> Dict[str, Any]:
+    async def heartbeat(
+        self,
+        home_id: str,
+        *,
+        name: str = "",
+        endpoint: str = "",
+        unread_by_subject: Optional[Dict[str, int]] = None,
+    ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {}
         if name.strip():
             payload["name"] = name.strip()
         if endpoint.strip():
             payload["endpoint"] = endpoint.strip()
+        if unread_by_subject is not None:
+            payload["unreadBySubject"] = {
+                str(sub).strip(): max(0, int(cnt))
+                for sub, cnt in unread_by_subject.items()
+                if str(sub).strip()
+            }
         return await self._request("POST", f"/v1/homes/{quote(home_id, safe='')}/heartbeat", json_body=payload)
 
     async def sync_member(self, home_id: str, *, subject: str, role: str = "member") -> Dict[str, Any]:
@@ -368,20 +381,43 @@ def _resolved_home_meta(root: str) -> tuple[str, str, str]:
     return home_id, home_name, endpoint
 
 
-def active_external_member_subjects(root: str, issuer: str) -> List[str]:
-    """收集本空间所有在册且已绑定到该平台 issuer 的成员 subject 列表（供平台目录全量对账）。"""
+def owner_external_subject(root: str, issuer: str) -> Optional[str]:
+    """返回本空间所有者在该平台 issuer 下绑定的 subject（未绑定或 issuer 不一致返回 None）。"""
+    from src.gateway.account_registration import AccountRegistration
+    from src.gateway.mobile_devices import MobileStoreError
+
+    wanted_issuer = str(issuer or "").strip().rstrip("/")
+    if not wanted_issuer:
+        return None
+    try:
+        reg = AccountRegistration(root).read().get("registration")
+    except (MobileStoreError, ValueError, OSError):
+        return None
+    if not isinstance(reg, dict):
+        return None
+    owner = reg.get("owner")
+    if not isinstance(owner, dict):
+        return None
+    if str(owner.get("issuer") or "").strip().rstrip("/") != wanted_issuer:
+        return None
+    sub = str(owner.get("subject") or "").strip()
+    return sub or None
+
+
+def active_external_member_map(root: str, issuer: str) -> Dict[str, str]:
+    """返回本空间所有在册且已绑定到该平台 issuer 的 ``{member_id: subject}`` 映射。"""
     from src.workflow.members.accounts import Damaged, MemberAccounts
     from src.workflow.members.registry import MemberRegistry
 
     wanted_issuer = str(issuer or "").strip().rstrip("/")
     if not wanted_issuer:
-        return []
+        return {}
     try:
         members = MemberRegistry(root).snapshot().get("members") or {}
         accounts = MemberAccounts(root)
     except (Damaged, ValueError, OSError):
-        return []
-    subjects: List[str] = []
+        return {}
+    mapping: Dict[str, str] = {}
     for member_id, record in members.items():
         if not isinstance(record, dict):
             continue
@@ -398,7 +434,16 @@ def active_external_member_subjects(root: str, issuer: str) -> List[str]:
         if str(ext.get("issuer") or "").strip().rstrip("/") != wanted_issuer:
             continue
         sub = str(ext.get("subject") or "").strip()
-        if sub and sub not in subjects:
+        if sub:
+            mapping[str(member_id)] = sub
+    return mapping
+
+
+def active_external_member_subjects(root: str, issuer: str) -> List[str]:
+    """收集本空间所有在册且已绑定到该平台 issuer 的成员 subject 列表（供平台目录全量对账）。"""
+    subjects: List[str] = []
+    for sub in active_external_member_map(root, issuer).values():
+        if sub not in subjects:
             subjects.append(sub)
     return subjects
 
@@ -445,14 +490,21 @@ async def sync_platform_heartbeat_once(
     root: str,
     *,
     client: Optional[ThinPlatformClient] = None,
+    unread_by_subject_provider: Optional[Callable[[str, str], Dict[str, int]]] = None,
 ) -> bool:
-    """发送一次平台心跳，并将本地在册成员目录全量对账到瘦登录平台。未配置平台时静默返回 False。"""
+    """发送一次平台心跳（附带各成员未读数），并将本地在册成员目录全量对账到瘦登录平台。未配置平台时静默返回 False。"""
     active = client if client is not None else platform_client_from_root(root)
     if active is None:
         return False
     home_id, home_name, endpoint = _resolved_home_meta(root)
+    unread_map: Optional[Dict[str, int]] = None
+    if unread_by_subject_provider is not None:
+        try:
+            unread_map = await asyncio.to_thread(unread_by_subject_provider, root, active.base_url)
+        except Exception:  # noqa: BLE001 —— 未读统计异常不阻塞心跳上报
+            logger.warning("统计平台心跳未读数失败", exc_info=True)
     try:
-        await active.heartbeat(home_id, name=home_name, endpoint=endpoint)
+        await active.heartbeat(home_id, name=home_name, endpoint=endpoint, unread_by_subject=unread_map)
     except PlatformClientError as error:
         logger.warning("瘦登录平台心跳失败：%s", error)
         return False
@@ -469,11 +521,12 @@ async def platform_heartbeat_loop(
     stop: asyncio.Event,
     *,
     interval: float = PLATFORM_HEARTBEAT_INTERVAL_SECONDS,
+    unread_by_subject_provider: Optional[Callable[[str, str], Dict[str, int]]] = None,
 ) -> None:
-    """常驻后台任务：周期上报 Home 在线心跳并对账成员目录，保证手机与电脑空间列表始终最新。"""
+    """常驻后台任务：周期上报 Home 在线心跳与未读数并对账成员目录，保证手机与电脑空间列表始终最新。"""
     while not stop.is_set():
         try:
-            await sync_platform_heartbeat_once(root)
+            await sync_platform_heartbeat_once(root, unread_by_subject_provider=unread_by_subject_provider)
         except Exception:  # noqa: BLE001 —— 平台波动绝不拖垮本地 Home 运行
             logger.warning("瘦登录平台后台心跳异常", exc_info=True)
         with contextlib.suppress(asyncio.TimeoutError):

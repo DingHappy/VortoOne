@@ -551,7 +551,12 @@ struct ConversationDetailView: View {
             filename = "photo-\(Int(Date().timeIntervalSince1970)).png"
             mime = "image/png"
         }
-        if let uploaded = await store.uploadAttachment(filename: filename, mimeType: mime, data: uploadData) {
+        if let uploaded = await store.uploadAttachment(
+            filename: filename,
+            mimeType: mime,
+            data: uploadData,
+            channelId: conversation.id
+        ) {
             pendingAttachments.append(uploaded)
             Haptics.success()
         }
@@ -570,7 +575,12 @@ struct ConversationDetailView: View {
         }
         let filename = url.lastPathComponent.isEmpty ? "file.bin" : url.lastPathComponent
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        if let uploaded = await store.uploadAttachment(filename: filename, mimeType: mime, data: data) {
+        if let uploaded = await store.uploadAttachment(
+            filename: filename,
+            mimeType: mime,
+            data: data,
+            channelId: conversation.id
+        ) {
             pendingAttachments.append(uploaded)
             Haptics.success()
         }
