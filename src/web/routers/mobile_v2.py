@@ -1403,7 +1403,47 @@ async def get_document(
             }
         )
 
-    # kind == "artifact"
+    # kind == "artifact"（支持 chatt_* 团队频道共享附件与 art_* 所有者私有制品）
+    from src.workflow.members.channel_attachments import ChannelAttachments, is_channel_attachment_id
+
+    if is_channel_attachment_id(clean_id):
+        root = os.getcwd()
+        loaded = await asyncio.to_thread(ChannelAttachments(root).read_bytes, clean_id)
+        if loaded is None:
+            return _error(404, "not_found", "未找到该频道附件")
+        meta, raw_data = loaded
+        cid = quote(str(meta["channel_id"]), safe="")
+        chk_status, _ = await _proxy_app(request, session, "GET", f"{org}/channels/{cid}/messages", params={"limit": 1})
+        if chk_status >= 400:
+            return _error(403, "channel_forbidden", "你无权查看该频道附件")
+        mime_type = str(meta.get("mime_type") or "application/octet-stream").lower()
+        is_image = mime_type in {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"}
+        text_preview: Optional[str] = None
+        if mime_type.startswith("text/") or mime_type in {"application/json", "application/markdown"}:
+            if len(raw_data) <= 256 * 1024:
+                try:
+                    text_preview = raw_data.decode("utf-8")
+                except UnicodeDecodeError:
+                    text_preview = None
+        return _reply(
+            {
+                "id": clean_id,
+                "kind": "artifact",
+                "artifactKind": "file",
+                "title": str(meta.get("title") or meta.get("filename") or clean_id),
+                "subtitle": str(meta.get("filename") or "频道共享附件"),
+                "mimeType": mime_type,
+                "size": meta.get("size"),
+                "markdown": text_preview,
+                "html": None,
+                "tableColumns": None,
+                "tableRows": None,
+                "updatedAt": meta.get("created_at"),
+                "imagePreviewable": is_image,
+                "downloadable": True,
+            }
+        )
+
     status, data = await _proxy_app(request, session, "GET", f"{org}/artifacts/{encoded_id}")
     if status >= 400 or not isinstance(data, dict):
         return _forward_response(status, data)
@@ -1454,12 +1494,39 @@ async def get_document(
 
 @router.get("/document/file")
 async def get_document_file(request: Request, id: str = Query(min_length=1, max_length=200)):
-    """安全代理已上传制品的原始字节（供 iOS 图片预览与文件分享）。"""
+    """安全代理已上传制品或频道共享附件的原始字节（供 iOS 图片预览与文件分享）。"""
     session = _authenticate(request)
-    org = _home_org_prefix(os.getcwd())
+    root = os.getcwd()
+    org = _home_org_prefix(root)
     clean_id = id.strip()
     if not clean_id or ".." in clean_id or "/" in clean_id or "\\" in clean_id:
         return _error(400, "invalid_id", "文件编号无效")
+
+    from src.workflow.members.channel_attachments import ChannelAttachments, is_channel_attachment_id
+
+    if is_channel_attachment_id(clean_id):
+        loaded = await asyncio.to_thread(ChannelAttachments(root).read_bytes, clean_id)
+        if loaded is None:
+            return _error(404, "not_found", "未找到该频道附件")
+        meta, raw_data = loaded
+        cid = quote(str(meta["channel_id"]), safe="")
+        chk_status, _ = await _proxy_app(request, session, "GET", f"{org}/channels/{cid}/messages", params={"limit": 1})
+        if chk_status >= 400:
+            return _error(403, "channel_forbidden", "你无权读取该频道附件")
+        safe_disp = _sanitize_upload_filename(str(meta.get("filename") or "attachment.bin"))
+        headers = {
+            **_PRIVATE,
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'inline; filename="{safe_disp}"',
+        }
+        return Response(
+            content=raw_data,
+            status_code=200,
+            media_type=str(meta.get("mime_type") or "application/octet-stream"),
+            headers=headers,
+        )
+
     encoded_id = quote(clean_id, safe="")
     resp = await _proxy_app_raw(request, session, "GET", f"{org}/artifacts/{encoded_id}/file")
     if resp.status_code >= 400:
@@ -1489,13 +1556,15 @@ class _UploadAttachmentBody(BaseModel):
     mimeType: str = Field(default="application/octet-stream", min_length=1, max_length=120)
     dataBase64: str = Field(min_length=1, max_length=12_000_000)
     title: Optional[str] = Field(default=None, max_length=200)
+    channelId: Optional[str] = Field(default=None, max_length=128)
 
 
 @router.post("/attachments/upload")
 async def upload_attachment(body: _UploadAttachmentBody, request: Request):
-    """上传照片或文件为 VortoOne Drive 制品，返回统一引用供聊天发送与电脑端同步查看。"""
+    """上传照片或文件：携带 channelId 时写入按频道/DM 隔离的团队共享附件库（所有在册频道成员可用）；否则仅限所有者写入私有 Drive。"""
     session = _authenticate(request)
-    org = _home_org_prefix(os.getcwd())
+    root = os.getcwd()
+    org = _home_org_prefix(root)
     try:
         raw_bytes = base64.b64decode(body.dataBase64, validate=True)
     except (binascii.Error, ValueError):
@@ -1508,6 +1577,45 @@ async def upload_attachment(body: _UploadAttachmentBody, request: Request):
     safe_name = _sanitize_upload_filename(body.filename)
     safe_mime = body.mimeType.strip().lower() or "application/octet-stream"
     title = (body.title or safe_name).strip()[:180] or safe_name
+
+    clean_channel = str(body.channelId or "").strip()
+    if clean_channel:
+        if ".." in clean_channel or "/" in clean_channel or "\\" in clean_channel:
+            return _error(400, "invalid_channel", "频道编号无效")
+        cid = quote(clean_channel, safe="")
+        chk_status, _ = await _proxy_app(request, session, "GET", f"{org}/channels/{cid}/messages", params={"limit": 1})
+        if chk_status >= 400:
+            return _error(403, "channel_forbidden", "你无权向该频道上传附件")
+        from src.workflow.members.channel_attachments import ChannelAttachmentQuotaError, ChannelAttachments
+
+        uploader = "owner" if session.get("role") == "owner" else str(session.get("member_id") or "member")
+        try:
+            saved = await asyncio.to_thread(
+                ChannelAttachments(root).save,
+                channel_id=clean_channel,
+                uploader_id=uploader,
+                filename=safe_name,
+                title=title,
+                mime_type=safe_mime,
+                data=raw_bytes,
+            )
+        except ChannelAttachmentQuotaError as error:
+            return _error(413, "quota_exceeded", str(error))
+        except ValueError as error:
+            return _error(400, "invalid_attachment", str(error))
+        except OSError:
+            return _error(503, "storage_unavailable", "暂时无法保存频道附件")
+        return _reply(
+            {
+                "id": saved["id"],
+                "title": saved["title"],
+                "filename": saved["filename"],
+                "mimeType": saved["mime_type"],
+                "size": saved["size"],
+                "kind": "file",
+            },
+            status=201,
+        )
 
     resp = await _proxy_app_raw(
         request,

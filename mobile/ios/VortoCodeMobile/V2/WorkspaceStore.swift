@@ -2,6 +2,7 @@ import Foundation
 import MobileCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// VortoOne iOS 2.0 统一协作状态中心（ADR-036）。
 @MainActor
@@ -59,10 +60,15 @@ final class WorkspaceStore: ObservableObject {
     // MARK: - Tab 3: Team / Devices / Invitations
     @Published var devices: [V2Device] = []
     @Published var isRefreshing: Bool = false
+    @Published var isPushEnabled: Bool = false
+    @Published var isEnablingPush: Bool = false
 
     private let api: MobileV2API
     private let realtime = MobileV2RealtimeClient()
     private var realtimeTask: Task<Void, Never>?
+    private var pushObserverTask: Task<Void, Never>?
+    private var pushTapObserverTask: Task<Void, Never>?
+    private var lastRegisteredApnsToken: String?
     private var activeToken: String?
     private var platformOriginOverride: String?
     private var platformAccessTokenOverride: String?
@@ -74,10 +80,13 @@ final class WorkspaceStore: ObservableObject {
     init(api: MobileV2API = MobileV2API()) {
         self.api = api
         restoreSavedSession()
+        startPushObservers()
     }
 
     deinit {
         realtimeTask?.cancel()
+        pushObserverTask?.cancel()
+        pushTapObserverTask?.cancel()
     }
 
     var colorScheme: ColorScheme? {
@@ -297,6 +306,7 @@ final class WorkspaceStore: ObservableObject {
             )
             platformEmail = me?.email
             isPlatformSignedIn = true
+            await syncPushRegistrationIfAuthorized()
             if let queuedCode = pendingInviteCode {
                 pendingInviteCode = nil
                 isSigningIn = false
@@ -486,14 +496,147 @@ final class WorkspaceStore: ObservableObject {
 
     func signOutPlatformAccount() async {
         if let token = currentPlatformAccessToken(), platformAccessTokenOverride == nil {
+            if let apns = PushRegistry.shared.token ?? lastRegisteredApnsToken {
+                try? await api.unregisterPlatformPush(
+                    platformOrigin: effectivePlatformOrigin,
+                    accessToken: token,
+                    apnsToken: apns
+                )
+            }
             try? await api.logoutPlatform(platformOrigin: effectivePlatformOrigin, accessToken: token)
         }
+        lastRegisteredApnsToken = nil
+        isPushEnabled = false
         platformAccessTokenOverride = nil
         WorkspaceVault.clearPlatformToken()
         platformWorkspaces = []
         platformEmail = nil
         isPlatformSignedIn = false
         authError = nil
+    }
+
+    // MARK: - Encrypted Remote Push Registration & Notification Tap Routing (P1 #6)
+
+    private var apnsPlatformTag: String {
+        #if DEBUG
+        return "ios-sandbox"
+        #else
+        return "ios"
+        #endif
+    }
+
+    private func startPushObservers() {
+        pushObserverTask = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: PushRegistry.tokenDidUpdateNotification) {
+                await self?.syncCurrentApnsTokenToPlatform()
+            }
+        }
+        pushTapObserverTask = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: PushRegistry.notificationDidTapNotification) {
+                if let route = PushRegistry.shared.pendingRoute {
+                    PushRegistry.shared.pendingRoute = nil
+                    await self?.handlePushNotificationTap(route)
+                }
+            }
+        }
+        Task { [weak self] in
+            await self?.syncPushRegistrationIfAuthorized()
+            if let route = PushRegistry.shared.pendingRoute {
+                PushRegistry.shared.pendingRoute = nil
+                await self?.handlePushNotificationTap(route)
+            }
+        }
+    }
+
+    func syncPushRegistrationIfAuthorized() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            isPushEnabled = true
+            UIApplication.shared.registerForRemoteNotifications()
+            await syncCurrentApnsTokenToPlatform()
+        default:
+            isPushEnabled = false
+        }
+    }
+
+    func requestAndEnableRemotePush() async -> Bool {
+        isEnablingPush = true
+        bannerError = nil
+        defer { isEnablingPush = false }
+        do {
+            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            isPushEnabled = granted
+            guard granted else {
+                bannerError = "请在系统「设置 → 通知」中允许 VortoOne 推送"
+                return false
+            }
+            UIApplication.shared.registerForRemoteNotifications()
+            await syncCurrentApnsTokenToPlatform()
+            Haptics.success()
+            return true
+        } catch {
+            bannerError = error.localizedDescription
+            Haptics.error()
+            return false
+        }
+    }
+
+    func syncCurrentApnsTokenToPlatform() async {
+        guard let apnsToken = PushRegistry.shared.token, !apnsToken.isEmpty else { return }
+        guard let pubKey = try? DeviceKeys.pushPublicKey() else { return }
+
+        // 1. 优先上报到瘦登录平台（支持自建 VPS 零证书端到端密文推送中继）
+        if isPlatformSignedIn, currentPlatformAccessToken() != nil, lastRegisteredApnsToken != apnsToken {
+            do {
+                try await withPlatformAccessToken { platToken in
+                    try await api.registerPlatformPush(
+                        platformOrigin: effectivePlatformOrigin,
+                        accessToken: platToken,
+                        apnsToken: apnsToken,
+                        publicKey: pubKey,
+                        platform: apnsPlatformTag
+                    )
+                }
+                lastRegisteredApnsToken = apnsToken
+                isPushEnabled = true
+            } catch {
+                // 静默重试，不打断用户当前操作
+            }
+        }
+
+        // 2. 同时向当前活跃 Home 登记本地推送公钥（兼容自持 APNs 证书的企业直推部署）
+        if let ws = activeWorkspace, let v2Token = activeToken {
+            _ = try? await api.registerPush(origin: ws.origin, token: v2Token, pushToken: apnsToken, publicKey: pubKey)
+        }
+    }
+
+    func handlePushNotificationTap(_ route: PushNotificationRoute) async {
+        if let targetHomeId = route.homeId, !targetHomeId.isEmpty,
+           activeWorkspace?.homeInstanceId != targetHomeId,
+           activeWorkspace?.id != targetHomeId {
+            if let local = workspaces.first(where: { $0.homeInstanceId == targetHomeId || $0.id == targetHomeId }) {
+                await switchWorkspace(to: local)
+            } else if let remote = platformWorkspaces.first(where: { $0.homeId == targetHomeId }) {
+                _ = await connectPlatformWorkspace(remote)
+            }
+        }
+        if let approvalId = route.approvalId, !approvalId.isEmpty {
+            selectedTab = .activity
+            activityFilter = .waiting
+            await refreshAll()
+            return
+        }
+        if let channelId = route.channelId, !channelId.isEmpty {
+            selectedTab = .messages
+            if conversationItem(for: channelId) == nil {
+                await refreshAll()
+            }
+            if let item = conversationItem(for: channelId) {
+                navigationPath = NavigationPath()
+                navigationPath.append(item)
+            }
+        }
     }
 
     func extractPlatformInviteCode(from raw: String) -> String? {
@@ -654,6 +797,7 @@ final class WorkspaceStore: ObservableObject {
         if response.role == .owner {
             await ensureSigningKeysBound()
         }
+        await syncPushRegistrationIfAuthorized()
         await startRealtime()
     }
 
@@ -888,7 +1032,8 @@ final class WorkspaceStore: ObservableObject {
         filename: String,
         mimeType: String,
         data: Data,
-        title: String? = nil
+        title: String? = nil,
+        channelId: String? = nil
     ) async -> V2AttachmentRef? {
         guard let ws = activeWorkspace, let token = activeToken else { return nil }
         do {
@@ -898,7 +1043,8 @@ final class WorkspaceStore: ObservableObject {
                 filename: filename,
                 mimeType: mimeType,
                 data: data,
-                title: title
+                title: title,
+                channelId: channelId
             )
         } catch {
             bannerError = error.localizedDescription

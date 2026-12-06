@@ -914,4 +914,177 @@ def test_p0_safe_auto_link_and_explicit_bind_platform(workspace_env, monkeypatch
     assert AccountRegistration(root).read()["registration"]["owner"]["subject"] == "sub_owner_new"
 
 
+def test_p1_platform_ciphertext_push_relay_and_heartbeat_unread(workspace_env, monkeypatch):
+    """P1 #6 & P2 #8：无本地 APNs .p8 证书时经瘦平台中继 ECIES 密文推送（含解密闭环），以及心跳上报各成员未读数。"""
+    import asyncio
+    import httpx
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.x963kdf import X963KDF
+    from src.gateway import mobile_push
+    from src.gateway.mobile_devices import MobileDevices
+    from src.gateway.platform_client import ThinPlatformClient, sync_platform_heartbeat_once
+    from src.web.runtime import _collect_unread_by_subject
+
+    root = workspace_env["root"]
+    home_id = workspace_env["home_id"]
+    issuer = "https://account.vortotech.com"
+
+    # 确保未配置本地 APNs 证书（模拟自建 VPS 场景）
+    monkeypatch.setattr(mobile_push, "configured", lambda: False)
+
+    owner_priv, owner_pub = _p256_keypair()
+    alice_priv, alice_pub = _p256_keypair()
+    captured: list[tuple[str, str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else {}
+        captured.append((request.method, request.url.path, body))
+        if request.url.path.endswith("/push-targets/sub_owner_1"):
+            return httpx.Response(200, json={"targets": [{"deviceId": 101, "platform": "ios", "publicKey": owner_pub}]})
+        if request.url.path.endswith("/push-targets/sub_alice_1"):
+            return httpx.Response(200, json={"targets": [{"deviceId": 202, "platform": "ios", "publicKey": alice_pub}]})
+        if request.url.path == "/v1/push/deliver":
+            return httpx.Response(200, json={"ok": True, "delivered": len(body.get("envelopes") or []), "skipped": 0})
+        return httpx.Response(200, json={"ok": True})
+
+    plat_client = ThinPlatformClient(
+        base_url=issuer,
+        home_token="vth_push_relay_test_token",
+        transport=httpx.MockTransport(handler),
+    )
+    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_root", lambda _root: plat_client)
+
+    def decrypt_ecies(priv_key, b64_blob: str) -> str:
+        raw = base64.b64decode(b64_blob)
+        eph_raw, sealed = raw[:65], raw[65:]
+        eph_pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), eph_raw)
+        shared = priv_key.exchange(ec.ECDH(), eph_pub)
+        aes_key = X963KDF(algorithm=hashes.SHA256(), length=16, sharedinfo=eph_raw).derive(shared)
+        return AESGCM(aes_key).decrypt(b"\x00" * 16, sealed, None).decode("utf-8")
+
+    # 1. Owner 密文推送中继：Home 本地加密 -> 平台只见密文 -> 手机私钥可原样解密
+    secret_text = "审批提醒：同意部署生产版本 v2.0？"
+    ok_owner = asyncio.run(
+        mobile_push.push_owner(root, secret_text, category="waiting", route_hint={"kind": "approval", "approvalId": "ap_9"})
+    )
+    assert ok_owner is True
+    deliveries = [b for m, p, b in captured if m == "POST" and p == "/v1/push/deliver"]
+    assert len(deliveries) == 1
+    assert secret_text not in json.dumps(deliveries[0], ensure_ascii=False)
+    assert deliveries[0]["subject"] == "sub_owner_1"
+    assert deliveries[0]["routeHint"] == {"kind": "approval", "approvalId": "ap_9"}
+    assert decrypt_ecies(owner_priv, deliveries[0]["envelopes"][0]["ciphertext"]) == secret_text
+
+    # 关闭 waiting 类别偏好后，中继推送同样遵守静默设置
+    MobileDevices(root).set_push_preference("waiting", False)
+    assert asyncio.run(mobile_push.push_owner(root, "不应发送", category="waiting")) is False
+
+    # 2. Member 密文推送中继：只推给 Alice 绑定的 subject 与公钥
+    member_text = "Owner 在 #产品频道 @了你"
+    ok_alice = asyncio.run(
+        mobile_push.push_member(root, workspace_env["alice_id"], member_text, route_hint={"kind": "message", "channelId": "ch_1"})
+    )
+    assert ok_alice is True
+    deliveries = [b for m, p, b in captured if m == "POST" and p == "/v1/push/deliver"]
+    assert len(deliveries) == 2
+    assert deliveries[1]["subject"] == "sub_alice_1"
+    assert decrypt_ecies(alice_priv, deliveries[1]["envelopes"][0]["ciphertext"]) == member_text
+
+    # 3. P2 #8：心跳上报各成员未读数字典
+    assert asyncio.run(
+        sync_platform_heartbeat_once(root, client=plat_client, unread_by_subject_provider=_collect_unread_by_subject)
+    ) is True
+    hb_bodies = [b for m, p, b in captured if m == "POST" and p == f"/v1/homes/{home_id}/heartbeat"]
+    assert len(hb_bodies) == 1
+    assert "unreadBySubject" in hb_bodies[0]
+    assert set(hb_bodies[0]["unreadBySubject"].keys()) == {"sub_owner_1", "sub_alice_1"}
+
+
+def test_p1_team_member_channel_shared_attachments_and_isolation(workspace_env):
+    """P1 #7：成员可在自己所属频道/私聊上传与预览共享附件（chatt_*），非频道成员 403，且严格隔离所有者私有 Drive。"""
+    from src.web.server import app
+
+    root = workspace_env["root"]
+    home_id = workspace_env["home_id"]
+    secret = "platform-assertion-hmac-secret-0123456789"
+    issuer = "https://account.vortotech.com"
+
+    # 新增成员 Bob（不加入下方私密频道）
+    bob_id, _ = _add_member(
+        root,
+        workspace_env["owner_headers"],
+        app,
+        email="bob-att@example.com",
+        name="Bob",
+        password="BobPass123!",
+    )
+    MemberAccounts(root).bind_external_identity(bob_id, issuer, "sub_bob_att")
+
+    client = TestClient(app)
+
+    def _tok(subject: str) -> dict[str, str]:
+        jwt_str = mint_hs256_assertion(secret=secret, issuer=issuer, subject=subject, home_id=home_id)
+        t = client.post("/api/mobile/v2/session/exchange", json={"assertion": jwt_str}).json()["token"]
+        return {"Authorization": f"Bearer {t}"}
+
+    owner_hdr = _tok("sub_owner_1")
+    alice_hdr = _tok("sub_alice_1")
+    bob_hdr = _tok("sub_bob_att")
+
+    # Owner 与 Alice 开启真人私聊 DM（Bob 不在其中）
+    dm_res = client.post("/api/mobile/v2/dms/open", headers=owner_hdr, json={"userId": workspace_env["alice_id"]})
+    assert dm_res.status_code == 200, dm_res.text
+    dm_id = dm_res.json()["channelId"]
+
+    # 1. Alice 在 DM 中上传截图（带 channelId）-> 201，生成 chatt_* ID
+    png_stub = b"\x89PNG\r\n\x1a\nfake-png-bytes"
+    up_alice = client.post(
+        "/api/mobile/v2/attachments/upload",
+        headers=alice_hdr,
+        json={
+            "filename": "design-shot.png",
+            "mimeType": "image/png",
+            "dataBase64": base64.b64encode(png_stub).decode("ascii"),
+            "channelId": dm_id,
+        },
+    )
+    assert up_alice.status_code == 201, up_alice.text
+    att_id = up_alice.json()["id"]
+    assert att_id.startswith("chatt_")
+
+    # 2. Alice 与 Owner 都能读取元数据与原始字节，且响应带安全沙箱头
+    for hdr in (alice_hdr, owner_hdr):
+        meta = client.get("/api/mobile/v2/document", headers=hdr, params={"kind": "artifact", "id": att_id})
+        assert meta.status_code == 200, meta.text
+        assert meta.json()["imagePreviewable"] is True
+        raw = client.get("/api/mobile/v2/document/file", headers=hdr, params={"id": att_id})
+        assert raw.status_code == 200 and raw.content == png_stub
+        assert raw.headers.get("x-content-type-options") == "nosniff"
+        assert "sandbox" in (raw.headers.get("content-security-policy") or "")
+
+    # 3. 局外人 Bob 既不能向该 DM 上传，也不能读取该附件元数据或原始字节（fail-closed）
+    bob_up = client.post(
+        "/api/mobile/v2/attachments/upload",
+        headers=bob_hdr,
+        json={
+            "filename": "intrude.png",
+            "mimeType": "image/png",
+            "dataBase64": base64.b64encode(png_stub).decode("ascii"),
+            "channelId": dm_id,
+        },
+    )
+    assert bob_up.status_code == 403
+    assert client.get("/api/mobile/v2/document", headers=bob_hdr, params={"kind": "artifact", "id": att_id}).status_code == 403
+    assert client.get("/api/mobile/v2/document/file", headers=bob_hdr, params={"id": att_id}).status_code == 403
+
+    # 4. Alice 不带 channelId 上传仍被拒绝（所有者私有 Drive 严格隔离）
+    alice_drive = client.post(
+        "/api/mobile/v2/attachments/upload",
+        headers=alice_hdr,
+        json={"filename": "private.txt", "mimeType": "text/plain", "dataBase64": base64.b64encode(b"x").decode("ascii")},
+    )
+    assert alice_drive.status_code == 403
+
+
+
 
