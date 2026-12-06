@@ -8462,7 +8462,6 @@
     "active": "Active",
     "activeLabel": "Active : {{name}}",
     "next": "Prochaine : {{when}}",
-    "waitingEvent": "Attend le prochain événement",
     "paused": "En pause",
     "last": "Dernière : {{when}} · {{summary}}",
     "never": "Dernière : jamais exécutée",
@@ -8556,7 +8555,6 @@
       "runningBy": "{{name}} s'en occupe",
       "runningBy_female": "{{name}} s'en occupe",
       "firstRun": "La première a lieu {{when}}.",
-      "eventEvery": "S'exécute à chaque arrivée de l'événement.",
       "state": {
         "live": "Active",
         "paused": "En pause",
@@ -8621,7 +8619,6 @@
       "list": "Modèles",
       "needsApp": "Nécessite cette app : {{app}}",
       "needsApps": "Nécessite une de ces apps : {{apps}}",
-      "needsMailbox": "Nécessite une boîte mail connectée",
       "connectFirst": "Connectez-la pour que la routine fonctionne.",
       "fillBlank": "Remplacez d'abord le texte entre parenthèses.",
       "replaceTitle": "Remplacer ce que vous avez écrit par ce modèle ?",
@@ -8665,11 +8662,6 @@
         "name": "Trouver de nouveaux clients",
         "text": "Le lundi à 8 h, cinq entreprises à contacter.",
         "prompt": "Cherchez sur le web 5 entreprises qui correspondent à notre client idéal. Pour chacune, dites ce qu'elle fait et pourquoi elle vaut le contact."
-      },
-      "newEmail": {
-        "name": "Préparer les réponses aux e-mails",
-        "text": "À l'arrivée d'un e-mail, l'agent prépare la réponse.",
-        "prompt": "Lisez l'e-mail reçu et dites de quoi il s'agit et à quel point c'est urgent. Rédigez une proposition de réponse, sans l'envoyer."
       },
       "tickets": {
         "name": "Tickets sans réponse",
@@ -8726,11 +8718,6 @@
         "text": "Tous les jours à 9 h, seulement si elle change.",
         "prompt": "Ouvrez cette page : (collez l'adresse ici). Si quelque chose d'important a changé depuis la dernière fois, dites quoi."
       },
-      "newTask": {
-        "name": "Trier les nouvelles tâches",
-        "text": "À la création d'une tâche, l'agent la vérifie.",
-        "prompt": "Lisez la nouvelle tâche. Dites ce qu'il manque pour la commencer et proposez un responsable et une échéance."
-      },
       "pulse": {
         "name": "Question de la semaine",
         "text": "Le jeudi à 16 h, une question pour l'équipe.",
@@ -8751,11 +8738,6 @@
         "text": "Toutes les heures, seulement s'il y a une nouvelle erreur.",
         "prompt": "Vérifie les nouvelles erreurs Sentry depuis la dernière exécution. S'il y en a, résume-les et indique où elles se produisent dans le code. S'il n'y a rien de nouveau, n'envoie pas de message."
       },
-      "prs": {
-        "name": "Relire les nouvelles PR",
-        "text": "Quand une PR s'ouvre, l'agent la lit et la commente.",
-        "prompt": "Lis le diff de la nouvelle PR, signale les risques et dis quoi tester à la main."
-      },
       "week": {
         "name": "Bilan de la semaine",
         "text": "Le vendredi à 17 h : décisions et points ouverts.",
@@ -8763,20 +8745,6 @@
       }
     },
     "close": "Fermer",
-    "event": {
-      "sentry": {
-        "issue_created": "Nouvelle erreur Sentry"
-      },
-      "github": {
-        "pr_opened": "PR ouverte sur GitHub"
-      },
-      "issue": {
-        "created": "Tâche créée dans VortoOne"
-      },
-      "deploy": {
-        "succeeded": "Déploiement terminé"
-      }
-    },
     "when": {
       "event": "Quand : {{event}}"
     },
@@ -8798,16 +8766,11 @@
       "when": "Quand",
       "kind": {
         "schedule": "Heure",
-        "event": "Événement",
-        "email": "E-mail",
-        "webhook": "Webhook",
-        "connector": "E-mail MillionSend"
+        "webhook": "Webhook"
       },
       "frequency": "Fréquence",
       "frequencyPlaceholder": "Ex. : tous les lundis à 9 h",
       "timezone": "Fuseau horaire",
-      "event": "Événement",
-      "eventHelp": "Arrive par les connecteurs de {{org}}. L'agent reçoit l'événement comme contexte.",
       "cancel": "Annuler",
       "create": "Créer la routine",
       "created": "Routine créée.",
@@ -8839,7 +8802,6 @@
       "failing_one": "En échec ({{count}} de suite)",
       "failing_many": "En échec ({{count}} de suite)",
       "failing_other": "En échec ({{count}} de suite)",
-      "needsWebhook": "Ne peut pas encore s'exécuter : aucun webhook {{provider}}",
       "usagePaused": "En pause jusqu'à {{until}} (limite de l'abonnement)",
       "usagePausedUnknown": "En pause jusqu'au renouvellement de l'abonnement (limite de l'abonnement)",
       "usagePausedBudget": "En pause jusqu'à {{until}} (limite du budget)",
@@ -14277,34 +14239,9 @@
       "undo": "Annuler"
     },
     "routine": {
-      "mailbox": "Boîte mail",
-      "folder": "Dossier",
       "inbox": "Boîte de réception",
-      "filters": "Filtres (facultatif)",
-      "from": "De",
-      "fromHelp": "Adresses ou @domaine.com. Vide = de n'importe qui.",
-      "subject": "L'objet contient",
-      "text": "Le texte contient",
-      "noMailbox": "Connectez d'abord une boîte mail dans Connecteurs.",
-      "readsNone": "{{name}} ne lit encore aucune boîte mail.",
-      "cantRead": "{{name}} ne lit pas cette boîte mail.",
-      "connectorReadsNone": "{{name}} ne lit pas encore {{connector}}.",
-      "connectorCantRead": "{{name}} ne lit pas {{connector}}.",
-      "giveAccess": "Donner l'accès",
       "openConnectors": "Ouvrir Connecteurs",
-      "when": "Quand un e-mail arrive sur {{address}}",
-      "whenFolder": "Quand un e-mail arrive sur {{address}} ({{folder}})",
-      "whenMillionSend": "Quand un e-mail arrive sur MillionSend",
-      "inboxAddress": "Adresse de la boîte",
-      "inboxAddressHelp": "Vide = n'importe quelle boîte MillionSend.",
-      "unknownMailbox": "une boîte mail",
-      "waiting": "En attente d'un e-mail",
-      "thisWeek_one": "{{count}} e-mail cette semaine",
-      "thisWeek_many": "{{count}} e-mails cette semaine",
-      "thisWeek_other": "{{count}} e-mails cette semaine",
-      "every": "S'exécute pour chaque nouvel e-mail qui passe les filtres.",
-      "needsReconnect": "À reconnecter",
-      "error": "En échec"
+      "thisWeek_many": "{{count}} e-mails cette semaine"
     }
   },
   "searchPage": {

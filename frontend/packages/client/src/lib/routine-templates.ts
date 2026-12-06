@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { ConnectorDef, RoutineEvent, RoutineReport } from "../api/types";
+import type { ConnectorDef, RoutineReport } from "../api/types";
 import { type ConnectedItem, connectedIds } from "./connected";
 import { connectorName } from "./scopes";
 
@@ -60,12 +60,11 @@ export type RoutineTemplate = {
   apps?: readonly string[];
   /** Its prompt has a part in brackets only the person can write. */
   blank?: true;
-} & ({ kind: "schedule"; rule: TemplateRule } | { kind: "event"; event: RoutineEvent } | { kind: "email" });
+} & { kind: "schedule"; rule: TemplateRule };
 
 /**
  * Starting points for "Nova rotina", each area's together (the select's sections are runs of one area). Their words
  * are `routines.presets.{key}` in i18n; a schedule is a rule, not a phrase, so it means the same in every language.
- * One on a GitHub or Sentry event shows that service's webhook setup in the form (`EventWebhookSetup`).
  */
 export const ROUTINE_TEMPLATES = [
   { key: "digest", area: "team", kind: "schedule", rule: weekdays("09:00") },
@@ -76,7 +75,6 @@ export const ROUTINE_TEMPLATES = [
   { key: "leads", area: "sales", kind: "schedule", rule: weekdays("09:00"), apps: CRM },
   { key: "stalled", area: "sales", kind: "schedule", rule: weekly("MO", "09:00"), apps: CRM },
   { key: "prospects", area: "sales", kind: "schedule", rule: weekly("MO", "08:00"), report: "always" },
-  { key: "newEmail", area: "support", kind: "email", report: "always" },
   { key: "tickets", area: "support", kind: "schedule", rule: weekdays("09:00", "14:00"), apps: HELP_DESK },
   { key: "themes", area: "support", kind: "schedule", rule: weekly("FR", "16:00"), report: "always", apps: HELP_DESK },
   { key: "mentions", area: "marketing", kind: "schedule", rule: weekdays("09:00") },
@@ -102,7 +100,6 @@ export const ROUTINE_TEMPLATES = [
   },
   { key: "sheet", area: "ops", kind: "schedule", rule: weekdays("11:00"), apps: SHEETS, blank: true },
   { key: "page", area: "ops", kind: "schedule", rule: everyDay("09:00"), blank: true },
-  { key: "newTask", area: "ops", kind: "event", event: "issue.created", report: "always" },
   { key: "pulse", area: "people", kind: "schedule", rule: weekly("TH", "16:00"), report: "always" },
   { key: "away", area: "people", kind: "schedule", rule: weekly("MO", "08:30"), apps: ["google-calendar"] },
   {
@@ -112,7 +109,6 @@ export const ROUTINE_TEMPLATES = [
     rule: { freq: "hourly", interval: 1, times: ["00:00"] },
     apps: ["sentry"],
   },
-  { key: "prs", area: "tech", kind: "event", event: "github.pr_opened", report: "always", apps: ["github"] },
 ] as const satisfies readonly RoutineTemplate[];
 
 export type RoutineTemplateItem = (typeof ROUTINE_TEMPLATES)[number];
@@ -144,8 +140,7 @@ export interface RoutineTemplateOption {
   template: RoutineTemplateItem;
 }
 
-function needsText(t: TFunction, template: RoutineTemplateItem, apps: ConnectorDef[]) {
-  if (template.kind === "email") return t("routines.presets.needsMailbox");
+function needsText(t: TFunction, apps: ConnectorDef[]) {
   if (apps.length === 0) return null;
   const names = apps.map((d) => connectorName(t, d)).join(", ");
   return apps.length === 1
@@ -163,7 +158,7 @@ export function routineTemplateOptions(t: TFunction, catalog: ConnectorDef[] | u
     const apps = wanted.flatMap((id) => catalog?.find((d) => d.id === id && d.available) ?? []);
     if (catalog && wanted.length > 0 && apps.length === 0) return [];
     const text = t(`routines.presets.${template.key}.text`);
-    const needs = needsText(t, template, apps);
+    const needs = needsText(t, apps);
     const prompt = t(`routines.presets.${template.key}.prompt`);
     return [
       {

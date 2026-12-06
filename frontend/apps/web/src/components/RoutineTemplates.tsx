@@ -53,7 +53,7 @@ export function RoutineTemplateSelect({
             <ConnectorIcon def={app} label={app.label} />
           ) : (
             <span className="connector-icon connector-icon--mono">
-              <Icon name={o.template.kind === "email" ? "mail" : AREA_ICON[o.template.area]} size={16} />
+              <Icon name={AREA_ICON[o.template.area]} size={16} />
             </span>
           ),
           description: (

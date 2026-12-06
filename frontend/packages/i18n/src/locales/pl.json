@@ -8719,7 +8719,6 @@
     "active": "Aktywna",
     "activeLabel": "Aktywna: {{name}}",
     "next": "Następne: {{when}}",
-    "waitingEvent": "Czeka na następne zdarzenie",
     "paused": "Wstrzymana",
     "last": "Ostatnio: {{when}} · {{summary}}",
     "never": "Ostatnio: jeszcze nie działała",
@@ -8816,7 +8815,6 @@
       "runs": "Uruchomienia",
       "runningBy": "{{name}} nad tym pracuje",
       "firstRun": "Pierwsze: {{when}}.",
-      "eventEvery": "Uruchamia się za każdym razem, gdy przyjdzie zdarzenie.",
       "state": {
         "live": "Działa",
         "paused": "Wstrzymana",
@@ -8881,7 +8879,6 @@
       "list": "Szablony",
       "needsApp": "Wymaga tej aplikacji: {{app}}",
       "needsApps": "Wymaga jednej z tych aplikacji: {{apps}}",
-      "needsMailbox": "Wymaga połączonej skrzynki e-mail",
       "connectFirst": "Połącz ją, aby rutyna działała.",
       "fillBlank": "Najpierw zastąp tekst w nawiasie.",
       "replaceTitle": "Zastąpić to, co napisano, tym szablonem?",
@@ -8925,11 +8922,6 @@
         "name": "Szukanie nowych klientów",
         "text": "W poniedziałki o 8:00, pięć firm do kontaktu.",
         "prompt": "Znajdź w internecie 5 firm pasujących do naszego idealnego klienta. Przy każdej powiedz, czym się zajmuje i dlaczego warto się odezwać."
-      },
-      "newEmail": {
-        "name": "Przygotowanie odpowiedzi na e-maile",
-        "text": "Gdy przyjdzie e-mail, agent przygotowuje odpowiedź.",
-        "prompt": "Przeczytaj e-mail, który przyszedł, i powiedz, czego dotyczy i jak jest pilny. Napisz propozycję odpowiedzi, ale jej nie wysyłaj."
       },
       "tickets": {
         "name": "Zgłoszenia bez odpowiedzi",
@@ -8986,11 +8978,6 @@
         "text": "Codziennie o 9:00, tylko gdy się zmieni.",
         "prompt": "Otwórz tę stronę: (wklej tu adres). Jeśli od ostatniego razu zmieniło się coś ważnego, powiedz co."
       },
-      "newTask": {
-        "name": "Porządkowanie nowych zadań",
-        "text": "Gdy powstanie zadanie, agent je sprawdza.",
-        "prompt": "Przeczytaj nowe zadanie. Powiedz, czego brakuje, by zacząć, i zaproponuj osobę odpowiedzialną oraz termin."
-      },
       "pulse": {
         "name": "Pytanie tygodnia",
         "text": "W czwartki o 16:00, jedno pytanie do zespołu.",
@@ -9011,11 +8998,6 @@
         "text": "Co godzinę, tylko gdy pojawi się nowy błąd.",
         "prompt": "Sprawdź nowe błędy w Sentry od ostatniego uruchomienia. Jeśli są, podsumuj je i wskaż, w którym miejscu kodu występują. Jeśli nie ma nic nowego, nie wysyłaj wiadomości."
       },
-      "prs": {
-        "name": "Przeglądaj nowe PR",
-        "text": "Gdy pojawi się PR, agent go czyta i komentuje.",
-        "prompt": "Przeczytaj diff nowego PR, wskaż ryzyka i powiedz, co przetestować ręcznie."
-      },
       "week": {
         "name": "Podsumowanie tygodnia",
         "text": "Piątek o 17:00: decyzje i otwarte sprawy.",
@@ -9023,20 +9005,6 @@
       }
     },
     "close": "Zamknij",
-    "event": {
-      "sentry": {
-        "issue_created": "Nowy błąd w Sentry"
-      },
-      "github": {
-        "pr_opened": "Otwarty PR na GitHubie"
-      },
-      "issue": {
-        "created": "Zadanie utworzone w VortoOne"
-      },
-      "deploy": {
-        "succeeded": "Wdrożenie zakończone"
-      }
-    },
     "when": {
       "event": "Kiedy: {{event}}"
     },
@@ -9058,16 +9026,11 @@
       "when": "Kiedy",
       "kind": {
         "schedule": "Godzina",
-        "event": "Zdarzenie",
-        "email": "E-mail",
-        "webhook": "Webhook",
-        "connector": "E-mail w MillionSend"
+        "webhook": "Webhook"
       },
       "frequency": "Częstotliwość",
       "frequencyPlaceholder": "Np.: w każdy poniedziałek o 9:00",
       "timezone": "Strefa czasowa",
-      "event": "Zdarzenie",
-      "eventHelp": "Przychodzi przez konektory {{org}}. Agent dostaje zdarzenie jako kontekst.",
       "cancel": "Anuluj",
       "create": "Utwórz rutynę",
       "created": "Rutyna utworzona.",
@@ -9100,7 +9063,6 @@
       "failing_few": "Nie działa ({{count}} razy z rzędu)",
       "failing_many": "Nie działa ({{count}} razy z rzędu)",
       "failing_other": "Nie działa ({{count}} razy z rzędu)",
-      "needsWebhook": "Nie może jeszcze działać: brak webhooka {{provider}}",
       "usagePaused": "Wstrzymana do {{until}} (limit planu)",
       "usagePausedUnknown": "Wstrzymana do odnowienia planu (limit planu)",
       "usagePausedBudget": "Wstrzymana do {{until}} (limit budżetu)",
@@ -14767,35 +14729,10 @@
       "undo": "Cofnij"
     },
     "routine": {
-      "mailbox": "Skrzynka",
-      "folder": "Folder",
       "inbox": "Odebrane",
-      "filters": "Filtry (opcjonalnie)",
-      "from": "Od",
-      "fromHelp": "Adresy lub @domena.com. Puste = od każdego.",
-      "subject": "Temat zawiera",
-      "text": "Treść zawiera",
-      "noMailbox": "Najpierw podłącz skrzynkę w Konektorach.",
-      "readsNone": "{{name}} nie czyta jeszcze żadnej skrzynki.",
-      "cantRead": "{{name}} nie czyta tej skrzynki.",
-      "connectorReadsNone": "{{name}} nie czyta jeszcze {{connector}}.",
-      "connectorCantRead": "{{name}} nie czyta {{connector}}.",
-      "giveAccess": "Daj dostęp",
       "openConnectors": "Otwórz Konektory",
-      "when": "Gdy przyjdzie e-mail na {{address}}",
-      "whenFolder": "Gdy przyjdzie e-mail na {{address}} ({{folder}})",
-      "whenMillionSend": "Gdy przyjdzie e-mail do MillionSend",
-      "inboxAddress": "Adres skrzynki",
-      "inboxAddressHelp": "Puste = dowolna skrzynka MillionSend.",
-      "unknownMailbox": "skrzynka",
-      "waiting": "Czeka na e-mail",
-      "thisWeek_one": "{{count}} e-mail w tym tygodniu",
       "thisWeek_few": "{{count}} e-maile w tym tygodniu",
-      "thisWeek_many": "{{count}} e-maili w tym tygodniu",
-      "thisWeek_other": "{{count}} e-maila w tym tygodniu",
-      "every": "Uruchamia się dla każdego nowego e-maila, który przejdzie przez filtry.",
-      "needsReconnect": "Wymaga ponownego połączenia",
-      "error": "Błąd"
+      "thisWeek_many": "{{count}} e-maili w tym tygodniu"
     }
   },
   "searchPage": {

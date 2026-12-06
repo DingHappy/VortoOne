@@ -8220,7 +8220,6 @@
     "active": "Actief",
     "activeLabel": "Actief: {{name}}",
     "next": "Volgende: {{when}}",
-    "waitingEvent": "Wacht op de volgende gebeurtenis",
     "paused": "Gepauzeerd",
     "last": "Laatste: {{when}} · {{summary}}",
     "never": "Laatste: nog nooit gedraaid",
@@ -8307,7 +8306,6 @@
       "runs": "Runs",
       "runningBy": "{{name}} is ermee bezig",
       "firstRun": "De eerste is {{when}}.",
-      "eventEvery": "Draait elke keer dat de gebeurtenis binnenkomt.",
       "state": {
         "live": "Live",
         "paused": "Gepauzeerd",
@@ -8372,7 +8370,6 @@
       "list": "Sjablonen",
       "needsApp": "Heeft deze app nodig: {{app}}",
       "needsApps": "Heeft een van deze apps nodig: {{apps}}",
-      "needsMailbox": "Heeft een gekoppelde mailbox nodig",
       "connectFirst": "Koppel hem zodat de routine werkt.",
       "fillBlank": "Vervang eerst de tekst tussen haakjes.",
       "replaceTitle": "Wat je schreef vervangen door dit sjabloon?",
@@ -8416,11 +8413,6 @@
         "name": "Nieuwe klanten vinden",
         "text": "Maandag om 8:00, vijf bedrijven om te benaderen.",
         "prompt": "Zoek op internet 5 bedrijven die bij onze ideale klant passen. Zeg per bedrijf wat het doet en waarom contact de moeite waard is."
-      },
-      "newEmail": {
-        "name": "E-mailantwoorden voorbereiden",
-        "text": "Als er een e-mail binnenkomt, maakt de agent een antwoord klaar.",
-        "prompt": "Lees de binnengekomen e-mail en zeg waar die over gaat en hoe dringend die is. Schrijf een voorstel voor een antwoord, zonder het te versturen."
       },
       "tickets": {
         "name": "Onbeantwoorde tickets",
@@ -8477,11 +8469,6 @@
         "text": "Elke dag om 9:00, alleen als die verandert.",
         "prompt": "Open deze pagina: (plak het adres hier). Als er sinds de vorige keer iets belangrijks veranderde, zeg dan wat."
       },
-      "newTask": {
-        "name": "Nieuwe taken ordenen",
-        "text": "Als er een taak wordt gemaakt, bekijkt de agent die.",
-        "prompt": "Lees de nieuwe taak. Zeg wat er nodig is om te beginnen en stel iemand verantwoordelijk en een deadline voor."
-      },
       "pulse": {
         "name": "Vraag van de week",
         "text": "Donderdag om 16:00, één vraag aan het team.",
@@ -8502,11 +8489,6 @@
         "text": "Elk uur, alleen als er een nieuwe fout is.",
         "prompt": "Bekijk de nieuwe Sentry-fouten sinds de vorige run. Zijn er nieuwe, vat ze dan samen en zeg waar in de code ze optreden. Is er niets nieuws, stuur dan geen bericht."
       },
-      "prs": {
-        "name": "Nieuwe PR's reviewen",
-        "text": "Als er een PR opent, leest de agent hem en geeft commentaar.",
-        "prompt": "Lees de diff van de nieuwe PR, wijs op risico's en zeg wat je met de hand moet testen."
-      },
       "week": {
         "name": "Weekafsluiting",
         "text": "Vrijdag om 17:00: besluiten en open punten.",
@@ -8514,20 +8496,6 @@
       }
     },
     "close": "Sluiten",
-    "event": {
-      "sentry": {
-        "issue_created": "Nieuwe Sentry-fout"
-      },
-      "github": {
-        "pr_opened": "PR geopend op GitHub"
-      },
-      "issue": {
-        "created": "Taak gemaakt in VortoOne"
-      },
-      "deploy": {
-        "succeeded": "Deploy voltooid"
-      }
-    },
     "when": {
       "event": "Wanneer: {{event}}"
     },
@@ -8549,16 +8517,11 @@
       "when": "Wanneer",
       "kind": {
         "schedule": "Tijd",
-        "event": "Gebeurtenis",
-        "email": "E-mail",
-        "webhook": "Webhook",
-        "connector": "MillionSend-mail"
+        "webhook": "Webhook"
       },
       "frequency": "Frequentie",
       "frequencyPlaceholder": "Bijv.: elke maandag om 9:00",
       "timezone": "Tijdzone",
-      "event": "Gebeurtenis",
-      "eventHelp": "Komt binnen via de connectors van {{org}}. De agent krijgt de gebeurtenis als context.",
       "cancel": "Annuleren",
       "create": "Routine maken",
       "created": "Routine gemaakt.",
@@ -8589,7 +8552,6 @@
       "waitingPerson": "Wacht tot iemand antwoordt",
       "failing_one": "Mislukt ({{count}} keer op rij)",
       "failing_other": "Mislukt ({{count}} keer op rij)",
-      "needsWebhook": "Kan nog niet draaien: geen webhook van {{provider}}",
       "usagePaused": "Gepauzeerd tot {{until}} (limiet van het abonnement)",
       "usagePausedUnknown": "Gepauzeerd tot het abonnement opnieuw begint (limiet van het abonnement)",
       "usagePausedBudget": "Gepauzeerd tot {{until}} (budgetlimiet)",
@@ -13858,33 +13820,8 @@
       "undo": "Ongedaan maken"
     },
     "routine": {
-      "mailbox": "Mailbox",
-      "folder": "Map",
       "inbox": "Inbox",
-      "filters": "Filters (optioneel)",
-      "from": "Van",
-      "fromHelp": "Adressen of @domein.nl. Leeg = van iedereen.",
-      "subject": "Onderwerp bevat",
-      "text": "Tekst bevat",
-      "noMailbox": "Koppel eerst een mailbox bij Connectors.",
-      "readsNone": "{{name}} leest nog geen enkele mailbox.",
-      "cantRead": "{{name}} leest deze mailbox niet.",
-      "connectorReadsNone": "{{name}} leest {{connector}} nog niet.",
-      "connectorCantRead": "{{name}} leest {{connector}} niet.",
-      "giveAccess": "Toegang geven",
-      "openConnectors": "Connectors openen",
-      "when": "Als er een mail binnenkomt op {{address}}",
-      "whenFolder": "Als er een mail binnenkomt op {{address}} ({{folder}})",
-      "whenMillionSend": "Als er een mail binnenkomt op MillionSend",
-      "inboxAddress": "Adres van de mailbox",
-      "inboxAddressHelp": "Leeg = elke MillionSend-mailbox.",
-      "unknownMailbox": "een mailbox",
-      "waiting": "Wachten op een mail",
-      "thisWeek_one": "{{count}} mail deze week",
-      "thisWeek_other": "{{count}} mails deze week",
-      "every": "Draait voor elke nieuwe mail die door de filters komt.",
-      "needsReconnect": "Opnieuw koppelen nodig",
-      "error": "Mislukt"
+      "openConnectors": "Connectors openen"
     }
   },
   "searchPage": {

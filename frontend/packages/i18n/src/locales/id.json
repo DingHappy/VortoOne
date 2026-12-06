@@ -7919,7 +7919,6 @@
     "active": "Aktif",
     "activeLabel": "Aktif: {{name}}",
     "next": "Berikutnya: {{when}}",
-    "waitingEvent": "Menunggu peristiwa berikutnya",
     "paused": "Dijeda",
     "last": "Terakhir: {{when}} · {{summary}}",
     "never": "Terakhir: belum pernah jalan",
@@ -8003,7 +8002,6 @@
       "runningBy": "{{name}} sedang mengerjakannya",
       "runningBy_female": "{{name}} sedang mengerjakannya",
       "firstRun": "Yang pertama {{when}}.",
-      "eventEvery": "Berjalan setiap kali peristiwanya datang.",
       "state": {
         "live": "Berjalan",
         "paused": "Dijeda",
@@ -8068,7 +8066,6 @@
       "list": "Templat",
       "needsApp": "Butuh aplikasi ini: {{app}}",
       "needsApps": "Butuh salah satu aplikasi ini: {{apps}}",
-      "needsMailbox": "Butuh kotak surat yang terhubung",
       "connectFirst": "Hubungkan agar rutinitas berjalan.",
       "fillBlank": "Ganti dulu teks di dalam tanda kurung.",
       "replaceTitle": "Ganti tulisan Anda dengan templat ini?",
@@ -8112,11 +8109,6 @@
         "name": "Cari pelanggan baru",
         "text": "Senin pukul 8, lima perusahaan untuk dihubungi.",
         "prompt": "Cari di internet 5 perusahaan yang cocok dengan pelanggan ideal kita. Untuk masing-masing, katakan bidangnya dan mengapa layak dihubungi."
-      },
-      "newEmail": {
-        "name": "Siapkan balasan email",
-        "text": "Saat email masuk, agen menyiapkan balasan.",
-        "prompt": "Baca email yang masuk dan katakan isinya serta seberapa mendesak. Tulis saran balasan, tetapi jangan dikirim."
       },
       "tickets": {
         "name": "Tiket belum dibalas",
@@ -8173,11 +8165,6 @@
         "text": "Setiap hari pukul 9, hanya saat berubah.",
         "prompt": "Buka halaman ini: (tempel alamatnya di sini). Jika ada hal penting yang berubah sejak terakhir kali, katakan apa."
       },
-      "newTask": {
-        "name": "Rapikan tugas baru",
-        "text": "Saat tugas dibuat, agen memeriksanya.",
-        "prompt": "Baca tugas baru itu. Katakan apa yang kurang untuk mulai, dan sarankan penanggung jawab serta tenggatnya."
-      },
       "pulse": {
         "name": "Pertanyaan minggu ini",
         "text": "Kamis pukul 4 sore, satu pertanyaan untuk tim.",
@@ -8198,11 +8185,6 @@
         "text": "Setiap jam, hanya kalau ada error baru.",
         "prompt": "Periksa error Sentry baru sejak jalan terakhir. Kalau ada, ringkas dan sebutkan di bagian kode mana error itu terjadi. Kalau tidak ada yang baru, jangan kirim pesan."
       },
-      "prs": {
-        "name": "Tinjau PR baru",
-        "text": "Saat PR dibuka, agen membacanya dan memberi komentar.",
-        "prompt": "Baca diff PR baru, tunjukkan risikonya, dan sebutkan apa yang perlu diuji manual."
-      },
       "week": {
         "name": "Rangkuman minggu ini",
         "text": "Jumat pukul 5 sore: keputusan dan hal yang masih terbuka.",
@@ -8210,20 +8192,6 @@
       }
     },
     "close": "Tutup",
-    "event": {
-      "sentry": {
-        "issue_created": "Error Sentry baru"
-      },
-      "github": {
-        "pr_opened": "PR dibuka di GitHub"
-      },
-      "issue": {
-        "created": "Tugas dibuat di VortoOne"
-      },
-      "deploy": {
-        "succeeded": "Deploy selesai"
-      }
-    },
     "when": {
       "event": "Kapan: {{event}}"
     },
@@ -8245,16 +8213,11 @@
       "when": "Kapan",
       "kind": {
         "schedule": "Waktu",
-        "event": "Peristiwa",
-        "email": "Email",
-        "webhook": "Webhook",
-        "connector": "Email MillionSend"
+        "webhook": "Webhook"
       },
       "frequency": "Frekuensi",
       "frequencyPlaceholder": "Misalnya: setiap Senin pukul 9 pagi",
       "timezone": "Zona waktu",
-      "event": "Peristiwa",
-      "eventHelp": "Datang lewat konektor {{org}}. Agen menerima peristiwa itu sebagai konteks.",
       "cancel": "Batal",
       "create": "Buat rutinitas",
       "created": "Rutinitas dibuat.",
@@ -8284,7 +8247,6 @@
       "waitingAnyComputerSince": "Menunggu komputer sejak {{since}}",
       "waitingPerson": "Menunggu seseorang menjawab",
       "failing_other": "Gagal ({{count}} kali berturut-turut)",
-      "needsWebhook": "Belum bisa berjalan: belum ada webhook {{provider}}",
       "usagePaused": "Dijeda sampai {{until}} (batas paket)",
       "usagePausedUnknown": "Dijeda sampai paket diatur ulang (batas paket)",
       "usagePausedBudget": "Dijeda sampai {{until}} (batas anggaran)",
@@ -13332,32 +13294,8 @@
       "undo": "Urungkan"
     },
     "routine": {
-      "mailbox": "Kotak surat",
-      "folder": "Folder",
       "inbox": "Kotak masuk",
-      "filters": "Filter (opsional)",
-      "from": "Dari",
-      "fromHelp": "Alamat atau @domain.com. Kosong = dari siapa pun.",
-      "subject": "Subjek berisi",
-      "text": "Isi berisi",
-      "noMailbox": "Hubungkan kotak surat di Konektor dulu.",
-      "readsNone": "{{name}} belum membaca kotak surat mana pun.",
-      "cantRead": "{{name}} tidak membaca kotak surat ini.",
-      "connectorReadsNone": "{{name}} belum membaca {{connector}}.",
-      "connectorCantRead": "{{name}} tidak membaca {{connector}}.",
-      "giveAccess": "Beri akses",
-      "openConnectors": "Buka Konektor",
-      "when": "Saat email masuk ke {{address}}",
-      "whenFolder": "Saat email masuk ke {{address}} ({{folder}})",
-      "whenMillionSend": "Saat email masuk ke MillionSend",
-      "inboxAddress": "Alamat kotak surat",
-      "inboxAddressHelp": "Kosong = kotak surat MillionSend mana pun.",
-      "unknownMailbox": "sebuah kotak surat",
-      "waiting": "Menunggu email",
-      "thisWeek_other": "{{count}} email minggu ini",
-      "every": "Berjalan untuk setiap email baru yang lolos filter.",
-      "needsReconnect": "Perlu dihubungkan ulang",
-      "error": "Gagal"
+      "openConnectors": "Buka Konektor"
     }
   },
   "searchPage": {

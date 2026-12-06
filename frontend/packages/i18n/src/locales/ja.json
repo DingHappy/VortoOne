@@ -7882,7 +7882,6 @@
     "active": "有効",
     "activeLabel": "有効: {{name}}",
     "next": "次回: {{when}}",
-    "waitingEvent": "次のイベントを待機中",
     "paused": "一時停止中",
     "last": "前回: {{when}} · {{summary}}",
     "never": "前回: 未実行",
@@ -7966,7 +7965,6 @@
       "runningBy": "{{name}}が作業中です",
       "runningBy_female": "{{name}}が作業中です",
       "firstRun": "初回は{{when}}です。",
-      "eventEvery": "イベントが届くたびに実行します。",
       "state": {
         "live": "稼働中",
         "paused": "一時停止中",
@@ -8031,7 +8029,6 @@
       "list": "テンプレート",
       "needsApp": "このアプリが必要です：{{app}}",
       "needsApps": "次のいずれかのアプリが必要です：{{apps}}",
-      "needsMailbox": "接続済みのメールボックスが必要です",
       "connectFirst": "ルーティンを動かすには接続してください。",
       "fillBlank": "先に括弧内の文を書き換えてください。",
       "replaceTitle": "入力した内容をこのテンプレートに置き換えますか？",
@@ -8075,11 +8072,6 @@
         "name": "新規顧客を探す",
         "text": "月曜8時に、連絡すべき会社を5社見つけます。",
         "prompt": "理想の顧客に合う会社をウェブで5社探してください。それぞれ事業内容と、連絡する価値がある理由を教えてください。"
-      },
-      "newEmail": {
-        "name": "メールの返信案を作る",
-        "text": "メールが届くと、エージェントが返信案を作ります。",
-        "prompt": "届いたメールを読み、内容と緊急度を教えてください。返信案を書きますが、送信はしないでください。"
       },
       "tickets": {
         "name": "未返信のチケット",
@@ -8136,11 +8128,6 @@
         "text": "毎日9時に、変わったときだけ知らせます。",
         "prompt": "このページを開いてください：（ここにアドレスを貼り付け）。前回から重要な変更があれば、何が変わったかを教えてください。"
       },
-      "newTask": {
-        "name": "新しいタスクの整理",
-        "text": "タスクが作られると、エージェントが確認します。",
-        "prompt": "新しいタスクを読んでください。始めるのに足りないものを挙げ、担当者と期限を提案してください。"
-      },
       "pulse": {
         "name": "今週の質問",
         "text": "木曜16時に、チームに質問を1つ投げかけます。",
@@ -8161,11 +8148,6 @@
         "text": "1時間ごと、新しいエラーがあるときだけ。",
         "prompt": "前回の実行以降のSentryの新しいエラーを確認してください。あれば要約し、コードのどこで発生しているかを伝えてください。新しいものがなければ、メッセージは送らないでください。"
       },
-      "prs": {
-        "name": "新しいPRをレビュー",
-        "text": "PRが作成されると、エージェントが読んでコメントします。",
-        "prompt": "新しいPRの差分を読み、リスクを指摘し、手動でテストすべき点を伝えてください。"
-      },
       "week": {
         "name": "週のまとめ",
         "text": "金曜の17時に、決定事項と未完了の項目をまとめます。",
@@ -8173,20 +8155,6 @@
       }
     },
     "close": "閉じる",
-    "event": {
-      "sentry": {
-        "issue_created": "Sentryの新しいエラー"
-      },
-      "github": {
-        "pr_opened": "GitHubでPRが作成されたとき"
-      },
-      "issue": {
-        "created": "vortooneでタスクが作成されたとき"
-      },
-      "deploy": {
-        "succeeded": "デプロイが完了したとき"
-      }
-    },
     "when": {
       "event": "タイミング: {{event}}"
     },
@@ -8208,16 +8176,11 @@
       "when": "タイミング",
       "kind": {
         "schedule": "時刻",
-        "event": "イベント",
-        "email": "メール",
-        "webhook": "Webhook",
-        "connector": "MillionSend のメール"
+        "webhook": "Webhook"
       },
       "frequency": "頻度",
       "frequencyPlaceholder": "例: 毎週月曜の9時",
       "timezone": "タイムゾーン",
-      "event": "イベント",
-      "eventHelp": "{{org}}のコネクタ経由で届きます。エージェントはイベントをコンテキストとして受け取ります。",
       "cancel": "キャンセル",
       "create": "ルーティンを作成",
       "created": "ルーティンを作成しました。",
@@ -8247,7 +8210,6 @@
       "waitingAnyComputerSince": "{{since}}からコンピューターを待機中",
       "waitingPerson": "誰かの回答を待機中",
       "failing_other": "失敗中（{{count}}回連続）",
-      "needsWebhook": "まだ実行できません: {{provider}}のWebhookがありません",
       "usagePaused": "{{until}}まで一時停止（プランの上限）",
       "usagePausedUnknown": "プランのリセットまで一時停止（プランの上限）",
       "usagePausedBudget": "{{until}}まで一時停止（予算の上限）",
@@ -13278,32 +13240,8 @@
       "undo": "元に戻す"
     },
     "routine": {
-      "mailbox": "メールボックス",
-      "folder": "フォルダ",
       "inbox": "受信トレイ",
-      "filters": "フィルター（任意）",
-      "from": "差出人",
-      "fromHelp": "アドレスまたは@domain.com。空欄の場合は誰からでも。",
-      "subject": "件名に含む",
-      "text": "本文に含む",
-      "noMailbox": "先にコネクタでメールボックスを接続してください。",
-      "readsNone": "{{name}}はまだどのメールボックスも読めません。",
-      "cantRead": "{{name}}はこのメールボックスを読めません。",
-      "connectorReadsNone": "{{name}}はまだ{{connector}}を読めません。",
-      "connectorCantRead": "{{name}}は{{connector}}を読めません。",
-      "giveAccess": "アクセスを許可",
-      "openConnectors": "コネクタを開く",
-      "when": "{{address}}にメールが届いたとき",
-      "whenFolder": "{{address}}（{{folder}}）にメールが届いたとき",
-      "whenMillionSend": "MillionSend にメールが届いたとき",
-      "inboxAddress": "メールボックスのアドレス",
-      "inboxAddressHelp": "空欄の場合は MillionSend のどのメールボックスでも。",
-      "unknownMailbox": "メールボックス",
-      "waiting": "メールを待っています",
-      "thisWeek_other": "今週のメール {{count}}件",
-      "every": "フィルターを通過した新しいメールごとに実行されます。",
-      "needsReconnect": "再接続が必要",
-      "error": "エラー発生中"
+      "openConnectors": "コネクタを開く"
     }
   },
   "searchPage": {

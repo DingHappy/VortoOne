@@ -8468,7 +8468,6 @@
     "active": "Attiva",
     "activeLabel": "Attiva: {{name}}",
     "next": "Prossima: {{when}}",
-    "waitingEvent": "Aspetta il prossimo evento",
     "paused": "In pausa",
     "last": "Ultima: {{when}} · {{summary}}",
     "never": "Ultima: mai eseguita",
@@ -8560,7 +8559,6 @@
       "runs": "Esecuzioni",
       "runningBy": "{{name}} ci sta lavorando",
       "firstRun": "La prima è {{when}}.",
-      "eventEvery": "Parte ogni volta che arriva l'evento.",
       "state": {
         "live": "Attiva",
         "paused": "In pausa",
@@ -8625,7 +8623,6 @@
       "list": "Modelli",
       "needsApp": "Serve questa app: {{app}}",
       "needsApps": "Serve una di queste app: {{apps}}",
-      "needsMailbox": "Serve una casella email collegata",
       "connectFirst": "Collegala perché la routine funzioni.",
       "fillBlank": "Prima sostituisci il testo tra parentesi.",
       "replaceTitle": "Sostituire quello che hai scritto con questo modello?",
@@ -8669,11 +8666,6 @@
         "name": "Trovare nuovi clienti",
         "text": "Il lunedì alle 8, cinque aziende da contattare.",
         "prompt": "Cerca sul web 5 aziende in linea con il nostro cliente ideale. Per ognuna, di' di cosa si occupa e perché vale la pena contattarla."
-      },
-      "newEmail": {
-        "name": "Preparare risposte alle email",
-        "text": "Quando arriva un'email, l'agente prepara la risposta.",
-        "prompt": "Leggi l'email arrivata e di' di cosa parla e quanto è urgente. Scrivi una proposta di risposta, senza inviarla."
       },
       "tickets": {
         "name": "Ticket senza risposta",
@@ -8730,11 +8722,6 @@
         "text": "Ogni giorno alle 9, solo quando cambia.",
         "prompt": "Apri questa pagina: (incolla qui l'indirizzo). Se qualcosa di importante è cambiato dall'ultima volta, di' cosa."
       },
-      "newTask": {
-        "name": "Sistemare le nuove attività",
-        "text": "Quando viene creata un'attività, l'agente la controlla.",
-        "prompt": "Leggi la nuova attività. Di' cosa manca per iniziare e suggerisci un responsabile e una scadenza."
-      },
       "pulse": {
         "name": "Domanda della settimana",
         "text": "Il giovedì alle 16, una domanda per il team.",
@@ -8755,11 +8742,6 @@
         "text": "Ogni ora, solo quando c'è un errore nuovo.",
         "prompt": "Controlla i nuovi errori di Sentry dall'ultima esecuzione. Se ce ne sono, riassumili e indica in quale punto del codice si verificano. Se non c'è niente di nuovo, non inviare messaggi."
       },
-      "prs": {
-        "name": "Rivedi le nuove PR",
-        "text": "Quando si apre una PR, l'agente la legge e la commenta.",
-        "prompt": "Leggi il diff della nuova PR, segnala i rischi e indica cosa testare a mano."
-      },
       "week": {
         "name": "Bilancio della settimana",
         "text": "Venerdì alle 17: decisioni e punti aperti.",
@@ -8767,20 +8749,6 @@
       }
     },
     "close": "Chiudi",
-    "event": {
-      "sentry": {
-        "issue_created": "Nuovo errore su Sentry"
-      },
-      "github": {
-        "pr_opened": "PR aperta su GitHub"
-      },
-      "issue": {
-        "created": "Attività creata in VortoOne"
-      },
-      "deploy": {
-        "succeeded": "Deploy completato"
-      }
-    },
     "when": {
       "event": "Quando: {{event}}"
     },
@@ -8802,16 +8770,11 @@
       "when": "Quando",
       "kind": {
         "schedule": "Orario",
-        "event": "Evento",
-        "email": "Email",
-        "webhook": "Webhook",
-        "connector": "Email di MillionSend"
+        "webhook": "Webhook"
       },
       "frequency": "Frequenza",
       "frequencyPlaceholder": "Es.: ogni lunedì alle 9",
       "timezone": "Fuso orario",
-      "event": "Evento",
-      "eventHelp": "Arriva tramite i connettori di {{org}}. L'agente riceve l'evento come contesto.",
       "cancel": "Annulla",
       "create": "Crea routine",
       "created": "Routine creata.",
@@ -8843,7 +8806,6 @@
       "failing_one": "Non riesce ({{count}} di fila)",
       "failing_many": "Non riesce ({{count}} di fila)",
       "failing_other": "Non riesce ({{count}} di fila)",
-      "needsWebhook": "Non può ancora partire: manca il webhook di {{provider}}",
       "usagePaused": "In pausa fino a {{until}} (limite del piano)",
       "usagePausedUnknown": "In pausa fino al rinnovo del piano (limite del piano)",
       "usagePausedBudget": "In pausa fino a {{until}} (limite del budget)",
@@ -14289,34 +14251,9 @@
       "undo": "Annulla"
     },
     "routine": {
-      "mailbox": "Casella",
-      "folder": "Cartella",
       "inbox": "Posta in arrivo",
-      "filters": "Filtri (facoltativi)",
-      "from": "Da",
-      "fromHelp": "Indirizzi o @dominio.com. Vuoto = da chiunque.",
-      "subject": "L'oggetto contiene",
-      "text": "Il testo contiene",
-      "noMailbox": "Prima collega una casella in Connettori.",
-      "readsNone": "{{name}} non legge ancora nessuna casella email.",
-      "cantRead": "{{name}} non legge questa casella email.",
-      "connectorReadsNone": "{{name}} non legge ancora {{connector}}.",
-      "connectorCantRead": "{{name}} non legge {{connector}}.",
-      "giveAccess": "Dai l'accesso",
       "openConnectors": "Apri Connettori",
-      "when": "Quando arriva un'email a {{address}}",
-      "whenFolder": "Quando arriva un'email a {{address}} ({{folder}})",
-      "whenMillionSend": "Quando arriva un'email su MillionSend",
-      "inboxAddress": "Indirizzo della casella",
-      "inboxAddressHelp": "Vuoto = qualsiasi casella MillionSend.",
-      "unknownMailbox": "una casella",
-      "waiting": "In attesa di un'email",
-      "thisWeek_one": "{{count}} email questa settimana",
-      "thisWeek_many": "{{count}} email questa settimana",
-      "thisWeek_other": "{{count}} email questa settimana",
-      "every": "Si avvia per ogni nuova email che passa i filtri.",
-      "needsReconnect": "Da ricollegare",
-      "error": "Non funziona"
+      "thisWeek_many": "{{count}} email questa settimana"
     }
   },
   "searchPage": {
