@@ -11,7 +11,6 @@ router = APIRouter()
 
 @router.get("/")
 async def root():
-    """服务首页：浏览器对话台已于 2026-10-17 退役，入口是 Desktop、iPhone 与 IM。"""
+    """服务首页：浏览器对话台与旧版手机只读网页已退役，入口是 Desktop、iPhone 与 IM。"""
     return {"message": "VortoOne API", "version": "0.1.0",
-            "clients": "Desktop、iPhone 与 IM",
-            "mobile": {"reader": "/mobile", "devices": "/mobile/manage", "mode": "read_only"}}
+            "clients": "Desktop、iPhone 与 IM"}

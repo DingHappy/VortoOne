@@ -31,8 +31,7 @@ def _setup(tmp_path, probe_body):
 
     releases = tmp_path / "releases"
     old = releases / "mobile-gateway-0000000000000000"
-    (old / "web" / "mobile").mkdir(parents=True)
-    (old / "web" / "mobile" / "index.html").write_text("<html></html>")
+    old.mkdir(parents=True)
     env = tmp_path / "environment"
     env.write_text(f"VORTOONE_MOBILE_PUBLIC_ORIGIN=https://example.test:18443\n"
                    f"PYTHONPATH={old}\nVORTOONE_MOBILE_RELEASE={old.name}\n")
@@ -88,7 +87,7 @@ def test_new_snapshot_is_built_switched_and_verified(tmp_path):
                    if line.startswith("VORTOONE_MOBILE_RELEASE="))
     assert release != old.name and f"PYTHONPATH={releases / release}" in env.read_text()
     snapshot = releases / release
-    assert (snapshot / "src" / "web" / "auth.py").exists() and (snapshot / "web" / "mobile" / "index.html").exists()
+    assert (snapshot / "src" / "web" / "auth.py").exists()
     manifest = json.loads((snapshot / "RELEASE.json").read_text())
     head = subprocess.run(["git", "-C", str(deploy), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     assert manifest["source_commit"] == head and manifest["release"] == release

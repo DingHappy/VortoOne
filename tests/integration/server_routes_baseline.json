@@ -1614,30 +1614,6 @@
     ]
   },
   {
-    "path": "/mobile",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/mobile/",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/mobile/manage",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/static/mobile/{asset:path}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/assistant/access",
     "methods": [
       "GET"
