@@ -175,33 +175,6 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Einen Workspace exportieren",
-        blocks: [
-          "**Einstellungen\u00a0›\u00a0Import und Export\u00a0›\u00a0Export** lädt eine .json-Datei herunter, um deine Agenten in einen anderen Workspace mitzunehmen oder eine Kopie zu behalten. In der Datei:",
-          {
-            list: [
-              "Agenten, mit Anweisungen, Modell und Aussehen",
-              "Skills, mit der ganzen SKILL.md",
-              "Öffentliche Kanäle, mit ihren Agenten",
-              "Geplante Routinen (sie kommen auf der anderen Seite aktiv an)",
-              "Das Gedächtnis, das alle im Workspace sehen können",
-            ],
-          },
-          "Nie darin:",
-          {
-            list: [
-              "API-Schlüssel und Passwörter",
-              "Konnektoren und Logins",
-              "Computer",
-              "Unterhaltungen, Nachrichten und private Kanäle",
-              "Nutzung, Kosten und Aktivitätsverlauf",
-            ],
-          },
-          "Um die Datei zu nutzen, öffne im anderen Workspace **Einstellungen\u00a0›\u00a0Import und Export** und zieh die .json hinein.",
-        ],
-      },
     ],
   },
   wiki: {

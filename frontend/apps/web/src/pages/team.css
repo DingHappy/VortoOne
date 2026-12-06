@@ -375,14 +375,8 @@
   flex-direction: column;
   gap: 12px;
 }
-.team-map__lead,
-.team-map__hint {
+.team-map__lead {
   margin: 0;
-}
-.team-map__hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .team-map__canvas {
   position: relative;
@@ -478,10 +472,6 @@
   background: none;
   box-shadow: none;
 }
-.team-map__col[data-drop="true"] {
-  outline: 2px solid var(--agent);
-  outline-offset: 2px;
-}
 .team-map__head {
   display: flex;
   align-items: center;
@@ -535,9 +525,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.team-map__drop[data-drop="true"] {
-  outline: 2px solid var(--agent);
 }
 .team-map__lodi {
   position: relative;

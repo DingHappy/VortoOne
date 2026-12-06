@@ -2311,11 +2311,6 @@
       "lead": "Quién se ocupa de los agentes, los canales donde están, lo que cada uno hace por su cuenta y lo que espera a una persona. Las líneas punteadas son agentes que se pidieron ayuda en el último día.",
       "short": "Quién se ocupa de cada agente y dónde trabaja.",
       "lodi": "Organiza el equipo contigo",
-      "hint": "Arrastra un agente a otro canal y {{name}} prepara el cambio para que lo apliques",
-      "proposed": "{{name}} preparó el cambio en tu conversación. Aplícalo allí.",
-      "open": "Abrir",
-      "reasonMove": "Mover a {{agent}} de #{{from}} a #{{to}}, desde el mapa del equipo.",
-      "reasonJoin": "Agregar a {{agent}} a #{{to}}, desde el mapa del equipo.",
       "waiting_one": "{{count}} solicitud espera aprobación",
       "waiting_many": "{{count}} solicitudes esperan aprobación",
       "waiting_other": "{{count}} solicitudes esperan aprobación",
@@ -14598,10 +14593,6 @@
         "invalidInput": "Revisa los campos e inténtalo de nuevo.",
         "tooManyItems": "El Vault está lleno. Elimina elementos antes de sincronizar más."
       }
-    },
-    "feedback": {
-      "filesGone": "Un archivo que añadiste ya no está. Añádelo de nuevo.",
-      "filesPending": "Hay demasiados archivos esperando para enviarse. Envía o quita algunos e inténtalo de nuevo."
     }
   },
   "machines": {
@@ -16036,7 +16027,7 @@
       "devices": "Dispositivos",
       "usage": "IA y uso",
       "audit": "Registro de auditoría",
-      "import": "Importar y exportar",
+      "import": "Importar",
       "billing": "Plan y facturación",
       "media": "GIFs y stickers",
       "voice": "Voz",
@@ -16068,7 +16059,7 @@
       "storage": "Dónde viven los archivos del espacio de trabajo.",
       "usage": "Las cuentas de IA del espacio de trabajo, y cuánto usa cada persona y cada agente.",
       "audit": "Lo que los agentes hicieron fuera de la conversación y lo que cambió la gente.",
-      "import": "Trae agentes de otra app o espacio de trabajo, o llévate este.",
+      "import": "Trae agentes de otra app o espacio de trabajo.",
       "billing": "El plan, la tarjeta y las facturas, en una página nuestra fuera de la app.",
       "media": "Lo que se puede enviar en la conversación, y los GIF y stickers de los agentes.",
       "voice": "Mensajes de voz en las conversaciones, y quién convierte la voz en texto.",
@@ -16183,11 +16174,7 @@
       "members_other": "{{count}} miembros"
     },
     "import": {
-      "title": "Importar",
-      "exportTitle": "Exportar",
-      "download": "Descargar el archivo",
-      "neverLine": "Nunca incluye claves, contraseñas, sesiones ni conversaciones.",
-      "whatsIn": "Qué hay en el archivo"
+      "title": "Importar"
     },
     "readOnly": "Solo los admins cambian la configuración.",
     "default": "Predeterminada del espacio de trabajo",
@@ -19716,17 +19703,6 @@
     "aboutItem": "Sobre: {{name}}",
     "aboutThis": "Sobre lo que pulsaste",
     "aboutDrop": "No enviar este fragmento",
-    "attach": "Adjuntar foto o video",
-    "filesHint": "Hasta {{images}} fotos de {{imageMb}} MB y un video de {{videoMb}} MB, guardados durante {{days}} días.",
-    "removeFile": "Quitar {{name}}",
-    "uploading": "Enviando {{name}}",
-    "fileType": "Solo se pueden adjuntar fotos y videos.",
-    "fileTooLarge": "{{name}} es demasiado grande: el límite es {{mb}} MB.",
-    "fileTooMany": "Un feedback admite hasta {{images}} fotos y un video.",
-    "attachPhoto": "Adjuntar foto",
-    "photosHint": "Hasta {{images}} fotos de {{imageMb}} MB.",
-    "photoType": "Solo se pueden adjuntar fotos.",
-    "photosTooMany": "Un feedback admite hasta {{images}} fotos.",
     "send": "Enviar",
     "thanks": "Entregado. Gracias.",
     "reply": "Se lee todo. La respuesta, si hace falta, llega a {{email}}.",

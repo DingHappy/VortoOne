@@ -1404,20 +1404,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("system.sendFeedback", input);
       },
       feedbackInbox: async () => ({ items: [], nextCursor: null }),
-      uploadFeedbackFile: async (file) => {
-        log("system.uploadFeedbackFile", file.name);
-        const kind = file.type.startsWith("video/") ? "video" : "image";
-        return {
-          id: `00000000-0000-4000-8000-0000000f${String(state.calls.length).padStart(4, "0")}`,
-          name: file.name,
-          size: file.size,
-          kind,
-          contentType: file.type,
-        };
-      },
-      dropFeedbackFile: async (id) => {
-        log("system.dropFeedbackFile", id);
-      },
       decideFeedbackOffer: async (orgId, messageId, decision) => {
         log("system.decideFeedbackOffer", orgId, messageId, decision);
         const offer = state.messages.find((m) => m.id === messageId)?.meta?.feedbackOffer as FeedbackOffer;
@@ -2196,10 +2182,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           current: agentId === ADA_ID ? account : null,
         };
       },
-      proposeChannelMove: async (orgId, input) => {
-        state.calls.push({ method: "agents.proposeChannelMove", args: [orgId, input] });
-        return { channelId: crypto.randomUUID(), messageId: crypto.randomUUID(), rightHandId: crypto.randomUUID() };
-      },
       // Same as the server's `setReportsTo`: in order, answering what each was (the same call is Desfazer).
       setLines: async (orgId, changes) => {
         state.calls.push({ method: "agents.setLines", args: [orgId, changes] });
@@ -2968,7 +2950,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         }
         return sources;
       },
-      exportUrl: (orgId) => `/api/app/organizations/${orgId}/export`,
       // Like the backend: `<agent's name>/<path>` in the Drive, never over a name already there, never a key file.
       copyFile: async (orgId, { file, ...input }) => {
         log("imports.copyFile", orgId, input);

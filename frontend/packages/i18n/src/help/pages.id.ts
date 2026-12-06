@@ -175,33 +175,6 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Ekspor ruang kerja",
-        blocks: [
-          "**Pengaturan › Impor dan ekspor › Ekspor** mengunduh file .json, untuk membawa agen-agenmu ke ruang kerja lain atau menyimpan salinannya. Isi filenya:",
-          {
-            list: [
-              "Agen, dengan instruksi, model, dan tampilannya",
-              "Skill, dengan SKILL.md lengkap",
-              "Kanal publik, dengan agen-agennya",
-              "Rutinitas terjadwal (langsung aktif di ruang kerja tujuan)",
-              "Memori yang bisa dilihat semua orang di ruang kerja",
-            ],
-          },
-          "Tidak pernah ada di dalamnya:",
-          {
-            list: [
-              "Kunci API dan kata sandi",
-              "Konektor dan info masuk",
-              "Komputer",
-              "Percakapan, pesan, dan kanal privat",
-              "Pemakaian, biaya, dan riwayat aktivitas",
-            ],
-          },
-          "Untuk memakai filenya, buka **Pengaturan › Impor dan ekspor** di ruang kerja lain lalu taruh file .json-nya.",
-        ],
-      },
     ],
   },
   wiki: {

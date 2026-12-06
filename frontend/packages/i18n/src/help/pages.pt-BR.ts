@@ -174,33 +174,6 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Exportar um workspace",
-        blocks: [
-          "**Configurações\u00a0›\u00a0Importar e exportar\u00a0›\u00a0Exportar** baixa um arquivo .json, para levar os agentes a outro workspace ou guardar uma cópia. Vai no arquivo:",
-          {
-            list: [
-              "Agentes, com instruções, modelo e aparência",
-              "Skills, com o SKILL.md inteiro",
-              "Canais públicos, com os agentes de cada um",
-              "Rotinas agendadas (chegam ativas do outro lado)",
-              "A memória que todo mundo no workspace pode ver",
-            ],
-          },
-          "Nunca vai:",
-          {
-            list: [
-              "Chaves de API e senhas",
-              "Conectores e logins",
-              "Computadores",
-              "Conversas, mensagens e canais privados",
-              "Uso, custos e histórico de ações",
-            ],
-          },
-          "Para usar o arquivo, abra **Configurações\u00a0›\u00a0Importar e exportar** no outro workspace e solte o .json.",
-        ],
-      },
     ],
   },
   wiki: {

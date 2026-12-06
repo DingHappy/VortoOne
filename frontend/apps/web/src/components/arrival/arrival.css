@@ -1013,63 +1013,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   color: var(--ink);
   text-decoration-color: var(--ink);
 }
-/* The files added: a small picture, the name, the size, and the way to take each out. Rows, no tiles. */
-.arrival-files {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.arrival-files li {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto auto;
-  gap: 10px;
-  align-items: center;
-  padding: 4px 0;
-}
-.arrival-files li + li {
-  border-top: 1px solid var(--line);
-}
-.arrival-files__thumb {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.arrival-files__name {
-  overflow: hidden;
-  font-size: 14px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.arrival-files__size {
-  display: inline-flex;
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-/* The button over its line of limits, both on the form's left edge: the button's own padding is taken back, so its
-   icon starts where the field and the words under it do. */
-.arrival-feedback__attach {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-items: flex-start;
-}
-.arrival-feedback__attach > .ac-btn {
-  margin-left: -12px;
-}
-.arrival-feedback__limits {
-  color: var(--faint);
-  font-size: 13px;
-  line-height: 18px;
-}
-
 /* The way to the feedback form: a quiet row at the sidebar's bottom, over its foot when it has one. */
 .sidebar__feedback {
   flex: none;

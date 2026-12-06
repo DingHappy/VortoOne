@@ -86,8 +86,6 @@ export interface FeedbackInput {
   about?: FeedbackAbout;
   /** What the app knows of where the person is, label and value, as the form listed it. */
   facts?: [string, string][];
-  /** Files added with `uploadFeedbackFile`. */
-  files?: string[];
 }
 
 export interface FeedbackInboxPage {
@@ -118,15 +116,6 @@ export interface FeedbackAbout {
   /** Its name on screen: an author, a title. */
   label?: string;
   text?: string;
-}
-
-/** A picture or a video added to the feedback being written (`POST /api/app/feedback/files`). */
-export interface FeedbackFile {
-  id: string;
-  name: string;
-  size: number;
-  kind: "image" | "video";
-  contentType: string;
 }
 
 export interface AuthConfig {

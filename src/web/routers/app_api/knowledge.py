@@ -1127,23 +1127,6 @@ async def task_manager_continue(org_id: str, body: Dict[str, Any], request: Requ
                                                   "还不能跳过额度接着做：可以调高额度，或停下再重新派")
 
 
-@router.post(_ORG + "/team/channel-move")
-async def propose_channel_move(org_id: str, body: Dict[str, Any], request: Request):
-    return _owner_gate(request, org_id) or _error(409, "channel_move.unavailable",
-                                                  "agent 还不会提议搬移频道：可以直接在频道设置里改分类")
-
-
-@router.post("/api/app/feedback/files")
-async def upload_feedback_file(request: Request):
-    """反馈暂时只收文字：图片、视频请描述一下，或直接发给所有者。"""
-    return _error(409, "feedback.files_unavailable", "反馈暂时只收文字，附件还不能上传")
-
-
-@router.delete("/api/app/feedback/files/{file_id}")
-async def drop_feedback_file(file_id: str, request: Request):
-    return _error(404, "feedback.file_not_found", "没有这个附件")
-
-
 @router.post("/api/app/feedback/offers/{message_id}")
 async def feedback_offer(message_id: str, body: Dict[str, Any], request: Request):
     """agent 主动提出的反馈报告还没有：没有这条。"""

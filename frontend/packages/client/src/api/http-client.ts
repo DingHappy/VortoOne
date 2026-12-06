@@ -108,7 +108,6 @@ import type {
   PriceCatalogue,
   PriceReference,
   EndpointModel,
-  FeedbackFile,
   FeedbackInboxPage,
   FeedbackOffer,
   ForeignMailbox,
@@ -569,12 +568,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<FeedbackInboxPage>("/api/app/feedback", {
           query: { orgId, cursor: cursor === undefined ? undefined : String(cursor) },
         }),
-      uploadFeedbackFile: (file) => {
-        const form = new FormData();
-        form.append("file", file, file.name);
-        return files.upload<FeedbackFile>("/api/app/feedback/files", form);
-      },
-      dropFeedbackFile: (id) => request<void>(`/api/app/feedback/files/${enc(id)}`, { method: "DELETE" }),
       decideFeedbackOffer: async (orgId, messageId, decision) =>
         (
           await request<{ offer: FeedbackOffer }>(`/api/app/feedback/offers/${enc(messageId)}`, {
@@ -799,7 +792,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       team: (orgId) => request<Team>(`${org(orgId)}/team`),
       setLines: (orgId, changes) =>
         request<{ previous: AgentLineChange[] }>(`${org(orgId)}/agent-lines`, { method: "PUT", json: { changes } }),
-      proposeChannelMove: (orgId, input) => request(`${org(orgId)}/team/channel-move`, { json: input }),
       create: (orgId, input) => request<Agent>(`${org(orgId)}/agents`, { json: input }),
       personalCodexStatus: (orgId) => request<PersonalCodexStatus>(`${org(orgId)}/personal-codex-agent`),
       createPersonalCodex: (orgId, input) =>
@@ -1013,7 +1005,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         if (input.note) form.append("note", input.note);
         return files.upload<ImportedFile>(`${org(orgId)}/imports/files`, form);
       },
-      exportUrl: (orgId) => `${base}${org(orgId)}/export`,
     },
     voice: {
       allowed: (orgId) => request<{ allowed: boolean }>(`${org(orgId)}/voice/allowed`),

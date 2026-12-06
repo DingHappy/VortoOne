@@ -20,7 +20,6 @@ from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fix
     ("post", "/action-cards/m1/approve", {}, 404, "action_card.not_found"),
     ("post", "/memories/x1/revert", {}, 409, "memory.no_history"),
     ("post", "/task-manager/continue", {"runIds": ["task-1"]}, 409, "task.continue_unavailable"),
-    ("post", "/team/channel-move", {"channelId": "c"}, 409, "channel_move.unavailable"),
 ])
 def test_missing_features_say_so_and_members_cannot_reach_them(home, method, path, body, status, code):
     url = home["base"] + path.replace("{agent}", home["agent"]["id"])
@@ -49,6 +48,6 @@ def test_reads_are_honest(home, monkeypatch):
 
 def test_text_only_feedback(home):
     owner = home["owner"]
-    assert owner.post("/api/app/feedback/files").json()["error"]["code"] == "feedback.files_unavailable"
-    assert owner.delete("/api/app/feedback/files/f1").status_code == 404
+    assert owner.post("/api/app/feedback/files").status_code in (404, 405)
+    assert owner.post(f"{home['base']}/team/channel-move", json={}).status_code in (404, 405)
     assert owner.post("/api/app/feedback/offers/m1", json={"send": True}).status_code == 404

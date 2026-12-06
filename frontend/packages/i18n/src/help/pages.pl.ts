@@ -175,33 +175,6 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Eksport przestrzeni roboczej",
-        blocks: [
-          "**Ustawienia › Import i eksport › Eksportuj** pobiera plik .json, żeby przenieść agentów do innej przestrzeni roboczej albo zachować kopię. W pliku są:",
-          {
-            list: [
-              "Agenci, z instrukcjami, modelem i wyglądem",
-              "Umiejętności, z całym plikiem SKILL.md",
-              "Kanały publiczne, z ich agentami",
-              "Zaplanowane rutyny (po drugiej stronie trafiają jako aktywne)",
-              "Pamięć, którą widzą wszyscy w przestrzeni roboczej",
-            ],
-          },
-          "Nigdy nie ma w nim:",
-          {
-            list: [
-              "Kluczy API i haseł",
-              "Konektorów i loginów",
-              "Komputerów",
-              "Rozmów, wiadomości i kanałów prywatnych",
-              "Użycia, kosztów i historii aktywności",
-            ],
-          },
-          "Żeby użyć pliku, otwórz **Ustawienia › Import i eksport** w drugiej przestrzeni roboczej i upuść plik .json.",
-        ],
-      },
     ],
   },
   wiki: {

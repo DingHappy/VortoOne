@@ -2245,11 +2245,6 @@
       "lead": "Wie voor de agenten zorgt, in welke kanalen ze zitten, wat elk zelfstandig doet en wat op een persoon wacht. Stippellijnen zijn agenten die elkaar de afgelopen dag om hulp vroegen.",
       "short": "Wie voor elke agent zorgt en waar die werkt.",
       "lodi": "Organiseert het team met jou",
-      "hint": "Sleep een agent naar een ander kanaal en {{name}} bereidt de wijziging voor zodat jij die toepast",
-      "proposed": "{{name}} heeft de wijziging voorbereid in je gesprek. Pas die daar toe.",
-      "open": "Openen",
-      "reasonMove": "{{agent}} van #{{from}} naar #{{to}} verplaatsen, vanaf de teamkaart.",
-      "reasonJoin": "{{agent}} toevoegen aan #{{to}}, vanaf de teamkaart.",
       "waiting_one": "{{count}} verzoek wacht op goedkeuring",
       "waiting_other": "{{count}} verzoeken wachten op goedkeuring",
       "moreRoutines_one": "en nog {{count}} routine",
@@ -14242,10 +14237,6 @@
         "invalidInput": "Controleer de velden en probeer het opnieuw.",
         "tooManyItems": "De Vault is vol. Verwijder items voordat je meer synchroniseert."
       }
-    },
-    "feedback": {
-      "filesGone": "Een bestand dat je hebt toegevoegd is weg. Voeg het opnieuw toe.",
-      "filesPending": "Er wachten te veel bestanden om verstuurd te worden. Verstuur of verwijder er een paar en probeer het opnieuw."
     }
   },
   "machines": {
@@ -15662,7 +15653,7 @@
       "devices": "Apparaten",
       "usage": "AI en gebruik",
       "audit": "Auditlog",
-      "import": "Importeren en exporteren",
+      "import": "Importeren",
       "billing": "Abonnement en facturatie",
       "media": "GIF's en stickers",
       "voice": "Spraak",
@@ -15694,7 +15685,7 @@
       "storage": "Waar de bestanden van de werkruimte staan.",
       "usage": "De AI-accounts van de werkruimte, en hoeveel elke persoon en elke agent gebruikt.",
       "audit": "Wat agents buiten het gesprek deden en wat mensen veranderden.",
-      "import": "Haal agents uit een andere app of werkruimte, of neem deze mee.",
+      "import": "Haal agents uit een andere app of werkruimte.",
       "billing": "Het abonnement, de kaart en de facturen, op een pagina van ons buiten de app.",
       "media": "Wat je in een gesprek kunt sturen, en de gifs en stickers van de agents.",
       "voice": "Spraakberichten in gesprekken, en wie spraak omzet in tekst.",
@@ -15808,11 +15799,7 @@
       "members_other": "{{count}} leden"
     },
     "import": {
-      "title": "Importeren",
-      "exportTitle": "Exporteren",
-      "download": "Het bestand downloaden",
-      "neverLine": "Bevat nooit sleutels, wachtwoorden, logins of gesprekken.",
-      "whatsIn": "Wat er in het bestand zit"
+      "title": "Importeren"
     },
     "readOnly": "Alleen beheerders wijzigen instellingen.",
     "default": "Standaard van de werkruimte",
@@ -19351,17 +19338,6 @@
     "aboutItem": "Over: {{name}}",
     "aboutThis": "Over waar je op klikte",
     "aboutDrop": "Dit fragment niet versturen",
-    "attach": "Foto of video toevoegen",
-    "filesHint": "Maximaal {{images}} foto's van {{imageMb}} MB en één video van {{videoMb}} MB, {{days}} dagen bewaard.",
-    "removeFile": "{{name}} verwijderen",
-    "uploading": "{{name}} wordt verstuurd",
-    "fileType": "Je kunt alleen foto's en video's toevoegen.",
-    "fileTooLarge": "{{name}} is te groot: de limiet is {{mb}} MB.",
-    "fileTooMany": "Eén feedback kan maximaal {{images}} foto's en één video bevatten.",
-    "attachPhoto": "Foto toevoegen",
-    "photosHint": "Maximaal {{images}} foto's van {{imageMb}} MB.",
-    "photoType": "Je kunt alleen foto's toevoegen.",
-    "photosTooMany": "Eén feedback kan maximaal {{images}} foto's bevatten.",
     "send": "Versturen",
     "thanks": "Afgeleverd. Bedankt.",
     "reply": "Alles wordt gelezen. Een antwoord, als dat nodig is, komt naar {{email}}.",

@@ -175,33 +175,6 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Bir çalışma alanını dışa aktarın",
-        blocks: [
-          "**Ayarlar › İçe ve dışa aktar › Dışa aktar**, ajanlarınızı başka bir çalışma alanına götürmek ya da bir kopyasını saklamak için bir .json dosyası indirir. Dosyada şunlar var:",
-          {
-            list: [
-              "Ajanlar, talimatları, modelleri ve görünümleriyle",
-              "Beceriler, SKILL.md dosyasının tamamıyla",
-              "Herkese açık kanallar, ajanlarıyla",
-              "Zamanlanmış rutinler (diğer tarafa etkin olarak gelir)",
-              "Çalışma alanındaki herkesin görebildiği bellek",
-            ],
-          },
-          "Dosyada asla olmayanlar:",
-          {
-            list: [
-              "API anahtarları ve şifreler",
-              "Bağlayıcılar ve oturum bilgileri",
-              "Bilgisayarlar",
-              "Sohbetler, mesajlar ve özel kanallar",
-              "Kullanım, maliyetler ve etkinlik geçmişi",
-            ],
-          },
-          "Dosyayı kullanmak için diğer çalışma alanında **Ayarlar › İçe ve dışa aktar** bölümünü açın ve .json dosyasını bırakın.",
-        ],
-      },
     ],
   },
   wiki: {

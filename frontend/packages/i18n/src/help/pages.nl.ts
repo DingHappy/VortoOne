@@ -175,33 +175,6 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Een werkruimte exporteren",
-        blocks: [
-          "**Instellingen › Importeren en exporteren › Exporteren** downloadt een .json-bestand, om je agents mee te nemen naar een andere werkruimte of om een kopie te bewaren. In het bestand:",
-          {
-            list: [
-              "Agents, met hun instructies, model en uiterlijk",
-              "Skills, met de hele SKILL.md",
-              "Openbare kanalen, met hun agents",
-              "Geplande routines (ze komen actief aan de andere kant aan)",
-              "Het geheugen dat iedereen in de werkruimte kan zien",
-            ],
-          },
-          "Nooit erin:",
-          {
-            list: [
-              "API-sleutels en wachtwoorden",
-              "Connectors en logins",
-              "Computers",
-              "Gesprekken, berichten en privékanalen",
-              "Gebruik, kosten en activiteitengeschiedenis",
-            ],
-          },
-          "Om het bestand te gebruiken, open je **Instellingen › Importeren en exporteren** in de andere werkruimte en sleep je de .json erin.",
-        ],
-      },
     ],
   },
   wiki: {

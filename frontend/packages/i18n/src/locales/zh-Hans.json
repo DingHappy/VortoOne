@@ -2276,11 +2276,6 @@
       "lead": "谁负责这些智能体、它们在哪些频道、各自独立做什么、哪些在等人处理。虚线表示过去一天里互相求助过的智能体。",
       "short": "谁负责每个智能体，以及它在哪里工作。",
       "lodi": "和你一起整理团队",
-      "hint": "把智能体拖到另一个频道，{{name}} 会准备好更改，由你来应用",
-      "proposed": "{{name}} 已在你们的对话中准备好更改。请在那里应用。",
-      "open": "打开",
-      "reasonMove": "从团队地图：把 {{agent}} 从 #{{from}} 移到 #{{to}}。",
-      "reasonJoin": "从团队地图：把 {{agent}} 加入 #{{to}}。",
       "waiting_other": "{{count}} 个请求等待审批",
       "moreRoutines_other": "另有 {{count}} 项例行工作",
       "empty": "把智能体加入频道后，它会和负责人一起显示在这里。",
@@ -14180,10 +14175,6 @@
         "invalidInput": "请检查各字段后重试。",
         "tooManyItems": "Vault 已满。请先删除项目，再同步更多。"
       }
-    },
-    "feedback": {
-      "filesGone": "你添加的文件已经不在了。请重新添加。",
-      "filesPending": "等待发送的文件太多。请先发送或移除一些，然后重试。"
     }
   },
   "machines": {
@@ -15641,7 +15632,7 @@
       "devices": "设备",
       "usage": "AI 和用量",
       "audit": "审计日志",
-      "import": "导入和导出",
+      "import": "导入",
       "billing": "套餐和账单",
       "media": "GIF 和贴纸",
       "voice": "语音",
@@ -15673,7 +15664,7 @@
       "storage": "工作区文件的存放位置。",
       "usage": "工作区的 AI 账号,以及每个人和每个智能体的用量。",
       "audit": "智能体在对话之外做了什么，以及人们改了什么。",
-      "import": "从其他应用或工作区导入智能体，或把这个带走。",
+      "import": "从其他应用或工作区导入智能体。",
       "billing": "套餐、银行卡和账单都在应用外的我们的页面上。",
       "media": "对话中可以发送的内容，以及智能体的 GIF 和贴纸。",
       "voice": "对话中的语音消息，以及由谁把语音转成文字。",
@@ -15786,11 +15777,7 @@
       "members_other": "{{count}} 位成员"
     },
     "import": {
-      "title": "导入",
-      "exportTitle": "导出",
-      "download": "下载文件",
-      "neverLine": "绝不包含密钥、密码、登录信息或对话。",
-      "whatsIn": "文件中包含什么"
+      "title": "导入"
     },
     "readOnly": "只有管理员可以修改设置。",
     "default": "工作区默认",
@@ -19279,17 +19266,6 @@
     "aboutItem": "关于：{{name}}",
     "aboutThis": "关于你点击的内容",
     "aboutDrop": "不发送这段摘录",
-    "attach": "添加照片或视频",
-    "filesHint": "最多 {{images}} 张照片（每张 {{imageMb}} MB）和一个视频（{{videoMb}} MB），保留 {{days}} 天。",
-    "removeFile": "移除 {{name}}",
-    "uploading": "正在发送 {{name}}",
-    "fileType": "只能添加照片和视频。",
-    "fileTooLarge": "{{name}} 太大了：上限是 {{mb}} MB。",
-    "fileTooMany": "一条反馈最多可带 {{images}} 张照片和一个视频。",
-    "attachPhoto": "添加照片",
-    "photosHint": "最多 {{images}} 张照片（每张 {{imageMb}} MB）。",
-    "photoType": "只能添加照片。",
-    "photosTooMany": "一条反馈最多可带 {{images}} 张照片。",
     "send": "发送",
     "thanks": "已送达，谢谢。",
     "reply": "每条都会有人看。如需回复，会发到 {{email}}。",

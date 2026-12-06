@@ -1,6 +1,5 @@
-import { ApiError, useAiStatus, useApi, useAuthConfig } from "@vortoone/client";
+import { useAiStatus, useApi, useAuthConfig } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
-import { formatBytes } from "@vortoone/client/lib/files";
 import { formatShortDate } from "@vortoone/client/lib/format";
 import { aiStateOf } from "@vortoone/client/lib/no-ai";
 import { rightHandOf } from "@vortoone/client/lib/right-hand";
@@ -15,7 +14,6 @@ import {
   List,
   modKey,
   overLimit,
-  PixelSpinner,
   Textarea,
 } from "@vortoone/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -31,7 +29,6 @@ import {
   closeFeedback,
   describeElement,
   deviceFacts,
-  FILE_LIMITS,
   feedbackOpen,
   onFeedbackOpen,
   openFeedback,
@@ -48,12 +45,9 @@ import "./arrival.css";
 const MAX = 4000;
 /** Facts the app sends, one short of the server's count: it adds the person's role. */
 const FACTS = 39;
-const MB = 1024 * 1024;
 /** How long the agent keeps taking notes after the last key, and its stars after the form is sent. */
 const NOTING_MS = 900;
 const STARS_MS = 1600;
-const ACCEPT_PICTURES = "image/png,image/jpeg,image/gif,image/webp,image/heic";
-const ACCEPT = `${ACCEPT_PICTURES},video/mp4,video/quicktime,video/webm`;
 
 const ENVELOPE = [
   "###########",
@@ -84,17 +78,6 @@ function Envelope({ sent }: { sent: boolean }) {
       )}
     </svg>
   );
-}
-
-/** A file on the form: `id` once the server has it. */
-interface Added {
-  key: number;
-  name: string;
-  size: number;
-  kind: "image" | "video";
-  /** A picture's own bytes, shown small. */
-  preview: string | null;
-  id: string | null;
 }
 
 function FeedbackInbox({ orgId, onBack, onClose }: { orgId: string; onBack: () => void; onClose: () => void }) {
@@ -176,12 +159,9 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
   // The thing reported, until the form is sent; its words, until the person takes them out.
   const [about, setAbout] = useState(reported);
   const [quoting, setQuoting] = useState(Boolean(reported?.about.text));
-  const [files, setFiles] = useState<Added[]>([]);
-  const keys = useRef(0);
   // One id per message: sent again after a failure, the server sends it once.
   const id = useRef(crypto.randomUUID());
   const box = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!noting) return;
     const timer = setTimeout(() => setNoting(false), NOTING_MS);
@@ -193,69 +173,6 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
     const timer = setTimeout(() => setFace("happy"), STARS_MS);
     return () => clearTimeout(timer);
   }, [sent]);
-  // Closed without sending: what was uploaded goes now, not in an hour.
-  const held = useRef<Added[]>([]);
-  held.current = sent ? [] : files;
-  useEffect(
-    () => () => {
-      for (const f of held.current) {
-        if (f.preview) URL.revokeObjectURL(f.preview);
-        if (f.id) void api.system.dropFeedbackFile(f.id).catch(() => {});
-      }
-    },
-    [api],
-  );
-
-  const refuse = (key: "type" | "large" | "many", file?: File, mb = 0) => {
-    const said = {
-      type: relay ? "feedback.photoType" : "feedback.fileType",
-      large: "feedback.fileTooLarge",
-      many: relay ? "feedback.photosTooMany" : "feedback.fileTooMany",
-    } as const;
-    toast.show(t(said[key], { name: file?.name ?? "", mb, images: FILE_LIMITS.images }), "error");
-  };
-  const add = (list: File[]) => {
-    let images = files.filter((f) => f.kind === "image").length;
-    let videos = files.filter((f) => f.kind === "video").length;
-    for (const file of list) {
-      const kind = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : null;
-      if (!kind || (relay && kind === "video")) {
-        refuse("type");
-        continue;
-      }
-      const mb = kind === "image" ? FILE_LIMITS.imageMb : FILE_LIMITS.videoMb;
-      if (file.size > mb * MB) {
-        refuse("large", file, mb);
-        continue;
-      }
-      if (kind === "image" ? images >= FILE_LIMITS.images : videos >= FILE_LIMITS.videos) {
-        refuse("many");
-        break;
-      }
-      if (kind === "image") images++;
-      else videos++;
-      const key = ++keys.current;
-      const preview = kind === "image" && file.type !== "image/heic" ? URL.createObjectURL(file) : null;
-      setFiles((all) => [...all, { key, name: file.name, size: file.size, kind, preview, id: null }]);
-      api.system.uploadFeedbackFile(file).then(
-        (stored) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, id: stored.id, name: stored.name } : f))),
-        (error: unknown) => {
-          setFiles((all) => all.filter((f) => f.key !== key));
-          if (preview) URL.revokeObjectURL(preview);
-          const code = error instanceof ApiError ? error.code : "";
-          if (code === "feedback.file_type") refuse("type");
-          else if (code === "feedback.file_too_large") refuse("large", file, mb);
-          else toast.show(errorText(t, error), "error");
-        },
-      );
-    }
-  };
-  const remove = (file: Added) => {
-    setFiles((all) => all.filter((f) => f.key !== file.key));
-    if (file.preview) URL.revokeObjectURL(file.preview);
-    if (file.id) void api.system.dropFeedbackFile(file.id).catch(() => {});
-  };
-
   /** What the app knows of where the person is, for whoever reads the email. */
   const facts = (): [string, string][] => {
     const at = JSON.parse(params) as Record<string, string>;
@@ -297,18 +214,15 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
         app: "web",
         ...(about ? { about: { ...about.about, text: quoting ? about.about.text : undefined } } : {}),
         facts: facts(),
-        files: files.flatMap((f) => (f.id ? [f.id] : [])),
       });
     },
     onError: (error) => toast.show(errorText(t, error), "error"),
     onSuccess: () => {
       id.current = crypto.randomUUID();
-      for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview);
       setSent(true);
     },
   });
-  const uploading = files.some((f) => f.id === null);
-  const ready = text.trim() !== "" && !overLimit(text, textLimit) && !send.isPending && !uploading;
+  const ready = text.trim() !== "" && !overLimit(text, textLimit) && !send.isPending;
   const title = sent ? t("feedback.thanks") : t("feedback.ask");
   const context = local ? null : about;
   const quote = quoting && context ? (context.about.text ?? "") : "";
@@ -325,7 +239,7 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
       bare
       initialFocus={box}
       // What was typed or added stays until it is sent or given up with a button.
-      unsaved={!sent && (text.trim() !== "" || files.length > 0)}
+      unsaved={!sent && text.trim() !== ""}
       className="arrival arrival-feedback"
     >
       <div className="arrival-hero">
@@ -365,7 +279,6 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
             variant="ghost"
             onClick={() => {
               setText("");
-              setFiles([]);
               setAbout(null);
               setQuoting(false);
               setSent(false);
@@ -414,14 +327,6 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
                 setText(e.target.value);
                 setNoting(true);
               }}
-              // A screenshot on the clipboard is added as a file.
-              onPaste={(e) => {
-                if (local) return;
-                const pasted = [...e.clipboardData.files];
-                if (pasted.length === 0) return;
-                e.preventDefault();
-                add(pasted);
-              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) {
                   e.preventDefault();
@@ -429,66 +334,6 @@ export function FeedbackDialog({ reported, onClose }: { reported: Reported | nul
                 }
               }}
             />
-            {files.length > 0 && (
-              <ul className="arrival-files">
-                {files.map((f) => (
-                  <li key={f.key}>
-                    {f.preview ? (
-                      <img className="arrival-files__thumb" src={f.preview} alt="" />
-                    ) : (
-                      <span className="arrival-files__thumb" aria-hidden="true">
-                        <Icon name={f.kind === "video" ? "play" : "image"} />
-                      </span>
-                    )}
-                    <span className="arrival-files__name">{f.name}</span>
-                    <span className="arrival-files__size">
-                      {f.id === null ? (
-                        <PixelSpinner size={14} label={t("feedback.uploading", { name: f.name })} />
-                      ) : (
-                        formatBytes(i18n.language, f.size)
-                      )}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      icon="close"
-                      aria-label={t("feedback.removeFile", { name: f.name })}
-                      onClick={() => remove(f)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!local && (
-              <div className="arrival-feedback__attach">
-                <input
-                  ref={picker}
-                  type="file"
-                  hidden
-                  multiple
-                  accept={relay ? ACCEPT_PICTURES : ACCEPT}
-                  onChange={(e) => {
-                    add([...(e.target.files ?? [])]);
-                    e.target.value = "";
-                  }}
-                />
-                <Button type="button" variant="ghost" size="sm" icon="attach" onClick={() => picker.current?.click()}>
-                  {t(relay ? "feedback.attachPhoto" : "feedback.attach")}
-                </Button>
-                <span className="arrival-feedback__limits">
-                  {relay
-                    ? t("feedback.photosHint", { images: FILE_LIMITS.images, imageMb: FILE_LIMITS.imageMb })
-                    : t("feedback.filesHint", {
-                        images: FILE_LIMITS.images,
-                        imageMb: FILE_LIMITS.imageMb,
-                        videoMb: FILE_LIMITS.videoMb,
-                        days: FILE_LIMITS.days,
-                      })}
-                </span>
-              </div>
-            )}
           </DialogBody>
           <DialogFooter>
             {canReadInbox && (
