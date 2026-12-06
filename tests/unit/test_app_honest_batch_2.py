@@ -68,6 +68,8 @@ def test_agent_import_is_gone(home):
     ("get", "/blocks/b1/state"),
     ("put", "/blocks/b1/state"),
     ("post", "/blocks/b1/draw"),
+    ("get", "/team-templates"),
+    ("post", "/team-templates/t1/use"),
 ])
 def test_routes_that_only_refused_are_gone(home, method, path):
     """2026-12-06：只会回 404/409 或空的接口和 Desktop 里调用它们的地方一起删了。"""

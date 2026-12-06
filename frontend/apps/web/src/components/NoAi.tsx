@@ -24,7 +24,6 @@ import {
 } from "@vortoone/client/lib/no-ai";
 import { can } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
-import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Button, Chip, Dialog, DialogFooter, EventPillAction, Icon, InfoHint } from "@vortoone/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -36,7 +35,6 @@ import { type ConnectAiRequest, useConnectAi } from "@/components/ConnectAi";
 import { DesktopAiSetupDialog } from "@/components/DesktopAiSetup";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestNote, RequestOpen } from "@/components/RequestCard";
-import { TeamTemplatesDialog } from "@/components/TeamPlan";
 import { useDirectory } from "@/hooks/useDirectory";
 import { canOpenDesktopModelSettings, desktopMetadata } from "@/lib/desktop-metadata";
 import { usePaidReturn } from "@/lib/paid-return";
@@ -256,7 +254,6 @@ function KeptCard({ message, card, hold }: { message: Message; card: NoAiCardMet
   const billingUrl = useAuthConfig().data?.billingUrl;
   const paid = usePaidReturn(org.id, hold !== null);
   const billing = useOpenBilling(org.id, "hold");
-  const [templates, setTemplates] = useState(false);
   const agent = dir.agentById.get(card.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
   const ai = aiStateOf(status.data, card.agentId);
@@ -315,41 +312,22 @@ function KeptCard({ message, card, hold }: { message: Message; card: NoAiCardMet
   }
   const code = hold ?? "payment";
   const canPay = can(org, "manage_billing") && Boolean(billingUrl);
-  // With no team yet, the way to one needs no model.
-  const noTeam = state === "held" && isRightHand(agent) && can(org, "create_agents") && dir.agents.every(isRightHand);
   const pays = state === "held" && canPay;
   return (
-    <>
-      <RequestNote
-        agent={agent}
-        title={t("noAi.kept.title")}
-        hint={t(code === "payment" ? "noAi.kept.plan" : "standing.billing.sub")}
-        actions={
-          pays || noTeam ? (
-            <>
-              {pays && (
-                <Button size="sm" variant="primary" loading={billing.isPending} onClick={() => billing.mutate()}>
-                  {t(`standing.billing.cta.${code}`)}
-                </Button>
-              )}
-              {noTeam && (
-                <Button
-                  size="sm"
-                  variant={pays ? "ghost" : "primary"}
-                  disabled={billing.isPending}
-                  onClick={() => setTemplates(true)}
-                >
-                  {t(modeKey(org, "teamPlan.start.templates"))}
-                </Button>
-              )}
-            </>
-          ) : undefined
-        }
-      >
-        {state === "held" && !canPay ? t("noAi.kept.askAdmin") : t(`noAi.kept.wait.${code}`)}
-      </RequestNote>
-      {noTeam && <TeamTemplatesDialog open={templates} onClose={() => setTemplates(false)} />}
-    </>
+    <RequestNote
+      agent={agent}
+      title={t("noAi.kept.title")}
+      hint={t(code === "payment" ? "noAi.kept.plan" : "standing.billing.sub")}
+      actions={
+        pays ? (
+          <Button size="sm" variant="primary" loading={billing.isPending} onClick={() => billing.mutate()}>
+            {t(`standing.billing.cta.${code}`)}
+          </Button>
+        ) : undefined
+      }
+    >
+      {state === "held" && !canPay ? t("noAi.kept.askAdmin") : t(`noAi.kept.wait.${code}`)}
+    </RequestNote>
   );
 }
 

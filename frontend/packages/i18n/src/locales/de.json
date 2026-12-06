@@ -5913,8 +5913,6 @@
         "action": "Erzählen",
         "title": "Was macht {{org}}?",
         "desc": "Alle Agenten lesen das. Du kannst es jederzeit ändern.",
-        "line": "In einem Satz",
-        "optional": "Optional. Ohne Satz zählt der Typ, den du gewählt hast.",
         "todoPersonal": "Erzähl mir ein bisschen von dir.",
         "todoDescPersonal": "Alle deine Agenten lesen das.",
         "donePersonal": "Ich weiß ein bisschen über dich",
@@ -18148,19 +18146,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Team-Vorlagen ansehen",
-      "templatesPersonal": "Fertige Agenten ansehen"
-    },
-    "business": {
-      "agency": "Agentur",
-      "store": "Onlineshop",
-      "clinic": "Klinik oder Praxis",
-      "software": "Software und Apps",
-      "support": "Kundenservice",
-      "services": "Dienstleistungsbüro",
-      "other": "Etwas anderes"
-    },
     "step": "Frage {{step}} von {{of}}",
     "lifeArea": {
       "routine": "Kalender und Alltag",
@@ -18229,24 +18214,6 @@
       "people": "Personen",
       "reviewer": "{{name}} schaut sich die Woche des Teams an",
       "waits": "Wartet auf deine Freigabe"
-    },
-    "templates": {
-      "title": "Team-Vorlagen",
-      "lead": "Ein fertiges Team für deine Art von Geschäft. Danach passt {{name}} es mit dir an.",
-      "heldLead": "Wähl das, was deinem Geschäft am nächsten kommt. Du kannst später alles ändern.",
-      "create": "Team erstellen",
-      "scratch": "Einen Agenten von Grund auf erstellen",
-      "failed": "Das Team wurde nicht erstellt. Der Grund steht auf der Karte im Chat.",
-      "none": "Keine davon",
-      "noneSub": "Erzähl, was du machst, und {{name}} baut es",
-      "tailor": "Später bitte mich einfach, es an dein Geschäft anzupassen.",
-      "titlePersonal": "Deine Agenten",
-      "leadPersonal": "Fertige Agenten für das, wobei du Hilfe möchtest. Danach passt {{name}} sie an dich an.",
-      "heldLeadPersonal": "Wähl, was am ehesten zu dem passt, was du brauchst. Du kannst später alles ändern.",
-      "createPersonal": "Meine Agenten erstellen",
-      "failedPersonal": "Deine Agenten wurden nicht erstellt. Der Grund steht auf der Karte im Chat.",
-      "noneSubPersonal": "Erzähl, was du brauchst, und {{name}} richtet sie ein",
-      "tailorPersonal": "Später bitte mich einfach, sie an deinen Alltag anzupassen."
     },
     "weekly": {
       "name": "Die Woche des Teams",

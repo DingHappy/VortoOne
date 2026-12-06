@@ -6455,8 +6455,6 @@ export const en = {
         action: "Tell",
         title: "What does {{org}} do?",
         desc: "Every agent reads this. You can change it anytime.",
-        line: "In one sentence",
-        optional: "Optional. Without one, the type you picked counts.",
         todoPersonal: "Tell me a bit about yourself.",
         todoDescPersonal: "All your agents read this.",
         donePersonal: "I know a bit about you",
@@ -19003,20 +19001,6 @@ export const en = {
     // end of dashboards
   },
   teamPlan: {
-    start: {
-      templates: "See team templates",
-      /** A personal workspace's gallery: ready agents for one person (ADR 0159). */
-      templatesPersonal: "See ready agents",
-    },
-    business: {
-      agency: "Agency",
-      store: "Online store",
-      clinic: "Clinic or practice",
-      software: "Software and apps",
-      support: "Customer service",
-      services: "Services office",
-      other: "Something else",
-    },
     step: "Question {{step}} of {{of}}",
     /** A personal workspace's row 1 (ADR 0159): the areas of life the person wants help with. */
     lifeArea: {
@@ -19088,25 +19072,6 @@ export const en = {
       people: "People",
       reviewer: "{{name}} reviews the team's week",
       waits: "Waits for your approval",
-    },
-    templates: {
-      title: "Team templates",
-      lead: "A ready team for your kind of business. Then {{name}} fits it with you.",
-      heldLead: "Pick the closest to your business. You can change everything later.",
-      create: "Create the team",
-      scratch: "Create an agent from scratch",
-      failed: "The team wasn't created. The reason is on the card in the chat.",
-      none: "None of these",
-      noneSub: "Tell what you do and {{name}} builds it",
-      tailor: "Later, just ask me to fit it to your business.",
-      /** `<key>Personal`: the gallery in a personal workspace (ADR 0159), its templates by area of life. */
-      titlePersonal: "Your agents",
-      leadPersonal: "Ready agents for what you want help with. Then {{name}} fits them to you.",
-      heldLeadPersonal: "Pick the closest to what you need. You can change everything later.",
-      createPersonal: "Create my agents",
-      failedPersonal: "Your agents weren't created. The reason is on the card in the chat.",
-      noneSubPersonal: "Tell what you need and {{name}} sets them up",
-      tailorPersonal: "Later, just ask me to fit them to your routine.",
     },
     weekly: {
       name: "The team's week",

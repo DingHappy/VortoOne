@@ -917,17 +917,6 @@ def _owner_only(request: Request, org_id: str):
     return None
 
 
-@router.get(_ORG + "/team-templates")
-async def team_templates(org_id: str, request: Request, locale: str = Query("", max_length=16)):
-    """还没有现成的团队模板：空列表（agent 在新建页一个个建）。"""
-    return _owner_only(request, org_id) or JSONResponse({"templates": []}, headers={"Cache-Control": "no-store"})
-
-
-@router.post(_ORG + "/team-templates/{template_id}/use")
-async def use_team_template(org_id: str, template_id: str, request: Request):
-    return _owner_only(request, org_id) or _error(404, "team_template.not_found", "没有这个团队模板")
-
-
 def _sandbox_settings() -> Dict[str, Any]:
     """照实：命令执行开关只在服务的环境里（VORTOONE_ENABLE_SHELL，全仓唯一一处）；跑命令前确认门每次都问人。"""
     from src.sandbox.policy import shell_enabled

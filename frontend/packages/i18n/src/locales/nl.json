@@ -5952,8 +5952,6 @@
         "action": "Vertellen",
         "title": "Wat doet {{org}}?",
         "desc": "Alle agenten lezen dit. Je wijzigt het wanneer je wilt.",
-        "line": "In één zin",
-        "optional": "Optioneel. Zonder zin telt het type dat je koos.",
         "todoPersonal": "Vertel me iets over jezelf.",
         "todoDescPersonal": "Al je agents lezen dit.",
         "donePersonal": "Ik weet iets over je",
@@ -18326,19 +18324,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Teamsjablonen bekijken",
-      "templatesPersonal": "Kant-en-klare agents bekijken"
-    },
-    "business": {
-      "agency": "Bureau",
-      "store": "Webwinkel",
-      "clinic": "Kliniek of praktijk",
-      "software": "Software en apps",
-      "support": "Klantenservice",
-      "services": "Dienstverlenend kantoor",
-      "other": "Iets anders"
-    },
     "step": "Vraag {{step}} van {{of}}",
     "lifeArea": {
       "routine": "Agenda en routine",
@@ -18407,24 +18392,6 @@
       "people": "Mensen",
       "reviewer": "{{name}} kijkt naar de week van het team",
       "waits": "Wacht op je goedkeuring"
-    },
-    "templates": {
-      "title": "Teamsjablonen",
-      "lead": "Een kant-en-klaar team voor jouw soort bedrijf. Daarna past {{name}} het met je aan.",
-      "heldLead": "Kies wat het dichtst bij je bedrijf ligt. Je kunt later alles wijzigen.",
-      "create": "Team maken",
-      "scratch": "Een agent vanaf nul maken",
-      "failed": "Het team is niet gemaakt. De reden staat op de kaart in het gesprek.",
-      "none": "Geen van deze",
-      "noneSub": "Vertel wat je doet en {{name}} stelt het samen",
-      "tailor": "Vraag me later gewoon om het aan je bedrijf aan te passen.",
-      "titlePersonal": "Je agents",
-      "leadPersonal": "Kant-en-klare agents voor waar je hulp bij wilt. Daarna past {{name}} ze aan jou aan.",
-      "heldLeadPersonal": "Kies wat het dichtst bij je wensen ligt. Je kunt later alles wijzigen.",
-      "createPersonal": "Mijn agents maken",
-      "failedPersonal": "Je agents zijn niet gemaakt. De reden staat op de kaart in het gesprek.",
-      "noneSubPersonal": "Vertel wat je nodig hebt en {{name}} richt ze in",
-      "tailorPersonal": "Vraag me later gewoon om ze aan je routine aan te passen."
     },
     "weekly": {
       "name": "De week van het team",

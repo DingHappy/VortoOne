@@ -806,40 +806,6 @@ export function useTeamCard(orgId: string, where: { channelId: string; messageId
   };
 }
 
-/** "Ver modelos de time": the six templates in this language. */
-export function useTeamTemplates(orgId: string, locale: string, enabled = true) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.teamTemplates(orgId, locale),
-    queryFn: () => api.agents.teamTemplates(orgId, locale),
-    enabled,
-    staleTime: 60_000,
-  });
-}
-
-/**
- * "Usar este modelo": its card and the right hand's first question land in the person's DM with it. Made, it stays
- * pending until the team is in the agents' list, its routines and channels read before it: a screen that shows the
- * team (the onboarding's last step, the sidebar) finds them there, and nothing on it changes while it arrives.
- */
-export function useApplyTeamTemplate(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ templateId, locale }: { templateId: string; locale?: string }) =>
-      api.agents.applyTeamTemplate(orgId, templateId, locale),
-    onSuccess: async ({ channelId, state }) => {
-      void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) });
-      if (state === "created")
-        await Promise.all([
-          qc.prefetchQuery({ ...routinesQuery(api, orgId), staleTime: 0 }),
-          qc.prefetchQuery({ ...channelsQuery(api, orgId), staleTime: 0 }),
-        ]);
-      await qc.invalidateQueries({ queryKey: keys.agents(orgId) });
-    },
-  });
-}
-
 /** The routine a proposal came with, once its agent is where it reports (the card's "Criar a rotina"). */
 export function useCreateProposedRoutine(orgId: string) {
   const api = useApi();

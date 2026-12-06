@@ -822,18 +822,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/team-templates",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-templates/{template_id}/use",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/team-week",
     "methods": [
       "GET"

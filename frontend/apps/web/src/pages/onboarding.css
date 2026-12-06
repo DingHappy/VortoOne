@@ -361,11 +361,6 @@ html:not([data-pointer]) .onb__logo:focus-visible {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-/* The team made: who is in it, one line each. Over the list's own margin (team-plan.css) by specificity, never by which
-   sheet links last. */
-.tp-agents.onb__team {
-  margin: 0;
-}
 /* The plan: the team asleep on the agents' sky, what each one does, the price, the one button. */
 .onb__plan {
   display: flex;

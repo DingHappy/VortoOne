@@ -765,8 +765,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/team-templates` | `agents.teamTemplates` | 还没有现成的团队模板：空列表。 |
-| ☑ | POST | `ORG/team-templates/{x}/use` | `agents.applyTeamTemplate` | 404。 |
+| — | GET | `ORG/team-templates` | `agents.teamTemplates` | 不做：没有现成的团队模板，agent 在新建页一个个建。路由、客户端方法与 Desktop 的模板库对话框已于 2026-12-06 删除 |
+| — | POST | `ORG/team-templates/{x}/use` | `agents.applyTeamTemplate` | 同上，已于 2026-12-06 删除 |
 
 ### org/agent-setup（2 个，要做 0）
 

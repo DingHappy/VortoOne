@@ -6123,8 +6123,6 @@
         "action": "Raconter",
         "title": "Que fait {{org}} ?",
         "desc": "Tous les agents lisent ceci. Vous le changez quand vous voulez.",
-        "line": "En une phrase",
-        "optional": "Facultatif. Sans phrase, c'est le type coché qui compte.",
         "todoPersonal": "Parlez-moi un peu de vous.",
         "todoDescPersonal": "Tous vos agents lisent ceci.",
         "donePersonal": "Je vous connais un peu",
@@ -18797,19 +18795,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Voir les modèles d'équipe",
-      "templatesPersonal": "Voir des agents prêts"
-    },
-    "business": {
-      "agency": "Agence",
-      "store": "Boutique en ligne",
-      "clinic": "Clinique ou cabinet",
-      "software": "Logiciels et apps",
-      "support": "Service client",
-      "services": "Cabinet de services",
-      "other": "Autre chose"
-    },
     "step": "Question {{step}} sur {{of}}",
     "lifeArea": {
       "routine": "Agenda et quotidien",
@@ -18878,24 +18863,6 @@
       "people": "Personnes",
       "reviewer": "{{name}} passe en revue la semaine de l'équipe",
       "waits": "Attend ton accord"
-    },
-    "templates": {
-      "title": "Modèles d'équipe",
-      "lead": "Une équipe prête pour ton type d'activité. Ensuite {{name}} l'ajuste avec toi.",
-      "heldLead": "Choisissez le plus proche de votre activité. Vous changez tout après.",
-      "create": "Créer l'équipe",
-      "scratch": "Créer un agent de zéro",
-      "failed": "L'équipe n'a pas été créée. La raison est sur la carte de la conversation.",
-      "none": "Aucun de ceux-ci",
-      "noneSub": "Dis ce que tu fais et {{name}} la monte",
-      "tailor": "Ensuite, demandez-moi simplement de l'adapter à votre activité.",
-      "titlePersonal": "Tes agents",
-      "leadPersonal": "Des agents prêts pour ce dont tu as besoin. Ensuite {{name}} les ajuste avec toi.",
-      "heldLeadPersonal": "Choisissez ce qui se rapproche le plus de vos besoins. Vous changez tout après.",
-      "createPersonal": "Créer mes agents",
-      "failedPersonal": "Tes agents n'ont pas été créés. La raison est sur la carte de la conversation.",
-      "noneSubPersonal": "Dis ce dont tu as besoin et {{name}} les met en place",
-      "tailorPersonal": "Ensuite, demandez-moi simplement de les adapter à votre quotidien."
     },
     "weekly": {
       "name": "La semaine de l'équipe",

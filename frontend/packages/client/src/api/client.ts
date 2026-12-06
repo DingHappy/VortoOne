@@ -327,7 +327,6 @@ import type {
   Team,
   TeamAgentDraft,
   TeamProposalCard,
-  TeamTemplate,
   ThreadAction,
   ThreadCreateInput,
   ThreadFilters,
@@ -705,19 +704,6 @@ export interface ApiClient {
         firstTask?: string;
       },
     ): Promise<{ card: TeamProposalCard }>;
-    /** "Ver modelos de time": the templates in `locale`. */
-    teamTemplates(orgId: string, locale?: string): Promise<TeamTemplate[]>;
-    /** "Criar o time": the template's team, made at once; its card in the person's DM with the right hand. */
-    applyTeamTemplate(
-      orgId: string,
-      templateId: string,
-      locale?: string,
-    ): Promise<{
-      channelId: string;
-      messageId: string;
-      state: TeamProposalCard["state"];
-      error: TeamProposalCard["error"] | null;
-    }>;
     update(orgId: string, agentId: string, input: Partial<AgentInput>): Promise<Agent>;
     /** Confirms a step of a new agent's setup checklist (ADR 0155 §2): its owner or whoever manages agents. */
     confirmSetup(orgId: string, agentId: string, step: SetupStep): Promise<Agent>;

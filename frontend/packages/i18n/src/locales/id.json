@@ -5734,8 +5734,6 @@
         "action": "Ceritakan",
         "title": "Apa yang dilakukan {{org}}?",
         "desc": "Semua agen membaca ini. Kamu bisa mengubahnya kapan saja.",
-        "line": "Dalam satu kalimat",
-        "optional": "Opsional. Tanpa kalimat, jenis yang kamu pilih yang dipakai.",
         "todoPersonal": "Ceritakan sedikit tentang dirimu.",
         "todoDescPersonal": "Semua agenmu membaca ini.",
         "donePersonal": "Saya sudah sedikit mengenalmu",
@@ -17692,19 +17690,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Lihat template tim",
-      "templatesPersonal": "Lihat agen siap pakai"
-    },
-    "business": {
-      "agency": "Agensi",
-      "store": "Toko online",
-      "clinic": "Klinik atau praktik",
-      "software": "Software dan aplikasi",
-      "support": "Layanan pelanggan",
-      "services": "Kantor jasa",
-      "other": "Lainnya"
-    },
     "step": "Pertanyaan {{step}} dari {{of}}",
     "lifeArea": {
       "routine": "Jadwal dan rutinitas",
@@ -17770,24 +17755,6 @@
       "people": "Orang",
       "reviewer": "{{name}} meninjau minggu tim",
       "waits": "Menunggu persetujuanmu"
-    },
-    "templates": {
-      "title": "Template tim",
-      "lead": "Tim siap untuk jenis usahamu. Lalu {{name}} menyesuaikannya bersamamu.",
-      "heldLead": "Pilih yang paling mirip bisnismu. Semuanya bisa diubah nanti.",
-      "create": "Buat tim",
-      "scratch": "Buat agen dari awal",
-      "failed": "Tim tidak dibuat. Alasannya ada di kartu percakapan.",
-      "none": "Tidak ada yang cocok",
-      "noneSub": "Ceritakan apa yang kamu kerjakan dan {{name}} menyusunnya",
-      "tailor": "Nanti, cukup minta saya menyesuaikannya dengan bisnismu.",
-      "titlePersonal": "Agenmu",
-      "leadPersonal": "Agen siap pakai untuk bantuan yang kamu butuhkan. Lalu {{name}} menyesuaikannya untukmu.",
-      "heldLeadPersonal": "Pilih yang paling mendekati kebutuhanmu. Semuanya bisa diubah nanti.",
-      "createPersonal": "Buat agenku",
-      "failedPersonal": "Agenmu tidak dibuat. Alasannya ada di kartu percakapan.",
-      "noneSubPersonal": "Ceritakan apa yang kamu butuhkan dan {{name}} menyiapkannya",
-      "tailorPersonal": "Nanti, cukup minta saya menyesuaikannya dengan rutinitasmu."
     },
     "weekly": {
       "name": "Minggu tim",

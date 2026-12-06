@@ -5942,8 +5942,6 @@
         "action": "告诉我",
         "title": "{{org}} 是做什么的？",
         "desc": "所有智能体都会读到这个。你随时可以修改。",
-        "line": "用一句话",
-        "optional": "选填。不写的话，就用你选的类型。",
         "todoPersonal": "跟我说说你自己。",
         "todoDescPersonal": "你所有的智能体都会读到这个。",
         "donePersonal": "我对你有了一些了解",
@@ -18284,19 +18282,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "查看团队模板",
-      "templatesPersonal": "查看现成的智能体"
-    },
-    "business": {
-      "agency": "代理公司",
-      "store": "网店",
-      "clinic": "诊所或工作室",
-      "software": "软件与应用",
-      "support": "客户服务",
-      "services": "服务事务所",
-      "other": "其他"
-    },
     "step": "第 {{step}} 个问题，共 {{of}} 个",
     "lifeArea": {
       "routine": "日程和日常",
@@ -18362,24 +18347,6 @@
       "people": "人员",
       "reviewer": "{{name}}回顾团队的一周",
       "waits": "等待你的批准"
-    },
-    "templates": {
-      "title": "团队模板",
-      "lead": "适合你业务类型的现成团队。之后{{name}}会和你一起调整。",
-      "heldLead": "选择最接近你业务的那个。之后什么都能改。",
-      "create": "创建团队",
-      "scratch": "从零创建一个智能体",
-      "failed": "团队没有创建。原因在对话里的卡片上。",
-      "none": "都不是",
-      "noneSub": "说说你做什么，{{name}}来组建",
-      "tailor": "之后只要让我按你的业务调整就行。",
-      "titlePersonal": "你的智能体",
-      "leadPersonal": "按你想要的帮助准备好的智能体。之后{{name}}会按你的情况调整。",
-      "heldLeadPersonal": "选择最接近你需要的那个。之后什么都能改。",
-      "createPersonal": "创建我的智能体",
-      "failedPersonal": "你的智能体没有创建。原因在对话里的卡片上。",
-      "noneSubPersonal": "说说你需要什么，{{name}}来准备",
-      "tailorPersonal": "之后只要让我按你的日常安排调整就行。"
     },
     "weekly": {
       "name": "团队的一周",
