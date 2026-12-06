@@ -301,7 +301,7 @@ struct WorkspacePickerView: View {
 
     private var emptyDirectoryCard: some View {
         VStack(spacing: 14) {
-            SlimeAvatar(mood: .idle, size: 56, framed: true)
+            SlimeAvatar(mood: .idle, color: .sky, size: 64, framed: false, showPresence: false)
             VStack(spacing: 6) {
                 Text("还没有绑定的工作空间")
                     .font(.system(size: 17, weight: .semibold))

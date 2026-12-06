@@ -29,6 +29,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var isSigningIn: Bool = false
     @Published var authError: String?
     @Published var bannerError: String?
+    @Published var pendingInviteCode: String?
 
     // MARK: - Tab 1: Messages
     @Published var conversations: V2Conversations = .empty
@@ -247,6 +248,11 @@ final class WorkspaceStore: ObservableObject {
             )
             platformEmail = me?.email
             isPlatformSignedIn = true
+            if let queuedCode = pendingInviteCode {
+                pendingInviteCode = nil
+                isSigningIn = false
+                return await redeemPlatformInviteCode(queuedCode)
+            }
             await loadPlatformWorkspaces()
             // 仅有一个空间时一步直达，多空间或尚未绑定空间时进入 WorkspacePickerView
             if platformWorkspaces.count == 1, let sole = platformWorkspaces.first {
@@ -329,9 +335,10 @@ final class WorkspaceStore: ObservableObject {
             authError = "邀请码格式无效"
             return false
         }
-        guard currentPlatformAccessToken() != nil else {
-            authError = "请先点击「VortoOne 账号登录」，再输入邀请码加入团队。"
-            return false
+        if currentPlatformAccessToken() == nil {
+            pendingInviteCode = code
+            authError = nil
+            return await signInWithPlatformOAuth()
         }
         isSigningIn = true
         authError = nil

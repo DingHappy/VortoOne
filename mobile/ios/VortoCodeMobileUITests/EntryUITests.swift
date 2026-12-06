@@ -5,32 +5,25 @@ final class EntryUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testSereneAuthEmailStepAndSelfHostSheet() {
+    func testUnifiedAuthEntryAndSelfHostSheet() {
         let app = XCUIApplication()
         app.launchEnvironment["VORTO_V2_CLEAN_START"] = "1"
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
 
-        let emailField = app.textFields["auth.emailField"]
-        XCTAssertTrue(emailField.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["auth.platformOAuthButton"].exists)
-        let continueButton = app.buttons["auth.continueButton"]
-        XCTAssertFalse(continueButton.isEnabled)
+        let platformBtn = app.buttons["auth.platformOAuthButton"]
+        XCTAssertTrue(platformBtn.waitForExistence(timeout: 8))
+        XCTAssertTrue(platformBtn.isEnabled)
+        XCTAssertTrue(app.buttons["auth.scanInviteButton"].exists)
 
-        emailField.tap()
-        emailField.typeText("alice@vorto.example")
-        XCTAssertTrue(continueButton.isEnabled)
-        continueButton.tap()
-
-        XCTAssertTrue(app.secureTextFields["auth.passwordField"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["auth.signInSubmitButton"].exists)
-
-        // Open whisper-quiet self-host escape hatch
+        // Open whisper-quiet self-host escape hatch and verify email/password form lives there
         let selfHost = app.buttons["auth.selfHostButton"]
         XCTAssertTrue(selfHost.waitForExistence(timeout: 5))
         selfHost.tap()
 
         XCTAssertTrue(app.textFields["selfhost.originField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["selfhost.emailField"].exists)
+        XCTAssertTrue(app.secureTextFields["selfhost.passwordField"].exists)
         XCTAssertTrue(app.buttons["selfhost.connectButton"].exists)
         app.buttons["取消"].tap()
     }
@@ -47,6 +40,6 @@ final class EntryUITests: XCTestCase {
 
         XCTAssertTrue(app.navigationBars["扫码加入空间"].waitForExistence(timeout: 5))
         app.buttons["关闭"].tap()
-        XCTAssertTrue(app.textFields["auth.emailField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["auth.platformOAuthButton"].waitForExistence(timeout: 5))
     }
 }

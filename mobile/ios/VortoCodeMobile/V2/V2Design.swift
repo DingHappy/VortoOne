@@ -111,47 +111,16 @@ struct AgentAvatarBadge: View {
     var isPrivateAssistant: Bool = false
     var isBusy: Bool = false
     var size: CGFloat = 44
-
-    @Environment(\.colorScheme) private var scheme
+    var showPresence: Bool = false
 
     var body: some View {
-        if isPrivateAssistant {
-            SlimeAvatar(
-                mood: isBusy ? .thinking : .idle,
-                size: size,
-                framed: true
-            )
-        } else {
-            ZStack(alignment: .bottomTrailing) {
-                AgentCutShape()
-                    .fill(
-                        LinearGradient(
-                            colors: scheme == .dark
-                                ? [Color(red: 0.15, green: 0.31, blue: 0.56), Color(red: 0.10, green: 0.21, blue: 0.39)]
-                                : [Color(red: 0.89, green: 0.94, blue: 1.0), Color(red: 0.80, green: 0.89, blue: 1.0)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(
-                        AgentCutShape()
-                            .strokeBorder(Palette.accent.opacity(0.28), lineWidth: 1)
-                    )
-                    .frame(width: size, height: size)
-                    .overlay(
-                        Text(String(name.prefix(1)).uppercased())
-                            .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
-                            .foregroundStyle(Palette.accent)
-                    )
-                if isBusy {
-                    Circle()
-                        .fill(Palette.warnText)
-                        .frame(width: max(10, size * 0.24), height: max(10, size * 0.24))
-                        .overlay(Circle().stroke(Palette.bg, lineWidth: 2))
-                        .offset(x: 1, y: 1)
-                }
-            }
-        }
+        SlimeAvatar(
+            mood: isBusy ? .thinking : .idle,
+            color: SlimeColor.forAgent(name: name, isPrivateAssistant: isPrivateAssistant),
+            size: size,
+            framed: true,
+            showPresence: showPresence || isBusy
+        )
     }
 }
 

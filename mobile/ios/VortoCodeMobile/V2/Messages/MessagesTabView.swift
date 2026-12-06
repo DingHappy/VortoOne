@@ -311,7 +311,7 @@ private struct PinnedAssistantRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AgentAvatarBadge(name: item.title, isPrivateAssistant: true, isBusy: item.isBusy, size: 46)
+            AgentAvatarBadge(name: item.title, isPrivateAssistant: true, isBusy: item.isBusy, size: 46, showPresence: true)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -414,7 +414,7 @@ private struct ConversationRow: View {
     private var avatarView: some View {
         switch item.kind {
         case .privateAssistant:
-            AgentAvatarBadge(name: item.title, isPrivateAssistant: true, isBusy: item.isBusy, size: 46)
+            AgentAvatarBadge(name: item.title, isPrivateAssistant: true, isBusy: item.isBusy, size: 46, showPresence: true)
         case .agentDM:
             AgentAvatarBadge(name: item.title, isPrivateAssistant: false, isBusy: item.isBusy, size: 46)
         case .personDM:

@@ -121,13 +121,88 @@ struct AgentCutShape: InsettableShape {
     }
 }
 
-// MARK: - 活体像素 Slime 头像（与 App Icon 及 Desktop 0.3.x Slime 统一）
+// MARK: - 官方 VortoOne 像素风品牌字标（来源：design/vortoone-wordmark.svg）
+
+struct VortoOneWordmark: View {
+    var height: CGFloat = 28
+
+    var body: some View {
+        Image("VortoOneWordmark")
+            .resizable()
+            .interpolation(.none)
+            .scaledToFit()
+            .frame(height: height)
+            .accessibilityLabel("VortoOne")
+    }
+}
+
+// MARK: - 活体体素 Slime 头像（与 Desktop 0.3.x engine.js / slime-material.js 完全一致）
+
+enum SlimeColor: String, CaseIterable, Sendable {
+    case sky
+    case violet
+    case teal
+    case indigo
+    case amber
+    case rose
+    case green
+    case graphite
+
+    var assetName: String {
+        "SlimeBody_\(rawValue)"
+    }
+
+    /// 对应 Desktop 0.3.x 浅色与深色头像卡片的柔和氛围底色
+    func tileGradient(dark: Bool) -> [Color] {
+        if dark {
+            switch self {
+            case .sky: return [Color(red: 0.20, green: 0.14, blue: 0.15), Color(red: 0.14, green: 0.11, blue: 0.13)]
+            case .violet: return [Color(red: 0.17, green: 0.15, blue: 0.24), Color(red: 0.12, green: 0.11, blue: 0.18)]
+            case .teal: return [Color(red: 0.12, green: 0.19, blue: 0.18), Color(red: 0.09, green: 0.14, blue: 0.14)]
+            case .indigo: return [Color(red: 0.14, green: 0.16, blue: 0.25), Color(red: 0.10, green: 0.12, blue: 0.19)]
+            case .amber: return [Color(red: 0.21, green: 0.18, blue: 0.12), Color(red: 0.15, green: 0.13, blue: 0.09)]
+            case .rose: return [Color(red: 0.21, green: 0.14, blue: 0.17), Color(red: 0.15, green: 0.11, blue: 0.13)]
+            case .green: return [Color(red: 0.12, green: 0.19, blue: 0.15), Color(red: 0.09, green: 0.14, blue: 0.12)]
+            case .graphite: return [Color(red: 0.16, green: 0.17, blue: 0.19), Color(red: 0.12, green: 0.13, blue: 0.15)]
+            }
+        } else {
+            switch self {
+            case .sky: return [Color(red: 0.99, green: 0.94, blue: 0.92), Color(red: 0.97, green: 0.91, blue: 0.89)]
+            case .violet: return [Color(red: 0.95, green: 0.93, blue: 1.00), Color(red: 0.91, green: 0.88, blue: 0.99)]
+            case .teal: return [Color(red: 0.91, green: 0.98, blue: 0.95), Color(red: 0.86, green: 0.96, blue: 0.92)]
+            case .indigo: return [Color(red: 0.92, green: 0.94, blue: 1.00), Color(red: 0.87, green: 0.90, blue: 0.99)]
+            case .amber: return [Color(red: 1.00, green: 0.97, blue: 0.89), Color(red: 0.99, green: 0.93, blue: 0.80)]
+            case .rose: return [Color(red: 0.99, green: 0.93, blue: 0.95), Color(red: 0.98, green: 0.88, blue: 0.91)]
+            case .green: return [Color(red: 0.92, green: 0.98, blue: 0.94), Color(red: 0.86, green: 0.96, blue: 0.90)]
+            case .graphite: return [Color(red: 0.94, green: 0.95, blue: 0.96), Color(red: 0.90, green: 0.91, blue: 0.93)]
+            }
+        }
+    }
+
+    static func forAgent(name: String, isPrivateAssistant: Bool = false) -> SlimeColor {
+        if isPrivateAssistant { return .sky }
+        let lower = name.lowercased()
+        if lower.contains("研") || lower.contains("research") || lower.contains("产品") { return .violet }
+        if lower.contains("码") || lower.contains("code") || lower.contains("dev") || lower.contains("工程") { return .teal }
+        if lower.contains("设") || lower.contains("design") { return .rose }
+        if lower.contains("运") || lower.contains("ops") { return .amber }
+        let specialistPalette: [SlimeColor] = [.violet, .teal, .indigo, .amber, .rose, .green]
+        let hash = name.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }
+        return specialistPalette[abs(hash) % specialistPalette.count]
+    }
+}
 
 struct SlimeAvatar: View {
     let mood: SlimeMood
+    var color: SlimeColor = .sky
     var size: CGFloat = 40
     var framed: Bool = true
+    var showPresence: Bool = false
+
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let eyeColor = Color(red: 0x20 / 255.0, green: 0x24 / 255.0, blue: 0x24 / 255.0)
 
     var body: some View {
         Group {
@@ -144,97 +219,103 @@ struct SlimeAvatar: View {
     }
 
     private func frameContent(phase: TimeInterval) -> some View {
-        ZStack {
-            if framed {
-                LinearGradient(colors: [Palette.skyTop, Palette.skyBottom], startPoint: .top, endPoint: .bottom)
+        let pad = framed ? size * 0.10 : 0
+        let spriteSize = size - pad * 2
+        let bounce: CGFloat = {
+            guard !reduceMotion else { return 0 }
+            switch mood {
+            case .writing: return CGFloat(sin(phase * 6.5)) * spriteSize * 0.022
+            case .thinking: return CGFloat(sin(phase * 3.2)) * spriteSize * 0.016
+            case .idle, .waiting: return CGFloat(sin(phase * 1.6)) * spriteSize * 0.010
+            case .offline: return 0
             }
-            Canvas { ctx, canvasSize in
-                let s = min(canvasSize.width, canvasSize.height)
-                let pad = framed ? s * 0.14 : s * 0.04
-                let bodySize = s - pad * 2
-                let bounce: CGFloat = {
-                    guard !reduceMotion else { return 0 }
-                    switch mood {
-                    case .writing: return CGFloat(sin(phase * 7.0)) * s * 0.025
-                    case .thinking: return CGFloat(sin(phase * 3.5)) * s * 0.015
-                    case .idle, .waiting: return CGFloat(sin(phase * 1.8)) * s * 0.01
-                    case .offline: return 0
-                    }
-                }()
+        }()
 
-                // 底层投影方块（与 AppIcon 保持完全一致的层叠几何）
-                let shadowSize = bodySize * 0.56
-                let shadowRect = CGRect(
-                    x: pad * 0.72,
-                    y: pad + bodySize - shadowSize * 0.86,
-                    width: shadowSize,
-                    height: shadowSize
+        let tileShape = RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+
+        return ZStack {
+            if framed {
+                LinearGradient(
+                    colors: color.tileGradient(dark: scheme == .dark),
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                ctx.fill(Path(roundedRect: shadowRect, cornerRadius: max(1, s * 0.04)), with: .color(Palette.slimeShadow.opacity(mood == .offline ? 0.45 : 0.85)))
+            }
 
-                // 主体珊瑚红像素块
-                let mainSize = bodySize * 0.82
-                let mainOriginX = pad + bodySize - mainSize
-                let mainOriginY = pad + bounce
-                let mainRect = CGRect(x: mainOriginX, y: mainOriginY, width: mainSize, height: mainSize)
-                let mainColor = mood == .offline ? Palette.slimeCoral.opacity(0.45) : Palette.slimeCoral
-                ctx.fill(Path(roundedRect: mainRect, cornerRadius: max(1.5, s * 0.06)), with: .color(mainColor))
+            ZStack {
+                Image(color.assetName)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFit()
+                    .opacity(mood == .offline ? 0.48 : 1.0)
 
-                // 表情眼睛
-                let eyeW = mainSize * 0.135
-                let eyeH = mainSize * 0.21
-                let eyeGap = mainSize * 0.14
-                let centerX = mainRect.midX
-                let centerY = mainRect.midY + mainSize * 0.02
+                // 与 engine.js 完全对齐的眼睛与标志性两像素斜角微笑
+                Canvas { ctx, canvasSize in
+                    let s = min(canvasSize.width, canvasSize.height)
+                    let lookX: CGFloat = {
+                        guard !reduceMotion else { return 0 }
+                        if mood == .thinking { return CGFloat(sin(phase * 3.0)) * 0.035 }
+                        return 0
+                    }()
+                    let lookY: CGFloat = mood == .waiting ? -0.04 : 0
+                    let isBlinking: Bool = {
+                        guard !reduceMotion, mood == .idle else { return false }
+                        let mod = phase.truncatingRemainder(dividingBy: 4.8)
+                        return mod > 4.58
+                    }()
 
-                let lookX: CGFloat = {
-                    guard !reduceMotion else { return 0 }
-                    if mood == .thinking { return CGFloat(sin(phase * 3.2)) * mainSize * 0.08 }
-                    return 0
-                }()
-                let lookY: CGFloat = mood == .waiting ? -mainSize * 0.08 : 0
+                    let eyeXs: [CGFloat] = [0.34, 0.64]
+                    if mood == .offline || isBlinking {
+                        let w = s * 0.085
+                        let h = max(1.2, s * 0.026)
+                        let y = (0.62 + lookY) * s - h * 0.5
+                        for cx in eyeXs {
+                            let x = (cx + lookX) * s - w * 0.5
+                            ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: h * 0.5), with: .color(Self.eyeColor))
+                        }
+                    } else if mood == .writing {
+                        let w = s * 0.10
+                        let h = max(1.5, s * 0.035)
+                        let y = (0.63 + lookY) * s - h * 0.5
+                        for cx in eyeXs {
+                            let x = (cx + lookX) * s - w * 0.5
+                            ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: h * 0.5), with: .color(Self.eyeColor))
+                        }
+                    } else {
+                        let w = max(1.6, s * 0.058)
+                        let h = max(3.0, s * 0.132)
+                        let y = (0.62 + lookY) * s - h * 0.5
+                        for cx in eyeXs {
+                            let x = (cx + lookX) * s - w * 0.5
+                            ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: w * 0.5), with: .color(Self.eyeColor))
+                        }
+                    }
 
-                let isBlinking: Bool = {
-                    guard !reduceMotion, mood == .idle else { return false }
-                    let mod = phase.truncatingRemainder(dividingBy: 4.5)
-                    return mod > 4.25
-                }()
-
-                let leftX = centerX - eyeGap * 0.5 - eyeW + lookX
-                let rightX = centerX + eyeGap * 0.5 + lookX
-
-                if mood == .offline || isBlinking {
-                    let h = max(1.5, eyeH * 0.22)
-                    let y = centerY
-                    ctx.fill(Path(CGRect(x: leftX, y: y, width: eyeW, height: h)), with: .color(Palette.slimeEye))
-                    ctx.fill(Path(CGRect(x: rightX, y: y, width: eyeW, height: h)), with: .color(Palette.slimeEye))
-                } else if mood == .writing {
-                    // 写作态：水平专注短横眼（对齐 Desktop writing dash eyes）
-                    let h = max(2.0, eyeH * 0.34)
-                    let y = centerY - h * 0.5
-                    ctx.fill(Path(roundedRect: CGRect(x: leftX, y: y, width: eyeW * 1.15, height: h), cornerRadius: 1), with: .color(Palette.slimeEye))
-                    ctx.fill(Path(roundedRect: CGRect(x: rightX, y: y, width: eyeW * 1.15, height: h), cornerRadius: 1), with: .color(Palette.slimeEye))
-                } else {
-                    let y = centerY - eyeH * 0.5 + lookY
-                    ctx.fill(Path(roundedRect: CGRect(x: leftX, y: y, width: eyeW, height: eyeH), cornerRadius: max(0.8, s * 0.018)), with: .color(Palette.slimeEye))
-                    ctx.fill(Path(roundedRect: CGRect(x: rightX, y: y, width: eyeW, height: eyeH), cornerRadius: max(0.8, s * 0.018)), with: .color(Palette.slimeEye))
+                    // 两像素斜角微笑（engine.js 第 601–602 行）
+                    if s >= 20 {
+                        let m = max(1.0, s * 0.030)
+                        ctx.fill(Path(CGRect(x: (0.47 + lookX) * s, y: (0.72 + lookY) * s, width: m, height: m)), with: .color(Self.eyeColor))
+                        ctx.fill(Path(CGRect(x: (0.50 + lookX) * s, y: (0.69 + lookY) * s, width: m, height: m)), with: .color(Self.eyeColor))
+                    }
                 }
             }
+            .frame(width: spriteSize, height: spriteSize)
+            .offset(y: bounce)
         }
-        .clipShape(AgentCutShape())
+        .clipShape(tileShape)
         .overlay {
             if framed {
-                AgentCutShape()
+                tileShape
                     .strokeBorder(
-                        mood == .waiting ? Palette.waitDot.opacity(0.65)
+                        mood == .waiting ? Palette.waitDot.opacity(0.60)
                             : (mood == .thinking || mood == .writing) ? Palette.accent.opacity(0.55)
-                            : Palette.borderStrong,
-                        lineWidth: (mood == .waiting || mood == .thinking || mood == .writing) ? 1.5 : 1
+                            : Palette.border.opacity(scheme == .dark ? 0.9 : 0.75),
+                        lineWidth: (mood == .waiting || mood == .thinking || mood == .writing) ? 1.4 : 0.75
                     )
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if framed && size >= 32 {
+            if showPresence && size >= 32 {
                 presenceBadge
             }
         }
@@ -242,25 +323,25 @@ struct SlimeAvatar: View {
 
     @ViewBuilder
     private var presenceBadge: some View {
-        let dotSize = max(8, size * 0.24)
+        let dotSize = max(9, size * 0.23)
         switch mood {
         case .waiting:
             Circle()
                 .fill(Palette.waitDot)
                 .frame(width: dotSize, height: dotSize)
-                .overlay(Circle().stroke(Palette.bg, lineWidth: 1.5))
+                .overlay(Circle().stroke(Palette.bg, lineWidth: 1.8))
                 .offset(x: 2, y: 2)
         case .thinking, .writing:
             Circle()
                 .fill(Palette.accent)
                 .frame(width: dotSize, height: dotSize)
-                .overlay(Circle().stroke(Palette.bg, lineWidth: 1.5))
+                .overlay(Circle().stroke(Palette.bg, lineWidth: 1.8))
                 .offset(x: 2, y: 2)
         case .idle:
             Circle()
                 .fill(Palette.doneText)
                 .frame(width: dotSize, height: dotSize)
-                .overlay(Circle().stroke(Palette.bg, lineWidth: 1.5))
+                .overlay(Circle().stroke(Palette.bg, lineWidth: 1.8))
                 .offset(x: 2, y: 2)
         case .offline:
             EmptyView()
