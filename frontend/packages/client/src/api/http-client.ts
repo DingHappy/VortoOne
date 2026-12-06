@@ -240,7 +240,6 @@ import type {
   TaskSteps,
   Team,
   TeamProposalCard,
-  TeamTemplate,
   ThreadFilters,
   ThreadFollow,
   ThreadInfo,
@@ -802,19 +801,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PATCH",
           json: patch,
         }),
-      teamTemplates: async (orgId, locale) =>
-        (
-          await request<{ templates: TeamTemplate[] }>(`${org(orgId)}/team-templates`, {
-            ...(locale ? { query: { locale } } : {}),
-          })
-        ).templates,
-      applyTeamTemplate: (orgId, templateId, locale) =>
-        request<{
-          channelId: string;
-          messageId: string;
-          state: TeamProposalCard["state"];
-          error: TeamProposalCard["error"] | null;
-        }>(`${org(orgId)}/team-templates/${enc(templateId)}/use`, { json: locale ? { locale } : {} }),
       proposalRoutine: (orgId, messageId) =>
         request<AgentProposal>(`${org(orgId)}/agent-proposals/${enc(messageId)}/routine`, { json: {} }),
       update: (orgId, agentId, input) =>

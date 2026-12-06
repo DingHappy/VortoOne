@@ -6409,8 +6409,6 @@ export const ptBR = {
         action: "Contar",
         title: "O que a {{org}} faz?",
         desc: "Todos os agentes leem isso. Você muda quando quiser.",
-        line: "Em uma frase",
-        optional: "Opcional. Sem frase, vale o tipo que você marcou.",
         todoPersonal: "Me conte um pouco sobre você.",
         todoDescPersonal: "Todos os seus agentes leem isso.",
         donePersonal: "Já sei um pouco sobre você",
@@ -18872,19 +18870,6 @@ export const ptBR = {
     // end of dashboards
   },
   teamPlan: {
-    start: {
-      templates: "Ver modelos de time",
-      templatesPersonal: "Ver agentes prontos",
-    },
-    business: {
-      agency: "Agência",
-      store: "Loja online",
-      clinic: "Clínica ou consultório",
-      software: "Software e apps",
-      support: "Atendimento ao cliente",
-      services: "Escritório de serviços",
-      other: "Outra coisa",
-    },
     step: "Pergunta {{step}} de {{of}}",
     lifeArea: {
       routine: "Agenda e rotina",
@@ -18953,24 +18938,6 @@ export const ptBR = {
       people: "Pessoas",
       reviewer: "{{name}} revisa a semana do time",
       waits: "Espera a sua aprovação",
-    },
-    templates: {
-      title: "Modelos de time",
-      lead: "Um time pronto para o seu tipo de negócio. Depois o {{name}} ajusta com você.",
-      heldLead: "Escolha o mais perto do seu negócio. Você muda tudo depois.",
-      create: "Criar o time",
-      scratch: "Criar um agente do zero",
-      failed: "O time não foi criado. O motivo está no card da conversa.",
-      none: "Nenhum desses",
-      noneSub: "Conte o que você faz e o {{name}} monta",
-      tailor: "Depois é só me pedir para ajustar ao seu negócio.",
-      titlePersonal: "Os seus agentes",
-      leadPersonal: "Agentes prontos para o que você quer de ajuda. Depois o {{name}} ajusta com você.",
-      heldLeadPersonal: "Escolha o mais perto do que você precisa. Você muda tudo depois.",
-      createPersonal: "Criar meus agentes",
-      failedPersonal: "Os agentes não foram criados. O motivo está no card da conversa.",
-      noneSubPersonal: "Conte do que você precisa e o {{name}} monta",
-      tailorPersonal: "Depois é só me pedir para ajustar à sua rotina.",
     },
     weekly: {
       name: "A semana do time",

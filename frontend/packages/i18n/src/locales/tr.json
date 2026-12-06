@@ -5884,8 +5884,6 @@
         "action": "Anlat",
         "title": "{{org}} ne yapıyor?",
         "desc": "Bunu tüm ajanlar okur. İstediğin zaman değiştirebilirsin.",
-        "line": "Tek cümleyle",
-        "optional": "İsteğe bağlı. Cümle yoksa seçtiğin tür geçerli.",
         "todoPersonal": "Bana biraz kendinden bahset.",
         "todoDescPersonal": "Bunu tüm ajanların okur.",
         "donePersonal": "Seni biraz tanıyorum",
@@ -18080,19 +18078,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Ekip şablonlarını gör",
-      "templatesPersonal": "Hazır ajanları gör"
-    },
-    "business": {
-      "agency": "Ajans",
-      "store": "Online mağaza",
-      "clinic": "Klinik veya muayenehane",
-      "software": "Yazılım ve uygulamalar",
-      "support": "Müşteri hizmetleri",
-      "services": "Hizmet ofisi",
-      "other": "Başka bir şey"
-    },
     "step": "Soru {{step}}/{{of}}",
     "lifeArea": {
       "routine": "Takvim ve rutin",
@@ -18161,24 +18146,6 @@
       "people": "Kişiler",
       "reviewer": "{{name}} ekibin haftasını değerlendirir",
       "waits": "Onayını bekliyor"
-    },
-    "templates": {
-      "title": "Ekip şablonları",
-      "lead": "İşletme türüne uygun hazır bir ekip. Sonra {{name}} seninle birlikte uyarlar.",
-      "heldLead": "İşine en yakın olanı seç. Sonra her şeyi değiştirebilirsin.",
-      "create": "Ekibi oluştur",
-      "scratch": "Sıfırdan ajan oluştur",
-      "failed": "Ekip oluşturulmadı. Nedeni sohbetteki kartta.",
-      "none": "Hiçbiri",
-      "noneSub": "Ne yaptığını anlat, {{name}} kursun",
-      "tailor": "Sonra sadece işine göre ayarlamamı iste.",
-      "titlePersonal": "Ajanların",
-      "leadPersonal": "Yardım istediğin konular için hazır ajanlar. Sonra {{name}} onları sana göre uyarlar.",
-      "heldLeadPersonal": "İhtiyacına en yakın olanı seç. Sonra her şeyi değiştirebilirsin.",
-      "createPersonal": "Ajanlarımı oluştur",
-      "failedPersonal": "Ajanların oluşturulmadı. Nedeni sohbetteki kartta.",
-      "noneSubPersonal": "Neye ihtiyacın olduğunu anlat, {{name}} onları kursun",
-      "tailorPersonal": "Sonra sadece onları rutinine göre ayarlamamı iste."
     },
     "weekly": {
       "name": "Ekibin haftası",

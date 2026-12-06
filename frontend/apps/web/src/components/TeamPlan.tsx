@@ -1,5 +1,5 @@
 import type { Message, TeamAgentDraft, TeamPlan, TeamProposalCard } from "@vortoone/client";
-import { useAiStatus, useApplyTeamTemplate, useMessages, useTeamCard, useTeamTemplates } from "@vortoone/client";
+import { useAiStatus, useMessages, useTeamCard } from "@vortoone/client";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
 import { errorText } from "@vortoone/client/lib/errors";
 import { joinNames, whenAt } from "@vortoone/client/lib/format";
@@ -30,13 +30,12 @@ import {
   Icon,
   Input,
   Locked,
-  Spinner,
   Textarea,
   WAVE_SECONDS,
 } from "@vortoone/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MESSAGE_STICKER } from "@/chat/ChatMedia";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -52,7 +51,6 @@ import { lookOf } from "@/lib/look";
 import { proposedRoutineWhen } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
 import "./team-plan.css";
-import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -685,170 +683,6 @@ export function TeamMapDialog({ plan, open, onClose }: { plan: TeamPlan; open: b
           </p>
         )}
       </DialogBody>
-    </Dialog>
-  );
-}
-
-/**
- * "Team templates": the templates by business type, one picked (`initial`: the business row 1 saved), and "Create the
- * team" makes it at once (ADR 0155 §6). Under the list, the other ways in: an import, or one agent from scratch. In a
- * personal workspace (ADR 0159) the server lists them by area of life, and the words are about the person's agents.
- */
-export function TeamTemplatesDialog({
-  open,
-  onClose,
-  initial,
-}: {
-  open: boolean;
-  onClose: () => void;
-  initial?: string | undefined;
-}) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const navigate = useNavigate();
-  const actions = useChannelActions();
-  const held = usePlanHold() !== null;
-  const lodi = dir.agents.find(isRightHand);
-  const name = lodi?.name ?? "Lodi";
-  const personal = isPersonal(org);
-  const list = useTeamTemplates(org.id, i18n.language, open);
-  const use = useApplyTeamTemplate(org.id);
-  const newAgent = useNewAgent();
-  const [picked, setPicked] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const templates = list.data ?? [];
-  const chosen = templates.find((x) => x.id === (picked ?? initial)) ?? templates[0];
-  let preview: ReactNode = <Spinner />;
-  if (chosen) {
-    preview = (
-      <>
-        <h3 className="tp-gallery__title">{chosen.name}</h3>
-        <p className="muted">{chosen.description}</p>
-        <TeamPlanBody plan={chosen.team} reviewer={name} personal={personal} />
-        {!held && (
-          <p className={lodi ? "small muted ac-iconline" : "small muted"}>
-            {lodi && <AgentAvatar agentId={lodi.id} name={name} size="xs" />}
-            <span>{t(modeKey(org, "teamPlan.templates.tailor"))}</span>
-          </p>
-        )}
-      </>
-    );
-  }
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title={t(modeKey(org, "teamPlan.templates.title"))}
-      description={
-        held ? t(modeKey(org, "teamPlan.templates.heldLead")) : t(modeKey(org, "teamPlan.templates.lead"), { name })
-      }
-      closeLabel={t("common.close")}
-      width={1040}
-    >
-      <Locked when={use.isPending}>
-        <DialogBody>
-          <div className="tp-gallery">
-            <ul className="tp-gallery__list">
-              {templates.map((x) => (
-                <li key={x.id}>
-                  <button
-                    type="button"
-                    className="tp-gallery__item ac-iconline"
-                    aria-pressed={x.id === chosen?.id}
-                    onClick={() => setPicked(x.id)}
-                  >
-                    <span className="tp-gallery__faces" aria-hidden="true">
-                      {x.team.agents.map((a) => (
-                        <AgentAvatar key={a.handle} name={a.name} appearance={lookOf(a)} size="xs" />
-                      ))}
-                    </span>
-                    <span className="tp-gallery__text">
-                      <b>{x.name}</b>
-                      <small>{x.sub}</small>
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {!held && (
-                <li>
-                  <button
-                    type="button"
-                    className="tp-gallery__item ac-iconline"
-                    onClick={() => {
-                      onClose();
-                      actions?.focusComposer();
-                    }}
-                  >
-                    <span className="tp-gallery__faces" aria-hidden="true">
-                      <Icon name="edit" size={16} />
-                    </span>
-                    <span className="tp-gallery__text">
-                      <b>{t("teamPlan.templates.none")}</b>
-                      <small>{t(modeKey(org, "teamPlan.templates.noneSub"), { name })}</small>
-                    </span>
-                  </button>
-                </li>
-              )}
-            </ul>
-            <div className="tp-gallery__preview">{preview}</div>
-          </div>
-          <p className="tp-gallery__more">
-            <button
-              type="button"
-              className="ac-link"
-              onClick={() => {
-                onClose();
-                // One agent from scratch: the new agent's dialog (ADR 0164).
-                if (newAgent) newAgent.open();
-                else void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id } });
-              }}
-            >
-              {t("teamPlan.templates.scratch")}
-            </button>
-          </p>
-        </DialogBody>
-      </Locked>
-      <DialogFooter
-        note={
-          failed ? (
-            <span className="tp-gallery__error">{failed}</span>
-          ) : chosen ? (
-            countsText(t, chosen.team, personal)
-          ) : null
-        }
-      >
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button
-          variant="primary"
-          disabled={!chosen}
-          loading={use.isPending}
-          onClick={() =>
-            chosen &&
-            use.mutate(
-              { templateId: chosen.id, locale: i18n.language },
-              {
-                onSuccess: (out) => {
-                  // A step that failed: its reason here, the card stays open in the right hand's DM.
-                  if (out.state !== "created")
-                    return setFailed(
-                      out.error
-                        ? teamFailureText(t, out.error, i18n.language)
-                        : t(modeKey(org, "teamPlan.templates.failed")),
-                    );
-                  setFailed(null);
-                  onClose();
-                  if (lodi)
-                    void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: lodi.id } });
-                },
-                onError: (e) => setFailed(errorText(t, e)),
-              },
-            )
-          }
-        >
-          {t(modeKey(org, "teamPlan.templates.create"))}
-        </Button>
-      </DialogFooter>
     </Dialog>
   );
 }

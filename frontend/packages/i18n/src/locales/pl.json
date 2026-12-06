@@ -6308,8 +6308,6 @@
         "action": "Opowiedz",
         "title": "Czym zajmuje się {{org}}?",
         "desc": "Wszyscy agenci to czytają. Zmienisz to, kiedy chcesz.",
-        "line": "W jednym zdaniu",
-        "optional": "Opcjonalne. Bez zdania liczy się typ, który zaznaczysz.",
         "todoPersonal": "Opowiedz mi trochę o sobie.",
         "todoDescPersonal": "Wszyscy twoi agenci to czytają.",
         "donePersonal": "Wiem już trochę o tobie",
@@ -19285,19 +19283,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Zobacz szablony zespołów",
-      "templatesPersonal": "Zobacz gotowych agentów"
-    },
-    "business": {
-      "agency": "Agencja",
-      "store": "Sklep internetowy",
-      "clinic": "Klinika lub gabinet",
-      "software": "Oprogramowanie i aplikacje",
-      "support": "Obsługa klienta",
-      "services": "Biuro usługowe",
-      "other": "Coś innego"
-    },
     "step": "Pytanie {{step}} z {{of}}",
     "lifeArea": {
       "routine": "Kalendarz i rytm dnia",
@@ -19372,24 +19357,6 @@
       "people": "Osoby",
       "reviewer": "{{name}} przegląda tydzień zespołu",
       "waits": "Czeka na twoją zgodę"
-    },
-    "templates": {
-      "title": "Szablony zespołów",
-      "lead": "Gotowy zespół dla twojego rodzaju firmy. Potem {{name}} dopasuje go z tobą.",
-      "heldLead": "Wybierz najbliższy twojej firmie. Później możesz zmienić wszystko.",
-      "create": "Utwórz zespół",
-      "scratch": "Utwórz agenta od zera",
-      "failed": "Zespół nie został utworzony. Powód jest na karcie w rozmowie.",
-      "none": "Żaden z nich",
-      "noneSub": "Opowiedz, co robisz, a {{name}} go złoży",
-      "tailor": "Potem po prostu poproś mnie, żebym dopasował go do twojej firmy.",
-      "titlePersonal": "Twoi agenci",
-      "leadPersonal": "Gotowi agenci do tego, w czym chcesz pomocy. Potem {{name}} dopasuje ich do ciebie.",
-      "heldLeadPersonal": "Wybierz to, co najbliższe twoim potrzebom. Później możesz zmienić wszystko.",
-      "createPersonal": "Utwórz moich agentów",
-      "failedPersonal": "Twoi agenci nie zostali utworzeni. Powód jest na karcie w rozmowie.",
-      "noneSubPersonal": "Opowiedz, czego potrzebujesz, a {{name}} ich skonfiguruje",
-      "tailorPersonal": "Potem po prostu poproś mnie, żebym dopasował ich do twojego rytmu dnia."
     },
     "weekly": {
       "name": "Tydzień zespołu",

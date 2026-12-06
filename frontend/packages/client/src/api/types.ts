@@ -1288,15 +1288,6 @@ export interface TeamProposalCard {
   undoneAt?: string;
 }
 
-/** A team template by business type ("Ver modelos de time"), in the person's language. */
-export interface TeamTemplate {
-  id: string;
-  name: string;
-  sub: string;
-  description: string;
-  team: TeamPlan;
-}
-
 /** `meta.replyChips` of a right hand's question: answers to tap, each sent as the person's own message. */
 export interface ReplyChips {
   choices: string[];

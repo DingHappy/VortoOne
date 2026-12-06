@@ -94,7 +94,6 @@ import type {
   TaskManagerView,
   TaskSteps,
   TeamProposalCard,
-  TeamTemplate,
   UnreadTask,
   UsageQueue,
   WorkspaceLimits,
@@ -191,8 +190,6 @@ export interface FakeState {
   /** Draft text to an isolated assignee preview response. */
   channelRecommendations?: Record<string, ChannelRecommendation>;
   channelRecommendationDispatches?: Record<string, ChannelRecommendationDispatch>;
-  /** "Ver modelos de time" (`agents.teamTemplates`; default none). */
-  teamTemplates?: TeamTemplate[];
   /** What a one-click proposed agent thinks with (default: what its draft suggested). */
   proposalAi?: "account" | "model" | "none";
   /** By agent: the mailboxes others gave it, which a wider audience would take (`agents.mailLoss`; default none). */
@@ -675,7 +672,6 @@ function mediaSettings(state: FakeState): Pick<OrgSettings, MediaSetting> {
  * A DM of mine with a message in it, so the sidebar's "Mensagens diretas" lists it (`ago`: minutes since that
  * message). The person's are from the seed's members, the agent's from its agents.
  */
-export const LODI_ID = "00000000-0000-4000-8000-0000000000a9";
 
 /** Sets how conversations look to me (`chatPrefs`). */
 export function withChatPrefs(state: FakeState, chatPrefs: ChatPrefs = {}) {
@@ -2310,61 +2306,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         };
         if (m) m.meta = { ...m.meta, actionCard: next };
         return { card: next };
-      },
-      teamTemplates: async (orgId, locale) => {
-        log("agents.teamTemplates", orgId, locale);
-        return state.teamTemplates ?? [];
-      },
-      // As the server: the template's team is made at once (ADR 0155 §6).
-      applyTeamTemplate: async (orgId, templateId, locale) => {
-        log("agents.applyTeamTemplate", orgId, templateId, locale);
-        const template = state.teamTemplates?.find((x) => x.id === templateId);
-        const team = template?.team.agents ?? [];
-        const agentIds: string[] = [];
-        for (const a of team) {
-          agentIds.push(id("agent"));
-          state.agents.push({
-            id: agentIds.at(-1) ?? "",
-            name: a.name,
-            handle: a.handle,
-            role: a.role,
-            instructions: a.instructions,
-            model: "auto",
-            ownerUserId: state.me?.user.id ?? null,
-            hasCredential: false,
-            monthlyBudgetUsd: null,
-            createdAt: NOW.toISOString(),
-            audience: { mode: "everyone", userIds: [] },
-            setup: { role: null, done: ["who", "how"] },
-          });
-        }
-        // The card in the person's DM with the right hand, already created.
-        const channelId = state.dms.find((d) => d.with.id === LODI_ID)?.channelId ?? `dm-${LODI_ID}`;
-        const messageId = id("message");
-        const me = state.me?.user.id ?? "";
-        state.messages.push({
-          id: messageId,
-          channelId,
-          threadId: null,
-          author: { type: "agent", id: LODI_ID },
-          body: "",
-          mentionedAgentIds: [],
-          agentRunId: null,
-          meta: {
-            actionCard: {
-              kind: "team_proposal",
-              forUserId: me,
-              params: template?.team,
-              state: "created",
-              decidedByUserId: me,
-              decidedAt: NOW.toISOString(),
-              expiresAt: new Date(NOW.getTime() + 86_400_000).toISOString(),
-              created: { agentIds, channelIds: [], routineIds: [], skillIds: [], skipped: [], noAi: [] },
-            },
-          },
-          createdAt: new Date().toISOString(),
-        });
-        return { channelId, messageId, state: "created", error: null };
       },
       denyProposal: async (orgId, messageId) => {
         log("agents.denyProposal", orgId, messageId);

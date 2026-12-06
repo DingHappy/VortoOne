@@ -60,7 +60,6 @@ async def test_the_stop_reason_reaches_the_agent_next_time(team):
 
 
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
-    ("post", "/team-templates/t1/use", {}, 404, "team_template.not_found"),
     ("post", "/runs/task-x/device-wait", {"action": "retry"}, 404, "run.not_waiting"),
 ])
 def test_features_we_do_not_have_say_so(home, method, path, body, status, code):
@@ -70,7 +69,6 @@ def test_features_we_do_not_have_say_so(home, method, path, body, status, code):
 
 def test_empty_lists_and_sandbox_settings_are_honest(home, monkeypatch):
     owner, base = home["owner"], home["base"]
-    assert owner.get(f"{base}/team-templates").json() == {"templates": []}
     monkeypatch.delenv("VORTOONE_ENABLE_SHELL", raising=False)
     current = owner.get(f"{base}/sandbox-settings").json()
     assert current == {"enabled": False, "execTimeoutSeconds": 300, "maxTimeoutSeconds": 300, "requireApproval": True}

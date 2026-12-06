@@ -5714,8 +5714,6 @@
         "action": "알려 주기",
         "title": "{{org}}는 무슨 일을 하나요?",
         "desc": "모든 에이전트가 이걸 읽어요. 언제든 바꿀 수 있어요.",
-        "line": "한 문장으로",
-        "optional": "선택 사항이에요. 문장이 없으면 고른 유형이 쓰여요.",
         "todoPersonal": "자신에 대해 조금 알려 주세요.",
         "todoDescPersonal": "모든 에이전트가 이걸 읽어요.",
         "donePersonal": "당신에 대해 조금 알아요",
@@ -17583,19 +17581,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "팀 템플릿 보기",
-      "templatesPersonal": "준비된 에이전트 보기"
-    },
-    "business": {
-      "agency": "대행사",
-      "store": "온라인 스토어",
-      "clinic": "병원·클리닉",
-      "software": "소프트웨어·앱",
-      "support": "고객 지원",
-      "services": "서비스 사무소",
-      "other": "기타"
-    },
     "step": "질문 {{step}}/{{of}}",
     "lifeArea": {
       "routine": "일정과 일상",
@@ -17661,24 +17646,6 @@
       "people": "사람",
       "reviewer": "{{name}}가 팀의 한 주를 돌아봐요",
       "waits": "승인을 기다려요"
-    },
-    "templates": {
-      "title": "팀 템플릿",
-      "lead": "업종에 맞는 바로 쓸 수 있는 팀이에요. 그다음 {{name}}가 함께 맞춰 드려요.",
-      "heldLead": "비즈니스와 가장 가까운 걸 고르세요. 나중에 모두 바꿀 수 있어요.",
-      "create": "팀 만들기",
-      "scratch": "처음부터 에이전트 만들기",
-      "failed": "팀이 만들어지지 않았어요. 이유는 대화의 카드에 있어요.",
-      "none": "해당 없음",
-      "noneSub": "하는 일을 알려 주면 {{name}}가 꾸려요",
-      "tailor": "나중에 비즈니스에 맞춰 달라고 부탁만 하세요.",
-      "titlePersonal": "내 에이전트",
-      "leadPersonal": "도움받고 싶은 일에 맞춘, 바로 쓸 수 있는 에이전트예요. 그다음 {{name}}가 당신에게 맞춰 드려요.",
-      "heldLeadPersonal": "필요한 것과 가장 가까운 걸 고르세요. 나중에 모두 바꿀 수 있어요.",
-      "createPersonal": "내 에이전트 만들기",
-      "failedPersonal": "에이전트가 만들어지지 않았어요. 이유는 대화의 카드에 있어요.",
-      "noneSubPersonal": "필요한 걸 알려 주면 {{name}}가 준비해요",
-      "tailorPersonal": "나중에 일상에 맞춰 달라고 저에게 부탁만 하세요."
     },
     "weekly": {
       "name": "팀의 한 주",
