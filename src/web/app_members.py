@@ -269,11 +269,16 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
 def _revoke_phones(root: str, member_id: str) -> None:
     from src.gateway.member_devices import MemberDevices
     from src.gateway.mobile_devices import MobileStoreError
+    from src.gateway.mobile_v2_sessions import MobileV2Sessions, MobileV2StoreError
     try:
         MemberDevices(root, member_id).revoke_all()
     except (MobileStoreError, OSError, ValueError):
         # 登记读不出来时撤不了；他已不在册，手机入口每次都核对在册，读不到他的任何东西
         logger.warning("移出成员时没能撤销他的手机登记")
+    try:
+        MobileV2Sessions(root).revoke_member(member_id)
+    except (MobileV2StoreError, OSError, ValueError):
+        logger.warning("移出成员时没能撤销他的移动 v2 会话")
 
 
 def _delete_phones(root: str, member_ids) -> None:
