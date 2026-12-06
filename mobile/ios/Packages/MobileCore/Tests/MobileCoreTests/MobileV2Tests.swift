@@ -206,6 +206,8 @@ final class MobileV2Tests: XCTestCase {
                     body = #"{"assertion":"bind.jwt.sig","alg":"HS256","homeId":"h2","expiresIn":60}"#
                 case "/api/mobile/v2/account/bind-platform":
                     body = #"{"ok":true,"homeId":"h2","role":"member","issuer":"https://account.vortotech.com","subject":"42","homeRegistered":false,"platformSynced":true}"#
+                case "/v1/push/register":
+                    body = #"{"ok":true}"#
                 case "/api/mobile/v2/session/exchange":
                     body = #"{"token":"v2m_member_new","homeId":"h2","role":"member","memberId":"m_9","device":{"deviceId":"d9","name":"iPhone","platform":"ios","role":"member","createdAt":"2026-12-06T00:00:00Z","lastSeenAt":"2026-12-06T00:00:00Z","expiresAt":"2027-01-05T00:00:00Z","hasDeviceKey":false,"hasApprovalKey":false,"pushRegistered":false,"current":true}}"#
                 default:
@@ -274,6 +276,20 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertTrue(bound.platformSynced)
         XCTAssertEqual(bound.subject, "42")
 
+        try await api.registerPlatformPush(
+            platformOrigin: "https://account.vortotech.com",
+            accessToken: tokens.accessToken,
+            apnsToken: String(repeating: "ab", count: 32),
+            publicKey: "BPubKeyBase64",
+            platform: "ios"
+        )
+        try await api.unregisterPlatformPush(
+            platformOrigin: "https://account.vortotech.com",
+            accessToken: tokens.accessToken,
+            apnsToken: String(repeating: "ab", count: 32)
+        )
+        XCTAssertEqual(transport.requests.last?.httpMethod, "DELETE")
+
         // Flat platform error string decodes cleanly
         do {
             _ = try await api.fetchPlatformMe(platformOrigin: "https://account.vortotech.com", accessToken: "bad")
@@ -315,15 +331,18 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertEqual(wb.artifacts.first?.kindLabel, "文档")
         XCTAssertEqual(wb.wikiPages.first?.slug, "mobile-release")
 
-        transport.responseData = Data(#"{"id":"art_9","title":"demo.png","filename":"demo.png","mimeType":"image/png","size":4,"kind":"file"}"#.utf8)
+        transport.responseData = Data(#"{"id":"chatt_9","title":"demo.png","filename":"demo.png","mimeType":"image/png","size":4,"kind":"file"}"#.utf8)
         let ref = try await api.uploadAttachment(
             origin: "https://home.example.com",
             token: "v2m_tok",
             filename: "demo.png",
             mimeType: "image/png",
-            data: Data([1, 2, 3, 4])
+            data: Data([1, 2, 3, 4]),
+            channelId: "ch_design"
         )
-        XCTAssertEqual(ref.id, "art_9")
+        XCTAssertEqual(ref.id, "chatt_9")
         XCTAssertTrue(ref.isImage)
+        let uploadBody = String(data: transport.lastRequest?.httpBody ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(uploadBody.contains("ch_design"))
     }
 }

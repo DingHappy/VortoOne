@@ -483,6 +483,35 @@ struct MeTabView: View {
 
                     Divider().padding(.leading, 56)
 
+                    HStack(spacing: 12) {
+                        iconTile("bell.badge.fill", tint: Palette.okText)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("远程消息推送")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            Text(store.isPushEnabled ? "端到端密文推送已开启，锁屏可接收提醒" : "开启后在后台与锁屏也能及时收到消息与审批")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.inkMuted)
+                        }
+                        Spacer()
+                        if store.isPushEnabled {
+                            SectionTagPill(text: "已开启", tint: Palette.okText)
+                        } else if store.isEnablingPush {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Button("开启推送") {
+                                Task { _ = await store.requestAndEnableRemotePush() }
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+
+                    Divider().padding(.leading, 56)
+
                     if store.isOwner {
                         HStack(spacing: 12) {
                             iconTile("faceid", tint: Palette.accent)

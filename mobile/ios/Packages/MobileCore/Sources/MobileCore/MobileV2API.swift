@@ -303,6 +303,23 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    public func unregisterPlatformPush(
+        platformOrigin: String,
+        accessToken: String,
+        apnsToken: String = ""
+    ) async throws {
+        struct Body: Encodable {
+            let apnsToken: String
+        }
+        let _: OkResponse = try await request(
+            origin: platformOrigin,
+            method: "DELETE",
+            path: "/v1/push/register",
+            token: accessToken,
+            body: Body(apnsToken: apnsToken)
+        )
+    }
+
     // MARK: - Core Collaboration
 
     public func bootstrap(origin: String, token: String) async throws -> V2Bootstrap {
@@ -715,13 +732,15 @@ public final class MobileV2API: Sendable {
         filename: String,
         mimeType: String,
         data: Data,
-        title: String? = nil
+        title: String? = nil,
+        channelId: String? = nil
     ) async throws -> V2AttachmentRef {
         struct Body: Encodable {
             let filename: String
             let mimeType: String
             let dataBase64: String
             let title: String?
+            let channelId: String?
         }
         return try await request(
             origin: origin,
@@ -732,7 +751,8 @@ public final class MobileV2API: Sendable {
                 filename: filename,
                 mimeType: mimeType,
                 dataBase64: data.base64EncodedString(),
-                title: title
+                title: title,
+                channelId: channelId
             )
         )
     }
