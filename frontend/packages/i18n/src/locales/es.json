@@ -11727,7 +11727,8 @@
       "more": "Más opciones",
       "undo": "Deshacer",
       "saved": "{{agent}} ahora piensa con {{model}}.",
-      "readOnly": "Solo los administradores y el dueño del agente cambian su modelo."
+      "readOnly": "Solo los administradores y el dueño del agente cambian su modelo.",
+      "fixed": "El modelo de este asistente se configura en los ajustes del servidor."
     },
     "title": "Quién piensa",
     "auto": {

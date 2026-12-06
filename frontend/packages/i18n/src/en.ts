@@ -12143,6 +12143,7 @@ export const en = {
       undo: "Undo",
       saved: "{{agent}} now thinks with {{model}}.",
       readOnly: "Only admins and the agent's owner change its model.",
+      fixed: "This assistant's model is set in the server's settings.",
     },
     title: "Who thinks",
     auto: {

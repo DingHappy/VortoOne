@@ -10954,7 +10954,8 @@
       "more": "Opsi lainnya",
       "undo": "Urungkan",
       "saved": "{{agent}} sekarang berpikir dengan {{model}}.",
-      "readOnly": "Hanya admin dan pemilik agen yang bisa mengganti modelnya."
+      "readOnly": "Hanya admin dan pemilik agen yang bisa mengganti modelnya.",
+      "fixed": "Model asisten ini diatur di pengaturan server."
     },
     "title": "Siapa yang berpikir",
     "auto": {

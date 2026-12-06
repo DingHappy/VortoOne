@@ -11429,7 +11429,8 @@
       "more": "Meer opties",
       "undo": "Ongedaan maken",
       "saved": "{{agent}} denkt nu met {{model}}.",
-      "readOnly": "Alleen beheerders en de eigenaar van de agent wijzigen het model."
+      "readOnly": "Alleen beheerders en de eigenaar van de agent wijzigen het model.",
+      "fixed": "Het model van deze assistent stel je in bij de instellingen van de server."
     },
     "title": "Wie denkt",
     "auto": {

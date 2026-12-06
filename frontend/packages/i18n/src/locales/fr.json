@@ -11796,7 +11796,8 @@
       "more": "Plus d'options",
       "undo": "Annuler",
       "saved": "{{agent}} pense maintenant avec {{model}}.",
-      "readOnly": "Seuls les admins et le propriétaire de l'agent changent son modèle."
+      "readOnly": "Seuls les admins et le propriétaire de l'agent changent son modèle.",
+      "fixed": "Le modèle de cet assistant se règle dans les paramètres du serveur."
     },
     "title": "Qui réfléchit",
     "auto": {
