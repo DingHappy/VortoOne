@@ -2441,7 +2441,6 @@
     "card": {
       "settings": "{{name}} · Ayarlar",
       "apply": "Uygula",
-      "delete": "Sil",
       "dismiss": "Vazgeç",
       "decline": "Reddet",
       "askAdmin": "Bir yöneticiye sor",
@@ -2451,8 +2450,6 @@
       "appliedByYou": "Sen uyguladın",
       "declinedBy": "{{name}} reddetti",
       "declinedByYou": "Sen reddettin",
-      "undo": "Geri al",
-      "undone": "Geri alındı",
       "stale": "Güncel değil",
       "staleHelp": "Bu karttan sonra {{name}} değişti. Hiçbir şey uygulanmadı.",
       "redo": "Yeniden yap",
@@ -2552,176 +2549,18 @@
       "open": "Aç",
       "web": "Sitede aç",
       "notAllowed": "Bu ekrana erişiminiz yok"
-    },
-    "action": {
-      "title": "Çalışma alanında değişiklik",
-      "only": "Bu değişikliği yalnızca yapmaya yetkisi olan uygular",
-      "ask": "Yetkisi olana gönder",
-      "other": "Çalışma alanında değişiklik yap",
-      "create_role": "<b>{{name}}</b> rolünü oluştur",
-      "update_role": "<b>{{name}}</b> rolünü değiştir",
-      "delete_role": "<b>{{name}}</b> rolünü kalıcı olarak sil",
-      "move_role": "<b>{{name}}</b> rolünün yerini değiştir",
-      "set_permission_holders": "<b>{{short}}</b> iznine kimin sahip olduğunu değiştir",
-      "set_permission_holders_computers": "<b>Ajanların bilgisayarlarını</b> kimin kullandığını değiştir",
-      "holdersOwnersOnly": "Yalnızca sahipler",
-      "set_member_roles": "<b>{{name}}</b> kişisinin rollerini değiştir: {{change}}",
-      "set_channel_permissions": "{{who}} için <b>#{{channel}}</b> kanalındaki izinleri değiştir",
-      "set_my_status": "Durumunu ayarla: <b>{{what}}</b>",
-      "set_notifications_on": "<b>{{category}}</b> bildirimlerini aç",
-      "set_notifications_off": "<b>{{category}}</b> bildirimlerini kapat",
-      "set_my_timezone": "Saat dilimini <b>{{timezone}}</b> yap",
-      "set_my_timezone_workspace": "Yeniden çalışma alanının saat dilimini izle",
-      "set_invitation_roles": "<b>{{email}}</b> davetinin verdiği rolleri değiştir: {{change}}",
-      "update_channel": "<b>#{{channel}}</b> kanalını değiştir",
-      "archive_channel": "<b>#{{channel}}</b> kanalını arşivle",
-      "archive_channel_back": "<b>#{{channel}}</b> kanalını geri getir",
-      "channel_people": "<b>#{{channel}}</b> kanalında kimlerin olduğunu değiştir: {{change}}",
-      "delete_channel": "<b>#{{channel}}</b> kanalını mesajları ve dosyalarıyla birlikte kalıcı olarak sil",
-      "revoke_invitation": "<b>{{email}}</b> davetini iptal et",
-      "resend_invitation": "<b>{{email}}</b> adresine daveti yeniden gönder",
-      "decide_join_request_approve": "<b>{{email}}</b> adresini çalışma alanına al",
-      "decide_join_request_deny": "<b>{{email}}</b> adresinin katılma isteğini reddet",
-      "stop_work": "<b>{{agent}}</b> ajanının yaptığı işi durdur",
-      "continue_work": "<b>{{agent}}</b> ajanının devam etmesine izin ver",
-      "update_workspace": "<b>{{name}}</b> çalışma alanını değiştir",
-      "set_action_check_on": "Ekibin zaten yaptıklarının kontrolünü aç",
-      "set_action_check_off": "Ekibin zaten yaptıklarının kontrolünü kapat",
-      "invite_people": "Çalışma alanına davet et: <b>{{emails}}</b>.",
-      "invite_roles_one": "{{roles}} rolüyle.",
-      "invite_roles_other": "{{roles}} rolleriyle.",
-      "invite_people_sent_one": "<b>{{emails}}</b> adresine davet gönderildi.",
-      "invite_people_sent_other": "<b>{{emails}}</b> adreslerine davet gönderildi.",
-      "remove_ai_key": "\"{{name}}\" API anahtarını sil."
     }
   },
   "teamWeek": {
-    "title": "Ekibin haftası",
-    "dayTitle": "Günün özeti",
-    "suggestions_one": "{{count}} öneri",
-    "suggestions_other": "{{count}} öneri",
-    "stat": {
-      "done": "biten görev",
-      "stuck": "takıldı",
-      "waiting": "seni bekliyor",
-      "budget": "bu ay {{budget}} bütçenin"
-    },
-    "worked": "İşe yarayanlar",
-    "workedRuns_one": "{{name}}, #{{channel}} kanalında {{count}} iş yaptı",
-    "workedRuns_other": "{{name}}, #{{channel}} kanalında {{count}} iş yaptı",
-    "workedTasks_one": "{{name}} {{count}} görevi kapattı",
-    "workedTasks_other": "{{name}} {{count}} görevi kapattı",
-    "improve": "İyileştirilecekler",
-    "needsYou": "Sana ihtiyaç var",
-    "approvals": {
-      "title_one": "{{name}} için {{count}} istek seni bekliyor",
-      "title_other": "{{name}} için {{count}} istek seni bekliyor",
-      "line": "{{since}} tarihinden beri bekliyor.",
-      "action": "Gör ve onayla",
-      "hide": "Gizle"
-    },
-    "budget": {
-      "title": "{{name}} bütçesi: {{from}} → {{to}}",
-      "line_one": "Aylık sınırda {{count}} kez durdu.",
-      "line_other": "Aylık sınırda {{count}} kez durdu."
-    },
-    "channel": {
-      "title": "{{name}} ajanını #{{channel}} kanalına ekle",
-      "line": "{{name}} hiçbir kanalda değil, bu yüzden bütün hafta kimse onunla konuşmadı."
-    },
-    "unanswered": {
-      "title": "#{{channel}} soruları için bir ajan",
-      "line_one": "Bu hafta #{{channel}} kanalında {{count}} soru cevapsız kaldı.",
-      "line_other": "Bu hafta #{{channel}} kanalında {{count}} soru cevapsız kaldı.",
-      "action": "Ajan öner",
-      "message": "Bu hafta #{{channel}} kanalında cevapsız kalan soruları cevaplayacak bir ajan öner.",
-      "done": "{{name}} ajanına soruldu"
-    },
-    "routine": {
-      "title": "{{name}} rutini her gün {{time}}",
-      "line_one": "Bunu bu hafta {{count}} kez istedin: “{{text}}”",
-      "line_other": "Bunu bu hafta {{count}} gün istedin: “{{text}}”",
-      "action": "Rutin oluştur",
-      "done": "Rutin oluşturuldu"
-    },
-    "howto": {
-      "title": "{{name}} öğrendi: {{what}}",
-      "line": "{{uses}}× kullanıldı. Beceri yapılsın mı?",
-      "action": "Beceri yap",
-      "done": "Onaylandı"
-    },
-    "stalled": {
-      "title": "#{{number}} {{title}} görevindeki adımlar durdu",
-      "line_one": "{{steps}} adımı #{{on}} için {{hours}} saattir bekliyor.",
-      "line_other": "{{steps}} adımları #{{on}} için {{hours}} saattir bekliyor.",
-      "action": "Paralel yürüt",
-      "message": "@{{handle}} {{steps}} adımlarının #{{on}} için beklemesi gerekmiyor. Onlarla paralel devam et.",
-      "messageNoAgent": "{{steps}} adımlarının #{{on}} için beklemesi gerekmiyor. Paralel ilerleyebilirler.",
-      "done": "Mesaj gönderildi"
-    },
-    "waiting": {
-      "title_one": "{{count}} şey seni bekliyor",
-      "title_other": "{{count}} şey seni bekliyor",
-      "line_one": "{{since}} tarihinden beri bekliyor.",
-      "line_other": "En eskisi {{since}} tarihinden beri bekliyor.",
-      "action": "Aç",
-      "done": "Bekleyen bir şey kalmadı"
-    },
-    "stuck": {
-      "title_one": "{{name}} bir hatayla durdu",
-      "title_other": "{{name}} hatayla {{count}} kez durdu",
-      "heldTitle": "{{name}} durdu ve devam etmeyi bekliyor",
-      "why": {
-        "budget": "Aylık bütçe bitti.",
-        "plan": "Plan sınırına ulaştı.",
-        "computer": "Bilgisayar yanıt vermedi.",
-        "key": "Yapay zekâ anahtarı veya oturumu reddedildi.",
-        "ai": "Yapay zekâ yanıt vermedi.",
-        "other": "Bir şeyler ters gitti. Ne olduğu sohbette görünüyor."
-      },
-      "action": "Sohbeti aç"
-    },
-    "retire": {
-      "title": "{{name}} ajanını arşivle",
-      "line": "4 haftadır iş yok, rutin yok, açık görev yok.",
-      "action": "Arşivle"
-    },
-    "model": {
-      "title": "{{name}}, {{to}} kullanabilir.",
-      "line": "Bugün {{from}} kullanıyor."
-    },
-    "skip": "Yok say",
-    "skipped": "Yok sayıldı",
     "why": {
       "idle": "4 haftadır iş yok, rutin yok, açık görev yok.",
       "lightWork": "İşi daha küçük bir model için yeterince hafif."
     },
-    "applied": "Uygulandı",
-    "undo": "Geri al",
-    "gone": "Artık geçerli değil",
-    "applyAll_one": "Öneriyi uygula",
-    "applyAll_other": "{{count}} öneriyi uygula",
-    "notNow": "Şimdi değil",
-    "dismissed": "Şimdilik bir şey değişmiyor. Hafta hakkında her şeyi burada sorabilirsin.",
-    "change": "Değiştir",
-    "every": {
-      "sun": "Her pazar {{time}}",
-      "mon": "Her pazartesi {{time}}",
-      "tue": "Her salı {{time}}",
-      "wed": "Her çarşamba {{time}}",
-      "thu": "Her perşembe {{time}}",
-      "fri": "Her cuma {{time}}",
-      "sat": "Her cumartesi {{time}}",
-      "day": "Her gün {{time}}"
-    },
-    "off": "Kapalı",
     "schedule": {
-      "title": "Ne zaman gelir",
       "day": "Gün",
       "hour": "Saat",
       "stop": "Almayı bırak",
-      "start": "Yeniden al",
-      "daily": "Her gün"
+      "start": "Yeniden al"
     },
     "settings": {
       "label": "Ekibin haftası",
@@ -3058,20 +2897,6 @@
     "save": "Anahtar olarak kaydet",
     "remove": "Kaldır",
     "send": "Yine de gönder"
-  },
-  "costlyCard": {
-    "go": "Devam et",
-    "always": "Her zaman",
-    "notNow": "Şimdi değil",
-    "never": "Asla",
-    "waiting": "Sorumlu kişiyi bekliyor",
-    "you": "Sen",
-    "decided": {
-      "go": "{{name}} devam et dedi",
-      "always": "{{name}} bunun için her zaman dedi",
-      "not_now": "{{name}} şimdi değil dedi",
-      "never": "{{name}} bunun için asla dedi"
-    }
   },
   "approvalsLevel": {
     "title": "Onaylar",
@@ -4437,7 +4262,6 @@
       "line": "İleri tarihli bir işlemi onaylar: {{when}} kendiliğinden çalışır, yeniden sormaz",
       "scheduled": "Planlanan zaman: {{when}}",
       "ran": "Çalıştı: {{when}}",
-      "cancel": "İptal et",
       "canceled": "İptal edildi. İşlem çalışmayacak.",
       "lapsed": "Onaylandı ama zamanında çalışmadı. Hiçbir şey yapılmadı.",
       "unapproved": "Zamanı gelmeden kimse onaylamadı, bu yüzden hiçbir şey yapılmadı."
@@ -5443,7 +5267,6 @@
     },
     "skillsOn_one": "{{count}} açık",
     "skillsOn_other": "{{count}} açık",
-    "perMonth": "{{amount}}/ay",
     "budgetDefault": "Çalışma alanı varsayılanı",
     "budgetDefaultAmount": "Varsayılan ({{amount}})",
     "tier": {
@@ -8177,11 +8000,7 @@
       "lineLimit": "Sınır sıfırlanınca kendi kendine çalışır. Konuşmaya hiçbir şey yazılmaz.",
       "dontRun": "Çalıştırma",
       "dontRunName": "Sınır sıfırlanınca {{name}} çalıştırılmasın",
-      "canceledToast": "İptal edildi. Sınır sıfırlanınca çalışmayacak.",
-      "continuedToast": "Çalıştırma devam ediyor.",
-      "forbidden": "Şu anda yalnızca rutini oluşturan kişi, ajanın sahibi ya da bir yönetici devam ettirebilir",
-      "extra_off": "Bu planın kullanım aralığı doldu ve bu ajanın uzun işleri ücretli ek kullanımı kullanmıyor. Şimdi devam etmek için ajanın yapay zeka ayarlarından bunu açın, yoksa sıfırlamadan sonra devam eder",
-      "extra_used_up": "Bu planın kullanım aralığı doldu ve ücretli ek kullanımı da bitti ya da kullanılamıyor. Sıfırlamadan sonra devam eder"
+      "canceledToast": "İptal edildi. Sınır sıfırlanınca çalışmayacak."
     },
     "pausedRunningToast": "Rutin duraklatıldı. Süren çalıştırma da durdu.",
     "deleteBodyRunning": "Çalışmayı bırakır ve listeden çıkar, süren çalıştırma da durur. Geçmiş çalıştırmalar geçmişte kalır.",
@@ -9298,24 +9117,6 @@
     "allDayAria": "{{title}}, tüm gün",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Etkinlik önerisi",
-    "proposes": "<0>{{name}}</0> bir zaman öneriyor",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "Onayla ve davet et",
-    "otherTime": "Başka bir zaman",
-    "confirmed": "Etkinlik oluşturuldu ve davetler gönderildi.",
-    "proposalDismissed": "Öneri reddedildi",
-    "proposalWaits": "Bu etkinliği {{name}} onaylıyor.",
-    "rsvp": {
-      "accept": "Katılacağım",
-      "decline": "Katılmayacağım",
-      "accepted": "katılacak",
-      "declined": "katılmayacak",
-      "mine": {
-        "needs_action": "Bu etkinliğin davetlileri arasındasınız.",
-        "accepted": "Katılacaksınız.",
-        "declined": "Katılmayacaksınız."
-      }
-    },
     "every": {
       "hour": "her saat",
       "hours": "{{count}} saatte bir",
@@ -9326,10 +9127,6 @@
     "runs_other": "Bu günlerde {{count}} çalıştırma.",
     "routineDetail": "Rutin · {{target}} hedefine teslim eder",
     "deadlineDetail": "Görevin bitiş tarihi.",
-    "reminderBy": "Oluşturan: {{name}}",
-    "reminderPosted": "Hatırlatıcı · {{target}} içinde paylaşılır",
-    "cancelReminder": "Hatırlatıcıyı iptal et",
-    "reminderCancelled": "Hatırlatıcı iptal edildi",
     "openIssue": "Görevi aç",
     "openRoutines": "Rutinlerde gör",
     "openRoutine": "Rutini aç",
@@ -16302,15 +16099,8 @@
       "chipLabel": "#{{number}} görevinin sohbetini aç, {{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "Bunu kimse doğrudan istemedi. Bir pull request açabilir miyim?",
-        "install": "Bunu kimse doğrudan istemedi. Bu paketleri kurabilir miyim?",
-        "long": "Bu çok adım sürüyor ve kimse doğrudan istemedi. Devam edebilir miyim?"
-      },
       "autonomy_digest_one": "{{count}} uyarı bilinen veya zararsız görünüyordu, bu yüzden üzerinde çalışmadım:",
       "autonomy_digest_other": "{{count}} uyarı bilinen veya zararsız görünüyordu, bu yüzden üzerinde çalışmadım:",
-      "team_week": "Ekibin haftası nasıl geçti, {{from}} – {{to}}",
-      "team_day": "Ekibin günü nasıl geçti, {{day}} itibarıyla",
       "autonomy_loop": "Bu konuda kendi başıma çalışmayı bıraktım. Bir günde {{count}} kez geri geldi ({{title}}). Nasıl ele almamı istediğini söyle.",
       "mission_plan": "{{computer}} üzerinde “{{title}}” için plan",
       "mission_planNoComputer": "“{{title}}” için plan",
@@ -16410,7 +16200,6 @@
       "action_approvals": "Sizi bekleyen onaylar",
       "welcome_member": "{{org}} çalışma alanına az önce katıldın. **Burada nelerle ilgileniyorsun?** Bana anlat, ilk ajanını birlikte kuralım.",
       "action_open_page": "Bir ekran aç",
-      "calendar_proposal": "Etkinlik önerisi: {{title}}",
       "action_workspace": "Çalışma alanında bir değişiklik önerdi",
       "agent_proposal": "Yeni bir ajan önerdi: {{name}}",
       "team_proposal": "Bir ekip önerdi: {{names}}",
@@ -18780,25 +18569,7 @@
     "send": "Gönder",
     "thanks": "Ulaştı. Teşekkürler.",
     "reply": "Hepsi okunur. Gerekirse yanıt {{email}} adresine gelir.",
-    "another": "Bir tane daha gönder",
-    "offer": {
-      "group": "Uygulama hakkında bildirim",
-      "ready": "<b>Bildirim hazır</b>: {{summary}}",
-      "goesCloud": "Adınıza VortoOne ekibine gider",
-      "goesServer": "Adınıza bu sunucuyu yöneten kişiye gider",
-      "see": "Bildirimi gör",
-      "hide": "Bildirimi kapat",
-      "send": "Gönder",
-      "notNow": "Şimdi değil",
-      "answer": "Yanıt e-posta adresinize gelir.",
-      "sentCloud": "VortoOne ekibine <b>bildirim gönderildi</b>",
-      "sentServer": "Bu sunucuyu yöneten kişiye <b>bildirim gönderildi</b>",
-      "sentAuto": "<b>Bildirim sormadan gönderildi</b>: {{summary}}",
-      "view": "Gör",
-      "always": "Her zaman gönder",
-      "alwaysOn": "Bundan sonra bu tür bildirimler sormadan gider.",
-      "askFirst": "Göndermeden önce sor"
-    }
+    "another": "Bir tane daha gönder"
   },
   "phoneKeys": {
     "title": "Telefon anahtarları",

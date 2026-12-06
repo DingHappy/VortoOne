@@ -3,7 +3,6 @@
 import type { ChatPrefs } from "../lib/chat-look";
 import type { RoleId } from "../lib/new-agent";
 import type { OnboardingStepId } from "../lib/onboarding";
-import type { Permission } from "../lib/permissions";
 import type { Seat } from "../lib/seat";
 import type { AudienceChoice } from "../lib/who-sees";
 
@@ -91,23 +90,6 @@ export interface FeedbackInput {
 export interface FeedbackInboxPage {
   items: { id: string; text: string; createdAt: string; author: "owner" | "member" }[];
   nextCursor: number | null;
-}
-
-/**
- * `message.meta.feedbackOffer` (server-made): a report about the app the agent offered on its own, under its reply.
- * Only `forUserId` sees its row and decides it (`decideFeedbackOffer`); `auto`: it went with the reply, because they
- * chose Always send.
- */
-export interface FeedbackOffer {
-  id: string;
-  forUserId: string;
-  /** The problem in a few words, as the row's one line. */
-  summary: string;
-  /** The report, as the email carries it. */
-  text: string;
-  state: "offered" | "sent" | "dismissed";
-  auto?: true;
-  decidedAt?: string;
 }
 
 export interface FeedbackAbout {
@@ -1190,9 +1172,6 @@ export interface AgentInput {
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
 }
 
-/** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */
-export type CostlyDecision = "go" | "not_now" | "never" | "always";
-
 /**
  * The AI a proposed agent starts with (ADR 0081): an account of the person it was proposed for that thinks for
  * no agent, else the workspace's model (it has a key), else none (connected after it is created).
@@ -1919,22 +1898,6 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
     } & AgentProposalDecision)
-  /** An agent's event proposal was confirmed or dismissed: its card (`meta.calendarProposal`) as it is now. */
-  | {
-      type: "calendar.proposal.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      proposal: CalendarProposal;
-    }
-  /** A report an agent offered was sent or turned down: its row (`meta.feedbackOffer`) as it is now. */
-  | {
-      type: "feedback_offer.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      offer: FeedbackOffer;
-    }
   /** The right hand's team card changed (ADR 0137 §10): the whole card. */
   | {
       type: "team.proposal.updated";
@@ -1942,14 +1905,6 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
       card: TeamProposalCard;
-    }
-  /** A right hand's card of a workspace change was applied, dismissed or sent to whoever may: the whole card. */
-  | {
-      type: "action_card.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      card: WorkspaceActionCard;
     }
   /** The right hand looked at a card for someone (ADR 0139): its `meta.actionCard.delegate` now. */
   | {
@@ -2286,8 +2241,6 @@ export interface Approval {
   runAt?: string | null;
   /** The routine whose run at `runAt` it is for. */
   routineId?: string | null;
-  /** Approved ahead and not run yet, and you may withdraw it (`approvals.cancel`). */
-  canCancel?: boolean;
   /**
    * Asked with `request_approval` (ADR 0126): who decides, in words ("Diretoria"), and whose request it was, who
    * decides it only as an approver by role (`requesterDecides`). Null or absent: any other approval.
@@ -3453,49 +3406,6 @@ export interface AgentForYou {
   monthCount: number;
 }
 
-/**
- * The right hand's card of a workspace change (`workspace_action`): an action of its catalog (`create_role`…) for whoever
- * may make it, applied as them. Its receipt, with Desfazer, lands on the card's message.
- */
-export interface WorkspaceActionCard {
-  kind: "workspace_action";
-  forUserId: string;
-  params: {
-    /** The sentence: `rightHand.action.{action}` with `words`; done, `agentActions.workspace.changed_{action}`. */
-    action: string;
-    input: Record<string, unknown>;
-    words: Record<string, string>;
-    /** The key its screen asks for (the server checks it again); null: anyone. */
-    needs: Permission | null;
-    why: string;
-    /** The person it was for tried and the screen's own rule refused them: they send it on, not apply it. */
-    refused?: boolean;
-    /** It changes whoever applies it (their own status…): only the person it was for may. */
-    self?: boolean;
-  };
-  state: "pending" | "applied" | "dismissed";
-  decidedByUserId: string | null;
-  decidedAt: string | null;
-  /** Sent to whoever may ("Pedir a quem pode"). */
-  askedAt?: string | null;
-}
-
-/** `GET …/action-cards/{messageId}`: the card where it is, for its conversation or the inbox it was sent to. */
-export interface WorkspaceActionCardView {
-  messageId: string;
-  channelId: string;
-  threadId: string | null;
-  card: WorkspaceActionCard;
-}
-
-/** `POST …/messages/{messageId}/actions/undo` (Desfazer tudo). */
-export interface UndoAllResult {
-  /** The message's receipts now. */
-  actions: AgentAction[];
-  /** Changes that could not be undone, with the error code (`action.changed_since`, …). */
-  failed: { id: string; code: string; message: string }[];
-}
-
 export interface ReactionCount {
   /** `+1` / `-1` on agent replies are feedback for the agent. */
   reaction: string;
@@ -4457,8 +4367,6 @@ export interface CalendarEvent {
   timezone: string;
   recurrence: Recurrence;
   participants: Actor[];
-  /** Each invited person's answer. */
-  rsvp: (Actor & { status: "needs_action" | "accepted" | "declined" })[];
   channelId: string | null;
   issueId: string | null;
   createdBy: Actor;
@@ -4495,45 +4403,13 @@ export type CalendarEventPatch = Partial<
   >
 >;
 
-/** An agent's suggested slot; a person confirms before anyone is invited. */
-export interface CalendarProposal {
-  id: string;
-  agentId: string;
-  /** Who asked: they confirm it (or who configures the workspace). Absent on an older server. */
-  requesterUserId?: string;
-  title: string;
-  start: string;
-  end: string;
-  participants: Actor[];
-  /** "livre para todos". */
-  note: string | null;
-  status: "pending" | "confirmed" | "dismissed";
-}
-
-export interface CalendarReminder {
-  id: string;
-  message: string;
-  at: string;
-  forUserId: string;
-  channelId: string;
-  threadId: string | null;
-  /** The agent that posts it. */
-  agentId: string;
-  /** The person who set it. */
-  createdBy: string | null;
-  canCancel: boolean;
-}
-
 export interface CalendarRange {
   privateOnly?: boolean;
   events: CalendarEvent[];
   /** Scheduled routine runs in the range. */
   routines: { routineId: string; name: string; agentId: string; at: string; target: RoutineTarget }[];
-  /** Pending reminders the viewer may see (absent on an older server). */
-  reminders?: CalendarReminder[];
   /** Issues due in the range (all-day), with who has each (absent on an older server). */
   deadlines: { issueId: string; number: number; title: string; date: string; assignee?: Actor | null }[];
-  proposals: CalendarProposal[];
 }
 
 export interface CalendarEventInput {
@@ -7382,37 +7258,6 @@ export interface TaskManagerView {
   canceledFollowUps?: CanceledReturn[];
   /** Your tasks done since `since`, all of them (`ended` is cut at 50); only when asked (`doneToday`). */
   doneToday?: number;
-}
-
-/** A one-off reminder in a conversation (`reminders.*`; also a routine in Rotinas). */
-export interface Reminder {
-  id: string;
-  message: string;
-  /** When it fires; null once done. */
-  at: string | null;
-  timezone: string;
-  /** When, in English ("tomorrow, Oct 16, at 09:00 (…)"): show `at` in the app's words instead. */
-  description: string;
-  forUserId: string;
-  channelId: string;
-  threadId: string | null;
-  done: boolean;
-}
-
-/**
- * "Lembrar": at `at` (ISO with offset) an agent of the conversation posts
- * "@you Reminder: …" where the message is. Agent: `agentId`, else the
- * message's agent author, else the first agent there you can talk to
- * (`reminder.no_agent` when none). Errors: `when.past`, `when.too_far`.
- */
-export interface ReminderInput {
-  channelId: string;
-  threadId?: string | null;
-  messageId?: string | null;
-  agentId?: string | null;
-  at: string;
-  text?: string | null;
-  timezone?: string | null;
 }
 
 // ── Mailboxes (ADR 0038) ────────────────────────────────────────────────────

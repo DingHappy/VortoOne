@@ -36,7 +36,6 @@ import type {
   Edition,
   EmailChange,
   EndpointCheck,
-  FeedbackOffer,
   ForeignMailbox,
   FormerAgent,
   Gif,
@@ -336,8 +335,6 @@ export interface FakeState {
   teamActions?: SearchHit[];
   /** My inbox (`notifications.*`); empty unless a test fills it. */
   notifications?: AppNotification[];
-  /** `actions.undo`/`redo`/`undoMessage` fail for these receipt ids with this error (`action.changed_since`…). */
-  actionErrors?: Record<string, ApiError>;
   /** Set by `createFakeApi`: `chat.post` with `openThread` marks the thread (the threads fake). */
   openThread?: (orgId: string, threadId: string, at: string) => Promise<void>;
   /** Set by `createFakeApi`: the Drive an import copies the agents' files into (the artifacts fake). */
@@ -1398,11 +1395,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("system.sendFeedback", input);
       },
       feedbackInbox: async () => ({ items: [], nextCursor: null }),
-      decideFeedbackOffer: async (orgId, messageId, decision) => {
-        log("system.decideFeedbackOffer", orgId, messageId, decision);
-        const offer = state.messages.find((m) => m.id === messageId)?.meta?.feedbackOffer as FeedbackOffer;
-        return { ...offer, state: decision === "send" ? "sent" : "dismissed", decidedAt: new Date().toISOString() };
-      },
       gifKey: async () => state.gifKey ?? null,
       saveGifKey: async (apiKey) => {
         log("system.saveGifKey", apiKey);
@@ -1991,9 +1983,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.teamWeek = { ...state.teamWeek, ...patch };
         return lodiPrefs(state);
       },
-      actOnTeamWeek: async (orgId, messageId, act) => {
-        log("orgs.actOnTeamWeek", orgId, messageId, act);
-      },
       planUsage: async () => ({
         month: new Date().toISOString().slice(0, 7),
         money: seesCost(),
@@ -2376,10 +2365,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           createdAt: new Date().toISOString(),
         });
         return { channelId, messageId, state: "created", error: null };
-      },
-      decideCostly: async (orgId, signalId, decision) => {
-        log("agents.decideCostly", orgId, signalId, decision);
-        return { state: decision };
       },
       denyProposal: async (orgId, messageId) => {
         log("agents.denyProposal", orgId, messageId);
@@ -3243,21 +3228,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (via) log("via", via);
         return decide(orgId, id, "refused", reason);
       },
-      cancel: async (orgId, approvalId) => {
-        log("approvals.cancel", orgId, approvalId);
-        const a = state.approvals.find((x) => x.id === approvalId);
-        if (!a?.runAt) throw new ApiError(409, "approval.not_ahead", "Only an action approved ahead can be canceled");
-        if (a.executedAt || (a.status !== "pending" && a.status !== "approved")) {
-          throw new ApiError(409, "approval.not_cancelable", "This action already ran or ended");
-        }
-        Object.assign(a, {
-          status: "canceled",
-          decidedAt: new Date().toISOString(),
-          canDecide: false,
-          canCancel: false,
-        });
-        return { ...a };
-      },
       decideMany: async (orgId, input) => {
         log("approvals.decideMany", orgId, input.ids, input.decision, ...(input.only ? [input.only] : []));
         if (input.via) log("via", input.via);
@@ -3432,9 +3402,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         m.agentId = "";
         return m;
       },
-      revert: async (orgId, id) => {
-        log("memory.revert", orgId, id);
-      },
     },
     dms: {
       list: async () => state.dms.map(dmRow),
@@ -3589,54 +3556,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return structuredClone(p);
       },
     },
-    actions: {
-      undo: async (orgId, actionId) => {
-        log("actions.undo", orgId, actionId);
-        const a = findAction(actionId);
-        if (state.actionErrors?.[actionId]) throw state.actionErrors[actionId];
-        if (a.undoneAt) throw new ApiError(409, "action.already_undone", "Already undone");
-        Object.assign(a, {
-          undoneAt: new Date().toISOString(),
-          undoneByUserId: state.me?.user.id ?? null,
-          undoableUntil: new Date(Date.now() + 5 * 60_000).toISOString(),
-        });
-        return structuredClone(a);
-      },
-      redo: async (orgId, actionId) => {
-        log("actions.redo", orgId, actionId);
-        const a = findAction(actionId);
-        if (state.actionErrors?.[actionId]) throw state.actionErrors[actionId];
-        if (!a.undoneAt) throw new ApiError(409, "action.not_undone", "Not undone");
-        Object.assign(a, {
-          undoneAt: null,
-          undoneByUserId: null,
-          redoneAt: new Date().toISOString(),
-          undoableUntil: new Date(Date.now() + 5 * 60_000).toISOString(),
-        });
-        return structuredClone(a);
-      },
-      undoMessage: async (orgId, messageId) => {
-        log("actions.undoMessage", orgId, messageId);
-        const m = state.messages.find((x) => x.id === messageId);
-        if (!m) throw new ApiError(404, "not_found", "Message not found");
-        const failed: { id: string; code: string; message: string }[] = [];
-        const now = Date.now();
-        for (const a of [...(m.actions ?? [])].reverse()) {
-          if (a.undoneAt || Date.parse(a.undoableUntil) <= now) continue;
-          const error = state.actionErrors?.[a.id];
-          if (error) {
-            failed.push({ id: a.id, code: error.code, message: error.message });
-            continue;
-          }
-          Object.assign(a, {
-            undoneAt: new Date().toISOString(),
-            undoneByUserId: state.me?.user.id ?? null,
-            undoableUntil: new Date(now + 5 * 60_000).toISOString(),
-          });
-        }
-        return { actions: structuredClone(m.actions ?? []), failed };
-      },
-    },
     repositories: {
       get: async (_orgId, agentId) => structuredClone(state.agentRepos?.[agentId] ?? []),
     },
@@ -3667,14 +3586,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     }
     m.updatedAt = new Date().toISOString();
     return Promise.resolve(structuredClone(m));
-  }
-
-  function findAction(actionId: string) {
-    for (const m of state.messages) {
-      const a = m.actions?.find((x) => x.id === actionId);
-      if (a) return a;
-    }
-    throw new ApiError(404, "action.not_found", "Action not found");
   }
 
   function findProposal(id: string) {
@@ -4060,12 +3971,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
               state.calls.push({ method: "working.taskSteps", args: [orgId, runId] });
               const createdAt = state.taskManager?.tasks.find((x) => x.runId === runId)?.createdAt ?? NOW.toISOString();
               return structuredClone(state.taskSteps?.[runId] ?? { run: { createdAt, finishedAt: null }, steps: [] });
-            },
-            continueTasks: async (orgId: string, runIds: string[]) => {
-              state.calls.push({ method: "working.continueTasks", args: [orgId, runIds] });
-              for (const task of state.taskManager?.tasks ?? [])
-                if (runIds.includes(task.runId)) Object.assign(task, { status: "running", held: null, wait: null });
-              return { continued: runIds.length };
             },
           },
         }

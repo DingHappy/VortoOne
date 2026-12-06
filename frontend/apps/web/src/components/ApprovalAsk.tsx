@@ -27,7 +27,7 @@ import { Button } from "@vortoone/ui";
 import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AheadLine, CancelAhead } from "@/components/ApprovalItem";
+import { AheadLine } from "@/components/ApprovalItem";
 import { useOrg } from "@/components/org-context";
 import { inlineWords } from "@/lib/markdown";
 import {
@@ -226,7 +226,6 @@ function approvalAnswer(
     text: decisionOutcome(t, approval, meId, (id) => members.get(id)?.name),
     time: ended ? whenAt(t, locale, ended) : undefined,
     note: note || undefined,
-    action: ahead === "scheduled" && approval.canCancel ? <CancelAhead id={approval.id} /> : undefined,
   };
 }
 
@@ -556,7 +555,6 @@ function GroupItem({
             : approval.result?.notRunAfter
               ? ` · ${t("approval.line.notRun")}`
               : null}
-          {ahead === "scheduled" && approval.canCancel && <CancelAhead id={approval.id} />}
         </p>
       )}
       {open && (

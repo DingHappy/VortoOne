@@ -23,7 +23,6 @@ import type {
   ActiveRun,
   Agent,
   AgentAccess,
-  AgentAction,
   AgentBrain,
   AgentBrowserSettings,
   AgentChannel,
@@ -89,7 +88,6 @@ import type {
   ConnectLinkState,
   ConnectorCatalog,
   ConsultationConversation,
-  CostlyDecision,
   CreatedPersonalToken,
   Credential,
   CustomConnectStart,
@@ -109,7 +107,6 @@ import type {
   PriceReference,
   EndpointModel,
   FeedbackInboxPage,
-  FeedbackOffer,
   ForeignMailbox,
   FormerAgent,
   GifKey,
@@ -203,7 +200,6 @@ import type {
   Poll,
   Proposal,
   ReactionCount,
-  Reminder,
   RemovalPreview,
   AssistantTrust,
   MemoryCandidates,
@@ -251,7 +247,6 @@ import type {
   ThreadInfo,
   ThreadPage,
   TrashedArtifact,
-  UndoAllResult,
   UnreadTask,
   UsageQueue,
   UsageReport,
@@ -265,8 +260,6 @@ import type {
   WikiTopRead,
   WikiVersion,
   WorkingRun,
-  WorkspaceActionCard,
-  WorkspaceActionCardView,
   WorkspaceLimits,
   XcodeFixView,
 } from "./types";
@@ -357,19 +350,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       send: (orgId, sessionId, input) =>
         request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`, { json: input }),
     },
-    actions: {
-      undo: (orgId, actionId) => request<AgentAction>(`${org(orgId)}/actions/${enc(actionId)}/undo`, { json: {} }),
-      redo: (orgId, actionId) => request<AgentAction>(`${org(orgId)}/actions/${enc(actionId)}/redo`, { json: {} }),
-      undoMessage: (orgId, messageId) =>
-        request<UndoAllResult>(`${org(orgId)}/messages/${enc(messageId)}/actions/undo`, { json: {} }),
-    },
-    actionCards: {
-      get: (orgId, messageId) => request<WorkspaceActionCardView>(`${org(orgId)}/action-cards/${enc(messageId)}`),
-      decide: (orgId, messageId, decision, knows) =>
-        request<{ card: WorkspaceActionCard }>(`${org(orgId)}/action-cards/${enc(messageId)}/${decision}`, {
-          json: knows ? { knows } : {},
-        }),
-    },
     agentForYou: {
       get: (orgId, agentId, limit) =>
         request<AgentForYou>(`${org(orgId)}/agents/${enc(agentId)}/for-you`, { query: { limit } }),
@@ -405,8 +385,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           query: { since: since || undefined, doneToday: doneToday ? "true" : undefined },
         }),
       taskSteps: (orgId, runId) => request<TaskSteps>(`${org(orgId)}/task-manager/${enc(runId)}/steps`),
-      continueTasks: (orgId, runIds) =>
-        request<{ continued: number }>(`${org(orgId)}/task-manager/continue`, { json: { runIds } }),
     },
     mail: {
       providers: (orgId) => request<MailProviders>(`${org(orgId)}/mail/providers`),
@@ -543,12 +521,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           },
         }),
     },
-    reminders: {
-      create: (orgId, input) => request<Reminder>(`${org(orgId)}/reminders`, { json: input }),
-      list: async (orgId) => (await request<{ reminders: Reminder[] }>(`${org(orgId)}/reminders`)).reminders,
-      cancel: (orgId, reminderId) =>
-        request<Reminder>(`${org(orgId)}/reminders/${enc(reminderId)}`, { method: "DELETE" }),
-    },
     system: {
       health: async () => {
         try {
@@ -565,12 +537,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<FeedbackInboxPage>("/api/app/feedback", {
           query: { orgId, cursor: cursor === undefined ? undefined : String(cursor) },
         }),
-      decideFeedbackOffer: async (orgId, messageId, decision) =>
-        (
-          await request<{ offer: FeedbackOffer }>(`/api/app/feedback/offers/${enc(messageId)}`, {
-            json: { orgId, decision },
-          })
-        ).offer,
       gifKey: () => nullOn(404, () => request<GifKey>("/api/app/gif-key")),
       saveGifKey: (apiKey) => request<GifKey>("/api/app/gif-key", { method: "PUT", json: { apiKey } }),
       removeGifKey: () => request<GifKey>("/api/app/gif-key", { method: "DELETE" }),
@@ -731,8 +697,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       teamWeek: (orgId) => request<LodiPrefs>(`${org(orgId)}/team-week`).then(lodiPrefsOf),
       setTeamWeek: (orgId, patch) =>
         request<LodiPrefs>(`${org(orgId)}/team-week`, { method: "PUT", json: patch }).then(lodiPrefsOf),
-      actOnTeamWeek: (orgId, messageId, act) =>
-        request<void>(`${org(orgId)}/team-week/${enc(messageId)}`, { json: act }),
       audit: (orgId, query = {}) =>
         request<AuditPage>(`${org(orgId)}/audit`, {
           query: {
@@ -852,10 +816,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           state: TeamProposalCard["state"];
           error: TeamProposalCard["error"] | null;
         }>(`${org(orgId)}/team-templates/${enc(templateId)}/use`, { json: locale ? { locale } : {} }),
-      decideCostly: (orgId, signalId, decision) =>
-        request<{ state: CostlyDecision }>(`${org(orgId)}/autonomy-proposals/${enc(signalId)}`, {
-          json: { decision },
-        }),
       proposalRoutine: (orgId, messageId) =>
         request<AgentProposal>(`${org(orgId)}/agent-proposals/${enc(messageId)}/routine`, { json: {} }),
       update: (orgId, agentId, input) =>
@@ -1136,7 +1096,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<Approval>(`${org(orgId)}/approvals/${enc(id)}/refuse`, {
           json: { ...(reason ? { reason } : {}), ...(via ? { via } : {}) },
         }),
-      cancel: (orgId, id) => request<Approval>(`${org(orgId)}/approvals/${enc(id)}/cancel`, { json: {} }),
       decideMany: (orgId, input) =>
         request<{ approvals: Approval[]; skipped: string[] }>(`${org(orgId)}/approvals/decide`, { json: input }),
       covers: (orgId) => request<ApprovalCovers>(`${org(orgId)}/me/approval-cover`),
@@ -1193,9 +1152,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<Memory>(`${org(orgId)}/memories/${enc(id)}`, { method: "PATCH", json: { archived } }),
       confirm: (orgId, id) =>
         request<Memory>(`${org(orgId)}/memories/${enc(id)}`, { method: "PATCH", json: { confirmed: true } }),
-      revert: async (orgId, id) => {
-        await request<unknown>(`${org(orgId)}/memories/${enc(id)}/revert`, { json: {} });
-      },
     },
     dms: {
       list: async (orgId) => (await request<{ dms: DirectMessage[] }>(`${org(orgId)}/dms`)).dms,
@@ -1738,7 +1694,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<RoutineTakeoverPreview>(`${org(orgId)}/routines/${enc(id)}/take-over`),
       takeOver: (orgId, id, digest) =>
         request<Routine>(`${org(orgId)}/routines/${enc(id)}/take-over`, { json: digest ? { digest } : {} }),
-      continueUsage: (orgId, id) => request<Routine>(`${org(orgId)}/routines/${enc(id)}/continue`, { json: {} }),
       runs: async (orgId, id) => (await request<{ runs: RoutineRun[] }>(`${org(orgId)}/routines/${enc(id)}/runs`)).runs,
       parseRule: (orgId, phrase, timezone) =>
         request<RuleInfo>(`${org(orgId)}/routines/parse-rule`, { json: { phrase, ...(timezone ? { timezone } : {}) } }),
@@ -1848,12 +1803,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       range: (orgId, from, to, timezone) =>
         request<CalendarRange>(`${org(orgId)}/calendar`, { query: { from, to, timezone } }),
       create: (orgId, input) => request<CalendarEvent>(`${org(orgId)}/calendar/events`, { json: input }),
-      confirmProposal: (orgId, id) =>
-        request<CalendarEvent>(`${org(orgId)}/calendar/proposals/${enc(id)}/confirm`, { json: {} }),
-      dismissProposal: (orgId, id) =>
-        request<void>(`${org(orgId)}/calendar/proposals/${enc(id)}/dismiss`, { json: {} }),
-      respond: (orgId, id, status) =>
-        request<CalendarEvent>(`${org(orgId)}/calendar/events/${enc(id)}/rsvp`, { json: { status } }),
       update: (orgId, id, patch, series) =>
         request<CalendarEvent>(`${org(orgId)}/calendar/events/${enc(id)}`, {
           method: "PATCH",

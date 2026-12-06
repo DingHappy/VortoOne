@@ -64,8 +64,6 @@ import {
   runPixels,
   runsPerDay,
   stopWordsKey,
-  usageContinueBlock,
-  usageContinueOffered,
   usageParts,
   type Words,
   whereItRuns,
@@ -129,7 +127,6 @@ import { type CSSProperties, type ReactNode, useDeferredValue, useEffect, useMem
 import { useTranslation } from "react-i18next";
 import { FoldedBody } from "@/chat/FoldedBody";
 import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
-import { CancelAhead } from "@/components/ApprovalItem";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { useActors } from "@/components/actors";
 import { MenuEntries } from "@/components/DesktopMenus";
@@ -639,15 +636,6 @@ export function useRoutineControls(r: Routine) {
             toast.show(t(r.state === "usage_paused" ? "routines.usagePause.canceledToast" : "routines.stoppedToast")),
         },
       ),
-    continueUsage: () =>
-      action.mutate(
-        { type: "continueUsage", id: r.id },
-        {
-          onSuccess: (saved) =>
-            (saved as Routine).state !== "usage_paused" && toast.show(t("routines.usagePause.continuedToast")),
-          onError: (error) => toast.show(errorText(t, error), "error"),
-        },
-      ),
     fix: (fix: RoutineFix) => {
       const channelId = routineChannelOf(r.target);
       if (fix === "add_agent" && channelId)
@@ -688,39 +676,12 @@ function RoutineStateChip({ routine: r, className }: { routine: Routine; classNa
   );
 }
 
-/**
- * A run waiting on its plan's or budget's limit: it picks up by itself. Paused near the limit, Continuar agora lets it
- * go on now for its creator, the agent's owner and admins (everyone else sees the button greyed with the reason); at
- * the limit itself there is nothing to continue. Not running it is Parar's "Don't run it".
- */
+/** A run waiting on its plan's or budget's limit: it picks up by itself. Not running it is Parar's "Don't run it". */
 function UsagePausedNote({ routine: r }: { routine: Routine }) {
   const { t } = useTranslation();
-  const controls = useRoutineControls(r);
-  const blocked = usageContinueBlock(r);
-  const reason = blocked ? t(`routines.usagePause.${blocked}`) : null;
-  if (!usageContinueOffered(r))
-    return (
-      <div className="routine-details__usage-pause">
-        <p className="small muted">{t("routines.usagePause.lineLimit")}</p>
-      </div>
-    );
   return (
     <div className="routine-details__usage-pause">
-      <p className="small muted">{t("routines.usagePause.line")}</p>
-      <span className="routine-details__usage-pause-acts">
-        <Button
-          size="sm"
-          variant="primary"
-          icon="play"
-          disabled={blocked !== null}
-          loading={controls.action.isPending}
-          title={reason ?? t(r.usagePause?.source === "budget" ? "usageCard.hintBudget" : "usageCard.hint")}
-          onClick={controls.continueUsage}
-        >
-          {t("usageCard.continue")}
-        </Button>
-        {reason && <span className="small muted">{reason}</span>}
-      </span>
+      <p className="small muted">{t(r.usagePause?.limit === true ? "routines.usagePause.lineLimit" : "routines.usagePause.line")}</p>
     </div>
   );
 }
@@ -1497,11 +1458,6 @@ function RoutineDetails({ routine: r, now, onClose }: { routine: Routine; now: D
                           })}
                         </small>
                       </span>
-                      {a.canCancel && (
-                        <span className="ac-acts ac-captop">
-                          <CancelAhead id={a.id} />
-                        </span>
-                      )}
                     </li>
                   ))}
                 </ul>

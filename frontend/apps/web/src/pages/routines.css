@@ -506,12 +506,6 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 .routine-details__usage-pause p {
   margin: 0;
 }
-.routine-details__usage-pause-acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
 .routine-details .ac-details__section p {
   margin: 0;
 }

@@ -36,9 +36,6 @@ export const isStoppable = (r: Pick<Routine, "state">) => r.state === "running" 
 export const stopWordsKey = (r: Pick<Routine, "state">) =>
   r.state === "usage_paused" ? "routines.usagePause.dontRun" : "routines.stop";
 
-/** Continuar agora is offered only for a pause near the limit, never at the limit itself (nothing is left to use). */
-export const usageContinueOffered = (r: Pick<Routine, "usagePause">) => r.usagePause?.limit !== true;
-
 /**
  * A run as the pixel strip and the calendar draw it: told people (`ok`), nothing new (`silent`),
  * `failed`, or it didn't run (`skipped`: stopped, replaced, too late or never started). Null while at
@@ -238,21 +235,6 @@ export function usagePauseRefetchMs(
   const next = Math.min(...resets) - now;
   return next > 0 ? next + 1000 : 30_000;
 }
-
-/**
- * Why Continuar agora on a run paused near its limit is greyed for this viewer (`routines.usagePause.<reason>`):
- * only its creator, the agent's owner and admins (`canManage`) may press it, and not once the plan's window is used
- * up while the agent's long work may not use paid extra usage (`extra_off`) or the plan has none left
- * (`extra_used_up`). Null: they may.
- */
-export const usageContinueBlock = (r: Pick<Routine, "canManage" | "usagePause">) =>
-  !r.canManage
-    ? ("forbidden" as const)
-    : r.usagePause?.extraOff
-      ? ("extra_off" as const)
-      : r.usagePause?.extraUsedUp
-        ? ("extra_used_up" as const)
-        : null;
 
 /** Paused reasons with their own words (`routines.pausedReason.<reason>`). */
 const PAUSED_REASONS = [

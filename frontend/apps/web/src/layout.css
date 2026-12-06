@@ -14737,6 +14737,14 @@ html:not([data-pointer]) .rh-set__face-edit:focus-visible {
   width: 260px;
   min-width: 0;
 }
+/* Settings › right hand: the card's day and hour beside its name, before the row's switch. */
+.rh-set__week {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
 .rh-set__face {
   display: flex;
   justify-content: center;

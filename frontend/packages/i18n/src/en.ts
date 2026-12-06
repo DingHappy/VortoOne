@@ -2767,8 +2767,6 @@ export const en = {
     card: {
       settings: "{{name}} · Settings",
       apply: "Apply",
-      /** In `apply`'s place on a card that deletes something for good (a role, a channel, an API key). */
-      delete: "Delete",
       dismiss: "Dismiss",
       decline: "Decline",
       askAdmin: "Ask an admin",
@@ -2778,8 +2776,6 @@ export const en = {
       appliedByYou: "Applied by you",
       declinedBy: "Declined by {{name}}",
       declinedByYou: "Declined by you",
-      undo: "Undo",
-      undone: "Undone",
       stale: "Out of date",
       staleHelp: "{{name}} changed since this card. Nothing was applied.",
       redo: "Redo",
@@ -2885,199 +2881,19 @@ export const en = {
     },
     /** Its "Abrir" card (`offer_open_page`): one of the app's screens. */
     open: { open: "Open", web: "Open on the website", notAllowed: "You don't have access to this screen" },
-    /** Its card of a change in the workspace (`workspace_action`): applied as whoever clicks, Undo on it after. */
-    action: {
-      title: "Change in the workspace",
-      /** Under the card, for someone who may not make the change. */
-      only: "Only someone who may make this change applies it",
-      /** The person it was for can't make it: sends it to the inbox of whoever may. */
-      ask: "Send to whoever may",
-      other: "Make a change in the workspace",
-      create_role: "Create the role <b>{{name}}</b>",
-      update_role: "Change the role <b>{{name}}</b>",
-      delete_role: "Delete the role <b>{{name}}</b> for good",
-      move_role: "Move the role <b>{{name}}</b>",
-      /** "Who can…": who may do one thing, Everyone and the roles at once. `short`: the permission (`permissions.*.short`). */
-      set_permission_holders: "Change who can <b>{{short}}</b>",
-      set_permission_holders_computers: "Change who uses <b>the agents' computers</b>",
-      /** Under it, when nobody but the owners would have it. */
-      holdersOwnersOnly: "Only owners",
-      set_member_roles: "Change the roles of <b>{{name}}</b>: {{change}}",
-      set_channel_permissions: "Change what {{who}} may do in <b>#{{channel}}</b>",
-      set_my_status: "Set your status: <b>{{what}}</b>",
-      set_notifications_on: "Turn on your notifications for <b>{{category}}</b>",
-      set_notifications_off: "Turn off your notifications for <b>{{category}}</b>",
-      set_my_timezone: "Set your time zone to <b>{{timezone}}</b>",
-      set_my_timezone_workspace: "Follow the workspace's time zone again",
-      set_invitation_roles: "Change the roles the invitation of <b>{{email}}</b> gives: {{change}}",
-      update_channel: "Change the channel <b>#{{channel}}</b>",
-      archive_channel: "Archive <b>#{{channel}}</b>",
-      archive_channel_back: "Bring <b>#{{channel}}</b> back",
-      channel_people: "Change who is in <b>#{{channel}}</b>: {{change}}",
-      delete_channel: "Delete the channel <b>#{{channel}}</b> for good, with its messages and files",
-      revoke_invitation: "Cancel the invitation of <b>{{email}}</b>",
-      resend_invitation: "Send the invitation to <b>{{email}}</b> again",
-      decide_join_request_approve: "Let <b>{{email}}</b> into the workspace",
-      decide_join_request_deny: "Turn down the request of <b>{{email}}</b> to join",
-      stop_work: "Stop what <b>{{agent}}</b> is doing",
-      continue_work: "Let <b>{{agent}}</b> go on",
-      update_workspace: "Change the workspace <b>{{name}}</b>",
-      set_action_check_on: "Turn on the check of what the team already did",
-      set_action_check_off: "Turn off the check of what the team already did",
-      /** `emails`: every address on the card, in a list ("ana@example.com, bia@example.com"). */
-      invite_people: "Invite <b>{{emails}}</b> to the workspace.",
-      /** Under it: the roles every address gets ("Sales and Support"). `count`: how many roles. */
-      invite_roles_one: "With the role {{roles}}.",
-      invite_roles_other: "With the roles {{roles}}.",
-      /** The same card once applied: who got an invitation ("ana@example.com and caio@example.com"). */
-      invite_people_sent_one: "Invitation sent to <b>{{emails}}</b>.",
-      invite_people_sent_other: "Invitations sent to <b>{{emails}}</b>.",
-      remove_ai_key: 'Delete the API key "{{name}}".',
-    },
   },
   /** Lodi's weekly card in an admin's DM with it (ADR 0137 §9). */
   teamWeek: {
-    title: "Team week",
-    /** The same card, daily ("Resumo do dia"). */
-    dayTitle: "Daily summary",
-    suggestions_one: "{{count}} suggestion",
-    suggestions_other: "{{count}} suggestions",
-    stat: {
-      done: "tasks done",
-      stuck: "got stuck",
-      waiting: "wait for you",
-      /** Under the money spent this month: the team's monthly budgets added up. */
-      budget: "of {{budget}} this month",
-    },
-    worked: "Worked",
-    workedRuns_one: "{{name}} did {{count}} job in #{{channel}}",
-    workedRuns_other: "{{name}} did {{count}} jobs in #{{channel}}",
-    workedTasks_one: "{{name}} closed {{count}} task",
-    workedTasks_other: "{{name}} closed {{count}} tasks",
-    improve: "To improve",
-    /** The same heading on the day's card, over what waits on the reader and what is stuck. */
-    needsYou: "Needs you",
-    approvals: {
-      title_one: "{{count}} request from {{name}} waits for you",
-      title_other: "{{count}} requests from {{name}} wait for you",
-      line: "Waiting since {{since}}.",
-      action: "Review and approve",
-      hide: "Hide",
-    },
-    budget: {
-      title: "{{name}}'s budget: {{from}} → {{to}}",
-      line_one: "It stopped at the monthly limit {{count}} time.",
-      line_other: "It stopped at the monthly limit {{count}} times.",
-    },
-    channel: {
-      title: "Put {{name}} in #{{channel}}",
-      line: "{{name}} is in no channel, so nobody talked to it all week.",
-    },
-    unanswered: {
-      title: "An agent for the questions in #{{channel}}",
-      line_one: "{{count}} question got no answer in #{{channel}} this week.",
-      line_other: "{{count}} questions got no answer in #{{channel}} this week.",
-      action: "Propose an agent",
-      /** Sent as the person to the right hand, in their DM with it. */
-      message: "Propose an agent to answer the questions that got no answer in #{{channel}} this week.",
-      done: "Asked {{name}}",
-    },
-    routine: {
-      title: "{{name}}'s routine every day at {{time}}",
-      line_one: "You asked for this {{count}} time this week: “{{text}}”",
-      line_other: "You asked for this on {{count}} days this week: “{{text}}”",
-      action: "Create routine",
-      done: "Routine created",
-    },
-    /** A how-to of the reader's agent reused past the bar (ADR 0167): `{{what}}` is its plain title. */
-    howto: {
-      title: "{{name}} learned: {{what}}",
-      line: "Used {{uses}}×. Make it a skill?",
-      action: "Make it a skill",
-      done: "Confirmed",
-    },
-    stalled: {
-      /** `{{number}}` is the task's number, `{{title}}` its title. */
-      title: "Steps stopped in #{{number}} {{title}}",
-      line_one: "Step {{steps}} has been stopped for {{hours}} h waiting on #{{on}}.",
-      line_other: "Steps {{steps}} have been stopped for {{hours}} h waiting on #{{on}}.",
-      action: "Run in parallel",
-      /** Posted as the person in the task's conversation, mentioning its agent. Keep `@{{handle}}` first. */
-      message: "@{{handle}} steps {{steps}} don't need to wait for #{{on}}. Go on with them in parallel.",
-      messageNoAgent: "Steps {{steps}} don't need to wait for #{{on}}. They can go on in parallel.",
-      done: "Message sent",
-    },
-    /** What waits on the reader besides approvals: `{{count}}` items, `{{since}}` when the oldest began ("Mon, 9:41"). */
-    waiting: {
-      title_one: "{{count}} thing waits for you",
-      title_other: "{{count}} things wait for you",
-      line_one: "Waiting since {{since}}.",
-      line_other: "The oldest since {{since}}.",
-      action: "Open",
-      done: "Nothing left waiting",
-    },
-    /** An agent's work that failed, or that stopped and waits (`heldTitle`). `{{name}}` is the agent. */
-    stuck: {
-      title_one: "{{name}} stopped on an error",
-      title_other: "{{name}} stopped on an error {{count}} times",
-      heldTitle: "{{name}} stopped and waits to go on",
-      /** The cause, one short sentence under the title. */
-      why: {
-        budget: "The monthly budget ran out.",
-        plan: "The plan reached its limit.",
-        computer: "The computer did not answer.",
-        key: "The AI key or sign-in was refused.",
-        ai: "The AI did not answer.",
-        other: "Something went wrong. The conversation shows what.",
-      },
-      action: "Open conversation",
-    },
-    /** An agent with no work in four weeks, offered for archiving. `{{name}}` is the agent. */
-    retire: {
-      title: "Archive {{name}}",
-      line: "No work in 4 weeks, no routine and no open task.",
-      action: "Archive",
-    },
-    /** An agent on a large model whose work is light. `{{from}}` and `{{to}}` are model names. */
-    model: {
-      title: "{{name}} can use {{to}}.",
-      line: "It uses {{from}} today.",
-    },
-    /** Puts one suggestion away for good, and what its row says once it was. */
-    skip: "Dismiss",
-    skipped: "Dismissed",
     /** Why the week's review proposes a change, where the proposal shows by itself. */
     why: {
       idle: "No work in 4 weeks, no routine and no open task.",
       lightWork: "Its work is light enough for a smaller model.",
     },
-    applied: "Applied",
-    undo: "Undo",
-    gone: "No longer applies",
-    applyAll_one: "Apply it",
-    applyAll_other: "Apply all {{count}}",
-    notNow: "Not now",
-    dismissed: "Nothing changes for now. Ask anything about the week right here.",
-    change: "Change",
-    /** When the card comes, in the workspace's time zone. */
-    every: {
-      sun: "Every Sunday at {{time}}",
-      mon: "Every Monday at {{time}}",
-      tue: "Every Tuesday at {{time}}",
-      wed: "Every Wednesday at {{time}}",
-      thu: "Every Thursday at {{time}}",
-      fri: "Every Friday at {{time}}",
-      sat: "Every Saturday at {{time}}",
-      day: "Every day at {{time}}",
-    },
-    off: "Off",
     schedule: {
-      title: "When it comes",
       day: "Day",
       hour: "Time",
       stop: "Stop receiving it",
       start: "Receive it again",
-      daily: "Every day",
     },
     settings: {
       label: "Team week",
@@ -3462,21 +3278,6 @@ export const en = {
     save: "Save as a key",
     remove: "Remove it",
     send: "Send anyway",
-  },
-  /** An agent's proposal of costly work nobody asked for directly (ADR 0131): the card's buttons and who decided. */
-  costlyCard: {
-    go: "Go ahead",
-    always: "Always",
-    notNow: "Not now",
-    never: "Never",
-    waiting: "Waiting for the person responsible",
-    you: "You",
-    decided: {
-      go: "{{name}} said go ahead",
-      always: "{{name}} said always for this",
-      not_now: "{{name}} said not now",
-      never: "{{name}} said never for this",
-    },
   },
   /** How much an agent asks before acting (ADR 0173): the row on its page and the three choices behind it. */
   approvalsLevel: {
@@ -4950,7 +4751,6 @@ export const en = {
       line: "Approves a future action: it runs by itself {{when}}, without asking again",
       scheduled: "Scheduled for {{when}}",
       ran: "Ran {{when}}",
-      cancel: "Cancel",
       canceled: "Canceled. The action won't run.",
       lapsed: "Approved, but it didn't run in time. Nothing was done.",
       unapproved: "Nobody approved it before its time, so nothing was done.",
@@ -6022,7 +5822,6 @@ export const en = {
     },
     skillsOn_one: "{{count}} on",
     skillsOn_other: "{{count}} on",
-    perMonth: "{{amount}}/month",
     budgetDefault: "Workspace default",
     budgetDefaultAmount: "Default ({{amount}})",
     tier: { "1": "Cheapest", "2": "Mid cost", "3": "Most expensive" },
@@ -8956,12 +8755,6 @@ export const en = {
       dontRun: "Don't run it",
       dontRunName: "Don't run {{name}} when the limit is back",
       canceledToast: "Canceled. It won't run when the limit is back.",
-      continuedToast: "Run continuing.",
-      forbidden: "Only who created the routine, the agent's owner or an admin can continue it now",
-      extra_off:
-        "This plan's window is used up and this agent's long work doesn't use paid extra usage. Turn that on in its AI settings to continue now, or it picks up after the reset",
-      extra_used_up:
-        "This plan's window is used up and its paid extra usage is used up or unavailable. It picks up after the reset",
     },
     pausedRunningToast: "Routine paused. The run in progress stopped too.",
     deleteBodyRunning:
@@ -10019,24 +9812,6 @@ export const en = {
     allDayAria: "{{title}}, all day",
     deadline: "#{{number}} {{title}}",
     proposal: "Event proposal",
-    proposes: "<0>{{name}}</0> suggests a time",
-    proposalDetail: "{{when}} · {{people}}",
-    confirm: "Confirm and invite",
-    otherTime: "Another time",
-    confirmed: "Event created and invitations sent.",
-    proposalDismissed: "Proposal dismissed",
-    proposalWaits: "{{name}} confirms this event.",
-    rsvp: {
-      accept: "Going",
-      decline: "Not going",
-      accepted: "going",
-      declined: "not going",
-      mine: {
-        needs_action: "You're invited to this event.",
-        accepted: "You're going.",
-        declined: "You're not going.",
-      },
-    },
     every: { hour: "every hour", hours: "every {{count}} h", minutes: "every {{count}} min" },
     perDay: "{{count}}× a day",
     runs_one: "{{count}} run in these days.",
@@ -10044,11 +9819,6 @@ export const en = {
     /** Under a run's title in its details; the agent's name and face are the line above. */
     routineDetail: "Routine · delivers to {{target}}",
     deadlineDetail: "The task is due.",
-    reminderBy: "Set by {{name}}",
-    /** Under a reminder's title in its details; the agent that posts it is the line above. */
-    reminderPosted: "Reminder · posts in {{target}}",
-    cancelReminder: "Cancel reminder",
-    reminderCancelled: "Reminder cancelled",
     openIssue: "Open task",
     openRoutines: "See in Routines",
     openRoutine: "Open routine",
@@ -17111,17 +16881,8 @@ export const en = {
       chipLabel: "Open the conversation of task #{{number}}, {{title}}",
     },
     body: {
-      /** The autonomy brakes (ADR 0131): an agent asks before costly work nobody asked for, the noise digest, a loop stop. */
-      autonomy_proposal: {
-        pr: "Nobody asked for this directly. May I open a pull request?",
-        install: "Nobody asked for this directly. May I install these packages?",
-        long: "This is taking many steps, and nobody asked for it directly. May I keep going?",
-      },
       autonomy_digest_one: "{{count}} alert looked known or harmless, so I didn't work on it:",
       autonomy_digest_other: "{{count}} alerts looked known or harmless, so I didn't work on them:",
-      team_week: "How the team's week went, {{from}} to {{to}}",
-      /** "Resumo do dia": the same card, daily. */
-      team_day: "How the team's day went, up to {{day}}",
       autonomy_loop:
         "I stopped working on this on my own. It came back {{count}} times in a day ({{title}}). Tell me how you want it handled.",
       mission_plan: "Plan for “{{title}}” on {{computer}}",
@@ -17256,7 +17017,6 @@ export const en = {
       welcome_member:
         "You just joined {{org}}. **What do you look after here?** Tell me and I set up your first agent with you.",
       action_open_page: "Open a screen",
-      calendar_proposal: "Event proposal: {{title}}",
       action_workspace: "Proposed a change in the workspace",
       agent_proposal: "Proposed a new agent: {{name}}",
       team_proposal: "Proposed a team: {{names}}",
@@ -19770,31 +19530,6 @@ export const en = {
     thanks: "Delivered. Thank you.",
     reply: "Everything is read. An answer, if one is needed, comes to {{email}}.",
     another: "Send another",
-    /**
-     * A report about the app an agent offers on its own, under its reply (ADR 0160 §12): a row only the person it
-     * goes in the name of sees, with Send and Not now; sent, a line with View and Always send.
-     */
-    offer: {
-      /** The row's name for screen readers. */
-      group: "Report about the app",
-      ready: "<b>Report ready</b>: {{summary}}",
-      goesCloud: "Goes in your name to the VortoOne team",
-      goesServer: "Goes in your name to whoever runs this server",
-      see: "See the report",
-      hide: "Close the report",
-      send: "Send",
-      notNow: "Not now",
-      /** Under the opened report. */
-      answer: "The answer comes to your email.",
-      sentCloud: "<b>Report sent</b> to the VortoOne team",
-      sentServer: "<b>Report sent</b> to whoever runs this server",
-      /** It went with the reply: the person chose Always send. */
-      sentAuto: "<b>Report sent without asking</b>: {{summary}}",
-      view: "View",
-      always: "Always send",
-      alwaysOn: "From now on, reports like this go without asking.",
-      askFirst: "Ask before sending",
-    },
   },
 };
 

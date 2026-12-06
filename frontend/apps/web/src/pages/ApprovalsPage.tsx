@@ -97,7 +97,6 @@ import {
   approvalRisk,
   approvalTitle,
   approvalValues,
-  CancelAhead,
   decisionLabel,
 } from "@/components/ApprovalItem";
 import { ApprovalsTabs } from "@/components/ApprovalsTabs";
@@ -1793,12 +1792,7 @@ function Outcome({ approval: a, agent }: { approval: Approval; agent: Agent | un
                       ];
   // What the action returned; one kept from running returned nothing (its line above says why).
   const shownResult = p !== "notRun" && a.result?.text ? a.result.text : null;
-  const action =
-    p === "scheduled" && a.canCancel ? (
-      <CancelAhead id={a.id} />
-    ) : p === "expired" && aheadPhase(a) !== "lapsed" ? (
-      <AskAgain approval={a} agent={agent} />
-    ) : undefined;
+  const action = p === "expired" && aheadPhase(a) !== "lapsed" ? <AskAgain approval={a} agent={agent} /> : undefined;
   return (
     <Card className={cx("ap-review__card ap-outcome", `ap-outcome--${p}`)}>
       <CardHeader icon={icon} title={title} subtitle={subtitle} action={action} />

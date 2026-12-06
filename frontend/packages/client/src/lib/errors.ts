@@ -439,7 +439,6 @@ const KNOWN = {
   "right_hand.undone": "errors.said.alreadyDone",
   run_finished: "errors.said.alreadyDone",
   "secret.closed": "errors.said.alreadyDone",
-  "team_week.done": "errors.said.alreadyDone",
   "upload.not_pending": "errors.said.alreadyDone",
   // What an invite card names (a role) moved since: the server rewrote the card, so a refresh shows it as it is.
   "action_card.changed": "errors.said.changed",

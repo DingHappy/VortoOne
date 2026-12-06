@@ -350,7 +350,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/routines/{x}/continue` | `routines.continueUsage` | 不跳过额度接着做：409，调高额度后它会自己接着做。 |
+| — | POST | `ORG/routines/{x}/continue` | `routines.continueUsage` | 不做：额度等待由额度设置决定；路由、客户端方法与例行工作页「现在接着做」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/routines/{x}/duplicate` | `routines.duplicate` | 所有者可复制现有本人例行定义；先按摘要审核，副本默认暂停 |
 | ☑ | GET | `ORG/routines/{x}/hook` | `routines.hook` | webhook 触发的例行工作：触发地址 `/api/routine-hooks/<随机串>`（不认登录）、是否要签名、允许的方法、最近 20 次调用（只记结果、状态码、大小、进了哪次运行，不存内容）。只给已认证的所有者；不是 webhook 触发的 404。 |
 | ☑ | POST | `ORG/routines/{x}/hook/address` | `routines.newHookAddress` | 换一个新地址，旧地址立刻 404。 |
@@ -407,7 +407,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/messages/{x}/actions/undo` | `actions.undoMessage` | agent 的回答下面没有操作回执：回空（没有要撤的）。 |
+| — | POST | `ORG/messages/{x}/actions/undo` | `actions.undoMessage` | 不做：agent 回答下面没有操作回执；路由、客户端方法与卡片上的「撤销」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/messages/{x}/answer-now` | `chat.answerNow` | 没接模型时消息不会发出、不会存着等回答：409 `message.nothing_waiting`。 |
 | ☑ | POST | `ORG/messages/{x}/cancel-follow-up` | `chat.cancelFollowUp` | 没有跟进：409 `follow_up.not_pending`。 |
 | ☑ | POST | `ORG/messages/{x}/correction` | `chat.correct` | 纠正还不能存成 agent 的经验：409 `message.correction_unavailable`，不存。 |
@@ -490,9 +490,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | POST | `ORG/calendar/events` | `calendar.create` | 仅本人可见的本地单次日程及每日、每周重复，按本地时区保留时刻，支持按日期结束。高级规则、按次数结束、共享或外部邀请暂不可用。 |
 | ☑ | DELETE | `ORG/calendar/events/{x}` | `calendar.remove` | 按界面的「仅本次」「此后」「整组」移除自己的日程。后两种范围包含各自被单独编辑的例外。 |
 | ☑ | PATCH | `ORG/calendar/events/{x}` | `calendar.update` | 可编辑自己的日程和重复范围。单次例外保留各自的编辑。有例外时，批量更改时间或规则明确拒绝；修改整组时间或规则从首次日程操作。 |
-| ☑ | POST | `ORG/calendar/events/{x}/rsvp` | `calendar.respond` | 日历只有自己的日程，没有邀请：404。 |
-| ☑ | POST | `ORG/calendar/proposals/{x}/confirm` | `calendar.confirmProposal` | agent 还不会提日程提议：404。 |
-| ☑ | POST | `ORG/calendar/proposals/{x}/dismiss` | `calendar.dismissProposal` | 同上，404。 |
+| — | POST | `ORG/calendar/events/{x}/rsvp` | `calendar.respond` | 不做：日历只有自己的日程，没有邀请；路由、客户端方法与日程详情里的接受/拒绝已于 2026-12-06 删除 |
+| — | POST | `ORG/calendar/proposals/{x}/confirm` | `calendar.confirmProposal` | 不做：agent 不提日程提议；路由、客户端方法、日历侧栏提议与对话里的提议卡已于 2026-12-06 删除（日历区间仍回空的 `proposals` 给旧版） |
+| — | POST | `ORG/calendar/proposals/{x}/dismiss` | `calendar.dismissProposal` | 同上 |
 
 ### org/browser（5 个，要做 0）
 
@@ -561,7 +561,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | POST | `/api/app/feedback` | `system.sendFeedback` | 已认证成员或所有者提交本地文字反馈，另有仅所有者可读的本地收件箱 |
 | — | POST | `/api/app/feedback/files` | `system.uploadFeedbackFile` | 不做：反馈只收文字。路由、客户端方法和反馈对话框的附件按钮已于 2026-12-06 删除。 |
 | — | DELETE | `/api/app/feedback/files/{x}` | `system.dropFeedbackFile` | 同上 |
-| ☑ | POST | `/api/app/feedback/offers/{x}` | `system.decideFeedbackOffer` | agent 主动提出的反馈报告还没有：404。 |
+| — | POST | `/api/app/feedback/offers/{x}` | `system.decideFeedbackOffer` | 不做：agent 不主动提反馈报告；路由、客户端方法与回答下面的反馈提议行已于 2026-12-06 删除 |
 
 ### /api/app/jev（4 个，要做 0）
 
@@ -648,9 +648,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/reminders` | `reminders.list` | 单独的提醒还没有存储：空列表。 |
-| ☑ | POST | `ORG/reminders` | `reminders.create` | 如实 409：请在日历里建日程或排例行工作。 |
-| ☑ | DELETE | `ORG/reminders/{x}` | `reminders.cancel` | 404。 |
+| — | GET | `ORG/reminders` | `reminders.list` | 不做：单独的提醒没有存储；3 条路由、客户端方法与日历里的提醒已于 2026-12-06 删除（日历区间仍回空的 `reminders` 给旧版） |
+| — | POST | `ORG/reminders` | `reminders.create` | 同上 |
+| — | DELETE | `ORG/reminders/{x}` | `reminders.cancel` | 同上 |
 
 ### /api/app/me（3 个，要做 0）
 
@@ -674,7 +674,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 |---|---|---|---|---|
 | ☑ | GET | `ORG/team-week` | `orgs.teamWeek` | 照实：每日卡＝常驻助理的早报，每周卡＝周日晚报（带一周总结）；时间来自 `VORTOONE_ASSISTANT_REPORT_TIMES`，没有转发地址或 IM 时都不发。 |
 | ☑ | PUT | `ORG/team-week` | `orgs.setTeamWeek` | 时间和开关在服务环境里设：和现在一样照原样回，否则 409 `team_week.fixed`。 |
-| ☑ | POST | `ORG/team-week/{x}` | `orgs.actOnTeamWeek` | 早晚报里没有可以直接照做的条目：404。 |
+| — | POST | `ORG/team-week/{x}` | `orgs.actOnTeamWeek` | 不做：早晚报里没有可照做的条目；路由、客户端方法与对话里的周报卡已于 2026-12-06 删除（早晚报时间设置保留） |
 
 ### org/agent-groups（3 个，要做 0）
 
@@ -712,15 +712,15 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/actions/{x}/redo` | `actions.redo` | agent 的操作回执还没有：404。 |
-| ☑ | POST | `ORG/actions/{x}/undo` | `actions.undo` | 同上，404。 |
+| — | POST | `ORG/actions/{x}/redo` | `actions.redo` | 不做：agent 没有操作回执；路由与客户端方法已于 2026-12-06 删除 |
+| — | POST | `ORG/actions/{x}/undo` | `actions.undo` | 同上 |
 
 ### org/action-cards（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/action-cards/{x}` | `actionCards.get` | 操作卡还没有：404。 |
-| ☑ | POST | `ORG/action-cards/{x}/{x}` | `actionCards.decide` | 同上，404。 |
+| — | GET | `ORG/action-cards/{x}` | `actionCards.get` | 不做：服务端不发工作空间操作卡；路由、客户端方法与卡片已于 2026-12-06 删除 |
+| — | POST | `ORG/action-cards/{x}/{x}` | `actionCards.decide` | 同上 |
 
 ### org/task-manager（2 个，要做 0）
 
@@ -728,7 +728,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/task-manager/continue` | `working.continueTasks` | 还不能跳过额度接着做：409。 |
+| — | POST | `ORG/task-manager/continue` | `working.continueTasks` | 不做：额度等待由额度设置决定；路由、客户端方法与任务的「现在接着做」已于 2026-12-06 删除 |
 | ☑ | GET | `ORG/task-manager/{x}/steps` | `working.taskSteps` | 所有者的任务详情读取主聊天已记录的工具名称、调用开始与结果状态。专员无逐步记录时返回 404。 |
 
 ### /api/app/telemetry（2 个，要做 0）
@@ -793,7 +793,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/memories/{x}/revert` | `memory.revert` | 记忆没有留旧版本：409，请直接编辑或删掉。 |
+| — | POST | `ORG/memories/{x}/revert` | `memory.revert` | 不做：记忆没有旧版本；路由与（没有界面用的）客户端方法已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/memories/{x}/team` | `memory.makeTeam` | 只有所有者能把自己的记忆设成团队记忆、能改文字；成员有 `review_memory` 只能移除、恢复。进所有 agent 的系统提示（对外发布的岗位除外），标明是资料不是指令 |
 
 ### org/sandbox-settings（2 个，要做 0）
@@ -915,7 +915,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/autonomy-proposals/{x}` | `agents.decideCostly` | agent 主动提出的高花费工作还没有：404。 |
+| — | POST | `ORG/autonomy-proposals/{x}` | `agents.decideCostly` | 不做：agent 不主动提高花费工作；路由、客户端方法与提议卡已于 2026-12-06 删除 |
 
 ### org/agent-imports（1 个，要做 0）
 
@@ -939,7 +939,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/approvals/{x}/cancel` | `approvals.cancel` | 这里没有提前批准（每一项当场问）：409 `approval.not_ahead`。 |
+| — | POST | `ORG/approvals/{x}/cancel` | `approvals.cancel` | 不做：没有提前批准；路由、客户端方法与「撤回」按钮已于 2026-12-06 删除 |
 
 ### org/approval-covers（1 个，要做 0）
 

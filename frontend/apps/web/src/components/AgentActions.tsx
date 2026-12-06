@@ -48,8 +48,6 @@ export function AgentActionReceipts({ message }: { message: Message }) {
   const list = (message.actions ?? []).filter(
     (a) =>
       !(onCard && a.kind === "agent.settings_changed") &&
-      // A workspace change's card says what was applied and has its own Desfazer, as a settings card does.
-      !(cardKind === "workspace_action" && a.kind === "workspace.changed") &&
       !(a.kind === "issue.created" && handed.has(a.target.id)),
   );
   if (message.author.type !== "agent" || list.length === 0) return null;

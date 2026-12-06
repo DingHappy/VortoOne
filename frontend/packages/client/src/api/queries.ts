@@ -61,7 +61,6 @@ import {
 } from "../lib/sidebar-items";
 import { SIDEBAR_VIEW_DEFAULT } from "../lib/sidebar-view";
 import { playSound } from "../lib/sounds";
-import type { TeamWeekAct } from "../lib/team-week";
 import { threadStartOf } from "../lib/threads";
 import { upsertMessage, withLocalCopies } from "../lib/timeline";
 import { voiceOf } from "../lib/voice";
@@ -103,7 +102,6 @@ import type {
   BrainScope,
   CalendarEventInput,
   CalendarEventPatch,
-  CalendarProposal,
   CardDelegate,
   Channel,
   ChannelEvent,
@@ -153,7 +151,6 @@ import type {
   PersonLimits,
   Proposal,
   ReactionCount,
-  ReminderInput,
   AssistantTrust,
   AssistantTrustLevel,
   MemoryCandidates,
@@ -199,11 +196,8 @@ import type {
   WikiPage,
   WikiPageInput,
   WikiUpdateInput,
-  WorkspaceActionCard,
-  WorkspaceActionCardView,
   WorkView,
 } from "./types";
-import { WORKSPACE_ACTION_IDS } from "./types";
 
 /**
  * React Query hooks over the `ApiClient`. Reads are cached per organization;
@@ -756,62 +750,6 @@ export function useAgentProposal(orgId: string, messageId: string | null) {
     queryKey: keys.agentProposal(orgId, messageId ?? ""),
     queryFn: () => api.agents.proposal(orgId, messageId ?? ""),
     enabled: Boolean(messageId),
-  });
-}
-
-/** The right hand's card of a workspace change, whole (its event or a click): in the conversation and its own query. */
-export function cacheActionCard(
-  qc: ReturnType<typeof useQueryClient>,
-  orgId: string,
-  where: { channelId: string; messageId: string },
-  card: WorkspaceActionCard,
-) {
-  cacheMessageMeta(qc, orgId, where.channelId, where.messageId, () => ({ actionCard: card }));
-  qc.setQueryData<WorkspaceActionCardView>(keys.actionCard(orgId, where.messageId), (old) =>
-    old ? { ...old, card } : old,
-  );
-}
-
-/** The card where it was sent (the inbox of whoever may): read on its own, since its conversation isn't theirs. */
-export function useActionCard(orgId: string, messageId: string | null) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.actionCard(orgId, messageId ?? ""),
-    queryFn: () => part(api, "actionCards").get(orgId, messageId ?? ""),
-    enabled: Boolean(messageId),
-  });
-}
-
-/**
- * Aplicar, Descartar or Pedir a quem pode on the right hand's card of a workspace change: the card comes back as it is
- * now, and what the change touches (roles, people, channels) is read again.
- */
-export function useDecideActionCard(
-  orgId: string,
-  /** `action`: the card's catalog action. Sent back as `knows` when this build words it, so the server can refuse to
-   * apply a change this build would show without saying what it is. */
-  where: { channelId: string; messageId: string; action?: string },
-) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const knows = (WORKSPACE_ACTION_IDS as readonly string[]).includes(where.action ?? "") ? where.action : undefined;
-  return useMutation({
-    mutationFn: (decision: "apply" | "dismiss" | "ask") =>
-      part(api, "actionCards").decide(orgId, where.messageId, decision, knows),
-    onSuccess: ({ card }) => {
-      cacheActionCard(qc, orgId, where, card);
-      for (const key of [
-        keys.roles(orgId),
-        keys.members(orgId),
-        keys.channels(orgId),
-        keys.invitations(orgId),
-        keys.credentials(orgId),
-      ])
-        void qc.invalidateQueries({ queryKey: key });
-    },
-    // A refusal may have rewritten the card (what it names moved): read it again before anyone taps a second time.
-    // Who reads it from their inbox is not in its conversation, so no event brings them the new card.
-    onError: () => void qc.invalidateQueries({ queryKey: keys.actionCard(orgId, where.messageId) }),
   });
 }
 
@@ -2083,16 +2021,10 @@ export function cacheApproval(qc: ReturnType<typeof useQueryClient>, orgId: stri
   if (approval.routineId) void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
 }
 
-/**
- * Channel events don't know who is asking: our own `canDecide` stays until it's decided, and our own `canCancel`
- * while an action approved ahead may still run.
- */
+/** Channel events don't know who is asking: our own `canDecide` stays until it's decided. */
 function keepOwnRights(previous: Approval | undefined, approval: Approval): Approval {
   if (!previous) return approval;
   if (approval.status === "pending") return { ...approval, canDecide: previous.canDecide };
-  if (approval.status === "approved" && approval.runAt && !approval.executedAt) {
-    return { ...approval, canCancel: approval.canCancel || previous.canCancel };
-  }
   return approval;
 }
 
@@ -2135,19 +2067,6 @@ export function useDecideApproval(orgId: string) {
       void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
       // Its run moves on: the chips of the threads it held say so (a hand-off's run posts nothing where they are).
       void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
-    },
-  });
-}
-
-/** Withdraws an action approved ahead before its time (its routine's page, its card). */
-export function useCancelApproval(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.approvals.cancel(orgId, id),
-    onSuccess: (approval) => {
-      cacheApproval(qc, orgId, approval);
-      void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
     },
   });
 }
@@ -2962,17 +2881,6 @@ export const useSetTeamWeekPrefs = (orgId: string) => {
   });
 };
 
-/** A row of my weekly card, or "Agora não": the card comes back changed through its message's event. */
-export const useActOnTeamWeek = (orgId: string) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ messageId, act }: { messageId: string; act: TeamWeekAct }) =>
-      api.orgs.actOnTeamWeek(orgId, messageId, act),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.routines(orgId) }),
-  });
-};
-
 /** The agent's "Uso" tab: its month by account and day, and the account it thinks with now. */
 export const useAgentPlanUsage = (orgId: string, agentId: string) => {
   const api = useApi();
@@ -3467,49 +3375,6 @@ export function cacheMessageWork(
     if (!list.some((m) => m && m.id === work.anchorMessageId)) return data;
     return list.map((m) => (m.id === work.anchorMessageId ? { ...m, longWork: work } : m));
   });
-}
-
-/** One receipt changed: put it in its message's cached list (keeps the others). */
-function cacheOneAction(qc: ReturnType<typeof useQueryClient>, orgId: string, channelId: string, action: AgentAction) {
-  qc.setQueriesData({ queryKey: ["org", orgId, "channel", channelId] }, (data: unknown) => {
-    if (!Array.isArray(data)) return data;
-    const list = data as Message[];
-    if (!list.some((m) => m && m.id === action.messageId)) return data;
-    return list.map((m) =>
-      m.id === action.messageId
-        ? { ...m, actions: (m.actions ?? []).map((a) => (a.id === action.id ? action : a)) }
-        : m,
-    );
-  });
-}
-
-/**
- * Desfazer / Refazer / Desfazer tudo on an agent's receipts. The cached
- * message updates from the answer (the `message.actions` event follows for
- * everyone). Errors are `ApiError` with `code` (`action.changed_since`…):
- * silent for the global handler, the screen says them (`actionErrorKey`).
- */
-export function useAgentActions(orgId: string, channelId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const one = (result: AgentAction) => cacheOneAction(qc, orgId, channelId, result);
-  return {
-    undo: useMutation({
-      mutationFn: (actionId: string) => part(api, "actions").undo(orgId, actionId),
-      onSuccess: one,
-      meta: { silent: true },
-    }),
-    redo: useMutation({
-      mutationFn: (actionId: string) => part(api, "actions").redo(orgId, actionId),
-      onSuccess: one,
-      meta: { silent: true },
-    }),
-    undoAll: useMutation({
-      mutationFn: (messageId: string) => part(api, "actions").undoMessage(orgId, messageId),
-      onSuccess: (result, messageId) => cacheMessageActions(qc, orgId, channelId, messageId, result.actions),
-      meta: { silent: true },
-    }),
-  };
 }
 
 export function useCorrectMessage(orgId: string) {
@@ -4324,7 +4189,6 @@ export function useRoutineAction(orgId: string) {
         | { type: "run"; id: string }
         | { type: "stop"; id: string }
         /** Continuar agora on a run paused near its plan's or budget's limit. */
-        | { type: "continueUsage"; id: string }
         | { type: "update"; id: string; patch: RoutinePatch }
         | { type: "delete"; id: string }
         | { type: "duplicate"; id: string; name?: string }
@@ -4339,7 +4203,6 @@ export function useRoutineAction(orgId: string) {
       if (action.type === "duplicate") return api.routines.duplicate(orgId, action.id, action.name);
       if (action.type === "active") return api.routines.setActive(orgId, action.id, action.active);
       if (action.type === "stop") return api.routines.stop(orgId, action.id);
-      if (action.type === "continueUsage") return api.routines.continueUsage(orgId, action.id);
       if (action.type === "takeOver") {
         await api.routines.takeOver(orgId, action.id);
         return api.routines.setActive(orgId, action.id, true);
@@ -4385,63 +4248,19 @@ export function useCalendarAction(orgId: string) {
     mutationFn: (
       action:
         | { type: "create"; input: CalendarEventInput }
-        | { type: "confirm" | "dismiss"; id: string }
         | {
             type: "update";
             id: string;
             patch: CalendarEventPatch;
             series?: { scope: SeriesScope; occurrenceStart: string };
           }
-        | { type: "remove"; id: string; series?: { scope: SeriesScope; occurrenceStart: string } }
-        | { type: "respond"; id: string; status: "accepted" | "declined" },
+        | { type: "remove"; id: string; series?: { scope: SeriesScope; occurrenceStart: string } },
     ): Promise<unknown> => {
       if (action.type === "create") return api.calendar.create(orgId, action.input);
-      if (action.type === "respond") return api.calendar.respond(orgId, action.id, action.status);
       if (action.type === "update") return api.calendar.update(orgId, action.id, action.patch, action.series);
-      if (action.type === "remove") return api.calendar.remove(orgId, action.id, action.series);
-      if (action.type === "confirm") return api.calendar.confirmProposal(orgId, action.id);
-      return api.calendar.dismissProposal(orgId, action.id);
+      return api.calendar.remove(orgId, action.id, action.series);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.calendar(orgId) }),
-  });
-}
-
-/**
- * An event proposal's card in its conversation: Confirmar creates the event, Dispensar drops it, and the card says so
- * at once (others see it through `calendar.proposal.updated`).
- */
-export function useCalendarProposal(orgId: string, where: { channelId: string; messageId: string }) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ proposal, decision }: { proposal: CalendarProposal; decision: "confirm" | "dismiss" }) => {
-      if (decision === "confirm") await api.calendar.confirmProposal(orgId, proposal.id);
-      else await api.calendar.dismissProposal(orgId, proposal.id);
-      return { ...proposal, status: decision === "confirm" ? ("confirmed" as const) : ("dismissed" as const) };
-    },
-    onSuccess: (proposal) => {
-      cacheMessageMeta(qc, orgId, where.channelId, where.messageId, () => ({ calendarProposal: proposal }));
-      void qc.invalidateQueries({ queryKey: keys.calendar(orgId) });
-    },
-  });
-}
-
-/**
- * A report about the app an agent offered under its reply (`meta.feedbackOffer`): Send queues it in my name, Not now
- * puts it away, and the row says so at once (my other devices see it through `feedback_offer.updated`).
- */
-export function useFeedbackOffer(
-  orgId: string,
-  where: { channelId: string; threadId?: string | null; messageId: string },
-) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (decision: "send" | "dismiss") => api.system.decideFeedbackOffer(orgId, where.messageId, decision),
-    onSuccess: (offer) => {
-      cacheMessageMeta(qc, orgId, where.channelId, where.messageId, () => ({ feedbackOffer: offer }));
-      if (where.threadId) void qc.invalidateQueries({ queryKey: keys.thread(orgId, where.channelId, where.threadId) });
-    },
   });
 }
 
@@ -6053,7 +5872,7 @@ export function useNotificationReply(orgId: string) {
   });
 }
 
-// ── Phone app: read state, pins, following, working now, reminders ─────────────
+// ── Phone app: read state, pins, following, working now ─────────────
 
 /** The optional parts of the client (`ApiClient.pins`…): throws when this client lacks one. */
 function part<
@@ -6062,9 +5881,6 @@ function part<
     | "threadFollows"
     | "reads"
     | "working"
-    | "reminders"
-    | "actions"
-    | "actionCards"
     | "agentForYou"
     | "gifs",
 >(api: ApiClient, name: K): NonNullable<ApiClient[K]> {
@@ -6466,22 +6282,6 @@ export function useStopTasks(orgId: string) {
   });
 }
 
-/** Continuar agora on runs paused near a limit (the task manager's line over them). */
-export function useContinueTasks(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (runIds: string[]) => {
-      if (!api.working?.continueTasks) throw new Error("This server can't continue tasks yet");
-      return api.working.continueTasks(orgId, runIds);
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: keys.taskManager(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.working(orgId) });
-    },
-  });
-}
-
 /** "Dizer por quê" after stopping a task: the agent reads it (only who stopped it, once). */
 export function useStopReason(orgId: string) {
   const api = useApi();
@@ -6492,35 +6292,6 @@ export function useStopReason(orgId: string) {
       return api.agents.stopReason(orgId, input.runId, input.reason);
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.taskManager(orgId) }),
-  });
-}
-
-/** Your pending reminders, soonest first. */
-export function useReminders(orgId: string, enabled = true) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.reminders(orgId),
-    queryFn: () => part(api, "reminders").list(orgId),
-    enabled: enabled && Boolean(api.reminders),
-    staleTime: 30_000,
-  });
-}
-
-/** "Lembrar" (create) and cancel. Errors are the caller's to say (translated by code). */
-export function useReminderAction(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { silent: true },
-    mutationFn: (action: { type: "create"; input: ReminderInput } | { type: "cancel"; id: string }) => {
-      const reminders = part(api, "reminders");
-      return action.type === "create" ? reminders.create(orgId, action.input) : reminders.cancel(orgId, action.id);
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.reminders(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.calendar(orgId) });
-    },
   });
 }
 

@@ -362,7 +362,7 @@ export function TimeGrid({
                     "--thins": p.thins,
                     "--thin-before": p.thinBefore,
                   } as CSSProperties;
-                  // Runs at one place, and a reminder: moments, a line each at their time.
+                  // Runs at one place: moments, a line each at their time.
                   if (it.kind === "runs")
                     return (
                       <div
@@ -374,12 +374,6 @@ export function TimeGrid({
                       >
                         {it.runs.slice(0, it.shown).map((r) => run(r.item))}
                         {it.more > 0 && <RunsPopover runs={it.runs} more={it.more} {...opens(it.key)} />}
-                      </div>
-                    );
-                  if (it.kind === "reminder")
-                    return (
-                      <div key={it.key} className="cal-week__runs" data-measure={it.key} style={at}>
-                        {run(it)}
                       </div>
                     );
                   const g = gesture && gesture.item?.key === it.key && gesture.moved ? gesture : null;
