@@ -785,20 +785,6 @@ async def decide_mission_join(org_id: str, mission_id: str, user_id: str, outcom
     return await _mission_request(org_id, request, decide)
 
 
-class _MissionTransfer(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    userId: str = Field(min_length=1, max_length=128)
-    lendMachine: bool | None = None
-
-
-@router.post(_ORG + "/missions/{mission_id}/transfer")
-async def transfer_mission(org_id: str, mission_id: str, body: _MissionTransfer, request: Request):
-    """Mission 的每一步以所有者的身份派活，只能归所有者：转交如实拒绝（可以把对方设成「决定」成员）。"""
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id),
-        _error(409, "mission.transfer_unavailable", "Mission 只能归所有者；可以把对方加成「决定」成员"))[1])
-
-
 @router.post(_ORG + "/missions/{mission_id}/suggestions/{message_id}/{outcome}", member=member_auth.ALLOW)
 async def decide_mission_suggestion(org_id: str, mission_id: str, message_id: str,
                                     outcome: Literal["accept", "decline"], request: Request):
@@ -924,18 +910,6 @@ async def decide_mission_review(org_id: str, mission_id: str, review_id: str, ou
                                 body: _MissionReviewDecision, request: Request):
     return await _mission_request(org_id, request, lambda drafts, actor: (
         drafts.get(actor, mission_id), _error(404, "mission.review_not_found", "没有这项审查"))[1])
-
-
-class _MissionBrain(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-
-@router.put(_ORG + "/missions/{mission_id}/brain")
-async def set_mission_brain(org_id: str, mission_id: str, body: _MissionBrain, request: Request):
-    """Mission 用 agent 登记的模型；改模型去 agent 的设置（岗位改动要走核对）。"""
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id),
-        _error(409, "mission.brain_fixed", "Mission 用 agent 自己登记的模型，要换请去 agent 的设置里改"))[1])
 
 
 @router.get(_ORG + "/threads/{thread_id}/mission", member=member_auth.ALLOW)

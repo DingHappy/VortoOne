@@ -1828,20 +1828,6 @@
     "failed": "Opslaan lukte niet. Probeer het opnieuw."
   },
   "rightHandApprovals": {
-    "title": "{{name}} maakt en past agents voor je aan",
-    "subtitle": "Alleen wat uit een verzoek van jou kwam. Wat het niet zou goedkeuren, geeft het aan jou door.",
-    "newAgents": "Agents maken die andere agents voorstellen",
-    "newAgentsHelp": "Zonder apps, alleen in open kanalen. Je kunt het 24 uur ongedaan maken.",
-    "agentChanges": "Model, budget en kanalen van een agent wijzigen",
-    "agentChangesHelp": "Het model alleen op hetzelfde AI-account.",
-    "cantDecide": "Dit beslis je nu niet",
-    "budget": "Extra budget voor elke agent",
-    "budgetHelp": "Daarboven gaat het verzoek naar jou.",
-    "perMonth": "/maand",
-    "guidanceLabel": "Hoe {{name}} voor je beslist",
-    "guidanceHelp": "{{name}} leest dit voor elke beslissing. Optioneel.",
-    "guidancePlaceholder": "Bijv.: geen dubbele agents\nAlleen goedkope modellen voor nieuwe agents\nNooit in klantkanalen",
-    "paused": "Gepauzeerd: je hebt deze week 3 beslissingen ongedaan gemaakt. Zet het weer aan wanneer je wilt.",
     "card": {
       "deciding": "{{name}} bekijkt het namens {{for}}…",
       "approvedForYou": "Goedgekeurd door {{name}} namens jou",
@@ -2708,12 +2694,6 @@
         "questionPersonal": "Wil je samen met mij meer agents inrichten?",
         "actionPersonal": "Agents inrichten",
         "messagePersonal": "Help me mijn agents in te richten."
-      },
-      "style": {
-        "question": "Hoe wil je dat ik met je praat?",
-        "text": "Het geldt voor alle agents, en je kunt het altijd wijzigen in je account.",
-        "simple": "Eenvoudig, zonder vaktaal",
-        "technical": "Technisch, met de details"
       }
     },
     "profile": {
@@ -3969,18 +3949,6 @@
     "removeAgentBody": "Hij leest en antwoordt dan niet meer in dit kanaal. Je kunt hem later weer toevoegen.",
     "removeAgentBody_female": "Zij leest en antwoordt dan niet meer in dit kanaal. Je kunt haar later weer toevoegen.",
     "removeConfirm": "Uit kanaal verwijderen",
-    "replyHeading": "Wanneer hij antwoordt",
-    "replyHeading_female": "Wanneer zij antwoordt",
-    "replyAlone": "Uit zichzelf",
-    "replyAlone_female": "Uit zichzelf",
-    "replyAloneHelp": "Antwoordt als het onderwerp erom vraagt, zonder @",
-    "replyAloneRules": "Antwoordt ook op reacties en vervolgvragen",
-    "replyAloneOff": "Voorlopig antwoordt hij alleen als hij vermeld wordt",
-    "replyAloneOff_female": "Voorlopig antwoordt zij alleen als zij vermeld wordt",
-    "replyMention": "Bij vermelding",
-    "replyMentionHelp": "Antwoordt alleen als iemand @{{handle}} schrijft",
-    "aloneLine": "Doet uit zichzelf mee aan het gesprek",
-    "aloneLine_female": "Doet uit zichzelf mee aan het gesprek",
     "mentionLine": "Wacht tot iemand @{{handle}} schrijft",
     "readOnly": "Alleen de maker van het kanaal en beheerders wijzigen de leden.",
     "people": "Mensen",
@@ -4527,15 +4495,6 @@
         "tooLarge": "Waarde te groot"
       }
     },
-    "move": {
-      "toTeam": "Verplaatsen naar Team",
-      "toTeamPersonal": "Verplaatsen naar Gedeeld",
-      "toPersonal": "Verplaatsen naar Persoonlijk",
-      "title": "{{title}} verplaatsen?",
-      "toTeamText": "Iedereen in de werkruimte ziet dit item, en de agenten ervan gebruiken het als iemand erom vraagt. Wie de Vault beheert, kan het bewerken.",
-      "toPersonalText": "Alleen jij ziet en bewerkt dit item, en de agenten ervan gebruiken het alleen als jij erom vraagt. Alle anderen zien het niet meer.",
-      "moved": "Verplaatst"
-    },
     "connections": {
       "none": "Hier kan geen wachtwoordmanager koppelen.",
       "lead": "Je agenten gebruiken de {{kinds}} die je in {{name}} bewaart.",
@@ -4766,10 +4725,8 @@
       "note": "Geldt vanaf nu voor {{actions}}, met elke waarde. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
       "noteTarget": "Geldt vanaf nu voor {{actions}}. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
       "noteCommand": "Geldt vanaf nu voor {{actions}} op de computer, met alle argumenten. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "computer": "Opdrachten op de computer",
       "noteReads": "Geldt vanaf nu alleen voor lezen door {{actions}} in dit project ({{target}}). Wat gegevens wijzigt, blijft om goedkeuring vragen. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
       "noteReadsAll": "Geldt vanaf nu alleen voor lezen door {{actions}} via deze verbinding. Wat gegevens wijzigt, blijft om goedkeuring vragen. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "readsRule": "Lezen door {{tool}}",
       "pushTo": "pushen naar {{branch}} in {{repo}}",
       "done": "Goedgekeurd. {{name}} vraagt hier niet meer om.",
       "undoHere": "Ongedaan maken kan bij Tools en toegang, op de pagina van {{name}}.",
@@ -6012,15 +5969,7 @@
       "noMatch": "Niets gevonden voor “{{q}}”",
       "noneHere": "Niets in dit filter",
       "library": "Skillbibliotheek",
-      "fineTune": "Fijnafstemming per tool doe je in de connector. Hier is het één niveau per app.",
-      "always": {
-        "title": "Altijd goedgekeurd",
-        "help": "Wordt uitgevoerd zonder te vragen, met elke waarde.",
-        "by": "Goedgekeurd door {{name}} · {{when}}",
-        "byNobody": "Goedgekeurd · {{when}}",
-        "remove": "Weer vragen: {{what}}",
-        "removed": "{{name}} vraagt hier weer om."
-      }
+      "fineTune": "Fijnafstemming per tool doe je in de connector. Hier is het één niveau per app."
     },
     "memory": {
       "counts": "Wat in het geheugen zit",
@@ -9354,21 +9303,11 @@
       "you": "jij",
       "roleOf": "Rol van {{name}}",
       "more": "Meer acties voor {{name}}",
-      "handOver": "De missie overdragen",
       "remove": "Uit de missie verwijderen",
       "removed": "{{name}} heeft de missie verlaten",
       "onlyOwner": "Voorlopig handelt alleen de eigenaar in deze missie.",
       "seeing": "Mag beslissen: beslist, keurt reviews goed, vraagt om werk, pauzeert en stopt. Mag reageren: reageert en geeft een mening over besluiten.",
-      "done": "Klaar",
-      "handTitle": "De missie overdragen aan {{name}}?",
-      "handText": "De computer wisselt niet van eigenaar. Leen je de jouwe uit, dan blijft {{executor}} erop werken. Zo niet, dan kiest {{name}} een eigen computer.",
-      "handText_female": "De computer wisselt niet van eigenaar. Leen je de jouwe uit, dan blijft {{executor}} erop werken. Zo niet, dan kiest {{name}} een eigen computer.",
-      "lend": "{{computer}} blijven gebruiken",
-      "lendText": "{{name}} beslist voortaan alles. Het werk gaat verder op de computer van de agent.",
-      "handNote": "Je blijft in de missie en kunt nog steeds beslissen.",
-      "handConfirm": "Overdragen aan {{name}}",
-      "handed": "De missie is nu van {{name}}.",
-      "handedNeedsComputer": "De missie is nu van {{name}} en gepauzeerd tot die persoon een computer kiest."
+      "done": "Klaar"
     },
     "waitingCloud": "Missies starten zodra {{computer}} klaar is."
   },
@@ -11551,8 +11490,7 @@
     },
     "mission": {
       "modelLabel": "Model",
-      "modelHint": "Je kunt het altijd wijzigen. Het geldt vanaf de volgende stap.",
-      "saved": "Model: {{model}}"
+      "modelHint": "De missie gebruikt het model van haar agent. Wijzig het model in de instellingen van de agent om het te veranderen."
     }
   },
   "computer": {
@@ -11857,8 +11795,6 @@
     "thousand": "k",
     "building": "Even in elkaar zetten…",
     "openBig": "Groot openen",
-    "keep": "Bewaren in Drive",
-    "kept": "Bewaard in Drive",
     "inDrive": "In Drive",
     "goesTo": "Gaat naar {{name}}:",
     "sentAt": "Je stuurde dit om {{time}}",
@@ -14233,10 +14169,6 @@
       "restoreForbidden": "Alleen wie het mocht verwijderen, kan het herstellen.",
       "versionNotFound": "Deze versie van het bestand bestaat niet.",
       "formatUnavailable": "Dit bestand kan niet in dat formaat worden opgeslagen.",
-      "sharingOpen": "De hele werkruimte ziet dit bestand al.",
-      "sharingForbidden": "Alleen wie in het gesprek van het bestand zit, verandert wie het ziet.",
-      "sharingEmpty": "Kies wie het ziet.",
-      "sharingTooMany": "Kies hoogstens {{max}} mensen en {{max}} rollen.",
       "notInDrive": "Dit bestaat alleen in zijn gesprek, dus het kan niet worden gedeeld."
     },
     "device": {
@@ -15883,11 +15815,7 @@
           "new4": "Rapport bijgewerkt in de Drive.",
           "newCount": "4 nieuwe"
         }
-      },
-      "agentStyle": "Hoe agents met je praten",
-      "agentStyleHelp": "Eenvoudig: wat er gebeurde en wat je moet doen, in een paar woorden. Technisch: met paden, codes en details.",
-      "agentStyleSimple": "Eenvoudig",
-      "agentStyleTechnical": "Technisch"
+      }
     },
     "orgTitle": "Werkruimte",
     "orgTitlePersonal": "Deze werkruimte",
@@ -19136,42 +19064,24 @@
   "share": {
     "button": "Delen",
     "title": "{{name}} delen",
-    "conversation": "Alleen het gesprek",
-    "people": "Mensen en rollen die je kiest",
-    "peoplePersonal": "Mensen die je kiest",
     "everyone": "De hele werkruimte",
     "everyonePersonal": "Iedereen hier",
     "whereDm": "Het directe bericht met {{name}}",
     "whereDmGone": "Een direct bericht",
     "whereDmBetween": "Het directe bericht tussen {{names}}",
     "whereChannel": "Leden van #{{name}}",
-    "add": "Persoon of rol toevoegen",
-    "addPersonal": "Persoon toevoegen",
-    "addSearch": "Mensen en rollen zoeken",
-    "addSearchPersonal": "Mensen zoeken",
-    "noResults": "Niemand met die naam",
-    "groupPeople": "Mensen",
-    "groupRoles": "Rollen",
     "access": "Wie toegang heeft",
     "you": "{{name}} (jij)",
     "agent": "Agent",
     "role": "Rol",
-    "remove": "{{name}} verwijderen",
     "admins": "Beheerders zien het altijd.",
     "adminsPersonal": "De mensen die deze ruimte beheren zien het ook.",
     "copyLink": "Link kopiëren",
     "copied": "Link gekopieerd.",
     "done": "Klaar",
     "onlyHere": "Wie niet in dit gesprek zit, kan de link niet openen.",
-    "choosePeople": "Mensen kiezen",
-    "readOnly": "Alleen wie in het gesprek zit, verandert wie het ziet.",
     "open": "De hele werkruimte ziet dit bestand.",
     "openPersonal": "Iedereen hier ziet dit bestand.",
-    "savedEveryone": "Nu ziet de hele werkruimte het bestand.",
-    "savedEveryonePersonal": "Nu ziet iedereen hier het bestand.",
-    "savedPeople": "Nu zien de gekozen mensen het bestand.",
-    "savedConversation": "Nu ziet alleen het gesprek het bestand.",
-    "undo": "Ongedaan maken",
     "fileRef": "Bestand {{title}}",
     "fileRefNone": "Bestand zonder toegang",
     "also": "{{text}}. Ook gedeeld met {{who}}.",

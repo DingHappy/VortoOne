@@ -157,8 +157,6 @@ def test_draft_brain_reads_the_attached_models_without_execution(home, monkeypat
                                "options": [{"kind": "model", "available": ready, "defaultModel": expected_model,
                                             "models": model_options}],
                                "canSetBrain": False, "canSetModel": False}
-    changed = owner.put(path, json={"model": "changed"})                # 模型在 agent 设置里改
-    assert changed.status_code == 409 and changed.json()["error"]["code"] == "mission.brain_fixed"
     assert home["pool"].jobs == {} and TaskLedger(home["root"]).list() == []
     assert owner.get(f"{base}/missions/{draft['id']}").json() == draft
 

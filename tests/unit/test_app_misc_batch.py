@@ -60,8 +60,6 @@ async def test_the_stop_reason_reaches_the_agent_next_time(team):
 
 
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
-    ("post", "/artifacts/a1/keep", None, 409, "artifact.keep_unavailable"),
-    ("put", "/artifacts/a1/sharing", {"mode": "everyone"}, 409, "artifact.sharing_unavailable"),
     ("post", "/calendar/events/e1/rsvp", {"status": "accepted"}, 404, "calendar.invitation_not_found"),
     ("post", "/calendar/proposals/p1/confirm", {}, 404, "calendar.proposal_not_found"),
     ("post", "/calendar/proposals/p1/dismiss", {}, 404, "calendar.proposal_not_found"),

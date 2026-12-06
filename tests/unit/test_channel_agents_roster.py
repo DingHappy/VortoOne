@@ -44,7 +44,6 @@ def test_only_the_owner_may_bring_an_agent_in_or_take_it_out(home):
     assert member.post(f"{channel}/members", json={"agentId": agent}).status_code == 403
     assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
     assert member.delete(f"{channel}/members/agents/{agent}").status_code == 403
-    assert member.patch(f"{channel}/members/agents/{agent}", json={"autoReply": False}).status_code == 403
     assert member.put(f"{home['base']}/agents/{agent}/channels", json={"channels": []}).status_code in {401, 403}
     assert _agents(owner, channel) == [(agent, False)]
 
@@ -92,8 +91,6 @@ def test_the_owner_enrolls_the_main_assistant_without_exposing_private_metadata(
     assert details.status_code == 200 and details.json()["author"] == "VortoOne"
     assert owner.get(channel_path).json()["channels"] == [{"id": channel_id, "name": "ops", "autoReply": False}]
     assert member.get(channel_path).status_code in {401, 403, 404}
-    revoked = owner.patch(f"{channel}/members/agents/{main}", json={"autoReply": True})
-    assert revoked.status_code == 409 and revoked.json()["error"]["code"] == "agent_channels.auto_reply_unavailable"
     assert member.delete(f"{channel}/members/agents/{main}").status_code == 403
     assert owner.delete(f"{channel}/members/agents/{main}").status_code == 204
     assert _agents(member, channel) == []
@@ -134,17 +131,12 @@ def test_an_agent_on_its_owners_cli_stays_out(home):
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "agent_channels.unsupported"
 
 
-def test_answering_without_a_mention_is_refused_honestly(home):
+def test_agents_in_a_channel_answer_only_when_mentioned(home):
     owner = home["owner"]
     channel = _create(home, "ops")
     agent = home["agent"]["id"]
     assert owner.post(f"{channel}/members", json={"agentId": agent}).status_code == 204
-    on = owner.patch(f"{channel}/members/agents/{agent}", json={"autoReply": True})
-    assert on.status_code == 409 and on.json()["error"]["code"] == "agent_channels.auto_reply_unavailable"
-    assert owner.patch(f"{channel}/members/agents/{agent}", json={"autoReply": False}).status_code == 204
     assert _agents(owner, channel) == [(agent, False)]
-    outside = _create(home, "elsewhere")
-    assert owner.patch(f"{outside}/members/agents/{agent}", json={"autoReply": False}).status_code == 404
 
 
 def test_the_agent_page_replaces_its_channels_all_or_nothing(home):

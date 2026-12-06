@@ -74,17 +74,6 @@ export const managesChannel = (
     : can(org, "manage_channels") || (!!meId && channel?.isMember === true && channel.createdByUserId === meId);
 
 /**
- * Who picks how an agent replies in a channel: who manages the channel, or the agent's owner. Mirrors the server's
- * `setChannelAgentAutoReply` (packages/engine/src/channels.ts).
- */
-export const setsAutoReply = (
-  channel: ChannelLike | null | undefined,
-  agent: { ownerUserId?: string | null } | null | undefined,
-  meId: string | null | undefined,
-  org: Membership,
-) => managesChannel(channel, meId, org) || (!!meId && agent?.ownerUserId === meId);
-
-/**
  * Whether this person may put an agent in a channel or take it out of it: a channel they're in and may post in, or
  * one they manage. Mirrors the server's `placesAgentsIn` (packages/engine/src/channels.ts), which also needs the
  * agent to be theirs or `manage_agents`.

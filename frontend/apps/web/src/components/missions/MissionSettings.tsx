@@ -6,7 +6,6 @@ import {
   useRemoveCommandRule,
   useSetAgentMissionDefault,
   useSetCommandApproval,
-  useSetMissionBrain,
   useSetMissionExecutor,
   useSetResumeTasks,
 } from "@vortoone/client";
@@ -22,7 +21,6 @@ import {
   Field,
   Icon,
   OptionList,
-  Select,
   SettingNote,
   SettingRow,
   SettingsMore,
@@ -129,9 +127,7 @@ function SettingsBody({
   const [more, setMore] = useState(false);
   // Who does the work and its model sit under Mais opções: loaded when it opens.
   const brain = useMissionBrain(org.id, m.id, more);
-  const setBrain = useSetMissionBrain(org.id, m.id);
   const resumeId = useId();
-  const modelId = useId();
   const mode = m.commandApproval;
   const name = (v: CommandApproval) => t(`missions.commandApproval.${v}` as const);
   const fail = (error: unknown) => toast.show(errorText(t, error), "error");
@@ -325,46 +321,21 @@ function SettingsBody({
                   : t(`missions.settings.executor.${e}Text` as const),
             }))}
           />
-          {brainView && brainOption && brainOption.models.length > 0 && (
+          {brainView?.effectiveModel && brainOption && (
             <Field
+              group
               label={t("brain.mission.modelLabel")}
-              id={modelId}
               hint={{
                 name: t("common.about", { label: t("brain.mission.modelLabel") }),
                 text: t("brain.mission.modelHint"),
               }}
             >
-              <Select
-                value={brainView.effectiveModel ?? undefined}
-                disabled={!brainView.canSetModel || setBrain.isPending}
-                onValueChange={(model) =>
-                  setBrain.mutate(
-                    { model },
-                    {
-                      onSuccess: () => saved(t("brain.mission.saved", { model: brainModelLabel(brainOption, model) })),
-                      onError: fail,
-                    },
-                  )
-                }
-                options={[
-                  ...brainOption.models.map((o) => ({
-                    value: o.value,
-                    label: o.label,
-                    description: o.recommended ? t("brain.recommended") : undefined,
-                  })),
-                  // The agent's own model when it isn't one of the list (a typed one, a coding plan's, "Automático").
-                  ...(brainView.effectiveModel && !brainOption.models.some((o) => o.value === brainView.effectiveModel)
-                    ? [
-                        {
-                          value: brainView.effectiveModel,
-                          label: isAuto(brainView.effectiveModel)
-                            ? t("brain.auto.label")
-                            : brainModelLabel(brainOption, brainView.effectiveModel),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
+              {/* The agent's own model: it changes in the agent's settings, not per mission. */}
+              <p className="mi-hint">
+                {isAuto(brainView.effectiveModel)
+                  ? t("brain.auto.label")
+                  : brainModelLabel(brainOption, brainView.effectiveModel)}
+              </p>
             </Field>
           )}
           <ul className="ac-setlist mi-cfg__computer">

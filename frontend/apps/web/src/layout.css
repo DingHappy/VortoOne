@@ -14309,37 +14309,6 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   align-items: center;
   gap: var(--space-3);
 }
-/* Configurações › Aprovações (ADR 0139): a row whose box is the choice, centred on its label, on the label's first line
-   when a line says under it why it is off. */
-.settings-row.rh-check {
-  gap: 12px;
-}
-.rh-check .ac-check {
-  flex: none;
-}
-.settings-row.rh-check:has(.settings-row__status) {
-  align-items: flex-start;
-}
-.settings-row.rh-check:has(.settings-row__status) .ac-check {
-  margin-top: 2px;
-}
-.rh-check .ac-check:disabled + .settings-row__text .settings-row__label {
-  color: var(--muted);
-}
-.rh-money {
-  gap: 10px;
-}
-.rh-money .ac-input-affix {
-  width: 120px;
-}
-/* The guidance under its label, as wide as the row: a wrap, not a column (`.ac-actrow`). */
-.settings-row.rh-guidance {
-  gap: 10px;
-}
-.rh-guidance > .ac-actrow__text + *,
-.rh-guidance > .ac-limit {
-  flex-basis: 100%;
-}
 /* Configurações › Sua conta: a line that opens something is a button, its chevron at the end. Its hover stays inside
    the card's corners. */
 .ac-card:has(> .settings-rows > :is(.settings-row--open, .settings-row--toggle)) {

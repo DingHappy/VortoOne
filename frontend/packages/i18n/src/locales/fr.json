@@ -1880,20 +1880,6 @@
     "failed": "Impossible d’enregistrer. Réessayez."
   },
   "rightHandApprovals": {
-    "title": "{{name}} crée et ajuste des agents pour vous",
-    "subtitle": "Seulement ce qui vient d'une de vos demandes. Ce qu'il n'approuverait pas, il vous le passe.",
-    "newAgents": "Créer les agents que d'autres agents proposent",
-    "newAgentsHelp": "Sans apps, seulement dans des canaux ouverts. Vous pouvez annuler pendant 24 h.",
-    "agentChanges": "Changer le modèle, le budget et les canaux d'un agent",
-    "agentChangesHelp": "Le modèle uniquement sur le même compte d'IA.",
-    "cantDecide": "Vous ne décidez pas cela aujourd'hui",
-    "budget": "Budget en plus, par agent",
-    "budgetHelp": "Au-delà, la demande vous revient.",
-    "perMonth": "/mois",
-    "guidanceLabel": "Comment {{name}} décide pour vous",
-    "guidanceHelp": "{{name}} le lit avant de décider. Facultatif.",
-    "guidancePlaceholder": "Ex. : pas d'agent en double\nDes modèles bon marché pour les nouveaux agents\nJamais dans les canaux clients",
-    "paused": "En pause : vous avez annulé 3 de ses décisions cette semaine. Réactivez-le quand vous voulez.",
     "card": {
       "deciding": "{{name}} l'examine au nom de {{for}}…",
       "approvedForYou": "Approuvé par {{name}} en votre nom",
@@ -2807,12 +2793,6 @@
         "questionPersonal": "Vous voulez mettre en place d'autres agents avec moi ?",
         "actionPersonal": "Mettre en place des agents",
         "messagePersonal": "Aidez-moi à mettre en place mes agents."
-      },
-      "style": {
-        "question": "Comment préférez-vous que je vous parle ?",
-        "text": "Cela vaut pour tous les agents, et vous pouvez le changer quand vous voulez dans votre compte.",
-        "simple": "Simple, sans jargon",
-        "technical": "Technique, avec les détails"
       }
     },
     "profile": {
@@ -4099,18 +4079,6 @@
     "removeAgentBody": "Il ne lira plus ce canal et n'y répondra plus. Vous pourrez le rajouter plus tard.",
     "removeAgentBody_female": "Elle ne lira plus ce canal et n'y répondra plus. Vous pourrez la rajouter plus tard.",
     "removeConfirm": "Retirer du canal",
-    "replyHeading": "Quand il répond",
-    "replyHeading_female": "Quand elle répond",
-    "replyAlone": "De lui-même",
-    "replyAlone_female": "D'elle-même",
-    "replyAloneHelp": "Répond quand le sujet s'y prête, sans besoin de @",
-    "replyAloneRules": "Répond aussi aux réponses et aux relances",
-    "replyAloneOff": "Pour l'instant, il ne répond que quand on le mentionne",
-    "replyAloneOff_female": "Pour l'instant, elle ne répond que quand on la mentionne",
-    "replyMention": "Quand on le mentionne",
-    "replyMentionHelp": "Ne répond que quand quelqu'un écrit @{{handle}}",
-    "aloneLine": "Se joint à la conversation de lui-même",
-    "aloneLine_female": "Se joint à la conversation d'elle-même",
     "mentionLine": "Attend que quelqu'un écrive @{{handle}}",
     "readOnly": "Seuls le créateur du canal et les admins modifient les membres.",
     "people": "Personnes",
@@ -4659,15 +4627,6 @@
         "tooLarge": "Valeur trop volumineuse"
       }
     },
-    "move": {
-      "toTeam": "Déplacer vers Équipe",
-      "toTeamPersonal": "Déplacer vers Partagé",
-      "toPersonal": "Déplacer vers Personnel",
-      "title": "Déplacer {{title}} ?",
-      "toTeamText": "Tout l'espace de travail verra cet élément, et ses agents l'utiliseront quand quelqu'un le demandera. Les personnes qui gèrent le Vault peuvent le modifier.",
-      "toPersonalText": "Vous seul verrez et modifierez cet élément, et ses agents l'utiliseront seulement quand vous le demanderez. Les autres ne le verront plus.",
-      "moved": "Déplacé"
-    },
     "connections": {
       "none": "Aucun gestionnaire de mots de passe ne peut être connecté ici.",
       "lead": "Vos agents utilisent les {{kinds}} que vous gardez dans {{name}}.",
@@ -4904,10 +4863,8 @@
       "note": "Couvre {{actions}} à partir de maintenant, avec n'importe quelles valeurs. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
       "noteTarget": "Couvre {{actions}} à partir de maintenant. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
       "noteCommand": "Couvre {{actions}} sur l'ordinateur à partir de maintenant, avec n'importe quels arguments. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "computer": "Commandes sur l'ordinateur",
       "noteReads": "Couvre seulement les lectures de {{actions}} dans ce projet ({{target}}) à partir de maintenant. Ce qui modifie des données demande toujours. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
       "noteReadsAll": "Couvre seulement les lectures de {{actions}} sur cette connexion à partir de maintenant. Ce qui modifie des données demande toujours. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "readsRule": "Lectures de {{tool}}",
       "pushTo": "push vers {{branch}} dans {{repo}}",
       "done": "Approuvé. {{name}} ne demandera plus pour ceci.",
       "undoHere": "Pour l'annuler, allez dans Outils et accès, sur la page de {{name}}.",
@@ -6197,15 +6154,7 @@
       "noMatch": "Aucun résultat pour « {{q}} »",
       "noneHere": "Rien dans ce filtre",
       "library": "Bibliothèque de compétences",
-      "fineTune": "Le réglage fin, outil par outil, se fait dans le connecteur. Ici, c'est un niveau par app.",
-      "always": {
-        "title": "Toujours approuvé",
-        "help": "S'exécute sans demander, avec n'importe quelles valeurs.",
-        "by": "Approuvé par {{name}} · {{when}}",
-        "byNobody": "Approuvé · {{when}}",
-        "remove": "Redemander : {{what}}",
-        "removed": "{{name}} demandera de nouveau pour ceci."
-      }
+      "fineTune": "Le réglage fin, outil par outil, se fait dans le connecteur. Ici, c'est un niveau par app."
     },
     "memory": {
       "counts": "Ce qu'il y a en mémoire",
@@ -9647,20 +9596,11 @@
       "you": "vous",
       "roleOf": "Rôle de {{name}}",
       "more": "Plus d'actions pour {{name}}",
-      "handOver": "Transmettre la mission",
       "remove": "Retirer de la mission",
       "removed": "{{name}} a quitté la mission",
       "onlyOwner": "Pour l'instant, seul son responsable agit dans cette mission.",
       "seeing": "Peut décider : décide, approuve les relectures, demande du travail, met en pause et arrête. Peut commenter : commente et donne son avis sur les décisions.",
-      "done": "Terminé",
-      "handTitle": "Transmettre la mission à {{name}} ?",
-      "handText": "L'ordinateur ne change pas de mains. Si vous prêtez le vôtre, {{executor}} continue d'y travailler. Sinon, {{name}} choisit l'un de ses ordinateurs.",
-      "lend": "Continuer avec {{computer}}",
-      "lendText": "{{name}} décide de tout désormais. Le travail continue sur l'ordinateur de l'agent.",
-      "handNote": "Vous restez dans la mission et pouvez toujours décider.",
-      "handConfirm": "Transmettre à {{name}}",
-      "handed": "La mission appartient désormais à {{name}}.",
-      "handedNeedsComputer": "La mission appartient désormais à {{name}} et reste en pause jusqu'au choix d'un ordinateur."
+      "done": "Terminé"
     },
     "waitingCloud": "Les missions démarrent dès que {{computer}} est prêt."
   },
@@ -11918,8 +11858,7 @@
     },
     "mission": {
       "modelLabel": "Modèle",
-      "modelHint": "Vous pouvez le changer à tout moment. Il s'applique dès l'étape suivante.",
-      "saved": "Modèle : {{model}}"
+      "modelHint": "La mission utilise le modèle de son agent. Pour le changer, modifiez le modèle dans les paramètres de l'agent."
     }
   },
   "computer": {
@@ -12238,8 +12177,6 @@
     "thousand": "k",
     "building": "Assemblage en cours…",
     "openBig": "Ouvrir en grand",
-    "keep": "Garder dans le Drive",
-    "kept": "Gardé dans le Drive",
     "inDrive": "Dans le Drive",
     "goesTo": "Va à {{name}} :",
     "sentAt": "Vous avez envoyé ceci à {{time}}",
@@ -14657,10 +14594,6 @@
       "restoreForbidden": "Seule une personne qui pouvait le supprimer peut le restaurer.",
       "versionNotFound": "Cette version du fichier n'existe pas.",
       "formatUnavailable": "Ce fichier ne peut pas être enregistré dans ce format.",
-      "sharingOpen": "Tout l'espace de travail voit déjà ce fichier.",
-      "sharingForbidden": "Seules les personnes de la conversation du fichier changent qui le voit.",
-      "sharingEmpty": "Choisissez qui le voit.",
-      "sharingTooMany": "Choisissez au plus {{max}} personnes et {{max}} rôles.",
       "notInDrive": "Ceci ne vit que dans sa conversation, il ne peut donc pas être partagé."
     },
     "device": {
@@ -16326,11 +16259,7 @@
           "new4": "Rapport mis à jour dans le Drive.",
           "newCount": "4 nouveaux"
         }
-      },
-      "agentStyle": "Comment les agents vous parlent",
-      "agentStyleHelp": "Simple : ce qui s'est passé et quoi faire, en quelques mots. Technique : avec les chemins, les codes et les détails.",
-      "agentStyleSimple": "Simple",
-      "agentStyleTechnical": "Technique"
+      }
     },
     "orgTitle": "Espace de travail",
     "orgTitlePersonal": "Cet espace de travail",
@@ -19643,42 +19572,24 @@
   "share": {
     "button": "Partager",
     "title": "Partager {{name}}",
-    "conversation": "Seulement la conversation",
-    "people": "Les personnes et les rôles que vous choisissez",
-    "peoplePersonal": "Les personnes que vous choisissez",
     "everyone": "Tout l'espace de travail",
     "everyonePersonal": "Tout le monde ici",
     "whereDm": "Le message direct avec {{name}}",
     "whereDmGone": "Un message direct",
     "whereDmBetween": "Le message direct entre {{names}}",
     "whereChannel": "Membres de #{{name}}",
-    "add": "Ajouter une personne ou un rôle",
-    "addPersonal": "Ajouter une personne",
-    "addSearch": "Rechercher des personnes et des rôles",
-    "addSearchPersonal": "Rechercher des personnes",
-    "noResults": "Personne avec ce nom",
-    "groupPeople": "Personnes",
-    "groupRoles": "Rôles",
     "access": "Qui a accès",
     "you": "{{name}} (vous)",
     "agent": "Agent",
     "role": "Rôle",
-    "remove": "Retirer {{name}}",
     "admins": "Les administrateurs le voient toujours.",
     "adminsPersonal": "Les personnes qui gèrent cet espace le voient aussi.",
     "copyLink": "Copier le lien",
     "copied": "Lien copié.",
     "done": "Terminé",
     "onlyHere": "Les personnes hors de cette conversation n'ouvriront pas le lien.",
-    "choosePeople": "Choisir des personnes",
-    "readOnly": "Seules les personnes de la conversation changent qui le voit.",
     "open": "Tout l'espace de travail voit ce fichier.",
     "openPersonal": "Tout le monde ici voit ce fichier.",
-    "savedEveryone": "Tout l'espace de travail voit maintenant le fichier.",
-    "savedEveryonePersonal": "Tout le monde ici voit maintenant le fichier.",
-    "savedPeople": "Les personnes choisies voient maintenant le fichier.",
-    "savedConversation": "Seule la conversation voit maintenant le fichier.",
-    "undo": "Annuler",
     "fileRef": "Fichier {{title}}",
     "fileRefNone": "Fichier sans accès",
     "also": "{{text}}. Partagé aussi avec {{who}}.",

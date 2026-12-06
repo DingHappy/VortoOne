@@ -1828,20 +1828,6 @@
     "failed": "Kaydedilemedi. Tekrar deneyin."
   },
   "rightHandApprovals": {
-    "title": "{{name}} sizin yerinize ajan oluşturur ve ayarlar",
-    "subtitle": "Yalnızca sizin bir isteğinizden gelenler. Onaylamayacaklarını size iletir.",
-    "newAgents": "Diğer ajanların önerdiği ajanları oluşturmak",
-    "newAgentsHelp": "Uygulama yok, yalnızca açık kanallar. 24 saat boyunca geri alabilirsiniz.",
-    "agentChanges": "Bir ajanın modelini, bütçesini ve kanallarını değiştirmek",
-    "agentChangesHelp": "Model yalnızca aynı yapay zeka hesabında.",
-    "cantDecide": "Bunu şu an siz karar vermiyorsunuz",
-    "budget": "Ajan başına ek bütçe",
-    "budgetHelp": "Bunun üstünde istek size gelir.",
-    "perMonth": "/ay",
-    "guidanceLabel": "{{name}} sizin yerinize nasıl karar verir",
-    "guidanceHelp": "{{name}} karar vermeden önce bunu okur. İsteğe bağlı.",
-    "guidancePlaceholder": "Ör.: aynı işi yapan ajan olmasın\nYeni ajanlara yalnızca ucuz modeller\nMüşteri kanallarına asla",
-    "paused": "Duraklatıldı: bu hafta 3 kararını geri aldınız. İstediğinizde yeniden açın.",
     "card": {
       "deciding": "{{name}}, {{for}} adına inceliyor…",
       "approvedForYou": "{{name}} sizin adınıza onayladı",
@@ -2705,12 +2691,6 @@
         "questionPersonal": "Benimle daha fazla ajan kurmak ister misin?",
         "actionPersonal": "Ajanları kur",
         "messagePersonal": "Ajanlarımı kurmama yardım et."
-      },
-      "style": {
-        "question": "Sizinle nasıl konuşmamı istersiniz?",
-        "text": "Tüm ajanlar için geçerli, hesabınızdan istediğiniz zaman değiştirebilirsiniz.",
-        "simple": "Basit, teknik terim yok",
-        "technical": "Teknik, ayrıntılarıyla"
       }
     },
     "profile": {
@@ -3954,18 +3934,6 @@
     "removeAgentBody": "Bu kanalda okumayı ve yanıt vermeyi bırakır. Daha sonra yeniden ekleyebilirsiniz.",
     "removeAgentBody_female": "Bu kanalda okumayı ve yanıt vermeyi bırakır. Daha sonra yeniden ekleyebilirsiniz.",
     "removeConfirm": "Kanaldan çıkar",
-    "replyHeading": "Ne zaman yanıt verir",
-    "replyHeading_female": "Ne zaman yanıt verir",
-    "replyAlone": "Kendiliğinden",
-    "replyAlone_female": "Kendiliğinden",
-    "replyAloneHelp": "Konu gerektirdiğinde yanıt verir, @ gerekmez",
-    "replyAloneRules": "Yanıtlara ve devam mesajlarına da yanıt verir",
-    "replyAloneOff": "Şimdilik yalnızca bahsedildiğinde yanıt veriyor",
-    "replyAloneOff_female": "Şimdilik yalnızca bahsedildiğinde yanıt veriyor",
-    "replyMention": "Bahsedildiğinde",
-    "replyMentionHelp": "Yalnızca biri @{{handle}} yazdığında yanıt verir",
-    "aloneLine": "Sohbete kendiliğinden katılır",
-    "aloneLine_female": "Sohbete kendiliğinden katılır",
     "mentionLine": "Birinin @{{handle}} yazmasını bekler",
     "readOnly": "Üyeleri yalnızca kanalı oluşturan kişi ve yöneticiler değiştirebilir.",
     "people": "Kişiler",
@@ -4512,15 +4480,6 @@
         "tooLarge": "Değer çok büyük"
       }
     },
-    "move": {
-      "toTeam": "Ekip'e taşı",
-      "toTeamPersonal": "Paylaşılan'a taşı",
-      "toPersonal": "Kişisel'e taşı",
-      "title": "{{title}} taşınsın mı?",
-      "toTeamText": "Çalışma alanındaki herkes bu öğeyi görür ve ajanları, biri istediğinde onu kullanır. Vault'u yönetenler düzenleyebilir.",
-      "toPersonalText": "Bu öğeyi yalnızca siz görür ve düzenlersiniz, ajanları da yalnızca siz istediğinizde kullanır. Diğerleri artık göremez.",
-      "moved": "Taşındı"
-    },
     "connections": {
       "none": "Burada hiçbir şifre yöneticisi bağlanamıyor.",
       "lead": "Ajanlarınız, {{name}} içinde sakladığınız şu öğeleri kullanır: {{kinds}}.",
@@ -4751,10 +4710,8 @@
       "note": "Bundan sonra {{actions}} için, her değerle geçerli. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
       "noteTarget": "Bundan sonra {{actions}} için geçerli. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
       "noteCommand": "Bundan sonra bilgisayardaki {{actions}} için her argümanla geçerli. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "computer": "Bilgisayardaki komutlar",
       "noteReads": "Bundan sonra yalnızca bu projede ({{target}}) {{actions}} ile yapılan okumalar için geçerli. Veriyi değiştiren her şey yine onay ister. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
       "noteReadsAll": "Bundan sonra yalnızca bu bağlantıda {{actions}} ile yapılan okumalar için geçerli. Veriyi değiştiren her şey yine onay ister. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "readsRule": "{{tool}} okumaları",
       "pushTo": "{{repo}} içinde {{branch}} dalına gönder",
       "done": "Onaylandı. {{name}} bunu bir daha sormayacak.",
       "undoHere": "Geri almak için {{name}} sayfasındaki Araçlar ve erişim bölümüne gidin.",
@@ -5962,15 +5919,7 @@
       "noMatch": "“{{q}}” ile eşleşen bir şey yok",
       "noneHere": "Bu filtrede bir şey yok",
       "library": "Beceri kütüphanesi",
-      "fineTune": "Araç araç ince ayar bağlayıcının içinde yapılır. Burada uygulama başına tek düzey var.",
-      "always": {
-        "title": "Her zaman onaylı",
-        "help": "Hangi değerlerle olursa olsun sormadan çalışır.",
-        "by": "{{name}} onayladı · {{when}}",
-        "byNobody": "Onaylandı · {{when}}",
-        "remove": "Yeniden sor: {{what}}",
-        "removed": "{{name}} bunu yeniden soracak."
-      }
+      "fineTune": "Araç araç ince ayar bağlayıcının içinde yapılır. Burada uygulama başına tek düzey var."
     },
     "memory": {
       "counts": "Bellekte neler var",
@@ -9254,20 +9203,11 @@
       "you": "siz",
       "roleOf": "Rol: {{name}}",
       "more": "{{name}} için diğer işlemler",
-      "handOver": "Misyonu devret",
       "remove": "Misyondan çıkar",
       "removed": "{{name}} misyondan ayrıldı",
       "onlyOwner": "Şimdilik bu misyonda yalnızca sahibi işlem yapıyor.",
       "seeing": "Karar verebilir: karar verir, incelemeleri onaylar, iş ister, duraklatır ve durdurur. Yorum yapabilir: yorum yapar ve kararlar hakkında görüş bildirir.",
-      "done": "Bitti",
-      "handTitle": "Misyon {{name}} kişisine devredilsin mi?",
-      "handText": "Bilgisayar el değiştirmez. Sizinkini ödünç verirseniz {{executor}} onun üzerinde çalışmaya devam eder. Vermezseniz {{name}} kendi bilgisayarlarından birini seçer.",
-      "lend": "{{computer}} kullanılmaya devam etsin",
-      "lendText": "Bundan sonra her şeye {{name}} karar verir. İş ajanın bilgisayarında devam eder.",
-      "handNote": "Misyonda kalırsınız ve karar vermeye devam edebilirsiniz.",
-      "handConfirm": "{{name}} kişisine devret",
-      "handed": "Misyon artık {{name}} kişisinde.",
-      "handedNeedsComputer": "Misyon artık {{name}} kişisinde ve bir bilgisayar seçene kadar duraklatıldı."
+      "done": "Bitti"
     },
     "waitingCloud": "Misyonlar {{computer}} hazır olunca başlar."
   },
@@ -11425,8 +11365,7 @@
     },
     "mission": {
       "modelLabel": "Model",
-      "modelHint": "İstediğiniz zaman değiştirebilirsiniz. Bir sonraki adımdan itibaren geçerli olur.",
-      "saved": "Model: {{model}}"
+      "modelHint": "Görev, ajanının modelini kullanır. Değiştirmek için modeli ajanın ayarlarından değiştirin."
     }
   },
   "computer": {
@@ -11730,8 +11669,6 @@
     "thousand": "B",
     "building": "Hazırlanıyor…",
     "openBig": "Büyük aç",
-    "keep": "Drive'da sakla",
-    "kept": "Drive'da saklandı",
     "inDrive": "Drive'da",
     "goesTo": "{{name}} kişisine gider:",
     "sentAt": "Bunu {{time}} saatinde gönderdiniz",
@@ -14106,10 +14043,6 @@
       "restoreForbidden": "Bunu yalnızca silebilecek kişi geri yükleyebilir.",
       "versionNotFound": "Dosyanın bu sürümü yok.",
       "formatUnavailable": "Bu dosya o biçimde kaydedilemez.",
-      "sharingOpen": "Tüm çalışma alanı bu dosyayı zaten görüyor.",
-      "sharingForbidden": "Kimin göreceğini yalnızca dosyanın sohbetindekiler değiştirebilir.",
-      "sharingEmpty": "Kimin göreceğini seçin.",
-      "sharingTooMany": "En fazla {{max}} kişi ve {{max}} rol seçin.",
       "notInDrive": "Bu yalnızca kendi sohbetinde yaşıyor, bu yüzden paylaşılamaz."
     },
     "device": {
@@ -15756,11 +15689,7 @@
           "new4": "Rapor Drive'da güncellendi.",
           "newCount": "4 yeni"
         }
-      },
-      "agentStyle": "Ajanların sizinle nasıl konuştuğu",
-      "agentStyleHelp": "Basit: ne olduğu ve ne yapmanız gerektiği, birkaç kelimeyle. Teknik: yollar, kodlar ve ayrıntılarla.",
-      "agentStyleSimple": "Basit",
-      "agentStyleTechnical": "Teknik"
+      }
     },
     "orgTitle": "Çalışma alanı",
     "orgTitlePersonal": "Bu çalışma alanı",
@@ -18888,42 +18817,24 @@
   "share": {
     "button": "Paylaş",
     "title": "{{name}} paylaş",
-    "conversation": "Yalnızca sohbet",
-    "people": "Seçtiğiniz kişiler ve roller",
-    "peoplePersonal": "Seçtiğiniz kişiler",
     "everyone": "Tüm çalışma alanı",
     "everyonePersonal": "Buradaki herkes",
     "whereDm": "{{name}} ile doğrudan mesaj",
     "whereDmGone": "Bir doğrudan mesaj",
     "whereDmBetween": "{{names}} arasındaki doğrudan mesaj",
     "whereChannel": "#{{name}} üyeleri",
-    "add": "Kişi veya rol ekle",
-    "addPersonal": "Kişi ekle",
-    "addSearch": "Kişi ve rol ara",
-    "addSearchPersonal": "Kişi ara",
-    "noResults": "Bu adda kimse yok",
-    "groupPeople": "Kişiler",
-    "groupRoles": "Roller",
     "access": "Kimlerin erişimi var",
     "you": "{{name}} (siz)",
     "agent": "Ajan",
     "role": "Rol",
-    "remove": "{{name}} kişisini çıkar",
     "admins": "Yöneticiler her zaman görür.",
     "adminsPersonal": "Burayı yöneten kişiler de görür.",
     "copyLink": "Bağlantıyı kopyala",
     "copied": "Bağlantı kopyalandı.",
     "done": "Bitti",
     "onlyHere": "Bu sohbette olmayanlar bağlantıyı açamaz.",
-    "choosePeople": "Kişi seç",
-    "readOnly": "Kimin göreceğini yalnızca sohbettekiler değiştirebilir.",
     "open": "Tüm çalışma alanı bu dosyayı görüyor.",
     "openPersonal": "Buradaki herkes bu dosyayı görüyor.",
-    "savedEveryone": "Artık tüm çalışma alanı dosyayı görüyor.",
-    "savedEveryonePersonal": "Artık buradaki herkes dosyayı görüyor.",
-    "savedPeople": "Artık seçtiğiniz kişiler dosyayı görüyor.",
-    "savedConversation": "Artık dosyayı yalnızca sohbet görüyor.",
-    "undo": "Geri al",
     "fileRef": "Dosya {{title}}",
     "fileRefNone": "Erişim olmayan dosya",
     "also": "{{text}}. {{who}} ile de paylaşıldı.",

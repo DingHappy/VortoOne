@@ -1171,23 +1171,6 @@ async def continue_routine_usage(org_id: str, routine_id: str, request: Request)
                                                   "不能跳过额度接着做：调高额度后它会自己接着做，或者停下再重新运行")
 
 
-class _AgentStyle(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-
-@router.put(_ORG + "/me/agent-style")
-async def set_agent_style(org_id: str, body: _AgentStyle, request: Request):
-    """按个人改 agent 跟你说话的方式还没有：agent 的口吻在它自己的设置里（对所有人一样）。"""
-    return _owner_gate(request, org_id, members_too=True) or _error(
-        409, "agent_style.unavailable", "还不能按个人改 agent 说话的方式：口吻在 agent 自己的设置里")
-
-
-@router.post(_ORG + "/vault/items/{item_id}/move")
-async def move_vault_item(org_id: str, item_id: str, body: Dict[str, Any], request: Request):
-    """保险库没有文件夹：没有可以移去的地方。"""
-    return _owner_gate(request, org_id) or _error(409, "vault.no_folders", "保险库没有文件夹，条目不用移动")
-
-
 class _EmailUndo(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     token: str = Field(min_length=1, max_length=200)

@@ -332,7 +332,6 @@ async def test_honest_answers_for_computer_only_settings(mission):
         ("post", "/commands/retry", {}, 409, "mission.no_commands"),
         ("post", "/commands/c1/decide", {"decision": "allow"}, 404, "mission.command_not_found"),
         ("post", "/reviews/r1/approve", {}, 404, "mission.review_not_found"),
-        ("put", "/brain", {"model": "x"}, 409, "mission.brain_fixed"),
     ]
     for method, path, body, status, code in expect:
         response = getattr(owner, method)(route + path, **({"json": body} if body is not None else {}))

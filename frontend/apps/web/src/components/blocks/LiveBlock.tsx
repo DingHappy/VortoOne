@@ -1,4 +1,4 @@
-import { type BlockChange, useArtifact, useBlockReply, useKeepBlock, useSharedBlock } from "@vortoone/client";
+import { type BlockChange, useArtifact, useBlockReply, useSharedBlock } from "@vortoone/client";
 import {
   type BlockEvent,
   type BlockHost,
@@ -8,7 +8,7 @@ import {
 } from "@vortoone/client/lib/blocks";
 import { formatTime } from "@vortoone/client/lib/format";
 import { PAGE_SANDBOX } from "@vortoone/client/lib/isolated-page";
-import { Button, Menu, MenuItem, Spinner } from "@vortoone/ui";
+import { Button, Spinner } from "@vortoone/ui";
 import { chartRamp } from "@vortoone/ui/sky/chart";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -358,8 +358,6 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
   const dir = useDirectory(org.id);
   const viewer = useArtifactViewer();
   const query = useArtifact(org.id, id, version);
-  const keep = useKeepBlock(org.id, id);
-  const toast = useToast();
   const a = query.data;
   if (a?.content.kind !== "block") {
     return (
@@ -389,19 +387,6 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
             title={t("blocks.openBig")}
             onClick={() => viewer.open(a.id)}
           />
-          <Menu
-            align="end"
-            label={t("blocks.more")}
-            trigger={<Button variant="ghost" size="sm" iconOnly icon="more" aria-label={t("blocks.more")} />}
-          >
-            <MenuItem
-              icon="drive"
-              disabled={a.inDrive || keep.isPending}
-              onSelect={() => keep.mutate(undefined, { onSuccess: () => toast.show(t("blocks.kept")) })}
-            >
-              {a.inDrive ? t("blocks.inDrive") : t("blocks.keep")}
-            </MenuItem>
-          </Menu>
         </span>
       </header>
       {a.content.spec ? (

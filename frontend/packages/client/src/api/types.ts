@@ -332,8 +332,6 @@ export interface OrgSummary {
   start?: StartChoice;
   /** From `GET /me`: whether I see what agents did under each reply. Absent (an older server): off. */
   showActivity?: boolean;
-  /** How agents talk to me here (ADR 0147): null until I pick (they talk simply); absent from an older server. */
-  agentStyle?: AgentStyle | null;
   /** How conversations look to me here: only what I chose (`chatLookOf`); absent from an older server. */
   chatPrefs?: ChatPrefs;
   /**
@@ -346,10 +344,6 @@ export interface OrgSummary {
 /** Who a workspace is for (ADR 0159): the server's `WORKSPACE_MODES`. */
 export const WORKSPACE_MODES = ["team", "personal"] as const;
 export type WorkspaceMode = (typeof WORKSPACE_MODES)[number];
-
-/** How agents talk to a person (ADR 0147): the server's `AGENT_STYLES`. */
-export const AGENT_STYLES = ["simple", "technical"] as const;
-export type AgentStyle = (typeof AGENT_STYLES)[number];
 
 /** What opens when the app starts in a workspace (ADR 0108): the app's home, where the person was, or a channel. */
 export type StartPage = "home" | "last" | "channel";
@@ -2339,23 +2333,6 @@ export interface Approval {
    * decides it only as an approver by role (`requesterDecides`). Null or absent: any other approval.
    */
   approvers?: { label: string; requestedByUserId: string | null; requesterDecides: boolean } | null;
-}
-
-/** A kind of call the agent runs without asking, approved for good by someone who decides its approvals. */
-export interface ApprovalRule {
-  id: string;
-  /** Null: a command on the agent's computer (`tool` is `command`, `action` its kind: `gh issue create`). */
-  connectionId: string | null;
-  /** The connection's name ("Composio"); null for a command. */
-  server: string | null;
-  /** The server's own tool name. */
-  tool: string;
-  /** How the workspace labelled that tool. */
-  toolLabel: string;
-  /** The wrapped action (`GITHUB_CREATE_AN_ISSUE_COMMENT`); empty: the tool itself. */
-  action: string;
-  createdByUserId: string | null;
-  createdAt: string;
 }
 
 /** The email a mail approval writes (draft, send, reply, forward), as its card shows it. */
@@ -6912,25 +6889,6 @@ export type NotificationKind =
    */
   | "team_watch";
 
-/** "O Gerente aprova por você" (ADR 0139 §2): what the person let the workspace's right hand approve. */
-export interface RightHandApprovals {
-  enabled: boolean;
-  /** Creating agents other agents propose (no apps, open channels). */
-  newAgents: boolean;
-  /** Model on the same AI account, budget and open channels of an existing agent. */
-  agentChanges: boolean;
-  /** What it may add to one agent's budget in a month. */
-  budgetCapNanoUsd: number;
-  guidance: string;
-  /** Three decisions undone in a week stopped it. */
-  pausedAt: string | null;
-  rightHand: { id: string; name: string } | null;
-  /** What the person may decide themselves now: a kind they can't is greyed. */
-  mayDecide: { newAgents: boolean; agentChanges: boolean };
-  caps: { decisionsPerDay: number; newAgentsPerDay: number; monthNanoUsd: number };
-  used: { decisionsToday: number; newAgentsToday: number; monthNanoUsd: number };
-}
-
 /** ADR-032 A6: how often my own assistant asks me first (the owner's main assistant, a member's private one). */
 export type AssistantTrustLevel = "ask" | "reads" | "full";
 
@@ -6982,10 +6940,6 @@ export interface MemoryCandidates {
   /** After a decision: which old memories were replaced. */
   replaced?: string[];
 }
-
-export type RightHandApprovalsInput = Partial<
-  Pick<RightHandApprovals, "enabled" | "newAgents" | "agentChanges" | "budgetCapNanoUsd" | "guidance">
->;
 
 /**
  * `meta.actionCard.delegate` (ADR 0139 §2): the right hand looked at the card for `forUserId`. Deciding, approved

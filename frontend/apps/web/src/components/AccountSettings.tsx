@@ -1,9 +1,7 @@
 import {
-  type AgentStyle,
   ApiError,
   keys,
   useAiAccounts,
-  useSetAgentStyle,
   useSetShowActivity,
 } from "@vortoone/client";
 import { formatTimeLeft } from "@vortoone/client/lib/actions";
@@ -81,7 +79,6 @@ export function AccountSection() {
   const api = useApi();
   const plans = ownPlanLines(t, useAiAccounts(org.id).data, dir.agents, me.user.id);
   const showActivity = useSetShowActivity(org.id);
-  const agentStyle = useSetAgentStyle(org.id);
   const toast = useToast();
   // Looking at your plans: their usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
@@ -141,31 +138,6 @@ export function AccountSection() {
               />
             }
           />
-          {/* A server from before the choice sends no `agentStyle` and can't keep one. */}
-          {org.agentStyle !== undefined && (
-            <PrefRow
-              id="account-agent-style"
-              icon="message"
-              label={t("settings.account.agentStyle")}
-              hint={t("settings.account.agentStyleHelp")}
-              control={
-                <Segmented
-                  size="sm"
-                  label={t("settings.account.agentStyle")}
-                  value={org.agentStyle ?? "simple"}
-                  onValueChange={(v) =>
-                    agentStyle.mutate(v as AgentStyle, {
-                      onError: () => toast.show(t("settings.account.activityFailed")),
-                    })
-                  }
-                  options={[
-                    { value: "simple", label: t("settings.account.agentStyleSimple") },
-                    { value: "technical", label: t("settings.account.agentStyleTechnical") },
-                  ]}
-                />
-              }
-            />
-          )}
           <PrefRow
             id="account-phone"
             icon="phone"

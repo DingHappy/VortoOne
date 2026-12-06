@@ -300,21 +300,9 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/keep",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/reply",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/sharing",
-    "methods": [
-      "PUT"
     ]
   },
   {
@@ -768,12 +756,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/me/agent-style",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/memories/{memory_id}/revert",
     "methods": [
       "POST"
@@ -1111,12 +1093,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/vault/connections/{connection_id}/sync",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}/move",
     "methods": [
       "POST"
     ]
@@ -2416,12 +2392,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/brain",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/close",
     "methods": [
       "POST"
@@ -2629,12 +2599,6 @@
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/summary",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/transfer",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -3902,18 +3866,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/approval-rules",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/approval-rules/{rule_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/audience/mail-loss",
     "methods": [
       "POST"
@@ -3995,12 +3947,6 @@
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members/agents/{agent_id}",
     "methods": [
       "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members/agents/{agent_id}",
-    "methods": [
-      "PATCH"
     ]
   },
   {
@@ -4429,18 +4375,6 @@
     "path": "/api/app/organizations/{org_id}/members/{user_id}/phones/{device_id}",
     "methods": [
       "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/right-hand-approvals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/right-hand-approvals",
-    "methods": [
-      "PUT"
     ]
   },
   {

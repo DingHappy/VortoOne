@@ -157,21 +157,6 @@ async def move_agent_group(org_id: str, agent_id: str):
     return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
 
 
-@router.get(_ORG + "/agents/{agent_id}/approval-rules")
-async def approval_rules(org_id: str, agent_id: str):
-    """「以后都允许」的规则：这里每次批准都只批这一次（approve 拒绝 always），所以没有规则。"""
-    if _agent(org_id, agent_id) is None:
-        return _error(404, "not_found", "没有这个角色")
-    return {"rules": []}
-
-
-@router.delete(_ORG + "/agents/{agent_id}/approval-rules/{rule_id}", status_code=204)
-async def remove_approval_rule(org_id: str, agent_id: str, rule_id: str):
-    if _agent(org_id, agent_id) is None:
-        return _error(404, "not_found", "没有这个角色")
-    return _error(404, "not_found", "没有这条规则")
-
-
 @router.get(_ORG + "/agents/{agent_id}/learned-skills")
 async def learned_skills(org_id: str, agent_id: str):
     """agent 自己学会的技能：这里 agent 不自己写技能（skill-settings 的 agentsImprove 固定关着），所以是空的。"""

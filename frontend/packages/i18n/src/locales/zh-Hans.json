@@ -1873,20 +1873,6 @@
     "failed": "无法保存，请重试。"
   },
   "rightHandApprovals": {
-    "title": "{{name}} 替你创建和调整智能体",
-    "subtitle": "只处理来自你自己请求的事项。不会批准的，转交给你。",
-    "newAgents": "创建其他智能体提议的智能体",
-    "newAgentsHelp": "不含应用，只在公开频道。24 小时内可撤销。",
-    "agentChanges": "更改智能体的模型、预算和频道",
-    "agentChangesHelp": "模型只能在同一个 AI 账号内更换。",
-    "cantDecide": "你目前不能决定这个",
-    "budget": "每个智能体的额外预算",
-    "budgetHelp": "超过这个金额，请求会交给你。",
-    "perMonth": "/月",
-    "guidanceLabel": "{{name}} 如何替你决定",
-    "guidanceHelp": "{{name}} 决定前会先读这些。可选。",
-    "guidancePlaceholder": "例如: 不要重复的智能体\n新智能体只用便宜的模型\n绝不进客户频道",
-    "paused": "已暂停: 你本周撤销了它的 3 个决定。随时可以重新打开。",
     "card": {
       "deciding": "{{name}} 正在代 {{for}} 审阅…",
       "approvedForYou": "由 {{name}} 代你批准",
@@ -2775,12 +2761,6 @@
         "questionPersonal": "要和我一起再准备一些智能体吗？",
         "actionPersonal": "准备智能体",
         "messagePersonal": "帮我准备我的智能体。"
-      },
-      "style": {
-        "question": "你希望我怎么跟你说？",
-        "text": "对所有智能体都有效，你可以随时在账户中更改。",
-        "simple": "简单，不用术语",
-        "technical": "技术，附带细节"
       }
     },
     "profile": {
@@ -4001,18 +3981,6 @@
     "removeAgentBody": "他将不再阅读和回复这个频道中的消息。之后可以重新添加他。",
     "removeAgentBody_female": "她将不再阅读和回复这个频道中的消息。之后可以重新添加她。",
     "removeConfirm": "从频道中移除",
-    "replyHeading": "他何时回复",
-    "replyHeading_female": "她何时回复",
-    "replyAlone": "自主回复",
-    "replyAlone_female": "自主回复",
-    "replyAloneHelp": "话题需要时就回复，无需 @",
-    "replyAloneRules": "也会回复后续回复和追问",
-    "replyAloneOff": "目前他只在被提及时回复",
-    "replyAloneOff_female": "目前她只在被提及时回复",
-    "replyMention": "被提及时",
-    "replyMentionHelp": "只有有人输入 @{{handle}} 时才回复",
-    "aloneLine": "会主动加入对话",
-    "aloneLine_female": "会主动加入对话",
     "mentionLine": "等待有人输入 @{{handle}}",
     "mainAssistantMention": "当工作区所有者 @ 主助理时回复",
     "readOnly": "只有频道创建者和管理员可以更改成员。",
@@ -4544,15 +4512,6 @@
         "tooLarge": "值太大"
       }
     },
-    "move": {
-      "toTeam": "移到团队",
-      "toTeamPersonal": "移到共享",
-      "toPersonal": "移到个人",
-      "title": "要移动 {{title}} 吗？",
-      "toTeamText": "工作区所有成员都会看到此项目，任何人提出要求时，它的智能体都会使用它。管理 Vault 的人可以编辑。",
-      "toPersonalText": "只有你能看到和编辑此项目，它的智能体只在你要求时使用。其他人将不再看到它。",
-      "moved": "已移动"
-    },
     "connections": {
       "none": "这里无法连接任何密码管理器。",
       "lead": "你的智能体会使用你保存在 {{name}} 中的{{kinds}}。",
@@ -4775,10 +4734,8 @@
       "note": "从现在起涵盖 {{actions}}，任何值都适用。如需撤销：{{name}} 页面的“工具和权限”。",
       "noteTarget": "从现在起涵盖 {{actions}}。如需撤销：{{name}} 页面的“工具和权限”。",
       "noteCommand": "从现在起涵盖计算机上的 {{actions}}，参数不限。如需撤销：{{name}} 页面的“工具和权限”。",
-      "computer": "计算机上的命令",
       "noteReads": "从现在起仅涵盖 {{actions}} 在此项目（{{target}}）中的读取。会更改数据的操作仍需批准。如需撤销：{{name}} 页面的“工具和权限”。",
       "noteReadsAll": "从现在起仅涵盖 {{actions}} 在此连接中的读取。会更改数据的操作仍需批准。如需撤销：{{name}} 页面的“工具和权限”。",
-      "readsRule": "{{tool}} 的读取",
       "pushTo": "推送到 {{repo}} 的 {{branch}}",
       "done": "已批准。{{name}} 不会再询问这项操作。",
       "undoHere": "如需撤销，请前往 {{name}} 页面的“工具和权限”。",
@@ -5990,15 +5947,7 @@
       "noMatch": "没有与“{{q}}”匹配的内容",
       "noneHere": "此筛选下没有内容",
       "library": "技能库",
-      "fineTune": "逐个工具的精细设置在连接器中进行。这里是每个应用一个级别。",
-      "always": {
-        "title": "始终批准",
-        "help": "无论参数如何，都无需询问直接运行。",
-        "by": "由 {{name}} 批准 · {{when}}",
-        "byNobody": "已批准 · {{when}}",
-        "remove": "重新询问：{{what}}",
-        "removed": "{{name}} 会再次询问这项操作。"
-      }
+      "fineTune": "逐个工具的精细设置在连接器中进行。这里是每个应用一个级别。"
     },
     "memory": {
       "counts": "记忆内容",
@@ -9386,20 +9335,11 @@
       "you": "你",
       "roleOf": "{{name}} 的角色",
       "more": "{{name}} 的更多操作",
-      "handOver": "移交专项任务",
       "remove": "从专项任务中移除",
       "removed": "{{name}} 已离开专项任务",
       "onlyOwner": "目前只有所有者在此专项任务中操作。",
       "seeing": "可以决定：做决定、批准审核、安排工作、暂停和停止。可以评论：评论并对决定发表意见。",
-      "done": "完成",
-      "handTitle": "把专项任务移交给 {{name}}？",
-      "handText": "电脑不会随之移交。如果你把电脑借出，{{executor}} 会继续在上面工作。否则 {{name}} 需要选择自己的电脑。",
-      "lend": "继续使用 {{computer}}",
-      "lendText": "从现在起由 {{name}} 决定一切。工作在智能体的电脑上继续。",
-      "handNote": "你仍留在专项任务中，并且仍可以做决定。",
-      "handConfirm": "移交给 {{name}}",
-      "handed": "专项任务现在归 {{name}} 所有。",
-      "handedNeedsComputer": "专项任务现在归 {{name}} 所有，并会暂停，直到对方选择一台电脑。"
+      "done": "完成"
     },
     "waitingCloud": "{{computer}} 准备就绪后，专项任务就会开始。"
   },
@@ -11543,8 +11483,7 @@
     },
     "mission": {
       "modelLabel": "模型",
-      "modelHint": "你随时可以更改，从下一步开始生效。",
-      "saved": "模型：{{model}}"
+      "modelHint": "任务使用其智能体的模型。要更换，请在智能体的设置里更改模型。"
     }
   },
   "computer": {
@@ -11829,8 +11768,6 @@
     "thousand": "千",
     "building": "正在整理…",
     "openBig": "放大打开",
-    "keep": "保存到 Drive",
-    "kept": "已保存到 Drive",
     "inDrive": "在 Drive 中",
     "goesTo": "发送给 {{name}}：",
     "sentAt": "你在 {{time}} 发送了这条",
@@ -14169,10 +14106,6 @@
       "restoreForbidden": "只有可以删除它的人才能恢复它。",
       "versionNotFound": "这个版本的文件不存在。",
       "formatUnavailable": "这个文件无法保存为这种格式。",
-      "sharingOpen": "整个工作区已经能看到这个文件。",
-      "sharingForbidden": "只有文件所在对话里的人能更改谁能看到。",
-      "sharingEmpty": "请选择谁能看到。",
-      "sharingTooMany": "最多选择 {{max}} 个人和 {{max}} 个角色。",
       "notInDrive": "它只存在于自己的对话中，所以无法共享。"
     },
     "device": {
@@ -15859,11 +15792,7 @@
           "new4": "Drive 中的报告已更新。",
           "newCount": "4 条新消息"
         }
-      },
-      "agentStyle": "智能体如何跟你说话",
-      "agentStyleHelp": "简单：用几句话说清发生了什么、要做什么。技术：附带路径、代码和细节。",
-      "agentStyleSimple": "简单",
-      "agentStyleTechnical": "技术"
+      }
     },
     "orgTitle": "工作区",
     "orgTitlePersonal": "这个工作区",
@@ -19055,42 +18984,24 @@
   "share": {
     "button": "共享",
     "title": "共享 {{name}}",
-    "conversation": "仅限对话",
-    "people": "你选择的人和角色",
-    "peoplePersonal": "你选择的人",
     "everyone": "整个工作区",
     "everyonePersonal": "这里的所有人",
     "whereDm": "与 {{name}} 的私信",
     "whereDmGone": "一条私信",
     "whereDmBetween": "{{names}} 之间的私信",
     "whereChannel": "#{{name}} 的成员",
-    "add": "添加人或角色",
-    "addPersonal": "添加成员",
-    "addSearch": "搜索人和角色",
-    "addSearchPersonal": "搜索成员",
-    "noResults": "没有这个名字的人",
-    "groupPeople": "人",
-    "groupRoles": "角色",
     "access": "谁有访问权限",
     "you": "{{name}}（你）",
     "agent": "智能体",
     "role": "角色",
-    "remove": "移除 {{name}}",
     "admins": "管理员始终可以看到。",
     "adminsPersonal": "管理这里的人也能看到。",
     "copyLink": "复制链接",
     "copied": "链接已复制。",
     "done": "完成",
     "onlyHere": "不在这个对话里的人打不开这个链接。",
-    "choosePeople": "选择人",
-    "readOnly": "只有对话里的人能更改谁能看到。",
     "open": "整个工作区都能看到这个文件。",
     "openPersonal": "这里的所有人都能看到这个文件。",
-    "savedEveryone": "现在整个工作区都能看到这个文件。",
-    "savedEveryonePersonal": "现在这里的所有人都能看到这个文件。",
-    "savedPeople": "现在你选择的人能看到这个文件。",
-    "savedConversation": "现在只有对话里的人能看到这个文件。",
-    "undo": "撤销",
     "fileRef": "文件 {{title}}",
     "fileRefNone": "无权访问的文件",
     "also": "{{text}}。也已与 {{who}} 共享。",

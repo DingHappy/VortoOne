@@ -120,19 +120,6 @@ export function useImportVaultKeys(orgId: string) {
   });
 }
 
-export function useMoveVaultItem(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const refresh = useVaultRefresh(orgId);
-  return useMutation({
-    mutationFn: ({ itemId, scope }: { itemId: string; scope: VaultScope }) => vaultOf(api).move(orgId, itemId, scope),
-    meta: { silent: true },
-    onSuccess: (item) => {
-      qc.setQueryData<VaultItemDetail>(keys.vaultItem(orgId, item.id), (open) => (open ? { ...open, ...item } : open));
-      void refresh();
-    },
-  });
-}
 
 export function useConnectVault(orgId: string) {
   const api = useApi();

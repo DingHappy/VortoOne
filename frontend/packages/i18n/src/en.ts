@@ -2094,20 +2094,6 @@ export const en = {
   },
   /** The right hand's page: what it creates and adjusts for me without asking (ADR 0139 §2). */
   rightHandApprovals: {
-    title: "{{name}} creates and adjusts agents for you",
-    subtitle: "Only what came from a request of yours. What it wouldn't approve, it passes to you.",
-    newAgents: "Create agents other agents propose",
-    newAgentsHelp: "No apps, open channels only. You can undo it for 24 h.",
-    agentChanges: "Change an agent's model, budget and channels",
-    agentChangesHelp: "The model only on the same AI account.",
-    cantDecide: "You don't decide this today",
-    budget: "Extra budget, per agent",
-    budgetHelp: "Above that, the request goes to you.",
-    perMonth: "/month",
-    guidanceLabel: "How {{name}} decides for you",
-    guidanceHelp: "{{name}} reads this before deciding. Optional.",
-    guidancePlaceholder: "E.g.: no duplicate agents\nOnly cheap models for new agents\nNever in customer channels",
-    paused: "Paused: you undid 3 of its decisions this week. Turn it back on when you want.",
     card: {
       deciding: "{{name}} is looking at it for {{for}}…",
       approvedForYou: "Approved by {{name}} for you",
@@ -3062,13 +3048,6 @@ export const en = {
         questionPersonal: "Want to set up more agents with me?",
         actionPersonal: "Set up agents",
         messagePersonal: "Help me set up my agents.",
-      },
-      /** Asked once, until the person picks (ADR 0147): how every agent here talks to them. */
-      style: {
-        question: "How should I talk to you?",
-        text: "It goes for every agent, and you can change it anytime in your account.",
-        simple: "Simple, no jargon",
-        technical: "Technical, with the details",
       },
     },
     profile: {
@@ -4461,18 +4440,6 @@ export const en = {
     removeAgentBody: "He stops reading and answering in this channel. You can add him back later.",
     removeAgentBody_female: "She stops reading and answering in this channel. You can add her back later.",
     removeConfirm: "Remove from channel",
-    replyHeading: "When he answers",
-    replyHeading_female: "When she answers",
-    replyAlone: "On his own",
-    replyAlone_female: "On her own",
-    replyAloneHelp: "Answers when the topic calls for it, no @ needed",
-    replyAloneRules: "Also answers replies and follow-ups",
-    replyAloneOff: "For now he answers only when mentioned",
-    replyAloneOff_female: "For now she answers only when mentioned",
-    replyMention: "When mentioned",
-    replyMentionHelp: "Only answers when someone writes @{{handle}}",
-    aloneLine: "Joins the conversation on his own",
-    aloneLine_female: "Joins the conversation on her own",
     mentionLine: "Waits for someone to write @{{handle}}",
     mainAssistantMention: "Replies to mentions from the workspace owner",
     readOnly: "Only the channel's creator and admins change members.",
@@ -5052,17 +5019,6 @@ export const en = {
         tooLarge: "Value too large",
       },
     },
-    move: {
-      toTeam: "Move to Team",
-      toTeamPersonal: "Move to Shared",
-      toPersonal: "Move to Personal",
-      title: "Move {{title}}?",
-      toTeamText:
-        "Everyone in the workspace will see this item, and its agents will use it when anyone asks. People who manage the Vault can edit it.",
-      toPersonalText:
-        "Only you will see and edit this item, and its agents will use it only when you ask. Everyone else stops seeing it.",
-      moved: "Moved",
-    },
     connections: {
       none: "No password manager can be connected here.",
       lead: "Your agents use the {{kinds}} you keep in {{name}}.",
@@ -5319,15 +5275,11 @@ export const en = {
       /** A command on the agent's computer, by its kind (`gh issue create`). */
       noteCommand:
         "Covers {{actions}} on the computer from now on, with any arguments. To undo: Tools and access, on {{name}}'s page.",
-      /** Where a command rule applies, in the agent's list of what it runs without asking. */
-      computer: "Commands on the computer",
       /** `target`: the call's other arguments, as `project_id=abc`. */
       noteReads:
         "Covers only reads by {{actions}} in this project ({{target}}) from now on. Anything that changes data still asks. To undo: Tools and access, on {{name}}'s page.",
       noteReadsAll:
         "Covers only reads by {{actions}} on this connection from now on. Anything that changes data still asks. To undo: Tools and access, on {{name}}'s page.",
-      /** A remembered SQL reads rule in Tools and access. */
-      readsRule: "Reads by {{tool}}",
       pushTo: "push to {{branch}} in {{repo}}",
       done: "Approved. {{name}} won't ask for this again.",
       undoHere: "To undo it, go to Tools and access, on {{name}}'s page.",
@@ -6613,14 +6565,6 @@ export const en = {
       noneHere: "Nothing in this filter",
       library: "Skills library",
       fineTune: "Fine-tuning, tool by tool, lives in the connector. Here it's one level per app.",
-      always: {
-        title: "Always approved",
-        help: "Runs without asking, with any values.",
-        by: "Approved by {{name}} · {{when}}",
-        byNobody: "Approved · {{when}}",
-        remove: "Ask again: {{what}}",
-        removed: "{{name}} will ask for this again.",
-      },
     },
     memory: {
       counts: "What's in memory",
@@ -10094,22 +10038,12 @@ export const en = {
       you: "you",
       roleOf: "{{name}}'s role",
       more: "More actions for {{name}}",
-      handOver: "Hand the mission over",
       remove: "Remove from the mission",
       removed: "{{name}} left the mission",
       onlyOwner: "For now only its owner acts in this mission.",
       seeing:
         "Can decide: decides, approves reviews, asks for work, pauses and stops. Can comment: comments and gives opinions on decisions.",
       done: "Done",
-      handTitle: "Hand the mission to {{name}}?",
-      handText:
-        "The computer doesn't change hands. If you lend yours, {{executor}} keeps working on it. If not, {{name}} picks a computer of their own.",
-      lend: "Keep using {{computer}}",
-      lendText: "{{name}} decides everything from now on. The work continues on the agent's computer.",
-      handNote: "You stay in the mission and can still decide.",
-      handConfirm: "Hand to {{name}}",
-      handed: "The mission is now {{name}}'s.",
-      handedNeedsComputer: "The mission is now {{name}}'s and paused until they pick a computer.",
     },
     waitingCloud: "Missions start once {{computer}} is ready.",
   },
@@ -12276,8 +12210,7 @@ export const en = {
     },
     mission: {
       modelLabel: "Model",
-      modelHint: "You can change it any time. It applies from the next step.",
-      saved: "Model: {{model}}",
+      modelHint: "The mission uses its agent's model. To change it, change the agent's model in the agent's settings.",
     },
   },
   computer: {
@@ -12582,8 +12515,6 @@ export const en = {
     thousand: "k",
     building: "Putting it together…",
     openBig: "Open large",
-    keep: "Keep in Drive",
-    kept: "Kept in Drive",
     inDrive: "In Drive",
     goesTo: "Goes to {{name}}:",
     sentAt: "You sent this at {{time}}",
@@ -14773,10 +14704,6 @@ export const en = {
       restoreForbidden: "Only who could delete it can restore it.",
       versionNotFound: "This version of the file doesn't exist.",
       formatUnavailable: "This file can't be saved in that format.",
-      sharingOpen: "Everyone in the workspace sees this file already.",
-      sharingForbidden: "Only who's in the file's conversation changes who sees it.",
-      sharingEmpty: "Choose who sees it.",
-      sharingTooMany: "Choose at most {{max}} people and {{max}} roles.",
       notInDrive: "This lives only in its conversation, so it can't be shared.",
     },
     device: {
@@ -16584,10 +16511,6 @@ export const en = {
           newCount: "4 new",
         },
       },
-      agentStyle: "How agents talk to you",
-      agentStyleHelp: "Simple: what happened and what to do, in a few words. Technical: with paths, codes and details.",
-      agentStyleSimple: "Simple",
-      agentStyleTechnical: "Technical",
     },
     orgTitle: "Workspace",
     /** About you's card in a personal workspace: its time zone, name, checks and mode. */
@@ -19922,13 +19845,6 @@ export const en = {
   share: {
     button: "Share",
     title: "Share {{name}}",
-    conversation: "Only the conversation",
-    people: "People and roles you choose",
-    /**
-     * `<key>Personal`: a personal workspace's words (ADR 0159); its people choice and its Add, while there is no role
-     * worth picking, name people only.
-     */
-    peoplePersonal: "People you choose",
     everyone: "Everyone in the workspace",
     everyonePersonal: "Everyone here",
     whereDm: "The DM with {{name}}",
@@ -19936,18 +19852,10 @@ export const en = {
     /** For someone who isn't in the DM and got the file through Compartilhar. */
     whereDmBetween: "The DM between {{names}}",
     whereChannel: "Members of #{{name}}",
-    add: "Add a person or a role",
-    addPersonal: "Add a person",
-    addSearch: "Search people and roles",
-    addSearchPersonal: "Search people",
-    noResults: "Nobody with that name",
-    groupPeople: "People",
-    groupRoles: "Roles",
     access: "Who has access",
     you: "{{name}} (you)",
     agent: "Agent",
     role: "Role",
-    remove: "Remove {{name}}",
     admins: "Administrators always see it.",
     adminsPersonal: "The people who run this space see it too.",
     copyLink: "Copy link",
@@ -19955,15 +19863,8 @@ export const en = {
     done: "Done",
     /** Beside Copiar link while only a private conversation sees the file. */
     onlyHere: "People outside this conversation won't open the link.",
-    choosePeople: "Choose people",
-    readOnly: "Only who's in the conversation changes who sees it.",
     open: "Everyone in the workspace sees this file.",
     openPersonal: "Everyone here sees this file.",
-    savedEveryone: "Everyone in the workspace sees the file now.",
-    savedEveryonePersonal: "Everyone here sees the file now.",
-    savedPeople: "The people you chose see the file now.",
-    savedConversation: "Only the conversation sees the file now.",
-    undo: "Undo",
     fileRef: "File {{title}}",
     fileRefNone: "File without access",
     /** Who sees the file (`text`, no full stop) and who Compartilhar added. */

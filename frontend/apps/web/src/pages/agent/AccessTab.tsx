@@ -18,7 +18,6 @@ import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { SkillPicker } from "@/components/Skills";
 import { lookOf } from "@/lib/look";
-import { ApprovalRulesCard } from "./ApprovalRulesCard";
 import { ApprovalsLevelCard } from "./ApprovalsLevelCard";
 import { CardHead, ChangedTag, useAgentEdit, WasLine } from "./context";
 import { MailAccessCard } from "./MailAccess";
@@ -207,7 +206,6 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
         </div>
         <div className="agp-col">
           {basic && <ApprovalsLevelCard />}
-          {advanced && <ApprovalRulesCard />}
           {advanced && (
             <Card
               as="section"
