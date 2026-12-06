@@ -134,14 +134,7 @@
     },
     "everyoneNote": "Geldt voor iedereen in de werkruimte. Andere rollen voegen er alleen iets aan toe.",
     "summary": {
-      "owner": "Kan altijd alles. Elke werkruimte heeft minstens één eigenaar.",
-      "admin": "Kan alles, behalve wat alleen de eigenaar doet.",
-      "extra": "Bovenop wat Iedereen kan: {{list}}.",
-      "none": "Nog niets meer dan wat Iedereen kan.",
-      "everyone": "Iedereen in de werkruimte {{list}}.",
-      "everyoneNone": "Niemand kan meer dan lezen tot een rol het toestaat.",
-      "more_one": "nog {{count}}",
-      "more_other": "nog {{count}}"
+      "owner": "Kan altijd alles. Elke werkruimte heeft minstens één eigenaar."
     },
     "owner": {
       "title": "Alleen de eigenaar",
@@ -358,176 +351,147 @@
     "administrator": {
       "title": "Beheerder",
       "desc": "Kan alles, behalve wat alleen de eigenaar doet.",
-      "short": "alles",
-      "say": "kan alles, behalve wat alleen de eigenaar doet"
+      "short": "alles"
     },
     "post": {
       "title": "Berichten sturen",
       "desc": "Schrijven en reageren in de kanalen waar ze in zitten.",
-      "short": "berichten sturen",
-      "say": "stuurt berichten"
+      "short": "berichten sturen"
     },
     "create_channels": {
       "title": "Kanalen maken",
       "desc": "Open of privé.",
-      "short": "kanalen maken",
-      "say": "maakt kanalen"
+      "short": "kanalen maken"
     },
     "mention_everyone": {
       "title": "Iedereen noemen",
       "desc": "Met @iedereen iedereen in een kanaal een melding sturen, mensen en agents.",
-      "short": "iedereen noemen",
-      "say": "noemt iedereen"
+      "short": "iedereen noemen"
     },
     "manage_channels": {
       "title": "Kanalen ordenen",
       "desc": "Hernoemen, archiveren, leden wijzigen en categorieën ordenen.",
-      "short": "kanalen ordenen",
-      "say": "ordent kanalen"
+      "short": "kanalen ordenen"
     },
     "talk_to_agents": {
       "title": "Met agents praten",
       "desc": "Ze bij naam noemen en ze direct berichten sturen.",
-      "short": "praten",
-      "say": "praat met de agents"
+      "short": "praten"
     },
     "view_all_agents": {
       "title": "Alle agents zien",
       "desc": "In Team en de zijbalk. Zonder dit alleen de agents die de persoon antwoorden.",
-      "short": "alle agents zien",
-      "say": "ziet alle agents"
+      "short": "alle agents zien"
     },
     "assign_work": {
       "title": "Agents missies geven",
       "desc": "Vragen om lang werk dat vanzelf doorloopt.",
-      "short": "missies geven",
-      "say": "geeft agents missies"
+      "short": "missies geven"
     },
     "manage_routines": {
       "title": "Routines maken",
       "desc": "Werk dat de agent zelf doet op vaste tijden.",
-      "short": "routines maken",
-      "say": "maakt routines"
+      "short": "routines maken"
     },
     "approve_actions": {
       "title": "Acties van agents goedkeuren",
       "desc": "Merges, deploys, uitgaande e-mails: alles wat eerst om toestemming vraagt.",
-      "short": "acties goedkeuren",
-      "say": "keurt acties van agents goed"
+      "short": "acties goedkeuren"
     },
     "create_agents": {
       "title": "Agents maken",
       "desc": "Wie er een maakt, is er verantwoordelijk voor.",
-      "short": "agents maken",
-      "say": "maakt agents"
+      "short": "agents maken"
     },
     "manage_agents": {
       "title": "Elke agent bewerken",
       "desc": "Instructies, brein, budget en wat elke agent gebruikt.",
-      "short": "agents bewerken",
-      "say": "bewerkt elke agent"
+      "short": "agents bewerken"
     },
     "pair_computers": {
       "title": "Computers koppelen",
       "desc": "Een computer aansluiten waarop agents werken.",
-      "short": "computers koppelen",
-      "say": "koppelt computers"
+      "short": "computers koppelen"
     },
     "control_computers": {
       "title": "Schermen van agents overnemen",
       "desc": "Hun bureaublad en browser bedienen.",
-      "short": "schermen overnemen",
-      "say": "neemt de schermen van agents over"
+      "short": "schermen overnemen"
     },
     "control_browsers": {
       "title": "Browser van agents gebruiken",
       "desc": "De browser van elke agent zien en bedienen en inlogverzoeken beantwoorden.",
-      "short": "browser van agents gebruiken",
-      "say": "gebruikt de browser van agents"
+      "short": "browser van agents gebruiken"
     },
     "own_computers": {
       "title": "Computer van eigen agents gebruiken",
       "desc": "Het hele scherm en de terminal van de agents waarvoor de persoon verantwoordelijk is en van de computers die die heeft gekoppeld.",
-      "short": "computer van eigen agents gebruiken",
-      "say": "gebruikt de computer van eigen agents"
+      "short": "computer van eigen agents gebruiken"
     },
     "own_browsers": {
       "title": "Browser van eigen agents gebruiken",
       "desc": "De browser van de agents waarvoor de persoon verantwoordelijk is en inlogverzoeken aan die persoon.",
-      "short": "browser van eigen agents gebruiken",
-      "say": "gebruikt de browser van eigen agents"
+      "short": "browser van eigen agents gebruiken"
     },
     "manage_connectors": {
       "title": "Apps koppelen",
       "desc": "GitHub, Gmail, Linear… voor de hele werkruimte.",
-      "short": "apps koppelen",
-      "say": "koppelt apps"
+      "short": "apps koppelen"
     },
     "manage_credentials": {
       "title": "AI-sleutels",
       "desc": "De API-sleutels waarmee agents denken.",
-      "short": "AI-sleutels",
-      "say": "beheert AI-sleutels"
+      "short": "AI-sleutels"
     },
     "edit_wiki": {
       "title": "De wiki bewerken",
       "desc": "Pagina's maken en wijzigen.",
-      "short": "de wiki bewerken",
-      "say": "bewerkt de wiki"
+      "short": "de wiki bewerken"
     },
     "upload_files": {
       "title": "Bestanden uploaden naar de Drive",
       "desc": "En de bestanden verwijderen die ze zelf uploadden.",
-      "short": "bestanden uploaden",
-      "say": "uploadt bestanden"
+      "short": "bestanden uploaden"
     },
     "review_memory": {
       "title": "Beoordelen wat agents leren",
       "desc": "Accepteren of weigeren wat geheugen wordt.",
-      "short": "geheugen beoordelen",
-      "say": "beoordeelt wat agents leren"
+      "short": "geheugen beoordelen"
     },
     "invite_people": {
       "title": "Mensen uitnodigen",
       "desc": "Uitnodigingen sturen en verzoeken om lid te worden beantwoorden.",
-      "short": "uitnodigen",
-      "say": "nodigt mensen uit"
+      "short": "uitnodigen"
     },
     "view_usage": {
       "title": "Kosten in geld zien",
       "desc": "Wat elke agent uitgeeft. Zonder dit alleen percentages.",
-      "short": "kosten zien",
-      "say": "ziet kosten"
+      "short": "kosten zien"
     },
     "view_audit": {
       "title": "Het auditlog zien",
       "desc": "Alles wat mensen en agents deden, met datum.",
-      "short": "auditlog",
-      "say": "ziet het auditlog"
+      "short": "auditlog"
     },
     "configure": {
       "title": "Naam, logo en context wijzigen",
       "desc": "Wat elke agent over de werkruimte weet.",
-      "short": "naam en context",
-      "say": "wijzigt de context van de werkruimte"
+      "short": "naam en context"
     },
     "manage_members": {
       "title": "Mensen beheren",
       "desc": "Mensen verwijderen en rollen geven onder hun eigen rol.",
-      "short": "mensen beheren",
-      "say": "beheert mensen"
+      "short": "mensen beheren"
     },
     "manage_roles": {
       "title": "Rollen beheren",
       "desc": "Rollen onder hun eigen rol maken en wijzigen.",
-      "short": "rollen beheren",
-      "say": "beheert rollen"
+      "short": "rollen beheren"
     },
     "manage_billing": {
       "title": "Abonnement en facturatie",
       "desc": "Het abonnement, de kaart en de facturen.",
-      "short": "facturatie",
-      "say": "beheert de facturatie"
+      "short": "facturatie"
     }
   },
   "hosting": {
@@ -890,24 +854,7 @@
   },
   "onboarding": {
     "stepsLabel": "Stappen om te beginnen",
-    "optionalTag": "optioneel",
     "stepDone": "(klaar)",
-    "stepNames": {
-      "workspace": "Werkruimte",
-      "context": "Context",
-      "import": "Breng je agents mee",
-      "agents": "Agents",
-      "computer": "Computer",
-      "ai": "AI",
-      "team": "Team",
-      "done": "Klaar"
-    },
-    "hosts": {
-      "ada": "Hoi, ik ben Ada. Ik regel alles samen met jou.",
-      "lia": "Hoi, ik ben Lia. Ik doe onderzoek.",
-      "theo": "Leuk je te ontmoeten, ik ben Theo. Ik organiseer de taken van het team.",
-      "atlas": "Hé, Atlas hier. Ik zorg voor de computers."
-    },
     "progress": {
       "left_one": "Nog {{count}} stap",
       "left_other": "Nog {{count}} stappen",
@@ -916,12 +863,8 @@
     "flow": {
       "steps": {
         "name": "Naam van de werkruimte",
-        "business": "Wat jullie doen",
-        "you": "Over jou",
-        "team": "Je team",
         "plan": "Team aanzetten",
         "ai": "Een AI koppelen",
-        "people": "Mensen uitnodigen",
         "namePersonal": "Waarvoor je het gebruikt",
         "teamPersonal": "Je agents",
         "planPersonal": "Agents aanzetten",
@@ -930,43 +873,9 @@
       "stepOf": "Stap {{n}} van {{total}}",
       "lodi": {
         "name": "Hoi {{first}}. Ik ben {{name}}. Ik stel het team in zo'n twee minuten met je samen.",
-        "business": "Daarmee weet ik wie ik bij het team haal.",
-        "teamMade": "Het team staat al. We gaan verder wanneer je wilt.",
-        "teamMadePersonal": "Je agents zijn er al. We gaan verder wanneer je wilt.",
-        "plan": "Na het abonnement hoef je alleen nog een AI te koppelen. Ik laat je zien waar.",
         "planThen": "Zodra het abonnement aanstaat, koppel je op het volgende scherm je AI.",
-        "you": "Voor het team, eerst iets over jou.",
-        "youPersonal": "Voor je agents, eerst iets over jou.",
-        "ai": "Laatste stap. Kies de AI die je al gebruikt en het team wordt wakker.",
         "aiPersonal": "Laatste stap. Kies de AI die je al gebruikt en ik word wakker.",
-        "aiThen": "Kies de AI die je al gebruikt en het team wordt wakker. Daarna hoef je alleen nog mensen uit te nodigen.",
-        "aiThenAlone": "Kies de AI die je al gebruikt en ik word wakker. Daarna hoef je alleen nog mensen uit te nodigen.",
-        "connected": "Zo. Roep me in de werkruimte en ik laat je de rest zien.",
-        "connectedThen": "Zo. Je hoeft alleen nog de mensen uit te nodigen met wie je werkt.",
-        "people": "Nu de mensen. Geef me hun e-mailadressen en ik stuur de uitnodigingen.",
-        "peopleLink": "Nu de mensen. Stuur ze de link en ik laat je elk verzoek zien."
-      },
-      "you": {
-        "title": "Nu over jou",
-        "lead": "Je naam en je foto zijn zichtbaar voor het team en de agents.",
-        "leadPersonal": "Je naam en je foto zijn zichtbaar voor je agents.",
-        "photo": "Je foto",
-        "build": "Avatar maken",
-        "edit": "Avatar bewerken",
-        "upload": "Foto uploaden",
-        "area": "Waar werk je aan?",
-        "areaHint": "Optioneel. Alleen zodat we weten wie VortoOne gebruikt."
-      },
-      "area": {
-        "options": {
-          "dev": "Ontwikkeling",
-          "marketing": "Marketing",
-          "sales": "Verkoop",
-          "finance": "Financiën",
-          "ops": "Bedrijfsvoering",
-          "support": "Klantenservice",
-          "other": "Iets anders"
-        }
+        "connected": "Zo. Roep me in de werkruimte en ik laat je de rest zien."
       },
       "preview": {
         "label": "Je werkruimte, terwijl je antwoordt",
@@ -976,7 +885,6 @@
       },
       "plan": {
         "title": "Zet je team aan",
-        "lead": "Je team is klaar. Met het abonnement en een AI begint het vandaag.",
         "leadAlone": "Met het abonnement en een AI begint je rechterhand vandaag. De andere agents kun je later aanmaken.",
         "asleep": "Slaapt tot het abonnement",
         "price": "<b>Abonnement {{name}}</b> · {{price}} per maand",
@@ -996,7 +904,6 @@
         "titlePersonal": "Koppel een AI zodat je agents kunnen denken",
         "titleAlone": "Koppel een AI zodat {{name}} kan denken",
         "later": "Later koppelen",
-        "doneTitle": "Klaar. Het team van {{org}} denkt nu mee.",
         "doneTitlePersonal": "Klaar. {{name}} denkt nu mee.",
         "doneLead": "Je {{label}} antwoordt voor alle agents. Je kunt het later per agent veranderen.",
         "doneLeadAny": "De AI die je hebt gekoppeld antwoordt voor alle agents. Je kunt het later per agent veranderen.",
@@ -1011,34 +918,17 @@
         "awakePersonal": "Je agents zijn wakker",
         "awakeAlone": "{{name}} is wakker"
       },
-      "people": {
-        "title": "Wie werkt er met je samen?",
-        "lead": "Nodig de mensen van je team uit. Iedereen krijgt een e-mail om mee te doen.",
-        "send": "Uitnodigingen sturen",
-        "later": "Later uitnodigen"
-      },
       "account": "Je account"
     },
     "railValue": {
-      "context": "Geschreven",
-      "skipped": "Overgeslagen",
-      "later": "Later",
       "on": "Aan",
-      "ai": "Gekoppeld",
-      "invites_one": "{{count}} uitnodiging",
-      "invites_other": "{{count}} uitnodigingen"
+      "ai": "Gekoppeld"
     },
     "back": "Terug",
     "leave": "Terug naar {{name}}",
     "actions": {
-      "continue": "Doorgaan",
-      "create_one": "{{count}} agent maken",
-      "create_other": "{{count}} agents maken",
-      "saveAndContinue": "Opslaan en doorgaan",
-      "invite_one": "{{count}} persoon uitnodigen",
-      "invite_other": "{{count}} mensen uitnodigen"
+      "continue": "Doorgaan"
     },
-    "yourCompany": "je bedrijf",
     "purpose": {
       "title": "Waarvoor ga je VortoOne gebruiken?",
       "lead": "Je kunt dit later wijzigen, er gaat niets verloren.",
@@ -1077,46 +967,8 @@
       "inviteOnly": "Voor nieuwe werkruimtes is voorlopig een uitnodiging nodig.",
       "inviteOnlyAsk": "Voor nieuwe werkruimtes is voorlopig een uitnodiging nodig. Vraag er een aan via {{email}}."
     },
-    "vault": {
-      "title": "Al gedocumenteerd in Obsidian?",
-      "text": "Het wordt de wiki van de werkruimte.",
-      "ready": "Klaar",
-      "optional": "optioneel",
-      "when": "Het gaat naar de wiki als je doorgaat."
-    },
-    "context": {
-      "title": "Wat doet het bedrijf?",
-      "lead": "De andere agents en ik lezen het voordat we antwoorden.",
-      "starters": {
-        "sell": {
-          "label": "Wat je verkoopt",
-          "text": "Wat we verkopen: "
-        },
-        "who": {
-          "label": "Voor wie",
-          "text": "Onze klanten: "
-        },
-        "rules": {
-          "label": "Huisregels",
-          "text": "Huisregels: "
-        }
-      },
-      "label": "Context",
-      "placeholder": "Bijv. {{org}} verkoopt voorraadsoftware aan retailers. We praten Engels met klanten. Deploys alleen op dinsdag, goedgekeurd door Jan."
-    },
     "import": {
       "pickFolder": "Een map kiezen"
-    },
-    "agents": {
-      "title": "Dit team houden?",
-      "lead": "Ik zit er al in: vink uit wie je niet wilt.",
-      "listLabel": "Kant-en-klare agents",
-      "importedTitle": "Je agents, en nog iemand anders?",
-      "importedLabel": "Geïmporteerde agents"
-    },
-    "brain": {
-      "title": "Wie denkt",
-      "failed": "Sommige agents konden niet overstappen op het {{brand}}-account op {{computer}}. Je kunt ze elk op hun eigen pagina laten overstappen."
     },
     "presets": {
       "theo": {
@@ -1142,18 +994,7 @@
       }
     },
     "keyStep": {
-      "title": "Welke AI gaan ze gebruiken?",
-      "lead": "Log in met je AI-abonnement: geen API-sleutel nodig.",
-      "paid": "Je VortoOne-abonnement is actief. Hun computer komt eraan.",
-      "confirming": "De betaling voor het VortoOne-abonnement van deze werkruimte wordt bevestigd.",
-      "leadNoComputer": "Je agents denken met een API-sleutel, of met je AI-abonnement op een computer die je koppelt."
-    },
-    "budget": {
-      "title": "Uitgavenlimiet per agent",
-      "label": "Maandlimiet per agent, in dollars",
-      "perMonth": "/maand",
-      "noteKey": "Alleen voor API-gebruik, in rekening gebracht door de aanbieder van de sleutel, niet door VortoOne. Bereikt een agent de limiet, dan stopt hij en laat hij het je weten. Abonnementen tellen hier niet mee.",
-      "notePlatform": "Alleen voor API-gebruik. Bereikt een agent de limiet, dan stopt hij en laat hij het je weten."
+      "title": "Welke AI gaan ze gebruiken?"
     },
     "keySite": "Maak de sleutel aan op {{site}}.",
     "keyNotPlan": "Gebruik een sleutel met betalen per gebruik: de sleutel van een abonnement werkt alleen in programmeertools.",
@@ -1171,89 +1012,6 @@
     "keyFromOther": "Is hij van een andere aanbieder?",
     "anthropicWorkspace": "Workspace-ID van Claude Console",
     "anthropicWorkspaceHelp": "Alleen voor een sleutel die in meer dan één workspace werkt. De ID begint met wrkspc_.",
-    "computer": {
-      "title": "Waar gaan we werken?",
-      "lead": "Agents werken op een computer, en gevoelige acties vragen nog steeds om je goedkeuring.",
-      "mine": "Een andere computer",
-      "mineDesc": "Een Mac, een pc of een server, gekoppeld met een code.",
-      "thisMac": "Deze {{device}}",
-      "thisMacDesc": "Alleen in de mappen die je toestaat.",
-      "thisMacConnecting": "Deze {{device}} koppelen…",
-      "thisMacConnected": "{{name}} gekoppeld. De gekozen agents werken op deze {{device}}.",
-      "thisMacFolders": "Mappen kiezen",
-      "otherComputer": "Een andere computer koppelen",
-      "connected": "{{name}} ({{os}}) is gekoppeld. De gekozen agents gebruiken deze computer.",
-      "hostReady": "De gekozen agents werken op de computer van deze server.",
-      "hostConnecting": "De gekozen agents werken op de computer van deze server. Hij maakt binnen een minuut verbinding.",
-      "leadCloud": "Op een computer alleen voor deze werkruimte, altijd aan.",
-      "leadCloudPaused": "Op een computer alleen voor deze werkruimte, klaargezet zodra de werkruimte weer werkt.",
-      "payment": {
-        "title": "{{names}} en ik zijn er. Onze computer is alles wat we nodig hebben om te beginnen.",
-        "titleAlone": "Ik ben er. Onze computer is alles wat we nodig hebben om te beginnen.",
-        "lead": "Daar werken we, elk met een eigen map.",
-        "workspace": "Werkruimte gemaakt",
-        "context": "Context opgeslagen",
-        "contextNote": "Elke agent leest het",
-        "agentsF_one": "{{names}} gemaakt",
-        "agentsF_other": "{{names}} gemaakt",
-        "agentsM_one": "{{names}} gemaakt",
-        "agentsM_other": "{{names}} gemaakt",
-        "offer": "Altijd aan, binnen enkele minuten klaar",
-        "offerNote": "Bij elk abonnement inbegrepen · altijd opzegbaar",
-        "get": "Hun computer regelen",
-        "later": "Niet nu",
-        "rail": "Wacht op jou"
-      }
-    },
-    "team": {
-      "title": "Wie werkt er nog meer met je?",
-      "payment": "Je kunt je team uitnodigen zodra je een VortoOne-abonnement kiest.",
-      "lead": "Nodig ze uit per e-mail, of deel de link.",
-      "leadLink": "Deel de uitnodigingslink met ze.",
-      "emails": "E-mailadressen",
-      "placeholder": "naam@bedrijf.nl",
-      "more": "Meer e-mailadressen…",
-      "emailsHint": "Elke persoon krijgt een uitnodiging per e-mail en doet direct mee.",
-      "invalidHelp": "Controleer de gemarkeerde e-mailadressen: die worden niet uitgenodigd.",
-      "sent": "uitgenodigd",
-      "link": "Uitnodigingslink",
-      "linkHint": "Werkt 30 dagen. Zet hem uit bij Leden.",
-      "linkHelp": "Jij keurt elke persoon goed die het vraagt.",
-      "meet": "Ze ontmoeten elkaar in #general:"
-    },
-    "done": {
-      "title": "Welkom bij {{org}}",
-      "inGeneralOne": "{{names}} zit al in #general.",
-      "inGeneralMany": "{{names}} zitten al in #general.",
-      "textNone": "#general is klaar. Maak een agent wanneer je wilt.",
-      "invited_one": "We hebben {{count}} uitnodiging gemaild.",
-      "invited_other": "We hebben {{count}} uitnodigingen gemaild.",
-      "wikiImporting": "Je Obsidian-notities komen nog binnen in de wiki.",
-      "wikiPages_one": "De wiki heeft {{count}} pagina uit Obsidian.",
-      "wikiPages_other": "De wiki heeft {{count}} pagina's uit Obsidian.",
-      "computerPending": "In behandeling",
-      "open": "#general openen",
-      "first": {
-        "read": "Ik heb gelezen wat je over {{org}} schreef. Zal ik hiermee beginnen?",
-        "unread": "Zal ik hiermee beginnen? Ik vraag wat ik moet weten.",
-        "empty": "Waarmee zal ik beginnen?",
-        "label": "Je eerste bericht in #general",
-        "placeholder": "Schrijf je eerste bericht",
-        "asks": {
-          "lia": "@{{handle}} Wie zijn onze 5 naaste concurrenten, en wat doen ze beter dan wij?",
-          "theo": "@{{handle}} Plan onze eerste week: wat moet ieder van ons als eerste doen?",
-          "ada": "@{{handle}} Wat zou je als eerste voor ons kunnen bouwen of automatiseren?"
-        },
-        "ready": "{{name}} begint meteen, in #general.",
-        "waiting": "{{name}} begint zodra {{computer}} terug is.",
-        "noAi": "Nog geen AI gekoppeld: {{name}} antwoordt zodra je er een koppelt.",
-        "noAiAny": "Nog geen AI gekoppeld: je agents antwoorden zodra je er een koppelt.",
-        "send": "Versturen naar {{name}}",
-        "sendGeneral": "Versturen in #general",
-        "skip": "#general openen zonder te versturen"
-      }
-    },
-    "skip": "Deze stap overslaan",
     "confirmation": {
       "sent": "We hebben een bevestigingslink gestuurd naar {{email}}.",
       "first": "Al uitgenodigd? Bevestig eerst je e-mailadres."
@@ -6639,8 +6397,6 @@
     },
     "chips": {
       "check": "controleren",
-      "roleOf": "Rol van {{email}}",
-      "memberHint": "Wat iedereen kan doen",
       "member": "zit al in {{org}}",
       "memberPersonal": "al hier",
       "invited": "al uitgenodigd"
@@ -6648,7 +6404,6 @@
     "dialog": {
       "title": "Uitnodigen voor {{org}}",
       "titlePersonal": "Iemand uitnodigen voor je werkruimte",
-      "emails": "E-mailadressen",
       "moreEmails": "Meer e-mailadressen…",
       "checkMarked": "Controleer de gemarkeerde e-mailadressen: die krijgen geen uitnodiging.",
       "pasteHelp": "Plak een lijst als je wilt: komma's, spaties of één per regel.",
@@ -6667,9 +6422,7 @@
       "sentMany": "{{count}} uitnodigingen verstuurd.",
       "alsoIn": "Ze komen ook in {{channels}}.",
       "orLink": {
-        "title": "Liever een link sturen?",
-        "text": "Wie hem opent vraagt om mee te doen, en jij keurt het goed.",
-        "open": "Link bekijken"
+        "text": "Wie hem opent vraagt om mee te doen, en jij keurt het goed."
       },
       "role": {
         "titleOnePersonal": "Wat mag {{name}} hier doen?",
@@ -6690,9 +6443,6 @@
         "title": "Dit is de link van {{org}}.",
         "titlePersonal": "Dit is de link van je werkruimte.",
         "lead": "Wie hem opent, vraagt om mee te doen. Ik laat je elk verzoek zien, en jij keurt het goed.",
-        "how1": "De persoon opent de link en zegt wie die is.",
-        "how2": "Het verzoek komt bij wie uitnodigt, hier en op de telefoon.",
-        "how3": "Jij keurt het goed en kiest met welke rol de persoon meedoet.",
         "waiting_one": "Eén verzoek wacht op je",
         "waiting_other": "{{count}} verzoeken wachten op je",
         "seeRequests": "Verzoeken bekijken",
@@ -6816,8 +6566,7 @@
       "earlierNoName": "Eerdere link, gemaakt {{when}}. Werkt tot {{date}}.",
       "until": "Werkt tot {{date}}",
       "renew": "Vernieuwen",
-      "renewed": "De link werkt tot {{date}}. Het is nog steeds dezelfde.",
-      "none": "Geen actieve link."
+      "renewed": "De link werkt tot {{date}}. Het is nog steeds dezelfde."
     },
     "ownerLine": "Eigenaar: {{name}}",
     "noOwner": "Geen eigenaar",

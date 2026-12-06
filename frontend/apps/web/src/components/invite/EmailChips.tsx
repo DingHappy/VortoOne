@@ -1,5 +1,5 @@
 import { addressesIn } from "@vortoone/client/lib/text";
-import { Avatar, Button, Select, type SelectOption } from "@vortoone/ui";
+import { Avatar, Button } from "@vortoone/ui";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./invite.css";
@@ -147,33 +147,4 @@ export function EmailChips<T extends ChipAddress>({
       />
     </div>
   );
-}
-
-/** A chip's role: one choice from a short list, named "Cargo de {email}". */
-export function ChipRole<V extends string>({
-  email,
-  value,
-  options,
-  onChange,
-}: {
-  email: string;
-  value: V;
-  options: SelectOption<V>[];
-  onChange: (value: V) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Select
-      size="sm"
-      value={value}
-      options={options}
-      aria-label={t("members.chips.roleOf", { email })}
-      onValueChange={onChange}
-    />
-  );
-}
-
-/** Why a good address won't be sent ("já está na Acme", "já convidado") or what became of it ("convidado"). */
-export function ChipNote({ children }: { children: ReactNode }) {
-  return <span className="email-chip__soft">{children}</span>;
 }

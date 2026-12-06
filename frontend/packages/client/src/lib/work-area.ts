@@ -4,7 +4,6 @@
  * the apps and the server, which accepts only these ids or `skipped` (`PUT /me/work-area`).
  */
 export const WORK_AREAS = ["dev", "marketing", "sales", "finance", "ops", "support", "other"] as const;
-export type WorkArea = (typeof WORK_AREAS)[number];
 
 /** Stored when the person skipped the question: asked once, never again. */
 export const WORK_AREA_SKIPPED = "skipped";
