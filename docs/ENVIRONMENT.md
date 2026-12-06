@@ -209,6 +209,18 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_AUDIT_RETENTION_MONTHS` | 审计日志按月归档的保留月数（默认 `6`，下限 `1`；超期归档文件在下次轮转时自动清理）。 | `gateway/audit.py` |
 | `VORTOONE_AUDIT_MAX_BYTES` | 活跃 `audit.log` 单文件大小上限（默认 20 MiB，下限 4096 字节；达到后立即归档到 `.vortoone/audit-archive/`）。 | `gateway/audit.py` |
 
+## Mobile Gateway v2 与统一登录薄平台（ADR-036）
+
+| 变量 | 作用 | 读取位置 |
+| --- | --- | --- |
+| `VORTOONE_PLATFORM_ISSUER` | 统一登录平台签发方 URL（默认回落 `VORTOONE_ACCOUNT_URL`，如 `https://account.vortotech.com`）；核验平台短期断言 `iss` 时使用。 | `gateway/mobile_v2_sessions.py`、`gateway/platform_client.py`、`web/routers/mobile_v2.py` |
+| `VORTOONE_PLATFORM_URL` | 统一登录平台 API 根地址覆盖（未设置时回落 `VORTOONE_PLATFORM_ISSUER` 或 `VORTOONE_ACCOUNT_URL`），供 Home 侧心跳、成员目录、邀请码与密文推送中继调用。 | `gateway/platform_client.py` |
+| `VORTOONE_PLATFORM_HOME_TOKEN` | 当前工作空间在统一登录平台注册后获得的专属凭据（`vth_...`），用于 Home 侧调用平台心跳、成员目录同步、统一邀请码与密文推送中继；未配置时仅运行本地自建模式。 | `gateway/platform_client.py` |
+| `VORTOONE_PLATFORM_PUBLIC_KEY` | 统一登录平台用于签发短期断言的 Ed25519 / P-256 公钥（PEM 格式，推荐生产使用）。 | `gateway/mobile_v2_sessions.py`、`web/routers/mobile_v2.py` |
+| `VORTOONE_PLATFORM_ASSERTION_SECRET` | 统一登录平台短期断言的对称 HS256 共享密钥（仅用于受控自建或测试环境）。 | `gateway/mobile_v2_sessions.py`、`web/routers/mobile_v2.py` |
+| `VORTOONE_MOBILE_V2_EMAIL_LOGIN` | 是否允许 Mobile Gateway v2 的自建空间邮箱密码直连（默认 `1` 开启，设 `0` 关闭并仅接受平台断言或一次性码）。 | `web/routers/mobile_v2.py` |
+| `VORTOONE_HOME_NAME` | 当前工作空间在 Mobile Gateway v2 发现接口中的默认展示名（未配置时回落账号归属登记名或 `VortoOne`）。 | `web/routers/mobile_v2.py` |
+
 ## 内部变量：由 Desktop、沙箱或父进程注入，不要手动设置
 
 | 变量 | 谁设置 | 作用 | 读取位置 |

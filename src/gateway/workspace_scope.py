@@ -94,7 +94,14 @@ _GENERAL_HTTP_PATTERNS = (
                # 专员卡片只读投影与验签后的普通单次决定，不授予岗位或任务权限（L6）
                r"|staff/(actions|action)"
                # 审核记录（只读）
-               r"|access))"),
+               r"|access)"
+               # Mobile Gateway v2（ADR-036）：协作频道、私聊、私人助理、通知与验签审批，不碰项目文件/Shell/Git
+               r"|v2/(discovery|session/(exchange|email|owner-token|logout)|account/bind-platform"
+               r"|bootstrap|conversations|dms/open|channels/(create|join|read|mute)"
+               r"|messages|messages/(send|reaction)|thread"
+               r"|notifications|notifications/read|approvals|approvals/decide"
+               r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create"
+               r"|workbench|document|document/file|attachments/upload))"),
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )
 _PROJECT_HTTP_PREFIXES = (

@@ -69,6 +69,9 @@ async def runtime_lifespan():
             watch = asyncio.create_task(watch_loop(os.getcwd(), stop))
         # 成员注销自己的账号，7 天到期后真正移出：启动时一次，之后每小时一次
         deletions = asyncio.create_task(_finish_account_deletions(os.getcwd(), stop))
+        # 已对接瘦登录平台时周期上报在线心跳并对账成员目录（未对接时为静默空操作）
+        from src.gateway.platform_client import platform_heartbeat_loop
+        platform_hb = asyncio.create_task(platform_heartbeat_loop(os.getcwd(), stop))
         # 常驻 agent 的调度（只在通用工作区装配）
         general, continuations = current_workspace_scope() == GENERAL, None
         if general:
@@ -108,7 +111,7 @@ async def runtime_lifespan():
                 set_full_toolset(None)
                 set_wiki_tools(None)
             stop.set()
-            for task in (watch, deletions, continuations):
+            for task in (watch, deletions, continuations, platform_hb):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

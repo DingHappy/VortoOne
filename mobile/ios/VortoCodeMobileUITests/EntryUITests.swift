@@ -1,26 +1,45 @@
 import XCTest
 
 final class EntryUITests: XCTestCase {
-    func testInvalidAddressIsRejectedAndOnlyCanonicalEntryIsSaved() {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testUnifiedAuthEntryAndSelfHostSheet() {
         let app = XCUIApplication()
+        app.launchEnvironment["VORTO_V2_CLEAN_START"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        app.buttons["entry-settings"].tap()
-        let address = app.textFields["entry-address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 5))
-        if app.buttons["clear-entry-address"].isEnabled { app.buttons["clear-entry-address"].tap() }
-        address.tap()
-        address.typeText("http://192.168.1.97:8080")
-        app.buttons["save-entry"].tap()
-        XCTAssertTrue(app.staticTexts["entry-error"].waitForExistence(timeout: 3))
-        app.buttons["clear-entry-address"].tap()
-        address.tap()
-        address.typeText("https://assistant.example.com/mobile/")
-        app.buttons["save-entry"].tap()
-        XCTAssertTrue(app.buttons["open-assistant"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["saved-entry"].label, "https://assistant.example.com")
-        app.terminate()
+
+        let platformBtn = app.buttons["auth.platformOAuthButton"]
+        XCTAssertTrue(platformBtn.waitForExistence(timeout: 8))
+        XCTAssertTrue(platformBtn.isEnabled)
+        XCTAssertTrue(app.buttons["auth.scanInviteButton"].exists)
+
+        // Open whisper-quiet self-host escape hatch and verify email/password form lives there
+        let selfHost = app.buttons["auth.selfHostButton"]
+        XCTAssertTrue(selfHost.waitForExistence(timeout: 5))
+        selfHost.tap()
+
+        XCTAssertTrue(app.textFields["selfhost.originField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["selfhost.emailField"].exists)
+        XCTAssertTrue(app.secureTextFields["selfhost.passwordField"].exists)
+        XCTAssertTrue(app.buttons["selfhost.connectButton"].exists)
+        app.buttons["取消"].tap()
+    }
+
+    func testInviteScanSheetOpensCleanly() {
+        let app = XCUIApplication()
+        app.launchEnvironment["VORTO_V2_CLEAN_START"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        XCTAssertTrue(app.buttons["open-assistant"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["saved-entry"].label, "https://assistant.example.com")
+
+        let scanBtn = app.buttons["auth.scanInviteButton"]
+        XCTAssertTrue(scanBtn.waitForExistence(timeout: 8))
+        scanBtn.tap()
+
+        XCTAssertTrue(app.navigationBars["扫码加入空间"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(app.buttons["auth.platformOAuthButton"].waitForExistence(timeout: 5))
     }
 }
