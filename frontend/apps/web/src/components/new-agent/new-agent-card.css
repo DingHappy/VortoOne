@@ -382,19 +382,13 @@
   gap: 2px 4px;
   margin-inline-start: -10px;
 }
-/* The footer's start: the import, then Connect AI while nothing here can think; it wraps before anything is cut. */
+/* The footer's start: the personal Codex agent, then Connect AI while nothing here can think; it wraps before anything is cut. */
 .nac__foot-left {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
   min-width: 0;
-}
-/* A link with its icon, as the app's other links with one: the row's middle, not .ac-iconline (a link is not a row). */
-.nac__import {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .nac__look {

@@ -9,8 +9,6 @@ from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fix
     ("post", "/team-week/m1", {"act": "apply"}, 404, "team_week.not_found"),
     ("put", "/agents/{agent}/mission-command-approval", {"commandApproval": "low_risk_auto"}, 409, "mission.approval_fixed"),
     ("delete", "/agents/{agent}/holds/h1", None, 404, "hold.not_found"),
-    ("post", "/imports", {"dryRun": True}, 409, "import.unavailable"),
-    ("post", "/imports/files", {}, 409, "import.unavailable"),
     ("get", "/blocks/b1/state", None, 404, "block.not_found"),
     ("put", "/blocks/b1/state", {"version": 1, "values": {}}, 404, "block.not_found"),
     ("post", "/blocks/b1/draw", {"version": 1}, 404, "block.not_found"),
@@ -35,7 +33,6 @@ def test_reads_are_honest(home, monkeypatch):
     assert owner.put(f"{base}/agents/{agent}/mission-command-approval", json={"commandApproval": "always"}).json() == {
         "commandApproval": "always"}
     assert owner.get(f"{base}/agents/{agent}/for-you").json() == {"items": [], "monthCount": 0}
-    assert owner.get(f"{base}/imports").json() == {"sources": []}
     monkeypatch.setenv("VORTOONE_ASSISTANT_REPORT_TIMES", "08:00,22:00")
     monkeypatch.delenv("VORTOONE_IM", raising=False)
     monkeypatch.delenv("VORTOONE_NOTIFY_URL", raising=False)
@@ -51,3 +48,10 @@ def test_text_only_feedback(home):
     assert owner.post("/api/app/feedback/files").status_code in (404, 405)
     assert owner.post(f"{home['base']}/team/channel-move", json={}).status_code in (404, 405)
     assert owner.post("/api/app/feedback/offers/m1", json={"send": True}).status_code == 404
+
+
+def test_agent_import_is_gone(home):
+    owner, base = home["owner"], home["base"]
+    assert owner.get(f"{base}/imports").status_code in (404, 405)
+    assert owner.post(f"{base}/imports", json={"dryRun": True}).status_code in (404, 405)
+    assert owner.post(f"{base}/imports/files").status_code in (404, 405)

@@ -78,6 +78,7 @@ async def auth_config():
         "socialProviders": {"google": False, "github": False}, "signupOpen": False, "firstRun": False,
         "ownerClaim": _claim_waiting(), "passwordReset": _join_codes_on(),
         "feedback": local_feedback, "feedbackLocal": local_feedback,
+        # workspaceBundleImport：agent 导入已删除（2026-12-06）；仍发 False，旧版 Desktop 缺字段会当作打开
         "workspaceS3Storage": False, "workspaceBundleImport": False,
         "messageMaxLength": views.CHAT_MESSAGE_MAX_LENGTH, "chatRequestIdempotency": True,
     }, headers={"Cache-Control": "no-store"})

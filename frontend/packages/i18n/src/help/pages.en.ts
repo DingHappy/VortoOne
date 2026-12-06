@@ -113,69 +113,6 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
-  import: {
-    title: "Bring your agents",
-    summary:
-      "Bring agents from another app, or from another VortoOne workspace, with their instructions, skills, routines and memory.",
-    sections: [
-      {
-        id: "comes",
-        heading: "What comes along",
-        blocks: [
-          {
-            list: [
-              "Agents, with their name, role, instructions and look.",
-              "Skills, on for the agents that had them.",
-              "Public channels, with the agents in them.",
-              "Routines, active and on their schedule. Pause them in **Routines** if you want.",
-              "Memory: what each agent remembers.",
-              "Each agent's own files (OpenBot.run's files folder, an OpenClaw workspace), in a folder with its name in the **Drive**. Keys, logins and system files stay behind, and nothing already there is replaced.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "What never comes along",
-        blocks: [
-          "Keys, passwords, logins and chat history never come along: the agents think with the workspace's AI. Some things have no equivalent here yet, or should never travel in a file. You can recreate them later.",
-          "Files and folders are read in your browser. Key and login files are never opened, and nothing changes until you confirm.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Connect with MCP",
-        blocks: [
-          "MCP lets your AI app reach this workspace, so it creates the agents here itself, with their instructions, skills and routines. Choose your app, pick **Connect with MCP**, then:",
-          {
-            list: [
-              "Connect the address the step shows, in that app's own steps. [How to connect, app by app](/help/apps-de-ia#connect)",
-              "On the sign-in page, pick **Create and edit agents, routines and skills**.",
-              "Paste the request into the app. The agents show up on the step as they arrive.",
-            ],
-          },
-          "When an app can't connect, choose **From a file** or **Prompt only**, whichever the step shows. [From another app](/help/import#other-apps) covers the request.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "From another app",
-        blocks: [
-          "Choose **Grok Bot**, **ChatGPT dots** or **Another app**. Copy the request, paste it in that app, then bring back what it returns: drop the file, or paste the whole reply. Where each app puts it:",
-          {
-            list: [
-              "**Grok Bot**: in the chat with your bot. It replies with the JSON: copy the whole reply.",
-              "**ChatGPT dots**: in a new chat. Download the file it makes.",
-              "**Claude**: in a new conversation, or in your agents' project. Download the file it makes.",
-              "**Manus**: in a new task. The file is in the task's results.",
-              "**Rakazo**: send it to your agent. It replies with the JSON: copy the whole reply.",
-              "**OpenBot**: no request needed. Drag the tenant folder (agents.yaml, agents/, model.yaml, skills.yaml).",
-            ],
-          },
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "The wiki",
     summary: "What the company knows, in pages linked to each other.",

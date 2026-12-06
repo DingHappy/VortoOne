@@ -1,6 +1,29 @@
 /*
  * Importing an Obsidian vault: the wiki's dialog and the onboarding card.
  */
+/* ── Where the notes come from: Obsidian, GitHub or files ───────────────── */
+.wiki-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 168px), 26%), 1fr));
+  gap: 8px;
+}
+.wiki-source {
+  padding: 12px;
+  gap: 4px;
+}
+.wiki-source__mark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 11px 11px 11px 4px;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink2);
+}
+
 /* ── Obsidian import ────────────────────────────────────────────────────── */
 .vault-dialog {
   display: flex;
@@ -31,7 +54,7 @@
     background 0.15s,
     border-color 0.15s;
 }
-/* The setup's card: "Choose a folder" under the area as the import step has it (`.imp-drop`). */
+/* The setup's card: "Choose a folder" under the area. */
 .vault-drop[data-compact] {
   gap: 6px;
 }

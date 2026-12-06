@@ -40,10 +40,8 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   createContext,
   type KeyboardEvent,
-  lazy,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -85,7 +83,6 @@ import "../team-plan.css";
 import "./new-agent-card.css";
 
 /** "Trazer agentes de outro app", loaded when it opens: every app's reader stays out of the app's first load. */
-const ImportAgentsDialog = lazy(() => import("./ImportAgentsDialog").then((m) => ({ default: m.ImportAgentsDialog })));
 
 /*
  * A new agent (ADR 0164): one dialog for every way in. On the left, from scratch first, then the ready-made starting
@@ -646,7 +643,6 @@ function NewAgentDialog({
 
   const skillsLeft = lib.filter((s) => !chosenSkills.includes(s.id));
   const howLabel = name ? t("newAgentCard.how", g) : t("newAgentCard.howBlank");
-  const [importing, setImporting] = useState(false);
 
   return (
     <Dialog
@@ -1015,16 +1011,12 @@ function NewAgentDialog({
             </Button>
           </DialogFooter>
         ) : (
-          // Left: the import, and while nothing here can think, Connect AI over this dialog (the draft stays). Narrow,
+          // Left: while nothing here can think, Connect AI over this dialog (the draft stays). Narrow,
           // the list's step has no Create: a row leads to its card.
           <DialogFooter
             className="nac__foot"
             note={
               <span className="nac__foot-left">
-                <button type="button" className="ac-link nac__import" onClick={() => setImporting(true)}>
-                  <Icon name="download" size={16} />
-                  {t("newAgentCard.import")}
-                </button>
                 {canCreatePersonalCodex && personalCodexStatus.isSuccess && (
                   <Button size="sm" icon="brainCodex" onClick={() => setConnectingCodex(true)}>
                     {t("personalCodex.title")}
@@ -1061,11 +1053,6 @@ function NewAgentDialog({
           }}
           onClose={() => setSkillOpen(null)}
         />
-      )}
-      {importing && (
-        <Suspense fallback={null}>
-          <ImportAgentsDialog orgId={org.id} standalone onClose={() => setImporting(false)} />
-        </Suspense>
       )}
       {connectingCodex && canCreatePersonalCodex && (
         <PersonalCodexDialog

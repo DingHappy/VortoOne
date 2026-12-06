@@ -40,7 +40,6 @@ import { connectedItems, itemName } from "@vortoone/client/lib/connected";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
 import { errorText } from "@vortoone/client/lib/errors";
 import { joinNames, whenAt } from "@vortoone/client/lib/format";
-import { hostOf } from "@vortoone/client/lib/import/shared";
 import { choiceOf } from "@vortoone/client/lib/mail";
 import { can } from "@vortoone/client/lib/permissions";
 import { sentToText } from "@vortoone/client/lib/proposals";
@@ -96,6 +95,15 @@ import { expiryText } from "@/pages/ApprovalsPage";
 
 /** The whole time a proposal has (a day when its message doesn't say): the fuse burns down over it. */
 const DAY_MS = 24 * 3_600_000;
+
+/** A link's host, for a server with no name of its own; empty for what isn't a link. */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+};
 
 /** "Criar agente" in the card's review, loaded when it opens. */
 const NewAgentPage = lazy(() => import("@/pages/NewAgentPage").then((m) => ({ default: m.NewAgentPage })));

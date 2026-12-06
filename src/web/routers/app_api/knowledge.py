@@ -1072,23 +1072,6 @@ async def agent_for_you(org_id: str, agent_id: str, request: Request, limit: int
     return _owner_gate(request, org_id) or _no_store({"items": [], "monthCount": 0})
 
 
-@router.get(_ORG + "/imports")
-async def import_sources(org_id: str, request: Request):
-    return _owner_gate(request, org_id) or _no_store({"sources": []})
-
-
-@router.post(_ORG + "/imports")
-async def apply_import(org_id: str, body: Dict[str, Any], request: Request):
-    """从别的应用整包导入 agent 还没有：如实 409（Wiki、技能各有自己的导入）。"""
-    return _owner_gate(request, org_id) or _error(409, "import.unavailable",
-                                                  "整包导入还没有：Wiki、技能可以在各自的页面导入")
-
-
-@router.post(_ORG + "/imports/files")
-async def import_file(org_id: str, request: Request):
-    return _owner_gate(request, org_id) or _error(409, "import.unavailable", "整包导入还没有")
-
-
 @router.get(_ORG + "/blocks/{block_id}/state")
 @router.put(_ORG + "/blocks/{block_id}/state")
 @router.post(_ORG + "/blocks/{block_id}/draw")

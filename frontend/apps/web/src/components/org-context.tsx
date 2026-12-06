@@ -21,5 +21,3 @@ export function useOrg(): OrgContextValue {
   return value;
 }
 
-/** The same, or null outside a workspace's context (the onboarding's first steps). */
-export const useOrgIfAny = () => useContext(OrgContext);
