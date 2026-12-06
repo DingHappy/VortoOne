@@ -18,7 +18,8 @@
 # 升级就是再跑一次（或加 --version）：先停服务、备份，换到新版本启动，限定时间里自检（应答、报的是新版本）。
 # 自检不过就退回旧版本和升级前的数据，原因写进 <目录>/upgrade.json。旧版本留一个，更早的删掉。
 #
-# 不做的事：不用 sudo，不改防火墙，不对外开端口。别的设备要连进来，按最后打印的说明用 Tailscale。
+# 不做的事：不用 sudo，不改防火墙，不对外开端口。服务只听 127.0.0.1；别的设备要连进来，加下面两个选项之一：
+#   --tailscale 经 Tailscale 分享到你自己的 tailnet（推荐）；--domain 用你自己的域名，由反向代理对外。
 #
 # 选项：
 #   --version <版本>   装哪一版（默认最新一版）
@@ -27,6 +28,8 @@
 #   --from <目录>      从本地目录取安装文件（离线安装、测试），不下载
 #   --no-service       不登记、不启动服务，只装好（之后自己跑 <目录>/run.sh）
 #   --background       不登记服务，在后台直接启动（没有 systemd 的机器、测试）；不登记每天的备份
+#   --tailscale        经 Tailscale 把服务分享到你的 tailnet（HTTPS），对外地址写进 server.env
+#   --domain <域名>    用你自己的域名对外：地址写进 server.env，生成 <目录>/Caddyfile（Caddy 要你自己装、自己跑）
 #   --plan             只打印要做什么
 #
 # 整个脚本在 main 里，最后一行才调用：下载到一半断了不会执行半截。
@@ -36,7 +39,8 @@ main() {
   UV_VERSION=0.12.9
   PYTHON_VERSION=3.12
   EXTRAS=llm,mcp
-  VERSION='' DIR="${HOME}/.local/share/vortoone" PORT=8080 FROM='' SERVICE=1 PLAN=0
+  VERSION='' DIR="${HOME}/.local/share/vortoone" PORT=8080 FROM='' SERVICE=1 PLAN=0 ACCESS='' DOMAIN=''
+  TS_APP=/Applications/Tailscale.app/Contents/MacOS/Tailscale
   while [ $# -gt 0 ]; do
     case $1 in
       --version) VERSION=${2:?--version 后面要跟版本}; shift ;;
@@ -49,8 +53,11 @@ main() {
       --from=*) FROM=${1#--from=} ;;
       --no-service) SERVICE=0 ;;
       --background) SERVICE=2 ;;
+      --tailscale) [ "$ACCESS" != domain ] || die "--tailscale 和 --domain 只能选一个"; ACCESS=tailscale ;;
+      --domain) DOMAIN=${2:?--domain 后面要跟域名}; shift; [ "$ACCESS" != tailscale ] || die "--tailscale 和 --domain 只能选一个"; ACCESS=domain ;;
+      --domain=*) DOMAIN=${1#--domain=}; [ "$ACCESS" != tailscale ] || die "--tailscale 和 --domain 只能选一个"; ACCESS=domain ;;
       --plan | --dry-run) PLAN=1 ;;
-      -h | --help) sed -n '2,32p' "$0" 2>/dev/null || true; return 0 ;;
+      -h | --help) sed -n '2,35p' "$0" 2>/dev/null || true; return 0 ;;
       *) die "不认识的选项：${1}（--help 看说明）" ;;
     esac
     shift
@@ -60,6 +67,10 @@ main() {
   [ "$(id -u)" != 0 ] || die "不要用 root 跑：VortoOne 装在你自己的用户下面，不需要 sudo"
   case $DIR in /*) ;; *) die "--dir 要是绝对路径：$DIR" ;; esac
   [ "$DIR" != / ] && [ "$DIR" != "$HOME" ] || die "--dir 不能是 / 或你的主目录本身"
+  if [ "$ACCESS" = domain ]; then
+    DOMAIN=$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z' | sed 's|^https://||; s|/*$||; s|\.$||')
+    domain_ok "$DOMAIN" || die "域名不对：${DOMAIN}（只写域名，例如 chat.example.com）"
+  fi
 
   OS=$(uname -s) ARCH=$(uname -m)
   case $OS-$ARCH in
@@ -89,6 +100,8 @@ main() {
     say "· 用 Python $PYTHON_VERSION 装进 ${TARGET}，$DIR/current 指向它"
     [ -f "$DIR/server.env" ] || say "· 生成所有者令牌，写进 $DIR/server.env（0600）"
     [ "$SERVICE" = 1 ] && say "· 登记并启动用户服务（$(service_kind)），登记每天的备份"
+    [ "$ACCESS" = tailscale ] && say "· 用 tailscale serve 把服务分享到你的 tailnet（HTTPS），对外地址写进 server.env"
+    [ "$ACCESS" = domain ] && say "· 把 https://$DOMAIN 写进 server.env，生成 $DIR/Caddyfile"
     if [ -L "$DIR/current" ] && [ "$(current_version)" != "$VERSION" ]; then
       say "· 从 $(current_version) 升级：停服务、备份、换版本、自检，不过就退回"
     fi
@@ -136,6 +149,14 @@ main() {
   case $PORT in ''|*[!0-9]*) PORT=8080 ;; esac
   write_scripts
 
+  # ── 对外的地址：在启动之前写进 server.env，服务一起来就用它 ──
+  case $ACCESS in
+    tailscale)
+      if tailscale_share; then say "✓ 已分享到你的 Tailscale 网络：$SHARED"
+      else say "⚠ 没有分享到 Tailscale：$WHY"; fi ;;
+    domain) use_domain && say "✓ 对外地址：https://${DOMAIN}（还要你自己跑反向代理，见最后的说明）" ;;
+  esac
+
   # ── 先登记认领状态，再启动新服务（owner-key 不是已认领的证明） ──
   URL=$(sed -n 's/^VORTOONE_PUBLIC_URL=//p' "$DIR/server.env" | tail -1)
   [ -n "$URL" ] || URL="http://127.0.0.1:$PORT"
@@ -161,15 +182,15 @@ main() {
     say ""
     say "    $LINK"
     say ""
-    say "在这台电脑的浏览器里打开它，填名字、邮箱和密码。链接别发给别人。"
+    case $URL in
+      http://127.0.0.1:*) say "在这台电脑的浏览器里打开它，填名字、邮箱和密码。链接别发给别人。" ;;
+      *) say "在你自己的电脑或手机的浏览器里打开它，填名字、邮箱和密码。链接别发给别人。" ;;
+    esac
   else
     say "这个家已经有所有者了。忘了密码：cd $DIR/home && $DIR/current/bin/vc owner-claim --reset"
   fi
   say ""
-  say "让手机和别的电脑连进来（推荐 Tailscale，只在你自己的设备之间）："
-  say "  1. 装好 Tailscale 并登录，把这台电脑在 Tailscale 里改名为 vortoone（Desktop 能自己找到它）"
-  say "  2. tailscale serve --bg http://127.0.0.1:$PORT"
-  say "  3. 在 $DIR/server.env 里填 VORTOONE_PUBLIC_URL=https://vortoone.<你的 tailnet>.ts.net，重启服务"
+  access_help
   [ "$SERVICE" != 0 ] || say "没有启动：自己跑 $DIR/run.sh。"
   [ "$SERVICE" = 1 ] || say "没有登记每天的备份：可以用 cron 每天跑一次 $DIR/backup.sh。"
 }
@@ -207,6 +228,160 @@ find_uv() {
     rm -f -- "$tmp"
   fi
   echo "$tools/uv"
+}
+
+# ── 别的设备怎么连进来：Tailscale 或自己的域名。服务本身一直只听 127.0.0.1 ──
+
+# 只认像样的主机名：字母、数字、连字符、点；至少两段；不超长。
+domain_ok() {
+  case $1 in ''|*[!a-z0-9.-]*|.*|*..*|*.) return 1 ;; esac
+  case $1 in *.*) ;; *) return 1 ;; esac
+  [ ${#1} -le 253 ] || return 1
+  printf '%s\n' "$1" | tr '.' '\n' | while IFS= read -r label; do
+    case $label in ''|-*|*-) exit 1 ;; esac
+    [ ${#label} -le 63 ] || exit 1
+  done
+}
+
+# server.env 里的一项：有就原地改，没有就加在最后；文件一直是 0600。
+set_env() {
+  env_tmp="$DIR/server.env.new"
+  ( umask 077
+    if grep -q "^$1=" "$DIR/server.env"; then
+      sed "s|^$1=.*|$1=$2|" "$DIR/server.env"
+    else
+      cat "$DIR/server.env"; printf '%s=%s\n' "$1" "$2"
+    fi > "$env_tmp" ) && chmod 600 "$env_tmp" && mv "$env_tmp" "$DIR/server.env"
+}
+
+# Tailscale 的命令行：PATH 里的，或 Mac App 里带的那一个。
+find_tailscale() {
+  TS=$(command -v tailscale 2>/dev/null || true)
+  [ -n "$TS" ] || { [ -x "${TS_APP:-}" ] && TS=$TS_APP; } || true
+  [ -n "$TS" ]
+}
+ts() { TAILSCALE_BE_CLI=1 "$TS" "$@" </dev/null; }
+
+# 这台电脑在 tailnet 里的名字（box.tail1234.ts.net）；没连上就是空。JSON 交给装好的 Python 读。
+ts_device() {
+  ts status --json 2>/dev/null | "$TARGET/bin/python" -I -c '
+import json, re, sys
+try:
+    status = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".").lower()
+plain = 0 < len(name) <= 253 and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in name.split("."))
+print(name if status.get("BackendState") == "Running" and plain else "")
+' 2>/dev/null || true
+}
+
+# 用哪个 HTTPS 端口：443，除非这台设备在 443 上已经在分享别的东西（那就 8443）；都被占了是空。
+ts_port() {
+  ts serve status --json 2>/dev/null | "$TARGET/bin/python" -I -c '
+import json, sys
+device, target = sys.argv[1], sys.argv[2]
+try:
+    serve = json.load(sys.stdin) or {}
+except ValueError:
+    serve = {}
+def taken(port):
+    web = (serve.get("Web") or {}).get(f"{device}:{port}")
+    if web is None:
+        return str(port) in (serve.get("TCP") or {})
+    handlers = (web.get("Handlers") or {}).values()
+    return any(str(h.get("Proxy") or "").rstrip("/") != target for h in handlers)
+print(next((p for p in (443, 8443) if not taken(p)), ""))
+' "$1" "$2" 2>/dev/null || true
+}
+
+# 经 tailscale serve 把 http://127.0.0.1:<端口> 分享到 tailnet（只在这个人的 tailnet 里、走 HTTPS），
+# 对外地址写进 server.env。tailnet 里没开 HTTPS 时 Tailscale 给一个管理页地址并一直等：转告，最多等 10 分钟。
+tailscale_share() {
+  WHY='' SHARED=''
+  find_tailscale || { WHY="这台电脑没装 Tailscale。到 https://tailscale.com/download 装好并登录，再加 --tailscale 跑一次安装命令"; return 1; }
+  ts_device=$(ts_device)
+  [ -n "$ts_device" ] || { WHY="Tailscale 没连上。先登录（Linux：sudo tailscale up；Mac：点菜单栏里的 Tailscale 连上），再加 --tailscale 跑一次安装命令"; return 1; }
+  ts_target="http://127.0.0.1:$PORT"
+  ts_https=$(ts_port "$ts_device" "$ts_target")
+  [ -n "$ts_https" ] || { WHY="这台电脑在 Tailscale 里的 443 和 8443 都在分享别的东西（tailscale serve status 看一眼）"; return 1; }
+  ts_log=$(mktemp "${TMPDIR:-/tmp}/vortoone-tailscale.XXXXXX") || { WHY="建不了临时文件"; return 1; }
+  # 直接起程序（不经 ts 函数），$! 才是 tailscale 自己，超时能停掉它
+  TAILSCALE_BE_CLI=1 "$TS" serve --bg "--https=$ts_https" "$ts_target" < /dev/null > "$ts_log" 2>&1 &
+  ts_pid=$! ts_waited=0 ts_asked=''
+  while process_running "$ts_pid"; do
+    if [ -z "$ts_asked" ]; then
+      ts_asked=$(grep -o 'https://login\.tailscale\.com/[^ )]*' "$ts_log" 2>/dev/null | head -1 | sed 's/[.,)]*$//')
+      [ -z "$ts_asked" ] || say "Tailscale 要先在你的网络里打开 HTTPS：在浏览器里打开 $ts_asked ，打开后这里会自己接着做（最多等 10 分钟）"
+    fi
+    ts_limit=30; [ -z "$ts_asked" ] || ts_limit=600
+    if [ "$ts_waited" -ge "$ts_limit" ]; then
+      kill "$ts_pid" 2>/dev/null || true; wait "$ts_pid" 2>/dev/null || true
+      WHY="等 Tailscale 太久没有结果${ts_asked:+（HTTPS 还没打开：${ts_asked}）}，弄好后加 --tailscale 再跑一次安装命令"
+      rm -f -- "$ts_log"; return 1
+    fi
+    sleep 1; ts_waited=$((ts_waited + 1))
+  done
+  if wait "$ts_pid"; then ts_rc=0; else ts_rc=$?; fi
+  ts_said=$(tr 'A-Z' 'a-z' < "$ts_log" 2>/dev/null || true)
+  rm -f -- "$ts_log"
+  if [ "$ts_rc" != 0 ]; then
+    case $ts_said in
+      *"access denied"*|*operator*|*"permission denied"*)
+        WHY="Tailscale 不让这个用户改分享设置。跑一次 sudo tailscale set --operator=$(id -un)，再加 --tailscale 跑一次安装命令" ;;
+      *https*"not enabled"*|*certificate*|*login.tailscale.com*)
+        WHY="你的 Tailscale 网络还没打开 HTTPS。到 ${ts_asked:-https://login.tailscale.com/admin/dns} 打开，再加 --tailscale 跑一次安装命令" ;;
+      *) WHY="Tailscale 没能分享：$(printf '%s' "$ts_said" | tail -2 | tr '\n' ' ')" ;;
+    esac
+    return 1
+  fi
+  if [ "$ts_https" = 443 ]; then SHARED="https://$ts_device"; else SHARED="https://$ts_device:$ts_https"; fi
+  set_env VORTOONE_PUBLIC_URL "$SHARED" || { WHY="写不进 $DIR/server.env"; return 1; }
+}
+
+# 自己的域名：地址写进 server.env，生成一份 Caddy 配置。装 Caddy、开 80/443 要 sudo，留给人自己做。
+use_domain() {
+  set_env VORTOONE_PUBLIC_URL "https://$DOMAIN" || die "写不进 $DIR/server.env"
+  cat > "$DIR/Caddyfile" <<EOF
+# VortoOne 用你自己的域名对外。Caddy 自动申请和续期 HTTPS 证书，再转给只听本机的 VortoOne。
+# 前提：$DOMAIN 的 DNS 指到这台电脑的公网地址，路由器把 80 和 443 转到这台电脑。
+$DOMAIN {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:$PORT
+}
+EOF
+}
+
+# 安装结束时：别的设备怎么连进来。
+access_help() {
+  public=$(sed -n 's/^VORTOONE_PUBLIC_URL=//p' "$DIR/server.env" | tail -1)
+  case $public in
+    https://*.ts.net|https://*.ts.net:*)
+      say "手机、别的电脑和你邀请的人：连 ${public}（只在你的 Tailscale 网络里能打开）。"
+      say "成员要先加入你的 Tailscale 网络，或者在 Tailscale 里把这台电脑分享给他。"
+      return 0 ;;
+    https://*)
+      say "对外地址：${public}。"
+      [ -f "$DIR/Caddyfile" ] || return 0
+      say "还差反向代理，用你自己的 sudo 做一次："
+      say "  1. 装 Caddy：https://caddyserver.com/docs/install"
+      say "  2. 把 $DIR/Caddyfile 的内容放进 /etc/caddy/Caddyfile，再 sudo systemctl reload caddy"
+      say "     （macOS 或没有 systemd：sudo caddy run --config $DIR/Caddyfile）"
+      say "反向代理弄好后，上面的认领链接才打得开；过期了就 cd $DIR/home && $DIR/current/bin/vc owner-claim 再开一个。"
+      return 0 ;;
+  esac
+  say "现在只有这台电脑能连。让手机、别的电脑和成员连进来，二选一，再跑一次安装命令："
+  if find_tailscale; then
+    if [ -n "$(ts_device)" ]; then
+      say "  · 加 --tailscale（推荐）：这台电脑已经连上 Tailscale，分享只在你的 Tailscale 网络里"
+    else
+      say "  · 加 --tailscale（推荐）：这台电脑装了 Tailscale 但没连上，先登录"
+    fi
+  else
+    say "  · 加 --tailscale（推荐，免费）：先到 https://tailscale.com/download 装好 Tailscale 并登录"
+  fi
+  say "    想让 Desktop 自己找到它，先在 Tailscale 里把这台电脑改名为 vortoone"
+  say "  · 加 --domain <你的域名>：用自己的域名对外，会生成一份 Caddy 配置"
 }
 
 # 第一次装时生成 server.env。已经有的不动：用户改过的设置和所有者令牌都在里面。
