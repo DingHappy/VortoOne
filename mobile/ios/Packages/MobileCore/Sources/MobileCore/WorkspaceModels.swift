@@ -206,6 +206,16 @@ public struct V2SessionResponse: Codable, Equatable, Sendable {
     public let device: V2Device
 }
 
+public struct V2PlatformBindResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let homeId: String
+    public let role: WorkspaceRole
+    public let issuer: String
+    public let subject: String
+    public let homeRegistered: Bool
+    public let platformSynced: Bool
+}
+
 // MARK: - Bootstrap & Profile
 
 public struct V2HomeSummary: Codable, Equatable, Sendable {

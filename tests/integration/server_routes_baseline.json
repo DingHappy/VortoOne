@@ -4438,6 +4438,12 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/account/bind-platform",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/approvals",
     "methods": [
       "GET"

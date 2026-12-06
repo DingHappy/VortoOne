@@ -127,6 +127,7 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("POST", "/api/mobile/v2/session/email"),
     ("POST", "/api/mobile/v2/session/owner-token"),
     ("POST", "/api/mobile/v2/session/logout"),
+    ("POST", "/api/mobile/v2/account/bind-platform"),
     ("GET", "/api/mobile/v2/bootstrap"),
     ("GET", "/api/mobile/v2/conversations"),
     ("POST", "/api/mobile/v2/dms/open"),

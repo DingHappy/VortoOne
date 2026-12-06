@@ -448,6 +448,41 @@ struct MeTabView: View {
 
             VortoEditorialCard(padding: 0) {
                 VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        iconTile("person.badge.key.fill", tint: Palette.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("VortoOne 统一账号")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                            if store.isCurrentWorkspaceInPlatformDirectory {
+                                Text(store.platformEmail.map { "已同步至 \($0) 的多空间目录" } ?? "已同步至统一工作空间目录")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Palette.inkMuted)
+                            } else {
+                                Text("关联后可在其他手机与电脑一键免密切换此空间")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Palette.inkMuted)
+                            }
+                        }
+                        Spacer()
+                        if store.isCurrentWorkspaceInPlatformDirectory {
+                            SectionTagPill(text: "已关联", tint: Palette.okText)
+                        } else if store.isBindingPlatform {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Button("立即关联") {
+                                Task { _ = await store.bindCurrentWorkspaceToPlatform() }
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+
+                    Divider().padding(.leading, 56)
+
                     if store.isOwner {
                         HStack(spacing: 12) {
                             iconTile("faceid", tint: Palette.accent)

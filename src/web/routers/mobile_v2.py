@@ -299,6 +299,86 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
     store = MobileV2Sessions(root)
     consumed_jti = False
 
+    # 安全自动关联（P0 #4）：若本空间已有尚未绑定平台身份的所有者或成员，且平台断言携带已验证的精确匹配邮箱，
+    # 首次统一平台登录即可无缝关联（若已绑定其他 subject 则始终 fail-closed 绝不覆盖）。
+    verified_email_auto = str(verified.email or "").strip().lower()
+    if role is None and verified.email_verified and verified_email_auto:
+        if reg is None:
+            owner_profile = OwnerAccount(root).profile()
+            owner_email = str((owner_profile or {}).get("email") or "").strip().lower()
+            if owner_email and owner_email == verified_email_auto:
+                from src.gateway.account_access import AccountIdentity
+                from src.gateway.account_registration import AccountOwnerMismatch
+                from src.gateway.account_service import AccountSession
+
+                try:
+                    identity = AccountIdentity(verified.issuer, verified.subject)
+                except ValueError:
+                    identity = None
+                if identity is not None:
+                    try:
+                        store.consume_assertion_jti(verified.jti, verified.expires_at)
+                        consumed_jti = True
+                    except AssertionRejected as error:
+                        return _error(401, "assertion_replayed", str(error))
+                    except MobileV2StoreError as error:
+                        return _error(503, "store_unavailable", str(error))
+                    try:
+                        reg_info = AccountRegistration(root).read()
+                        home_name = (
+                            os.getenv("VORTOONE_HOME_NAME", "").strip()
+                            or str((owner_profile or {}).get("name") or "").strip()
+                            or "VortoOne"
+                        )[:80]
+                        AccountRegistration(root).register(
+                            AccountSession(identity, device_id=1),
+                            home_name,
+                            int(reg_info.get("revision") or 0),
+                        )
+                        role = "owner"
+                    except (AccountOwnerMismatch, MobileStoreError, ValueError, OSError):
+                        pass
+
+        if role is None:
+            accounts_auto = MemberAccounts(root)
+            try:
+                existing_id = accounts_auto.account_with_email(verified_email_auto)
+                existing = accounts_auto.get(existing_id) if existing_id else None
+            except (Damaged, OSError, ValueError):
+                existing_id, existing = None, None
+            if (
+                existing_id
+                and existing
+                and existing.get("member")
+                and existing.get("external_identity") is None
+                and _verify_active_member(root, str(existing["member"]), existing_id)
+            ):
+                try:
+                    if not consumed_jti:
+                        store.consume_assertion_jti(verified.jti, verified.expires_at)
+                        consumed_jti = True
+                except AssertionRejected as error:
+                    return _error(401, "assertion_replayed", str(error))
+                except MobileV2StoreError as error:
+                    return _error(503, "store_unavailable", str(error))
+                try:
+                    accounts_auto.bind_external_identity(
+                        str(existing["member"]), verified.issuer, verified.subject
+                    )
+                    role = "member"
+                    member_id = str(existing["member"])
+                    account_id = existing_id
+                    from src.gateway.platform_client import PlatformClientError, platform_client_from_root
+
+                    plat_client = platform_client_from_root(root)
+                    if plat_client is not None:
+                        try:
+                            await plat_client.sync_member(home_id, subject=verified.subject, role="member")
+                        except PlatformClientError as error:
+                            logger.warning("自动关联成员后同步平台目录失败（下次心跳将对账）：%s", error)
+                except (Damaged, OSError, ValueError, LookupError):
+                    pass
+
     if role is None and body.inviteToken and body.inviteToken.strip():
         invite_token = body.inviteToken.strip()
         registry = MemberRegistry(root)
@@ -368,6 +448,21 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
             return _error(403, "invalid_invite", str(error))
         except (Damaged, OSError, ValueError, LookupError) as error:
             return _error(400, "invite_bind_failed", str(error))
+
+        # 两阶段邀请确认（P0 #2）：仅在本家成功接纳成员并完成绑定后，才通知瘦登录平台核销邀请并写入成员目录
+        from src.gateway.platform_client import PlatformClientError, platform_client_from_root
+
+        plat_client = platform_client_from_root(root)
+        if plat_client is not None:
+            try:
+                await plat_client.confirm_invite(
+                    home_id,
+                    home_invite_token=invite_token,
+                    subject=verified.subject,
+                    role="member",
+                )
+            except PlatformClientError as error:
+                logger.warning("通知瘦登录平台确认邀请失败（本家已接纳成员，下次心跳对账将补齐）：%s", error)
 
         role = "member"
         member_id = mine
@@ -512,6 +607,148 @@ async def logout(request: Request):
     session = _authenticate(request)
     MobileV2Sessions(os.getcwd()).revoke(str(session["device_id"]))
     return _reply({"ok": True})
+
+
+class _BindPlatformBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assertion: str = Field(min_length=16, max_length=8192)
+    platformAccessToken: Optional[str] = Field(default=None, min_length=16, max_length=1024)
+    publicEndpoint: Optional[str] = Field(default=None, max_length=512)
+    homeName: Optional[str] = Field(default=None, max_length=80)
+
+
+@router.post("/account/bind-platform")
+async def bind_platform_account(body: _BindPlatformBody, request: Request):
+    """将当前已登录的本空间账号（所有者或成员）显式绑定到统一登录平台身份，实现跨设备工作空间目录自动发现。"""
+    session = _authenticate(request)
+    root = os.getcwd()
+    home_id = _home_id(root)
+
+    try:
+        verified = verify_platform_assertion(body.assertion, expected_home_id=home_id)
+    except AssertionRejected as error:
+        return _error(401, "assertion_rejected", str(error))
+
+    store = MobileV2Sessions(root)
+    try:
+        store.consume_assertion_jti(verified.jti, verified.expires_at)
+    except AssertionRejected as error:
+        return _error(401, "assertion_replayed", str(error))
+    except MobileV2StoreError as error:
+        return _error(503, "store_unavailable", str(error))
+
+    from src.gateway.platform_client import (
+        PlatformBindingStore,
+        PlatformClientError,
+        platform_client_from_root,
+        register_home_with_platform,
+        sync_platform_heartbeat_once,
+    )
+
+    role = str(session.get("role") or "")
+    home_registered = False
+    platform_synced = False
+
+    if role == "owner":
+        from src.gateway.account_access import AccountIdentity, account_origin
+        from src.gateway.account_registration import AccountOwnerMismatch
+        from src.gateway.account_service import AccountSession
+
+        reg_store = AccountRegistration(root)
+        try:
+            reg_info = reg_store.read()
+        except (MobileStoreError, ValueError, OSError) as error:
+            return _error(503, "store_unavailable", str(error))
+        current_reg = reg_info.get("registration")
+        if isinstance(current_reg, dict):
+            current_owner = current_reg.get("owner") or {}
+            if (
+                str(current_owner.get("issuer") or "").strip().rstrip("/") != verified.issuer
+                or str(current_owner.get("subject") or "").strip() != verified.subject
+            ):
+                return _error(409, "owner_already_bound", "本空间已绑定到另一个平台所有者账号，请先解绑")
+
+        home_name = (
+            str(body.homeName or "").strip()
+            or str((current_reg or {}).get("name") or "").strip()
+            or os.getenv("VORTOONE_HOME_NAME", "").strip()
+            or "VortoOne"
+        )[:80]
+        try:
+            identity = AccountIdentity(verified.issuer, verified.subject)
+            reg_store.register(
+                AccountSession(identity, device_id=1),
+                home_name,
+                int(reg_info.get("revision") or 0),
+            )
+        except AccountOwnerMismatch as error:
+            return _error(409, "owner_already_bound", str(error))
+        except (MobileStoreError, OSError) as error:
+            return _error(503, "store_unavailable", str(error))
+        except ValueError as error:
+            return _error(400, "invalid_identity", str(error))
+
+        endpoint_raw = (
+            str(body.publicEndpoint or "").strip()
+            or os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
+            or os.getenv("VORTOONE_PUBLIC_URL", "").strip()
+        ).rstrip("/")
+        if body.platformAccessToken and endpoint_raw:
+            try:
+                valid_endpoint = account_origin(endpoint_raw)
+                platform_base = account_origin(verified.issuer)
+                reg_resp = await register_home_with_platform(
+                    platform_url=platform_base,
+                    access_token=body.platformAccessToken.strip(),
+                    home_id=home_id,
+                    name=home_name,
+                    endpoint=valid_endpoint,
+                )
+                PlatformBindingStore(root).save(
+                    base_url=platform_base,
+                    home_id=home_id,
+                    home_token=str(reg_resp["homeToken"]),
+                    endpoint=valid_endpoint,
+                    name=home_name,
+                )
+                home_registered = True
+                platform_synced = await sync_platform_heartbeat_once(root)
+            except (PlatformClientError, ValueError, OSError) as error:
+                logger.warning("所有者绑定平台时注册 Home 失败（本地归属已写入）：%s", error)
+        else:
+            platform_synced = await sync_platform_heartbeat_once(root)
+    else:
+        member_id = str(session.get("member_id") or "")
+        if not member_id:
+            return _error(403, "not_member", "当前会话缺少成员身份")
+        try:
+            MemberAccounts(root).bind_external_identity(member_id, verified.issuer, verified.subject)
+        except LookupError as error:
+            return _error(404, "not_found", str(error))
+        except ValueError as error:
+            return _error(409, "identity_conflict", str(error))
+        except (Damaged, OSError) as error:
+            return _error(503, "store_unavailable", str(error))
+
+        plat_client = platform_client_from_root(root)
+        if plat_client is not None:
+            try:
+                await plat_client.sync_member(home_id, subject=verified.subject, role="member")
+                platform_synced = True
+            except PlatformClientError as error:
+                logger.warning("成员绑定平台后同步目录失败（本地已绑定，下次心跳对账将补齐）：%s", error)
+
+    return _reply(
+        {
+            "ok": True,
+            "homeId": home_id,
+            "role": role,
+            "issuer": verified.issuer,
+            "subject": verified.subject,
+            "homeRegistered": home_registered,
+            "platformSynced": platform_synced,
+        }
+    )
 
 
 # ── 核心协作聚合与会话 ────────────────────────────────────────────────────────
@@ -1002,27 +1239,9 @@ async def create_invitation(body: _CreateInvitationBody, request: Request):
     payload = {k: v for k, v in body.model_dump().items() if v is not None}
     code, data = await _proxy_app(request, session, "POST", f"{org}/invitations", json_body=payload)
     if code < 400 and isinstance(data, dict):
-        url = str(data.get("url") or "")
-        if "/invite/" in url:
-            from src.gateway.platform_client import PlatformClientError, platform_client_from_env
+        from src.gateway.platform_client import enrich_invitation_with_platform
 
-            client = platform_client_from_env()
-            if client is not None:
-                home_invite_token = url.rsplit("/invite/", 1)[-1].strip()
-                try:
-                    plat = await client.create_invite(
-                        _home_id(root),
-                        home_invite_token=home_invite_token,
-                        email=str(body.email or ""),
-                    )
-                    data = {
-                        **data,
-                        "platformCode": plat.get("code"),
-                        "platformJoinUrl": plat.get("joinUrl"),
-                        "platformDeepLink": plat.get("deepLink"),
-                    }
-                except PlatformClientError as error:
-                    logger.warning("同步统一邀请码到瘦登录平台失败（本地邀请仍可用）：%s", error)
+        data = await enrich_invitation_with_platform(root, data, email=str(body.email or ""))
     return _forward_response(code, data)
 
 

@@ -68,6 +68,7 @@ class VerifiedAssertion:
     expires_at: int
     email: str = ""
     name: str = ""
+    email_verified: bool = False
 
 
 def _now_ts(clock: Callable[[], float] = time.time) -> float:
@@ -126,6 +127,7 @@ def mint_hs256_assertion(
     jti: Optional[str] = None,
     email: str = "",
     name: str = "",
+    email_verified: bool = False,
     now: Optional[float] = None,
 ) -> str:
     """构造 HS256 平台短期断言（供测试及对称密钥部署使用）。"""
@@ -143,6 +145,8 @@ def mint_hs256_assertion(
         payload["email"] = email.strip()
     if name:
         payload["name"] = name.strip()
+    if email_verified:
+        payload["email_verified"] = True
     signing_input = f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode())}.{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode())}"
     sig = hmac.new(secret.encode("utf-8"), signing_input.encode("ascii"), hashlib.sha256).digest()
     return f"{signing_input}.{_b64url_encode(sig)}"
@@ -262,6 +266,7 @@ def verify_platform_assertion(
         expires_at=exp,
         email=str(payload.get("email") or "").strip(),
         name=str(payload.get("name") or "").strip(),
+        email_verified=bool(payload.get("email_verified") is True),
     )
 
 

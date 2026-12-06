@@ -281,10 +281,10 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
 def _sync_platform_member_removal(root: str, subject: str) -> None:
     """尽力同步瘦登录平台成员目录移除；失败不影响本家即刻撤销（本家已删除成员登记）。"""
     import asyncio
-    from src.gateway.platform_client import PlatformClientError, platform_client_from_env
+    from src.gateway.platform_client import PlatformClientError, platform_client_from_root
     from src.workflow.home_identity import ensure_home_identity
 
-    client = platform_client_from_env()
+    client = platform_client_from_root(root)
     if client is None:
         return
     home_id = str(ensure_home_identity(root)["home_instance_id"])

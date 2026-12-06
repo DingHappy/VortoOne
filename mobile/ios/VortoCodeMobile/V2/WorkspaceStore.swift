@@ -23,6 +23,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var platformEmail: String?
     @Published var isPlatformSignedIn: Bool = false
     @Published var isLoadingPlatformWorkspaces: Bool = false
+    @Published var isBindingPlatform: Bool = false
     @Published var connectingHomeId: String?
 
     // MARK: - Auth UI State
@@ -101,6 +102,12 @@ final class WorkspaceStore: ObservableObject {
 
     var currentWorkspaceName: String {
         bootstrap?.home.name ?? activeWorkspace?.name ?? "VortoOne"
+    }
+
+    var isCurrentWorkspaceInPlatformDirectory: Bool {
+        guard isPlatformSignedIn, let ws = activeWorkspace else { return false }
+        let targetIds = Set([ws.homeInstanceId, ws.id, bootstrap?.home.homeInstanceId].compactMap { $0 })
+        return platformWorkspaces.contains { targetIds.contains($0.homeId) }
     }
 
     /// 个人模式本质上就是 1 人团队；仅当无其他真人成员时自动折叠团队专属行，不切换产品模型。
@@ -260,7 +267,7 @@ final class WorkspaceStore: ObservableObject {
 
     // MARK: - Thin Platform OAuth2 + PKCE & Workspace Directory (ADR-036 Phase 2)
 
-    func signInWithPlatformOAuth() async -> Bool {
+    func signInWithPlatformOAuth(autoConnectSole: Bool = true) async -> Bool {
         isSigningIn = true
         authError = nil
         defer { isSigningIn = false }
@@ -297,7 +304,7 @@ final class WorkspaceStore: ObservableObject {
             }
             await loadPlatformWorkspaces()
             // 仅有一个空间时一步直达，多空间或尚未绑定空间时进入 WorkspacePickerView
-            if platformWorkspaces.count == 1, let sole = platformWorkspaces.first {
+            if autoConnectSole, !isSignedIn, platformWorkspaces.count == 1, let sole = platformWorkspaces.first {
                 _ = await connectPlatformWorkspace(sole)
             }
             return true
@@ -309,6 +316,49 @@ final class WorkspaceStore: ObservableObject {
             return false
         } catch {
             authError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// 将当前已登录的本空间账号（所有者或成员）一键关联到 VortoOne 统一平台账号，实现跨设备工作空间目录自动发现。
+    func bindCurrentWorkspaceToPlatform() async -> Bool {
+        guard let ws = activeWorkspace, let v2Token = activeToken else { return false }
+        if currentPlatformAccessToken() == nil {
+            let ok = await signInWithPlatformOAuth(autoConnectSole: false)
+            guard ok else {
+                if let err = authError { bannerError = err }
+                return false
+            }
+        }
+        isBindingPlatform = true
+        bannerError = nil
+        defer { isBindingPlatform = false }
+
+        do {
+            let homeId = bootstrap?.home.homeInstanceId ?? ws.homeInstanceId
+            var freshPlatformToken = currentPlatformAccessToken()
+            let assertion = try await withPlatformAccessToken { platToken in
+                freshPlatformToken = platToken
+                return try await api.mintBindAssertion(
+                    platformOrigin: effectivePlatformOrigin,
+                    accessToken: platToken,
+                    homeId: homeId
+                )
+            }
+            _ = try await api.bindPlatformAccount(
+                origin: ws.origin,
+                token: v2Token,
+                assertion: assertion,
+                platformAccessToken: isOwner ? freshPlatformToken : nil,
+                publicEndpoint: isOwner ? ws.origin : nil,
+                homeName: isOwner ? currentWorkspaceName : nil
+            )
+            await loadPlatformWorkspaces()
+            Haptics.success()
+            return true
+        } catch {
+            bannerError = error.localizedDescription
+            Haptics.error()
             return false
         }
     }
@@ -417,11 +467,19 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) async {
-        guard url.scheme?.lowercased() == PlatformOAuth.callbackScheme else { return }
-        if url.host?.lowercased() == "join",
-           let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-               .queryItems?.first(where: { $0.name == "code" })?.value,
-           !code.isEmpty {
+        let scheme = url.scheme?.lowercased()
+        if scheme == PlatformOAuth.callbackScheme {
+            if url.host?.lowercased() == "join",
+               let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                   .queryItems?.first(where: { $0.name == "code" })?.value,
+               !code.isEmpty {
+                _ = await redeemPlatformInviteCode(code)
+            }
+            return
+        }
+        // 支持 Universal Links（https://account.vortotech.com/join/inv_...）
+        if scheme == "https", url.path.hasPrefix("/join/"),
+           let code = extractPlatformInviteCode(from: url.absoluteString) {
             _ = await redeemPlatformInviteCode(code)
         }
     }

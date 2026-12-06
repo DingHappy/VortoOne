@@ -466,7 +466,7 @@ def test_mobile_v2_invite_auto_bind_and_platform_client(workspace_env, monkeypat
     assert platform_client_from_env() is not None
 
     # 2. 端到端邀请自动绑定：Owner 通过 /api/mobile/v2/invitations/create 发邀请（附带平台码），新成员携断言+邀请令牌自动加入
-    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_env", lambda: plat_client)
+    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_root", lambda _root: plat_client)
     from src.web.server import app
 
     home_id = workspace_env["home_id"]
@@ -509,8 +509,9 @@ def test_mobile_v2_invite_auto_bind_and_platform_client(workspace_env, monkeypat
         json={"assertion": wrong_assertion, "inviteToken": home_invite_token, "deviceName": "Charlie iPhone"},
     )
     assert wrong_res.status_code == 403 and wrong_res.json()["error"]["code"] == "invite_email_mismatch"
+    assert not any(path.endswith("/invites/confirm") for _, path, _ in captured)
 
-    # 受邀邮箱本人的断言 + inviteToken 自动建号、接受邀请、绑定 external_identity 并签发 v2m_ 会话
+    # 受邀邮箱本人的断言 + inviteToken 自动建号、接受邀请、绑定 external_identity 并签发 v2m_ 会话，同时两阶段回执确认平台邀请
     bob_assertion_1 = mint_hs256_assertion(
         secret=secret,
         issuer=issuer,
@@ -526,6 +527,13 @@ def test_mobile_v2_invite_auto_bind_and_platform_client(workspace_env, monkeypat
     assert bob_ex.status_code == 200, bob_ex.text
     bob_data = bob_ex.json()
     assert bob_data["role"] == "member" and bob_data["token"].startswith("v2m_")
+    confirm_calls = [body for method, path, body in captured if method == "POST" and path.endswith("/invites/confirm")]
+    assert len(confirm_calls) == 1
+    assert confirm_calls[0] == {
+        "homeInviteToken": home_invite_token,
+        "subject": "sub_bob_77",
+        "role": "member",
+    }
     bob_hdr = {"Authorization": f"Bearer {bob_data['token']}"}
 
     # 重放同一断言必须被拒
@@ -672,5 +680,238 @@ def test_mobile_v2_workbench_documents_and_attachments(workspace_env):
     )
     assert sent.status_code == 200, sent.text
     assert f"vorto-artifact://{uploaded['id']}" in (sent.json().get("body") or "")
+
+
+def test_p0_platform_binding_heartbeat_reconcile_and_desktop_invites(workspace_env, monkeypatch):
+    """P0 #1 & #2：PlatformBindingStore 持久化、心跳+成员目录全量对账，以及 Desktop 邀请自动附带平台统一码。"""
+    import asyncio
+    import os
+    import stat
+    import httpx
+    from src.gateway.platform_client import (
+        PlatformBindingStore,
+        ThinPlatformClient,
+        platform_client_from_root,
+        sync_platform_heartbeat_once,
+    )
+    from src.web import app_views as views
+    from src.web.server import app
+
+    root = workspace_env["root"]
+    home_id = workspace_env["home_id"]
+    org_id = views.home_id(root)
+
+    # 1. PlatformBindingStore 原子落盘 0600，未配置环境变量时仍可构造客户端
+    monkeypatch.delenv("VORTOONE_PLATFORM_HOME_TOKEN", raising=False)
+    assert platform_client_from_root(root) is None
+    store = PlatformBindingStore(root)
+    saved = store.save(
+        base_url="https://account.vortotech.com",
+        home_id=home_id,
+        home_token="vth_persisted_binding_secret",
+        endpoint="https://team.vortotech.com",
+        name="Vorto Team Home",
+    )
+    assert saved["home_token"] == "vth_persisted_binding_secret"
+    assert stat.S_IMODE(os.stat(store._path).st_mode) == 0o600
+    resolved = platform_client_from_root(root)
+    assert resolved is not None and resolved.home_token == "vth_persisted_binding_secret"
+
+    # 2. 心跳 + 全量成员目录对账（应自动收集已绑定的 Alice subject）
+    captured: list[tuple[str, str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else None
+        captured.append((request.method, request.url.path, body))
+        if request.url.path.endswith("/invites"):
+            return httpx.Response(
+                200,
+                json={
+                    "code": "inv_desktop_001",
+                    "joinUrl": "https://account.vortotech.com/join/inv_desktop_001",
+                    "deepLink": "vortocode-mobile-auth://join?code=inv_desktop_001",
+                },
+            )
+        return httpx.Response(200, json={"ok": True})
+
+    plat_client = ThinPlatformClient(
+        base_url="https://account.vortotech.com",
+        home_token="vth_persisted_binding_secret",
+        transport=httpx.MockTransport(handler),
+    )
+    assert asyncio.run(sync_platform_heartbeat_once(root, client=plat_client)) is True
+    assert any(m == "POST" and p == f"/v1/homes/{home_id}/heartbeat" for m, p, _ in captured)
+    rec_calls = [b for m, p, b in captured if m == "PUT" and p == f"/v1/homes/{home_id}/members/reconcile"]
+    assert rec_calls == [{"subjects": ["sub_alice_1"]}]
+
+    # 3. Desktop 端直接调用 POST /api/app/organizations/{org_id}/invitations 也自动附带 platformCode / platformJoinUrl
+    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_root", lambda _root: plat_client)
+    client = TestClient(app)
+    desk_inv = client.post(
+        f"/api/app/organizations/{org_id}/invitations",
+        headers={**workspace_env["owner_headers"], "Origin": "http://testserver"},
+        json={"email": "desktop-guest@example.com"},
+    )
+    assert desk_inv.status_code in (200, 201), desk_inv.text
+    desk_json = desk_inv.json()
+    assert desk_json["platformCode"] == "inv_desktop_001"
+    assert desk_json["platformJoinUrl"] == "https://account.vortotech.com/join/inv_desktop_001"
+    assert desk_json["platformDeepLink"] == "vortocode-mobile-auth://join?code=inv_desktop_001"
+
+    store.clear()
+    assert store.read() is None
+
+
+def test_p0_safe_auto_link_and_explicit_bind_platform(workspace_env, monkeypatch):
+    """P0 #4：既有未绑定桌面成员/所有者的已验证邮箱安全自动关联，以及显式 /account/bind-platform 绑定闭环。"""
+    import httpx
+    from src.gateway.platform_client import PlatformBindingStore, ThinPlatformClient
+    from src.web.server import app
+
+    root = workspace_env["root"]
+    home_id = workspace_env["home_id"]
+    secret = "platform-assertion-hmac-secret-0123456789"
+    issuer = "https://account.vortotech.com"
+
+    captured: list[tuple[str, str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else None
+        captured.append((request.method, request.url.path, body))
+        if request.url.path == "/v1/homes/register":
+            return httpx.Response(200, json={"homeId": home_id, "homeToken": "vth_owner_bound_token_123"})
+        return httpx.Response(200, json={"ok": True})
+
+    plat_client = ThinPlatformClient(
+        base_url=issuer,
+        home_token="vth_existing_home_token",
+        transport=httpx.MockTransport(handler),
+    )
+    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_root", lambda _root: plat_client)
+
+    # 1. 创建一位未绑定平台身份的桌面老成员 David
+    david_id, _ = _add_member(
+        root,
+        workspace_env["owner_headers"],
+        app,
+        email="david@example.com",
+        name="David",
+        password="DavidPass123!",
+    )
+    client = TestClient(app)
+
+    # email_verified=False 绝不自动关联（fail-closed）
+    unverified_jwt = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_david_9",
+        home_id=home_id,
+        email="david@example.com",
+        email_verified=False,
+    )
+    res_unverified = client.post("/api/mobile/v2/session/exchange", json={"assertion": unverified_jwt})
+    assert res_unverified.status_code == 403 and res_unverified.json()["error"]["code"] == "not_member"
+
+    # email_verified=True 精确匹配未绑定老成员 -> 安全自动绑定并同步到平台目录
+    verified_jwt = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_david_9",
+        home_id=home_id,
+        email="david@example.com",
+        email_verified=True,
+    )
+    res_auto = client.post("/api/mobile/v2/session/exchange", json={"assertion": verified_jwt})
+    assert res_auto.status_code == 200, res_auto.text
+    assert res_auto.json()["role"] == "member" and res_auto.json()["memberId"] == david_id
+    assert MemberAccounts(root).find_by_external_identity(issuer, "sub_david_9")["member"] == david_id
+    assert any(m == "PUT" and p == f"/v1/homes/{home_id}/members/sub_david_9" for m, p, _ in captured)
+
+    # 已绑定后，同邮箱但不同 subject 绝不能覆盖原绑定（fail-closed）
+    impostor_jwt = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_impostor_99",
+        home_id=home_id,
+        email="david@example.com",
+        email_verified=True,
+    )
+    res_impostor = client.post("/api/mobile/v2/session/exchange", json={"assertion": impostor_jwt})
+    assert res_impostor.status_code == 403 and res_impostor.json()["error"]["code"] == "not_member"
+
+    # 2. 既有自建邮箱直连成员 Erin 显式调用 POST /api/mobile/v2/account/bind-platform 完成关联
+    erin_id, _ = _add_member(
+        root,
+        workspace_env["owner_headers"],
+        app,
+        email="erin@example.com",
+        name="Erin",
+        password="ErinPass123!",
+    )
+    erin_email_login = client.post(
+        "/api/mobile/v2/session/email",
+        json={"email": "erin@example.com", "password": "ErinPass123!", "deviceName": "Erin iPhone"},
+    )
+    assert erin_email_login.status_code == 200
+    erin_hdr = {"Authorization": f"Bearer {erin_email_login.json()['token']}"}
+
+    erin_bind_jwt = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_erin_5",
+        home_id=home_id,
+        email="erin@example.com",
+        email_verified=True,
+    )
+    bind_res = client.post("/api/mobile/v2/account/bind-platform", headers=erin_hdr, json={"assertion": erin_bind_jwt})
+    assert bind_res.status_code == 200, bind_res.text
+    assert bind_res.json()["ok"] is True and bind_res.json()["platformSynced"] is True
+    assert MemberAccounts(root).find_by_external_identity(issuer, "sub_erin_5")["member"] == erin_id
+    # 重放断言必须拒绝
+    assert client.post("/api/mobile/v2/account/bind-platform", headers=erin_hdr, json={"assertion": erin_bind_jwt}).status_code == 401
+
+    # 3. 所有者通过邮箱直连后调用 /account/bind-platform：拒绝覆盖不同所有者；解除旧归属后可重新注册并落盘 vth_
+    owner_email_login = client.post(
+        "/api/mobile/v2/session/email",
+        json={"email": "owner@example.com", "password": "OwnerPass123!", "deviceName": "Owner iPhone"},
+    )
+    assert owner_email_login.status_code == 200
+    owner_hdr = {"Authorization": f"Bearer {owner_email_login.json()['token']}"}
+
+    other_owner_jwt = mint_hs256_assertion(
+        secret=secret, issuer=issuer, subject="sub_other_owner", home_id=home_id, email_verified=True
+    )
+    conflict = client.post("/api/mobile/v2/account/bind-platform", headers=owner_hdr, json={"assertion": other_owner_jwt})
+    assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "owner_already_bound"
+
+    # 解除原登记后，所有者显式绑定并传 platformAccessToken -> 自动向平台注册 Home 并持久化 PlatformBindingStore
+    reg_info = AccountRegistration(root).read()
+    AccountRegistration(root).unregister(reg_info["revision"])
+
+    async def fake_register_home(**kwargs):
+        captured.append(("POST", "/v1/homes/register", kwargs))
+        return {"homeId": kwargs["home_id"], "homeToken": "vth_owner_bound_token_123"}
+
+    monkeypatch.setattr("src.gateway.platform_client.register_home_with_platform", fake_register_home)
+    owner_bind_jwt = mint_hs256_assertion(
+        secret=secret, issuer=issuer, subject="sub_owner_new", home_id=home_id, email="owner@example.com", email_verified=True
+    )
+    owner_bind = client.post(
+        "/api/mobile/v2/account/bind-platform",
+        headers=owner_hdr,
+        json={
+            "assertion": owner_bind_jwt,
+            "platformAccessToken": "at_owner_platform_access_token_xyz",
+            "publicEndpoint": "https://owner-home.vortotech.com",
+            "homeName": "我的主创空间",
+        },
+    )
+    assert owner_bind.status_code == 200, owner_bind.text
+    assert owner_bind.json()["homeRegistered"] is True
+    assert owner_bind.json()["platformSynced"] is True
+    persisted = PlatformBindingStore(root).read()
+    assert persisted is not None and persisted["home_token"] == "vth_owner_bound_token_123"
+    assert AccountRegistration(root).read()["registration"]["owner"]["subject"] == "sub_owner_new"
+
 
 

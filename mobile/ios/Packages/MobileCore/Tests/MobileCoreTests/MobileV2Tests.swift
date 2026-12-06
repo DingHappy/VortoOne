@@ -202,6 +202,10 @@ final class MobileV2Tests: XCTestCase {
                     body = #"{"homes":[{"homeId":"h1","name":"研发总部","endpoint":"https://h1.vorto.test","role":"owner","online":true,"unreadCount":3}]}"#
                 case "/v1/invites/redeem":
                     body = #"{"homeId":"h2","name":"设计团队","endpoint":"https://h2.vorto.test","role":"member","homeInviteToken":"local_inv_abc","assertion":"jwt.part.sig","expiresIn":60}"#
+                case "/v1/assertions/bind":
+                    body = #"{"assertion":"bind.jwt.sig","alg":"HS256","homeId":"h2","expiresIn":60}"#
+                case "/api/mobile/v2/account/bind-platform":
+                    body = #"{"ok":true,"homeId":"h2","role":"member","issuer":"https://account.vortotech.com","subject":"42","homeRegistered":false,"platformSynced":true}"#
                 case "/api/mobile/v2/session/exchange":
                     body = #"{"token":"v2m_member_new","homeId":"h2","role":"member","memberId":"m_9","device":{"deviceId":"d9","name":"iPhone","platform":"ios","role":"member","createdAt":"2026-12-06T00:00:00Z","lastSeenAt":"2026-12-06T00:00:00Z","expiresAt":"2027-01-05T00:00:00Z","hasDeviceKey":false,"hasApprovalKey":false,"pushRegistered":false,"current":true}}"#
                 default:
@@ -253,6 +257,22 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertEqual(sess.role, .member)
         let exchangeBody = String(data: transport.requests.last?.httpBody ?? Data(), encoding: .utf8) ?? ""
         XCTAssertTrue(exchangeBody.contains("local_inv_abc"))
+
+        let bindAssertion = try await api.mintBindAssertion(
+            platformOrigin: "https://account.vortotech.com",
+            accessToken: tokens.accessToken,
+            homeId: "h2"
+        )
+        XCTAssertEqual(bindAssertion, "bind.jwt.sig")
+
+        let bound = try await api.bindPlatformAccount(
+            origin: "https://h2.vorto.test",
+            token: sess.token,
+            assertion: bindAssertion
+        )
+        XCTAssertTrue(bound.ok)
+        XCTAssertTrue(bound.platformSynced)
+        XCTAssertEqual(bound.subject, "42")
 
         // Flat platform error string decodes cleanly
         do {

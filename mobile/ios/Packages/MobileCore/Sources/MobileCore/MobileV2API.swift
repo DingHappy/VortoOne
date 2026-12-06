@@ -124,6 +124,34 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    public func bindPlatformAccount(
+        origin: String,
+        token: String,
+        assertion: String,
+        platformAccessToken: String? = nil,
+        publicEndpoint: String? = nil,
+        homeName: String? = nil
+    ) async throws -> V2PlatformBindResponse {
+        struct Body: Encodable {
+            let assertion: String
+            let platformAccessToken: String?
+            let publicEndpoint: String?
+            let homeName: String?
+        }
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/account/bind-platform",
+            token: token,
+            body: Body(
+                assertion: assertion,
+                platformAccessToken: platformAccessToken,
+                publicEndpoint: publicEndpoint,
+                homeName: homeName
+            )
+        )
+    }
+
     // MARK: - Thin Platform Directory & OAuth (Phase 2 account.vortotech.com)
 
     public func exchangeOAuthCode(
@@ -218,6 +246,23 @@ public final class MobileV2API: Sendable {
             method: "POST",
             path: "/v1/homes/\(encoded)/assertion",
             token: accessToken
+        )
+        return resp.assertion
+    }
+
+    public func mintBindAssertion(
+        platformOrigin: String,
+        accessToken: String,
+        homeId: String
+    ) async throws -> String {
+        struct Body: Encodable { let homeId: String }
+        struct Resp: Decodable { let assertion: String }
+        let resp: Resp = try await request(
+            origin: platformOrigin,
+            method: "POST",
+            path: "/v1/assertions/bind",
+            token: accessToken,
+            body: Body(homeId: homeId)
         )
         return resp.assertion
     }

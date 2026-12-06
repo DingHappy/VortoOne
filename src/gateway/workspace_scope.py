@@ -96,7 +96,7 @@ _GENERAL_HTTP_PATTERNS = (
                # 审核记录（只读）
                r"|access)"
                # Mobile Gateway v2（ADR-036）：协作频道、私聊、私人助理、通知与验签审批，不碰项目文件/Shell/Git
-               r"|v2/(discovery|session/(exchange|email|owner-token|logout)"
+               r"|v2/(discovery|session/(exchange|email|owner-token|logout)|account/bind-platform"
                r"|bootstrap|conversations|dms/open|channels/(create|join|read|mute)"
                r"|messages|messages/(send|reaction)|thread"
                r"|notifications|notifications/read|approvals|approvals/decide"

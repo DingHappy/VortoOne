@@ -974,7 +974,12 @@ async def invitations(org_id: str, request: Request):
 async def invite(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who, origin = member_auth.principal(request, root), _invitation_origin(request)
-    return await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
+    result = await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
+    if isinstance(result, dict):
+        from src.gateway.platform_client import enrich_invitation_with_platform
+
+        result = await enrich_invitation_with_platform(root, result, email=str(body.get("email") or ""))
+    return result
 
 
 @router.delete(_ORG + "/invitations/{invitation_id}", status_code=204, member=member_auth.ALLOW)
@@ -998,8 +1003,24 @@ async def all_invitations(org_id: str, request: Request):
 async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
-    return await _members_call(lambda: {"results": app_members.invite_many(root, who, body, _invitation_origin(request))},
-                               write=True)
+    result = await _members_call(
+        lambda: {"results": app_members.invite_many(root, who, body, _invitation_origin(request))},
+        write=True,
+    )
+    if isinstance(result, dict) and isinstance(result.get("results"), list):
+        from src.gateway.platform_client import enrich_invitation_with_platform, platform_client_from_root
+
+        if platform_client_from_root(root) is not None:
+            enriched = []
+            for item in result["results"]:
+                if isinstance(item, dict) and "/invite/" in str(item.get("url") or ""):
+                    enriched.append(
+                        await enrich_invitation_with_platform(root, item, email=str(item.get("email") or ""))
+                    )
+                else:
+                    enriched.append(item)
+            result = {**result, "results": enriched}
+    return result
 
 
 @router.patch(_ORG + "/invitations/{invitation_id}", member=member_auth.ALLOW)
@@ -1023,6 +1044,10 @@ async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any
     else:
         result = await _members_call(
             lambda: app_members.resend_invitation(root, who, invitation_id, _invitation_origin(request)), write=True)
+        if isinstance(result, dict):
+            from src.gateway.platform_client import enrich_invitation_with_platform
+
+            result = await enrich_invitation_with_platform(root, result)
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
