@@ -266,6 +266,12 @@ def empty_answer(method: str, path: str) -> Optional[Any]:
 
 
 def same_origin(request) -> bool:
+    headers = getattr(request, "headers", None)
+    if headers is not None and headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(request)
+        if bridge is not None and bridge.role == "member":
+            return True
     from src.web.app_staff import _same_origin
     return _same_origin(request)
 
@@ -274,6 +280,15 @@ def account(request) -> Optional[Dict[str, Any]]:
     """这个请求带的成员会话对应的账号；没有、过期、服务没配主人令牌都返回 None。"""
     from src.web.auth import get_api_token
     from src.workflow.members.accounts import MemberAccounts
+    headers = getattr(request, "headers", None)
+    if headers is not None and headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(request)
+        if bridge is None or bridge.role != "member" or not bridge.member_id:
+            return None
+        accounts = MemberAccounts(os.getcwd())
+        acct_id = accounts.account_of(bridge.member_id)
+        return accounts.get(acct_id) if acct_id else None
     token = request.cookies.get(MEMBER_COOKIE, "")
     if not token or not get_api_token():
         return None

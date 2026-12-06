@@ -1434,28 +1434,200 @@
     ]
   },
   {
-    "path": "/mobile",
+    "path": "/api/mobile/v2/account/bind-platform",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/approvals",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/mobile/",
+    "path": "/api/mobile/v2/approvals/decide",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/attachments/upload",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/bootstrap",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/mobile/manage",
+    "path": "/api/mobile/v2/channels/create",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/channels/join",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/channels/mute",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/channels/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/conversations",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/static/mobile/{asset:path}",
+    "path": "/api/mobile/v2/devices",
     "methods": [
       "GET"
     ]
+  },
+  {
+    "path": "/api/mobile/v2/devices/revoke",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/discovery",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/dms/open",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/document",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/document/file",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/invitations/create",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/keys",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/messages",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/messages/reaction",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/messages/send",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/notification-prefs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/notification-prefs",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/notifications",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/notifications/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/session/email",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/session/exchange",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/session/logout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/session/owner-token",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/thread",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/workbench",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/ws",
+    "methods": []
   },
   {
     "path": "/api/assistant/access",

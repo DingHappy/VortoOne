@@ -75,12 +75,12 @@ from src.web.routers.personal_goals import router as personal_goals_router
 from src.web.routers.voice import router as voice_router
 from src.web.routers.ops_heartbeat import router as ops_heartbeat_router
 from src.web.routers.mobile import router as mobile_router
-from src.web.routers.mobile_pages import router as mobile_pages_router
 from src.web.routers.account_access import router as account_access_router
 from src.web.routers.mobile_browser import router as mobile_browser_router
 from src.web.routers.mobile_native import router as mobile_native_router
 from src.web.routers.mobile_owner import router as mobile_owner_router
 from src.web.routers.mobile_member import router as mobile_member_router
+from src.web.routers.mobile_v2 import router as mobile_v2_router
 from src.web.routers.app_relay import router as app_relay_router
 from src.web.routers.timeline import router as timeline_router
 from src.web.routers.app_api import router as app_api_router, install_error_handler as _install_app_errors
@@ -91,13 +91,15 @@ from src.web.routers.desktop_releases import router as desktop_releases_router
 for _router in (
     pages_router, ops_router, realtime_router,
     artifacts_router, auth_router, tasks_router, task_inbox_router, hooks_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
-    mobile_router, mobile_pages_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
-    mobile_member_router,
+    mobile_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
+    mobile_member_router, mobile_v2_router,
     app_relay_router, timeline_router, app_api_router,
     ai_apps_router, computers_router, desktop_releases_router,
 ):
     app.include_router(_router)
 _install_app_errors(app)
+import secrets as _secrets
+app.state.mobile_v2_inprocess_token = _secrets.token_urlsafe(32)
 # 最后注册 = 最外层：静态界面文件与界面自己的页面地址不含数据，先于鉴权应答；其余请求原样往里走
 from src.web.app_ui import app_ui_middleware as _app_ui_middleware
 app.middleware("http")(_app_ui_middleware)

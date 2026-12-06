@@ -37,6 +37,10 @@ def owner_proof(connection) -> bool:
     「持有登录 Cookie 就是主人」只在家里只有主人一个人时成立。接入成员（HOME_AND_MEMBERS_DESIGN 7.4、8）
     之后登录要分清是谁，这里得改成「是主人，或在这位专员的受众里」，回合权限按发起人封顶——不能沿用本判断。"""
     from src.web.auth import SESSION_COOKIE, ct_eq, get_api_token
+    if connection.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(connection)
+        return bridge is not None and bridge.role == "owner"
     token = get_api_token()
     if not token:
         return False
