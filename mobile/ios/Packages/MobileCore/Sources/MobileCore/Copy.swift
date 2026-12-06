@@ -2,33 +2,34 @@
 // 唯一数据源在 design/copy.json（ADR-017）。
 
 public enum VCCopy {
-    /// 助理面板五段（Desktop 右侧面板 / iPhone 助理详情）
-    public enum Panel {
-        public static let feed = "动态"
-        public static let goals = "目标"
-        public static let audit = "审核记录"
-        public static let schedule = "定时"
-        public static let identity = "身份"
-    }
-
-    /// 助理面板五段的说明
-    public enum PanelHint {
-        public static let feed = "查看进展与待处理"
-        public static let goals = "查看进度和下一步"
-        public static let audit = "查看允许与拒绝"
-        public static let schedule = "查看计划和执行记录"
-        public static let identity = "资料、性格与记忆"
-    }
-
-    /// 会话入口（Desktop 侧栏 / iPhone 抽屉）
+    /// 主导航入口
     public enum Nav {
-        public static let mainChat = "主要聊天"
-        public static let channels = "频道"
+        public static let chat = "对话"
+        public static let approvals = "审批"
+        public static let inbox = "收件箱"
+        public static let me = "我的"
         public static let waiting = "等你处理"
-        public static let teams = "任务小组"
-        public static let sideChats = "旁聊"
         public static let settings = "设置"
         public static let search = "搜索"
+        public static let history = "审批记录"
+    }
+
+    /// 状态词
+    public enum Status {
+        public static let waiting = "等你"
+        public static let running = "在忙"
+        public static let done = "办好了"
+        public static let unknown = "无法确认"
+        public static let failed = "失败"
+    }
+
+    /// 成员手机模式（ADR-033）
+    public enum Member {
+        public static let entryTitle = "团队成员"
+        public static let scanCta = "扫码连接工作空间"
+        public static let inboxEmpty = "暂时没有新消息"
+        public static let desktopApprovalNote = "待你批准的操作请在电脑端处理，手机推送会第一时间提醒。"
+        public static let markAllRead = "全部标为已读"
     }
 
     /// 审批类别
@@ -97,65 +98,5 @@ public enum VCCopy {
             guard let value else { return missing }
             return table[value] ?? unknown
         }
-    }
-
-    /// 状态词（docs/DESIGN_SYSTEM.md 第 7 节）
-    public enum Status {
-        public static let waiting = "等你"
-        public static let running = "在忙"
-        public static let done = "办好了"
-        public static let unknown = "无法确认"
-        public static let failed = "失败"
-    }
-
-    /// 个人空间频道
-    public enum Channel {
-        public static let create = "新建频道"
-        public static let name = "频道名称"
-        public static let topic = "频道说明（选填）"
-        public static let namePlaceholder = "例如：产品想法"
-        public static let topicPlaceholder = "这个频道用来聊什么？"
-        public static let scopeHint = "保存在当前空间。每个频道单独保存对话和输入草稿。"
-        public static let permissionHint = "频道说明只用于展示，不会授予权限，也不会自动分享给专员。"
-        public static let empty = "把一个话题留在这里，之后接着聊。"
-        public static let cancel = "取消"
-        public static let saving = "正在保存…"
-        public static let saved = "频道已保存"
-        public static let remove = "删除频道"
-    }
-
-    /// 角色家族形象
-    public enum Characters {
-        public static let general = "总助手"
-        public static let research = "研究助手"
-        public static let development = "开发助手"
-        public static let calendar = "日程助手"
-        public static let personalSpace = "我的个人空间"
-    }
-
-    /// 统一角色入口与资料
-    public enum Role {
-        public static let list = "角色"
-        public static let profile = "角色资料"
-        public static let add = "添加角色"
-        public static let openConversation = "打开与{name}的对话"
-        public static let awaitingReview = "已交付 · 等你验收"
-        public static let accepted = "你已验收"
-        public static let notifyOnly = "结果已送达"
-        public static let refresh = "刷新角色"
-        public static let close = "关闭角色资料"
-        public static let settings = "设置"
-        public static let access = "工具与权限"
-        public static let memory = "记忆"
-        public static let activity = "工作记录"
-        public static let active = "已启用"
-        public static let paused = "已暂停"
-        public static let retired = "已撤掉"
-        public static let busy = "在忙"
-        public static let unknown = "岗位待核对"
-        public static let unverified = "名录待核对"
-        public static let sourceChanged = "运行端或连接已变化，当前资料仅供回查。请关闭后重新打开角色资料核对。"
-        public static let manage = "角色与权限"
-        public static let manageHint = "查看已批准的角色与权限方案，核对待批提议。"
     }
 }

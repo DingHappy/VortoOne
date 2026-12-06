@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     CURRENT_PROJECT_VERSION: "1"
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.3.25"
     GENERATE_INFOPLIST_FILE: NO
 targets:
   VortoCodeMobile:
@@ -36,6 +36,7 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSFaceIDUsageDescription: 批准助理拟好的动作前，用 Face ID 确认是你本人。
+        NSCameraUsageDescription: 扫描工作空间邀请二维码或配对码以快速登录。
         # 只用系统提供的标准加密（HTTPS、CryptoKit、钥匙串），属于出口管制豁免；TestFlight 每次上传不再问
         ITSAppUsesNonExemptEncryption: false
         # 与通知扩展共享的钥匙串分组；只有签名构建才会展开出团队前缀

@@ -17,11 +17,20 @@ final class AssistantShellStateTests: XCTestCase {
 
     func testStatusLineNeverSaysIdleWhenSourcesAreMissing() {
         XCTAssertEqual(AssistantStatusLine.make(contactProblem: false, canWrite: true, turnRunning: false, waiting: 0,
-                                                waitingUncertain: true).text, "部分来源还没读到")
+                                                waitingUncertain: true).text, "部分来源待核对")
         XCTAssertEqual(AssistantStatusLine.make(contactProblem: false, canWrite: false, turnRunning: false, waiting: 0).text,
-                       "手机还不能发消息，只能查看")
+                       "只读模式 · 需先在电脑批准本机")
         XCTAssertEqual(AssistantStatusLine.make(contactProblem: false, canWrite: true, turnRunning: false, waiting: 0).text,
-                       "现在没有要你处理的事")
+                       "在线 · 一切就绪")
+    }
+
+    func testSlimeMoodReflectsRuntimeState() {
+        XCTAssertEqual(SlimeMood.resolve(contactProblem: true, canWrite: true, turnRunning: true, waitingCount: 1), .offline)
+        XCTAssertEqual(SlimeMood.resolve(contactProblem: false, canWrite: true, turnRunning: true, waitingCount: 2), .waiting)
+        XCTAssertEqual(SlimeMood.resolve(contactProblem: false, canWrite: true, turnRunning: true, hasPartial: false), .thinking)
+        XCTAssertEqual(SlimeMood.resolve(contactProblem: false, canWrite: true, turnRunning: true, hasPartial: true), .writing)
+        XCTAssertEqual(SlimeMood.resolve(contactProblem: false, canWrite: false, turnRunning: false), .offline)
+        XCTAssertEqual(SlimeMood.resolve(contactProblem: false, canWrite: true, turnRunning: false), .idle)
     }
 
     func testWaitingItemsKeepChatCardsFirst() throws {
@@ -34,8 +43,10 @@ final class AssistantShellStateTests: XCTestCase {
         XCTAssertTrue(items[0].tainted)
     }
 
-    func testSegmentsMatchDesktopPanelAndInitials() {
-        XCTAssertEqual(AssistantSegment.allCases.map(\.title), ["动态", "目标", "审核记录", "定时", "身份"])
+    func testNavigationTabsAndInitials() {
+        XCTAssertEqual(OwnerTab.allCases.map(\.title), ["对话", "审批", "我的"])
+        XCTAssertEqual(ApprovalsFilter.allCases.map(\.title), ["等你处理", "审批记录"])
+        XCTAssertEqual(MemberTab.allCases.map(\.title), ["收件箱", "我的"])
         XCTAssertEqual(assistantInitial("  vorto"), "V")
         XCTAssertEqual(assistantInitial("小助"), "小")
         XCTAssertEqual(assistantInitial(nil), "V")
@@ -48,5 +59,12 @@ final class AssistantShellStateTests: XCTestCase {
         XCTAssertEqual(ApprovalLabels.risk("future"), "级别待核对")
         XCTAssertEqual(ApprovalLabels.scope("existing_trust"), "既有授权范围")
         XCTAssertEqual(ApprovalLabels.source(nil), "来源待核对")
+    }
+
+    func testChatItemParsesTimestamps() {
+        let withMs = ChatItem(role: "assistant", text: "ok", at: "2026-12-06T07:00:00.123Z")
+        let plain = ChatItem(role: "user", text: "hi", at: "2026-12-06T07:00:00Z")
+        XCTAssertNotNil(withMs.parsedDate)
+        XCTAssertNotNil(plain.parsedDate)
     }
 }

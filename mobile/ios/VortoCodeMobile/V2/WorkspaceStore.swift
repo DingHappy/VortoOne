@@ -1,0 +1,805 @@
+import Foundation
+import MobileCore
+import SwiftUI
+import UIKit
+
+/// VortoOne iOS 2.0 统一协作状态中心（ADR-036）。
+@MainActor
+final class WorkspaceStore: ObservableObject {
+    // MARK: - Navigation & Appearance
+    @Published var selectedTab: MobileV2Tab = .messages
+    @Published var appearance: String = WorkspaceVault.appearance {
+        didSet { WorkspaceVault.appearance = appearance }
+    }
+    @Published var navigationPath = NavigationPath()
+
+    // MARK: - Multi-Workspace State
+    @Published var workspaces: [HomeConnection] = []
+    @Published var activeWorkspace: HomeConnection?
+    @Published var bootstrap: V2Bootstrap?
+    @Published var isConnectedRealtime: Bool = false
+
+    // MARK: - Auth UI State
+    @Published var isSigningIn: Bool = false
+    @Published var authError: String?
+    @Published var bannerError: String?
+
+    // MARK: - Tab 1: Messages
+    @Published var conversations: V2Conversations = .empty
+    @Published var messageFilter: MessageFilter = .all
+    @Published var searchText: String = ""
+    @Published var messagesByChannel: [String: [V2Message]] = [:]
+    @Published var typingHintByChannel: [String: String] = [:]
+    @Published var toolHintByChannel: [String: String] = [:]
+    @Published var sendingChannelIds: Set<String> = []
+    @Published var loadingChannelIds: Set<String> = []
+
+    // MARK: - Tab 2: Activity & Approvals
+    @Published var activityFilter: ActivityFilter = .waiting
+    @Published var notifications: [V2Notification] = []
+    @Published var approvals: [V2Approval] = []
+    @Published var decidingApprovalIds: Set<String> = []
+
+    // MARK: - Tab 3: Me / Devices / Invitations
+    @Published var devices: [V2Device] = []
+    @Published var isRefreshing: Bool = false
+
+    private let api: MobileV2API
+    private let realtime = MobileV2RealtimeClient()
+    private var realtimeTask: Task<Void, Never>?
+    private var activeToken: String?
+
+    init(api: MobileV2API = MobileV2API()) {
+        self.api = api
+        restoreSavedSession()
+    }
+
+    deinit {
+        realtimeTask?.cancel()
+    }
+
+    var colorScheme: ColorScheme? {
+        switch appearance {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
+        }
+    }
+
+    var isSignedIn: Bool {
+        activeWorkspace != nil && activeToken != nil
+    }
+
+    var myUserId: String {
+        bootstrap?.me.id ?? activeWorkspace?.userId ?? ""
+    }
+
+    var isOwner: Bool {
+        (bootstrap?.me.role ?? activeWorkspace?.role) == .owner
+    }
+
+    var currentWorkspaceName: String {
+        bootstrap?.home.name ?? activeWorkspace?.name ?? "VortoOne"
+    }
+
+    var directoryProjection: (pinnedAssistant: ConversationItem?, rows: [ConversationItem]) {
+        ConversationDirectory.buildRows(from: conversations, filter: messageFilter, search: searchText)
+    }
+
+    var totalUnreadMessages: Int {
+        let dmUnread = conversations.dms.reduce(0) { $0 + $1.unread }
+        let chUnread = conversations.channels
+            .filter { $0.isMember && $0.muted != true }
+            .reduce(0) { $0 + ($1.unreadCount ?? 0) }
+        return dmUnread + chUnread
+    }
+
+    var pendingApprovalCount: Int {
+        approvals.filter(\.isPending).count
+    }
+
+    var waitingNotificationsCount: Int {
+        notifications.filter { $0.waiting && $0.isUnread }.count
+    }
+
+    var activityBadgeCount: Int {
+        pendingApprovalCount + waitingNotificationsCount
+    }
+
+    var busyAgents: [(agent: V2Agent, status: V2AgentStatus)] {
+        let map = Dictionary(uniqueKeysWithValues: conversations.agents.map { ($0.id, $0) })
+        return conversations.agentStatus
+            .filter(\.isBusy)
+            .compactMap { st in map[st.agentId].map { ($0, st) } }
+    }
+
+    var otherWorkspacesUnread: Int {
+        guard let activeId = activeWorkspace?.id else { return 0 }
+        return workspaces.filter { $0.id != activeId }.reduce(0) { $0 + $1.unreadBadge }
+    }
+
+    // MARK: - Restore & Debug QA Bootstrap
+
+    private func restoreSavedSession() {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if env["VORTO_V2_CLEAN_START"] == "1" {
+            workspaces = []
+            activeWorkspace = nil
+            activeToken = nil
+            return
+        }
+        if let autoOrigin = env["VORTO_V2_AUTO_ORIGIN"], !autoOrigin.isEmpty,
+           let autoToken = env["VORTO_V2_AUTO_TOKEN"], !autoToken.isEmpty {
+            let role: WorkspaceRole = (env["VORTO_V2_AUTO_ROLE"] == "member") ? .member : .owner
+            let devId = env["VORTO_V2_AUTO_DEVICE_ID"] ?? "mv2_sim_qa_01"
+            let name = env["VORTO_V2_AUTO_HOME_NAME"] ?? "VortoOne 团队空间"
+            let homeId = env["VORTO_V2_AUTO_HOME_ID"] ?? "qa_home"
+            let conn = HomeConnection(
+                id: homeId,
+                homeInstanceId: homeId,
+                name: name,
+                origin: autoOrigin,
+                role: role,
+                deviceId: devId
+            )
+            workspaces = [conn]
+            activeWorkspace = conn
+            activeToken = autoToken
+            let autoTab = env["VORTO_V2_AUTO_TAB"]
+            let autoChannel = env["VORTO_V2_AUTO_CHANNEL"]
+            Task {
+                await refreshAll()
+                await startRealtime()
+                if role == .owner {
+                    await ensureSigningKeysBound()
+                }
+                if let autoTab, let tab = MobileV2Tab(rawValue: autoTab) {
+                    selectedTab = tab
+                }
+                if let autoChannel, !autoChannel.isEmpty, let item = conversationItem(for: autoChannel) {
+                    selectedTab = .messages
+                    navigationPath = NavigationPath()
+                    navigationPath.append(item)
+                }
+            }
+            return
+        }
+        #endif
+
+        let saved = WorkspaceVault.loadWorkspaces()
+        workspaces = saved
+        let preferredId = WorkspaceVault.activeWorkspaceId()
+        if let chosen = saved.first(where: { $0.id == preferredId }) ?? saved.first,
+           let token = WorkspaceVault.loadToken(for: chosen.id) {
+            activeWorkspace = chosen
+            activeToken = token
+            Task {
+                await refreshAll()
+                await startRealtime()
+            }
+        }
+    }
+
+    // MARK: - Sign In & Multi-Workspace Switching
+
+    func signInWithEmail(origin: String, email: String, password: String) async -> Bool {
+        let cleanOrigin = normalizeOrigin(origin)
+        guard !cleanOrigin.isEmpty else {
+            authError = "请输入有效的服务器地址（如 https://home.example.com）"
+            return false
+        }
+        isSigningIn = true
+        authError = nil
+        defer { isSigningIn = false }
+
+        do {
+            let deviceName = UIDevice.current.name
+            let resp = try await api.signInEmail(
+                origin: cleanOrigin,
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: password,
+                deviceName: deviceName
+            )
+            await activateNewSession(origin: cleanOrigin, response: resp)
+            return true
+        } catch {
+            authError = error.localizedDescription
+            return false
+        }
+    }
+
+    func signInWithPlatformAssertion(origin: String, assertion: String) async -> Bool {
+        let cleanOrigin = normalizeOrigin(origin)
+        guard !cleanOrigin.isEmpty else {
+            authError = "无效的工作空间地址"
+            return false
+        }
+        isSigningIn = true
+        authError = nil
+        defer { isSigningIn = false }
+
+        do {
+            let resp = try await api.exchangeAssertion(
+                origin: cleanOrigin,
+                assertion: assertion.trimmingCharacters(in: .whitespacesAndNewlines),
+                deviceName: UIDevice.current.name
+            )
+            await activateNewSession(origin: cleanOrigin, response: resp)
+            return true
+        } catch {
+            authError = error.localizedDescription
+            return false
+        }
+    }
+
+    func signInWithOneTimeToken(origin: String, token: String) async -> Bool {
+        let cleanOrigin = normalizeOrigin(origin)
+        guard !cleanOrigin.isEmpty else {
+            authError = "无效的工作空间地址"
+            return false
+        }
+        isSigningIn = true
+        authError = nil
+        defer { isSigningIn = false }
+
+        do {
+            let resp = try await api.exchangeOwnerToken(
+                origin: cleanOrigin,
+                oneTimeToken: token.trimmingCharacters(in: .whitespacesAndNewlines),
+                deviceName: UIDevice.current.name
+            )
+            await activateNewSession(origin: cleanOrigin, response: resp)
+            return true
+        } catch {
+            authError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func activateNewSession(origin: String, response: V2SessionResponse) async {
+        let conn = HomeConnection(
+            id: response.homeId,
+            homeInstanceId: response.homeId,
+            name: "VortoOne",
+            origin: origin,
+            role: response.role,
+            deviceId: response.device.deviceId,
+            lastUsedAt: Date()
+        )
+        WorkspaceVault.saveToken(response.token, for: conn.id)
+        upsertWorkspace(conn)
+        activeWorkspace = conn
+        activeToken = response.token
+        WorkspaceVault.setActiveWorkspaceId(conn.id)
+
+        // Reset view state for clean switch
+        messagesByChannel = [:]
+        typingHintByChannel = [:]
+        toolHintByChannel = [:]
+        navigationPath = NavigationPath()
+        selectedTab = .messages
+
+        await refreshAll()
+        if response.role == .owner {
+            await ensureSigningKeysBound()
+        }
+        await startRealtime()
+    }
+
+    func switchWorkspace(to target: HomeConnection) async {
+        guard target.id != activeWorkspace?.id else { return }
+        guard let token = WorkspaceVault.loadToken(for: target.id) else {
+            bannerError = "该空间登录已失效，请重新登录"
+            return
+        }
+        await stopRealtime()
+        var updated = target
+        updated.lastUsedAt = Date()
+        upsertWorkspace(updated)
+        activeWorkspace = updated
+        activeToken = token
+        WorkspaceVault.setActiveWorkspaceId(updated.id)
+
+        bootstrap = nil
+        conversations = .empty
+        messagesByChannel = [:]
+        notifications = []
+        approvals = []
+        navigationPath = NavigationPath()
+
+        await refreshAll()
+        await startRealtime()
+    }
+
+    func signOutCurrentWorkspace() async {
+        guard let current = activeWorkspace, let token = activeToken else { return }
+        await stopRealtime()
+        try? await api.logout(origin: current.origin, token: token)
+        WorkspaceVault.deleteToken(for: current.id)
+        workspaces.removeAll { $0.id == current.id }
+        WorkspaceVault.saveWorkspaces(workspaces)
+
+        messagesByChannel = [:]
+        notifications = []
+        approvals = []
+        conversations = .empty
+        bootstrap = nil
+        devices = []
+        navigationPath = NavigationPath()
+
+        if let next = workspaces.first, let nextToken = WorkspaceVault.loadToken(for: next.id) {
+            activeWorkspace = next
+            activeToken = nextToken
+            WorkspaceVault.setActiveWorkspaceId(next.id)
+            await refreshAll()
+            await startRealtime()
+        } else {
+            activeWorkspace = nil
+            activeToken = nil
+            WorkspaceVault.setActiveWorkspaceId(nil)
+        }
+    }
+
+    // MARK: - Refresh Data
+
+    func refreshAll() async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        isRefreshing = true
+        bannerError = nil
+        defer { isRefreshing = false }
+
+        do {
+            async let bootTask = api.bootstrap(origin: ws.origin, token: token)
+            async let convTask = api.conversations(origin: ws.origin, token: token)
+            async let notifTask = api.notifications(origin: ws.origin, token: token, filter: "all", limit: 60)
+            async let appTask = api.approvals(origin: ws.origin, token: token)
+
+            let (boot, conv, notifs, apps) = try await (bootTask, convTask, notifTask, appTask)
+            bootstrap = boot
+            conversations = conv
+            notifications = notifs.items
+            approvals = apps
+
+            var updated = ws
+            updated.name = boot.home.name
+            updated.userId = boot.me.id
+            updated.userName = boot.me.name
+            updated.userEmail = boot.me.email
+            updated.role = boot.me.role
+            updated.unreadBadge = totalUnreadMessages + apps.count
+            updated.lastUsedAt = Date()
+            activeWorkspace = updated
+            upsertWorkspace(updated)
+        } catch MobileV2APIError.unauthorized(let msg) {
+            bannerError = msg
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func refreshDevices() async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        if let list = try? await api.devices(origin: ws.origin, token: token) {
+            devices = list
+        }
+    }
+
+    func revokeDevice(_ deviceId: String) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        do {
+            try await api.revokeDevice(origin: ws.origin, token: token, deviceId: deviceId)
+            devices.removeAll { $0.deviceId == deviceId }
+            if deviceId == ws.deviceId {
+                await signOutCurrentWorkspace()
+            }
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func ensureSigningKeysBound() async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        do {
+            let devicePub = try DeviceKeys.publicKey(.device)
+            let approvalPub = try DeviceKeys.publicKey(.approval)
+            _ = try await api.bindKeys(
+                origin: ws.origin,
+                token: token,
+                deviceKey: devicePub,
+                approvalKey: approvalPub
+            )
+            if let boot = try? await api.bootstrap(origin: ws.origin, token: token) {
+                bootstrap = boot
+            }
+        } catch {
+            // Non-fatal on devices without Secure Enclave in release
+        }
+    }
+
+    // MARK: - Messaging & Threads
+
+    func loadMessages(channelId: String, threadId: String = "") async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        let key = threadId.isEmpty ? channelId : "\(channelId)#\(threadId)"
+        loadingChannelIds.insert(key)
+        defer { loadingChannelIds.remove(key) }
+
+        do {
+            let list = try await api.messages(
+                origin: ws.origin,
+                token: token,
+                channelId: channelId,
+                limit: 80,
+                threadId: threadId
+            )
+            messagesByChannel[key] = list
+            await realtime.subscribe(channelId: channelId)
+            if threadId.isEmpty {
+                try? await api.markChannelRead(origin: ws.origin, token: token, channelId: channelId)
+            }
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func sendMessage(
+        channelId: String,
+        body: String,
+        replyTo: String? = nil,
+        threadId: String? = nil
+    ) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let key = (threadId?.isEmpty == false) ? "\(channelId)#\(threadId!)" : channelId
+        let clientId = "ios-\(UUID().uuidString.lowercased())"
+        let optimistic = V2Message(
+            id: clientId,
+            channelId: channelId,
+            threadId: threadId,
+            author: V2MessageAuthor(type: "person", id: myUserId),
+            body: trimmed,
+            clientId: clientId,
+            createdAt: ISO8601DateFormatter().string(from: Date())
+        )
+        var list = messagesByChannel[key] ?? []
+        list.append(optimistic)
+        messagesByChannel[key] = list
+        sendingChannelIds.insert(key)
+        defer { sendingChannelIds.remove(key) }
+
+        do {
+            let sent = try await api.sendMessage(
+                origin: ws.origin,
+                token: token,
+                channelId: channelId,
+                body: trimmed,
+                clientId: clientId,
+                threadId: threadId,
+                replyTo: replyTo
+            )
+            reconcileMessage(sent, inKey: key, replacingClientId: clientId)
+            Haptics.light()
+        } catch {
+            // Rollback failed optimistic row
+            messagesByChannel[key]?.removeAll { $0.id == clientId }
+            bannerError = error.localizedDescription
+            Haptics.error()
+        }
+    }
+
+    func toggleReaction(channelId: String, messageId: String, reaction: String, threadId: String = "") async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        let key = threadId.isEmpty ? channelId : "\(channelId)#\(threadId)"
+        let existing = messagesByChannel[key]?.first(where: { $0.id == messageId })?.reactions ?? []
+        let alreadyMine = existing.first(where: { $0.reaction == reaction })?.reacted(by: myUserId) ?? false
+
+        do {
+            let updated = try await api.toggleReaction(
+                origin: ws.origin,
+                token: token,
+                messageId: messageId,
+                reaction: reaction,
+                enabled: !alreadyMine
+            )
+            updateReactions(updated, messageId: messageId, inKey: key)
+            Haptics.light()
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func openPersonDM(userId: String) async -> ConversationItem? {
+        guard let ws = activeWorkspace, let token = activeToken else { return nil }
+        do {
+            let opened = try await api.openDM(origin: ws.origin, token: token, userId: userId)
+            await refreshAll()
+            let all = ConversationDirectory.buildRows(from: conversations, filter: .all, search: "")
+            return all.rows.first { $0.id == opened.channelId }
+                ?? ConversationItem(
+                    id: opened.channelId,
+                    kind: .personDM,
+                    title: opened.dm?.with.name ?? "私聊",
+                    subtitle: "",
+                    preview: "",
+                    lastActivityAt: Date(),
+                    unreadCount: 0,
+                    mentionCount: 0,
+                    muted: false,
+                    isPrivateChannel: false,
+                    isMember: true,
+                    peerId: userId,
+                    peerHandle: opened.dm?.with.handle,
+                    isBusy: false,
+                    busyDetail: nil
+                )
+        } catch {
+            bannerError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func openAgentDM(agentId: String) async -> ConversationItem? {
+        guard let ws = activeWorkspace, let token = activeToken else { return nil }
+        do {
+            let opened = try await api.openDM(origin: ws.origin, token: token, agentId: agentId)
+            await refreshAll()
+            let all = ConversationDirectory.buildRows(from: conversations, filter: .all, search: "")
+            if all.pinnedAssistant?.id == opened.channelId { return all.pinnedAssistant }
+            return all.rows.first { $0.id == opened.channelId }
+                ?? ConversationItem(
+                    id: opened.channelId,
+                    kind: .agentDM,
+                    title: opened.dm?.with.name ?? "AI 专员",
+                    subtitle: "",
+                    preview: "",
+                    lastActivityAt: Date(),
+                    unreadCount: 0,
+                    mentionCount: 0,
+                    muted: false,
+                    isPrivateChannel: false,
+                    isMember: true,
+                    peerId: agentId,
+                    peerHandle: opened.dm?.with.handle,
+                    isBusy: false,
+                    busyDetail: nil
+                )
+        } catch {
+            bannerError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func createChannel(name: String, topic: String, visibility: String) async -> ConversationItem? {
+        guard let ws = activeWorkspace, let token = activeToken else { return nil }
+        do {
+            let ch = try await api.createChannel(
+                origin: ws.origin,
+                token: token,
+                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                topic: topic.trimmingCharacters(in: .whitespacesAndNewlines),
+                visibility: visibility
+            )
+            await refreshAll()
+            return ConversationDirectory.buildRows(from: conversations, filter: .all, search: "")
+                .rows.first { $0.id == ch.id }
+        } catch {
+            bannerError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func joinChannel(_ channelId: String) async -> ConversationItem? {
+        guard let ws = activeWorkspace, let token = activeToken else { return nil }
+        do {
+            try await api.joinChannel(origin: ws.origin, token: token, channelId: channelId)
+            await refreshAll()
+            return ConversationDirectory.buildRows(from: conversations, filter: .all, search: "")
+                .rows.first { $0.id == channelId }
+        } catch {
+            bannerError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func toggleMute(channelId: String, currentlyMuted: Bool) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        do {
+            try await api.setChannelMute(origin: ws.origin, token: token, channelId: channelId, muted: !currentlyMuted)
+            await refreshAll()
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func markConversationRead(_ channelId: String) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        try? await api.markChannelRead(origin: ws.origin, token: token, channelId: channelId)
+        await refreshAll()
+    }
+
+    // MARK: - Activity Notifications & Approvals
+
+    func markNotificationRead(_ notice: V2Notification) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        if let idx = notifications.firstIndex(where: { $0.id == notice.id }) {
+            notifications[idx].readAt = ISO8601DateFormatter().string(from: Date())
+        }
+        try? await api.markNotificationsRead(origin: ws.origin, token: token, noticeId: notice.id)
+    }
+
+    func markAllNotificationsRead() async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        let nowStr = ISO8601DateFormatter().string(from: Date())
+        for idx in notifications.indices where notifications[idx].readAt == nil {
+            notifications[idx].readAt = nowStr
+        }
+        try? await api.markNotificationsRead(origin: ws.origin, token: token, readAll: true, filter: "all")
+        Haptics.success()
+    }
+
+    func decideApproval(_ approval: V2Approval, approve: Bool, reason: String? = nil) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        guard !approval.requiresComputerOnly else {
+            bannerError = "该高风险操作需要在电脑端 VortoOne 批准"
+            return
+        }
+        decidingApprovalIds.insert(approval.id)
+        defer { decidingApprovalIds.remove(approval.id) }
+
+        do {
+            if isOwner && bootstrap?.device.hasApprovalKey != true {
+                await ensureSigningKeysBound()
+            }
+            let decided = try await api.decideApproval(
+                origin: ws.origin,
+                token: token,
+                approvalId: approval.id,
+                approve: approve,
+                reason: reason,
+                deviceId: isOwner ? ws.deviceId : nil,
+                signer: isOwner ? DeviceSigner() : nil
+            )
+            approvals.removeAll { $0.id == decided.id }
+            Haptics.success()
+        } catch {
+            bannerError = error.localizedDescription
+            Haptics.error()
+        }
+    }
+
+    func createInvitationLink(email: String? = nil) async -> String? {
+        guard let ws = activeWorkspace, let token = activeToken else { return nil }
+        do {
+            let res = try await api.createInvitation(origin: ws.origin, token: token, email: email)
+            return res.url
+        } catch {
+            bannerError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func conversationItem(for channelId: String) -> ConversationItem? {
+        let all = ConversationDirectory.buildRows(from: conversations, filter: .all, search: "")
+        if all.pinnedAssistant?.id == channelId { return all.pinnedAssistant }
+        return all.rows.first { $0.id == channelId }
+    }
+
+    func memberName(for userId: String?) -> String {
+        guard let userId, !userId.isEmpty else { return "成员" }
+        if userId == myUserId { return bootstrap?.me.name.isEmpty == false ? bootstrap!.me.name : "我" }
+        return conversations.members.first(where: { $0.userId == userId })?.name ?? "团队成员"
+    }
+
+    func agent(for agentId: String?) -> V2Agent? {
+        guard let agentId, !agentId.isEmpty else { return nil }
+        return conversations.agents.first { $0.id == agentId }
+    }
+
+    // MARK: - Realtime WebSocket Handling
+
+    private func startRealtime() async {
+        await stopRealtime()
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        let stream = await realtime.connect(origin: ws.origin, token: token)
+        realtimeTask = Task { [weak self] in
+            for await frame in stream {
+                guard let self, !Task.isCancelled else { return }
+                await self.handleRealtimeFrame(frame)
+            }
+        }
+    }
+
+    private func stopRealtime() async {
+        realtimeTask?.cancel()
+        realtimeTask = nil
+        isConnectedRealtime = false
+        await realtime.disconnect()
+    }
+
+    private func handleRealtimeFrame(_ frame: V2RealtimeFrame) async {
+        switch frame {
+        case .ready:
+            isConnectedRealtime = true
+        case .messageCreated(let channelId, let msg):
+            let key = (msg.threadId?.isEmpty == false) ? "\(channelId)#\(msg.threadId!)" : channelId
+            reconcileMessage(msg, inKey: key, replacingClientId: msg.clientId)
+            typingHintByChannel.removeValue(forKey: channelId)
+        case .messageReactions(let channelId, let messageId, let reactions):
+            updateReactions(reactions, messageId: messageId, inKey: channelId)
+        case .agentTyping(let channelId, let agentId):
+            let name = agent(for: agentId)?.name ?? "助理"
+            typingHintByChannel[channelId] = "\(name) 正在输入…"
+        case .agentTool(let channelId, let agentId, let tool, let detail, _):
+            if let tool, !tool.isEmpty {
+                let name = agent(for: agentId)?.name ?? "助理"
+                toolHintByChannel[channelId] = detail?.isEmpty == false ? "\(name)：\(detail!)" : "\(name) 正在执行 \(tool)…"
+            } else {
+                toolHintByChannel.removeValue(forKey: channelId)
+            }
+        case .runFinished(let channelId, _, _, _):
+            typingHintByChannel.removeValue(forKey: channelId)
+            toolHintByChannel.removeValue(forKey: channelId)
+        case .approvalCreated(_, let approval):
+            if !approvals.contains(where: { $0.id == approval.id }) {
+                approvals.insert(approval, at: 0)
+            }
+        case .approvalDecided(_, let approval):
+            approvals.removeAll { $0.id == approval.id }
+        case .notificationUpserted(let notice):
+            if let idx = notifications.firstIndex(where: { $0.id == notice.id }) {
+                notifications[idx] = notice
+            } else {
+                notifications.insert(notice, at: 0)
+            }
+        case .notificationCounts:
+            break
+        default:
+            break
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func reconcileMessage(_ msg: V2Message, inKey key: String, replacingClientId: String?) {
+        var list = messagesByChannel[key] ?? []
+        if let cid = replacingClientId, let idx = list.firstIndex(where: { $0.id == cid || $0.clientId == cid }) {
+            list[idx] = msg
+        } else if let idx = list.firstIndex(where: { $0.id == msg.id }) {
+            list[idx] = msg
+        } else {
+            list.append(msg)
+        }
+        messagesByChannel[key] = list
+    }
+
+    private func updateReactions(_ reactions: [V2ReactionCount], messageId: String, inKey key: String) {
+        guard var list = messagesByChannel[key],
+              let idx = list.firstIndex(where: { $0.id == messageId }) else { return }
+        list[idx].reactions = reactions
+        messagesByChannel[key] = list
+    }
+
+    private func upsertWorkspace(_ conn: HomeConnection) {
+        if let idx = workspaces.firstIndex(where: { $0.id == conn.id }) {
+            workspaces[idx] = conn
+        } else {
+            workspaces.insert(conn, at: 0)
+        }
+        workspaces.sort { $0.lastUsedAt > $1.lastUsedAt }
+        WorkspaceVault.saveWorkspaces(workspaces)
+    }
+
+    private func normalizeOrigin(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+        if !text.hasPrefix("http://") && !text.hasPrefix("https://") {
+            text = "https://\(text)"
+        }
+        while text.hasSuffix("/") { text.removeLast() }
+        guard let url = URL(string: text), url.scheme != nil, url.host != nil else { return "" }
+        return text
+    }
+}

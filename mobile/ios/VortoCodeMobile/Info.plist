@@ -40,6 +40,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>扫描工作空间邀请二维码或配对码以快速登录。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>批准助理拟好的动作前，用 Face ID 确认是你本人。</string>
 	<key>NSLocalNetworkUsageDescription</key>
