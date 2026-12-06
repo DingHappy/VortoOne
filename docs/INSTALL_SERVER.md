@@ -17,10 +17,10 @@ curl -fsSL https://github.com/DingHappy/VortoOne/releases/download/server-latest
 2. 从 GitHub Releases 下载这一版的安装包、界面和依赖锁，按同一版的 `SHA256SUMS` 核对；对不上就停下。
 3. 装进 `~/.local/share/vortoone/versions/<版本>/`，`current` 指向它。Python 由 uv 准备，不动系统里的 Python。
 4. 第一次装时生成所有者令牌，只写在 `~/.local/share/vortoone/server.env`（0600）。
-5. 登记成用户服务并启动：Linux 是 `systemd --user`（要在没登录时也运行，跑一次 `sudo loginctl enable-linger $USER`），macOS 是 launchd。服务默认只听 `127.0.0.1`（见下面「在局域网里直接连」）。另登记每天 3:30 的备份。
+5. 登记成用户服务并启动：Linux 是 `systemd --user`（要在没登录时也运行，跑一次 `sudo loginctl enable-linger $USER`），macOS 是 launchd。服务只听 `127.0.0.1`。另登记每天 3:30 的备份。
 6. 打印一次性的**所有者认领链接**。
 
-不用 sudo，不改防火墙，默认不对外开端口。
+不用 sudo，不改防火墙，不对外开端口。
 
 选项：`--version <版本>`、`--dir <目录>`、`--port <端口>`（默认 8080）、`--no-service`（只装，不登记服务，之后自己跑 `<目录>/run.sh`）、`--background`（不登记服务，直接在后台启动；没有 systemd 的机器用，不登记每天的备份）、`--from <目录>`（从本地目录取安装文件，离线安装用）。
 
@@ -55,17 +55,6 @@ curl -fsSL https://github.com/DingHappy/VortoOne/releases/download/server-latest
 1. 在这台电脑上装好 Tailscale 并登录。在 Tailscale 里把它改名为 `vortoone`（或 `vortoone-<名字>`），Desktop 的「连接」页就能自己找到它。
 2. `tailscale serve --bg http://127.0.0.1:8080`（tailnet 里没开 HTTPS 时，它会给一个管理页地址，去打开）。
 3. 在 `server.env` 里填 `VORTOONE_PUBLIC_URL=https://vortoone.<你的 tailnet>.ts.net`，重启服务（Linux：`systemctl --user restart vortoone`；macOS：`launchctl kickstart -k gui/$(id -u)/com.vorto.vortoone.server`）。
-
-### 在局域网里直接连
-
-只在信得过的家庭网络里用、不想装 Tailscale 时，可以让同一个局域网里的设备直接连：
-
-1. 在 `server.env` 里把 `VORTOONE_HOST=127.0.0.1` 改成 `VORTOONE_HOST=0.0.0.0`，重启服务。
-2. 在 Desktop 里连 `http://<这台电脑的局域网地址>:8080`。
-
-这样走的是明文 HTTP：同一个网络里的人能看到令牌和聊天内容。公司、学校、咖啡馆这类网络，以及要从外面连回家的情况，都用上面的 Tailscale。
-`VORTOONE_HOST` 只认 `127.0.0.1` 和 `0.0.0.0` 两个值，填别的服务会拒绝启动；`server.env` 里没有令牌时，服务也不会在 `0.0.0.0` 上启动。
-Docker 不看这一项：改 `docker-compose.yml` 的端口映射，把 `"127.0.0.1:8080:8080"` 改成 `"8080:8080"`。
 
 成员邀请链接会使用配置的 HTTPS 地址。自行接入反向代理时，请在对外站点的根路径提供服务。未配置 `VORTOONE_PUBLIC_URL` 时，代理应保留对外 `Host`，并由服务信任的代理传递 HTTPS 协议。
 

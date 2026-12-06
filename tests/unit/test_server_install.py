@@ -345,32 +345,3 @@ with open({str(seen)!r}, 'w') as out:
     assert started["env"]["VORTOONE_CRON"] == "1"
     assert started["env"]["VORTOONE_HEARTBEAT"] == "0"
     assert len(started["env"]["VORTOONE_API_TOKEN"]) == 64
-
-
-@pytest.mark.parametrize("setting,expected", [
-    (None, "127.0.0.1"),          # 新装默认只听本机
-    ("0.0.0.0", "0.0.0.0"),       # 主人在 server.env 里改成局域网也能连
-    ("", "127.0.0.1"),            # 留空按默认
-    ("192.168.1.5", None),        # 别的地址会让本机自检连不上，直接拒绝启动
-])
-def test_listen_address_follows_server_env(tmp_path, setting, expected):
-    root, library, env = _home(tmp_path)
-    seen = tmp_path / "service-argv.json"
-    _executable(root / "versions" / "1" / "bin" / "vc", f"""
-import json, sys
-with open({str(seen)!r}, 'w') as out:
-    json.dump(sys.argv[1:], out)
-""")
-    env.pop("VORTOONE_HOST", None)
-    edit = "" if setting is None else (
-        f"sed 's/^VORTOONE_HOST=.*/VORTOONE_HOST={setting}/' \"$DIR/server.env\" > \"$DIR/env.new\"\n"
-        "mv \"$DIR/env.new\" \"$DIR/server.env\"\n")
-    result = _shell(root, library, env, f'write_server_env\n{edit}write_scripts\nsh "$DIR/run.sh"')
-    if expected is None:
-        assert result.returncode != 0
-        assert "VORTOONE_HOST" in result.stderr
-        assert not seen.exists()
-        return
-    assert result.returncode == 0, result.stdout + result.stderr
-    argv = json.loads(seen.read_text())
-    assert argv[argv.index("--host") + 1] == expected
