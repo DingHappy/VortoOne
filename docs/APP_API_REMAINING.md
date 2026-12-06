@@ -295,7 +295,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/artifacts/{x}/file` | `artifacts.fileBlob` | 仅所有者可读取 HTML、历史版本和私有文件原件。私有文件核对存储的 SHA-256。 |
 | ☑ | POST | `ORG/artifacts/{x}/files` | `artifacts.uploadVersion` | 所有者可为私有 TXT、Markdown、CSV、JSON 追加同格式文件及可选备注。原版本可单独预览或下载，回收和还原保留历史。其它制品或格式返回 415。 |
 | — | POST | `ORG/artifacts/{x}/keep` | `artifacts.keep` | 不做：频道卡片跟着话题保存，不另存进 Drive。路由、客户端方法与卡片菜单「存进 Drive」已于 2026-12-06 删除 |
-| ☑ | POST | `ORG/artifacts/{x}/reply` | `artifacts.reply` | 频道里 agent 发的投票、选择卡上回复：作为这个人在话题里的一条消息交给发卡的 agent 接着做（要能发言、能叫 agent）。别的制品 404。 |
+| ☑ | POST | `ORG/artifacts/{x}/reply` | — | 频道里 agent 发的投票、选择卡上回复（Desktop 的 `artifacts.reply` 只给互动块用，已于 2026-12-06 随互动块删除；路由保留）：作为这个人在话题里的一条消息交给发卡的 agent 接着做（要能发言、能叫 agent）。别的制品 404。 |
 | ☑ | POST | `ORG/artifacts/{x}/restore` | `artifacts.restore` | 所有者可还原 Drive 删除的助理页面、已存历史版本和私有上传；到期回 `409 artifact.purged`，提前永久清除回 `410`。 |
 | — | PUT | `ORG/artifacts/{x}/sharing` | `artifacts.setSharing` | 不做：制品不另外共享（卡片跟着话题的人，Drive 里的只给所有者）。路由与客户端方法已于 2026-12-06 删除，共享对话框只显示谁能看和复制链接 |
 | ☑ | GET | `ORG/artifacts/{x}/versions` | `artifacts.versions` | 仅已认证所有者。倒序列出可打开的版本。私有文档、表格和文本版本显示已保存的备注，旧网页不推断逐版作者或备注。 |
@@ -696,9 +696,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/blocks/{x}/draw` | `artifacts.drawBlock` | 多人一起改的互动块还没有：404。 |
-| ☑ | GET | `ORG/blocks/{x}/state` | `artifacts.blockState` | 同上，404。 |
-| ☑ | PUT | `ORG/blocks/{x}/state` | `artifacts.setBlockState` | 同上，404。 |
+| — | POST | `ORG/blocks/{x}/draw` | `artifacts.drawBlock` | 不做：多人一起改的互动块没有。路由、客户端方法与 Desktop 的互动块界面已于 2026-12-06 删除 |
+| — | GET | `ORG/blocks/{x}/state` | `artifacts.blockState` | 同上，已于 2026-12-06 删除 |
+| — | PUT | `ORG/blocks/{x}/state` | `artifacts.setBlockState` | 同上，已于 2026-12-06 删除 |
 
 ### org/proposals（3 个，要做 0）
 

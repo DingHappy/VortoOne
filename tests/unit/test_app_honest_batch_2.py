@@ -8,9 +8,6 @@ from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fix
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
     ("put", "/agents/{agent}/mission-command-approval", {"commandApproval": "low_risk_auto"}, 409, "mission.approval_fixed"),
     ("delete", "/agents/{agent}/holds/h1", None, 404, "hold.not_found"),
-    ("get", "/blocks/b1/state", None, 404, "block.not_found"),
-    ("put", "/blocks/b1/state", {"version": 1, "values": {}}, 404, "block.not_found"),
-    ("post", "/blocks/b1/draw", {"version": 1}, 404, "block.not_found"),
 ])
 def test_missing_features_say_so_and_members_cannot_reach_them(home, method, path, body, status, code):
     url = home["base"] + path.replace("{agent}", home["agent"]["id"])
@@ -68,6 +65,9 @@ def test_agent_import_is_gone(home):
     ("post", "/autonomy-proposals/s1"),
     ("post", "/routines/r1/continue"),
     ("post", "/api/app/feedback/offers/m1"),
+    ("get", "/blocks/b1/state"),
+    ("put", "/blocks/b1/state"),
+    ("post", "/blocks/b1/draw"),
 ])
 def test_routes_that_only_refused_are_gone(home, method, path):
     """2026-12-06：只会回 404/409 或空的接口和 Desktop 里调用它们的地方一起删了。"""
