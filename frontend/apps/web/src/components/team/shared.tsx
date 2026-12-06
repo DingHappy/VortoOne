@@ -3,8 +3,7 @@ import { useAiStatus, useChannels } from "@vortoone/client";
 import { groupOf } from "@vortoone/client/lib/agent-groups";
 import { aiStateOf } from "@vortoone/client/lib/no-ai";
 import { rightHandOf } from "@vortoone/client/lib/right-hand";
-import { noSectorsCopy } from "@vortoone/client/lib/team-views";
-import { Button, EmptyState, Icon, PixelSpinner, RoleMark, spriteTone } from "@vortoone/ui";
+import { EmptyState, Icon, PixelSpinner, RoleMark, spriteTone } from "@vortoone/ui";
 import { type CSSProperties, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { NoAiChip } from "@/components/NoAi";
@@ -39,30 +38,12 @@ export function SectorMark({ group, size = 16 }: { group: AgentGroup; size?: num
   return <RoleMark color={group.color ?? "graphite"} icon={group.icon ?? "person"} size={size} />;
 }
 
-/** No setor yet, on both views of them: the right hand waving over what they give, and the first one's button. */
-export function NoSectors({
-  lodi,
-  onCreate,
-}: {
-  lodi: ReturnType<typeof useTeamLookups>["lodi"];
-  onCreate?: (() => void) | undefined;
-}) {
+/** No setor yet, on both views of them: the right hand waving over what they give; it proposes the first one. */
+export function NoSectors({ lodi }: { lodi: ReturnType<typeof useTeamLookups>["lodi"] }) {
   const { t } = useTranslation();
-  const copy = noSectorsCopy(Boolean(onCreate));
   return (
-    <EmptyState
-      size="page"
-      agent={lookOf(lodi) ?? true}
-      title={t(copy.title)}
-      actions={
-        onCreate && (
-          <Button variant="primary" icon="plus" onClick={onCreate}>
-            {t("agentGroups.create")}
-          </Button>
-        )
-      }
-    >
-      {t(copy.text)}
+    <EmptyState size="page" agent={lookOf(lodi) ?? true} title={t("team.sectors.emptyViewerTitle")}>
+      {t("team.sectors.emptyViewer")}
     </EmptyState>
   );
 }

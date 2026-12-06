@@ -170,19 +170,6 @@ html:not([data-pointer]) .tp-chip:focus-visible {
   color: var(--muted);
 }
 
-.tp-gallery {
-  display: grid;
-  grid-template-columns: minmax(220px, 2fr) 3fr;
-  gap: 16px;
-}
-.tp-gallery__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 /* The faces (`ac-iconline`) sit on the name's line, so a subtitle that wraps hangs under the name. */
 .tp-gallery__item {
   display: flex;
@@ -232,15 +219,6 @@ html:not([data-pointer]) .tp-gallery__item:focus-visible {
 .tp-gallery__preview .tp-agent {
   background: var(--raised);
 }
-.tp-gallery__title {
-  margin: 0;
-  font-size: 18px;
-}
-@media (max-width: 760px) {
-  .tp-gallery {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
 /* On a billing hold: the new agents' wave, and what the first agent delivers, drawn as a message and labelled. */
 .tp-wave {
@@ -248,14 +226,4 @@ html:not([data-pointer]) .tp-gallery__item:focus-visible {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
-}
-/* Under the templates: the other ways in (an import, one agent from scratch). The dialog body's gap is its room above. */
-.tp-gallery__more {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin: 0;
-}
-.tp-gallery__error {
-  color: var(--danger);
 }

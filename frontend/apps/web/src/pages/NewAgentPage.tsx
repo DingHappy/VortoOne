@@ -105,7 +105,6 @@ import {
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { useConnectAi } from "@/components/ConnectAi";
 import { ConnectorIcon } from "@/components/ConnectorCatalog";
-import { ImportFlow, useImportFlow } from "@/components/ImportFlow";
 import { MailIcon } from "@/components/MailConnect";
 import { useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
@@ -116,7 +115,6 @@ import { useFlowExit } from "@/hooks/useFlowExit";
 import { useKeeperName, usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { flowReturn } from "@/lib/flow-return";
-import { CARD_MARK, IMPORT_CARDS } from "@/lib/import-flow";
 import {
   BLANK_LOOK,
   cleanHandle,
@@ -144,7 +142,6 @@ import {
 } from "@/lib/new-agent";
 import { proposedRoutineWhen } from "@/lib/recurrence";
 import { STORAGE_KEYS } from "@/lib/storage";
-import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 import "./new-agent.css";
 
@@ -360,9 +357,6 @@ function NewAgentFlow({
   const [tried, setTried] = useState<Set<NewAgentStep>>(new Set());
   const [created, setCreated] = useState<Created | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  // Bringing agents from another app, in place of the role cards (the same flow as Configurações → Importar).
-  const [importing, setImporting] = useState(false);
-  const importFlow = useImportFlow(org.id);
   // Connecting another app and installing a skill open over the steps: nothing here leaves for Settings.
   // Back from GitHub's sign-in for a skill's repository: Instalar skill again, on that link.
   const installLink = returned?.params.install;
@@ -666,7 +660,6 @@ function NewAgentFlow({
     setIndex(next);
     setReached((r) => Math.max(r, next));
     setPreviewOpen(false);
-    setImporting(false);
     scrollTop();
   };
   // Moving between steps puts the focus on the new step's title (not on the first render).
@@ -675,7 +668,7 @@ function NewAgentFlow({
   useEffect(() => {
     if (moved.current) heading.current?.focus();
     moved.current = true;
-  }, [index, created, importing]);
+  }, [index, created]);
 
   const fail = (s: NewAgentStep) => {
     setTried((prev) => new Set(prev).add(s));
@@ -795,7 +788,7 @@ function NewAgentFlow({
     if (connectAfter) connect?.open({ agentId: agent.id, agentIds: [agent.id] });
   };
   const next = () => {
-    if (created || create.isPending || importing) return;
+    if (created || create.isPending) return;
     if (overLimit(instructions, instructionsLimit)) {
       goTo(NEW_AGENT_STEPS.indexOf("instructions"));
       return;
@@ -813,10 +806,6 @@ function NewAgentFlow({
     goTo(stepAfter(index, 1, skipped));
   };
   const back = () => {
-    if (importing) {
-      setImporting(false);
-      return;
-    }
     if (created || index === 0) return;
     goTo(stepAfter(index, -1, skipped));
   };
@@ -1000,14 +989,6 @@ function NewAgentFlow({
 
   const views: Record<NewAgentStep, () => ReactNode> = {
     role: () => {
-      if (importing) {
-        return (
-          <>
-            {head(t("shell.importAgents"))}
-            <ImportFlow flow={importFlow} orgId={org.id} standalone />
-          </>
-        );
-      }
       const roleHead = (tile: ReactNode, title: string, sub: string) => (
         <span className="newag__role-head">
           {tile}
@@ -1041,17 +1022,6 @@ function NewAgentFlow({
                     t("newAgent.roles.custom.desc"),
                   )}
                 </button>
-                {/* Not a choice of role: it opens the import in this step, so it is never pressed-in. */}
-                {!from && (
-                  <button
-                    type="button"
-                    className="newag__role newag__role--blank newag__role--import"
-                    aria-label={t("shell.importAgents")}
-                    onClick={() => setImporting(true)}
-                  >
-                    {roleHead(<ImportMarks />, t("newAgent.importCard"), t("newAgent.importCardLine"))}
-                  </button>
-                )}
               </div>
               {role === "custom" && !starter && (
                 <Card as="div" className="newag__card">
@@ -1769,8 +1739,7 @@ function NewAgentFlow({
   const last = index === total - 1;
   // Never an all-empty preview: it comes with a role's template or the first thing typed.
   const showPreview =
-    !importing &&
-    ((role !== null && role !== "custom") || Boolean(roleText.trim() || name.trim() || instructions.trim()));
+    (role !== null && role !== "custom") || Boolean(roleText.trim() || name.trim() || instructions.trim());
   const footErrors = errors.map(errorText);
   const hint: Record<NewAgentStep, ReactNode> = {
     role: role
@@ -1815,7 +1784,7 @@ function NewAgentFlow({
           </Locked>
           <div className="newag__foot">
             <span className="newag__hint" data-bad={footErrors.length > 0 || undefined}>
-              {importing ? null : footErrors.length > 0 ? (
+              {footErrors.length > 0 ? (
                 <>
                   <Icon name="info" size={14} />
                   {footErrors[0]}
@@ -1824,7 +1793,7 @@ function NewAgentFlow({
                 hint[step]
               )}
             </span>
-            {index > 0 || importing ? (
+            {index > 0 ? (
               <Button
                 variant="ghost"
                 size="lg"
@@ -1863,18 +1832,16 @@ function NewAgentFlow({
                 {t("approval.refuse")}
               </Button>
             )}
-            {!importing && (
-              <Button
-                variant="primary"
-                size="lg"
-                kbd={["↵"]}
-                loading={create.isPending}
-                aria-disabled={footErrors.length > 0 || undefined}
-                onClick={next}
-              >
-                {last ? t("newAgent.create", { name: displayName }) : t("common.continue")}
-              </Button>
-            )}
+            <Button
+              variant="primary"
+              size="lg"
+              kbd={["↵"]}
+              loading={create.isPending}
+              aria-disabled={footErrors.length > 0 || undefined}
+              onClick={next}
+            >
+              {last ? t("newAgent.create", { name: displayName }) : t("common.continue")}
+            </Button>
           </div>
         </main>
         {showPreview && (
@@ -1993,26 +1960,6 @@ function NewAgentFlow({
         />
       )}
     </div>
-  );
-}
-
-/** Up to three of the apps agents come from, their marks overlapping: the import card's tile. */
-function ImportMarks() {
-  // The app's own theme, which can differ from the system's: so not a `<picture>` with a media query.
-  const dark = useTheme().resolved === "dark";
-  return (
-    <span className="newag__marks" aria-hidden="true">
-      {IMPORT_CARDS.filter((card) => card !== "other")
-        .slice(0, 3)
-        .map((card) => {
-          const mark = CARD_MARK[card];
-          return (
-            <span key={card} className="imp-mark">
-              <img src={dark && mark.dark ? mark.dark : mark.icon} alt="" className="imp-mark__img" />
-            </span>
-          );
-        })}
-    </span>
   );
 }
 

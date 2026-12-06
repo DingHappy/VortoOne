@@ -157,7 +157,6 @@ function PreviewBody({
         </div>
       );
     case "html":
-    case "block":
     case "poll":
     case "choices":
       return (

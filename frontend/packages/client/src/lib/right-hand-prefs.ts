@@ -1,5 +1,3 @@
-import type { TFunction } from "i18next";
-import { hourText } from "./team-week";
 
 /**
  * What a person lets the right hand do for them by itself: its daily card ("Resumo do dia"), its weekly card
@@ -87,19 +85,3 @@ export function legacyPatch(patch: LodiPrefsPatch): LegacyPrefsPatch {
 /** Whether that card comes to this person: the daily to anyone who has it on, the weekly to administrators. */
 export const teamWeekOn = (prefs: Pick<LodiPrefs, "weekOff" | "dayOff">, period: TeamWeekPeriod, admin: boolean) =>
   period === "day" ? !prefs.dayOff : admin && !prefs.weekOff;
-
-const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
-
-type Say = (key: string, options?: Record<string, unknown>) => string;
-
-/** "Toda sexta às 17:00" for the weekly card, "Todo dia às 9:00" for the daily, in the reader's language. */
-export function teamWeekWhen(
-  t: TFunction,
-  locale: string,
-  prefs: Pick<LodiPrefs, "day" | "weekHour" | "dayHour">,
-  period: TeamWeekPeriod,
-) {
-  const day = period === "day" ? "day" : (DAYS[prefs.day] ?? "fri");
-  const hour = period === "day" ? prefs.dayHour : prefs.weekHour;
-  return (t as unknown as Say)(`teamWeek.every.${day}`, { time: hourText(locale, hour) });
-}

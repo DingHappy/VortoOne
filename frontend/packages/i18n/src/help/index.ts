@@ -27,7 +27,6 @@ export const HELP_PAGES = {
   "install-on-a-server": "selfhost",
   "run-on-your-computer": "selfhost",
   "workspace-computer": "cloud",
-  import: "both",
   wiki: "both",
   memory: "both",
   approvals: "both",

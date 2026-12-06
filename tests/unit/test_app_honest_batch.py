@@ -99,11 +99,6 @@ def test_message_actions_without_the_feature_say_so(home, path, body, status, co
     assert member.post(home["base"] + path, json=body).status_code == 403
 
 
-def test_undo_on_a_message_has_nothing_to_undo(home):
-    response = home["owner"].post(home["base"] + "/messages/m1/actions/undo", json={})
-    assert response.status_code == 200 and response.json() == {"actions": [], "failed": []}
-
-
 @pytest.fixture
 def skill(home, monkeypatch):
     from src.web import app_views

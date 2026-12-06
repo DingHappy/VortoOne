@@ -40,7 +40,6 @@ import { connectedItems, itemName } from "@vortoone/client/lib/connected";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
 import { errorText } from "@vortoone/client/lib/errors";
 import { joinNames, whenAt } from "@vortoone/client/lib/format";
-import { hostOf } from "@vortoone/client/lib/import/shared";
 import { choiceOf } from "@vortoone/client/lib/mail";
 import { can } from "@vortoone/client/lib/permissions";
 import { sentToText } from "@vortoone/client/lib/proposals";
@@ -58,8 +57,6 @@ import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { useConnectAi } from "@/components/ConnectAi";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorCatalog";
-import { CostlyProposalCardView } from "@/components/CostlyProposalCard";
-import { CalendarProposalCardView } from "@/components/calendar/ProposalCard";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { MailIcon } from "@/components/MailConnect";
 import { useOrg } from "@/components/org-context";
@@ -77,13 +74,11 @@ import {
   MemberChangesCardView,
   OpenPageCardView,
   SettingsProposalCardView,
-  WorkspaceActionCardView,
 } from "@/components/RightHandCards";
 import { DelegateNote, DelegateUndo, useDelegateLine } from "@/components/RightHandDelegate";
 import { InstallSkillDialog, SkillSheet } from "@/components/Skills";
 import { StretchCardView } from "@/components/StretchCard";
 import { TeamPlanCardView } from "@/components/TeamPlan";
-import { TeamWeekCardView } from "@/components/TeamWeekCard";
 import { TextAction, UsagePauseCardView } from "@/components/UsagePauseCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
@@ -96,6 +91,15 @@ import { expiryText } from "@/pages/ApprovalsPage";
 
 /** The whole time a proposal has (a day when its message doesn't say): the fuse burns down over it. */
 const DAY_MS = 24 * 3_600_000;
+
+/** A link's host, for a server with no name of its own; empty for what isn't a link. */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+};
 
 /** "Criar agente" in the card's review, loaded when it opens. */
 const NewAgentPage = lazy(() => import("@/pages/NewAgentPage").then((m) => ({ default: m.NewAgentPage })));
@@ -126,19 +130,10 @@ export function ActionCard({ message }: { message: Message }) {
       />
     );
   if (card.kind === "team_proposal") return <TeamPlanCardView message={message} card={card} />;
-  if (card.kind === "settings_proposal") return <SettingsProposalCardView message={message} card={card} />;
+  if (card.kind === "settings_proposal") return <SettingsProposalCardView card={card} />;
   if (card.kind === "approvals") return <ApprovalsCardView message={message} card={card} />;
   if (card.kind === "member_changes") return <MemberChangesCardView message={message} card={card} />;
   if (card.kind === "open_page") return <OpenPageCardView card={card} />;
-  if (card.kind === "workspace_action")
-    return (
-      <WorkspaceActionCardView
-        where={{ messageId: message.id, channelId: message.channelId }}
-        agentId={message.author.id ?? null}
-        card={card}
-        actions={message.actions}
-      />
-    );
   if (card.kind === "stretch_paused") return <StretchCardView message={message} card={card} />;
   if (card.kind === "usage_paused") return <UsagePauseCardView message={message} card={card} />;
   if (card.kind === "person_limit") return <PersonLimitCardView message={message} card={card} />;
@@ -146,9 +141,6 @@ export function ActionCard({ message }: { message: Message }) {
   if (card.kind === "invite_people") return <InviteCardView card={card} />;
   if (card.kind === "install_skill") return <InstallSkillCardView card={card} agentId={message.author.id} />;
   if (card.kind === "update_skills") return <UpdateSkillsCardView message={message} card={card} />;
-  if (card.kind === "autonomy_proposal") return <CostlyProposalCardView message={message} card={card} />;
-  if (card.kind === "team_week") return <TeamWeekCardView message={message} card={card} />;
-  if (card.kind === "calendar_proposal") return <CalendarProposalCardView message={message} card={card} />;
   const done = connectAiDone(card, status.data, dir.agentById);
   const agents = joinNames(
     card.agentIds.map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),

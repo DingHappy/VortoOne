@@ -37,8 +37,8 @@ export function presetInput(t: TFunction, preset: Preset): AgentInput {
 /**
  * The onboarding's steps, in order (the server's `ONBOARDING_STEPS`, `packages/db/src/schema/tenancy.ts`, keeps the
  * furthest one reached).
- * "import" reads another product's export (apps/web/src/lib/import); its
- * agents arrive chosen in "agents", which only picks and creates the team.
+ * "import" is a stored answer only: bringing agents from another app was removed (2026-12-06), so no step shows
+ * it; "agents" picks and creates the team.
  * "computer" comes before "ai": a computer the agents can use helps that step,
  * whose plan sign-in runs on it.
  * The web's rail reads them back as answers with no data of their own (`RailFunnel`, ADR 0162): "import" for a team

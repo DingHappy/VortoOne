@@ -1,7 +1,7 @@
 import { offsetMinutes } from "@vortoone/ui/timezones";
 import { zonedInstant } from "@vortoone/ui/recurrence";
-import type { Actor, CalendarEvent, CalendarRange, RoutineTarget } from "../api/types";
-import { formatTime, uses12h } from "./format";
+import type { Actor, CalendarRange, RoutineTarget } from "../api/types";
+import { uses12h } from "./format";
 
 export { uses12h };
 
@@ -12,16 +12,6 @@ export const shortDay = (locale: string, d: Date, timeZone?: string) =>
     .replace(/\./g, "")
     .replace(/ de /g, " ");
 
-/** "ter, 20 out, 15:00–15:30": an event's or a proposal's day and times. */
-export const slotText = (locale: string, start: string, end: string) =>
-  `${shortDay(locale, new Date(start))}, ${formatTime(locale, start)}–${formatTime(locale, end)}`;
-
-export type RsvpStatus = CalendarEvent["rsvp"][number]["status"];
-
-/** The viewer's answer to an event they're invited to; null when they aren't. */
-export const myRsvp = (event: Pick<CalendarEvent, "rsvp"> | undefined, userId: string) =>
-  event?.rsvp.find((r) => r.type === "person" && r.id === userId)?.status ?? null;
-
 /** Pixels per hour in the day/week grid. */
 export const HOUR_PX = 44;
 /** Snap for drag-to-create, move and resize. */
@@ -29,11 +19,11 @@ export const SNAP_MIN = 15;
 
 export type CalendarView = "day" | "week" | "month" | "agenda";
 /** Where an item comes from (its left color). */
-export type ItemSource = "person" | "agent" | "routine" | "reminder" | "deadline";
+export type ItemSource = "person" | "agent" | "routine" | "deadline";
 
 export interface CalItem {
   key: string;
-  kind: "event" | "routine" | "reminder" | "deadline";
+  kind: "event" | "routine" | "deadline";
   source: ItemSource;
   title: string;
   start: Date;
@@ -51,10 +41,6 @@ export interface CalItem {
   seriesId?: string | null;
   occurrenceStart?: string | null;
   routineId?: string;
-  /** A reminder: its id, who set it and whether this person may cancel it. */
-  reminderId?: string;
-  setBy?: string | null;
-  canCancel?: boolean;
   issueId?: string;
   issueNumber?: number;
   people: Actor[];
@@ -214,7 +200,7 @@ export function rangeLabel(locale: string, view: CalendarView, days: Date[], foc
 
 // ── Items ───────────────────────────────────────────────────────────────────
 
-/** Range data → items (events, routine runs, reminders, issue due dates). */
+/** Range data → items (events, routine runs, issue due dates). */
 export function toItems(range: CalendarRange | undefined): CalItem[] {
   if (!range) return [];
   return [
@@ -262,26 +248,6 @@ export function toItems(range: CalendarRange | undefined): CalItem[] {
         routineId: r.routineId,
         people: [{ type: "agent", id: r.agentId }],
         target: r.target,
-      }),
-    ),
-    ...(range.reminders ?? []).map(
-      (r): CalItem => ({
-        key: `reminder-${r.id}`,
-        kind: "reminder",
-        source: "reminder",
-        title: r.message,
-        // A moment too: a minute long, so one at 23:50 stays on its day; `layoutDay` draws it tall enough to read.
-        start: new Date(r.at),
-        end: addMinutes(new Date(r.at), 1),
-        allDay: false,
-        recurring: false,
-        agentId: r.agentId,
-        owner: { type: "agent", id: r.agentId },
-        reminderId: r.id,
-        setBy: r.createdBy,
-        canCancel: r.canCancel,
-        people: [],
-        target: { type: "conversation", channelId: r.channelId, threadId: r.threadId, reminder: true },
       }),
     ),
     ...range.deadlines.map((d): CalItem => {
@@ -423,7 +389,7 @@ export function layoutDay(
       .filter((it) => !isBarItem(it) && onDay(it, day))
       .map((item) => {
         const s = Math.max(item.start.getTime(), dayStart);
-        const e = Math.min(Math.max(item.end.getTime(), s + (item.kind === "reminder" ? 30 : 15) * 60_000), dayEnd);
+        const e = Math.min(Math.max(item.end.getTime(), s + 15 * 60_000), dayEnd);
         const drawn = s + toMinutes(heights.get(item.key) ?? 0) * 60_000;
         return { item: item as CalItem | RunStack, s, e, reach: Math.min(Math.max(e, drawn), dayEnd) };
       }),
@@ -536,7 +502,7 @@ export function runStacks(items: CalItem[], day: Date, heights: ReadonlyMap<stri
     if (open && top < open.top + Math.max(least ?? 0, heights.get(open.key) ?? 0)) open.runs.push(r);
     else groups.push({ key: `runs-${r.key}`, top, runs: [r] });
   }
-  // Where each stack's room ends: the next stack, or a block (an event, a reminder) that starts under it.
+  // Where each stack's room ends: the next stack, or a block (an event) that starts under it.
   const dayStart = startOfDay(day);
   const starts = items
     .filter((it) => !isRunMark(it) && !isBarItem(it) && onDay(it, day))

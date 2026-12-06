@@ -18,15 +18,13 @@ import {
   approvalLines,
   approvalRuns,
   approveAllScope,
-  approveAlwaysAlso,
-  approveAlwaysOn,
   byAsked,
   cardDeadline,
   type LinePlace,
   RUNNING_FOR_MS,
   runKeys,
 } from "@vortoone/client/lib/approval-card";
-import { aheadPhase, approveAlwaysOffered } from "@vortoone/client/lib/approval-kind";
+import { aheadPhase } from "@vortoone/client/lib/approval-kind";
 import { approvalOriginShort, approvalWords } from "@vortoone/client/lib/approval-origin";
 import {
   type ApprovalEffect,
@@ -94,13 +92,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { AgentAvatar, AgentWho } from "@/components/AgentAvatar";
 import {
   AheadLine,
-  ApproveAlways,
   approvalAction,
   approvalReadsOnly,
   approvalRisk,
   approvalTitle,
   approvalValues,
-  CancelAhead,
   decisionLabel,
 } from "@/components/ApprovalItem";
 import { ApprovalsTabs } from "@/components/ApprovalsTabs";
@@ -267,7 +263,6 @@ export function ApprovalsPage() {
   );
   const selectedId = openId && order.includes(openId) ? openId : (order[0] ?? null);
   const selected = all.find((a) => a.id === selectedId) ?? null;
-  const cardOf = new Map(shownCards.flatMap((items) => items.map((a) => [a.id, items] as const)));
   // A newly opened request starts at its top, not where the last one was scrolled to: in its own column on a wide
   // window, in the page under the list on a narrow one.
   useEffect(() => {
@@ -277,7 +272,6 @@ export function ApprovalsPage() {
     pane.scrollTop = 0;
     if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView?.({ block: "start" });
   }, [selectedId]);
-  const selectedCard = selected ? cardOf.get(selected.id) : undefined;
   const select = (id: string) => {
     if (id !== selectedId) setRefusing(null);
     setOpenId(id);
@@ -447,7 +441,6 @@ export function ApprovalsPage() {
               >
                 {shownOpen.length > 0 &&
                   shownCards.map((items) => {
-                    const always = approveAlwaysOn(items);
                     const row = (a: Approval) => (
                       <ReqRow key={a.id} approval={a} selected={selectedId === a.id} onOpen={() => select(a.id)} />
                     );
@@ -468,8 +461,6 @@ export function ApprovalsPage() {
                             })
                           }
                           run={run}
-                          items={items}
-                          always={always}
                           agent={dir.agentById.get(run[0].agentId)}
                         >
                           {run.map(row)}
@@ -566,7 +557,6 @@ export function ApprovalsPage() {
                     refusing={refusing === selected.id}
                     onRefuse={() => setRefusing(selected.id)}
                     onCancelRefuse={() => setRefusing(null)}
-                    also={selectedCard ? approveAlwaysAlso(selectedCard, selected) : undefined}
                     floating
                   />
                 </section>
@@ -1090,20 +1080,16 @@ function ReqRow({ approval: a, selected, onOpen }: { approval: Approval; selecte
 
 /**
  * Several waiting requests of one kind in a row from one agent, as one row: "3 pedidos de Ada para Executar sql",
- * "Aprovar todos", "Aprovar sempre" where its kind offers it, and "Ver cada um" unfolding each request's own row.
+ * "Aprovar todos" and "Ver cada um" unfolding each request's own row.
  */
 function RunRow({
   run,
-  items,
-  always,
   agent,
   open,
   onToggle,
   children,
 }: {
   run: Approval[];
-  items: Approval[];
-  always: Set<string>;
   agent: Agent | undefined;
   open: boolean;
   onToggle: () => void;
@@ -1119,7 +1105,6 @@ function RunRow({
   if (!first) return null;
   const name = agent?.name ?? t("channel.unknownAgent");
   const head = t("approval.run.head", { count: run.length, name, what: approvalTitle(t, first) });
-  const lead = run.find((a) => always.has(a.id) && a.canDecide);
   const deadline = cardDeadline(run) ?? first.expiresAt;
   const leftMs = new Date(deadline).getTime() - Date.now();
   return (
@@ -1137,9 +1122,7 @@ function RunRow({
       </div>
       <div className="ap-run__acts">
         <Locked when={deciding}>
-          <ApproveAll items={run} label={t("approval.run.approve")}>
-            {lead && <ApproveAlways approval={lead} agent={agent} also={approveAlwaysAlso(items, lead)} />}
-          </ApproveAll>
+          <ApproveAll items={run} label={t("approval.run.approve")} />
         </Locked>
       </div>
       <Button variant="link" className="ap-run__more" aria-expanded={open} onClick={onToggle}>
@@ -1514,14 +1497,12 @@ function DecisionBar({
   refusing,
   onRefuse,
   onCancelRefuse,
-  also,
   floating,
 }: {
   approval: Approval;
   refusing: boolean;
   onRefuse: () => void;
   onCancelRefuse: () => void;
-  also?: string[];
   floating?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -1580,7 +1561,6 @@ function DecisionBar({
     <div className={cx("ap-bar ap-bar--acts", floating && "ap-bar--float")}>
       <div className="ap-bar__acts">
         <Locked when={deciding}>
-          {approveAlwaysOffered(a) && <ApproveAlways approval={a} agent={agent} also={also} />}
           <Button size="sm" onClick={onRefuse}>
             {t("approval.refuse")}
             <Kbd>R</Kbd>
@@ -1812,12 +1792,7 @@ function Outcome({ approval: a, agent }: { approval: Approval; agent: Agent | un
                       ];
   // What the action returned; one kept from running returned nothing (its line above says why).
   const shownResult = p !== "notRun" && a.result?.text ? a.result.text : null;
-  const action =
-    p === "scheduled" && a.canCancel ? (
-      <CancelAhead id={a.id} />
-    ) : p === "expired" && aheadPhase(a) !== "lapsed" ? (
-      <AskAgain approval={a} agent={agent} />
-    ) : undefined;
+  const action = p === "expired" && aheadPhase(a) !== "lapsed" ? <AskAgain approval={a} agent={agent} /> : undefined;
   return (
     <Card className={cx("ap-review__card ap-outcome", `ap-outcome--${p}`)}>
       <CardHeader icon={icon} title={title} subtitle={subtitle} action={action} />

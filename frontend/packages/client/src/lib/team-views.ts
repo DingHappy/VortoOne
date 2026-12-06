@@ -167,26 +167,6 @@ export function sectorSupervisor(group: AgentGroup, team: readonly TeamAgent[]) 
 }
 
 /**
- * The changes that make every agent of a setor report to `supervisorId` (the supervisor itself left as it is), or that
- * clear the ones reporting to `clearOf` (`supervisorId` null).
- */
-export function sectorLineChanges(
-  group: AgentGroup,
-  team: readonly TeamAgent[],
-  supervisorId: string | null,
-  clearOf?: string,
-) {
-  const mine = group.agentIds.flatMap((id) => team.find((a) => a.id === id) ?? []);
-  return supervisorId
-    ? mine
-        .filter((a) => a.id !== supervisorId && a.reportsToAgentId !== supervisorId)
-        .map((a) => ({ agentId: a.id, reportsToAgentId: supervisorId }))
-    : mine
-        .filter((a) => clearOf !== undefined && a.reportsToAgentId === clearOf)
-        .map((a) => ({ agentId: a.id, reportsToAgentId: null }));
-}
-
-/**
  * Whether `agentId` may report to `to` as the chart sees it (the server checks again): not itself, not into its own
  * line below it, and at most `MAX_LINE` agents top to bottom.
  */
@@ -209,20 +189,28 @@ export function mayReportTo(
 }
 
 /**
- * The team map's columns: one per channel with agents in it, in `channelOrder` (the sidebar's), an agent in every
- * channel it is in; then the agents in none (`channelId` null). Channels the viewer doesn't know are left out.
+ * The team map's columns: one per channel that is some agent's home, in `channelOrder` (the sidebar's), then the
+ * agents in none (`channelId` null). Each agent shows once, in its home, the first of its channels in that order;
+ * `elsewhere` holds its other known channels, in the same order. Channels the viewer doesn't know are left out.
  */
 export function mapColumns(
   agents: readonly TeamAgent[],
   channelOrder: readonly string[],
   skip: (a: TeamAgent) => boolean = () => false,
-): { channelId: string | null; agents: TeamAgent[] }[] {
-  const known = new Set(channelOrder);
-  const shown = agents.filter((a) => !skip(a));
+): { channelId: string | null; agents: { agent: TeamAgent; elsewhere: string[] }[] }[] {
+  const placed = agents
+    .filter((a) => !skip(a))
+    .map((agent) => {
+      const known = channelOrder.filter((id) => agent.channelIds?.includes(id));
+      return { agent, home: known[0] ?? null, elsewhere: known.slice(1) };
+    });
   const columns = channelOrder
-    .map((channelId) => ({ channelId, agents: shown.filter((a) => a.channelIds?.includes(channelId)) }))
+    .map((channelId) => ({
+      channelId,
+      agents: placed.filter((p) => p.home === channelId).map(({ agent, elsewhere }) => ({ agent, elsewhere })),
+    }))
     .filter((c) => c.agents.length > 0);
-  const nowhere = shown.filter((a) => !(a.channelIds ?? []).some((id) => known.has(id)));
+  const nowhere = placed.filter((p) => p.home === null).map(({ agent }) => ({ agent, elsewhere: [] }));
   return nowhere.length > 0 ? [...columns, { channelId: null, agents: nowhere }] : columns;
 }
 
@@ -240,12 +228,6 @@ export function sectorReach(group: AgentGroup, agents: readonly TeamAgent[]) {
   const channelIds = [...new Set(mine.flatMap((a) => a.channelIds ?? []))];
   return { agents: mine, people, channelIds };
 }
-
-/** What an empty Setores says: what they give to who can create one, who does to who can't. */
-export const noSectorsCopy = (arranges: boolean) =>
-  arranges
-    ? ({ title: "team.sectors.emptyTitle", text: "team.sectors.empty" } as const)
-    : ({ title: "team.sectors.emptyViewerTitle", text: "team.sectors.emptyViewer" } as const);
 
 /** What a setor is missing, as a word the apps translate: no lead first, then no substitute; null when covered. */
 export const sectorGap = (group: AgentGroup): "noLead" | "noBackup" | null =>

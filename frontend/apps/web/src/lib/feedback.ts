@@ -12,8 +12,6 @@ import { desktopPlatform } from "./desktop";
 export const ABOUT_MAX = 4000;
 const FACT_MAX = 300;
 
-/** What one feedback takes, as the server checks it (`FEEDBACK_FILES`). */
-export const FILE_LIMITS = { imageMb: 5, videoMb: 50, images: 3, videos: 1, days: 30 } as const;
 
 /** The thing a right click landed on: what the email names it, what it says, and where it sits in the page. */
 export interface Reported {

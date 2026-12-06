@@ -1,6 +1,6 @@
 import type { RoutineTarget } from "@vortoone/client";
 import { useChannels } from "@vortoone/client";
-import { calendarTime, type CalItem, type RsvpStatus, shortDay } from "@vortoone/client/lib/calendar";
+import { calendarTime, type CalItem, shortDay } from "@vortoone/client/lib/calendar";
 import { appearanceStyle, Button, cx, Icon, Popover } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from "react";
@@ -18,7 +18,7 @@ import { RunResult } from "./RunsPopover";
  */
 export function useAccent(item: CalItem): CSSProperties {
   const actors = useActors();
-  if (item.source === "agent" || ((item.source === "routine" || item.source === "reminder") && item.agentId)) {
+  if (item.source === "agent" || (item.source === "routine" && item.agentId)) {
     const look = lookOf(actors.dir.agentById.get(item.agentId ?? ""));
     const vars = appearanceStyle(look) as Record<string, string> | undefined;
     return {
@@ -29,9 +29,9 @@ export function useAccent(item: CalItem): CSSProperties {
   return {};
 }
 
-/** "09:00–10:00"; a routine run or a reminder is a moment: "09:00". */
+/** "09:00–10:00"; a routine run is a moment: "09:00". */
 export const timeRange = (locale: string, it: CalItem) =>
-  it.kind === "routine" || it.kind === "reminder"
+  it.kind === "routine"
     ? calendarTime(locale, it.start)
     : `${calendarTime(locale, it.start)}–${calendarTime(locale, it.end)}`;
 
@@ -51,9 +51,8 @@ export function useCadence() {
 /** "seg, 12 out". */
 export const dayLabel = (locale: string, day: Date) => shortDay(locale, day, "UTC");
 
-/** A moment (a routine's run, a reminder) is over once its time came; anything else once it ended. */
-const isOver = (item: CalItem, now: Date) =>
-  (item.kind === "routine" && !item.runs) || item.kind === "reminder" ? item.start <= now : item.end <= now;
+/** A moment (a routine's run) is over once its time came; anything else once it ended. */
+const isOver = (item: CalItem, now: Date) => (item.kind === "routine" && !item.runs ? item.start <= now : item.end <= now);
 
 /**
  * One item on the calendar, the way Google Calendar draws one: a block tinted
@@ -192,16 +191,10 @@ export function ItemDetails({
   item,
   onEdit,
   onDelete,
-  onCancel,
-  rsvp,
 }: {
   item: CalItem;
   onEdit?: () => void;
   onDelete?: () => void;
-  /** A reminder this person may cancel. */
-  onCancel?: () => void;
-  /** An event this person is invited to: their answer, and Vou or Não vou to give or change it. */
-  rsvp?: { status: RsvpStatus; answers: Map<string, RsvpStatus>; onRespond: (status: "accepted" | "declined") => void };
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -222,7 +215,7 @@ export function ItemDetails({
   const result = item.kind === "routine" && !item.runs ? (item.result ?? item.lastResult) : undefined;
   return (
     <section className="cal-details" aria-label={item.title}>
-      {/* Whose it is, first: the agent of a routine or a reminder, who made an event, who has a task. */}
+      {/* Whose it is, first: the agent of a routine, who made an event, who has a task. */}
       {owner && (
         <p className="cal-details__owner">
           <ActorWho actor={owner} name={actors.name(owner)} />
@@ -257,16 +250,6 @@ export function ItemDetails({
           <RunResult status={result} last={!item.result} />
         </span>
       )}
-      {item.kind === "reminder" && item.target && (
-        <>
-          <span className="small">{t("calendar.reminderPosted", { target: target(item.target) })}</span>
-          {item.setBy && (
-            <span className="small">
-              {t("calendar.reminderBy", { name: actors.name({ type: "person", id: item.setBy }) })}
-            </span>
-          )}
-        </>
-      )}
       {item.kind === "deadline" && <span className="small">{t("calendar.deadlineDetail")}</span>}
       {item.location && (
         <span className="small ac-iconline cal-details__row">
@@ -284,21 +267,14 @@ export function ItemDetails({
       {/* A routine's one person is its agent, the line on top. */}
       {item.kind !== "routine" && item.people.length > 0 && (
         <ul className="cal-details__people">
-          {item.people.map((p) => {
-            const answer = p.type === "person" ? rsvp?.answers.get(p.id) : undefined;
-            return (
-              <li key={`${p.type}:${p.id}`} className="actor-label">
-                {actors.avatar(p)}
-                <span>{actors.name(p)}</span>
-                {answer && answer !== "needs_action" && (
-                  <span className="small muted">{t(`calendar.rsvp.${answer}`)}</span>
-                )}
-              </li>
-            );
-          })}
+          {item.people.map((p) => (
+            <li key={`${p.type}:${p.id}`} className="actor-label">
+              {actors.avatar(p)}
+              <span>{actors.name(p)}</span>
+            </li>
+          ))}
         </ul>
       )}
-      {rsvp && <span className="small">{t(`calendar.rsvp.mine.${rsvp.status}`)}</span>}
       <div className="cal-details__actions">
         {item.kind === "deadline" && item.issueNumber !== undefined && (
           <Link
@@ -319,24 +295,9 @@ export function ItemDetails({
               {t("calendar.openRoutines")}
             </Link>
           ))}
-        {onCancel && (
-          <Button size="sm" variant="ghost" icon="trash" onClick={onCancel}>
-            {t("calendar.cancelReminder")}
-          </Button>
-        )}
         {onDelete && (
           <Button size="sm" variant="ghost" icon="trash" onClick={onDelete}>
             {t("calendar.delete")}
-          </Button>
-        )}
-        {rsvp && rsvp.status !== "accepted" && (
-          <Button size="sm" icon="check" onClick={() => rsvp.onRespond("accepted")}>
-            {t("calendar.rsvp.accept")}
-          </Button>
-        )}
-        {rsvp && rsvp.status !== "declined" && (
-          <Button size="sm" variant="ghost" icon="close" onClick={() => rsvp.onRespond("declined")}>
-            {t("calendar.rsvp.decline")}
           </Button>
         )}
         {onEdit && (

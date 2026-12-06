@@ -114,96 +114,6 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Je agents meenemen",
-    summary:
-      "Neem agents mee uit een andere app, of uit een andere VortoOne-werkruimte, met hun instructies, skills, routines en geheugen.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Wat er meekomt",
-        blocks: [
-          {
-            list: [
-              "Agents, met hun naam, rol, instructies en uiterlijk.",
-              "Skills, aan voor de agents die ze hadden.",
-              "Openbare kanalen, met de agents erin.",
-              "Routines, actief en volgens hun schema. Pauzeer ze in **Routines** als je wilt.",
-              "Geheugen: wat elke agent onthoudt.",
-              "De eigen bestanden van elke agent (de bestandenmap van OpenBot.run, een OpenClaw-werkruimte), in een map met zijn naam in de **Drive**. Sleutels, logins en systeembestanden blijven achter, en niets wat er al staat wordt vervangen.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Wat nooit meekomt",
-        blocks: [
-          "Sleutels, wachtwoorden, logins en chatgeschiedenis komen nooit mee: de agents denken met de AI van de werkruimte. Sommige dingen hebben hier nog geen tegenhanger, of horen nooit in een bestand te reizen. Je kunt ze later opnieuw aanmaken.",
-          "Bestanden en mappen worden in je browser gelezen. Sleutel- en loginbestanden worden nooit geopend, en er verandert niets tot je bevestigt.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Verbinden met MCP",
-        blocks: [
-          "Met MCP kan je AI-app bij deze werkruimte, zodat die de agents hier zelf aanmaakt, met hun instructies, skills en routines. Kies je app, selecteer **Verbinden met MCP** en dan:",
-          {
-            list: [
-              "Koppel het adres dat de stap toont, met de stappen van de app zelf. [Zo koppel je het, per app](/help/apps-de-ia#connect)",
-              "Kies op de inlogpagina **Agents, routines en skills maken en bewerken**.",
-              "Plak het verzoek in de app. De agents verschijnen in de stap zodra ze binnenkomen.",
-            ],
-          },
-          "Kan een app niet koppelen, kies dan **Uit een bestand** of **Alleen het verzoek**, afhankelijk van wat de stap toont. [Uit een andere app](/help/import#other-apps) legt het verzoek uit.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Uit een andere app",
-        blocks: [
-          "Kies **Grok Bot**, **ChatGPT dots** of **Een andere app**. Kopieer het verzoek, plak het in die app en breng terug wat die teruggeeft: sleep het bestand erin, of plak het hele antwoord. Waar elke app het neerzet:",
-          {
-            list: [
-              "**Grok Bot**: in de chat met je bot. Hij antwoordt met de JSON: kopieer het hele antwoord.",
-              "**ChatGPT dots**: in een nieuwe chat. Download het bestand dat hij maakt.",
-              "**Claude**: in een nieuw gesprek, of in het project van je agents. Download het bestand dat hij maakt.",
-              "**Manus**: in een nieuwe taak. Het bestand staat in de resultaten van de taak.",
-              "**Rakazo**: stuur het naar je agent. Hij antwoordt met de JSON: kopieer het hele antwoord.",
-              "**OpenBot**: geen verzoek nodig. Sleep de tenantmap (agents.yaml, agents/, model.yaml, skills.yaml) erin.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Een werkruimte exporteren",
-        blocks: [
-          "**Instellingen › Importeren en exporteren › Exporteren** downloadt een .json-bestand, om je agents mee te nemen naar een andere werkruimte of om een kopie te bewaren. In het bestand:",
-          {
-            list: [
-              "Agents, met hun instructies, model en uiterlijk",
-              "Skills, met de hele SKILL.md",
-              "Openbare kanalen, met hun agents",
-              "Geplande routines (ze komen actief aan de andere kant aan)",
-              "Het geheugen dat iedereen in de werkruimte kan zien",
-            ],
-          },
-          "Nooit erin:",
-          {
-            list: [
-              "API-sleutels en wachtwoorden",
-              "Connectors en logins",
-              "Computers",
-              "Gesprekken, berichten en privékanalen",
-              "Gebruik, kosten en activiteitengeschiedenis",
-            ],
-          },
-          "Om het bestand te gebruiken, open je **Instellingen › Importeren en exporteren** in de andere werkruimte en sleep je de .json erin.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "De wiki",
     summary: "Wat het bedrijf weet, in pagina's die naar elkaar linken.",
@@ -267,10 +177,9 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Eén keer, of altijd",
+        heading: "Eén actie per goedkeuring",
         blocks: [
           "Goedkeuren geldt voor één precieze actie, met haar waarden. Verandert de agent iets, dan vraagt hij het opnieuw.",
-          "**Altijd goedkeuren** laat de agent dat soort actie vanaf nu doen, met elke waarde, zonder te vragen. Bij het verzoek van een routine doet **Altijd in deze routine** hetzelfde, alleen voor die routine. **Altijd goedkeuren** wordt aangeboden voor elk soort actie, ook mergen en deployen, zolang de agent op het niveau **Alleen wat riskant is** staat. **Altijd in deze routine** wordt niet aangeboden voor mergen, deployen, terugdraaien en dergelijke. Ongedaan maken doe je in **Tools en toegang** op de pagina van de agent, of in de instellingen van de routine.",
         ],
       },
       {
