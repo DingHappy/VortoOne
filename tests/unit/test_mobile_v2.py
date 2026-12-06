@@ -472,84 +472,84 @@ def test_mobile_v2_invite_auto_bind_and_platform_client(workspace_env, monkeypat
     home_id = workspace_env["home_id"]
     secret = "platform-assertion-hmac-secret-0123456789"
     issuer = "https://account.vortotech.com"
-    with TestClient(app) as client:
-        owner_assertion = mint_hs256_assertion(
-            secret=secret,
-            issuer=issuer,
-            subject="sub_owner_1",
-            home_id=home_id,
-            email="owner@example.com",
-        )
-        owner_tok = client.post(
-            "/api/mobile/v2/session/exchange",
-            json={"assertion": owner_assertion, "deviceName": "Owner iPhone"},
-        ).json()["token"]
-        owner_hdr = {"Authorization": f"Bearer {owner_tok}"}
+    client = TestClient(app)
+    owner_assertion = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_owner_1",
+        home_id=home_id,
+        email="owner@example.com",
+    )
+    owner_tok = client.post(
+        "/api/mobile/v2/session/exchange",
+        json={"assertion": owner_assertion, "deviceName": "Owner iPhone"},
+    ).json()["token"]
+    owner_hdr = {"Authorization": f"Bearer {owner_tok}"}
 
-        inv_res = client.post(
-            "/api/mobile/v2/invitations/create",
-            headers=owner_hdr,
-            json={"email": "bob@example.com"},
-        )
-        assert inv_res.status_code == 200, inv_res.text
-        inv_json = inv_res.json()
-        assert inv_json["platformCode"] == "inv_test123"
-        home_invite_token = inv_json["url"].rsplit("/invite/", 1)[-1]
+    inv_res = client.post(
+        "/api/mobile/v2/invitations/create",
+        headers=owner_hdr,
+        json={"email": "bob@example.com"},
+    )
+    assert inv_res.status_code == 200, inv_res.text
+    inv_json = inv_res.json()
+    assert inv_json["platformCode"] == "inv_test123"
+    home_invite_token = inv_json["url"].rsplit("/invite/", 1)[-1]
 
-        # 邮箱不匹配的断言必须被拒，且不消耗邀请
-        wrong_assertion = mint_hs256_assertion(
-            secret=secret,
-            issuer=issuer,
-            subject="sub_charlie_9",
-            home_id=home_id,
-            email="charlie@example.com",
-        )
-        wrong_res = client.post(
-            "/api/mobile/v2/session/exchange",
-            json={"assertion": wrong_assertion, "inviteToken": home_invite_token, "deviceName": "Charlie iPhone"},
-        )
-        assert wrong_res.status_code == 403 and wrong_res.json()["error"]["code"] == "invite_email_mismatch"
+    # 邮箱不匹配的断言必须被拒，且不消耗邀请
+    wrong_assertion = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_charlie_9",
+        home_id=home_id,
+        email="charlie@example.com",
+    )
+    wrong_res = client.post(
+        "/api/mobile/v2/session/exchange",
+        json={"assertion": wrong_assertion, "inviteToken": home_invite_token, "deviceName": "Charlie iPhone"},
+    )
+    assert wrong_res.status_code == 403 and wrong_res.json()["error"]["code"] == "invite_email_mismatch"
 
-        # 受邀邮箱本人的断言 + inviteToken 自动建号、接受邀请、绑定 external_identity 并签发 v2m_ 会话
-        bob_assertion_1 = mint_hs256_assertion(
-            secret=secret,
-            issuer=issuer,
-            subject="sub_bob_77",
-            home_id=home_id,
-            email="bob@example.com",
-            name="Bob",
-        )
-        bob_ex = client.post(
-            "/api/mobile/v2/session/exchange",
-            json={"assertion": bob_assertion_1, "inviteToken": home_invite_token, "deviceName": "Bob iPhone"},
-        )
-        assert bob_ex.status_code == 200, bob_ex.text
-        bob_data = bob_ex.json()
-        assert bob_data["role"] == "member" and bob_data["token"].startswith("v2m_")
-        bob_hdr = {"Authorization": f"Bearer {bob_data['token']}"}
+    # 受邀邮箱本人的断言 + inviteToken 自动建号、接受邀请、绑定 external_identity 并签发 v2m_ 会话
+    bob_assertion_1 = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_bob_77",
+        home_id=home_id,
+        email="bob@example.com",
+        name="Bob",
+    )
+    bob_ex = client.post(
+        "/api/mobile/v2/session/exchange",
+        json={"assertion": bob_assertion_1, "inviteToken": home_invite_token, "deviceName": "Bob iPhone"},
+    )
+    assert bob_ex.status_code == 200, bob_ex.text
+    bob_data = bob_ex.json()
+    assert bob_data["role"] == "member" and bob_data["token"].startswith("v2m_")
+    bob_hdr = {"Authorization": f"Bearer {bob_data['token']}"}
 
-        # 重放同一断言必须被拒
-        replay_res = client.post(
-            "/api/mobile/v2/session/exchange",
-            json={"assertion": bob_assertion_1, "inviteToken": home_invite_token, "deviceName": "Bob iPhone"},
-        )
-        assert replay_res.status_code == 401
+    # 重放同一断言必须被拒
+    replay_res = client.post(
+        "/api/mobile/v2/session/exchange",
+        json={"assertion": bob_assertion_1, "inviteToken": home_invite_token, "deviceName": "Bob iPhone"},
+    )
+    assert replay_res.status_code == 401
 
-        # Bob 立刻可以拉 bootstrap 与会话列表
-        boot = client.get("/api/mobile/v2/bootstrap", headers=bob_hdr)
-        assert boot.status_code == 200 and boot.json()["me"]["email"] == "bob@example.com"
+    # Bob 立刻可以拉 bootstrap 与会话列表
+    boot = client.get("/api/mobile/v2/bootstrap", headers=bob_hdr)
+    assert boot.status_code == 200 and boot.json()["me"]["email"] == "bob@example.com"
 
-        # 之后 Bob 换新设备登录：不再需要 inviteToken，直接用新断言即可丝滑无感登录
-        bob_assertion_2 = mint_hs256_assertion(
-            secret=secret,
-            issuer=issuer,
-            subject="sub_bob_77",
-            home_id=home_id,
-            email="bob@example.com",
-        )
-        bob_relogin = client.post(
-            "/api/mobile/v2/session/exchange",
-            json={"assertion": bob_assertion_2, "deviceName": "Bob iPad"},
-        )
-        assert bob_relogin.status_code == 200 and bob_relogin.json()["memberId"] == bob_data["memberId"]
+    # 之后 Bob 换新设备登录：不再需要 inviteToken，直接用新断言即可丝滑无感登录
+    bob_assertion_2 = mint_hs256_assertion(
+        secret=secret,
+        issuer=issuer,
+        subject="sub_bob_77",
+        home_id=home_id,
+        email="bob@example.com",
+    )
+    bob_relogin = client.post(
+        "/api/mobile/v2/session/exchange",
+        json={"assertion": bob_assertion_2, "deviceName": "Bob iPad"},
+    )
+    assert bob_relogin.status_code == 200 and bob_relogin.json()["memberId"] == bob_data["memberId"]
 
