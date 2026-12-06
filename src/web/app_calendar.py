@@ -89,6 +89,7 @@ def _routine_slots(root: str, routine: dict, start: datetime, end: datetime, now
 
 
 def calendar_range(*, events=(), deadlines=(), routines=()) -> dict:
+    # 没有单独的提醒和 agent 日程提议；空的 reminders/proposals 留给已安装的旧版 Desktop（它们按字段读）
     return {"privateOnly": True, "events": list(events), "routines": list(routines),
             "reminders": [], "deadlines": list(deadlines),
             "proposals": []}

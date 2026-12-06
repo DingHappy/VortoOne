@@ -1,5 +1,4 @@
 import type { Approval, Member } from "@vortoone/client";
-import { useCancelApproval } from "@vortoone/client";
 import {
   type ApprovalAction,
   aheadPhase,
@@ -9,11 +8,9 @@ import {
 } from "@vortoone/client/lib/approval-kind";
 import { decisionOutcome } from "@vortoone/client/lib/approval-words";
 import { nextLabel, whenAt } from "@vortoone/client/lib/format";
-import { Button, cx, Icon } from "@vortoone/ui";
+import { cx, Icon } from "@vortoone/ui";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { useToast } from "@/lib/toast";
-import { useOrg } from "./org-context";
 
 // Its title, what it wants to do, whether it only looks and its values: the phone's own rules too.
 export {
@@ -62,29 +59,5 @@ export function AheadLine({ approval, className }: { approval: Approval; classNa
       <Icon name="calendar" size={16} />
       <span>{t("approval.ahead.line", { when: nextLabel(i18n.language, approval.runAt) })}</span>
     </p>
-  );
-}
-
-/** Withdraws an action approved ahead before its time (`canCancel`): its card in the chat, its routine's page. */
-export function CancelAhead({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const cancel = useCancelApproval(org.id);
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      icon="close"
-      disabled={cancel.isPending}
-      loading={cancel.isPending}
-      onClick={(e) => {
-        // Inside a row that opens its details: canceling stays a click of its own.
-        e.stopPropagation();
-        cancel.mutate(id, { onSuccess: () => toast.show(t("approval.ahead.canceled"), "info") });
-      }}
-    >
-      {t("approval.ahead.cancel")}
-    </Button>
   );
 }

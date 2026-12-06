@@ -774,15 +774,6 @@ async def correct_agent_message(org_id: str, message_id: str, body: _MessageCorr
                                       "纠正还不能存成 agent 的经验；可以直接在对话里告诉它")
 
 
-@router.post(_ORG + "/messages/{message_id}/actions/undo")
-async def undo_message_actions(org_id: str, message_id: str, request: Request):
-    """agent 的回答下面没有可撤销的操作回执：什么都不用撤。"""
-    root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return JSONResponse({"actions": [], "failed": []}, headers={"Cache-Control": "no-store"})
-
-
 @router.put(_ORG + "/skill-settings")
 async def save_skill_settings(org_id: str, body: Dict[str, Any], request: Request):
     """「agent 自己改进技能」在这里没有对应能力（技能改动都要主人核对）：只接受关着。"""

@@ -5,7 +5,6 @@ import type { ChatPrefs } from "../lib/chat-look";
 import type { OnboardingStepId } from "../lib/onboarding";
 import type { LegacyPrefsPatch, LodiPrefs, LodiPrefsPatch } from "../lib/right-hand-prefs";
 import type { Seat } from "../lib/seat";
-import type { TeamWeekAct } from "../lib/team-week";
 import type { AudienceChoice } from "../lib/who-sees";
 import type { WikiAccess } from "../lib/wiki";
 import type { WorkAreaAnswer } from "../lib/work-area";
@@ -33,7 +32,6 @@ import type {
   AdminAsk,
   Agent,
   AgentAccess,
-  AgentAction,
   AgentAudience,
   AgentBrain,
   AgentBrainInput,
@@ -119,7 +117,6 @@ import type {
   ConnectLinkState,
   ConnectorCatalog,
   ConsultationConversation,
-  CostlyDecision,
   CreatedPersonalToken,
   Credential,
   CustomConnectStart,
@@ -146,7 +143,6 @@ import type {
   EndpointStyle,
   FeedbackInboxPage,
   FeedbackInput,
-  FeedbackOffer,
   ForeignMailbox,
   FormerAgent,
   GifKey,
@@ -270,8 +266,6 @@ import type {
   Proposal,
   ReactionCount,
   ReadOnlyOrgSettings,
-  Reminder,
-  ReminderInput,
   RemovalPreview,
   AssistantTrust,
   AssistantTrustLevel,
@@ -344,7 +338,6 @@ import type {
   ThreadPatch,
   ToolDecision,
   TrashedArtifact,
-  UndoAllResult,
   UnreadTask,
   UsageQueue,
   UsageReport,
@@ -364,8 +357,6 @@ import type {
   WikiUpdateInput,
   WikiVersion,
   WorkingRun,
-  WorkspaceActionCard,
-  WorkspaceActionCardView,
   WorkspaceLimits,
   XcodeFixView,
 } from "./types";
@@ -398,11 +389,6 @@ export interface ApiClient {
     /** Submits feedback through the mode reported by the server. */
     sendFeedback(input: FeedbackInput): Promise<void>;
     feedbackInbox(orgId: string, cursor?: number): Promise<FeedbackInboxPage>;
-    /**
-     * A report an agent offered under its reply (`meta.feedbackOffer`): I send it or put it away, once. Answers with
-     * the offer as it stands.
-     */
-    decideFeedbackOffer(orgId: string, messageId: string, decision: "send" | "dismiss"): Promise<FeedbackOffer>;
     /** The GIPHY key (ADR 0091): `null` unless I am the installation's owner on a self-hosted server. */
     gifKey(): Promise<GifKey | null>;
     /** Checked with GIPHY first: `gif_key_invalid` (422) when it refuses, `gif_key_env` (409) with an env key. */
@@ -629,8 +615,6 @@ export interface ApiClient {
     /** Lodi's weekly card (ADR 0137 §9): when mine comes, or that it is off. */
     teamWeek(orgId: string): Promise<LodiPrefs>;
     setTeamWeek(orgId: string, patch: LodiPrefsPatch | LegacyPrefsPatch): Promise<LodiPrefs>;
-    /** A row of my weekly card applied as me (a routine, a message), or "Agora não". */
-    actOnTeamWeek(orgId: string, messageId: string, act: TeamWeekAct): Promise<void>;
     /** The audit log, newest first (admins): agents' tool calls and people's changes. `before`: `next`. */
     audit(orgId: string, query?: AuditQuery & { before?: string; limit?: number }): Promise<AuditPage>;
   };
@@ -735,8 +719,6 @@ export interface ApiClient {
       state: TeamProposalCard["state"];
       error: TeamProposalCard["error"] | null;
     }>;
-    /** Decides an agent's proposal of costly work nobody asked for (ADR 0131): its card's `signalId`. */
-    decideCostly(orgId: string, signalId: string, decision: CostlyDecision): Promise<{ state: CostlyDecision }>;
     update(orgId: string, agentId: string, input: Partial<AgentInput>): Promise<Agent>;
     /** Confirms a step of a new agent's setup checklist (ADR 0155 §2): its owner or whoever manages agents. */
     confirmSetup(orgId: string, agentId: string, step: SetupStep): Promise<Agent>;
@@ -985,8 +967,6 @@ export interface ApiClient {
     /** `via`: the right hand's approvals card it was decided from (the audit's "via", ADR 0137 §4). */
     approve(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     refuse(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
-    /** Withdraws an action approved ahead before its time: its routine's run won't do it. */
-    cancel(orgId: string, approvalId: string): Promise<Approval>;
     /**
      * A card's "Aprovar tudo" / "Agora não para todos": exactly these ids; `skipped` the ones not decided. With
      * `only: "routine"` the server decides the ones it calls routine (`Approval.routine`) and skips the rest.
@@ -1250,8 +1230,6 @@ export interface ApiClient {
     setArchived(orgId: string, memoryId: string, archived: boolean): Promise<Memory>;
     /** Confirmar (ADR 0167): trusted and verified, by who may edit it or the person who said it. */
     confirm(orgId: string, memoryId: string): Promise<Memory>;
-    /** Undoes a change the agent made from the chat (`update.undo.path`). */
-    revert(orgId: string, memoryId: string): Promise<void>;
   };
   proposals: {
     /** The newest 200, pending ones first; with `ids`, only those (a chat card's rows). */
@@ -1527,8 +1505,6 @@ export interface ApiClient {
     /** An admin or the agent's owner becomes its creator (a routine paused because its creator left). */
     takeoverPreview(orgId: string, id: string): Promise<RoutineTakeoverPreview>;
     takeOver(orgId: string, id: string, digest?: string): Promise<Routine>;
-    /** Continuar agora on a run paused near its plan's or budget's limit (`usagePause`): it goes on now. */
-    continueUsage(orgId: string, id: string): Promise<Routine>;
     runs(orgId: string, id: string): Promise<RoutineRun[]>;
     /** A phrase → rule, its description, cron and next 5 runs. */
     parseRule(orgId: string, phrase: string, timezone?: string): Promise<RuleInfo>;
@@ -1660,11 +1636,6 @@ export interface ApiClient {
     /** Events, routine runs, reminders, issue deadlines and proposals between `from` and `to` (ISO). */
     range(orgId: string, from: string, to: string, timezone?: string): Promise<CalendarRange>;
     create(orgId: string, input: CalendarEventInput): Promise<CalendarEvent>;
-    /** Confirms an agent's proposal: creates the event and invites the people. */
-    confirmProposal(orgId: string, id: string): Promise<CalendarEvent>;
-    dismissProposal(orgId: string, id: string): Promise<void>;
-    /** Accepts or declines an invitation (the viewer's own answer). */
-    respond(orgId: string, id: string, status: "accepted" | "declined"): Promise<CalendarEvent>;
     /** A recurring event: `scope` and the occurrence's original start say which occurrences change. */
     update(
       orgId: string,
@@ -1815,33 +1786,6 @@ export interface ApiClient {
     pin(orgId: string, channelId: string, messageId: string): Promise<MessagePin>;
     unpin(orgId: string, channelId: string, messageId: string): Promise<void>;
   };
-  /**
-   * Act with undo (ADR 0037 round 2): receipts under an agent's reply. 409 codes:
-   * `action.changed_since`, `action.expired`, `action.already_undone`, `action.not_undone`;
-   * 403 `action.not_allowed`. The channel also hears `message.actions`.
-   */
-  actions?: {
-    /** Desfazer. */
-    undo(orgId: string, actionId: string): Promise<AgentAction>;
-    /** Refazer (after an undo, while `undoableUntil` has not passed). */
-    redo(orgId: string, actionId: string): Promise<AgentAction>;
-    /** Desfazer tudo: every receipt of the message still undoable, newest first. */
-    undoMessage(orgId: string, messageId: string): Promise<UndoAllResult>;
-  };
-  /**
-   * The right hand's cards of a workspace change (`workspace_action`): read where it is (its conversation, or the inbox
-   * of whom it was sent to), applied as whoever clicks, dismissed, or sent to whoever may. 409 `action_card.decided`.
-   */
-  actionCards?: {
-    get(orgId: string, messageId: string): Promise<WorkspaceActionCardView>;
-    decide(
-      orgId: string,
-      messageId: string,
-      decision: "apply" | "dismiss" | "ask",
-      /** The card's action id, when this build words it. */
-      knows?: string,
-    ): Promise<{ card: WorkspaceActionCard }>;
-  };
   /** "O que fez por você": what an agent did that involves the viewer (agent profile). */
   agentForYou?: {
     get(orgId: string, agentId: string, limit?: number): Promise<AgentForYou>;
@@ -1867,8 +1811,6 @@ export interface ApiClient {
     taskManager?(orgId: string, since?: string, doneToday?: boolean): Promise<TaskManagerView>;
     /** A task's steps for "Ver passos", to whoever sees it in the task manager (no inputs, no outputs). */
     taskSteps?(orgId: string, runId: string): Promise<TaskSteps>;
-    /** Continuar agora on runs paused near a limit (`wait.canContinue`). */
-    continueTasks?(orgId: string, runIds: string[]): Promise<{ continued: number }>;
   };
   /** People's mailboxes for agents (ADR 0038): Gmail/Outlook through Composio, the rest by IMAP/SMTP. */
   mail: {
@@ -2007,13 +1949,6 @@ export interface ApiClient {
     /** 409 `token_limit` past 10 live tokens per person here. */
     createToken(orgId: string, input: PersonalTokenInput): Promise<CreatedPersonalToken>;
     revokeToken(orgId: string, grantId: string): Promise<void>;
-  };
-  /** "Lembrar": one-off reminders in conversations (also routines in Rotinas). */
-  reminders?: {
-    create(orgId: string, input: ReminderInput): Promise<Reminder>;
-    /** Your pending ones, soonest first. */
-    list(orgId: string): Promise<Reminder[]>;
-    cancel(orgId: string, reminderId: string): Promise<Reminder>;
   };
 }
 

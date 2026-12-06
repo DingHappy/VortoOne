@@ -2376,7 +2376,6 @@
     "card": {
       "settings": "{{name}} · 設定",
       "apply": "適用",
-      "delete": "削除",
       "dismiss": "破棄",
       "decline": "却下",
       "askAdmin": "管理者に頼む",
@@ -2386,8 +2385,6 @@
       "appliedByYou": "あなたが適用",
       "declinedBy": "{{name}}が却下",
       "declinedByYou": "あなたが却下",
-      "undo": "元に戻す",
-      "undone": "元に戻しました",
       "stale": "古くなっています",
       "staleHelp": "このカードのあとで{{name}}が変わりました。何も適用されていません。",
       "redo": "やり直す",
@@ -2479,162 +2476,18 @@
       "open": "開く",
       "web": "サイトで開く",
       "notAllowed": "この画面へのアクセス権がありません"
-    },
-    "action": {
-      "title": "ワークスペースの変更",
-      "only": "この変更ができる人だけが適用できます",
-      "ask": "権限のある人に送る",
-      "other": "ワークスペースを変更する",
-      "create_role": "ロール<b>{{name}}</b>を作成",
-      "update_role": "ロール<b>{{name}}</b>を変更",
-      "delete_role": "ロール<b>{{name}}</b>を完全に削除",
-      "move_role": "ロール<b>{{name}}</b>の順番を変える",
-      "set_permission_holders": "「<b>{{short}}</b>」ができる人を変更",
-      "set_permission_holders_computers": "<b>エージェントのコンピューター</b>を使える人を変更",
-      "holdersOwnersOnly": "オーナーのみ",
-      "set_member_roles": "<b>{{name}}</b>のロールを変更: {{change}}",
-      "set_channel_permissions": "<b>#{{channel}}</b>で{{who}}ができることを変更",
-      "set_my_status": "ステータスを設定: <b>{{what}}</b>",
-      "set_notifications_on": "<b>{{category}}</b>の通知をオンにする",
-      "set_notifications_off": "<b>{{category}}</b>の通知をオフにする",
-      "set_my_timezone": "タイムゾーンを<b>{{timezone}}</b>にする",
-      "set_my_timezone_workspace": "ワークスペースのタイムゾーンに合わせる",
-      "set_invitation_roles": "<b>{{email}}</b>への招待で付与するロールを変更: {{change}}",
-      "update_channel": "チャンネル<b>#{{channel}}</b>を変更",
-      "archive_channel": "<b>#{{channel}}</b>をアーカイブ",
-      "archive_channel_back": "<b>#{{channel}}</b>を元に戻す",
-      "channel_people": "<b>#{{channel}}</b>のメンバーを変更: {{change}}",
-      "delete_channel": "チャンネル<b>#{{channel}}</b>をメッセージとファイルごと完全に削除",
-      "revoke_invitation": "<b>{{email}}</b>への招待を取り消す",
-      "resend_invitation": "<b>{{email}}</b>に招待を再送",
-      "decide_join_request_approve": "<b>{{email}}</b>をワークスペースに入れる",
-      "decide_join_request_deny": "<b>{{email}}</b>の参加リクエストを断る",
-      "stop_work": "<b>{{agent}}</b>の作業を止める",
-      "continue_work": "<b>{{agent}}</b>に続けさせる",
-      "update_workspace": "ワークスペース<b>{{name}}</b>を変更",
-      "set_action_check_on": "チームの過去の対応の確認をオンにする",
-      "set_action_check_off": "チームの過去の対応の確認をオフにする",
-      "invite_people": "<b>{{emails}}</b>をワークスペースに招待します。",
-      "invite_roles_other": "{{roles}}のロールで招待します。",
-      "invite_people_sent_other": "<b>{{emails}}</b>に招待を送信しました。",
-      "remove_ai_key": "APIキー「{{name}}」を削除します。"
     }
   },
   "teamWeek": {
-    "title": "チームの1週間",
-    "dayTitle": "今日のまとめ",
-    "suggestions_other": "{{count}}件の提案",
-    "stat": {
-      "done": "完了したタスク",
-      "stuck": "止まった",
-      "waiting": "あなたを待っています",
-      "budget": "今月の予算 {{budget}} のうち"
-    },
-    "worked": "うまくいったこと",
-    "workedRuns_other": "{{name}} が #{{channel}} で {{count}} 件の仕事をしました",
-    "workedTasks_other": "{{name}} がタスクを {{count}} 件完了しました",
-    "improve": "改善できること",
-    "needsYou": "あなたの対応が必要",
-    "approvals": {
-      "title_other": "{{name}} の依頼 {{count}} 件があなたを待っています",
-      "line": "{{since}} から待っています。",
-      "action": "確認して承認",
-      "hide": "閉じる"
-    },
-    "budget": {
-      "title": "{{name}} の予算: {{from}} → {{to}}",
-      "line_other": "今月の上限で {{count}} 回止まりました。"
-    },
-    "channel": {
-      "title": "{{name}} を #{{channel}} に追加",
-      "line": "{{name}} はどのチャンネルにも入っていないため、今週は誰も話しかけませんでした。"
-    },
-    "unanswered": {
-      "title": "#{{channel}} の質問に答えるエージェント",
-      "line_other": "今週 #{{channel}} で {{count}} 件の質問に誰も答えませんでした。",
-      "action": "エージェントを提案",
-      "message": "今週 #{{channel}} で誰も答えなかった質問に答えるエージェントを提案して。",
-      "done": "{{name}} に依頼しました"
-    },
-    "routine": {
-      "title": "{{name}} のルーティン: 毎日 {{time}}",
-      "line_other": "今週 {{count}} 日、これを頼みました: 「{{text}}」",
-      "action": "ルーティンを作成",
-      "done": "ルーティンを作成しました"
-    },
-    "howto": {
-      "title": "{{name}}が覚えたこと: {{what}}",
-      "line": "{{uses}}回使用。スキルにしますか?",
-      "action": "スキルにする",
-      "done": "確認しました"
-    },
-    "stalled": {
-      "title": "#{{number}} {{title}} のステップが止まっています",
-      "line_other": "ステップ {{steps}} が #{{on}} を待って {{hours}} 時間止まっています。",
-      "action": "並行して進める",
-      "message": "@{{handle}} ステップ {{steps}} は #{{on}} を待つ必要はありません。並行して進めてください。",
-      "messageNoAgent": "ステップ {{steps}} は #{{on}} を待つ必要はありません。並行して進められます。",
-      "done": "メッセージを送信しました"
-    },
-    "waiting": {
-      "title_other": "{{count}} 件があなたを待っています",
-      "line_other": "{{since}} から待っています。",
-      "action": "開く",
-      "done": "待っているものはありません"
-    },
-    "stuck": {
-      "title_other": "{{name}} がエラーで {{count}} 回止まりました",
-      "heldTitle": "{{name}} は止まって再開を待っています",
-      "why": {
-        "budget": "月間予算を使い切りました。",
-        "plan": "プランが上限に達しました。",
-        "computer": "コンピューターが応答しませんでした。",
-        "key": "AI のキーまたはログインが拒否されました。",
-        "ai": "AI が応答しませんでした。",
-        "other": "問題が起きました。会話で内容を確認できます。"
-      },
-      "action": "会話を開く"
-    },
-    "retire": {
-      "title": "{{name}} をアーカイブ",
-      "line": "4 週間仕事がなく、ルーティンも未完了のタスクもありません。",
-      "action": "アーカイブ"
-    },
-    "model": {
-      "title": "{{name}} は {{to}} を使えます。",
-      "line": "現在は {{from}} を使っています。"
-    },
-    "skip": "却下",
-    "skipped": "却下済み",
     "why": {
       "idle": "4 週間仕事がなく、ルーティンも未完了のタスクもありません。",
       "lightWork": "より小さいモデルで足りる軽さの仕事です。"
     },
-    "applied": "適用済み",
-    "undo": "元に戻す",
-    "gone": "もう当てはまりません",
-    "applyAll_other": "{{count}}件すべて適用",
-    "notNow": "今はしない",
-    "dismissed": "今のところ何も変わりません。今週のことはここで何でも聞いてください。",
-    "change": "変更",
-    "every": {
-      "sun": "毎週日曜 {{time}}",
-      "mon": "毎週月曜 {{time}}",
-      "tue": "毎週火曜 {{time}}",
-      "wed": "毎週水曜 {{time}}",
-      "thu": "毎週木曜 {{time}}",
-      "fri": "毎週金曜 {{time}}",
-      "sat": "毎週土曜 {{time}}",
-      "day": "毎日 {{time}}"
-    },
-    "off": "オフ",
     "schedule": {
-      "title": "届くタイミング",
       "day": "曜日",
       "hour": "時刻",
       "stop": "受け取らない",
-      "start": "また受け取る",
-      "daily": "毎日"
+      "start": "また受け取る"
     },
     "settings": {
       "label": "チームの1週間",
@@ -2968,20 +2821,6 @@
     "save": "キーとして保存",
     "remove": "削除する",
     "send": "このまま送信"
-  },
-  "costlyCard": {
-    "go": "進めて",
-    "always": "常に",
-    "notNow": "今はしない",
-    "never": "しない",
-    "waiting": "担当者を待っています",
-    "you": "あなた",
-    "decided": {
-      "go": "{{name}}さんが進めてと答えました",
-      "always": "{{name}}さんがこれは常にと答えました",
-      "not_now": "{{name}}さんが今はしないと答えました",
-      "never": "{{name}}さんがこれはしないと答えました"
-    }
   },
   "approvalsLevel": {
     "title": "承認",
@@ -4313,7 +4152,6 @@
       "line": "今後の操作を承認します。{{when}}に自動で実行され、再度確認はしません",
       "scheduled": "{{when}}に予定",
       "ran": "{{when}}に実行済み",
-      "cancel": "キャンセル",
       "canceled": "キャンセルしました。この操作は実行されません。",
       "lapsed": "承認されましたが、時間内に実行されませんでした。何も行われていません。",
       "unapproved": "時間までに誰も承認しなかったため、何も行われていません。"
@@ -5277,7 +5115,6 @@
       "edited": "文章を調整"
     },
     "skillsOn_other": "{{count}}件オン",
-    "perMonth": "{{amount}}/月",
     "budgetDefault": "ワークスペースのデフォルト",
     "budgetDefaultAmount": "デフォルト（{{amount}}）",
     "tier": {
@@ -7943,11 +7780,7 @@
       "lineLimit": "上限がリセットされると自動で実行します。会話には何も投稿されません。",
       "dontRun": "実行しない",
       "dontRunName": "上限がリセットされても{{name}}を実行しない",
-      "canceledToast": "キャンセルしました。上限がリセットされても実行されません。",
-      "continuedToast": "実行を続けています。",
-      "forbidden": "今すぐ続けられるのは、ルーティンの作成者、エージェントのオーナー、管理者だけです",
-      "extra_off": "このプランの利用枠を使い切りました。このエージェントの長い作業には有料の追加使用量が使われません。今すぐ続けるにはAI設定でオンにしてください。オフのままならリセット後に再開します",
-      "extra_used_up": "このプランの利用枠を使い切り、有料の追加使用量も使い切ったか利用できません。リセット後に再開します"
+      "canceledToast": "キャンセルしました。上限がリセットされても実行されません。"
     },
     "pausedRunningToast": "ルーティンを一時停止しました。実行中の処理も停止しました。",
     "deleteBodyRunning": "実行が止まり、リストから消えます。実行中の処理も停止します。過去の実行は履歴に残ります。",
@@ -8983,24 +8816,6 @@
     "allDayAria": "{{title}}、終日",
     "deadline": "#{{number}} {{title}}",
     "proposal": "予定の提案",
-    "proposes": "<0>{{name}}</0>が日時を提案しています",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "確定して招待",
-    "otherTime": "別の日時",
-    "confirmed": "予定を作成し、招待を送信しました。",
-    "proposalDismissed": "提案を見送りました",
-    "proposalWaits": "{{name}}さんがこの予定を確定します。",
-    "rsvp": {
-      "accept": "参加する",
-      "decline": "参加しない",
-      "accepted": "参加",
-      "declined": "不参加",
-      "mine": {
-        "needs_action": "この予定に招待されています。",
-        "accepted": "参加します。",
-        "declined": "参加しません。"
-      }
-    },
     "every": {
       "hour": "1時間ごと",
       "hours": "{{count}}時間ごと",
@@ -9010,10 +8825,6 @@
     "runs_other": "この期間の実行 {{count}}回。",
     "routineDetail": "ルーティン · {{target}}に届けます",
     "deadlineDetail": "タスクの期日です。",
-    "reminderBy": "{{name}}が設定",
-    "reminderPosted": "リマインダー · {{target}}に投稿",
-    "cancelReminder": "リマインダーをキャンセル",
-    "reminderCancelled": "リマインダーをキャンセルしました",
     "openIssue": "タスクを開く",
     "openRoutines": "「ルーティン」で見る",
     "openRoutine": "ルーティンを開く",
@@ -15836,14 +15647,7 @@
       "chipLabel": "タスク #{{number}} の会話を開く、{{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "誰も直接頼んでいません。プルリクエストを開いてもいいですか?",
-        "install": "誰も直接頼んでいません。これらのパッケージを入れてもいいですか?",
-        "long": "多くのステップがかかっていて、誰も直接頼んでいません。続けてもいいですか?"
-      },
       "autonomy_digest_other": "{{count}}件のアラートは既知か無害に見えたので、作業しませんでした:",
-      "team_week": "チームの1週間、{{from}}〜{{to}}",
-      "team_day": "{{day}} までのチームの1日",
       "autonomy_loop": "この件は自分の判断で作業をやめました。1日に{{count}}回繰り返されました({{title}})。どう扱うか教えてください。",
       "mission_plan": "{{computer}}での「{{title}}」の計画",
       "mission_planNoComputer": "「{{title}}」の計画",
@@ -15943,7 +15747,6 @@
       "action_approvals": "あなたの承認待ち",
       "welcome_member": "{{org}}に参加しましたね。**ここでは何を担当していますか？** 教えてもらえれば、最初のエージェントを一緒に設定します。",
       "action_open_page": "画面を開く",
-      "calendar_proposal": "予定の提案: {{title}}",
       "action_workspace": "ワークスペースの変更を提案しました",
       "agent_proposal": "新しいエージェントを提案しました: {{name}}",
       "team_proposal": "チームを提案しました：{{names}}",
@@ -18273,25 +18076,7 @@
     "send": "送信",
     "thanks": "届きました。ありがとうございます。",
     "reply": "すべて読まれます。返信が必要な場合は{{email}}に届きます。",
-    "another": "もう1件送る",
-    "offer": {
-      "group": "アプリについての報告",
-      "ready": "<b>報告の準備ができました</b>: {{summary}}",
-      "goesCloud": "あなたの名前でVortoOneのチームに届きます",
-      "goesServer": "あなたの名前でこのサーバーの管理者に届きます",
-      "see": "報告を見る",
-      "hide": "報告を閉じる",
-      "send": "送信",
-      "notNow": "今はしない",
-      "answer": "返信はあなたのメールに届きます。",
-      "sentCloud": "VortoOneのチームに<b>報告を送信しました</b>",
-      "sentServer": "このサーバーの管理者に<b>報告を送信しました</b>",
-      "sentAuto": "<b>確認なしで報告を送信しました</b>: {{summary}}",
-      "view": "見る",
-      "always": "常に送信",
-      "alwaysOn": "今後、このような報告は確認なしで送信されます。",
-      "askFirst": "送信前に確認する"
-    }
+    "another": "もう1件送る"
   },
   "phoneKeys": {
     "title": "スマホの鍵",

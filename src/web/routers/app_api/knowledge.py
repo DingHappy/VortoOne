@@ -917,41 +917,6 @@ def _owner_only(request: Request, org_id: str):
     return None
 
 
-class _Rsvp(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    status: Literal["accepted", "declined", "tentative", "yes", "no", "maybe"]
-
-
-@router.post(_ORG + "/calendar/events/{event_id}/rsvp")
-async def calendar_rsvp(org_id: str, event_id: str, body: _Rsvp, request: Request):
-    """日历只有自己的日程，没有发给别人的邀请：没有可回复的邀请。"""
-    return _owner_only(request, org_id) or _error(404, "calendar.invitation_not_found", "这里的日程都是自己的，没有要回复的邀请")
-
-
-@router.post(_ORG + "/calendar/proposals/{proposal_id}/confirm")
-@router.post(_ORG + "/calendar/proposals/{proposal_id}/dismiss")
-async def calendar_proposal(org_id: str, proposal_id: str, request: Request):
-    """agent 还不会提日程提议：没有这条提议。"""
-    return _owner_only(request, org_id) or _error(404, "calendar.proposal_not_found", "没有这条日程提议")
-
-
-@router.get(_ORG + "/reminders")
-async def reminders(org_id: str, request: Request):
-    """提醒还没有单独的存储：空列表（日程和例行工作在日历里）。"""
-    return _owner_only(request, org_id) or JSONResponse({"reminders": []}, headers={"Cache-Control": "no-store"})
-
-
-@router.post(_ORG + "/reminders")
-async def create_reminder(org_id: str, body: Dict[str, Any], request: Request):
-    return _owner_only(request, org_id) or _error(409, "reminder.unavailable",
-                                                  "单独的提醒还没有：可以在日历里建日程，或让助理排一条例行工作")
-
-
-@router.delete(_ORG + "/reminders/{reminder_id}")
-async def delete_reminder(org_id: str, reminder_id: str, request: Request):
-    return _owner_only(request, org_id) or _error(404, "reminder.not_found", "没有这条提醒")
-
-
 @router.get(_ORG + "/team-templates")
 async def team_templates(org_id: str, request: Request, locale: str = Query("", max_length=16)):
     """还没有现成的团队模板：空列表（agent 在新建页一个个建）。"""
@@ -1038,11 +1003,6 @@ async def set_team_week(org_id: str, body: Dict[str, Any], request: Request):
     return _no_store(current)
 
 
-@router.post(_ORG + "/team-week/{message_id}")
-async def act_on_team_week(org_id: str, message_id: str, body: Dict[str, Any], request: Request):
-    return _owner_gate(request, org_id) or _error(404, "team_week.not_found", "早晚报里没有可以直接照做的条目")
-
-
 class _AgentCommandApproval(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     commandApproval: Literal["always", "low_risk_auto", "never"]
@@ -1080,62 +1040,7 @@ async def block_state(org_id: str, block_id: str, request: Request):
     return _owner_gate(request, org_id, members_too=True) or _error(404, "block.not_found", "没有这个互动块")
 
 
-@router.post(_ORG + "/actions/{action_id}/undo")
-@router.post(_ORG + "/actions/{action_id}/redo")
-async def agent_action(org_id: str, action_id: str, request: Request):
-    """agent 的操作回执还没有：没有可以撤销或重做的。"""
-    return _owner_gate(request, org_id) or _error(404, "action.not_found", "没有这条操作回执")
-
-
-@router.get(_ORG + "/action-cards/{message_id}")
-async def action_card(org_id: str, message_id: str, request: Request):
-    return _owner_gate(request, org_id) or _error(404, "action_card.not_found", "没有这张操作卡")
-
-
-@router.post(_ORG + "/action-cards/{message_id}/{decision}")
-async def decide_action_card(org_id: str, message_id: str, decision: str, request: Request):
-    return _owner_gate(request, org_id) or _error(404, "action_card.not_found", "没有这张操作卡")
-
-
-@router.post(_ORG + "/memories/{memory_id}/revert")
-async def revert_memory(org_id: str, memory_id: str, request: Request):
-    """记忆没有留旧版本：没法退回。要改就直接编辑或删掉。"""
-    return _owner_gate(request, org_id) or _error(409, "memory.no_history", "记忆没有留旧版本，请直接编辑或删掉")
-
-
-@router.post(_ORG + "/task-manager/continue")
-async def task_manager_continue(org_id: str, body: Dict[str, Any], request: Request):
-    """跳过额度、让同一件事接着做还没有：额度等待由额度设置决定。"""
-    return _owner_gate(request, org_id) or _error(409, "task.continue_unavailable",
-                                                  "还不能跳过额度接着做：可以调高额度，或停下再重新派")
-
-
-@router.post("/api/app/feedback/offers/{message_id}")
-async def feedback_offer(message_id: str, body: Dict[str, Any], request: Request):
-    """agent 主动提出的反馈报告还没有：没有这条。"""
-    return _error(404, "feedback.offer_not_found", "没有这条反馈提议")
-
-
 # ── 零散的如实回答（2026-11-24）──────────────────────────────────────────────────
-
-@router.post(_ORG + "/approvals/{approval_id}/cancel")
-async def cancel_approval(org_id: str, approval_id: str, request: Request):
-    """撤回一项提前批准、还没到时候执行的操作：这里没有提前批准（每次都当场问）。"""
-    return _owner_gate(request, org_id) or _error(409, "approval.not_ahead", "这里没有提前批准的操作：每一项都在当时问你")
-
-
-@router.post(_ORG + "/autonomy-proposals/{signal_id}")
-async def decide_costly_proposal(org_id: str, signal_id: str, body: Dict[str, Any], request: Request):
-    """agent 主动提出、没人要求的高花费工作：还没有这种提议。"""
-    return _owner_gate(request, org_id) or _error(404, "autonomy_proposal.not_found", "没有这条提议")
-
-
-@router.post(_ORG + "/routines/{routine_id}/continue")
-async def continue_routine_usage(org_id: str, routine_id: str, request: Request):
-    """额度快用完时暂停的那一次「现在接着做」：额度等待由额度设置决定，这里不跳过。"""
-    return _owner_gate(request, org_id) or _error(409, "routine.continue_unavailable",
-                                                  "不能跳过额度接着做：调高额度后它会自己接着做，或者停下再重新运行")
-
 
 class _EmailUndo(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)

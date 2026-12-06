@@ -2376,7 +2376,6 @@
     "card": {
       "settings": "{{name}} · 설정",
       "apply": "적용",
-      "delete": "삭제",
       "dismiss": "버리기",
       "decline": "거절",
       "askAdmin": "관리자에게 요청",
@@ -2386,8 +2385,6 @@
       "appliedByYou": "내가 적용함",
       "declinedBy": "{{name}}님이 거절함",
       "declinedByYou": "내가 거절함",
-      "undo": "실행 취소",
-      "undone": "취소됨",
       "stale": "오래됨",
       "staleHelp": "이 카드 이후에 {{name}}이(가) 바뀌었어요. 아무것도 적용되지 않았어요.",
       "redo": "다시 만들기",
@@ -2479,162 +2476,18 @@
       "open": "열기",
       "web": "사이트에서 열기",
       "notAllowed": "이 화면에 접근할 수 없어요"
-    },
-    "action": {
-      "title": "워크스페이스 변경",
-      "only": "이 변경을 할 수 있는 사람만 적용해요",
-      "ask": "권한 있는 사람에게 보내기",
-      "other": "워크스페이스 변경하기",
-      "create_role": "역할 <b>{{name}}</b> 만들기",
-      "update_role": "역할 <b>{{name}}</b> 변경",
-      "delete_role": "역할 <b>{{name}}</b> 영구 삭제",
-      "move_role": "역할 <b>{{name}}</b> 순서 바꾸기",
-      "set_permission_holders": "<b>{{short}}</b> 권한을 가진 사람 변경",
-      "set_permission_holders_computers": "<b>에이전트 컴퓨터</b>를 쓰는 사람 변경",
-      "holdersOwnersOnly": "소유자만",
-      "set_member_roles": "<b>{{name}}</b>님의 역할 변경: {{change}}",
-      "set_channel_permissions": "<b>#{{channel}}</b>에서 {{who}}이(가) 할 수 있는 일 변경",
-      "set_my_status": "상태 설정: <b>{{what}}</b>",
-      "set_notifications_on": "<b>{{category}}</b> 알림 켜기",
-      "set_notifications_off": "<b>{{category}}</b> 알림 끄기",
-      "set_my_timezone": "시간대를 <b>{{timezone}}</b>(으)로 설정",
-      "set_my_timezone_workspace": "다시 워크스페이스 시간대 따르기",
-      "set_invitation_roles": "<b>{{email}}</b> 초대로 주는 역할 바꾸기: {{change}}",
-      "update_channel": "채널 <b>#{{channel}}</b> 변경",
-      "archive_channel": "<b>#{{channel}}</b> 보관",
-      "archive_channel_back": "<b>#{{channel}}</b> 되돌리기",
-      "channel_people": "<b>#{{channel}}</b>의 멤버 바꾸기: {{change}}",
-      "delete_channel": "채널 <b>#{{channel}}</b>을(를) 메시지와 파일까지 영구 삭제",
-      "revoke_invitation": "<b>{{email}}</b> 초대 취소",
-      "resend_invitation": "<b>{{email}}</b>에게 초대 다시 보내기",
-      "decide_join_request_approve": "<b>{{email}}</b>을(를) 워크스페이스에 들이기",
-      "decide_join_request_deny": "<b>{{email}}</b>의 참여 요청 거절",
-      "stop_work": "<b>{{agent}}</b>이(가) 하는 일 멈추기",
-      "continue_work": "<b>{{agent}}</b>이(가) 계속하게 하기",
-      "update_workspace": "워크스페이스 <b>{{name}}</b> 변경",
-      "set_action_check_on": "팀이 이미 한 일 확인 켜기",
-      "set_action_check_off": "팀이 이미 한 일 확인 끄기",
-      "invite_people": "<b>{{emails}}</b>을(를) 워크스페이스에 초대합니다.",
-      "invite_roles_other": "{{roles}} 역할로 초대해요.",
-      "invite_people_sent_other": "<b>{{emails}}</b>에게 초대를 보냈어요.",
-      "remove_ai_key": "API 키 \"{{name}}\"을(를) 삭제합니다."
     }
   },
   "teamWeek": {
-    "title": "팀의 한 주",
-    "dayTitle": "오늘의 정리",
-    "suggestions_other": "제안 {{count}}개",
-    "stat": {
-      "done": "완료한 작업",
-      "stuck": "멈춘 작업",
-      "waiting": "나를 기다리는 일",
-      "budget": "이번 달 {{budget}} 중"
-    },
-    "worked": "잘된 일",
-    "workedRuns_other": "{{name}} 님이 #{{channel}}에서 작업 {{count}}개를 했어요",
-    "workedTasks_other": "{{name}} 님이 작업 {{count}}개를 끝냈어요",
-    "improve": "개선할 일",
-    "needsYou": "확인이 필요해요",
-    "approvals": {
-      "title_other": "{{name}} 님의 요청 {{count}}개가 기다리고 있어요",
-      "line": "{{since}}부터 기다리는 중이에요.",
-      "action": "보고 승인하기",
-      "hide": "닫기"
-    },
-    "budget": {
-      "title": "{{name}} 님의 예산: {{from}} → {{to}}",
-      "line_other": "이번 달 한도에서 {{count}}번 멈췄어요."
-    },
-    "channel": {
-      "title": "{{name}} 님을 #{{channel}}에 추가",
-      "line": "{{name}} 님은 어느 채널에도 없어서 이번 주에 아무도 말을 걸지 않았어요."
-    },
-    "unanswered": {
-      "title": "#{{channel}} 질문을 맡을 에이전트",
-      "line_other": "이번 주 #{{channel}}에서 질문 {{count}}개가 답을 받지 못했어요.",
-      "action": "에이전트 제안하기",
-      "message": "이번 주 #{{channel}}에서 답을 받지 못한 질문에 답할 에이전트를 제안해 줘.",
-      "done": "{{name}} 님에게 요청했어요"
-    },
-    "routine": {
-      "title": "{{name}} 님의 루틴: 매일 {{time}}",
-      "line_other": "이번 주 {{count}}일 동안 이걸 요청했어요: “{{text}}”",
-      "action": "루틴 만들기",
-      "done": "루틴을 만들었어요"
-    },
-    "howto": {
-      "title": "{{name}}이(가) 배운 것: {{what}}",
-      "line": "{{uses}}번 사용됨. 스킬로 만들까요?",
-      "action": "스킬로 만들기",
-      "done": "확인됨"
-    },
-    "stalled": {
-      "title": "#{{number}} {{title}}의 단계가 멈췄어요",
-      "line_other": "단계 {{steps}}가 #{{on}}을 기다리며 {{hours}}시간째 멈춰 있어요.",
-      "action": "동시에 진행하기",
-      "message": "@{{handle}} 단계 {{steps}}는 #{{on}}을 기다릴 필요가 없어요. 동시에 진행해 주세요.",
-      "messageNoAgent": "단계 {{steps}}는 #{{on}}을 기다릴 필요가 없어요. 동시에 진행할 수 있어요.",
-      "done": "메시지를 보냈어요"
-    },
-    "waiting": {
-      "title_other": "{{count}}개가 기다리고 있어요",
-      "line_other": "{{since}}부터 기다리는 중이에요.",
-      "action": "열기",
-      "done": "기다리는 것이 없어요"
-    },
-    "stuck": {
-      "title_other": "{{name}} 님이 오류로 {{count}}번 멈췄어요",
-      "heldTitle": "{{name}} 님이 멈춰서 다시 시작하기를 기다려요",
-      "why": {
-        "budget": "월 예산을 다 썼어요.",
-        "plan": "요금제가 한도에 도달했어요.",
-        "computer": "컴퓨터가 응답하지 않았어요.",
-        "key": "AI 키 또는 로그인이 거부됐어요.",
-        "ai": "AI가 응답하지 않았어요.",
-        "other": "문제가 생겼어요. 대화에서 무엇인지 볼 수 있어요."
-      },
-      "action": "대화 열기"
-    },
-    "retire": {
-      "title": "{{name}} 님 보관하기",
-      "line": "4주 동안 작업이 없고, 루틴도 열린 작업도 없어요.",
-      "action": "보관"
-    },
-    "model": {
-      "title": "{{name}} 님은 {{to}}을(를) 쓸 수 있어요.",
-      "line": "지금은 {{from}}을(를) 써요."
-    },
-    "skip": "무시",
-    "skipped": "무시함",
     "why": {
       "idle": "4주 동안 작업이 없고, 루틴도 열린 작업도 없어요.",
       "lightWork": "더 작은 모델로도 충분할 만큼 작업이 가벼워요."
     },
-    "applied": "적용됨",
-    "undo": "실행 취소",
-    "gone": "더 이상 해당하지 않아요",
-    "applyAll_other": "{{count}}개 모두 적용",
-    "notNow": "나중에",
-    "dismissed": "지금은 바뀌는 게 없어요. 이번 주에 대해 궁금한 건 여기서 물어보세요.",
-    "change": "변경",
-    "every": {
-      "sun": "매주 일요일 {{time}}",
-      "mon": "매주 월요일 {{time}}",
-      "tue": "매주 화요일 {{time}}",
-      "wed": "매주 수요일 {{time}}",
-      "thu": "매주 목요일 {{time}}",
-      "fri": "매주 금요일 {{time}}",
-      "sat": "매주 토요일 {{time}}",
-      "day": "매일 {{time}}"
-    },
-    "off": "꺼짐",
     "schedule": {
-      "title": "받는 시간",
       "day": "요일",
       "hour": "시간",
       "stop": "그만 받기",
-      "start": "다시 받기",
-      "daily": "매일"
+      "start": "다시 받기"
     },
     "settings": {
       "label": "팀의 한 주",
@@ -2966,20 +2819,6 @@
     "save": "키로 저장",
     "remove": "지우기",
     "send": "그래도 보내기"
-  },
-  "costlyCard": {
-    "go": "진행해 주세요",
-    "always": "항상",
-    "notNow": "지금은 안 함",
-    "never": "안 함",
-    "waiting": "담당자를 기다리는 중",
-    "you": "나",
-    "decided": {
-      "go": "{{name}} 님이 진행하라고 했습니다",
-      "always": "{{name}} 님이 이 일은 항상 하라고 했습니다",
-      "not_now": "{{name}} 님이 지금은 안 한다고 했습니다",
-      "never": "{{name}} 님이 이 일은 하지 말라고 했습니다"
-    }
   },
   "approvalsLevel": {
     "title": "승인",
@@ -4311,7 +4150,6 @@
       "line": "앞으로 할 작업을 승인해요. {{when}}에 다시 묻지 않고 자동으로 실행돼요",
       "scheduled": "{{when}}에 예약됨",
       "ran": "{{when}}에 실행됨",
-      "cancel": "취소",
       "canceled": "취소했어요. 작업이 실행되지 않아요.",
       "lapsed": "승인됐지만 제시간에 실행되지 않았어요. 아무것도 하지 않았어요.",
       "unapproved": "시간 전에 아무도 승인하지 않아서 아무것도 하지 않았어요."
@@ -5275,7 +5113,6 @@
       "edited": "텍스트 수정됨"
     },
     "skillsOn_other": "{{count}}개 켜짐",
-    "perMonth": "월 {{amount}}",
     "budgetDefault": "워크스페이스 기본값",
     "budgetDefaultAmount": "기본값({{amount}})",
     "tier": {
@@ -7940,11 +7777,7 @@
       "lineLimit": "한도가 초기화되면 자동으로 실행돼요. 대화에는 아무것도 게시되지 않아요.",
       "dontRun": "실행 안 함",
       "dontRunName": "한도가 초기화돼도 {{name}} 실행 안 함",
-      "canceledToast": "취소했어요. 한도가 초기화돼도 실행되지 않아요.",
-      "continuedToast": "실행을 계속해요.",
-      "forbidden": "지금 계속하려면 루틴을 만든 사람, 에이전트 소유자 또는 관리자여야 해요",
-      "extra_off": "이 요금제의 사용 한도를 다 썼고, 이 에이전트의 긴 작업에는 유료 추가 사용량이 꺼져 있어요. 지금 계속하려면 AI 설정에서 켜세요. 아니면 초기화 후 이어서 해요",
-      "extra_used_up": "이 요금제의 사용 한도를 다 썼고, 유료 추가 사용량도 소진됐거나 사용할 수 없어요. 초기화 후 이어서 해요"
+      "canceledToast": "취소했어요. 한도가 초기화돼도 실행되지 않아요."
     },
     "pausedRunningToast": "루틴을 일시 중지했어요. 진행 중이던 실행도 중지됐어요.",
     "deleteBodyRunning": "더 이상 실행되지 않고 목록에서 사라지며, 진행 중인 실행도 중지돼요. 지난 실행 기록은 그대로 남아요.",
@@ -8977,24 +8810,6 @@
     "allDayAria": "{{title}}, 종일",
     "deadline": "#{{number}} {{title}}",
     "proposal": "일정 제안",
-    "proposes": "<0>{{name}}</0>이(가) 시간을 제안해요",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "확정하고 초대하기",
-    "otherTime": "다른 시간",
-    "confirmed": "일정을 만들고 초대를 보냈어요.",
-    "proposalDismissed": "제안을 넘겼어요",
-    "proposalWaits": "{{name}}님이 이 일정을 확정해요.",
-    "rsvp": {
-      "accept": "참석",
-      "decline": "불참",
-      "accepted": "참석",
-      "declined": "불참",
-      "mine": {
-        "needs_action": "이 일정에 초대받았어요.",
-        "accepted": "참석해요.",
-        "declined": "참석하지 않아요."
-      }
-    },
     "every": {
       "hour": "매시간",
       "hours": "{{count}}시간마다",
@@ -9004,10 +8819,6 @@
     "runs_other": "이 기간에 실행 {{count}}회.",
     "routineDetail": "루틴 · {{target}}에 전달",
     "deadlineDetail": "작업 마감일이에요.",
-    "reminderBy": "{{name}} 님이 설정",
-    "reminderPosted": "리마인더 · {{target}}에 게시",
-    "cancelReminder": "리마인더 취소",
-    "reminderCancelled": "리마인더를 취소했습니다",
     "openIssue": "작업 열기",
     "openRoutines": "루틴에서 보기",
     "openRoutine": "루틴 열기",
@@ -15828,14 +15639,7 @@
       "chipLabel": "작업 #{{number}}의 대화 열기, {{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "아무도 직접 요청하지 않았습니다. 풀 리퀘스트를 열어도 될까요?",
-        "install": "아무도 직접 요청하지 않았습니다. 이 패키지를 설치해도 될까요?",
-        "long": "단계가 많이 걸리고 있고 아무도 직접 요청하지 않았습니다. 계속해도 될까요?"
-      },
       "autonomy_digest_other": "알림 {{count}}개는 이미 알려졌거나 무해해 보여서 작업하지 않았습니다:",
-      "team_week": "팀의 한 주, {{from}}~{{to}}",
-      "team_day": "{{day}}까지 팀의 하루",
       "autonomy_loop": "이 일은 스스로 작업을 멈췄습니다. 하루에 {{count}}번 다시 발생했습니다({{title}}). 어떻게 처리할지 알려 주세요.",
       "mission_plan": "{{computer}}에서 진행할 “{{title}}” 계획",
       "mission_planNoComputer": "“{{title}}” 계획",
@@ -15935,7 +15739,6 @@
       "action_approvals": "내 승인을 기다리는 요청",
       "welcome_member": "방금 {{org}}에 들어오셨네요. **여기서 어떤 일을 맡고 있나요?** 알려주시면 첫 에이전트를 함께 만들어 드릴게요.",
       "action_open_page": "화면 열기",
-      "calendar_proposal": "일정 제안: {{title}}",
       "action_workspace": "워크스페이스 변경을 제안했어요",
       "agent_proposal": "새 에이전트를 제안했어요: {{name}}",
       "team_proposal": "팀을 제안했어요: {{names}}",
@@ -18265,25 +18068,7 @@
     "send": "보내기",
     "thanks": "전달됐어요. 감사합니다.",
     "reply": "모두 읽어요. 답변이 필요하면 {{email}}로 보내 드려요.",
-    "another": "하나 더 보내기",
-    "offer": {
-      "group": "앱에 대한 보고",
-      "ready": "<b>보고 준비 완료</b>: {{summary}}",
-      "goesCloud": "내 이름으로 VortoOne 팀에 전달돼요",
-      "goesServer": "내 이름으로 이 서버를 운영하는 사람에게 전달돼요",
-      "see": "보고 보기",
-      "hide": "보고 닫기",
-      "send": "보내기",
-      "notNow": "나중에 하기",
-      "answer": "답변은 내 이메일로 와요.",
-      "sentCloud": "VortoOne 팀에 <b>보고를 보냈어요</b>",
-      "sentServer": "이 서버를 운영하는 사람에게 <b>보고를 보냈어요</b>",
-      "sentAuto": "<b>묻지 않고 보고를 보냈어요</b>: {{summary}}",
-      "view": "보기",
-      "always": "항상 보내기",
-      "alwaysOn": "이제부터 이런 보고는 묻지 않고 보내요.",
-      "askFirst": "보내기 전에 묻기"
-    }
+    "another": "하나 더 보내기"
   },
   "phoneKeys": {
     "title": "휴대폰 키",

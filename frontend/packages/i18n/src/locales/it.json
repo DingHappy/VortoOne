@@ -2516,7 +2516,6 @@
     "card": {
       "settings": "{{name}} · Impostazioni",
       "apply": "Applica",
-      "delete": "Elimina",
       "dismiss": "Scarta",
       "decline": "Rifiuta",
       "askAdmin": "Chiedi a un admin",
@@ -2526,8 +2525,6 @@
       "appliedByYou": "Applicato da te",
       "declinedBy": "Rifiutato da {{name}}",
       "declinedByYou": "Rifiutato da te",
-      "undo": "Annulla",
-      "undone": "Annullato",
       "stale": "Non aggiornato",
       "staleHelp": "{{name}} è cambiato dopo questa scheda. Non è stato applicato nulla.",
       "redo": "Rifai",
@@ -2635,190 +2632,18 @@
       "open": "Apri",
       "web": "Apri sul sito",
       "notAllowed": "Non hai accesso a questa schermata"
-    },
-    "action": {
-      "title": "Modifica nello spazio di lavoro",
-      "only": "La applica solo chi può fare questa modifica",
-      "ask": "Invia a chi può",
-      "other": "Fai una modifica nello spazio di lavoro",
-      "create_role": "Crea il ruolo <b>{{name}}</b>",
-      "update_role": "Modifica il ruolo <b>{{name}}</b>",
-      "delete_role": "Elimina per sempre il ruolo <b>{{name}}</b>",
-      "move_role": "Sposta il ruolo <b>{{name}}</b>",
-      "set_permission_holders": "Cambia chi può <b>{{short}}</b>",
-      "set_permission_holders_computers": "Cambia chi usa <b>i computer degli agenti</b>",
-      "holdersOwnersOnly": "Solo i proprietari",
-      "set_member_roles": "Cambia i ruoli di <b>{{name}}</b>: {{change}}",
-      "set_channel_permissions": "Cambia cosa può fare {{who}} in <b>#{{channel}}</b>",
-      "set_my_status": "Imposta il tuo stato: <b>{{what}}</b>",
-      "set_notifications_on": "Attiva le tue notifiche per <b>{{category}}</b>",
-      "set_notifications_off": "Disattiva le tue notifiche per <b>{{category}}</b>",
-      "set_my_timezone": "Imposta il tuo fuso orario su <b>{{timezone}}</b>",
-      "set_my_timezone_workspace": "Segui di nuovo il fuso orario dello spazio di lavoro",
-      "set_invitation_roles": "Cambia i ruoli che dà l'invito di <b>{{email}}</b>: {{change}}",
-      "update_channel": "Modifica il canale <b>#{{channel}}</b>",
-      "archive_channel": "Archivia <b>#{{channel}}</b>",
-      "archive_channel_back": "Ripristina <b>#{{channel}}</b>",
-      "channel_people": "Cambia chi c'è in <b>#{{channel}}</b>: {{change}}",
-      "delete_channel": "Elimina per sempre il canale <b>#{{channel}}</b>, con i suoi messaggi e file",
-      "revoke_invitation": "Annulla l'invito di <b>{{email}}</b>",
-      "resend_invitation": "Invia di nuovo l'invito a <b>{{email}}</b>",
-      "decide_join_request_approve": "Fai entrare <b>{{email}}</b> nello spazio di lavoro",
-      "decide_join_request_deny": "Rifiuta la richiesta di <b>{{email}}</b> di entrare",
-      "stop_work": "Ferma quello che sta facendo <b>{{agent}}</b>",
-      "continue_work": "Lascia continuare <b>{{agent}}</b>",
-      "update_workspace": "Modifica lo spazio di lavoro <b>{{name}}</b>",
-      "set_action_check_on": "Attiva il controllo di cosa ha già fatto il team",
-      "set_action_check_off": "Disattiva il controllo di cosa ha già fatto il team",
-      "invite_people": "Invita <b>{{emails}}</b> nello spazio di lavoro.",
-      "invite_roles_one": "Con il ruolo {{roles}}.",
-      "invite_roles_many": "Con i ruoli {{roles}}.",
-      "invite_roles_other": "Con i ruoli {{roles}}.",
-      "invite_people_sent_one": "Invito inviato a <b>{{emails}}</b>.",
-      "invite_people_sent_many": "Inviti inviati a <b>{{emails}}</b>.",
-      "invite_people_sent_other": "Inviti inviati a <b>{{emails}}</b>.",
-      "remove_ai_key": "Elimina la chiave API «{{name}}»."
     }
   },
   "teamWeek": {
-    "title": "Settimana del team",
-    "dayTitle": "Riepilogo del giorno",
-    "suggestions_one": "{{count}} suggerimento",
-    "suggestions_many": "{{count}} suggerimenti",
-    "suggestions_other": "{{count}} suggerimenti",
-    "stat": {
-      "done": "attività fatte",
-      "stuck": "si sono bloccate",
-      "waiting": "ti aspettano",
-      "budget": "su {{budget}} questo mese"
-    },
-    "worked": "Ha funzionato",
-    "workedRuns_one": "{{name}} ha fatto {{count}} lavoro in #{{channel}}",
-    "workedRuns_many": "{{name}} ha fatto {{count}} lavori in #{{channel}}",
-    "workedRuns_other": "{{name}} ha fatto {{count}} lavori in #{{channel}}",
-    "workedTasks_one": "{{name}} ha chiuso {{count}} attività",
-    "workedTasks_many": "{{name}} ha chiuso {{count}} attività",
-    "workedTasks_other": "{{name}} ha chiuso {{count}} attività",
-    "improve": "Da migliorare",
-    "needsYou": "Ha bisogno di te",
-    "approvals": {
-      "title_one": "{{count}} richiesta di {{name}} ti aspetta",
-      "title_many": "{{count}} richieste di {{name}} ti aspettano",
-      "title_other": "{{count}} richieste di {{name}} ti aspettano",
-      "line": "In attesa da {{since}}.",
-      "action": "Vedi e approva",
-      "hide": "Nascondi"
-    },
-    "budget": {
-      "title": "Budget di {{name}}: {{from}} → {{to}}",
-      "line_one": "Si è fermato {{count}} volta al limite del mese.",
-      "line_many": "Si è fermato {{count}} volte al limite del mese.",
-      "line_other": "Si è fermato {{count}} volte al limite del mese."
-    },
-    "channel": {
-      "title": "Mettere {{name}} in #{{channel}}",
-      "line": "{{name}} non è in nessun canale, quindi nessuno ci ha parlato per tutta la settimana."
-    },
-    "unanswered": {
-      "title": "Un agente per le domande di #{{channel}}",
-      "line_one": "{{count}} domanda è rimasta senza risposta in #{{channel}} questa settimana.",
-      "line_many": "{{count}} domande sono rimaste senza risposta in #{{channel}} questa settimana.",
-      "line_other": "{{count}} domande sono rimaste senza risposta in #{{channel}} questa settimana.",
-      "action": "Proponi un agente",
-      "message": "Proponi un agente che risponda alle domande rimaste senza risposta in #{{channel}} questa settimana.",
-      "done": "Chiesto a {{name}}"
-    },
-    "routine": {
-      "title": "Routine di {{name}} ogni giorno alle {{time}}",
-      "line_one": "L’hai chiesto {{count}} volta questa settimana: “{{text}}”",
-      "line_many": "L’hai chiesto in {{count}} giorni questa settimana: “{{text}}”",
-      "line_other": "L’hai chiesto in {{count}} giorni questa settimana: “{{text}}”",
-      "action": "Crea routine",
-      "done": "Routine creata"
-    },
-    "howto": {
-      "title": "{{name}} ha imparato: {{what}}",
-      "line": "Usato {{uses}}×. Farne una skill?",
-      "action": "Fanne una skill",
-      "done": "Confermato"
-    },
-    "stalled": {
-      "title": "Passi fermi in #{{number}} {{title}}",
-      "line_one": "Il passo {{steps}} è fermo da {{hours}} h in attesa di #{{on}}.",
-      "line_many": "I passi {{steps}} sono fermi da {{hours}} h in attesa di #{{on}}.",
-      "line_other": "I passi {{steps}} sono fermi da {{hours}} h in attesa di #{{on}}.",
-      "action": "Avvia in parallelo",
-      "message": "@{{handle}} i passi {{steps}} non devono aspettare #{{on}}. Vai avanti con loro in parallelo.",
-      "messageNoAgent": "I passi {{steps}} non devono aspettare #{{on}}. Possono andare avanti in parallelo.",
-      "done": "Messaggio inviato"
-    },
-    "waiting": {
-      "title_one": "{{count}} cosa ti aspetta",
-      "title_many": "{{count}} cose ti aspettano",
-      "title_other": "{{count}} cose ti aspettano",
-      "line_one": "In attesa da {{since}}.",
-      "line_many": "La più vecchia da {{since}}.",
-      "line_other": "La più vecchia da {{since}}.",
-      "action": "Apri",
-      "done": "Niente più in attesa"
-    },
-    "stuck": {
-      "title_one": "{{name}}: arresto per un errore",
-      "title_many": "{{name}}: {{count}} arresti per un errore",
-      "title_other": "{{name}}: {{count}} arresti per un errore",
-      "heldTitle": "{{name}}: in pausa, aspetta di riprendere",
-      "why": {
-        "budget": "Il budget mensile è esaurito.",
-        "plan": "Il piano ha raggiunto il limite.",
-        "computer": "Il computer non ha risposto.",
-        "key": "La chiave o l’accesso dell’IA è stato rifiutato.",
-        "ai": "L’IA non ha risposto.",
-        "other": "Qualcosa è andato storto. La conversazione mostra cosa."
-      },
-      "action": "Apri conversazione"
-    },
-    "retire": {
-      "title": "Archiviare {{name}}",
-      "line": "Nessun lavoro da 4 settimane, nessuna routine e nessuna attività aperta.",
-      "action": "Archivia"
-    },
-    "model": {
-      "title": "{{name}} può usare {{to}}.",
-      "line": "Oggi usa {{from}}."
-    },
-    "skip": "Ignora",
-    "skipped": "Ignorata",
     "why": {
       "idle": "Nessun lavoro da 4 settimane, nessuna routine e nessuna attività aperta.",
       "lightWork": "Il suo lavoro è abbastanza leggero per un modello più piccolo."
     },
-    "applied": "Applicato",
-    "undo": "Annulla",
-    "gone": "Non vale più",
-    "applyAll_one": "Applica il suggerimento",
-    "applyAll_many": "Applica tutti e {{count}}",
-    "applyAll_other": "Applica tutti e {{count}}",
-    "notNow": "Non ora",
-    "dismissed": "Per ora non cambia nulla. Chiedi qui qualsiasi cosa sulla settimana.",
-    "change": "Cambia",
-    "every": {
-      "sun": "Ogni domenica alle {{time}}",
-      "mon": "Ogni lunedì alle {{time}}",
-      "tue": "Ogni martedì alle {{time}}",
-      "wed": "Ogni mercoledì alle {{time}}",
-      "thu": "Ogni giovedì alle {{time}}",
-      "fri": "Ogni venerdì alle {{time}}",
-      "sat": "Ogni sabato alle {{time}}",
-      "day": "Ogni giorno alle {{time}}"
-    },
-    "off": "Spenta",
     "schedule": {
-      "title": "Quando arriva",
       "day": "Giorno",
       "hour": "Ora",
       "stop": "Non riceverla più",
-      "start": "Riceverla di nuovo",
-      "daily": "Ogni giorno"
+      "start": "Riceverla di nuovo"
     },
     "settings": {
       "label": "Settimana del team",
@@ -3169,20 +2994,6 @@
     "save": "Salva come chiave",
     "remove": "Rimuovila",
     "send": "Invia comunque"
-  },
-  "costlyCard": {
-    "go": "Procedi",
-    "always": "Sempre",
-    "notNow": "Non ora",
-    "never": "Mai",
-    "waiting": "In attesa della persona responsabile",
-    "you": "Tu",
-    "decided": {
-      "go": "{{name}} ha detto procedi",
-      "always": "{{name}} ha detto sempre per questo",
-      "not_now": "{{name}} ha detto non ora",
-      "never": "{{name}} ha detto mai per questo"
-    }
   },
   "approvalsLevel": {
     "title": "Approvazioni",
@@ -4568,7 +4379,6 @@
       "line": "Approva un'azione futura: verrà eseguita da sola {{when}}, senza chiedere di nuovo",
       "scheduled": "Programmata per {{when}}",
       "ran": "Eseguita {{when}}",
-      "cancel": "Annulla",
       "canceled": "Annullata. L'azione non verrà eseguita.",
       "lapsed": "Approvata, ma non è stata eseguita in tempo. Non è stato fatto nulla.",
       "unapproved": "Nessuno l'ha approvata in tempo, quindi non è stato fatto nulla."
@@ -5646,7 +5456,6 @@
     "skillsOn_one": "{{count}} attiva",
     "skillsOn_many": "{{count}} attive",
     "skillsOn_other": "{{count}} attive",
-    "perMonth": "{{amount}}/mese",
     "budgetDefault": "Predefinito dello spazio di lavoro",
     "budgetDefaultAmount": "Predefinito ({{amount}})",
     "tier": {
@@ -8502,11 +8311,7 @@
       "lineLimit": "Parte da sola quando il limite si rinnova. Nella conversazione non viene pubblicato nulla.",
       "dontRun": "Non eseguire",
       "dontRunName": "Non eseguire {{name}} quando il limite si rinnova",
-      "canceledToast": "Annullato. Non partirà quando il limite si rinnova.",
-      "continuedToast": "L'esecuzione continua.",
-      "forbidden": "Solo chi ha creato la routine, il proprietario dell'agente o un admin può farla continuare ora",
-      "extra_off": "La finestra di questo piano è esaurita e il lavoro lungo di questo agente non usa l'utilizzo extra a pagamento. Attivalo nelle impostazioni IA dell'agente per continuare ora, altrimenti riprende dopo il rinnovo",
-      "extra_used_up": "La finestra di questo piano è esaurita e l'utilizzo extra a pagamento è esaurito o non disponibile. Riprende dopo il rinnovo"
+      "canceledToast": "Annullato. Non partirà quando il limite si rinnova."
     },
     "pausedRunningToast": "Routine in pausa. Anche l'esecuzione in corso si è fermata.",
     "deleteBodyRunning": "Smette di essere eseguita ed esce dall'elenco, e si ferma anche l'esecuzione in corso. Le esecuzioni passate restano nella cronologia.",
@@ -9715,24 +9520,6 @@
     "allDayAria": "{{title}}, tutto il giorno",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Proposta di evento",
-    "proposes": "<0>{{name}}</0> suggerisce un orario",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "Conferma e invita",
-    "otherTime": "Un altro orario",
-    "confirmed": "Evento creato e inviti inviati.",
-    "proposalDismissed": "Proposta scartata",
-    "proposalWaits": "{{name}} conferma questo evento.",
-    "rsvp": {
-      "accept": "Ci sarò",
-      "decline": "Non ci sarò",
-      "accepted": "ci sarà",
-      "declined": "non ci sarà",
-      "mine": {
-        "needs_action": "Sei tra gli invitati a questo evento.",
-        "accepted": "Ci sarai.",
-        "declined": "Non ci sarai."
-      }
-    },
     "every": {
       "hour": "ogni ora",
       "hours": "ogni {{count}} h",
@@ -9744,10 +9531,6 @@
     "runs_other": "{{count}} esecuzioni in questi giorni.",
     "routineDetail": "Routine · consegna a {{target}}",
     "deadlineDetail": "L'attività è in scadenza.",
-    "reminderBy": "Creato da {{name}}",
-    "reminderPosted": "Promemoria · pubblicato in {{target}}",
-    "cancelReminder": "Annulla promemoria",
-    "reminderCancelled": "Promemoria annullato",
     "openIssue": "Apri attività",
     "openRoutines": "Vedi in Routine",
     "openRoutine": "Apri routine",
@@ -16892,16 +16675,9 @@
       "chipLabel": "Apri la conversazione dell'attività #{{number}}, {{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "Nessuno l'ha chiesto direttamente. Posso aprire una pull request?",
-        "install": "Nessuno l'ha chiesto direttamente. Posso installare questi pacchetti?",
-        "long": "Sta richiedendo molti passaggi e nessuno l'ha chiesto direttamente. Posso continuare?"
-      },
       "autonomy_digest_one": "{{count}} avviso sembrava noto o innocuo, quindi non ci ho lavorato:",
       "autonomy_digest_many": "{{count}} avvisi sembravano noti o innocui, quindi non ci ho lavorato:",
       "autonomy_digest_other": "{{count}} avvisi sembravano noti o innocui, quindi non ci ho lavorato:",
-      "team_week": "Com’è andata la settimana del team, dal {{from}} al {{to}}",
-      "team_day": "Com'è andata la giornata del team, fino al {{day}}",
       "autonomy_loop": "Ho smesso di lavorarci di mia iniziativa. È tornato {{count}} volte in un giorno ({{title}}). Dimmi come vuoi che lo gestisca.",
       "mission_plan": "Piano per “{{title}}” su {{computer}}",
       "mission_planNoComputer": "Piano per “{{title}}”",
@@ -17001,7 +16777,6 @@
       "action_approvals": "Approvazioni che ti aspettano",
       "welcome_member": "Ora fai parte di {{org}}. **Di cosa ti occupi qui?** Dimmelo e creo con te il tuo primo agente.",
       "action_open_page": "Apri una schermata",
-      "calendar_proposal": "Proposta di evento: {{title}}",
       "action_workspace": "Ha proposto una modifica nello spazio di lavoro",
       "agent_proposal": "Ha proposto un nuovo agente: {{name}}",
       "team_proposal": "Ha proposto un team: {{names}}",
@@ -19517,25 +19292,7 @@
     "send": "Invia",
     "thanks": "Consegnato. Grazie.",
     "reply": "Viene letto tutto. La risposta, se serve, arriva a {{email}}.",
-    "another": "Invia un altro",
-    "offer": {
-      "group": "Segnalazione sull'app",
-      "ready": "<b>Segnalazione pronta</b>: {{summary}}",
-      "goesCloud": "Parte a tuo nome per il team di VortoOne",
-      "goesServer": "Parte a tuo nome per chi gestisce questo server",
-      "see": "Vedi la segnalazione",
-      "hide": "Chiudi la segnalazione",
-      "send": "Invia",
-      "notNow": "Non ora",
-      "answer": "La risposta arriva alla tua email.",
-      "sentCloud": "<b>Segnalazione inviata</b> al team di VortoOne",
-      "sentServer": "<b>Segnalazione inviata</b> a chi gestisce questo server",
-      "sentAuto": "<b>Segnalazione inviata senza chiedere</b>: {{summary}}",
-      "view": "Vedi",
-      "always": "Invia sempre",
-      "alwaysOn": "D'ora in poi, segnalazioni come questa partono senza chiedere.",
-      "askFirst": "Chiedi prima di inviare"
-    }
+    "another": "Invia un altro"
   },
   "phoneKeys": {
     "title": "Chiavi del telefono",

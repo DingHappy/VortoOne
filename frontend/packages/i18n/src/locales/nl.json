@@ -2444,7 +2444,6 @@
     "card": {
       "settings": "{{name}} · Instellingen",
       "apply": "Toepassen",
-      "delete": "Verwijderen",
       "dismiss": "Negeren",
       "decline": "Weigeren",
       "askAdmin": "Een admin vragen",
@@ -2454,8 +2453,6 @@
       "appliedByYou": "Toegepast door jou",
       "declinedBy": "Geweigerd door {{name}}",
       "declinedByYou": "Geweigerd door jou",
-      "undo": "Ongedaan maken",
-      "undone": "Ongedaan gemaakt",
       "stale": "Verouderd",
       "staleHelp": "{{name}} is veranderd sinds deze kaart. Er is niets toegepast.",
       "redo": "Opnieuw",
@@ -2555,176 +2552,18 @@
       "open": "Openen",
       "web": "Openen op de website",
       "notAllowed": "Je hebt geen toegang tot dit scherm"
-    },
-    "action": {
-      "title": "Wijziging in de werkruimte",
-      "only": "Alleen wie deze wijziging mag maken, past haar toe",
-      "ask": "Sturen naar wie het mag",
-      "other": "Iets wijzigen in de werkruimte",
-      "create_role": "Rol <b>{{name}}</b> maken",
-      "update_role": "Rol <b>{{name}}</b> wijzigen",
-      "delete_role": "Rol <b>{{name}}</b> definitief verwijderen",
-      "move_role": "Rol <b>{{name}}</b> verplaatsen",
-      "set_permission_holders": "Wijzigen wie <b>{{short}}</b> mag",
-      "set_permission_holders_computers": "Wijzigen wie <b>de computers van agents</b> gebruikt",
-      "holdersOwnersOnly": "Alleen de eigenaars",
-      "set_member_roles": "Rollen van <b>{{name}}</b> wijzigen: {{change}}",
-      "set_channel_permissions": "Wijzigen wat {{who}} mag in <b>#{{channel}}</b>",
-      "set_my_status": "Je status instellen: <b>{{what}}</b>",
-      "set_notifications_on": "Je meldingen voor <b>{{category}}</b> aanzetten",
-      "set_notifications_off": "Je meldingen voor <b>{{category}}</b> uitzetten",
-      "set_my_timezone": "Je tijdzone op <b>{{timezone}}</b> zetten",
-      "set_my_timezone_workspace": "Weer de tijdzone van de werkruimte volgen",
-      "set_invitation_roles": "Rollen die de uitnodiging van <b>{{email}}</b> geeft wijzigen: {{change}}",
-      "update_channel": "Kanaal <b>#{{channel}}</b> wijzigen",
-      "archive_channel": "<b>#{{channel}}</b> archiveren",
-      "archive_channel_back": "<b>#{{channel}}</b> terugzetten",
-      "channel_people": "Wijzigen wie er in <b>#{{channel}}</b> zit: {{change}}",
-      "delete_channel": "Kanaal <b>#{{channel}}</b> definitief verwijderen, met zijn berichten en bestanden",
-      "revoke_invitation": "Uitnodiging van <b>{{email}}</b> intrekken",
-      "resend_invitation": "Uitnodiging opnieuw naar <b>{{email}}</b> sturen",
-      "decide_join_request_approve": "<b>{{email}}</b> toelaten tot de werkruimte",
-      "decide_join_request_deny": "Verzoek van <b>{{email}}</b> om mee te doen afwijzen",
-      "stop_work": "Stoppen wat <b>{{agent}}</b> aan het doen is",
-      "continue_work": "<b>{{agent}}</b> laten doorgaan",
-      "update_workspace": "Werkruimte <b>{{name}}</b> wijzigen",
-      "set_action_check_on": "De check van wat het team al deed aanzetten",
-      "set_action_check_off": "De check van wat het team al deed uitzetten",
-      "invite_people": "<b>{{emails}}</b> uitnodigen voor de werkruimte.",
-      "invite_roles_one": "Met de rol {{roles}}.",
-      "invite_roles_other": "Met de rollen {{roles}}.",
-      "invite_people_sent_one": "Uitnodiging verstuurd naar <b>{{emails}}</b>.",
-      "invite_people_sent_other": "Uitnodigingen verstuurd naar <b>{{emails}}</b>.",
-      "remove_ai_key": "API-sleutel \"{{name}}\" verwijderen."
     }
   },
   "teamWeek": {
-    "title": "Teamweek",
-    "dayTitle": "Dagoverzicht",
-    "suggestions_one": "{{count}} suggestie",
-    "suggestions_other": "{{count}} suggesties",
-    "stat": {
-      "done": "taken gedaan",
-      "stuck": "liepen vast",
-      "waiting": "wachten op jou",
-      "budget": "van {{budget}} deze maand"
-    },
-    "worked": "Werkte",
-    "workedRuns_one": "{{name}} deed {{count}} klus in #{{channel}}",
-    "workedRuns_other": "{{name}} deed {{count}} klussen in #{{channel}}",
-    "workedTasks_one": "{{name}} sloot {{count}} taak",
-    "workedTasks_other": "{{name}} sloot {{count}} taken",
-    "improve": "Te verbeteren",
-    "needsYou": "Heeft jou nodig",
-    "approvals": {
-      "title_one": "{{count}} verzoek van {{name}} wacht op jou",
-      "title_other": "{{count}} verzoeken van {{name}} wachten op jou",
-      "line": "Wacht sinds {{since}}.",
-      "action": "Bekijken en goedkeuren",
-      "hide": "Verbergen"
-    },
-    "budget": {
-      "title": "Budget van {{name}}: {{from}} → {{to}}",
-      "line_one": "Stopte {{count}} keer bij de maandlimiet.",
-      "line_other": "Stopte {{count}} keer bij de maandlimiet."
-    },
-    "channel": {
-      "title": "{{name}} in #{{channel}} zetten",
-      "line": "{{name}} zit in geen enkel kanaal, dus niemand sprak het de hele week."
-    },
-    "unanswered": {
-      "title": "Een agent voor de vragen in #{{channel}}",
-      "line_one": "{{count}} vraag bleef deze week onbeantwoord in #{{channel}}.",
-      "line_other": "{{count}} vragen bleven deze week onbeantwoord in #{{channel}}.",
-      "action": "Een agent voorstellen",
-      "message": "Stel een agent voor die de vragen beantwoordt die deze week onbeantwoord bleven in #{{channel}}.",
-      "done": "Gevraagd aan {{name}}"
-    },
-    "routine": {
-      "title": "Routine van {{name}} elke dag om {{time}}",
-      "line_one": "Je vroeg dit deze week {{count}} keer: ‘{{text}}’",
-      "line_other": "Je vroeg dit deze week op {{count}} dagen: ‘{{text}}’",
-      "action": "Routine maken",
-      "done": "Routine gemaakt"
-    },
-    "howto": {
-      "title": "{{name}} leerde: {{what}}",
-      "line": "{{uses}}× gebruikt. Een skill van maken?",
-      "action": "Maak er een skill van",
-      "done": "Bevestigd"
-    },
-    "stalled": {
-      "title": "Stappen staan stil in #{{number}} {{title}}",
-      "line_one": "Stap {{steps}} staat al {{hours}} u stil en wacht op #{{on}}.",
-      "line_other": "De stappen {{steps}} staan al {{hours}} u stil en wachten op #{{on}}.",
-      "action": "Parallel laten lopen",
-      "message": "@{{handle}} de stappen {{steps}} hoeven niet op #{{on}} te wachten. Ga er parallel mee verder.",
-      "messageNoAgent": "De stappen {{steps}} hoeven niet op #{{on}} te wachten. Ze kunnen parallel verder.",
-      "done": "Bericht verstuurd"
-    },
-    "waiting": {
-      "title_one": "{{count}} ding wacht op jou",
-      "title_other": "{{count}} dingen wachten op jou",
-      "line_one": "Wacht sinds {{since}}.",
-      "line_other": "De oudste sinds {{since}}.",
-      "action": "Openen",
-      "done": "Er wacht niets meer"
-    },
-    "stuck": {
-      "title_one": "{{name}} stopte met een fout",
-      "title_other": "{{name}} stopte {{count}} keer met een fout",
-      "heldTitle": "{{name}} stopte en wacht om verder te gaan",
-      "why": {
-        "budget": "Het maandbudget is op.",
-        "plan": "Het abonnement heeft zijn limiet bereikt.",
-        "computer": "De computer gaf geen antwoord.",
-        "key": "De AI-sleutel of aanmelding is geweigerd.",
-        "ai": "De AI gaf geen antwoord.",
-        "other": "Er ging iets mis. Het gesprek laat zien wat."
-      },
-      "action": "Gesprek openen"
-    },
-    "retire": {
-      "title": "{{name}} archiveren",
-      "line": "Al 4 weken geen werk, geen routine en geen open taak.",
-      "action": "Archiveren"
-    },
-    "model": {
-      "title": "{{name}} kan {{to}} gebruiken.",
-      "line": "Gebruikt nu {{from}}."
-    },
-    "skip": "Negeren",
-    "skipped": "Genegeerd",
     "why": {
       "idle": "Al 4 weken geen werk, geen routine en geen open taak.",
       "lightWork": "Het werk is licht genoeg voor een kleiner model."
     },
-    "applied": "Toegepast",
-    "undo": "Ongedaan maken",
-    "gone": "Geldt niet meer",
-    "applyAll_one": "Suggestie toepassen",
-    "applyAll_other": "Alle {{count}} toepassen",
-    "notNow": "Nu niet",
-    "dismissed": "Voorlopig verandert er niets. Vraag hier alles over de week.",
-    "change": "Wijzigen",
-    "every": {
-      "sun": "Elke zondag om {{time}}",
-      "mon": "Elke maandag om {{time}}",
-      "tue": "Elke dinsdag om {{time}}",
-      "wed": "Elke woensdag om {{time}}",
-      "thu": "Elke donderdag om {{time}}",
-      "fri": "Elke vrijdag om {{time}}",
-      "sat": "Elke zaterdag om {{time}}",
-      "day": "Elke dag om {{time}}"
-    },
-    "off": "Uit",
     "schedule": {
-      "title": "Wanneer hij komt",
       "day": "Dag",
       "hour": "Tijd",
       "stop": "Niet meer ontvangen",
-      "start": "Weer ontvangen",
-      "daily": "Elke dag"
+      "start": "Weer ontvangen"
     },
     "settings": {
       "label": "Teamweek",
@@ -3072,20 +2911,6 @@
     "save": "Opslaan als sleutel",
     "remove": "Verwijderen",
     "send": "Toch versturen"
-  },
-  "costlyCard": {
-    "go": "Ga je gang",
-    "always": "Altijd",
-    "notNow": "Nu niet",
-    "never": "Nooit",
-    "waiting": "Wacht op de verantwoordelijke persoon",
-    "you": "Jij",
-    "decided": {
-      "go": "{{name}} zei ga je gang",
-      "always": "{{name}} zei altijd hiervoor",
-      "not_now": "{{name}} zei nu niet",
-      "never": "{{name}} zei nooit hiervoor"
-    }
   },
   "approvalsLevel": {
     "title": "Goedkeuringen",
@@ -4452,7 +4277,6 @@
       "line": "Keurt een toekomstige actie goed: die wordt {{when}} vanzelf uitgevoerd, zonder opnieuw te vragen",
       "scheduled": "Gepland voor {{when}}",
       "ran": "Uitgevoerd {{when}}",
-      "cancel": "Annuleren",
       "canceled": "Geannuleerd. De actie wordt niet uitgevoerd.",
       "lapsed": "Goedgekeurd, maar niet op tijd uitgevoerd. Er is niets gedaan.",
       "unapproved": "Niemand keurde het op tijd goed, dus er is niets gedaan."
@@ -5488,7 +5312,6 @@
     },
     "skillsOn_one": "{{count}} aan",
     "skillsOn_other": "{{count}} aan",
-    "perMonth": "{{amount}}/maand",
     "budgetDefault": "Standaard van de werkruimte",
     "budgetDefaultAmount": "Standaard ({{amount}})",
     "tier": {
@@ -8265,11 +8088,7 @@
       "lineLimit": "Hij draait vanzelf als de limiet opnieuw begint. Er wordt niets in het gesprek gepost.",
       "dontRun": "Niet uitvoeren",
       "dontRunName": "{{name}} niet uitvoeren als de limiet opnieuw begint",
-      "canceledToast": "Geannuleerd. Het draait niet als de limiet opnieuw begint.",
-      "continuedToast": "Run gaat verder.",
-      "forbidden": "Alleen wie de routine maakte, de eigenaar van de agent of een beheerder kan hem nu laten doorgaan",
-      "extra_off": "Het venster van dit abonnement is op en het lange werk van deze agent gebruikt geen betaald extra gebruik. Zet dat aan in de AI-instellingen om nu door te gaan, of hij gaat verder na de reset",
-      "extra_used_up": "Het venster van dit abonnement is op en het betaalde extra gebruik is op of niet beschikbaar. Hij gaat verder na de reset"
+      "canceledToast": "Geannuleerd. Het draait niet als de limiet opnieuw begint."
     },
     "pausedRunningToast": "Routine gepauzeerd. De lopende run is ook gestopt.",
     "deleteBodyRunning": "Hij stopt met draaien en verdwijnt uit de lijst, en de lopende run stopt ook. Eerdere runs blijven in de geschiedenis.",
@@ -9397,24 +9216,6 @@
     "allDayAria": "{{title}}, hele dag",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Voorstel voor een afspraak",
-    "proposes": "<0>{{name}}</0> stelt een tijd voor",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "Bevestigen en uitnodigen",
-    "otherTime": "Ander tijdstip",
-    "confirmed": "Afspraak gemaakt en uitnodigingen verstuurd.",
-    "proposalDismissed": "Voorstel afgewezen",
-    "proposalWaits": "{{name}} bevestigt deze afspraak.",
-    "rsvp": {
-      "accept": "Ik kom",
-      "decline": "Ik kom niet",
-      "accepted": "komt",
-      "declined": "komt niet",
-      "mine": {
-        "needs_action": "Je bent uitgenodigd voor deze afspraak.",
-        "accepted": "Je komt.",
-        "declined": "Je komt niet."
-      }
-    },
     "every": {
       "hour": "elk uur",
       "hours": "elke {{count}} u",
@@ -9425,10 +9226,6 @@
     "runs_other": "{{count}} runs in deze dagen.",
     "routineDetail": "Routine · levert aan {{target}}",
     "deadlineDetail": "De deadline van de taak.",
-    "reminderBy": "Ingesteld door {{name}}",
-    "reminderPosted": "Herinnering · verschijnt in {{target}}",
-    "cancelReminder": "Herinnering annuleren",
-    "reminderCancelled": "Herinnering geannuleerd",
     "openIssue": "Taak openen",
     "openRoutines": "Bekijken in Routines",
     "openRoutine": "Routine openen",
@@ -16439,15 +16236,8 @@
       "chipLabel": "Gesprek van taak #{{number}} openen, {{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "Niemand vroeg hier direct om. Mag ik een pull request openen?",
-        "install": "Niemand vroeg hier direct om. Mag ik deze pakketten installeren?",
-        "long": "Dit kost veel stappen, en niemand vroeg er direct om. Mag ik doorgaan?"
-      },
       "autonomy_digest_one": "{{count}} melding leek bekend of onschuldig, dus ik heb er niet aan gewerkt:",
       "autonomy_digest_other": "{{count}} meldingen leken bekend of onschuldig, dus ik heb er niet aan gewerkt:",
-      "team_week": "Hoe de week van het team ging, {{from}} tot {{to}}",
-      "team_day": "Hoe de dag van het team ging, tot {{day}}",
       "autonomy_loop": "Ik ben er uit mezelf mee gestopt. Het kwam {{count}} keer op een dag terug ({{title}}). Zeg me hoe je wilt dat ik ermee omga.",
       "mission_plan": "Plan voor “{{title}}” op {{computer}}",
       "mission_planNoComputer": "Plan voor “{{title}}”",
@@ -16547,7 +16337,6 @@
       "action_approvals": "Goedkeuringen die op jou wachten",
       "welcome_member": "Je bent net bij {{org}} gekomen. **Waar houd je je hier mee bezig?** Vertel het me en ik stel samen met jou je eerste agent in.",
       "action_open_page": "Een scherm openen",
-      "calendar_proposal": "Voorstel voor een afspraak: {{title}}",
       "action_workspace": "Stelde een wijziging in de werkruimte voor",
       "agent_proposal": "Nieuwe agent voorgesteld: {{name}}",
       "team_proposal": "Stelde een team voor: {{names}}",
@@ -19026,25 +18815,7 @@
     "send": "Versturen",
     "thanks": "Afgeleverd. Bedankt.",
     "reply": "Alles wordt gelezen. Een antwoord, als dat nodig is, komt naar {{email}}.",
-    "another": "Nog een sturen",
-    "offer": {
-      "group": "Melding over de app",
-      "ready": "<b>Melding klaar</b>: {{summary}}",
-      "goesCloud": "Gaat op jouw naam naar het team van VortoOne",
-      "goesServer": "Gaat op jouw naam naar degene die deze server beheert",
-      "see": "Melding bekijken",
-      "hide": "Melding sluiten",
-      "send": "Versturen",
-      "notNow": "Nu niet",
-      "answer": "Het antwoord komt in je e-mail.",
-      "sentCloud": "<b>Melding verstuurd</b> naar het team van VortoOne",
-      "sentServer": "<b>Melding verstuurd</b> naar degene die deze server beheert",
-      "sentAuto": "<b>Melding verstuurd zonder te vragen</b>: {{summary}}",
-      "view": "Bekijken",
-      "always": "Altijd versturen",
-      "alwaysOn": "Vanaf nu gaan zulke meldingen weg zonder te vragen.",
-      "askFirst": "Vragen voor het versturen"
-    }
+    "another": "Nog een sturen"
   },
   "phoneKeys": {
     "title": "Telefoonsleutels",

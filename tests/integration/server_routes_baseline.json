@@ -72,12 +72,6 @@
     ]
   },
   {
-    "path": "/api/app/feedback/offers/{message_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/invitations/{token}/code",
     "methods": [
       "POST"
@@ -115,30 +109,6 @@
   },
   {
     "path": "/api/app/machines/device/{user_code}/deny",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/action-cards/{message_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/action-cards/{message_id}/{decision}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/actions/{action_id}/redo",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/actions/{action_id}/undo",
     "methods": [
       "POST"
     ]
@@ -282,19 +252,7 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/reply",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/autonomy-proposals/{signal_id}",
     "methods": [
       "POST"
     ]
@@ -385,24 +343,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/browser/handoffs/{handoff_id}/failed",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar/events/{event_id}/rsvp",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar/proposals/{proposal_id}/confirm",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar/proposals/{proposal_id}/dismiss",
     "methods": [
       "POST"
     ]
@@ -726,18 +666,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/memories/{memory_id}/revert",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/messages/{message_id}/actions/undo",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/messages/{message_id}/answer-now",
     "methods": [
       "POST"
@@ -783,30 +711,6 @@
     "path": "/api/app/organizations/{org_id}/refs/{ref_id}",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/reminders",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/reminders",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/reminders/{reminder_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/continue",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -936,12 +840,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/task-manager/continue",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/team-templates",
     "methods": [
       "GET"
@@ -963,12 +861,6 @@
     "path": "/api/app/organizations/{org_id}/team-week",
     "methods": [
       "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-week/{message_id}",
-    "methods": [
-      "POST"
     ]
   },
   {

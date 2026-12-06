@@ -2376,7 +2376,6 @@
     "card": {
       "settings": "{{name}} · Pengaturan",
       "apply": "Terapkan",
-      "delete": "Hapus",
       "dismiss": "Abaikan",
       "decline": "Tolak",
       "askAdmin": "Minta ke admin",
@@ -2386,8 +2385,6 @@
       "appliedByYou": "Diterapkan oleh Anda",
       "declinedBy": "Ditolak oleh {{name}}",
       "declinedByYou": "Ditolak oleh Anda",
-      "undo": "Urungkan",
-      "undone": "Diurungkan",
       "stale": "Kedaluwarsa",
       "staleHelp": "{{name}} berubah setelah kartu ini. Tidak ada yang diterapkan.",
       "redo": "Ulangi",
@@ -2479,162 +2476,18 @@
       "open": "Buka",
       "web": "Buka di situs",
       "notAllowed": "Kamu tidak punya akses ke layar ini"
-    },
-    "action": {
-      "title": "Perubahan di ruang kerja",
-      "only": "Hanya yang boleh membuat perubahan ini yang menerapkannya",
-      "ask": "Kirim ke yang berwenang",
-      "other": "Buat perubahan di ruang kerja",
-      "create_role": "Buat peran <b>{{name}}</b>",
-      "update_role": "Ubah peran <b>{{name}}</b>",
-      "delete_role": "Hapus peran <b>{{name}}</b> selamanya",
-      "move_role": "Pindahkan peran <b>{{name}}</b>",
-      "set_permission_holders": "Ubah siapa yang boleh <b>{{short}}</b>",
-      "set_permission_holders_computers": "Ubah siapa yang memakai <b>komputer agen</b>",
-      "holdersOwnersOnly": "Hanya pemilik",
-      "set_member_roles": "Ubah peran yang dimiliki <b>{{name}}</b>: {{change}}",
-      "set_channel_permissions": "Ubah apa yang boleh dilakukan {{who}} di <b>#{{channel}}</b>",
-      "set_my_status": "Atur statusmu: <b>{{what}}</b>",
-      "set_notifications_on": "Nyalakan notifikasimu untuk <b>{{category}}</b>",
-      "set_notifications_off": "Matikan notifikasimu untuk <b>{{category}}</b>",
-      "set_my_timezone": "Atur zona waktumu ke <b>{{timezone}}</b>",
-      "set_my_timezone_workspace": "Kembali ikuti zona waktu ruang kerja",
-      "set_invitation_roles": "Ubah peran yang diberikan undangan <b>{{email}}</b>: {{change}}",
-      "update_channel": "Ubah kanal <b>#{{channel}}</b>",
-      "archive_channel": "Arsipkan <b>#{{channel}}</b>",
-      "archive_channel_back": "Kembalikan <b>#{{channel}}</b>",
-      "channel_people": "Ubah siapa yang ada di <b>#{{channel}}</b>: {{change}}",
-      "delete_channel": "Hapus kanal <b>#{{channel}}</b> selamanya, beserta pesan dan filenya",
-      "revoke_invitation": "Batalkan undangan <b>{{email}}</b>",
-      "resend_invitation": "Kirim ulang undangan ke <b>{{email}}</b>",
-      "decide_join_request_approve": "Izinkan <b>{{email}}</b> masuk ke ruang kerja",
-      "decide_join_request_deny": "Tolak permintaan <b>{{email}}</b> untuk bergabung",
-      "stop_work": "Hentikan yang sedang dikerjakan <b>{{agent}}</b>",
-      "continue_work": "Biarkan <b>{{agent}}</b> lanjut",
-      "update_workspace": "Ubah ruang kerja <b>{{name}}</b>",
-      "set_action_check_on": "Nyalakan pemeriksaan atas apa yang sudah dilakukan tim",
-      "set_action_check_off": "Matikan pemeriksaan atas apa yang sudah dilakukan tim",
-      "invite_people": "Undang <b>{{emails}}</b> ke ruang kerja.",
-      "invite_roles_other": "Dengan peran {{roles}}.",
-      "invite_people_sent_other": "Undangan terkirim ke <b>{{emails}}</b>.",
-      "remove_ai_key": "Hapus kunci API \"{{name}}\"."
     }
   },
   "teamWeek": {
-    "title": "Minggu tim",
-    "dayTitle": "Ringkasan harian",
-    "suggestions_other": "{{count}} saran",
-    "stat": {
-      "done": "tugas selesai",
-      "stuck": "macet",
-      "waiting": "menunggumu",
-      "budget": "dari {{budget}} bulan ini"
-    },
-    "worked": "Berhasil",
-    "workedRuns_other": "{{name}} mengerjakan {{count}} pekerjaan di #{{channel}}",
-    "workedTasks_other": "{{name}} menutup {{count}} tugas",
-    "improve": "Untuk diperbaiki",
-    "needsYou": "Butuh kamu",
-    "approvals": {
-      "title_other": "{{count}} permintaan dari {{name}} menunggumu",
-      "line": "Menunggu sejak {{since}}.",
-      "action": "Lihat dan setujui",
-      "hide": "Tutup"
-    },
-    "budget": {
-      "title": "Anggaran {{name}}: {{from}} → {{to}}",
-      "line_other": "Berhenti {{count}} kali di batas bulanan."
-    },
-    "channel": {
-      "title": "Masukkan {{name}} ke #{{channel}}",
-      "line": "{{name}} tidak ada di kanal mana pun, jadi tidak ada yang mengajaknya bicara sepanjang minggu."
-    },
-    "unanswered": {
-      "title": "Agen untuk pertanyaan di #{{channel}}",
-      "line_other": "{{count}} pertanyaan tidak terjawab di #{{channel}} minggu ini.",
-      "action": "Usulkan agen",
-      "message": "Usulkan agen untuk menjawab pertanyaan yang tidak terjawab di #{{channel}} minggu ini.",
-      "done": "Sudah diminta ke {{name}}"
-    },
-    "routine": {
-      "title": "Rutinitas {{name}} setiap hari pukul {{time}}",
-      "line_other": "Kamu meminta ini pada {{count}} hari minggu ini: “{{text}}”",
-      "action": "Buat rutinitas",
-      "done": "Rutinitas dibuat"
-    },
-    "howto": {
-      "title": "{{name}} belajar: {{what}}",
-      "line": "Dipakai {{uses}}×. Jadikan skill?",
-      "action": "Jadikan skill",
-      "done": "Dikonfirmasi"
-    },
-    "stalled": {
-      "title": "Langkah berhenti di #{{number}} {{title}}",
-      "line_other": "Langkah {{steps}} sudah berhenti {{hours}} jam menunggu #{{on}}.",
-      "action": "Jalankan paralel",
-      "message": "@{{handle}} langkah {{steps}} tidak perlu menunggu #{{on}}. Lanjutkan secara paralel.",
-      "messageNoAgent": "Langkah {{steps}} tidak perlu menunggu #{{on}}. Bisa berjalan paralel.",
-      "done": "Pesan terkirim"
-    },
-    "waiting": {
-      "title_other": "{{count}} hal menunggumu",
-      "line_other": "Menunggu sejak {{since}}.",
-      "action": "Buka",
-      "done": "Tidak ada lagi yang menunggu"
-    },
-    "stuck": {
-      "title_other": "{{name}} berhenti karena error {{count}} kali",
-      "heldTitle": "{{name}} berhenti dan menunggu untuk lanjut",
-      "why": {
-        "budget": "Anggaran bulanan sudah habis.",
-        "plan": "Paket sudah mencapai batas.",
-        "computer": "Komputer tidak merespons.",
-        "key": "Kunci atau login AI ditolak.",
-        "ai": "AI tidak merespons.",
-        "other": "Ada yang salah. Percakapan menunjukkan apa."
-      },
-      "action": "Buka percakapan"
-    },
-    "retire": {
-      "title": "Arsipkan {{name}}",
-      "line": "Tidak ada pekerjaan selama 4 minggu, tanpa rutinitas dan tanpa tugas terbuka.",
-      "action": "Arsipkan"
-    },
-    "model": {
-      "title": "{{name}} bisa memakai {{to}}.",
-      "line": "Sekarang memakai {{from}}."
-    },
-    "skip": "Abaikan",
-    "skipped": "Diabaikan",
     "why": {
       "idle": "Tidak ada pekerjaan selama 4 minggu, tanpa rutinitas dan tanpa tugas terbuka.",
       "lightWork": "Pekerjaannya cukup ringan untuk model yang lebih kecil."
     },
-    "applied": "Diterapkan",
-    "undo": "Urungkan",
-    "gone": "Tidak berlaku lagi",
-    "applyAll_other": "Terapkan semua {{count}}",
-    "notNow": "Nanti saja",
-    "dismissed": "Belum ada yang berubah. Tanyakan apa saja tentang minggu ini di sini.",
-    "change": "Ubah",
-    "every": {
-      "sun": "Setiap Minggu pukul {{time}}",
-      "mon": "Setiap Senin pukul {{time}}",
-      "tue": "Setiap Selasa pukul {{time}}",
-      "wed": "Setiap Rabu pukul {{time}}",
-      "thu": "Setiap Kamis pukul {{time}}",
-      "fri": "Setiap Jumat pukul {{time}}",
-      "sat": "Setiap Sabtu pukul {{time}}",
-      "day": "Setiap hari pukul {{time}}"
-    },
-    "off": "Mati",
     "schedule": {
-      "title": "Kapan datangnya",
       "day": "Hari",
       "hour": "Jam",
       "stop": "Berhenti menerima",
-      "start": "Terima lagi",
-      "daily": "Setiap hari"
+      "start": "Terima lagi"
     },
     "settings": {
       "label": "Minggu tim",
@@ -2978,20 +2831,6 @@
     "save": "Simpan sebagai kunci",
     "remove": "Hapus",
     "send": "Tetap kirim"
-  },
-  "costlyCard": {
-    "go": "Lanjutkan",
-    "always": "Selalu",
-    "notNow": "Jangan sekarang",
-    "never": "Tidak pernah",
-    "waiting": "Menunggu orang yang bertanggung jawab",
-    "you": "Anda",
-    "decided": {
-      "go": "{{name}} bilang lanjutkan",
-      "always": "{{name}} bilang selalu untuk ini",
-      "not_now": "{{name}} bilang jangan sekarang",
-      "never": "{{name}} bilang tidak pernah untuk ini"
-    }
   },
   "approvalsLevel": {
     "title": "Persetujuan",
@@ -4324,7 +4163,6 @@
       "line": "Menyetujui tindakan di masa depan: tindakan ini berjalan sendiri {{when}}, tanpa bertanya lagi",
       "scheduled": "Dijadwalkan untuk {{when}}",
       "ran": "Dijalankan {{when}}",
-      "cancel": "Batalkan",
       "canceled": "Dibatalkan. Tindakan ini tidak akan berjalan.",
       "lapsed": "Disetujui, tapi tidak berjalan tepat waktu. Tidak ada yang dilakukan.",
       "unapproved": "Tidak ada yang menyetujuinya sebelum waktunya, jadi tidak ada yang dilakukan."
@@ -5292,7 +5130,6 @@
       "edited": "teks disesuaikan"
     },
     "skillsOn_other": "{{count}} aktif",
-    "perMonth": "{{amount}}/bulan",
     "budgetDefault": "Default ruang kerja",
     "budgetDefaultAmount": "Bawaan ({{amount}})",
     "tier": {
@@ -7980,11 +7817,7 @@
       "lineLimit": "Dia berjalan sendiri saat batasnya diatur ulang. Tidak ada yang diposting di percakapan.",
       "dontRun": "Jangan jalankan",
       "dontRunName": "Jangan jalankan {{name}} saat batasnya diatur ulang",
-      "canceledToast": "Dibatalkan. Tidak akan berjalan saat batasnya diatur ulang.",
-      "continuedToast": "Proses dilanjutkan.",
-      "forbidden": "Hanya pembuat rutinitas, pemilik agen, atau admin yang bisa melanjutkannya sekarang",
-      "extra_off": "Jatah paket ini sudah habis dan pekerjaan panjang agen ini tidak memakai penggunaan ekstra berbayar. Aktifkan di pengaturan AI-nya untuk lanjut sekarang, atau dia lanjut setelah diatur ulang",
-      "extra_used_up": "Jatah paket ini sudah habis dan penggunaan ekstra berbayarnya juga habis atau tidak tersedia. Dia lanjut setelah diatur ulang"
+      "canceledToast": "Dibatalkan. Tidak akan berjalan saat batasnya diatur ulang."
     },
     "pausedRunningToast": "Rutinitas dijeda. Proses yang sedang berjalan juga dihentikan.",
     "deleteBodyRunning": "Rutinitas ini berhenti berjalan dan hilang dari daftar, dan proses yang sedang berjalan juga dihentikan. Proses sebelumnya tetap ada di riwayat.",
@@ -9031,24 +8864,6 @@
     "allDayAria": "{{title}}, sepanjang hari",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Usulan acara",
-    "proposes": "<0>{{name}}</0> menyarankan waktu",
-    "proposalDetail": "{{when}} · {{people}}",
-    "confirm": "Konfirmasi dan undang",
-    "otherTime": "Waktu lain",
-    "confirmed": "Acara dibuat dan undangan terkirim.",
-    "proposalDismissed": "Usulan ditolak",
-    "proposalWaits": "{{name}} mengonfirmasi acara ini.",
-    "rsvp": {
-      "accept": "Hadir",
-      "decline": "Tidak hadir",
-      "accepted": "hadir",
-      "declined": "tidak hadir",
-      "mine": {
-        "needs_action": "Kamu termasuk yang diundang ke acara ini.",
-        "accepted": "Kamu hadir.",
-        "declined": "Kamu tidak hadir."
-      }
-    },
     "every": {
       "hour": "setiap jam",
       "hours": "setiap {{count}} jam",
@@ -9058,10 +8873,6 @@
     "runs_other": "{{count}} proses di hari-hari ini.",
     "routineDetail": "Rutinitas · dikirim ke {{target}}",
     "deadlineDetail": "Tugas ini jatuh tempo.",
-    "reminderBy": "Dibuat oleh {{name}}",
-    "reminderPosted": "Pengingat · diposting di {{target}}",
-    "cancelReminder": "Batalkan pengingat",
-    "reminderCancelled": "Pengingat dibatalkan",
     "openIssue": "Buka tugas",
     "openRoutines": "Lihat di Rutinitas",
     "openRoutine": "Buka rutinitas",
@@ -15889,14 +15700,7 @@
       "chipLabel": "Buka percakapan tugas #{{number}}, {{title}}"
     },
     "body": {
-      "autonomy_proposal": {
-        "pr": "Tidak ada yang memintanya langsung. Boleh saya buka pull request?",
-        "install": "Tidak ada yang memintanya langsung. Boleh saya pasang paket ini?",
-        "long": "Ini butuh banyak langkah, dan tidak ada yang memintanya langsung. Boleh saya lanjutkan?"
-      },
       "autonomy_digest_other": "{{count}} peringatan tampak sudah dikenal atau tidak berbahaya, jadi tidak saya kerjakan:",
-      "team_week": "Bagaimana minggu tim berjalan, {{from}} sampai {{to}}",
-      "team_day": "Bagaimana hari tim, sampai {{day}}",
       "autonomy_loop": "Saya berhenti mengerjakan ini atas inisiatif sendiri. Ini muncul lagi {{count}} kali dalam sehari ({{title}}). Beri tahu saya bagaimana Anda ingin menanganinya.",
       "mission_plan": "Rencana untuk “{{title}}” di {{computer}}",
       "mission_planNoComputer": "Rencana untuk “{{title}}”",
@@ -15996,7 +15800,6 @@
       "action_approvals": "Persetujuan yang menunggumu",
       "welcome_member": "Anda baru saja bergabung dengan {{org}}. **Apa yang Anda tangani di sini?** Beri tahu saya dan saya siapkan agen pertama Anda bersama Anda.",
       "action_open_page": "Buka layar",
-      "calendar_proposal": "Usulan acara: {{title}}",
       "action_workspace": "Mengusulkan perubahan di ruang kerja",
       "agent_proposal": "Mengusulkan agen baru: {{name}}",
       "team_proposal": "Mengusulkan tim: {{names}}",
@@ -18374,25 +18177,7 @@
     "send": "Kirim",
     "thanks": "Terkirim. Terima kasih.",
     "reply": "Semua dibaca. Balasan, kalau perlu, dikirim ke {{email}}.",
-    "another": "Kirim lagi",
-    "offer": {
-      "group": "Laporan tentang aplikasi",
-      "ready": "<b>Laporan siap</b>: {{summary}}",
-      "goesCloud": "Dikirim atas namamu ke tim VortoOne",
-      "goesServer": "Dikirim atas namamu ke pengelola server ini",
-      "see": "Lihat laporan",
-      "hide": "Tutup laporan",
-      "send": "Kirim",
-      "notNow": "Nanti saja",
-      "answer": "Jawabannya dikirim ke emailmu.",
-      "sentCloud": "<b>Laporan terkirim</b> ke tim VortoOne",
-      "sentServer": "<b>Laporan terkirim</b> ke pengelola server ini",
-      "sentAuto": "<b>Laporan terkirim tanpa bertanya</b>: {{summary}}",
-      "view": "Lihat",
-      "always": "Selalu kirim",
-      "alwaysOn": "Mulai sekarang, laporan seperti ini dikirim tanpa bertanya.",
-      "askFirst": "Tanya dulu sebelum mengirim"
-    }
+    "another": "Kirim lagi"
   },
   "phoneKeys": {
     "title": "Kunci ponsel",
