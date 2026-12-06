@@ -6,8 +6,6 @@ const newWorkspace: Parameters<typeof railState>[0] = {
   orgId: null,
   standing: undefined,
   billingUrl: null,
-  context: "",
-  team: 0,
   picked: null,
   funnel: { thinks: false, passed: undefined },
 };
@@ -40,7 +38,7 @@ test("personal onboarding goes straight from purpose to AI unless billing is due
 });
 
 test("presets only unlock when the right hand is ready", () => {
-  const ours = { ...newWorkspace, orgId: "workspace", team: 2 };
+  const ours = { ...newWorkspace, orgId: "workspace" };
   assert.equal(railState(ours).at, "ai");
   assert.equal(railState({ ...ours, funnel: { thinks: undefined, passed: "agents" } }).at, "ai");
   const ready = railState({ ...ours, funnel: { thinks: true, passed: "agents" } });
@@ -67,10 +65,4 @@ test("an active billing hold precedes AI and presets", () => {
   const paid = railState({ ...resumed, standing: { state: "active", reason: null } });
   assert.deepEqual(paid.steps, ["purpose", "name", "plan", "ai", "presets"]);
   assert.equal(paid.step, "presets");
-});
-
-test("the existing phone rail remains unchanged", () => {
-  const phone = railState({ ...newWorkspace, funnel: null });
-  assert.deepEqual(phone.steps, ["name", "business", "team"]);
-  assert.equal(phone.step, "name");
 });

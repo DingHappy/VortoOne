@@ -69,17 +69,11 @@
 .email-chip > .ac-select {
   flex: none;
 }
-/* Why an address isn't sent: "confira" in danger, "já está na Acme" quiet. */
-.email-chip__bad,
-.email-chip__soft {
+/* Why an address isn't sent: "confira" in danger. */
+.email-chip__bad {
   font-size: 12.5px;
   font-weight: 600;
-}
-.email-chip__bad {
   color: var(--danger);
-}
-.email-chip__soft {
-  color: var(--muted);
 }
 /* "(opcional)" after a field's label (a suggestion's "Quem é"). */
 .invite-optional {
@@ -87,80 +81,7 @@
   color: var(--faint);
 }
 
-/* The line under the addresses: how to paste, who stays out, or the ones to check in danger. */
-.invite-help {
-  margin: -6px 0 0;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted);
-}
-.invite-help[data-bad] {
-  color: var(--danger);
-}
-.invite-help--note {
-  margin: 0;
-}
-/* "Prefere mandar um link?": a well pressed into the dialog, its icon on a key-like tile. */
-/* A MediaRow on a well: the tile, the question and its button on one line, what it means under them; the button under
-   that too where the well is under 480px. */
-.invite-orlink {
-  container-type: inline-size;
-  padding: 12px 14px;
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-cut);
-  background: var(--card-well, var(--sunken));
-  box-shadow: var(--card-well-shadow, none);
-}
-.invite-orlink__text {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 18px;
-}
-.invite-tile {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px 11px 11px 4px;
-  background: var(--raised);
-  box-shadow: var(--card-key, var(--e1));
-  color: var(--ink2);
-}
-
-/* The link's screen: how it works, a step a line, and the requests waiting. */
-.invite-how {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.invite-how > li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 14px;
-  line-height: 20px;
-}
-.invite-how__n {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px 7px 7px 3px;
-  background: var(--plate);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink2);
-}
-/* The workspace's link (ADR 0068): the address to copy and until when it works (the onboarding's people step). */
-.invite-link {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+/* The workspace's link (ADR 0068): the address to copy beside its button. */
 .invite-link__row {
   display: flex;
   gap: var(--space-2);
@@ -169,26 +90,6 @@
   flex: 1;
   min-width: 0;
 }
-.invite-link__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.invite-link__foot > .ac-icon {
-  color: var(--faint);
-}
-.invite-link__none {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 /* The invite dialog (ADR 0184): one screen of kit fields, the cargo's mark and name in a field-wide trigger. */
 .invite-dialog {
   container-type: inline-size;

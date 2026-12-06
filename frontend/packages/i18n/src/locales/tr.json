@@ -134,14 +134,7 @@
     },
     "everyoneNote": "Çalışma alanındaki herkese uygulanır. Diğer roller yalnızca buna ekleme yapar.",
     "summary": {
-      "owner": "Her zaman her şeyi yapabilir. Her çalışma alanının en az bir sahibi vardır.",
-      "admin": "Yalnızca sahibin yapabildikleri dışında her şeyi yapabilir.",
-      "extra": "Herkes'in yapabildiklerine ek olarak: {{list}}.",
-      "none": "Henüz Herkes'in yapabildiklerinden fazlası yok.",
-      "everyone": "Çalışma alanındaki herkes şunları yapar: {{list}}.",
-      "everyoneNone": "Bir rol izin verene kadar kimse okumaktan fazlasını yapamaz.",
-      "more_one": "{{count}} tane daha",
-      "more_other": "{{count}} tane daha"
+      "owner": "Her zaman her şeyi yapabilir. Her çalışma alanının en az bir sahibi vardır."
     },
     "owner": {
       "title": "Yalnızca sahip",
@@ -358,176 +351,147 @@
     "administrator": {
       "title": "Yönetici",
       "desc": "Yalnızca sahibin yapabildikleri dışında her şeyi yapabilir.",
-      "short": "her şey",
-      "say": "yalnızca sahibin yapabildikleri dışında her şeyi yapabilir"
+      "short": "her şey"
     },
     "post": {
       "title": "Mesaj gönderme",
       "desc": "Bulundukları kanallarda yazma ve tepki verme.",
-      "short": "mesaj gönderme",
-      "say": "mesaj gönderir"
+      "short": "mesaj gönderme"
     },
     "create_channels": {
       "title": "Kanal oluşturma",
       "desc": "Açık veya özel.",
-      "short": "kanal oluşturma",
-      "say": "kanal oluşturur"
+      "short": "kanal oluşturma"
     },
     "mention_everyone": {
       "title": "Herkesi anma",
       "desc": "Bir kanaldaki herkese, kişilere ve ajanlara @herkes ile haber verme.",
-      "short": "herkesi anma",
-      "say": "herkesi anar"
+      "short": "herkesi anma"
     },
     "manage_channels": {
       "title": "Kanalları düzenleme",
       "desc": "Yeniden adlandırma, arşivleme, kimlerin içinde olduğunu değiştirme ve kategorileri düzenleme.",
-      "short": "kanalları düzenleme",
-      "say": "kanalları düzenler"
+      "short": "kanalları düzenleme"
     },
     "talk_to_agents": {
       "title": "Ajanlarla konuşma",
       "desc": "Onları adıyla çağırma ve doğrudan mesaj atma.",
-      "short": "konuşma",
-      "say": "ajanlarla konuşur"
+      "short": "konuşma"
     },
     "view_all_agents": {
       "title": "Tüm ajanları görme",
       "desc": "Ekip'te ve kenar çubuğunda. Bu olmadan yalnızca kişiye yanıt verenler.",
-      "short": "tüm ajanları görme",
-      "say": "tüm ajanları görür"
+      "short": "tüm ajanları görme"
     },
     "assign_work": {
       "title": "Ajanlara misyon verme",
       "desc": "Kendi kendine süren uzun işler isteme.",
-      "short": "misyon verme",
-      "say": "ajanlara misyon verir"
+      "short": "misyon verme"
     },
     "manage_routines": {
       "title": "Rutin oluşturma",
       "desc": "Ajanın belirli saatlerde kendi başına yaptığı işler.",
-      "short": "rutin oluşturma",
-      "say": "rutin oluşturur"
+      "short": "rutin oluşturma"
     },
     "approve_actions": {
       "title": "Ajanların eylemlerini onaylama",
       "desc": "Birleştirmeler, dağıtımlar, giden e-postalar: önce soran her şey.",
-      "short": "eylemleri onaylama",
-      "say": "ajanların eylemlerini onaylar"
+      "short": "eylemleri onaylama"
     },
     "create_agents": {
       "title": "Ajan oluşturma",
       "desc": "Oluşturan kişi ondan sorumludur.",
-      "short": "ajan oluşturma",
-      "say": "ajan oluşturur"
+      "short": "ajan oluşturma"
     },
     "manage_agents": {
       "title": "Herhangi bir ajanı düzenleme",
       "desc": "Talimatlar, beyin, bütçe ve her birinin kullandıkları.",
-      "short": "ajanları düzenleme",
-      "say": "herhangi bir ajanı düzenler"
+      "short": "ajanları düzenleme"
     },
     "pair_computers": {
       "title": "Bilgisayar bağlama",
       "desc": "Ajanların çalıştığı bir bilgisayarı bağlama.",
-      "short": "bilgisayar bağlama",
-      "say": "bilgisayar bağlar"
+      "short": "bilgisayar bağlama"
     },
     "control_computers": {
       "title": "Ajanların ekranlarını devralma",
       "desc": "Masaüstlerini ve tarayıcılarını kontrol etme.",
-      "short": "ekranları devralma",
-      "say": "ajanların ekranlarını devralır"
+      "short": "ekranları devralma"
     },
     "control_browsers": {
       "title": "Ajanların tarayıcılarını kullanma",
       "desc": "Herhangi bir ajanın tarayıcısını görme, kontrol etme ve oturum açma isteklerini yanıtlama.",
-      "short": "ajanların tarayıcılarını kullanma",
-      "say": "ajanların tarayıcılarını kullanır"
+      "short": "ajanların tarayıcılarını kullanma"
     },
     "own_computers": {
       "title": "Kendi ajanlarının bilgisayarını kullanma",
       "desc": "Sorumlu olduğu ajanların ve bağladığı bilgisayarların tam ekranı ve terminali.",
-      "short": "kendi ajanlarının bilgisayarını kullanma",
-      "say": "kendi ajanlarının bilgisayarını kullanır"
+      "short": "kendi ajanlarının bilgisayarını kullanma"
     },
     "own_browsers": {
       "title": "Kendi ajanlarının tarayıcısını kullanma",
       "desc": "Sorumlu olduğu ajanların tarayıcısı ve kendisine gelen oturum açma istekleri.",
-      "short": "kendi ajanlarının tarayıcısını kullanma",
-      "say": "kendi ajanlarının tarayıcısını kullanır"
+      "short": "kendi ajanlarının tarayıcısını kullanma"
     },
     "manage_connectors": {
       "title": "Uygulama bağlama",
       "desc": "GitHub, Gmail, Linear… tüm çalışma alanı için.",
-      "short": "uygulama bağlama",
-      "say": "uygulama bağlar"
+      "short": "uygulama bağlama"
     },
     "manage_credentials": {
       "title": "Yapay zeka anahtarları",
       "desc": "Ajanların düşünmek için kullandığı API anahtarları.",
-      "short": "yapay zeka anahtarları",
-      "say": "yapay zeka anahtarlarıyla ilgilenir"
+      "short": "yapay zeka anahtarları"
     },
     "edit_wiki": {
       "title": "Wiki'yi düzenleme",
       "desc": "Sayfa oluşturma ve değiştirme.",
-      "short": "wiki'yi düzenleme",
-      "say": "wiki'yi düzenler"
+      "short": "wiki'yi düzenleme"
     },
     "upload_files": {
       "title": "Drive'a dosya yükleme",
       "desc": "Ve kendi yüklediklerini silme.",
-      "short": "dosya yükleme",
-      "say": "dosya yükler"
+      "short": "dosya yükleme"
     },
     "review_memory": {
       "title": "Ajanların öğrendiklerini inceleme",
       "desc": "Belleğe neyin gireceğini kabul etme veya reddetme.",
-      "short": "belleği inceleme",
-      "say": "ajanların öğrendiklerini inceler"
+      "short": "belleği inceleme"
     },
     "invite_people": {
       "title": "Kişileri davet etme",
       "desc": "Davet gönderme ve katılma isteklerini yanıtlama.",
-      "short": "davet etme",
-      "say": "kişileri davet eder"
+      "short": "davet etme"
     },
     "view_usage": {
       "title": "Maliyetleri para olarak görme",
       "desc": "Her ajanın ne harcadığı. Bu izin olmadan yalnızca yüzdeler görünür.",
-      "short": "maliyetleri görme",
-      "say": "maliyetleri görür"
+      "short": "maliyetleri görme"
     },
     "view_audit": {
       "title": "Denetim kaydını görme",
       "desc": "Kişilerin ve ajanların yaptığı her şey, tarihleriyle.",
-      "short": "denetim kaydı",
-      "say": "denetim kaydını görür"
+      "short": "denetim kaydı"
     },
     "configure": {
       "title": "Ad, logo ve bağlamı değiştirme",
       "desc": "Her ajanın çalışma alanı hakkında bildikleri.",
-      "short": "ad ve bağlam",
-      "say": "çalışma alanının bağlamını değiştirir"
+      "short": "ad ve bağlam"
     },
     "manage_members": {
       "title": "Kişileri yönetme",
       "desc": "Kişileri çıkarma ve kendi rollerinin altındaki rolleri verme.",
-      "short": "kişileri yönetme",
-      "say": "kişileri yönetir"
+      "short": "kişileri yönetme"
     },
     "manage_roles": {
       "title": "Rolleri yönetme",
       "desc": "Kendi rollerinin altındaki rolleri oluşturma ve değiştirme.",
-      "short": "rolleri yönetme",
-      "say": "rolleri yönetir"
+      "short": "rolleri yönetme"
     },
     "manage_billing": {
       "title": "Plan ve faturalandırma",
       "desc": "Plan, kart ve faturalar.",
-      "short": "faturalandırma",
-      "say": "faturalandırmayla ilgilenir"
+      "short": "faturalandırma"
     }
   },
   "hosting": {
@@ -890,24 +854,7 @@
   },
   "onboarding": {
     "stepsLabel": "Başlangıç adımları",
-    "optionalTag": "isteğe bağlı",
     "stepDone": "(tamamlandı)",
-    "stepNames": {
-      "workspace": "Çalışma alanı",
-      "context": "Bağlam",
-      "import": "Ajanlarınızı getirin",
-      "agents": "Ajanlar",
-      "computer": "Bilgisayar",
-      "ai": "Yapay zeka",
-      "team": "Ekip",
-      "done": "Bitti"
-    },
-    "hosts": {
-      "ada": "Merhaba, ben Ada. Her şeyi sizinle birlikte kuracağım.",
-      "lia": "Merhaba, ben Lia. Araştırma yaparım.",
-      "theo": "Tanıştığımıza memnun oldum, ben Theo. Ekibin görevlerini düzenlerim.",
-      "atlas": "Selam, ben Atlas. Bilgisayarlarla ilgilenirim."
-    },
     "progress": {
       "left_one": "{{count}} adım kaldı",
       "left_other": "{{count}} adım kaldı",
@@ -916,12 +863,8 @@
     "flow": {
       "steps": {
         "name": "Çalışma alanı adı",
-        "business": "Ne yapıyorsunuz",
-        "you": "Hakkında",
-        "team": "Ekibin",
         "plan": "Ekibi başlat",
         "ai": "Yapay zeka bağla",
-        "people": "Kişileri davet et",
         "namePersonal": "Ne için kullanacaksın",
         "teamPersonal": "Ajanların",
         "planPersonal": "Ajanları başlat",
@@ -930,43 +873,9 @@
       "stepOf": "Adım {{n}}/{{total}}",
       "lodi": {
         "name": "Merhaba {{first}}. Ben {{name}}. Ekibi seninle yaklaşık iki dakikada kuracağım.",
-        "business": "Bununla ekibe kimi çağıracağımı biliyorum.",
-        "teamMade": "Ekip zaten kuruldu. Hazır olduğunuzda devam ederiz.",
-        "teamMadePersonal": "Ajanlarınız zaten burada. Hazır olduğunuzda devam ederiz.",
-        "plan": "Plandan sonra sadece bir yapay zeka bağlamak kalıyor. Nerede olduğunu gösteririm.",
         "planThen": "Plan başlayınca sıradaki ekranda yapay zekanı bağlayacaksın.",
-        "you": "Ekipten önce biraz senden bahsedelim.",
-        "youPersonal": "Ajanlarından önce biraz senden bahsedelim.",
-        "ai": "Son adım. Zaten kullandığın yapay zekayı seç, ekip uyansın.",
         "aiPersonal": "Son adım. Zaten kullandığın yapay zekayı seç, ben uyanayım.",
-        "aiThen": "Zaten kullandığın yapay zekayı seç, ekip uyansın. Sonra yalnızca kişileri davet etmek kalıyor.",
-        "aiThenAlone": "Zaten kullandığın yapay zekayı seç, ben uyanayım. Sonra yalnızca kişileri davet etmek kalıyor.",
-        "connected": "İşte oldu. Çalışma alanında bana seslen, gerisini göstereyim.",
-        "connectedThen": "İşte oldu. Geriye yalnızca birlikte çalıştığın kişileri davet etmek kaldı.",
-        "people": "Şimdi sıra kişilerde. E-postalarını bana ver, davetleri göndereyim.",
-        "peopleLink": "Şimdi sıra kişilerde. Onlara bağlantıyı gönder, her isteği sana göstereyim."
-      },
-      "you": {
-        "title": "Şimdi sen",
-        "lead": "Adın ve fotoğrafın ekibe ve ajanlara görünür.",
-        "leadPersonal": "Adın ve fotoğrafın ajanlarına görünür.",
-        "photo": "Fotoğrafın",
-        "build": "Avatar oluştur",
-        "edit": "Avatarı düzenle",
-        "upload": "Fotoğraf yükle",
-        "area": "Ne iş yapıyorsun?",
-        "areaHint": "İsteğe bağlı. Sadece VortoOne'i kimlerin kullandığını anlamak için."
-      },
-      "area": {
-        "options": {
-          "dev": "Geliştirme",
-          "marketing": "Pazarlama",
-          "sales": "Satış",
-          "finance": "Finans",
-          "ops": "Operasyon",
-          "support": "Müşteri desteği",
-          "other": "Başka bir şey"
-        }
+        "connected": "İşte oldu. Çalışma alanında bana seslen, gerisini göstereyim."
       },
       "preview": {
         "label": "Sen cevapladıkça çalışma alanın",
@@ -976,7 +885,6 @@
       },
       "plan": {
         "title": "Ekibini başlat",
-        "lead": "Ekibin hazır. Plan ve bir yapay zekayla bugün başlıyor.",
         "leadAlone": "Plan ve bir yapay zekayla sağ kolun bugün başlıyor. Diğer ajanları sonra oluşturabilirsin.",
         "asleep": "Plana kadar uykuda",
         "price": "<b>{{name}} planı</b> · ayda {{price}}",
@@ -996,7 +904,6 @@
         "titlePersonal": "Ajanlarınız düşünebilsin diye bir yapay zeka bağlayın",
         "titleAlone": "{{name}} düşünebilsin diye bir yapay zeka bağlayın",
         "later": "Sonra bağla",
-        "doneTitle": "Tamam. {{org}} ekibi artık düşünüyor.",
         "doneTitlePersonal": "Tamam. {{name}} artık düşünüyor.",
         "doneLead": "{{label}} tüm ajanlar adına cevap veriyor. Sonra tek tek değiştirebilirsin.",
         "doneLeadAny": "Bağladığın yapay zeka tüm ajanlar adına cevap veriyor. Sonra tek tek değiştirebilirsin.",
@@ -1011,34 +918,17 @@
         "awakePersonal": "Ajanlarınız uyandı",
         "awakeAlone": "{{name}} uyandı"
       },
-      "people": {
-        "title": "Seninle kim çalışıyor?",
-        "lead": "Ekibindeki kişileri davet et. Her biri katılmak için bir e-posta alır.",
-        "send": "Davetleri gönder",
-        "later": "Sonra davet et"
-      },
       "account": "Hesabın"
     },
     "railValue": {
-      "context": "Yazıldı",
-      "skipped": "Atlandı",
-      "later": "Sonra",
       "on": "Açık",
-      "ai": "Bağlı",
-      "invites_one": "{{count}} davet",
-      "invites_other": "{{count}} davet"
+      "ai": "Bağlı"
     },
     "back": "Geri",
     "leave": "{{name}} sayfasına dön",
     "actions": {
-      "continue": "Devam",
-      "create_one": "{{count}} ajan oluştur",
-      "create_other": "{{count}} ajan oluştur",
-      "saveAndContinue": "Kaydet ve devam et",
-      "invite_one": "{{count}} kişiyi davet et",
-      "invite_other": "{{count}} kişiyi davet et"
+      "continue": "Devam"
     },
-    "yourCompany": "şirketiniz",
     "purpose": {
       "title": "VortoOne'i ne için kullanacaksınız?",
       "lead": "Bunu sonra değiştirebilirsiniz, hiçbir şey kaybolmaz.",
@@ -1077,46 +967,8 @@
       "inviteOnly": "Yeni çalışma alanları için şimdilik davet gerekiyor.",
       "inviteOnlyAsk": "Yeni çalışma alanları için şimdilik davet gerekiyor. {{email}} adresinden isteyin."
     },
-    "vault": {
-      "title": "Obsidian'da zaten belgelediniz mi?",
-      "text": "Çalışma alanının wiki'si olur.",
-      "ready": "Hazır",
-      "optional": "isteğe bağlı",
-      "when": "Devam ettiğinizde wiki'ye eklenir."
-    },
-    "context": {
-      "title": "Şirket ne yapıyor?",
-      "lead": "Diğer ajanlar ve ben yanıt vermeden önce bunu okuruz.",
-      "starters": {
-        "sell": {
-          "label": "Ne satıyorsunuz",
-          "text": "Sattıklarımız: "
-        },
-        "who": {
-          "label": "Kimin için",
-          "text": "Müşterilerimiz: "
-        },
-        "rules": {
-          "label": "Kurum kuralları",
-          "text": "Kurum kuralları: "
-        }
-      },
-      "label": "Bağlam",
-      "placeholder": "Örn. {{org}}, perakendecilere stok yazılımı satar. Müşterilerle İngilizce konuşuruz. Dağıtım yalnızca salı günleri, John onayladıktan sonra."
-    },
     "import": {
       "pickFolder": "Klasör seç"
-    },
-    "agents": {
-      "title": "Bu ekip kalsın mı?",
-      "lead": "Ben zaten içerdeyim: istemediklerinizin işaretini kaldırın.",
-      "listLabel": "Hazır ajanlar",
-      "importedTitle": "Ajanlarınız, başka kimse var mı?",
-      "importedLabel": "İçe aktarılan ajanlar"
-    },
-    "brain": {
-      "title": "Kim düşünüyor",
-      "failed": "Bazı ajanlar {{computer}} üzerindeki {{brand}} hesabına geçemedi. Her birini kendi sayfasından değiştirebilirsiniz."
     },
     "presets": {
       "theo": {
@@ -1142,18 +994,7 @@
       }
     },
     "keyStep": {
-      "title": "Hangi yapay zekayı kullanacaklar?",
-      "lead": "Yapay zeka planınızla giriş yapın: API anahtarı gerekmez.",
-      "paid": "VortoOne planınız etkin. Bilgisayarları yolda.",
-      "confirming": "Bu çalışma alanının VortoOne planı için ödeme onaylanıyor.",
-      "leadNoComputer": "Ajanlarınız bir API anahtarıyla ya da bağladığınız bir bilgisayarda yapay zeka planınızla düşünür."
-    },
-    "budget": {
-      "title": "Ajan başına harcama sınırı",
-      "label": "Ajan başına aylık sınır, dolar olarak",
-      "perMonth": "/ay",
-      "noteKey": "Yalnızca API kullanımı için, VortoOne değil anahtarın sağlayıcısı ücretlendirir. Bir ajan sınıra ulaşınca durur ve size haber verir. Planlar burada sayılmaz.",
-      "notePlatform": "Yalnızca API kullanımı için. Bir ajan sınıra ulaşınca durur ve size haber verir."
+      "title": "Hangi yapay zekayı kullanacaklar?"
     },
     "keySite": "Anahtarı {{site}} üzerinde oluşturun.",
     "keyNotPlan": "Kullandıkça öde anahtarı kullanın: abonelik planı anahtarı yalnızca kodlama araçlarında çalışır.",
@@ -1171,89 +1012,6 @@
     "keyFromOther": "Başka bir sağlayıcıdan mı?",
     "anthropicWorkspace": "Claude Console çalışma alanı kimliği",
     "anthropicWorkspaceHelp": "Yalnızca birden fazla çalışma alanında çalışan bir anahtar için. Kimlik wrkspc_ ile başlar.",
-    "computer": {
-      "title": "Nerede çalışacağız?",
-      "lead": "Ajanlar bir bilgisayarda çalışır, hassas işlemler yine de onayınızı ister.",
-      "mine": "Başka bir bilgisayar",
-      "mineDesc": "Bir kodla bağlanan bir Mac, PC veya sunucu.",
-      "thisMac": "Bu {{device}}",
-      "thisMacDesc": "Yalnızca izin verdiğiniz klasörlerde.",
-      "thisMacConnecting": "Bu {{device}} bağlanıyor…",
-      "thisMacConnected": "{{name}} bağlandı. Seçilen ajanlar bu {{device}} üzerinde çalışacak.",
-      "thisMacFolders": "Klasörleri seç",
-      "otherComputer": "Başka bir bilgisayar bağla",
-      "connected": "{{name}} ({{os}}) bağlı. Seçilen ajanlar bu bilgisayarı kullanacak.",
-      "hostReady": "Seçilen ajanlar bu sunucunun bilgisayarında çalışacak.",
-      "hostConnecting": "Seçilen ajanlar bu sunucunun bilgisayarında çalışacak. Bir dakika içinde bağlanır.",
-      "leadCloud": "Yalnızca bu çalışma alanına ait, her zaman açık bir bilgisayarda.",
-      "leadCloudPaused": "Yalnızca bu çalışma alanına ait, çalışma alanı yeniden çalışınca hazırlanacak bir bilgisayarda.",
-      "payment": {
-        "title": "{{names}} ve ben buradayız. Başlamak için tek ihtiyacımız bilgisayarımız.",
-        "titleAlone": "Ben buradayım. Başlamak için tek ihtiyacımız bilgisayarımız.",
-        "lead": "Her birimizin kendi klasörüyle çalıştığımız yer.",
-        "workspace": "Çalışma alanı oluşturuldu",
-        "context": "Bağlam kaydedildi",
-        "contextNote": "Her ajan bunu okur",
-        "agentsF_one": "{{names}} oluşturuldu",
-        "agentsF_other": "{{names}} oluşturuldu",
-        "agentsM_one": "{{names}} oluşturuldu",
-        "agentsM_other": "{{names}} oluşturuldu",
-        "offer": "Her zaman açık, dakikalar içinde hazır",
-        "offerNote": "Her planla birlikte gelir · istediğiniz zaman iptal edin",
-        "get": "Bilgisayarlarını alın",
-        "later": "Şimdi değil",
-        "rail": "Sizi bekliyor"
-      }
-    },
-    "team": {
-      "title": "Sizinle başka kim çalışıyor?",
-      "payment": "Bir VortoOne planı seçtiğinizde ekibinizi davet edebilirsiniz.",
-      "lead": "E-postayla davet edin ya da bağlantıyı paylaşın.",
-      "leadLink": "Davet bağlantısını onlarla paylaşın.",
-      "emails": "E-postalar",
-      "placeholder": "ad@sirket.com",
-      "more": "Daha fazla e-posta…",
-      "emailsHint": "Her kişi e-postayla bir davet alır ve doğrudan katılır.",
-      "invalidHelp": "İşaretli e-postaları kontrol edin: davet edilmeyecekler.",
-      "sent": "davet edildi",
-      "link": "Davet bağlantısı",
-      "linkHint": "30 gün geçerli. Üyeler bölümünden kapatabilirsiniz.",
-      "linkHelp": "İstekte bulunan her kişiyi siz onaylarsınız.",
-      "meet": "#general kanalında tanışacaklar:"
-    },
-    "done": {
-      "title": "{{org}} çalışma alanına hoş geldiniz",
-      "inGeneralOne": "{{names}} zaten #general kanalında.",
-      "inGeneralMany": "{{names}} zaten #general kanalında.",
-      "textNone": "#general hazır. İstediğiniz zaman bir ajan oluşturun.",
-      "invited_one": "{{count}} daveti e-postayla gönderdik.",
-      "invited_other": "{{count}} daveti e-postayla gönderdik.",
-      "wikiImporting": "Obsidian notlarınız hâlâ wiki'ye geliyor.",
-      "wikiPages_one": "Wiki'de Obsidian'dan gelen {{count}} sayfa var.",
-      "wikiPages_other": "Wiki'de Obsidian'dan gelen {{count}} sayfa var.",
-      "computerPending": "Bekliyor",
-      "open": "#general kanalını aç",
-      "first": {
-        "read": "{{org}} hakkında yazdıklarınızı okudum. Bununla başlayayım mı?",
-        "unread": "Bununla başlayayım mı? Bilmem gerekenleri sorarım.",
-        "empty": "Neyle başlayayım?",
-        "label": "#general kanalındaki ilk mesajınız",
-        "placeholder": "İlk mesajınızı yazın",
-        "asks": {
-          "lia": "@{{handle}} En yakın 5 rakibimiz kim ve bizden daha iyi ne yapıyorlar?",
-          "theo": "@{{handle}} İlk haftamızı planla: her birimiz önce ne yapmalı?",
-          "ada": "@{{handle}} Bizim için önce neyi geliştirebilir ya da otomatikleştirebilirsin?"
-        },
-        "ready": "{{name}} hemen, #general kanalında başlar.",
-        "waiting": "{{name}}, {{computer}} geri gelir gelmez başlar.",
-        "noAi": "Henüz bağlı yapay zeka yok: bir tane bağladığınızda {{name}} yanıt verir.",
-        "noAiAny": "Henüz bağlı yapay zeka yok: bir tane bağladığınızda ajanlarınız yanıt verir.",
-        "send": "{{name}} ajanına gönder",
-        "sendGeneral": "#general kanalına gönder",
-        "skip": "Göndermeden #general kanalını aç"
-      }
-    },
-    "skip": "Bu adımı atla",
     "confirmation": {
       "sent": "{{email}} adresine bir onay bağlantısı gönderdik.",
       "first": "Zaten davet edildiniz mi? Önce e-postanızı onaylayın."
@@ -6561,8 +6319,6 @@
     },
     "chips": {
       "check": "kontrol et",
-      "roleOf": "Rol: {{email}}",
-      "memberHint": "Herkesin yapabildikleri",
       "member": "zaten {{org}} içinde",
       "memberPersonal": "zaten burada",
       "invited": "zaten davet edildi"
@@ -6570,7 +6326,6 @@
     "dialog": {
       "title": "{{org}} çalışma alanına davet et",
       "titlePersonal": "Çalışma alanınıza birini davet edin",
-      "emails": "E-postalar",
       "moreEmails": "Daha fazla e-posta…",
       "checkMarked": "İşaretli e-postaları kontrol edin: bunlara davet gitmeyecek.",
       "pasteHelp": "İsterseniz bir liste yapıştırın: virgül, boşluk ya da satır başına bir adres.",
@@ -6589,9 +6344,7 @@
       "sentMany": "{{count}} davet gönderildi.",
       "alsoIn": "Ayrıca şunlara katılırlar: {{channels}}.",
       "orLink": {
-        "title": "Bağlantı göndermeyi mi tercih edersiniz?",
-        "text": "Açan kişi katılmak için istekte bulunur, siz onaylarsınız.",
-        "open": "Bağlantıyı gör"
+        "text": "Açan kişi katılmak için istekte bulunur, siz onaylarsınız."
       },
       "role": {
         "titleOnePersonal": "{{name}} burada neler yapabilir?",
@@ -6612,9 +6365,6 @@
         "title": "Bu, {{org}} bağlantısı.",
         "titlePersonal": "Bu, çalışma alanınızın bağlantısı.",
         "lead": "Açan kişi katılmak için istekte bulunur. Her isteği size gösteririm, siz onaylarsınız.",
-        "how1": "Kişi bağlantıyı açar ve kim olduğunu söyler.",
-        "how2": "İstek, davet edebilen kişilere burada ve telefonda ulaşır.",
-        "how3": "Onaylarsınız ve kişinin hangi rolle katılacağını seçersiniz.",
         "waiting_one": "Bir istek sizi bekliyor",
         "waiting_other": "{{count}} istek sizi bekliyor",
         "seeRequests": "İstekleri gör",
@@ -6737,8 +6487,7 @@
       "earlierNoName": "Önceki bağlantı, oluşturulma: {{when}}. {{date}} tarihine kadar geçerli.",
       "until": "{{date}} tarihine kadar geçerli",
       "renew": "Yenile",
-      "renewed": "Bağlantı {{date}} tarihine kadar geçerli. Hâlâ aynı bağlantı.",
-      "none": "Etkin bağlantı yok."
+      "renewed": "Bağlantı {{date}} tarihine kadar geçerli. Hâlâ aynı bağlantı."
     },
     "ownerLine": "Sahip: {{name}}",
     "noOwner": "Sahip yok",
