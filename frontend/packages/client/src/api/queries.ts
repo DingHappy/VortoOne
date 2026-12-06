@@ -171,7 +171,6 @@ import type {
   RoutineInput,
   RoutinePatch,
   RowHolders,
-  S3Input,
   SandboxSettingsInput,
   SearchFilterInput,
   SearchKind,
@@ -190,7 +189,6 @@ import type {
   SpeechProvider,
   StartChoice,
   StatusInput,
-  StorageMigration,
   TaskManagerView,
   TeamProposalCard,
   ThreadAction,
@@ -201,8 +199,6 @@ import type {
   ThreadPatch,
   ToolDecision,
   UnreadEvent,
-  WebhookProvider,
-  WebhookSetup,
   WifiPairing,
   WikiBulkFailed,
   WikiBulkTarget,
@@ -397,15 +393,6 @@ export const useTestSpeechKey = () => {
 export const useSaveSpeechKey = () =>
   useSpeechKeyChange((api, input: SpeechKeyInput) => api.system.saveSpeechKey(input), true);
 export const useRemoveSpeechKey = () => useSpeechKeyChange<SpeechProvider | undefined>((api, backup) => api.system.removeSpeechKey(backup));
-
-export function useCreateOrganization() {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string; context?: string }) => api.orgs.create(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.me }),
-  });
-}
 
 /** How often `useClosingMe` asks `GET /me` again: no event says that a deletion was undone. */
 export const CLOSING_POLL_MS = 30_000;
@@ -2459,30 +2446,6 @@ export const useConnections = (orgId: string, enabled = true) => {
   });
 };
 
-export function useConnectWithKey(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { connector: string; apiKey: string; label?: string }) =>
-      api.connectors.connectWithKey(orgId, input),
-    // A new connection is every agent's: their access trees change too, and so do the repositories GitHub reaches.
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: keys.connections(orgId) }),
-        qc.invalidateQueries({ queryKey: keys.access(orgId) }),
-        qc.invalidateQueries({ queryKey: keys.githubRepos(orgId) }),
-      ]),
-  });
-}
-
-export function useStartOAuth(orgId: string) {
-  const api = useApi();
-  return useMutation({
-    mutationFn: ({ connector, returnTo }: { connector: string; returnTo: string }) =>
-      api.connectors.startOAuth(orgId, connector, { returnTo }),
-  });
-}
-
 /**
  * Renames a connection (any kind). Its lists and every agent's access tree show the name. A 409 (`connector.label_taken`)
  * is the form's to say, not a toast.
@@ -2502,109 +2465,6 @@ export function useRenameConnection(orgId: string) {
   });
 }
 
-/** Where the phone app's OAuth lands: the callback hands `state` and `code` back to the app. */
-export const APP_OAUTH_RETURN = "app:connectors";
-
-/** The phone app (see `APP_OAUTH_RETURN`) or the desktop app's window finishes an authorization it started. */
-export function useCompleteOAuth(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { state: string; code: string }) => api.connectors.completeOAuth(orgId, input),
-    // Its callers say why it failed in words of their own (oauthReturnText on the web), once.
-    meta: { silent: true },
-    // It may finish a catalog connection or a server connected by address (their own list), every agent's.
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: keys.connections(orgId) }),
-        qc.invalidateQueries({ queryKey: keys.customServers(orgId) }),
-        qc.invalidateQueries({ queryKey: keys.access(orgId) }),
-        qc.invalidateQueries({ queryKey: keys.githubRepos(orgId) }),
-      ]),
-  });
-}
-
-export const useGitHubApp = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.githubApp(orgId),
-    queryFn: () => api.githubApp.info(orgId),
-    enabled,
-    staleTime: 30_000,
-  });
-};
-
-export function useInstallGitHubApp(orgId: string) {
-  const api = useApi();
-  return useMutation({ mutationFn: (returnTo: string) => api.githubApp.install(orgId, returnTo) });
-}
-
-/**
- * What changes with the organization's installations: the app's list, its GitHub connection (the app alone is one),
- * the repositories it reaches, and every agent's grants (a first installation gives them, the last one takes them).
- */
-const githubAppChanged = (qc: QueryClient, orgId: string) =>
-  Promise.all([
-    qc.invalidateQueries({ queryKey: keys.githubApp(orgId) }),
-    qc.invalidateQueries({ queryKey: keys.connections(orgId) }),
-    qc.invalidateQueries({ queryKey: keys.githubRepos(orgId) }),
-    qc.invalidateQueries({ queryKey: keys.access(orgId) }),
-  ]);
-
-/** The phone finishes an install it opened in the browser (`APP_OAUTH_RETURN`). */
-export function useCompleteGitHubApp(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { state: string; code: string; installationId: number }) =>
-      api.githubApp.complete(orgId, input),
-    // Its callers say why it failed in words of their own (oauthReturnText), once.
-    meta: { silent: true },
-    onSuccess: () => githubAppChanged(qc, orgId),
-  });
-}
-
-/** The server's owner starts making this server's GitHub App: the page to open, which sends the manifest to GitHub. */
-export function useStartGitHubAppManifest() {
-  const api = useApi();
-  return useMutation({ mutationFn: (returnTo: string) => api.githubApp.startManifest(returnTo) });
-}
-
-/** The server's owner removes the app made from Settings: every workspace's view of it changes. */
-export function useRemoveGitHubAppSettings() {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.githubApp.removeSettings(),
-    onSuccess: () =>
-      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "org" && q.queryKey[2] === "github-app" }),
-  });
-}
-
-/** The repositories the organization's GitHub reaches (the picker of an agent's repositories). */
-export const useGitHubRepos = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.githubRepos(orgId),
-    queryFn: () => api.githubApp.repositories(orgId),
-    enabled,
-    staleTime: 60_000,
-    retry: false,
-  });
-};
-
-/** The organizations GitHub lets us reach. Read again on every return to the tab: they're granted on GitHub's own page. */
-export const useGithubAccess = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.githubAccess(orgId),
-    queryFn: () => api.githubApp.access(orgId),
-    enabled,
-    refetchOnWindowFocus: "always",
-    retry: false,
-  });
-};
-
 /** The GitHub repositories an agent may use, in order (empty = every repository). */
 export const useAgentRepos = (orgId: string, agentId: string, enabled = true) => {
   const api = useApi();
@@ -2616,35 +2476,6 @@ export const useAgentRepos = (orgId: string, agentId: string, enabled = true) =>
   });
 };
 
-/** Where the agent merges with no approval card ("Pode fazer merge sem perguntar"). */
-export const useAgentMergeRepos = (orgId: string, agentId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.agentMergeRepos(orgId, agentId),
-    queryFn: () => api.repositories.merge(orgId, agentId),
-    enabled,
-    retry: false,
-  });
-};
-
-export function useSetAgentMergeRepos(orgId: string, agentId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (repositories: string[]) => api.repositories.setMerge(orgId, agentId, repositories),
-    onSuccess: (repositories) => qc.setQueryData(keys.agentMergeRepos(orgId, agentId), repositories),
-  });
-}
-
-export function useRemoveGitHubApp(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.githubApp.remove(orgId, id),
-    onSuccess: () => githubAppChanged(qc, orgId),
-  });
-}
-
 export function useDisconnect(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
@@ -2652,9 +2483,6 @@ export function useDisconnect(orgId: string) {
     mutationFn: (connectionId: string) => api.connectors.disconnect(orgId, connectionId),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.connections(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.githubRepos(orgId) });
-      // GitHub through the app alone goes with its installations.
-      void qc.invalidateQueries({ queryKey: keys.githubApp(orgId) });
       // Agents lose the scopes of that connection.
       void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "org" && q.queryKey[4] === "scopes" });
     },
@@ -2738,10 +2566,6 @@ export function useMailAction(orgId: string) {
       onSuccess: done,
       // The form says why (wrong password, server not found…).
       meta: { silent: true },
-    }),
-    connectComposio: useMutation({
-      mutationFn: (input: { provider: "gmail" | "outlook"; label?: string; accountId?: string; desktop?: boolean }) =>
-        api.mail.connectComposio(orgId, input),
     }),
     update: useMutation({
       mutationFn: ({ accountId, ...input }: MailAccountUpdate & { accountId: string }) =>
@@ -3201,17 +3025,6 @@ export function useDenyJoinRequest(orgId: string) {
 export const useUsageReport = (orgId: string, enabled = true) => {
   const api = useApi();
   return useQuery({ queryKey: keys.usageReport(orgId), queryFn: () => api.orgs.usageReport(orgId), enabled });
-};
-
-/** The workspace's Composio calls this month (Uso, and Conectores past 80%). */
-export const useComposioUsage = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.composioUsage(orgId),
-    queryFn: () => api.connectors.composioUsage(orgId),
-    enabled,
-    staleTime: 60_000,
-  });
 };
 
 /** Configurações › Auditoria: pages of 50, newest first (admins). */
@@ -4095,56 +3908,6 @@ export const useStorage = (orgId: string, enabled = true) => {
   return useQuery({ queryKey: keys.storage(orgId), queryFn: () => api.storage.get(orgId), enabled });
 };
 
-export function useTestStorage(orgId: string) {
-  const api = useApi();
-  return useMutation({ mutationFn: (input: S3Input) => api.storage.test(orgId, input) });
-}
-
-export function useSaveStorage(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { kind: "agentes" } | { kind: "s3"; s3: S3Input }) => api.storage.save(orgId, input),
-    onSuccess: (config) => {
-      qc.setQueryData(keys.storage(orgId), config);
-      qc.removeQueries({ queryKey: keys.storageMigration(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.limits(orgId) });
-    },
-  });
-}
-
-/** Copy status; polls while the copy runs. */
-export const useStorageMigration = (orgId: string, enabled: boolean) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useQuery({
-    queryKey: keys.storageMigration(orgId),
-    queryFn: async () => {
-      const was = qc.getQueryData<StorageMigration | null>(keys.storageMigration(orgId))?.status;
-      const m = await api.storage.migration(orgId);
-      // A copy that stops has moved files from one storage to the other: what each holds (`usage`, and what the
-      // storage limit counts) is stale.
-      if (was === "running" && m?.status !== "running") {
-        void qc.invalidateQueries({ queryKey: keys.storage(orgId), exact: true });
-        void qc.invalidateQueries({ queryKey: keys.limits(orgId) });
-      }
-      return m;
-    },
-    enabled,
-    refetchInterval: (q) => (q.state.data?.status === "running" ? 1500 : false),
-    refetchIntervalInBackground: true,
-  });
-};
-
-export function useStartMigration(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.storage.migrate(orgId),
-    onSuccess: (m) => qc.setQueryData(keys.storageMigration(orgId), m),
-  });
-}
-
 /**
  * The Drive's files for `filters`, a page of 100 at a time (`fetchNextPage` while `hasNextPage`): `artifacts` is what
  * loaded so far, `counts` how many each kind has for these filters (kinds left out), from the first page.
@@ -4705,51 +4468,6 @@ export function useRoutineHookAction(orgId: string, id: string) {
     onSuccess: ({ hook }) => qc.setQueryData(keys.routineHook(orgId, id), hook),
     // The list carries the address too, and a test starts a run (both under the routines' key).
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.routines(orgId) }),
-  });
-}
-
-/**
- * Whether GitHub's or Sentry's webhook works here (`null`: not asked). `waiting`: asked again every few seconds, while
- * Testar waits for its first call.
- */
-export const useWebhookSetup = (orgId: string, provider: WebhookProvider | null, waiting = false) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useQuery({
-    queryKey: keys.webhookSetup(orgId, provider ?? ""),
-    queryFn: async () => {
-      const before = qc.getQueryData<WebhookSetup>(keys.webhookSetup(orgId, provider ?? ""));
-      const setup = await api.routines.webhookSetup(orgId, provider ?? "github");
-      // Its first good call moves the routines waiting on it out of "needs webhook" on the same screen.
-      if (before && !before.receivedAt && setup.receivedAt) {
-        void qc.invalidateQueries({ queryKey: keys.routines(orgId), exact: true });
-      }
-      return setup;
-    },
-    enabled: provider !== null,
-    refetchInterval: waiting ? 3000 : false,
-    // The person is likely on GitHub's or Sentry's tab saving the webhook while Testar waits.
-    refetchIntervalInBackground: waiting,
-  });
-};
-
-/** Makes the webhook, pastes the service's secret or adds it to a GitHub repository; the routines' states follow. */
-export function useWebhookSetupAction(orgId: string, provider: WebhookProvider) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (
-      action: { type: "ensure" } | { type: "secret"; secret: string } | { type: "repo"; repo: string },
-    ): Promise<WebhookSetup> =>
-      action.type === "ensure"
-        ? api.routines.ensureWebhook(orgId, provider)
-        : action.type === "secret"
-          ? api.routines.setWebhookSecret(orgId, provider, action.secret)
-          : api.routines.addWebhookToRepo(orgId, action.repo),
-    onSuccess: (setup) => {
-      qc.setQueryData(keys.webhookSetup(orgId, provider), setup);
-      if (setup.receivedAt) void qc.invalidateQueries({ queryKey: keys.routines(orgId), exact: true });
-    },
   });
 }
 

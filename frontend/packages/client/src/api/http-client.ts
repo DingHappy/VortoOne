@@ -83,7 +83,6 @@ import type {
   CliInstall,
   CodeSent,
   CommandApproval,
-  ComposioUsage,
   ComputerDevice,
   ComputerQueue,
   ComputerSetup,
@@ -91,7 +90,6 @@ import type {
   Connection,
   ConnectLink,
   ConnectLinkState,
-  ConnectOutcome,
   ConnectorCatalog,
   ConsultationConversation,
   CostlyDecision,
@@ -120,11 +118,6 @@ import type {
   FormerAgent,
   GifKey,
   GifPage,
-  GitHubAppInfo,
-  GitHubAppInstallation,
-  GitHubAppSetup,
-  GitHubOrgAccess,
-  GitHubRepositories,
   Health,
   HostComputer,
   IdRef,
@@ -254,8 +247,6 @@ import type {
   SpeechTest,
   StartChoice,
   StorageConfig,
-  StorageMigration,
-  StorageTestResult,
   SuggestedAi,
   TaskManagerView,
   TaskOutput,
@@ -273,7 +264,6 @@ import type {
   UsageQueue,
   UsageReport,
   WaitingList,
-  WebhookSetup,
   WifiIphones,
   WifiPairing,
   WikiGraph,
@@ -431,8 +421,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       accounts: async (orgId) => (await request<{ accounts: MailAccount[] }>(`${org(orgId)}/mail/accounts`)).accounts,
       connectImap: async (orgId, input) =>
         (await request<{ account: MailAccount }>(`${org(orgId)}/mail/accounts/imap`, { json: input })).account,
-      connectComposio: (orgId, input) =>
-        request<{ accountId: string; redirectUrl: string }>(`${org(orgId)}/mail/accounts/composio`, { json: input }),
       update: async (orgId, accountId, input) =>
         (
           await request<{ account: MailAccount }>(`${org(orgId)}/mail/accounts/${enc(accountId)}`, {
@@ -619,8 +607,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         ),
       deviceAccounts: async () =>
         (await nullOn(404, () => request<{ accounts: DeviceAccount[] }>("/api/app/device-accounts")))?.accounts ?? [],
-      switchDeviceAccount: (userId) =>
-        request<void>("/api/app/device-accounts/switch", { method: "POST", json: { userId } }),
       signOutDeviceAccount: (userId) =>
         request<{ signedIn: boolean }>("/api/app/device-accounts/sign-out", {
           method: "POST",
@@ -638,10 +624,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       undoEmailChange: (token) => request<{ email: string }>("/api/app/email-undo", { json: { token } }),
     },
     orgs: {
-      create: (input) =>
-        request<{ organization: Organization; generalChannelId: string } & OpenedWorkspace>("/api/app/organizations", {
-          json: input,
-        }),
       saveOnboarding: (orgId, input) =>
         nullOn(404, () =>
           request<{ step: OnboardingStepId; finished: boolean } & OpenedWorkspace>(`${org(orgId)}/onboarding`, {
@@ -978,10 +960,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ canceled: number; skipped: number }>(`${org(orgId)}/agents/${enc(agentId)}/usage-queue/cancel`, {
           method: "POST",
         }),
-      importFromGithub: (orgId, url) =>
-        request<{ files: { path: string; text: string }[]; skipped?: string[] }>(`${org(orgId)}/agent-imports/github`, {
-          json: { url },
-        }),
       detail: (orgId, agentId) => request<AgentDetail>(`${org(orgId)}/agents/${enc(agentId)}`),
       channels: async (orgId, agentId) =>
         (await request<{ channels: AgentChannel[] }>(`${org(orgId)}/agents/${enc(agentId)}/channels`)).channels,
@@ -1137,8 +1115,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         ).followUps,
       cancelFollowUp: (orgId, messageId) =>
         request<void>(`${org(orgId)}/messages/${enc(messageId)}/cancel-follow-up`, { json: {} }),
-      answerGitHub: (orgId, messageId) =>
-        request<void>(`${org(orgId)}/messages/${enc(messageId)}/github-answer`, { json: {} }),
       archive: (orgId, channelId) => request<void>(`${org(orgId)}/channels/${enc(channelId)}`, { method: "DELETE" }),
       unarchive: (orgId, channelId) =>
         request<void>(`${org(orgId)}/channels/${enc(channelId)}/unarchive`, { json: {} }),
@@ -1250,39 +1226,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     connectors: {
       catalog: () => request<ConnectorCatalog>("/api/app/connectors/catalog"),
       list: async (orgId) => (await request<{ connections: Connection[] }>(`${org(orgId)}/connectors`)).connections,
-      connectWithKey: (orgId, input) => request<Connection>(`${org(orgId)}/connectors`, { json: input }),
-      startOAuth: async (orgId, connector, input) =>
-        (
-          await request<{ authorizeUrl: string }>(`${org(orgId)}/connectors/${enc(connector)}/oauth/start`, {
-            json: input,
-          })
-        ).authorizeUrl,
-      composioUsage: (orgId) => request<ComposioUsage>(`${org(orgId)}/usage/composio`),
-      completeOAuth: (orgId, input) =>
-        request<{ connectionId: string; connector: string; outcome?: ConnectOutcome; returnTo?: string }>(
-          `${org(orgId)}/connectors/oauth/complete`,
-          {
-            json: input,
-          },
-        ),
       rename: (orgId, connectionId, label) =>
         request<Connection>(`${org(orgId)}/connectors/${enc(connectionId)}`, { method: "PATCH", json: { label } }),
       disconnect: (orgId, connectionId) =>
         request<void>(`${org(orgId)}/connectors/${enc(connectionId)}`, { method: "DELETE" }),
-    },
-    githubApp: {
-      info: (orgId) => request<GitHubAppInfo>(`${org(orgId)}/github-app`),
-      install: async (orgId, returnTo) =>
-        (await request<{ installUrl: string }>(`${org(orgId)}/github-app/install`, { json: { returnTo } })).installUrl,
-      complete: (orgId, input) =>
-        request<{ installation: GitHubAppInstallation }>(`${org(orgId)}/github-app/complete`, { json: input }),
-      remove: (orgId, id) =>
-        request<{ uninstalled: boolean }>(`${org(orgId)}/github-app/installations/${enc(id)}`, { method: "DELETE" }),
-      startManifest: async (returnTo) =>
-        (await request<{ startUrl: string }>("/api/app/github-app/manifest", { json: { returnTo } })).startUrl,
-      removeSettings: () => request<GitHubAppSetup>("/api/app/github-app/settings", { method: "DELETE" }),
-      repositories: (orgId) => request<GitHubRepositories>(`${org(orgId)}/github/repositories`),
-      access: (orgId) => request<GitHubOrgAccess>(`${org(orgId)}/github/access`),
     },
     search: {
       query: async (orgId, input) =>
@@ -1570,10 +1517,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     storage: {
       get: (orgId) => request<StorageConfig>(`${org(orgId)}/storage`),
-      test: (orgId, input) => request<StorageTestResult>(`${org(orgId)}/storage/test`, { json: input }),
-      save: (orgId, input) => request<StorageConfig>(`${org(orgId)}/storage`, { method: "PUT", json: input }),
-      migrate: (orgId) => request<StorageMigration>(`${org(orgId)}/storage/migrate`, { json: {} }),
-      migration: (orgId) => request<StorageMigration | null>(`${org(orgId)}/storage/migration`),
     },
     artifacts: {
       list: async (orgId, filters = {}) =>
@@ -1887,13 +1830,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ runId: string | null; hook: RoutineHook }>(`${org(orgId)}/routines/${enc(id)}/hook/test`, {
           json: {},
         }),
-      webhookSetup: (orgId, provider) => request<WebhookSetup>(`${org(orgId)}/webhooks/${enc(provider)}`),
-      ensureWebhook: (orgId, provider) =>
-        request<WebhookSetup>(`${org(orgId)}/webhooks/${enc(provider)}`, { method: "PUT", json: {} }),
-      setWebhookSecret: (orgId, provider, secret) =>
-        request<WebhookSetup>(`${org(orgId)}/webhooks/${enc(provider)}/secret`, { method: "PUT", json: { secret } }),
-      addWebhookToRepo: (orgId, repo) =>
-        request<WebhookSetup>(`${org(orgId)}/webhooks/github/repository`, { json: { repo } }),
     },
     wiki: {
       tree: async (orgId) => (await request<{ pages: WikiPageSummary[] }>(`${org(orgId)}/wiki/pages`)).pages,
@@ -2050,16 +1986,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     repositories: {
       get: async (orgId, agentId) =>
         (await request<{ repositories: string[] }>(`${org(orgId)}/agents/${enc(agentId)}/repositories`)).repositories,
-      merge: async (orgId, agentId) =>
-        (await request<{ repositories: string[] }>(`${org(orgId)}/agents/${enc(agentId)}/merge-repositories`))
-          .repositories,
-      setMerge: async (orgId, agentId, repositories) =>
-        (
-          await request<{ repositories: string[] }>(`${org(orgId)}/agents/${enc(agentId)}/merge-repositories`, {
-            method: "PUT",
-            json: { repositories },
-          })
-        ).repositories,
     },
     scopes: {
       get: async (orgId, agentId) =>

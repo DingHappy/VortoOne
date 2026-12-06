@@ -716,7 +716,6 @@ export const ptBR = {
       handover: "Entrando com a sua conta do outro aparelho…",
       handoverFailed: "O código expirou ou já foi usado.",
       handoverFailedLead: "Entre com o seu e-mail, ou mostre um código novo no outro aparelho.",
-      connecting: "Terminando de conectar…",
       /** A sign-in for the app that the provider or the server refused, in the browser. */
       refused: "O login não terminou.",
       refusedLead: "Volte ao app para tentar de novo.",
@@ -1236,9 +1235,6 @@ export const ptBR = {
         sales: "Vendas",
       },
     },
-    personal: {
-      name: "Pessoal",
-    },
     workspace: {
       title: "Como se chama o seu workspace?",
       lead: "É onde o time e os agentes conversam.",
@@ -1316,7 +1312,7 @@ export const ptBR = {
           "No terminal, rode hermes profile export com o nome do perfil e solte o .tar.gz aqui. Ou arraste a pasta ~/.hermes para trazer todos os perfis.",
         openclaw:
           "Arraste a pasta ~/.openclaw inteira (ela traz todos os agentes) ou só um workspace. No Mac, ⌘⇧. mostra as pastas ocultas na janela de escolher.",
-        paperclip: "Arraste a pasta do pacote (a que tem o COMPANY.md), solte um .zip dela ou cole o link do GitHub.",
+        paperclip: "Arraste a pasta do pacote (a que tem o COMPANY.md) ou solte um .zip dela.",
         vortoone:
           "No outro workspace: Configurações → Importar e exportar → Baixar o arquivo. Depois é só soltar o .json aqui.",
       },
@@ -1353,12 +1349,12 @@ export const ptBR = {
       pickFolder: "Escolher uma pasta",
       fileLabel: "Arquivos para importar",
       folderLabel: "Pasta para importar",
-      paste: "Ou cole um link do GitHub ou a resposta do outro app",
-      pastePlaceholder: "https://github.com/… ou o JSON da resposta",
+      paste: "Ou cole a resposta do outro app",
+      pastePlaceholder: "O JSON da resposta",
       readPasted: "Ler",
       privacy: "Lido no seu navegador. Arquivos de chaves e de login nunca são abertos.",
       privacyLabel: "Privacidade",
-      privacyMore: "Um link do GitHub passa pelo servidor do workspace. Nada muda aqui até você confirmar.",
+      privacyMore: "Nada muda aqui até você confirmar.",
       reading: "Lendo os arquivos…",
       planning: "Comparando com o que já está aqui…",
       from: "Veio do {{app}}",
@@ -1441,9 +1437,6 @@ export const ptBR = {
         model: "Escolher modelo",
         file: "Abrir o Drive",
       },
-      linkSkipped_one: "{{count}} arquivo além do limite do link",
-      linkSkipped_other: "{{count}} arquivos além do limite do link",
-      linkSkippedHelp: "Um link lê até 200 arquivos e 8 MB. Para trazer o resto, baixe a pasta e solte aqui.",
       systemFiles_one: "{{count}} arquivo de sistema ficou de fora",
       systemFiles_other: "{{count}} arquivos de sistema ficaram de fora",
       systemFilesHelp: "Dependências, caches e pastas como node_modules e .git. Só lemos o que é dos agentes.",
@@ -1529,8 +1522,6 @@ export const ptBR = {
         unsafe:
           "O arquivo compactado tem caminhos que saem da própria pasta, então não foi aberto. Compacte a pasta de novo e tente outra vez.",
         corrupt: "Não deu para abrir o arquivo compactado: parece corrompido. Compacte de novo, ou arraste a pasta.",
-        link: "Não deu para ler esse link. Confira se o repositório é público e se o link aponta para o arquivo ou a pasta.",
-        notGithub: "Por enquanto a gente só lê links do GitHub. De outro lugar, baixe a pasta ou o .zip e solte aqui.",
         unknownPasted:
           "Não reconhecemos esse texto. Cole a resposta inteira do outro app, com o JSON, ou copie o pedido de novo e peça outra vez.",
         invalidBundle:
@@ -8835,51 +8826,6 @@ export const ptBR = {
         rate_limited: "Recusada: chamadas demais por minuto",
       },
     },
-    setup: {
-      /** Over a GitHub or Sentry event's webhook, in the routine form and on its page: `provider` GitHub or Sentry. */
-      title: "Webhook do {{provider}}",
-      working: "Funcionando. O {{provider}} já manda os eventos para cá.",
-      waiting: {
-        github: "Esperando o GitHub. Ele manda um ping assim que o webhook é salvo.",
-        sentry: "Esperando o Sentry. Ele chama quando surge um erro novo.",
-      },
-      refused: {
-        github: "O GitHub chamou com outro segredo. Copie o Secret abaixo de novo no webhook.",
-        sentry: "O Sentry chamou com outro segredo. Cole de novo o Client Secret da integração.",
-      },
-      timeout: "Nada chegou em 3 minutos. Confira a URL e o segredo e teste de novo.",
-      adminOnly: "Quem cuida dos conectores liga o webhook do {{provider}}. Peça a um admin para abrir esta rotina.",
-      test: "Testar",
-      retest: "Testar de novo",
-      copied: "Copiado.",
-      github: {
-        repo: "Repositório",
-        repoPlaceholder: "dono/nome",
-        oneClick: "Criar o webhook",
-        /** After the one-click add: `repo` is owner/name. */
-        added: "Webhook criado no {{repo}}.",
-        byHand: "Ou crie à mão no GitHub.",
-        open: "Crie o webhook no repositório, no GitHub.",
-        openLink: "Abrir no GitHub",
-        url: "Payload URL",
-        type: "Content type: application/json",
-        secret: "Secret",
-        events:
-          "Em Which events, escolha Let me select individual events. Marque Pull requests e Deployment statuses e clique em Add webhook.",
-        another: "Ligar em outro repositório",
-      },
-      sentry: {
-        open: "No Sentry, crie uma integração interna.",
-        openLink: "Abrir no Sentry",
-        url: "Webhook URL",
-        events: "Em Permissions, deixe Issue & Event em Read. Depois, em Webhooks, marque issue e salve.",
-        secret: "Client Secret da integração",
-        secretPlaceholder: "Cole o Client Secret",
-        secretSaved: "Salvo. Cole outro para trocar",
-        save: "Salvar",
-        saved: "Client Secret salvo.",
-      },
-    },
     once: "Uma vez · {{weekday}}, {{date}} às {{time}}{{zone}}",
     reminder: "Lembrete",
     fired: "Disparado",
@@ -10604,8 +10550,6 @@ export const ptBR = {
     githubUrl: "Link do GitHub",
     githubHelp: "A pasta de uma skill, ou um repositório com várias para escolher.",
     githubInvalid: "Use um link do GitHub (https://github.com/…).",
-    fromConnected: "Escolher do GitHub conectado",
-    connectedRepos: "Do GitHub conectado",
     reposMore: "Busque pelo nome para ver os outros.",
     via: {
       github_app: "Lido pelo app do GitHub em {{owner}}.",
@@ -12688,7 +12632,6 @@ export const ptBR = {
   },
   storage: {
     title: "Armazenamento",
-    options: "Onde guardar os arquivos",
     vortoone: "Armazenamento do VortoOne",
     vortooneText: "Seus arquivos ficam no nosso armazenamento, separados por workspace.",
     server: "Este servidor",
@@ -12699,268 +12642,16 @@ export const ptBR = {
       bucket: "Os arquivos ficam no bucket configurado para ele.",
     },
     showFolder: "Mostrar a pasta",
-    // `{{place}}` in the lines below: each is built so no preposition has to merge with it ("neste", "no").
-    place: {
-      vortoone: "o armazenamento do VortoOne",
-      server: "este servidor",
-    },
-    s3: "Seu próprio armazenamento",
-    s3Text: "Cloudflare R2, Amazon S3, Backblaze B2 ou outro compatível com S3.",
-    current: "Em uso",
     // What the option in use holds, no-break spaces inside each part: a narrow card breaks the line after its "·".
     usage: {
       files: "{{size}}\u00a0de\u00a0arquivos",
       none: "Nenhum\u00a0arquivo",
       free: "{{files}}\u00a0· {{size}}\u00a0livres\u00a0no\u00a0disco",
     },
-    endpoint: "Endpoint",
-    endpointHelp: "Por exemplo, https://s3.amazonaws.com.",
-    region: "Região",
-    bucket: "Bucket",
-    prefix: "Prefixo (opcional)",
-    prefixHelp: "Pasta dentro do bucket, por exemplo vortoone/.",
-    pathStyle: "Estilo de caminho",
-    pathStyleHelp: "Use para MinIO e outros que não aceitam o bucket no nome do host.",
-    accessKey: "Access key",
-    secret: "Secret",
-    savedHint: "Salva, termina em {{hint}}. Deixe em branco para manter.",
-    test: "Testar conexão",
-    testing: "Testando…",
-    steps: "Resultado do teste",
-    step: {
-      write: "Escrever",
-      read: "Ler",
-      list: "Listar",
-      delete: "Apagar",
-    },
-    stepOk: "Funcionou",
-    stepFailed: "Falhou",
-    stepSkipped: "Não testado",
     testPassed: "Conexão funcionando. Você já pode ativar.",
-    testFailed: "A conexão não passou no teste. Corrija e teste de novo.",
-    retestNeeded: "As configurações mudaram. Teste de novo antes de ativar.",
-    activate: "Ativar",
-    saveBucket: "Salvar bucket",
-    activated: "Armazenamento trocado para o seu bucket.",
-    switchedNotice: "Arquivos antigos continuam onde estão. Novos arquivos vão para o seu bucket.",
     inUse: "Usando {{bucket}} em {{endpoint}}.",
-    copy: "Copiar arquivos existentes",
-    copyText: "Copia para o seu bucket os arquivos que {{place}} ainda guarda.",
-    copying: "Copiando arquivos: {{copied}} de {{total}}",
-    copyProgress: "Progresso da cópia",
-    copyDone: "Cópia concluída: {{total}} arquivos no seu bucket.",
-    copyFailed: "A cópia parou em {{copied}} de {{total}}.",
-    resume: "Retomar cópia",
-    back: "Voltar para {{place}}",
-    backTitle: "Voltar para {{place}}?",
-    backText: "Novos arquivos voltam para {{place}}. O que já está no seu bucket continua lá.",
-    backDone: "Armazenamento trocado para {{place}}.",
-    required: "Preencha este campo.",
-    keysRequired: "Informe a access key e o secret.",
-    connect: {
-      open: "Conectar um armazenamento",
-      edit: "Editar conexão",
-      pickTitle: "Onde fica o seu armazenamento?",
-      pickText: "Escolha o serviço. A gente mostra onde clicar lá e o que colar aqui.",
-      provider: {
-        r2: "Cloudflare R2",
-        s3: "Amazon S3",
-        b2: "Backblaze B2",
-        other: "Outro",
-      },
-      providerText: {
-        r2: "O mais simples de criar do zero",
-        s3: "Para quem já usa a AWS",
-        b2: "Para quem já tem conta lá",
-        other: "MinIO, Wasabi e outros compatíveis com S3",
-      },
-      title: {
-        r2: "Conectar o Cloudflare R2",
-        s3: "Conectar o Amazon S3",
-        b2: "Conectar o Backblaze B2",
-        other: "Conectar outro armazenamento",
-      },
-      editTitle: {
-        r2: "Editar o Cloudflare R2",
-        s3: "Editar o Amazon S3",
-        b2: "Editar o Backblaze B2",
-        other: "Editar o armazenamento",
-      },
-      lede: {
-        r2: "Dois passos no Cloudflare. Depois testamos antes de trocar.",
-        s3: "Três passos na AWS. Depois testamos antes de trocar.",
-        b2: "Dois passos no Backblaze. Depois testamos antes de trocar.",
-        other: "Qualquer serviço compatível com S3. Depois testamos antes de trocar.",
-      },
-      editLede: "Troque o que mudou. Deixe as chaves em branco para manter as salvas.",
-      bucketName: "Nome do bucket",
-      accessKeyId: "ID da chave de acesso",
-      secret: "Chave de acesso secreta",
-      r2Endpoint: "Endereço do R2",
-      b2Endpoint: "Endpoint do bucket",
-      region: "Região",
-      regionPick: "Escolha a região",
-      regionOption: "{{name}} · {{code}}",
-      /** Under each field, what the service itself calls it, so people know what to paste where. */
-      theirName: {
-        r2Key: "No Cloudflare: Access Key ID",
-        r2Secret: "No Cloudflare: Secret Access Key",
-        r2Endpoint: "No Cloudflare: o endpoint, que termina em r2.cloudflarestorage.com.",
-        s3Key: "Na AWS: Access key",
-        s3Secret: "Na AWS: Secret access key",
-        b2Key: "No Backblaze: keyID",
-        b2Secret: "No Backblaze: applicationKey",
-        b2Endpoint: "A região sai dele.",
-      },
-      /** Menu and button names in bold, in the English the services' dashboards show by default. */
-      step: {
-        bucketTitle: "Crie um bucket",
-        keyTitle: "Crie a chave de acesso",
-        userTitle: "Crie um usuário só para o VortoOne",
-        r2Bucket: "No painel do Cloudflare, abra o <b>R2</b> e clique em <b>Create bucket</b>. Qualquer nome serve.",
-        r2Key:
-          "Na página do R2, em <b>API Tokens</b>, clique em <b>Manage</b> e depois em <b>Create API Token</b>. Escolha a permissão <b>Object Read & Write</b> e o seu bucket. No fim, o Cloudflare mostra os três valores abaixo uma única vez.",
-        s3Bucket: "No console da AWS, abra o <b>S3</b> e clique em <b>Create bucket</b>. Anote a região que escolher.",
-        s3User:
-          "No <b>IAM</b>, abra <b>Users</b> e clique em <b>Create user</b>. Em permissões, crie uma política com o texto copiado abaixo: ela dá acesso só a este bucket.",
-        s3Key:
-          "No usuário novo, abra <b>Security credentials</b> e clique em <b>Create access key</b>. Escolha <b>Application running outside AWS</b> e cole os dois valores.",
-        b2Bucket:
-          "No Backblaze, abra <b>Buckets</b> e clique em <b>Create a Bucket</b>. Na página do bucket, copie o <b>Endpoint</b>.",
-        b2Key:
-          "Abra <b>Application Keys</b> e clique em <b>Add a New Application Key</b>. Dê acesso ao seu bucket com <b>Read and Write</b>. A chave principal da conta (master key) não funciona aqui.",
-      },
-      openR2: "Abrir o R2",
-      openS3: "Abrir o S3",
-      openIam: "Abrir o IAM",
-      openB2: "Abrir o Backblaze",
-      copyPolicy: "Copiar a política",
-      policyCopied: "Política copiada, com o bucket {{bucket}}.",
-      back: "Voltar",
-      testAgain: "Testar de novo",
-      passed: "Conexão funcionando: gravamos, lemos, listamos e apagamos um arquivo de teste.",
-      /** After a test refused for permission: what to check in that service. */
-      permissionHint: {
-        r2: "No Cloudflare, confira se o token tem a permissão <b>Object Read & Write</b> e acesso ao bucket {{bucket}}. Corrija e teste de novo.",
-        s3: "Na AWS, confira se o usuário tem a política copiada no passo 2, com o bucket {{bucket}}. Corrija e teste de novo.",
-        b2: "No Backblaze, confira se a chave tem <b>Read and Write</b> e acesso ao bucket {{bucket}}. Corrija e teste de novo.",
-      },
-      inUse: "{{provider}} · {{bucket}}",
-      inUseAt: "{{bucket}} em {{host}}",
-      /** A failed test step by its code (`stepErrorText` in `@vortoone/client/lib/storage`). */
-      stepError: {
-        auth: "A chave de acesso ou a secreta não foi aceita.",
-        permission: "A chave não tem permissão para esta etapa.",
-        bucketMissing: "Esse bucket não existe nesse endereço.",
-        region: "A região não é a do bucket.",
-        network: "Não deu para chegar ao endereço.",
-        address: "O endereço não é válido.",
-        https: "Use um endereço que comece com https://.",
-        internal: "Esse endereço aponta para uma rede interna.",
-        hostNotFound: "Não achamos esse endereço.",
-        notFound: "O arquivo de teste não voltou na leitura.",
-        unexpected: "Falha inesperada ao falar com o armazenamento.",
-        invalidBucket: "O nome do bucket não é válido.",
-        keysRequired: "Informe as duas chaves.",
-      },
-      /** Amazon S3's regions by code (`AWS_REGIONS`), as its console names them. */
-      awsRegion: {
-        "us-east-1": "Leste dos EUA (Norte da Virgínia)",
-        "us-east-2": "Leste dos EUA (Ohio)",
-        "us-west-1": "Oeste dos EUA (Norte da Califórnia)",
-        "us-west-2": "Oeste dos EUA (Oregon)",
-        "ca-central-1": "Canadá (Central)",
-        "ca-west-1": "Oeste do Canadá (Calgary)",
-        "mx-central-1": "México (Central)",
-        "sa-east-1": "América do Sul (São Paulo)",
-        "eu-central-1": "Europa (Frankfurt)",
-        "eu-central-2": "Europa (Zurique)",
-        "eu-west-1": "Europa (Irlanda)",
-        "eu-west-2": "Europa (Londres)",
-        "eu-west-3": "Europa (Paris)",
-        "eu-south-1": "Europa (Milão)",
-        "eu-south-2": "Europa (Espanha)",
-        "eu-north-1": "Europa (Estocolmo)",
-        "il-central-1": "Israel (Tel Aviv)",
-        "me-south-1": "Oriente Médio (Bahrein)",
-        "me-central-1": "Oriente Médio (Emirados Árabes Unidos)",
-        "af-south-1": "África (Cidade do Cabo)",
-        "ap-east-1": "Ásia-Pacífico (Hong Kong)",
-        "ap-south-1": "Ásia-Pacífico (Mumbai)",
-        "ap-south-2": "Ásia-Pacífico (Hyderabad)",
-        "ap-northeast-1": "Ásia-Pacífico (Tóquio)",
-        "ap-northeast-2": "Ásia-Pacífico (Seul)",
-        "ap-northeast-3": "Ásia-Pacífico (Osaka)",
-        "ap-southeast-1": "Ásia-Pacífico (Singapura)",
-        "ap-southeast-2": "Ásia-Pacífico (Sydney)",
-        "ap-southeast-3": "Ásia-Pacífico (Jacarta)",
-        "ap-southeast-4": "Ásia-Pacífico (Melbourne)",
-        "ap-southeast-5": "Ásia-Pacífico (Malásia)",
-        "ap-southeast-7": "Ásia-Pacífico (Tailândia)",
-      },
-    },
   },
   githubApp: {
-    title: "Repositórios do GitHub",
-    text: "Onde o app VortoOne está instalado, os agentes abrem pull requests, issues, comentários e commits como o app, com o nome do agente e de quem pediu.",
-    install: "Instalar o app VortoOne",
-    installMore: "Instalar em outra conta",
-    none: "Nenhuma conta do GitHub ainda.",
-    /** Nada instalado ainda, e os agentes usam a conta do GitHub do workspace: como eles aparecem hoje. */
-    usingAccount:
-      "Hoje os agentes aparecem no GitHub como {{account}}. Instale o app para eles aparecerem como o app VortoOne.",
-    allRepos: "Todos os repositórios",
-    someRepos: "Repositórios escolhidos",
-    suspended: "Suspenso no GitHub",
-    /** Abre a página da instalação no GitHub, onde os admins daquela conta escolhem os repositórios. */
-    manage: "Gerenciar no GitHub",
-    manageName: "Gerenciar {{account}} no GitHub",
-    remove: "Remover",
-    removeName: "Remover {{account}}",
-    removeTitle: "Remover o app de {{account}}?",
-    removeText:
-      "O app VortoOne é desinstalado de {{account}} no GitHub, e os agentes deixam de usar os repositórios dessa conta por ele.",
-    /** Depois de removeText quando é a última conta do app e nenhuma conta do GitHub está conectada. */
-    removeLast: "É a última, então os agentes ficam sem GitHub até alguém instalar o app ou conectar uma conta.",
-    removed: "App removido de {{account}} e desinstalado no GitHub.",
-    /** O GitHub não confirmou a desinstalação: o botão do aviso (openPage) abre a página da instalação lá. */
-    notUninstalled: "App removido daqui, mas o GitHub não confirmou a desinstalação de {{account}}. Desinstale lá.",
-    /** O botão desse aviso, curto para deixar espaço às palavras ao lado dele no celular. */
-    openPage: "Abrir",
-    installed: "App VortoOne instalado.",
-    /**
-     * Someone without rights on that GitHub account asked its owner to install (`github_app_error=requested`).
-     * Approving it on GitHub never links it here: the owner installs it from VortoOne.
-     */
-    requested:
-      "Só o dono da conta do GitHub pode instalar o app. Peça para essa pessoa instalar em Conectores › GitHub neste workspace.",
-    notVisible: "Sua conta do GitHub não vê essa instalação. Instale com uma conta que tenha acesso a ela.",
-    otherWorkspace: "Essa conta do GitHub já está ligada a outro workspace. Remova o app de lá antes de instalar aqui.",
-    /** O app foi instalado no próprio GitHub, não pelo VortoOne (`github_app_error=installed_outside`). */
-    installedOutside:
-      "O app foi instalado nessa conta do GitHub fora do VortoOne. Remova o app no GitHub e instale de novo em Conectores › GitHub.",
-    /**
-     * O GitHub se recusou a dizer se a pessoa é dona da organização (`github_app_error=owner_unknown`, um 403): o mais
-     * provável é que o app do GitHub deste servidor tenha sido criado sem a permissão de organização Members, que só
-     * quem cuida dele adiciona.
-     */
-    ownerUnknown:
-      "O GitHub não disse quem é dono dessa organização. Quem cuida do servidor precisa adicionar a permissão de organização Members (somente leitura) ao app do GitHub, e depois você instala de novo.",
-    /**
-     * O GitHub recusou o app do GitHub deste servidor, com a chave secreta (ou o ID) errada
-     * (`github_app_error=misconfigured`): tentar de novo não resolve, só quem cuida do servidor conserta.
-     */
-    misconfigured:
-      "O app do GitHub está com a chave secreta errada no servidor, então a instalação não conclui. Quem cuida do servidor precisa trocar a chave nas configurações do app.",
-    /** O GitHub é só o app: conectar uma conta também (os agentes usam onde o app não está e no GitHub Projects). */
-    connectAccount: "Conectar uma conta do GitHub",
-    /** Para os admins que não são o dono do servidor, num servidor sem o app (nunca no VortoOne). */
-    ownerHint: "O dono deste servidor pode criar o app do GitHub aqui em Conectores.",
-    /** A linha de um GitHub conectado só pelo app: as contas onde ele está instalado. */
-    viaApp: "Pelo app VortoOne em {{accounts}}",
-    disconnectApp: "O app VortoOne também é desinstalado de {{accounts}} no GitHub.",
-    disconnectKeepsApp: "Os agentes continuam no GitHub pelo app VortoOne em {{accounts}}.",
-    keptApp: "Conta do GitHub desconectada. Os agentes continuam no GitHub pelo app VortoOne.",
     /** A linha no fim do que um agente escreve no GitHub (pull requests, issues, comentários). */
     signature: {
       forPerson: "{{agent}}, agente de {{person}} no VortoOne",
@@ -12971,48 +12662,18 @@ export const ptBR = {
       title: "Criando o app do GitHub",
       continue: "Continuar no GitHub",
     },
-    /** Configurações › Conectores para o dono do servidor (nunca no VortoOne): o app que os workspaces daqui instalam. */
-    server: {
-      title: "App do GitHub deste servidor",
-      lead: "Com ele, os agentes aparecem no GitHub como o app, não como a conta de alguém.",
-      without:
-        "O GitHub cria o app na sua conta com tudo preenchido e volta para cá. Para ele ficar numa organização, transfira depois no GitHub.",
-      create: "Criar o app no GitHub",
-      state: { off: "Desligado", on: "Ligado", invalid: "Inválido" },
-      line: {
-        env: "Definido nas configurações deste servidor (GITHUB_APP_ID).",
-        invalid: "Este servidor não consegue abrir o app salvo. Remova e crie de novo.",
-        /** O app não assina o que os agentes ouvem no GitHub: `events` são os nomes que o próprio GitHub dá a eles. */
-        events: "Para os agentes ouvirem o que acontece no GitHub, marque estes eventos no app: {{events}}.",
-      },
-      /** Abre a página Permissions & events do app no GitHub. */
-      events: "Marcar os eventos",
-      open: "Abrir no GitHub",
-      remove: "Remover o app",
-      removeTitle: "Remover o app do GitHub deste servidor?",
-      removeText:
-        "Todos os workspaces daqui deixam de alcançar o GitHub por ele na hora. O app continua no GitHub, onde você pode excluir.",
-      created: "App do GitHub criado. Os workspaces daqui já podem instalar.",
-      removed: "App do GitHub removido deste servidor.",
-    },
   },
   /** Back from a provider's sign-in that didn't connect (`?connector_error=`, `?github_app_error=`). */
   oauthReturn: {
-    cancelled: "A conexão foi cancelada. Nada mudou.",
     expired: "Esse link expirou. Comece de novo em Conectores.",
     used: "Esse link já foi usado. Se não conectou, comece de novo em Conectores.",
     otherAccount: "Termine com a conta que começou. Este navegador entrou com outra.",
-    failed: "Não deu para conectar. Tente de novo em instantes.",
   },
   repos: {
     merge: {
-      label: "Pode fazer merge sem perguntar",
       none: "Nenhum repositório escolhido. Todo merge pede aprovação.",
-      help: "Nestes repositórios o merge roda sem cartão de aprovação, entra na auditoria e deixa um recibo na conversa. Um agente que sempre pergunta continua pedindo.",
       /** The one line a screen shows, with `help` behind its ⓘ. */
       short: "Nestes repositórios o merge roda sem cartão de aprovação.",
-      dialogTitle: "Onde {{name}} faz merge sem perguntar",
-      dialogDesc: "Só repositórios que já usa. Um merge em qualquer outro lugar pede aprovação.",
     },
     label: "Em quais repositórios",
     all: "Todos os repositórios",
@@ -13022,22 +12683,13 @@ export const ptBR = {
     count_one: "{{count}} repositório",
     count_other: "{{count}} repositórios",
     wholeAccount: "Toda a conta {{owner}}",
-    choose: "Escolher",
-    change: "Mudar",
     allHelp: "O {{name}} usa o que você disser no chat.",
     allHelp_female: "A {{name}} usa o que você disser no chat.",
     startsAt: "Começa por {{repo}} quando ninguém diz qual.",
-    gone: "{{repo}} não existe mais",
     emptyError: "Escolha pelo menos um repositório ou volte para Todos.",
     dialogTitle_female: "Repositórios da {{name}}",
-    search: "Buscar repositório",
-    noMatch: "Nenhum repositório com “{{q}}”",
     dialogDesc_female: "Onde a {{name}} pode baixar código, enviar e abrir PR.",
-    private: "Privado",
-    public: "Público",
     loading: "Carregando repositórios…",
-    unavailable: "Não deu para listar os repositórios agora. Tente de novo em instantes.",
-    truncated: "Algumas contas têm repositórios demais para listar aqui: busque pelo nome.",
     realTitle: "Os repositórios valem de verdade.",
     realText:
       "Fora da lista, o {{name}} não baixa nem envia código e não abre PR. Avisa no chat e mostra quem pode liberar.",
@@ -13327,17 +12979,8 @@ export const ptBR = {
     disconnected: "{{name}} desconectado.",
     connectedToast: "{{name}} conectado.",
     composio: {
-      via: "Pela Composio",
       needsReconnect: "Precisa reconectar",
-      off_one:
-        "{{names}} e mais {{count}} serviço conectam pela Composio. Para ligar, quem administra este servidor define COMPOSIO_API_KEY (veja SELF_HOSTING.md).",
-      off_other:
-        "{{names}} e mais {{count}} serviços conectam pela Composio. Para ligar, quem administra este servidor define COMPOSIO_API_KEY (veja SELF_HOSTING.md).",
-      usage: "Composio: {{calls}} de {{limit}} chamadas em {{month}}",
-      usageNoLimit: "Composio: {{calls}} chamadas em {{month}}",
       limitNotice: "As chamadas da Composio deste mês acabaram",
-      disconnectNote:
-        "A Composio esquece a conta. Para tirar o acesso também no {{name}}, remova a Composio nas configurações da sua conta de lá.",
     },
     names: {
       atlassian: "Atlassian (Jira e Confluence)",
@@ -14341,38 +13984,10 @@ export const ptBR = {
     customTitle: "Conectar servidor MCP",
     toolsTitle: "O que {{name}} faz",
     whoTitle: "Quem pode usar {{name}}",
-    oauthHelp: "Você autoriza na página do {{name}} e volta para cá.",
     customText: "Qualquer servidor MCP pelo endereço https. Se ele aceitar OAuth, você autoriza na página dele.",
     urlHelp: "O endereço https do servidor.",
     name: "Nome",
     namePlaceholder: "Ex.: Suporte",
-    continueIn: "Continuar no {{name}}",
-    continueInComposio: "Continuar na Composio",
-    /** Conectar o GitHub onde o servidor tem o app VortoOne: o app primeiro, uma conta depois. */
-    github: {
-      how: "Como os agentes entram no GitHub",
-      app: "O app VortoOne",
-      recommended: "Recomendado",
-      appText: "Os agentes aparecem como o app, e você escolhe os repositórios no GitHub.",
-      account: "Uma conta do GitHub",
-      accountText: "Os agentes aparecem como essa conta. O GitHub Projects de uma conta pessoal precisa de uma.",
-      appNote: "Você escolhe as contas e os repositórios no GitHub e volta para cá.",
-    },
-    /** Em Reconectar GitHub: o login dele só pergunta pelas organizações na primeira vez. */
-    githubOrgs: {
-      title: "Organizações que ele alcança",
-      none: "Nenhuma organização ainda.",
-      lead: "O GitHub só pergunta pelas organizações na primeira vez. Para liberar outra, abra a página do app lá e clique em Grant ao lado dela. Se você não for dono dela, o botão é Request e um dono aprova.",
-      /** The one line a screen shows, with `lead` behind its ⓘ. */
-      short: "O GitHub só pergunta pelas organizações na primeira vez.",
-      open: "Liberar organizações no GitHub",
-      added: "Agora também: {{names}}.",
-      removed: "Não alcança mais: {{names}}.",
-      same: "Nada mudou nas organizações.",
-      failed: "Não deu para ler as organizações agora.",
-    },
-    composioHelp:
-      "Você entra na página da Composio, em inglês, e volta para cá. A permissão do {{name}} aparece como “Composio”.",
     or: "ou",
     withKey: "Conectar com uma chave de API",
     needsKey: "Este servidor não aceita OAuth. Conecte com uma chave de API.",
@@ -14422,9 +14037,6 @@ export const ptBR = {
       other: { name: "Outro email", text: "Locaweb, Hostinger, Zoho e outros provedores." },
     },
     auth: { oneClick: "Um clique", appPassword: "Senha de app" },
-    company: { gmail: "Google", outlook: "Microsoft" },
-    oauthText: "Você entra com a sua conta {{company}} e volta para cá.",
-    continueWith: "Conectar com {{company}}",
     returned: "Email conectado. Agora escolha o que os agentes podem fazer.",
     failed: "Não deu para conectar o email. Tente de novo.",
     connectedToast: "{{address}} conectado.",
@@ -14807,7 +14419,6 @@ export const ptBR = {
       neverHappens: "Este agendamento nunca acontece.",
       soleOwner:
         "Você é a única pessoa dona de um workspace com outros membros. Passe a posse a alguém, ou apague o workspace, antes.",
-      testFirst: "Teste a conexão com estes dados antes de ligar.",
       voiceLength: "A gravação está longa ou curta demais.",
       sendAgain: "O arquivo não chegou inteiro. Envie de novo.",
       serverKey: "Esta chave está definida nas configurações do servidor.",
@@ -14817,15 +14428,8 @@ export const ptBR = {
     },
     /** Setting up a GitHub or Sentry routine's webhook: `repo` is owner/name, `status` GitHub's HTTP status. */
     webhook: {
-      githubNoAccess:
-        "O GitHub deste workspace não pode criar webhooks no {{repo}}. Siga os passos abaixo para criar à mão.",
-      githubFailed: "O GitHub não criou o webhook no {{repo}} ({{status}}). Siga os passos abaixo para criar à mão.",
       invalidSecret: "Cole o Client Secret inteiro, sem espaços.",
       invalidRepo: "Escreva o repositório como dono/nome.",
-    },
-    /** "Pedir resposta" num aviso do GitHub que outra pessoa já pediu (a linha muda logo depois). */
-    githubEvent: {
-      answered: "Alguém já pediu essa resposta. O agente já foi chamado.",
     },
     issue: {
       assigneeOutside: "Essa pessoa não vê esta tarefa. Inclua ela em Quem vê primeiro.",
@@ -14933,7 +14537,6 @@ export const ptBR = {
       askToJoin: "Este link agora passa por um admin. Abra de novo para pedir para entrar.",
     },
     org: {
-      createInviteOnly: "Novos workspaces precisam de convite por enquanto.",
       membersFull:
         "Todas as vagas deste workspace estão ocupadas agora. Peça a quem convidou você para abrir uma vaga.",
       deleting: "Este workspace está sendo apagado.",
@@ -17512,8 +17115,6 @@ export const ptBR = {
         merged: "{{who}} fez o merge do PR #{{number}} ({{repo}}) no GitHub",
         closed: "{{who}} fechou o PR #{{number}} ({{repo}}) no GitHub",
         closedIssue: "{{who}} fechou a issue #{{number}} ({{repo}}) no GitHub",
-        /** Na linha de alguém a quem o agente não responde: uma pessoa daqui pede para o agente responder lá. */
-        ask: "Pedir resposta",
         /** A linha depois que alguém pediu (`asker`), no lugar do botão. */
         asked: "{{asker}} pediu para {{name}} responder a {{who}} no GitHub",
       },
@@ -18774,10 +18375,6 @@ export const ptBR = {
     createRefused: "Você não pode criar um workspace agora.",
     createUnpaid:
       "Você já tem um workspace esperando um plano do VortoOne. Escolha o plano dele antes de criar outro.",
-    /** The button under it: into the workspace they already have. */
-    createUnpaidOpen: "Abrir {{name}}",
-    /** The same refusal with no call to pay, for the phone app: the stores allow paying only in their own flow. */
-    createInactive: "Você já tem um workspace que ainda não está ativo, então não dá para criar outro por enquanto.",
     agentPaused: "Este agente está pausado por enquanto.",
     onHold: "Este workspace está em espera: {{reason}}",
     suspendedFor: "Este workspace está suspenso: {{reason}}",
@@ -18926,8 +18523,6 @@ export const ptBR = {
     when: "Sua conta some de vez em {{date}}. Até lá, entre de novo para restaurar.",
     /** The heading over deleting the account on a closed workspace's screen and on the onboarding. */
     whole: "Sua conta inteira",
-    /** Over links to delete a workspace instead. */
-    oneWorkspace: "Quer apagar só um workspace? A sua conta continua.",
     closes: "{{name}} fecha agora. Só você está lá, então ele é apagado de vez em {{date}}.",
     /** `{{what}}`: "3 agentes e 40 mensagens", from `agentCount` and `messageCount`. */
     closesWith: "{{name}} fecha agora, com {{what}}. Só você está lá, então ele é apagado de vez em {{date}}.",
@@ -18953,7 +18548,6 @@ export const ptBR = {
       "Você é a única pessoa dona de {{name}}. Termine de configurar para tornar outra pessoa dona, ou apague {{name}}.",
     openPeople: "Abrir Pessoas",
     finishSetup: "Terminar a configuração",
-    deleteOrg: "Apagar {{name}}",
     submit: "Apagar conta",
     deleted: "Sua conta some de vez em {{date}}. Entre antes disso para restaurar.",
   },

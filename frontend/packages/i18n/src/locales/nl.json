@@ -690,7 +690,6 @@
       "handover": "Inloggen met je account van het andere apparaat…",
       "handoverFailed": "De code is verlopen of al gebruikt.",
       "handoverFailedLead": "Log in met je e-mailadres, of toon een nieuwe code op het andere apparaat.",
-      "connecting": "Verbinding afronden…",
       "refused": "Inloggen is niet afgerond.",
       "refusedLead": "Ga terug naar de app om het opnieuw te proberen."
     },
@@ -1122,9 +1121,6 @@
         "sales": "Verkoop"
       }
     },
-    "personal": {
-      "name": "Persoonlijk"
-    },
     "workspace": {
       "title": "Hoe heet je werkruimte?",
       "lead": "Hier praten het team en de agents.",
@@ -1202,7 +1198,7 @@
         "openmausbot": "In OpenMausBot: klik met rechts op het team → Share team… → Save file.",
         "hermes": "Voer in een terminal hermes profile export uit met de naam van het profiel en sleep de .tar.gz hierheen. Of sleep de map ~/.hermes om alle profielen mee te nemen.",
         "openclaw": "Sleep de hele map ~/.openclaw (die neemt elke agent mee) of alleen één workspace. Op een Mac toont ⌘⇧. verborgen mappen in de bestandskiezer.",
-        "paperclip": "Sleep de pakketmap (die met COMPANY.md), sleep er een .zip van hierheen of plak de GitHub-link.",
+        "paperclip": "Sleep de pakketmap (die met COMPANY.md) of sleep er een .zip van hierheen.",
         "vortoone": "In de andere werkruimte: Instellingen → Importeren en exporteren → Het bestand downloaden. Sleep daarna de .json hierheen."
       },
       "whereOther": "Download het bestand uit de andere workspace en zet de .json hier neer.",
@@ -1238,12 +1234,12 @@
       "pickFolder": "Een map kiezen",
       "fileLabel": "Bestanden om te importeren",
       "folderLabel": "Map om te importeren",
-      "paste": "Of plak een GitHub-link of het antwoord van de andere app",
-      "pastePlaceholder": "https://github.com/… of de JSON van het antwoord",
+      "paste": "Of plak het antwoord van de andere app",
+      "pastePlaceholder": "De JSON van het antwoord",
       "readPasted": "Lezen",
       "privacy": "Gelezen in je browser. Sleutel- en loginbestanden worden nooit geopend.",
       "privacyLabel": "Privacy",
-      "privacyMore": "Een GitHub-link gaat via de server van de werkruimte. Hier verandert niets tot je bevestigt.",
+      "privacyMore": "Hier verandert niets tot je bevestigt.",
       "reading": "De bestanden lezen…",
       "planning": "Vergelijken met wat hier al staat…",
       "from": "Uit {{app}}",
@@ -1326,9 +1322,6 @@
         "model": "Kies een model",
         "file": "De Drive openen"
       },
-      "linkSkipped_one": "{{count}} bestand voorbij de limiet van de link",
-      "linkSkipped_other": "{{count}} bestanden voorbij de limiet van de link",
-      "linkSkippedHelp": "Een link leest maximaal 200 bestanden en 8 MB. Download de map en sleep hem hierheen om de rest mee te nemen.",
       "systemFiles_one": "{{count}} systeembestand weggelaten",
       "systemFiles_other": "{{count}} systeembestanden weggelaten",
       "systemFilesHelp": "Afhankelijkheden, caches en mappen zoals node_modules en .git. We lezen alleen wat van de agents is.",
@@ -1408,8 +1401,6 @@
         "noAgents": "We hebben de bestanden gelezen maar er geen agent in gevonden. Controleer of het de map of het bestand van het hele team is.",
         "unsafe": "Het archief bevat paden die buiten de eigen map gaan, dus het is niet geopend. Zip de map opnieuw en probeer het nog eens.",
         "corrupt": "Kon het archief niet openen: het lijkt beschadigd. Zip het opnieuw of sleep in plaats daarvan de map.",
-        "link": "Kon die link niet lezen. Controleer of de repository openbaar is en of de link naar het bestand of de map wijst.",
-        "notGithub": "Voorlopig lezen we alleen GitHub-links. Komt het ergens anders vandaan, download dan de map of de .zip en sleep hem hierheen.",
         "unknownPasted": "We herkennen die tekst niet. Plak het hele antwoord van de andere app, met de JSON, of kopieer het verzoek opnieuw en vraag het nog een keer.",
         "invalidBundle": "Het bestand bevat iets buiten de indeling die we kunnen importeren. Kwam het uit een andere app, vraag die dan opnieuw te exporteren.",
         "read": "Kon het bestand niet lezen. Probeer het opnieuw of kies een ander.",
@@ -8200,48 +8191,6 @@
         "rate_limited": "Geweigerd: te veel aanroepen per minuut"
       }
     },
-    "setup": {
-      "title": "{{provider}}-webhook",
-      "working": "Werkt. {{provider}} stuurt zijn events al hierheen.",
-      "waiting": {
-        "github": "Wachten op GitHub. Het stuurt een ping zodra de webhook is opgeslagen.",
-        "sentry": "Wachten op Sentry. Het belt zodra er een nieuwe fout is."
-      },
-      "refused": {
-        "github": "GitHub belde met een ander geheim. Kopieer het Secret hieronder opnieuw in de webhook.",
-        "sentry": "Sentry belde met een ander geheim. Plak het Client Secret van de integratie opnieuw."
-      },
-      "timeout": "Er kwam niets binnen in 3 minuten. Controleer de URL en het geheim en test opnieuw.",
-      "adminOnly": "Wie connectors beheert, zet de {{provider}}-webhook aan. Vraag een admin om deze routine te openen.",
-      "test": "Testen",
-      "retest": "Opnieuw testen",
-      "copied": "Gekopieerd.",
-      "github": {
-        "repo": "Repo",
-        "repoPlaceholder": "eigenaar/naam",
-        "oneClick": "Webhook maken",
-        "added": "Webhook gemaakt in {{repo}}.",
-        "byHand": "Of maak hem met de hand op GitHub.",
-        "open": "Maak de webhook in de repository, op GitHub.",
-        "openLink": "Openen op GitHub",
-        "url": "Payload URL",
-        "type": "Content type: application/json",
-        "secret": "Secret",
-        "events": "Kies bij Which events Let me select individual events. Vink Pull requests en Deployment statuses aan, en dan Add webhook.",
-        "another": "Aan een andere repository toevoegen"
-      },
-      "sentry": {
-        "open": "Maak in Sentry een interne integratie.",
-        "openLink": "Openen in Sentry",
-        "url": "Webhook URL",
-        "events": "Zet onder Permissions Issue & Event op Read. Vink daarna onder Webhooks issue aan en sla op.",
-        "secret": "Client Secret van de integratie",
-        "secretPlaceholder": "Plak het Client Secret",
-        "secretSaved": "Opgeslagen. Plak een nieuw om het te vervangen",
-        "save": "Opslaan",
-        "saved": "Client Secret opgeslagen."
-      }
-    },
     "once": "Eenmalig · {{weekday}} {{date}} om {{time}}{{zone}}",
     "reminder": "Herinnering",
     "fired": "Uitgevoerd",
@@ -10041,8 +9990,6 @@
     "githubUrl": "GitHub-link",
     "githubHelp": "De map van een skill, of een repository met meerdere om uit te kiezen.",
     "githubInvalid": "Gebruik een GitHub-link (https://github.com/…).",
-    "fromConnected": "Kiezen uit de gekoppelde GitHub",
-    "connectedRepos": "Uit de gekoppelde GitHub",
     "reposMore": "Zoek op naam om de andere te zien.",
     "via": {
       "github_app": "Gelezen via de GitHub App op {{owner}}.",
@@ -12109,7 +12056,6 @@
   },
   "storage": {
     "title": "Opslag",
-    "options": "Waar bestanden te bewaren",
     "vortoone": "VortoOne-opslag",
     "vortooneText": "Je bestanden blijven in onze opslag, gescheiden per werkruimte.",
     "server": "Deze server",
@@ -12120,228 +12066,15 @@
       "bucket": "Bestanden blijven in de bucket die ervoor is ingesteld."
     },
     "showFolder": "De map tonen",
-    "place": {
-      "vortoone": "VortoOne-opslag",
-      "server": "deze server"
-    },
-    "s3": "Je eigen opslag",
-    "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 of een andere S3-compatibele dienst.",
-    "current": "In gebruik",
     "usage": {
       "files": "{{size}} aan bestanden",
       "none": "Geen bestanden",
       "free": "{{files}} · {{size}} vrij op schijf"
     },
-    "endpoint": "Endpoint",
-    "endpointHelp": "Bijvoorbeeld https://s3.amazonaws.com.",
-    "region": "Regio",
-    "bucket": "Bucket",
-    "prefix": "Prefix (optioneel)",
-    "prefixHelp": "Map in de bucket, bijvoorbeeld vortoone/.",
-    "pathStyle": "Path-style adressering",
-    "pathStyleHelp": "Gebruik dit voor MinIO en andere die de bucket niet in de hostnaam accepteren.",
-    "accessKey": "Access key",
-    "secret": "Secret",
-    "savedHint": "Opgeslagen, eindigt op {{hint}}. Laat leeg om hem te houden.",
-    "test": "Verbinding testen",
-    "testing": "Testen…",
-    "steps": "Testresultaat",
-    "step": {
-      "write": "Schrijven",
-      "read": "Lezen",
-      "list": "Weergeven",
-      "delete": "Verwijderen"
-    },
-    "stepOk": "Gelukt",
-    "stepFailed": "Mislukt",
-    "stepSkipped": "Niet getest",
     "testPassed": "De verbinding werkt. Je kunt hem nu activeren.",
-    "testFailed": "De verbinding kwam niet door de test. Los het op en test opnieuw.",
-    "retestNeeded": "De instellingen zijn gewijzigd. Test opnieuw voor je activeert.",
-    "activate": "Activeren",
-    "saveBucket": "Bucket opslaan",
-    "activated": "Opslag overgezet naar je bucket.",
-    "switchedNotice": "Oude bestanden blijven waar ze zijn. Nieuwe bestanden gaan naar je bucket.",
-    "inUse": "Gebruikt {{bucket}} op {{endpoint}}.",
-    "copy": "Bestaande bestanden kopiëren",
-    "copyText": "Kopieert de bestanden die {{place}} nog bewaart naar je bucket.",
-    "copying": "Bestanden kopiëren: {{copied}} van {{total}}",
-    "copyProgress": "Voortgang van het kopiëren",
-    "copyDone": "Kopiëren klaar: {{total}} bestanden in je bucket.",
-    "copyFailed": "Het kopiëren stopte bij {{copied}} van {{total}}.",
-    "resume": "Kopiëren hervatten",
-    "back": "Terug naar {{place}}",
-    "backTitle": "Terug naar {{place}}?",
-    "backText": "Nieuwe bestanden gaan weer naar {{place}}. Wat al in je bucket staat, blijft daar.",
-    "backDone": "Opslag overgezet naar {{place}}.",
-    "required": "Vul dit veld in.",
-    "keysRequired": "Vul de access key en het secret in.",
-    "connect": {
-      "open": "Opslag koppelen",
-      "edit": "Koppeling bewerken",
-      "pickTitle": "Waar staat je opslag?",
-      "pickText": "Kies de dienst. We laten zien waar je daar klikt en wat je hier plakt.",
-      "provider": {
-        "r2": "Cloudflare R2",
-        "s3": "Amazon S3",
-        "b2": "Backblaze B2",
-        "other": "Anders"
-      },
-      "providerText": {
-        "r2": "Het eenvoudigst om helemaal nieuw op te zetten",
-        "s3": "Voor wie al AWS gebruikt",
-        "b2": "Voor wie daar al een account heeft",
-        "other": "MinIO, Wasabi en andere S3-compatibele diensten"
-      },
-      "title": {
-        "r2": "Cloudflare R2 koppelen",
-        "s3": "Amazon S3 koppelen",
-        "b2": "Backblaze B2 koppelen",
-        "other": "Andere opslag koppelen"
-      },
-      "editTitle": {
-        "r2": "Cloudflare R2 bewerken",
-        "s3": "Amazon S3 bewerken",
-        "b2": "Backblaze B2 bewerken",
-        "other": "Opslag bewerken"
-      },
-      "lede": {
-        "r2": "Twee stappen in Cloudflare. Daarna testen we voordat we overstappen.",
-        "s3": "Drie stappen in AWS. Daarna testen we voordat we overstappen.",
-        "b2": "Twee stappen in Backblaze. Daarna testen we voordat we overstappen.",
-        "other": "Elke dienst die compatibel is met S3. Daarna testen we voordat we overstappen."
-      },
-      "editLede": "Pas aan wat er veranderd is. Laat de sleutels leeg om de opgeslagen sleutels te houden.",
-      "bucketName": "Bucketnaam",
-      "accessKeyId": "Toegangssleutel-ID",
-      "secret": "Geheime toegangssleutel",
-      "r2Endpoint": "R2-adres",
-      "b2Endpoint": "Endpoint van de bucket",
-      "region": "Regio",
-      "regionPick": "Kies de regio",
-      "regionOption": "{{name}} · {{code}}",
-      "theirName": {
-        "r2Key": "In Cloudflare: Access Key ID",
-        "r2Secret": "In Cloudflare: Secret Access Key",
-        "r2Endpoint": "In Cloudflare: het endpoint dat eindigt op r2.cloudflarestorage.com.",
-        "s3Key": "In AWS: Access key",
-        "s3Secret": "In AWS: Secret access key",
-        "b2Key": "In Backblaze: keyID",
-        "b2Secret": "In Backblaze: applicationKey",
-        "b2Endpoint": "De regio halen we hieruit."
-      },
-      "step": {
-        "bucketTitle": "Maak een bucket",
-        "keyTitle": "Maak de toegangssleutel",
-        "userTitle": "Maak een gebruiker alleen voor VortoOne",
-        "r2Bucket": "Open <b>R2</b> in het Cloudflare-dashboard en klik op <b>Create bucket</b>. Elke naam is goed.",
-        "r2Key": "Klik op de R2-pagina onder <b>API Tokens</b> op <b>Manage</b> en daarna op <b>Create API Token</b>. Kies de machtiging <b>Object Read & Write</b> en je bucket. Aan het eind toont Cloudflare de drie waarden hieronder maar één keer.",
-        "s3Bucket": "Open <b>S3</b> in de AWS-console en klik op <b>Create bucket</b>. Noteer de regio die je kiest.",
-        "s3User": "Ga in <b>IAM</b> naar <b>Users</b> en klik op <b>Create user</b>. Maak bij de machtigingen een beleid met de tekst die je hieronder kopieert: dat geeft alleen toegang tot deze bucket.",
-        "s3Key": "Open <b>Security credentials</b> bij de nieuwe gebruiker en klik op <b>Create access key</b>. Kies <b>Application running outside AWS</b> en plak beide waarden.",
-        "b2Bucket": "Open <b>Buckets</b> in Backblaze en klik op <b>Create a Bucket</b>. Kopieer op de pagina van de bucket het <b>Endpoint</b>.",
-        "b2Key": "Open <b>Application Keys</b> en klik op <b>Add a New Application Key</b>. Geef hem toegang tot je bucket met <b>Read and Write</b>. De master key van het account werkt hier niet."
-      },
-      "openR2": "R2 openen",
-      "openS3": "S3 openen",
-      "openIam": "IAM openen",
-      "openB2": "Backblaze openen",
-      "copyPolicy": "Beleid kopiëren",
-      "policyCopied": "Beleid gekopieerd, met de bucket {{bucket}}.",
-      "back": "Terug",
-      "testAgain": "Opnieuw testen",
-      "passed": "De verbinding werkt: we hebben een testbestand geschreven, gelezen, in de lijst gezien en verwijderd.",
-      "permissionHint": {
-        "r2": "Controleer in Cloudflare of het token de machtiging <b>Object Read & Write</b> heeft en toegang tot de bucket {{bucket}}. Pas het aan en test opnieuw.",
-        "s3": "Controleer in AWS of de gebruiker het in stap 2 gekopieerde beleid heeft, met de bucket {{bucket}}. Pas het aan en test opnieuw.",
-        "b2": "Controleer in Backblaze of de sleutel <b>Read and Write</b> heeft en toegang tot de bucket {{bucket}}. Pas het aan en test opnieuw."
-      },
-      "inUse": "{{provider}} · {{bucket}}",
-      "inUseAt": "{{bucket}} op {{host}}",
-      "stepError": {
-        "auth": "De toegangssleutel of de geheime sleutel werd niet geaccepteerd.",
-        "permission": "De sleutel mag deze stap niet uitvoeren.",
-        "bucketMissing": "Deze bucket bestaat niet op dit adres.",
-        "region": "Dit is niet de regio van de bucket.",
-        "network": "Het adres was niet bereikbaar.",
-        "address": "Het adres is niet geldig.",
-        "https": "Gebruik een adres dat begint met https://.",
-        "internal": "Dit adres verwijst naar een intern netwerk.",
-        "hostNotFound": "We konden dit adres niet vinden.",
-        "notFound": "Het testbestand kwam niet terug bij het lezen.",
-        "unexpected": "Onverwachte fout bij de communicatie met de opslag.",
-        "invalidBucket": "De bucketnaam is niet geldig.",
-        "keysRequired": "Vul beide sleutels in."
-      },
-      "awsRegion": {
-        "us-east-1": "VS-Oost (Noord-Virginia)",
-        "us-east-2": "VS-Oost (Ohio)",
-        "us-west-1": "VS-West (Noord-Californië)",
-        "us-west-2": "VS-West (Oregon)",
-        "ca-central-1": "Canada (Centraal)",
-        "ca-west-1": "Canada-West (Calgary)",
-        "mx-central-1": "Mexico (Centraal)",
-        "sa-east-1": "Zuid-Amerika (São Paulo)",
-        "eu-central-1": "Europa (Frankfurt)",
-        "eu-central-2": "Europa (Zürich)",
-        "eu-west-1": "Europa (Ierland)",
-        "eu-west-2": "Europa (Londen)",
-        "eu-west-3": "Europa (Parijs)",
-        "eu-south-1": "Europa (Milaan)",
-        "eu-south-2": "Europa (Spanje)",
-        "eu-north-1": "Europa (Stockholm)",
-        "il-central-1": "Israël (Tel Aviv)",
-        "me-south-1": "Midden-Oosten (Bahrein)",
-        "me-central-1": "Midden-Oosten (VAE)",
-        "af-south-1": "Afrika (Kaapstad)",
-        "ap-east-1": "Azië-Pacific (Hongkong)",
-        "ap-south-1": "Azië-Pacific (Mumbai)",
-        "ap-south-2": "Azië-Pacific (Hyderabad)",
-        "ap-northeast-1": "Azië-Pacific (Tokio)",
-        "ap-northeast-2": "Azië-Pacific (Seoul)",
-        "ap-northeast-3": "Azië-Pacific (Osaka)",
-        "ap-southeast-1": "Azië-Pacific (Singapore)",
-        "ap-southeast-2": "Azië-Pacific (Sydney)",
-        "ap-southeast-3": "Azië-Pacific (Jakarta)",
-        "ap-southeast-4": "Azië-Pacific (Melbourne)",
-        "ap-southeast-5": "Azië-Pacific (Maleisië)",
-        "ap-southeast-7": "Azië-Pacific (Thailand)"
-      }
-    }
+    "inUse": "Gebruikt {{bucket}} op {{endpoint}}."
   },
   "githubApp": {
-    "title": "GitHub-repository's",
-    "text": "Waar de VortoOne-app is geïnstalleerd, openen agents pull requests, issues, opmerkingen en commits als de app, met de naam van de agent en van wie het vroeg.",
-    "install": "De VortoOne-app installeren",
-    "installMore": "Op een ander account installeren",
-    "none": "Nog geen GitHub-account.",
-    "usingAccount": "Nu verschijnen agents op GitHub als {{account}}. Installeer de app zodat ze verschijnen als de VortoOne-app.",
-    "allRepos": "Alle repository's",
-    "someRepos": "Gekozen repository's",
-    "suspended": "Opgeschort op GitHub",
-    "manage": "Beheren op GitHub",
-    "manageName": "{{account}} beheren op GitHub",
-    "remove": "Verwijderen",
-    "removeName": "{{account}} verwijderen",
-    "removeTitle": "De app van {{account}} verwijderen?",
-    "removeText": "De VortoOne-app wordt op GitHub van {{account}} gedeïnstalleerd, en agents gebruiken de repository's van dat account er niet meer via.",
-    "removeLast": "Het is het laatste, dus agents verliezen GitHub tot iemand de app installeert of een account koppelt.",
-    "removed": "App van {{account}} verwijderd en op GitHub gedeïnstalleerd.",
-    "notUninstalled": "App hier verwijderd, maar GitHub heeft het deïnstalleren van {{account}} niet bevestigd. Deïnstalleer hem daar.",
-    "openPage": "Openen",
-    "installed": "VortoOne-app geïnstalleerd.",
-    "requested": "Alleen de eigenaar van het GitHub-account kan de app installeren. Vraag die persoon de app te installeren via Connectors › GitHub in deze werkruimte.",
-    "notVisible": "Je GitHub-account kan die installatie niet zien. Installeer hem met een account dat er toegang toe heeft.",
-    "otherWorkspace": "Dat GitHub-account is al gekoppeld aan een andere werkruimte. Verwijder de app daar voordat je hem hier installeert.",
-    "installedOutside": "De app is buiten VortoOne op dat GitHub-account geïnstalleerd. Verwijder hem op GitHub en installeer hem opnieuw via Connectors › GitHub.",
-    "ownerUnknown": "GitHub zei niet wie eigenaar is van die organisatie. Wie de server beheert, moet de organisatiemachtiging Members (alleen lezen) aan de GitHub-app toevoegen, daarna installeer je hem opnieuw.",
-    "misconfigured": "De GitHub-app heeft op de server de verkeerde geheime sleutel, dus de installatie kan niet worden afgerond. Wie de server beheert, moet de sleutel vervangen in de instellingen van de app.",
-    "connectAccount": "Een GitHub-account koppelen",
-    "ownerHint": "De eigenaar van deze server kan de GitHub-app hier bij Connectors maken.",
-    "viaApp": "Via de VortoOne-app op {{accounts}}",
-    "disconnectApp": "De VortoOne-app wordt op GitHub ook van {{accounts}} gedeïnstalleerd.",
-    "disconnectKeepsApp": "Agents blijven op GitHub via de VortoOne-app op {{accounts}}.",
-    "keptApp": "GitHub-account ontkoppeld. Agents blijven op GitHub via de VortoOne-app.",
     "signature": {
       "forPerson": "{{agent}}, agent van {{person}} op VortoOne",
       "alone": "{{agent}}, een agent op VortoOne"
@@ -12349,46 +12082,17 @@
     "manifestPage": {
       "title": "GitHub-app wordt gemaakt",
       "continue": "Doorgaan op GitHub"
-    },
-    "server": {
-      "title": "GitHub-app van deze server",
-      "lead": "Hiermee verschijnen agents op GitHub als de app, niet als het account van iemand.",
-      "without": "GitHub maakt de app in je account met alles ingevuld en komt daarna hier terug. Wil je hem onder een organisatie, draag hem daarna over op GitHub.",
-      "create": "De app maken op GitHub",
-      "state": {
-        "off": "Uit",
-        "on": "Aan",
-        "invalid": "Ongeldig"
-      },
-      "line": {
-        "env": "Ingesteld in de instellingen van deze server (GITHUB_APP_ID).",
-        "invalid": "Deze server kan de opgeslagen app niet openen. Verwijder hem en maak hem opnieuw.",
-        "events": "Vink deze events aan in de app, zodat agents horen wat er op GitHub gebeurt: {{events}}."
-      },
-      "events": "Events aanvinken",
-      "open": "Openen op GitHub",
-      "remove": "De app verwijderen",
-      "removeTitle": "De GitHub-app van deze server verwijderen?",
-      "removeText": "Alle werkruimtes hier bereiken GitHub er meteen niet meer via. De app blijft op GitHub, waar je hem kunt verwijderen.",
-      "created": "GitHub-app gemaakt. De werkruimtes hier kunnen hem nu installeren.",
-      "removed": "GitHub-app van deze server verwijderd."
     }
   },
   "oauthReturn": {
-    "cancelled": "Het koppelen is geannuleerd. Er is niets veranderd.",
     "expired": "Die link is verlopen. Begin opnieuw bij Connectors.",
     "used": "Die link is al gebruikt. Is er niets gekoppeld, begin dan opnieuw bij Connectors.",
-    "otherAccount": "Rond het af met het account waarmee je begon. Deze browser is ingelogd met een ander account.",
-    "failed": "Kon niet koppelen. Probeer het zo opnieuw."
+    "otherAccount": "Rond het af met het account waarmee je begon. Deze browser is ingelogd met een ander account."
   },
   "repos": {
     "merge": {
-      "label": "Mag mergen zonder te vragen",
       "none": "Geen repositories gekozen. Elke merge vraagt om goedkeuring.",
-      "help": "In deze repositories loopt een merge zonder goedkeuringskaart, komt in de audit en laat een bewijs achter in het gesprek. Een agent die altijd vraagt, blijft vragen.",
-      "short": "In deze repositories loopt een merge zonder goedkeuringskaart.",
-      "dialogTitle": "Waar {{name}} merget zonder te vragen",
-      "dialogDesc": "Alleen repositories die al gebruikt worden. Een merge ergens anders vraagt om goedkeuring."
+      "short": "In deze repositories loopt een merge zonder goedkeuringskaart."
     },
     "label": "Welke repositories",
     "all": "Alle repositories",
@@ -12398,19 +12102,10 @@
     "count_one": "{{count}} repository",
     "count_other": "{{count}} repositories",
     "wholeAccount": "Alles van {{owner}}",
-    "choose": "Kiezen",
-    "change": "Wijzigen",
     "allHelp": "{{name}} gebruikt wat je in de chat zegt.",
     "startsAt": "Begint in {{repo}} als niemand zegt welke.",
-    "gone": "{{repo}} bestaat niet meer",
     "emptyError": "Kies minstens één repository of ga terug naar Alle.",
-    "search": "Repositories zoeken",
-    "noMatch": "Geen repository met “{{q}}”",
-    "private": "Privé",
-    "public": "Openbaar",
     "loading": "Repositories laden…",
-    "unavailable": "Kon de repositories nu niet ophalen. Probeer het zo opnieuw.",
-    "truncated": "Sommige accounts hebben te veel repositories om hier te tonen: zoek op naam.",
     "realTitle": "De repositories worden afgedwongen.",
     "realText": "Buiten de lijst downloadt of verstuurt {{name}} geen code en opent hij geen PR's. Hij zegt dat in de chat en laat zien wie het kan toestaan.",
     "realText_female": "Buiten de lijst downloadt of verstuurt {{name}} geen code en opent zij geen PR's. Zij zegt dat in de chat en laat zien wie het kan toestaan.",
@@ -12883,14 +12578,8 @@
     "disconnected": "{{name}} ontkoppeld.",
     "connectedToast": "{{name}} gekoppeld.",
     "composio": {
-      "via": "Via Composio",
       "needsReconnect": "Moet opnieuw gekoppeld worden",
-      "off_one": "{{names}} en nog {{count}} dienst koppelen via Composio. Om ze aan te zetten, stelt wie deze server beheert COMPOSIO_API_KEY in (zie SELF_HOSTING.md).",
-      "off_other": "{{names}} en nog {{count}} diensten koppelen via Composio. Om ze aan te zetten, stelt wie deze server beheert COMPOSIO_API_KEY in (zie SELF_HOSTING.md).",
-      "usage": "Composio: {{calls}} van {{limit}} aanroepen in {{month}}",
-      "usageNoLimit": "Composio: {{calls}} aanroepen in {{month}}",
-      "limitNotice": "Deze werkruimte heeft de Composio-aanroepen van deze maand opgebruikt",
-      "disconnectNote": "Composio vergeet het account. Wil je ook de toegang in {{name}} intrekken, verwijder Composio dan daar in je accountinstellingen."
+      "limitNotice": "Deze werkruimte heeft de Composio-aanroepen van deze maand opgebruikt"
     },
     "names": {
       "atlassian": "Atlassian (Jira en Confluence)",
@@ -13913,34 +13602,10 @@
     "customTitle": "Een MCP-server koppelen",
     "toolsTitle": "Wat {{name}} doet",
     "whoTitle": "Wie {{name}} mag gebruiken",
-    "oauthHelp": "Je geeft toestemming op de pagina van {{name}} en komt hier terug.",
     "customText": "Elke MCP-server via zijn https-adres. Ondersteunt hij OAuth, dan geef je toestemming op zijn pagina.",
     "urlHelp": "Het https-adres van de server.",
     "name": "Naam",
     "namePlaceholder": "Bijv. Support",
-    "continueIn": "Verder op {{name}}",
-    "continueInComposio": "Verder op Composio",
-    "github": {
-      "how": "Hoe agents GitHub bereiken",
-      "app": "De VortoOne-app",
-      "recommended": "Aanbevolen",
-      "appText": "Agents verschijnen als de app, en je kiest de repository's op GitHub.",
-      "account": "Een GitHub-account",
-      "accountText": "Agents verschijnen als dat account. GitHub Projects van een persoonlijk account heeft er een nodig.",
-      "appNote": "Je kiest de accounts en repository's op GitHub en komt dan hier terug."
-    },
-    "githubOrgs": {
-      "title": "Bereikte organisaties",
-      "none": "Nog geen organisatie.",
-      "lead": "GitHub vraagt alleen de eerste keer naar organisaties. Om er een toe te voegen, open je daar de pagina van de app en klik je ernaast op Grant. Ben je geen eigenaar, dan staat er Request en keurt een eigenaar het goed.",
-      "short": "GitHub vraagt alleen de eerste keer naar organisaties.",
-      "open": "Organisaties toestaan op GitHub",
-      "added": "Nu ook: {{names}}.",
-      "removed": "Niet meer: {{names}}.",
-      "same": "Er is niets veranderd in de organisaties.",
-      "failed": "De organisaties konden nu niet worden gelezen."
-    },
-    "composioHelp": "Je logt in op de pagina van Composio, in het Engels, en komt hier terug. {{name}} toont de toestemming als “Composio”.",
     "or": "of",
     "withKey": "Koppelen met een API-sleutel",
     "needsKey": "Deze server ondersteunt geen OAuth. Koppel met een API-sleutel.",
@@ -14002,12 +13667,6 @@
       "oneClick": "Eén klik",
       "appPassword": "App-wachtwoord"
     },
-    "company": {
-      "gmail": "Google",
-      "outlook": "Microsoft"
-    },
-    "oauthText": "Je logt in met je {{company}}-account en komt dan hier terug.",
-    "continueWith": "Verbinden met {{company}}",
     "returned": "Mail gekoppeld. Kies nu wat agents mogen doen.",
     "failed": "Kon de mail niet koppelen. Probeer het opnieuw.",
     "connectedToast": "{{address}} gekoppeld.",
@@ -14432,7 +14091,6 @@
       "agentCantRead": "Laat de agent dit eerst lezen, bij de toegang van de agent.",
       "neverHappens": "Deze planning komt nooit voor.",
       "soleOwner": "Je bent de enige eigenaar van een werkruimte met andere leden. Maak eerst iemand anders eigenaar of verwijder de werkruimte.",
-      "testFirst": "Test de verbinding met deze gegevens voordat je hem aanzet.",
       "voiceLength": "De opname is te lang of te kort.",
       "sendAgain": "Het bestand is niet heel aangekomen. Stuur het opnieuw.",
       "serverKey": "Deze sleutel staat in de instellingen van de server.",
@@ -14441,13 +14099,8 @@
       "computer": "De computer kon dit nu niet doen. Controleer of hij aanstaat en probeer het opnieuw."
     },
     "webhook": {
-      "githubNoAccess": "De GitHub van deze workspace kan geen webhooks maken in {{repo}}. Volg de stappen hieronder om hem met de hand te maken.",
-      "githubFailed": "GitHub heeft de webhook in {{repo}} niet gemaakt ({{status}}). Volg de stappen hieronder om hem met de hand te maken.",
       "invalidSecret": "Plak het hele Client Secret, zonder spaties.",
       "invalidRepo": "Schrijf de repository als eigenaar/naam."
-    },
-    "githubEvent": {
-      "answered": "Iemand heeft al om dit antwoord gevraagd. De agent is ermee bezig."
     },
     "issue": {
       "assigneeOutside": "Deze persoon ziet deze taak niet. Voeg die eerst toe bij Wie het ziet.",
@@ -14545,7 +14198,6 @@
       "askToJoin": "Deze link loopt nu via een beheerder. Open hem opnieuw om te vragen of je mag aansluiten."
     },
     "org": {
-      "createInviteOnly": "Nieuwe werkruimtes hebben voorlopig een uitnodiging nodig.",
       "membersFull": "Alle plekken in deze werkruimte zijn nu bezet. Vraag wie je heeft uitgenodigd om een plek vrij te maken.",
       "deleting": "Deze werkruimte wordt verwijderd.",
       "paused": "Deze werkruimte is gepauzeerd en kan nu geen apps koppelen. Wie de werkruimte beheert, kan hem weer activeren."
@@ -16972,7 +16624,6 @@
         "merged": "{{who}} heeft PR #{{number}} ({{repo}}) gemerged op GitHub",
         "closed": "{{who}} sloot PR #{{number}} ({{repo}}) op GitHub",
         "closedIssue": "{{who}} sloot issue #{{number}} ({{repo}}) op GitHub",
-        "ask": "Vraag om antwoord",
         "asked": "{{asker}} vroeg {{name}} om {{who}} op GitHub te antwoorden"
       },
       "show": "Tonen",
@@ -18180,8 +17831,6 @@
     "suspended": "Deze werkruimte is voorlopig niet beschikbaar.",
     "createRefused": "Je kunt nu geen werkruimte maken.",
     "createUnpaid": "Je hebt al een werkruimte die wacht op een VortoOne-abonnement. Kies daar een abonnement voordat je er nog een maakt.",
-    "createUnpaidOpen": "{{name}} openen",
-    "createInactive": "Je hebt al een werkruimte die nog niet actief is, dus je kunt voorlopig geen nieuwe maken.",
     "agentPaused": "Deze agent is voorlopig gepauzeerd.",
     "onHold": "Deze werkruimte staat in de wacht: {{reason}}",
     "suspendedFor": "Deze werkruimte is geschorst: {{reason}}",
@@ -18295,7 +17944,6 @@
     "intro": "Dit verwijdert je hele account, niet alleen één werkruimte.",
     "when": "Je account verdwijnt op {{date}} definitief. Log tot die tijd in om het te herstellen.",
     "whole": "Je hele account",
-    "oneWorkspace": "Wil je maar één werkruimte verwijderen? Je account blijft.",
     "closes": "{{name}} sluit nu. Je bent daar de enige, dus hij wordt op {{date}} definitief verwijderd.",
     "closesWith": "{{name}} sluit nu, met {{what}}. Je bent daar de enige, dus hij wordt op {{date}} definitief verwijderd.",
     "closesEmpty": "{{name}} sluit nu, zonder agenten of berichten. Je bent daar de enige, dus hij wordt op {{date}} definitief verwijderd.",
@@ -18318,7 +17966,6 @@
     "soleOwnerSettingUp": "Je bent de enige eigenaar van {{name}}. Rond de inrichting af om iemand anders eigenaar te maken, of verwijder {{name}}.",
     "openPeople": "Mensen openen",
     "finishSetup": "Inrichting afronden",
-    "deleteOrg": "{{name}} verwijderen",
     "submit": "Account verwijderen",
     "deleted": "Je account verdwijnt op {{date}} definitief. Log daarvoor in om het te herstellen."
   },

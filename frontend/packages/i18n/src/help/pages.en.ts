@@ -139,7 +139,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         heading: "What never comes along",
         blocks: [
           "Keys, passwords, logins and chat history never come along: the agents think with the workspace's AI. Some things have no equivalent here yet, or should never travel in a file. You can recreate them later.",
-          "Files and folders are read in your browser. A GitHub link goes through the workspace's server. Key and login files are never opened, and nothing changes until you confirm.",
+          "Files and folders are read in your browser. Key and login files are never opened, and nothing changes until you confirm.",
         ],
       },
       {
@@ -169,7 +169,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "**Claude**: in a new conversation, or in your agents' project. Download the file it makes.",
               "**Manus**: in a new task. The file is in the task's results.",
               "**Rakazo**: send it to your agent. It replies with the JSON: copy the whole reply.",
-              "**OpenBot**: no request needed. Drag the tenant folder (agents.yaml, agents/, model.yaml, skills.yaml) or paste its GitHub link.",
+              "**OpenBot**: no request needed. Drag the tenant folder (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

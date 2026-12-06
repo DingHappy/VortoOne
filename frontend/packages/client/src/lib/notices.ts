@@ -119,8 +119,6 @@ export interface NoticeView {
   key: string;
   values: Record<string, string>;
   detail: { words: { key: string; values: Record<string, string> } } | { content: string } | null;
-  /** Someone the agent doesn't answer wrote it on GitHub: a person here may ask the agent to answer ("Pedir resposta"). */
-  answer: boolean;
 }
 
 /** A GitHub event's line (packages/engine/src/git/github-events.ts), by what happened and to which kind of item. */
@@ -163,7 +161,6 @@ export function noticeView(
     key,
     values,
     detail,
-    answer: false,
   });
   const kind = notice.kind as NoticeKind;
   switch (kind) {
@@ -221,7 +218,7 @@ export function noticeView(
       const said = [notice.text.trim(), r.url ?? ""].filter(Boolean).join("\n\n");
       const detail = said ? { content: said } : null;
       if (r.answerFor) return line("chat.notice.github.asked", values, detail);
-      return { ...line(githubLineKey(r), values, detail), answer: r.outside === "1" && !r.answeredBy };
+      return line(githubLineKey(r), values, detail);
     }
     // A return's line is the bar's (`isReturnLine`), never one of the conversation's.
     case "follow_up":

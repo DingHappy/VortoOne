@@ -202,84 +202,6 @@ async def machine_device_missing(user_code: str, request: Request):
     return _error(404, "not_found", "没有这个设备码：电脑用配对码配对")
 
 
-# GitHub App：这台服务器没有注册 GitHub App（状态接口已如实回「装不了」）
-_NO_GITHUB = "这台服务器还没有 GitHub App，连不了 GitHub"
-
-
-@router.post(_ORG + "/github-app/install")
-@router.post(_ORG + "/github-app/complete")
-@router.post(_ORG + "/agent-imports/github")
-async def github_app_action(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "github.unavailable", _NO_GITHUB)
-
-
-@router.delete(_ORG + "/github-app/installations/{installation_id}")
-async def remove_github_installation(org_id: str, installation_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(404, "not_found", "没有这个 GitHub 安装")
-
-
-@router.get(_ORG + "/github/repositories", member=member_auth.ALLOW)
-async def github_repositories(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, members_too=True)
-    return refused or _no_store({"connected": False, "accounts": [], "truncated": False})
-
-
-@router.get(_ORG + "/github/access")
-async def github_access(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id)
-    return refused or _no_store({"orgs": None, "manageUrl": None})
-
-
-def _server_owner(request: Request):
-    """服务器级的 GitHub App 设置：只有所有者（带所有者证明）。"""
-    root = os.getcwd()
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "这里只有所有者能用")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return None
-
-
-@router.post("/api/app/github-app/manifest")
-async def github_app_manifest(request: Request):
-    return _server_owner(request) or _error(409, "github.unavailable", "这台服务器还不能注册 GitHub App")
-
-
-@router.delete("/api/app/github-app/settings")
-async def remove_github_app_settings(request: Request):
-    # 本来就没有 App：如实回「关着」的设置
-    return _server_owner(request) or _no_store({"source": None, "slug": None, "htmlUrl": None, "state": "off",
-                                                "canCreate": False})
-
-
-# GitHub / Sentry 的服务级 webhook（事件触发的例行工作）：这里没有事件触发
-def _webhook_off(provider: str) -> dict:
-    return {"provider": provider, "id": None, "url": None, "secret": None, "receivedAt": None, "refusedAt": None,
-            "secretSet": False, "canManage": False, "oneClick": False}
-
-
-@router.get(_ORG + "/webhooks/{provider}", member=member_auth.ALLOW)
-async def webhook_setup(org_id: str, provider: Literal["github", "sentry"], request: Request):
-    refused = _honest_gate(request, org_id, members_too=True)
-    return refused or _no_store(_webhook_off(provider))
-
-
-@router.put(_ORG + "/webhooks/{provider}")
-@router.put(_ORG + "/webhooks/{provider}/secret")
-async def ensure_webhook(org_id: str, provider: Literal["github", "sentry"], request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "webhooks.unavailable",
-                             "这里还没有按 GitHub / Sentry 事件触发的例行工作：用例行工作自己的 webhook 地址")
-
-
-@router.post(_ORG + "/webhooks/github/repository")
-async def add_github_webhook(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "github.unavailable", _NO_GITHUB)
-
-
 def _register_empty(path: str, payload: Any) -> None:
     async def read(org_id: str):
         _pkg()._root(org_id)
@@ -506,46 +428,6 @@ async def connector_rename(org_id: str, server_id: str, request: Request):
     return await _connector_call(request, org_id, run)
 
 
-async def _connector_unsupported(request: Request, org_id: str):
-    from src.web import app_connectors
-    from src.workflow.workbench import custom_connectors
-
-    async def run(_root_path):
-        raise custom_connectors.ConnectorError("connector.unsupported", app_connectors.UNSUPPORTED, 409)
-    return await _connector_call(request, org_id, run)
-
-
-@router.post(_ORG + "/connectors")
-async def connector_with_key(org_id: str, request: Request):
-    """官方目录是空的：不存一份用不上的连接。"""
-    return await _connector_unsupported(request, org_id)
-
-
-@router.post(_ORG + "/connectors/oauth/complete")
-async def connector_oauth_complete(org_id: str, request: Request):
-    return await _connector_unsupported(request, org_id)
-
-
-@router.post(_ORG + "/connectors/{connector}/oauth/start")
-async def connector_oauth_start(org_id: str, connector: str, request: Request):
-    return await _connector_unsupported(request, org_id)
-
-
-@router.get(_ORG + "/github-app", member=member_auth.ALLOW)
-async def github_app_info(org_id: str, request: Request):
-    """Report the unsupported installation state so Desktop can show its off status."""
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None:
-        return _error(403, "forbidden", _NOT_MEMBER)
-    if who.is_owner and not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "读取服务器的 GitHub App 状态需要已认证的所有者")
-    setup = ({"source": None, "slug": None, "htmlUrl": None, "state": "off", "canCreate": False}
-             if who.is_owner else None)
-    return JSONResponse({"installable": False, "installations": [], "setup": setup, "ownerCreates": False},
-                        headers={"Cache-Control": "no-store"})
-
-
 # ── 个人 Vault：无原值读取，不参与 Agent 工具或共享 ────────────────────────────
 
 _VAULT = _ORG + "/vault"
@@ -689,14 +571,6 @@ async def mail_accounts(org_id: str, request: Request):
 async def connect_mail_imap(org_id: str, body: Dict[str, Any], request: Request):
     from src.web import app_mail
     return await _mail_call(org_id, request, lambda root: {"account": app_mail.connect(root, body)})
-
-
-@router.post(_ORG + "/mail/accounts/composio")
-async def connect_mail_composio(org_id: str, request: Request):
-    root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "团队邮箱只有已认证的所有者能管")
-    return _error(409, "mail.composio_unavailable", "这里没有 Gmail / Outlook 的一键连接：用 IMAP 和客户端专用密码接")
 
 
 @router.patch(_ORG + "/mail/accounts/{account_id}")
@@ -1169,22 +1043,6 @@ async def act_on_team_week(org_id: str, message_id: str, body: Dict[str, Any], r
     return _owner_gate(request, org_id) or _error(404, "team_week.not_found", "早晚报里没有可以直接照做的条目")
 
 
-@router.get(_ORG + "/agents/{agent_id}/merge-repositories")
-async def merge_repositories(org_id: str, agent_id: str, request: Request):
-    """不经审批卡就合并的仓库：没有。合并一律要人确认。"""
-    return _owner_gate(request, org_id) or _no_store({"repositories": []})
-
-
-@router.put(_ORG + "/agents/{agent_id}/merge-repositories")
-async def set_merge_repositories(org_id: str, agent_id: str, body: Dict[str, Any], request: Request):
-    refused = _owner_gate(request, org_id)
-    if refused:
-        return refused
-    if body.get("repositories") != []:
-        return _error(409, "repositories.merge_needs_approval", "合并一律要人确认，这里不开免审批合并")
-    return _no_store({"repositories": []})
-
-
 class _AgentCommandApproval(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     commandApproval: Literal["always", "low_risk_auto", "never"]
@@ -1273,12 +1131,6 @@ async def task_manager_continue(org_id: str, body: Dict[str, Any], request: Requ
 async def propose_channel_move(org_id: str, body: Dict[str, Any], request: Request):
     return _owner_gate(request, org_id) or _error(409, "channel_move.unavailable",
                                                   "agent 还不会提议搬移频道：可以直接在频道设置里改分类")
-
-
-@router.post("/api/app/organizations")
-async def create_organization(request: Request):
-    """一台服务只有一个家：这里不能再建新的空间。"""
-    return _error(409, "organization.single_home", "这台服务只有一个家，不能再建新的空间")
 
 
 @router.post("/api/app/feedback/files")

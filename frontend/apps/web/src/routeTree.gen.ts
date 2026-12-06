@@ -21,7 +21,6 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as OwnerRouteImport } from './routes/owner'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
-import { Route as DesktopConnectorRouteImport } from './routes/desktop.connector'
 import { Route as DesktopHandoverRouteImport } from './routes/desktop.handover'
 import { Route as DesktopSignInRouteImport } from './routes/desktop.sign-in'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
@@ -124,11 +123,6 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DesktopConnectorRoute = DesktopConnectorRouteImport.update({
-  id: '/desktop/connector',
-  path: '/desktop/connector',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DesktopHandoverRoute = DesktopHandoverRouteImport.update({
@@ -369,7 +363,6 @@ export interface FileRoutesByFullPath {
   '/owner': typeof OwnerRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/desktop/connector': typeof DesktopConnectorRoute
   '/desktop/handover': typeof DesktopHandoverRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
@@ -427,7 +420,6 @@ export interface FileRoutesByTo {
   '/owner': typeof OwnerRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/desktop/connector': typeof DesktopConnectorRoute
   '/desktop/handover': typeof DesktopHandoverRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
@@ -485,7 +477,6 @@ export interface FileRoutesById {
   '/owner': typeof OwnerRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/desktop/connector': typeof DesktopConnectorRoute
   '/desktop/handover': typeof DesktopHandoverRoute
   '/desktop/sign-in': typeof DesktopSignInRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
@@ -545,7 +536,6 @@ export interface FileRouteTypes {
     | '/owner'
     | '/reset-password'
     | '/signup'
-    | '/desktop/connector'
     | '/desktop/handover'
     | '/desktop/sign-in'
     | '/desktop/signed-in'
@@ -603,7 +593,6 @@ export interface FileRouteTypes {
     | '/owner'
     | '/reset-password'
     | '/signup'
-    | '/desktop/connector'
     | '/desktop/handover'
     | '/desktop/sign-in'
     | '/desktop/signed-in'
@@ -660,7 +649,6 @@ export interface FileRouteTypes {
     | '/owner'
     | '/reset-password'
     | '/signup'
-    | '/desktop/connector'
     | '/desktop/handover'
     | '/desktop/sign-in'
     | '/desktop/signed-in'
@@ -719,7 +707,6 @@ export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
-  DesktopConnectorRoute: typeof DesktopConnectorRoute
   DesktopHandoverRoute: typeof DesktopHandoverRoute
   DesktopSignInRoute: typeof DesktopSignInRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
@@ -812,13 +799,6 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/desktop/connector': {
-      id: '/desktop/connector'
-      path: '/desktop/connector'
-      fullPath: '/desktop/connector'
-      preLoaderRoute: typeof DesktopConnectorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/desktop/handover': {
@@ -1226,7 +1206,6 @@ const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
-  DesktopConnectorRoute: DesktopConnectorRoute,
   DesktopHandoverRoute: DesktopHandoverRoute,
   DesktopSignInRoute: DesktopSignInRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,

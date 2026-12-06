@@ -1,8 +1,6 @@
 import type { ConnectorCategory, ConnectorDef } from "@vortoone/client";
-import { composioOffText, hiddenWithoutComposio } from "@vortoone/client/lib/composio";
 import { CONNECTOR_MARK, OWN_MARK, SERVER_ICON } from "@vortoone/client/lib/connected";
 import type { MailChoice } from "@vortoone/client/lib/mail";
-import { can } from "@vortoone/client/lib/permissions";
 import { connectorDescription, connectorName, scopeText } from "@vortoone/client/lib/scopes";
 import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -185,8 +183,6 @@ export function ConnectorCatalogDialog({
   const { org } = useOrg();
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "email" | "all" | "connected">("all");
-  // Without Composio here, the services that connect only through it are left out (admins read why at the end).
-  const composioOff = can(org, "manage_connectors") ? composioOffText(t, connectors, SUGGESTED) : null;
   const [selected, setSelected] = useState<string | null>(null);
   const exists = (key: string) => i18n.exists(key);
 
@@ -210,7 +206,7 @@ export function ConnectorCatalogDialog({
       }),
     ),
     ...connectors
-      .filter((d) => !hiddenWithoutComposio(d) || connected.has(d.id))
+      .filter((d) => d.via !== "composio" || connected.has(d.id))
       .map(
         (d): Entry => ({
           key: d.id,
@@ -431,7 +427,6 @@ export function ConnectorCatalogDialog({
                     </button>
                   </li>
                 </ul>
-                {composioOff && <p className="small muted catalog__note">{composioOff}</p>}
               </section>
             </>
           )}

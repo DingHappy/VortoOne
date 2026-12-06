@@ -802,11 +802,6 @@ async def correct_agent_message(org_id: str, message_id: str, body: _MessageCorr
                                       "纠正还不能存成 agent 的经验；可以直接在对话里告诉它")
 
 
-@router.post(_ORG + "/messages/{message_id}/github-answer")
-async def answer_github_message(org_id: str, message_id: str, request: Request):
-    return await _message_unavailable(request, org_id, "github_event.unavailable", "这里没有接 GitHub 事件")
-
-
 @router.post(_ORG + "/messages/{message_id}/actions/undo")
 async def undo_message_actions(org_id: str, message_id: str, request: Request):
     """agent 的回答下面没有可撤销的操作回执：什么都不用撤。"""

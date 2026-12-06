@@ -140,7 +140,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Czego nigdy się nie przenosi",
         blocks: [
           "Klucze, hasła, loginy i historia czatów nigdy nie są przenoszone: agenci myślą dzięki AI przestrzeni roboczej. Niektóre rzeczy nie mają tu jeszcze odpowiednika albo nigdy nie powinny trafiać do pliku. Możesz je odtworzyć później.",
-          "Pliki i foldery są odczytywane w twojej przeglądarce. Link do GitHub przechodzi przez serwer przestrzeni roboczej. Pliki z kluczami i loginami nigdy nie są otwierane, a nic się nie zmieni, dopóki nie potwierdzisz.",
+          "Pliki i foldery są odczytywane w twojej przeglądarce. Pliki z kluczami i loginami nigdy nie są otwierane, a nic się nie zmieni, dopóki nie potwierdzisz.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: w nowej rozmowie albo w projekcie twoich agentów. Pobierz plik, który utworzy.",
               "**Manus**: w nowym zadaniu. Plik znajdziesz w wynikach zadania.",
               "**Rakazo**: wyślij ją swojemu agentowi. Odpowie plikiem JSON: skopiuj całą odpowiedź.",
-              "**OpenBot**: prośba nie jest potrzebna. Przeciągnij folder najemcy (agents.yaml, agents/, model.yaml, skills.yaml) albo wklej link do niego na GitHub.",
+              "**OpenBot**: prośba nie jest potrzebna. Przeciągnij folder najemcy (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

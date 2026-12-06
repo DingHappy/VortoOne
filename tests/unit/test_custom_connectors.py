@@ -378,12 +378,6 @@ def test_changing_needs_the_owner_proof(space, monkeypatch):
         assert answer.status_code == 403 and answer.json()["error"]["code"] == "owner_proof_required"
 
 
-@pytest.mark.parametrize("path", ["", "/oauth/complete", "/github/oauth/start"])
-def test_the_official_catalog_and_oauth_say_they_are_not_there(space, path):
-    answer = space.owner.post(space.api + path, json={})
-    assert answer.status_code == 409 and answer.json()["error"]["code"] == "connector.unsupported"
-
-
 def test_an_unknown_connector_is_not_found(space):
     assert space.owner.delete(f"{space.api}/nope").status_code == 404
     assert space.owner.patch(f"{space.api}/nope", json={"label": "x"}).status_code == 404

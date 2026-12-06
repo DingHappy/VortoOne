@@ -140,7 +140,7 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Qué nunca se trae",
         blocks: [
           "Las claves, las contraseñas, los inicios de sesión y el historial de chat nunca se traen: los agentes piensan con la IA del espacio de trabajo. Algunas cosas todavía no tienen equivalente aquí, o nunca deberían viajar en un archivo. Puedes volver a crearlas después.",
-          "Los archivos y las carpetas se leen en tu navegador. Un enlace de GitHub pasa por el servidor del espacio de trabajo. Los archivos de claves e inicios de sesión nunca se abren, y no cambia nada hasta que confirmes.",
+          "Los archivos y las carpetas se leen en tu navegador. Los archivos de claves e inicios de sesión nunca se abren, y no cambia nada hasta que confirmes.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: en una conversación nueva, o en el proyecto de tus agentes. Descarga el archivo que genera.",
               "**Manus**: en una tarea nueva. El archivo está en los resultados de la tarea.",
               "**Rakazo**: envíasela a tu agente. Responde con el JSON: copia la respuesta completa.",
-              "**OpenBot**: no hace falta una solicitud. Arrastra la carpeta del tenant (agents.yaml, agents/, model.yaml, skills.yaml) o pega su enlace de GitHub.",
+              "**OpenBot**: no hace falta una solicitud. Arrastra la carpeta del tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

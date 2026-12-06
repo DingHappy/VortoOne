@@ -150,9 +150,6 @@ export const takesConnectorReturn = () => desktopMetadata()?.connectorReturn ===
 
 export const oauthReturnPath = (path: string) => (takesConnectorReturn() ? `desktop:${path}` : path);
 
-/** A mailbox's return in that link: `state=mail`, `code=connected|failed` (packages/engine oauth-return.ts). */
-export const DESKTOP_MAIL_STATE = "mail";
-
 /** The window opens this in the browser instead of loading it (main_window.rs). */
 export const BROWSER_SIGN_IN_PATH = "/desktop/sign-in";
 /** Loading this brings the window to the front (main_window.rs), then goes on to `to`. */

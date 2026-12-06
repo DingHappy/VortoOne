@@ -22,7 +22,7 @@ import { ApprovalRulesCard } from "./ApprovalRulesCard";
 import { ApprovalsLevelCard } from "./ApprovalsLevelCard";
 import { CardHead, ChangedTag, useAgentEdit, WasLine } from "./context";
 import { MailAccessCard } from "./MailAccess";
-import { MergeReposBlock, ReposBlock } from "./Repos";
+import { ReposBlock } from "./Repos";
 
 type AccessFilter = "all" | "on" | "ask";
 
@@ -76,10 +76,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
         extra={changed ? <WasLine changeKey={key} /> : undefined}
         below={
           isGithub(r) && level(r) !== "none" ? (
-            <>
-              <ReposBlock />
-              <MergeReposBlock />
-            </>
+            <ReposBlock />
           ) : undefined
         }
       />

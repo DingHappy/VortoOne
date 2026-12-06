@@ -3,7 +3,6 @@ import {
   useAddCredential,
   useAiAccounts,
   useAuthConfig,
-  useComposioUsage,
   useComputerSetup,
   useCredentials,
   useJoinRequests,
@@ -18,7 +17,6 @@ import {
 } from "@vortoone/client";
 import { selfHosted, showsAbout } from "@vortoone/client/lib/about";
 import { keyRemovalText } from "@vortoone/client/lib/ai-accounts";
-import { composioUsageText, showsComposioUsage } from "@vortoone/client/lib/composio";
 import { computerEdition } from "@vortoone/client/lib/computer";
 import { settingsFrozen } from "@vortoone/client/lib/deletion";
 import { CUSTOM_PROVIDER } from "@vortoone/client/lib/endpoints";
@@ -1102,8 +1100,6 @@ function UsageSection({ openConnections }: { openConnections: () => void }) {
   const usesApi = useWorkspaceUsesApi(org.id);
   const allowed = can(org, "view_usage") && usesApi;
   const report = useUsageReport(org.id, allowed);
-  // Calls, not money: every member sees them.
-  const composio = useComposioUsage(org.id);
   const nativeModelSettings = org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   return (
     <>
@@ -1126,11 +1122,6 @@ function UsageSection({ openConnections }: { openConnections: () => void }) {
         </Card>
       )}
       <PlanUsageCards />
-      {composio.data && showsComposioUsage(composio.data) && (
-        <Card>
-          <span className="small">{composioUsageText(t, i18n.language, composio.data)}</span>
-        </Card>
-      )}
       <KeysSection />
       <ModelPricing />
       {org.role === "owner" && <DecisionsBackupCard key={org.id} orgId={org.id} />}

@@ -3,7 +3,6 @@ import { keys } from "@vortoone/client";
 import { APP_BRANDS } from "@vortoone/client/lib/apps";
 import { seesDetails } from "@vortoone/client/lib/audience";
 import { pairItemOf } from "@vortoone/client/lib/consult-group";
-import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime } from "@vortoone/client/lib/format";
 import {
   consultationOfNotice,
@@ -31,7 +30,6 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useApi } from "@/api/context";
 import { MessageBody } from "@/chat/MessageBody";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ConsultPairRow } from "@/components/ConsultGroup";
@@ -39,7 +37,6 @@ import { DetailsLink } from "@/components/details-link";
 import { useOrg } from "@/components/org-context";
 import { SayWhy } from "@/components/tasks/TaskBits";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useToast } from "@/lib/toast";
 import "./chat-notices.css";
 
 const NOTICE_ICON: Record<string, IconName> = {
@@ -166,7 +163,6 @@ export function NoticeLine({ message }: { message: Message }) {
       label={t(view.key as "chat.notice.other", view.values as { name: string })}
       detail={view.detail}
       labels={{ show: t("chat.notice.show"), hide: t("chat.notice.hide") }}
-      action={view.answer ? <AnswerGitHub messageId={message.id} /> : undefined}
     />
   );
 }
@@ -347,32 +343,6 @@ function StoppedLine({ message, notice }: { message: Message; notice: StoppedNot
         className="cn-stopped"
       />
     </div>
-  );
-}
-
-/**
- * "Pedir resposta" on what someone the agent doesn't answer wrote on GitHub: the agent answers them there, with this
- * person behind it. The line changes in place once the server has it; a refusal says why.
- */
-function AnswerGitHub({ messageId }: { messageId: string }) {
-  const { t } = useTranslation();
-  const api = useApi();
-  const { org } = useOrg();
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  return (
-    <EventPillAction
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void api.chat
-          .answerGitHub(org.id, messageId)
-          .catch((error: unknown) => toast.show(errorText(t, error), "error"))
-          .finally(() => setBusy(false));
-      }}
-    >
-      {t("chat.notice.github.ask")}
-    </EventPillAction>
   );
 }
 

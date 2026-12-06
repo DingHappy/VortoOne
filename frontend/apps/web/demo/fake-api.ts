@@ -28,7 +28,6 @@ import type {
   ChannelOverride,
   ChannelRecommendation,
   ChannelRecommendationDispatch,
-  ComposioUsage,
   Connection,
   ConnectorCatalog,
   ConnectorDef,
@@ -43,8 +42,6 @@ import type {
   FormerAgent,
   Gif,
   GifKey,
-  GitHubAppInfo,
-  GitHubRepositories,
   HttpApi,
   IdRef,
   ImportedSource,
@@ -72,7 +69,6 @@ import type {
   OrgRole,
   OrgRoleActLevel,
   OrgSettings,
-  OrgStanding,
   PendingReturn,
   PeopleUsage,
   Person,
@@ -273,21 +269,10 @@ export interface FakeState {
   /** What each agent runs without asking ("Aprovar sempre"), by agent id; unset = none. */
   approvalRules?: Record<string, ApprovalRule[]>;
   connections: Connection[];
-  /**
-   * GitHub App installations bound to the org and the server's app (`githubApp.info`); undefined = none, app not
-   * installable. `uninstallRefused`: GitHub doesn't confirm a removal's uninstall.
-   */
-  githubApp?: GitHubAppInfo & { uninstallRefused?: boolean };
-  githubAccess?: { orgs: string[] | null; manageUrl: string | null };
-  /** The workspace's Composio calls this month (default: none counted, no cap). */
-  composioUsage?: ComposioUsage;
-  /** What the organization's GitHub reaches (`githubApp.repositories`); unset = not connected. */
-  githubRepos?: GitHubRepositories;
   /** The GitHub connection whose token GitHub no longer takes (its id): skills from private links say so. */
   refusedGithub?: string;
   /** Agents' GitHub repositories, in order (`repositories.get`); unset = every repository. */
   agentRepos?: Record<string, string[]>;
-  agentMergeRepos?: Record<string, string[]>;
   scopes: Record<string, ScopeGrant[]>;
   runs: Run[];
   /** A run's steps by id (`GET …/runs/{id}`, what an approval's review reads); unset = none. */
@@ -374,8 +359,6 @@ export interface FakeState {
   holdPosts?: Promise<void>;
   /** What `orgs.billingLink` throws (default: a link on billing.example.com). */
   billingLinkError?: ApiError;
-  /** A new workspace's standing (`orgs.create`): VortoOne Cloud starts it waiting for its first plan. */
-  newWorkspaceStanding?: OrgStanding;
   /** `orgs.limits` (ADR 0079); unset = no limits, the members counted from `members`. */
   limits?: WorkspaceLimits;
   /** `agents.aiStatus`; unset = every agent ready. */
@@ -707,26 +690,6 @@ function mediaSettings(state: FakeState): Pick<OrgSettings, MediaSetting> {
  * message). The person's are from the seed's members, the agent's from its agents.
  */
 export const LODI_ID = "00000000-0000-4000-8000-0000000000a9";
-
-/** The workspace's right hand (ADR 0137), as the server makes it: Lodi, teal, owned by the workspace owner. */
-export function withRightHand(state: FakeState, extra: Partial<Agent> = {}) {
-  state.agents.push({
-    id: LODI_ID,
-    name: "Lodi",
-    handle: "lodi",
-    role: "",
-    instructions: "",
-    model: "auto",
-    ownerUserId: "u-walter",
-    hasCredential: true,
-    monthlyBudgetUsd: null,
-    createdAt: NOW.toISOString(),
-    appearance: { color: "teal", eyes: "happy", accessory: "headset" },
-    builtin: "right_hand",
-    ...extra,
-  });
-  return state;
-}
 
 /** Sets how conversations look to me (`chatPrefs`). */
 export function withChatPrefs(state: FakeState, chatPrefs: ChatPrefs = {}) {
@@ -1590,9 +1553,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           ? { organizations: state.me.organizations.map((o) => ({ orgId: o.id, unread: 0, waiting: 0 })) }
           : null,
       deviceAccounts: async () => state.deviceAccounts ?? [],
-      switchDeviceAccount: async (userId) => {
-        state.calls.push({ method: "account.switchDeviceAccount", args: [userId] });
-      },
       signOutDeviceAccount: async (userId) => {
         state.calls.push({ method: "account.signOutDeviceAccount", args: [userId] });
         return { signedIn: false };
@@ -1670,40 +1630,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
     },
     orgs: {
-      create: async (input) => {
-        log("orgs.create", input);
-        const me = requireMe();
-        const orgId = id("org");
-        const general = id("chan");
-        // As the server makes it: its owner sets it up in the onboarding, already past its first step, unless it's
-        // finished at once.
-        me.organizations.push({
-          id: orgId,
-          name: input.name,
-          role: "owner",
-          ...(input.finished ? {} : { onboarding: { step: "context" as const, generalChannelId: general } }),
-          ...(state.newWorkspaceStanding ? { standing: state.newWorkspaceStanding } : {}),
-          // Who it is for (ADR 0159), as the server keeps it.
-          ...(input.mode ? { mode: input.mode } : {}),
-        });
-        const mine = state.members.find((m) => m.userId === me.user.id);
-        if (mine && input.memberTimezone) mine.timezone = input.memberTimezone;
-        state.channels.push({
-          id: general,
-          name: "general",
-          topic: "",
-          visibility: "public",
-          isMember: true,
-          createdAt: NOW.toISOString(),
-        });
-        // Its right hand comes with it (ADR 0137).
-        if (!state.agents.some((a) => a.builtin === "right_hand")) withRightHand(state, { ownerUserId: me.user.id });
-        return {
-          organization: { id: orgId, name: input.name, role: "owner", context: input.context },
-          generalChannelId: general,
-          ...opened(),
-        };
-      },
       saveOnboarding: async (orgId, input) => {
         log("orgs.saveOnboarding", orgId, input);
         const me = requireMe();
@@ -2789,12 +2715,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (q) q.rows = q.rows.filter((r) => r.state !== "queued");
         return { canceled, skipped: 0 };
       },
-      importFromGithub: async (orgId, url) => {
-        log("agents.importFromGithub", orgId, url);
-        const files = state.githubFiles?.[url];
-        if (!files) throw new ApiError(400, "invalid_request", `GitHub answered 404 for ${new URL(url).pathname}`);
-        return { files };
-      },
       detail: async (_orgId, agentId) => {
         const a = state.agents.find((x) => x.id === agentId);
         if (!a) throw new ApiError(404, "not_found", "Agent not found");
@@ -3295,12 +3215,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const notice = line?.meta?.notice as { refs?: Record<string, string> } | undefined;
         if (notice?.refs) notice.refs = { ...notice.refs, state: "canceled" };
       },
-      answerGitHub: async (orgId, messageId) => {
-        log("chat.answerGitHub", orgId, messageId);
-        const line = state.messages.find((m) => m.id === messageId);
-        const notice = line?.meta?.notice as { refs?: Record<string, string> } | undefined;
-        if (notice?.refs) notice.refs = { ...notice.refs, answeredBy: "me" };
-      },
       roster: async (_orgId, channelId) =>
         (state.channelMembers[channelId] ?? []).map((m) =>
           m.type === "agent"
@@ -3630,31 +3544,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     connectors: {
       catalog: async () => CATALOG,
       list: async () => structuredClone(state.connections),
-      connectWithKey: async (orgId, input) => {
-        log("connectors.connectWithKey", orgId, { ...input, apiKey: "[redacted]" });
-        const conn: Connection = {
-          id: id("conn"),
-          connector: input.connector,
-          label: CATALOG.connectors.find((d) => d.id === input.connector)?.label ?? input.connector,
-          serverUrl: CATALOG.connectors.find((d) => d.id === input.connector)?.serverUrl ?? "https://example.test/mcp",
-          authType: "api_key",
-          accountLabel: null,
-          tokenExpiresAt: null,
-          createdAt: new Date().toISOString(),
-          revokedAt: null,
-        };
-        state.connections.push(conn);
-        return conn;
-      },
-      startOAuth: async (orgId, connector, input) => {
-        log("connectors.startOAuth", orgId, connector, input);
-        return `https://github.com/login/oauth/authorize?state=s&return=${encodeURIComponent(input.returnTo)}`;
-      },
-      completeOAuth: async (orgId, input) => {
-        log("connectors.completeOAuth", orgId, input);
-        throw new Error("the web app finishes OAuth in the callback");
-      },
-      composioUsage: async () => structuredClone(state.composioUsage ?? { calls: 0, limit: null, month: "2026-11" }),
       rename: async (orgId, connectionId, label) => {
         log("connectors.rename", orgId, connectionId, label);
         const conn = state.connections.find((c) => c.id === connectionId);
@@ -3668,45 +3557,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         for (const k of Object.keys(state.scopes))
           state.scopes[k] = (state.scopes[k] ?? []).filter((g) => g.connectionId !== connectionId);
       },
-    },
-    githubApp: {
-      access: async () =>
-        structuredClone(
-          state.githubAccess ?? {
-            orgs: [],
-            manageUrl: "https://github.com/settings/connections/applications/client-id",
-          },
-        ),
-      info: async () => {
-        const { uninstallRefused: _, ...info } = state.githubApp ?? { installable: false, installations: [] };
-        return structuredClone(info);
-      },
-      install: async (orgId, returnTo) => {
-        log("githubApp.install", orgId, returnTo);
-        return "https://github.com/apps/example/installations/new?state=s";
-      },
-      complete: async (orgId, input) => {
-        log("githubApp.complete", orgId, input);
-        throw new Error("the web app finishes the install in the callback");
-      },
-      remove: async (orgId, installId) => {
-        log("githubApp.remove", orgId, installId);
-        if (state.githubApp)
-          state.githubApp.installations = state.githubApp.installations.filter((i) => i.id !== installId);
-        return { uninstalled: !state.githubApp?.uninstallRefused };
-      },
-      startManifest: async (returnTo) => {
-        log("githubApp.startManifest", returnTo);
-        return "https://chat.example.com/api/app/github-app/manifest/start?state=s";
-      },
-      removeSettings: async () => {
-        log("githubApp.removeSettings");
-        const setup = { source: null, slug: null, htmlUrl: null, state: "off" as const, canCreate: true };
-        if (state.githubApp) state.githubApp = { ...state.githubApp, installable: false, setup };
-        return setup;
-      },
-      repositories: async () =>
-        structuredClone(state.githubRepos ?? { connected: false, accounts: [], truncated: false }),
     },
     search: {
       query: async (orgId, input) => {
@@ -3979,12 +3829,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     },
     repositories: {
       get: async (_orgId, agentId) => structuredClone(state.agentRepos?.[agentId] ?? []),
-      merge: async (_orgId, agentId) => structuredClone(state.agentMergeRepos?.[agentId] ?? []),
-      setMerge: async (orgId, agentId, repositories) => {
-        log("repositories.setMerge", orgId, agentId, repositories);
-        state.agentMergeRepos = { ...(state.agentMergeRepos ?? {}), [agentId]: [...repositories] };
-        return structuredClone(repositories);
-      },
     },
     scopes: {
       get: async (_orgId, agentId) => structuredClone(state.scopes[agentId] ?? []),
@@ -4213,13 +4057,6 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
           createdAt: server.createdAt,
           revokedAt: null,
         };
-      },
-      // A first connection of a connector is every agent's (a new key for it keeps their grants).
-      connectWithKey: async (orgId, input) => {
-        const first = !(await http.connectors.list(orgId)).some((c) => c.connector === input.connector);
-        const connection = await http.connectors.connectWithKey(orgId, input);
-        if (first) access.connected(connection.id, await agentIds(orgId));
-        return connection;
       },
     },
     invites: {

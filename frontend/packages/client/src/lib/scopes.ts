@@ -36,9 +36,6 @@ export function connectorName(t: TFunction, def: Pick<ConnectorDef, "id" | "labe
   return tt(`connectors.names.${safe(def.id)}`, { defaultValue: def.label });
 }
 
-/** Where one signs in: the brand, without what a variant is ("Supabase (read-only)" → "Supabase"). */
-export const connectorBrand = (def: Pick<ConnectorDef, "label">) => def.label.replace(/\s*\(.*\)$/, "");
-
 export function connectorDescription(t: TFunction, def: ConnectorDef) {
   const tt = t as unknown as (key: string, options: { defaultValue: string }) => string;
   return tt(`connectors.descriptions.${safe(def.id)}`, { defaultValue: def.description });

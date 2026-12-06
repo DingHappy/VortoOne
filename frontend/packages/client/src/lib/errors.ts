@@ -28,13 +28,8 @@ const KNOWN = {
   "password_link.email": "errors.passwordLink.email",
   "password_link.server_owner": "errors.passwordLink.serverOwner",
   "password_link.other_workspace": "errors.passwordLink.otherWorkspace",
-  "webhook.github_no_access": "errors.webhook.githubNoAccess",
-  "webhook.github_failed": "errors.webhook.githubFailed",
   "webhook.invalid_secret": "errors.webhook.invalidSecret",
   "webhook.invalid_repo": "errors.webhook.invalidRepo",
-  "github_event.answered": "errors.githubEvent.answered",
-  "github_event.not_found": "errors.said.gone",
-  "github_event.agent_not_here": "errors.routine.agentNotInChannel",
   "channel.post_denied": "channel.perms.readOnlyComposer",
   "channel.permission_forbidden": "channel.perms.forbidden",
   "agent.handle_taken": "newAgent.errors.handleTaken",
@@ -206,7 +201,6 @@ const KNOWN = {
   "connector.unavailable": "errors.connector.unavailable",
   "connector.misconfigured": "errors.connector.misconfigured",
   // Facts only (the phone shows this one): the web's onboarding says `standing.createUnpaid` beside the way to pay.
-  "org.create_unpaid": "standing.createInactive",
   "credentials.plan_hold": "connectAi.key.closed",
   "machine.managed": "computerSetup.managedNotRemovable",
   "machine.managed_access": "computerSetup.managedAccess",
@@ -240,7 +234,6 @@ const KNOWN = {
   "email.undo_gone": "emailUndo.goneLead",
   "email.undo_taken": "emailUndo.takenLead",
   "invitation.ask_to_join": "errors.invitation.askToJoin",
-  "org.create_invite_only": "errors.org.createInviteOnly",
   "account.not_restorable": "errors.account.notRestorable",
   "issue.assignee_outside": "errors.issue.assigneeOutside",
   "issue_column.stage_full": "errors.issue.stageFull",
@@ -511,7 +504,6 @@ const KNOWN = {
   "routine.once_needs_time": "errors.said.fillIn",
   "routine.prompt_required": "errors.said.fillIn",
   "routine.schedule_required": "errors.said.fillIn",
-  "storage.credentials_required": "errors.said.fillIn",
   "wiki.folder_required": "errors.said.fillIn",
   "wiki.title_required": "errors.said.fillIn",
   "browser.bad_address": "errors.said.checkAddress",
@@ -528,7 +520,6 @@ const KNOWN = {
   "machine.cli_outdated": "errors.said.updateComputerApp",
   "machine.outdated": "errors.said.updateComputerApp",
   "machine.updates_itself": "errors.said.computerUpdatesItself",
-  "mail.composio_disabled": "errors.said.offHere",
   "mail.imap_disabled": "errors.said.offHere",
   "secret.computer_changed": "errors.said.offHere",
   "voice.unavailable": "errors.said.offHere",
@@ -562,7 +553,6 @@ const KNOWN = {
   "routine.mail_agent_cannot_read": "errors.said.agentCantRead",
   "schedule.never": "errors.said.neverHappens",
   sole_owner: "errors.said.soleOwner",
-  "storage.test_first": "errors.said.testFirst",
   "voice.bad_duration": "errors.said.voiceLength",
   "voice.too_large": "errors.said.voiceLength",
   "upload.expired": "errors.said.sendAgain",
@@ -574,13 +564,6 @@ const KNOWN = {
   "oauth.link_expired": "oauthReturn.expired",
   "oauth.link_used": "oauthReturn.used",
   "oauth.other_account": "oauthReturn.otherAccount",
-  "github_app.not_visible": "githubApp.notVisible",
-  "github_app.other_workspace": "githubApp.otherWorkspace",
-  "github_app.installed_outside": "githubApp.installedOutside",
-  "github_app.owner_required": "githubApp.requested",
-  "github_app.owner_unknown": "githubApp.ownerUnknown",
-  "github_app.misconfigured": "githubApp.misconfigured",
-  github_app_env: "githubApp.server.line.env",
 } as const;
 
 /** Better Auth's code when a blocked account tries to sign in (the server's `session.create.before` hook). */
@@ -970,45 +953,6 @@ export function signInRefusalText(t: TFunction, code: string, emails: boolean): 
   const refusal: ProviderRefusal = (Object.hasOwn(PROVIDER_REFUSALS, code) && PROVIDER_REFUSALS[code]) || "other";
   return t(`auth.refused.${refusal}`);
 }
-
-/**
- * Why a provider's return didn't connect: the code the server's callback sends back (`?connector_error=`,
- * `?github_app_error=`), or the API's own code when the app finished it (the desktop app's window).
- */
-const OAUTH_RETURNS = {
-  cancelled: "oauthReturn.cancelled",
-  expired: "oauthReturn.expired",
-  "oauth.link_expired": "oauthReturn.expired",
-  used: "oauthReturn.used",
-  "oauth.link_used": "oauthReturn.used",
-  other_account: "oauthReturn.otherAccount",
-  "oauth.other_account": "oauthReturn.otherAccount",
-  not_allowed: "common.notAllowed",
-  forbidden: "common.notAllowed",
-  not_visible: "githubApp.notVisible",
-  "github_app.not_visible": "githubApp.notVisible",
-  other_workspace: "githubApp.otherWorkspace",
-  "github_app.other_workspace": "githubApp.otherWorkspace",
-  installed_outside: "githubApp.installedOutside",
-  "github_app.installed_outside": "githubApp.installedOutside",
-  owner_required: "githubApp.requested",
-  "github_app.owner_required": "githubApp.requested",
-  owner_unknown: "githubApp.ownerUnknown",
-  "github_app.owner_unknown": "githubApp.ownerUnknown",
-  "github_app.misconfigured": "githubApp.misconfigured",
-  requested: "githubApp.requested",
-} as const;
-
-/**
- * A provider's return that didn't connect, by its code, in the person's words (any other code: it failed). `params`:
- * what the code names (`connector.misconfigured`, its `provider`).
- */
-export const oauthReturnText = (t: TFunction, code: string, params?: Record<string, unknown>): string => {
-  if (Object.hasOwn(OAUTH_RETURNS, code)) return t(OAUTH_RETURNS[code as keyof typeof OAUTH_RETURNS]);
-  // A connector account's own refusal comes as its full code (`connector.other_account`).
-  if (code.startsWith("connector.") && Object.hasOwn(KNOWN, code)) return t(KNOWN[code as keyof typeof KNOWN], params);
-  return t("oauthReturn.failed");
-};
 
 /** A key the provider refused on its test call, as a dialog says it: why, its words, and the page that fixes it. */
 export function keyRefusal(t: TFunction, error: unknown): { text: string; href: string; site: string } | null {

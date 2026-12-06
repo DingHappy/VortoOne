@@ -676,7 +676,6 @@
       "handover": "Masuk dengan akunmu dari perangkat lain…",
       "handoverFailed": "Kode sudah kedaluwarsa atau sudah dipakai.",
       "handoverFailedLead": "Masuk dengan emailmu, atau tampilkan kode baru di perangkat lain.",
-      "connecting": "Menyelesaikan koneksi…",
       "refused": "Proses masuk tidak selesai.",
       "refusedLead": "Kembali ke aplikasi untuk mencoba lagi."
     },
@@ -1097,9 +1096,6 @@
         "sales": "Penjualan"
       }
     },
-    "personal": {
-      "name": "Pribadi"
-    },
     "workspace": {
       "title": "Apa nama ruang kerjamu?",
       "lead": "Tempat tim dan agen berbicara.",
@@ -1176,7 +1172,7 @@
         "openmausbot": "Di OpenMausBot: klik kanan tim → Share team… → Save file.",
         "hermes": "Di terminal, jalankan hermes profile export dengan nama profilnya lalu letakkan .tar.gz di sini. Atau seret folder ~/.hermes untuk membawa semua profil.",
         "openclaw": "Seret seluruh folder ~/.openclaw (membawa semua agen) atau satu ruang kerja saja. Di Mac, ⌘⇧. menampilkan folder tersembunyi di pemilih file.",
-        "paperclip": "Seret folder paket (yang berisi COMPANY.md), letakkan .zip-nya, atau tempel tautan GitHub-nya.",
+        "paperclip": "Seret folder paket (yang berisi COMPANY.md) atau letakkan .zip-nya.",
         "vortoone": "Di ruang kerja lain: Pengaturan → Impor dan ekspor → Unduh file. Lalu letakkan .json di sini."
       },
       "whereOther": "Unduh file dari workspace lain dan letakkan .json di sini.",
@@ -1212,12 +1208,12 @@
       "pickFolder": "Pilih folder",
       "fileLabel": "File untuk diimpor",
       "folderLabel": "Folder untuk diimpor",
-      "paste": "Atau tempel tautan GitHub atau balasan dari aplikasi lain",
-      "pastePlaceholder": "https://github.com/… atau JSON balasannya",
+      "paste": "Atau tempel balasan dari aplikasi lain",
+      "pastePlaceholder": "JSON balasannya",
       "readPasted": "Baca",
       "privacy": "Dibaca di browsermu. File kunci dan login tidak pernah dibuka.",
       "privacyLabel": "Privasi",
-      "privacyMore": "Tautan GitHub diproses lewat server ruang kerja. Tidak ada yang berubah di sini sampai kamu mengonfirmasi.",
+      "privacyMore": "Tidak ada yang berubah di sini sampai kamu mengonfirmasi.",
       "reading": "Membaca file…",
       "planning": "Membandingkan dengan yang sudah ada di sini…",
       "from": "Dari {{app}}",
@@ -1294,8 +1290,6 @@
         "model": "Pilih model",
         "file": "Buka Drive"
       },
-      "linkSkipped_other": "{{count}} file melewati batas tautan",
-      "linkSkippedHelp": "Tautan membaca hingga 200 file dan 8 MB. Untuk membawa sisanya, unduh foldernya lalu letakkan di sini.",
       "systemFiles_other": "{{count}} file sistem dilewati",
       "systemFilesHelp": "Dependensi, cache, dan folder seperti node_modules dan .git. Kami hanya membaca milik agen.",
       "never": "Kunci, kata sandi, dan riwayat chat tidak pernah ikut dibawa.",
@@ -1362,8 +1356,6 @@
         "noAgents": "Kami sudah membaca file-nya tapi tidak menemukan agen di dalamnya. Pastikan itu folder atau file seluruh tim.",
         "unsafe": "Arsip ini punya jalur yang keluar dari foldernya sendiri, jadi tidak dibuka. Zip ulang foldernya lalu coba lagi.",
         "corrupt": "Tidak bisa membuka arsip: sepertinya rusak. Zip ulang, atau seret foldernya saja.",
-        "link": "Tidak bisa membaca tautan itu. Pastikan repositorinya publik dan tautannya mengarah ke file atau folder.",
-        "notGithub": "Untuk saat ini kami hanya membaca tautan GitHub. Dari tempat lain, unduh folder atau .zip-nya lalu letakkan di sini.",
         "unknownPasted": "Kami tidak mengenali teks itu. Tempel seluruh balasan aplikasi lain, beserta JSON-nya, atau salin lagi permintaannya dan minta sekali lagi.",
         "invalidBundle": "File ini berisi sesuatu di luar format yang bisa kami impor. Jika berasal dari aplikasi lain, minta aplikasi itu mengekspor lagi.",
         "read": "Tidak bisa membaca file. Coba lagi atau pilih file lain.",
@@ -7897,48 +7889,6 @@
         "rate_limited": "Ditolak: terlalu banyak panggilan per menit"
       }
     },
-    "setup": {
-      "title": "Webhook {{provider}}",
-      "working": "Berjalan. {{provider}} sudah mengirim event-nya ke sini.",
-      "waiting": {
-        "github": "Menunggu GitHub. GitHub mengirim ping begitu webhook disimpan.",
-        "sentry": "Menunggu Sentry. Sentry memanggil saat ada error baru."
-      },
-      "refused": {
-        "github": "GitHub memanggil dengan secret lain. Salin lagi Secret di bawah ke webhook.",
-        "sentry": "Sentry memanggil dengan secret lain. Tempel lagi Client Secret integrasinya."
-      },
-      "timeout": "Tidak ada yang masuk dalam 3 menit. Periksa URL dan secret, lalu uji lagi.",
-      "adminOnly": "Orang yang mengelola konektor menyalakan webhook {{provider}}. Minta admin membuka rutinitas ini.",
-      "test": "Uji",
-      "retest": "Uji lagi",
-      "copied": "Disalin.",
-      "github": {
-        "repo": "Repositori",
-        "repoPlaceholder": "pemilik/nama",
-        "oneClick": "Buat webhook",
-        "added": "Webhook dibuat di {{repo}}.",
-        "byHand": "Atau buat manual di GitHub.",
-        "open": "Buat webhook di repositori, di GitHub.",
-        "openLink": "Buka di GitHub",
-        "url": "Payload URL",
-        "type": "Content type: application/json",
-        "secret": "Secret",
-        "events": "Di Which events, pilih Let me select individual events. Centang Pull requests dan Deployment statuses, lalu Add webhook.",
-        "another": "Tambahkan ke repositori lain"
-      },
-      "sentry": {
-        "open": "Di Sentry, buat integrasi internal.",
-        "openLink": "Buka di Sentry",
-        "url": "Webhook URL",
-        "events": "Di Permissions, setel Issue & Event ke Read. Lalu di Webhooks, centang issue dan simpan.",
-        "secret": "Client Secret integrasi",
-        "secretPlaceholder": "Tempel Client Secret",
-        "secretSaved": "Tersimpan. Tempel yang baru untuk menggantinya",
-        "save": "Simpan",
-        "saved": "Client Secret disimpan."
-      }
-    },
     "once": "Sekali · {{weekday}}, {{date}} pukul {{time}}{{zone}}",
     "reminder": "Pengingat",
     "fired": "Terkirim",
@@ -9646,8 +9596,6 @@
     "githubUrl": "Tautan GitHub",
     "githubHelp": "Folder sebuah skill, atau repositori berisi beberapa skill untuk dipilih.",
     "githubInvalid": "Pakai tautan GitHub (https://github.com/…).",
-    "fromConnected": "Pilih dari GitHub yang terhubung",
-    "connectedRepos": "Dari GitHub yang terhubung",
     "reposMore": "Cari berdasarkan nama untuk melihat yang lain.",
     "via": {
       "github_app": "Dibaca lewat GitHub App di {{owner}}.",
@@ -11603,7 +11551,6 @@
   },
   "storage": {
     "title": "Penyimpanan",
-    "options": "Tempat menyimpan file",
     "vortoone": "Penyimpanan VortoOne",
     "vortooneText": "Filemu disimpan di penyimpanan kami, terpisah untuk tiap ruang kerja.",
     "server": "Server ini",
@@ -11614,228 +11561,15 @@
       "bucket": "File disimpan di bucket yang disiapkan untuknya."
     },
     "showFolder": "Tampilkan folder",
-    "place": {
-      "vortoone": "penyimpanan VortoOne",
-      "server": "server ini"
-    },
-    "s3": "Penyimpanan milikmu sendiri",
-    "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2, atau lainnya yang kompatibel dengan S3.",
-    "current": "Sedang dipakai",
     "usage": {
       "files": "{{size}} file",
       "none": "Tidak ada file",
       "free": "{{files}} · {{size}} kosong di disk"
     },
-    "endpoint": "Endpoint",
-    "endpointHelp": "Misalnya, https://s3.amazonaws.com.",
-    "region": "Wilayah",
-    "bucket": "Bucket",
-    "prefix": "Prefiks (opsional)",
-    "prefixHelp": "Folder di dalam bucket, misalnya vortoone/.",
-    "pathStyle": "Alamat gaya path",
-    "pathStyleHelp": "Pakai untuk MinIO dan lainnya yang tidak menerima bucket di nama host.",
-    "accessKey": "Kunci akses",
-    "secret": "Kunci rahasia",
-    "savedHint": "Tersimpan, berakhiran {{hint}}. Kosongkan untuk tetap memakainya.",
-    "test": "Uji koneksi",
-    "testing": "Menguji…",
-    "steps": "Hasil uji",
-    "step": {
-      "write": "Tulis",
-      "read": "Baca",
-      "list": "Daftar",
-      "delete": "Hapus"
-    },
-    "stepOk": "Berhasil",
-    "stepFailed": "Gagal",
-    "stepSkipped": "Tidak diuji",
     "testPassed": "Koneksi berfungsi. Kamu bisa mengaktifkannya sekarang.",
-    "testFailed": "Koneksi tidak lolos uji. Perbaiki lalu uji lagi.",
-    "retestNeeded": "Pengaturannya berubah. Uji lagi sebelum mengaktifkan.",
-    "activate": "Aktifkan",
-    "saveBucket": "Simpan bucket",
-    "activated": "Penyimpanan dialihkan ke bucket-mu.",
-    "switchedNotice": "File lama tetap di tempatnya. File baru masuk ke bucket-mu.",
-    "inUse": "Memakai {{bucket}} di {{endpoint}}.",
-    "copy": "Salin file yang ada",
-    "copyText": "Menyalin file yang masih disimpan {{place}} ke bucket-mu.",
-    "copying": "Menyalin file: {{copied}} dari {{total}}",
-    "copyProgress": "Progres penyalinan",
-    "copyDone": "Penyalinan selesai: {{total}} file di bucket-mu.",
-    "copyFailed": "Penyalinan berhenti di {{copied}} dari {{total}}.",
-    "resume": "Lanjutkan penyalinan",
-    "back": "Kembali ke {{place}}",
-    "backTitle": "Kembali ke {{place}}?",
-    "backText": "File baru kembali disimpan di {{place}}. Yang sudah ada di bucket-mu tetap di sana.",
-    "backDone": "Penyimpanan dialihkan ke {{place}}.",
-    "required": "Isi kolom ini.",
-    "keysRequired": "Masukkan kunci akses dan kunci rahasia.",
-    "connect": {
-      "open": "Hubungkan penyimpanan",
-      "edit": "Ubah koneksi",
-      "pickTitle": "Di mana penyimpananmu?",
-      "pickText": "Pilih layanannya. Kami tunjukkan apa yang diklik di sana dan apa yang ditempel di sini.",
-      "provider": {
-        "r2": "Cloudflare R2",
-        "s3": "Amazon S3",
-        "b2": "Backblaze B2",
-        "other": "Lainnya"
-      },
-      "providerText": {
-        "r2": "Paling mudah disiapkan dari nol",
-        "s3": "Untuk yang sudah pakai AWS",
-        "b2": "Untuk yang sudah punya akun di sana",
-        "other": "MinIO, Wasabi, dan lainnya yang kompatibel dengan S3"
-      },
-      "title": {
-        "r2": "Hubungkan Cloudflare R2",
-        "s3": "Hubungkan Amazon S3",
-        "b2": "Hubungkan Backblaze B2",
-        "other": "Hubungkan penyimpanan lain"
-      },
-      "editTitle": {
-        "r2": "Ubah Cloudflare R2",
-        "s3": "Ubah Amazon S3",
-        "b2": "Ubah Backblaze B2",
-        "other": "Ubah penyimpanan"
-      },
-      "lede": {
-        "r2": "Dua langkah di Cloudflare. Lalu kami uji sebelum beralih.",
-        "s3": "Tiga langkah di AWS. Lalu kami uji sebelum beralih.",
-        "b2": "Dua langkah di Backblaze. Lalu kami uji sebelum beralih.",
-        "other": "Layanan apa pun yang kompatibel dengan S3. Lalu kami uji sebelum beralih."
-      },
-      "editLede": "Ubah yang berubah saja. Biarkan kunci kosong untuk tetap memakai yang tersimpan.",
-      "bucketName": "Nama bucket",
-      "accessKeyId": "ID kunci akses",
-      "secret": "Kunci akses rahasia",
-      "r2Endpoint": "Alamat R2",
-      "b2Endpoint": "Endpoint bucket",
-      "region": "Wilayah",
-      "regionPick": "Pilih wilayah",
-      "regionOption": "{{name}} · {{code}}",
-      "theirName": {
-        "r2Key": "Di Cloudflare: Access Key ID",
-        "r2Secret": "Di Cloudflare: Secret Access Key",
-        "r2Endpoint": "Di Cloudflare: endpoint yang berakhiran r2.cloudflarestorage.com.",
-        "s3Key": "Di AWS: Access key",
-        "s3Secret": "Di AWS: Secret access key",
-        "b2Key": "Di Backblaze: keyID",
-        "b2Secret": "Di Backblaze: applicationKey",
-        "b2Endpoint": "Wilayahnya diambil dari sini."
-      },
-      "step": {
-        "bucketTitle": "Buat bucket",
-        "keyTitle": "Buat kunci akses",
-        "userTitle": "Buat pengguna khusus untuk VortoOne",
-        "r2Bucket": "Di dasbor Cloudflare, buka <b>R2</b> lalu klik <b>Create bucket</b>. Nama apa pun boleh.",
-        "r2Key": "Di halaman R2, pada <b>API Tokens</b>, klik <b>Manage</b> lalu <b>Create API Token</b>. Pilih izin <b>Object Read & Write</b> dan bucket-mu. Di akhir, Cloudflare menampilkan tiga nilai di bawah ini hanya sekali.",
-        "s3Bucket": "Di konsol AWS, buka <b>S3</b> lalu klik <b>Create bucket</b>. Catat wilayah yang kamu pilih.",
-        "s3User": "Di <b>IAM</b>, buka <b>Users</b> lalu klik <b>Create user</b>. Di bagian izin, buat kebijakan dengan teks yang disalin di bawah: kebijakan ini hanya memberi akses ke bucket ini.",
-        "s3Key": "Di pengguna baru itu, buka <b>Security credentials</b> lalu klik <b>Create access key</b>. Pilih <b>Application running outside AWS</b> dan tempel kedua nilainya.",
-        "b2Bucket": "Di Backblaze, buka <b>Buckets</b> lalu klik <b>Create a Bucket</b>. Di halaman bucket, salin <b>Endpoint</b>.",
-        "b2Key": "Buka <b>Application Keys</b> lalu klik <b>Add a New Application Key</b>. Beri akses ke bucket-mu dengan <b>Read and Write</b>. Kunci utama akun (master key) tidak bisa dipakai di sini."
-      },
-      "openR2": "Buka R2",
-      "openS3": "Buka S3",
-      "openIam": "Buka IAM",
-      "openB2": "Buka Backblaze",
-      "copyPolicy": "Salin kebijakan",
-      "policyCopied": "Kebijakan disalin, dengan bucket {{bucket}}.",
-      "back": "Kembali",
-      "testAgain": "Uji lagi",
-      "passed": "Koneksi berfungsi: kami berhasil menulis, membaca, melihat daftar, dan menghapus file uji.",
-      "permissionHint": {
-        "r2": "Di Cloudflare, pastikan token punya izin <b>Object Read & Write</b> dan akses ke bucket {{bucket}}. Perbaiki lalu uji lagi.",
-        "s3": "Di AWS, pastikan pengguna punya kebijakan yang disalin di langkah 2, dengan bucket {{bucket}}. Perbaiki lalu uji lagi.",
-        "b2": "Di Backblaze, pastikan kunci punya <b>Read and Write</b> dan akses ke bucket {{bucket}}. Perbaiki lalu uji lagi."
-      },
-      "inUse": "{{provider}} · {{bucket}}",
-      "inUseAt": "{{bucket}} di {{host}}",
-      "stepError": {
-        "auth": "Kunci akses atau kunci rahasia tidak diterima.",
-        "permission": "Kunci tidak diizinkan untuk langkah ini.",
-        "bucketMissing": "Bucket ini tidak ada di alamat ini.",
-        "region": "Wilayahnya bukan wilayah bucket ini.",
-        "network": "Tidak bisa menjangkau alamat itu.",
-        "address": "Alamatnya tidak valid.",
-        "https": "Gunakan alamat yang diawali https://.",
-        "internal": "Alamat ini mengarah ke jaringan internal.",
-        "hostNotFound": "Kami tidak menemukan alamat ini.",
-        "notFound": "File uji tidak kembali saat dibaca.",
-        "unexpected": "Kegagalan tak terduga saat menghubungi penyimpanan.",
-        "invalidBucket": "Nama bucket tidak valid.",
-        "keysRequired": "Isi kedua kunci."
-      },
-      "awsRegion": {
-        "us-east-1": "AS Timur (Virginia Utara)",
-        "us-east-2": "AS Timur (Ohio)",
-        "us-west-1": "AS Barat (California Utara)",
-        "us-west-2": "AS Barat (Oregon)",
-        "ca-central-1": "Kanada (Tengah)",
-        "ca-west-1": "Kanada Barat (Calgary)",
-        "mx-central-1": "Meksiko (Tengah)",
-        "sa-east-1": "Amerika Selatan (São Paulo)",
-        "eu-central-1": "Eropa (Frankfurt)",
-        "eu-central-2": "Eropa (Zurich)",
-        "eu-west-1": "Eropa (Irlandia)",
-        "eu-west-2": "Eropa (London)",
-        "eu-west-3": "Eropa (Paris)",
-        "eu-south-1": "Eropa (Milan)",
-        "eu-south-2": "Eropa (Spanyol)",
-        "eu-north-1": "Eropa (Stockholm)",
-        "il-central-1": "Israel (Tel Aviv)",
-        "me-south-1": "Timur Tengah (Bahrain)",
-        "me-central-1": "Timur Tengah (UEA)",
-        "af-south-1": "Afrika (Cape Town)",
-        "ap-east-1": "Asia Pasifik (Hong Kong)",
-        "ap-south-1": "Asia Pasifik (Mumbai)",
-        "ap-south-2": "Asia Pasifik (Hyderabad)",
-        "ap-northeast-1": "Asia Pasifik (Tokyo)",
-        "ap-northeast-2": "Asia Pasifik (Seoul)",
-        "ap-northeast-3": "Asia Pasifik (Osaka)",
-        "ap-southeast-1": "Asia Pasifik (Singapura)",
-        "ap-southeast-2": "Asia Pasifik (Sydney)",
-        "ap-southeast-3": "Asia Pasifik (Jakarta)",
-        "ap-southeast-4": "Asia Pasifik (Melbourne)",
-        "ap-southeast-5": "Asia Pasifik (Malaysia)",
-        "ap-southeast-7": "Asia Pasifik (Thailand)"
-      }
-    }
+    "inUse": "Memakai {{bucket}} di {{endpoint}}."
   },
   "githubApp": {
-    "title": "Repositori GitHub",
-    "text": "Di tempat aplikasi VortoOne terpasang, agen membuka pull request, issue, komentar, dan commit sebagai aplikasi itu, dengan nama agen dan orang yang meminta.",
-    "install": "Pasang aplikasi VortoOne",
-    "installMore": "Pasang di akun lain",
-    "none": "Belum ada akun GitHub.",
-    "usingAccount": "Saat ini agen muncul di GitHub sebagai {{account}}. Pasang aplikasinya agar mereka muncul sebagai aplikasi VortoOne.",
-    "allRepos": "Semua repositori",
-    "someRepos": "Repositori terpilih",
-    "suspended": "Ditangguhkan di GitHub",
-    "manage": "Kelola di GitHub",
-    "manageName": "Kelola {{account}} di GitHub",
-    "remove": "Hapus",
-    "removeName": "Hapus {{account}}",
-    "removeTitle": "Hapus aplikasi dari {{account}}?",
-    "removeText": "Aplikasi VortoOne dicopot dari {{account}} di GitHub, dan agen berhenti memakai repositori akun itu lewat aplikasi ini.",
-    "removeLast": "Ini yang terakhir, jadi agen kehilangan GitHub sampai seseorang memasang aplikasinya atau menghubungkan akun.",
-    "removed": "Aplikasi dihapus dari {{account}} dan dicopot di GitHub.",
-    "notUninstalled": "Aplikasi dihapus di sini, tapi GitHub belum mengonfirmasi pencopotan dari {{account}}. Copot di sana.",
-    "openPage": "Buka",
-    "installed": "Aplikasi VortoOne terpasang.",
-    "requested": "Hanya pemilik akun GitHub itu yang bisa memasang aplikasinya. Minta dia memasangnya dari Konektor › GitHub di ruang kerja ini.",
-    "notVisible": "Akun GitHub-mu tidak bisa melihat pemasangan itu. Pasang dengan akun yang punya akses ke sana.",
-    "otherWorkspace": "Akun GitHub itu sudah terhubung ke ruang kerja lain. Hapus aplikasinya di sana sebelum memasangnya di sini.",
-    "installedOutside": "Aplikasinya dipasang di akun GitHub itu di luar VortoOne. Hapus di GitHub, lalu pasang lagi dari Konektor › GitHub.",
-    "ownerUnknown": "GitHub tidak memberi tahu siapa pemilik organisasi itu. Pengelola server perlu menambahkan izin organisasi Members (hanya baca) ke aplikasi GitHub, lalu kamu pasang lagi.",
-    "misconfigured": "Aplikasi GitHub di server memakai kunci rahasia yang salah, jadi pemasangan tidak bisa selesai. Pengelola server perlu mengganti kunci itu di pengaturan aplikasi.",
-    "connectAccount": "Hubungkan akun GitHub",
-    "ownerHint": "Pemilik server ini bisa membuat aplikasi GitHub di sini, di Konektor.",
-    "viaApp": "Lewat aplikasi VortoOne di {{accounts}}",
-    "disconnectApp": "Aplikasi VortoOne juga dicopot dari {{accounts}} di GitHub.",
-    "disconnectKeepsApp": "Agen tetap di GitHub lewat aplikasi VortoOne di {{accounts}}.",
-    "keptApp": "Akun GitHub diputuskan. Agen tetap di GitHub lewat aplikasi VortoOne.",
     "signature": {
       "forPerson": "{{agent}}, agen {{person}} di VortoOne",
       "alone": "{{agent}}, agen di VortoOne"
@@ -11843,46 +11577,17 @@
     "manifestPage": {
       "title": "Membuat aplikasi GitHub",
       "continue": "Lanjutkan di GitHub"
-    },
-    "server": {
-      "title": "Aplikasi GitHub server ini",
-      "lead": "Dengan aplikasi ini, agen muncul di GitHub sebagai aplikasi, bukan sebagai akun seseorang.",
-      "without": "GitHub membuat aplikasi di akunmu dengan semuanya sudah terisi, lalu kembali ke sini. Agar dimiliki organisasi, pindahkan nanti di GitHub.",
-      "create": "Buat aplikasi di GitHub",
-      "state": {
-        "off": "Mati",
-        "on": "Aktif",
-        "invalid": "Tidak valid"
-      },
-      "line": {
-        "env": "Diatur di pengaturan server ini (GITHUB_APP_ID).",
-        "invalid": "Server ini tidak bisa membuka aplikasi yang tersimpan. Hapus lalu buat lagi.",
-        "events": "Agar agen mendengar apa yang terjadi di GitHub, centang event berikut di aplikasi: {{events}}."
-      },
-      "events": "Centang event",
-      "open": "Buka di GitHub",
-      "remove": "Hapus aplikasi",
-      "removeTitle": "Hapus aplikasi GitHub server ini?",
-      "removeText": "Semua ruang kerja di sini langsung tidak bisa lagi menjangkau GitHub lewat aplikasi ini. Aplikasinya tetap ada di GitHub, dan kamu bisa menghapusnya di sana.",
-      "created": "Aplikasi GitHub dibuat. Ruang kerja di sini sekarang bisa memasangnya.",
-      "removed": "Aplikasi GitHub dihapus dari server ini."
     }
   },
   "oauthReturn": {
-    "cancelled": "Koneksi dibatalkan. Tidak ada yang berubah.",
     "expired": "Tautan itu sudah kedaluwarsa. Mulai lagi dari Konektor.",
     "used": "Tautan itu sudah dipakai. Jika belum terhubung, mulai lagi dari Konektor.",
-    "otherAccount": "Selesaikan dengan akun yang memulainya. Browser ini masuk dengan akun lain.",
-    "failed": "Tidak bisa terhubung. Coba lagi sebentar lagi."
+    "otherAccount": "Selesaikan dengan akun yang memulainya. Browser ini masuk dengan akun lain."
   },
   "repos": {
     "merge": {
-      "label": "Boleh merge tanpa bertanya",
       "none": "Tidak ada repositori yang dipilih. Setiap merge meminta persetujuan.",
-      "help": "Di repositori ini merge berjalan tanpa kartu persetujuan, tercatat di audit, dan meninggalkan tanda terima di percakapan. Agen yang selalu bertanya tetap bertanya.",
-      "short": "Di repositori ini merge berjalan tanpa kartu persetujuan.",
-      "dialogTitle": "Tempat {{name}} merge tanpa bertanya",
-      "dialogDesc": "Hanya repositori yang sudah digunakan. Merge di tempat lain meminta persetujuan."
+      "short": "Di repositori ini merge berjalan tanpa kartu persetujuan."
     },
     "label": "Repositori mana",
     "all": "Semua repositori",
@@ -11891,22 +11596,13 @@
     "noneChosen": "Belum ada repositori yang dipilih.",
     "count_other": "{{count}} repositori",
     "wholeAccount": "Semua milik {{owner}}",
-    "choose": "Pilih",
-    "change": "Ubah",
     "allHelp": "{{name}} memakai apa pun yang kamu sebut di chat.",
     "allHelp_female": "{{name}} memakai apa pun yang kamu sebut di chat.",
     "startsAt": "Mulai di {{repo}} kalau tidak ada yang menyebut repositorinya.",
-    "gone": "{{repo}} sudah tidak ada",
     "emptyError": "Pilih setidaknya satu repositori atau kembali ke Semua.",
     "dialogTitle_female": "Repositori {{name}}",
-    "search": "Cari repositori",
-    "noMatch": "Tidak ada repositori dengan “{{q}}”",
     "dialogDesc_female": "Tempat {{name}} bisa menarik kode, push, dan membuka PR.",
-    "private": "Privat",
-    "public": "Publik",
     "loading": "Memuat repositori…",
-    "unavailable": "Repositori tidak bisa ditampilkan sekarang. Coba lagi sebentar lagi.",
-    "truncated": "Beberapa akun punya terlalu banyak repositori untuk ditampilkan di sini: cari berdasarkan nama.",
     "realTitle": "Daftar repositori ini benar-benar diberlakukan.",
     "realText": "Di luar daftar ini, {{name}} tidak mengunduh atau mengirim kode, juga tidak membuka PR. Dia akan bilang di chat dan menunjukkan siapa yang bisa mengizinkannya.",
     "realText_female": "Di luar daftar ini, {{name}} tidak mengunduh atau mengirim kode, juga tidak membuka PR. Dia akan bilang di chat dan menunjukkan siapa yang bisa mengizinkannya.",
@@ -12376,13 +12072,8 @@
     "disconnected": "{{name}} diputuskan.",
     "connectedToast": "{{name}} terhubung.",
     "composio": {
-      "via": "Lewat Composio",
       "needsReconnect": "Perlu dihubungkan ulang",
-      "off_other": "{{names}} dan {{count}} layanan lain terhubung lewat Composio. Untuk mengaktifkannya, pengelola server ini mengatur COMPOSIO_API_KEY (lihat SELF_HOSTING.md).",
-      "usage": "Composio: {{calls}} dari {{limit}} panggilan di {{month}}",
-      "usageNoLimit": "Composio: {{calls}} panggilan di {{month}}",
-      "limitNotice": "Ruang kerja ini sudah menghabiskan panggilan Composio bulan ini",
-      "disconnectNote": "Composio melupakan akun ini. Untuk mencabut aksesnya di {{name}} juga, hapus Composio di pengaturan akunmu di sana."
+      "limitNotice": "Ruang kerja ini sudah menghabiskan panggilan Composio bulan ini"
     },
     "names": {
       "atlassian": "Atlassian (Jira dan Confluence)",
@@ -13390,34 +13081,10 @@
     "customTitle": "Hubungkan server MCP",
     "toolsTitle": "Apa yang dilakukan {{name}}",
     "whoTitle": "Siapa yang bisa memakai {{name}}",
-    "oauthHelp": "Kamu memberi izin di halaman {{name}} lalu kembali ke sini.",
     "customText": "Server MCP apa pun lewat alamat https-nya. Kalau mendukung OAuth, kamu memberi izin di halamannya.",
     "urlHelp": "Alamat https server.",
     "name": "Nama",
     "namePlaceholder": "Mis. Dukungan",
-    "continueIn": "Lanjutkan di {{name}}",
-    "continueInComposio": "Lanjutkan di Composio",
-    "github": {
-      "how": "Cara agen menjangkau GitHub",
-      "app": "Aplikasi VortoOne",
-      "recommended": "Disarankan",
-      "appText": "Agen muncul sebagai aplikasi, dan kamu memilih repositorinya di GitHub.",
-      "account": "Akun GitHub",
-      "accountText": "Agen muncul sebagai akun itu. GitHub Projects di akun pribadi butuh akun.",
-      "appNote": "Kamu memilih akun dan repositori di GitHub, lalu kembali ke sini."
-    },
-    "githubOrgs": {
-      "title": "Organisasi yang terjangkau",
-      "none": "Belum ada organisasi.",
-      "lead": "GitHub hanya menanyakan organisasi pada kali pertama. Untuk menambahkan yang lain, buka halaman aplikasi di sana dan tekan Grant di sampingnya. Jika Anda bukan pemiliknya, tombolnya bertuliskan Request dan pemilik yang menyetujui.",
-      "short": "GitHub hanya menanyakan organisasi pada kali pertama.",
-      "open": "Izinkan organisasi di GitHub",
-      "added": "Sekarang juga: {{names}}.",
-      "removed": "Tidak lagi: {{names}}.",
-      "same": "Tidak ada yang berubah pada organisasi.",
-      "failed": "Organisasi tidak bisa dibaca sekarang."
-    },
-    "composioHelp": "Kamu masuk di halaman Composio, dalam bahasa Inggris, lalu kembali ke sini. {{name}} menampilkan izinnya sebagai “Composio”.",
     "or": "atau",
     "withKey": "Hubungkan dengan kunci API",
     "needsKey": "Server ini tidak mendukung OAuth. Hubungkan dengan kunci API.",
@@ -13476,12 +13143,6 @@
       "oneClick": "Satu klik",
       "appPassword": "Kata sandi aplikasi"
     },
-    "company": {
-      "gmail": "Google",
-      "outlook": "Microsoft"
-    },
-    "oauthText": "Kamu masuk dengan akun {{company}} lalu kembali ke sini.",
-    "continueWith": "Hubungkan dengan {{company}}",
     "returned": "Email terhubung. Sekarang pilih apa yang boleh dilakukan agen.",
     "failed": "Tidak bisa menghubungkan email. Coba lagi.",
     "connectedToast": "{{address}} terhubung.",
@@ -13899,7 +13560,6 @@
       "agentCantRead": "Izinkan agen membaca ini dulu, di akses agen.",
       "neverHappens": "Jadwal ini tidak pernah terjadi.",
       "soleOwner": "Kamu satu-satunya pemilik ruang kerja yang punya anggota lain. Jadikan orang lain pemilik, atau hapus ruang kerjanya, lebih dulu.",
-      "testFirst": "Uji koneksi dengan pengaturan ini sebelum menyalakannya.",
       "voiceLength": "Rekamannya terlalu panjang atau terlalu pendek.",
       "sendAgain": "File tidak sampai utuh. Kirim lagi.",
       "serverKey": "Kunci ini ada di pengaturan server.",
@@ -13908,13 +13568,8 @@
       "computer": "Komputer tidak bisa melakukan ini sekarang. Pastikan komputer menyala dan coba lagi."
     },
     "webhook": {
-      "githubNoAccess": "GitHub workspace ini tidak bisa membuat webhook di {{repo}}. Ikuti langkah di bawah untuk membuatnya manual.",
-      "githubFailed": "GitHub tidak membuat webhook di {{repo}} ({{status}}). Ikuti langkah di bawah untuk membuatnya manual.",
       "invalidSecret": "Tempel Client Secret secara utuh, tanpa spasi.",
       "invalidRepo": "Tulis repositori sebagai pemilik/nama."
-    },
-    "githubEvent": {
-      "answered": "Seseorang sudah meminta balasan ini. Agen sedang menanganinya."
     },
     "issue": {
       "assigneeOutside": "Orang ini tidak bisa melihat tugas ini. Tambahkan dulu ke Siapa yang melihat.",
@@ -14012,7 +13667,6 @@
       "askToJoin": "Tautan ini sekarang melewati Admin. Buka lagi untuk meminta bergabung."
     },
     "org": {
-      "createInviteOnly": "Untuk saat ini, ruang kerja baru membutuhkan undangan.",
       "membersFull": "Semua kursi di ruang kerja ini sedang terisi. Minta orang yang mengundangmu untuk membuka kursi.",
       "deleting": "Ruang kerja ini sedang dihapus.",
       "paused": "Ruang kerja ini sedang dijeda, jadi belum bisa menghubungkan aplikasi. Pengelola ruang kerja bisa mengaktifkannya lagi."
@@ -16397,7 +16051,6 @@
         "merged": "{{who}} menggabungkan PR #{{number}} ({{repo}}) di GitHub",
         "closed": "{{who}} menutup PR #{{number}} ({{repo}}) di GitHub",
         "closedIssue": "{{who}} menutup issue #{{number}} ({{repo}}) di GitHub",
-        "ask": "Minta balasan",
         "asked": "{{asker}} meminta {{name}} membalas {{who}} di GitHub"
       },
       "show": "Tampilkan",
@@ -17547,8 +17200,6 @@
     "suspended": "Ruang kerja ini untuk sementara tidak tersedia.",
     "createRefused": "Kamu tidak bisa membuat ruang kerja sekarang.",
     "createUnpaid": "Kamu sudah punya ruang kerja yang menunggu paket VortoOne. Pilih paketnya sebelum membuat yang lain.",
-    "createUnpaidOpen": "Buka {{name}}",
-    "createInactive": "Kamu sudah punya ruang kerja yang belum aktif, jadi untuk sementara kamu tidak bisa membuat yang lain.",
     "agentPaused": "Agen ini sedang dijeda.",
     "onHold": "Ruang kerja ini ditangguhkan sementara: {{reason}}",
     "suspendedFor": "Ruang kerja ini dibekukan: {{reason}}",
@@ -17662,7 +17313,6 @@
     "intro": "Ini menghapus seluruh akunmu, bukan hanya satu ruang kerja.",
     "when": "Akunmu hilang selamanya pada {{date}}. Sampai saat itu, masuk untuk memulihkannya.",
     "whole": "Seluruh akunmu",
-    "oneWorkspace": "Mau menghapus satu ruang kerja saja? Akunmu tetap ada.",
     "closes": "{{name}} ditutup sekarang. Hanya kamu yang ada di sana, jadi dihapus selamanya pada {{date}}.",
     "closesWith": "{{name}} ditutup sekarang, berisi {{what}}. Hanya kamu yang ada di sana, jadi dihapus selamanya pada {{date}}.",
     "closesEmpty": "{{name}} ditutup sekarang, tanpa agen maupun pesan. Hanya kamu yang ada di sana, jadi dihapus selamanya pada {{date}}.",
@@ -17682,7 +17332,6 @@
     "soleOwnerSettingUp": "Kamu satu-satunya Pemilik {{name}}. Selesaikan penyiapannya untuk menjadikan orang lain Pemilik, atau hapus {{name}}.",
     "openPeople": "Buka Orang",
     "finishSetup": "Selesaikan penyiapan",
-    "deleteOrg": "Hapus {{name}}",
     "submit": "Hapus akun",
     "deleted": "Akunmu hilang selamanya pada {{date}}. Masuk sebelum itu untuk memulihkannya."
   },

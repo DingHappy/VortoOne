@@ -693,7 +693,6 @@
       "handover": "正在用另一台设备上的账号登录…",
       "handoverFailed": "代码已过期或已被使用。",
       "handoverFailedLead": "请用邮箱登录，或在另一台设备上显示新代码。",
-      "connecting": "正在完成连接…",
       "refused": "登录未完成。",
       "refusedLead": "请返回应用重试。"
     },
@@ -1179,9 +1178,6 @@
         "sales": "销售"
       }
     },
-    "personal": {
-      "name": "个人"
-    },
     "workspace": {
       "title": "你的工作区叫什么名字？",
       "lead": "团队和智能体在这里交流。",
@@ -1262,7 +1258,7 @@
         "openmausbot": "在 OpenMausBot 中：右键点击团队 → 分享团队… → 保存文件。",
         "hermes": "在终端中运行 hermes profile export 加上配置文件名，然后把 .tar.gz 拖到这里。也可以拖入 ~/.hermes 文件夹，一次带上所有配置文件。",
         "openclaw": "拖入整个 ~/.openclaw 文件夹（会带上所有智能体），或者只拖一个工作区。在 Mac 上，在文件选择器中按 ⌘⇧. 可以显示隐藏文件夹。",
-        "paperclip": "拖入包文件夹（包含 COMPANY.md 的那个），拖入它的 .zip，或者粘贴它的 GitHub 链接。",
+        "paperclip": "拖入包文件夹（包含 COMPANY.md 的那个），或者拖入它的 .zip。",
         "vortoone": "在另一个工作区中：设置 → 导入和导出 → 下载文件。然后把 .json 拖到这里。"
       },
       "whereOther": "从另一个工作区下载文件，然后把 .json 拖到这里。",
@@ -1298,12 +1294,12 @@
       "pickFolder": "选择文件夹",
       "fileLabel": "要导入的文件",
       "folderLabel": "要导入的文件夹",
-      "paste": "或者粘贴 GitHub 链接，或另一个应用的回复",
-      "pastePlaceholder": "https://github.com/… 或回复中的 JSON",
+      "paste": "或者粘贴另一个应用的回复",
+      "pastePlaceholder": "回复中的 JSON",
       "readPasted": "读取",
       "privacy": "在你的浏览器中读取。密钥和登录文件绝不会被打开。",
       "privacyLabel": "隐私",
-      "privacyMore": "GitHub 链接会经过工作区的服务器。在你确认之前，这里不会有任何改动。",
+      "privacyMore": "在你确认之前，这里不会有任何改动。",
       "reading": "正在读取文件…",
       "planning": "正在与现有内容对比…",
       "from": "来自 {{app}}",
@@ -1380,8 +1376,6 @@
         "model": "选择模型",
         "file": "打开 Drive"
       },
-      "linkSkipped_other": "{{count}} 个文件超出了链接的上限",
-      "linkSkippedHelp": "一个链接最多读取 200 个文件和 8 MB。要带上其余内容，请下载文件夹并拖到这里。",
       "systemFiles_other": "已略过 {{count}} 个系统文件",
       "systemFilesHelp": "依赖、缓存以及 node_modules 和 .git 等文件夹。我们只读取属于智能体的内容。",
       "never": "密钥、密码和聊天记录绝不会被带上。",
@@ -1448,8 +1442,6 @@
         "noAgents": "读取了文件，但没有找到任何智能体。请检查是不是整个团队的文件夹或文件。",
         "unsafe": "压缩包中有指向其自身文件夹之外的路径，因此没有打开。请重新压缩文件夹后重试。",
         "corrupt": "无法打开压缩包：它似乎已损坏。请重新压缩，或者直接拖入文件夹。",
-        "link": "无法读取该链接。请检查代码仓库是否公开，以及链接是否指向文件或文件夹。",
-        "notGithub": "目前只支持 GitHub 链接。其他来源请下载文件夹或 .zip 后拖到这里。",
         "unknownPasted": "无法识别这段文本。请粘贴另一个应用的完整回复（包含 JSON），或重新复制请求再问一次。",
         "invalidBundle": "文件中有我们无法导入的格式内容。如果它来自另一个应用，请让它重新导出。",
         "read": "无法读取文件。请重试或选择另一个文件。",
@@ -8299,48 +8291,6 @@
         "rate_limited": "已拒绝：每分钟调用次数过多"
       }
     },
-    "setup": {
-      "title": "{{provider}} Webhook",
-      "working": "运行正常。{{provider}} 已在把事件发到这里。",
-      "waiting": {
-        "github": "正在等待 GitHub。保存 Webhook 后它会立刻发送一次 ping。",
-        "sentry": "正在等待 Sentry。出现新错误时它会调用。"
-      },
-      "refused": {
-        "github": "GitHub 用了另一个密钥调用。请把下面的 Secret 重新复制到 Webhook 中。",
-        "sentry": "Sentry 用了另一个密钥调用。请重新粘贴该集成的 Client Secret。"
-      },
-      "timeout": "3 分钟内没有收到任何内容。请检查 URL 和密钥，然后再测试一次。",
-      "adminOnly": "{{provider}} Webhook 由管理连接器的人开启。请让管理员打开这个例行任务。",
-      "test": "测试",
-      "retest": "再测试一次",
-      "copied": "已复制。",
-      "github": {
-        "repo": "仓库",
-        "repoPlaceholder": "所有者/名称",
-        "oneClick": "创建 Webhook",
-        "added": "已在 {{repo}} 中创建 Webhook。",
-        "byHand": "也可以在 GitHub 上手动创建。",
-        "open": "在 GitHub 的仓库中创建 webhook。",
-        "openLink": "在 GitHub 中打开",
-        "url": "Payload URL",
-        "type": "Content type: application/json",
-        "secret": "Secret",
-        "events": "在 Which events 中选择 Let me select individual events。勾选 Pull requests 和 Deployment statuses，然后点 Add webhook。",
-        "another": "添加到另一个仓库"
-      },
-      "sentry": {
-        "open": "在 Sentry 中创建一个内部集成。",
-        "openLink": "在 Sentry 中打开",
-        "url": "Webhook URL",
-        "events": "在 Permissions 下把 Issue & Event 设为 Read。然后在 Webhooks 下勾选 issue 并保存。",
-        "secret": "集成的 Client Secret",
-        "secretPlaceholder": "粘贴 Client Secret",
-        "secretSaved": "已保存。粘贴新的即可替换",
-        "save": "保存",
-        "saved": "Client Secret 已保存。"
-      }
-    },
     "once": "一次 · {{date}}（{{weekday}}）{{time}}{{zone}}",
     "reminder": "提醒",
     "fired": "已触发",
@@ -10038,8 +9988,6 @@
     "githubUrl": "GitHub 链接",
     "githubHelp": "一个技能的文件夹，或包含多个技能可供选择的仓库。",
     "githubInvalid": "请使用 GitHub 链接（https://github.com/…）。",
-    "fromConnected": "从已连接的 GitHub 中选择",
-    "connectedRepos": "来自已连接的 GitHub",
     "reposMore": "按名称搜索查看其他仓库。",
     "via": {
       "github_app": "通过 {{owner}} 上的 GitHub App 读取。",
@@ -12072,7 +12020,6 @@
   },
   "storage": {
     "title": "存储",
-    "options": "文件存放位置",
     "vortoone": "VortoOne 存储",
     "vortooneText": "你的文件保存在我们的存储中，每个工作区彼此隔离。",
     "server": "这台服务器",
@@ -12083,229 +12030,15 @@
       "bucket": "文件保存在为它设置的存储桶中。"
     },
     "showFolder": "显示文件夹",
-    "place": {
-      "vortoone": "VortoOne 存储",
-      "server": "这台服务器"
-    },
-    "s3": "你自己的存储",
-    "s3Text": "Cloudflare R2、Amazon S3、Backblaze B2 或其他兼容 S3 的存储。",
-    "s3Unavailable": "这台服务器暂不支持连接 S3 兼容存储。",
-    "current": "使用中",
     "usage": {
       "files": "{{size}} 文件",
       "none": "没有文件",
       "free": "{{files}} · 磁盘剩余 {{size}}"
     },
-    "endpoint": "端点",
-    "endpointHelp": "例如 https://s3.amazonaws.com。",
-    "region": "区域",
-    "bucket": "存储桶",
-    "prefix": "前缀（可选）",
-    "prefixHelp": "存储桶内的文件夹，例如 vortoone/。",
-    "pathStyle": "路径式寻址",
-    "pathStyleHelp": "适用于 MinIO 等不接受在主机名中包含存储桶的服务。",
-    "accessKey": "访问密钥",
-    "secret": "私有访问密钥",
-    "savedHint": "已保存，结尾为 {{hint}}。留空则保持不变。",
-    "test": "测试连接",
-    "testing": "正在测试…",
-    "steps": "测试结果",
-    "step": {
-      "write": "写入",
-      "read": "读取",
-      "list": "列出",
-      "delete": "删除"
-    },
-    "stepOk": "成功",
-    "stepFailed": "失败",
-    "stepSkipped": "未测试",
     "testPassed": "连接正常。现在可以启用了。",
-    "testFailed": "连接未通过测试。请修正后再测试。",
-    "retestNeeded": "设置已更改。启用前请重新测试。",
-    "activate": "启用",
-    "saveBucket": "保存存储桶",
-    "activated": "存储已切换到你的存储桶。",
-    "switchedNotice": "旧文件保留在原处。新文件会存到你的存储桶。",
-    "inUse": "正在使用 {{endpoint}} 上的 {{bucket}}。",
-    "copy": "复制现有文件",
-    "copyText": "将{{place}}中仍保存的文件复制到你的存储桶。",
-    "copying": "正在复制文件：{{copied}}/{{total}}",
-    "copyProgress": "复制进度",
-    "copyDone": "复制完成：你的存储桶中有 {{total}} 个文件。",
-    "copyFailed": "复制在 {{copied}}/{{total}} 时中断了。",
-    "resume": "继续复制",
-    "back": "切换回{{place}}",
-    "backTitle": "切换回{{place}}？",
-    "backText": "新文件会重新存到{{place}}。已在你存储桶中的文件会保留在那里。",
-    "backDone": "存储已切换到{{place}}。",
-    "required": "请填写此字段。",
-    "keysRequired": "请输入 Access Key 和 Secret。",
-    "connect": {
-      "open": "连接存储",
-      "edit": "编辑连接",
-      "pickTitle": "你的存储在哪里？",
-      "pickText": "选择服务。我们会告诉你在那边点哪里、在这里粘贴什么。",
-      "provider": {
-        "r2": "Cloudflare R2",
-        "s3": "Amazon S3",
-        "b2": "Backblaze B2",
-        "other": "其他"
-      },
-      "providerText": {
-        "r2": "从零开始设置最简单",
-        "s3": "适合已在使用 AWS 的用户",
-        "b2": "适合已有 Backblaze 账号的用户",
-        "other": "MinIO、Wasabi 等兼容 S3 的服务"
-      },
-      "title": {
-        "r2": "连接 Cloudflare R2",
-        "s3": "连接 Amazon S3",
-        "b2": "连接 Backblaze B2",
-        "other": "连接其他存储"
-      },
-      "editTitle": {
-        "r2": "编辑 Cloudflare R2",
-        "s3": "编辑 Amazon S3",
-        "b2": "编辑 Backblaze B2",
-        "other": "编辑存储"
-      },
-      "lede": {
-        "r2": "在 Cloudflare 中完成两步。切换前我们会先测试。",
-        "s3": "在 AWS 中完成三步。切换前我们会先测试。",
-        "b2": "在 Backblaze 中完成两步。切换前我们会先测试。",
-        "other": "任何兼容 S3 的服务都可以。切换前我们会先测试。"
-      },
-      "editLede": "只修改有变化的内容。密钥留空则保留已保存的密钥。",
-      "bucketName": "存储桶名称",
-      "accessKeyId": "访问密钥 ID",
-      "secret": "秘密访问密钥",
-      "r2Endpoint": "R2 地址",
-      "b2Endpoint": "存储桶端点",
-      "region": "区域",
-      "regionPick": "选择区域",
-      "regionOption": "{{name}} · {{code}}",
-      "theirName": {
-        "r2Key": "在 Cloudflare 中的名称：Access Key ID",
-        "r2Secret": "在 Cloudflare 中的名称：Secret Access Key",
-        "r2Endpoint": "在 Cloudflare 中：以 r2.cloudflarestorage.com 结尾的端点。",
-        "s3Key": "在 AWS 中的名称：Access key",
-        "s3Secret": "在 AWS 中的名称：Secret access key",
-        "b2Key": "在 Backblaze 中的名称：keyID",
-        "b2Secret": "在 Backblaze 中的名称：applicationKey",
-        "b2Endpoint": "区域由此确定。"
-      },
-      "step": {
-        "bucketTitle": "创建存储桶",
-        "keyTitle": "创建访问密钥",
-        "userTitle": "创建 VortoOne 专用用户",
-        "r2Bucket": "在 Cloudflare 控制台中打开 <b>R2</b>，点击 <b>Create bucket</b>。名称随意。",
-        "r2Key": "在 R2 页面的 <b>API Tokens</b> 下，点击 <b>Manage</b>，然后点击 <b>Create API Token</b>。选择 <b>Object Read & Write</b> 权限和你的存储桶。最后，Cloudflare 只会显示一次下面的三个值。",
-        "s3Bucket": "在 AWS 控制台中打开 <b>S3</b>，点击 <b>Create bucket</b>。记下你选择的区域。",
-        "s3User": "在 <b>IAM</b> 中打开 <b>Users</b>，点击 <b>Create user</b>。在权限设置中，用下面复制的文本创建一个策略：它只允许访问这个存储桶。",
-        "s3Key": "在新用户中打开 <b>Security credentials</b>，点击 <b>Create access key</b>。选择 <b>Application running outside AWS</b>，然后粘贴这两个值。",
-        "b2Bucket": "在 Backblaze 中打开 <b>Buckets</b>，点击 <b>Create a Bucket</b>。在存储桶页面复制 <b>Endpoint</b>。",
-        "b2Key": "打开 <b>Application Keys</b>，点击 <b>Add a New Application Key</b>。授予它对你的存储桶的 <b>Read and Write</b> 访问权限。账号的主密钥在这里不可用。"
-      },
-      "openR2": "打开 R2",
-      "openS3": "打开 S3",
-      "openIam": "打开 IAM",
-      "openB2": "打开 Backblaze",
-      "copyPolicy": "复制策略",
-      "policyCopied": "已复制策略，包含存储桶 {{bucket}}。",
-      "back": "返回",
-      "testAgain": "重新测试",
-      "passed": "连接正常：我们写入、读取、列出并删除了一个测试文件。",
-      "permissionHint": {
-        "r2": "请在 Cloudflare 中确认令牌具有 <b>Object Read & Write</b> 权限，并可访问存储桶 {{bucket}}。修正后重新测试。",
-        "s3": "请在 AWS 中确认该用户已附加第 2 步复制的策略，且其中包含存储桶 {{bucket}}。修正后重新测试。",
-        "b2": "请在 Backblaze 中确认密钥具有 <b>Read and Write</b> 权限，并可访问存储桶 {{bucket}}。修正后重新测试。"
-      },
-      "inUse": "{{provider}} · {{bucket}}",
-      "inUseAt": "{{host}} 上的 {{bucket}}",
-      "stepError": {
-        "auth": "访问密钥或秘密密钥未被接受。",
-        "permission": "该密钥无权执行此步骤。",
-        "bucketMissing": "此地址下不存在该存储桶。",
-        "region": "区域与存储桶所在区域不一致。",
-        "network": "无法连接到该地址。",
-        "address": "地址无效。",
-        "https": "请使用以 https:// 开头的地址。",
-        "internal": "此地址指向内部网络。",
-        "hostNotFound": "找不到此地址。",
-        "notFound": "读取时未能取回测试文件。",
-        "unexpected": "与存储通信时发生意外错误。",
-        "invalidBucket": "存储桶名称无效。",
-        "keysRequired": "请填写两个密钥。"
-      },
-      "awsRegion": {
-        "us-east-1": "美国东部（弗吉尼亚北部）",
-        "us-east-2": "美国东部（俄亥俄）",
-        "us-west-1": "美国西部（加利福尼亚北部）",
-        "us-west-2": "美国西部（俄勒冈）",
-        "ca-central-1": "加拿大（中部）",
-        "ca-west-1": "加拿大西部（卡尔加里）",
-        "mx-central-1": "墨西哥（中部）",
-        "sa-east-1": "南美洲（圣保罗）",
-        "eu-central-1": "欧洲（法兰克福）",
-        "eu-central-2": "欧洲（苏黎世）",
-        "eu-west-1": "欧洲（爱尔兰）",
-        "eu-west-2": "欧洲（伦敦）",
-        "eu-west-3": "欧洲（巴黎）",
-        "eu-south-1": "欧洲（米兰）",
-        "eu-south-2": "欧洲（西班牙）",
-        "eu-north-1": "欧洲（斯德哥尔摩）",
-        "il-central-1": "以色列（特拉维夫）",
-        "me-south-1": "中东（巴林）",
-        "me-central-1": "中东（阿联酋）",
-        "af-south-1": "非洲（开普敦）",
-        "ap-east-1": "亚太地区（香港）",
-        "ap-south-1": "亚太地区（孟买）",
-        "ap-south-2": "亚太地区（海得拉巴）",
-        "ap-northeast-1": "亚太地区（东京）",
-        "ap-northeast-2": "亚太地区（首尔）",
-        "ap-northeast-3": "亚太地区（大阪）",
-        "ap-southeast-1": "亚太地区（新加坡）",
-        "ap-southeast-2": "亚太地区（悉尼）",
-        "ap-southeast-3": "亚太地区（雅加达）",
-        "ap-southeast-4": "亚太地区（墨尔本）",
-        "ap-southeast-5": "亚太地区（马来西亚）",
-        "ap-southeast-7": "亚太地区（泰国）"
-      }
-    }
+    "inUse": "正在使用 {{endpoint}} 上的 {{bucket}}。"
   },
   "githubApp": {
-    "title": "GitHub 仓库",
-    "text": "在安装了 VortoOne 应用的地方，智能体以应用的身份提交 pull request、issue、评论和 commit，并附上智能体的名字和提出请求的人。",
-    "install": "安装 VortoOne 应用",
-    "installMore": "安装到另一个账号",
-    "none": "还没有 GitHub 账号。",
-    "usingAccount": "目前智能体在 GitHub 上显示为 {{account}}。安装应用后，它们会显示为 VortoOne 应用。",
-    "allRepos": "所有仓库",
-    "someRepos": "已选仓库",
-    "suspended": "已在 GitHub 上暂停",
-    "manage": "在 GitHub 上管理",
-    "manageName": "在 GitHub 上管理 {{account}}",
-    "remove": "移除",
-    "removeName": "移除 {{account}}",
-    "removeTitle": "从 {{account}} 移除应用？",
-    "removeText": "VortoOne 应用会从 GitHub 上的 {{account}} 卸载，智能体也不再通过它使用该账号的仓库。",
-    "removeLast": "这是最后一个，所以在有人安装应用或连接账号之前，智能体都无法使用 GitHub。",
-    "removed": "已从 {{account}} 移除应用，并在 GitHub 上卸载。",
-    "notUninstalled": "已在这里移除应用，但 GitHub 没有确认从 {{account}} 卸载。请在 GitHub 上卸载。",
-    "openPage": "打开",
-    "installed": "VortoOne 应用已安装。",
-    "requested": "只有该 GitHub 账号的所有者可以安装应用。请让对方在这个工作区的 连接器 › GitHub 中安装。",
-    "notVisible": "你的 GitHub 账号看不到那个安装。请用有权访问它的账号安装。",
-    "otherWorkspace": "这个 GitHub 账号已关联到另一个工作区。请先在那里移除应用，再在这里安装。",
-    "installedOutside": "这个 GitHub 账号上的应用是在 VortoOne 之外安装的。请在 GitHub 上移除它，再从 连接器 › GitHub 重新安装。",
-    "ownerUnknown": "GitHub 没有说明谁是这个组织的所有者。运行服务器的人需要给 GitHub 应用添加组织权限 Members（只读），然后你再重新安装。",
-    "misconfigured": "服务器上的 GitHub 应用密钥不对，所以无法完成安装。运行服务器的人需要在应用的设置中更换密钥。",
-    "connectAccount": "连接 GitHub 账号",
-    "ownerHint": "这台服务器的所有者可以在这里的连接器中创建 GitHub 应用。",
-    "viaApp": "通过 {{accounts}} 上的 VortoOne 应用",
-    "disconnectApp": "VortoOne 应用也会从 GitHub 上的 {{accounts}} 卸载。",
-    "disconnectKeepsApp": "智能体会继续通过 {{accounts}} 上的 VortoOne 应用使用 GitHub。",
-    "keptApp": "GitHub 账号已断开连接。智能体会继续通过 VortoOne 应用使用 GitHub。",
     "signature": {
       "forPerson": "{{agent}}，{{person}} 在 VortoOne 上的智能体",
       "alone": "{{agent}}，VortoOne 上的智能体"
@@ -12313,46 +12046,17 @@
     "manifestPage": {
       "title": "正在创建 GitHub 应用",
       "continue": "在 GitHub 上继续"
-    },
-    "server": {
-      "title": "这台服务器的 GitHub 应用",
-      "lead": "有了它，智能体在 GitHub 上显示为应用，而不是某个人的账号。",
-      "without": "GitHub 会在你的账号下创建一个已填好所有内容的应用，然后回到这里。若要归属某个组织，之后在 GitHub 上转移即可。",
-      "create": "在 GitHub 上创建应用",
-      "state": {
-        "off": "已关闭",
-        "on": "已开启",
-        "invalid": "无效"
-      },
-      "line": {
-        "env": "已在此服务器的设置中配置（GITHUB_APP_ID）。",
-        "invalid": "此服务器无法打开已保存的应用。请移除后重新创建。",
-        "events": "要让智能体收到 GitHub 上发生的事，请在应用中勾选这些事件：{{events}}。"
-      },
-      "events": "勾选事件",
-      "open": "在 GitHub 上打开",
-      "remove": "移除应用",
-      "removeTitle": "移除这台服务器的 GitHub 应用？",
-      "removeText": "这里的所有工作区会立即无法通过它访问 GitHub。应用仍留在 GitHub 上，你可以在那里删除。",
-      "created": "GitHub 应用已创建。这里的工作区现在可以安装了。",
-      "removed": "已从这台服务器移除 GitHub 应用。"
     }
   },
   "oauthReturn": {
-    "cancelled": "连接已取消。没有任何改动。",
     "expired": "该链接已过期。请从“连接器”重新开始。",
     "used": "该链接已被使用过。如果没有连接成功，请从“连接器”重新开始。",
-    "otherAccount": "请用发起连接的账号完成操作。此浏览器登录的是另一个账号。",
-    "failed": "无法连接。请稍后再试。"
+    "otherAccount": "请用发起连接的账号完成操作。此浏览器登录的是另一个账号。"
   },
   "repos": {
     "merge": {
-      "label": "可不经询问直接合并",
       "none": "未选择仓库。每次合并都需要审批。",
-      "help": "在这些仓库中，合并无需审批卡片，会记入审计，并在对话中留下回执。设为“始终询问”的智能体仍会询问。",
-      "short": "在这些仓库中，合并无需审批卡片。",
-      "dialogTitle": "{{name}}可不经询问直接合并的位置",
-      "dialogDesc": "仅限已在使用的仓库。在其他位置合并需要审批。"
+      "short": "在这些仓库中，合并无需审批卡片。"
     },
     "label": "哪些仓库",
     "all": "所有仓库",
@@ -12361,19 +12065,10 @@
     "noneChosen": "未选择仓库。",
     "count_other": "{{count}} 个仓库",
     "wholeAccount": "{{owner}} 的全部仓库",
-    "choose": "选择",
-    "change": "更改",
     "allHelp": "{{name}} 会使用你在聊天中指定的仓库。",
     "startsAt": "没人指定时，从 {{repo}} 开始。",
-    "gone": "{{repo}} 已不存在",
     "emptyError": "请至少选择一个仓库，或改回“全部”。",
-    "search": "搜索仓库",
-    "noMatch": "没有包含“{{q}}”的仓库",
-    "private": "私有",
-    "public": "公开",
     "loading": "正在加载仓库…",
-    "unavailable": "暂时无法列出仓库，请稍后重试。",
-    "truncated": "有些账号的仓库太多，无法在这里全部列出：请按名称搜索。",
     "realTitle": "仓库限制会被严格执行。",
     "realText": "在列表之外，{{name}} 不会下载或推送代码，也不会创建 PR。他会在聊天中说明，并告诉你谁可以允许。",
     "realText_female": "在列表之外，{{name}} 不会下载或推送代码，也不会创建 PR。她会在聊天中说明，并告诉你谁可以允许。",
@@ -12842,13 +12537,8 @@
     "disconnected": "{{name}} 已断开连接。",
     "connectedToast": "{{name}} 已连接。",
     "composio": {
-      "via": "通过 Composio",
       "needsReconnect": "需要重新连接",
-      "off_other": "{{names}} 等另外 {{count}} 个服务通过 Composio 连接。要启用它们，请让运行此服务器的人设置 COMPOSIO_API_KEY（见 SELF_HOSTING.md）。",
-      "usage": "Composio：{{month}} 已调用 {{calls}} 次，上限 {{limit}} 次",
-      "usageNoLimit": "Composio：{{month}} 已调用 {{calls}} 次",
-      "limitNotice": "本工作区本月的 Composio 调用次数已用完",
-      "disconnectNote": "Composio 会忘记这个账号。要同时移除它在 {{name}} 中的访问权限，请在那里的账号设置中移除 Composio。"
+      "limitNotice": "本工作区本月的 Composio 调用次数已用完"
     },
     "names": {
       "atlassian": "Atlassian（Jira 和 Confluence）",
@@ -13856,34 +13546,10 @@
     "customTitle": "连接 MCP 服务器",
     "toolsTitle": "{{name}} 能做什么",
     "whoTitle": "谁可以使用 {{name}}",
-    "oauthHelp": "你在 {{name}} 的页面上授权，然后回到这里。",
     "customText": "通过 https 地址连接任意 MCP 服务器。如果它支持 OAuth，你会在它的页面上授权。",
     "urlHelp": "服务器的 https 地址。",
     "name": "名称",
     "namePlaceholder": "例如：客服",
-    "continueIn": "在 {{name}} 上继续",
-    "continueInComposio": "在 Composio 上继续",
-    "github": {
-      "how": "智能体如何访问 GitHub",
-      "app": "VortoOne 应用",
-      "recommended": "推荐",
-      "appText": "智能体显示为应用，仓库在 GitHub 上选择。",
-      "account": "GitHub 账号",
-      "accountText": "智能体显示为该账号。个人账号的 GitHub Projects 需要账号。",
-      "appNote": "在 GitHub 上选择账号和仓库，然后回到这里。"
-    },
-    "githubOrgs": {
-      "title": "可访问的组织",
-      "none": "还没有组织。",
-      "lead": "GitHub 只在第一次询问组织。要添加其他组织，请在 GitHub 打开应用页面，然后点击组织旁边的 Grant。如果你不是所有者，按钮显示为 Request，由所有者批准。",
-      "short": "GitHub 只在第一次询问组织。",
-      "open": "在 GitHub 上授权组织",
-      "added": "现在还包括：{{names}}。",
-      "removed": "不再包括：{{names}}。",
-      "same": "组织没有变化。",
-      "failed": "现在无法读取组织。"
-    },
-    "composioHelp": "你会在 Composio 的英文页面上登录，然后回到这里。{{name}} 会把这项权限显示为“Composio”。",
     "or": "或",
     "withKey": "用 API 密钥连接",
     "needsKey": "此服务器不支持 OAuth，请用 API 密钥连接。",
@@ -13942,12 +13608,6 @@
       "oneClick": "一键连接",
       "appPassword": "应用专用密码"
     },
-    "company": {
-      "gmail": "Google",
-      "outlook": "Microsoft"
-    },
-    "oauthText": "你会用 {{company}} 账号登录，然后回到这里。",
-    "continueWith": "通过 {{company}} 连接",
     "returned": "邮箱已连接。现在选择智能体可以做什么。",
     "failed": "无法连接邮箱。请重试。",
     "connectedToast": "{{address}} 已连接。",
@@ -14366,7 +14026,6 @@
       "agentCantRead": "请先在智能体的访问设置中允许它读取这项内容。",
       "neverHappens": "这个日程永远不会触发。",
       "soleOwner": "你是这个有其他成员的工作区的唯一所有者。请先将其他人设为所有者，或删除工作区。",
-      "testFirst": "开启之前，请先用这些设置测试连接。",
       "voiceLength": "录音太长或太短。",
       "sendAgain": "文件没有完整送达。请重新发送。",
       "serverKey": "这个密钥在服务器的设置中。",
@@ -14375,13 +14034,8 @@
       "computer": "电脑现在无法完成这项操作。请确认电脑已开机后重试。"
     },
     "webhook": {
-      "githubNoAccess": "这个工作区的 GitHub 无法在 {{repo}} 中创建 Webhook。请按下面的步骤手动创建。",
-      "githubFailed": "GitHub 没有在 {{repo}} 中创建 Webhook（{{status}}）。请按下面的步骤手动创建。",
       "invalidSecret": "请完整粘贴 Client Secret，不要带空格。",
       "invalidRepo": "请把仓库写成 所有者/名称。"
-    },
-    "githubEvent": {
-      "answered": "已经有人请求了这条回复。智能体正在处理。"
     },
     "issue": {
       "assigneeOutside": "这个人看不到这个任务。请先把他加入“谁能看到”。",
@@ -14479,7 +14133,6 @@
       "askToJoin": "这个链接现在需要经过管理员审核。重新打开它即可申请加入。"
     },
     "org": {
-      "createInviteOnly": "目前创建新工作区需要邀请。",
       "membersFull": "这个工作区的席位目前已全部占满。请邀请你的人空出一个席位。",
       "deleting": "这个工作区正在删除中。",
       "paused": "这个工作区已暂停，现在无法连接应用。工作区的管理者可以重新启用它。"
@@ -16928,7 +16581,6 @@
         "merged": "{{who}} 在 GitHub 上合并了 PR #{{number}}（{{repo}}）",
         "closed": "{{who}} 在 GitHub 上关闭了 PR #{{number}}（{{repo}}）",
         "closedIssue": "{{who}} 在 GitHub 上关闭了 issue #{{number}}（{{repo}}）",
-        "ask": "请求回复",
         "asked": "{{asker}} 请 {{name}} 在 GitHub 上回复 {{who}}"
       },
       "show": "显示",
@@ -18126,8 +17778,6 @@
     "suspended": "此工作区暂时不可用。",
     "createRefused": "你现在无法创建工作区。",
     "createUnpaid": "你已有一个工作区在等待选择 VortoOne 套餐。请先为它选择套餐，再创建新的工作区。",
-    "createUnpaidOpen": "打开 {{name}}",
-    "createInactive": "你已有一个尚未激活的工作区，所以暂时无法创建新的工作区。",
     "agentPaused": "这个智能体暂时已暂停。",
     "onHold": "此工作区已暂停：{{reason}}",
     "suspendedFor": "此工作区已被停用：{{reason}}",
@@ -18241,7 +17891,6 @@
     "intro": "这会删除你的整个账号，而不只是一个工作区。",
     "when": "你的账号将于 {{date}} 永久消失。在那之前，登录即可恢复。",
     "whole": "你的整个账号",
-    "oneWorkspace": "只想删除一个工作区？你的账号会保留。",
     "closes": "{{name}} 现在关闭。那里只有你一个人，所以将于 {{date}} 永久删除。",
     "closesWith": "{{name}} 现在关闭，其中有 {{what}}。那里只有你一个人，所以将于 {{date}} 永久删除。",
     "closesEmpty": "{{name}} 现在关闭，其中没有智能体和消息。那里只有你一个人，所以将于 {{date}} 永久删除。",
@@ -18261,7 +17910,6 @@
     "soleOwnerSettingUp": "你是 {{name}} 唯一的所有者。请先完成设置，再把其他人设为所有者，或删除 {{name}}。",
     "openPeople": "打开成员页面",
     "finishSetup": "完成设置",
-    "deleteOrg": "删除 {{name}}",
     "submit": "删除账号",
     "deleted": "你的账号将于 {{date}} 永久消失。在此之前登录即可恢复。"
   },

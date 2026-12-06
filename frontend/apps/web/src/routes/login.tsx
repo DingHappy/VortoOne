@@ -1,7 +1,6 @@
 import { authConfigQuery, invitationQuery, meQuery } from "@vortoone/client";
 import { safeRedirect, signInFor } from "@vortoone/client/lib/guards";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { fallBackToAccount } from "@/lib/accounts";
 import { AuthPage } from "@/pages/AuthPage";
 
 export const Route = createFileRoute("/login")({
@@ -26,11 +25,6 @@ export const Route = createFileRoute("/login")({
     // An OAuth callback that waited for a sign-in (under /api/) is the server's: a full load.
     if (me && !search.add) {
       throw redirect({ href: search.redirect ?? "/", reloadDocument: search.redirect?.startsWith("/api/") });
-    }
-    // Signed out, with another of the browser's accounts still in (ADR 0183): the app opens as that one. The page
-    // is loading again by then, so this one waits.
-    if (!me && !search.add && !config.firstRun && (await fallBackToAccount(context.api, search.redirect ?? "/"))) {
-      await new Promise(() => {});
     }
     // A brand-new instance has nobody to sign in: go straight to the first account.
     if (config.firstRun) throw redirect({ to: "/signup", search: { redirect: search.redirect } });

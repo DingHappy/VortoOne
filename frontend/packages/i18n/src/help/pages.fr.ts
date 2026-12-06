@@ -140,7 +140,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Ce qui n’est jamais importé",
         blocks: [
           "Les clés, mots de passe, identifiants et l’historique des conversations ne sont jamais importés : les agents réfléchissent avec l’IA de l’espace de travail. Certaines choses n’ont pas encore d’équivalent ici, ou ne devraient jamais voyager dans un fichier. Vous pourrez les recréer plus tard.",
-          "Les fichiers et dossiers sont lus dans votre navigateur. Un lien GitHub passe par le serveur de l’espace de travail. Les fichiers de clés et d’identifiants ne sont jamais ouverts, et rien ne change tant que vous n’avez pas confirmé.",
+          "Les fichiers et dossiers sont lus dans votre navigateur. Les fichiers de clés et d’identifiants ne sont jamais ouverts, et rien ne change tant que vous n’avez pas confirmé.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude** : dans une nouvelle conversation, ou dans le projet de vos agents. Téléchargez le fichier qu’il crée.",
               "**Manus** : dans une nouvelle tâche. Le fichier se trouve dans les résultats de la tâche.",
               "**Rakazo** : envoyez-la à votre agent. Il répond avec le JSON : copiez toute la réponse.",
-              "**OpenBot** : aucune demande nécessaire. Glissez le dossier du tenant (agents.yaml, agents/, model.yaml, skills.yaml) ou collez son lien GitHub.",
+              "**OpenBot** : aucune demande nécessaire. Glissez le dossier du tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

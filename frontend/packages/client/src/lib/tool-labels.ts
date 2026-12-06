@@ -94,15 +94,6 @@ export function toolKey(name: string): { app: string | null; key: string } {
 export const labelIsName = (label: string, name: string) => !label.trim() || toolKey(label).key === toolKey(name).key;
 
 /**
- * How an app writes its own name, by the word a tool's name starts with (`github` → GitHub); null: not one we know.
- * Own keys only: a word from an address (`?connector=constructor`) names no property of Object's.
- */
-export const appNameOf = (word: string): string | null => {
-  const key = word.toLowerCase().replace(/[^a-z0-9]/g, "");
-  return Object.hasOwn(APPS, key) ? (APPS[key] ?? null) : null;
-};
-
-/**
  * The words for a tool agents use often, in the language `t` speaks, so no card, list or line shows a name like
  * `merge_pull_request`: the strings' `toolNames.label`, by the tool's own name (`toolKey`). Null: no words for it,
  * and its name is built from its verb and nouns (`toolName` in `tool-review.ts`).

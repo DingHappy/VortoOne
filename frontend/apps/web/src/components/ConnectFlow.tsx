@@ -2,31 +2,23 @@ import type { ConnectOutcome, ConnectorDef, CustomConnectStart } from "@vortoone
 import {
   useCatalog,
   useConnections,
-  useConnectWithKey,
   useCustomServerAction,
   useCustomServers,
-  useGitHubApp,
-  useGithubAccess,
-  useInstallGitHubApp,
   useRenameConnection,
-  useStartOAuth,
 } from "@vortoone/client";
 import { catalogToolClass } from "@vortoone/client/lib/access-levels";
-import { composioConnectText } from "@vortoone/client/lib/composio";
 import {
   accountUnchecked,
   type ConnectedItem,
   connectedSummary,
-  fromConnection,
   fromServer,
   itemName,
-  orgAccessChange,
   outcomeText,
 } from "@vortoone/client/lib/connected";
 import { humanize, isHttpsUrl, sameServer } from "@vortoone/client/lib/custom-tools";
 import { errorText } from "@vortoone/client/lib/errors";
 import { useHeldWhile } from "@vortoone/client/lib/hold";
-import { connectorBrand, connectorDescription, connectorName } from "@vortoone/client/lib/scopes";
+import { connectorDescription, connectorName } from "@vortoone/client/lib/scopes";
 import {
   partsOf,
   type ReviewTool,
@@ -37,33 +29,28 @@ import {
 import {
   Alert,
   Button,
-  Chip,
   Dialog,
   DialogBody,
   DialogFooter,
   Field,
-  HintLine,
   Icon,
   Input,
   Locked,
-  OptionList,
-  Skeleton,
 } from "@vortoone/ui";
 import type { TFunction } from "i18next";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { FlowTitle } from "@/components/FlowTitle";
 import { useStepText } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { oauthReturnPath } from "@/lib/desktop";
-import { forgetGithubOrgs, keepGithubOrgs, readGithubOrgs } from "@/lib/github-orgs";
 import { navigateAway } from "@/lib/navigate";
 import { useToast } from "@/lib/toast";
 import { reviewNote, ToolLevelsView, ToolReview, type ToolReviewState } from "./ToolReview";
 
 /**
- * Connecting a service, in one dialog: connect (OAuth or an API key), then a short confirmation ("done": every agent
+ * Connecting a service, in one dialog: connect (by address, with an API key when it needs one), then a short confirmation ("done": every agent
  * can use it, so many actions ask) that ends the flow. "Ajustar" there, and the rows of "Conectados", open the two
  * step of detail: what it does (each tool reads, writes or always asks for approval; off = never offered). Which agents
  * use it comes from their roles.
@@ -72,7 +59,7 @@ export type FlowState =
   /**
    * Step 1: a catalog entry, or `null` for any MCP server by address. `add`: another account of `item`'s server
    * (an MCP server takes several); `reconnect`: a new sign-in for `item`, whose name, tools and agents stay. `url`: the
-   * address already typed in (an agent's card). `account`: GitHub's sign-in alone, without the VortoOne app first.
+   * address already typed in (an agent's card).
    */
   | {
       step: 0;
@@ -80,7 +67,6 @@ export type FlowState =
       mode?: "add" | "reconnect";
       item?: ConnectedItem;
       url?: string;
-      account?: boolean;
     }
   /** `naming`: a new account the provider didn't name ("Stripe 2"): its name comes first, above its tools. */
   | { step: "done" | 1; item: ConnectedItem; naming?: boolean };
@@ -164,7 +150,6 @@ export function ConnectFlow({
           mode={flow.mode}
           item={flow.item}
           initialUrl={flow.url}
-          accountOnly={flow.account === true}
           onConnected={(item, naming) => onChange({ step: "done", item, naming })}
           onClose={onClose}
         />
@@ -190,10 +175,9 @@ export function ConnectFlow({
 }
 
 /**
- * Step 1: OAuth ("Continuar no Linear"), or an API key. A service through Composio signs in on Composio's page
- * ("Continuar na Composio"): no key field of ours. A new account goes on to its confirmation; a new sign-in for an account,
- * or the same account again, ends here with a toast saying which. GitHub, where the server has the VortoOne app
- * (ADR 0156), offers the app first (installed on GitHub's page, which comes back to Conectores) and an account second.
+ * Step 1: an MCP server by address, connected as it is or with an API key (the server asks for one when it needs it).
+ * A new account goes on to its confirmation; a new sign-in for an account, or the same account again, ends here with a
+ * toast saying which.
  */
 function ConnectStep({
   def,
@@ -201,7 +185,6 @@ function ConnectStep({
   mode,
   item,
   initialUrl,
-  accountOnly,
   onConnected,
   onClose,
 }: {
@@ -210,7 +193,6 @@ function ConnectStep({
   mode?: "add" | "reconnect";
   item?: ConnectedItem;
   initialUrl?: string;
-  accountOnly?: boolean;
   /** `naming`: another account of a server the provider didn't name ("Stripe 2"). */
   onConnected: (item: ConnectedItem, naming: boolean) => void;
   onClose: () => void;
@@ -222,11 +204,6 @@ function ConnectStep({
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
   const { connect } = useCustomServerAction(org.id);
-  const withKey = useConnectWithKey(org.id);
-  const oauth = useStartOAuth(org.id);
-  const githubApp = useGitHubApp(org.id);
-  const installApp = useInstallGitHubApp(org.id);
-  const [how, setHow] = useState<"app" | "account">("app");
   const [url, setUrl] = useState(initialUrl ?? "");
   const [label, setLabel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -239,22 +216,17 @@ function ConnectStep({
   // A server by address (any, or a vendor's official one) or our catalog connector.
   const byAddress = fixed !== null || def === null || def.kind === "remote_mcp";
   const askUrl = fixed === null && def === null;
-  const viaComposio = item ? item.viaComposio : def?.via === "composio";
-  const canOAuth = byAddress || Boolean(def?.oauthConfigured && def.auth.includes("oauth"));
-  // A one-click server the catalog lists without a key (Intercom on the Cloud) offers none, unless it answers that it
-  // needs one; a service through Composio signs in there.
+  // Connecting without a key first asks the server; one that needs a key says so and the key field opens.
+  const canOAuth = byAddress;
   // An account by address follows its catalog entry's rule too, so Reconectar doesn't bring the key back.
   const listed =
     fixed === null
       ? def
       : (catalog.data?.connectors.find((c) => c.kind === "remote_mcp" && sameServer(c.serverUrl, fixed)) ?? null);
-  const canKey = !viaComposio && (listed === null || listed.auth.includes("api_key") || needsKey !== null);
+  const canKey = listed === null || listed.auth.includes("api_key") || needsKey !== null;
   const serverUrl = fixed ?? (def?.kind === "remote_mcp" ? def.serverUrl : url.trim());
-  const appOffered =
-    def?.id === "github" && !viaComposio && !mode && !accountOnly && githubApp.data?.installable === true;
-  const viaApp = appOffered && how === "app";
-  const busy = connect.isPending || withKey.isPending || oauth.isPending || installApp.isPending;
-  const sent = busy || withKey.isSuccess || connect.data?.status === "connected";
+  const busy = connect.isPending;
+  const sent = busy || connect.data?.status === "connected";
   // As the server does: a server by address takes another account, a catalog connector a new sign-in.
   const accounts = useHeldWhile(
     (servers.data ?? []).filter((s) => sameServer(s.serverUrl, serverUrl)),
@@ -295,36 +267,20 @@ function ConnectStep({
   const name = (def ? def.label : fixed ? (accounts[0]?.label ?? item?.label) : label.trim()) || undefined;
   const back = returnTo ? oauthReturnPath(returnTo) : returnPath(org.id);
 
-  const githubOrgs = mode === "reconnect" && def?.id === "github" && !viaComposio && !item?.viaGithubApp;
-  const access = useGithubAccess(org.id, githubOrgs);
   const startOAuth = () => {
     setTouched("oauth");
     if (askUrl && !isHttpsUrl(url)) return;
-    if (githubOrgs && access.data?.orgs) keepGithubOrgs(access.data.orgs);
-    if (byAddress) {
+    if (byAddress)
       connect.mutate({ serverUrl, label: name, returnTo: back, connectionId }, { onSuccess: byAddressResult });
-    } else if (def) {
-      oauth.mutate({ connector: def.id, returnTo: back }, { onSuccess: (to) => navigateAway(to) });
-    }
   };
-  const startApp = () => installApp.mutate(back, { onSuccess: (to) => navigateAway(to) });
   const submitKey = () => {
     setTouched("key");
     if ((askUrl && !isHttpsUrl(url)) || apiKey.trim().length < 8) return;
-    if (byAddress) {
+    if (byAddress)
       connect.mutate(
         { serverUrl, label: name, apiKey: apiKey.trim(), returnTo: back, connectionId },
         { onSuccess: byAddressResult },
       );
-    } else if (def) {
-      withKey.mutate(
-        { connector: def.id, apiKey: apiKey.trim() },
-        {
-          onSuccess: (c) =>
-            done(fromConnection(c, catalog.data?.connectors ?? []), again ? "reconnected" : "connected"),
-        },
-      );
-    }
   };
 
   const keyForm = (
@@ -366,18 +322,8 @@ function ConnectStep({
     <>
       <Locked when={busy}>
         <DialogBody className="cflow__body">
-          {def && viaComposio ? (
-            <p className="muted cflow__text">
-              {connectorDescription(t, def)} {composioConnectText(t, def)}
-            </p>
-          ) : def && appOffered ? (
+          {def ? (
             <p className="muted cflow__text">{connectorDescription(t, def)}</p>
-          ) : def ? (
-            <p className="muted cflow__text">
-              {connectorDescription(t, def)} {canOAuth && t("connectFlow.oauthHelp", { name: connectorBrand(def) })}
-            </p>
-          ) : viaComposio ? (
-            <p className="muted cflow__text">{t("connectors.composio.via")}</p>
           ) : fixed ? (
             <p className="muted cflow__text">{fixed}</p>
           ) : (
@@ -405,28 +351,7 @@ function ConnectStep({
               />
             </Field>
           )}
-          {githubOrgs && <GithubOrgs />}
-          {appOffered && (
-            <OptionList
-              aria-label={t("connectFlow.github.how")}
-              value={how}
-              onValueChange={setHow}
-              options={[
-                {
-                  value: "app",
-                  title: t("connectFlow.github.app"),
-                  tag: t("connectFlow.github.recommended"),
-                  description: t("connectFlow.github.appText"),
-                },
-                {
-                  value: "account",
-                  title: t("connectFlow.github.account"),
-                  description: t("connectFlow.github.accountText"),
-                },
-              ]}
-            />
-          )}
-          {!viaApp && canOAuth && canKey && (
+          {canOAuth && canKey && (
             <details
               className="cflow__more"
               open={keyOpen}
@@ -436,7 +361,7 @@ function ConnectStep({
               {keyForm}
             </details>
           )}
-          {!viaApp && !canOAuth && canKey && keyForm}
+          {!canOAuth && canKey && keyForm}
         </DialogBody>
       </Locked>
       <DialogFooter
@@ -444,25 +369,19 @@ function ConnectStep({
         note={
           connect.isPending
             ? steps
-            : viaApp
-              ? t("connectFlow.github.appNote")
-              : replacing
-                ? t(unchecked ? "connectFlow.replaceUnchecked" : "connectFlow.replace")
-                : again && unchecked
-                  ? t("connectFlow.newAccountUnchecked")
-                  : t("connectFlow.allCanUse")
+            : replacing
+              ? t(unchecked ? "connectFlow.replaceUnchecked" : "connectFlow.replace")
+              : again && unchecked
+                ? t("connectFlow.newAccountUnchecked")
+                : t("connectFlow.allCanUse")
         }
       >
         <Button onClick={onClose}>{t("common.cancel")}</Button>
-        {viaApp ? (
-          <Button variant="primary" disabled={busy} loading={installApp.isPending} onClick={startApp}>
-            {t("githubApp.install")}
-          </Button>
-        ) : canKey && (keyOpen || !canOAuth) ? (
+        {canKey && (keyOpen || !canOAuth) ? (
           <Button
             variant="primary"
             disabled={busy}
-            loading={(withKey.isPending || connect.isPending) && touched === "key"}
+            loading={connect.isPending && touched === "key"}
             onClick={submitKey}
           >
             {t("connectors.saveKey")}
@@ -472,90 +391,15 @@ function ConnectStep({
             <Button
               variant="primary"
               disabled={busy}
-              loading={(connect.isPending || oauth.isPending) && touched === "oauth"}
+              loading={connect.isPending && touched === "oauth"}
               onClick={startOAuth}
             >
-              {viaComposio
-                ? t("connectFlow.continueInComposio")
-                : def
-                  ? t("connectFlow.continueIn", { name: connectorBrand(def) })
-                  : t("connectors.connect")}
+              {t("connectors.connect")}
             </Button>
           )
         )}
       </DialogFooter>
     </>
-  );
-}
-
-/**
- * The organizations GitHub lets us reach, on Reconectar: GitHub's sign-in asks about them only the first time, so it
- * comes straight back and more of them are granted on its own page. Coming back from either, this says what changed.
- */
-function GithubOrgs() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const access = useGithubAccess(org.id);
-  const [kept] = useState(readGithubOrgs);
-  useEffect(forgetGithubOrgs, []);
-  const orgs = access.data?.orgs ?? null;
-  const manageUrl = access.data?.manageUrl;
-  const [opened, setOpened] = useState<readonly string[] | null>(null);
-  const before = kept ?? opened;
-  const change = before && orgs && !access.isFetching ? orgAccessChange(t, before, orgs) : null;
-  return (
-    <section className="cflow__orgs" aria-label={t("connectFlow.githubOrgs.title")}>
-      <h3 className="cflow__orgs-title">{t("connectFlow.githubOrgs.title")}</h3>
-      {access.isPending ? (
-        <Skeleton height={24} />
-      ) : orgs === null ? (
-        <>
-          <p className="small muted">{t("connectFlow.githubOrgs.failed")}</p>
-          <Button size="sm" loading={access.isFetching} onClick={() => void access.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </>
-      ) : orgs.length > 0 ? (
-        <ul className="cflow__orgs-list">
-          {orgs.map((o) => (
-            <li key={o}>
-              <Chip>{o}</Chip>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="small muted">{t("connectFlow.githubOrgs.none")}</p>
-      )}
-      {change && (
-        <p className="small" aria-live="polite">
-          {change}
-        </p>
-      )}
-      {manageUrl && (
-        <>
-          <p className="small muted">
-            <HintLine
-              name={t("common.about", { label: t("connectFlow.githubOrgs.title") })}
-              hint={t("connectFlow.githubOrgs.lead")}
-            >
-              {t("connectFlow.githubOrgs.short")}
-            </HintLine>
-          </p>
-          <Button
-            asChild
-            size="sm"
-            // In a dialog, the desktop app's link routing (lib/desktop.ts) takes the click before React's `onClick`.
-            onClickCapture={() => {
-              if (orgs) setOpened(orgs);
-            }}
-          >
-            <a href={manageUrl} target="_blank" rel="noreferrer">
-              {t("connectFlow.githubOrgs.open")}
-            </a>
-          </Button>
-        </>
-      )}
-    </section>
   );
 }
 

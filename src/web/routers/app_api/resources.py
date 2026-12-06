@@ -556,14 +556,6 @@ async def refuse_more_usage(org_id: str, user_id: str, request: Request):
         usage_month.answer(MemberRegistry(root), who, user_id, raise_to=None), Response(status_code=204))[1])
 
 
-@router.get(_ORG + "/usage/composio")
-async def composio_usage(org_id: str, request: Request):
-    """这里没接 Composio：这个月 0 次、不限。"""
-    from src.workflow.usage_month import month_start
-    return await _usage_call(org_id, request, lambda root, who: {
-        "calls": 0, "limit": None, "month": month_start().strftime("%Y-%m")})
-
-
 @router.get(_ORG + "/agents/{agent_id}/usage")
 async def agent_plan_usage(org_id: str, agent_id: str, request: Request):
     from src.web import app_usage

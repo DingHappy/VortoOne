@@ -139,7 +139,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "永远不会带过来的内容",
         blocks: [
           "密钥、密码、登录信息和聊天记录永远不会带过来：智能体用工作区的 AI 来思考。有些东西在这里还没有对应项，或者本来就不该放在文件里传递。你可以之后再重新创建。",
-          "文件和文件夹在你的浏览器中读取。GitHub 链接会经过工作区的服务器。密钥和登录文件永远不会被打开，在你确认之前什么都不会改变。",
+          "文件和文件夹在你的浏览器中读取。密钥和登录文件永远不会被打开，在你确认之前什么都不会改变。",
         ],
       },
       {
@@ -169,7 +169,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**：在新对话中，或在你的智能体所在的项目中。下载它生成的文件。",
               "**Manus**：在新任务中。文件在任务的结果里。",
               "**Rakazo**：发送给你的智能体。它会回复 JSON：复制完整回复。",
-              "**OpenBot**：无需请求。拖入租户文件夹（agents.yaml、agents/、model.yaml、skills.yaml），或粘贴它的 GitHub 链接。",
+              "**OpenBot**：无需请求。拖入租户文件夹（agents.yaml、agents/、model.yaml、skills.yaml）。",
             ],
           },
         ],

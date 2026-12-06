@@ -676,7 +676,6 @@
       "handover": "別のデバイスのアカウントでログインしています…",
       "handoverFailed": "コードの期限が切れているか、すでに使用されています。",
       "handoverFailedLead": "メールアドレスでログインするか、別のデバイスで新しいコードを表示してください。",
-      "connecting": "接続を完了しています…",
       "refused": "ログインが完了しませんでした。",
       "refusedLead": "アプリに戻ってもう一度お試しください。"
     },
@@ -1097,9 +1096,6 @@
         "sales": "営業"
       }
     },
-    "personal": {
-      "name": "個人"
-    },
     "workspace": {
       "title": "ワークスペースの名前は？",
       "lead": "チームとエージェントが会話する場所です。",
@@ -1176,7 +1172,7 @@
         "openmausbot": "OpenMausBotで、チームを右クリック → チームを共有… → ファイルを保存。",
         "hermes": "ターミナルでプロファイル名を指定してhermes profile exportを実行し、.tar.gzをここにドロップしてください。すべてのプロファイルを移すには、~/.hermesフォルダをドラッグしてください。",
         "openclaw": "~/.openclawフォルダ全体（すべてのエージェントを移行）か、ワークスペース1つだけをドラッグしてください。Macでは、ファイル選択画面で⌘⇧.を押すと隠しフォルダが表示されます。",
-        "paperclip": "パッケージのフォルダ（COMPANY.mdがあるもの）をドラッグするか、その.zipをドロップするか、GitHubのリンクを貼り付けてください。",
+        "paperclip": "パッケージのフォルダ（COMPANY.mdがあるもの）をドラッグするか、その.zipをドロップしてください。",
         "vortoone": "もう一方のワークスペースで、設定 → インポートとエクスポート → ファイルをダウンロード。その.jsonをここにドロップしてください。"
       },
       "whereOther": "もう一方のワークスペースからファイルをダウンロードして、ここに.jsonをドロップしてください。",
@@ -1212,12 +1208,12 @@
       "pickFolder": "フォルダを選ぶ",
       "fileLabel": "インポートするファイル",
       "folderLabel": "インポートするフォルダ",
-      "paste": "またはGitHubのリンクか、もう一方のアプリの返信を貼り付け",
-      "pastePlaceholder": "https://github.com/… または返信のJSON",
+      "paste": "または、もう一方のアプリの返信を貼り付け",
+      "pastePlaceholder": "返信のJSON",
       "readPasted": "読み込む",
       "privacy": "ブラウザ内で読み込みます。キーやログイン情報のファイルは開きません。",
       "privacyLabel": "プライバシー",
-      "privacyMore": "GitHubのリンクはワークスペースのサーバーを経由します。確定するまで、ここでは何も変更されません。",
+      "privacyMore": "確定するまで、ここでは何も変更されません。",
       "reading": "ファイルを読み込んでいます…",
       "planning": "すでにあるものと比較しています…",
       "from": "{{app}}から",
@@ -1294,8 +1290,6 @@
         "model": "モデルを選ぶ",
         "file": "Driveを開く"
       },
-      "linkSkipped_other": "リンクの上限を超えたファイル{{count}}件",
-      "linkSkippedHelp": "リンクから読み込めるのは200ファイル、8 MBまでです。残りを移行するには、フォルダをダウンロードしてここにドロップしてください。",
       "systemFiles_other": "{{count}} 個のシステムファイルを除外しました",
       "systemFilesHelp": "依存関係、キャッシュ、node_modules や .git などのフォルダーです。エージェントのものだけを読み込みます。",
       "never": "キー、パスワード、チャット履歴は移行されません。",
@@ -1362,8 +1356,6 @@
         "noAgents": "ファイルは読み込めましたが、エージェントが見つかりませんでした。チーム全体のフォルダかファイルか確認してください。",
         "unsafe": "アーカイブに自身のフォルダ外を指すパスが含まれているため、開きませんでした。フォルダをもう一度圧縮して再試行してください。",
         "corrupt": "アーカイブを開けませんでした。破損しているようです。もう一度圧縮するか、代わりにフォルダをドラッグしてください。",
-        "link": "そのリンクを読み込めませんでした。リポジトリが公開されているか、リンクがファイルまたはフォルダを指しているか確認してください。",
-        "notGithub": "現在読み込めるのはGitHubのリンクだけです。それ以外の場所からは、フォルダか.zipをダウンロードしてここにドロップしてください。",
         "unknownPasted": "そのテキストを認識できません。もう一方のアプリの返信をJSONごとすべて貼り付けるか、リクエストをもう一度コピーして頼み直してください。",
         "invalidBundle": "ファイルにインポートできない形式のものが含まれています。別のアプリから来たものなら、もう一度エクスポートを頼んでください。",
         "read": "ファイルを読み込めませんでした。もう一度試すか、別のファイルを選んでください。",
@@ -7860,48 +7852,6 @@
         "rate_limited": "拒否: 1分あたりの呼び出しが多すぎます"
       }
     },
-    "setup": {
-      "title": "{{provider}}のWebhook",
-      "working": "動いています。{{provider}}はすでにここへイベントを送っています。",
-      "waiting": {
-        "github": "GitHubを待っています。Webhookを保存するとすぐにpingが届きます。",
-        "sentry": "Sentryを待っています。新しいエラーが出ると呼び出されます。"
-      },
-      "refused": {
-        "github": "GitHubが別のシークレットで呼び出しました。下のSecretをもう一度Webhookにコピーしてください。",
-        "sentry": "Sentryが別のシークレットで呼び出しました。インテグレーションのClient Secretをもう一度貼り付けてください。"
-      },
-      "timeout": "3分間なにも届きませんでした。URLとシークレットを確認して、もう一度テストしてください。",
-      "adminOnly": "{{provider}}のWebhookはコネクタを管理する人がオンにします。このルーティンを開くよう管理者に頼んでください。",
-      "test": "テスト",
-      "retest": "もう一度テスト",
-      "copied": "コピーしました。",
-      "github": {
-        "repo": "リポジトリ",
-        "repoPlaceholder": "オーナー/名前",
-        "oneClick": "Webhookを作成",
-        "added": "{{repo}}にWebhookを作成しました。",
-        "byHand": "GitHubで手動でも作れます。",
-        "open": "GitHubのリポジトリでWebhookを作成してください。",
-        "openLink": "GitHubで開く",
-        "url": "Payload URL",
-        "type": "Content type: application/json",
-        "secret": "Secret",
-        "events": "Which eventsでLet me select individual eventsを選びます。Pull requestsとDeployment statusesにチェックを入れ、Add webhookを押します。",
-        "another": "別のリポジトリに追加"
-      },
-      "sentry": {
-        "open": "Sentryで内部インテグレーションを作成します。",
-        "openLink": "Sentryで開く",
-        "url": "Webhook URL",
-        "events": "PermissionsでIssue & EventをReadにします。次にWebhooksでissueにチェックを入れて保存します。",
-        "secret": "インテグレーションのClient Secret",
-        "secretPlaceholder": "Client Secretを貼り付け",
-        "secretSaved": "保存済み。置き換えるには新しいものを貼り付け",
-        "save": "保存",
-        "saved": "Client Secretを保存しました。"
-      }
-    },
     "once": "1回のみ · {{date}}（{{weekday}}）{{time}}{{zone}}",
     "reminder": "リマインダー",
     "fired": "実行済み",
@@ -9597,8 +9547,6 @@
     "githubUrl": "GitHubのリンク",
     "githubHelp": "スキルのフォルダ、または複数のスキルから選べるリポジトリ。",
     "githubInvalid": "GitHubのリンク（https://github.com/…）を使ってください。",
-    "fromConnected": "接続中のGitHubから選ぶ",
-    "connectedRepos": "接続中のGitHubから",
     "reposMore": "ほかのものは名前で検索してください。",
     "via": {
       "github_app": "{{owner}}のGitHub Appを通じて読み取りました。",
@@ -11549,7 +11497,6 @@
   },
   "storage": {
     "title": "ストレージ",
-    "options": "ファイルの保存先",
     "vortoone": "VortoOneストレージ",
     "vortooneText": "ファイルは当社のストレージに、ワークスペースごとに分けて保存されます。",
     "server": "このサーバー",
@@ -11560,228 +11507,15 @@
       "bucket": "ファイルはサーバー用に設定されたバケットに保存されます。"
     },
     "showFolder": "フォルダを表示",
-    "place": {
-      "vortoone": "VortoOneストレージ",
-      "server": "このサーバー"
-    },
-    "s3": "独自のストレージ",
-    "s3Text": "Cloudflare R2、Amazon S3、Backblaze B2、またはその他のS3互換ストレージ。",
-    "current": "使用中",
     "usage": {
       "files": "ファイル{{size}}",
       "none": "ファイルなし",
       "free": "{{files}} · ディスクの空き{{size}}"
     },
-    "endpoint": "エンドポイント",
-    "endpointHelp": "例: https://s3.amazonaws.com",
-    "region": "リージョン",
-    "bucket": "バケット",
-    "prefix": "プレフィックス（任意）",
-    "prefixHelp": "バケット内のフォルダ。例: vortoone/",
-    "pathStyle": "パス形式のアドレス指定",
-    "pathStyleHelp": "ホスト名にバケットを含められないMinIOなどで使います。",
-    "accessKey": "アクセスキー",
-    "secret": "シークレット",
-    "savedHint": "保存済み、末尾{{hint}}。変更しない場合は空欄のままにしてください。",
-    "test": "接続をテスト",
-    "testing": "テスト中…",
-    "steps": "テスト結果",
-    "step": {
-      "write": "書き込み",
-      "read": "読み取り",
-      "list": "一覧表示",
-      "delete": "削除"
-    },
-    "stepOk": "成功",
-    "stepFailed": "失敗",
-    "stepSkipped": "未テスト",
     "testPassed": "接続は正常です。今すぐ有効にできます。",
-    "testFailed": "接続テストに合格しませんでした。修正してもう一度テストしてください。",
-    "retestNeeded": "設定が変更されました。有効にする前にもう一度テストしてください。",
-    "activate": "有効にする",
-    "saveBucket": "バケットを保存",
-    "activated": "ストレージをあなたのバケットに切り替えました。",
-    "switchedNotice": "既存のファイルはそのまま残ります。新しいファイルはあなたのバケットに保存されます。",
-    "inUse": "{{endpoint}}の{{bucket}}を使用中。",
-    "copy": "既存のファイルをコピー",
-    "copyText": "{{place}}に残っているファイルをあなたのバケットにコピーします。",
-    "copying": "ファイルをコピー中: {{total}}件中{{copied}}件",
-    "copyProgress": "コピーの進行状況",
-    "copyDone": "コピーが完了しました: あなたのバケットに{{total}}件のファイル。",
-    "copyFailed": "{{total}}件中{{copied}}件でコピーが止まりました。",
-    "resume": "コピーを再開",
-    "back": "{{place}}に戻す",
-    "backTitle": "{{place}}に戻しますか？",
-    "backText": "新しいファイルは再び{{place}}に保存されます。すでにバケットにあるものはそのまま残ります。",
-    "backDone": "ストレージを{{place}}に切り替えました。",
-    "required": "この項目を入力してください。",
-    "keysRequired": "アクセスキーとシークレットを入力してください。",
-    "connect": {
-      "open": "ストレージを接続",
-      "edit": "接続を編集",
-      "pickTitle": "ストレージはどこにありますか？",
-      "pickText": "サービスを選んでください。そのサービスでクリックする場所と、ここに貼り付ける内容をご案内します。",
-      "provider": {
-        "r2": "Cloudflare R2",
-        "s3": "Amazon S3",
-        "b2": "Backblaze B2",
-        "other": "その他"
-      },
-      "providerText": {
-        "r2": "一から設定するならいちばん簡単",
-        "s3": "すでにAWSをお使いの方向け",
-        "b2": "Backblazeのアカウントをお持ちの方向け",
-        "other": "MinIO、WasabiなどのS3互換サービス"
-      },
-      "title": {
-        "r2": "Cloudflare R2を接続",
-        "s3": "Amazon S3を接続",
-        "b2": "Backblaze B2を接続",
-        "other": "その他のストレージを接続"
-      },
-      "editTitle": {
-        "r2": "Cloudflare R2を編集",
-        "s3": "Amazon S3を編集",
-        "b2": "Backblaze B2を編集",
-        "other": "ストレージを編集"
-      },
-      "lede": {
-        "r2": "Cloudflareで2つの手順を行います。切り替える前に接続をテストします。",
-        "s3": "AWSで3つの手順を行います。切り替える前に接続をテストします。",
-        "b2": "Backblazeで2つの手順を行います。切り替える前に接続をテストします。",
-        "other": "S3互換のサービスならどれでも使えます。切り替える前に接続をテストします。"
-      },
-      "editLede": "変更した項目だけ書き換えてください。キーを空欄のままにすると、保存済みのキーを使い続けます。",
-      "bucketName": "バケット名",
-      "accessKeyId": "アクセスキーID",
-      "secret": "シークレットアクセスキー",
-      "r2Endpoint": "R2のアドレス",
-      "b2Endpoint": "バケットのエンドポイント",
-      "region": "リージョン",
-      "regionPick": "リージョンを選択",
-      "regionOption": "{{name}} · {{code}}",
-      "theirName": {
-        "r2Key": "Cloudflareでの名称：Access Key ID",
-        "r2Secret": "Cloudflareでの名称：Secret Access Key",
-        "r2Endpoint": "Cloudflareでは、r2.cloudflarestorage.comで終わるエンドポイントです。",
-        "s3Key": "AWSでの名称：Access key",
-        "s3Secret": "AWSでの名称：Secret access key",
-        "b2Key": "Backblazeでの名称：keyID",
-        "b2Secret": "Backblazeでの名称：applicationKey",
-        "b2Endpoint": "リージョンはここから判別します。"
-      },
-      "step": {
-        "bucketTitle": "バケットを作成",
-        "keyTitle": "アクセスキーを作成",
-        "userTitle": "VortoOne専用のユーザーを作成",
-        "r2Bucket": "Cloudflareのダッシュボードで<b>R2</b>を開き、<b>Create bucket</b>をクリックします。名前は何でもかまいません。",
-        "r2Key": "R2のページの<b>API Tokens</b>で<b>Manage</b>をクリックし、続けて<b>Create API Token</b>をクリックします。<b>Object Read & Write</b>の権限とバケットを選択します。最後に、Cloudflareが下の3つの値を一度だけ表示します。",
-        "s3Bucket": "AWSコンソールで<b>S3</b>を開き、<b>Create bucket</b>をクリックします。選んだリージョンを控えておいてください。",
-        "s3User": "<b>IAM</b>で<b>Users</b>を開き、<b>Create user</b>をクリックします。権限の設定で、下でコピーしたテキストを使ってポリシーを作成します。このバケットだけにアクセスできるポリシーです。",
-        "s3Key": "新しいユーザーで<b>Security credentials</b>を開き、<b>Create access key</b>をクリックします。<b>Application running outside AWS</b>を選び、2つの値を貼り付けます。",
-        "b2Bucket": "Backblazeで<b>Buckets</b>を開き、<b>Create a Bucket</b>をクリックします。バケットのページで<b>Endpoint</b>をコピーします。",
-        "b2Key": "<b>Application Keys</b>を開き、<b>Add a New Application Key</b>をクリックします。バケットへのアクセスを<b>Read and Write</b>で許可します。アカウントのマスターキーはここでは使えません。"
-      },
-      "openR2": "R2を開く",
-      "openS3": "S3を開く",
-      "openIam": "IAMを開く",
-      "openB2": "Backblazeを開く",
-      "copyPolicy": "ポリシーをコピー",
-      "policyCopied": "バケット{{bucket}}を含むポリシーをコピーしました。",
-      "back": "戻る",
-      "testAgain": "もう一度テスト",
-      "passed": "接続できました。テストファイルの書き込み、読み取り、一覧表示、削除を確認しました。",
-      "permissionHint": {
-        "r2": "Cloudflareで、トークンに<b>Object Read & Write</b>の権限とバケット{{bucket}}へのアクセスがあるか確認してください。修正したら、もう一度テストしてください。",
-        "s3": "AWSで、ユーザーに手順2でコピーしたポリシー（バケット{{bucket}}）が付いているか確認してください。修正したら、もう一度テストしてください。",
-        "b2": "Backblazeで、キーに<b>Read and Write</b>とバケット{{bucket}}へのアクセスがあるか確認してください。修正したら、もう一度テストしてください。"
-      },
-      "inUse": "{{provider}} · {{bucket}}",
-      "inUseAt": "{{host}}の{{bucket}}",
-      "stepError": {
-        "auth": "アクセスキーまたはシークレットが受け付けられませんでした。",
-        "permission": "このキーにはこの手順を実行する権限がありません。",
-        "bucketMissing": "このアドレスにこのバケットはありません。",
-        "region": "リージョンがバケットのものと一致しません。",
-        "network": "アドレスに接続できませんでした。",
-        "address": "アドレスが無効です。",
-        "https": "https://で始まるアドレスを使ってください。",
-        "internal": "このアドレスは内部ネットワークを指しています。",
-        "hostNotFound": "このアドレスが見つかりませんでした。",
-        "notFound": "読み取り時にテストファイルが返ってきませんでした。",
-        "unexpected": "ストレージとの通信中に予期しないエラーが発生しました。",
-        "invalidBucket": "バケット名が無効です。",
-        "keysRequired": "両方のキーを入力してください。"
-      },
-      "awsRegion": {
-        "us-east-1": "米国東部 (バージニア北部)",
-        "us-east-2": "米国東部 (オハイオ)",
-        "us-west-1": "米国西部 (北カリフォルニア)",
-        "us-west-2": "米国西部 (オレゴン)",
-        "ca-central-1": "カナダ (中部)",
-        "ca-west-1": "カナダ西部 (カルガリー)",
-        "mx-central-1": "メキシコ (中部)",
-        "sa-east-1": "南米 (サンパウロ)",
-        "eu-central-1": "欧州 (フランクフルト)",
-        "eu-central-2": "欧州 (チューリッヒ)",
-        "eu-west-1": "欧州 (アイルランド)",
-        "eu-west-2": "欧州 (ロンドン)",
-        "eu-west-3": "欧州 (パリ)",
-        "eu-south-1": "欧州 (ミラノ)",
-        "eu-south-2": "欧州 (スペイン)",
-        "eu-north-1": "欧州 (ストックホルム)",
-        "il-central-1": "イスラエル (テルアビブ)",
-        "me-south-1": "中東 (バーレーン)",
-        "me-central-1": "中東 (UAE)",
-        "af-south-1": "アフリカ (ケープタウン)",
-        "ap-east-1": "アジアパシフィック (香港)",
-        "ap-south-1": "アジアパシフィック (ムンバイ)",
-        "ap-south-2": "アジアパシフィック (ハイデラバード)",
-        "ap-northeast-1": "アジアパシフィック (東京)",
-        "ap-northeast-2": "アジアパシフィック (ソウル)",
-        "ap-northeast-3": "アジアパシフィック (大阪)",
-        "ap-southeast-1": "アジアパシフィック (シンガポール)",
-        "ap-southeast-2": "アジアパシフィック (シドニー)",
-        "ap-southeast-3": "アジアパシフィック (ジャカルタ)",
-        "ap-southeast-4": "アジアパシフィック (メルボルン)",
-        "ap-southeast-5": "アジアパシフィック (マレーシア)",
-        "ap-southeast-7": "アジアパシフィック (タイ)"
-      }
-    }
+    "inUse": "{{endpoint}}の{{bucket}}を使用中。"
   },
   "githubApp": {
-    "title": "GitHubリポジトリ",
-    "text": "VortoOne アプリがインストールされている場所では、エージェントがアプリとしてプルリクエスト、Issue、コメント、コミットを作成し、エージェントの名前と依頼した人が添えられます。",
-    "install": "VortoOne アプリをインストール",
-    "installMore": "別のアカウントにインストール",
-    "none": "GitHubアカウントはまだありません。",
-    "usingAccount": "現在、エージェントはGitHubで{{account}}として表示されます。アプリをインストールすると、VortoOne アプリとして表示されます。",
-    "allRepos": "すべてのリポジトリ",
-    "someRepos": "選択したリポジトリ",
-    "suspended": "GitHubで停止中",
-    "manage": "GitHubで管理",
-    "manageName": "GitHubで{{account}}を管理",
-    "remove": "削除",
-    "removeName": "{{account}}を削除",
-    "removeTitle": "{{account}}からアプリを削除しますか？",
-    "removeText": "VortoOne アプリはGitHubの{{account}}からアンインストールされ、エージェントはアプリ経由でそのアカウントのリポジトリを使わなくなります。",
-    "removeLast": "これが最後なので、誰かがアプリをインストールするかアカウントを接続するまで、エージェントはGitHubを使えません。",
-    "removed": "{{account}}からアプリを削除し、GitHubでアンインストールしました。",
-    "notUninstalled": "ここではアプリを削除しましたが、GitHubは{{account}}からのアンインストールを確認していません。GitHubでアンインストールしてください。",
-    "openPage": "開く",
-    "installed": "VortoOne アプリをインストールしました。",
-    "requested": "アプリをインストールできるのはGitHubアカウントのオーナーだけです。このワークスペースのコネクタ › GitHubからインストールするよう依頼してください。",
-    "notVisible": "あなたのGitHubアカウントからは、そのインストールが見えません。アクセス権のあるアカウントでインストールしてください。",
-    "otherWorkspace": "このGitHubアカウントはすでに別のワークスペースに紐づいています。そちらでアプリを削除してから、ここでインストールしてください。",
-    "installedOutside": "そのGitHubアカウントのアプリはVortoOneの外でインストールされています。GitHubで削除してから、コネクタ › GitHubからインストールし直してください。",
-    "ownerUnknown": "GitHubがその組織のオーナーを答えませんでした。サーバーの運用者がGitHubアプリに組織の権限 Members（読み取り専用）を追加する必要があります。そのあとでインストールし直してください。",
-    "misconfigured": "サーバー上のGitHubアプリのシークレットキーが間違っているため、インストールを完了できません。サーバーの運用者がアプリの設定でキーを差し替える必要があります。",
-    "connectAccount": "GitHubアカウントを接続",
-    "ownerHint": "このサーバーのオーナーが、ここのコネクタでGitHubアプリを作成できます。",
-    "viaApp": "{{accounts}}の VortoOne アプリ経由",
-    "disconnectApp": "VortoOne アプリはGitHubの{{accounts}}からもアンインストールされます。",
-    "disconnectKeepsApp": "エージェントは{{accounts}}の VortoOne アプリ経由でGitHubを使い続けます。",
-    "keptApp": "GitHubアカウントの接続を解除しました。エージェントは VortoOne アプリ経由でGitHubを使い続けます。",
     "signature": {
       "forPerson": "{{agent}}、VortoOne の {{person}} のエージェント",
       "alone": "{{agent}}、VortoOne のエージェント"
@@ -11789,46 +11523,17 @@
     "manifestPage": {
       "title": "GitHub アプリを作成しています",
       "continue": "GitHub で続ける"
-    },
-    "server": {
-      "title": "このサーバーのGitHubアプリ",
-      "lead": "これがあれば、エージェントはGitHubで誰かのアカウントではなくアプリとして表示されます。",
-      "without": "GitHubがすべて入力済みのアプリをあなたのアカウントに作成し、ここに戻ってきます。組織の所有にするには、後でGitHubで移管してください。",
-      "create": "GitHubでアプリを作成",
-      "state": {
-        "off": "オフ",
-        "on": "オン",
-        "invalid": "無効"
-      },
-      "line": {
-        "env": "このサーバーの設定で指定されています（GITHUB_APP_ID）。",
-        "invalid": "このサーバーは保存されたアプリを開けません。削除して作り直してください。",
-        "events": "エージェントがGitHubの出来事を受け取れるよう、アプリでこれらのイベントにチェックを入れてください：{{events}}。"
-      },
-      "events": "イベントにチェックを入れる",
-      "open": "GitHubで開く",
-      "remove": "アプリを削除",
-      "removeTitle": "このサーバーのGitHubアプリを削除しますか？",
-      "removeText": "ここのすべてのワークスペースが、すぐにこのアプリ経由でGitHubに接続できなくなります。アプリはGitHubに残り、そこで削除できます。",
-      "created": "GitHubアプリを作成しました。ここのワークスペースでインストールできるようになりました。",
-      "removed": "このサーバーからGitHubアプリを削除しました。"
     }
   },
   "oauthReturn": {
-    "cancelled": "接続はキャンセルされました。何も変更されていません。",
     "expired": "このリンクは期限切れです。コネクタからやり直してください。",
     "used": "このリンクはすでに使われています。接続されなかった場合は、コネクタからやり直してください。",
-    "otherAccount": "開始したアカウントで完了してください。このブラウザは別のアカウントでログインしています。",
-    "failed": "接続できませんでした。しばらくしてからもう一度お試しください。"
+    "otherAccount": "開始したアカウントで完了してください。このブラウザは別のアカウントでログインしています。"
   },
   "repos": {
     "merge": {
-      "label": "確認なしでマージできる",
       "none": "リポジトリは選択されていません。マージのたびに承認を求めます。",
-      "help": "これらのリポジトリでは、マージは承認カードなしで実行され、監査に記録され、会話に記録が残ります。「常に確認する」のエージェントは引き続き確認します。",
-      "short": "これらのリポジトリでは、マージは承認カードなしで実行されます。",
-      "dialogTitle": "{{name}}が確認なしでマージできる場所",
-      "dialogDesc": "すでに使用しているリポジトリのみです。それ以外の場所でのマージは承認を求めます。"
+      "short": "これらのリポジトリでは、マージは承認カードなしで実行されます。"
     },
     "label": "対象のリポジトリ",
     "all": "すべてのリポジトリ",
@@ -11837,22 +11542,13 @@
     "noneChosen": "リポジトリが選択されていません。",
     "count_other": "{{count}}件のリポジトリ",
     "wholeAccount": "{{owner}}のすべて",
-    "choose": "選択",
-    "change": "変更",
     "allHelp": "{{name}}はチャットで指示されたリポジトリを使います。",
     "allHelp_female": "{{name}}はチャットで指示されたリポジトリを使います。",
     "startsAt": "指定がないときは{{repo}}から始めます。",
-    "gone": "{{repo}}はもう存在しません",
     "emptyError": "リポジトリを1つ以上選ぶか、「すべて」に戻してください。",
     "dialogTitle_female": "{{name}}のリポジトリ",
-    "search": "リポジトリを検索",
-    "noMatch": "「{{q}}」に一致するリポジトリはありません",
     "dialogDesc_female": "{{name}}がコードの取得、プッシュ、PRの作成を行える場所です。",
-    "private": "非公開",
-    "public": "公開",
     "loading": "リポジトリを読み込み中…",
-    "unavailable": "現在リポジトリを一覧表示できません。少ししてからもう一度お試しください。",
-    "truncated": "リポジトリが多すぎて一覧表示できないアカウントがあります。名前で検索してください。",
     "realTitle": "リポジトリの制限は実際に適用されます。",
     "realText": "リスト外のリポジトリでは、{{name}}はコードの取得や送信、PRの作成を行いません。その旨をチャットで伝え、許可できる人を示します。",
     "realText_female": "リスト外のリポジトリでは、{{name}}はコードの取得や送信、PRの作成を行いません。その旨をチャットで伝え、許可できる人を示します。",
@@ -12322,13 +12018,8 @@
     "disconnected": "{{name}}の接続を解除しました。",
     "connectedToast": "{{name}}を接続しました。",
     "composio": {
-      "via": "Composio経由",
       "needsReconnect": "再接続が必要",
-      "off_other": "{{names}}ほか{{count}}個のサービスはComposio経由で接続します。有効にするには、このサーバーの運用者がCOMPOSIO_API_KEYを設定してください（SELF_HOSTING.mdを参照）。",
-      "usage": "Composio: {{month}}は{{limit}}回中{{calls}}回を使用",
-      "usageNoLimit": "Composio: {{month}}は{{calls}}回を使用",
-      "limitNotice": "このワークスペースは今月のComposioの呼び出し回数を使い切りました",
-      "disconnectNote": "Composioはこのアカウントを削除します。{{name}}側のアクセスも消すには、{{name}}のアカウント設定でComposioを削除してください。"
+      "limitNotice": "このワークスペースは今月のComposioの呼び出し回数を使い切りました"
     },
     "names": {
       "atlassian": "Atlassian（JiraとConfluence）",
@@ -13336,34 +13027,10 @@
     "customTitle": "MCPサーバーを接続",
     "toolsTitle": "{{name}}でできること",
     "whoTitle": "{{name}}を使える人",
-    "oauthHelp": "{{name}}のページで承認して、ここに戻ってきます。",
     "customText": "httpsアドレスで、どのMCPサーバーでも接続できます。OAuthに対応していれば、そのページで承認します。",
     "urlHelp": "サーバーのhttpsアドレス。",
     "name": "名前",
     "namePlaceholder": "例: サポート",
-    "continueIn": "{{name}}で続ける",
-    "continueInComposio": "Composioで続ける",
-    "github": {
-      "how": "エージェントがGitHubを使う方法",
-      "app": "VortoOne アプリ",
-      "recommended": "おすすめ",
-      "appText": "エージェントはアプリとして表示され、リポジトリはGitHubで選びます。",
-      "account": "GitHubアカウント",
-      "accountText": "エージェントはそのアカウントとして表示されます。個人アカウントのGitHub Projectsにはアカウントが必要です。",
-      "appNote": "アカウントとリポジトリをGitHubで選んで、ここに戻ってきます。"
-    },
-    "githubOrgs": {
-      "title": "届いている組織",
-      "none": "組織はまだありません。",
-      "lead": "GitHub が組織を確認するのは最初の一度だけです。追加するには、GitHub でアプリのページを開き、組織の横の Grant を押してください。オーナーでない場合、ボタンは Request になり、オーナーが承認します。",
-      "short": "GitHub が組織を確認するのは最初の一度だけです。",
-      "open": "GitHub で組織を許可",
-      "added": "新しく追加: {{names}}。",
-      "removed": "届かなくなった組織: {{names}}。",
-      "same": "組織に変更はありません。",
-      "failed": "今は組織を読み取れませんでした。"
-    },
-    "composioHelp": "Composioのページ（英語）でログインして、ここに戻ってきます。{{name}}では権限が「Composio」と表示されます。",
     "or": "または",
     "withKey": "APIキーで接続",
     "needsKey": "このサーバーはOAuthに対応していません。APIキーで接続してください。",
@@ -13422,12 +13089,6 @@
       "oneClick": "ワンクリック",
       "appPassword": "アプリパスワード"
     },
-    "company": {
-      "gmail": "Google",
-      "outlook": "Microsoft"
-    },
-    "oauthText": "{{company}}アカウントでログインして、ここに戻ってきます。",
-    "continueWith": "{{company}}で接続",
     "returned": "メールを接続しました。次に、エージェントができることを選んでください。",
     "failed": "メールを接続できませんでした。もう一度お試しください。",
     "connectedToast": "{{address}}を接続しました。",
@@ -13845,7 +13506,6 @@
       "agentCantRead": "先にエージェントのアクセス設定で、これを読めるようにしてください。",
       "neverHappens": "このスケジュールは実行されません。",
       "soleOwner": "他のメンバーがいるワークスペースのオーナーはあなただけです。先に別の人をオーナーにするか、ワークスペースを削除してください。",
-      "testFirst": "オンにする前に、この設定で接続をテストしてください。",
       "voiceLength": "録音が長すぎるか短すぎます。",
       "sendAgain": "ファイルが完全に届きませんでした。もう一度送ってください。",
       "serverKey": "このキーはサーバーの設定で指定されています。",
@@ -13854,13 +13514,8 @@
       "computer": "コンピューターが今はこれを実行できませんでした。電源が入っているか確認して、もう一度お試しください。"
     },
     "webhook": {
-      "githubNoAccess": "このワークスペースのGitHubは{{repo}}にWebhookを作成できません。下の手順で手動で作成してください。",
-      "githubFailed": "GitHubは{{repo}}にWebhookを作成しませんでした（{{status}}）。下の手順で手動で作成してください。",
       "invalidSecret": "Client Secretを空白なしで全部貼り付けてください。",
       "invalidRepo": "リポジトリは オーナー/名前 の形で書いてください。"
-    },
-    "githubEvent": {
-      "answered": "この返信はすでに誰かが頼んでいます。エージェントが対応しています。"
     },
     "issue": {
       "assigneeOutside": "この人はこのタスクを見ることができません。先に閲覧できる人に追加してください。",
@@ -13958,7 +13613,6 @@
       "askToJoin": "このリンクは現在、管理者の承認が必要です。もう一度開いて参加をリクエストしてください。"
     },
     "org": {
-      "createInviteOnly": "新しいワークスペースの作成には、現在招待が必要です。",
       "membersFull": "このワークスペースの席は現在すべて埋まっています。招待した人に席を空けてもらってください。",
       "deleting": "このワークスペースは削除中です。",
       "paused": "このワークスペースは一時停止中のため、今はアプリを接続できません。ワークスペースの管理者が再開できます。"
@@ -16343,7 +15997,6 @@
         "merged": "{{who}}がGitHubでPR #{{number}}（{{repo}}）をマージしました",
         "closed": "{{who}}がGitHubでPR #{{number}}（{{repo}}）をクローズしました",
         "closedIssue": "{{who}}がGitHubでIssue #{{number}}（{{repo}}）をクローズしました",
-        "ask": "返信を頼む",
         "asked": "{{asker}}が{{name}}に、GitHubで{{who}}へ返信するよう頼みました"
       },
       "show": "表示",
@@ -17493,8 +17146,6 @@
     "suspended": "このワークスペースは現在利用できません。",
     "createRefused": "現在ワークスペースを作成できません。",
     "createUnpaid": "VortoOneのプランを待っているワークスペースがすでにあります。別のワークスペースを作成する前に、そのプランを選んでください。",
-    "createUnpaidOpen": "{{name}}を開く",
-    "createInactive": "まだ有効になっていないワークスペースがすでにあるため、現在は別のワークスペースを作成できません。",
     "agentPaused": "このエージェントは現在一時停止中です。",
     "onHold": "このワークスペースは保留中です: {{reason}}",
     "suspendedFor": "このワークスペースは停止されています: {{reason}}",
@@ -17608,7 +17259,6 @@
     "intro": "ワークスペース1つではなく、アカウント全体を削除します。",
     "when": "アカウントは{{date}}に完全に削除されます。それまでは、ログインすると復元できます。",
     "whole": "アカウント全体",
-    "oneWorkspace": "ワークスペースを1つだけ削除しますか？アカウントは残ります。",
     "closes": "{{name}}は今すぐ閉鎖されます。メンバーはあなただけなので、{{date}}に完全に削除されます。",
     "closesWith": "{{name}}は{{what}}とともに今すぐ閉鎖されます。メンバーはあなただけなので、{{date}}に完全に削除されます。",
     "closesEmpty": "{{name}}は今すぐ閉鎖されます。エージェントもメッセージもありません。メンバーはあなただけなので、{{date}}に完全に削除されます。",
@@ -17628,7 +17278,6 @@
     "soleOwnerSettingUp": "{{name}}のオーナーはあなただけです。セットアップを完了してほかの人をオーナーにするか、{{name}}を削除してください。",
     "openPeople": "メンバーを開く",
     "finishSetup": "セットアップを完了",
-    "deleteOrg": "{{name}}を削除",
     "submit": "アカウントを削除",
     "deleted": "アカウントは{{date}}に完全に削除されます。それまでにログインすると復元できます。"
   },
