@@ -101,33 +101,25 @@ struct MessagesTabView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showWorkspaceSwitcher = true
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            WorkspaceMonogramBadge(
-                                name: store.currentWorkspaceName,
-                                logoUrl: store.bootstrap?.home.logo,
-                                size: 28
-                            )
-                            if store.otherWorkspacesUnread > 0 {
-                                Circle()
-                                    .fill(Palette.dangerText)
-                                    .frame(width: 8, height: 8)
-                                    .offset(x: 2, y: -2)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("messages.workspaceAvatar")
-                }
-
                 ToolbarItem(placement: .principal) {
                     Button {
                         showWorkspaceSwitcher = true
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 8) {
+                            ZStack(alignment: .topTrailing) {
+                                WorkspaceMonogramBadge(
+                                    name: store.currentWorkspaceName,
+                                    logoUrl: store.bootstrap?.home.logo,
+                                    size: 24
+                                )
+                                if store.otherWorkspacesUnread > 0 {
+                                    Circle()
+                                        .fill(Palette.dangerText)
+                                        .frame(width: 7, height: 7)
+                                        .overlay(Circle().stroke(Palette.bg, lineWidth: 1.5))
+                                        .offset(x: 2, y: -2)
+                                }
+                            }
                             Text(store.currentWorkspaceName)
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(Palette.ink)
@@ -136,6 +128,9 @@ struct MessagesTabView: View {
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(Palette.inkMuted)
                         }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("messages.workspaceSwitcher")
