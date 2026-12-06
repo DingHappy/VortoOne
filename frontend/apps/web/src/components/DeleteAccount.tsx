@@ -2,7 +2,6 @@ import { type DeletionProofInput, useAccountDeletionPlan, useApi, useAuthConfig,
 import {
   type AccountDeletionLine,
   accountDeletionLines,
-  deletableWorkspaces,
   deletionDueFrom,
   workspaceLabel,
   workspaceNotes,
@@ -10,7 +9,7 @@ import {
 import { errorCode, errorText } from "@vortoone/client/lib/errors";
 import { formatShortDate } from "@vortoone/client/lib/format";
 import { settingUp } from "@vortoone/client/lib/guards";
-import { Alert, Button, Dialog, DialogBody, DialogFooter, Icon, type IconName, Locked } from "@vortoone/ui";
+import { Alert, Button, Dialog, DialogBody, DialogFooter, type IconName, Locked } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
@@ -32,32 +31,12 @@ const LINE_ICON: Record<AccountDeletionLine["kind"], IconName> = {
   serverOwner: "settings",
 };
 
-/** The link that deletes one workspace, not the account: its Geral, or its onboarding while it's still being set up. */
-function DeleteOrgLink({ orgId, name, setup }: { orgId: string; name: string; setup: boolean }) {
-  const { t } = useTranslation();
-  const label = t("deleteAccount.deleteOrg", { name });
-  return setup ? (
-    <Link className="ac-link" to="/onboarding" search={{ delete: 1 }}>
-      {label}
-    </Link>
-  ) : (
-    <Link
-      className="ac-link"
-      to="/org/$orgId/settings/$section"
-      params={{ orgId, section: "general" }}
-      search={{ delete: 1 }}
-    >
-      {label}
-    </Link>
-  );
-}
-
 /**
  * Deleting my account (Configurações › Sua conta), from its preflight. The title and first line say it's the whole
  * account, not one workspace. A workspace that still needs me as its only owner comes first, as a checklist with its
- * two ways out (one still being set up is finished or deleted in its onboarding). Otherwise each workspace that closes
+ * ways out (one still being set up is finished in its onboarding). Otherwise each workspace that closes
  * with what it holds, what I leave, the computers removed, what stays behind with where to disconnect it, where plans
- * are billed that mine stop renewing, and that my messages stay, then the way to delete just a workspace, the code
+ * are billed that mine stop renewing, and that my messages stay, then the code
  * emailed to me (or my password, where no email goes) and the button. Done: to the sign-in, which brings it back for 7 days.
  */
 export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -101,7 +80,6 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
     : [];
   const ready = data !== undefined && blockers.length === 0;
   const inSetup = (orgId: string) => me?.organizations.some((o) => o.id === orgId && settingUp(o)) === true;
-  const own = deletableWorkspaces(me?.organizations ?? []);
 
   return (
     <Dialog
@@ -137,7 +115,6 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
                           <Link className="ac-link" to="/onboarding">
                             {t("deleteAccount.finishSetup")}
                           </Link>
-                          <DeleteOrgLink orgId={o.id} name={named(o)} setup />
                         </span>
                       </DeletionLine>
                     ) : (
@@ -151,7 +128,6 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
                           >
                             {t("deleteAccount.openPeople")}
                           </Link>
-                          <DeleteOrgLink orgId={o.id} name={named(o)} setup={false} />
                         </span>
                       </DeletionLine>
                     ),
@@ -181,19 +157,6 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
                     </DeletionLine>
                   ))}
                 </ul>
-                {own.length > 0 && (
-                  <div className="ac-iconline deletion-note">
-                    <Icon name="info" size={16} />
-                    <span>
-                      {t("deleteAccount.oneWorkspace")}
-                      <span className="deletion-acts">
-                        {own.map((o) => (
-                          <DeleteOrgLink key={o.id} orgId={o.id} name={named(o)} setup={settingUp(o)} />
-                        ))}
-                      </span>
-                    </span>
-                  </div>
-                )}
                 <DeletionProofField proof={proof} />
                 {proof.alert && errorCode(del.error) !== "sole_owner" && <Alert>{errorText(t, del.error)}</Alert>}
               </>

@@ -160,20 +160,16 @@ export function githubRoot(link: string): string | null {
   return name ? decodeURIComponent(name) : null;
 }
 
-/** The cause of a pasted link to a host the server doesn't read. */
-export const NOT_GITHUB = "notGithub";
-
 /** A read that failed: the input, and the step (reading it, parsing it, or planning it on the server). */
 export interface ImportFailure {
-  from: "files" | "link" | "paste";
+  from: "files" | "paste";
   step: "read" | "parse" | "plan";
   cause: unknown;
 }
 
 /** Trying the same input again only helps when the network or the server failed (a file is picked again instead). */
-export const retryable = ({ from, step, cause }: ImportFailure) =>
-  (step === "plan" || from === "link") &&
-  cause !== NOT_GITHUB &&
+export const retryable = ({ step, cause }: ImportFailure) =>
+  step === "plan" &&
   !(cause instanceof ImportError) &&
   !(cause instanceof ApiError && cause.status < 500);
 
@@ -288,7 +284,6 @@ export function importFailureText(
   mayConnect = false,
   locale = "en",
 ) {
-  if (cause === NOT_GITHUB) return t("onboarding.import.errors.notGithub");
   const hidden = hiddenRepoOf(cause);
   if (hidden) return hiddenRepoText(t, hidden, mayConnect).text;
   if (cause instanceof ImportError && cause.limit) {
@@ -305,15 +300,14 @@ export function importFailureText(
       ? t("onboarding.import.errors.unknownPasted")
       : t(`onboarding.import.errors.${cause.code}`);
   }
-  const network = step === "plan" || (step === "read" && from === "link");
-  if (network && offline(cause)) return t("onboarding.import.errors.offline");
+  if (step === "plan" && offline(cause)) return t("onboarding.import.errors.offline");
   if (cause instanceof ApiError && cause.status === 413) return t("onboarding.import.errors.tooBig");
   if (cause instanceof ApiError && cause.status === 403) return forbiddenText(t, cause);
   if (step === "plan" && cause instanceof ApiError && cause.status === 400) {
     return t("onboarding.import.errors.invalidBundle");
   }
   if (step === "plan") return t("onboarding.import.errors.plan");
-  return from === "link" ? t("onboarding.import.errors.link") : t("onboarding.import.errors.read");
+  return t("onboarding.import.errors.read");
 }
 
 /** Why the apply stopped (what arrived stays: trying again brings the rest). */

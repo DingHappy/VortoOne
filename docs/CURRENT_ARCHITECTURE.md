@@ -84,6 +84,7 @@ flowchart LR
 | 2026-12-05 | Desktop 前端里没有后端、已定不做的功能：使用统计开关、Jev 钥匙（设置卡片、帮助页、偏好窗口入口）、停下的回复「继续」与跳过的补答「仍然回答」 | 收敛第三轮 |
 | 2026-12-05 | 网页推送（Web Push）：浏览器订阅、通知 Service Worker（`sw.js`）、「要不要开通知」提示、通知设置里的「这个浏览器」，以及后端 `/api/app/push/*` 三条路由；Desktop App 的系统通知与 `?open=` 打开通知照常 | 收敛第三轮 |
 | 2026-12-05 | 后端一律拒绝、主人已定不做的 Desktop 入口：agent 权限页与新建 agent 里改连接器级别、选仓库、选应用的控件（后端从没接受过这些写入，权限来自岗位，改要让助理提变更；页面改为只读）；「删除这个家」的设置卡片、账号页按钮、首次设置菜单与对话框，以及后端 `ORG/deletion` 三条路由；Postgres 数据库的连接器目录项、连接流程、agent 页数据库卡片，以及后端 `ORG/databases` 与 agent 的 `databases` 共 8 条路由 | 收敛第三轮 |
+| 2026-12-05 | 第四批后端一律拒绝、主人已定不做的入口：GitHub App（连接器页卡片与服务器卡片、连接流程里装 App、核对 GitHub 组织、技能安装「从已连接的 GitHub 选」、导入页粘 GitHub 链接、例行工作的事件 webhook 设置、GitHub 通知的「请它回答」）、官方连接器目录的 key 连接与 OAuth（含 Desktop 授权回跳页 `/desktop/connector` 与回跳提示）、Composio 一键连 Gmail/Outlook 与用量行、S3 存储（存储页改为只读显示存放位置）、新建第二个空间、切换同浏览器的其它账号、agent 页「免审批合并」，以及后端对应的 27 条路由；自定义 MCP 连接器、IMAP 邮箱、Wiki 的 GitHub 导入照常 | 收敛第三轮 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 

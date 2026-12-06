@@ -1,5 +1,4 @@
 import type { TFunction } from "i18next";
-import type { GitHubRepositories } from "../api/types";
 import { joinNames } from "./format";
 
 /*
@@ -18,9 +17,6 @@ export const ALL_REPOS: RepoChoice = { mode: "all", list: [] };
 
 /** What the server says (empty = every repository) as a choice. */
 export const repoChoiceOf = (list: string[]): RepoChoice => (list.length ? { mode: "some", list } : ALL_REPOS);
-
-/** What the server takes. */
-export const repoListOf = (c: RepoChoice) => (c.mode === "all" ? [] : c.list);
 
 /** Same mode and the same list in the same order (the order says where it starts). */
 export const sameRepoChoice = (a: RepoChoice, b: RepoChoice) =>
@@ -42,24 +38,6 @@ export function reposText(t: TFunction, c: RepoChoice) {
     t,
   );
 }
-
-/**
- * Whether an entry still exists in what the organization's GitHub reaches.
- * Unknown (listing not loaded, or GitHub not connected): true.
- */
-export function repoExists(listing: GitHubRepositories | undefined, entry: string) {
-  if (!listing?.connected) return true;
-  const owner = ownerOf(entry).toLowerCase();
-  const account = listing.accounts.find((a) => a.login.toLowerCase() === owner);
-  if (!account) return false;
-  return isAccount(entry) || account.repositories.some((r) => r.fullName.toLowerCase() === entry.toLowerCase());
-}
-
-/** What "merge without asking" picks from: the repositories GitHub reaches that the agent may use (`reach`, empty: all). */
-export const mergeChoices = (listing: GitHubRepositories | undefined, reach: string[]) =>
-  (listing?.accounts ?? [])
-    .flatMap((a) => a.repositories.map((r) => r.fullName))
-    .filter((name) => reach.length === 0 || covers(reach, name));
 
 /** Whether the list covers a repository (itself, or its whole account). */
 export const covers = (list: string[], fullName: string) => {

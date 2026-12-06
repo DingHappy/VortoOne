@@ -2,7 +2,6 @@ import type {
   Agent,
   AgentGroup,
   AgentSort,
-  ApiClient,
   Availability,
   Channel,
   ChannelCategory,
@@ -126,7 +125,6 @@ import { useSidebarPins } from "@/hooks/useSidebarPins";
 import { useSignOut } from "@/hooks/useSignOut";
 import { useUnreadTitle } from "@/hooks/useUnreadTitle";
 import { useWorkspaceGroups } from "@/hooks/useWorkspaceGroups";
-import { switchAccount } from "@/lib/accounts";
 import { requestAgentPanel } from "@/lib/agent-panel-ask";
 import { requestChannelDetails } from "@/lib/channel-details";
 import type { MenuEntry } from "@/lib/context-menu";
@@ -138,7 +136,7 @@ import { ownPlanLines, planNearLimit, planWord } from "@/lib/plan-usage";
 import { useScrollEdges } from "@/lib/scroll-edges";
 import { rightHandSeen, STORAGE_KEYS, sessionStore, storage, storedStrings } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
-import { offersNewWorkspace, type WorkspaceGroup } from "@/lib/workspaces";
+import type { WorkspaceGroup } from "@/lib/workspaces";
 import type { SettingsSection } from "@/pages/settings-sections";
 import { useStreams } from "@/realtime/context";
 import { EmailDialog, ProfileDialog } from "./AccountSettings";
@@ -2359,10 +2357,8 @@ function useWorkspaceLook() {
 }
 
 /**
- * Your workspaces in the account menu of a personal workspace (ADR 0159): the workspace menu's list, then New
- * workspace when the person may make one. In the desktop app (ADR 0154) by server, then Add workspace; New workspace
- * (it makes one here) sits under this server's workspaces only on a server of one's own, since on VortoOne Add
- * workspace makes one (`offersNewWorkspace`). Mounted only while the menu is open: the counts load then. No role beside
+ * Your workspaces in the account menu of a personal workspace (ADR 0159): the workspace menu's list. In the desktop app
+ * (ADR 0154) by server, then Add workspace. Mounted only while the menu is open: the counts load then. No role beside
  * each: one person's own workspaces.
  */
 function MenuWorkspaces() {
@@ -2371,14 +2367,8 @@ function MenuWorkspaces() {
   const look = useWorkspaceLook();
   const notes = workspaceNotes(t, i18n.language, me.organizations);
   const groups = useWorkspaceGroups({ orgs: me.organizations, currentOrgId: org.id });
-  const api = useApi();
   const navigate = useNavigate();
   const go = (orgId: string) => void navigate({ to: "/org/$orgId", params: { orgId } });
-  const newWorkspace = offersNewWorkspace(me.user.canCreateWorkspace, groups) && (
-    <MenuItem icon="plus" onSelect={() => void navigate({ to: "/onboarding" })}>
-      {t("shell.newWorkspace")}
-    </MenuItem>
-  );
   const addAccount = (
     <MenuItem
       icon="plus"
@@ -2395,14 +2385,6 @@ function MenuWorkspaces() {
         {groups.map((g) => (
           <Fragment key={groupKey(g)}>
             {groups.length > 1 && <MenuHeading>{groupTitle(t, g)}</MenuHeading>}
-            {accountAlone(g) && (
-              <MenuItem
-                leading={<Avatar kind="person" name={g.account.name} size="sm" />}
-                onSelect={() => void switchAccount(api, g.account.userId).catch(() => {})}
-              >
-                {g.account.name}
-              </MenuItem>
-            )}
             {g.rows.map((o) => {
               const shown = g.here ? look(o, "sm", 20) : look({ ...o, id: "" }, "sm", 20);
               return (
@@ -2416,14 +2398,13 @@ function MenuWorkspaces() {
                   onSelect={() => {
                     if (g.here) {
                       if (!o.current) go(o.id);
-                    } else openElsewhere(api, g, o.id);
+                    } else openElsewhere(g, o.id);
                   }}
                 >
                   {shown.name}
                 </MenuItem>
               );
             })}
-            {g.here && newWorkspace}
           </Fragment>
         ))}
         {groups.some((g) => g.desktop) && (
@@ -2455,7 +2436,6 @@ function MenuWorkspaces() {
           </MenuItem>
         );
       })}
-      {newWorkspace}
       {addAccount}
     </>
   );
@@ -2474,17 +2454,12 @@ function groupTitle(t: TFunction, g: WorkspaceGroup): string {
   return g.several && g.account ? `${server} · ${g.account.email}` : server;
 }
 
-/** Another account of this browser with no workspace yet: its own row is the way to it. */
-const accountAlone = (g: WorkspaceGroup): g is WorkspaceGroup & { account: NonNullable<WorkspaceGroup["account"]> } =>
-  g.sameServer && !g.here && g.account !== null && g.rows.length === 0;
-
 /**
- * Opens a workspace that isn't the open account's: another account of this browser on this server (the browser moves
- * to it, ADR 0183), or another server of the desktop app (the window goes there, as the account it belongs to).
+ * Opens a workspace that isn't the open account's: another server of the desktop app (the window goes there, as the
+ * account it belongs to). This browser holds one account, so no other account of this server has one here.
  */
-function openElsewhere(api: ApiClient, g: WorkspaceGroup, orgId: string) {
-  if (g.sameServer && g.account) void switchAccount(api, g.account.userId, `/org/${orgId}`).catch(() => {});
-  else void thisMac.openWorkspace(g.server, orgId, g.account?.userId).catch(() => {});
+function openElsewhere(g: WorkspaceGroup, orgId: string) {
+  void thisMac.openWorkspace(g.server, orgId, g.account?.userId).catch(() => {});
 }
 
 /**
@@ -2595,7 +2570,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
   const look = useWorkspaceLook();
   const notes = workspaceNotes(t, i18n.language, me.organizations);
   const groups = useWorkspaceGroups({ orgs: me.organizations, currentOrgId: org.id });
-  const api = useApi();
   const navigate = useNavigate();
   const overview = useOverview(org.id);
   const connections = useConnections(org.id);
@@ -2614,17 +2588,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
       invite.open();
     } else go("members")();
   };
-  const newWorkspace = offersNewWorkspace(me.user.canCreateWorkspace, groups) && (
-    <MenuOverlayItem
-      icon="plus"
-      onSelect={() => {
-        onDone();
-        void navigate({ to: "/onboarding" });
-      }}
-    >
-      {t("shell.newWorkspace")}
-    </MenuOverlayItem>
-  );
   const addAccount = (
     <MenuOverlayItem
       icon="plus"
@@ -2709,17 +2672,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
                     )}
                   </span>
                 )}
-                {accountAlone(g) && (
-                  <MenuOverlayItem
-                    leading={<Avatar kind="person" name={g.account.name} size="md" />}
-                    onSelect={() => {
-                      onDone();
-                      void switchAccount(api, g.account.userId).catch(() => {});
-                    }}
-                  >
-                    {g.account.name}
-                  </MenuOverlayItem>
-                )}
                 {g.rows.map((o) => {
                   const here = g.here ? me.organizations.find((m) => m.id === o.id) : undefined;
                   const shown = look(here ? o : { ...o, id: "" }, "md", 32);
@@ -2743,7 +2695,7 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
                       }
                       onSelect={() => {
                         onDone();
-                        if (!g.here) openElsewhere(api, g, o.id);
+                        if (!g.here) openElsewhere(g, o.id);
                         else if (!o.current) void navigate({ to: "/org/$orgId", params: { orgId: o.id } });
                       }}
                     >
@@ -2751,7 +2703,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
                     </MenuOverlayItem>
                   );
                 })}
-                {g.here && newWorkspace}
               </Fragment>
             ))}
             <MenuOverlaySeparator />
@@ -2793,7 +2744,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
               );
             })}
             <MenuOverlaySeparator />
-            {newWorkspace}
             {addAccount}
           </>
         )}

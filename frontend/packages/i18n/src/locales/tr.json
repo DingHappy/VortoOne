@@ -690,7 +690,6 @@
       "handover": "Diğer cihazdaki hesabınızla giriş yapılıyor…",
       "handoverFailed": "Kodun süresi doldu veya kod zaten kullanıldı.",
       "handoverFailedLead": "E-postanızla giriş yapın veya diğer cihazda yeni bir kod gösterin.",
-      "connecting": "Bağlantı tamamlanıyor…",
       "refused": "Giriş tamamlanmadı.",
       "refusedLead": "Tekrar denemek için uygulamaya dönün."
     },
@@ -1122,9 +1121,6 @@
         "sales": "Satış"
       }
     },
-    "personal": {
-      "name": "Kişisel"
-    },
     "workspace": {
       "title": "Çalışma alanınızın adı ne?",
       "lead": "Ekibin ve ajanların konuştuğu yer.",
@@ -1202,7 +1198,7 @@
         "openmausbot": "OpenMausBot'ta: ekibe sağ tıklayın → Ekibi paylaş… → Dosyayı kaydet.",
         "hermes": "Bir terminalde profilin adıyla hermes profile export komutunu çalıştırın ve .tar.gz dosyasını buraya bırakın. Ya da tüm profilleri getirmek için ~/.hermes klasörünü sürükleyin.",
         "openclaw": "~/.openclaw klasörünün tamamını (tüm ajanları getirir) ya da yalnızca bir çalışma alanını sürükleyin. Mac'te ⌘⇧. dosya seçicide gizli klasörleri gösterir.",
-        "paperclip": "Paket klasörünü (COMPANY.md dosyasının olduğu) sürükleyin, .zip halini bırakın ya da GitHub bağlantısını yapıştırın.",
+        "paperclip": "Paket klasörünü (COMPANY.md dosyasının olduğu) sürükleyin ya da .zip halini bırakın.",
         "vortoone": "Diğer çalışma alanında: Ayarlar → İçe ve dışa aktarma → Dosyayı indir. Sonra .json dosyasını buraya bırakın."
       },
       "whereOther": "Dosyayı diğer çalışma alanından indirin ve .json dosyasını buraya bırakın.",
@@ -1238,12 +1234,12 @@
       "pickFolder": "Klasör seç",
       "fileLabel": "İçe aktarılacak dosyalar",
       "folderLabel": "İçe aktarılacak klasör",
-      "paste": "Ya da bir GitHub bağlantısı veya diğer uygulamanın yanıtını yapıştırın",
-      "pastePlaceholder": "https://github.com/… veya yanıtın JSON'u",
+      "paste": "Ya da diğer uygulamanın yanıtını yapıştırın",
+      "pastePlaceholder": "Yanıtın JSON'u",
       "readPasted": "Oku",
       "privacy": "Tarayıcınızda okunur. Anahtar ve oturum dosyaları asla açılmaz.",
       "privacyLabel": "Gizlilik",
-      "privacyMore": "GitHub bağlantısı çalışma alanının sunucusundan geçer. Siz onaylayana kadar burada hiçbir şey değişmez.",
+      "privacyMore": "Siz onaylayana kadar burada hiçbir şey değişmez.",
       "reading": "Dosyalar okunuyor…",
       "planning": "Burada zaten olanlarla karşılaştırılıyor…",
       "from": "Kaynak: {{app}}",
@@ -1326,9 +1322,6 @@
         "model": "Model seç",
         "file": "Drive'ı aç"
       },
-      "linkSkipped_one": "Bağlantı sınırını aşan {{count}} dosya",
-      "linkSkipped_other": "Bağlantı sınırını aşan {{count}} dosya",
-      "linkSkippedHelp": "Bir bağlantı en fazla 200 dosya ve 8 MB okur. Gerisini getirmek için klasörü indirip buraya bırakın.",
       "systemFiles_one": "{{count}} sistem dosyası dışarıda bırakıldı",
       "systemFiles_other": "{{count}} sistem dosyası dışarıda bırakıldı",
       "systemFilesHelp": "Bağımlılıklar, önbellekler ve node_modules ile .git gibi klasörler. Yalnızca ajanlara ait olanı okuruz.",
@@ -1408,8 +1401,6 @@
         "noAgents": "Dosyaları okuduk ama içlerinde ajan bulamadık. Tüm ekibin klasörü veya dosyası olduğunu kontrol edin.",
         "unsafe": "Arşivde kendi klasörünün dışına çıkan yollar var, bu yüzden açılmadı. Klasörü yeniden sıkıştırıp tekrar deneyin.",
         "corrupt": "Arşiv açılamadı: hasarlı görünüyor. Yeniden sıkıştırın ya da onun yerine klasörü sürükleyin.",
-        "link": "Bu bağlantı okunamadı. Deponun herkese açık olduğunu ve bağlantının dosyayı veya klasörü gösterdiğini kontrol edin.",
-        "notGithub": "Şimdilik yalnızca GitHub bağlantılarını okuyoruz. Başka bir yerdense klasörü veya .zip'i indirip buraya bırakın.",
         "unknownPasted": "Bu metni tanımıyoruz. Diğer uygulamanın JSON içeren yanıtının tamamını yapıştırın ya da isteği yeniden kopyalayıp bir kez daha sorun.",
         "invalidBundle": "Dosyada içe aktarabildiğimiz biçimin dışında bir şey var. Başka bir uygulamadan geldiyse yeniden dışa aktarmasını isteyin.",
         "read": "Dosya okunamadı. Tekrar deneyin ya da başka bir dosya seçin.",
@@ -8111,48 +8102,6 @@
         "rate_limited": "Reddedildi: dakikada çok fazla çağrı"
       }
     },
-    "setup": {
-      "title": "{{provider}} webhook'u",
-      "working": "Çalışıyor. {{provider}} olaylarını zaten buraya gönderiyor.",
-      "waiting": {
-        "github": "GitHub bekleniyor. Webhook kaydedilir kaydedilmez bir ping gönderir.",
-        "sentry": "Sentry bekleniyor. Yeni bir hata çıktığında çağırır."
-      },
-      "refused": {
-        "github": "GitHub başka bir gizli anahtarla çağırdı. Aşağıdaki Secret'ı webhook'a yeniden kopyala.",
-        "sentry": "Sentry başka bir gizli anahtarla çağırdı. Entegrasyonun Client Secret'ını yeniden yapıştır."
-      },
-      "timeout": "3 dakikada hiçbir şey gelmedi. URL'yi ve gizli anahtarı kontrol edip yeniden test et.",
-      "adminOnly": "{{provider}} webhook'unu bağlayıcıları yöneten kişi açar. Bir yöneticiden bu rutini açmasını iste.",
-      "test": "Test et",
-      "retest": "Yeniden test et",
-      "copied": "Kopyalandı.",
-      "github": {
-        "repo": "Depo",
-        "repoPlaceholder": "sahip/ad",
-        "oneClick": "Webhook oluştur",
-        "added": "{{repo}} içinde webhook oluşturuldu.",
-        "byHand": "Ya da GitHub'da elle oluşturun.",
-        "open": "Webhook'u GitHub'da, depoda oluşturun.",
-        "openLink": "GitHub'da aç",
-        "url": "Payload URL",
-        "type": "Content type: application/json",
-        "secret": "Secret",
-        "events": "Which events altında Let me select individual events'i seç. Pull requests ve Deployment statuses'ı işaretle, sonra Add webhook.",
-        "another": "Başka bir depoya ekle"
-      },
-      "sentry": {
-        "open": "Sentry'de bir dahili entegrasyon oluştur.",
-        "openLink": "Sentry'de aç",
-        "url": "Webhook URL",
-        "events": "Permissions altında Issue & Event'i Read yap. Sonra Webhooks altında issue'yu işaretle ve kaydet.",
-        "secret": "Entegrasyonun Client Secret'ı",
-        "secretPlaceholder": "Client Secret'ı yapıştır",
-        "secretSaved": "Kaydedildi. Değiştirmek için yenisini yapıştır",
-        "save": "Kaydet",
-        "saved": "Client Secret kaydedildi."
-      }
-    },
     "once": "Bir kez · {{weekday}}, {{date}} saat {{time}}{{zone}}",
     "reminder": "Anımsatıcı",
     "fired": "Tetiklendi",
@@ -9940,8 +9889,6 @@
     "githubUrl": "GitHub bağlantısı",
     "githubHelp": "Bir becerinin klasörü ya da içinden seçim yapılacak birkaç beceri içeren bir depo.",
     "githubInvalid": "Bir GitHub bağlantısı kullanın (https://github.com/…).",
-    "fromConnected": "Bağlı GitHub'dan seç",
-    "connectedRepos": "Bağlı GitHub'dan",
     "reposMore": "Diğerlerini görmek için adıyla arayın.",
     "via": {
       "github_app": "{{owner}} üzerindeki GitHub App ile okundu.",
@@ -11982,7 +11929,6 @@
   },
   "storage": {
     "title": "Depolama",
-    "options": "Dosyalar nerede saklansın",
     "vortoone": "VortoOne depolama alanı",
     "vortooneText": "Dosyalarınız, her çalışma alanı için ayrı tutularak bizim depolama alanımızda kalır.",
     "server": "Bu sunucu",
@@ -11993,228 +11939,15 @@
       "bucket": "Dosyalar onun için ayarlanan bucket'ta kalır."
     },
     "showFolder": "Klasörü göster",
-    "place": {
-      "vortoone": "VortoOne depolama alanı",
-      "server": "bu sunucu"
-    },
-    "s3": "Kendi depolama alanınız",
-    "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 veya S3 uyumlu başka bir hizmet.",
-    "current": "Kullanımda",
     "usage": {
       "files": "{{size}} dosya",
       "none": "Dosya yok",
       "free": "{{files}} · diskte {{size}} boş alan"
     },
-    "endpoint": "Uç nokta",
-    "endpointHelp": "Örneğin https://s3.amazonaws.com.",
-    "region": "Bölge",
-    "bucket": "Bucket",
-    "prefix": "Önek (isteğe bağlı)",
-    "prefixHelp": "Bucket içindeki klasör, örneğin vortoone/.",
-    "pathStyle": "Yol stili adresleme",
-    "pathStyleHelp": "MinIO ve bucket'ı ana bilgisayar adında kabul etmeyen diğerleri için kullanın.",
-    "accessKey": "Erişim anahtarı",
-    "secret": "Gizli anahtar",
-    "savedHint": "Kaydedildi, sonu {{hint}}. Korumak için boş bırakın.",
-    "test": "Bağlantıyı test et",
-    "testing": "Test ediliyor…",
-    "steps": "Test sonucu",
-    "step": {
-      "write": "Yazma",
-      "read": "Okuma",
-      "list": "Listeleme",
-      "delete": "Silme"
-    },
-    "stepOk": "Çalıştı",
-    "stepFailed": "Başarısız oldu",
-    "stepSkipped": "Test edilmedi",
     "testPassed": "Bağlantı çalışıyor. Şimdi etkinleştirebilirsiniz.",
-    "testFailed": "Bağlantı testi geçemedi. Düzeltin ve yeniden test edin.",
-    "retestNeeded": "Ayarlar değişti. Etkinleştirmeden önce yeniden test edin.",
-    "activate": "Etkinleştir",
-    "saveBucket": "Bucket'ı kaydet",
-    "activated": "Depolama bucket'ınıza geçirildi.",
-    "switchedNotice": "Eski dosyalar oldukları yerde kalır. Yeni dosyalar bucket'ınıza gider.",
-    "inUse": "{{endpoint}} üzerinde {{bucket}} kullanılıyor.",
-    "copy": "Mevcut dosyaları kopyala",
-    "copyText": "{{place}} içinde hâlâ duran dosyaları bucket'ınıza kopyalar.",
-    "copying": "Dosyalar kopyalanıyor: {{total}} dosyadan {{copied}} tanesi",
-    "copyProgress": "Kopyalama ilerlemesi",
-    "copyDone": "Kopyalama bitti: bucket'ınızda {{total}} dosya.",
-    "copyFailed": "Kopyalama {{total}} dosyadan {{copied}} tanesinde durdu.",
-    "resume": "Kopyalamayı sürdür",
-    "back": "{{place}} seçeneğine geri dön",
-    "backTitle": "{{place}} seçeneğine geri dönülsün mü?",
-    "backText": "Yeni dosyalar yeniden {{place}} içine gider. Bucket'ınızda zaten olanlar orada kalır.",
-    "backDone": "Depolama {{place}} seçeneğine geçirildi.",
-    "required": "Bu alanı doldurun.",
-    "keysRequired": "Erişim anahtarını ve gizli anahtarı girin.",
-    "connect": {
-      "open": "Depolama bağla",
-      "edit": "Bağlantıyı düzenle",
-      "pickTitle": "Depolama alanınız nerede?",
-      "pickText": "Hizmeti seçin. Orada nereye tıklayacağınızı ve buraya ne yapıştıracağınızı gösterelim.",
-      "provider": {
-        "r2": "Cloudflare R2",
-        "s3": "Amazon S3",
-        "b2": "Backblaze B2",
-        "other": "Diğer"
-      },
-      "providerText": {
-        "r2": "Sıfırdan kurulumu en kolay olanı",
-        "s3": "Zaten AWS kullananlar için",
-        "b2": "Orada hesabı olanlar için",
-        "other": "MinIO, Wasabi ve S3 uyumlu diğerleri"
-      },
-      "title": {
-        "r2": "Cloudflare R2'yi bağla",
-        "s3": "Amazon S3'ü bağla",
-        "b2": "Backblaze B2'yi bağla",
-        "other": "Başka bir depolama bağla"
-      },
-      "editTitle": {
-        "r2": "Cloudflare R2'yi düzenle",
-        "s3": "Amazon S3'ü düzenle",
-        "b2": "Backblaze B2'yi düzenle",
-        "other": "Depolamayı düzenle"
-      },
-      "lede": {
-        "r2": "Cloudflare'de iki adım. Sonra geçmeden önce test ederiz.",
-        "s3": "AWS'de üç adım. Sonra geçmeden önce test ederiz.",
-        "b2": "Backblaze'de iki adım. Sonra geçmeden önce test ederiz.",
-        "other": "S3 uyumlu herhangi bir hizmet. Sonra geçmeden önce test ederiz."
-      },
-      "editLede": "Değişeni değiştirin. Kayıtlı anahtarları korumak için anahtar alanlarını boş bırakın.",
-      "bucketName": "Bucket adı",
-      "accessKeyId": "Erişim anahtarı kimliği",
-      "secret": "Gizli erişim anahtarı",
-      "r2Endpoint": "R2 adresi",
-      "b2Endpoint": "Bucket uç noktası",
-      "region": "Bölge",
-      "regionPick": "Bölgeyi seçin",
-      "regionOption": "{{name}} · {{code}}",
-      "theirName": {
-        "r2Key": "Cloudflare'de: Access Key ID",
-        "r2Secret": "Cloudflare'de: Secret Access Key",
-        "r2Endpoint": "Cloudflare'de: sonu r2.cloudflarestorage.com ile biten uç nokta.",
-        "s3Key": "AWS'de: Access key",
-        "s3Secret": "AWS'de: Secret access key",
-        "b2Key": "Backblaze'de: keyID",
-        "b2Secret": "Backblaze'de: applicationKey",
-        "b2Endpoint": "Bölge buradan alınır."
-      },
-      "step": {
-        "bucketTitle": "Bir bucket oluşturun",
-        "keyTitle": "Erişim anahtarını oluşturun",
-        "userTitle": "Sadece VortoOne için bir kullanıcı oluşturun",
-        "r2Bucket": "Cloudflare panelinde <b>R2</b> bölümünü açın ve <b>Create bucket</b> düğmesine tıklayın. Herhangi bir ad olur.",
-        "r2Key": "R2 sayfasında, <b>API Tokens</b> altında <b>Manage</b>, ardından <b>Create API Token</b> düğmesine tıklayın. <b>Object Read & Write</b> iznini ve bucket'ınızı seçin. Sonunda Cloudflare aşağıdaki üç değeri yalnızca bir kez gösterir.",
-        "s3Bucket": "AWS konsolunda <b>S3</b> hizmetini açın ve <b>Create bucket</b> düğmesine tıklayın. Seçtiğiniz bölgeyi not edin.",
-        "s3User": "<b>IAM</b> içinde <b>Users</b> bölümünü açın ve <b>Create user</b> düğmesine tıklayın. İzinler kısmında aşağıda kopyalanan metinle bir politika oluşturun: yalnızca bu bucket'a erişim verir.",
-        "s3Key": "Yeni kullanıcıda <b>Security credentials</b> sekmesini açın ve <b>Create access key</b> düğmesine tıklayın. <b>Application running outside AWS</b> seçeneğini seçin ve iki değeri de yapıştırın.",
-        "b2Bucket": "Backblaze'de <b>Buckets</b> bölümünü açın ve <b>Create a Bucket</b> düğmesine tıklayın. Bucket sayfasında <b>Endpoint</b> değerini kopyalayın.",
-        "b2Key": "<b>Application Keys</b> bölümünü açın ve <b>Add a New Application Key</b> düğmesine tıklayın. Bucket'ınıza <b>Read and Write</b> ile erişim verin. Hesabın ana anahtarı (master key) burada çalışmaz."
-      },
-      "openR2": "R2'yi aç",
-      "openS3": "S3'ü aç",
-      "openIam": "IAM'i aç",
-      "openB2": "Backblaze'i aç",
-      "copyPolicy": "Politikayı kopyala",
-      "policyCopied": "Politika kopyalandı, {{bucket}} bucket'ı ile.",
-      "back": "Geri",
-      "testAgain": "Yeniden test et",
-      "passed": "Bağlantı çalışıyor: bir test dosyası yazdık, okuduk, listeledik ve sildik.",
-      "permissionHint": {
-        "r2": "Cloudflare'de token'ın <b>Object Read & Write</b> iznine ve {{bucket}} bucket'ına erişimi olduğunu kontrol edin. Düzeltin ve yeniden test edin.",
-        "s3": "AWS'de kullanıcının, 2. adımda kopyalanan ve {{bucket}} bucket'ını içeren politikaya sahip olduğunu kontrol edin. Düzeltin ve yeniden test edin.",
-        "b2": "Backblaze'de anahtarın <b>Read and Write</b> iznine ve {{bucket}} bucket'ına erişimi olduğunu kontrol edin. Düzeltin ve yeniden test edin."
-      },
-      "inUse": "{{provider}} · {{bucket}}",
-      "inUseAt": "{{host}} üzerindeki {{bucket}}",
-      "stepError": {
-        "auth": "Erişim anahtarı veya gizli anahtar kabul edilmedi.",
-        "permission": "Anahtarın bu adım için izni yok.",
-        "bucketMissing": "Bu adreste böyle bir bucket yok.",
-        "region": "Bu bölge bucket'ın bölgesi değil.",
-        "network": "Adrese ulaşılamadı.",
-        "address": "Adres geçerli değil.",
-        "https": "https:// ile başlayan bir adres kullanın.",
-        "internal": "Bu adres dahili bir ağı gösteriyor.",
-        "hostNotFound": "Bu adresi bulamadık.",
-        "notFound": "Test dosyası okunurken geri gelmedi.",
-        "unexpected": "Depolamayla iletişimde beklenmeyen bir hata oluştu.",
-        "invalidBucket": "Bucket adı geçerli değil.",
-        "keysRequired": "İki anahtarı da girin."
-      },
-      "awsRegion": {
-        "us-east-1": "ABD Doğu (Kuzey Virginia)",
-        "us-east-2": "ABD Doğu (Ohio)",
-        "us-west-1": "ABD Batı (Kuzey Kaliforniya)",
-        "us-west-2": "ABD Batı (Oregon)",
-        "ca-central-1": "Kanada (Orta)",
-        "ca-west-1": "Kanada Batı (Calgary)",
-        "mx-central-1": "Meksika (Orta)",
-        "sa-east-1": "Güney Amerika (São Paulo)",
-        "eu-central-1": "Avrupa (Frankfurt)",
-        "eu-central-2": "Avrupa (Zürih)",
-        "eu-west-1": "Avrupa (İrlanda)",
-        "eu-west-2": "Avrupa (Londra)",
-        "eu-west-3": "Avrupa (Paris)",
-        "eu-south-1": "Avrupa (Milano)",
-        "eu-south-2": "Avrupa (İspanya)",
-        "eu-north-1": "Avrupa (Stockholm)",
-        "il-central-1": "İsrail (Tel Aviv)",
-        "me-south-1": "Orta Doğu (Bahreyn)",
-        "me-central-1": "Orta Doğu (BAE)",
-        "af-south-1": "Afrika (Cape Town)",
-        "ap-east-1": "Asya Pasifik (Hong Kong)",
-        "ap-south-1": "Asya Pasifik (Mumbai)",
-        "ap-south-2": "Asya Pasifik (Haydarabad)",
-        "ap-northeast-1": "Asya Pasifik (Tokyo)",
-        "ap-northeast-2": "Asya Pasifik (Seul)",
-        "ap-northeast-3": "Asya Pasifik (Osaka)",
-        "ap-southeast-1": "Asya Pasifik (Singapur)",
-        "ap-southeast-2": "Asya Pasifik (Sidney)",
-        "ap-southeast-3": "Asya Pasifik (Cakarta)",
-        "ap-southeast-4": "Asya Pasifik (Melbourne)",
-        "ap-southeast-5": "Asya Pasifik (Malezya)",
-        "ap-southeast-7": "Asya Pasifik (Tayland)"
-      }
-    }
+    "inUse": "{{endpoint}} üzerinde {{bucket}} kullanılıyor."
   },
   "githubApp": {
-    "title": "GitHub depoları",
-    "text": "VortoOne uygulamasının yüklü olduğu yerlerde ajanlar çekme isteklerini, sorun kayıtlarını, yorumları ve commit'leri uygulama olarak açar, ajanın adı ve isteyen kişiyle birlikte.",
-    "install": "VortoOne uygulamasını yükle",
-    "installMore": "Başka bir hesaba yükle",
-    "none": "Henüz GitHub hesabı yok.",
-    "usingAccount": "Şu anda ajanlar GitHub'da {{account}} olarak görünüyor. Uygulamayı yükleyin, ajanlar VortoOne uygulaması olarak görünsün.",
-    "allRepos": "Tüm depolar",
-    "someRepos": "Seçilen depolar",
-    "suspended": "GitHub'da askıya alındı",
-    "manage": "GitHub'da yönet",
-    "manageName": "{{account}} hesabını GitHub'da yönet",
-    "remove": "Kaldır",
-    "removeName": "Kaldır: {{account}}",
-    "removeTitle": "Uygulama {{account}} hesabından kaldırılsın mı?",
-    "removeText": "VortoOne uygulaması GitHub'da {{account}} hesabından kaldırılır ve ajanlar bu hesabın depolarını onun üzerinden kullanmayı bırakır.",
-    "removeLast": "Bu sonuncusu, bu yüzden biri uygulamayı yükleyene ya da bir hesap bağlayana kadar ajanlar GitHub'ı kullanamaz.",
-    "removed": "Uygulama {{account}} hesabından kaldırıldı ve GitHub'da da kaldırıldı.",
-    "notUninstalled": "Uygulama burada kaldırıldı ama GitHub, {{account}} hesabından kaldırmayı onaylamadı. Oradan kaldırın.",
-    "openPage": "Aç",
-    "installed": "VortoOne uygulaması yüklendi.",
-    "requested": "Uygulamayı yalnızca GitHub hesabının sahibi yükleyebilir. Bu çalışma alanında Bağlayıcılar › GitHub bölümünden yüklemesini isteyin.",
-    "notVisible": "GitHub hesabınız o kurulumu göremiyor. Ona erişimi olan bir hesapla yükleyin.",
-    "otherWorkspace": "Bu GitHub hesabı zaten başka bir çalışma alanına bağlı. Buraya yüklemeden önce uygulamayı oradan kaldırın.",
-    "installedOutside": "Uygulama bu GitHub hesabına VortoOne dışında yüklendi. GitHub'da kaldırın ve Bağlayıcılar › GitHub bölümünden yeniden yükleyin.",
-    "ownerUnknown": "GitHub bu kuruluşun sahibinin kim olduğunu söylemedi. Sunucuyu yöneten kişinin GitHub uygulamasına Members (salt okunur) kuruluş iznini eklemesi gerekiyor, ardından uygulamayı yeniden yükleyin.",
-    "misconfigured": "Sunucudaki GitHub uygulamasının gizli anahtarı yanlış, bu yüzden yükleme tamamlanamıyor. Sunucuyu yöneten kişinin anahtarı uygulamanın ayarlarında değiştirmesi gerekiyor.",
-    "connectAccount": "GitHub hesabı bağla",
-    "ownerHint": "Bu sunucunun sahibi GitHub uygulamasını burada, Bağlayıcılar bölümünde oluşturabilir.",
-    "viaApp": "{{accounts}} üzerindeki VortoOne uygulamasıyla",
-    "disconnectApp": "VortoOne uygulaması GitHub'da {{accounts}} hesaplarından da kaldırılır.",
-    "disconnectKeepsApp": "Ajanlar {{accounts}} üzerindeki VortoOne uygulamasıyla GitHub'da kalır.",
-    "keptApp": "GitHub hesabının bağlantısı kesildi. Ajanlar VortoOne uygulamasıyla GitHub'da kalır.",
     "signature": {
       "forPerson": "{{agent}}, VortoOne üzerinde {{person}} için çalışan ajan",
       "alone": "{{agent}}, VortoOne üzerinde bir ajan"
@@ -12222,46 +11955,17 @@
     "manifestPage": {
       "title": "GitHub uygulaması oluşturuluyor",
       "continue": "GitHub üzerinde devam et"
-    },
-    "server": {
-      "title": "Bu sunucunun GitHub uygulaması",
-      "lead": "Bununla ajanlar GitHub'da birinin hesabı olarak değil, uygulama olarak görünür.",
-      "without": "GitHub, her şeyi doldurulmuş uygulamayı hesabınızda oluşturur ve buraya geri döner. Bir kuruluşa ait olması için daha sonra GitHub'da aktarın.",
-      "create": "Uygulamayı GitHub'da oluştur",
-      "state": {
-        "off": "Kapalı",
-        "on": "Açık",
-        "invalid": "Geçersiz"
-      },
-      "line": {
-        "env": "Bu sunucunun ayarlarında tanımlı (GITHUB_APP_ID).",
-        "invalid": "Bu sunucu kayıtlı uygulamayı açamıyor. Kaldırıp yeniden oluşturun.",
-        "events": "Ajanların GitHub'da olanları duyması için uygulamada şu olayları işaretleyin: {{events}}."
-      },
-      "events": "Olayları işaretleyin",
-      "open": "GitHub'da aç",
-      "remove": "Uygulamayı kaldır",
-      "removeTitle": "Bu sunucunun GitHub uygulaması kaldırılsın mı?",
-      "removeText": "Buradaki tüm çalışma alanları GitHub'a onun üzerinden hemen erişemez olur. Uygulama GitHub'da kalır, oradan silebilirsiniz.",
-      "created": "GitHub uygulaması oluşturuldu. Buradaki çalışma alanları artık yükleyebilir.",
-      "removed": "GitHub uygulaması bu sunucudan kaldırıldı."
     }
   },
   "oauthReturn": {
-    "cancelled": "Bağlantı iptal edildi. Hiçbir şey değişmedi.",
     "expired": "Bu bağlantının süresi doldu. Bağlayıcılar bölümünden yeniden başlayın.",
     "used": "Bu bağlantı zaten kullanıldı. Bağlanmadıysa Bağlayıcılar bölümünden yeniden başlayın.",
-    "otherAccount": "İşlemi başlatan hesapla bitirin. Bu tarayıcıda başka bir hesapla giriş yapılmış.",
-    "failed": "Bağlanılamadı. Biraz sonra tekrar deneyin."
+    "otherAccount": "İşlemi başlatan hesapla bitirin. Bu tarayıcıda başka bir hesapla giriş yapılmış."
   },
   "repos": {
     "merge": {
-      "label": "Sormadan birleştirebilir",
       "none": "Depo seçilmedi. Her birleştirme onay ister.",
-      "help": "Bu depolarda birleştirme onay kartı olmadan çalışır, denetim kaydına geçer ve konuşmaya bir makbuz bırakır. Her zaman soran bir ajan sormaya devam eder.",
-      "short": "Bu depolarda birleştirme onay kartı olmadan çalışır.",
-      "dialogTitle": "{{name}} nerede sormadan birleştirir",
-      "dialogDesc": "Yalnızca zaten kullandığı depolar. Başka bir yerdeki birleştirme onay ister."
+      "short": "Bu depolarda birleştirme onay kartı olmadan çalışır."
     },
     "label": "Hangi depolar",
     "all": "Tüm depolar",
@@ -12271,19 +11975,10 @@
     "count_one": "{{count}} depo",
     "count_other": "{{count}} depo",
     "wholeAccount": "{{owner}} hesabının tamamı",
-    "choose": "Seç",
-    "change": "Değiştir",
     "allHelp": "{{name}}, sohbette ne söylerseniz onu kullanır.",
     "startsAt": "Kimse hangisi olduğunu söylemezse {{repo}} deposundan başlar.",
-    "gone": "{{repo}} artık yok",
     "emptyError": "En az bir depo seçin ya da Tümü seçeneğine dönün.",
-    "search": "Depo ara",
-    "noMatch": "“{{q}}” ile eşleşen depo yok",
-    "private": "Özel",
-    "public": "Herkese açık",
     "loading": "Depolar yükleniyor…",
-    "unavailable": "Depolar şu anda listelenemedi. Biraz sonra yeniden deneyin.",
-    "truncated": "Bazı hesaplarda burada listelenemeyecek kadar çok depo var: adıyla arayın.",
     "realTitle": "Depo sınırları gerçekten uygulanır.",
     "realText": "{{name}} listenin dışında kod indirmez, göndermez ve PR açmaz. Bunu sohbette söyler ve kimin izin verebileceğini gösterir.",
     "realText_female": "{{name}} listenin dışında kod indirmez, göndermez ve PR açmaz. Bunu sohbette söyler ve kimin izin verebileceğini gösterir.",
@@ -12756,14 +12451,8 @@
     "disconnected": "{{name}} bağlantısı kesildi.",
     "connectedToast": "{{name}} bağlandı.",
     "composio": {
-      "via": "Composio üzerinden",
       "needsReconnect": "Yeniden bağlanması gerekiyor",
-      "off_one": "{{names}} ve {{count}} hizmet daha Composio üzerinden bağlanır. Bunları açmak için bu sunucuyu yöneten kişi COMPOSIO_API_KEY değerini ayarlar (bkz. SELF_HOSTING.md).",
-      "off_other": "{{names}} ve {{count}} hizmet daha Composio üzerinden bağlanır. Bunları açmak için bu sunucuyu yöneten kişi COMPOSIO_API_KEY değerini ayarlar (bkz. SELF_HOSTING.md).",
-      "usage": "Composio: {{month}} içinde {{limit}} çağrıdan {{calls}} tanesi",
-      "usageNoLimit": "Composio: {{month}} içinde {{calls}} çağrı",
-      "limitNotice": "Bu çalışma alanı bu ayki Composio çağrılarını kullandı",
-      "disconnectNote": "Composio hesabı unutur. {{name}} içindeki erişimini de kaldırmak için oradaki hesap ayarlarınızdan Composio'yu kaldırın."
+      "limitNotice": "Bu çalışma alanı bu ayki Composio çağrılarını kullandı"
     },
     "names": {
       "atlassian": "Atlassian (Jira ve Confluence)",
@@ -13786,34 +13475,10 @@
     "customTitle": "Bir MCP sunucusu bağlayın",
     "toolsTitle": "{{name}} ne yapar",
     "whoTitle": "{{name}} kimler kullanabilir",
-    "oauthHelp": "{{name}} sayfasında yetki verip buraya dönersiniz.",
     "customText": "https adresiyle herhangi bir MCP sunucusu. OAuth destekliyorsa onun sayfasında yetki verirsiniz.",
     "urlHelp": "Sunucunun https adresi.",
     "name": "Ad",
     "namePlaceholder": "Örn. Destek",
-    "continueIn": "{{name}} ile devam et",
-    "continueInComposio": "Composio ile devam et",
-    "github": {
-      "how": "Ajanlar GitHub'a nasıl erişir",
-      "app": "VortoOne uygulaması",
-      "recommended": "Önerilen",
-      "appText": "Ajanlar uygulama olarak görünür ve depoları GitHub'da siz seçersiniz.",
-      "account": "Bir GitHub hesabı",
-      "accountText": "Ajanlar o hesap olarak görünür. Kişisel bir hesabın GitHub Projects'i için bir hesap gerekir.",
-      "appNote": "Hesapları ve depoları GitHub'da seçip buraya dönersiniz."
-    },
-    "githubOrgs": {
-      "title": "Erişilen kuruluşlar",
-      "none": "Henüz kuruluş yok.",
-      "lead": "GitHub kuruluşları yalnızca ilk seferde sorar. Başka bir tane eklemek için oradaki uygulama sayfasını açın ve yanındaki Grant düğmesine basın. Sahibi değilseniz düğmede Request yazar ve bir sahip onaylar.",
-      "short": "GitHub kuruluşları yalnızca ilk seferde sorar.",
-      "open": "GitHub'da kuruluşlara izin ver",
-      "added": "Artık bunlar da var: {{names}}.",
-      "removed": "Artık yok: {{names}}.",
-      "same": "Kuruluşlarda bir şey değişmedi.",
-      "failed": "Kuruluşlar şu anda okunamadı."
-    },
-    "composioHelp": "Composio sayfasında İngilizce olarak giriş yapıp buraya dönersiniz. {{name}} izni “Composio” olarak gösterir.",
     "or": "veya",
     "withKey": "API anahtarıyla bağla",
     "needsKey": "Bu sunucu OAuth desteklemiyor. API anahtarıyla bağlayın.",
@@ -13875,12 +13540,6 @@
       "oneClick": "Tek tık",
       "appPassword": "Uygulama şifresi"
     },
-    "company": {
-      "gmail": "Google",
-      "outlook": "Microsoft"
-    },
-    "oauthText": "{{company}} hesabınızla giriş yapıp buraya geri dönersiniz.",
-    "continueWith": "{{company}} ile bağlan",
     "returned": "E-posta bağlandı. Şimdi ajanların neler yapabileceğini seçin.",
     "failed": "E-posta bağlanamadı. Tekrar deneyin.",
     "connectedToast": "{{address}} bağlandı.",
@@ -14305,7 +13964,6 @@
       "agentCantRead": "Önce ajanın erişim ayarlarından bunu okumasına izin verin.",
       "neverHappens": "Bu zamanlama hiç gerçekleşmiyor.",
       "soleOwner": "Başka üyeleri olan bir çalışma alanının tek sahibi sizsiniz. Önce başka birini sahip yapın veya çalışma alanını silin.",
-      "testFirst": "Açmadan önce bağlantıyı bu ayarlarla test edin.",
       "voiceLength": "Kayıt çok uzun veya çok kısa.",
       "sendAgain": "Dosya tam olarak ulaşmadı. Yeniden gönderin.",
       "serverKey": "Bu anahtar sunucunun ayarlarında tanımlı.",
@@ -14314,13 +13972,8 @@
       "computer": "Bilgisayar bunu şu anda yapamadı. Açık olduğunu kontrol edip tekrar deneyin."
     },
     "webhook": {
-      "githubNoAccess": "Bu çalışma alanının GitHub'ı {{repo}} içinde webhook oluşturamıyor. Elle oluşturmak için aşağıdaki adımları izle.",
-      "githubFailed": "GitHub, {{repo}} içinde webhook'u oluşturmadı ({{status}}). Elle oluşturmak için aşağıdaki adımları izle.",
       "invalidSecret": "Client Secret'ın tamamını boşluksuz yapıştır.",
       "invalidRepo": "Depoyu sahip/ad biçiminde yaz."
-    },
-    "githubEvent": {
-      "answered": "Bu yanıtı zaten biri istedi. Ajan bununla ilgileniyor."
     },
     "issue": {
       "assigneeOutside": "Bu kişi bu görevi göremiyor. Önce onu Kimler görüyor listesine ekleyin.",
@@ -14418,7 +14071,6 @@
       "askToJoin": "Bu bağlantı artık bir yöneticiden geçiyor. Katılmak istemek için tekrar açın."
     },
     "org": {
-      "createInviteOnly": "Yeni çalışma alanları şimdilik davet gerektiriyor.",
       "membersFull": "Bu çalışma alanındaki tüm yerler şu anda dolu. Sizi davet eden kişiden bir yer açmasını isteyin.",
       "deleting": "Bu çalışma alanı siliniyor.",
       "paused": "Bu çalışma alanı duraklatıldı, bu yüzden şu an uygulama bağlayamaz. Çalışma alanını yöneten kişi onu yeniden etkinleştirebilir."
@@ -16834,7 +16486,6 @@
         "merged": "{{who}}, GitHub'da bir PR'ı birleştirdi: #{{number}} ({{repo}})",
         "closed": "{{who}}, GitHub'da bir PR'ı kapattı: #{{number}} ({{repo}})",
         "closedIssue": "{{who}}, GitHub'da bir sorun kaydını kapattı: #{{number}} ({{repo}})",
-        "ask": "Yanıt iste",
         "asked": "{{asker}}, {{name}} ajanından GitHub'da {{who}} adlı kişiye yanıt vermesini istedi"
       },
       "show": "Göster",
@@ -17994,8 +17645,6 @@
     "suspended": "Bu çalışma alanı şimdilik kullanılamıyor.",
     "createRefused": "Şu anda çalışma alanı oluşturamazsınız.",
     "createUnpaid": "VortoOne planı bekleyen bir çalışma alanınız zaten var. Başka bir tane oluşturmadan önce onun planını seçin.",
-    "createUnpaidOpen": "{{name}} çalışma alanını aç",
-    "createInactive": "Henüz etkin olmayan bir çalışma alanınız zaten var, bu yüzden şimdilik başka bir tane oluşturamazsınız.",
     "agentPaused": "Bu ajan şimdilik duraklatıldı.",
     "onHold": "Bu çalışma alanı beklemede: {{reason}}",
     "suspendedFor": "Bu çalışma alanı askıya alındı: {{reason}}",
@@ -18109,7 +17758,6 @@
     "intro": "Bu, tek bir çalışma alanını değil hesabınızın tamamını siler.",
     "when": "Hesabınız {{date}} tarihinde kalıcı olarak kaybolur. O zamana kadar geri yüklemek için giriş yapın.",
     "whole": "Hesabınızın tamamı",
-    "oneWorkspace": "Yalnızca bir çalışma alanını mı silmek istiyorsunuz? Hesabınız kalır.",
     "closes": "{{name}} şimdi kapanır. Orada yalnızca siz varsınız, bu yüzden {{date}} tarihinde kalıcı olarak silinir.",
     "closesWith": "{{name}} şimdi kapanır, içinde {{what}} var. Orada yalnızca siz varsınız, bu yüzden {{date}} tarihinde kalıcı olarak silinir.",
     "closesEmpty": "{{name}} şimdi kapanır, içinde ajan veya mesaj yok. Orada yalnızca siz varsınız, bu yüzden {{date}} tarihinde kalıcı olarak silinir.",
@@ -18132,7 +17780,6 @@
     "soleOwnerSettingUp": "{{name}} çalışma alanının tek sahibi sizsiniz. Başka birini sahip yapmak için kurulumu tamamlayın ya da {{name}} çalışma alanını silin.",
     "openPeople": "Kişiler'i aç",
     "finishSetup": "Kurulumu tamamla",
-    "deleteOrg": "Sil: {{name}}",
     "submit": "Hesabı sil",
     "deleted": "Hesabınız {{date}} tarihinde kalıcı olarak kaybolur. Geri yüklemek için bundan önce giriş yapın."
   },

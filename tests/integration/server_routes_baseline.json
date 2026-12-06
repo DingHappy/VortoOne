@@ -66,12 +66,6 @@
     ]
   },
   {
-    "path": "/api/app/device-accounts/switch",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/email-undo",
     "methods": [
       "POST"
@@ -93,18 +87,6 @@
     "path": "/api/app/feedback/offers/{message_id}",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/app/github-app/manifest",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/github-app/settings",
-    "methods": [
-      "DELETE"
     ]
   },
   {
@@ -150,12 +132,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/action-cards/{message_id}",
     "methods": [
       "GET"
@@ -175,12 +151,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/actions/{action_id}/undo",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-imports/github",
     "methods": [
       "POST"
     ]
@@ -253,18 +223,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/mail/{account_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/merge-repositories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/merge-repositories",
     "methods": [
       "PUT"
     ]
@@ -606,36 +564,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/github-app/complete",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/github-app/install",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/github-app/installations/{installation_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/github/access",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/github/repositories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/imports",
     "methods": [
       "GET"
@@ -810,12 +738,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/mail/accounts/composio",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/mail/accounts/imap",
     "methods": [
       "POST"
@@ -877,12 +799,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/messages/{message_id}/correction",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/messages/{message_id}/github-answer",
     "methods": [
       "POST"
     ]
@@ -1122,12 +1038,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/usage/composio",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/usage/limits",
     "methods": [
       "GET"
@@ -1209,30 +1119,6 @@
     "path": "/api/app/organizations/{org_id}/vault/items/{item_id}/move",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/webhooks/github/repository",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/webhooks/{provider}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/webhooks/{provider}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/webhooks/{provider}/secret",
-    "methods": [
-      "PUT"
     ]
   },
   {
@@ -3058,30 +2944,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/storage",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/storage/migrate",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/storage/migration",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/storage/test",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/task-manager",
     "methods": [
       "GET"
@@ -3555,12 +3417,6 @@
     "path": "/api/app/organizations/{org_id}/connectors",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -4196,18 +4052,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/connectors/oauth/complete",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/{connector}/oauth/start",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/connectors/{server_id}",
     "methods": [
       "DELETE"
@@ -4287,12 +4131,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/gifs/{gif_id}/media",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/github-app",
     "methods": [
       "GET"
     ]

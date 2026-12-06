@@ -140,7 +140,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Asla gelmeyenler",
         blocks: [
           "Anahtarlar, şifreler, oturum bilgileri ve sohbet geçmişi asla gelmez: ajanlar çalışma alanının yapay zekasıyla düşünür. Bazı şeylerin burada henüz karşılığı yok ya da bir dosyada hiç taşınmamalı. Bunları sonra yeniden oluşturabilirsiniz.",
-          "Dosyalar ve klasörler tarayıcınızda okunur. Bir GitHub bağlantısı çalışma alanının sunucusundan geçer. Anahtar ve oturum dosyaları asla açılmaz ve siz onaylayana kadar hiçbir şey değişmez.",
+          "Dosyalar ve klasörler tarayıcınızda okunur. Anahtar ve oturum dosyaları asla açılmaz ve siz onaylayana kadar hiçbir şey değişmez.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: yeni bir sohbete ya da ajanlarınızın projesine. Oluşturduğu dosyayı indirin.",
               "**Manus**: yeni bir göreve. Dosya, görevin sonuçlarında.",
               "**Rakazo**: ajanınıza gönderin. JSON ile yanıt verir: yanıtın tamamını kopyalayın.",
-              "**OpenBot**: istek gerekmez. Tenant klasörünü (agents.yaml, agents/, model.yaml, skills.yaml) sürükleyin ya da GitHub bağlantısını yapıştırın.",
+              "**OpenBot**: istek gerekmez. Tenant klasörünü (agents.yaml, agents/, model.yaml, skills.yaml) sürükleyin.",
             ],
           },
         ],

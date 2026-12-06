@@ -140,7 +140,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Apa yang tidak pernah dibawa",
         blocks: [
           "Kunci, kata sandi, info masuk, dan riwayat chat tidak pernah dibawa: agen berpikir dengan AI milik ruang kerja. Beberapa hal belum punya padanan di sini, atau tidak boleh dipindahkan lewat file. Kamu bisa membuatnya lagi nanti.",
-          "File dan folder dibaca di browsermu. Tautan GitHub diproses lewat server ruang kerja. File kunci dan info masuk tidak pernah dibuka, dan tidak ada yang berubah sampai kamu mengonfirmasi.",
+          "File dan folder dibaca di browsermu. File kunci dan info masuk tidak pernah dibuka, dan tidak ada yang berubah sampai kamu mengonfirmasi.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: di percakapan baru, atau di proyek agen-agenmu. Unduh file yang dibuatnya.",
               "**Manus**: di tugas baru. Filenya ada di hasil tugas.",
               "**Rakazo**: kirim ke agenmu. Agen membalas dengan JSON: salin seluruh balasannya.",
-              "**OpenBot**: tidak perlu permintaan. Seret folder tenant (agents.yaml, agents/, model.yaml, skills.yaml) atau tempel tautan GitHub-nya.",
+              "**OpenBot**: tidak perlu permintaan. Seret folder tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

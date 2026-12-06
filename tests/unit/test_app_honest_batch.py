@@ -91,7 +91,6 @@ def test_consultations_and_follow_ups_are_empty_for_people_who_can_read(home):
     ("/messages/m1/answer-now", {}, 409, "message.nothing_waiting"),
     ("/messages/m1/cancel-follow-up", {}, 409, "follow_up.not_pending"),
     ("/messages/m1/correction", {"body": "下次先查日历"}, 409, "message.correction_unavailable"),
-    ("/messages/m1/github-answer", {}, 409, "github_event.unavailable"),
 ])
 def test_message_actions_without_the_feature_say_so(home, path, body, status, code):
     response = home["owner"].post(home["base"] + path, json=body)

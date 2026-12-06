@@ -617,8 +617,6 @@ def test_existing_workspace_without_a_marker_uses_normal_landing(installed):
     assert "desktopSetup" not in profile and "desktopManaged" not in profile
     assert profile["user"]["canCreateWorkspace"] is False
     assert len(profile["organizations"]) == 1 and profile["organizations"][0]["role"] == "owner"
-    refused = browser.post("/api/app/organizations", json={"name": "New workspace"}, headers=ORIGIN)
-    assert refused.status_code == 409 and refused.json()["error"]["code"] == "organization.single_home"
     assert browser.patch(ROUTE, json={"step": "purpose", "mode": "team"}, headers=ORIGIN).status_code == 404
     assert not marker.exists()
 

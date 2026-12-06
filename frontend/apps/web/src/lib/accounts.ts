@@ -41,12 +41,6 @@ export function followAccountChanges() {
   });
 }
 
-/** Moves this browser to `userId`, signed in on it already, and opens `to` as them. */
-export async function switchAccount(api: ApiClient, userId: string, to = "/") {
-  await api.account.switchDeviceAccount(userId);
-  loadAs(to);
-}
-
 /**
  * Where the tab goes when its account signed out and the browser moved to another one still signed in (pure): the
  * app's first page from inside a workspace; from a page that was waiting for a sign-in (an invitation, a consent, the
@@ -84,30 +78,10 @@ export function watchAccount(api: ApiClient, known: () => string | null) {
   });
 }
 
-let cameByMove = false;
-
 /** Whether this load follows `loadAs` (read once: the mark goes with it). */
 export function takeAccountMove(): boolean {
   const moved = sessionStore.get(STORAGE_KEYS.accountMoved) === "1";
   if (moved) sessionStore.remove(STORAGE_KEYS.accountMoved);
-  cameByMove = moved;
-  return moved;
-}
-
-/**
- * The browser's own session ended (it expired, a new password, an administrator) while another of its accounts is
- * still signed in: the browser moves to that one and the app loads as them, instead of asking for a sign-in nobody
- * needs. True when it is on its way (the page loads again). Never on a load that already came from a move.
- */
-export async function fallBackToAccount(api: ApiClient, to: string): Promise<boolean> {
-  if (cameByMove) return false;
-  const [other] = await api.account.deviceAccounts().catch(() => []);
-  if (!other) return false;
-  const moved = await api.account.switchDeviceAccount(other.user.id).then(
-    () => true,
-    () => false,
-  );
-  if (moved) loadAs(to);
   return moved;
 }
 

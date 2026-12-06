@@ -114,7 +114,6 @@ import type {
   CliInstall,
   CodeSent,
   CommandApproval,
-  ComposioUsage,
   ComputerDevice,
   ComputerDeviceInput,
   ComputerQueue,
@@ -123,7 +122,6 @@ import type {
   Connection,
   ConnectLink,
   ConnectLinkState,
-  ConnectOutcome,
   ConnectorCatalog,
   ConsultationConversation,
   CostlyDecision,
@@ -160,11 +158,6 @@ import type {
   GifKey,
   GifPage,
   GifQuery,
-  GitHubAppInfo,
-  GitHubAppInstallation,
-  GitHubAppSetup,
-  GitHubOrgAccess,
-  GitHubRepositories,
   Health,
   HostComputer,
   IdRef,
@@ -314,7 +307,6 @@ import type {
   Run,
   RunConsultation,
   RunStep,
-  S3Input,
   SandboxSettings,
   SandboxSettingsInput,
   ScheduleParse,
@@ -348,8 +340,6 @@ import type {
   StartPage,
   StatusInput,
   StorageConfig,
-  StorageMigration,
-  StorageTestResult,
   SuggestedAi,
   TaskManagerView,
   TaskOutput,
@@ -372,8 +362,6 @@ import type {
   UsageQueue,
   UsageReport,
   WaitingList,
-  WebhookProvider,
-  WebhookSetup,
   WifiIphones,
   WifiPairing,
   WikiBulkFailed,
@@ -392,7 +380,6 @@ import type {
   WorkspaceActionCard,
   WorkspaceActionCardView,
   WorkspaceLimits,
-  WorkspaceMode,
   XcodeFixView,
 } from "./types";
 
@@ -480,8 +467,6 @@ export interface ApiClient {
      * server from before it and with nobody signed in.
      */
     deviceAccounts(): Promise<DeviceAccount[]>;
-    /** Moves this browser to another account signed in on it; every account stays signed in. */
-    switchDeviceAccount(userId: string): Promise<void>;
     /**
      * Signs one account out of this browser, the current one without `userId`; the others stay. `signedIn`: the
      * browser still has an account, the next one when the current one left.
@@ -526,19 +511,6 @@ export interface ApiClient {
     undoEmailChange(token: string): Promise<{ email: string }>;
   };
   orgs: {
-    /**
-     * `timezone`: the workspace's; `memberTimezone`: the owner's own in it; `finished`: its onboarding over at once.
-     * The answer says where it opens (`rightHandId`) and carries `/me` as it is now; neither from an older server.
-     */
-    create(input: {
-      name: string;
-      context?: string;
-      timezone?: string;
-      memberTimezone?: string;
-      finished?: true;
-      /** Who it is for (ADR 0159); a team's when left out. */
-      mode?: WorkspaceMode;
-    }): Promise<{ organization: Organization; generalChannelId: string } & OpenedWorkspace>;
     /**
      * Its owner's progress in setting it up: the furthest step reached (it only moves forward), or `finished`, whose
      * answer says where it opens and carries `/me`. Null from a server that doesn't keep it.
@@ -877,15 +849,6 @@ export interface ApiClient {
     usageQueue(orgId: string, agentId: string): Promise<UsageQueue>;
     /** "Don't run any": nothing waiting on its plan or budget runs (the agent's owner and admins). */
     cancelUsageQueue(orgId: string, agentId: string): Promise<{ canceled: number; skipped: number }>;
-    /** The team file / agent definitions behind a GitHub link, read by the backend (onboarding import; nothing saved). */
-    importFromGithub(
-      orgId: string,
-      url: string,
-    ): Promise<{
-      files: { path: string; text: string }[];
-      /** Files the link has that fit the import but not the limits (200 files, 8 MB): not read. */
-      skipped?: string[];
-    }>;
     detail(orgId: string, agentId: string): Promise<AgentDetail>;
     channels(orgId: string, agentId: string): Promise<AgentChannel[]>;
     setChannels(
@@ -1061,11 +1024,6 @@ export interface ApiClient {
      * `follow_up.not_yours` otherwise); 409 `follow_up.not_pending` once it came.
      */
     cancelFollowUp(orgId: string, messageId: string): Promise<void>;
-    /**
-     * "Pedir resposta" on a GitHub notice of someone the agent doesn't answer (`messageId`): the agent answers them
-     * there, with this person behind it. 409 `github_event.answered` once someone asked.
-     */
-    answerGitHub(orgId: string, messageId: string): Promise<void>;
   };
 
   approvals: {
@@ -1122,50 +1080,9 @@ export interface ApiClient {
     catalog(): Promise<ConnectorCatalog>;
     /** The organization's connections (no secrets). */
     list(orgId: string): Promise<Connection[]>;
-    connectWithKey(orgId: string, input: { connector: string; apiKey: string; label?: string }): Promise<Connection>;
-    /** Returns the provider URL to open; the server redirects back to `returnTo`. */
-    startOAuth(orgId: string, connector: string, input: { returnTo: string }): Promise<string>;
-    /** The workspace's Composio calls this month and its cap (any member). */
-    composioUsage(orgId: string): Promise<ComposioUsage>;
-    /**
-     * The phone app (`returnTo: APP_OAUTH_RETURN`) or the desktop app's window (`desktop:` + a path) finishes an
-     * authorization it started with the `state` and `code` the callback handed back to it. `returnTo`: the path
-     * a desktop authorization lands on.
-     */
-    completeOAuth(
-      orgId: string,
-      input: { state: string; code: string },
-    ): Promise<{
-      connectionId: string;
-      connector: string;
-      /** Absent from an older server. */
-      outcome?: ConnectOutcome;
-      returnTo?: string;
-    }>;
     /** Renames a connection, any kind (admins); its tools keep their names. 409 `connector.label_taken`. */
     rename(orgId: string, connectionId: string, label: string): Promise<Connection>;
     disconnect(orgId: string, connectionId: string): Promise<void>;
-  };
-  githubApp: {
-    /** Whether this server can install the GitHub App, the organization's installations, and the server's app. */
-    info(orgId: string): Promise<GitHubAppInfo>;
-    /** Returns GitHub's install URL; GitHub sends the person back to `returnTo` (`APP_OAUTH_RETURN` from the phone). */
-    install(orgId: string, returnTo: string): Promise<string>;
-    /** Finishes an install the phone started, with what GitHub handed back to the app. */
-    complete(
-      orgId: string,
-      input: { state: string; code: string; installationId: number },
-    ): Promise<{ installation: GitHubAppInstallation }>;
-    /** Unbinds an installation and uninstalls the app from that GitHub account; `uninstalled` false: GitHub didn't. */
-    remove(orgId: string, id: string): Promise<{ uninstalled: boolean }>;
-    /** The server's owner: this server's page that sends the manifest to GitHub, to open. */
-    startManifest(returnTo: string): Promise<string>;
-    /** The server's owner: removes the app made from Settings. */
-    removeSettings(): Promise<GitHubAppSetup>;
-    /** Repositories the organization's GitHub reaches, by account. */
-    repositories(orgId: string): Promise<GitHubRepositories>;
-    /** The organizations the GitHub connection reaches now, and GitHub's page to grant more (admins). */
-    access(orgId: string): Promise<GitHubOrgAccess>;
   };
   search: {
     query(
@@ -1373,9 +1290,6 @@ export interface ApiClient {
   /** The GitHub repositories an agent may use, in order (`owner/name` or `owner/*`); empty = every repository. */
   repositories: {
     get(orgId: string, agentId: string): Promise<string[]>;
-    /** Where it merges with no approval card (`owner/name`). */
-    merge(orgId: string, agentId: string): Promise<string[]>;
-    setMerge(orgId: string, agentId: string, repositories: string[]): Promise<string[]>;
   };
   scopes: {
     get(orgId: string, agentId: string): Promise<ScopeGrant[]>;
@@ -1704,14 +1618,6 @@ export interface ApiClient {
     removeHookSecret(orgId: string, id: string): Promise<RoutineHook>;
     /** "Testar": a sample call; the agent is told it is a test. */
     testHook(orgId: string, id: string): Promise<{ runId: string | null; hook: RoutineHook }>;
-    /** Whether GitHub's or Sentry's webhook works here, and where and with what to set it up. */
-    webhookSetup(orgId: string, provider: WebhookProvider): Promise<WebhookSetup>;
-    /** Makes the service's webhook when the workspace has none (who sets webhooks up). */
-    ensureWebhook(orgId: string, provider: WebhookProvider): Promise<WebhookSetup>;
-    /** The secret the service signs with, pasted from it (Sentry's Client Secret). */
-    setWebhookSecret(orgId: string, provider: WebhookProvider, secret: string): Promise<WebhookSetup>;
-    /** Adds the GitHub webhook to a repository (`owner/name`) with the workspace's GitHub access. */
-    addWebhookToRepo(orgId: string, repo: string): Promise<WebhookSetup>;
   };
   /** The org wiki: pages in folders, `[[links]]`, backlinks, history and the graph. */
   wiki: {
@@ -1915,13 +1821,6 @@ export interface ApiClient {
   };
   storage: {
     get(orgId: string): Promise<StorageConfig>;
-    /** Checks a bucket: write, read, list and delete a test object. */
-    test(orgId: string, input: S3Input): Promise<StorageTestResult>;
-    /** Switches storage. `s3` requires a passing test of the same settings. */
-    save(orgId: string, input: { kind: "agentes" } | { kind: "s3"; s3: S3Input }): Promise<StorageConfig>;
-    /** Starts (or resumes) copying existing files to the bucket. */
-    migrate(orgId: string): Promise<StorageMigration>;
-    migration(orgId: string): Promise<StorageMigration | null>;
   };
   invites: {
     /**
@@ -2055,15 +1954,6 @@ export interface ApiClient {
     accounts(orgId: string): Promise<MailAccount[]>;
     /** Tests the login and both servers first; a `422` carries `MailConnectError` as its code. */
     connectImap(orgId: string, input: MailImapInput): Promise<MailAccount>;
-    /**
-     * Gmail/Outlook: the page to open; the server sends the person back with `?mail=connected|failed`.
-     * `desktop`: started in the desktop app's window, which opens the page in the browser and gets the return back.
-     * `accountId` reconnects that mailbox (one that needs it) instead of adding one.
-     */
-    connectComposio(
-      orgId: string,
-      input: { provider: "gmail" | "outlook"; label?: string; accountId?: string; desktop?: boolean },
-    ): Promise<{ accountId: string; redirectUrl: string }>;
     /** A new name, actions, other addresses and the default From, or a new app password (reconnects an IMAP mailbox). */
     update(orgId: string, accountId: string, input: MailAccountUpdate): Promise<MailAccount>;
     /** Addresses the mailbox has sent from (its sent folder), offered as its other addresses. */

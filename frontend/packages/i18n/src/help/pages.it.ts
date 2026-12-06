@@ -140,7 +140,7 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Cosa non arriva mai",
         blocks: [
           "Chiavi, password, accessi e cronologia delle chat non arrivano mai: gli agenti ragionano con l’IA dello spazio di lavoro. Alcune cose qui non hanno ancora un equivalente, o non dovrebbero mai viaggiare in un file. Puoi ricrearle dopo.",
-          "File e cartelle vengono letti nel tuo browser. Un link GitHub passa dal server dello spazio di lavoro. I file di chiavi e accessi non vengono mai aperti, e non cambia nulla finché non confermi.",
+          "File e cartelle vengono letti nel tuo browser. I file di chiavi e accessi non vengono mai aperti, e non cambia nulla finché non confermi.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: in una nuova conversazione, o nel progetto dei tuoi agenti. Scarica il file che crea.",
               "**Manus**: in una nuova attività. Il file è nei risultati dell’attività.",
               "**Rakazo**: mandala al tuo agente. Risponde con il JSON: copia tutta la risposta.",
-              "**OpenBot**: nessuna richiesta necessaria. Trascina la cartella del tenant (agents.yaml, agents/, model.yaml, skills.yaml) o incolla il suo link GitHub.",
+              "**OpenBot**: nessuna richiesta necessaria. Trascina la cartella del tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

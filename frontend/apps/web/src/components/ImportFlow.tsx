@@ -83,21 +83,18 @@ import {
   type FileLeft,
   type FilesCopy,
   filesNotes,
-  githubRoot,
   IMPORT_CARDS,
   IMPORT_KINDS,
   type ImportCard,
   type ImportFailure,
   type ImportMethod,
   importApplyErrorText,
-  isGithubLink,
   isRequestCard,
   isSameWorkspaceExport,
   itemId,
   kindsLine,
   MANY_FILES,
   mcpClient,
-  NOT_GITHUB,
   picksOf,
   type RequestCard,
   todoLine,
@@ -142,7 +139,7 @@ const SHOWN = 6;
 /** How often the MCP step reads the agents again while it waits. */
 export const WATCH_POLL_MS = 5_000;
 
-type ReadInput = { files: PickedFile[] | Promise<PickedFile[]> } | { url: string } | { text: string };
+type ReadInput = { files: PickedFile[] | Promise<PickedFile[]> } | { text: string };
 type Focus = "preview" | "report" | "drop" | null;
 
 /**
@@ -165,8 +162,6 @@ export function useImportFlow(orgId: string | null) {
   const [planned, setPlanned] = useState<{
     bundle: MigrationBundle;
     items: ImportItemResult[];
-    /** Files a GitHub link has past the reader's limits: not read. */
-    skipped: string[];
     /** The agents' own files, for their folders in the Drive. */
     files: AgentFile[];
     /** System files the reader dropped (dependencies, caches, `.git`). */
@@ -246,7 +241,7 @@ export function useImportFlow(orgId: string | null) {
     setTouched(true);
     const mine = ++run.current;
     const current = () => mine === run.current;
-    const from: ImportFailure["from"] = "url" in input ? "link" : "text" in input ? "paste" : "files";
+    const from: ImportFailure["from"] = "text" in input ? "paste" : "files";
     let step: ImportFailure["step"] = "read";
     last.current = input;
     setFailure(null);
@@ -255,14 +250,7 @@ export function useImportFlow(orgId: string | null) {
       let files: ImportFile[];
       let root: string | null = null;
       let junk: string[] = [];
-      let skipped: string[] = [];
-      if ("url" in input) {
-        if (!isGithubLink(input.url)) throw NOT_GITHUB;
-        const res = await api.agents.importFromGithub(orgId, input.url);
-        files = res.files.map((f) => ({ name: f.path, text: f.text }));
-        skipped = res.skipped ?? [];
-        root = githubRoot(input.url);
-      } else if ("text" in input) {
+      if ("text" in input) {
         files = [{ name: PASTED, text: input.text }];
       } else {
         ({ files, root, junk } = await readImportFiles(await input.files));
@@ -282,7 +270,7 @@ export function useImportFlow(orgId: string | null) {
       agentIds.current = new Map();
       sent.current = new Set();
       focus.current = "preview";
-      setPlanned({ bundle, items: plan.items, skipped, files: parsed.files, junk: junk.length });
+      setPlanned({ bundle, items: plan.items, files: parsed.files, junk: junk.length });
       setPick(new Set(plan.items.filter(choosable).map(itemId)));
       setReport(null);
       setCopyFiles(parsed.files.filter((f) => !f.skip).length <= MANY_FILES);
@@ -572,7 +560,7 @@ function Picker({ flow, orgId, linked }: { flow: ImportFlowState; orgId: string;
   const submit = (value: string) => {
     const v = value.trim();
     if (!v || !acceptsFiles) return;
-    void flow.read(/^https?:\/\//i.test(v) ? { url: v } : { text: v });
+    void flow.read({ text: v });
   };
   const picked = (list: FileList | null) => {
     const files = Array.from(list ?? []);
@@ -1078,7 +1066,7 @@ export function Preview({
     [planned, flow.pick],
   );
   if (!planned) return null;
-  const { bundle, items, skipped, junk } = planned;
+  const { bundle, items, junk } = planned;
   const origin = bundleOrigin(bundle);
   const applying = flow.progress !== null;
   const picks = picksOf(items, flow.pick, blocked);
@@ -1124,15 +1112,6 @@ export function Preview({
         <FilesGroup flow={flow} index={index} level={sub} />
       </fieldset>
 
-      {skipped.length > 0 && (
-        <p className="imp-note ac-iconline">
-          <Icon name="file" size={16} />
-          <span>
-            {t("onboarding.import.linkSkipped", { count: skipped.length })}: {skipped.join(", ")} ·{" "}
-            {t("onboarding.import.linkSkippedHelp")}
-          </span>
-        </p>
-      )}
       {junk > 0 && (
         <p className="imp-note ac-iconline">
           <Icon name="info" size={16} />

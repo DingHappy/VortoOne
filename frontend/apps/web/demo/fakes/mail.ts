@@ -118,10 +118,6 @@ export function createFakeMail(
       fake.accounts.push(account);
       return clone(account);
     },
-    connectComposio: async (orgId, input) => {
-      log("mail.connectComposio", orgId, input);
-      return { accountId: mockId("mail"), redirectUrl: `https://composio.example/connect/${input.provider}` };
-    },
     update: async (orgId, accountId, input) => {
       log("mail.update", orgId, accountId, {
         ...input,

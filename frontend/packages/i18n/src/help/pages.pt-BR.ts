@@ -139,7 +139,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         heading: "O que nunca vem",
         blocks: [
           "Chaves, senhas, logins e histórico de conversa nunca vêm: os agentes pensam com a IA do workspace. Algumas coisas ainda não têm equivalente aqui, ou nunca devem viajar num arquivo. Dá para recriar depois.",
-          "Arquivos e pastas são lidos no seu navegador. Um link do GitHub passa pelo servidor do workspace. Arquivos de chaves e de login nunca são abertos, e nada muda até você confirmar.",
+          "Arquivos e pastas são lidos no seu navegador. Arquivos de chaves e de login nunca são abertos, e nada muda até você confirmar.",
         ],
       },
       {
@@ -169,7 +169,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "**Claude**: numa conversa nova, ou no projeto dos seus agentes. Baixe o arquivo que ele criar.",
               "**Manus**: numa tarefa nova. O arquivo fica nos resultados da tarefa.",
               "**Rakazo**: mande para o seu agente. Ele responde com o JSON: copie a resposta inteira.",
-              "**OpenBot**: sem pedido. Arraste a pasta do tenant (agents.yaml, agents/, model.yaml, skills.yaml) ou cole o link do GitHub dela.",
+              "**OpenBot**: sem pedido. Arraste a pasta do tenant (agents.yaml, agents/, model.yaml, skills.yaml).",
             ],
           },
         ],

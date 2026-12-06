@@ -32,13 +32,11 @@ import {
   asksForPhone,
   desktopPlatform,
   desktopRenderer,
-  inDesktopApp,
 } from "./lib/desktop";
 import { tolerateForeignDomEdits } from "./lib/dom-guard";
 import { announceConfirmation, emailConfirmedToast } from "./lib/email-confirmation";
 import { catchEarlyErrors, reportError, setErrorScope, startErrorReports } from "./lib/error-reports";
 import { pageScrollReset } from "./lib/page-scroll";
-import { showReturnNotices } from "./lib/return-notices";
 import { snapshotStore } from "./lib/snapshot-store";
 import { installSounds } from "./lib/sounds";
 import { STORAGE_KEYS, sessionStore } from "./lib/storage";
@@ -170,9 +168,6 @@ window.addEventListener("online", () => void checkAppVersion());
 document.addEventListener("copy", copyPillAddresses);
 setInterval(() => void checkAppVersion(), VERSION_CHECK_MS);
 
-// Back from a provider's sign-in that didn't connect (a connector, the GitHub App, a mailbox): why, once.
-showReturnNotices(i18n.t, toasts.show);
-
 const services: AppServices = {
   api,
   // Signing out also forgets unsent texts.
@@ -197,18 +192,13 @@ if (confirmation) {
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing from index.html");
 
-// The address names an account. In the desktop app, whose window the app itself steers, the browser moves to it
-// before anything is read; refused (not signed in on this window any more), the page opens as whoever is. In a
-// browser a link never moves the account by itself: whoever opened the address (the service worker, for a clicked
-// notification) moved it first, and the name only keeps the account before's saved start out of this load.
+// The address names an account. A link never moves the account by itself (this browser holds one): the name only
+// keeps the account before's saved start out of this load.
 if (asAccount) {
   const { pathname, search, hash } = window.location;
   window.history.replaceState(window.history.state, "", withoutAccount(pathname, search, hash));
 }
-const arrived =
-  asAccount && inDesktopApp() ? api.account.switchDeviceAccount(asAccount).catch(() => {}) : Promise.resolve();
-const restored = arrived
-  .then(() => (accountMoved || asAccount ? snapshotStore.remove().then(() => false) : snapshot.restore()))
+const restored = (accountMoved || asAccount ? snapshotStore.remove().then(() => false) : snapshot.restore())
   .catch(() => false)
   .then((found) => {
     // The saved `me` let the app open without asking: ask now (no session: sign-in, and the snapshot goes).
@@ -230,9 +220,8 @@ const renderError = (error: unknown) => {
 // A page's code from before a deploy is gone: the new version, with the boot sky in between (ErrorScreen).
 window.addEventListener("vite:preloadError", () => void reloadForNewVersion());
 
-// The account the address names comes first, however long its answer takes: the page never opens as another one.
-void arrived
-  .then(() => Promise.race([restored, new Promise((resolve) => setTimeout(resolve, SNAPSHOT_WAIT_MS))]))
+// The saved start, however long it takes, up to a short wait: the page opens either way.
+void Promise.race([restored, new Promise((resolve) => setTimeout(resolve, SNAPSHOT_WAIT_MS))])
   .then(() => {
     createRoot(root, { onCaughtError: renderError, onUncaughtError: renderError }).render(
       <StrictMode>

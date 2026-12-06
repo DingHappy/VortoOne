@@ -5,8 +5,6 @@ from typing import Any, Dict
 
 from src.web.app_views import _iso
 
-UNSUPPORTED = "还没接官方连接器目录和登录授权；请用「自定义连接器」填它的 MCP 地址和 key"
-
 
 def _tool(tool: Dict[str, Any]) -> Dict[str, Any]:
     reads = tool.get("readOnlyHint") is True

@@ -1,5 +1,5 @@
 """第二批如实回答（2026-11-24）：这里还没有对应能力的接口回 4xx 或空，不存一份不生效的数据；
-早晚报设置照实读取；不开免审批合并、不开 Mission 命令的自动放行。"""
+早晚报设置照实读取；不开 Mission 命令的自动放行。"""
 import pytest
 
 from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fixture
@@ -7,7 +7,6 @@ from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fix
 
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
     ("post", "/team-week/m1", {"act": "apply"}, 404, "team_week.not_found"),
-    ("put", "/agents/{agent}/merge-repositories", {"repositories": ["me/repo"]}, 409, "repositories.merge_needs_approval"),
     ("put", "/agents/{agent}/mission-command-approval", {"commandApproval": "low_risk_auto"}, 409, "mission.approval_fixed"),
     ("delete", "/agents/{agent}/holds/h1", None, 404, "hold.not_found"),
     ("post", "/imports", {"dryRun": True}, 409, "import.unavailable"),
@@ -34,8 +33,6 @@ def test_missing_features_say_so_and_members_cannot_reach_them(home, method, pat
 def test_reads_are_honest(home, monkeypatch):
     owner, base = home["owner"], home["base"]
     agent = home["agent"]["id"]
-    assert owner.get(f"{base}/agents/{agent}/merge-repositories").json() == {"repositories": []}
-    assert owner.put(f"{base}/agents/{agent}/merge-repositories", json={"repositories": []}).json() == {"repositories": []}
     assert owner.put(f"{base}/agents/{agent}/mission-command-approval", json={"commandApproval": "always"}).json() == {
         "commandApproval": "always"}
     assert owner.get(f"{base}/agents/{agent}/for-you").json() == {"items": [], "monthCount": 0}
@@ -50,9 +47,8 @@ def test_reads_are_honest(home, monkeypatch):
     assert moved.status_code == 409 and moved.json()["error"]["code"] == "team_week.fixed"
 
 
-def test_single_home_and_text_only_feedback(home):
+def test_text_only_feedback(home):
     owner = home["owner"]
-    assert owner.post("/api/app/organizations", json={"name": "另一个"}).json()["error"]["code"] == "organization.single_home"
     assert owner.post("/api/app/feedback/files").json()["error"]["code"] == "feedback.files_unavailable"
     assert owner.delete("/api/app/feedback/files/f1").status_code == 404
     assert owner.post("/api/app/feedback/offers/m1", json={"send": True}).status_code == 404

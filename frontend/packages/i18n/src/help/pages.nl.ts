@@ -140,7 +140,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Wat nooit meekomt",
         blocks: [
           "Sleutels, wachtwoorden, logins en chatgeschiedenis komen nooit mee: de agents denken met de AI van de werkruimte. Sommige dingen hebben hier nog geen tegenhanger, of horen nooit in een bestand te reizen. Je kunt ze later opnieuw aanmaken.",
-          "Bestanden en mappen worden in je browser gelezen. Een GitHub-link gaat via de server van de werkruimte. Sleutel- en loginbestanden worden nooit geopend, en er verandert niets tot je bevestigt.",
+          "Bestanden en mappen worden in je browser gelezen. Sleutel- en loginbestanden worden nooit geopend, en er verandert niets tot je bevestigt.",
         ],
       },
       {
@@ -170,7 +170,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: in een nieuw gesprek, of in het project van je agents. Download het bestand dat hij maakt.",
               "**Manus**: in een nieuwe taak. Het bestand staat in de resultaten van de taak.",
               "**Rakazo**: stuur het naar je agent. Hij antwoordt met de JSON: kopieer het hele antwoord.",
-              "**OpenBot**: geen verzoek nodig. Sleep de tenantmap (agents.yaml, agents/, model.yaml, skills.yaml) erin of plak de GitHub-link ervan.",
+              "**OpenBot**: geen verzoek nodig. Sleep de tenantmap (agents.yaml, agents/, model.yaml, skills.yaml) erin.",
             ],
           },
         ],

@@ -140,8 +140,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/agents/{x}/learned-skills` | `skills.learned` | agent 不自己写技能，是空的 |
 | ☑ | GET | `ORG/agents/{x}/mail` | `mail.agent` | 这个 agent 在每个团队邮箱上的级别和规则（没授权是 none）。只给已认证的所有者；主助理用自己的邮件插件，404。 |
 | ☑ | PUT | `ORG/agents/{x}/mail/{x}` | `mail.setAgent` | read：搜索、读信、看文件夹；read_write 另外能放草稿（每次都要人确认）。规则里的文件夹、发件人、最近几天在工具里执行。发信的规则（收件人、不问就发）422 `mail.send_unavailable`，删信 422 `mail.delete_unavailable`。只在所有者自己发起的事里给 agent 这些工具（主人 2026-11-24 定）。 |
-| ☑ | GET | `ORG/agents/{x}/merge-repositories` | `repositories.merge` | 不经审批就合并的仓库：没有（空）。合并一律要人确认。 |
-| ☑ | PUT | `ORG/agents/{x}/merge-repositories` | `repositories.setMerge` | 只接受空列表，否则 409 `repositories.merge_needs_approval`：不开免审批合并。 |
+| — | GET | `ORG/agents/{x}/merge-repositories` | `repositories.merge` | 不做：合并一律要人确认；路由、客户端方法与 agent 页「免审批合并」一行已于 2026-12-05 删除 |
+| — | PUT | `ORG/agents/{x}/merge-repositories` | `repositories.setMerge` | 同上，已于 2026-12-05 删除 |
 | ☑ | PUT | `ORG/agents/{x}/mission-command-approval` | `missions.setAgentDefault` | 只接受 `always`，和 Mission 自己的设置一致；其它 409。 |
 | — | PUT | `ORG/agents/{x}/repositories` | `repositories.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
 | — | PUT | `ORG/agents/{x}/scopes` | `scopes.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；界面代码里没调用；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
@@ -335,7 +335,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/usage/composio` | `connectors.composioUsage` | 这里没接 Composio：0 次、不限。 |
+| — | GET | `ORG/usage/composio` | `connectors.composioUsage` | 不做：这里没接 Composio；路由、客户端方法与用量页那一行已于 2026-12-05 删除 |
 | ☑ | GET | `ORG/usage/limits` | `orgs.personLimits` | 仅所有者。默认、身份组、个人的每月美元上限，到了上限 block（拒绝再派活）或 notify。 |
 | ☑ | PUT | `ORG/usage/limits` | `orgs.setPersonLimits` | 仅所有者。成员到了 block 上限时，再让 agent 干活会被拒绝并说明（派活入口统一核对）。 |
 | ☑ | POST | `ORG/usage/limits/request` | `orgs.requestMoreUsage` | 成员申请这个月加额度。 |
@@ -379,15 +379,15 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/connectors` | `connectors.connectWithKey` | 官方目录是空的：回 409，请用自定义连接器 |
+| — | POST | `ORG/connectors` | `connectors.connectWithKey` | 不做：官方连接器目录是空的，连接一律走自定义连接器；路由与客户端方法已于 2026-12-05 删除 |
 | ☑ | POST | `ORG/connectors/custom` | `customConnectors.connect` | 只接 HTTPS + key 的 MCP：读得到工具目录才存；没给 key 回 needs_key（不做 OAuth） |
 | ☑ | DELETE | `ORG/connectors/custom/{x}` | `customConnectors.disconnect` | 先除名再删 key，正在跑的会话立刻用不了 |
 | ☑ | POST | `ORG/connectors/custom/{x}/refresh` | `customConnectors.refresh` | 新出现或被对方改过的工具回到待审 |
 | ☑ | PUT | `ORG/connectors/custom/{x}/tools` | `customConnectors.saveTools` | 只读要对方也标了只读；其余只能每次问或关；保存过才给会话和 agent |
-| ☑ | POST | `ORG/connectors/oauth/complete` | `connectors.completeOAuth` | 不做 OAuth：回 409 |
+| — | POST | `ORG/connectors/oauth/complete` | `connectors.completeOAuth` | 不做 OAuth；路由、客户端方法与 Desktop 的授权回跳页已于 2026-12-05 删除 |
 | ☑ | DELETE | `ORG/connectors/{x}` | `connectors.disconnect` | 自定义连接器走同一条断开 |
 | ☑ | PATCH | `ORG/connectors/{x}` | `connectors.rename` | 改自定义连接器的名字 |
-| ☑ | POST | `ORG/connectors/{x}/oauth/start` | `connectors.startOAuth` | 不做 OAuth：回 409 |
+| — | POST | `ORG/connectors/{x}/oauth/start` | `connectors.startOAuth` | 不做 OAuth；路由与客户端方法已于 2026-12-05 删除 |
 
 ### org/skills（9 个，要做 0）
 
@@ -411,7 +411,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | POST | `ORG/messages/{x}/answer-now` | `chat.answerNow` | 没接模型时消息不会发出、不会存着等回答：409 `message.nothing_waiting`。 |
 | ☑ | POST | `ORG/messages/{x}/cancel-follow-up` | `chat.cancelFollowUp` | 没有跟进：409 `follow_up.not_pending`。 |
 | ☑ | POST | `ORG/messages/{x}/correction` | `chat.correct` | 纠正还不能存成 agent 的经验：409 `message.correction_unavailable`，不存。 |
-| ☑ | POST | `ORG/messages/{x}/github-answer` | `chat.answerGitHub` | 没接 GitHub 事件：409 `github_event.unavailable`。 |
+| — | POST | `ORG/messages/{x}/github-answer` | `chat.answerGitHub` | 不做：没接 GitHub 事件；路由、客户端方法与「请它回答」按钮已于 2026-12-05 删除 |
 | ☑ | DELETE | `ORG/messages/{x}/reactions` | `chat.unreact` |  |
 | ☑ | GET | `ORG/messages/{x}/reactions` | `chat.reactions` |  |
 | ☑ | POST | `ORG/messages/{x}/reactions` | `chat.react` |  |
@@ -424,7 +424,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/mail/accounts/composio` | `mail.connectComposio` | 这里没有 Gmail / Outlook 的一键连接：409 `mail.composio_unavailable`。 |
+| — | POST | `ORG/mail/accounts/composio` | `mail.connectComposio` | 不做：没有 Gmail / Outlook 的一键连接，邮箱用 IMAP 接；路由、客户端方法与一键连接步骤已于 2026-12-05 删除 |
 | ☑ | POST | `ORG/mail/accounts/imap` | `mail.connectImap` | 所有者接团队 IMAP 邮箱（预设 iCloud、QQ、163、126、阿里、Yahoo，或自填服务器）：先真登录一次、打开收件箱，连不上 422 带 `auth` / `imap_unreachable` / `tls` / `blocked_host`，不留记录。授权码只存在服务器上，从不回给界面。 |
 | ☑ | DELETE | `ORG/mail/accounts/{x}` | `mail.disconnect` | 断开邮箱，授权码和给 agent 的授权一起删掉。 |
 | ☑ | PATCH | `ORG/mail/accounts/{x}` | `mail.update` | 名字、动作开关、别名、默认发件地址；换授权码先测，通过了才换（恢复「要重新连接」）。 |
@@ -539,10 +539,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `ORG/storage` | `storage.get` | 显示当前服务器磁盘状态，仅所有者可读 |
-| ☑ | PUT | `ORG/storage` | `storage.save` | 存储不接 S3（主人 2026-11-24 定）：文件存在服务器磁盘，如实 409 `storage.s3_unavailable`。 |
-| ☑ | POST | `ORG/storage/migrate` | `storage.migrate` | 同上，409 `storage.s3_unavailable`。 |
-| ☑ | GET | `ORG/storage/migration` | `storage.migration` | 本地磁盘无迁移任务时返回 null，仅所有者可读 |
-| ☑ | POST | `ORG/storage/test` | `storage.test` | 同上，409 `storage.s3_unavailable`。 |
+| — | PUT | `ORG/storage` | `storage.save` | 不做：存储不接 S3（主人 2026-11-24 定），文件存在服务器磁盘；路由、客户端方法与存储页的 S3 选项、连接对话框已于 2026-12-05 删除，存储页只读显示存放位置 |
+| — | POST | `ORG/storage/migrate` | `storage.migrate` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/storage/migration` | `storage.migration` | 同上（没有迁移任务），已于 2026-12-05 删除 |
+| — | POST | `ORG/storage/test` | `storage.test` | 同上，已于 2026-12-05 删除 |
 
 ### org/notifications（5 个，要做 0）
 
@@ -612,10 +612,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/github-app` | `githubApp.info` | 如实回「装不了、没有安装」：这台服务器没有 GitHub App（见 [接入草案](DESKTOP_GITHUB_APP.md)）。仅已认证所有者看到服务器设置状态。 |
-| ☑ | POST | `ORG/github-app/complete` | `githubApp.complete` | 这台服务器没有 GitHub App：409 `github.unavailable`。 |
-| ☑ | POST | `ORG/github-app/install` | `githubApp.install` | 同上，409 `github.unavailable`。 |
-| ☑ | DELETE | `ORG/github-app/installations/{x}` | `githubApp.remove` | 没有安装：404。 |
+| — | GET | `ORG/github-app` | `githubApp.info` | 不做：这台服务器没有 GitHub App；路由、客户端方法与连接器页的 GitHub App 卡片已于 2026-12-05 删除 |
+| — | POST | `ORG/github-app/complete` | `githubApp.complete` | 同上，已于 2026-12-05 删除 |
+| — | POST | `ORG/github-app/install` | `githubApp.install` | 同上，已于 2026-12-05 删除 |
+| — | DELETE | `ORG/github-app/installations/{x}` | `githubApp.remove` | 同上，已于 2026-12-05 删除 |
 
 ### org/ai-accounts（4 个，要做 0）
 
@@ -630,10 +630,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/webhooks/github/repository` | `routines.addWebhookToRepo` | 没有 GitHub App：409 `github.unavailable`。 |
-| ☑ | GET | `ORG/webhooks/{x}` | `routines.webhookSetup` | 如实回「没有设置、不能管」：这里没有按 GitHub / Sentry 事件触发的例行工作（例行工作自己有 webhook 地址）。 |
-| ☑ | PUT | `ORG/webhooks/{x}` | `routines.ensureWebhook` | 如实 409 `webhooks.unavailable`。 |
-| ☑ | PUT | `ORG/webhooks/{x}/secret` | `routines.setWebhookSecret` | 如实 409 `webhooks.unavailable`。 |
+| — | POST | `ORG/webhooks/github/repository` | `routines.addWebhookToRepo` | 不做：没有按 GitHub / Sentry 事件触发的例行工作；路由、客户端方法与例行工作里的事件 webhook 设置已于 2026-12-05 删除 |
+| — | GET | `ORG/webhooks/{x}` | `routines.webhookSetup` | 同上，已于 2026-12-05 删除 |
+| — | PUT | `ORG/webhooks/{x}` | `routines.ensureWebhook` | 同上，已于 2026-12-05 删除 |
+| — | PUT | `ORG/webhooks/{x}/secret` | `routines.setWebhookSecret` | 同上，已于 2026-12-05 删除 |
 
 ### org/secret-requests（4 个，要做 0）
 
@@ -743,7 +743,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `/api/app/device-accounts` | `account.deviceAccounts` | 只列当前账号、可见空间及未读汇总，沿用 `/me/unread` 的权限。未加入时无空间汇总，暂时读不到计数时仍可读取账号。 |
-| ☑ | POST | `/api/app/device-accounts/switch` | `account.switchDeviceAccount` | 一个浏览器只登一个账号：没有可切换的，409 `account.single_session`，不动当前登录。退出接口另可指定账号，先核对是当前会话（接 Codex #1080）。 |
+| — | POST | `/api/app/device-accounts/switch` | `account.switchDeviceAccount` | 不做：一个浏览器只登一个账号；路由、客户端方法与侧栏里切到同服务器其它账号的入口已于 2026-12-05 删除。退出接口另可指定账号，先核对是当前会话（接 Codex #1080） |
 
 现有退出接口接收可选的账号编号。提供编号时仅接受当前会话对应的账号，旧页面指定其他账号时拒绝退出。
 
@@ -779,15 +779,15 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `/api/app/github-app/manifest` | `githubApp.startManifest` | 这台服务器还不能注册 GitHub App：409 `github.unavailable`。 |
-| ☑ | DELETE | `/api/app/github-app/settings` | `githubApp.removeSettings` | 本来就没有 App：如实回「关着」的设置。 |
+| — | POST | `/api/app/github-app/manifest` | `githubApp.startManifest` | 不做：没有 GitHub App；已于 2026-12-05 删除 |
+| — | DELETE | `/api/app/github-app/settings` | `githubApp.removeSettings` | 同上，已于 2026-12-05 删除 |
 
 ### org/github（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/github/access` | `githubApp.access` | 如实回没有（`orgs: null`）。 |
-| ☑ | GET | `ORG/github/repositories` | `githubApp.repositories` | 如实回没连上、没有仓库。 |
+| — | GET | `ORG/github/access` | `githubApp.access` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/github/repositories` | `githubApp.repositories` | 同上；技能安装里「从已连接的 GitHub 选」已于 2026-12-05 删除 |
 
 ### org/memories（2 个，要做 0）
 
@@ -855,7 +855,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `/api/app/organizations` | `orgs.create` | 一台服务只有一个家：409 `organization.single_home`。 |
+| — | POST | `/api/app/organizations` | `orgs.create` | 不做：一台服务只有一个家；路由、客户端方法与「新建空间」入口已于 2026-12-05 删除 |
 
 ### org/onboarding（1 个，要做 0）
 
@@ -921,7 +921,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/agent-imports/github` | `agents.importFromGithub` | 没有 GitHub App：409 `github.unavailable`。 |
+| — | POST | `ORG/agent-imports/github` | `agents.importFromGithub` | 不做：没有 GitHub App；路由、客户端方法与导入页粘 GitHub 链接已于 2026-12-05 删除，导入只收文件和粘贴的内容 |
 
 ### org/brain-machines（1 个，要做 0）
 

@@ -581,23 +581,6 @@ async def storage_status(org_id: str, request: Request):
     }, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_STORAGE + "/migration")
-async def storage_migration_status(org_id: str, request: Request):
-    if (refused := _storage_owner(org_id, request)) is not None:
-        return refused
-    return JSONResponse(None, headers={"Cache-Control": "no-store"})
-
-
-@router.put(_STORAGE)
-@router.post(_STORAGE + "/test")
-@router.post(_STORAGE + "/migrate")
-async def unavailable_s3_storage(org_id: str, request: Request):
-    if (refused := _storage_owner(org_id, request)) is not None:
-        return refused
-    # The server has no bucket to test, activate or migrate. Do not parse credentials.
-    return _error(409, "storage.s3_unavailable", "当前工作区使用服务器磁盘，S3 存储尚未开放")
-
-
 # 空间设置里有对应能力的：名字、个人或团队模式、默认时区（例行工作用的那个）、
 # 背景信息（进所有 agent 的系统提示，下一个会话起生效）、
 # GIF 开关和分级（团队频道里的 GIF）、语音消息开关。其余开关（团队巡视……）没有对应能力，改了也不会生效，

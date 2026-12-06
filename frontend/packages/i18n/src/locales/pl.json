@@ -718,7 +718,6 @@
       "handover": "Logowanie twoim kontem z drugiego urządzenia…",
       "handoverFailed": "Kod wygasł albo został już użyty.",
       "handoverFailedLead": "Zaloguj się e-mailem albo pokaż nowy kod na drugim urządzeniu.",
-      "connecting": "Kończenie połączenia…",
       "refused": "Logowanie się nie zakończyło.",
       "refusedLead": "Wróć do aplikacji, żeby spróbować ponownie."
     },
@@ -1175,9 +1174,6 @@
         "sales": "Sprzedaż"
       }
     },
-    "personal": {
-      "name": "Osobiste"
-    },
     "workspace": {
       "title": "Jak nazywa się twoja przestrzeń robocza?",
       "lead": "To tu rozmawiają zespół i agenci.",
@@ -1257,7 +1253,7 @@
         "openmausbot": "W OpenMausBot: kliknij zespół prawym przyciskiem → Udostępnij zespół… → Zapisz plik.",
         "hermes": "W terminalu uruchom hermes profile export z nazwą profilu i upuść tutaj plik .tar.gz. Albo przeciągnij folder ~/.hermes, żeby przenieść wszystkie profile.",
         "openclaw": "Przeciągnij cały folder ~/.openclaw (przenosi wszystkich agentów) albo tylko jedną przestrzeń roboczą. Na Macu ⌘⇧. pokazuje ukryte foldery w oknie wyboru plików.",
-        "paperclip": "Przeciągnij folder pakietu (ten z COMPANY.md), upuść jego plik .zip albo wklej link do GitHub.",
+        "paperclip": "Przeciągnij folder pakietu (ten z COMPANY.md) albo upuść jego plik .zip.",
         "vortoone": "W drugiej przestrzeni roboczej: Ustawienia → Import i eksport → Pobierz plik. Potem upuść tutaj plik .json."
       },
       "whereOther": "Pobierz plik z drugiej przestrzeni roboczej i upuść tutaj plik .json.",
@@ -1293,12 +1289,12 @@
       "pickFolder": "Wybierz folder",
       "fileLabel": "Pliki do importu",
       "folderLabel": "Folder do importu",
-      "paste": "Albo wklej link do GitHub lub odpowiedź drugiej aplikacji",
-      "pastePlaceholder": "https://github.com/… lub JSON z odpowiedzi",
+      "paste": "Albo wklej odpowiedź drugiej aplikacji",
+      "pastePlaceholder": "JSON z odpowiedzi",
       "readPasted": "Wczytaj",
       "privacy": "Odczytywane w twojej przeglądarce. Pliki z kluczami i danymi logowania nigdy nie są otwierane.",
       "privacyLabel": "Prywatność",
-      "privacyMore": "Link do GitHub przechodzi przez serwer przestrzeni roboczej. Nic się tu nie zmieni, dopóki nie potwierdzisz.",
+      "privacyMore": "Nic się tu nie zmieni, dopóki nie potwierdzisz.",
       "reading": "Odczytywanie plików…",
       "planning": "Porównywanie z tym, co już tu jest…",
       "from": "Z {{app}}",
@@ -1393,11 +1389,8 @@
         "model": "Wybierz model",
         "file": "Otwórz Drive"
       },
-      "linkSkipped_one": "{{count}} plik ponad limit linku",
       "linkSkipped_few": "{{count}} pliki ponad limit linku",
       "linkSkipped_many": "{{count}} plików ponad limit linku",
-      "linkSkipped_other": "{{count}} pliku ponad limit linku",
-      "linkSkippedHelp": "Z linku odczytujemy do 200 plików i 8 MB. Aby przenieść resztę, pobierz folder i upuść go tutaj.",
       "systemFiles_one": "Pominięto {{count}} plik systemowy",
       "systemFiles_few": "Pominięto {{count}} pliki systemowe",
       "systemFiles_many": "Pominięto {{count}} plików systemowych",
@@ -1503,8 +1496,6 @@
         "noAgents": "Odczytaliśmy pliki, ale nie znaleźliśmy w nich żadnego agenta. Sprawdź, czy to folder lub plik całego zespołu.",
         "unsafe": "Archiwum zawiera ścieżki wychodzące poza jego folder, więc nie zostało otwarte. Spakuj folder ponownie i spróbuj jeszcze raz.",
         "corrupt": "Nie udało się otworzyć archiwum: wygląda na uszkodzone. Spakuj je ponownie albo przeciągnij folder.",
-        "link": "Nie udało się odczytać tego linku. Sprawdź, czy repozytorium jest publiczne i czy link wskazuje na plik lub folder.",
-        "notGithub": "Na razie odczytujemy tylko linki do GitHub. Z innych miejsc pobierz folder lub .zip i upuść go tutaj.",
         "unknownPasted": "Nie rozpoznajemy tego tekstu. Wklej całą odpowiedź drugiej aplikacji, z JSON-em, albo skopiuj prośbę ponownie i poproś jeszcze raz.",
         "invalidBundle": "Plik zawiera coś spoza formatu, który możemy zaimportować. Jeśli pochodzi z innej aplikacji, poproś ją o ponowny eksport.",
         "read": "Nie udało się odczytać pliku. Spróbuj ponownie lub wybierz inny.",
@@ -8699,48 +8690,6 @@
         "rate_limited": "Odrzucone: za dużo wywołań na minutę"
       }
     },
-    "setup": {
-      "title": "Webhook {{provider}}",
-      "working": "Działa. {{provider}} już wysyła tu swoje zdarzenia.",
-      "waiting": {
-        "github": "Czekam na GitHub. Wyśle ping, gdy tylko webhook zostanie zapisany.",
-        "sentry": "Czekam na Sentry. Wywoła, gdy pojawi się nowy błąd."
-      },
-      "refused": {
-        "github": "GitHub wywołał z innym sekretem. Skopiuj ponownie Secret poniżej do webhooka.",
-        "sentry": "Sentry wywołał z innym sekretem. Wklej ponownie Client Secret integracji."
-      },
-      "timeout": "Przez 3 minuty nic nie przyszło. Sprawdź URL i sekret, potem przetestuj ponownie.",
-      "adminOnly": "Webhook {{provider}} włącza osoba, która zarządza konektorami. Poproś admina, żeby otworzył tę rutynę.",
-      "test": "Testuj",
-      "retest": "Testuj ponownie",
-      "copied": "Skopiowano.",
-      "github": {
-        "repo": "Repozytorium",
-        "repoPlaceholder": "właściciel/nazwa",
-        "oneClick": "Utwórz webhook",
-        "added": "Utworzono webhook w {{repo}}.",
-        "byHand": "Albo utwórz go ręcznie na GitHubie.",
-        "open": "Utwórz webhook w repozytorium na GitHubie.",
-        "openLink": "Otwórz na GitHubie",
-        "url": "Payload URL",
-        "type": "Content type: application/json",
-        "secret": "Secret",
-        "events": "W Which events wybierz Let me select individual events. Zaznacz Pull requests i Deployment statuses, potem Add webhook.",
-        "another": "Dodaj do innego repozytorium"
-      },
-      "sentry": {
-        "open": "W Sentry utwórz integrację wewnętrzną.",
-        "openLink": "Otwórz w Sentry",
-        "url": "Webhook URL",
-        "events": "W Permissions ustaw Issue & Event na Read. Potem w Webhooks zaznacz issue i zapisz.",
-        "secret": "Client Secret integracji",
-        "secretPlaceholder": "Wklej Client Secret",
-        "secretSaved": "Zapisano. Wklej nowy, żeby go zastąpić",
-        "save": "Zapisz",
-        "saved": "Zapisano Client Secret."
-      }
-    },
     "once": "Raz · {{weekday}}, {{date}} o {{time}}{{zone}}",
     "reminder": "Przypomnienie",
     "fired": "Wykonane",
@@ -10718,8 +10667,6 @@
     "githubUrl": "Link do GitHuba",
     "githubHelp": "Folder umiejętności albo repozytorium z kilkoma do wyboru.",
     "githubInvalid": "Użyj linku do GitHuba (https://github.com/…).",
-    "fromConnected": "Wybierz z podłączonego GitHuba",
-    "connectedRepos": "Z podłączonego GitHuba",
     "reposMore": "Szukaj po nazwie, aby zobaczyć pozostałe.",
     "via": {
       "github_app": "Odczytano przez aplikację GitHub na koncie {{owner}}.",
@@ -12966,7 +12913,6 @@
   },
   "storage": {
     "title": "Miejsce na dane",
-    "options": "Gdzie przechowywać pliki",
     "vortoone": "Przestrzeń dyskowa VortoOne",
     "vortooneText": "Twoje pliki zostają w naszej przestrzeni dyskowej, oddzielnie dla każdej przestrzeni roboczej.",
     "server": "Ten serwer",
@@ -12977,228 +12923,15 @@
       "bucket": "Pliki zostają w skonfigurowanym dla niego buckecie."
     },
     "showFolder": "Pokaż folder",
-    "place": {
-      "vortoone": "przestrzeń dyskowa VortoOne",
-      "server": "ten serwer"
-    },
-    "s3": "Własne miejsce na dane",
-    "s3Text": "Cloudflare R2, Amazon S3, Backblaze B2 lub inny zgodny z S3.",
-    "current": "W użyciu",
     "usage": {
       "files": "{{size}} plików",
       "none": "Brak plików",
       "free": "{{files}} · {{size}} wolnego miejsca na dysku"
     },
-    "endpoint": "Endpoint",
-    "endpointHelp": "Na przykład https://s3.amazonaws.com.",
-    "region": "Region",
-    "bucket": "Bucket",
-    "prefix": "Prefiks (opcjonalnie)",
-    "prefixHelp": "Folder w buckecie, na przykład vortoone/.",
-    "pathStyle": "Adresowanie w stylu ścieżki",
-    "pathStyleHelp": "Używaj dla MinIO i innych, które nie przyjmują bucketa w nazwie hosta.",
-    "accessKey": "Klucz dostępu",
-    "secret": "Sekret",
-    "savedHint": "Zapisany, kończy się na {{hint}}. Zostaw puste, aby go zachować.",
-    "test": "Testuj połączenie",
-    "testing": "Testuję…",
-    "steps": "Wynik testu",
-    "step": {
-      "write": "Zapis",
-      "read": "Odczyt",
-      "list": "Lista",
-      "delete": "Usuwanie"
-    },
-    "stepOk": "Działa",
-    "stepFailed": "Błąd",
-    "stepSkipped": "Nietestowane",
     "testPassed": "Połączenie działa. Możesz je teraz aktywować.",
-    "testFailed": "Połączenie nie przeszło testu. Popraw je i przetestuj ponownie.",
-    "retestNeeded": "Ustawienia się zmieniły. Przetestuj ponownie przed aktywacją.",
-    "activate": "Aktywuj",
-    "saveBucket": "Zapisz bucket",
-    "activated": "Miejsce na dane przełączone na twój bucket.",
-    "switchedNotice": "Stare pliki zostają tam, gdzie są. Nowe pliki trafiają do twojego bucketa.",
-    "inUse": "Używa {{bucket}} pod adresem {{endpoint}}.",
-    "copy": "Skopiuj istniejące pliki",
-    "copyText": "Kopiuje do twojego bucketa pliki, które wciąż przechowuje {{place}}.",
-    "copying": "Kopiowanie plików: {{copied}} z {{total}}",
-    "copyProgress": "Postęp kopiowania",
-    "copyDone": "Kopiowanie zakończone: plików w twoim buckecie: {{total}}.",
-    "copyFailed": "Kopiowanie zatrzymało się na {{copied}} z {{total}}.",
-    "resume": "Wznów kopiowanie",
-    "back": "Wróć do: {{place}}",
-    "backTitle": "Wrócić do: {{place}}?",
-    "backText": "Nowe pliki znowu trafią do: {{place}}. To, co już jest w twoim buckecie, tam zostanie.",
-    "backDone": "Miejsce na dane przełączone na: {{place}}.",
-    "required": "Wypełnij to pole.",
-    "keysRequired": "Wpisz klucz dostępu i sekret.",
-    "connect": {
-      "open": "Podłącz miejsce na dane",
-      "edit": "Edytuj połączenie",
-      "pickTitle": "Gdzie jest twoje miejsce na dane?",
-      "pickText": "Wybierz usługę. Pokażemy, gdzie tam kliknąć i co tu wkleić.",
-      "provider": {
-        "r2": "Cloudflare R2",
-        "s3": "Amazon S3",
-        "b2": "Backblaze B2",
-        "other": "Inny"
-      },
-      "providerText": {
-        "r2": "Najłatwiej utworzyć od zera",
-        "s3": "Jeśli już korzystasz z AWS",
-        "b2": "Jeśli masz tam już konto",
-        "other": "MinIO, Wasabi i inne zgodne z S3"
-      },
-      "title": {
-        "r2": "Podłącz Cloudflare R2",
-        "s3": "Podłącz Amazon S3",
-        "b2": "Podłącz Backblaze B2",
-        "other": "Podłącz inne miejsce na dane"
-      },
-      "editTitle": {
-        "r2": "Edytuj Cloudflare R2",
-        "s3": "Edytuj Amazon S3",
-        "b2": "Edytuj Backblaze B2",
-        "other": "Edytuj miejsce na dane"
-      },
-      "lede": {
-        "r2": "Dwa kroki w Cloudflare. Potem testujemy przed przełączeniem.",
-        "s3": "Trzy kroki w AWS. Potem testujemy przed przełączeniem.",
-        "b2": "Dwa kroki w Backblaze. Potem testujemy przed przełączeniem.",
-        "other": "Dowolna usługa zgodna z S3. Potem testujemy przed przełączeniem."
-      },
-      "editLede": "Zmień to, co się zmieniło. Zostaw klucze puste, aby zachować zapisane.",
-      "bucketName": "Nazwa bucketu",
-      "accessKeyId": "ID klucza dostępu",
-      "secret": "Tajny klucz dostępu",
-      "r2Endpoint": "Adres R2",
-      "b2Endpoint": "Endpoint bucketu",
-      "region": "Region",
-      "regionPick": "Wybierz region",
-      "regionOption": "{{name}} · {{code}}",
-      "theirName": {
-        "r2Key": "W Cloudflare: Access Key ID",
-        "r2Secret": "W Cloudflare: Secret Access Key",
-        "r2Endpoint": "W Cloudflare: endpoint kończący się na r2.cloudflarestorage.com.",
-        "s3Key": "W AWS: Access key",
-        "s3Secret": "W AWS: Secret access key",
-        "b2Key": "W Backblaze: keyID",
-        "b2Secret": "W Backblaze: applicationKey",
-        "b2Endpoint": "Region odczytamy z niego."
-      },
-      "step": {
-        "bucketTitle": "Utwórz bucket",
-        "keyTitle": "Utwórz klucz dostępu",
-        "userTitle": "Utwórz użytkownika tylko dla VortoOne",
-        "r2Bucket": "W panelu Cloudflare otwórz <b>R2</b> i kliknij <b>Create bucket</b>. Nazwa może być dowolna.",
-        "r2Key": "Na stronie R2, w sekcji <b>API Tokens</b>, kliknij <b>Manage</b>, a potem <b>Create API Token</b>. Wybierz uprawnienie <b>Object Read & Write</b> i swój bucket. Na koniec Cloudflare pokaże trzy poniższe wartości tylko raz.",
-        "s3Bucket": "W konsoli AWS otwórz <b>S3</b> i kliknij <b>Create bucket</b>. Zapisz sobie wybrany region.",
-        "s3User": "W <b>IAM</b> otwórz <b>Users</b> i kliknij <b>Create user</b>. W uprawnieniach utwórz politykę z tekstem skopiowanym poniżej: daje ona dostęp tylko do tego bucketu.",
-        "s3Key": "Na stronie nowego użytkownika otwórz <b>Security credentials</b> i kliknij <b>Create access key</b>. Wybierz <b>Application running outside AWS</b> i wklej obie wartości.",
-        "b2Bucket": "W Backblaze otwórz <b>Buckets</b> i kliknij <b>Create a Bucket</b>. Na stronie bucketu skopiuj <b>Endpoint</b>.",
-        "b2Key": "Otwórz <b>Application Keys</b> i kliknij <b>Add a New Application Key</b>. Daj mu dostęp do swojego bucketu z uprawnieniem <b>Read and Write</b>. Główny klucz konta (master key) tu nie działa."
-      },
-      "openR2": "Otwórz R2",
-      "openS3": "Otwórz S3",
-      "openIam": "Otwórz IAM",
-      "openB2": "Otwórz Backblaze",
-      "copyPolicy": "Skopiuj politykę",
-      "policyCopied": "Polityka skopiowana, z bucketem {{bucket}}.",
-      "back": "Wstecz",
-      "testAgain": "Przetestuj ponownie",
-      "passed": "Połączenie działa: zapisaliśmy, odczytaliśmy, znaleźliśmy na liście i usunęliśmy plik testowy.",
-      "permissionHint": {
-        "r2": "W Cloudflare sprawdź, czy token ma uprawnienie <b>Object Read & Write</b> i dostęp do bucketu {{bucket}}. Popraw to i przetestuj ponownie.",
-        "s3": "W AWS sprawdź, czy użytkownik ma politykę skopiowaną w kroku 2, z bucketem {{bucket}}. Popraw to i przetestuj ponownie.",
-        "b2": "W Backblaze sprawdź, czy klucz ma <b>Read and Write</b> i dostęp do bucketu {{bucket}}. Popraw to i przetestuj ponownie."
-      },
-      "inUse": "{{provider}} · {{bucket}}",
-      "inUseAt": "{{bucket}} na {{host}}",
-      "stepError": {
-        "auth": "Klucz dostępu lub tajny klucz nie został zaakceptowany.",
-        "permission": "Klucz nie ma uprawnień do tego kroku.",
-        "bucketMissing": "Ten bucket nie istnieje pod tym adresem.",
-        "region": "To nie jest region tego bucketu.",
-        "network": "Nie udało się połączyć z adresem.",
-        "address": "Adres jest nieprawidłowy.",
-        "https": "Użyj adresu zaczynającego się od https://.",
-        "internal": "Ten adres wskazuje na sieć wewnętrzną.",
-        "hostNotFound": "Nie znaleźliśmy tego adresu.",
-        "notFound": "Plik testowy nie wrócił przy odczycie.",
-        "unexpected": "Nieoczekiwany błąd w komunikacji z miejscem na dane.",
-        "invalidBucket": "Nazwa bucketu jest nieprawidłowa.",
-        "keysRequired": "Podaj oba klucze."
-      },
-      "awsRegion": {
-        "us-east-1": "Wschodnie USA (Północna Wirginia)",
-        "us-east-2": "Wschodnie USA (Ohio)",
-        "us-west-1": "Zachodnie USA (Północna Kalifornia)",
-        "us-west-2": "Zachodnie USA (Oregon)",
-        "ca-central-1": "Kanada (Centralna)",
-        "ca-west-1": "Zachodnia Kanada (Calgary)",
-        "mx-central-1": "Meksyk (Centralny)",
-        "sa-east-1": "Ameryka Południowa (São Paulo)",
-        "eu-central-1": "Europa (Frankfurt)",
-        "eu-central-2": "Europa (Zurych)",
-        "eu-west-1": "Europa (Irlandia)",
-        "eu-west-2": "Europa (Londyn)",
-        "eu-west-3": "Europa (Paryż)",
-        "eu-south-1": "Europa (Mediolan)",
-        "eu-south-2": "Europa (Hiszpania)",
-        "eu-north-1": "Europa (Sztokholm)",
-        "il-central-1": "Izrael (Tel Awiw)",
-        "me-south-1": "Bliski Wschód (Bahrajn)",
-        "me-central-1": "Bliski Wschód (ZEA)",
-        "af-south-1": "Afryka (Kapsztad)",
-        "ap-east-1": "Azja i Pacyfik (Hongkong)",
-        "ap-south-1": "Azja i Pacyfik (Mumbaj)",
-        "ap-south-2": "Azja i Pacyfik (Hajdarabad)",
-        "ap-northeast-1": "Azja i Pacyfik (Tokio)",
-        "ap-northeast-2": "Azja i Pacyfik (Seul)",
-        "ap-northeast-3": "Azja i Pacyfik (Osaka)",
-        "ap-southeast-1": "Azja i Pacyfik (Singapur)",
-        "ap-southeast-2": "Azja i Pacyfik (Sydney)",
-        "ap-southeast-3": "Azja i Pacyfik (Dżakarta)",
-        "ap-southeast-4": "Azja i Pacyfik (Melbourne)",
-        "ap-southeast-5": "Azja i Pacyfik (Malezja)",
-        "ap-southeast-7": "Azja i Pacyfik (Tajlandia)"
-      }
-    }
+    "inUse": "Używa {{bucket}} pod adresem {{endpoint}}."
   },
   "githubApp": {
-    "title": "Repozytoria GitHub",
-    "text": "Tam, gdzie zainstalowano aplikację VortoOne, agenci otwierają pull requesty, issues, komentarze i commity jako aplikacja, z nazwą agenta i osoby, która o to poprosiła.",
-    "install": "Zainstaluj aplikację VortoOne",
-    "installMore": "Zainstaluj na innym koncie",
-    "none": "Nie ma jeszcze konta GitHub.",
-    "usingAccount": "Dziś agenci widnieją w GitHub jako {{account}}. Zainstaluj aplikację, aby widnieli jako aplikacja VortoOne.",
-    "allRepos": "Wszystkie repozytoria",
-    "someRepos": "Wybrane repozytoria",
-    "suspended": "Zawieszona na GitHub",
-    "manage": "Zarządzaj w GitHub",
-    "manageName": "Zarządzaj kontem {{account}} w GitHub",
-    "remove": "Usuń",
-    "removeName": "Usuń {{account}}",
-    "removeTitle": "Usunąć aplikację z konta {{account}}?",
-    "removeText": "Aplikacja VortoOne zostanie odinstalowana z konta {{account}} w GitHub, a agenci przestaną przez nią korzystać z repozytoriów tego konta.",
-    "removeLast": "To ostatnie konto, więc agenci stracą GitHub, dopóki ktoś nie zainstaluje aplikacji albo nie połączy konta.",
-    "removed": "Usunięto aplikację z konta {{account}} i odinstalowano ją w GitHub.",
-    "notUninstalled": "Usunięto aplikację tutaj, ale GitHub nie potwierdził odinstalowania z konta {{account}}. Odinstaluj ją tam.",
-    "openPage": "Otwórz",
-    "installed": "Aplikacja VortoOne zainstalowana.",
-    "requested": "Tylko właściciel konta GitHub może zainstalować aplikację. Poproś go, aby zainstalował ją w Konektory › GitHub w tej przestrzeni roboczej.",
-    "notVisible": "Twoje konto GitHub nie widzi tej instalacji. Zainstaluj ją z konta, które ma do niej dostęp.",
-    "otherWorkspace": "To konto GitHub jest już połączone z inną przestrzenią roboczą. Usuń tam aplikację, zanim zainstalujesz ją tutaj.",
-    "installedOutside": "Aplikacja została zainstalowana na tym koncie GitHub poza VortoOne. Usuń ją w GitHub i zainstaluj ponownie w Konektory › GitHub.",
-    "ownerUnknown": "GitHub nie podał, kto jest właścicielem tej organizacji. Osoba zarządzająca serwerem musi dodać do aplikacji GitHub uprawnienie organizacji Members (tylko odczyt), a potem instalujesz ją ponownie.",
-    "misconfigured": "Aplikacja GitHub ma na serwerze zły klucz tajny, więc instalacja nie może się zakończyć. Osoba zarządzająca serwerem musi zmienić klucz w ustawieniach aplikacji.",
-    "connectAccount": "Połącz konto GitHub",
-    "ownerHint": "Właściciel tego serwera może utworzyć aplikację GitHub tutaj, w Konektorach.",
-    "viaApp": "Przez aplikację VortoOne na kontach {{accounts}}",
-    "disconnectApp": "Aplikacja VortoOne zostanie też odinstalowana z kont {{accounts}} w GitHub.",
-    "disconnectKeepsApp": "Agenci zostają w GitHub przez aplikację VortoOne na kontach {{accounts}}.",
-    "keptApp": "Odłączono konto GitHub. Agenci zostają w GitHub przez aplikację VortoOne.",
     "signature": {
       "forPerson": "{{agent}}, agent pracujący dla {{person}} w VortoOne",
       "alone": "{{agent}}, agent w VortoOne"
@@ -13206,46 +12939,17 @@
     "manifestPage": {
       "title": "Tworzenie aplikacji GitHub",
       "continue": "Kontynuuj w serwisie GitHub"
-    },
-    "server": {
-      "title": "Aplikacja GitHub tego serwera",
-      "lead": "Dzięki niej agenci widnieją w GitHub jako aplikacja, a nie jako czyjeś konto.",
-      "without": "GitHub tworzy aplikację na twoim koncie ze wszystkim wypełnionym i wraca tutaj. Aby należała do organizacji, przenieś ją potem w GitHub.",
-      "create": "Utwórz aplikację w GitHub",
-      "state": {
-        "off": "Wyłączona",
-        "on": "Włączona",
-        "invalid": "Nieprawidłowa"
-      },
-      "line": {
-        "env": "Ustawiona w ustawieniach tego serwera (GITHUB_APP_ID).",
-        "invalid": "Ten serwer nie może otworzyć zapisanej aplikacji. Usuń ją i utwórz ponownie.",
-        "events": "Aby agenci słyszeli, co dzieje się w GitHub, zaznacz w aplikacji te zdarzenia: {{events}}."
-      },
-      "events": "Zaznacz zdarzenia",
-      "open": "Otwórz w GitHub",
-      "remove": "Usuń aplikację",
-      "removeTitle": "Usunąć aplikację GitHub tego serwera?",
-      "removeText": "Wszystkie tutejsze przestrzenie robocze od razu przestaną docierać przez nią do GitHub. Aplikacja zostaje w GitHub, gdzie możesz ją usunąć.",
-      "created": "Utworzono aplikację GitHub. Tutejsze przestrzenie robocze mogą ją teraz zainstalować.",
-      "removed": "Usunięto aplikację GitHub z tego serwera."
     }
   },
   "oauthReturn": {
-    "cancelled": "Połączenie anulowano. Nic się nie zmieniło.",
     "expired": "Ten link wygasł. Zacznij od nowa w Konektorach.",
     "used": "Ten link został już użyty. Jeśli połączenie się nie udało, zacznij od nowa w Konektorach.",
-    "otherAccount": "Dokończ na koncie, które to rozpoczęło. Ta przeglądarka jest zalogowana na inne.",
-    "failed": "Nie udało się połączyć. Spróbuj ponownie za chwilę."
+    "otherAccount": "Dokończ na koncie, które to rozpoczęło. Ta przeglądarka jest zalogowana na inne."
   },
   "repos": {
     "merge": {
-      "label": "Może scalać bez pytania",
       "none": "Nie wybrano repozytoriów. Każde scalanie prosi o zatwierdzenie.",
-      "help": "W tych repozytoriach scalanie odbywa się bez karty zatwierdzenia, trafia do audytu i zostawia potwierdzenie w rozmowie. Agent, który zawsze pyta, nadal pyta.",
-      "short": "W tych repozytoriach scalanie odbywa się bez karty zatwierdzenia.",
-      "dialogTitle": "Gdzie {{name}} scala bez pytania",
-      "dialogDesc": "Tylko repozytoria, których już używa. Scalanie gdzie indziej prosi o zatwierdzenie."
+      "short": "W tych repozytoriach scalanie odbywa się bez karty zatwierdzenia."
     },
     "label": "Które repozytoria",
     "all": "Wszystkie repozytoria",
@@ -13257,19 +12961,10 @@
     "count_many": "{{count}} repozytoriów",
     "count_other": "{{count}} repozytoria",
     "wholeAccount": "Całe konto {{owner}}",
-    "choose": "Wybierz",
-    "change": "Zmień",
     "allHelp": "{{name}} korzysta z tego, co wskażesz na czacie.",
     "startsAt": "Zaczyna w {{repo}}, gdy nikt nie wskaże innego.",
-    "gone": "{{repo}} już nie istnieje",
     "emptyError": "Wybierz co najmniej jedno repozytorium albo wróć do opcji Wszystkie.",
-    "search": "Szukaj repozytoriów",
-    "noMatch": "Brak repozytorium z „{{q}}”",
-    "private": "Prywatne",
-    "public": "Publiczne",
     "loading": "Wczytuję repozytoria…",
-    "unavailable": "Nie udało się teraz pobrać listy repozytoriów. Spróbuj ponownie za chwilę.",
-    "truncated": "Niektóre konta mają za dużo repozytoriów, by je tu pokazać: szukaj po nazwie.",
     "realTitle": "Lista repozytoriów jest egzekwowana.",
     "realText": "Poza listą {{name}} nie pobiera ani nie wysyła kodu i nie otwiera PR. Mówi o tym na czacie i pokazuje, kto może na to pozwolić.",
     "realText_female": "Poza listą {{name}} nie pobiera ani nie wysyła kodu i nie otwiera PR. Mówi o tym na czacie i pokazuje, kto może na to pozwolić.",
@@ -13750,16 +13445,10 @@
     "disconnected": "Odłączono: {{name}}.",
     "connectedToast": "Połączono: {{name}}.",
     "composio": {
-      "via": "Przez Composio",
       "needsReconnect": "Wymaga ponownego połączenia",
-      "off_one": "{{names}} i jeszcze {{count}} usługa łączą się przez Composio. Aby je włączyć, osoba zarządzająca tym serwerem ustawia COMPOSIO_API_KEY (zobacz SELF_HOSTING.md).",
       "off_few": "{{names}} i jeszcze {{count}} usługi łączą się przez Composio. Aby je włączyć, osoba zarządzająca tym serwerem ustawia COMPOSIO_API_KEY (zobacz SELF_HOSTING.md).",
       "off_many": "{{names}} i jeszcze {{count}} usług łączy się przez Composio. Aby je włączyć, osoba zarządzająca tym serwerem ustawia COMPOSIO_API_KEY (zobacz SELF_HOSTING.md).",
-      "off_other": "{{names}} i jeszcze {{count}} usługi łączą się przez Composio. Aby je włączyć, osoba zarządzająca tym serwerem ustawia COMPOSIO_API_KEY (zobacz SELF_HOSTING.md).",
-      "usage": "Composio: {{calls}} z {{limit}} wywołań w {{month}}",
-      "usageNoLimit": "Composio: {{calls}} wywołań w {{month}}",
-      "limitNotice": "Ta przestrzeń robocza wykorzystała już wywołania Composio w tym miesiącu",
-      "disconnectNote": "Composio zapomina to konto. Aby usunąć jego dostęp także w {{name}}, usuń Composio w ustawieniach swojego konta w tej usłudze."
+      "limitNotice": "Ta przestrzeń robocza wykorzystała już wywołania Composio w tym miesiącu"
     },
     "names": {
       "atlassian": "Atlassian (Jira i Confluence)",
@@ -14812,34 +14501,10 @@
     "customTitle": "Połącz serwer MCP",
     "toolsTitle": "Co robi {{name}}",
     "whoTitle": "Kto może używać {{name}}",
-    "oauthHelp": "Autoryzujesz na stronie {{name}} i wracasz tutaj.",
     "customText": "Dowolny serwer MCP po jego adresie https. Jeśli obsługuje OAuth, autoryzujesz na jego stronie.",
     "urlHelp": "Adres https serwera.",
     "name": "Nazwa",
     "namePlaceholder": "Np. Wsparcie",
-    "continueIn": "Kontynuuj w {{name}}",
-    "continueInComposio": "Kontynuuj w Composio",
-    "github": {
-      "how": "Jak agenci docierają do GitHub",
-      "app": "Aplikacja VortoOne",
-      "recommended": "Zalecane",
-      "appText": "Agenci widnieją jako aplikacja, a repozytoria wybierasz w GitHub.",
-      "account": "Konto GitHub",
-      "accountText": "Agenci widnieją jako to konto. GitHub Projects konta osobistego go wymaga.",
-      "appNote": "Wybierasz konta i repozytoria w GitHub, a potem wracasz tutaj."
-    },
-    "githubOrgs": {
-      "title": "Dostępne organizacje",
-      "none": "Na razie żadnej organizacji.",
-      "lead": "GitHub pyta o organizacje tylko za pierwszym razem. Aby dodać kolejną, otwórz tam stronę aplikacji i kliknij Grant obok niej. Jeśli nie jesteś właścicielem, przycisk to Request, a właściciel zatwierdza.",
-      "short": "GitHub pyta o organizacje tylko za pierwszym razem.",
-      "open": "Zezwól na organizacje w GitHubie",
-      "added": "Teraz także: {{names}}.",
-      "removed": "Już nie: {{names}}.",
-      "same": "W organizacjach nic się nie zmieniło.",
-      "failed": "Nie udało się teraz odczytać organizacji."
-    },
-    "composioHelp": "Logujesz się na stronie Composio, po angielsku, i wracasz tutaj. {{name}} pokaże uprawnienie jako „Composio”.",
     "or": "lub",
     "withKey": "Połącz kluczem API",
     "needsKey": "Ten serwer nie obsługuje OAuth. Połącz go kluczem API.",
@@ -14907,12 +14572,6 @@
       "oneClick": "Jedno kliknięcie",
       "appPassword": "Hasło aplikacji"
     },
-    "company": {
-      "gmail": "Google",
-      "outlook": "Microsoft"
-    },
-    "oauthText": "Logujesz się kontem {{company}} i wracasz tutaj.",
-    "continueWith": "Połącz przez {{company}}",
     "returned": "Poczta połączona. Teraz wybierz, co mogą robić agenci.",
     "failed": "Nie udało się połączyć poczty. Spróbuj ponownie.",
     "connectedToast": "Połączono {{address}}.",
@@ -15351,7 +15010,6 @@
       "agentCantRead": "Najpierw pozwól agentowi to czytać, w jego dostępach.",
       "neverHappens": "Ten harmonogram nigdy się nie wydarzy.",
       "soleOwner": "Jesteś jedynym właścicielem przestrzeni roboczej z innymi członkami. Najpierw ustaw kogoś innego jako właściciela albo usuń przestrzeń roboczą.",
-      "testFirst": "Przetestuj połączenie z tymi ustawieniami, zanim je włączysz.",
       "voiceLength": "Nagranie jest za długie lub za krótkie.",
       "sendAgain": "Plik nie dotarł w całości. Wyślij go ponownie.",
       "serverKey": "Ten klucz jest w ustawieniach serwera.",
@@ -15360,13 +15018,8 @@
       "computer": "Komputer nie mógł tego teraz zrobić. Sprawdź, czy jest włączony, i spróbuj ponownie."
     },
     "webhook": {
-      "githubNoAccess": "GitHub tego workspace’u nie może tworzyć webhooków w {{repo}}. Wykonaj kroki poniżej, żeby utworzyć go ręcznie.",
-      "githubFailed": "GitHub nie utworzył webhooka w {{repo}} ({{status}}). Wykonaj kroki poniżej, żeby utworzyć go ręcznie.",
       "invalidSecret": "Wklej cały Client Secret, bez spacji.",
       "invalidRepo": "Wpisz repozytorium jako właściciel/nazwa."
-    },
-    "githubEvent": {
-      "answered": "Ktoś już poprosił o tę odpowiedź. Agent się tym zajmuje."
     },
     "issue": {
       "assigneeOutside": "Ta osoba nie widzi tego zadania. Najpierw dodaj ją do Kto to widzi.",
@@ -15464,7 +15117,6 @@
       "askToJoin": "Ten link przechodzi teraz przez administratora. Otwórz go ponownie, żeby poprosić o dołączenie."
     },
     "org": {
-      "createInviteOnly": "Nowe przestrzenie robocze wymagają na razie zaproszenia.",
       "membersFull": "Wszystkie miejsca w tej przestrzeni roboczej są teraz zajęte. Poproś osobę, która cię zaprosiła, o zwolnienie miejsca.",
       "deleting": "Ta przestrzeń robocza jest usuwana.",
       "paused": "Ta przestrzeń robocza jest wstrzymana, więc teraz nie połączy aplikacji. Osoba, która nią zarządza, może ją wznowić."
@@ -17966,7 +17618,6 @@
         "merged": "PR #{{number}} ({{repo}}) scalony w GitHub przez {{who}}",
         "closed": "PR #{{number}} ({{repo}}) zamknięty w GitHub przez {{who}}",
         "closedIssue": "Issue #{{number}} ({{repo}}) zamknięte w GitHub przez {{who}}",
-        "ask": "Poproś o odpowiedź",
         "asked": "{{asker}} poprosił(a) {{name}} o odpowiedź dla {{who}} w GitHub"
       },
       "show": "Pokaż",
@@ -19193,8 +18844,6 @@
     "suspended": "Ta przestrzeń robocza jest na razie niedostępna.",
     "createRefused": "Nie możesz teraz utworzyć przestrzeni roboczej.",
     "createUnpaid": "Masz już przestrzeń roboczą, która czeka na plan VortoOne. Wybierz dla niej plan, zanim utworzysz kolejną.",
-    "createUnpaidOpen": "Otwórz {{name}}",
-    "createInactive": "Masz już przestrzeń roboczą, która nie jest jeszcze aktywna, więc na razie nie możesz utworzyć kolejnej.",
     "agentPaused": "Ten agent jest na razie wstrzymany.",
     "onHold": "Ta przestrzeń robocza jest wstrzymana: {{reason}}",
     "suspendedFor": "Ta przestrzeń robocza jest zawieszona: {{reason}}",
@@ -19308,7 +18957,6 @@
     "intro": "To usuwa całe twoje konto, a nie tylko jedną przestrzeń roboczą.",
     "when": "Twoje konto zniknie na dobre {{date}}. Do tego czasu zaloguj się, aby je przywrócić.",
     "whole": "Całe twoje konto",
-    "oneWorkspace": "Chcesz usunąć tylko jedną przestrzeń roboczą? Twoje konto zostaje.",
     "closes": "{{name}} zostaje teraz zamknięta. Jesteś tam jedyną osobą, więc zostanie trwale usunięta {{date}}.",
     "closesWith": "{{name}} zostaje teraz zamknięta, a w niej: {{what}}. Jesteś tam jedyną osobą, więc zostanie trwale usunięta {{date}}.",
     "closesEmpty": "{{name}} zostaje teraz zamknięta, bez agentów i wiadomości. Jesteś tam jedyną osobą, więc zostanie trwale usunięta {{date}}.",
@@ -19337,7 +18985,6 @@
     "soleOwnerSettingUp": "Jesteś jedynym właścicielem {{name}}. Dokończ konfigurację, żeby nadać komuś innemu rolę właściciela, albo usuń {{name}}.",
     "openPeople": "Otwórz Osoby",
     "finishSetup": "Dokończ konfigurację",
-    "deleteOrg": "Usuń {{name}}",
     "submit": "Usuń konto",
     "deleted": "Twoje konto zniknie na dobre {{date}}. Zaloguj się wcześniej, aby je przywrócić."
   },

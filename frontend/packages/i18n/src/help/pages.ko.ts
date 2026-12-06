@@ -139,7 +139,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "절대 오지 않는 것",
         blocks: [
           "키, 비밀번호, 로그인 정보, 채팅 기록은 절대 가져오지 않아요. 에이전트는 워크스페이스의 AI로 생각해요. 아직 여기에 대응하는 기능이 없거나 파일로 옮기면 안 되는 것도 있어요. 나중에 다시 만들 수 있어요.",
-          "파일과 폴더는 브라우저에서 읽어요. GitHub 링크는 워크스페이스 서버를 거쳐요. 키와 로그인 파일은 절대 열지 않고, 확인하기 전에는 아무것도 바뀌지 않아요.",
+          "파일과 폴더는 브라우저에서 읽어요. 키와 로그인 파일은 절대 열지 않고, 확인하기 전에는 아무것도 바뀌지 않아요.",
         ],
       },
       {
@@ -169,7 +169,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Claude**: 새 대화나 에이전트 프로젝트에. 만들어 준 파일을 내려받으세요.",
               "**Manus**: 새 작업에. 파일은 작업 결과에 있어요.",
               "**Rakazo**: 내 에이전트에게 보내세요. JSON으로 답하니 답변 전체를 복사하세요.",
-              "**OpenBot**: 요청문이 필요 없어요. 테넌트 폴더(agents.yaml, agents/, model.yaml, skills.yaml)를 끌어다 놓거나 GitHub 링크를 붙여넣으세요.",
+              "**OpenBot**: 요청문이 필요 없어요. 테넌트 폴더(agents.yaml, agents/, model.yaml, skills.yaml)를 끌어다 놓으세요.",
             ],
           },
         ],

@@ -2453,70 +2453,6 @@ export interface Connection {
   status?: "active" | "needs_reconnect";
 }
 
-/** An installation of our GitHub App bound to the organization (repository access for git and PRs). */
-export interface GitHubAppInstallation {
-  id: string;
-  installationId: number;
-  accountLogin: string;
-  accountType: string;
-  /** `all` or `selected` repositories. */
-  repositorySelection: string;
-  suspended: boolean;
-  /** GitHub's page where that account's admins choose its repositories. Absent from an older server. */
-  manageUrl?: string;
-  createdAt: string;
-}
-
-/** The server's own GitHub App (ADR 0156), for its pinned owner: from env (read-only here), made from Settings, or none. */
-export interface GitHubAppSetup {
-  source: "env" | "settings" | null;
-  slug: string | null;
-  /** The app's page on GitHub. */
-  htmlUrl: string | null;
-  /** `invalid`: a saved app this server can't open (another `VORTOONE_SECRET`). */
-  state: "off" | "ok" | "invalid";
-  /** No app yet: the manifest flow makes one. */
-  canCreate: boolean;
-  /**
-   * The events agents hear that the app isn't subscribed to on GitHub (by GitHub's names), and its page there where
-   * they're ticked. Absent when it has them all, or GitHub didn't answer.
-   */
-  events?: { missing: string[]; url: string };
-}
-
-/** `GET …/github-app`: whether the app can be installed here, the organization's installations, the server's app. */
-export interface GitHubAppInfo {
-  installable: boolean;
-  installations: GitHubAppInstallation[];
-  /** The server's pinned owner only; null for everyone else and on VortoOne. */
-  setup?: GitHubAppSetup | null;
-  /** The server has no app and its owner can make one in Settings (never on VortoOne). */
-  ownerCreates?: boolean;
-}
-
-/** A repository the organization's GitHub reaches. */
-export interface GitHubRepository {
-  /** `owner/name`. */
-  fullName: string;
-  owner: string;
-  name: string;
-  private: boolean;
-  updatedAt: string | null;
-}
-
-/** The repositories the organization's GitHub reaches (its connection and the app's installations), by account. */
-export interface GitHubRepositories {
-  connected: boolean;
-  accounts: { login: string; type: string; repositories: GitHubRepository[] }[];
-  truncated: boolean;
-}
-
-/** The organizations the GitHub connection reaches now (`null`: GitHub didn't answer) and GitHub's page to grant more. */
-export interface GitHubOrgAccess {
-  orgs: string[] | null;
-  manageUrl: string | null;
-}
-
 /** One permission of an agent: a built-in scope (`connectionId: null`) or a connection's scope. */
 export interface ScopeGrant {
   connectionId: string | null;
@@ -3231,15 +3167,6 @@ export interface CustomServer {
   createdAt: string;
 }
 
-/** The workspace's Composio calls this month (UTC): connectors and mailboxes together (ADR 0107 §7). */
-export interface ComposioUsage {
-  calls: number;
-  /** The month's cap; null: none. */
-  limit: number | null;
-  /** `2026-11`. */
-  month: string;
-}
-
 /** What connecting did: a new account, a new sign-in for one ("Reconectar"), or the same account again. */
 export type ConnectOutcome = "connected" | "reconnected" | "same_account";
 
@@ -3852,14 +3779,6 @@ export interface StorageConfig {
   usage?: StorageUsage;
 }
 
-export type StorageStep = "write" | "read" | "list" | "delete";
-
-export interface StorageTestResult {
-  ok: boolean;
-  /** `code`: the failure's stable code (`storage.permission`…), absent from an older server. */
-  steps: { step: StorageStep; ok: boolean; error?: string | null; code?: string | null }[];
-}
-
 export interface StorageMigration {
   status: "running" | "failed" | "done";
   copied: number;
@@ -4368,26 +4287,6 @@ export interface RoutineHook {
 
 /** A service whose webhook brings routine events (`EVENT_WEBHOOK`). */
 export type WebhookProvider = "github" | "sentry";
-
-/** `GET …/webhooks/{provider}`: whether the service's webhook works here, and where and with what to set it up. */
-export interface WebhookSetup {
-  provider: WebhookProvider;
-  /** Null: none made yet. */
-  id: string | null;
-  /** Where the service sends its events (who sets webhooks up). */
-  url: string | null;
-  /** GitHub's secret, to paste there (who sets webhooks up). Sentry signs with its own. */
-  secret: string | null;
-  /** The last call with a valid signature: it works. */
-  receivedAt: string | null;
-  /** The last call whose signature didn't match. */
-  refusedAt: string | null;
-  /** Sentry: its integration's Client Secret was pasted here. */
-  secretSet: boolean;
-  canManage: boolean;
-  /** GitHub: the server may add the webhook to a repository itself (`addWebhookToRepo`). */
-  oneClick: boolean;
-}
 
 /** "Quando chegar um email" (ADR 0038): new mail in a folder of a connected mailbox, optionally filtered. */
 export interface RoutineEmailTrigger {
