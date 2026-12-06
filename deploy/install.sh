@@ -10,7 +10,7 @@
 #   1. 没有 uv 就下载一份固定版本的 uv（核对写死在这里的 SHA-256）。
 #   2. 从 GitHub Releases 下载这一版的安装包、界面和依赖锁，按同一版的 SHA256SUMS 核对。
 #   3. 装进 <目录>/versions/<版本>/，<目录>/current 指向它（升级时换指向，旧版本留着可以退回）。
-#   4. 第一次装时生成所有者令牌（只存在 <目录>/server.env，0600），服务只听 127.0.0.1。
+#   4. 第一次装时生成所有者令牌（只存在 <目录>/server.env，0600），服务默认只听 127.0.0.1。
 #   5. 登记成开机自启的用户服务（Linux：systemd --user；macOS：launchd），启动，等它应答；
 #      另登记每天 3:30 的备份（<目录>/backups，只留最新 7 份）。
 #   6. 打印一次性的所有者认领链接：第一个打开它的人成为所有者。它只出现在这个终端里。
@@ -82,7 +82,7 @@ main() {
   BASE="https://github.com/$REPO/releases/download/server-v$VERSION"
   TARGET="$DIR/versions/$VERSION"
 
-  say "VortoOne $VERSION → ${DIR}（端口 ${PORT}，只听 127.0.0.1）"
+  say "VortoOne $VERSION → ${DIR}（端口 ${PORT}）"
   if [ "$PLAN" = 1 ]; then
     command -v uv >/dev/null 2>&1 || say "· 下载 uv ${UV_VERSION}（${UV_TARGET}），核对 SHA-256"
     say "· 下载 ${FROM:-$BASE} 的安装包、界面、依赖锁，按 SHA256SUMS 核对"
@@ -170,6 +170,11 @@ main() {
   say "  1. 装好 Tailscale 并登录，把这台电脑在 Tailscale 里改名为 vortoone（Desktop 能自己找到它）"
   say "  2. tailscale serve --bg http://127.0.0.1:$PORT"
   say "  3. 在 $DIR/server.env 里填 VORTOONE_PUBLIC_URL=https://vortoone.<你的 tailnet>.ts.net，重启服务"
+  if [ "$(sed -n 's/^VORTOONE_HOST=//p' "$DIR/server.env" | tail -1)" = 0.0.0.0 ]; then
+    say "现在局域网里的设备也能直接连 http://<这台电脑的局域网地址>:$PORT（明文 HTTP，只在信得过的家庭网络里用）。"
+  else
+    say "只在信得过的家庭网络里用、不想装 Tailscale：把 server.env 里的 VORTOONE_HOST 改成 0.0.0.0，重启服务（走明文 HTTP）。"
+  fi
   [ "$SERVICE" != 0 ] || say "没有启动：自己跑 $DIR/run.sh。"
   [ "$SERVICE" = 1 ] || say "没有登记每天的备份：可以用 cron 每天跑一次 $DIR/backup.sh。"
 }
@@ -215,6 +220,10 @@ write_server_env() {
     echo "# VortoOne 服务的设置。所有者令牌只在这里：别给别人看。改完重启服务生效。"
     echo "VORTOONE_API_TOKEN=$(random_hex)"
     echo "VORTOONE_PORT=$PORT"
+    echo "# 谁能连：127.0.0.1 只有这台电脑自己能连（默认，推荐；别的设备经 Tailscale 连进来）。"
+    echo "# 改成 0.0.0.0，同一个局域网里的设备都能直接连 http://<这台电脑的局域网地址>:<端口>。"
+    echo "# 那样走的是明文 HTTP，同一网络里的人能看到令牌和聊天内容：只在信得过的家庭网络里用。"
+    echo "VORTOONE_HOST=127.0.0.1"
     echo "# 别的设备经 Tailscale 连进来时，填它在 tailnet 里的地址，例如 https://vortoone.tail1234.ts.net"
     echo "VORTOONE_PUBLIC_URL="
     echo "# 模型：OpenAI 兼容的地址和密钥（也可以以后在界面里填）"
@@ -238,9 +247,15 @@ set -a
 . "$DIR/server.env"
 set +a
 [ -n "\${VORTOONE_PUBLIC_URL:-}" ] || unset VORTOONE_PUBLIC_URL
+# 只认两个值：别的地址（比如某块网卡的 IP）会让本机自检连不上，升级时被当成失败退回。
+HOST="\${VORTOONE_HOST:-127.0.0.1}"
+case "\$HOST" in
+  127.0.0.1|0.0.0.0) ;;
+  *) echo "VortoOne：server.env 里的 VORTOONE_HOST 只能是 127.0.0.1（只听本机）或 0.0.0.0（局域网也能连），现在是 \$HOST" >&2; exit 2 ;;
+esac
 export VORTOONE_APP_UI_DIR="$DIR/current/web"
 export VORTOONE_UPGRADE_FILE="$DIR/upgrade.json"
-exec "$DIR/current/bin/vc" server --host 127.0.0.1 --port "\${VORTOONE_PORT:-$PORT}"
+exec "$DIR/current/bin/vc" server --host "\$HOST" --port "\${VORTOONE_PORT:-$PORT}"
 EOF
   cat > "$DIR/backup.sh" <<EOF
 #!/bin/sh
