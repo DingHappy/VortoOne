@@ -118,6 +118,56 @@ public struct PlatformWorkspaceItem: Codable, Equatable, Identifiable, Sendable 
     public let unreadCount: Int?
 
     public var id: String { homeId }
+
+    public init(
+        homeId: String,
+        name: String,
+        endpoint: String,
+        role: WorkspaceRole,
+        online: Bool? = nil,
+        unreadCount: Int? = nil
+    ) {
+        self.homeId = homeId
+        self.name = name
+        self.endpoint = endpoint
+        self.role = role
+        self.online = online
+        self.unreadCount = unreadCount
+    }
+}
+
+public struct PlatformOAuthTokens: Codable, Equatable, Sendable {
+    public let accessToken: String
+    public let refreshToken: String
+    public let tokenType: String
+    public let expiresIn: Int
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case refreshToken = "refresh_token"
+        case tokenType = "token_type"
+        case expiresIn = "expires_in"
+    }
+}
+
+public struct PlatformMeResponse: Codable, Equatable, Sendable {
+    public let userId: Int
+    public let email: String
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case email
+    }
+}
+
+public struct PlatformInviteRedeemResponse: Codable, Equatable, Sendable {
+    public let homeId: String
+    public let name: String
+    public let endpoint: String
+    public let role: WorkspaceRole
+    public let homeInviteToken: String
+    public let assertion: String
+    public let expiresIn: Int?
 }
 
 // MARK: - Discovery & Auth Responses
@@ -589,6 +639,9 @@ public struct V2InvitationResponse: Codable, Equatable, Sendable {
     public let url: String?
     public let id: String?
     public let expiresAt: String?
+    public let platformCode: String?
+    public let platformJoinUrl: String?
+    public let platformDeepLink: String?
 }
 
 // MARK: - Realtime WebSocket Frames

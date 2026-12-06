@@ -45,10 +45,14 @@ public final class MobileV2API: Sendable {
     public func exchangeAssertion(
         origin: String,
         assertion: String,
+        inviteToken: String? = nil,
+        displayName: String? = nil,
         deviceName: String = "iPhone"
     ) async throws -> V2SessionResponse {
         struct Body: Encodable {
             let assertion: String
+            let inviteToken: String?
+            let displayName: String?
             let deviceName: String
             let platform: String
         }
@@ -56,7 +60,13 @@ public final class MobileV2API: Sendable {
             origin: origin,
             method: "POST",
             path: "/api/mobile/v2/session/exchange",
-            body: Body(assertion: assertion, deviceName: deviceName, platform: "ios")
+            body: Body(
+                assertion: assertion,
+                inviteToken: inviteToken,
+                displayName: displayName,
+                deviceName: deviceName,
+                platform: "ios"
+            )
         )
     }
 
@@ -114,7 +124,73 @@ public final class MobileV2API: Sendable {
         )
     }
 
-    // MARK: - Thin Platform Directory (Phase 2 account.vortotech.com)
+    // MARK: - Thin Platform Directory & OAuth (Phase 2 account.vortotech.com)
+
+    public func exchangeOAuthCode(
+        platformOrigin: String,
+        code: String,
+        codeVerifier: String,
+        redirectUri: String = "vortocode-mobile-auth://callback",
+        clientId: String = "vortocode-mobile-ios",
+        platform: String = "iOS",
+        appVersion: String = "2.0"
+    ) async throws -> PlatformOAuthTokens {
+        try await requestForm(
+            origin: platformOrigin,
+            path: "/oauth/token",
+            fields: [
+                ("grant_type", "authorization_code"),
+                ("client_id", clientId),
+                ("code", code),
+                ("code_verifier", codeVerifier),
+                ("redirect_uri", redirectUri),
+                ("platform", platform),
+                ("app_version", appVersion),
+            ]
+        )
+    }
+
+    public func refreshPlatformToken(
+        platformOrigin: String,
+        refreshToken: String,
+        clientId: String = "vortocode-mobile-ios",
+        appVersion: String = "2.0"
+    ) async throws -> PlatformOAuthTokens {
+        try await requestForm(
+            origin: platformOrigin,
+            path: "/oauth/token",
+            fields: [
+                ("grant_type", "refresh_token"),
+                ("client_id", clientId),
+                ("refresh_token", refreshToken),
+                ("app_version", appVersion),
+            ]
+        )
+    }
+
+    public func fetchPlatformMe(
+        platformOrigin: String,
+        accessToken: String
+    ) async throws -> PlatformMeResponse {
+        try await request(
+            origin: platformOrigin,
+            method: "GET",
+            path: "/api/me",
+            token: accessToken
+        )
+    }
+
+    public func logoutPlatform(
+        platformOrigin: String,
+        accessToken: String
+    ) async throws {
+        let _: OkResponse = try await request(
+            origin: platformOrigin,
+            method: "POST",
+            path: "/api/logout",
+            token: accessToken
+        )
+    }
 
     public func fetchPlatformWorkspaces(
         platformOrigin: String,
@@ -144,6 +220,42 @@ public final class MobileV2API: Sendable {
             token: accessToken
         )
         return resp.assertion
+    }
+
+    public func redeemPlatformInvite(
+        platformOrigin: String,
+        accessToken: String,
+        code: String
+    ) async throws -> PlatformInviteRedeemResponse {
+        struct Body: Encodable { let code: String }
+        return try await request(
+            origin: platformOrigin,
+            method: "POST",
+            path: "/v1/invites/redeem",
+            token: accessToken,
+            body: Body(code: code)
+        )
+    }
+
+    public func registerPlatformPush(
+        platformOrigin: String,
+        accessToken: String,
+        apnsToken: String,
+        publicKey: String,
+        platform: String = "ios"
+    ) async throws {
+        struct Body: Encodable {
+            let apnsToken: String
+            let publicKey: String
+            let platform: String
+        }
+        let _: OkResponse = try await request(
+            origin: platformOrigin,
+            method: "POST",
+            path: "/v1/push/register",
+            token: accessToken,
+            body: Body(apnsToken: apnsToken, publicKey: publicKey, platform: platform)
+        )
     }
 
     // MARK: - Core Collaboration
@@ -534,6 +646,42 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    private func decodeErrorMessage(from data: Data) -> String {
+        if let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data) {
+            if let msg = env.error?.message, !msg.isEmpty { return msg }
+            if let detail = env.detail, !detail.isEmpty { return detail }
+        }
+        if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let desc = raw["error_description"] as? String, !desc.isEmpty { return desc }
+            if let err = raw["error"] as? String, !err.isEmpty { return err }
+            if let msg = raw["message"] as? String, !msg.isEmpty { return msg }
+        }
+        return ""
+    }
+
+    private func requestForm<T: Decodable>(
+        origin: String,
+        path: String,
+        fields: [(String, String)]
+    ) async throws -> T {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?")
+        let formString = fields
+            .map { key, value in
+                let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+                let v = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+                return "\(k)=\(v)"
+            }
+            .joined(separator: "&")
+        return try await requestRaw(
+            origin: origin,
+            method: "POST",
+            path: path,
+            rawBody: Data(formString.utf8),
+            contentType: "application/x-www-form-urlencoded"
+        )
+    }
+
     private func requestRaw<T: Decodable>(
         origin: String,
         method: String,
@@ -541,6 +689,7 @@ public final class MobileV2API: Sendable {
         query: [URLQueryItem] = [],
         token: String? = nil,
         rawBody: Data?,
+        contentType: String = "application/json",
         extraHeaders: [String: String] = [:]
     ) async throws -> T {
         let cleanOrigin = origin.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -561,7 +710,7 @@ public final class MobileV2API: Sendable {
         }
         if let rawBody {
             req.httpBody = rawBody
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         for (k, v) in extraHeaders {
             req.setValue(v, forHTTPHeaderField: k)
@@ -578,8 +727,7 @@ public final class MobileV2API: Sendable {
             throw MobileV2APIError.network("无效的服务器响应")
         }
         if !(200..<300).contains(http.statusCode) {
-            let env = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
-            let msg = env?.error?.message ?? env?.detail ?? ""
+            let msg = decodeErrorMessage(from: data)
             switch http.statusCode {
             case 401: throw MobileV2APIError.unauthorized(msg)
             case 403: throw MobileV2APIError.forbidden(msg)

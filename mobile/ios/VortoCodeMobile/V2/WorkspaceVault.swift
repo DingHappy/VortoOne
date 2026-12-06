@@ -76,8 +76,26 @@ enum WorkspaceVault {
         loadKeychainString(service: platformService, account: "access_token")
     }
 
+    static func savePlatformSession(accessToken: String, refreshToken: String, email: String?) {
+        saveKeychainString(accessToken, service: platformService, account: "access_token")
+        saveKeychainString(refreshToken, service: platformService, account: "refresh_token")
+        if let email, !email.isEmpty {
+            saveKeychainString(email, service: platformService, account: "email")
+        }
+    }
+
+    static func loadPlatformRefreshToken() -> String? {
+        loadKeychainString(service: platformService, account: "refresh_token")
+    }
+
+    static func loadPlatformEmail() -> String? {
+        loadKeychainString(service: platformService, account: "email")
+    }
+
     static func clearPlatformToken() {
         deleteKeychainItem(service: platformService, account: "access_token")
+        deleteKeychainItem(service: platformService, account: "refresh_token")
+        deleteKeychainItem(service: platformService, account: "email")
     }
 
     // MARK: - Keychain Helpers

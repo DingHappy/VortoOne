@@ -327,8 +327,10 @@ class MobileV2Sessions:
 
     @staticmethod
     def _public_device(row: Dict[str, Any], *, current_device_id: Optional[str] = None) -> Dict[str, Any]:
-        keys = row.get("keys") if isinstance(row.get("keys"), dict) else {}
-        push = row.get("push") if isinstance(row.get("push"), dict) else {}
+        raw_keys = row.get("keys")
+        keys: Dict[str, Any] = raw_keys if isinstance(raw_keys, dict) else {}
+        raw_push = row.get("push")
+        push: Dict[str, Any] = raw_push if isinstance(raw_push, dict) else {}
         return {
             "deviceId": str(row.get("device_id") or ""),
             "name": str(row.get("device_name") or "iPhone"),

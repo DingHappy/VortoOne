@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 import uuid
@@ -46,6 +47,7 @@ from src.workflow.members.accounts import Damaged, Locked, MemberAccounts, Wrong
 from src.workflow.members.owner_account import OwnerAccount
 from src.workflow.members.registry import MemberRegistry
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/mobile/v2", tags=["mobile-v2"])
 
 _PRIVATE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
@@ -120,7 +122,7 @@ def _bridge_target(request: Request) -> tuple[Optional[str], Optional[Any], str]
 
 
 def _bridge_headers(session: Dict[str, Any], secret: str) -> Dict[str, str]:
-    role = "owner" if session.get("role") == "owner" else "member"
+    role: Literal["owner", "member"] = "owner" if session.get("role") == "owner" else "member"
     member_id = str(session.get("member_id") or "") if role == "member" else ""
     device_id = str(session.get("device_id") or "")
     ts = int(time.time())
@@ -221,13 +223,18 @@ async def discovery():
 class _AssertionExchangeBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     assertion: str = Field(min_length=16, max_length=8192)
+    inviteToken: Optional[str] = Field(default=None, max_length=256)
+    displayName: Optional[str] = Field(default=None, max_length=64)
     deviceName: str = Field(default="iPhone", max_length=64)
     platform: str = Field(default="ios", max_length=24)
 
 
 @router.post("/session/exchange")
 async def exchange_platform_assertion(body: _AssertionExchangeBody):
-    """用统一登录平台签发的短期一次性断言换取本家的 `v2m_` 移动设备会话（所有者或成员）。"""
+    """用统一登录平台签发的短期一次性断言换取本家的 `v2m_` 移动设备会话（所有者、已绑定成员，或凭邀请令牌自动绑定加入）。"""
+    import secrets
+    from src.workflow.members.registry import Missing as RegistryMissing, Refused as RegistryRefused
+
     root = os.getcwd()
     home_id = _home_id(root)
     try:
@@ -261,12 +268,89 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
             member_id = str(found["member"])
             account_id = str(found["id"])
 
+    store = MobileV2Sessions(root)
+    consumed_jti = False
+
+    if role is None and body.inviteToken and body.inviteToken.strip():
+        invite_token = body.inviteToken.strip()
+        registry = MemberRegistry(root)
+        accounts = MemberAccounts(root)
+        try:
+            preview = registry.invitation(invite_token)
+        except (OSError, ValueError):
+            preview = None
+        if preview is None:
+            return _error(403, "invalid_invite", "邀请链接无效或已过期")
+
+        verified_email = str(verified.email or "").strip().lower()
+        invited_email = str(preview.get("email") or "").strip().lower()
+        if invited_email and verified_email and invited_email != verified_email:
+            return _error(403, "invite_email_mismatch", "该邀请仅限受邀邮箱本人使用")
+        if invited_email and not verified_email:
+            return _error(403, "invite_email_mismatch", "平台断言缺少邮箱信息，无法核对受邀邮箱")
+        effective_email = verified_email or invited_email
+        if not effective_email:
+            return _error(400, "missing_email", "平台断言缺少邮箱信息，无法自动激活邀请")
+
+        display_name = (
+            str(verified.name or "").strip()
+            or str(body.displayName or "").strip()
+            or effective_email.split("@", 1)[0]
+            or "成员"
+        )[:64]
+
+        try:
+            store.consume_assertion_jti(verified.jti, verified.expires_at)
+            consumed_jti = True
+        except AssertionRejected as error:
+            return _error(401, "assertion_replayed", str(error))
+        except MobileV2StoreError as error:
+            return _error(503, "store_unavailable", str(error))
+
+        try:
+            existing_acct_id = accounts.account_with_email(effective_email)
+            if existing_acct_id is not None:
+                existing_acct = accounts.get(existing_acct_id)
+                if existing_acct and existing_acct.get("member") and _verify_active_member(
+                    root, str(existing_acct["member"]), existing_acct_id
+                ):
+                    return _error(409, "email_already_member", "该邮箱已经是本空间成员，请先在设置中绑定平台账号")
+                acct_id = existing_acct_id
+            else:
+                acct_id = accounts.create(effective_email, display_name, secrets.token_urlsafe(24))
+
+            mine = next(
+                (
+                    mid
+                    for mid, rec in registry.snapshot()["members"].items()
+                    if rec.get("account") == acct_id
+                ),
+                None,
+            )
+            if mine is None:
+                mine = registry.accept_invitation(
+                    invite_token,
+                    display_name,
+                    email=effective_email,
+                    account=acct_id,
+                )
+            accounts.bind_member(acct_id, mine)
+            accounts.bind_external_identity(mine, verified.issuer, verified.subject)
+        except (RegistryMissing, RegistryRefused) as error:
+            return _error(403, "invalid_invite", str(error))
+        except (Damaged, OSError, ValueError, LookupError) as error:
+            return _error(400, "invite_bind_failed", str(error))
+
+        role = "member"
+        member_id = mine
+        account_id = acct_id
+
     if role is None:
         return _error(403, "not_member", "当前平台账号尚未加入或绑定到此工作空间")
 
-    store = MobileV2Sessions(root)
     try:
-        store.consume_assertion_jti(verified.jti, verified.expires_at)
+        if not consumed_jti:
+            store.consume_assertion_jti(verified.jti, verified.expires_at)
         token, device = store.issue(
             role=role,
             device_name=body.deviceName,
@@ -351,7 +435,7 @@ class _OwnerTokenExchangeBody(BaseModel):
 
 
 @router.post("/session/owner-token")
-async def exchange_owner_or_handover_token(body: _OwnerTokenExchangeBody):
+async def exchange_owner_or_handover_token(body: _OwnerTokenExchangeBody, request: Request):
     """兼容桌面端一次性手机登录码（phone-sign-in）或既有原生 OAuth 会话换发 `v2m_` 移动会话。"""
     root = os.getcwd()
     home_id = _home_id(root)
@@ -373,11 +457,11 @@ async def exchange_owner_or_handover_token(body: _OwnerTokenExchangeBody):
                 member_id = str(acct["member"])
                 account_id = acct_id
     elif body.nativeSessionToken:
-        from src.web.routers.mobile_native import _sessions as native_sessions
+        from src.web.routers.mobile_browser import manager as native_manager
 
         try:
-            sess = native_sessions().session(body.nativeSessionToken.strip())
-            if sess is not None:
+            sess = native_manager(request).find_native(body.nativeSessionToken.strip())
+            if sess is not None and sess.config.root == root:
                 role = "owner"
         except Exception:
             role = None
@@ -799,7 +883,7 @@ async def register_push(body: _RegisterPushBody, request: Request):
 @router.get("/devices")
 async def list_devices(request: Request):
     session = _authenticate(request)
-    role = "owner" if session["role"] == "owner" else "member"
+    role: Literal["owner", "member"] = "owner" if session["role"] == "owner" else "member"
     devices = MobileV2Sessions(os.getcwd()).list_devices(
         role=role,
         member_id=session.get("member_id"),
@@ -816,7 +900,7 @@ class _RevokeDeviceBody(BaseModel):
 @router.post("/devices/revoke")
 async def revoke_device(body: _RevokeDeviceBody, request: Request):
     session = _authenticate(request)
-    role = "owner" if session["role"] == "owner" else "member"
+    role: Literal["owner", "member"] = "owner" if session["role"] == "owner" else "member"
     ok = MobileV2Sessions(os.getcwd()).revoke(
         body.deviceId,
         role=role,
@@ -858,9 +942,32 @@ class _CreateInvitationBody(BaseModel):
 @router.post("/invitations/create")
 async def create_invitation(body: _CreateInvitationBody, request: Request):
     session = _authenticate(request)
-    org = _home_org_prefix(os.getcwd())
+    root = os.getcwd()
+    org = _home_org_prefix(root)
     payload = {k: v for k, v in body.model_dump().items() if v is not None}
     code, data = await _proxy_app(request, session, "POST", f"{org}/invitations", json_body=payload)
+    if code < 400 and isinstance(data, dict):
+        url = str(data.get("url") or "")
+        if "/invite/" in url:
+            from src.gateway.platform_client import PlatformClientError, platform_client_from_env
+
+            client = platform_client_from_env()
+            if client is not None:
+                home_invite_token = url.rsplit("/invite/", 1)[-1].strip()
+                try:
+                    plat = await client.create_invite(
+                        _home_id(root),
+                        home_invite_token=home_invite_token,
+                        email=str(body.email or ""),
+                    )
+                    data = {
+                        **data,
+                        "platformCode": plat.get("code"),
+                        "platformJoinUrl": plat.get("joinUrl"),
+                        "platformDeepLink": plat.get("deepLink"),
+                    }
+                except PlatformClientError as error:
+                    logger.warning("同步统一邀请码到瘦登录平台失败（本地邀请仍可用）：%s", error)
     return _forward_response(code, data)
 
 

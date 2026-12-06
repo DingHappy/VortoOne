@@ -407,3 +407,149 @@ def test_mobile_v2_end_to_end_collaboration_and_security(workspace_env, monkeypa
         app_members.remove_member(workspace_env["root"], Principal(OWNER, "owner", workspace_env["root"]), workspace_env["alice_id"])
         after_remove = client.get("/api/mobile/v2/bootstrap", headers=alice_hdr)
         assert after_remove.status_code == 401
+
+
+def test_mobile_v2_invite_auto_bind_and_platform_client(workspace_env, monkeypatch):
+    """Phase 2 端到端：Home 签发邀请 -> 成员携平台断言 + inviteToken 自动建号并绑定 external_identity -> 无感复登。"""
+    import asyncio
+    import httpx
+    from src.gateway.platform_client import ThinPlatformClient, platform_client_from_env
+
+    # 1. 验证 ThinPlatformClient 全量方法与零明文推送防线
+    captured: list[tuple[str, str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else None
+        captured.append((request.method, request.url.path, body))
+        if request.url.path.endswith("/invites"):
+            return httpx.Response(200, json={
+                "code": "inv_test123",
+                "joinUrl": "https://account.vortotech.com/join/inv_test123",
+                "deepLink": "vortocode-mobile-auth://join?code=inv_test123",
+            })
+        if "/push-targets/" in request.url.path:
+            return httpx.Response(200, json={"targets": [{"deviceId": 7, "platform": "ios", "publicKey": "pub7"}]})
+        return httpx.Response(200, json={"ok": True})
+
+    plat_client = ThinPlatformClient(
+        base_url="https://account.vortotech.com",
+        home_token="vth_unit_test_secret_token",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def run_client_checks():
+        assert (await plat_client.heartbeat("home_1", name="Lab", endpoint="https://lab.test"))["ok"] is True
+        assert (await plat_client.sync_member("home_1", subject="42", role="member"))["ok"] is True
+        assert (await plat_client.remove_member("home_1", subject="42"))["ok"] is True
+        inv = await plat_client.create_invite("home_1", home_invite_token="tok_local", email="bob@example.com")
+        assert inv["code"] == "inv_test123"
+        targets = await plat_client.fetch_push_targets("home_1", subject="42")
+        assert len(targets) == 1 and targets[0]["deviceId"] == 7
+        res = await plat_client.deliver_encrypted_push(
+            "home_1",
+            subject="42",
+            route_hint={"kind": "message", "channelId": "c1"},
+            envelopes=[{"deviceId": 7, "ciphertext": "opaque_blob"}],
+        )
+        assert res["ok"] is True
+        with pytest.raises(ValueError, match="禁止携带明文字段"):
+            await plat_client.deliver_encrypted_push(
+                "home_1",
+                subject="42",
+                route_hint={"kind": "message", "body": "绝不能上云的明文"},
+                envelopes=[],
+            )
+
+    asyncio.run(run_client_checks())
+    assert platform_client_from_env() is None
+    monkeypatch.setenv("VORTOONE_PLATFORM_HOME_TOKEN", "vth_unit_test_secret_token")
+    assert platform_client_from_env() is not None
+
+    # 2. 端到端邀请自动绑定：Owner 通过 /api/mobile/v2/invitations/create 发邀请（附带平台码），新成员携断言+邀请令牌自动加入
+    monkeypatch.setattr("src.gateway.platform_client.platform_client_from_env", lambda: plat_client)
+    from src.web.server import app
+
+    home_id = workspace_env["home_id"]
+    secret = "platform-assertion-hmac-secret-0123456789"
+    issuer = "https://account.vortotech.com"
+    with TestClient(app) as client:
+        owner_assertion = mint_hs256_assertion(
+            secret=secret,
+            issuer=issuer,
+            subject="sub_owner_1",
+            home_id=home_id,
+            email="owner@example.com",
+        )
+        owner_tok = client.post(
+            "/api/mobile/v2/session/exchange",
+            json={"assertion": owner_assertion, "deviceName": "Owner iPhone"},
+        ).json()["token"]
+        owner_hdr = {"Authorization": f"Bearer {owner_tok}"}
+
+        inv_res = client.post(
+            "/api/mobile/v2/invitations/create",
+            headers=owner_hdr,
+            json={"email": "bob@example.com"},
+        )
+        assert inv_res.status_code == 200, inv_res.text
+        inv_json = inv_res.json()
+        assert inv_json["platformCode"] == "inv_test123"
+        home_invite_token = inv_json["url"].rsplit("/invite/", 1)[-1]
+
+        # 邮箱不匹配的断言必须被拒，且不消耗邀请
+        wrong_assertion = mint_hs256_assertion(
+            secret=secret,
+            issuer=issuer,
+            subject="sub_charlie_9",
+            home_id=home_id,
+            email="charlie@example.com",
+        )
+        wrong_res = client.post(
+            "/api/mobile/v2/session/exchange",
+            json={"assertion": wrong_assertion, "inviteToken": home_invite_token, "deviceName": "Charlie iPhone"},
+        )
+        assert wrong_res.status_code == 403 and wrong_res.json()["error"]["code"] == "invite_email_mismatch"
+
+        # 受邀邮箱本人的断言 + inviteToken 自动建号、接受邀请、绑定 external_identity 并签发 v2m_ 会话
+        bob_assertion_1 = mint_hs256_assertion(
+            secret=secret,
+            issuer=issuer,
+            subject="sub_bob_77",
+            home_id=home_id,
+            email="bob@example.com",
+            name="Bob",
+        )
+        bob_ex = client.post(
+            "/api/mobile/v2/session/exchange",
+            json={"assertion": bob_assertion_1, "inviteToken": home_invite_token, "deviceName": "Bob iPhone"},
+        )
+        assert bob_ex.status_code == 200, bob_ex.text
+        bob_data = bob_ex.json()
+        assert bob_data["role"] == "member" and bob_data["token"].startswith("v2m_")
+        bob_hdr = {"Authorization": f"Bearer {bob_data['token']}"}
+
+        # 重放同一断言必须被拒
+        replay_res = client.post(
+            "/api/mobile/v2/session/exchange",
+            json={"assertion": bob_assertion_1, "inviteToken": home_invite_token, "deviceName": "Bob iPhone"},
+        )
+        assert replay_res.status_code == 401
+
+        # Bob 立刻可以拉 bootstrap 与会话列表
+        boot = client.get("/api/mobile/v2/bootstrap", headers=bob_hdr)
+        assert boot.status_code == 200 and boot.json()["me"]["email"] == "bob@example.com"
+
+        # 之后 Bob 换新设备登录：不再需要 inviteToken，直接用新断言即可丝滑无感登录
+        bob_assertion_2 = mint_hs256_assertion(
+            secret=secret,
+            issuer=issuer,
+            subject="sub_bob_77",
+            home_id=home_id,
+            email="bob@example.com",
+        )
+        bob_relogin = client.post(
+            "/api/mobile/v2/session/exchange",
+            json={"assertion": bob_assertion_2, "deviceName": "Bob iPad"},
+        )
+        assert bob_relogin.status_code == 200 and bob_relogin.json()["memberId"] == bob_data["memberId"]
+

@@ -432,10 +432,15 @@ struct WorkspaceSwitcherSheet: View {
     let onAddWorkspace: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    private var additionalPlatformWorkspaces: [PlatformWorkspaceItem] {
+        let localIds = Set(store.workspaces.flatMap { [$0.id, $0.homeInstanceId] })
+        return store.platformWorkspaces.filter { !localIds.contains($0.homeId) }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section("我的工作空间") {
+                Section("已连接的工作空间") {
                     ForEach(store.workspaces) { ws in
                         let isActive = ws.id == store.activeWorkspace?.id
                         Button {
@@ -468,11 +473,62 @@ struct WorkspaceSwitcherSheet: View {
                     }
                 }
 
+                if !additionalPlatformWorkspaces.isEmpty {
+                    Section("账号下的其他空间") {
+                        ForEach(additionalPlatformWorkspaces) { item in
+                            let connecting = store.connectingHomeId == item.homeId
+                            Button {
+                                Task {
+                                    if await store.connectPlatformWorkspace(item) {
+                                        dismiss()
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    WorkspaceMonogramBadge(name: item.name, size: 38)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(Palette.ink)
+                                        Text("\(item.role.displayTitle) · \(item.online == false ? "离线" : "在线")")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(item.online == false ? Palette.inkMuted : Palette.okText)
+                                    }
+                                    Spacer()
+                                    if connecting {
+                                        ProgressView().tint(Palette.accent)
+                                    } else {
+                                        Text("进入")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Palette.accent)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .disabled(store.connectingHomeId != nil)
+                        }
+                    }
+                }
+
                 Section {
+                    if !store.isPlatformSignedIn {
+                        Button {
+                            Task {
+                                if await store.signInWithPlatformOAuth() {
+                                    dismiss()
+                                }
+                            }
+                        } label: {
+                            Label("登录 VortoOne 账号以发现全部空间", systemImage: "person.badge.key")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Palette.accent)
+                        }
+                    }
+
                     Button {
                         onAddWorkspace()
                     } label: {
-                        Label("添加或加入其他空间", systemImage: "plus.circle.fill")
+                        Label("添加自建服务器空间", systemImage: "plus.circle.fill")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(Palette.accent)
                     }
@@ -483,6 +539,11 @@ struct WorkspaceSwitcherSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("完成") { dismiss() }
+                }
+            }
+            .task {
+                if store.isPlatformSignedIn {
+                    await store.loadPlatformWorkspaces()
                 }
             }
         }

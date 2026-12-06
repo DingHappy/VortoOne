@@ -13,11 +13,17 @@ final class WorkspaceStore: ObservableObject {
     }
     @Published var navigationPath = NavigationPath()
 
-    // MARK: - Multi-Workspace State
+    // MARK: - Multi-Workspace & Thin Platform Directory State
     @Published var workspaces: [HomeConnection] = []
     @Published var activeWorkspace: HomeConnection?
     @Published var bootstrap: V2Bootstrap?
     @Published var isConnectedRealtime: Bool = false
+
+    @Published var platformWorkspaces: [PlatformWorkspaceItem] = []
+    @Published var platformEmail: String?
+    @Published var isPlatformSignedIn: Bool = false
+    @Published var isLoadingPlatformWorkspaces: Bool = false
+    @Published var connectingHomeId: String?
 
     // MARK: - Auth UI State
     @Published var isSigningIn: Bool = false
@@ -48,6 +54,12 @@ final class WorkspaceStore: ObservableObject {
     private let realtime = MobileV2RealtimeClient()
     private var realtimeTask: Task<Void, Never>?
     private var activeToken: String?
+    private var platformOriginOverride: String?
+    private var platformAccessTokenOverride: String?
+
+    var effectivePlatformOrigin: String {
+        platformOriginOverride ?? WorkspaceVault.platformOrigin
+    }
 
     init(api: MobileV2API = MobileV2API()) {
         self.api = api
@@ -127,6 +139,23 @@ final class WorkspaceStore: ObservableObject {
             workspaces = []
             activeWorkspace = nil
             activeToken = nil
+            platformWorkspaces = []
+            platformEmail = nil
+            isPlatformSignedIn = false
+            return
+        }
+        if env["VORTO_V2_AUTO_PLATFORM_PICKER"] == "1",
+           let platOrigin = env["VORTO_V2_AUTO_PLATFORM_ORIGIN"], !platOrigin.isEmpty {
+            workspaces = []
+            activeWorkspace = nil
+            activeToken = nil
+            platformOriginOverride = platOrigin
+            platformAccessTokenOverride = env["VORTO_V2_AUTO_PLATFORM_TOKEN"] ?? "qa_plat_token"
+            platformEmail = env["VORTO_V2_AUTO_PLATFORM_EMAIL"] ?? "ding@vortotech.com"
+            isPlatformSignedIn = true
+            Task {
+                await loadPlatformWorkspaces()
+            }
             return
         }
         if let autoOrigin = env["VORTO_V2_AUTO_ORIGIN"], !autoOrigin.isEmpty,
@@ -169,6 +198,11 @@ final class WorkspaceStore: ObservableObject {
 
         let saved = WorkspaceVault.loadWorkspaces()
         workspaces = saved
+        platformEmail = WorkspaceVault.loadPlatformEmail()
+        isPlatformSignedIn = WorkspaceVault.loadPlatformToken() != nil
+        if isPlatformSignedIn {
+            Task { await loadPlatformWorkspaces() }
+        }
         let preferredId = WorkspaceVault.activeWorkspaceId()
         if let chosen = saved.first(where: { $0.id == preferredId }) ?? saved.first,
            let token = WorkspaceVault.loadToken(for: chosen.id) {
@@ -178,6 +212,230 @@ final class WorkspaceStore: ObservableObject {
                 await refreshAll()
                 await startRealtime()
             }
+        }
+    }
+
+    // MARK: - Thin Platform OAuth2 + PKCE & Workspace Directory (ADR-036 Phase 2)
+
+    func signInWithPlatformOAuth() async -> Bool {
+        isSigningIn = true
+        authError = nil
+        defer { isSigningIn = false }
+
+        do {
+            let result = try await PlatformOAuth.authorize(
+                platformOrigin: effectivePlatformOrigin,
+                deviceName: UIDevice.current.name
+            )
+            let tokens = try await api.exchangeOAuthCode(
+                platformOrigin: effectivePlatformOrigin,
+                code: result.code,
+                codeVerifier: result.codeVerifier,
+                redirectUri: PlatformOAuth.redirectUri,
+                clientId: PlatformOAuth.clientId,
+                platform: "iOS \(UIDevice.current.systemVersion)",
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
+            )
+            let me = try? await api.fetchPlatformMe(
+                platformOrigin: effectivePlatformOrigin,
+                accessToken: tokens.accessToken
+            )
+            WorkspaceVault.savePlatformSession(
+                accessToken: tokens.accessToken,
+                refreshToken: tokens.refreshToken,
+                email: me?.email
+            )
+            platformEmail = me?.email
+            isPlatformSignedIn = true
+            await loadPlatformWorkspaces()
+            // 仅有一个空间时一步直达，多空间或尚未绑定空间时进入 WorkspacePickerView
+            if platformWorkspaces.count == 1, let sole = platformWorkspaces.first {
+                _ = await connectPlatformWorkspace(sole)
+            }
+            return true
+        } catch let err as PlatformOAuthError {
+            if case .cancelled = err {
+                return false
+            }
+            authError = err.localizedDescription
+            return false
+        } catch {
+            authError = error.localizedDescription
+            return false
+        }
+    }
+
+    func loadPlatformWorkspaces() async {
+        guard currentPlatformAccessToken() != nil else { return }
+        isLoadingPlatformWorkspaces = true
+        defer { isLoadingPlatformWorkspaces = false }
+        do {
+            let list = try await withPlatformAccessToken { token in
+                try await api.fetchPlatformWorkspaces(platformOrigin: effectivePlatformOrigin, accessToken: token)
+            }
+            platformWorkspaces = list
+            authError = nil
+        } catch let MobileV2APIError.unauthorized(msg) {
+            authError = msg.isEmpty ? "平台登录已过期，请重新登录" : msg
+        } catch {
+            authError = error.localizedDescription
+        }
+    }
+
+    func connectPlatformWorkspace(_ item: PlatformWorkspaceItem) async -> Bool {
+        connectingHomeId = item.homeId
+        authError = nil
+        defer { connectingHomeId = nil }
+
+        // 若本地已持有该空间的活跃会话，直接切换
+        if let existing = workspaces.first(where: { $0.id == item.homeId || $0.homeInstanceId == item.homeId }),
+           WorkspaceVault.loadToken(for: existing.id) != nil {
+            if activeWorkspace?.id != existing.id {
+                await switchWorkspace(to: existing)
+            }
+            return true
+        }
+
+        do {
+            let assertion = try await withPlatformAccessToken { token in
+                try await api.mintHomeAssertion(
+                    platformOrigin: effectivePlatformOrigin,
+                    accessToken: token,
+                    homeId: item.homeId
+                )
+            }
+            let cleanOrigin = normalizeOrigin(item.endpoint)
+            guard !cleanOrigin.isEmpty else {
+                authError = "工作空间地址无效"
+                return false
+            }
+            let resp = try await api.exchangeAssertion(
+                origin: cleanOrigin,
+                assertion: assertion,
+                deviceName: UIDevice.current.name
+            )
+            await activateNewSession(origin: cleanOrigin, response: resp, preferredName: item.name)
+            Haptics.success()
+            return true
+        } catch {
+            authError = error.localizedDescription
+            Haptics.error()
+            return false
+        }
+    }
+
+    func redeemPlatformInviteCode(_ rawInput: String) async -> Bool {
+        guard let code = extractPlatformInviteCode(from: rawInput) else {
+            authError = "邀请码格式无效"
+            return false
+        }
+        guard currentPlatformAccessToken() != nil else {
+            authError = "请先点击「VortoOne 账号登录」，再输入邀请码加入团队。"
+            return false
+        }
+        isSigningIn = true
+        authError = nil
+        defer { isSigningIn = false }
+
+        do {
+            let redeemed = try await withPlatformAccessToken { token in
+                try await api.redeemPlatformInvite(
+                    platformOrigin: effectivePlatformOrigin,
+                    accessToken: token,
+                    code: code
+                )
+            }
+            let cleanOrigin = normalizeOrigin(redeemed.endpoint)
+            guard !cleanOrigin.isEmpty else {
+                authError = "工作空间地址无效"
+                return false
+            }
+            let resp = try await api.exchangeAssertion(
+                origin: cleanOrigin,
+                assertion: redeemed.assertion,
+                inviteToken: redeemed.homeInviteToken,
+                deviceName: UIDevice.current.name
+            )
+            await activateNewSession(origin: cleanOrigin, response: resp, preferredName: redeemed.name)
+            await loadPlatformWorkspaces()
+            Haptics.success()
+            return true
+        } catch {
+            authError = error.localizedDescription
+            Haptics.error()
+            return false
+        }
+    }
+
+    func handleIncomingURL(_ url: URL) async {
+        guard url.scheme?.lowercased() == PlatformOAuth.callbackScheme else { return }
+        if url.host?.lowercased() == "join",
+           let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+               .queryItems?.first(where: { $0.name == "code" })?.value,
+           !code.isEmpty {
+            _ = await redeemPlatformInviteCode(code)
+        }
+    }
+
+    func signOutPlatformAccount() async {
+        if let token = currentPlatformAccessToken(), platformAccessTokenOverride == nil {
+            try? await api.logoutPlatform(platformOrigin: effectivePlatformOrigin, accessToken: token)
+        }
+        platformAccessTokenOverride = nil
+        WorkspaceVault.clearPlatformToken()
+        platformWorkspaces = []
+        platformEmail = nil
+        isPlatformSignedIn = false
+        authError = nil
+    }
+
+    func extractPlatformInviteCode(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("inv_"), trimmed.count >= 8, !trimmed.contains(" ") {
+            return trimmed
+        }
+        if let url = URL(string: trimmed) {
+            if let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "code" })?.value,
+               code.hasPrefix("inv_") {
+                return code
+            }
+            let last = url.lastPathComponent
+            if last.hasPrefix("inv_") {
+                return last
+            }
+        }
+        return nil
+    }
+
+    private func currentPlatformAccessToken() -> String? {
+        platformAccessTokenOverride ?? WorkspaceVault.loadPlatformToken()
+    }
+
+    private func withPlatformAccessToken<T>(_ block: (String) async throws -> T) async throws -> T {
+        guard let token = currentPlatformAccessToken() else {
+            throw MobileV2APIError.unauthorized("尚未登录 VortoOne 平台账号")
+        }
+        do {
+            return try await block(token)
+        } catch MobileV2APIError.unauthorized {
+            guard platformAccessTokenOverride == nil,
+                  let refresh = WorkspaceVault.loadPlatformRefreshToken() else {
+                throw MobileV2APIError.unauthorized("平台登录已过期，请重新登录")
+            }
+            let renewed = try await api.refreshPlatformToken(
+                platformOrigin: effectivePlatformOrigin,
+                refreshToken: refresh,
+                clientId: PlatformOAuth.clientId,
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
+            )
+            WorkspaceVault.savePlatformSession(
+                accessToken: renewed.accessToken,
+                refreshToken: renewed.refreshToken,
+                email: platformEmail
+            )
+            return try await block(renewed.accessToken)
         }
     }
 
@@ -257,11 +515,11 @@ final class WorkspaceStore: ObservableObject {
         }
     }
 
-    private func activateNewSession(origin: String, response: V2SessionResponse) async {
+    private func activateNewSession(origin: String, response: V2SessionResponse, preferredName: String? = nil) async {
         let conn = HomeConnection(
             id: response.homeId,
             homeInstanceId: response.homeId,
-            name: "VortoOne",
+            name: preferredName ?? "VortoOne",
             origin: origin,
             role: response.role,
             deviceId: response.device.deviceId,
@@ -670,15 +928,19 @@ final class WorkspaceStore: ObservableObject {
         }
     }
 
-    func createInvitationLink(email: String? = nil) async -> String? {
+    func createInvitation(email: String? = nil) async -> V2InvitationResponse? {
         guard let ws = activeWorkspace, let token = activeToken else { return nil }
         do {
-            let res = try await api.createInvitation(origin: ws.origin, token: token, email: email)
-            return res.url
+            return try await api.createInvitation(origin: ws.origin, token: token, email: email)
         } catch {
             bannerError = error.localizedDescription
             return nil
         }
+    }
+
+    func createInvitationLink(email: String? = nil) async -> String? {
+        let res = await createInvitation(email: email)
+        return res?.platformJoinUrl ?? res?.url
     }
 
     func conversationItem(for channelId: String) -> ConversationItem? {

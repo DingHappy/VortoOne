@@ -259,11 +259,51 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     from src.workflow.ai_apps.store import AiApps
     from src.workflow.members.accounts import MemberAccounts
     from src.web import app_member_assistant
+    accounts = MemberAccounts(root)
+    external_subject = ""
+    try:
+        acct_id = accounts.account_of(member_id)
+        acct = accounts.get(acct_id) if acct_id else None
+        ext = (acct or {}).get("external_identity")
+        if isinstance(ext, dict) and ext.get("subject"):
+            external_subject = str(ext["subject"]).strip()
+    except (OSError, ValueError):
+        external_subject = ""
     MemberRegistry(root).remove_member(actor, member_id)
-    MemberAccounts(root).remove_member(member_id)
+    accounts.remove_member(member_id)
     AiApps(root).disconnect_person(member_id)        # 他连上来的 AI 应用和个人令牌一并作废
     app_member_assistant.forget(member_id)           # 他的私人助理会话不再留在内存里，等他决定的确认作废
     _revoke_phones(root, member_id)                  # 他的手机立刻撤销，不等 7 天保留期（ADR-033 第 4 条）
+    if external_subject:
+        _sync_platform_member_removal(root, external_subject)
+
+
+def _sync_platform_member_removal(root: str, subject: str) -> None:
+    """尽力同步瘦登录平台成员目录移除；失败不影响本家即刻撤销（本家已删除成员登记）。"""
+    import asyncio
+    from src.gateway.platform_client import PlatformClientError, platform_client_from_env
+    from src.workflow.home_identity import ensure_home_identity
+
+    client = platform_client_from_env()
+    if client is None:
+        return
+    home_id = str(ensure_home_identity(root)["home_instance_id"])
+
+    async def _run() -> None:
+        try:
+            await client.remove_member(home_id, subject=subject)
+        except PlatformClientError as error:
+            logger.warning("同步移出成员到瘦登录平台失败（本家已撤销）：%s", error)
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_run())
+        except Exception:
+            logger.warning("同步移出成员到瘦登录平台失败（本家已撤销）")
+    else:
+        loop.create_task(_run())
 
 
 def _revoke_phones(root: str, member_id: str) -> None:

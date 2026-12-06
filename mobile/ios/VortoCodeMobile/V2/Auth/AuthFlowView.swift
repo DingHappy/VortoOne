@@ -190,12 +190,13 @@ struct AuthFlowView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    platformNotice = "Apple 统一登录将随 account.vortotech.com 阶段 2 开放；当前可直接用邮箱或底部「连接到自建服务器」进入空间。"
+                    platformNotice = nil
+                    Task { _ = await store.signInWithPlatformOAuth() }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "apple.logo")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("Apple 登录")
+                        Image(systemName: "person.badge.key.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("VortoOne 账号")
                             .font(.system(size: 14, weight: .medium))
                     }
                     .frame(maxWidth: .infinity)
@@ -210,6 +211,8 @@ struct AuthFlowView: View {
                     )
                     .foregroundStyle(Palette.ink)
                 }
+                .disabled(store.isSigningIn)
+                .accessibilityIdentifier("auth.platformOAuthButton")
 
                 Button {
                     store.authError = nil
@@ -471,11 +474,11 @@ struct InviteScanSheet: View {
                 .padding(.top, 8)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("或粘贴空间登录二维码内容 / 平台断言")
+                    Text("或粘贴团队邀请码（inv_...）、邀请链接或登录二维码")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.inkMuted)
 
-                    TextField("粘贴 JSON 或邀请链接", text: $manualLink)
+                    TextField("inv_... / 邀请链接 / JSON", text: $manualLink)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(12)
@@ -526,7 +529,17 @@ struct InviteScanSheet: View {
         guard !trimmed.isEmpty else { return }
         errorMessage = nil
 
-        // Supports JSON payload: {"origin":"https://...","assertion":"..."} or {"origin":"...","token":"..."}
+        // 1. Thin Platform 统一邀请码（inv_... / https://.../join/inv_... / vortocode-mobile-auth://join?code=inv_...）
+        if store.extractPlatformInviteCode(from: trimmed) != nil {
+            Task {
+                if await store.redeemPlatformInviteCode(trimmed) {
+                    dismiss()
+                }
+            }
+            return
+        }
+
+        // 2. JSON payload: {"origin":"https://...","assertion":"..."} or {"origin":"...","token":"..."}
         if let data = trimmed.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let origin = obj["origin"] as? String {
@@ -547,6 +560,6 @@ struct InviteScanSheet: View {
                 return
             }
         }
-        errorMessage = "未识别的二维码内容，请扫描工作空间邀请码或桌面端手机登录二维码。"
+        errorMessage = "未识别的二维码内容，请扫描或粘贴团队邀请码（inv_...）或桌面端登录二维码。"
     }
 }

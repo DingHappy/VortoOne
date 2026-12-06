@@ -8,7 +8,7 @@ struct MeTabView: View {
     @State private var showWorkspaceSwitcher: Bool = false
     @State private var showAddServer: Bool = false
     @State private var showSignOutConfirm: Bool = false
-    @State private var inviteLink: String?
+    @State private var generatedInvite: V2InvitationResponse?
     @State private var showInviteSheet: Bool = false
     @State private var showDiagnostics: Bool = false
 
@@ -89,8 +89,8 @@ struct MeTabView: View {
                     if store.isOwner || (store.bootstrap?.home.permissions.contains("invite_people") == true) {
                         Button {
                             Task {
-                                if let url = await store.createInvitationLink() {
-                                    inviteLink = url
+                                if let invite = await store.createInvitation() {
+                                    generatedInvite = invite
                                     showInviteSheet = true
                                 }
                             }
@@ -190,8 +190,8 @@ struct MeTabView: View {
                 SelfHostConnectSheet(store: store)
             }
             .sheet(isPresented: $showInviteSheet) {
-                if let url = inviteLink {
-                    InviteLinkGeneratedSheet(url: url)
+                if let invite = generatedInvite {
+                    InviteLinkGeneratedSheet(invite: invite)
                 }
             }
         }
@@ -328,9 +328,13 @@ private struct DevicesManagementView: View {
 // MARK: - Invite Link Sheet
 
 private struct InviteLinkGeneratedSheet: View {
-    let url: String
+    let invite: V2InvitationResponse
     @State private var copied: Bool = false
     @Environment(\.dismiss) private var dismiss
+
+    private var primaryLink: String {
+        invite.platformJoinUrl ?? invite.url ?? ""
+    }
 
     var body: some View {
         NavigationStack {
@@ -340,30 +344,48 @@ private struct InviteLinkGeneratedSheet: View {
                     .foregroundStyle(Palette.accent)
                     .padding(.top, 16)
 
-                Text("邀请链接已生成")
+                Text("邀请已生成")
                     .font(.system(size: 20, weight: .bold))
 
-                Text("发送给团队成员，对方登录 VortoOne 即可一键加入当前空间。")
+                Text("发送给团队成员，对方登录 VortoOne 后输入邀请码或打开链接即可一键加入当前空间。")
                     .font(.system(size: 14))
                     .foregroundStyle(Palette.inkMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
 
-                Text(url)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Palette.ink)
-                    .padding(12)
+                if let code = invite.platformCode, !code.isEmpty {
+                    VStack(spacing: 4) {
+                        Text("统一邀请码")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.inkMuted)
+                        Text(code)
+                            .font(.system(size: 18, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Palette.accent)
+                    }
+                    .padding(.vertical, 10)
                     .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surfaceMuted))
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Palette.accentSoft))
                     .padding(.horizontal, 20)
+                }
+
+                if !primaryLink.isEmpty {
+                    Text(primaryLink)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Palette.ink)
+                        .padding(12)
+                        .frame(maxWidth: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surfaceMuted))
+                        .padding(.horizontal, 20)
+                }
 
                 HStack(spacing: 12) {
                     Button {
-                        UIPasteboard.general.string = url
+                        UIPasteboard.general.string = invite.platformCode ?? primaryLink
                         copied = true
                         Haptics.success()
                     } label: {
-                        Label(copied ? "已复制" : "复制链接", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? "已复制" : (invite.platformCode != nil ? "复制邀请码" : "复制链接"),
+                              systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 15, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
@@ -371,7 +393,7 @@ private struct InviteLinkGeneratedSheet: View {
                             .foregroundStyle(Palette.bg)
                     }
 
-                    if let shareURL = URL(string: url) {
+                    if let shareURL = URL(string: primaryLink) {
                         ShareLink(item: shareURL) {
                             Label("分享", systemImage: "square.and.arrow.up")
                                 .font(.system(size: 15, weight: .semibold))

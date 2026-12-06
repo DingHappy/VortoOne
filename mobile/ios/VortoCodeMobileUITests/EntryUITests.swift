@@ -13,6 +13,7 @@ final class EntryUITests: XCTestCase {
 
         let emailField = app.textFields["auth.emailField"]
         XCTAssertTrue(emailField.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["auth.platformOAuthButton"].exists)
         let continueButton = app.buttons["auth.continueButton"]
         XCTAssertFalse(continueButton.isEnabled)
 

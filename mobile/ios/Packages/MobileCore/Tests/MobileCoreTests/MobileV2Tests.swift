@@ -186,4 +186,80 @@ final class MobileV2Tests: XCTestCase {
         let derSig = try P256.Signing.ECDSASignature(derRepresentation: sigData)
         XCTAssertTrue(signer.approvalKey.publicKey.isValidSignature(derSig, for: signedMessage))
     }
+
+    func testThinPlatformOAuthAndInviteRedeemAndAssertionWithInviteToken() async throws {
+        final class MockTransport: MobileV2Transport, @unchecked Sendable {
+            var requests: [URLRequest] = []
+            func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+                requests.append(request)
+                let url = request.url!
+                let path = url.path
+                let body: String
+                switch path {
+                case "/oauth/token":
+                    body = #"{"access_token":"plat_acc_1","refresh_token":"plat_ref_1","token_type":"Bearer","expires_in":900}"#
+                case "/v1/homes":
+                    body = #"{"homes":[{"homeId":"h1","name":"研发总部","endpoint":"https://h1.vorto.test","role":"owner","online":true,"unreadCount":3}]}"#
+                case "/v1/invites/redeem":
+                    body = #"{"homeId":"h2","name":"设计团队","endpoint":"https://h2.vorto.test","role":"member","homeInviteToken":"local_inv_abc","assertion":"jwt.part.sig","expiresIn":60}"#
+                case "/api/mobile/v2/session/exchange":
+                    body = #"{"token":"v2m_member_new","homeId":"h2","role":"member","memberId":"m_9","device":{"deviceId":"d9","name":"iPhone","platform":"ios","role":"member","createdAt":"2026-12-06T00:00:00Z","lastSeenAt":"2026-12-06T00:00:00Z","expiresAt":"2027-01-05T00:00:00Z","hasDeviceKey":false,"hasApprovalKey":false,"pushRegistered":false,"current":true}}"#
+                default:
+                    let resp = HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!
+                    return (Data(#"{"error":"该邀请码仅限受邀邮箱本人使用"}"#.utf8), resp)
+                }
+                let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (Data(body.utf8), resp)
+            }
+        }
+
+        let transport = MockTransport()
+        let api = MobileV2API(transport: transport)
+
+        let tokens = try await api.exchangeOAuthCode(
+            platformOrigin: "https://account.vortotech.com",
+            code: "auth_code_1",
+            codeVerifier: "verifier_12345"
+        )
+        XCTAssertEqual(tokens.accessToken, "plat_acc_1")
+        XCTAssertEqual(tokens.refreshToken, "plat_ref_1")
+        let oauthBody = String(data: transport.requests[0].httpBody ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(oauthBody.contains("grant_type=authorization_code"))
+        XCTAssertTrue(oauthBody.contains("client_id=vortocode-mobile-ios"))
+
+        let homes = try await api.fetchPlatformWorkspaces(
+            platformOrigin: "https://account.vortotech.com",
+            accessToken: tokens.accessToken
+        )
+        XCTAssertEqual(homes.count, 1)
+        XCTAssertEqual(homes[0].homeId, "h1")
+        XCTAssertEqual(homes[0].online, true)
+
+        let redeemed = try await api.redeemPlatformInvite(
+            platformOrigin: "https://account.vortotech.com",
+            accessToken: tokens.accessToken,
+            code: "inv_xyz"
+        )
+        XCTAssertEqual(redeemed.homeInviteToken, "local_inv_abc")
+        XCTAssertEqual(redeemed.endpoint, "https://h2.vorto.test")
+
+        let sess = try await api.exchangeAssertion(
+            origin: redeemed.endpoint,
+            assertion: redeemed.assertion,
+            inviteToken: redeemed.homeInviteToken,
+            deviceName: "Test iPhone"
+        )
+        XCTAssertEqual(sess.token, "v2m_member_new")
+        XCTAssertEqual(sess.role, .member)
+        let exchangeBody = String(data: transport.requests.last?.httpBody ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(exchangeBody.contains("local_inv_abc"))
+
+        // Flat platform error string decodes cleanly
+        do {
+            _ = try await api.fetchPlatformMe(platformOrigin: "https://account.vortotech.com", accessToken: "bad")
+            XCTFail("Expected forbidden error")
+        } catch let MobileV2APIError.forbidden(msg) {
+            XCTAssertEqual(msg, "该邀请码仅限受邀邮箱本人使用")
+        }
+    }
 }
