@@ -60,7 +60,6 @@ import type {
   AgentSetupResult,
   AgentSkill,
   AgentStatus,
-  AgentStyle,
   AgentUsage,
   AiAccounts,
   AiStatus,
@@ -72,7 +71,6 @@ import type {
   Approval,
   ApprovalCoverInput,
   ApprovalCovers,
-  ApprovalRule,
   AppsList,
   ArchivedChannel,
   Artifact,
@@ -80,7 +78,6 @@ import type {
   ArtifactDetail,
   ArtifactFilters,
   ArtifactPage,
-  ArtifactSharing,
   ArtifactVersion,
   AskToJoinResult,
   AuditPage,
@@ -89,7 +86,6 @@ import type {
   BatchInviteResult,
   BillingFrom,
   BlockState,
-  BrainKind,
   BrainMachine,
   BrainScope,
   BrowserHandoff,
@@ -284,8 +280,6 @@ import type {
   Reminder,
   ReminderInput,
   RemovalPreview,
-  RightHandApprovals,
-  RightHandApprovalsInput,
   AssistantTrust,
   AssistantTrustLevel,
   MemoryCandidates,
@@ -529,8 +523,6 @@ export interface ApiClient {
     setStart(orgId: string, input: { page: StartPage; channelId?: string | null }): Promise<StartChoice>;
     /** Whether I see what agents did under each reply here, on every device. */
     setShowActivity(orgId: string, show: boolean): Promise<boolean>;
-    /** How agents talk to me here (ADR 0147), for every agent. */
-    setAgentStyle(orgId: string, style: AgentStyle): Promise<AgentStyle>;
     setChatPrefs(orgId: string, patch: ChatPrefs): Promise<ChatPrefs>;
     /** Where I put the tools at the top of my sidebar here (only the ones I moved). */
     sidebarItems(orgId: string): Promise<SidebarItems>;
@@ -973,8 +965,6 @@ export interface ApiClient {
     members(orgId: string, channelId: string): Promise<ChannelMember[]>;
     addMember(orgId: string, channelId: string, member: { userId: string } | { agentId: string }): Promise<void>;
     removeMember(orgId: string, channelId: string, member: { userId: string } | { agentId: string }): Promise<void>;
-    /** "Quando responde" for an agent in this channel (its creator, an admin or the agent's owner). */
-    setAutoReply(orgId: string, channelId: string, agentId: string, autoReply: boolean): Promise<void>;
     /** The channel's exceptions (ADR 0134), for who manages it. */
     permissions(orgId: string, channelId: string): Promise<ChannelOverride[]>;
     /** Sets one exception; empty `allow` and `deny` remove it (null). */
@@ -1046,10 +1036,6 @@ export interface ApiClient {
       orgId: string,
       input: { ids: string[]; decision: "approve" | "refuse"; reason?: string; via?: string; only?: "routine" },
     ): Promise<{ approvals: Approval[]; skipped: string[] }>;
-    /** What the agent runs without asking ("Aprovar sempre"), oldest first. */
-    rules(orgId: string, agentId: string): Promise<ApprovalRule[]>;
-    /** The agent asks again for that kind (admins and the agent's owner). */
-    removeRule(orgId: string, agentId: string, ruleId: string): Promise<void>;
     /** Who approves for me, and whom I approve for (ADR 0139). */
     covers(orgId: string): Promise<ApprovalCovers>;
     setCover(orgId: string, input: ApprovalCoverInput): Promise<ApprovalCovers>;
@@ -1069,9 +1055,6 @@ export interface ApiClient {
       candidateId: string,
       input: { approve: boolean; replace?: string[] },
     ): Promise<MemoryCandidates>;
-    /** What the right hand may approve for me (ADR 0139 §2). */
-    rightHand(orgId: string): Promise<RightHandApprovals>;
-    setRightHand(orgId: string, input: RightHandApprovalsInput): Promise<RightHandApprovals>;
     /** Desfazer, for 24 hours: a new agent is archived, settings go back. */
     undoRightHand(orgId: string, decisionId: string): Promise<void>;
   };
@@ -1482,12 +1465,6 @@ export interface ApiClient {
       existing?: boolean,
     ): Promise<MissionParticipants>;
     removeParticipant(orgId: string, missionId: string, userId: string): Promise<void>;
-    /** Hand it over; the computer doesn't move (`code: mission.needs_computer` when it pauses). */
-    transfer(
-      orgId: string,
-      missionId: string,
-      input: { userId: string; lendMachine?: boolean },
-    ): Promise<Mission & { code?: string }>;
     /** Its owner points it at a computer they paired (new sessions start from the mission files). */
     setMachine(orgId: string, missionId: string, machineId: string, repoDir?: string): Promise<Mission>;
     /** Before Start, its owner switches who programs (the planning starts again). */
@@ -1500,13 +1477,8 @@ export interface ApiClient {
     ): Promise<{ commandApproval: CommandApproval }>;
     /** "Configurações da missão": the allowed rules, the command stats, the agent's default. */
     settings(orgId: string, missionId: string): Promise<MissionSettings>;
-    /** "Quem faz o trabalho": the brain and its model (the brain before Start, the model any time). */
+    /** "Quem faz o trabalho": the brain and its model (read-only: the agent's own). */
     brain(orgId: string, missionId: string): Promise<MissionBrain>;
-    setBrain(
-      orgId: string,
-      missionId: string,
-      input: { brain?: BrainKind | null; model?: string | null },
-    ): Promise<MissionBrain>;
     /** The × in "O que já foi liberado" (owner or deciders). */
     removeCommandRule(orgId: string, missionId: string, ruleId: string): Promise<{ rules: MissionCommandRule[] }>;
     /** "Retomar sozinho quando ele voltar" (owner or deciders). */
@@ -1750,8 +1722,6 @@ export interface ApiClient {
     page(orgId: string, filters?: ArtifactFilters, cursor?: string): Promise<ArtifactPage>;
     /** One artifact at `version` (default: latest), with content. */
     get(orgId: string, id: string, version?: number): Promise<ArtifactDetail>;
-    /** Keeps a block in the Drive (ADR 0113). */
-    keep(orgId: string, id: string): Promise<Artifact>;
     /** Sends what a person picked in a block to the agent that made it, as their own message. */
     reply(orgId: string, id: string, text: string, clientId: string): Promise<{ id: string }>;
     /** A block's state, the same for everyone (ADR 0113). */
@@ -1805,12 +1775,6 @@ export interface ApiClient {
       id: string,
       input: { content: ArtifactContent; note?: string | null; baseVersion: number; title?: string },
     ): Promise<ArtifactDetail>;
-    /** Who sees it on top of its conversation (ADR 0157); 403 `artifact.sharing_forbidden` for who got it shared. */
-    setSharing(
-      orgId: string,
-      id: string,
-      sharing: { mode: ArtifactSharing["mode"]; userIds?: string[]; roleIds?: string[] },
-    ): Promise<Artifact>;
     /** To the trash for 30 days (403 `artifact.delete_forbidden`). */
     remove(orgId: string, id: string): Promise<void>;
     trash(orgId: string): Promise<TrashedArtifact[]>;
@@ -2042,11 +2006,6 @@ export interface ApiClient {
     importCsv(orgId: string, input: { csv: string; scope: VaultScope; dryRun: boolean }): Promise<VaultImportResult>;
     /** Several keys in one save (an imported .env). 403 `vault.team_needs_permission` for the team's without it. */
     importKeys(orgId: string, input: VaultKeysImportInput): Promise<VaultKeysImportResult>;
-    /**
-     * Moves an item kept here between Personal and Team. Either way takes `manage_credentials`; to Personal it
-     * becomes the mover's. 409 `vault.key_name_taken` when a key of that name is already there.
-     */
-    move(orgId: string, itemId: string, scope: VaultScope): Promise<VaultItem>;
     /** Checked with the password manager first: 400 `vault.source.<code>` when it refuses. */
     connect(orgId: string, input: VaultConnectInput): Promise<VaultConnection>;
     updateConnection(orgId: string, connectionId: string, patch: VaultConnectionPatch): Promise<VaultConnection>;

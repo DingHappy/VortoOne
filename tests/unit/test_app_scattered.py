@@ -29,8 +29,6 @@ def test_refs_resolve_tasks_and_messages_only_for_people_who_can_see_them(home):
     ("post", "/approvals/a1/cancel", {}, 409, "approval.not_ahead"),
     ("post", "/autonomy-proposals/s1", {"decision": "approve"}, 404, "autonomy_proposal.not_found"),
     ("post", "/routines/r1/continue", {}, 409, "routine.continue_unavailable"),
-    ("put", "/me/agent-style", {"tone": "casual"}, 409, "agent_style.unavailable"),
-    ("post", "/vault/items/v1/move", {"folder": "x"}, 409, "vault.no_folders"),
 ])
 def test_missing_features_say_so(home, method, path, body, status, code):
     response = getattr(home["owner"], method)(home["base"] + path, json=body)

@@ -609,7 +609,6 @@ html:not([data-pointer]) .vlt-drop__area:focus-visible {
   color: var(--ink2);
 }
 /* A small action under a label, as wide as its words, not as its column. */
-.vlt-move,
 .vlt-new__env {
   align-self: flex-start;
 }

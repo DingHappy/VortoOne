@@ -182,13 +182,6 @@ def test_removing_a_participant_takes_their_rights_away(mission):
     assert mission.owner.delete(f"{mission.route}/participants/{member.member_id}").status_code == 404
 
 
-def test_transfer_is_refused_honestly(mission):
-    refused = mission.owner.post(mission.route + "/transfer", json={"userId": mission.member.member_id})
-    assert refused.status_code == 409 and refused.json()["error"]["code"] == "mission.transfer_unavailable"
-    assert _get(mission)["ownerId"] != mission.member.member_id
-    assert mission.member.post(mission.route + "/transfer", json={"userId": mission.member.member_id}).status_code == 403
-
-
 def test_owner_only_actions_are_refused_below_the_routes_too(mission):
     """路由之外的第二道：存储层本身也只让所有者收尾、管人、答复申请。"""
     import pytest

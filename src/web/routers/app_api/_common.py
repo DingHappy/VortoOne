@@ -515,25 +515,6 @@ async def _waiting_for(root: str, who) -> List[Dict[str, Any]]:
     return live + await asyncio.to_thread(_staff_proposal_approvals, root) if who.is_owner else live
 
 
-# 「右手代批」：新版界面里是主助理替人处理别的 agent 提的新建 agent、改 agent 设置的提议。
-# 这里会提这类提议的只有主助理自己（专员不提议），代批就等于助理批自己的提议，违反「助理不能自己批」
-# （2026-11-22 放开提议时定的）。所以如实是关着的，打开回 409 并说明原因；等专员也能提议再接。
-_RIGHT_HAND_OFF = "现在会提议的只有助理自己，让它代批就是自己批自己的提议，所以不能打开"
-
-
-_RIGHT_HAND_FIELDS = {"enabled", "newAgents", "agentChanges", "budgetCapNanoUsd", "guidance"}
-
-
-def _right_hand(root: str, who) -> Dict[str, Any]:
-    main = views.main_agent_id(root)
-    name = next((a["name"] for a in views.agents(root) if a["id"] == main), None)
-    return {"enabled": False, "newAgents": False, "agentChanges": False, "budgetCapNanoUsd": 0, "guidance": "",
-            "pausedAt": None, "rightHand": {"id": main, "name": name} if who.is_owner else None,
-            "mayDecide": {"newAgents": who.is_owner, "agentChanges": who.is_owner},
-            "caps": {"decisionsPerDay": 0, "newAgentsPerDay": 0, "monthNanoUsd": 0},
-            "used": {"decisionsToday": 0, "newAgentsToday": 0, "monthNanoUsd": 0}}
-
-
 async def _owner_write(request: Request, root: str, what: str):
     """只有所有者、且是已认证的主人连接才能改的东西。"""
     if not member_auth.principal(request, root).is_owner:

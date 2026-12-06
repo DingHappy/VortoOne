@@ -1779,20 +1779,6 @@
     "failed": "保存できませんでした。もう一度お試しください。"
   },
   "rightHandApprovals": {
-    "title": "{{name}}があなたの代わりにエージェントを作成・調整",
-    "subtitle": "あなた自身の依頼から来たものだけ。承認しないものはあなたに回します。",
-    "newAgents": "他のエージェントが提案したエージェントを作成",
-    "newAgentsHelp": "アプリなし、公開チャンネルのみ。24時間は取り消せます。",
-    "agentChanges": "エージェントのモデル、予算、チャンネルを変更",
-    "agentChangesHelp": "モデルは同じ AI アカウント内のみ。",
-    "cantDecide": "現在あなたはこれを決められません",
-    "budget": "エージェントごとの追加予算",
-    "budgetHelp": "それを超えると依頼はあなたに届きます。",
-    "perMonth": "/月",
-    "guidanceLabel": "{{name}}があなたの代わりにどう決めるか",
-    "guidanceHelp": "{{name}}は決める前にこれを読みます。任意です。",
-    "guidancePlaceholder": "例: 重複するエージェントは作らない\n新しいエージェントには安いモデルだけ\n顧客のチャンネルには入れない",
-    "paused": "一時停止中: 今週その決定を3回取り消しました。いつでもオンに戻せます。",
     "card": {
       "deciding": "{{name}}が{{for}}の代わりに確認しています…",
       "approvedForYou": "{{name}}があなたの代わりに承認",
@@ -2616,12 +2602,6 @@
         "questionPersonal": "一緒にもっとエージェントを用意しますか？",
         "actionPersonal": "エージェントを用意する",
         "messagePersonal": "私のエージェントの準備を手伝ってください。"
-      },
-      "style": {
-        "question": "どんな話し方がいいですか？",
-        "text": "すべてのエージェントに適用され、アカウントでいつでも変更できます。",
-        "simple": "シンプル（専門用語なし）",
-        "technical": "技術的（詳細つき）"
       }
     },
     "profile": {
@@ -3830,18 +3810,6 @@
     "removeAgentBody": "このチャンネルでの閲覧と返信をやめます。後からまた追加できます。",
     "removeAgentBody_female": "このチャンネルでの閲覧と返信をやめます。後からまた追加できます。",
     "removeConfirm": "チャンネルから外す",
-    "replyHeading": "返信するタイミング",
-    "replyHeading_female": "返信するタイミング",
-    "replyAlone": "自分の判断で",
-    "replyAlone_female": "自分の判断で",
-    "replyAloneHelp": "話題に応じて返信します。@は不要です",
-    "replyAloneRules": "返信やフォローアップにも答えます",
-    "replyAloneOff": "今はメンションされたときだけ返信します",
-    "replyAloneOff_female": "今はメンションされたときだけ返信します",
-    "replyMention": "メンションされたとき",
-    "replyMentionHelp": "誰かが@{{handle}}と書いたときだけ返信します",
-    "aloneLine": "自分の判断で会話に参加します",
-    "aloneLine_female": "自分の判断で会話に参加します",
     "mentionLine": "誰かが@{{handle}}と書くのを待ちます",
     "readOnly": "メンバーを変更できるのは、チャンネルの作成者と管理者だけです。",
     "people": "人",
@@ -4372,15 +4340,6 @@
         "tooLarge": "値が大きすぎます"
       }
     },
-    "move": {
-      "toTeam": "チームに移動",
-      "toTeamPersonal": "共有に移動",
-      "toPersonal": "個人に移動",
-      "title": "{{title}}を移動しますか？",
-      "toTeamText": "ワークスペースの全員にこの項目が表示され、誰かが頼んだときにこの項目のエージェントが使います。Vaultを管理する人は編集できます。",
-      "toPersonalText": "この項目を表示・編集できるのはあなただけになり、エージェントはあなたが頼んだときだけ使います。ほかの人には表示されなくなります。",
-      "moved": "移動しました"
-    },
     "connections": {
       "none": "ここではパスワードマネージャーを接続できません。",
       "lead": "エージェントは、{{name}}に保管している{{kinds}}を使います。",
@@ -4603,10 +4562,8 @@
       "note": "今後の{{actions}}を、どんな値でも対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
       "noteTarget": "今後の{{actions}}を対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
       "noteCommand": "今後、コンピューター上の{{actions}}を引数を問わず対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "computer": "コンピューター上のコマンド",
       "noteReads": "このプロジェクト（{{target}}）での{{actions}}の読み取りだけを、今後対象にします。データを変更するものは引き続き確認します。取り消すには{{name}}のページの「ツールとアクセス」へ。",
       "noteReadsAll": "この接続での{{actions}}の読み取りだけを、今後対象にします。データを変更するものは引き続き確認します。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "readsRule": "{{tool}}の読み取り",
       "pushTo": "{{repo}}の{{branch}}へのプッシュ",
       "done": "承認しました。{{name}}は今後これについて確認しません。",
       "undoHere": "取り消すには、{{name}}のページの「ツールとアクセス」を開いてください。",
@@ -5765,15 +5722,7 @@
       "noMatch": "「{{q}}」に一致するものはありません",
       "noneHere": "この絞り込みに該当するものはありません",
       "library": "スキルライブラリ",
-      "fineTune": "ツールごとの細かい設定はコネクタで行います。ここではアプリごとに1つのレベルです。",
-      "always": {
-        "title": "常に承認",
-        "help": "値にかかわらず、確認なしで実行します。",
-        "by": "{{name}}が承認 · {{when}}",
-        "byNobody": "承認済み · {{when}}",
-        "remove": "再度確認する: {{what}}",
-        "removed": "{{name}}は今後これについて再び確認します。"
-      }
+      "fineTune": "ツールごとの細かい設定はコネクタで行います。ここではアプリごとに1つのレベルです。"
     },
     "memory": {
       "counts": "メモリの内容",
@@ -8947,20 +8896,11 @@
       "you": "あなた",
       "roleOf": "{{name}}のロール",
       "more": "{{name}}のその他の操作",
-      "handOver": "ミッションを引き継ぐ",
       "remove": "ミッションから外す",
       "removed": "{{name}}がミッションから外れました",
       "onlyOwner": "今のところ、このミッションで操作できるのはオーナーだけです。",
       "seeing": "判断できる: 判断、レビューの承認、作業の依頼、一時停止、停止ができます。コメントできる: コメントと、判断への意見ができます。",
-      "done": "完了",
-      "handTitle": "ミッションを{{name}}に引き継ぎますか？",
-      "handText": "コンピューターの持ち主は変わりません。あなたのコンピューターを貸す場合、{{executor}}はそこで作業を続けます。貸さない場合は、{{name}}が自分のコンピューターを選びます。",
-      "lend": "{{computer}}を引き続き使う",
-      "lendText": "これからは{{name}}がすべてを判断します。作業はエージェントのコンピューターで続きます。",
-      "handNote": "あなたもミッションに残り、引き続き判断できます。",
-      "handConfirm": "{{name}}に引き継ぐ",
-      "handed": "ミッションは{{name}}のものになりました。",
-      "handedNeedsComputer": "ミッションは{{name}}のものになりました。{{name}}がコンピューターを選ぶまで一時停止します。"
+      "done": "完了"
     },
     "waitingCloud": "{{computer}}の準備ができしだい、ミッションが始まります。"
   },
@@ -11021,8 +10961,7 @@
     },
     "mission": {
       "modelLabel": "モデル",
-      "modelHint": "いつでも変更できます。次のステップから適用されます。",
-      "saved": "モデル: {{model}}"
+      "modelHint": "ミッションはそのエージェントのモデルを使います。変更するには、エージェントの設定でモデルを変えてください。"
     }
   },
   "computer": {
@@ -11306,8 +11245,6 @@
     "thousand": "K",
     "building": "まとめています…",
     "openBig": "大きく開く",
-    "keep": "Driveに保存",
-    "kept": "Driveに保存済み",
     "inDrive": "Drive内",
     "goesTo": "{{name}}に送信:",
     "sentAt": "{{time}}に送信しました",
@@ -13649,10 +13586,6 @@
       "restoreForbidden": "復元できるのは、削除できる人だけです。",
       "versionNotFound": "このバージョンのファイルはありません。",
       "formatUnavailable": "このファイルはその形式では保存できません。",
-      "sharingOpen": "ワークスペース全体がすでにこのファイルを見られます。",
-      "sharingForbidden": "閲覧できる人を変えられるのは、ファイルの会話にいる人だけです。",
-      "sharingEmpty": "閲覧できる人を選んでください。",
-      "sharingTooMany": "選べるのは最大{{max}}人と{{max}}個のロールです。",
       "notInDrive": "これは会話の中だけにあるため、共有できません。"
     },
     "device": {
@@ -15280,11 +15213,7 @@
           "new4": "Driveのレポートを更新しました。",
           "newCount": "新着4件"
         }
-      },
-      "agentStyle": "エージェントの話し方",
-      "agentStyleHelp": "シンプル：何が起きて何をすればいいかを短く。技術的：パス、コード、詳細つき。",
-      "agentStyleSimple": "シンプル",
-      "agentStyleTechnical": "技術的"
+      }
     },
     "orgTitle": "ワークスペース",
     "orgTitlePersonal": "このワークスペース",
@@ -18357,42 +18286,24 @@
   "share": {
     "button": "共有",
     "title": "{{name}}を共有",
-    "conversation": "会話のみ",
-    "people": "選んだ人とロール",
-    "peoplePersonal": "選んだ人",
     "everyone": "ワークスペース全体",
     "everyonePersonal": "ここにいる全員",
     "whereDm": "{{name}}とのダイレクトメッセージ",
     "whereDmGone": "ダイレクトメッセージ",
     "whereDmBetween": "{{names}}の間のダイレクトメッセージ",
     "whereChannel": "#{{name}}のメンバー",
-    "add": "人またはロールを追加",
-    "addPersonal": "人を追加",
-    "addSearch": "人とロールを検索",
-    "addSearchPersonal": "人を検索",
-    "noResults": "その名前の人はいません",
-    "groupPeople": "人",
-    "groupRoles": "ロール",
     "access": "アクセスできる人",
     "you": "{{name}}（あなた）",
     "agent": "エージェント",
     "role": "ロール",
-    "remove": "{{name}}を外す",
     "admins": "管理者は常に閲覧できます。",
     "adminsPersonal": "ここを管理している人にも見えます。",
     "copyLink": "リンクをコピー",
     "copied": "リンクをコピーしました。",
     "done": "完了",
     "onlyHere": "この会話にいない人はリンクを開けません。",
-    "choosePeople": "人を選ぶ",
-    "readOnly": "閲覧できる人を変えられるのは、会話にいる人だけです。",
     "open": "ワークスペース全体がこのファイルを見られます。",
     "openPersonal": "ここにいる全員がこのファイルを見られます。",
-    "savedEveryone": "ワークスペース全体がファイルを見られるようになりました。",
-    "savedEveryonePersonal": "ここにいる全員がファイルを見られるようになりました。",
-    "savedPeople": "選んだ人がファイルを見られるようになりました。",
-    "savedConversation": "会話にいる人だけがファイルを見られるようになりました。",
-    "undo": "元に戻す",
     "fileRef": "ファイル {{title}}",
     "fileRefNone": "アクセスできないファイル",
     "also": "{{text}}。{{who}}とも共有しています。",

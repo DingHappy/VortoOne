@@ -178,13 +178,12 @@ import {
 import { aiStateOf, noAiCardOf } from "@vortoone/client/lib/no-ai";
 import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@vortoone/client/lib/notices";
 import { brainUnavailableOf, isOfflineNotice } from "@vortoone/client/lib/outages";
-import { can, leavesChannel, makesAgents, managesChannel, setsAutoReply } from "@vortoone/client/lib/permissions";
+import { can, leavesChannel, makesAgents, managesChannel } from "@vortoone/client/lib/permissions";
 import { modelStandInText } from "@vortoone/client/lib/plan-usage";
 import { reachHandoffs } from "@vortoone/client/lib/reach";
 import { localMeta, replyOf } from "@vortoone/client/lib/reply";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
 import { isReminderMessage, reminderBody, routineReplyOf } from "@vortoone/client/lib/routines";
-import { picksForMe, replyAloneKey } from "@vortoone/client/lib/routing";
 import { ConversationSeat } from "@vortoone/client/lib/seat-context";
 import { seenMessageId } from "@vortoone/client/lib/seen";
 import { hiddenCount, tasksOf, todayStart } from "@vortoone/client/lib/task-manager";
@@ -223,8 +222,6 @@ import {
   Mention,
   Menu,
   MenuItem,
-  MenuRadioGroup,
-  MenuSeparator,
   Message,
   MessageLookContext,
   MessageText,
@@ -5337,8 +5334,6 @@ function ChannelDetails({
   const qc = useQueryClient();
   const dir = useDirectory(org.id);
   const roster = useRoster(org.id, channel.id, open && channel.isMember);
-  // What "on its own" means for my messages: who reads the ones that mention nobody.
-  const routing = useAiStatus(org.id, open).data?.routing;
   const update = useUpdateChannel(org.id, channel.id);
   const editable = managesChannel(channel, me.user.id, org);
   const autoContinueId = useId();
@@ -5478,11 +5473,6 @@ function ChannelDetails({
       setRemoving(null);
     },
   });
-  const autoReply = useMutation({
-    mutationFn: ({ agentId, on }: { agentId: string; on: boolean }) =>
-      api.chat.setAutoReply(org.id, channel.id, agentId, on),
-    onSuccess: refresh,
-  });
   const leave = () => {
     saveTopic();
     saveName();
@@ -5499,9 +5489,7 @@ function ChannelDetails({
       name: m.name,
       handle: m.handle ?? "",
       email: m.type === "person" ? (dir.memberById.get(m.id)?.email ?? "") : "",
-      autoReply: Boolean(m.autoReply),
       main,
-      setsReply: m.type === "agent" && !main && setsAutoReply(channel, agent, me.user.id, org),
       removesAgent: editable && (!main || org.role === "owner"),
     };
   });
@@ -5542,14 +5530,12 @@ function ChannelDetails({
           <span className="list-col">
             <span style={{ fontWeight: 600 }}>{r.name}</span>
             <span className="small muted">
-              {r.main ? t("channelMembers.mainAssistantMention") : !r.autoReply
-                ? t("channelMembers.mentionLine", { handle: r.handle })
-                : !picksForMe(routing)
-                  ? t(replyAloneKey(routing), agentGrammar(r.name))
-                  : t("channelMembers.aloneLine", agentGrammar(r.name))}
+              {r.main
+                ? t("channelMembers.mainAssistantMention")
+                : t("channelMembers.mentionLine", { handle: r.handle })}
             </span>
           </span>
-          {(r.setsReply || r.removesAgent) && (
+          {r.removesAgent && (
             <Menu
               align="end"
               label={t("channelMembers.actions", { name: r.name })}
@@ -5560,45 +5546,12 @@ function ChannelDetails({
                   iconOnly
                   icon="more"
                   aria-label={t("channelMembers.actions", { name: r.name })}
-                  disabled={autoReply.isPending && autoReply.variables?.agentId === r.id}
                 />
               }
             >
-              {r.setsReply && <MenuRadioGroup
-                label={t("channelMembers.replyHeading", agentGrammar(r.name))}
-                value={r.autoReply ? "alone" : "mention"}
-                onValueChange={(v) => autoReply.mutate({ agentId: r.id, on: v === "alone" })}
-                options={[
-                  {
-                    value: "alone",
-                    label: (
-                      <>
-                        {t("channelMembers.replyAlone", agentGrammar(r.name))}
-                        <span className="ac-menu__desc">{t(replyAloneKey(routing), agentGrammar(r.name))}</span>
-                      </>
-                    ),
-                  },
-                  {
-                    value: "mention",
-                    label: (
-                      <>
-                        {t("channelMembers.replyMention")}
-                        <span className="ac-menu__desc">
-                          {t("channelMembers.replyMentionHelp", { handle: r.handle })}
-                        </span>
-                      </>
-                    ),
-                  },
-                ]}
-              />}
-              {r.removesAgent && (
-                <>
-                  {r.setsReply && <MenuSeparator />}
-                  <MenuItem icon="close" danger onSelect={() => setRemoving({ kind: "agent", id: r.id, name: r.name })}>
-                    {t("channelMembers.remove")}
-                  </MenuItem>
-                </>
-              )}
+              <MenuItem icon="close" danger onSelect={() => setRemoving({ kind: "agent", id: r.id, name: r.name })}>
+                {t("channelMembers.remove")}
+              </MenuItem>
             </Menu>
           )}
         </div>

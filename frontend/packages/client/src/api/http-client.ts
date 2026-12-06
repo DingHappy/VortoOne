@@ -43,7 +43,6 @@ import type {
   AgentSetupResult,
   AgentSkill,
   AgentStatus,
-  AgentStyle,
   AgentUsage,
   AiAccounts,
   AiStatus,
@@ -51,10 +50,8 @@ import type {
   AppNotification,
   Approval,
   ApprovalCovers,
-  ApprovalRule,
   AppsList,
   ArchivedChannel,
-  Artifact,
   ArtifactDetail,
   ArtifactFilters,
   ArtifactPage,
@@ -212,7 +209,6 @@ import type {
   ReactionCount,
   Reminder,
   RemovalPreview,
-  RightHandApprovals,
   AssistantTrust,
   MemoryCandidates,
   PhoneKeys,
@@ -528,8 +524,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       remove: (orgId, itemId) => request<void>(`${org(orgId)}/vault/items/${enc(itemId)}`, { method: "DELETE" }),
       importCsv: (orgId, input) => request<VaultImportResult>(`${org(orgId)}/vault/import`, { json: input }),
       importKeys: (orgId, input) => request<VaultKeysImportResult>(`${org(orgId)}/vault/keys`, { json: input }),
-      move: (orgId, itemId, scope) =>
-        request<VaultItem>(`${org(orgId)}/vault/items/${enc(itemId)}/move`, { json: { scope } }),
       connect: (orgId, input) => request<VaultConnection>(`${org(orgId)}/vault/connections`, { json: input }),
       updateConnection: (orgId, connectionId, patch) =>
         request<VaultConnection>(`${org(orgId)}/vault/connections/${enc(connectionId)}`, {
@@ -647,9 +641,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       setStart: (orgId, input) => request<StartChoice>(`${org(orgId)}/me/start`, { method: "PUT", json: input }),
       setShowActivity: async (orgId, show) =>
         (await request<{ show: boolean }>(`${org(orgId)}/me/activity`, { method: "PUT", json: { show } })).show,
-      setAgentStyle: async (orgId, style) =>
-        (await request<{ style: AgentStyle }>(`${org(orgId)}/me/agent-style`, { method: "PUT", json: { style } }))
-          .style,
       setChatPrefs: (orgId, patch) => request<ChatPrefs>(`${org(orgId)}/me/chat`, { method: "PUT", json: patch }),
       sidebarItems: async (orgId) => (await request<{ items: SidebarItems }>(`${org(orgId)}/me/sidebar`)).items,
       setSidebarItem: async (orgId, item, place) =>
@@ -1152,11 +1143,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             : `${org(orgId)}/channels/${enc(channelId)}/members/people/${enc(member.userId)}`,
           { method: "DELETE" },
         ),
-      setAutoReply: (orgId, channelId, agentId, autoReply) =>
-        request<void>(`${org(orgId)}/channels/${enc(channelId)}/members/agents/${enc(agentId)}`, {
-          method: "PATCH",
-          json: { autoReply },
-        }),
       permissions: async (orgId, channelId) =>
         (await request<{ overrides: ChannelOverride[] }>(`${org(orgId)}/channels/${enc(channelId)}/permissions`))
           .overrides,
@@ -1196,10 +1182,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       cancel: (orgId, id) => request<Approval>(`${org(orgId)}/approvals/${enc(id)}/cancel`, { json: {} }),
       decideMany: (orgId, input) =>
         request<{ approvals: Approval[]; skipped: string[] }>(`${org(orgId)}/approvals/decide`, { json: input }),
-      rules: async (orgId, agentId) =>
-        (await request<{ rules: ApprovalRule[] }>(`${org(orgId)}/agents/${enc(agentId)}/approval-rules`)).rules,
-      removeRule: (orgId, agentId, ruleId) =>
-        request<void>(`${org(orgId)}/agents/${enc(agentId)}/approval-rules/${enc(ruleId)}`, { method: "DELETE" }),
       covers: (orgId) => request<ApprovalCovers>(`${org(orgId)}/me/approval-cover`),
       setCover: (orgId, input) =>
         request<ApprovalCovers>(`${org(orgId)}/me/approval-cover`, { method: "PUT", json: input }),
@@ -1217,9 +1199,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {
           json: { approve: input.approve, replace: input.replace ?? [] },
         }),
-      rightHand: (orgId) => request<RightHandApprovals>(`${org(orgId)}/me/right-hand-approvals`),
-      setRightHand: (orgId, input) =>
-        request<RightHandApprovals>(`${org(orgId)}/me/right-hand-approvals`, { method: "PUT", json: input }),
       undoRightHand: (orgId, decisionId) =>
         request<void>(`${org(orgId)}/right-hand-decisions/${enc(decisionId)}/undo`, { method: "POST", json: {} }),
     },
@@ -1525,7 +1504,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ArtifactPage>(`${org(orgId)}/artifacts`, { query: { ...artifactQuery(filters), cursor } }),
       get: (orgId, id, version) =>
         request<ArtifactDetail>(`${org(orgId)}/artifacts/${enc(id)}`, { query: { version } }),
-      keep: (orgId, id) => request<Artifact>(`${org(orgId)}/artifacts/${enc(id)}/keep`, { method: "POST" }),
       reply: (orgId, id, text, clientId) =>
         request<{ id: string }>(`${org(orgId)}/artifacts/${enc(id)}/reply`, {
           json: { text, clientId },
@@ -1576,8 +1554,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       create: (orgId, input) => request<ArtifactDetail>(`${org(orgId)}/artifacts`, { json: input }),
       update: (orgId, id, input) =>
         request<ArtifactDetail>(`${org(orgId)}/artifacts/${enc(id)}/versions`, { json: input }),
-      setSharing: (orgId, id, sharing) =>
-        request<Artifact>(`${org(orgId)}/artifacts/${enc(id)}/sharing`, { method: "PUT", json: sharing }),
       remove: (orgId, id) => request<void>(`${org(orgId)}/artifacts/${enc(id)}`, { method: "DELETE" }),
       trash: async (orgId) => {
         // The server answers `{ files }`.
@@ -1706,8 +1682,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             : request<MissionParticipants>(`${one(orgId, missionId)}/participants`, { json: { userId, role } }),
         removeParticipant: (orgId, missionId, userId) =>
           request<void>(`${one(orgId, missionId)}/participants/${enc(userId)}`, { method: "DELETE" }),
-        transfer: (orgId, missionId, input) =>
-          request<Mission & { code?: string }>(`${one(orgId, missionId)}/transfer`, { json: input }),
         setMachine: (orgId, missionId, machineId, repoDir) =>
           request<Mission>(`${one(orgId, missionId)}/machine`, {
             method: "PUT",
@@ -1722,8 +1696,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           }),
         settings: (orgId, missionId) => request<MissionSettings>(`${one(orgId, missionId)}/settings`),
         brain: (orgId, missionId) => request<MissionBrain>(`${one(orgId, missionId)}/brain`),
-        setBrain: (orgId, missionId, input) =>
-          request<MissionBrain>(`${one(orgId, missionId)}/brain`, { method: "PUT", json: input }),
         removeCommandRule: (orgId, missionId, ruleId) =>
           request<{ rules: MissionCommandRule[] }>(`${one(orgId, missionId)}/command-rules/${enc(ruleId)}`, {
             method: "DELETE",

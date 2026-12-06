@@ -19,7 +19,6 @@ from src.workflow.members.channels import is_team_channel
 from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import Damaged, Refused
 from ._common import (
-    _AUTO_REPLY_OFF,
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
@@ -236,11 +235,6 @@ class _ChannelPerson(BaseModel):
     agentId: str | None = None
 
 
-class _AgentAutoReply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    autoReply: StrictBool
-
-
 class _ChannelOverrideTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: str
@@ -440,20 +434,6 @@ async def remove_team_channel_agent(org_id: str, channel_id: str, agent_id: str,
         return _error(404, "not_found", "没有这个 agent")
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.set_agent(actor, channel_id, staff, False)), channel_id=channel_id))
-
-
-@router.patch(_ORG + "/channels/{channel_id}/members/agents/{agent_id}", status_code=204)
-async def set_team_channel_agent(org_id: str, channel_id: str, agent_id: str, body: _AgentAutoReply,
-                                 request: Request):
-    staff = await asyncio.to_thread(_channel_member_handle, _pkg()._root(org_id), agent_id)
-
-    def change(service, actor):
-        if staff is None or not service.has_agent(actor, channel_id, staff):
-            raise LookupError("这个 agent 不在这个频道里")
-        if body.autoReply:
-            return _error(409, "agent_channels.auto_reply_unavailable", _AUTO_REPLY_OFF)
-        return Response(status_code=204)                    # 本来就只在被 @ 时回答
-    return _team_response(await _team_call(request, org_id, change, channel_id=channel_id))
 
 
 @router.delete(_ORG + "/channels/{channel_id}/members/people/{person_id}", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)

@@ -25,8 +25,6 @@ def test_groups_are_the_departments_and_change_only_by_proposal(home):
 
 def test_agent_pages_say_what_is_true(home):
     owner, base, agent = home["owner"], home["base"], home["agent"]["id"]
-    assert owner.get(f"{base}/agents/{agent}/approval-rules").json() == {"rules": []}
-    assert owner.delete(f"{base}/agents/{agent}/approval-rules/rule-x").status_code == 404
     assert owner.get(f"{base}/agents/{agent}/learned-skills").json() == {"skills": []}
     assert owner.get(f"{base}/agents/{agent}/channels").json() == {"channels": []}
     assert owner.put(f"{base}/agents/{agent}/channels", json={"channels": []}).json() == {"channels": []}
@@ -34,5 +32,5 @@ def test_agent_pages_say_what_is_true(home):
     refused = owner.put(f"{base}/agents/{agent}/channels", json={"channels": [{"channelId": "c", "autoReply": True}]})
     assert refused.status_code == 409 and "被 @" in refused.json()["error"]["message"]
     assert owner.put(f"{base}/agents/{agent}/channels", json={}).status_code == 400
-    for path in ("approval-rules", "learned-skills", "channels"):
+    for path in ("learned-skills", "channels"):
         assert owner.get(f"{base}/agents/agent-missing/{path}").status_code == 404

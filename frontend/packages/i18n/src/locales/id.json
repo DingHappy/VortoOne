@@ -1779,20 +1779,6 @@
     "failed": "Tidak bisa menyimpan. Coba lagi."
   },
   "rightHandApprovals": {
-    "title": "{{name}} membuat dan menyesuaikan agen untukmu",
-    "subtitle": "Hanya yang berasal dari permintaanmu. Yang tidak akan disetujui, diteruskan kepadamu.",
-    "newAgents": "Membuat agen yang diusulkan agen lain",
-    "newAgentsHelp": "Tanpa aplikasi, hanya di kanal terbuka. Kamu bisa membatalkannya selama 24 jam.",
-    "agentChanges": "Mengubah model, anggaran, dan kanal agen",
-    "agentChangesHelp": "Model hanya di akun AI yang sama.",
-    "cantDecide": "Saat ini kamu tidak memutuskan ini",
-    "budget": "Anggaran tambahan, per agen",
-    "budgetHelp": "Di atas itu, permintaan diteruskan kepadamu.",
-    "perMonth": "/bulan",
-    "guidanceLabel": "Cara {{name}} memutuskan untukmu",
-    "guidanceHelp": "{{name}} membaca ini sebelum memutuskan. Opsional.",
-    "guidancePlaceholder": "Mis.: jangan ada agen ganda\nHanya model murah untuk agen baru\nJangan pernah di kanal pelanggan",
-    "paused": "Dijeda: kamu membatalkan 3 keputusannya minggu ini. Nyalakan lagi kapan pun kamu mau.",
     "card": {
       "deciding": "{{name}} sedang meninjaunya atas nama {{for}}…",
       "approvedForYou": "Disetujui oleh {{name}} atas namamu",
@@ -2616,12 +2602,6 @@
         "questionPersonal": "Mau menyiapkan lebih banyak agen bersama saya?",
         "actionPersonal": "Siapkan agen",
         "messagePersonal": "Bantu saya menyiapkan agen-agen saya."
-      },
-      "style": {
-        "question": "Bagaimana sebaiknya saya bicara dengan kamu?",
-        "text": "Berlaku untuk semua agen, dan bisa kamu ubah kapan saja di akunmu.",
-        "simple": "Sederhana, tanpa istilah teknis",
-        "technical": "Teknis, lengkap dengan detailnya"
       }
     },
     "profile": {
@@ -3841,18 +3821,6 @@
     "removeAgentBody": "Dia berhenti membaca dan menjawab di kanal ini. Kamu bisa menambahkannya lagi nanti.",
     "removeAgentBody_female": "Dia berhenti membaca dan menjawab di kanal ini. Kamu bisa menambahkannya lagi nanti.",
     "removeConfirm": "Hapus dari kanal",
-    "replyHeading": "Kapan dia menjawab",
-    "replyHeading_female": "Kapan dia menjawab",
-    "replyAlone": "Atas inisiatif sendiri",
-    "replyAlone_female": "Atas inisiatif sendiri",
-    "replyAloneHelp": "Menjawab saat topiknya membutuhkan, tanpa perlu @",
-    "replyAloneRules": "Juga menjawab balasan dan tindak lanjut",
-    "replyAloneOff": "Untuk saat ini dia hanya menjawab saat disebut",
-    "replyAloneOff_female": "Untuk saat ini dia hanya menjawab saat disebut",
-    "replyMention": "Saat disebut",
-    "replyMentionHelp": "Hanya menjawab saat ada yang menulis @{{handle}}",
-    "aloneLine": "Ikut percakapan atas inisiatif sendiri",
-    "aloneLine_female": "Ikut percakapan atas inisiatif sendiri",
     "mentionLine": "Menunggu seseorang menulis @{{handle}}",
     "readOnly": "Hanya pembuat kanal dan admin yang bisa mengubah anggota.",
     "people": "Orang",
@@ -4383,15 +4351,6 @@
         "tooLarge": "Nilai terlalu besar"
       }
     },
-    "move": {
-      "toTeam": "Pindahkan ke Tim",
-      "toTeamPersonal": "Pindahkan ke Dibagikan",
-      "toPersonal": "Pindahkan ke Pribadi",
-      "title": "Pindahkan {{title}}?",
-      "toTeamText": "Semua orang di ruang kerja akan melihat item ini, dan agennya akan menggunakannya saat siapa pun meminta. Pengelola Vault bisa mengeditnya.",
-      "toPersonalText": "Hanya kamu yang akan melihat dan mengedit item ini, dan agennya hanya menggunakannya saat kamu minta. Orang lain tidak lagi melihatnya.",
-      "moved": "Dipindahkan"
-    },
     "connections": {
       "none": "Tidak ada pengelola kata sandi yang bisa dihubungkan di sini.",
       "lead": "Agenmu menggunakan {{kinds}} yang kamu simpan di {{name}}.",
@@ -4614,10 +4573,8 @@
       "note": "Mencakup {{actions}} mulai sekarang, dengan nilai apa pun. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
       "noteTarget": "Mencakup {{actions}} mulai sekarang. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
       "noteCommand": "Mencakup {{actions}} di komputer mulai sekarang, dengan argumen apa pun. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "computer": "Perintah di komputer",
       "noteReads": "Hanya mencakup pembacaan oleh {{actions}} di proyek ini ({{target}}) mulai sekarang. Yang mengubah data tetap meminta persetujuan. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
       "noteReadsAll": "Hanya mencakup pembacaan oleh {{actions}} di koneksi ini mulai sekarang. Yang mengubah data tetap meminta persetujuan. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "readsRule": "Pembacaan oleh {{tool}}",
       "pushTo": "push ke {{branch}} di {{repo}}",
       "done": "Disetujui. {{name}} tidak akan meminta ini lagi.",
       "undoHere": "Untuk membatalkannya, buka Alat dan akses di halaman {{name}}.",
@@ -5780,15 +5737,7 @@
       "noMatch": "Tidak ada yang cocok dengan “{{q}}”",
       "noneHere": "Tidak ada apa pun di filter ini",
       "library": "Pustaka skill",
-      "fineTune": "Pengaturan detail, per alat, ada di konektor. Di sini satu level per aplikasi.",
-      "always": {
-        "title": "Selalu disetujui",
-        "help": "Berjalan tanpa bertanya, dengan nilai apa pun.",
-        "by": "Disetujui oleh {{name}} · {{when}}",
-        "byNobody": "Disetujui · {{when}}",
-        "remove": "Tanya lagi: {{what}}",
-        "removed": "{{name}} akan meminta ini lagi."
-      }
+      "fineTune": "Pengaturan detail, per alat, ada di konektor. Di sini satu level per aplikasi."
     },
     "memory": {
       "counts": "Isi memori",
@@ -8995,21 +8944,11 @@
       "you": "kamu",
       "roleOf": "Peran {{name}}",
       "more": "Tindakan lain untuk {{name}}",
-      "handOver": "Serahkan misi",
       "remove": "Keluarkan dari misi",
       "removed": "{{name}} keluar dari misi",
       "onlyOwner": "Untuk saat ini hanya pemiliknya yang bertindak di misi ini.",
       "seeing": "Bisa memutuskan: memutuskan, menyetujui tinjauan, meminta pekerjaan, menjeda, dan menghentikan. Bisa berkomentar: berkomentar dan memberi pendapat soal keputusan.",
-      "done": "Selesai",
-      "handTitle": "Serahkan misi ke {{name}}?",
-      "handText": "Komputernya tidak berpindah tangan. Jika kamu meminjamkan komputermu, {{executor}} tetap bekerja di sana. Jika tidak, {{name}} memilih komputernya sendiri.",
-      "handText_female": "Komputernya tidak berpindah tangan. Jika kamu meminjamkan komputermu, {{executor}} tetap bekerja di sana. Jika tidak, {{name}} memilih komputernya sendiri.",
-      "lend": "Tetap pakai {{computer}}",
-      "lendText": "Mulai sekarang {{name}} yang memutuskan semuanya. Pekerjaan berlanjut di komputer agen.",
-      "handNote": "Kamu tetap ada di misi dan masih bisa memutuskan.",
-      "handConfirm": "Serahkan ke {{name}}",
-      "handed": "Misi sekarang milik {{name}}.",
-      "handedNeedsComputer": "Misi sekarang milik {{name}} dan dijeda sampai ia memilih komputer."
+      "done": "Selesai"
     },
     "waitingCloud": "Misi dimulai setelah {{computer}} siap."
   },
@@ -11074,8 +11013,7 @@
     },
     "mission": {
       "modelLabel": "Model",
-      "modelHint": "Kamu bisa mengubahnya kapan saja. Berlaku mulai langkah berikutnya.",
-      "saved": "Model: {{model}}"
+      "modelHint": "Misi memakai model agennya. Untuk menggantinya, ubah model di pengaturan agen."
     }
   },
   "computer": {
@@ -11360,8 +11298,6 @@
     "thousand": "rb",
     "building": "Menyusun…",
     "openBig": "Buka besar",
-    "keep": "Simpan di Drive",
-    "kept": "Tersimpan di Drive",
     "inDrive": "Di Drive",
     "goesTo": "Dikirim ke {{name}}:",
     "sentAt": "Kamu mengirim ini pukul {{time}}",
@@ -13703,10 +13639,6 @@
       "restoreForbidden": "Hanya orang yang bisa menghapusnya yang bisa memulihkannya.",
       "versionNotFound": "Versi file ini tidak ada.",
       "formatUnavailable": "File ini tidak bisa disimpan dalam format itu.",
-      "sharingOpen": "Seluruh ruang kerja sudah bisa melihat file ini.",
-      "sharingForbidden": "Hanya yang ada di percakapan file ini yang bisa mengubah siapa yang melihatnya.",
-      "sharingEmpty": "Pilih siapa yang melihat.",
-      "sharingTooMany": "Pilih paling banyak {{max}} orang dan {{max}} peran.",
       "notInDrive": "Ini hanya ada di percakapannya, jadi tidak bisa dibagikan."
     },
     "device": {
@@ -15334,11 +15266,7 @@
           "new4": "Laporan diperbarui di Drive.",
           "newCount": "4 baru"
         }
-      },
-      "agentStyle": "Cara agen berbicara denganmu",
-      "agentStyleHelp": "Sederhana: apa yang terjadi dan apa yang harus dilakukan, dalam beberapa kata. Teknis: dengan path, kode, dan detail.",
-      "agentStyleSimple": "Sederhana",
-      "agentStyleTechnical": "Teknis"
+      }
     },
     "orgTitle": "Ruang kerja",
     "orgTitlePersonal": "Ruang kerja ini",
@@ -18459,42 +18387,24 @@
   "share": {
     "button": "Bagikan",
     "title": "Bagikan {{name}}",
-    "conversation": "Hanya percakapan",
-    "people": "Orang dan peran yang kamu pilih",
-    "peoplePersonal": "Orang yang kamu pilih",
     "everyone": "Seluruh ruang kerja",
     "everyonePersonal": "Semua orang di sini",
     "whereDm": "Pesan langsung dengan {{name}}",
     "whereDmGone": "Sebuah pesan langsung",
     "whereDmBetween": "Pesan langsung antara {{names}}",
     "whereChannel": "Anggota #{{name}}",
-    "add": "Tambahkan orang atau peran",
-    "addPersonal": "Tambahkan orang",
-    "addSearch": "Cari orang dan peran",
-    "addSearchPersonal": "Cari orang",
-    "noResults": "Tidak ada orang dengan nama itu",
-    "groupPeople": "Orang",
-    "groupRoles": "Peran",
     "access": "Siapa yang punya akses",
     "you": "{{name}} (kamu)",
     "agent": "Agen",
     "role": "Peran",
-    "remove": "Keluarkan {{name}}",
     "admins": "Administrator selalu bisa melihat.",
     "adminsPersonal": "Orang yang mengelola ruang ini juga bisa melihatnya.",
     "copyLink": "Salin tautan",
     "copied": "Tautan disalin.",
     "done": "Selesai",
     "onlyHere": "Orang di luar percakapan ini tidak akan bisa membuka tautannya.",
-    "choosePeople": "Pilih orang",
-    "readOnly": "Hanya yang ada di percakapan yang bisa mengubah siapa yang melihat.",
     "open": "Seluruh ruang kerja bisa melihat file ini.",
     "openPersonal": "Semua orang di sini bisa melihat file ini.",
-    "savedEveryone": "Sekarang seluruh ruang kerja bisa melihat file ini.",
-    "savedEveryonePersonal": "Sekarang semua orang di sini bisa melihat file ini.",
-    "savedPeople": "Sekarang orang yang kamu pilih bisa melihat file ini.",
-    "savedConversation": "Sekarang hanya percakapan yang bisa melihat file ini.",
-    "undo": "Urungkan",
     "fileRef": "File {{title}}",
     "fileRefNone": "File tanpa akses",
     "also": "{{text}}. Juga dibagikan dengan {{who}}.",

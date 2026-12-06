@@ -1987,21 +1987,6 @@ export const ptBR = {
   },
   /** The right hand's page: what it creates and adjusts for me without asking (ADR 0139 §2). */
   rightHandApprovals: {
-    title: "{{name}} cria e ajusta agentes por você",
-    subtitle: "Só o que veio de um pedido seu. O que não aprovaria, passa para você.",
-    newAgents: "Criar agentes que outros agentes propõem",
-    newAgentsHelp: "Sem apps, só em canais abertos. Você desfaz por 24 h.",
-    agentChanges: "Mudar modelo, orçamento e canais de um agente",
-    agentChangesHelp: "O modelo só na mesma conta de IA.",
-    cantDecide: "Você não decide isso hoje",
-    budget: "Orçamento a mais, por agente",
-    budgetHelp: "Acima disso, o pedido vai para você.",
-    perMonth: "/mês",
-    guidanceLabel: "Como {{name}} decide por você",
-    guidanceHelp: "{{name}} lê isto antes de decidir. Opcional.",
-    guidancePlaceholder:
-      "Ex.: nada de agente duplicado\nSó modelos baratos para agentes novos\nNunca em canais de clientes",
-    paused: "Pausado: você desfez 3 decisões nesta semana. Ligue de novo quando quiser.",
     card: {
       deciding: "{{name}} está analisando em nome de {{for}}…",
       approvedForYou: "Aprovado por {{name}} em seu nome",
@@ -2938,13 +2923,6 @@ export const ptBR = {
         questionPersonal: "Quer montar mais agentes comigo?",
         actionPersonal: "Montar agentes",
         messagePersonal: "Me ajuda a montar os meus agentes.",
-      },
-      /** Asked once, until the person picks (ADR 0147): how every agent here talks to them. */
-      style: {
-        question: "Como prefere que eu fale com você?",
-        text: "Vale para todos os agentes, e você muda quando quiser na sua conta.",
-        simple: "Simples, sem termos técnicos",
-        technical: "Técnico, com os detalhes",
       },
     },
     profile: {
@@ -4333,14 +4311,6 @@ export const ptBR = {
     removePersonBody: "Deixa de ver o canal e de receber as mensagens daqui. Dá para adicionar de novo depois.",
     removeAgentBody: "Para de ler e de responder neste canal. Dá para adicionar de novo depois.",
     removeConfirm: "Tirar do canal",
-    replyHeading: "Quando responde",
-    replyAlone: "Por conta própria",
-    replyAloneHelp: "Responde quando o assunto pede, sem precisar de @",
-    replyAloneRules: "Também responde a respostas e continuações",
-    replyAloneOff: "Por enquanto, responde só quando alguém menciona",
-    replyMention: "Quando alguém chama",
-    replyMentionHelp: "Só responde se alguém escrever @{{handle}}",
-    aloneLine: "Entra na conversa por conta própria",
     mentionLine: "Espera alguém chamar @{{handle}}",
     mainAssistantMention: "Responde a menções do dono do workspace",
     readOnly: "Só quem criou o canal e os admins mudam os membros.",
@@ -4912,17 +4882,6 @@ export const ptBR = {
         tooLarge: "Valor grande demais",
       },
     },
-    move: {
-      toTeam: "Mover para Equipe",
-      toTeamPersonal: "Mover para Compartilhados",
-      toPersonal: "Mover para Pessoal",
-      title: "Mover {{title}}?",
-      toTeamText:
-        "Todos do workspace passam a ver este item, e os agentes dele usam quando qualquer pessoa pedir. Quem gerencia o Cofre pode editar.",
-      toPersonalText:
-        "Só você vai ver e editar este item, e os agentes dele só usam quando você pedir. As outras pessoas deixam de ver.",
-      moved: "Movido",
-    },
     connections: {
       none: "Nenhum gerenciador de senhas pode ser conectado aqui.",
       lead: "Seus agentes usam {{kinds}} que você guarda no {{name}}.",
@@ -5176,7 +5135,6 @@ export const ptBR = {
         "Cobre {{actions}} no computador, de agora em diante, com quaisquer argumentos. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
       noteCommand_female:
         "Cobre {{actions}} no computador, de agora em diante, com quaisquer argumentos. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      computer: "Comandos no computador",
       /** `target`: the call's other arguments, as `project_id=abc`. */
       noteReads:
         "Cobre só leituras de {{actions}}, neste projeto ({{target}}), de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
@@ -5186,8 +5144,6 @@ export const ptBR = {
         "Cobre só leituras de {{actions}}, neste projeto ({{target}}), de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
       noteReadsAll_female:
         "Cobre só leituras de {{actions}}, nesta conexão, de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      /** A remembered SQL reads rule in Tools and access. */
-      readsRule: "Leituras de {{tool}}",
       pushTo: "enviar para {{branch}} em {{repo}}",
       done: "Aprovado. {{name}} não pede mais para isso.",
       undoHere: "Para desfazer, vá em Ferramentas e acesso, na página do {{name}}.",
@@ -6505,14 +6461,6 @@ export const ptBR = {
       noneHere: "Nada neste filtro",
       library: "Biblioteca de skills",
       fineTune: "O ajuste fino, ferramenta por ferramenta, fica no conector. Aqui é um nível por app.",
-      always: {
-        title: "Aprovado sempre",
-        help: "Roda sem pedir, com qualquer valor.",
-        by: "Aprovado por {{name}} · {{when}}",
-        byNobody: "Aprovado · {{when}}",
-        remove: "Voltar a pedir: {{what}}",
-        removed: "{{name}} volta a pedir para isso.",
-      },
     },
     memory: {
       counts: "O que tem na memória",
@@ -9987,24 +9935,12 @@ export const ptBR = {
       you: "você",
       roleOf: "Cargo de {{name}}",
       more: "Mais ações de {{name}}",
-      handOver: "Passar a missão",
       remove: "Tirar da missão",
       removed: "{{name}} saiu da missão",
       onlyOwner: "Por enquanto só quem é responsável age nesta missão.",
       seeing:
         "Pode decidir: decide, aprova revisões, pede trabalho, pausa e para. Pode comentar: comenta e dá opinião nas decisões.",
       done: "Pronto",
-      handTitle: "Passar a missão para {{name}}?",
-      handText:
-        "O computador não muda de dono. Se você emprestar o seu, o {{executor}} continua nele. Se não, {{name}} escolhe um computador próprio.",
-      handText_female:
-        "O computador não muda de dono. Se você emprestar o seu, a {{executor}} continua nele. Se não, {{name}} escolhe um computador próprio.",
-      lend: "Continuar usando o {{computer}}",
-      lendText: "{{name}} passa a decidir tudo. O trabalho segue no computador do agente.",
-      handNote: "Você continua na missão podendo decidir.",
-      handConfirm: "Passar para {{name}}",
-      handed: "A missão agora é de {{name}}.",
-      handedNeedsComputer: "A missão agora é de {{name}} e pausou até escolherem um computador.",
     },
     waitingCloud: "As missões começam quando o {{computer}} ficar pronto.",
   },
@@ -12144,8 +12080,7 @@ export const ptBR = {
     },
     mission: {
       modelLabel: "Modelo",
-      modelHint: "Dá para trocar a qualquer momento. Vale a partir do próximo passo.",
-      saved: "Modelo: {{model}}",
+      modelHint: "A missão usa o modelo do agente. Para trocar, mude o modelo nas configurações do agente.",
     },
   },
   computer: {
@@ -12436,8 +12371,6 @@ export const ptBR = {
     thousand: "mil",
     building: "Montando…",
     openBig: "Abrir grande",
-    keep: "Guardar no Drive",
-    kept: "Guardado no Drive",
     inDrive: "No Drive",
     goesTo: "Vai para {{name}}:",
     sentAt: "Você mandou às {{time}}",
@@ -14586,10 +14519,6 @@ export const ptBR = {
       restoreForbidden: "Só quem poderia apagar pode restaurar.",
       versionNotFound: "Esta versão do arquivo não existe.",
       formatUnavailable: "Este arquivo não pode ser salvo nesse formato.",
-      sharingOpen: "Todos no workspace já veem este arquivo.",
-      sharingForbidden: "Só quem está na conversa do arquivo muda quem vê.",
-      sharingEmpty: "Escolha quem vê.",
-      sharingTooMany: "Escolha até {{max}} pessoas e {{max}} cargos.",
       notInDrive: "Isto vive só na conversa e não pode ser compartilhado.",
     },
     device: {
@@ -16336,11 +16265,6 @@ export const ptBR = {
           newCount: "4 novas",
         },
       },
-      agentStyle: "Como os agentes falam com você",
-      agentStyleHelp:
-        "Simples: o que aconteceu e o que fazer, em poucas palavras. Técnico: com caminhos, códigos e detalhes.",
-      agentStyleSimple: "Simples",
-      agentStyleTechnical: "Técnico",
     },
     orgTitle: "Workspace",
     orgTitlePersonal: "Este workspace",
@@ -19742,9 +19666,6 @@ export const ptBR = {
   share: {
     button: "Compartilhar",
     title: "Compartilhar {{name}}",
-    conversation: "Só a conversa",
-    people: "Pessoas e cargos que você escolher",
-    peoplePersonal: "Pessoas que você escolher",
     everyone: "Todos no workspace",
     everyonePersonal: "Todos daqui",
     whereDm: "A DM com {{name}}",
@@ -19752,18 +19673,10 @@ export const ptBR = {
     /** Para quem não está na DM e recebeu o arquivo por Compartilhar. */
     whereDmBetween: "A DM entre {{names}}",
     whereChannel: "Membros de #{{name}}",
-    add: "Adicionar pessoa ou cargo",
-    addPersonal: "Adicionar pessoa",
-    addSearch: "Buscar pessoas e cargos",
-    addSearchPersonal: "Buscar pessoas",
-    noResults: "Ninguém com esse nome",
-    groupPeople: "Pessoas",
-    groupRoles: "Cargos",
     access: "Quem tem acesso",
     you: "{{name}} (você)",
     agent: "Agente",
     role: "Cargo",
-    remove: "Tirar {{name}}",
     admins: "Administradores sempre veem.",
     adminsPersonal: "Quem cuida daqui também vê.",
     copyLink: "Copiar link",
@@ -19771,15 +19684,8 @@ export const ptBR = {
     done: "Concluir",
     /** Ao lado de Copiar link enquanto só uma conversa privada vê o arquivo. */
     onlyHere: "Quem não está nesta conversa não vai abrir o link.",
-    choosePeople: "Escolher pessoas",
-    readOnly: "Só quem está na conversa muda quem vê.",
     open: "Todos no workspace veem este arquivo.",
     openPersonal: "Todos daqui veem este arquivo.",
-    savedEveryone: "Agora todos no workspace veem o arquivo.",
-    savedEveryonePersonal: "Agora todos daqui veem o arquivo.",
-    savedPeople: "Agora as pessoas escolhidas veem o arquivo.",
-    savedConversation: "Agora só a conversa vê o arquivo.",
-    undo: "Desfazer",
     fileRef: "Arquivo {{title}}",
     fileRefNone: "Arquivo sem acesso",
     /** Quem vê o arquivo (`text`, sem ponto final) e quem o Compartilhar acrescentou. */

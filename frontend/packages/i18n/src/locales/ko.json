@@ -1779,20 +1779,6 @@
     "failed": "저장하지 못했어요. 다시 시도해 주세요."
   },
   "rightHandApprovals": {
-    "title": "{{name}}이(가) 나 대신 에이전트를 만들고 조정",
-    "subtitle": "내 요청에서 시작된 것만이에요. 승인하지 않을 건 나에게 넘겨요.",
-    "newAgents": "다른 에이전트가 제안한 에이전트 만들기",
-    "newAgentsHelp": "앱 없이 공개 채널에서만요. 24시간 동안 되돌릴 수 있어요.",
-    "agentChanges": "에이전트의 모델, 예산, 채널 바꾸기",
-    "agentChangesHelp": "모델은 같은 AI 계정 안에서만요.",
-    "cantDecide": "지금은 내가 결정할 수 없어요",
-    "budget": "에이전트당 추가 예산",
-    "budgetHelp": "그 이상이면 요청이 나에게 와요.",
-    "perMonth": "/월",
-    "guidanceLabel": "{{name}}이(가) 나 대신 결정하는 방법",
-    "guidanceHelp": "{{name}}이(가) 결정하기 전에 이 내용을 읽어요. 선택 사항이에요.",
-    "guidancePlaceholder": "예: 중복 에이전트는 안 돼요\n새 에이전트에는 저렴한 모델만\n고객 채널에는 절대 안 돼요",
-    "paused": "일시 중지됨: 이번 주에 결정을 3번 되돌렸어요. 원할 때 다시 켜세요.",
     "card": {
       "deciding": "{{name}}이(가) {{for}} 대신 검토하고 있어요…",
       "approvedForYou": "{{name}}이(가) 나 대신 승인함",
@@ -2616,12 +2602,6 @@
         "questionPersonal": "저와 함께 에이전트를 더 준비할까요?",
         "actionPersonal": "에이전트 준비하기",
         "messagePersonal": "내 에이전트 준비하는 걸 도와줘요."
-      },
-      "style": {
-        "question": "어떻게 말해 드릴까요?",
-        "text": "모든 에이전트에 적용되며, 계정에서 언제든 바꿀 수 있어요.",
-        "simple": "간단하게, 전문 용어 없이",
-        "technical": "기술적으로, 자세하게"
       }
     },
     "profile": {
@@ -3828,18 +3808,6 @@
     "removeAgentBody": "더 이상 이 채널을 읽거나 답하지 않아요. 나중에 다시 추가할 수 있어요.",
     "removeAgentBody_female": "더 이상 이 채널을 읽거나 답하지 않아요. 나중에 다시 추가할 수 있어요.",
     "removeConfirm": "채널에서 내보내기",
-    "replyHeading": "답하는 시점",
-    "replyHeading_female": "답하는 시점",
-    "replyAlone": "스스로",
-    "replyAlone_female": "스스로",
-    "replyAloneHelp": "@ 없이도 주제에 필요할 때 답해요",
-    "replyAloneRules": "답장과 후속 질문에도 답해요",
-    "replyAloneOff": "지금은 멘션될 때만 답해요",
-    "replyAloneOff_female": "지금은 멘션될 때만 답해요",
-    "replyMention": "멘션될 때",
-    "replyMentionHelp": "누군가 @{{handle}}을(를) 쓸 때만 답해요",
-    "aloneLine": "스스로 대화에 참여해요",
-    "aloneLine_female": "스스로 대화에 참여해요",
     "mentionLine": "누군가 @{{handle}}을(를) 쓸 때까지 기다려요",
     "readOnly": "채널을 만든 사람과 관리자만 멤버를 바꿀 수 있어요.",
     "people": "사람",
@@ -4370,15 +4338,6 @@
         "tooLarge": "값이 너무 커요"
       }
     },
-    "move": {
-      "toTeam": "팀으로 옮기기",
-      "toTeamPersonal": "공유됨으로 옮기기",
-      "toPersonal": "개인으로 옮기기",
-      "title": "{{title}}을(를) 옮길까요?",
-      "toTeamText": "워크스페이스의 모든 사람이 이 항목을 보게 되고, 누구든 부탁하면 이 항목의 에이전트가 사용해요. Vault를 관리하는 사람은 편집할 수 있어요.",
-      "toPersonalText": "이 항목은 나만 보고 편집하게 되고, 에이전트는 내가 부탁할 때만 사용해요. 다른 사람에게는 더 이상 보이지 않아요.",
-      "moved": "옮겼어요"
-    },
     "connections": {
       "none": "여기서는 연결할 수 있는 비밀번호 관리자가 없어요.",
       "lead": "에이전트는 {{name}}에 보관된 {{kinds}}을(를) 사용해요.",
@@ -4601,10 +4560,8 @@
       "note": "지금부터 {{actions}}에 값과 관계없이 적용돼요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
       "noteTarget": "지금부터 {{actions}}에 적용돼요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
       "noteCommand": "지금부터 컴퓨터에서 {{actions}}에 인수와 상관없이 적용돼요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "computer": "컴퓨터의 명령",
       "noteReads": "지금부터 이 프로젝트({{target}})에서 {{actions}}의 읽기에만 적용돼요. 데이터를 바꾸는 작업은 계속 승인을 요청해요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
       "noteReadsAll": "지금부터 이 연결에서 {{actions}}의 읽기에만 적용돼요. 데이터를 바꾸는 작업은 계속 승인을 요청해요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "readsRule": "{{tool}} 읽기",
       "pushTo": "{{repo}}의 {{branch}}에 푸시",
       "done": "승인했어요. {{name}}은(는) 이 요청을 다시 묻지 않아요.",
       "undoHere": "되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
@@ -5763,15 +5720,7 @@
       "noMatch": "“{{q}}”와 일치하는 항목이 없어요",
       "noneHere": "이 필터에 해당하는 항목이 없어요",
       "library": "스킬 라이브러리",
-      "fineTune": "도구별 세부 설정은 커넥터에서 해요. 여기서는 앱마다 한 가지 수준이에요.",
-      "always": {
-        "title": "항상 승인됨",
-        "help": "어떤 값이든 묻지 않고 실행해요.",
-        "by": "{{name}}님이 승인함 · {{when}}",
-        "byNobody": "승인됨 · {{when}}",
-        "remove": "다시 묻기: {{what}}",
-        "removed": "{{name}}이(가) 이 작업을 다시 물어볼 거예요."
-      }
+      "fineTune": "도구별 세부 설정은 커넥터에서 해요. 여기서는 앱마다 한 가지 수준이에요."
     },
     "memory": {
       "counts": "메모리에 있는 것",
@@ -8941,20 +8890,11 @@
       "you": "나",
       "roleOf": "{{name}}의 역할",
       "more": "{{name}}의 추가 작업",
-      "handOver": "미션 넘기기",
       "remove": "미션에서 제외",
       "removed": "{{name}} 님이 미션에서 나갔어요",
       "onlyOwner": "지금은 소유자만 이 미션에서 활동해요.",
       "seeing": "결정 가능: 결정하고, 검토를 승인하고, 작업을 요청하고, 일시 중지와 중지를 해요. 댓글 가능: 댓글을 달고 결정에 의견을 내요.",
-      "done": "완료",
-      "handTitle": "{{name}} 님에게 미션을 넘길까요?",
-      "handText": "컴퓨터는 넘어가지 않아요. 내 컴퓨터를 빌려주면 {{executor}}이(가) 계속 그 컴퓨터에서 작업해요. 아니라면 {{name}} 님이 자기 컴퓨터를 골라요.",
-      "lend": "{{computer}} 계속 사용",
-      "lendText": "이제부터 {{name}} 님이 모두 결정해요. 작업은 에이전트의 컴퓨터에서 계속돼요.",
-      "handNote": "나는 미션에 남아서 계속 결정할 수 있어요.",
-      "handConfirm": "{{name}} 님에게 넘기기",
-      "handed": "이제 미션은 {{name}} 님의 것이에요.",
-      "handedNeedsComputer": "이제 미션은 {{name}} 님의 것이고, 컴퓨터를 고를 때까지 일시 중지돼요."
+      "done": "완료"
     },
     "waitingCloud": "{{computer}}이(가) 준비되면 미션이 시작돼요."
   },
@@ -11015,8 +10955,7 @@
     },
     "mission": {
       "modelLabel": "모델",
-      "modelHint": "언제든 바꿀 수 있어요. 다음 단계부터 적용돼요.",
-      "saved": "모델: {{model}}"
+      "modelHint": "미션은 에이전트의 모델을 써요. 바꾸려면 에이전트 설정에서 모델을 바꾸세요."
     }
   },
   "computer": {
@@ -11300,8 +11239,6 @@
     "thousand": "천",
     "building": "정리하는 중…",
     "openBig": "크게 열기",
-    "keep": "Drive에 보관",
-    "kept": "Drive에 보관됨",
     "inDrive": "Drive에 있음",
     "goesTo": "{{name}}에게 보내요:",
     "sentAt": "{{time}}에 보냈어요",
@@ -13643,10 +13580,6 @@
       "restoreForbidden": "삭제할 수 있는 사람만 복원할 수 있어요.",
       "versionNotFound": "이 버전의 파일은 없어요.",
       "formatUnavailable": "이 파일은 그 형식으로 저장할 수 없어요.",
-      "sharingOpen": "워크스페이스 전체가 이미 이 파일을 볼 수 있어요.",
-      "sharingForbidden": "볼 수 있는 사람은 파일이 있는 대화의 사람만 바꿀 수 있어요.",
-      "sharingEmpty": "볼 수 있는 사람을 선택하세요.",
-      "sharingTooMany": "사람은 최대 {{max}}명, 역할은 최대 {{max}}개까지 선택할 수 있어요.",
       "notInDrive": "이것은 대화 안에만 있어서 공유할 수 없어요."
     },
     "device": {
@@ -15272,11 +15205,7 @@
           "new4": "Drive의 보고서를 업데이트했어요.",
           "newCount": "새 메시지 4개"
         }
-      },
-      "agentStyle": "에이전트가 말하는 방식",
-      "agentStyleHelp": "간단하게: 무슨 일이 있었고 무엇을 해야 하는지 짧게. 기술적으로: 경로, 코드, 자세한 내용까지.",
-      "agentStyleSimple": "간단하게",
-      "agentStyleTechnical": "기술적으로"
+      }
     },
     "orgTitle": "워크스페이스",
     "orgTitlePersonal": "이 워크스페이스",
@@ -18349,42 +18278,24 @@
   "share": {
     "button": "공유",
     "title": "{{name}} 공유",
-    "conversation": "대화만",
-    "people": "선택한 사람과 역할",
-    "peoplePersonal": "선택한 사람",
     "everyone": "워크스페이스 전체",
     "everyonePersonal": "여기 있는 모든 사람",
     "whereDm": "{{name}}와(과)의 다이렉트 메시지",
     "whereDmGone": "다이렉트 메시지",
     "whereDmBetween": "{{names}} 사이의 다이렉트 메시지",
     "whereChannel": "#{{name}} 멤버",
-    "add": "사람 또는 역할 추가",
-    "addPersonal": "사람 추가",
-    "addSearch": "사람과 역할 검색",
-    "addSearchPersonal": "사람 검색",
-    "noResults": "그 이름을 가진 사람이 없어요",
-    "groupPeople": "사람",
-    "groupRoles": "역할",
     "access": "접근할 수 있는 사람",
     "you": "{{name}} (나)",
     "agent": "에이전트",
     "role": "역할",
-    "remove": "{{name}} 빼기",
     "admins": "관리자는 항상 볼 수 있어요.",
     "adminsPersonal": "여기를 관리하는 사람도 볼 수 있어요.",
     "copyLink": "링크 복사",
     "copied": "링크를 복사했어요.",
     "done": "완료",
     "onlyHere": "이 대화에 없는 사람은 링크를 열 수 없어요.",
-    "choosePeople": "사람 선택",
-    "readOnly": "볼 수 있는 사람은 대화에 있는 사람만 바꿀 수 있어요.",
     "open": "워크스페이스 전체가 이 파일을 볼 수 있어요.",
     "openPersonal": "여기 있는 모든 사람이 이 파일을 볼 수 있어요.",
-    "savedEveryone": "이제 워크스페이스 전체가 파일을 볼 수 있어요.",
-    "savedEveryonePersonal": "이제 여기 있는 모든 사람이 파일을 볼 수 있어요.",
-    "savedPeople": "이제 선택한 사람들이 파일을 볼 수 있어요.",
-    "savedConversation": "이제 대화에 있는 사람만 파일을 볼 수 있어요.",
-    "undo": "실행 취소",
     "fileRef": "파일 {{title}}",
     "fileRefNone": "접근할 수 없는 파일",
     "also": "{{text}}. {{who}}와(과)도 공유했어요.",

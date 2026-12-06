@@ -76,7 +76,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/missions/{x}` | `missions.get` |  |
 | ☑ | PATCH | `ORG/missions/{x}` | `missions.setResumeTasks` | 仅所有者，开始以后才能设。开着时服务重启打断的一步自动重做；关着就暂停，在话题里说明。 |
 | ☑ | GET | `ORG/missions/{x}/brain` | `missions.brain` | 仅所有者读取草案绑定专员的模型。专员或岗位的登记版本变化、岗位停用时返回 409。只读，不探测模型或启动执行。 |
-| ☑ | PUT | `ORG/missions/{x}/brain` | `missions.setBrain` | 如实 409 `mission.brain_fixed`：用 agent 登记的模型，去 agent 设置里改。 |
+| — | PUT | `ORG/missions/{x}/brain` | `missions.setBrain` | 不做：Mission 用 agent 登记的模型，去 agent 设置里改。路由、客户端方法已于 2026-12-06 删除，Mission 设置里的模型一行改为只读 |
 | ☑ | POST | `ORG/missions/{x}/close` | `missions.close` | 仅所有者。草案只能取消；开始以后可标为完成或取消，正在做的一步一起停下。生成 Wiki 总结、删分支返回 409。 |
 | ☑ | PUT | `ORG/missions/{x}/command-approval` | `missions.setCommandApproval` | 只接受 `always`；其它 409 `mission.approval_fixed`，Mission 里不新增免确认。 |
 | ☑ | DELETE | `ORG/missions/{x}/command-rules/{x}` | `missions.removeCommandRule` | 没有自动放行规则，404。 |
@@ -108,7 +108,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/missions/{x}/settings` | `missions.settings` | 仅所有者读取已有草案；审批策略固定，草案没有规则或执行统计。 |
 | ☑ | POST | `ORG/missions/{x}/suggestions/{x}/{x}` | `missions.suggestion` | 没有拍板权的人在 Mission 话题里说的话记成建议（`meta.missionSuggestion`），采纳前不进 agent 提示。所有者或「决定」成员采纳或谢绝，采纳后交给 agent。 |
 | ☑ | GET | `ORG/missions/{x}/summary` | `missions.summary` |  |
-| ☑ | POST | `ORG/missions/{x}/transfer` | `missions.transfer` | 如实 409 `mission.transfer_unavailable`：每一步以所有者的身份派活，Mission 只能归所有者；可以把对方设成「决定」成员。 |
+| — | POST | `ORG/missions/{x}/transfer` | `missions.transfer` | 不做：每一步以所有者的身份派活，Mission 只能归所有者，可以把对方加成「决定」成员。路由、客户端方法与「转交」菜单项已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/missions/{x}/worktree/retry` | `missions.retryWorktree` | 没有项目副本，409 `mission.no_worktree`。 |
 | ☑ | POST | `ORG/missions/{x}/{x}` | `missions.control` | 仅所有者，`start/pause/resume/stop`。绑定的 agent 在话题里一步接一步做，只用团队安全工具、按外部内容处理话题；失败、被打断、没列计划、一次累计 10 步时暂停并说明，计划做完等收尾。agent 要先加进频道。 |
 
@@ -117,8 +117,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | — | PUT | `ORG/agents/{x}/access` | `access.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
-| ☑ | GET | `ORG/agents/{x}/approval-rules` | `approvals.rules` | 没有按 agent 存的放行规则（只认主人的授权档位），是空的 |
-| ☑ | DELETE | `ORG/agents/{x}/approval-rules/{x}` | `approvals.removeRule` | 同上，一律 404 |
+| — | GET | `ORG/agents/{x}/approval-rules` | `approvals.rules` | 不做：没有按 agent 存的放行规则（只认主人的授权档位）。路由、客户端方法与 agent 页的规则卡已于 2026-12-06 删除 |
+| — | DELETE | `ORG/agents/{x}/approval-rules/{x}` | `approvals.removeRule` | 同上，已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/agents/{x}/audience/mail-loss` | `agents.mailLoss` | agent 不接邮箱，回空列表 |
 | — | PUT | `ORG/agents/{x}/brain` | `agents.setBrain` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页。2026-12-06 起 Desktop 只用 `PATCH ORG/agents/{x}` 改模型，思考强度、上下文长度等入口已删；换账号、换电脑的调用留给连接电脑线 |
 | ☑ | GET | `ORG/agents/{x}/brain${scope ` | `agents.brain` | 就是已接的只读 `brain`，`scope` 不影响结果 |
@@ -263,7 +263,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | DELETE | `ORG/vault/items/{x}` | `vault.remove` | 只允许条目本人删除 |
 | ☑ | GET | `ORG/vault/items/{x}` | `vault.item` | 仅本人元数据，无原值 |
 | ☑ | PATCH | `ORG/vault/items/{x}` | `vault.update` | 只允许本人更新或换值，禁止共享 |
-| ☑ | POST | `ORG/vault/items/{x}/move` | `vault.move` | 保险库没有文件夹：409。 |
+| — | POST | `ORG/vault/items/{x}/move` | `vault.move` | 不做：保险库没有文件夹。路由、客户端方法与条目里的「移到团队/个人」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/vault/keys` | `vault.importKeys` | 「导入 .env」仅本人批量新增或显式替换，返回统计 |
 
 ### org/me（12 个，要做 0）
@@ -272,14 +272,14 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 |---|---|---|---|---|
 | ☑ | PATCH | `ORG/me` | `orgs.updateMe` | 本人修改空间内用户名和个人时区。时区清空后跟随空间默认；用户名按大小写无关的提及规则去重，成员与智能体共用命名空间，历史用户名仍留给本人。每人最多登记 16 个不同的自选用户名。 |
 | ☑ | PUT | `ORG/me/activity` | `orgs.setShowActivity` |  |
-| ☑ | PUT | `ORG/me/agent-style` | `orgs.setAgentStyle` | 还不能按个人改 agent 说话的方式：409，口吻在 agent 自己的设置里。 |
+| — | PUT | `ORG/me/agent-style` | `orgs.setAgentStyle` | 不做：口吻在 agent 自己的设置里，不能按个人改。路由、客户端方法、账户设置那一行与右手开场的提问卡已于 2026-12-06 删除 |
 | ☑ | GET | `ORG/me/approval-cover` | `approvals.covers` | 所有者托付一个成员替自己批主要聊天里的确认：一直或外出时，可设到期；默认只代批低风险的。读过外部内容的、网页登录、文件传输、设备钥匙、专员提议永远留给所有者；每次代批进审计 |
 | ☑ | PUT | `ORG/me/approval-cover` | `approvals.setCover` | 只有所有者能设；成员回 409 |
 | ☑ | DELETE | `ORG/me/avatar` | `orgs.removeAvatar` | 仅移除本人头像。 |
 | ☑ | PUT | `ORG/me/avatar` | `orgs.setAvatar` | 本人上传正方形 PNG 或 JPEG，支持头像绘制配方。仅当前空间的在册成员能读取，安全拒绝其他格式。 |
 | ☑ | PUT | `ORG/me/chat` | `orgs.setChatPrefs` |  |
-| ☑ | GET | `ORG/me/right-hand-approvals` | `approvals.rightHand` | 如实是关着的：会提议的只有助理自己，代批等于自己批自己的提议；打开回 409。等专员也能提议再接 |
-| ☑ | PUT | `ORG/me/right-hand-approvals` | `approvals.setRightHand` | 只接受保持关着，要打开回 409 |
+| — | GET | `ORG/me/right-hand-approvals` | `approvals.rightHand` | 不做：会提议的只有助理自己，代批等于自己批自己的提议。路由、客户端方法与设置卡已于 2026-12-06 删除 |
+| — | PUT | `ORG/me/right-hand-approvals` | `approvals.setRightHand` | 同上，已于 2026-12-06 删除 |
 | ☑ | PUT | `ORG/me/start` | `orgs.setStart` |  |
 | ☑ | PUT | `ORG/me/status` | `orgs.setStatus` | 状态按人保存，隐身只对本人可见；跨端更新需重新读取列表 |
 
@@ -294,10 +294,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/artifacts/{x}/download` | `artifacts.download` | 仅所有者可下载 HTML、已有历史版本和私有文件原件。 |
 | ☑ | GET | `ORG/artifacts/{x}/file` | `artifacts.fileBlob` | 仅所有者可读取 HTML、历史版本和私有文件原件。私有文件核对存储的 SHA-256。 |
 | ☑ | POST | `ORG/artifacts/{x}/files` | `artifacts.uploadVersion` | 所有者可为私有 TXT、Markdown、CSV、JSON 追加同格式文件及可选备注。原版本可单独预览或下载，回收和还原保留历史。其它制品或格式返回 415。 |
-| ☑ | POST | `ORG/artifacts/{x}/keep` | `artifacts.keep` | 频道卡片跟着话题保存，不另存进 Drive：如实 409。 |
+| — | POST | `ORG/artifacts/{x}/keep` | `artifacts.keep` | 不做：频道卡片跟着话题保存，不另存进 Drive。路由、客户端方法与卡片菜单「存进 Drive」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/artifacts/{x}/reply` | `artifacts.reply` | 频道里 agent 发的投票、选择卡上回复：作为这个人在话题里的一条消息交给发卡的 agent 接着做（要能发言、能叫 agent）。别的制品 404。 |
 | ☑ | POST | `ORG/artifacts/{x}/restore` | `artifacts.restore` | 所有者可还原 Drive 删除的助理页面、已存历史版本和私有上传；到期回 `409 artifact.purged`，提前永久清除回 `410`。 |
-| ☑ | PUT | `ORG/artifacts/{x}/sharing` | `artifacts.setSharing` | 制品还不能另外共享（卡片跟着话题的人，Drive 里的只给所有者）：如实 409。 |
+| — | PUT | `ORG/artifacts/{x}/sharing` | `artifacts.setSharing` | 不做：制品不另外共享（卡片跟着话题的人，Drive 里的只给所有者）。路由与客户端方法已于 2026-12-06 删除，共享对话框只显示谁能看和复制链接 |
 | ☑ | GET | `ORG/artifacts/{x}/versions` | `artifacts.versions` | 仅已认证所有者。倒序列出可打开的版本。私有文档、表格和文本版本显示已保存的备注，旧网页不推断逐版作者或备注。 |
 | ☑ | POST | `ORG/artifacts/{x}/versions` | `artifacts.update` | 经认证的所有者可给私有文档和表格添加版本及备注。对照原版本编号，过时返回 409。旧版本可查看、下载；资料不共享到频道。 |
 
@@ -325,7 +325,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | POST | `ORG/channels/{x}/delete` | `chat.deleteChannel` | 仅所有者，要打一遍频道名。频道和消息、话题、话题上的 Mission、投票卡、已读、静音一起永久删除；频道里有 agent 在做事时 409；删前写持久审计（被拒的不记）。管理员暂不能删。 |
 | ☑ | GET | `ORG/channels/{x}/follow-ups` | `chat.followUps` | agent 约好回来跟进还没有：能读这个频道的人拿到空列表。 |
 | ☑ | DELETE | `ORG/channels/{x}/members/agents/{x}` | `chat.removeMember` | 所有者把 agent 拿出频道（删掉的 agent 也能拿出来） |
-| ☑ | PATCH | `ORG/channels/{x}/members/agents/{x}` | `chat.setAutoReply` | 只认「被 @ 才回答」；开不 @ 也回答第一期如实回 409（主人 2026-11-22 定） |
+| — | PATCH | `ORG/channels/{x}/members/agents/{x}` | `chat.setAutoReply` | 不做：频道里的 agent 只在被 @ 时回答（主人 2026-11-22 定）。路由、客户端方法与成员菜单里的「怎么回答」已于 2026-12-06 删除 |
 | ☑ | DELETE | `ORG/channels/{x}/mute` | `reads.mute` | 解除自己已加入的团队频道静音，保留未读进度。私聊和其他非团队频道不支持。 |
 | ☑ | PUT | `ORG/channels/{x}/mute` | `reads.mute` | 静音自己已加入的团队频道，频道列表隐藏普通未读提示。私聊和其他非团队频道不支持。 |
 | ☑ | PUT | `ORG/channels/{x}/place` | `chat.place` |  |

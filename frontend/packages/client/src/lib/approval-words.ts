@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { Approval, ApprovalCoverView, ApprovalRule, CardDelegate } from "../api/types";
+import type { Approval, ApprovalCoverView, CardDelegate } from "../api/types";
 import { serviceKey } from "./activity";
 import { aheadPhase, approvalAction, emailTitleWords, sqlReadsTarget } from "./approval-kind";
 import { humanize } from "./custom-tools";
@@ -416,26 +416,6 @@ export function approveAlwaysHint(
           ? "approval.always.noteCommand"
           : "approval.always.note";
   return t(key, { ...agentGrammar(agentName), actions: approveAlwaysWords(t, approval), target: target ?? "" });
-}
-
-/** Where a rule applies, for its list: the connection's name, or the agent's computer for a command. */
-export const approvalRuleServer = (t: TFunction, rule: Pick<ApprovalRule, "server">) =>
-  rule.server ?? t("approval.always.computer");
-
-/** A rule the agent runs without asking, in words: a push by its branch, its action, else the tool as labelled. */
-export function approvalRuleWords(
-  t: TFunction,
-  rule: Pick<ApprovalRule, "tool" | "action" | "toolLabel"> & { connectionId?: string | null },
-) {
-  const target = sqlReadsTarget(rule.action);
-  if (target !== null) {
-    const words = t("approval.always.readsRule", { tool: rule.toolLabel });
-    return target ? `${words} · ${target}` : words;
-  }
-  if (rule.tool === BRANCH_PUSH && rule.action) return pushWords(t, rule.action);
-  if (rule.tool === COMMAND_RULE_TOOL && !rule.connectionId) return rule.action;
-  if (rule.action) return actionName(t, rule.action);
-  return labelIsName(rule.toolLabel, rule.tool) ? toolName(t, partsOf(rule.tool), rule.tool) : rule.toolLabel;
 }
 
 /** How an action prepared ahead ended without running, in a line (its card, Aprovações, the phone's sheet). */

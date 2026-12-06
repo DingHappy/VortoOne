@@ -1828,20 +1828,6 @@
     "failed": "Speichern ging nicht. Versuch es noch einmal."
   },
   "rightHandApprovals": {
-    "title": "{{name}} erstellt und ändert Agenten für dich",
-    "subtitle": "Nur was aus einer deiner Anfragen kam. Was nicht freigegeben würde, geht an dich.",
-    "newAgents": "Agenten erstellen, die andere Agenten vorschlagen",
-    "newAgentsHelp": "Ohne Apps, nur in offenen Kanälen. Du kannst es 24 Std. lang rückgängig machen.",
-    "agentChanges": "Modell, Budget und Kanäle eines Agenten ändern",
-    "agentChangesHelp": "Das Modell nur im selben KI-Konto.",
-    "cantDecide": "Das entscheidest du derzeit nicht",
-    "budget": "Zusätzliches Budget pro Agent",
-    "budgetHelp": "Darüber geht die Anfrage an dich.",
-    "perMonth": "/Monat",
-    "guidanceLabel": "Wie {{name}} für dich entscheidet",
-    "guidanceHelp": "{{name}} liest das vor jeder Entscheidung. Optional.",
-    "guidancePlaceholder": "Z. B.: keine doppelten Agenten\nNur günstige Modelle für neue Agenten\nNie in Kundenkanälen",
-    "paused": "Pausiert: Du hast diese Woche 3 Entscheidungen rückgängig gemacht. Schalte es wieder ein, wann du willst.",
     "card": {
       "deciding": "{{name}} prüft es im Namen von {{for}}…",
       "approvedForYou": "Freigegeben von {{name}} in deinem Namen",
@@ -2709,12 +2695,6 @@
         "questionPersonal": "Willst du mit mir weitere Agenten einrichten?",
         "actionPersonal": "Agenten einrichten",
         "messagePersonal": "Hilf mir, meine Agenten einzurichten."
-      },
-      "style": {
-        "question": "Wie soll ich mit dir sprechen?",
-        "text": "Das gilt für alle Agenten, und du kannst es jederzeit in deinem Konto ändern.",
-        "simple": "Einfach, ohne Fachbegriffe",
-        "technical": "Technisch, mit den Details"
       }
     },
     "profile": {
@@ -3968,18 +3948,6 @@
     "removeAgentBody": "Er liest und antwortet nicht mehr in diesem Kanal. Du kannst ihn später wieder hinzufügen.",
     "removeAgentBody_female": "Sie liest und antwortet nicht mehr in diesem Kanal. Du kannst sie später wieder hinzufügen.",
     "removeConfirm": "Aus dem Kanal entfernen",
-    "replyHeading": "Wann er antwortet",
-    "replyHeading_female": "Wann sie antwortet",
-    "replyAlone": "Von selbst",
-    "replyAlone_female": "Von selbst",
-    "replyAloneHelp": "Antwortet, wenn das Thema es verlangt, ohne @",
-    "replyAloneRules": "Antwortet auch auf Antworten und Nachfragen",
-    "replyAloneOff": "Vorerst antwortet er nur bei Erwähnung",
-    "replyAloneOff_female": "Vorerst antwortet sie nur bei Erwähnung",
-    "replyMention": "Bei Erwähnung",
-    "replyMentionHelp": "Antwortet nur, wenn jemand @{{handle}} schreibt",
-    "aloneLine": "Steigt von selbst in die Unterhaltung ein",
-    "aloneLine_female": "Steigt von selbst in die Unterhaltung ein",
     "mentionLine": "Wartet, bis jemand @{{handle}} schreibt",
     "readOnly": "Nur wer den Kanal erstellt hat und Admins ändern die Mitglieder.",
     "people": "Personen",
@@ -4526,15 +4494,6 @@
         "tooLarge": "Wert zu groß"
       }
     },
-    "move": {
-      "toTeam": "Zu Team verschieben",
-      "toTeamPersonal": "Zu Geteilt verschieben",
-      "toPersonal": "Zu Persönlich verschieben",
-      "title": "{{title}} verschieben?",
-      "toTeamText": "Alle im Workspace sehen diesen Eintrag, und seine Agenten verwenden ihn, wenn jemand darum bittet. Wer den Vault verwaltet, kann ihn bearbeiten.",
-      "toPersonalText": "Nur du siehst und bearbeitest diesen Eintrag, und seine Agenten verwenden ihn nur, wenn du darum bittest. Alle anderen sehen ihn nicht mehr.",
-      "moved": "Verschoben"
-    },
     "connections": {
       "none": "Hier lässt sich kein Passwort-Manager verbinden.",
       "lead": "Deine Agenten verwenden die {{kinds}}, die du in {{name}} aufbewahrst.",
@@ -4766,10 +4725,8 @@
       "note": "Gilt ab jetzt für {{actions}}, mit beliebigen Werten. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
       "noteTarget": "Gilt ab jetzt für {{actions}}. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
       "noteCommand": "Gilt ab jetzt für {{actions}} auf dem Computer, mit beliebigen Argumenten. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "computer": "Befehle auf dem Computer",
       "noteReads": "Gilt ab jetzt nur für Lesezugriffe von {{actions}} in diesem Projekt ({{target}}). Was Daten ändert, fragt weiter nach. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
       "noteReadsAll": "Gilt ab jetzt nur für Lesezugriffe von {{actions}} über diese Verbindung. Was Daten ändert, fragt weiter nach. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "readsRule": "Lesezugriffe von {{tool}}",
       "pushTo": "Push auf {{branch}} in {{repo}}",
       "done": "Freigegeben. {{name}} fragt dafür nicht mehr nach.",
       "undoHere": "Zum Rückgängigmachen geh auf der Seite von {{name}} zu Tools und Zugriff.",
@@ -5979,15 +5936,7 @@
       "noMatch": "Nichts zu „{{q}}“",
       "noneHere": "Nichts in diesem Filter",
       "library": "Skill-Bibliothek",
-      "fineTune": "Die Feinabstimmung pro Tool gibt es im Konnektor. Hier ist es eine Stufe pro App.",
-      "always": {
-        "title": "Immer freigegeben",
-        "help": "Läuft ohne Nachfrage, mit beliebigen Werten.",
-        "by": "Freigegeben von {{name}} · {{when}}",
-        "byNobody": "Freigegeben · {{when}}",
-        "remove": "Wieder fragen: {{what}}",
-        "removed": "{{name}} fragt dafür wieder nach."
-      }
+      "fineTune": "Die Feinabstimmung pro Tool gibt es im Konnektor. Hier ist es eine Stufe pro App."
     },
     "memory": {
       "counts": "Was im Gedächtnis ist",
@@ -9308,21 +9257,11 @@
       "you": "du",
       "roleOf": "Rolle von {{name}}",
       "more": "Weitere Aktionen für {{name}}",
-      "handOver": "Mission übergeben",
       "remove": "Aus der Mission entfernen",
       "removed": "{{name}} hat die Mission verlassen",
       "onlyOwner": "Vorerst handelt nur der Inhaber in dieser Mission.",
       "seeing": "Darf entscheiden: entscheidet, gibt Prüfungen frei, bittet um Arbeit, pausiert und stoppt. Darf kommentieren: kommentiert und gibt Meinungen zu Entscheidungen ab.",
-      "done": "Fertig",
-      "handTitle": "Mission an {{name}} übergeben?",
-      "handText": "Der Computer wechselt nicht den Besitzer. Wenn du deinen leihst, arbeitet {{executor}} weiter darauf. Wenn nicht, wählt {{name}} einen eigenen Computer.",
-      "handText_female": "Der Computer wechselt nicht den Besitzer. Wenn du deinen leihst, arbeitet {{executor}} weiter darauf. Wenn nicht, wählt {{name}} einen eigenen Computer.",
-      "lend": "{{computer}} weiter nutzen",
-      "lendText": "{{name}} entscheidet ab jetzt alles. Die Arbeit geht auf dem Computer des Agenten weiter.",
-      "handNote": "Du bleibst in der Mission und kannst weiter entscheiden.",
-      "handConfirm": "An {{name}} übergeben",
-      "handed": "Die Mission gehört jetzt {{name}}.",
-      "handedNeedsComputer": "Die Mission gehört jetzt {{name}} und ist pausiert, bis ein Computer gewählt ist."
+      "done": "Fertig"
     },
     "waitingCloud": "Missionen starten, sobald {{computer}} bereit ist."
   },
@@ -11484,8 +11423,7 @@
     },
     "mission": {
       "modelLabel": "Modell",
-      "modelHint": "Du kannst es jederzeit ändern. Es gilt ab dem nächsten Schritt.",
-      "saved": "Modell: {{model}}"
+      "modelHint": "Die Mission nutzt das Modell ihres Agenten. Um es zu ändern, änderst du das Modell in den Einstellungen des Agenten."
     }
   },
   "computer": {
@@ -11789,8 +11727,6 @@
     "thousand": "Tsd.",
     "building": "Wird zusammengestellt…",
     "openBig": "Groß öffnen",
-    "keep": "In Drive behalten",
-    "kept": "In Drive behalten",
     "inDrive": "In Drive",
     "goesTo": "Geht an {{name}}:",
     "sentAt": "Du hast das um {{time}} gesendet",
@@ -14169,10 +14105,6 @@
       "restoreForbidden": "Nur wer es löschen durfte, kann es wiederherstellen.",
       "versionNotFound": "Diese Version der Datei gibt es nicht.",
       "formatUnavailable": "Diese Datei kann nicht in diesem Format gespeichert werden.",
-      "sharingOpen": "Der ganze Workspace sieht diese Datei schon.",
-      "sharingForbidden": "Nur wer in der Unterhaltung der Datei ist, ändert, wer sie sieht.",
-      "sharingEmpty": "Wähle, wer es sieht.",
-      "sharingTooMany": "Wähle höchstens {{max}} Personen und {{max}} Rollen.",
       "notInDrive": "Das gibt es nur in seiner Unterhaltung, deshalb kann es nicht geteilt werden."
     },
     "device": {
@@ -15819,11 +15751,7 @@
           "new4": "Bericht im Drive aktualisiert.",
           "newCount": "4 neu"
         }
-      },
-      "agentStyle": "Wie die Agenten mit dir sprechen",
-      "agentStyleHelp": "Einfach: was passiert ist und was zu tun ist, in wenigen Worten. Technisch: mit Pfaden, Codes und Details.",
-      "agentStyleSimple": "Einfach",
-      "agentStyleTechnical": "Technisch"
+      }
     },
     "orgTitle": "Workspace",
     "orgTitlePersonal": "Dieser Workspace",
@@ -18957,42 +18885,24 @@
   "share": {
     "button": "Teilen",
     "title": "{{name}} teilen",
-    "conversation": "Nur die Unterhaltung",
-    "people": "Personen und Rollen deiner Wahl",
-    "peoplePersonal": "Personen, die du auswählst",
     "everyone": "Der ganze Workspace",
     "everyonePersonal": "Alle hier",
     "whereDm": "Die Direktnachricht mit {{name}}",
     "whereDmGone": "Eine Direktnachricht",
     "whereDmBetween": "Die Direktnachricht zwischen {{names}}",
     "whereChannel": "Mitglieder von #{{name}}",
-    "add": "Person oder Rolle hinzufügen",
-    "addPersonal": "Person hinzufügen",
-    "addSearch": "Personen und Rollen suchen",
-    "addSearchPersonal": "Personen suchen",
-    "noResults": "Niemand mit diesem Namen",
-    "groupPeople": "Personen",
-    "groupRoles": "Rollen",
     "access": "Wer Zugriff hat",
     "you": "{{name}} (du)",
     "agent": "Agent",
     "role": "Rolle",
-    "remove": "{{name}} entfernen",
     "admins": "Administratoren sehen es immer.",
     "adminsPersonal": "Wer hier alles verwaltet, sieht es auch.",
     "copyLink": "Link kopieren",
     "copied": "Link kopiert.",
     "done": "Fertig",
     "onlyHere": "Wer nicht in dieser Unterhaltung ist, kann den Link nicht öffnen.",
-    "choosePeople": "Personen wählen",
-    "readOnly": "Nur wer in der Unterhaltung ist, ändert, wer es sieht.",
     "open": "Der ganze Workspace sieht diese Datei.",
     "openPersonal": "Alle hier sehen diese Datei.",
-    "savedEveryone": "Jetzt sieht der ganze Workspace die Datei.",
-    "savedEveryonePersonal": "Jetzt sehen alle hier die Datei.",
-    "savedPeople": "Jetzt sehen die gewählten Personen die Datei.",
-    "savedConversation": "Jetzt sieht nur die Unterhaltung die Datei.",
-    "undo": "Rückgängig",
     "fileRef": "Datei {{title}}",
     "fileRefNone": "Datei ohne Zugriff",
     "also": "{{text}}. Auch geteilt mit {{who}}.",

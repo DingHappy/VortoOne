@@ -16,7 +16,6 @@ import type {
   AppNotification,
   Approval,
   ApprovalCovers,
-  ApprovalRule,
   ArchivedChannel,
   AuditRow,
   AuthConfig,
@@ -77,7 +76,6 @@ import type {
   PlanAccountUsage,
   Proposal,
   ReactionCount,
-  RightHandApprovals,
   AssistantTrust,
   MemoryCandidate,
   PhoneKeys,
@@ -259,7 +257,6 @@ export interface FakeState {
   /** Who approves for me, and whom I approve for (ADR 0139). */
   approvalCovers?: ApprovalCovers;
   /** What the right hand approves for me (ADR 0139 §2); unset: off, as a new member has it. */
-  rightHandApprovals?: RightHandApprovals;
   /** When my own assistant asks me first (ADR-032 A6); unset: ask, up to reads. */
   assistantTrust?: AssistantTrust;
   phoneKeys?: PhoneKeys;
@@ -267,7 +264,6 @@ export interface FakeState {
   /** How many of the newest the unfiltered list returns (the server's window); all when unset. */
   approvalsWindow?: number;
   /** What each agent runs without asking ("Aprovar sempre"), by agent id; unset = none. */
-  approvalRules?: Record<string, ApprovalRule[]>;
   connections: Connection[];
   /** The GitHub connection whose token GitHub no longer takes (its id): skills from private links say so. */
   refusedGithub?: string;
@@ -1696,13 +1692,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!org) throw new ApiError(404, "not_found", "Organization not found");
         org.showActivity = show;
         return show;
-      },
-      setAgentStyle: async (orgId, style) => {
-        log("orgs.setAgentStyle", orgId, style);
-        const org = state.me?.organizations.find((o) => o.id === orgId);
-        if (!org) throw new ApiError(404, "not_found", "Organization not found");
-        org.agentStyle = style;
-        return style;
       },
       setChatPrefs: async (orgId, patch) => {
         log("orgs.setChatPrefs", orgId, patch);
@@ -3252,10 +3241,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const id = "agentId" in member ? member.agentId : member.userId;
         state.channelMembers[channelId] = (state.channelMembers[channelId] ?? []).filter((m) => m.id !== id);
       },
-      setAutoReply: async (orgId, channelId, agentId, autoReply) => {
-        log("chat.setAutoReply", orgId, channelId, agentId, autoReply);
-        state.autoReply[`${agentId}:${channelId}`] = autoReply;
-      },
       permissions: async (orgId, channelId) => {
         log("chat.permissions", orgId, channelId);
         return structuredClone(state.channelPermissions[channelId] ?? []);
@@ -3392,22 +3377,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const kind = a?.approveAlways;
         if (!a || !kind)
           throw new ApiError(409, "approval.always_unavailable", "This request can't be approved for good");
-        const decided = await decide(orgId, approvalId, "approved", reason, true);
-        const mine = state.approvalRules?.[a.agentId] ?? [];
-        state.approvalRules = { ...state.approvalRules, [a.agentId]: mine };
-        for (const action of kind.actions.length > 0 ? kind.actions : [""]) {
-          mine.push({
-            id: id("rule"),
-            connectionId: "conn-composio",
-            server: "Composio",
-            tool: kind.tool,
-            toolLabel: kind.tool,
-            action,
-            createdByUserId: state.me?.user.id ?? null,
-            createdAt: new Date().toISOString(),
-          });
-        }
-        return decided;
+        return decide(orgId, approvalId, "approved", reason, true);
       },
       refuse: async (orgId, id, reason, via) => {
         if (via) log("via", via);
@@ -3449,16 +3419,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           }
         }
         return { approvals: out, skipped };
-      },
-      rules: async (orgId, agentId) => {
-        log("approvals.rules", orgId, agentId);
-        return structuredClone(state.approvalRules?.[agentId] ?? []);
-      },
-      removeRule: async (orgId, agentId, ruleId) => {
-        log("approvals.removeRule", orgId, agentId, ruleId);
-        const list = state.approvalRules?.[agentId] ?? [];
-        if (!list.some((r) => r.id === ruleId)) throw new ApiError(404, "not_found", "Rule not found");
-        if (state.approvalRules) state.approvalRules[agentId] = list.filter((r) => r.id !== ruleId);
       },
       covers: async (orgId) => {
         log("approvals.covers", orgId);
@@ -3526,16 +3486,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           candidates: structuredClone(state.memoryCandidates),
           replaced: input.approve ? (input.replace ?? []).filter((id) => allowed.has(id)) : [],
         };
-      },
-      rightHand: async (orgId) => {
-        log("approvals.rightHand", orgId);
-        return structuredClone(state.rightHandApprovals ?? rightHandOff(state));
-      },
-      setRightHand: async (orgId, input) => {
-        log("approvals.setRightHand", orgId, input);
-        const before = state.rightHandApprovals ?? rightHandOff(state);
-        state.rightHandApprovals = { ...before, ...input, ...(input.enabled ? { pausedAt: null } : {}) };
-        return structuredClone(state.rightHandApprovals);
       },
       undoRightHand: async (orgId, decisionId) => {
         log("approvals.undoRightHand", orgId, decisionId);
@@ -4364,19 +4314,3 @@ export function fakeAgentBrain(agentId: string, patch: Partial<AgentBrain> = {})
   return { ...brain, machines: [{ ...computer, options: brain.options }] };
 }
 
-/** The right hand's approvals as a member who never turned them on reads them. */
-export function rightHandOff(state: FakeState): RightHandApprovals {
-  const lodi = state.agents.find((a) => a.builtin === "right_hand");
-  return {
-    enabled: false,
-    newAgents: true,
-    agentChanges: true,
-    budgetCapNanoUsd: 20_000_000_000,
-    guidance: "",
-    pausedAt: null,
-    rightHand: lodi ? { id: lodi.id, name: lodi.name } : null,
-    mayDecide: { newAgents: true, agentChanges: true },
-    caps: { decisionsPerDay: 10, newAgentsPerDay: 2, monthNanoUsd: 50_000_000_000 },
-    used: { decisionsToday: 0, newAgentsToday: 0, monthNanoUsd: 0 },
-  };
-}

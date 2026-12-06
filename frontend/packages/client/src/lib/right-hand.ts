@@ -3,7 +3,6 @@ import type { ApiClient } from "../api/client";
 import type {
   Agent,
   AgentBrain,
-  AgentStatus,
   BrainScope,
   Credential,
   DirectMessage,
@@ -293,43 +292,21 @@ export const offersTeamSetup = (s: {
 
 /**
  * The cards under the right hand's greeting at the top of its DM besides the first-run checklist (ADR 0137, ADR 0155
- * §6), one question at a time. The owner's checklist has the setup in its rows: while it is open nothing else asks,
- * and once complete, how the person wants agents to talk to them (ADR 0147) until they pick, asked only once the team
- * answered them (`answered`), so it never stands beside the first task. Anyone else: Connect AI while there is none,
- * then that question. On a billing hold neither: an AI comes after the plan. Someone the right hand greeted when they
- * joined gets Connect AI alone until they answer it (`welcomed`): its greeting below is the one question.
+ * §6). The owner's checklist has the setup in its rows: while it is open nothing else asks. Anyone else: Connect AI
+ * while there is none, unless a no-AI card in the conversation already offers it. On a billing hold not even that: an
+ * AI comes after the plan.
  */
 export function introCards(s: {
   noAi: boolean;
-  /** The AI status has loaded. */
-  aiKnown: boolean;
-  /** They never picked how agents talk to them (`agentStyle` null; undefined from an older server). */
-  askStyle?: boolean;
   /** A billing hold (`planHoldOf`). */
   held?: boolean;
   /** A no-AI card already answered them in this conversation: its Connect is the one to press. */
   noAiCard?: boolean;
   checklist?: FirstRunState;
-  /** `teamAnswered`; absent, nothing to wait for. */
-  answered?: boolean;
-  /** `welcomeOpen`. */
-  welcomed?: boolean;
-}): ("connect" | "style")[] {
+}): "connect"[] {
   if (s.checklist === "open") return [];
-  if (s.noAi && !s.held && s.checklist !== "complete") return s.noAiCard ? [] : ["connect"];
-  if (s.welcomed) return [];
-  if (s.askStyle && s.aiKnown && !s.held && s.answered !== false) return ["style"];
-  return [];
+  return s.noAi && !s.held && s.checklist !== "complete" && !s.noAiCard ? ["connect"] : [];
 }
-
-/**
- * A team agent has worked (`activeAt`: its last run's end, null while it never did): the person's first task had its
- * answer, or a routine ran. With no team there is no first task to wait for; before the statuses load, it waits.
- */
-export const teamAnswered = (
-  team: readonly Pick<Agent, "id">[],
-  statuses: readonly Pick<AgentStatus, "agentId" | "activeAt">[] | undefined,
-) => team.length === 0 || (statuses?.some((s) => s.activeAt !== null && team.some((a) => a.id === s.agentId)) ?? false);
 
 /**
  * Why the right hand has no computer for anyone in this workspace, as its desktop's state says it (`reason`), by the

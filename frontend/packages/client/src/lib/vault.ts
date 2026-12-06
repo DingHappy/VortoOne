@@ -7,13 +7,6 @@ import { MAX_SECRET_BYTES } from "./secret-box";
  * values come out, and nothing here keeps, logs or sends anything. The values leave the app only in the save request.
  */
 
-/**
- * Whether this person may move an item between Personal and Team: one kept here (not a password manager's), which
- * they edit, while they manage the team's. The server checks the same.
- */
-export const canMoveVaultItem = (item: Pick<VaultItem, "connectionId" | "can">, canManageTeam: boolean) =>
-  canManageTeam && item.connectionId === null && item.can.edit;
-
 /** No agent may use it: neither all of them nor any one picked. */
 export const vaultNoAgents = (access: Pick<VaultAccess, "allAgents" | "agentIds">) =>
   !access.allAgents && access.agentIds.length === 0;

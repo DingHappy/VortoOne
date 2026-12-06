@@ -49,7 +49,7 @@ import { learnPlanModels } from "../lib/plans";
 import { setMyReaction } from "../lib/reactions";
 import { recentConversations } from "../lib/recent";
 import { replyOf } from "../lib/reply";
-import { firstVisitOf, teamAnswered } from "../lib/right-hand";
+import { firstVisitOf } from "../lib/right-hand";
 import { type LodiPrefs, type LodiPrefsPatch, legacyPatch } from "../lib/right-hand-prefs";
 import { usagePauseRefetchMs } from "../lib/routine-view";
 import { withRead } from "../lib/seen";
@@ -90,7 +90,6 @@ import type {
   AgentMailboxInput,
   AgentProposalDecision,
   AgentSetup,
-  AgentStyle,
   AiStatus,
   ApiRule,
   AppConsentDecision,
@@ -158,8 +157,6 @@ import type {
   Proposal,
   ReactionCount,
   ReminderInput,
-  RightHandApprovals,
-  RightHandApprovalsInput,
   AssistantTrust,
   AssistantTrustLevel,
   MemoryCandidates,
@@ -2223,7 +2220,6 @@ export function useDecideApproval(orgId: string) {
       void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
       // Its run moves on: the chips of the threads it held say so (a hand-off's run posts nothing where they are).
       void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
-      if (always) void qc.invalidateQueries({ queryKey: keys.approvalRules(orgId, approval.agentId) });
       if (always && approval.approveAlways?.routineId) void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
     },
   });
@@ -2260,25 +2256,6 @@ export function useDecideApprovals(orgId: string) {
       void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
       void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
     },
-  });
-}
-
-/** What the agent runs without asking ("Aprovar sempre"), on its page. */
-export const useApprovalRules = (orgId: string, agentId: string) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.approvalRules(orgId, agentId),
-    queryFn: () => api.approvals.rules(orgId, agentId),
-    staleTime: 30_000,
-  });
-};
-
-export function useRemoveApprovalRule(orgId: string, agentId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (ruleId: string) => api.approvals.removeRule(orgId, agentId, ruleId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.approvalRules(orgId, agentId) }),
   });
 }
 
@@ -2380,30 +2357,6 @@ export function useDecideMemoryCandidate(orgId: string) {
   });
 }
 
-/** "O Gerente aprova por você" (ADR 0139 §2). */
-export const useRightHandApprovals = (orgId: string) => {
-  const api = useApi();
-  return useQuery({ queryKey: keys.rightHandApprovals(orgId), queryFn: () => api.approvals.rightHand(orgId) });
-};
-
-/** Saves a change at once, shown before the answer (a switch, a box, the budget, the guidance). */
-export function useSetRightHandApprovals(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const key = keys.rightHandApprovals(orgId);
-  return useMutation({
-    mutationFn: (input: RightHandApprovalsInput) => api.approvals.setRightHand(orgId, input),
-    onMutate: async (input) => {
-      await qc.cancelQueries({ queryKey: key });
-      const before = qc.getQueryData<RightHandApprovals>(key);
-      if (before) qc.setQueryData<RightHandApprovals>(key, { ...before, ...input });
-      return { before };
-    },
-    onError: (_e, _input, ctx) => ctx?.before && qc.setQueryData(key, ctx.before),
-    onSuccess: (next) => qc.setQueryData(key, next),
-  });
-}
-
 /** Desfazer on a card the right hand approved: the card says "Desfeito por …" when its event arrives. */
 export function useUndoRightHand(orgId: string) {
   const api = useApi();
@@ -2412,7 +2365,6 @@ export function useUndoRightHand(orgId: string) {
     mutationFn: (decisionId: string) => api.approvals.undoRightHand(orgId, decisionId),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.rightHandApprovals(orgId) });
     },
   });
 }
@@ -2724,29 +2676,6 @@ export function useSetShowActivity(orgId: string) {
   });
 }
 
-/** How agents talk to me in this workspace (ADR 0147): the choice shows at once. */
-export function useSetAgentStyle(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const put = (agentStyle: AgentStyle) =>
-    qc.setQueryData<Me | null>(keys.me, (me) =>
-      me ? { ...me, organizations: me.organizations.map((o) => (o.id === orgId ? { ...o, agentStyle } : o)) } : me,
-    );
-  return useMutation({
-    mutationFn: (style: AgentStyle) => api.orgs.setAgentStyle(orgId, style),
-    onMutate: async (style) => {
-      await qc.cancelQueries({ queryKey: keys.me });
-      const before = qc.getQueryData<Me | null>(keys.me);
-      put(style);
-      return { before };
-    },
-    onError: (_e, _style, ctx) => {
-      if (ctx?.before !== undefined) qc.setQueryData(keys.me, ctx.before);
-    },
-    onSuccess: put,
-  });
-}
-
 /** How conversations look to me in this workspace, on every device: the choice shows at once. */
 export function useSetChatPrefs(orgId: string) {
   const api = useApi();
@@ -2838,21 +2767,6 @@ export const useAgentStatuses = (orgId: string, enabled = true) => {
     refetchInterval: 30_000,
     enabled: enabled && orgId.length > 0,
   });
-};
-
-/**
- * Whether the team answered the person once (`teamAnswered`), from the agents' statuses the sidebar keeps fresh: no
- * poll of its own.
- */
-export const useTeamAnswered = (orgId: string, team: readonly Pick<Agent, "id">[]) => {
-  const api = useApi();
-  const statuses = useQuery({
-    queryKey: keys.agentStatus(orgId),
-    queryFn: () => api.agents.statuses(orgId),
-    staleTime: 15_000,
-    enabled: orgId.length > 0,
-  }).data;
-  return teamAnswered(team, statuses);
 };
 
 export const useAllInvitations = (orgId: string, enabled = true) => {
@@ -3992,15 +3906,6 @@ export const useAnswerChoices = (orgId: string, id: string) => {
   });
 };
 
-export const useKeepBlock = (orgId: string, id: string) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.artifacts.keep(orgId, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.artifacts(orgId) }),
-  });
-};
-
 export const useBlockReply = (orgId: string, id: string) => {
   const api = useApi();
   return useMutation({
@@ -4137,18 +4042,6 @@ export function useSaveArtifact(orgId: string, id: string) {
     mutationFn: (input: { content: ArtifactContent; note?: string | null; baseVersion: number }) =>
       api.artifacts.update(orgId, id, input),
     // The viewer explains a stale version (409) itself.
-    meta: { silent: true },
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.artifacts(orgId) }),
-  });
-}
-
-/** "Compartilhar" (ADR 0157): who sees a file on top of its conversation. The dialog says a failure itself. */
-export function useSetArtifactSharing(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string; sharing: Parameters<typeof api.artifacts.setSharing>[2] }) =>
-      api.artifacts.setSharing(orgId, input.id, input.sharing),
     meta: { silent: true },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.artifacts(orgId) }),
   });
