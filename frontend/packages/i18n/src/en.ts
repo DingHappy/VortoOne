@@ -2364,28 +2364,12 @@ export const en = {
   agentGroups: {
     group: "Department",
     none: "No department",
-    newGroup: "New department",
-    newFromAgent: "New department…",
-    nameLabel: "Name",
-    namePlaceholder: "E.g. Sales",
-    create: "Create department",
-    renameTitle: "Edit department",
-    rename: "Edit",
     options: "{{name}} options",
-    moveUp: "Move up",
-    moveDown: "Move down",
-    delete: "Delete department",
-    deleteTitle: "Delete the department {{name}}?",
-    deleteText: "Its agents go back to Agents.",
-    dropHere: "Drag agents here",
-    moved: "{{name}} moved to {{group}}",
-    movedOut: "{{name}} left {{group}}",
     undo: "Undo",
   },
   /** The sidebar's VORTOONE part: the agents that talk to me, by group (ADR 0083). */
   sidebarAgents: {
     options: "Agents options",
-    add: "New agent or department",
     order: "Order",
     sort: { workspace: "Workspace's order", mine: "Mine first", working: "Working first" },
     showAll: "Show agents that don't talk to me",
@@ -2405,8 +2389,6 @@ export const en = {
     talksOnly: "only talks to {{name}}",
     talksOnlyMore_one: "only talks to {{name}} and {{count}} more",
     talksOnlyMore_other: "only talks to {{name}} and {{count}} more",
-    changeGroup: "Move to department",
-    newGroupWith: "New department with {{name}}",
     dmsEmpty: "Your conversations with people show up here.",
   },
   /** "Pin to top": a row kept on top of its own sidebar section, above a thin line. */
@@ -2520,7 +2502,6 @@ export const en = {
       /** Lodi beside the workspace, out of the reporting line. */
       lodi: "follows everything with you",
       supervisor: "Supervisor: {{name}}",
-      dragSector: "Drag onto an agent to make this sector's agents report to it",
     },
     /** The team map: people on top, a column per channel, the right hand below. */
     map: {
@@ -2555,30 +2536,19 @@ export const en = {
       askText: "Help me organize the team into departments.",
       leadLabel: "Lead",
       backupLabel: "Substitute",
-      leadOf: "Lead of {{name}}",
-      backupOf: "Substitute in {{name}}",
       supervisor: "Supervisor",
-      supervisorOf: "Supervisor of {{name}}",
       unsupervised_one: "{{count}} agent without a supervisor",
       unsupervised_other: "{{count}} agents without a supervisor",
-      apply: "Apply",
-      supervisorDone_one: "{{count}} agent of {{sector}} now reports to {{name}}",
-      supervisorDone_other: "{{count}} agents of {{sector}} now report to {{name}}",
-      supervisorCleared_one: "{{count}} agent of {{sector}} no longer reports to a supervisor",
-      supervisorCleared_other: "{{count}} agents of {{sector}} no longer report to a supervisor",
       nobody: "Nobody",
       none: "None",
       channels: "Channels",
       routines: "Routines",
       leads: "Leads {{name}}",
       covers: "Covers {{name}}",
-      placeHint: "Drag an agent onto a department to put it there.",
       gap: {
         noLead: "No lead yet. Pick who looks after this department.",
         noBackup: "No substitute. If the lead is away, nobody covers.",
       },
-      emptyTitle: "Organize the team by area",
-      empty: "Each department has a lead, so everyone can see who looks after what.",
       /** For who can't create one. */
       emptyViewerTitle: "See who looks after what",
       emptyViewer: "Whoever manages the agents creates departments, and they show up here.",
@@ -5265,34 +5235,6 @@ export const en = {
       approve: "Approve all",
       /** Unfolds the run into its requests, each with its own decision. */
       show: "See each one",
-    },
-    always: {
-      button: "Always approve",
-      /** The SQL tool's reads of one project only (anything else it runs still asks). */
-      reads: "Always approve reads",
-      note: "Covers {{actions}} from now on, with any values. To undo: Tools and access, on {{name}}'s page.",
-      noteTarget: "Covers {{actions}} from now on. To undo: Tools and access, on {{name}}'s page.",
-      /** A command on the agent's computer, by its kind (`gh issue create`). */
-      noteCommand:
-        "Covers {{actions}} on the computer from now on, with any arguments. To undo: Tools and access, on {{name}}'s page.",
-      /** `target`: the call's other arguments, as `project_id=abc`. */
-      noteReads:
-        "Covers only reads by {{actions}} in this project ({{target}}) from now on. Anything that changes data still asks. To undo: Tools and access, on {{name}}'s page.",
-      noteReadsAll:
-        "Covers only reads by {{actions}} on this connection from now on. Anything that changes data still asks. To undo: Tools and access, on {{name}}'s page.",
-      pushTo: "push to {{branch}} in {{repo}}",
-      done: "Approved. {{name}} won't ask for this again.",
-      undoHere: "To undo it, go to Tools and access, on {{name}}'s page.",
-      open: "Open",
-      /** On a routine's card: lets that kind of action run in this routine from now on, and nowhere else. */
-      routine: "Always in this routine",
-      /** The routine in `noteRoutine` and `doneRoutine`, when its name isn't known: it starts their sentence. */
-      thisRoutine: "This routine",
-      /** `routine`: its name. `actions`: what it will do. */
-      noteRoutine:
-        "{{routine}} does {{actions}} on its own from now on, with any values. Outside this routine it still asks. To undo: the routine's settings.",
-      doneRoutine: "Approved. {{routine}} won't ask for this again.",
-      undoRoutine: "To undo it, go to the routine's settings.",
     },
     email: {
       from: "From",
@@ -14560,9 +14502,6 @@ export const en = {
       routineMade: "This agent's routine was already created.",
       noRoutine: "This proposal has no routine to create.",
       notRequester: "Only the person who asked for it can send it.",
-    },
-    approval: {
-      alwaysUnavailable: "This request can't be approved for good. Approve just this one.",
     },
     mail: {
       accountNotFound: "This mailbox is no longer connected. Connect it again in Connectors.",

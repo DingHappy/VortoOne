@@ -30,9 +30,6 @@
   border-radius: var(--control-r-sm);
   background: var(--sunken);
 }
-.team-who--chip[draggable="true"] {
-  cursor: grab;
-}
 .team-sector {
   display: inline-flex;
   align-items: center;
@@ -250,9 +247,6 @@
   border-color: var(--agent);
   box-shadow: 0 0 0 2px var(--agent-soft);
 }
-.team-frame__head[draggable="true"] {
-  cursor: grab;
-}
 .team-frame__sup {
   display: inline-flex;
   align-items: center;
@@ -358,9 +352,6 @@
   border-style: dashed;
   border-color: var(--line);
   background: none;
-}
-.team-frame[data-drop="true"] {
-  border-color: var(--agent);
 }
 .team-frame__head {
   display: flex;
@@ -589,10 +580,6 @@
   background: none;
   box-shadow: none;
 }
-.team-sector-card[data-drop="true"] {
-  outline: 2px solid var(--agent);
-  outline-offset: 2px;
-}
 /* A MediaRow: the sector's mark, its name and its menu on one line, who is in it under them. */
 .team-sector-card__title h3 {
   margin: 0;
@@ -640,12 +627,6 @@
 .team-gap {
   font-weight: 600;
   color: var(--warn);
-}
-.agent-group-look {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
 }
 
 /* Governança e uso: Settings' Uso › Pessoas, with a line to where it also lives. */

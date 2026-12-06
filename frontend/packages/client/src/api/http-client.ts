@@ -781,25 +781,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     },
     agentGroups: {
       list: async (orgId) => (await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agent-groups`)).groups,
-      create: async (orgId, input) =>
-        (await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agent-groups`, { json: input })).groups,
-      update: async (orgId, groupId, patch) =>
-        (
-          await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agent-groups/${enc(groupId)}`, {
-            method: "PATCH",
-            json: patch,
-          })
-        ).groups,
-      remove: async (orgId, groupId) =>
-        (await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agent-groups/${enc(groupId)}`, { method: "DELETE" }))
-          .groups,
-      move: async (orgId, agentId, input) =>
-        (
-          await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agents/${enc(agentId)}/group`, {
-            method: "PUT",
-            json: input,
-          })
-        ).groups,
     },
     agents: {
       list: async (orgId) => (await request<{ agents: Agent[] }>(`${org(orgId)}/agents`)).agents,
@@ -1171,9 +1152,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       list: async (orgId, filter = {}) =>
         (await request<{ approvals: Approval[] }>(`${org(orgId)}/approvals`, { query: filter })).approvals,
       get: (orgId, id) => request<Approval>(`${org(orgId)}/approvals/${enc(id)}`),
-      approve: (orgId, id, reason, always, via) =>
+      approve: (orgId, id, reason, via) =>
         request<Approval>(`${org(orgId)}/approvals/${enc(id)}/approve`, {
-          json: { ...(reason ? { reason } : {}), ...(always ? { always: true } : {}), ...(via ? { via } : {}) },
+          json: { ...(reason ? { reason } : {}), ...(via ? { via } : {}) },
         }),
       refuse: (orgId, id, reason, via) =>
         request<Approval>(`${org(orgId)}/approvals/${enc(id)}/refuse`, {

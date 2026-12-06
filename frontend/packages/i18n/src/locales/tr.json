@@ -2109,27 +2109,11 @@
   "agentGroups": {
     "group": "Departman",
     "none": "Departman yok",
-    "newGroup": "Yeni departman",
-    "newFromAgent": "Yeni departman…",
-    "nameLabel": "Ad",
-    "namePlaceholder": "Örn.: Satış",
-    "create": "Departman oluştur",
-    "renameTitle": "Departmanı düzenle",
-    "rename": "Düzenle",
     "options": "{{name}} seçenekleri",
-    "moveUp": "Yukarı taşı",
-    "moveDown": "Aşağı taşı",
-    "delete": "Departmanı sil",
-    "deleteTitle": "{{name}} departmanı silinsin mi?",
-    "deleteText": "Ajanları Ajanlar bölümüne geri döner.",
-    "dropHere": "Ajanları buraya sürükleyin",
-    "moved": "{{name}}, {{group}} departmanına geçti",
-    "movedOut": "{{name}}, {{group}} departmanından ayrıldı",
     "undo": "Geri al"
   },
   "sidebarAgents": {
     "options": "Ajan seçenekleri",
-    "add": "Yeni ajan veya departman",
     "order": "Sıra",
     "sort": {
       "workspace": "Çalışma alanı sırası",
@@ -2151,8 +2135,6 @@
     "talksOnly": "yalnızca {{name}} ile konuşur",
     "talksOnlyMore_one": "yalnızca {{name}} ve {{count}} kişiyle daha konuşur",
     "talksOnlyMore_other": "yalnızca {{name}} ve {{count}} kişiyle daha konuşur",
-    "changeGroup": "Departmana taşı",
-    "newGroupWith": "{{name}} ile yeni departman",
     "dmsEmpty": "Kişilerle konuşmalarınız burada görünür."
   },
   "sidebarPins": {
@@ -2257,8 +2239,7 @@
       "workspace": "Çalışma alanı",
       "responsible": "Sorumlular: {{names}}",
       "lodi": "her şeyi seninle takip eder",
-      "supervisor": "Yönetici: {{name}}",
-      "dragSector": "Bu sektörün ajanları ona rapor versin diye bir ajanın üstüne sürükle"
+      "supervisor": "Yönetici: {{name}}"
     },
     "map": {
       "lead": "Ajanlarla kim ilgileniyor, hangi kanallarda bulunuyorlar, her biri kendi başına ne yapıyor ve ne bir kişiyi bekliyor. Kesikli çizgiler son bir günde birbirinden yardım isteyen ajanlardır.",
@@ -2287,30 +2268,19 @@
       "askText": "Ekibi departmanlara ayırmama yardım et.",
       "leadLabel": "Sorumlu",
       "backupLabel": "Yedek",
-      "leadOf": "{{name}} sorumlusu",
-      "backupOf": "{{name}} yedeği",
       "supervisor": "Yönetici",
-      "supervisorOf": "{{name}} yöneticisi",
       "unsupervised_one": "Yöneticisi olmayan {{count}} ajan",
       "unsupervised_other": "Yöneticisi olmayan {{count}} ajan",
-      "apply": "Uygula",
-      "supervisorDone_one": "{{sector}} sektöründen {{count}} ajan artık {{name}} adlı ajana rapor veriyor",
-      "supervisorDone_other": "{{sector}} sektöründen {{count}} ajan artık {{name}} adlı ajana rapor veriyor",
-      "supervisorCleared_one": "{{sector}} sektöründen {{count}} ajan artık bir yöneticiye rapor vermiyor",
-      "supervisorCleared_other": "{{sector}} sektöründen {{count}} ajan artık bir yöneticiye rapor vermiyor",
       "nobody": "Kimse",
       "none": "Yok",
       "channels": "Kanallar",
       "routines": "Rutinler",
       "leads": "{{name}} sorumlusu",
       "covers": "{{name}} yedeği",
-      "placeHint": "Bir ajanı oraya koymak için bir departmanın üzerine sürükleyin.",
       "gap": {
         "noLead": "Henüz sorumlu yok. Bu departmanla kimin ilgileneceğini seçin.",
         "noBackup": "Yedek yok. Sorumlu yokken kimse onun yerine bakmaz."
       },
-      "emptyTitle": "Ekibi alanlara göre düzenle",
-      "empty": "Her departmanın bir sorumlusu olur, böylece herkes kimin neyle ilgilendiğini görür.",
       "emptyViewerTitle": "Kimin neyle ilgilendiğini gör",
       "emptyViewer": "Departmanları ajanları yöneten kişi oluşturur, sonra burada görünürler."
     },
@@ -4703,24 +4673,6 @@
       "head_other": "{{name}} adlı ajandan {{count}} istek: {{what}}",
       "approve": "Tümünü onayla",
       "show": "Tek tek gör"
-    },
-    "always": {
-      "button": "Her zaman onayla",
-      "reads": "Okumaları her zaman onayla",
-      "note": "Bundan sonra {{actions}} için, her değerle geçerli. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "noteTarget": "Bundan sonra {{actions}} için geçerli. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "noteCommand": "Bundan sonra bilgisayardaki {{actions}} için her argümanla geçerli. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "noteReads": "Bundan sonra yalnızca bu projede ({{target}}) {{actions}} ile yapılan okumalar için geçerli. Veriyi değiştiren her şey yine onay ister. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "noteReadsAll": "Bundan sonra yalnızca bu bağlantıda {{actions}} ile yapılan okumalar için geçerli. Veriyi değiştiren her şey yine onay ister. Geri almak için: {{name}} sayfasındaki Araçlar ve erişim.",
-      "pushTo": "{{repo}} içinde {{branch}} dalına gönder",
-      "done": "Onaylandı. {{name}} bunu bir daha sormayacak.",
-      "undoHere": "Geri almak için {{name}} sayfasındaki Araçlar ve erişim bölümüne gidin.",
-      "open": "Aç",
-      "routine": "Bu rutinde her zaman",
-      "thisRoutine": "Bu rutin",
-      "noteRoutine": "{{routine}} bundan sonra {{actions}} işlemini her değerle kendi başına yapar. Bu rutinin dışında sormaya devam eder. Geri almak için: rutinin ayarları.",
-      "doneRoutine": "Onaylandı. {{routine}} bunu bir daha sormaz.",
-      "undoRoutine": "Geri almak için rutinin ayarlarına gidin."
     },
     "email": {
       "from": "Kimden",
@@ -13912,9 +13864,6 @@
       "routineMade": "Bu ajanın rutini zaten oluşturuldu.",
       "noRoutine": "Bu önerinin oluşturacağı bir rutin yok.",
       "notRequester": "Bunu yalnızca isteyen kişi gönderebilir."
-    },
-    "approval": {
-      "alwaysUnavailable": "Bu istek kalıcı olarak onaylanamaz. Yalnızca bunu onaylayın."
     },
     "mail": {
       "accountNotFound": "Bu posta kutusu artık bağlı değil. Bağlayıcılar bölümünden yeniden bağlayın.",

@@ -2169,27 +2169,11 @@
   "agentGroups": {
     "group": "Reparto",
     "none": "Nessun reparto",
-    "newGroup": "Nuovo reparto",
-    "newFromAgent": "Nuovo reparto…",
-    "nameLabel": "Nome",
-    "namePlaceholder": "Es.: Vendite",
-    "create": "Crea reparto",
-    "renameTitle": "Modifica reparto",
-    "rename": "Modifica",
     "options": "Opzioni di {{name}}",
-    "moveUp": "Sposta su",
-    "moveDown": "Sposta giù",
-    "delete": "Elimina reparto",
-    "deleteTitle": "Eliminare il reparto {{name}}?",
-    "deleteText": "I suoi agenti tornano in Agenti.",
-    "dropHere": "Trascina qui gli agenti",
-    "moved": "{{name}} è passato a {{group}}",
-    "movedOut": "{{name}} ha lasciato {{group}}",
     "undo": "Annulla"
   },
   "sidebarAgents": {
     "options": "Opzioni degli agenti",
-    "add": "Nuovo agente o reparto",
     "order": "Ordine",
     "sort": {
       "workspace": "Quello dello spazio di lavoro",
@@ -2215,8 +2199,6 @@
     "talksOnlyMore_one": "parla solo con {{name}} e altri {{count}}",
     "talksOnlyMore_many": "parla solo con {{name}} e altri {{count}}",
     "talksOnlyMore_other": "parla solo con {{name}} e altri {{count}}",
-    "changeGroup": "Sposta in un reparto",
-    "newGroupWith": "Nuovo reparto con {{name}}",
     "dmsEmpty": "Le tue conversazioni con le persone appaiono qui."
   },
   "sidebarPins": {
@@ -2324,8 +2306,7 @@
       "workspace": "Spazio di lavoro",
       "responsible": "Responsabili: {{names}}",
       "lodi": "segue tutto con te",
-      "supervisor": "Supervisore: {{name}}",
-      "dragSector": "Trascina su un agente perché gli agenti di questo settore rispondano a lui"
+      "supervisor": "Supervisore: {{name}}"
     },
     "map": {
       "lead": "Chi si occupa degli agenti, i canali in cui sono, cosa fa ognuno da solo e cosa aspetta una persona. Le linee tratteggiate sono agenti che si sono chiesti aiuto nell'ultimo giorno.",
@@ -2356,33 +2337,22 @@
       "askText": "Aiutami a organizzare il team in reparti.",
       "leadLabel": "Responsabile",
       "backupLabel": "Sostituto",
-      "leadOf": "Responsabile di {{name}}",
-      "backupOf": "Sostituto in {{name}}",
       "supervisor": "Supervisore",
-      "supervisorOf": "Supervisore di {{name}}",
       "unsupervised_one": "{{count}} agente senza supervisore",
       "unsupervised_many": "{{count}} agenti senza supervisore",
       "unsupervised_other": "{{count}} agenti senza supervisore",
-      "apply": "Applica",
-      "supervisorDone_one": "{{count}} agente di {{sector}} ora risponde a {{name}}",
       "supervisorDone_many": "{{count}} agenti di {{sector}} ora rispondono a {{name}}",
-      "supervisorDone_other": "{{count}} agenti di {{sector}} ora rispondono a {{name}}",
-      "supervisorCleared_one": "{{count}} agente di {{sector}} non risponde più a un supervisore",
       "supervisorCleared_many": "{{count}} agenti di {{sector}} non rispondono più a un supervisore",
-      "supervisorCleared_other": "{{count}} agenti di {{sector}} non rispondono più a un supervisore",
       "nobody": "Nessuno",
       "none": "Nessuna",
       "channels": "Canali",
       "routines": "Routine",
       "leads": "Responsabile di {{name}}",
       "covers": "Sostituto in {{name}}",
-      "placeHint": "Trascina un agente su un reparto per metterlo lì.",
       "gap": {
         "noLead": "Ancora nessun responsabile. Scegli chi si occupa di questo reparto.",
         "noBackup": "Nessun sostituto. Se il responsabile è assente, nessuno lo copre."
       },
-      "emptyTitle": "Organizza il team per area",
-      "empty": "Ogni reparto ha un responsabile, così tutti vedono chi si occupa di cosa.",
       "emptyViewerTitle": "Vedi chi si occupa di cosa",
       "emptyViewer": "I reparti li crea chi gestisce gli agenti, e poi appaiono qui."
     },
@@ -4856,25 +4826,6 @@
       "head_other": "{{count}} richieste di {{name}} per {{what}}",
       "approve": "Approva tutte",
       "show": "Vedi una per una"
-    },
-    "always": {
-      "button": "Approva sempre",
-      "reads": "Approva sempre le letture",
-      "note": "Copre {{actions}} da ora in poi, con qualsiasi valore. Per annullarlo: Strumenti e accesso, nella pagina di {{name}}.",
-      "noteTarget": "Copre {{actions}} da ora in poi. Per annullarlo: Strumenti e accesso, nella pagina di {{name}}.",
-      "noteCommand": "Copre {{actions}} sul computer da ora in poi, con qualsiasi argomento. Per annullarlo: Strumenti e accesso, nella pagina di {{name}}.",
-      "noteReads": "Copre solo le letture di {{actions}} in questo progetto ({{target}}) da ora in poi. Ciò che modifica i dati continua a chiedere. Per annullarlo: Strumenti e accesso, nella pagina di {{name}}.",
-      "noteReadsAll": "Copre solo le letture di {{actions}} su questa connessione da ora in poi. Ciò che modifica i dati continua a chiedere. Per annullarlo: Strumenti e accesso, nella pagina di {{name}}.",
-      "pushTo": "push su {{branch}} in {{repo}}",
-      "done": "Approvato. {{name}} non lo chiederà più.",
-      "undoHere": "Per annullarlo, vai in Strumenti e accesso, nella pagina di {{name}}.",
-      "undoHere_female": "Per annullarlo, vai in Strumenti e accesso, nella pagina di {{name}}.",
-      "open": "Apri",
-      "routine": "Sempre in questa routine",
-      "thisRoutine": "Questa routine",
-      "noteRoutine": "{{routine}} lo fa da sola d'ora in poi, con qualsiasi valore: {{actions}}. Fuori da questa routine continua a chiedere. Per annullare: le impostazioni della routine.",
-      "doneRoutine": "Approvato. {{routine}} non lo chiederà più.",
-      "undoRoutine": "Per annullarlo, vai nelle impostazioni della routine."
     },
     "email": {
       "from": "Da",
@@ -14474,9 +14425,6 @@
       "routineMade": "La routine di questo agente è già stata creata.",
       "noRoutine": "Questa proposta non ha una routine da creare.",
       "notRequester": "Solo chi l'ha chiesto può inviarlo."
-    },
-    "approval": {
-      "alwaysUnavailable": "Questa richiesta non può essere approvata per sempre. Approva solo questa."
     },
     "mail": {
       "accountNotFound": "Questa casella di posta non è più collegata. Ricollegala in Connettori.",

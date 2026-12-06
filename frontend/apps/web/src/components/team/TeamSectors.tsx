@@ -1,50 +1,32 @@
 import type { AgentGroup, Team, TeamAgent } from "@vortoone/client";
-import { useAgentGroupAction, useRoutines } from "@vortoone/client";
-import { canEditAgentGroups } from "@vortoone/client/lib/agent-groups";
+import { useRoutines } from "@vortoone/client";
 import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { setDraftFor } from "@vortoone/client/lib/drafts";
-import { errorText } from "@vortoone/client/lib/errors";
 import { can } from "@vortoone/client/lib/permissions";
-import { sectorGap, sectorLineChanges, sectorReach, sectorSupervisor } from "@vortoone/client/lib/team-views";
-import { AvatarStack, Button, Card, Icon, Select } from "@vortoone/ui";
+import { sectorGap, sectorReach, sectorSupervisor } from "@vortoone/client/lib/team-views";
+import { AvatarStack, Button, Card, Icon } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
-import {
-  DeleteGroupDialog,
-  type GroupDialogFor,
-  GroupMenu,
-  GroupNameDialog,
-  useAgentDrag,
-} from "@/components/AgentGroups";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
-import { useToast } from "@/lib/toast";
 import { useWhen } from "@/pages/RoutinesPage";
-import { useSetReportsTo } from "./ReportsTo";
 import { ChannelName, NoSectors, SectorMark, sectorStyle, useTeamLookups } from "./shared";
 
-const NOBODY = "none";
 /** Routines listed on a setor's card before "and N more". */
 const CARD_ROUTINES = 3;
 
 /**
  * Equipe › Setores (ADR 0148): the agent groups (ADR 0083) as setores, one card each: who leads it and who covers,
- * its agents, the people around them, the channels they are in and their routines. Who manages agents creates,
- * edits, orders and deletes them, picks the lead and the substitute, and drags agents between cards. The sidebar's
- * VORTOONE sections are the same groups.
+ * its agents, the people around them, the channels they are in and their routines. Setores aren't edited here: the
+ * assistant proposes changes to them. The sidebar's VORTOONE sections are the same groups.
  */
 export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
   const look = useTeamLookups(groups);
-  const arranges = canEditAgentGroups(org);
   const assistant = look.lodi ?? look.dir.agents.find(isMainChannelAgent);
-  const drag = useAgentDrag(groups);
-  const [dialog, setDialog] = useState<GroupDialogFor | null>(null);
-  const [deleting, setDeleting] = useState<AgentGroup | null>(null);
   const agents = team.agents.filter((a) => !look.isLodi(a));
   const placed = new Set(groups.flatMap((g) => g.agentIds));
   const outside = agents.filter((a) => !placed.has(a.id));
@@ -57,12 +39,7 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
     <div className="row team-sectors__acts">
       {assistant && (look.lodi || can(org, "manage_agents")) && (
         <Button icon="message" onClick={ask}>
-          {t(arranges ? "team.sectors.ask" : "team.sectors.askToCreate", { name: assistant.name })}
-        </Button>
-      )}
-      {arranges && (
-        <Button variant="primary" icon="plus" onClick={() => setDialog({ mode: "create" })}>
-          {t("agentGroups.newGroup")}
+          {t("team.sectors.askToCreate", { name: assistant.name })}
         </Button>
       )}
     </div>
@@ -74,37 +51,14 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
         {actions}
       </div>
       {groups.length === 0 ? (
-        <NoSectors lodi={look.lodi} onCreate={arranges ? () => setDialog({ mode: "create" }) : undefined} />
+        <NoSectors lodi={look.lodi} />
       ) : (
         <div className="team-sectors__grid">
-          {groups.map((g, i) => (
-            <SectorCard
-              key={g.id}
-              group={g}
-              team={team}
-              groups={groups}
-              drag={drag}
-              arranges={arranges}
-              menu={
-                arranges && (
-                  <GroupMenu
-                    group={g}
-                    index={i}
-                    count={groups.length}
-                    onRename={() => setDialog({ mode: "rename", group: g })}
-                    onDelete={() => setDeleting(g)}
-                  />
-                )
-              }
-            />
+          {groups.map((g) => (
+            <SectorCard key={g.id} group={g} team={team} groups={groups} />
           ))}
-          {(outside.length > 0 || arranges) && (
-            <Card
-              className="team-sector-card"
-              data-none=""
-              aria-label={t("agentGroups.none")}
-              {...(arranges ? drag.zone(null) : {})}
-            >
+          {outside.length > 0 && (
+            <Card className="team-sector-card" data-none="" aria-label={t("agentGroups.none")}>
               <header className="team-sector-card__head ac-mediarow">
                 <span className="ac-mediarow__face">
                   <Icon name="members" size={20} />
@@ -114,21 +68,16 @@ export function TeamSectors({ team, groups }: { team: Team; groups: AgentGroup[]
                 </div>
                 <span className="ac-mediarow__body muted">{t("team.agents", { count: outside.length })}</span>
               </header>
-              <AgentChips agents={outside} drag={arranges ? drag : null} />
-              {arranges && <p className="muted small">{t("team.sectors.placeHint")}</p>}
+              <AgentChips agents={outside} />
             </Card>
           )}
         </div>
       )}
-      {dialog && <GroupNameDialog purpose={dialog} onClose={() => setDialog(null)} />}
-      {deleting && <DeleteGroupDialog group={deleting} onClose={() => setDeleting(null)} />}
     </section>
   );
 }
 
-type Drag = ReturnType<typeof useAgentDrag>;
-
-function AgentChips({ agents, drag }: { agents: TeamAgent[]; drag: Drag | null }) {
+function AgentChips({ agents }: { agents: TeamAgent[] }) {
   const { org } = useOrg();
   return (
     <span className="team-chips">
@@ -138,8 +87,6 @@ function AgentChips({ agents, drag }: { agents: TeamAgent[]; drag: Drag | null }
           to="/org/$orgId/agents/$agentId"
           params={{ orgId: org.id, agentId: a.id }}
           className="team-who team-who--chip"
-          data-agent-row={a.id}
-          {...(drag ? drag.row(a.id) : {})}
         >
           <AgentAvatar agentId={a.id} name={a.name} size="xs" />
           {a.name}
@@ -155,53 +102,16 @@ function AgentChips({ agents, drag }: { agents: TeamAgent[]; drag: Drag | null }
   );
 }
 
-function SectorCard({
-  group,
-  team,
-  groups,
-  drag,
-  arranges,
-  menu,
-}: {
-  group: AgentGroup;
-  team: Team;
-  groups: AgentGroup[];
-  drag: Drag;
-  arranges: boolean;
-  menu: ReactNode;
-}) {
+function SectorCard({ group, team, groups }: { group: AgentGroup; team: Team; groups: AgentGroup[] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const look = useTeamLookups(groups);
-  const action = useAgentGroupAction(org.id);
-  const toast = useToast();
   const when = useWhen();
   const routines = (useRoutines(org.id).data ?? []).filter((r) => r.active && group.agentIds.includes(r.agentId));
   const reach = sectorReach(group, team.agents);
   const gap = sectorGap(group);
-  const people = look.dir.members;
-  const pick = (key: "leadUserId" | "backupUserId", value: string) => {
-    const id = value === NOBODY ? null : value;
-    action.mutate(
-      { type: "update", groupId: group.id, ...(key === "leadUserId" ? { leadUserId: id } : { backupUserId: id }) },
-      { onError: (e) => toast.show(errorText(t, e), "error") },
-    );
-  };
   const person = (key: "leadUserId" | "backupUserId") => {
     const id = group[key] ?? null;
-    if (arranges)
-      return (
-        <Select
-          size="sm"
-          aria-label={t(key === "leadUserId" ? "team.sectors.leadOf" : "team.sectors.backupOf", { name: group.name })}
-          value={id ?? NOBODY}
-          onValueChange={(v) => pick(key, v)}
-          options={[
-            { value: NOBODY, label: t("team.sectors.nobody") },
-            ...people.map((m) => ({ value: m.userId, label: m.name })),
-          ]}
-        />
-      );
     return id ? (
       <span className="team-who">
         <PersonAvatar id={id} name={look.personName(id)} size="xs" />
@@ -213,12 +123,7 @@ function SectorCard({
   };
   const channels = reach.channelIds.flatMap((id) => look.channelById.get(id) ?? []);
   return (
-    <Card
-      className="team-sector-card"
-      style={sectorStyle(group)}
-      aria-label={group.name}
-      {...(arranges ? drag.zone(group.id) : {})}
-    >
+    <Card className="team-sector-card" style={sectorStyle(group)} aria-label={group.name}>
       <header className="team-sector-card__head ac-mediarow">
         <span className="ac-mediarow__face">
           <SectorMark group={group} size={32} />
@@ -226,7 +131,6 @@ function SectorCard({
         <div className="ac-mediarow__head team-sector-card__title">
           <h3>{group.name}</h3>
         </div>
-        {menu && <span className="ac-mediarow__end">{menu}</span>}
         <span className="ac-mediarow__body muted">
           {t("team.people", { count: reach.people.length })} · {t("team.agents", { count: reach.agents.length })}
         </span>
@@ -240,14 +144,14 @@ function SectorCard({
         </dd>
         <dt>{t("team.sectors.supervisor")}</dt>
         <dd>
-          <SectorSupervisor group={group} team={team} groups={groups} arranges={arranges} />
+          <SectorSupervisor group={group} team={team} />
         </dd>
         <dt>{t("team.list.agents")}</dt>
         <dd>
           {reach.agents.length > 0 ? (
-            <AgentChips agents={reach.agents} drag={arranges ? drag : null} />
+            <AgentChips agents={reach.agents} />
           ) : (
-            <span className="muted">{arranges ? t("agentGroups.dropHere") : t("team.sectors.none")}</span>
+            <span className="muted">{t("team.sectors.none")}</span>
           )}
         </dd>
         <dt>{t("team.list.people")}</dt>
@@ -317,51 +221,14 @@ function SectorCard({
   );
 }
 
-/**
- * A setor's "Supervisor" (ADR 0148 addendum): the agent its agents report to, set for all of them at once with
- * Desfazer, and "1 agente sem supervisor · Aplicar" when one of them doesn't (an agent moved in later keeps its own).
- */
-function SectorSupervisor({
-  group,
-  team,
-  groups,
-  arranges,
-}: {
-  group: AgentGroup;
-  team: Team;
-  groups: AgentGroup[];
-  arranges: boolean;
-}) {
+/** A setor's "Supervisor" (ADR 0148 addendum): the agent its agents report to, and how many of them don't. */
+function SectorSupervisor({ group, team }: { group: AgentGroup; team: Team }) {
   const { t } = useTranslation();
-  const look = useTeamLookups(groups);
-  const setReportsTo = useSetReportsTo();
   const now = sectorSupervisor(group, team.agents);
-  const apply = (supervisorId: string | null) => {
-    const changes = sectorLineChanges(group, team.agents, supervisorId, now?.supervisor.id);
-    if (changes.length === 0) return;
-    const name = supervisorId ? (team.agents.find((a) => a.id === supervisorId)?.name ?? "") : "";
-    setReportsTo(
-      changes,
-      supervisorId
-        ? t("team.sectors.supervisorDone", { count: changes.length, sector: group.name, name })
-        : t("team.sectors.supervisorCleared", { count: changes.length, sector: group.name }),
-    );
-  };
   const off = now?.off.length ?? 0;
   return (
     <span className="team-sector-card__sup">
-      {arranges ? (
-        <Select
-          size="sm"
-          aria-label={t("team.sectors.supervisorOf", { name: group.name })}
-          value={now?.supervisor.id ?? NOBODY}
-          onValueChange={(v) => apply(v === NOBODY ? null : v)}
-          options={[
-            { value: NOBODY, label: t("team.sectors.none") },
-            ...team.agents.filter((a) => !look.isLodi(a)).map((a) => ({ value: a.id, label: a.name })),
-          ]}
-        />
-      ) : now ? (
+      {now ? (
         <span className="team-who">
           <AgentAvatar agentId={now.supervisor.id} name={now.supervisor.name} size="xs" />
           {now.supervisor.name}
@@ -369,19 +236,7 @@ function SectorSupervisor({
       ) : (
         <span className="muted">{t("team.sectors.none")}</span>
       )}
-      {now && off > 0 && (
-        <span className="team-sector-card__off">
-          {t("team.sectors.unsupervised", { count: off })}
-          {arranges && (
-            <>
-              {" · "}
-              <button type="button" className="ac-link" onClick={() => apply(now.supervisor.id)}>
-                {t("team.sectors.apply")}
-              </button>
-            </>
-          )}
-        </span>
-      )}
+      {now && off > 0 && <span className="team-sector-card__off">{t("team.sectors.unsupervised", { count: off })}</span>}
     </span>
   );
 }

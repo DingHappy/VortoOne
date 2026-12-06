@@ -2109,27 +2109,11 @@
   "agentGroups": {
     "group": "Abteilung",
     "none": "Keine Abteilung",
-    "newGroup": "Neue Abteilung",
-    "newFromAgent": "Neue Abteilung…",
-    "nameLabel": "Name",
-    "namePlaceholder": "Z. B. Vertrieb",
-    "create": "Abteilung erstellen",
-    "renameTitle": "Abteilung bearbeiten",
-    "rename": "Bearbeiten",
     "options": "Optionen für {{name}}",
-    "moveUp": "Nach oben",
-    "moveDown": "Nach unten",
-    "delete": "Abteilung löschen",
-    "deleteTitle": "Die Abteilung {{name}} löschen?",
-    "deleteText": "Ihre Agenten kommen zurück zu Agenten.",
-    "dropHere": "Agenten hierher ziehen",
-    "moved": "{{name}} ist jetzt in {{group}}",
-    "movedOut": "{{name}} hat {{group}} verlassen",
     "undo": "Rückgängig"
   },
   "sidebarAgents": {
     "options": "Optionen für Agenten",
-    "add": "Neuer Agent oder neue Abteilung",
     "order": "Reihenfolge",
     "sort": {
       "workspace": "Wie im Workspace",
@@ -2151,8 +2135,6 @@
     "talksOnly": "spricht nur mit {{name}}",
     "talksOnlyMore_one": "spricht nur mit {{name}} und {{count}} weiteren",
     "talksOnlyMore_other": "spricht nur mit {{name}} und {{count}} weiteren",
-    "changeGroup": "In Abteilung verschieben",
-    "newGroupWith": "Neue Abteilung mit {{name}}",
     "dmsEmpty": "Deine Unterhaltungen mit Personen erscheinen hier."
   },
   "sidebarPins": {
@@ -2257,8 +2239,7 @@
       "workspace": "Arbeitsbereich",
       "responsible": "Verantwortlich: {{names}}",
       "lodi": "begleitet alles mit dir",
-      "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Auf einen Agenten ziehen, damit die Agenten dieses Bereichs ihm berichten"
+      "supervisor": "Supervisor: {{name}}"
     },
     "map": {
       "lead": "Wer sich um die Agenten kümmert, in welchen Kanälen sie sind, was jeder selbstständig macht und was auf eine Person wartet. Gestrichelte Linien verbinden Agenten, die sich am letzten Tag um Hilfe gebeten haben.",
@@ -2287,30 +2268,19 @@
       "askText": "Hilf mir, das Team in Abteilungen zu ordnen.",
       "leadLabel": "Leitung",
       "backupLabel": "Vertretung",
-      "leadOf": "Leitung von {{name}}",
-      "backupOf": "Vertretung in {{name}}",
       "supervisor": "Supervisor",
-      "supervisorOf": "Supervisor von {{name}}",
       "unsupervised_one": "{{count}} Agent ohne Supervisor",
       "unsupervised_other": "{{count}} Agenten ohne Supervisor",
-      "apply": "Anwenden",
-      "supervisorDone_one": "{{count}} Agent von {{sector}} berichtet jetzt an {{name}}",
-      "supervisorDone_other": "{{count}} Agenten von {{sector}} berichten jetzt an {{name}}",
-      "supervisorCleared_one": "{{count}} Agent von {{sector}} berichtet keinem Supervisor mehr",
-      "supervisorCleared_other": "{{count}} Agenten von {{sector}} berichten keinem Supervisor mehr",
       "nobody": "Niemand",
       "none": "Keine",
       "channels": "Kanäle",
       "routines": "Routinen",
       "leads": "Leitet {{name}}",
       "covers": "Vertritt in {{name}}",
-      "placeHint": "Zieh einen Agenten auf eine Abteilung, um ihn dort einzuordnen.",
       "gap": {
         "noLead": "Noch keine Leitung. Wähle, wer sich um diese Abteilung kümmert.",
         "noBackup": "Keine Vertretung. Wenn die Leitung weg ist, springt niemand ein."
       },
-      "emptyTitle": "Ordne das Team nach Bereichen",
-      "empty": "Jede Abteilung hat eine Leitung, so sehen alle, wer sich um was kümmert.",
       "emptyViewerTitle": "Sieh, wer sich um was kümmert",
       "emptyViewer": "Wer die Agenten verwaltet, erstellt die Abteilungen. Sie erscheinen dann hier."
     },
@@ -4718,24 +4688,6 @@
       "head_other": "{{count}} Anfragen von {{name}}: {{what}}",
       "approve": "Alle freigeben",
       "show": "Einzeln ansehen"
-    },
-    "always": {
-      "button": "Immer freigeben",
-      "reads": "Lesezugriffe immer freigeben",
-      "note": "Gilt ab jetzt für {{actions}}, mit beliebigen Werten. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteTarget": "Gilt ab jetzt für {{actions}}. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteCommand": "Gilt ab jetzt für {{actions}} auf dem Computer, mit beliebigen Argumenten. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteReads": "Gilt ab jetzt nur für Lesezugriffe von {{actions}} in diesem Projekt ({{target}}). Was Daten ändert, fragt weiter nach. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "noteReadsAll": "Gilt ab jetzt nur für Lesezugriffe von {{actions}} über diese Verbindung. Was Daten ändert, fragt weiter nach. Rückgängig: Tools und Zugriff, auf der Seite von {{name}}.",
-      "pushTo": "Push auf {{branch}} in {{repo}}",
-      "done": "Freigegeben. {{name}} fragt dafür nicht mehr nach.",
-      "undoHere": "Zum Rückgängigmachen geh auf der Seite von {{name}} zu Tools und Zugriff.",
-      "open": "Öffnen",
-      "routine": "Immer in dieser Routine",
-      "thisRoutine": "Diese Routine",
-      "noteRoutine": "{{routine}} erledigt das ab jetzt selbstständig, mit beliebigen Werten: {{actions}}. Außerhalb dieser Routine wird weiter gefragt. Rückgängig machen: in den Einstellungen der Routine.",
-      "doneRoutine": "Freigegeben. {{routine}} fragt danach nicht mehr.",
-      "undoRoutine": "Zum Rückgängigmachen geh in die Einstellungen der Routine."
     },
     "email": {
       "from": "Von",
@@ -13974,9 +13926,6 @@
       "routineMade": "Die Routine dieses Agenten wurde schon erstellt.",
       "noRoutine": "Dieser Vorschlag hat keine Routine zum Erstellen.",
       "notRequester": "Nur wer darum gebeten hat, kann es senden."
-    },
-    "approval": {
-      "alwaysUnavailable": "Diese Anfrage kann nicht dauerhaft freigegeben werden. Gib nur diese eine frei."
     },
     "mail": {
       "accountNotFound": "Dieses Postfach ist nicht mehr verbunden. Verbinde es unter Konnektoren erneut.",

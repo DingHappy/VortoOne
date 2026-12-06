@@ -1,11 +1,11 @@
-"""agent 详情页的几项如实给现在的状态：分组读部门、改要经提议；没有常设审批规则；agent 不自己写技能、不进团队频道。"""
+"""agent 详情页的几项如实给现在的状态：分组只读部门；没有常设审批规则；agent 不自己写技能、不进团队频道。"""
 from src.web import app_views as views
 from src.workflow.staff.departments import Departments
 from src.workflow.staff.registry import StaffRegistry
 from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fixture
 
 
-def test_groups_are_the_departments_and_change_only_by_proposal(home):
+def test_groups_are_the_departments_and_read_only(home):
     owner, base, root = home["owner"], home["base"], home["root"]
     assert owner.get(f"{base}/agent-groups").json() == {"groups": []}
     Departments(StaffRegistry(root)).register({"id": "dept-reading", "name": "资料组", "duty": "整理资料",
@@ -18,8 +18,7 @@ def test_groups_are_the_departments_and_change_only_by_proposal(home):
                    owner.patch(f"{base}/agent-groups/dept-reading", json={"name": "改名"}),
                    owner.delete(f"{base}/agent-groups/dept-reading"),
                    owner.put(f"{base}/agents/{home['agent']['id']}/group", json={"groupId": None})):
-        assert answer.status_code == 409 and "提议" in answer.json()["error"]["message"]
-    assert owner.put(f"{base}/agents/agent-missing/group", json={"groupId": None}).status_code == 404
+        assert answer.status_code in (404, 405)
     assert owner.get(f"{base}/agent-groups").json()["groups"] == [group]
 
 

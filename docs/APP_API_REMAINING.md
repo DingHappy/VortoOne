@@ -135,7 +135,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | — | PUT | `ORG/agents/{x}/databases/{x}` | `databases.setAgent` | 同上，已于 2026-12-05 删除 |
 | ☑ | GET | `ORG/agents/{x}/desktop/picture` | `desktop.picture` | 没有电脑和桌面：404 `desktop.no_machine`。 |
 | ☑ | GET | `ORG/agents/{x}/for-you` | `agentForYou.get` | agent 主动替人整理的东西还没有：空。 |
-| ☑ | PUT | `ORG/agents/{x}/group` | `agentGroups.move` | 分组就是部门，调整要经提议，回 409 |
+| — | PUT | `ORG/agents/{x}/group` | `agentGroups.move` | 不做：分组就是部门，调整要经提议。路由、客户端方法和 agent 页的分组选择已于 2026-12-06 删除 |
 | ☑ | DELETE | `ORG/agents/{x}/holds/{x}` | `desktop.stopHold` | agent 在连接的电脑上开着的程序：这里没有，404（等连接电脑线）。 |
 | ☑ | GET | `ORG/agents/{x}/learned-skills` | `skills.learned` | agent 不自己写技能，是空的 |
 | ☑ | GET | `ORG/agents/{x}/mail` | `mail.agent` | 这个 agent 在每个团队邮箱上的级别和规则（没授权是 none）。只给已认证的所有者；主助理用自己的邮件插件，404。 |
@@ -680,9 +680,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/agent-groups` | `agentGroups.create` | 列表读已登记的部门；新建、改、删部门要经提议，回 409 |
-| ☑ | DELETE | `ORG/agent-groups/{x}` | `agentGroups.remove` | 同上 |
-| ☑ | PATCH | `ORG/agent-groups/{x}` | `agentGroups.update` | 同上 |
+| — | POST | `ORG/agent-groups` | `agentGroups.create` | 不做：列表只读已登记的部门，部门调整要经提议。路由、客户端方法和 Desktop 的分组编辑已于 2026-12-06 删除 |
+| — | DELETE | `ORG/agent-groups/{x}` | `agentGroups.remove` | 同上 |
+| — | PATCH | `ORG/agent-groups/{x}` | `agentGroups.update` | 同上 |
 
 ### org/imports（3 个，要做 0）
 

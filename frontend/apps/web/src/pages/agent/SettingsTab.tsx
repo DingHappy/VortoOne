@@ -4,7 +4,7 @@ import {
   useAgentGroups,
   useUsage,
 } from "@vortoone/client";
-import { groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
+import { groupOf } from "@vortoone/client/lib/agent-groups";
 import { audienceSummary } from "@vortoone/client/lib/audience";
 import { engineOfBrain } from "@vortoone/client/lib/brain";
 import { formatMonth, formatTokensShort, formatUsd } from "@vortoone/client/lib/format";
@@ -17,11 +17,9 @@ import {
   CheckboxPill,
   Chip,
   colorKey,
-  Field,
   Icon,
   type IconName,
   randomAppearance,
-  Select,
 } from "@vortoone/ui";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -244,7 +242,7 @@ export function SettingsTab({
             <Section
               id="identity"
               title={t("agentPage.settings.identity")}
-              fields={["name", "role", "look", "group"]}
+              fields={["name", "role", "look"]}
               hint={{
                 name: t("common.about", { label: t("agentPage.settings.identity") }),
                 text: t("agent.identityHelp"),
@@ -272,28 +270,11 @@ export function SettingsTab({
                 </span>
                 <div className="agp-id__fields">
                   <IdentityCard />
-                  {/* Only once the workspace has groups (ADR 0083); they are made in the sidebar. */}
-                  {groups.length > 0 && can("group") ? (
+                  {inGroup && (
                     <div className="agp-field">
-                      <Field label={t("agentPage.fields.group")} id="agp-group">
-                        <Select
-                          value={draft.group}
-                          onValueChange={(v) => set("group", v)}
-                          options={[
-                            { value: NO_GROUP, label: t("agentGroups.none") },
-                            ...groups.map((g) => ({ value: g.id, label: g.name })),
-                          ]}
-                        />
-                      </Field>
-                      <WasLine changeKey="group" />
+                      <span className="newag__label">{t("agentPage.fields.group")}</span>
+                      <ReadValue>{inGroup.name}</ReadValue>
                     </div>
-                  ) : (
-                    inGroup && (
-                      <div className="agp-field">
-                        <span className="newag__label">{t("agentPage.fields.group")}</span>
-                        <ReadValue>{inGroup.name}</ReadValue>
-                      </div>
-                    )
                   )}
                   {/* Responde a (ADR 0148 addendum): applied at once with Desfazer, never part of the save bar. In a
                     personal workspace it is in Advanced, with its owner. */}

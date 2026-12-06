@@ -15,7 +15,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { moveInGroups } from "../lib/agent-groups";
 import { artifactRefs } from "../lib/artifacts";
 import { newerBlockState, stateChanges, stateForPage } from "../lib/blocks";
 import type { ChatPrefs } from "../lib/chat-look";
@@ -60,7 +59,7 @@ import {
   sidebarSections,
   withSidebarPlace,
 } from "../lib/sidebar-items";
-import { repinAgent, SIDEBAR_VIEW_DEFAULT, unpinAgents } from "../lib/sidebar-view";
+import { SIDEBAR_VIEW_DEFAULT } from "../lib/sidebar-view";
 import { playSound } from "../lib/sounds";
 import type { TeamWeekAct } from "../lib/team-week";
 import { threadStartOf } from "../lib/threads";
@@ -82,8 +81,6 @@ import type {
   AgentAction,
   AgentAudience,
   AgentComputer,
-  AgentGroup,
-  AgentGroupPatch,
   AgentInput,
   AgentLineChange,
   AgentMailbox,
@@ -1088,77 +1085,6 @@ export const useAgentGroups = (orgId: string) => {
   const api = useApi();
   return useQuery({ queryKey: keys.agentGroups(orgId), queryFn: () => api.agentGroups.list(orgId), staleTime: 30_000 });
 };
-
-export type AgentGroupAction =
-  | { type: "create"; name: string; agentIds?: string[]; color?: string; icon?: string }
-  | ({ type: "update"; groupId: string } & AgentGroupPatch)
-  | { type: "remove"; groupId: string }
-  | {
-      type: "move";
-      agentId: string;
-      groupId: string | null;
-      index?: number;
-      /** Desfazer of a move that took the agent's pin off: pinned again at this place. */
-      pinAt?: number;
-    };
-
-/**
- * Every change answers with all the groups. A move shows at once, and goes back if the server refuses it. Agents I put
- * in a group leave my pins (`unpinAgents`), so they land where I put them; `pinnedAt` in a move's result says where one
- * was.
- */
-export function useAgentGroupAction(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const key = keys.agentGroups(orgId);
-  const setView = useSetSidebarView(orgId);
-  const pinnedAt = (agentId: string) =>
-    qc.getQueryData<SidebarView>(keys.sidebarView(orgId))?.pins?.agents.indexOf(agentId) ?? -1;
-  const unpin = (ids: readonly string[]) => {
-    if (ids.some((id) => pinnedAt(id) >= 0)) setView((now) => unpinAgents(now, ids) ?? now);
-  };
-  return useMutation({
-    mutationFn: (action: AgentGroupAction): Promise<AgentGroup[]> => {
-      switch (action.type) {
-        case "create":
-          return api.agentGroups.create(orgId, {
-            name: action.name,
-            agentIds: action.agentIds,
-            color: action.color,
-            icon: action.icon,
-          });
-        case "update": {
-          const { type: _, groupId, ...patch } = action;
-          return api.agentGroups.update(orgId, groupId, patch);
-        }
-        case "remove":
-          return api.agentGroups.remove(orgId, action.groupId);
-        case "move":
-          return api.agentGroups.move(orgId, action.agentId, { groupId: action.groupId, index: action.index });
-      }
-    },
-    onMutate: async (action) => {
-      if (action.type !== "move") return undefined;
-      await qc.cancelQueries({ queryKey: key });
-      const before = qc.getQueryData<AgentGroup[]>(key);
-      if (before) qc.setQueryData(key, moveInGroups(before, action.agentId, action.groupId, action.index));
-      const { agentId, pinAt } = action;
-      const at = action.groupId ? pinnedAt(agentId) : -1;
-      if (pinAt !== undefined) setView((now) => repinAgent(now, agentId, pinAt));
-      else if (at >= 0) unpin([agentId]);
-      return { before, pinnedAt: at };
-    },
-    onError: (_error, action, context) => {
-      if (context?.before) qc.setQueryData(key, context.before);
-      if (action.type === "move" && context && context.pinnedAt >= 0)
-        setView((now) => repinAgent(now, action.agentId, context.pinnedAt));
-    },
-    onSuccess: (groups, action) => {
-      qc.setQueryData(key, groups);
-      if (action.type === "create") unpin(action.agentIds ?? []);
-    },
-  });
-}
 
 // ── Chat ────────────────────────────────────────────────────────────────────
 
@@ -2204,23 +2130,20 @@ export function useDecideApproval(orgId: string) {
       id,
       decision,
       reason,
-      always,
     }: {
       id: string;
       decision: "approve" | "refuse";
       reason?: string;
-      always?: boolean;
     }) =>
       decision === "approve"
-        ? api.approvals.approve(orgId, id, reason, always, via)
+        ? api.approvals.approve(orgId, id, reason, via)
         : api.approvals.refuse(orgId, id, reason, via),
-    onSuccess: (approval, { decision, always }) => {
+    onSuccess: (approval, { decision }) => {
       playSound(decision === "approve" ? "approved" : "error");
       cacheApproval(qc, orgId, approval);
       void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
       // Its run moves on: the chips of the threads it held say so (a hand-off's run posts nothing where they are).
       void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
-      if (always && approval.approveAlways?.routineId) void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
     },
   });
 }

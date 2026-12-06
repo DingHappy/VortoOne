@@ -9,6 +9,7 @@ import {
   EmptyState,
   FilterToggle,
   Icon,
+  Menu,
   RoleMark,
   SearchField,
   Select,
@@ -20,7 +21,6 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
-import { AgentGroupMenu, type GroupDialogFor, GroupNameDialog } from "@/components/AgentGroups";
 import { useOrg } from "@/components/org-context";
 import { ReportsToMenu } from "./ReportsTo";
 import { AgentNow, ChannelName, SectorMark, useTeamLookups } from "./shared";
@@ -70,7 +70,6 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
   const [picked, setGroupBy] = useState<GroupBy | null>(null);
   const groupBy = picked ?? (groups.length > 0 ? "sector" : "owner");
   const [sort, setSort] = useState<{ by: TeamSort; desc: boolean }>({ by: "name", desc: false });
-  const [dialog, setDialog] = useState<GroupDialogFor | null>(null);
   const rows = sortTeam(
     filterTeam(agents, {
       filter,
@@ -118,7 +117,6 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
   const row = (a: TeamAgent) => {
     const sector = look.sectorOf(a.id);
     const channels = (a.channelIds ?? []).flatMap((id) => look.channelById.get(id) ?? []);
-    const directory = look.dir.agentById.get(a.id);
     return (
       <tr key={a.id} className="team-table__row">
         <td>
@@ -194,15 +192,21 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
         </td>
         {manages && (
           <td className="team-table__menu">
-            {directory && (
-              <AgentGroupMenu
-                agent={directory}
-                groups={groups}
-                onNewGroup={() => setDialog({ mode: "create", agentIds: [a.id] })}
-              >
-                <ReportsToMenu agent={a} team={agents} lodiId={look.lodi?.id} />
-              </AgentGroupMenu>
-            )}
+            <Menu
+              align="end"
+              label={t("agentGroups.options", { name: a.name })}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  icon="more"
+                  aria-label={t("agentGroups.options", { name: a.name })}
+                />
+              }
+            >
+              <ReportsToMenu agent={a} team={agents} lodiId={look.lodi?.id} />
+            </Menu>
           </td>
         )}
       </tr>
@@ -341,7 +345,6 @@ function AgentsTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
           </EmptyState>
         )}
       </Card>
-      {dialog && <GroupNameDialog purpose={dialog} onClose={() => setDialog(null)} />}
     </>
   );
 }

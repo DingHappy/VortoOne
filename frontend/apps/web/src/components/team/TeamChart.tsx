@@ -1,6 +1,6 @@
 import type { AgentGroup, Team, TeamAgent } from "@vortoone/client";
 import { useRoles } from "@vortoone/client";
-import { agentSections, canEditAgentGroups } from "@vortoone/client/lib/agent-groups";
+import { agentSections } from "@vortoone/client/lib/agent-groups";
 import { can } from "@vortoone/client/lib/permissions";
 import {
   type ChartNode,
@@ -8,32 +8,28 @@ import {
   lineSize,
   mayReportTo,
   reportsTo,
-  sectorLineChanges,
   sectorSupervisor,
 } from "@vortoone/client/lib/team-views";
 import { isPersonal } from "@vortoone/client/lib/workspace-mode";
 import { CountChip, RoleMark, Segmented } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
-import { type DragEvent, Fragment, type HTMLAttributes, useState } from "react";
+import { type DragEvent, type HTMLAttributes, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
-import { GroupNameDialog, useAgentDrag } from "@/components/AgentGroups";
 import { useOrg } from "@/components/org-context";
 import { OrgMark } from "@/components/ProfilePhoto";
 import { colorOf } from "@/components/Sky";
 import { useSetReportsTo } from "./ReportsTo";
 import { NoSectors, SectorMark, sectorStyle, useTeamLookups } from "./shared";
 
-/** Firefox starts a drag only with some data set; a line's drags carry these types. */
+/** Firefox starts a drag only with some data set; a line's drags carry this type. */
 const LINE_AGENT = "application/x-vortoone-line-agent";
-const LINE_SECTOR = "application/x-vortoone-line-sector";
 
 /**
  * Equipe › Organograma (ADR 0148): the workspace on top with its right hand beside it (out of the line: it follows
  * everything with each person), then each person with the agents that report to them (a supervisor agent with its
  * reports under it, ADR 0148 addendum; else its owner, else its setor's lead), or each setor with its agents. Who
- * manages agents drags an agent onto another agent to make it report there, onto a person to clear it, or a setor's
- * frame onto an agent; and an agent to another setor.
+ * manages agents drags an agent onto another agent to make it report there, or onto a person to clear it.
  */
 export function TeamChart({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const { t } = useTranslation();
@@ -68,12 +64,10 @@ type NodeDrag = Partial<
 
 function AgentNode({
   agent,
-  drag,
   line,
 }: {
   agent: TeamAgent;
-  drag?: ReturnType<ReturnType<typeof useAgentDrag>["row"]>;
-  /** Organograma's line: dragged onto another agent, or another agent or setor dropped here. */
+  /** Organograma's line: dragged onto another agent, or another agent dropped here. */
   line?: NodeDrag;
 }) {
   const { org } = useOrg();
@@ -82,8 +76,6 @@ function AgentNode({
       to="/org/$orgId/agents/$agentId"
       params={{ orgId: org.id, agentId: agent.id }}
       className="team-node team-node--agent"
-      data-agent-row={agent.id}
-      {...drag}
       {...line}
     >
       <AgentAvatar agentId={agent.id} name={agent.name} size="sm" />
@@ -103,20 +95,18 @@ function AgentNode({
 
 /**
  * Organograma's drags of a line (who manages agents): an agent onto another agent reports there, onto a person no
- * longer reports to an agent; a setor's frame onto an agent makes its agents report there. At once, with Desfazer.
+ * longer reports to an agent. At once, with Desfazer.
  */
-function useLineDrag(team: readonly TeamAgent[], groups: readonly AgentGroup[], lodiId: string | undefined) {
-  const { t } = useTranslation();
+function useLineDrag(team: readonly TeamAgent[], lodiId: string | undefined) {
   const setReportsTo = useSetReportsTo();
   const [over, setOver] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<{ agentId: string } | { groupId: string } | null>(null);
+  const [dragging, setDragging] = useState<{ agentId: string } | null>(null);
   const end = () => {
     setDragging(null);
     setOver(null);
   };
   const accepts = (target: string | null) => {
     if (!dragging) return false;
-    if ("groupId" in dragging) return target !== null;
     if (target === null) return !!team.find((a) => a.id === dragging.agentId)?.reportsToAgentId;
     const agent = team.find((a) => a.id === dragging.agentId);
     return !!agent && agent.reportsToAgentId !== target && mayReportTo(team, dragging.agentId, target);
@@ -125,19 +115,7 @@ function useLineDrag(team: readonly TeamAgent[], groups: readonly AgentGroup[], 
     const what = dragging;
     end();
     if (!what || !accepts(target)) return;
-    if ("agentId" in what) return setReportsTo([{ agentId: what.agentId, reportsToAgentId: target }]);
-    const group = groups.find((g) => g.id === what.groupId);
-    if (!group || !target) return;
-    const changes = sectorLineChanges(group, team, target);
-    if (changes.length > 0)
-      setReportsTo(
-        changes,
-        t("team.sectors.supervisorDone", {
-          count: changes.length,
-          sector: group.name,
-          name: team.find((a) => a.id === target)?.name ?? "",
-        }),
-      );
+    setReportsTo([{ agentId: what.agentId, reportsToAgentId: target }]);
   };
   /** Where a drag lands: an agent's id, or null for a person (clears it). */
   const target = (id: string | null, key = id ?? "person"): NodeDrag => ({
@@ -169,17 +147,7 @@ function useLineDrag(team: readonly TeamAgent[], groups: readonly AgentGroup[], 
           onDragEnd: end,
           ...target(id),
         };
-  const sector = (groupId: string) => ({
-    draggable: true,
-    onDragStart: (e: DragEvent<HTMLElement>) => {
-      e.stopPropagation();
-      e.dataTransfer.setData(LINE_SECTOR, groupId);
-      e.dataTransfer.effectAllowed = "link";
-      setDragging({ groupId });
-    },
-    onDragEnd: end,
-  });
-  return { agent, target, sector, dragging: dragging !== null };
+  return { agent, target };
 }
 
 /** A supervisor and its reports under it, joined by a line, with how many report to it; agents with none alone. */
@@ -223,7 +191,7 @@ function ByPerson({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const roles = useRoles(org.id).data?.roles ?? [];
   const columns = chartByPerson(team.agents, groups, look.members, look.isLodi);
   const lodi = look.lodi;
-  const line = useLineDrag(team.agents, groups, lodi?.id);
+  const line = useLineDrag(team.agents, lodi?.id);
   const arranges = can(org, "manage_agents");
   return (
     <div className="team-tree">
@@ -291,12 +259,7 @@ function ByPerson({ team, groups }: { team: Team; groups: AgentGroup[] }) {
 
 function BySector({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
   const look = useTeamLookups(groups);
-  const arranges = canEditAgentGroups(org);
-  const drag = useAgentDrag(groups);
-  const line = useLineDrag(team.agents, groups, look.lodi?.id);
-  const [creating, setCreating] = useState(false);
   const by = agentSections(
     team.agents.filter((a) => !look.isLodi(a)),
     groups,
@@ -305,9 +268,6 @@ function BySector({ team, groups }: { team: Team; groups: AgentGroup[] }) {
   const column = (key: string, group: AgentGroup | null, agents: TeamAgent[]) => {
     const leads = [...new Set(agents.map((a) => reportsTo(a, groups, look.members, team.agents)).filter(Boolean))];
     const supervised = group ? sectorSupervisor(group, team.agents) : null;
-    const others = agents.filter((a) => a.id !== drag.dragging);
-    const lineAt = drag.over?.groupId === (group?.id ?? null) && group ? drag.over.index : null;
-    const dropLine = <span className="sidebar__drop-line" aria-hidden="true" />;
     return (
       <section
         key={key}
@@ -315,13 +275,8 @@ function BySector({ team, groups }: { team: Team; groups: AgentGroup[] }) {
         data-none={group ? undefined : ""}
         style={sectorStyle(group)}
         aria-label={group?.name ?? t("agentGroups.none")}
-        {...(arranges ? drag.zone(group?.id ?? null) : {})}
       >
-        <header
-          className="team-frame__head"
-          {...(arranges && group ? line.sector(group.id) : {})}
-          title={arranges && group ? t("team.chart.dragSector") : undefined}
-        >
+        <header className="team-frame__head">
           {group && <span className="team-eyebrow">{t("agentGroups.group")}</span>}
           <span className="team-frame__title">
             {group && <SectorMark group={group} size={18} />}
@@ -341,33 +296,17 @@ function BySector({ team, groups }: { team: Team; groups: AgentGroup[] }) {
           )}
         </header>
         {agents.map((a) => (
-          <Fragment key={a.id}>
-            {lineAt === others.indexOf(a) && dropLine}
-            <AgentNode
-              agent={a}
-              drag={arranges ? drag.row(a.id) : undefined}
-              line={arranges && line.dragging ? line.target(a.id) : undefined}
-            />
-          </Fragment>
+          <AgentNode key={a.id} agent={a} />
         ))}
-        {lineAt !== null && lineAt >= others.length && dropLine}
-        {arranges && group && agents.length === 0 && (
-          <span className="sidebar__drop-hint">{t("agentGroups.dropHere")}</span>
-        )}
       </section>
     );
   };
-  return (
-    <>
-      {groups.length === 0 ? (
-        <NoSectors lodi={look.lodi} onCreate={arranges ? () => setCreating(true) : undefined} />
-      ) : (
-        <div className="team-frames">
-          {by.groups.map(({ group, items }) => column(group.id, group, items))}
-          {by.ungrouped.length > 0 && column("none", null, by.ungrouped)}
-        </div>
-      )}
-      {creating && <GroupNameDialog purpose={{ mode: "create" }} onClose={() => setCreating(false)} />}
-    </>
+  return groups.length === 0 ? (
+    <NoSectors lodi={look.lodi} />
+  ) : (
+    <div className="team-frames">
+      {by.groups.map(({ group, items }) => column(group.id, group, items))}
+      {by.ungrouped.length > 0 && column("none", null, by.ungrouped)}
+    </div>
   );
 }

@@ -2228,27 +2228,11 @@
   "agentGroups": {
     "group": "Dział",
     "none": "Bez działu",
-    "newGroup": "Nowy dział",
-    "newFromAgent": "Nowy dział…",
-    "nameLabel": "Nazwa",
-    "namePlaceholder": "Np. Sprzedaż",
-    "create": "Utwórz dział",
-    "renameTitle": "Edytuj dział",
-    "rename": "Edytuj",
     "options": "Opcje: {{name}}",
-    "moveUp": "Przesuń w górę",
-    "moveDown": "Przesuń w dół",
-    "delete": "Usuń dział",
-    "deleteTitle": "Usunąć dział {{name}}?",
-    "deleteText": "Jej agenci wrócą do sekcji Agenci.",
-    "dropHere": "Przeciągnij tu agentów",
-    "moved": "{{name}} trafia do działu {{group}}",
-    "movedOut": "{{name}} opuszcza dział {{group}}",
     "undo": "Cofnij"
   },
   "sidebarAgents": {
     "options": "Opcje agentów",
-    "add": "Nowy agent lub dział",
     "order": "Kolejność",
     "sort": {
       "workspace": "Taka jak w przestrzeni roboczej",
@@ -2278,8 +2262,6 @@
     "talksOnlyMore_few": "rozmawia tylko z {{name}} i {{count}} innymi",
     "talksOnlyMore_many": "rozmawia tylko z {{name}} i {{count}} innymi",
     "talksOnlyMore_other": "rozmawia tylko z {{name}} i {{count}} innymi",
-    "changeGroup": "Przenieś do działu",
-    "newGroupWith": "Nowy dział z {{name}}",
     "dmsEmpty": "Tu pojawiają się twoje rozmowy z ludźmi."
   },
   "sidebarPins": {
@@ -2392,8 +2374,7 @@
       "workspace": "Przestrzeń robocza",
       "responsible": "Odpowiedzialni: {{names}}",
       "lodi": "śledzi wszystko razem z tobą",
-      "supervisor": "Przełożony: {{name}}",
-      "dragSector": "Przeciągnij na agenta, aby agenci tego działu mu podlegali"
+      "supervisor": "Przełożony: {{name}}"
     },
     "map": {
       "lead": "Kto opiekuje się agentami, w jakich kanałach są, co każdy robi sam i co czeka na człowieka. Linie przerywane to agenci, którzy w ostatniej dobie prosili się nawzajem o pomoc.",
@@ -2426,36 +2407,25 @@
       "askText": "Pomóż mi podzielić zespół na działy.",
       "leadLabel": "Kierownik",
       "backupLabel": "Zastępca",
-      "leadOf": "Kierownik działu {{name}}",
-      "backupOf": "Zastępca w dziale {{name}}",
       "supervisor": "Przełożony",
-      "supervisorOf": "Przełożony działu {{name}}",
       "unsupervised_one": "{{count}} agent bez przełożonego",
       "unsupervised_few": "{{count}} agentów bez przełożonego",
       "unsupervised_many": "{{count}} agentów bez przełożonego",
       "unsupervised_other": "{{count}} agenta bez przełożonego",
-      "apply": "Zastosuj",
-      "supervisorDone_one": "{{count}} agent z działu {{sector}} podlega teraz: {{name}}",
       "supervisorDone_few": "{{count}} agentów z działu {{sector}} podlega teraz: {{name}}",
       "supervisorDone_many": "{{count}} agentów z działu {{sector}} podlega teraz: {{name}}",
-      "supervisorDone_other": "{{count}} agenta z działu {{sector}} podlega teraz: {{name}}",
-      "supervisorCleared_one": "{{count}} agent z działu {{sector}} nie podlega już przełożonemu",
       "supervisorCleared_few": "{{count}} agentów z działu {{sector}} nie podlega już przełożonemu",
       "supervisorCleared_many": "{{count}} agentów z działu {{sector}} nie podlega już przełożonemu",
-      "supervisorCleared_other": "{{count}} agenta z działu {{sector}} nie podlega już przełożonemu",
       "nobody": "Nikt",
       "none": "Brak",
       "channels": "Kanały",
       "routines": "Rutyny",
       "leads": "Kieruje działem {{name}}",
       "covers": "Zastępuje w dziale {{name}}",
-      "placeHint": "Przeciągnij agenta na dział, żeby go tam umieścić.",
       "gap": {
         "noLead": "Brak kierownika. Wybierz, kto opiekuje się tym działem.",
         "noBackup": "Brak zastępcy. Gdy kierownika nie ma, nikt go nie zastąpi."
       },
-      "emptyTitle": "Uporządkuj zespół według obszarów",
-      "empty": "Każdy dział ma kierownika, więc wszyscy widzą, kto czym się zajmuje.",
       "emptyViewerTitle": "Zobacz, kto czym się zajmuje",
       "emptyViewer": "Działy tworzy osoba zarządzająca agentami. Potem pojawią się tutaj."
     },
@@ -5024,25 +4994,6 @@
       "head_other": "{{count}} prośby od {{name}}: {{what}}",
       "approve": "Zatwierdź wszystkie",
       "show": "Zobacz każdą"
-    },
-    "always": {
-      "button": "Zawsze zatwierdzaj",
-      "reads": "Zawsze zatwierdzaj odczyty",
-      "note": "Obejmuje {{actions}} od teraz, z dowolnymi wartościami. Aby cofnąć: Narzędzia i dostęp na stronie agenta {{name}}.",
-      "noteTarget": "Obejmuje {{actions}} od teraz. Aby cofnąć: Narzędzia i dostęp na stronie agenta {{name}}.",
-      "noteCommand": "Obejmuje {{actions}} na komputerze od teraz, z dowolnymi argumentami. Aby cofnąć: Narzędzia i dostęp na stronie agenta {{name}}.",
-      "noteReads": "Obejmuje od teraz tylko odczyty przez {{actions}} w tym projekcie ({{target}}). To, co zmienia dane, nadal wymaga zgody. Aby cofnąć: Narzędzia i dostęp na stronie agenta {{name}}.",
-      "noteReadsAll": "Obejmuje od teraz tylko odczyty przez {{actions}} w tym połączeniu. To, co zmienia dane, nadal wymaga zgody. Aby cofnąć: Narzędzia i dostęp na stronie agenta {{name}}.",
-      "pushTo": "push do {{branch}} w {{repo}}",
-      "done": "Zatwierdzono. {{name}} już nie będzie o to pytać.",
-      "undoHere": "Aby to cofnąć, przejdź do sekcji Narzędzia i dostęp na stronie agenta {{name}}.",
-      "undoHere_female": "Aby to cofnąć, przejdź do sekcji Narzędzia i dostęp na stronie agentki {{name}}.",
-      "open": "Otwórz",
-      "routine": "Zawsze w tej rutynie",
-      "thisRoutine": "Ta rutyna",
-      "noteRoutine": "{{routine}}: od teraz {{actions}} bez pytania, z dowolnymi wartościami. Poza tą rutyną nadal pyta. Aby cofnąć: ustawienia rutyny.",
-      "doneRoutine": "Zatwierdzono. {{routine}}: już nie zapyta o to.",
-      "undoRoutine": "Aby to cofnąć, przejdź do ustawień rutyny."
     },
     "email": {
       "from": "Od",
@@ -14958,9 +14909,6 @@
       "routineMade": "Rutyna tego agenta została już utworzona.",
       "noRoutine": "Ta propozycja nie zawiera rutyny do utworzenia.",
       "notRequester": "Wysłać może tylko osoba, która o to prosiła."
-    },
-    "approval": {
-      "alwaysUnavailable": "Tej prośby nie można zatwierdzić na stałe. Zatwierdź tylko tę jedną."
     },
     "mail": {
       "accountNotFound": "Ta skrzynka pocztowa nie jest już połączona. Połącz ją ponownie w Konektorach.",

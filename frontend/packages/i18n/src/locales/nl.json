@@ -2109,27 +2109,11 @@
   "agentGroups": {
     "group": "Afdeling",
     "none": "Geen afdeling",
-    "newGroup": "Nieuwe afdeling",
-    "newFromAgent": "Nieuwe afdeling…",
-    "nameLabel": "Naam",
-    "namePlaceholder": "Bijv. Verkoop",
-    "create": "Afdeling maken",
-    "renameTitle": "Afdeling bewerken",
-    "rename": "Bewerken",
     "options": "Opties voor {{name}}",
-    "moveUp": "Omhoog",
-    "moveDown": "Omlaag",
-    "delete": "Afdeling verwijderen",
-    "deleteTitle": "De afdeling {{name}} verwijderen?",
-    "deleteText": "De agents gaan terug naar Agents.",
-    "dropHere": "Sleep agents hierheen",
-    "moved": "{{name}} zit nu in {{group}}",
-    "movedOut": "{{name}} heeft {{group}} verlaten",
     "undo": "Ongedaan maken"
   },
   "sidebarAgents": {
     "options": "Opties voor agents",
-    "add": "Nieuwe agent of afdeling",
     "order": "Volgorde",
     "sort": {
       "workspace": "Die van de werkruimte",
@@ -2151,8 +2135,6 @@
     "talksOnly": "praat alleen met {{name}}",
     "talksOnlyMore_one": "praat alleen met {{name}} en {{count}} ander",
     "talksOnlyMore_other": "praat alleen met {{name}} en {{count}} anderen",
-    "changeGroup": "Naar afdeling verplaatsen",
-    "newGroupWith": "Nieuwe afdeling met {{name}}",
     "dmsEmpty": "Je gesprekken met mensen verschijnen hier."
   },
   "sidebarPins": {
@@ -2257,8 +2239,7 @@
       "workspace": "Werkruimte",
       "responsible": "Verantwoordelijk: {{names}}",
       "lodi": "volgt alles met je",
-      "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Sleep op een agent zodat de agenten van deze sector aan hem rapporteren"
+      "supervisor": "Supervisor: {{name}}"
     },
     "map": {
       "lead": "Wie voor de agenten zorgt, in welke kanalen ze zitten, wat elk zelfstandig doet en wat op een persoon wacht. Stippellijnen zijn agenten die elkaar de afgelopen dag om hulp vroegen.",
@@ -2287,30 +2268,19 @@
       "askText": "Help me het team in afdelingen in te delen.",
       "leadLabel": "Hoofd",
       "backupLabel": "Vervanger",
-      "leadOf": "Hoofd van {{name}}",
-      "backupOf": "Vervanger bij {{name}}",
       "supervisor": "Supervisor",
-      "supervisorOf": "Supervisor van {{name}}",
       "unsupervised_one": "{{count}} agent zonder supervisor",
       "unsupervised_other": "{{count}} agenten zonder supervisor",
-      "apply": "Toepassen",
-      "supervisorDone_one": "{{count}} agent van {{sector}} rapporteert nu aan {{name}}",
-      "supervisorDone_other": "{{count}} agenten van {{sector}} rapporteren nu aan {{name}}",
-      "supervisorCleared_one": "{{count}} agent van {{sector}} rapporteert niet meer aan een supervisor",
-      "supervisorCleared_other": "{{count}} agenten van {{sector}} rapporteren niet meer aan een supervisor",
       "nobody": "Niemand",
       "none": "Geen",
       "channels": "Kanalen",
       "routines": "Routines",
       "leads": "Hoofd van {{name}}",
       "covers": "Vervanger bij {{name}}",
-      "placeHint": "Sleep een agent naar een afdeling om hem daar te zetten.",
       "gap": {
         "noLead": "Nog geen hoofd. Kies wie voor deze afdeling zorgt.",
         "noBackup": "Geen vervanger. Als het hoofd weg is, neemt niemand het over."
       },
-      "emptyTitle": "Deel het team in per gebied",
-      "empty": "Elke afdeling heeft een hoofd, zodat iedereen ziet wie waarvoor zorgt.",
       "emptyViewerTitle": "Zie wie waarvoor zorgt",
       "emptyViewer": "Wie de agenten beheert, maakt de afdelingen. Ze verschijnen dan hier."
     },
@@ -4718,25 +4688,6 @@
       "head_other": "{{count}} verzoeken van {{name}} om {{what}}",
       "approve": "Alles goedkeuren",
       "show": "Elk bekijken"
-    },
-    "always": {
-      "button": "Altijd goedkeuren",
-      "reads": "Lezen altijd goedkeuren",
-      "note": "Geldt vanaf nu voor {{actions}}, met elke waarde. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "noteTarget": "Geldt vanaf nu voor {{actions}}. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "noteCommand": "Geldt vanaf nu voor {{actions}} op de computer, met alle argumenten. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "noteReads": "Geldt vanaf nu alleen voor lezen door {{actions}} in dit project ({{target}}). Wat gegevens wijzigt, blijft om goedkeuring vragen. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "noteReadsAll": "Geldt vanaf nu alleen voor lezen door {{actions}} via deze verbinding. Wat gegevens wijzigt, blijft om goedkeuring vragen. Ongedaan maken: Tools en toegang, op de pagina van {{name}}.",
-      "pushTo": "pushen naar {{branch}} in {{repo}}",
-      "done": "Goedgekeurd. {{name}} vraagt hier niet meer om.",
-      "undoHere": "Ongedaan maken kan bij Tools en toegang, op de pagina van {{name}}.",
-      "undoHere_female": "Ongedaan maken kan bij Tools en toegang, op de pagina van {{name}}.",
-      "open": "Openen",
-      "routine": "Altijd in deze routine",
-      "thisRoutine": "Deze routine",
-      "noteRoutine": "{{routine}} doet {{actions}} vanaf nu zelf, met elke waarde. Buiten deze routine blijft het vragen. Ongedaan maken: de instellingen van de routine.",
-      "doneRoutine": "Goedgekeurd. {{routine}} vraagt dit niet meer.",
-      "undoRoutine": "Ongedaan maken kan bij de instellingen van de routine."
     },
     "email": {
       "from": "Van",
@@ -14038,9 +13989,6 @@
       "routineMade": "De routine van deze agent is al aangemaakt.",
       "noRoutine": "Dit voorstel heeft geen routine om aan te maken.",
       "notRequester": "Alleen wie erom vroeg, kan het versturen."
-    },
-    "approval": {
-      "alwaysUnavailable": "Dit verzoek kan niet voorgoed goedgekeurd worden. Keur alleen dit verzoek goed."
     },
     "mail": {
       "accountNotFound": "Deze mailbox is niet meer gekoppeld. Koppel hem opnieuw bij Connectors.",

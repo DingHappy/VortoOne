@@ -1,5 +1,4 @@
 import type { Approval } from "../api/types";
-import { approveAlwaysOffered } from "./approval-kind";
 import { approvalOriginShort, approvalWhy } from "./approval-origin";
 
 /** The longest reason a person gives with a decision. Mirror: `APPROVAL_REASON_MAX` in packages/engine approvals.ts. */
@@ -141,18 +140,7 @@ export function itemOwnWords(a: Approval, lead: Approval) {
   };
 }
 
-/** "Aprovar sempre" on a shared card: once per kind, on the first request where it is offered. */
-export function approveAlwaysOn(items: readonly Approval[]): Set<string> {
-  const kinds = new Map<string, string>();
-  for (const a of items) {
-    const kind = JSON.stringify(a.approveAlways);
-    if (approveAlwaysOffered(a) && !kinds.has(kind)) kinds.set(kind, a.id);
-  }
-  return new Set(kinds.values());
-}
-
-// The same "Aprovar sempre" kind too: a SQL write (none offered) never folds among reads, its SQL hidden.
-const kindOf = (a: Approval) => JSON.stringify([a.agentId, a.tool, a.title, a.connectorAccount, a.approveAlways]);
+const kindOf = (a: Approval) => JSON.stringify([a.agentId, a.tool, a.title, a.connectorAccount]);
 const sameKind = (a: Approval, b: Approval) => kindOf(a) === kindOf(b);
 
 /**
@@ -174,7 +162,7 @@ export function runKeys(runs: readonly Approval[][]): string[] {
 
 /**
  * A card's items as they are drawn: several waiting requests of one kind in a row (same agent, tool, action and
- * "Aprovar sempre" kind) come together as one run ("3 pedidos de Ada para Executar sql"), anything else stands alone. A run this person may decide
+ * account) come together as one run ("3 pedidos de Ada para Executar sql"), anything else stands alone. A run this person may decide
  * only one of stands apart again: "Aprovar todos" would cover just that one.
  */
 export function approvalRuns(items: readonly Approval[]): Approval[][] {
@@ -188,15 +176,6 @@ export function approvalRuns(items: readonly Approval[]): Approval[][] {
   return runs.flatMap((run) => (run.length > 1 && approveAllScope(run).ids.length === 1 ? run.map((a) => [a]) : [run]));
 }
 
-/**
- * The other requests "Aprovar sempre" on `a` approves with it: those on its card that this person may decide and that
- * the same rule covers. The rule is per connection, which the agent's tool name says, so the same server tool on
- * another account keeps asking, as does a write among SQL reads.
- */
-export function approveAlwaysAlso(card: readonly Approval[], a: Approval): string[] {
-  if (!a.approveAlways) return [];
-  return card.filter((x) => x.id !== a.id && x.status === "pending" && x.canDecide && sameKind(x, a)).map((x) => x.id);
-}
 
 /**
  * A digest card's approvals as it draws them (the right hand's summary of what waits on a person): `routine`, the

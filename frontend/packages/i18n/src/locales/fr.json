@@ -2169,27 +2169,11 @@
   "agentGroups": {
     "group": "Service",
     "none": "Sans service",
-    "newGroup": "Nouveau service",
-    "newFromAgent": "Nouveau service…",
-    "nameLabel": "Nom",
-    "namePlaceholder": "Ex. : Ventes",
-    "create": "Créer le service",
-    "renameTitle": "Modifier le service",
-    "rename": "Modifier",
     "options": "Options de {{name}}",
-    "moveUp": "Monter",
-    "moveDown": "Descendre",
-    "delete": "Supprimer le service",
-    "deleteTitle": "Supprimer le service {{name}} ?",
-    "deleteText": "Ses agents retournent dans Agents.",
-    "dropHere": "Faites glisser des agents ici",
-    "moved": "{{name}} est passé dans {{group}}",
-    "movedOut": "{{name}} a quitté {{group}}",
     "undo": "Annuler"
   },
   "sidebarAgents": {
     "options": "Options des agents",
-    "add": "Nouvel agent ou service",
     "order": "Ordre",
     "sort": {
       "workspace": "Celui de l’espace de travail",
@@ -2215,8 +2199,6 @@
     "talksOnlyMore_one": "ne parle qu’à {{name}} et {{count}} autre",
     "talksOnlyMore_many": "ne parle qu’à {{name}} et {{count}} autres",
     "talksOnlyMore_other": "ne parle qu’à {{name}} et {{count}} autres",
-    "changeGroup": "Déplacer vers un service",
-    "newGroupWith": "Nouveau service avec {{name}}",
     "dmsEmpty": "Vos conversations avec des personnes apparaissent ici."
   },
   "sidebarPins": {
@@ -2325,8 +2307,7 @@
       "workspace": "Espace de travail",
       "responsible": "Responsables : {{names}}",
       "lodi": "suit tout avec vous",
-      "supervisor": "Superviseur : {{name}}",
-      "dragSector": "Glissez sur un agent pour que les agents de ce secteur lui rendent compte"
+      "supervisor": "Superviseur : {{name}}"
     },
     "map": {
       "lead": "Qui s'occupe des agents, les canaux où ils sont, ce que chacun fait seul et ce qui attend une personne. Les lignes pointillées relient les agents qui se sont demandé de l'aide ces dernières 24 h.",
@@ -2357,33 +2338,22 @@
       "askText": "Aide-moi à organiser l'équipe en services.",
       "leadLabel": "Responsable",
       "backupLabel": "Suppléant",
-      "leadOf": "Responsable de {{name}}",
-      "backupOf": "Suppléant dans {{name}}",
       "supervisor": "Superviseur",
-      "supervisorOf": "Superviseur de {{name}}",
       "unsupervised_one": "{{count}} agent sans superviseur",
       "unsupervised_many": "{{count}} agents sans superviseur",
       "unsupervised_other": "{{count}} agents sans superviseur",
-      "apply": "Appliquer",
-      "supervisorDone_one": "{{count}} agent de {{sector}} rend maintenant compte à {{name}}",
       "supervisorDone_many": "{{count}} agents de {{sector}} rendent maintenant compte à {{name}}",
-      "supervisorDone_other": "{{count}} agents de {{sector}} rendent maintenant compte à {{name}}",
-      "supervisorCleared_one": "{{count}} agent de {{sector}} ne rend plus compte à un superviseur",
       "supervisorCleared_many": "{{count}} agents de {{sector}} ne rendent plus compte à un superviseur",
-      "supervisorCleared_other": "{{count}} agents de {{sector}} ne rendent plus compte à un superviseur",
       "nobody": "Personne",
       "none": "Aucun",
       "channels": "Canaux",
       "routines": "Routines",
       "leads": "Responsable de {{name}}",
       "covers": "Suppléant dans {{name}}",
-      "placeHint": "Faites glisser un agent sur un service pour l'y mettre.",
       "gap": {
         "noLead": "Pas encore de responsable. Choisissez qui s'occupe de ce service.",
         "noBackup": "Pas de suppléant. Si le responsable est absent, personne ne prend le relais."
       },
-      "emptyTitle": "Organisez l'équipe par domaine",
-      "empty": "Chaque service a un responsable, et tout le monde voit qui s'occupe de quoi.",
       "emptyViewerTitle": "Voyez qui s'occupe de quoi",
       "emptyViewer": "Les personnes qui gèrent les agents créent les services, et ils apparaissent ici."
     },
@@ -4856,25 +4826,6 @@
       "head_other": "{{count}} demandes de {{name}} pour {{what}}",
       "approve": "Tout approuver",
       "show": "Voir chacune"
-    },
-    "always": {
-      "button": "Toujours approuver",
-      "reads": "Toujours approuver les lectures",
-      "note": "Couvre {{actions}} à partir de maintenant, avec n'importe quelles valeurs. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "noteTarget": "Couvre {{actions}} à partir de maintenant. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "noteCommand": "Couvre {{actions}} sur l'ordinateur à partir de maintenant, avec n'importe quels arguments. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "noteReads": "Couvre seulement les lectures de {{actions}} dans ce projet ({{target}}) à partir de maintenant. Ce qui modifie des données demande toujours. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "noteReadsAll": "Couvre seulement les lectures de {{actions}} sur cette connexion à partir de maintenant. Ce qui modifie des données demande toujours. Pour l'annuler : Outils et accès, sur la page de {{name}}.",
-      "pushTo": "push vers {{branch}} dans {{repo}}",
-      "done": "Approuvé. {{name}} ne demandera plus pour ceci.",
-      "undoHere": "Pour l'annuler, allez dans Outils et accès, sur la page de {{name}}.",
-      "undoHere_female": "Pour l'annuler, allez dans Outils et accès, sur la page de {{name}}.",
-      "open": "Ouvrir",
-      "routine": "Toujours dans cette routine",
-      "thisRoutine": "Cette routine",
-      "noteRoutine": "{{routine}} fait {{actions}} toute seule à partir de maintenant, avec n'importe quelle valeur. En dehors de cette routine, l'approbation reste demandée. Pour annuler : les paramètres de la routine.",
-      "doneRoutine": "Approuvé. {{routine}} ne demandera plus cela.",
-      "undoRoutine": "Pour l'annuler, allez dans les paramètres de la routine."
     },
     "email": {
       "from": "De",
@@ -14463,9 +14414,6 @@
       "routineMade": "La routine de cet agent a déjà été créée.",
       "noRoutine": "Cette proposition n'a aucune routine à créer.",
       "notRequester": "Seule la personne qui l'a demandé peut l'envoyer."
-    },
-    "approval": {
-      "alwaysUnavailable": "Cette demande ne peut pas être approuvée définitivement. Approuvez seulement celle-ci."
     },
     "mail": {
       "accountNotFound": "Cette boîte mail n'est plus connectée. Reconnectez-la dans Connecteurs.",

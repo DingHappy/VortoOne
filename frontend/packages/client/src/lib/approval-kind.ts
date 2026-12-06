@@ -40,22 +40,6 @@ export function approvalRisk(a: Pick<Approval, "tool" | "scope">): "high" | "nor
   return action === "deploy" || action === "rollback" || action === "delete" || action === "send" ? "high" : "normal";
 }
 
-/** An "Aprovar sempre leituras" rule's action prefix; mirrors engine `approval-rules.ts` `SQL_READS`. */
-const SQL_READS = "sql-read:";
-
-/** What an "Aprovar sempre leituras" kind or rule is kept by (`project_id=abc`), or null when it isn't one. */
-export function sqlReadsTarget(action: string | undefined): string | null {
-  return action?.startsWith(SQL_READS) ? action.slice(SQL_READS.length) : null;
-}
-
-/**
- * "Aprovar sempre" shows on the card: the server offers it on this request and the person may decide it. The server
- * says where (ADR 0173): on every request of an agent that asks only for what is risky, a merge, a deploy and a send
- * too. "Sempre nesta rotina" reaches a routine's own job: the server left merges, deploys, payments and deletions
- * out of that one.
- */
-export const approveAlwaysOffered = (a: Pick<Approval, "status" | "canDecide" | "approveAlways">) =>
-  a.status === "pending" && a.canDecide && Boolean(a.approveAlways);
 
 /**
  * Where an action prepared ahead (`runAt`, `schedule_action`) stands: waiting for a person (`asking`), approved and

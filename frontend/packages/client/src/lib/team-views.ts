@@ -167,26 +167,6 @@ export function sectorSupervisor(group: AgentGroup, team: readonly TeamAgent[]) 
 }
 
 /**
- * The changes that make every agent of a setor report to `supervisorId` (the supervisor itself left as it is), or that
- * clear the ones reporting to `clearOf` (`supervisorId` null).
- */
-export function sectorLineChanges(
-  group: AgentGroup,
-  team: readonly TeamAgent[],
-  supervisorId: string | null,
-  clearOf?: string,
-) {
-  const mine = group.agentIds.flatMap((id) => team.find((a) => a.id === id) ?? []);
-  return supervisorId
-    ? mine
-        .filter((a) => a.id !== supervisorId && a.reportsToAgentId !== supervisorId)
-        .map((a) => ({ agentId: a.id, reportsToAgentId: supervisorId }))
-    : mine
-        .filter((a) => clearOf !== undefined && a.reportsToAgentId === clearOf)
-        .map((a) => ({ agentId: a.id, reportsToAgentId: null }));
-}
-
-/**
  * Whether `agentId` may report to `to` as the chart sees it (the server checks again): not itself, not into its own
  * line below it, and at most `MAX_LINE` agents top to bottom.
  */
@@ -240,12 +220,6 @@ export function sectorReach(group: AgentGroup, agents: readonly TeamAgent[]) {
   const channelIds = [...new Set(mine.flatMap((a) => a.channelIds ?? []))];
   return { agents: mine, people, channelIds };
 }
-
-/** What an empty Setores says: what they give to who can create one, who does to who can't. */
-export const noSectorsCopy = (arranges: boolean) =>
-  arranges
-    ? ({ title: "team.sectors.emptyTitle", text: "team.sectors.empty" } as const)
-    : ({ title: "team.sectors.emptyViewerTitle", text: "team.sectors.emptyViewer" } as const);
 
 /** What a setor is missing, as a word the apps translate: no lead first, then no substitute; null when covered. */
 export const sectorGap = (group: AgentGroup): "noLead" | "noBackup" | null =>

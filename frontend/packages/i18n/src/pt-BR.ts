@@ -2251,27 +2251,11 @@ export const ptBR = {
   agentGroups: {
     group: "Setor",
     none: "Sem setor",
-    newGroup: "Novo setor",
-    newFromAgent: "Novo setor…",
-    nameLabel: "Nome",
-    namePlaceholder: "Ex.: Vendas",
-    create: "Criar setor",
-    renameTitle: "Editar setor",
-    rename: "Editar",
     options: "Opções de {{name}}",
-    moveUp: "Mover para cima",
-    moveDown: "Mover para baixo",
-    delete: "Excluir setor",
-    deleteTitle: "Excluir o setor {{name}}?",
-    deleteText: "Os agentes dele voltam para Agentes.",
-    dropHere: "Arraste agentes para cá",
-    moved: "{{name}} foi para o setor {{group}}",
-    movedOut: "{{name}} saiu do setor {{group}}",
     undo: "Desfazer",
   },
   sidebarAgents: {
     options: "Opções de Agentes",
-    add: "Novo agente ou setor",
     order: "Ordem",
     sort: { workspace: "Do workspace", mine: "Meus primeiro", working: "Trabalhando primeiro" },
     showAll: "Mostrar agentes que não falam comigo",
@@ -2291,8 +2275,6 @@ export const ptBR = {
     talksOnly: "só fala com {{name}}",
     talksOnlyMore_one: "só fala com {{name}} e mais {{count}}",
     talksOnlyMore_other: "só fala com {{name}} e mais {{count}}",
-    changeGroup: "Mudar de setor",
-    newGroupWith: "Novo setor com {{name}}",
     dmsEmpty: "Suas conversas com pessoas aparecem aqui.",
   },
   sidebarPins: {
@@ -2403,7 +2385,6 @@ export const ptBR = {
       /** O Lodi ao lado do workspace, fora da linha de quem responde a quem. */
       lodi: "acompanha tudo com você",
       supervisor: "Supervisor: {{name}}",
-      dragSector: "Arraste até um agente para os agentes deste setor responderem a ele",
     },
     map: {
       lead: "Quem cuida dos agentes, os canais onde eles estão, o que cada um faz sozinho e o que espera uma pessoa. As linhas tracejadas são agentes que pediram ajuda um ao outro no último dia.",
@@ -2434,30 +2415,19 @@ export const ptBR = {
       askText: "Me ajuda a organizar o time em setores.",
       leadLabel: "Responsável",
       backupLabel: "Substituto",
-      leadOf: "Responsável por {{name}}",
-      backupOf: "Substituto em {{name}}",
       supervisor: "Supervisor",
-      supervisorOf: "Supervisor de {{name}}",
       unsupervised_one: "{{count}} agente sem supervisor",
       unsupervised_other: "{{count}} agentes sem supervisor",
-      apply: "Aplicar",
-      supervisorDone_one: "{{count}} agente de {{sector}} agora responde a {{name}}",
-      supervisorDone_other: "{{count}} agentes de {{sector}} agora respondem a {{name}}",
-      supervisorCleared_one: "{{count}} agente de {{sector}} não responde mais a um supervisor",
-      supervisorCleared_other: "{{count}} agentes de {{sector}} não respondem mais a um supervisor",
       nobody: "Ninguém",
       none: "Nenhum",
       channels: "Canais",
       routines: "Rotinas",
       leads: "Responsável por {{name}}",
       covers: "Substituto em {{name}}",
-      placeHint: "Arraste um agente para um setor para colocá-lo lá.",
       gap: {
         noLead: "Sem responsável. Escolha quem cuida deste setor.",
         noBackup: "Sem substituto. Se o responsável sair, ninguém cobre.",
       },
-      emptyTitle: "Organize o time por área",
-      empty: "Cada setor tem um responsável, e todo mundo vê quem cuida do quê.",
       emptyViewerTitle: "Veja quem cuida do quê",
       emptyViewer: "Quem gerencia os agentes cria os setores, e eles aparecem aqui.",
     },
@@ -5119,42 +5089,6 @@ export const ptBR = {
       head_other: "{{count}} pedidos de {{name}} para {{what}}",
       approve: "Aprovar todos",
       show: "Ver cada um",
-    },
-    /** "Aprovar sempre": the agent's next calls of this kind run without asking. */
-    always: {
-      button: "Aprovar sempre",
-      /** The SQL tool's reads of one project only (anything else it runs still asks). */
-      reads: "Aprovar sempre leituras",
-      note: "Cobre {{actions}}, de agora em diante, com qualquer valor. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
-      note_female:
-        "Cobre {{actions}}, de agora em diante, com qualquer valor. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      noteTarget: "Cobre {{actions}}, de agora em diante. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
-      noteTarget_female:
-        "Cobre {{actions}}, de agora em diante. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      noteCommand:
-        "Cobre {{actions}} no computador, de agora em diante, com quaisquer argumentos. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
-      noteCommand_female:
-        "Cobre {{actions}} no computador, de agora em diante, com quaisquer argumentos. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      /** `target`: the call's other arguments, as `project_id=abc`. */
-      noteReads:
-        "Cobre só leituras de {{actions}}, neste projeto ({{target}}), de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
-      noteReadsAll:
-        "Cobre só leituras de {{actions}}, nesta conexão, de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página do {{name}}.",
-      noteReads_female:
-        "Cobre só leituras de {{actions}}, neste projeto ({{target}}), de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      noteReadsAll_female:
-        "Cobre só leituras de {{actions}}, nesta conexão, de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página da {{name}}.",
-      pushTo: "enviar para {{branch}} em {{repo}}",
-      done: "Aprovado. {{name}} não pede mais para isso.",
-      undoHere: "Para desfazer, vá em Ferramentas e acesso, na página do {{name}}.",
-      undoHere_female: "Para desfazer, vá em Ferramentas e acesso, na página da {{name}}.",
-      open: "Abrir",
-      routine: "Sempre nesta rotina",
-      thisRoutine: "Esta rotina",
-      noteRoutine:
-        "{{routine}} faz {{actions}} sozinha de agora em diante, com qualquer valor. Fora desta rotina continua pedindo. Para desfazer: configurações da rotina.",
-      doneRoutine: "Aprovado. {{routine}} não pede mais para isso.",
-      undoRoutine: "Para desfazer, vá nas configurações da rotina.",
     },
     email: {
       from: "De",
@@ -14378,9 +14312,6 @@ export const ptBR = {
       routineMade: "A rotina deste agente já foi criada.",
       noRoutine: "Esta proposta não tem rotina para criar.",
       notRequester: "Só quem pediu pode enviar.",
-    },
-    approval: {
-      alwaysUnavailable: "Este pedido não pode ser aprovado para sempre. Aprove só este.",
     },
     mail: {
       accountNotFound: "Esta caixa de email não está mais conectada. Conecte de novo em Conectores.",

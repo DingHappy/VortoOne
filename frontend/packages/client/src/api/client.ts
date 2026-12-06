@@ -43,7 +43,6 @@ import type {
   AgentDetail,
   AgentForYou,
   AgentGroup,
-  AgentGroupPatch,
   AgentHolds,
   AgentInput,
   AgentLineChange,
@@ -671,17 +670,6 @@ export interface ApiClient {
   /** Groups of agents (ADR 0083): everyone reads them, owners and admins change them; each change answers with all. */
   agentGroups: {
     list(orgId: string): Promise<AgentGroup[]>;
-    /** After the other groups, with `agentIds` in it in that order (out of any group they were in). */
-    create(
-      orgId: string,
-      input: { name: string; agentIds?: string[]; color?: string; icon?: string },
-    ): Promise<AgentGroup[]>;
-    /** Renames it, or moves it among the groups (`index`). */
-    update(orgId: string, groupId: string, patch: AgentGroupPatch): Promise<AgentGroup[]>;
-    /** Its agents go back to no group. */
-    remove(orgId: string, groupId: string): Promise<AgentGroup[]>;
-    /** Into a group at `index` among its agents (the end without one), or out of any (`groupId` null). */
-    move(orgId: string, agentId: string, input: { groupId: string | null; index?: number }): Promise<AgentGroup[]>;
   };
   agents: {
     list(orgId: string): Promise<Agent[]>;
@@ -1022,9 +1010,8 @@ export interface ApiClient {
       filter?: { status?: "pending" | "decided"; agentId?: string; messageId?: string },
     ): Promise<Approval[]>;
     get(orgId: string, approvalId: string): Promise<Approval>;
-    /** `always`: also approve this kind for good (409 `approval.always_unavailable` where it isn't offered). */
     /** `via`: the right hand's approvals card it was decided from (the audit's "via", ADR 0137 §4). */
-    approve(orgId: string, approvalId: string, reason?: string, always?: boolean, via?: string): Promise<Approval>;
+    approve(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     refuse(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     /** Withdraws an action approved ahead before its time: its routine's run won't do it. */
     cancel(orgId: string, approvalId: string): Promise<Approval>;
