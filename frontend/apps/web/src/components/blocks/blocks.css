@@ -1,6 +1,6 @@
 /*
- * A live block and a vote in the conversation (ADR 0113): the request card's shape (a hairline, the cut corner, the
- * agent's sky a thin band on top), with its title, the frame, and the app's own strip under a hairline.
+ * A vote and a choice card in the conversation (ADR 0113): the request card's shape (a hairline, the cut corner, the
+ * agent's sky a thin band on top), with its title and the app's own strip under a hairline.
  */
 .live-block {
   position: relative;
@@ -51,37 +51,6 @@
   line-height: 17px;
   color: var(--faint);
 }
-.live-block__frame {
-  display: block;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  transition: height 0.18s var(--ease-out, ease-out);
-}
-.live-block__room {
-  width: 100%;
-}
-/* The block's one height in the conversation (`INLINE_HEIGHT`): the frame inside is as tall as its page, the rest is
-   cut with a fade at the foot until "Show all" opens it in place. */
-.live-block__view {
-  overflow: hidden;
-  transition: height 0.22s var(--ease-out, ease-out);
-}
-.live-block__view[data-cut] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
-}
-.live-block__more {
-  display: flex;
-  justify-content: center;
-  padding: 0 8px 8px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-block__frame,
-  .live-block__view {
-    transition: none;
-  }
-}
 .live-block__foot {
   display: flex;
   align-items: center;
@@ -89,18 +58,6 @@
   min-height: 52px;
   padding: 8px 8px 8px 16px;
   border-top: 1px solid var(--line);
-}
-.live-block__draft {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-.live-block__draft b {
-  font-weight: 600;
-  color: var(--ink2);
 }
 .live-block__sent {
   display: flex;
@@ -120,26 +77,6 @@
 }
 .live-block__mark[data-open] {
   background: var(--faint);
-}
-.live-block__broken {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-}
-.live-block__broken span {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.live-block__broken b {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-.live-block__broken small {
-  font-size: 12.5px;
-  color: var(--muted);
 }
 /* One column of faces for every option, as wide as the widest: the bars share one scale, each its share of one track. */
 .poll__options {

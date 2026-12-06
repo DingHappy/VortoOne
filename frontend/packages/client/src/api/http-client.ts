@@ -59,7 +59,6 @@ import type {
   AuditPage,
   AuthConfig,
   BatchInviteResult,
-  BlockState,
   BrainMachine,
   BrowserHandoff,
   BrowserProfile,
@@ -1417,16 +1416,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ArtifactPage>(`${org(orgId)}/artifacts`, { query: { ...artifactQuery(filters), cursor } }),
       get: (orgId, id, version) =>
         request<ArtifactDetail>(`${org(orgId)}/artifacts/${enc(id)}`, { query: { version } }),
-      reply: (orgId, id, text, clientId) =>
-        request<{ id: string }>(`${org(orgId)}/artifacts/${enc(id)}/reply`, {
-          json: { text, clientId },
-        }),
-      blockState: (orgId, id, version) =>
-        request<BlockState>(`${org(orgId)}/blocks/${enc(id)}/state`, { query: { version } }),
-      setBlockState: (orgId, id, version, values) =>
-        request<BlockState>(`${org(orgId)}/blocks/${enc(id)}/state`, { method: "PUT", json: { version, values } }),
-      drawBlock: (orgId, id, version, name, options) =>
-        request<BlockState>(`${org(orgId)}/blocks/${enc(id)}/draw`, { json: { version, name, options } }),
       poll: (orgId, id) => request<Poll>(`${org(orgId)}/polls/${enc(id)}`),
       vote: (orgId, id, options) =>
         request<Poll>(`${org(orgId)}/polls/${enc(id)}/vote`, { method: "PUT", json: { options } }),

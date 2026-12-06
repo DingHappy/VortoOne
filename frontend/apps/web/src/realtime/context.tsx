@@ -3,7 +3,6 @@ import type {
   Agent,
   AgentQuestion,
   ApiClient,
-  BlockState,
   BudgetEvent,
   Channel,
   ChannelEvent,
@@ -96,7 +95,6 @@ import {
   useSendWaiting,
 } from "@vortoone/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@vortoone/client/lib/audience";
-import { newerBlockState } from "@vortoone/client/lib/blocks";
 import { deviceWaitEventOf } from "@vortoone/client/lib/devices";
 import { knownErrorText } from "@vortoone/client/lib/errors";
 import { formatPercent } from "@vortoone/client/lib/format";
@@ -842,12 +840,6 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       // A file's cards and viewer, an agent's memory list.
       applyConversationEvent(qc, orgId, event);
       if (event.type === "poll.updated") qc.setQueryData(keys.poll(orgId, event.poll.id), event.poll);
-      if (event.type === "block.state") {
-        const { block } = event;
-        qc.setQueryData<BlockState>(keys.blockState(orgId, block.id, block.version), (old) =>
-          newerBlockState(old, block),
-        );
-      }
       if (event.type === "choices.updated") qc.setQueryData(keys.choices(orgId, event.choices.id), event.choices);
       if (event.type === "thread.updated") applyThreadEvent(qc, orgId, event);
       // An agent's browser request changed (ADR 0040): its card, the live view, the agent's open request.

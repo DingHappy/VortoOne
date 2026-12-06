@@ -1814,8 +1814,6 @@ export type ChannelEvent =
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   /** A vote came in or the poll closed (ADR 0113). */
   | { type: "poll.updated"; channelId: string; poll: Poll }
-  /** Someone changed what a live block shows, for everyone (ADR 0113): keep the newest `rev`. */
-  | { type: "block.state"; channelId: string; block: BlockState }
   /** A choice card was answered (ADR 0124). */
   | { type: "choices.updated"; channelId: string; choices: Choices }
   /** A long work changed (ADR 0121): moved, updated, waiting, queued or ended. Its anchor's line redraws. */
@@ -3633,7 +3631,7 @@ export interface StorageMigration {
 
 // ── Artifacts (expected: `…/artifacts`, events `artifact.created` / `artifact.updated`, `meta.artifacts`) ──
 
-export type ArtifactKind = "document" | "table" | "diff" | "diagram" | "html" | "file" | "block" | "poll" | "choices";
+export type ArtifactKind = "document" | "table" | "diff" | "diagram" | "html" | "file" | "poll" | "choices";
 
 /**
  * An uploaded file as is (ADR 0025): metadata only; the bytes come from the
@@ -3669,11 +3667,6 @@ export type ArtifactContent =
   | { kind: "diff"; files: ArtifactDiffFile[] }
   | { kind: "diagram"; mermaid: string }
   | { kind: "html"; html: string }
-  /**
-   * Parts the apps draw (`spec`, checked and drawn by `@vortoone/ui/blocks/spec`), or the agent's own page (`html`),
-   * which runs only when a person asks (ADR 0113). Exactly one of the two.
-   */
-  | { kind: "block"; spec?: Record<string, unknown>; html?: string; subtitle?: string }
   | { kind: "poll"; question: string; options: string[]; multiple: boolean }
   | { kind: "choices"; questions: ChoiceQuestion[] }
   | ArtifactFileContent;
@@ -3697,24 +3690,6 @@ export interface Choices {
     at: string;
     others?: (string | null)[];
   } | null;
-}
-
-/** Who set a block's value last; `drawn`: the server picked it among that many options. */
-export interface BlockChange {
-  by: string;
-  name: string;
-  at: string;
-  drawn?: number;
-}
-
-/** What a live block shows, the same for everyone in its conversation (ADR 0113). */
-export interface BlockState {
-  id: string;
-  version: number;
-  state: Record<string, unknown>;
-  changes: Record<string, BlockChange>;
-  /** Goes up on every change: the newest one wins. */
-  rev: number;
 }
 
 /** One person's mark in a poll: a row per option they chose. */

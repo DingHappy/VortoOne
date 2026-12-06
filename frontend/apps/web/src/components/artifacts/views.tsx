@@ -4,9 +4,7 @@ import { Button, Icon, Input, Segmented } from "@vortoone/ui";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChoicesCard } from "@/components/blocks/ChoicesCard";
-import { LiveBlock } from "@/components/blocks/LiveBlock";
 import { PollCard } from "@/components/blocks/PollCard";
-import { SpecBlock } from "@/components/blocks/SpecBlock";
 import { Markdown } from "@/lib/markdown";
 import { FileSummary, FileView } from "./FileView";
 import { HtmlFrame } from "./HtmlFrame";
@@ -43,20 +41,6 @@ export function ArtifactContentView({
           <p className="small muted">{t("artifacts.htmlNote")}</p>
           <HtmlFrame html={content.html} title={t("artifacts.htmlFrame", { title })} />
         </div>
-      );
-    case "block":
-      if (!source) return null;
-      return content.spec ? (
-        <SpecBlock id={source.id} version={source.version} spec={content.spec} agentId={source.agentId ?? ""} big />
-      ) : (
-        <LiveBlock
-          id={source.id}
-          version={source.version}
-          title={title}
-          html={content.html ?? ""}
-          agentId={source.agentId ?? ""}
-          big
-        />
       );
     case "poll":
       return source ? <PollCard id={source.id} version={source.version} /> : null;

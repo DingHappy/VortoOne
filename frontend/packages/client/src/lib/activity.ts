@@ -249,7 +249,6 @@ const BUILTIN: Record<string, ActivityKind> = {
   web_fetch: "readingWeb",
   read_conversation: "readingConversation",
   // A card of ours in the conversation: the card itself says what it holds.
-  show_block: "preparingCard",
   offer_approvals: "preparingCard",
   offer_open_page: "preparingCard",
   set_team_week: "preparingCard",

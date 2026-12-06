@@ -11,7 +11,6 @@ export const KIND_ICON = {
   diagram: "diagram",
   html: "page",
   file: "file",
-  block: "page",
   poll: "check",
   choices: "check",
 } as const satisfies Record<ArtifactKind, string>;

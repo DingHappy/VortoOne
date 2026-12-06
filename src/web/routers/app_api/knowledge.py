@@ -1032,14 +1032,6 @@ async def agent_for_you(org_id: str, agent_id: str, request: Request, limit: int
     return _owner_gate(request, org_id) or _no_store({"items": [], "monthCount": 0})
 
 
-@router.get(_ORG + "/blocks/{block_id}/state")
-@router.put(_ORG + "/blocks/{block_id}/state")
-@router.post(_ORG + "/blocks/{block_id}/draw")
-async def block_state(org_id: str, block_id: str, request: Request):
-    """可以多人一起改的互动块还没有（频道卡片是投票和选择卡，各有自己的接口）。"""
-    return _owner_gate(request, org_id, members_too=True) or _error(404, "block.not_found", "没有这个互动块")
-
-
 # ── 零散的如实回答（2026-11-24）──────────────────────────────────────────────────
 
 class _EmailUndo(BaseModel):
