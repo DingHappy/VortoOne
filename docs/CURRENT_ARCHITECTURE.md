@@ -88,6 +88,7 @@ flowchart LR
 | 2026-12-05 | 例行工作表单里后端从不接受的触发方式：按事件（Sentry / GitHub / 任务 / 部署）、收到邮件、MillionSend 邮件三种选项、对应模板（新邮件、新任务、新 PR）、「需要 webhook」状态与相关文案 | 服务端只认按时间、一次性和 webhook 三种触发（`_routine_schedule` 其余一律 `routine.trigger_unsupported`，校验保留），也从不返回别的触发类型；Desktop 只保留这三种 |
 | 2026-12-06 | 「谁来思考」里保存一定失败的写入：模型选择器的思考强度、详细设置里的思考强度与上下文长度（模型选择器和对话框里的「更多设置」）、新建 agent 时的上下文长度；个人 Codex 与按电脑订阅思考的 agent 不再从模型选择器改；主助理只在服务端允许（Desktop 自带的服务）时可改模型，其余显示「在服务器设置里配置」 | 服务端没有 `PUT …/agents/{id}/brain`；能保存的只有 `PATCH …/agents/{id}` 的 `model`（主助理限 Desktop 自带的服务）。换账号、换电脑、订阅那套写入留给连接电脑线 |
 | 2026-12-06 | 服务端规则固定、一律回 409 的开关：Mission 转交与 Mission 设置里改模型（改为只读显示 agent 的模型）、频道卡片「存进 Drive」、制品共享对话框里改谁能看（对话框只显示谁能看和复制链接）、频道成员菜单里 agent「怎么回答」、右手代批设置卡；还有早已隐藏的 agent 口吻、agent 页「以后都允许」规则卡、保险库条目「移到团队/个人」；以及后端对应的 11 条路由 | 这些规则是定了的（Mission 只归所有者、卡片跟着话题、制品不另外共享、agent 只在被 @ 时回答、助理不能自己批自己的提议、口吻在 agent 设置里、没有放行规则、保险库没有文件夹），服务端从不接受改动。agent 分组的编辑和「以后都批准」也一律拒绝，但界面早已隐藏，留到下一批 |
+| 2026-12-06 | 旧版浏览器只读手机页（`mobile/src/`、`src/web/routers/mobile_pages.py` 的 `/mobile`、`/mobile/`、`/mobile/manage`、`/static/mobile/*`）、配套 `packages/mobile-client/`、早期原型 `prototypes/mobile-assistant/` 与 CI `mobile-client` 任务 | Desktop Web（`frontend/apps/web`）已具备移动端响应式布局，手机端全面收敛为原生 iOS App（`mobile/ios`）；同步完成 iOS 0.3.25 重设计（对齐 Desktop 0.3.x 视觉、三栏导航、Markdown 渲染、统一审批中心与 ADR-033 成员扫码收件箱） |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 

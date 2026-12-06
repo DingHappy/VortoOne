@@ -13,8 +13,10 @@ final class NativeFlowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        if app.buttons["native-drawer"].waitForExistence(timeout: 2) {
+        if app.tabBars.buttons["我的"].waitForExistence(timeout: 2) {
             try openSettings(app); app.buttons["native-logout"].tap()
+            let confirm = app.buttons["确认退出"]
+            if confirm.waitForExistence(timeout: 2) { confirm.tap() }
         }
         XCTAssertTrue(app.buttons["entry-settings"].waitForExistence(timeout: 20))
         app.buttons["entry-settings"].tap()
@@ -58,7 +60,6 @@ final class NativeFlowUITests: XCTestCase {
         let name = app.staticTexts["手机验收助手"].firstMatch
         try require(name.waitForExistence(timeout: 10), "identity-name", app)
         capture(app, name: "native-identity")
-        app.buttons["native-detail-done"].tap()
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["native-assistant-header"].waitForExistence(timeout: 20))
         try openIdentity(app)
@@ -80,10 +81,12 @@ final class NativeFlowUITests: XCTestCase {
         app.buttons["native-retry-sources"].tap()
         try require(app.staticTexts["各来源最近读取有效"].waitForExistence(timeout: 15), "read-recovered", app)
         capture(app, name: "native-read-recovered")
-        app.buttons["native-detail-done"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         try openSettings(app)
         try await setMode("logout-failed", fixture: url)
         app.buttons["native-logout"].tap()
+        let confirm = app.buttons["确认退出"]
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
         try require(app.buttons["retry-native-logout"].waitForExistence(timeout: 15), "logout-retry-offered", app)
         try require(app.buttons["open-assistant"].exists, "local-logout-on-failure", app)
         let retry = app.buttons["retry-native-logout"].firstMatch
@@ -106,22 +109,19 @@ final class NativeFlowUITests: XCTestCase {
         let (_, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw NSError(domain: "NativeFixture", code: 1) }
     }
-    /// 没有底部标签栏（ADR-017）：点顶部头像打开助理详情，再选「身份」段
+    /// 三栏底部导航：切到「我的」进入「连接与来源核对」
     @MainActor private func openIdentity(_ app: XCUIApplication) throws {
-        app.buttons["native-assistant-header"].tap()
-        let segment = app.segmentedControls["native-detail-segments"].buttons["身份"]
-        try require(segment.waitForExistence(timeout: 5), "detail-segments", app)
-        capture(app, name: "native-detail-feed")
-        segment.tap()
+        try openSettings(app)
+        let diag = app.buttons["native-open-diagnostics"]
+        try require(diag.waitForExistence(timeout: 5), "open-diagnostics", app)
+        diag.tap()
     }
 
-    /// 设置在左侧抽屉底部
+    /// 「我的」标签页包含设置与退出
     @MainActor private func openSettings(_ app: XCUIApplication) throws {
-        app.buttons["native-drawer"].tap()
-        let settings = app.buttons["native-drawer-settings"]
-        try require(settings.waitForExistence(timeout: 5), "drawer-settings", app)
-        capture(app, name: "native-drawer")
-        settings.tap()
+        let meTab = app.tabBars.buttons["我的"]
+        try require(meTab.waitForExistence(timeout: 5), "me-tab", app)
+        meTab.tap()
         try require(app.buttons["native-logout"].waitForExistence(timeout: 5), "settings-open", app)
     }
 

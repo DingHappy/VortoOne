@@ -10,24 +10,33 @@
 		024E6373151424E70FD830E5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 3EB792A0C534885E3B055106 /* PrivacyInfo.xcprivacy */; };
 		1626BBC0485B564C99C6F62A /* AssistantServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2249537C527A9D101C9749A3 /* AssistantServices.swift */; };
 		16B67161C291FF59CF511F97 /* NativeFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B412F3F554FC472C1EDED98F /* NativeFlowUITests.swift */; };
+		1BF8ABF54E2AFB543FD51702 /* ApprovalsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = E361385FBA4B1B608998A7AC /* ApprovalsScreen.swift */; };
 		223A5F3691C2D4300A3D8F67 /* VortoCodeMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4075440C0A6B411FA0DE3BBA /* VortoCodeMobileApp.swift */; };
-		2966E3DA980A6BD107BCCECE /* OwnerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFE7514BEA1AAD4DEC2E25E3 /* OwnerViews.swift */; };
 		2BB80E7536A9029461C3F90D /* NativeAuthentication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B8A7F5E95B4F1F07C5AFF93 /* NativeAuthentication.swift */; };
+		2E2ACAB2E5AA3949948AFA64 /* OwnerShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560B4F14E22198AC991ADFCA /* OwnerShellView.swift */; };
+		35B4249FEF3BCCA0CC0FAA4B /* MemberSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F921E75592DA9E8468697CC1 /* MemberSession.swift */; };
 		3672E0E8E501E23730FE5255 /* VortoCodeNotification.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 48D4FB18DAAA1BED1FB3EC63 /* VortoCodeNotification.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		43A52D33DA758DA64FEED9FF /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA5CB1939BF36840106DF36 /* HomeView.swift */; };
+		4A71091B020A85A086767A9C /* MemberShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58C728AA20ECF43E9076349A /* MemberShellView.swift */; };
 		5024BC2D5CCE34DEB1008E89 /* AssistantSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E59862E33085E5E53BBF5B0A /* AssistantSession.swift */; };
 		6B7E7D748828CAF1F416CB52 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8466DF1CB3B102FD253D9F /* NotificationService.swift */; };
 		7799569DE44BCD5A86C8EAC5 /* EntryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E92810A89CA01863E62F84 /* EntryUITests.swift */; };
+		89D71AF7B52447621E76808C /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D4AABD72F226C6E40F9C1D /* DesignSystem.swift */; };
 		8E4CE712F816EE6816CD7D24 /* MobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = CF354889F2FC92AA0AE9EF7D /* MobileCore */; };
-		94C12EA28AF9BF52B67ED44F /* ConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B89328018B06374EAEC8B217 /* ConnectionView.swift */; };
+		A775A145CF0DA0DCB2B3D450 /* MemberPairingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03456546A58C6B3D554BC976 /* MemberPairingSheet.swift */; };
 		A7A8B9ECA424034B52F9AA5F /* OwnerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B473695B15D574C0915F7FC7 /* OwnerSession.swift */; };
+		A7AFF9E00C3F3B4ADE47A39D /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439545020137778C3D1770A3 /* QRScannerView.swift */; };
 		B1753AC012F712ABF4C8340D /* AssistantSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D4EA19EA103EB5031114A46 /* AssistantSessionTests.swift */; };
+		C8F48FE3C515C97B86F4BECC /* ChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318F3BD58D8DD7C8B1A17E93 /* ChatScreen.swift */; };
 		CD8F57F366E8D6DC7E795CA5 /* DeviceKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29B6CC58A0B00EC0641E6621 /* DeviceKeys.swift */; };
 		D6CAB7BFB8CCC5F29C98B6D7 /* SessionVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BF655D769150ADBD882F7C8 /* SessionVault.swift */; };
+		DD30D2C1BA18D9DB0E934FD5 /* OwnerSettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FF8067C9916B88825FB56DB /* OwnerSettingsScreen.swift */; };
 		E3264189BCA4A4673CFDED02 /* EntryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F795C627616253A1BF93353 /* EntryPolicy.swift */; };
-		E466647D442B2600B9AE6285 /* AssistantTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827C48F7E3DD70604AC2DCA9 /* AssistantTabs.swift */; };
 		E93746F818C72585711F409A /* PendingLogoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 704EF6472F7F4D23B05FBC47 /* PendingLogoutView.swift */; };
+		ED3FF04458EEB951E1BDB993 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95AFC216A6F6DC66AB4BEB8C /* WelcomeView.swift */; };
+		F33048E33143AAB438E7F73B /* ConnectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF6FE28848BAB6FA2F79AFEA /* ConnectionSheet.swift */; };
 		F547232163E02F127BB9B4E7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2149DC03112E2DF03E1EDD0D /* Assets.xcassets */; };
+		FBFD5208D28F31AD02A64674 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F2356A177E9813E75F6270F /* MarkdownMessageView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -69,6 +78,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		03456546A58C6B3D554BC976 /* MemberPairingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberPairingSheet.swift; sourceTree = "<group>"; };
 		0D4EA19EA103EB5031114A46 /* AssistantSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantSessionTests.swift; sourceTree = "<group>"; };
 		1B8A7F5E95B4F1F07C5AFF93 /* NativeAuthentication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAuthentication.swift; sourceTree = "<group>"; };
 		2149DC03112E2DF03E1EDD0D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -77,23 +87,31 @@
 		2BD0625BA88673B05964D7FE /* VortoCodeMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = VortoCodeMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2BF655D769150ADBD882F7C8 /* SessionVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionVault.swift; sourceTree = "<group>"; };
 		2E8466DF1CB3B102FD253D9F /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		318F3BD58D8DD7C8B1A17E93 /* ChatScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScreen.swift; sourceTree = "<group>"; };
 		3EB792A0C534885E3B055106 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4075440C0A6B411FA0DE3BBA /* VortoCodeMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VortoCodeMobileApp.swift; sourceTree = "<group>"; };
+		439545020137778C3D1770A3 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
 		481B5B0A02A7DCF3FC4FF0BD /* VortoCodeMobileUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = VortoCodeMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		48D4FB18DAAA1BED1FB3EC63 /* VortoCodeNotification.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = VortoCodeNotification.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4F2356A177E9813E75F6270F /* MarkdownMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMessageView.swift; sourceTree = "<group>"; };
+		560B4F14E22198AC991ADFCA /* OwnerShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerShellView.swift; sourceTree = "<group>"; };
+		58C728AA20ECF43E9076349A /* MemberShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberShellView.swift; sourceTree = "<group>"; };
 		5F795C627616253A1BF93353 /* EntryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryPolicy.swift; sourceTree = "<group>"; };
+		66D4AABD72F226C6E40F9C1D /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		68C98EDC68725132F3FC9F0B /* VortoCodeNotification.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VortoCodeNotification.entitlements; sourceTree = "<group>"; };
 		6F350C3C9645BBF1EAB61812 /* MobileCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MobileCore; path = Packages/MobileCore; sourceTree = SOURCE_ROOT; };
 		704EF6472F7F4D23B05FBC47 /* PendingLogoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingLogoutView.swift; sourceTree = "<group>"; };
 		76E92810A89CA01863E62F84 /* EntryUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryUITests.swift; sourceTree = "<group>"; };
-		827C48F7E3DD70604AC2DCA9 /* AssistantTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantTabs.swift; sourceTree = "<group>"; };
-		AFE7514BEA1AAD4DEC2E25E3 /* OwnerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerViews.swift; sourceTree = "<group>"; };
+		7FF8067C9916B88825FB56DB /* OwnerSettingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerSettingsScreen.swift; sourceTree = "<group>"; };
+		95AFC216A6F6DC66AB4BEB8C /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		B412F3F554FC472C1EDED98F /* NativeFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFlowUITests.swift; sourceTree = "<group>"; };
 		B473695B15D574C0915F7FC7 /* OwnerSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerSession.swift; sourceTree = "<group>"; };
-		B89328018B06374EAEC8B217 /* ConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionView.swift; sourceTree = "<group>"; };
 		DCA5CB1939BF36840106DF36 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		DEDEE7D7C370373ABF11A706 /* VortoCodeMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = VortoCodeMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF6FE28848BAB6FA2F79AFEA /* ConnectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSheet.swift; sourceTree = "<group>"; };
+		E361385FBA4B1B608998A7AC /* ApprovalsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalsScreen.swift; sourceTree = "<group>"; };
 		E59862E33085E5E53BBF5B0A /* AssistantSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantSession.swift; sourceTree = "<group>"; };
+		F921E75592DA9E8468697CC1 /* MemberSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemberSession.swift; sourceTree = "<group>"; };
 		FDA751C15A55BD89808D2211 /* VortoCodeMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VortoCodeMobile.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -109,6 +127,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0403109B187E69705EDCBEE0 /* Member */ = {
+			isa = PBXGroup;
+			children = (
+				58C728AA20ECF43E9076349A /* MemberShellView.swift */,
+			);
+			path = Member;
+			sourceTree = "<group>";
+		};
 		0C3C8466747B2868E8BDA79B = {
 			isa = PBXGroup;
 			children = (
@@ -139,6 +165,17 @@
 			path = VortoCodeNotification;
 			sourceTree = "<group>";
 		};
+		3F1CDF7D68C612D62BDAB282 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				DF6FE28848BAB6FA2F79AFEA /* ConnectionSheet.swift */,
+				03456546A58C6B3D554BC976 /* MemberPairingSheet.swift */,
+				439545020137778C3D1770A3 /* QRScannerView.swift */,
+				95AFC216A6F6DC66AB4BEB8C /* WelcomeView.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
 		4102BBBD32CC5C9983D86C4E /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -147,27 +184,49 @@
 			path = Packages;
 			sourceTree = "<group>";
 		};
+		41DE451ACCFCCE476531C92F /* DesignSystem */ = {
+			isa = PBXGroup;
+			children = (
+				66D4AABD72F226C6E40F9C1D /* DesignSystem.swift */,
+				4F2356A177E9813E75F6270F /* MarkdownMessageView.swift */,
+			);
+			path = DesignSystem;
+			sourceTree = "<group>";
+		};
 		50582D4C217D6F27F59EEFA8 /* VortoCodeMobile */ = {
 			isa = PBXGroup;
 			children = (
 				2149DC03112E2DF03E1EDD0D /* Assets.xcassets */,
 				2249537C527A9D101C9749A3 /* AssistantServices.swift */,
 				E59862E33085E5E53BBF5B0A /* AssistantSession.swift */,
-				827C48F7E3DD70604AC2DCA9 /* AssistantTabs.swift */,
-				B89328018B06374EAEC8B217 /* ConnectionView.swift */,
 				29B6CC58A0B00EC0641E6621 /* DeviceKeys.swift */,
 				5F795C627616253A1BF93353 /* EntryPolicy.swift */,
 				DCA5CB1939BF36840106DF36 /* HomeView.swift */,
+				F921E75592DA9E8468697CC1 /* MemberSession.swift */,
 				1B8A7F5E95B4F1F07C5AFF93 /* NativeAuthentication.swift */,
 				B473695B15D574C0915F7FC7 /* OwnerSession.swift */,
-				AFE7514BEA1AAD4DEC2E25E3 /* OwnerViews.swift */,
 				704EF6472F7F4D23B05FBC47 /* PendingLogoutView.swift */,
 				3EB792A0C534885E3B055106 /* PrivacyInfo.xcprivacy */,
 				2BF655D769150ADBD882F7C8 /* SessionVault.swift */,
 				FDA751C15A55BD89808D2211 /* VortoCodeMobile.entitlements */,
 				4075440C0A6B411FA0DE3BBA /* VortoCodeMobileApp.swift */,
+				41DE451ACCFCCE476531C92F /* DesignSystem */,
+				0403109B187E69705EDCBEE0 /* Member */,
+				3F1CDF7D68C612D62BDAB282 /* Onboarding */,
+				A12639529BA40DF3EF292E33 /* Owner */,
 			);
 			path = VortoCodeMobile;
+			sourceTree = "<group>";
+		};
+		A12639529BA40DF3EF292E33 /* Owner */ = {
+			isa = PBXGroup;
+			children = (
+				E361385FBA4B1B608998A7AC /* ApprovalsScreen.swift */,
+				318F3BD58D8DD7C8B1A17E93 /* ChatScreen.swift */,
+				7FF8067C9916B88825FB56DB /* OwnerSettingsScreen.swift */,
+				560B4F14E22198AC991ADFCA /* OwnerShellView.swift */,
+			);
+			path = Owner;
 			sourceTree = "<group>";
 		};
 		AAC53DF7DCB9034F7C186057 /* VortoCodeMobileTests */ = {
@@ -354,19 +413,28 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1BF8ABF54E2AFB543FD51702 /* ApprovalsScreen.swift in Sources */,
 				1626BBC0485B564C99C6F62A /* AssistantServices.swift in Sources */,
 				5024BC2D5CCE34DEB1008E89 /* AssistantSession.swift in Sources */,
-				E466647D442B2600B9AE6285 /* AssistantTabs.swift in Sources */,
-				94C12EA28AF9BF52B67ED44F /* ConnectionView.swift in Sources */,
+				C8F48FE3C515C97B86F4BECC /* ChatScreen.swift in Sources */,
+				F33048E33143AAB438E7F73B /* ConnectionSheet.swift in Sources */,
+				89D71AF7B52447621E76808C /* DesignSystem.swift in Sources */,
 				CD8F57F366E8D6DC7E795CA5 /* DeviceKeys.swift in Sources */,
 				E3264189BCA4A4673CFDED02 /* EntryPolicy.swift in Sources */,
 				43A52D33DA758DA64FEED9FF /* HomeView.swift in Sources */,
+				FBFD5208D28F31AD02A64674 /* MarkdownMessageView.swift in Sources */,
+				A775A145CF0DA0DCB2B3D450 /* MemberPairingSheet.swift in Sources */,
+				35B4249FEF3BCCA0CC0FAA4B /* MemberSession.swift in Sources */,
+				4A71091B020A85A086767A9C /* MemberShellView.swift in Sources */,
 				2BB80E7536A9029461C3F90D /* NativeAuthentication.swift in Sources */,
 				A7A8B9ECA424034B52F9AA5F /* OwnerSession.swift in Sources */,
-				2966E3DA980A6BD107BCCECE /* OwnerViews.swift in Sources */,
+				DD30D2C1BA18D9DB0E934FD5 /* OwnerSettingsScreen.swift in Sources */,
+				2E2ACAB2E5AA3949948AFA64 /* OwnerShellView.swift in Sources */,
 				E93746F818C72585711F409A /* PendingLogoutView.swift in Sources */,
+				A7AFF9E00C3F3B4ADE47A39D /* QRScannerView.swift in Sources */,
 				D6CAB7BFB8CCC5F29C98B6D7 /* SessionVault.swift in Sources */,
 				223A5F3691C2D4300A3D8F67 /* VortoCodeMobileApp.swift in Sources */,
+				ED3FF04458EEB951E1BDB993 /* WelcomeView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -480,7 +548,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.25;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -557,7 +625,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.25;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -40,6 +40,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>扫描电脑端 VortoOne 的成员配对二维码，仅用于安全连接工作空间。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>批准助理拟好的动作前，用 Face ID 确认是你本人。</string>
 	<key>NSLocalNetworkUsageDescription</key>

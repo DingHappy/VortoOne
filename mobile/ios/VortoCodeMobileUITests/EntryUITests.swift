@@ -23,4 +23,19 @@ final class EntryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["open-assistant"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.staticTexts["saved-entry"].label, "https://assistant.example.com")
     }
+
+    func testMemberScanSheetOpensAndValidatesQRPayload() {
+        let app = XCUIApplication()
+        app.launch()
+        let memberBtn = app.buttons["member-scan-entry"]
+        XCTAssertTrue(memberBtn.waitForExistence(timeout: 5))
+        memberBtn.tap()
+
+        let input = app.textViews["member-qr-input"].exists ? app.textViews["member-qr-input"] : app.textFields["member-qr-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("not-valid-qr")
+        app.buttons["member-qr-parse"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "有效的 VortoOne")).firstMatch.waitForExistence(timeout: 3))
+    }
 }

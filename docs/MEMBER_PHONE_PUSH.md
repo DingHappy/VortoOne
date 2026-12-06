@@ -133,6 +133,12 @@ ADR-032 已经让每个成员有自己的收件箱和私人助理，Desktop 连�
 - 路由登记进 `MOBILE_SELF_AUTHENTICATED`、General 范围的放行规则和路由契约基线；`deploy/Caddyfile.mobile-proxy` 的放行名单加了这 8 个路径。线上 Caddy 要单独改（改前先问所有者）。
 - 发布脚本的路由检查只覆盖 `/api/mobile/native/`，没把成员路由加进去：线上 Caddy 改好之前，这几个路径在公网上本来就是 404。
 
+### 步 4 的落地情况（2026-12-06）
+
+- `MobileCore` 新增 `MemberModels.swift`（二维码载荷 `{v, origin, member, window}` 严格校验、`vcm_` 凭据生成、收件箱与设备模型）和 `MemberAPI.swift`（`/api/mobile/member/*` 完整客户端及单测 `MemberAPITests`）。
+- iOS App 新增双身份欢迎页与成员扫码配对流（`QRScannerView` + `MemberPairingSheet`，真机相机扫码、模拟器/无相机支持手动粘贴配对码），配对后自动轮询并在批准后进入两栏成员壳（`MemberShellView`：收件箱 + 我的/设备列表/退出），复用 `VortoCodeNotification` 的共享 ECIES 解密钥匙，且单台手机切换身份时清理旧身份会话。
+- 真机 APNs 加密推送与线上 Caddy 放行仍需在生产环境逐项实测验收。
+
 ## 5. 不做的事
 
 - 成员在手机上和私人助理对话、批准操作、派活（M2，以后另写 ADR）。
