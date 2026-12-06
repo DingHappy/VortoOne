@@ -376,7 +376,7 @@ export function createMockPlanning(
       name: "Revisar PR aberto",
       agentId: agent(0).id,
       target: { type: "artifact" },
-      trigger: { type: "event", event: "github.pr_opened" },
+      trigger: { type: "webhook", url: null, signed: false, methods: ["POST"] },
     });
     const monthly = routine({
       name: "Relatório mensal de reviews",
@@ -831,10 +831,7 @@ export function createMockPlanning(
             timezone: input.trigger.timezone ?? "America/Sao_Paulo",
             description: input.trigger.at,
           };
-        else if (input.trigger.type === "webhook")
-          trigger = { type: "webhook", url: null, signed: false, methods: input.trigger.methods ?? ["POST"] };
-        else if (input.trigger.type === "connector") trigger = { ...input.trigger, status: "active", lastError: null };
-        else trigger = input.trigger;
+        else trigger = { type: "webhook", url: null, signed: false, methods: input.trigger.methods ?? ["POST"] };
         const agents = await ctx.lookup.agents(orgId);
         const id = mockId("rt");
         if (trigger.type === "webhook") {
@@ -880,9 +877,7 @@ export function createMockPlanning(
           const hook = hookOf(await store(orgId), id);
           if (patch.trigger.methods) hook.methods = patch.trigger.methods;
           r.trigger = { type: "webhook", url: hook.url, signed: false, methods: hook.methods };
-        } else if (patch.trigger?.type === "connector")
-          r.trigger = { ...patch.trigger, status: "active", lastError: null };
-        else if (patch.trigger) r.trigger = patch.trigger;
+        }
         r.nextRunAt =
           r.active && r.trigger.type === "schedule"
             ? (nextCronRun(r.trigger.cron, ctx.now())?.toISOString() ?? null)

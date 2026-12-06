@@ -8320,7 +8320,6 @@
     "active": "运行中",
     "activeLabel": "运行中：{{name}}",
     "next": "下次：{{when}}",
-    "waitingEvent": "等待下一个事件",
     "paused": "已暂停",
     "last": "上次：{{when}} · {{summary}}",
     "never": "上次：从未运行",
@@ -8402,7 +8401,6 @@
       "runs": "运行记录",
       "runningBy": "{{name}} 正在处理",
       "firstRun": "第一次在{{when}}。",
-      "eventEvery": "每次事件到来时运行。",
       "state": {
         "live": "运行中",
         "paused": "已暂停",
@@ -8467,7 +8465,6 @@
       "list": "模板",
       "needsApp": "需要这个应用：{{app}}",
       "needsApps": "需要以下应用之一：{{apps}}",
-      "needsMailbox": "需要已连接的邮箱",
       "connectFirst": "连接后例行任务才能运行。",
       "fillBlank": "请先替换括号里的文字。",
       "replaceTitle": "用这个模板替换你写的内容？",
@@ -8511,11 +8508,6 @@
         "name": "寻找新客户",
         "text": "周一 8 点，五家值得联系的公司。",
         "prompt": "在网上搜索 5 家符合我们理想客户的公司。说明每家公司做什么，以及为什么值得联系。"
-      },
-      "newEmail": {
-        "name": "准备邮件回复",
-        "text": "收到邮件时，智能体准备回复。",
-        "prompt": "阅读收到的邮件，说明内容和紧急程度。写一份回复建议，但不要发送。"
       },
       "tickets": {
         "name": "未回复的工单",
@@ -8572,11 +8564,6 @@
         "text": "每天 9 点，只在变化时提醒。",
         "prompt": "打开这个页面：（在此粘贴地址）。如果与上次相比有重要变化，请说明变了什么。"
       },
-      "newTask": {
-        "name": "整理新任务",
-        "text": "创建任务时，智能体进行检查。",
-        "prompt": "阅读新任务。说明开始前还缺什么，并建议负责人和期限。"
-      },
       "pulse": {
         "name": "每周一问",
         "text": "周四 16 点，向团队提一个问题。",
@@ -8597,11 +8584,6 @@
         "text": "每小时一次，只在出现新错误时发消息。",
         "prompt": "检查自上次运行以来 Sentry 中的新错误。如果有，总结一下并说明它们发生在代码的哪里。如果没有新内容，就不要发消息。"
       },
-      "prs": {
-        "name": "审查新 PR",
-        "text": "有 PR 创建时，智能体会阅读并发表评论。",
-        "prompt": "阅读新 PR 的 diff，指出风险，并说明需要手动测试什么。"
-      },
       "week": {
         "name": "每周总结",
         "text": "周五下午 5 点：决定和待办事项。",
@@ -8609,20 +8591,6 @@
       }
     },
     "close": "关闭",
-    "event": {
-      "sentry": {
-        "issue_created": "Sentry 出现新错误"
-      },
-      "github": {
-        "pr_opened": "GitHub 上创建了 PR"
-      },
-      "issue": {
-        "created": "在 VortoOne 中创建了任务"
-      },
-      "deploy": {
-        "succeeded": "部署完成"
-      }
-    },
     "when": {
       "event": "时间：{{event}}"
     },
@@ -8644,16 +8612,11 @@
       "when": "时间",
       "kind": {
         "schedule": "时间",
-        "event": "事件",
-        "email": "邮件",
-        "webhook": "Webhook",
-        "connector": "MillionSend 邮件"
+        "webhook": "Webhook"
       },
       "frequency": "频率",
       "frequencyPlaceholder": "例如：每周一上午 9 点",
       "timezone": "时区",
-      "event": "事件",
-      "eventHelp": "通过 {{org}} 的连接器传入。智能体会把事件作为上下文。",
       "cancel": "取消",
       "create": "创建例行工作",
       "created": "例行工作已创建。",
@@ -8683,7 +8646,6 @@
       "waitingAnyComputerSince": "自 {{since}} 起等待电脑",
       "waitingPerson": "等待有人回答",
       "failing_other": "失败中（连续 {{count}} 次）",
-      "needsWebhook": "暂时无法运行：没有 {{provider}} Webhook",
       "usagePaused": "暂停至 {{until}}（套餐限额）",
       "usagePausedUnknown": "暂停至套餐重置（套餐限额）",
       "usagePausedBudget": "暂停至 {{until}}（预算限额）",
@@ -13797,32 +13759,8 @@
       "undo": "撤销"
     },
     "routine": {
-      "mailbox": "邮箱",
-      "folder": "文件夹",
       "inbox": "收件箱",
-      "filters": "筛选条件（可选）",
-      "from": "发件人",
-      "fromHelp": "地址或 @domain.com。留空 = 任何人。",
-      "subject": "主题包含",
-      "text": "正文包含",
-      "noMailbox": "请先在“连接器”中连接一个邮箱。",
-      "readsNone": "{{name}} 还不能读取任何邮箱。",
-      "cantRead": "{{name}} 不能读取这个邮箱。",
-      "connectorReadsNone": "{{name}} 还不能读取 {{connector}}。",
-      "connectorCantRead": "{{name}} 不能读取 {{connector}}。",
-      "giveAccess": "授予访问权限",
-      "openConnectors": "打开连接器",
-      "when": "当 {{address}} 收到邮件时",
-      "whenFolder": "当 {{address}}（{{folder}}）收到邮件时",
-      "whenMillionSend": "当 MillionSend 收到邮件时",
-      "inboxAddress": "邮箱地址",
-      "inboxAddressHelp": "留空 = 任意 MillionSend 邮箱。",
-      "unknownMailbox": "某个邮箱",
-      "waiting": "等待邮件中",
-      "thisWeek_other": "本周 {{count}} 封邮件",
-      "every": "每收到一封符合筛选条件的新邮件就运行一次。",
-      "needsReconnect": "需要重新连接",
-      "error": "运行失败"
+      "openConnectors": "打开连接器"
     }
   },
   "searchPage": {

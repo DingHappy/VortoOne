@@ -7879,7 +7879,6 @@
     "active": "활성",
     "activeLabel": "활성: {{name}}",
     "next": "다음: {{when}}",
-    "waitingEvent": "다음 이벤트를 기다려요",
     "paused": "일시 중지됨",
     "last": "마지막: {{when}} · {{summary}}",
     "never": "마지막: 실행한 적 없음",
@@ -7963,7 +7962,6 @@
       "runningBy": "{{name}}이(가) 작업하고 있어요",
       "runningBy_female": "{{name}}이(가) 작업하고 있어요",
       "firstRun": "첫 실행은 {{when}}이에요.",
-      "eventEvery": "이벤트가 들어올 때마다 실행돼요.",
       "state": {
         "live": "실행 중",
         "paused": "일시 중지됨",
@@ -8028,7 +8026,6 @@
       "list": "템플릿",
       "needsApp": "이 앱이 필요해요: {{app}}",
       "needsApps": "다음 앱 중 하나가 필요해요: {{apps}}",
-      "needsMailbox": "연결된 메일함이 필요해요",
       "connectFirst": "루틴이 작동하도록 연결하세요.",
       "fillBlank": "먼저 괄호 안의 내용을 바꿔 주세요.",
       "replaceTitle": "작성한 내용을 이 템플릿으로 바꿀까요?",
@@ -8072,11 +8069,6 @@
         "name": "새 고객 찾기",
         "text": "월요일 오전 8시, 연락할 회사 다섯 곳.",
         "prompt": "우리 이상적인 고객에 맞는 회사 5곳을 웹에서 찾으세요. 각각 무슨 일을 하는지와 연락할 만한 이유를 말해 주세요."
-      },
-      "newEmail": {
-        "name": "이메일 답장 준비",
-        "text": "이메일이 오면 에이전트가 답장을 준비해요.",
-        "prompt": "도착한 이메일을 읽고 내용과 긴급한 정도를 말해 주세요. 답장 초안을 쓰되 보내지는 마세요."
       },
       "tickets": {
         "name": "답변 없는 티켓",
@@ -8133,11 +8125,6 @@
         "text": "매일 오전 9시, 바뀌었을 때만.",
         "prompt": "이 페이지를 여세요: (여기에 주소 붙여넣기). 지난번 이후 중요한 변화가 있으면 무엇이 바뀌었는지 말해 주세요."
       },
-      "newTask": {
-        "name": "새 작업 정리",
-        "text": "작업이 만들어지면 에이전트가 살펴봐요.",
-        "prompt": "새 작업을 읽으세요. 시작하려면 무엇이 부족한지 말하고 담당자와 기한을 제안하세요."
-      },
       "pulse": {
         "name": "이번 주의 질문",
         "text": "목요일 오후 4시, 팀에 던지는 질문 하나.",
@@ -8158,11 +8145,6 @@
         "text": "매시간, 새 오류가 있을 때만.",
         "prompt": "지난 실행 이후 새로 생긴 Sentry 오류를 확인하세요. 오류가 있으면 요약하고 코드의 어디에서 발생하는지 알려주세요. 새 오류가 없으면 메시지를 보내지 마세요."
       },
-      "prs": {
-        "name": "새 PR 리뷰",
-        "text": "PR이 열리면 에이전트가 읽고 코멘트를 남겨요.",
-        "prompt": "새 PR의 diff를 읽고, 위험 요소를 짚고, 직접 테스트할 항목을 알려주세요."
-      },
       "week": {
         "name": "주간 정리",
         "text": "금요일 오후 5시: 결정 사항과 남은 일.",
@@ -8170,20 +8152,6 @@
       }
     },
     "close": "닫기",
-    "event": {
-      "sentry": {
-        "issue_created": "새 Sentry 오류"
-      },
-      "github": {
-        "pr_opened": "GitHub에서 PR 열림"
-      },
-      "issue": {
-        "created": "vortoone에서 작업 생성됨"
-      },
-      "deploy": {
-        "succeeded": "배포 완료"
-      }
-    },
     "when": {
       "event": "실행 시점: {{event}}"
     },
@@ -8205,16 +8173,11 @@
       "when": "실행 시점",
       "kind": {
         "schedule": "시간",
-        "event": "이벤트",
-        "email": "이메일",
-        "webhook": "웹훅",
-        "connector": "MillionSend 이메일"
+        "webhook": "웹훅"
       },
       "frequency": "빈도",
       "frequencyPlaceholder": "예: 매주 월요일 오전 9시",
       "timezone": "시간대",
-      "event": "이벤트",
-      "eventHelp": "{{org}}의 커넥터를 통해 들어와요. 에이전트는 이벤트를 컨텍스트로 받아요.",
       "cancel": "취소",
       "create": "루틴 만들기",
       "created": "루틴을 만들었어요.",
@@ -8244,7 +8207,6 @@
       "waitingAnyComputerSince": "{{since}}부터 컴퓨터 대기 중",
       "waitingPerson": "누군가의 답변 대기 중",
       "failing_other": "실패 중({{count}}회 연속)",
-      "needsWebhook": "아직 실행할 수 없어요: {{provider}} 웹훅 없음",
       "usagePaused": "{{until}}까지 일시 중지(요금제 한도)",
       "usagePausedUnknown": "요금제가 초기화될 때까지 일시 중지(요금제 한도)",
       "usagePausedBudget": "{{until}}까지 일시 중지(예산 한도)",
@@ -13272,32 +13234,8 @@
       "undo": "실행 취소"
     },
     "routine": {
-      "mailbox": "메일함",
-      "folder": "폴더",
       "inbox": "받은편지함",
-      "filters": "필터(선택 사항)",
-      "from": "보낸 사람",
-      "fromHelp": "주소 또는 @domain.com. 비워 두면 모든 사람이에요.",
-      "subject": "제목에 포함",
-      "text": "본문에 포함",
-      "noMailbox": "먼저 커넥터에서 메일함을 연결하세요.",
-      "readsNone": "{{name}}은(는) 아직 어떤 메일함도 읽지 못해요.",
-      "cantRead": "{{name}}은(는) 이 메일함을 읽지 못해요.",
-      "connectorReadsNone": "{{name}}은(는) 아직 {{connector}}을(를) 읽지 못해요.",
-      "connectorCantRead": "{{name}}은(는) {{connector}}을(를) 읽지 못해요.",
-      "giveAccess": "접근 권한 주기",
-      "openConnectors": "커넥터 열기",
-      "when": "{{address}}에 이메일이 도착하면",
-      "whenFolder": "{{address}}({{folder}})에 이메일이 도착하면",
-      "whenMillionSend": "MillionSend에 이메일이 도착하면",
-      "inboxAddress": "메일함 주소",
-      "inboxAddressHelp": "비워 두면 모든 MillionSend 메일함이에요.",
-      "unknownMailbox": "메일함",
-      "waiting": "이메일을 기다리는 중",
-      "thisWeek_other": "이번 주 이메일 {{count}}개",
-      "every": "필터를 통과한 새 이메일마다 실행돼요.",
-      "needsReconnect": "다시 연결 필요",
-      "error": "실패 중"
+      "openConnectors": "커넥터 열기"
     }
   },
   "searchPage": {

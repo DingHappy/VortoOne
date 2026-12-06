@@ -3160,8 +3160,6 @@ export interface CustomServer {
   /** Why its tools couldn't be read the last time they were listed (short); null or absent when they were. */
   toolsError?: string | null;
   tools: CustomTool[];
-  /** What routines can wait on from it (ADR 0130). Older servers leave it out. */
-  events?: RoutineConnectorTrigger["event"][];
   /** Last time an admin saved the classification; null = never (nothing exposed). */
   reviewedAt: string | null;
   createdAt: string;
@@ -4189,8 +4187,6 @@ export interface IssueColumn {
   position: number;
 }
 
-export type RoutineEvent = "sentry.issue_created" | "github.pr_opened" | "issue.created" | "deploy.succeeded";
-
 /**
  * The rule as the API sends it: monthly/yearly positions are in `byWeekday`
  * ("2TU", "-1FR"); yearly may carry `byMonth`; `"once"` means no repeat.
@@ -4225,26 +4221,9 @@ export type RoutineTrigger =
       timezone: string;
       description: string;
     }
-  | { type: "event"; event: RoutineEvent }
   /** A one-off (reminders, "amanhã às 9h"): fires once at `at`, then the routine is inactive. */
   | { type: "once"; at: string; timezone: string; description: string }
-  | RoutineEmailTrigger
-  | RoutineWebhookTrigger
-  | RoutineConnectorTrigger;
-
-/** A connector's event (ADR 0130): "Quando chegar um e-mail no MillionSend", from an inbox or all of them. */
-export interface RoutineConnectorTrigger {
-  type: "connector";
-  connectionId: string;
-  event: "millionsend.email.received";
-  /** Null: every inbox of the team. */
-  inboxId: string | null;
-  /** `to`: the inbox's address ("Quando chegar um e-mail em vendas@…"). */
-  filter: Pick<RoutineEmailFilter, "from" | "subject"> & { to?: string };
-  /** `error`: the service refused the webhook (`lastError`); saving the routine again retries. */
-  status: "active" | "error";
-  lastError: string | null;
-}
+  | RoutineWebhookTrigger;
 
 /**
  * "Quando o webhook for chamado" (ADR 0106): a call to the routine's own address starts it. `url` only for who may
@@ -4285,28 +4264,6 @@ export interface RoutineHook {
   calls: RoutineHookCall[];
 }
 
-/** A service whose webhook brings routine events (`EVENT_WEBHOOK`). */
-export type WebhookProvider = "github" | "sentry";
-
-/** "Quando chegar um email" (ADR 0038): new mail in a folder of a connected mailbox, optionally filtered. */
-export interface RoutineEmailTrigger {
-  type: "email";
-  accountId: string;
-  folder: string;
-  filter: RoutineEmailFilter;
-  /** The mailbox needs reconnecting (or the watch failed): the routine shows "Precisa reconectar". */
-  status?: "active" | "needs_reconnect" | "error";
-}
-
-export interface RoutineEmailFilter {
-  /** Addresses or `@domain`s. */
-  from?: string[];
-  /** Subject contains. */
-  subject?: string;
-  /** Body contains. */
-  text?: string;
-}
-
 /** Where a routine created here delivers. */
 export type RoutineTargetInput = { type: "channel"; channelId: string } | { type: "dm" } | { type: "artifact" };
 
@@ -4329,8 +4286,7 @@ export type RoutineReport = "always" | "when_new";
 /**
  * Where a routine stands (ADR 0053 §11): `paused` (with `pausedReason`), `running` (a run working now),
  * `waiting_computer` (its run waits for the agent's computer: `waitingFor`), `waiting_person` (an approval
- * or an answer), `usage_paused` (its run waits on its plan or budget: `usagePause`), `failing` (its last runs failed: `failuresInRow`), `needs_webhook` (its event comes through a
- * GitHub or Sentry webhook the workspace doesn't have: it can't run yet).
+ * or an answer), `usage_paused` (its run waits on its plan or budget: `usagePause`), `failing` (its last runs failed: `failuresInRow`).
  */
 export type RoutineState =
   | "active"
@@ -4339,8 +4295,7 @@ export type RoutineState =
   | "waiting_computer"
   | "waiting_person"
   | "usage_paused"
-  | "failing"
-  | "needs_webhook";
+  | "failing";
 
 /** Why the server paused a routine (the app says it, with its one-tap fix); null: a person paused it. */
 export type RoutinePausedReason =
@@ -4532,11 +4487,8 @@ export interface RoutineInput {
   trigger:
     | { type: "schedule"; phrase: string; timezone?: string }
     | { type: "schedule"; rule: ApiRule }
-    | { type: "event"; event: RoutineEvent }
     | { type: "once"; at: string; timezone?: string }
-    | Omit<RoutineEmailTrigger, "status">
-    | { type: "webhook"; methods?: RoutineHookMethod[] }
-    | Omit<RoutineConnectorTrigger, "status" | "lastError">;
+    | { type: "webhook"; methods?: RoutineHookMethod[] };
   /** Ignored: every routine acts (ADR 0109). */
   access?: RoutineAccess;
   /** Default `when_new` ("Só quando tiver novidade"). */

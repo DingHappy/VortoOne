@@ -8131,7 +8131,6 @@
     "active": "Etkin",
     "activeLabel": "Etkin: {{name}}",
     "next": "Sonraki: {{when}}",
-    "waitingEvent": "Sonraki olayı bekliyor",
     "paused": "Duraklatıldı",
     "last": "Son: {{when}} · {{summary}}",
     "never": "Son: hiç çalışmadı",
@@ -8218,7 +8217,6 @@
       "runs": "Çalıştırmalar",
       "runningBy": "{{name}} üzerinde çalışıyor",
       "firstRun": "İlki {{when}}.",
-      "eventEvery": "Olay her geldiğinde çalışır.",
       "state": {
         "live": "Yayında",
         "paused": "Duraklatıldı",
@@ -8283,7 +8281,6 @@
       "list": "Şablonlar",
       "needsApp": "Bu uygulama gerekli: {{app}}",
       "needsApps": "Bu uygulamalardan biri gerekli: {{apps}}",
-      "needsMailbox": "Bağlı bir e-posta kutusu gerekli",
       "connectFirst": "Rutinin çalışması için bağlayın.",
       "fillBlank": "Önce parantez içindeki metni değiştirin.",
       "replaceTitle": "Yazdıklarınızı bu şablonla değiştirmek istiyor musunuz?",
@@ -8327,11 +8324,6 @@
         "name": "Yeni müşteri bulun",
         "text": "Pazartesi saat 8'de, iletişime geçilecek beş şirket.",
         "prompt": "İnternette ideal müşterimize uyan 5 şirket arayın. Her biri için ne yaptığını ve neden iletişime değer olduğunu söyleyin."
-      },
-      "newEmail": {
-        "name": "E-posta yanıtları hazırlayın",
-        "text": "Bir e-posta gelince ajan yanıtı hazırlar.",
-        "prompt": "Gelen e-postayı okuyun, konusunu ve ne kadar acil olduğunu söyleyin. Bir yanıt önerisi yazın, ama göndermeyin."
       },
       "tickets": {
         "name": "Yanıtsız talepler",
@@ -8388,11 +8380,6 @@
         "text": "Her gün saat 9'da, yalnızca değişince.",
         "prompt": "Şu sayfayı açın: (adresi buraya yapıştırın). Son seferden beri önemli bir şey değiştiyse neyin değiştiğini söyleyin."
       },
-      "newTask": {
-        "name": "Yeni görevleri düzenleyin",
-        "text": "Bir görev oluşturulunca ajan kontrol eder.",
-        "prompt": "Yeni görevi okuyun. Başlamak için neyin eksik olduğunu söyleyin. Bir sorumlu ve bir tarih önerin."
-      },
       "pulse": {
         "name": "Haftanın sorusu",
         "text": "Perşembe saat 16'da, ekibe bir soru.",
@@ -8413,11 +8400,6 @@
         "text": "Her saat, yalnızca yeni bir hata olduğunda.",
         "prompt": "Son çalıştırmadan bu yana gelen yeni Sentry hatalarını kontrol et. Varsa özetle ve kodun neresinde oluştuklarını söyle. Yeni bir şey yoksa mesaj gönderme."
       },
-      "prs": {
-        "name": "Yeni PR'ları incele",
-        "text": "Bir PR açıldığında ajan onu okur ve yorum yapar.",
-        "prompt": "Yeni PR'ın diff'ini oku, riskleri belirt ve elle neyin test edilmesi gerektiğini söyle."
-      },
       "week": {
         "name": "Hafta kapanışı",
         "text": "Cuma saat 17'de: kararlar ve açık işler.",
@@ -8425,20 +8407,6 @@
       }
     },
     "close": "Kapat",
-    "event": {
-      "sentry": {
-        "issue_created": "Yeni Sentry hatası"
-      },
-      "github": {
-        "pr_opened": "GitHub'da PR açıldı"
-      },
-      "issue": {
-        "created": "VortoOne'te görev oluşturuldu"
-      },
-      "deploy": {
-        "succeeded": "Dağıtım tamamlandı"
-      }
-    },
     "when": {
       "event": "Ne zaman: {{event}}"
     },
@@ -8460,16 +8428,11 @@
       "when": "Ne zaman",
       "kind": {
         "schedule": "Saat",
-        "event": "Olay",
-        "email": "E-posta",
-        "webhook": "Webhook",
-        "connector": "MillionSend e-postası"
+        "webhook": "Webhook"
       },
       "frequency": "Sıklık",
       "frequencyPlaceholder": "Örn.: her pazartesi saat 9'da",
       "timezone": "Saat dilimi",
-      "event": "Olay",
-      "eventHelp": "{{org}} bağlayıcıları üzerinden gelir. Ajan olayı bağlam olarak alır.",
       "cancel": "İptal",
       "create": "Rutin oluştur",
       "created": "Rutin oluşturuldu.",
@@ -8500,7 +8463,6 @@
       "waitingPerson": "Birinin yanıt vermesi bekleniyor",
       "failing_one": "Başarısız oluyor (art arda {{count}} kez)",
       "failing_other": "Başarısız oluyor (art arda {{count}} kez)",
-      "needsWebhook": "Henüz çalışamaz: {{provider}} webhook'u yok",
       "usagePaused": "{{until}} tarihine kadar duraklatıldı (plan sınırı)",
       "usagePausedUnknown": "Plan sıfırlanana kadar duraklatıldı (plan sınırı)",
       "usagePausedBudget": "{{until}} tarihine kadar duraklatıldı (bütçe sınırı)",
@@ -13731,33 +13693,8 @@
       "undo": "Geri al"
     },
     "routine": {
-      "mailbox": "Posta kutusu",
-      "folder": "Klasör",
       "inbox": "Gelen Kutusu",
-      "filters": "Filtreler (isteğe bağlı)",
-      "from": "Gönderen",
-      "fromHelp": "Adresler veya @alanadi.com. Boş = herkesten.",
-      "subject": "Konu şunu içeriyor",
-      "text": "Metin şunu içeriyor",
-      "noMailbox": "Önce Bağlayıcılar bölümünden bir posta kutusu bağlayın.",
-      "readsNone": "{{name}} henüz hiçbir posta kutusunu okumuyor.",
-      "cantRead": "{{name}} bu posta kutusunu okumuyor.",
-      "connectorReadsNone": "{{name}} henüz {{connector}} okumuyor.",
-      "connectorCantRead": "{{name}} {{connector}} okumuyor.",
-      "giveAccess": "Erişim ver",
-      "openConnectors": "Bağlayıcıları aç",
-      "when": "{{address}} adresine bir e-posta geldiğinde",
-      "whenFolder": "{{address}} adresine ({{folder}}) bir e-posta geldiğinde",
-      "whenMillionSend": "MillionSend'e bir e-posta geldiğinde",
-      "inboxAddress": "Posta kutusu adresi",
-      "inboxAddressHelp": "Boş = herhangi bir MillionSend posta kutusu.",
-      "unknownMailbox": "bir posta kutusu",
-      "waiting": "E-posta bekleniyor",
-      "thisWeek_one": "Bu hafta {{count}} e-posta",
-      "thisWeek_other": "Bu hafta {{count}} e-posta",
-      "every": "Filtrelerden geçen her yeni e-posta için çalışır.",
-      "needsReconnect": "Yeniden bağlanması gerekiyor",
-      "error": "Hata veriyor"
+      "openConnectors": "Bağlayıcıları aç"
     }
   },
   "searchPage": {

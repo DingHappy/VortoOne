@@ -1,6 +1,5 @@
 import type {
   Routine,
-  RoutineEvent,
   RoutineHookCall,
   RoutineHookMethod,
   RoutineInput,
@@ -16,7 +15,6 @@ import {
   useChannels,
   useDms,
   useMachineOutages,
-  useMailAccounts,
   useRoutineAction,
   useRoutineHook,
   useRoutineHookAction,
@@ -134,18 +132,9 @@ import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
 import { CancelAhead } from "@/components/ApprovalItem";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { useActors } from "@/components/actors";
-import {
-  type ConnectorTriggerDraft,
-  ConnectorTriggerFields,
-  cleanConnectorFilter,
-  connectorWhen,
-  MILLIONSEND_EMAIL,
-  useEmailEventConnections,
-} from "@/components/ConnectorTrigger";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { DetailsLink } from "@/components/details-link";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
-import { cleanFilter, type EmailTriggerDraft, EmailTriggerFields, emailWhen, INBOX } from "@/components/EmailTrigger";
 import { useActorFilterOptions, useFilterCopy } from "@/components/filters";
 import { ErrorState, LoadingCards, LoadingList } from "@/components/Loading";
 import { SwitchComputerDialog } from "@/components/MachineOutages";
@@ -171,20 +160,8 @@ import { useToast } from "@/lib/toast";
 import "./issues.css";
 import "./routines.css";
 
-export const ROUTINE_EVENTS: RoutineEvent[] = [
-  "sentry.issue_created",
-  "github.pr_opened",
-  "issue.created",
-  "deploy.succeeded",
-];
-
-/** Started by something happening (an event, an email, a webhook call), not by the clock. */
-const isEventDriven = (r: Routine) => r.trigger.type !== "schedule" && r.trigger.type !== "once";
-/** An email routine whose mailbox needs reconnecting (or whose watch fails, or that MillionSend refused). */
-const mailTrouble = (r: Routine) =>
-  (r.trigger.type === "email" || r.trigger.type === "connector") && r.trigger.status && r.trigger.status !== "active"
-    ? r.trigger.status
-    : null;
+/** Started by a call to its webhook, not by the clock. */
+const isEventDriven = (r: Routine) => r.trigger.type === "webhook";
 
 /** A run of it is working now (Parar stops it). */
 const isRunning = (r: Routine) => r.state === "running";
@@ -283,15 +260,12 @@ function useLook() {
 /** "Quando" in words, in the routine's zone (the zone shows only when it isn't mine). */
 export function useWhen() {
   const { t, i18n } = useTranslation();
-  const { me, org } = useOrg();
+  const { me } = useOrg();
   const actors = useActors();
-  const mailboxes = useMailAccounts(org.id);
   const myZone = actors.dir.memberById.get(me.user.id)?.timezone || browserTimezone() || "UTC";
   return (r: Routine) => {
-    if (r.trigger.type === "email") return emailWhen(t, r, mailboxes.data);
-    if (r.trigger.type === "connector") return connectorWhen(t, r);
     if (r.trigger.type === "webhook") return t("routines.webhook.when");
-    const zone = r.trigger.type === "event" ? "" : r.trigger.timezone || "UTC";
+    const zone = r.trigger.timezone || "UTC";
     const zoneNote = zone && zone !== myZone ? ` (${timezoneName(zone, i18n.language)})` : "";
     if (r.trigger.type === "schedule")
       return `${
@@ -299,9 +273,7 @@ export function useWhen() {
           ? ruleSentence(t, i18n.language, fromApiRule(r.trigger.rule, toYmd(new Date())), new Date(), false)
           : everyMinutes(t, r.trigger.cron) || r.trigger.description
       }${zoneNote}`;
-    if (r.trigger.type === "once")
-      return t("routines.once", { ...onceParts(i18n.language, r.trigger.at, zone), zone: zoneNote });
-    return t(`routines.event.${r.trigger.event}`);
+    return t("routines.once", { ...onceParts(i18n.language, r.trigger.at, zone), zone: zoneNote });
   };
 }
 
@@ -617,10 +589,8 @@ function useNextText() {
     if (!r.active) return t("routines.paused");
     if (isEventDriven(r)) {
       const week = r.recentRuns.filter((x) => now.getTime() - new Date(x.at).getTime() < 7 * 86_400_000).length;
-      if (r.trigger.type === "email" || r.trigger.type === "connector")
-        return week > 0 ? t("mail.routine.thisWeek", { count: week }) : t("mail.routine.waiting");
       if (week > 0) return t("routines.eventThisWeek", { count: week });
-      return t(r.trigger.type === "webhook" ? "routines.webhook.waiting" : "routines.waitingEvent");
+      return t("routines.webhook.waiting");
     }
     if (!r.nextRunAt) return "";
     const ms = new Date(r.nextRunAt).getTime() - now.getTime();
@@ -936,11 +906,6 @@ function RoutineRow({
               {t("routines.reminder")}
             </Chip>
           )}
-          {mailTrouble(r) && (
-            <Chip icon="alert" tone="waiting" className="routine-row__chip">
-              {t(mailTrouble(r) === "error" ? "mail.routine.error" : "mail.routine.needsReconnect")}
-            </Chip>
-          )}
           {showState && <RoutineStateChip routine={r} className="routine-row__chip" />}
           {fix && fix !== "resume" && <FixButton routine={r} fix={fix} />}
         </span>
@@ -949,17 +914,13 @@ function RoutineRow({
         <span className="ac-mediarow__face routine-row__when-icon" aria-hidden="true">
           <Icon
             name={
-              r.trigger.type === "event"
-                ? "bolt"
-                : r.trigger.type === "email" || r.trigger.type === "connector"
-                  ? "mail"
-                  : r.trigger.type === "webhook"
-                    ? "link"
-                    : r.trigger.type === "once"
-                      ? reminder
-                        ? "bell"
-                        : "calendar"
-                      : "repeat"
+              r.trigger.type === "webhook"
+                ? "link"
+                : r.trigger.type === "once"
+                  ? reminder
+                    ? "bell"
+                    : "calendar"
+                  : "repeat"
             }
             size={16}
           />
@@ -1480,22 +1441,13 @@ function RoutineDetails({ routine: r, now, onClose }: { routine: Routine; now: D
             )}
             {r.canSeeDetails && <VaultKeys routine={r} />}
             <DetailsSection title={t("routines.panel.nexts")}>
-              {mailTrouble(r) && (
-                <Chip icon="alert" tone="waiting">
-                  {t(mailTrouble(r) === "error" ? "mail.routine.error" : "mail.routine.needsReconnect")}
-                </Chip>
-              )}
-              {r.trigger.type === "email" || r.trigger.type === "connector" ? (
-                <p className="small muted">{t("mail.routine.every")}</p>
-              ) : r.trigger.type === "webhook" ? (
+              {r.trigger.type === "webhook" ? (
                 <p className="small muted">
                   {t("common.joinSentences", {
                     a: t("routines.webhook.every"),
                     b: t("routines.webhook.methodsLine", { methods: (r.trigger.methods ?? ["POST"]).join(", ") }),
                   })}
                 </p>
-              ) : r.trigger.type === "event" ? (
-                <p className="small muted">{t("routines.panel.eventEvery")}</p>
               ) : (
                 nexts.length > 0 &&
                 !done && (
@@ -2372,11 +2324,6 @@ function ruleOf(r: Routine | undefined, zone: string): RecurrenceRule {
 const zoneOf = (r: Routine | undefined) =>
   r && (r.trigger.type === "schedule" || r.trigger.type === "once") ? r.trigger.timezone || "UTC" : "";
 
-/** The email trigger a routine has (new, or another kind: none picked yet, the inbox). */
-const emailDraftOf = (r: Routine | undefined): EmailTriggerDraft =>
-  r?.trigger.type === "email"
-    ? { accountId: r.trigger.accountId, folder: r.trigger.folder, filter: r.trigger.filter ?? {} }
-    : { accountId: "", folder: "", filter: {} };
 const isUtc = (z: string) => z === "UTC" || z === "Etc/UTC";
 
 /**
@@ -2423,32 +2370,11 @@ function RoutineDialog({
   // The starting point picked, and one waiting for the person's ok to write over their words.
   const [template, setTemplate] = useState<RoutineTemplateOption>();
   const [replacing, setReplacing] = useState<RoutineTemplateOption>();
-  const [kind, setKind] = useState<"schedule" | "event" | "email" | "webhook" | "connector">(
-    routine?.trigger.type === "event" ||
-      routine?.trigger.type === "email" ||
-      routine?.trigger.type === "webhook" ||
-      routine?.trigger.type === "connector"
-      ? routine.trigger.type
-      : "schedule",
+  const [kind, setKind] = useState<"schedule" | "webhook">(
+    routine?.trigger.type === "webhook" ? "webhook" : "schedule",
   );
-  // "Email no MillionSend" (ADR 0130): shown where the workspace connected MillionSend (or the routine uses it).
-  const [connector, setConnector] = useState<ConnectorTriggerDraft>(() =>
-    routine?.trigger.type === "connector"
-      ? { connectionId: routine.trigger.connectionId, filter: routine.trigger.filter }
-      : { connectionId: "", filter: {} },
-  );
-  const eventConnections = useEmailEventConnections(org.id);
-  const hasMillionSend = kind === "connector" || eventConnections.length > 0;
-  // "Quando chegar um email": the mailbox, folder and filters.
-  const [email, setEmail] = useState<EmailTriggerDraft>(() => emailDraftOf(routine));
-  const mailboxes = useMailAccounts(org.id);
-  // "Quando chegar um email" shows where the organization has mailboxes (or the routine already uses one).
-  const hasMail = kind === "email" || (mailboxes.data?.length ?? 0) > 0;
   // What the person typed, in any language: the server reads it (never the browser) and fills the picker.
   const [phrase, setPhrase] = useState(phraseOf(routine));
-  const [event, setEvent] = useState<RoutineEvent>(
-    routine?.trigger.type === "event" ? routine.trigger.event : "sentry.issue_created",
-  );
   // When it posts.
   const [report, setReport] = useState<RoutineReport>(routine?.report ?? "when_new");
   const say = useSay();
@@ -2505,49 +2431,23 @@ function RoutineDialog({
     : upcomingLabels(i18n.language, rule);
   const phraseFailed = phraseTyped && typed.length > 0 && parsed.data?.ok === false;
   const shownZone = zone;
-  const scheduleOk =
-    kind === "event" ||
-    kind === "webhook" ||
-    (kind === "connector"
-      ? Boolean(connector.connectionId)
-      : kind === "email"
-        ? Boolean(email.accountId)
-        : once || !phraseFailed);
+  const scheduleOk = kind === "webhook" || once || !phraseFailed;
   const targetValue = (): RoutineTargetInput =>
     target === TARGET_DM
       ? { type: "dm" }
       : target === TARGET_ARTIFACT
         ? { type: "artifact" }
         : { type: "channel", channelId: target };
-  const emailTrigger = () => ({
-    type: "email" as const,
-    accountId: email.accountId,
-    folder: email.folder || INBOX,
-    filter: cleanFilter(email.filter),
-  });
-  const connectorTrigger = () => ({
-    type: "connector" as const,
-    connectionId: connector.connectionId,
-    event: MILLIONSEND_EMAIL,
-    inboxId: null,
-    filter: cleanConnectorFilter(connector.filter),
-  });
   const trigger = (): RoutineInput["trigger"] =>
-    kind === "connector"
-      ? connectorTrigger()
-      : kind === "webhook"
-        ? { type: "webhook" }
-        : kind === "email"
-          ? emailTrigger()
-          : kind === "event"
-            ? { type: "event", event }
-            : once
-              ? {
-                  type: "once",
-                  at: zonedInstant(rule.start, rule.times[0] ?? "09:00", rule.timezone).toISOString(),
-                  timezone: rule.timezone,
-                }
-              : { type: "schedule", rule: toApiRule(rule) };
+    kind === "webhook"
+      ? { type: "webhook" }
+      : once
+        ? {
+            type: "once",
+            at: zonedInstant(rule.start, rule.times[0] ?? "09:00", rule.timezone).toISOString(),
+            timezone: rule.timezone,
+          }
+        : { type: "schedule", rule: toApiRule(rule) };
   /** What changed against the routine (`PATCH` sends only this). */
   const changes = (r: Routine): RoutinePatch => {
     const patch: RoutinePatch = {};
@@ -2556,33 +2456,12 @@ function RoutineDialog({
     if (agentId !== r.agentId) patch.agentId = agentId;
     if (target !== TARGET_KEEP && target !== targetChoice(r.target)) patch.target = targetValue();
     const triggerChanged =
-      kind === "connector"
-        ? r.trigger.type !== "connector" ||
-          JSON.stringify(connectorTrigger()) !==
-            JSON.stringify({
-              type: "connector",
-              connectionId: r.trigger.connectionId,
-              event: r.trigger.event,
-              inboxId: null,
-              filter: cleanConnectorFilter(r.trigger.filter),
-            })
-        : kind === "webhook"
-          ? r.trigger.type !== "webhook"
-          : kind === "email"
-            ? r.trigger.type !== "email" ||
-              JSON.stringify(emailTrigger()) !==
-                JSON.stringify({
-                  type: "email",
-                  accountId: r.trigger.accountId,
-                  folder: r.trigger.folder,
-                  filter: cleanFilter(r.trigger.filter ?? {}),
-                })
-            : kind === "event"
-              ? r.trigger.type !== "event" || r.trigger.event !== event
-              : once
-                ? r.trigger.type !== "once" ||
-                  JSON.stringify(trigger()) !== JSON.stringify({ type: "once", at: r.trigger.at, timezone: savedZone })
-                : r.trigger.type !== "schedule" || JSON.stringify(toApiRule(rule)) !== savedRule;
+      kind === "webhook"
+        ? r.trigger.type !== "webhook"
+        : once
+          ? r.trigger.type !== "once" ||
+            JSON.stringify(trigger()) !== JSON.stringify({ type: "once", at: r.trigger.at, timezone: savedZone })
+          : r.trigger.type !== "schedule" || JSON.stringify(toApiRule(rule)) !== savedRule;
     if (triggerChanged) patch.trigger = trigger();
     if (report !== r.report) patch.report = report;
     return patch;
@@ -2616,8 +2495,7 @@ function RoutineDialog({
     setName(o.label);
     setReport(o.report);
     setKind(o.template.kind);
-    if (o.template.kind === "event") setEvent(o.template.event);
-    if (o.template.kind === "schedule") pickRule(templateRule(o.template, rule));
+    pickRule(templateRule(o.template, rule));
   };
   const unfilled = blankLeft(prompt, template);
   const becameWebhook = (saved: Routine | undefined) => {
@@ -2774,19 +2652,10 @@ function RoutineDialog({
                     onValueChange={setKind}
                     options={[
                       { value: "schedule" as const, label: t("routines.form.kind.schedule") },
-                      { value: "event" as const, label: t("routines.form.kind.event") },
-                      ...(hasMail ? [{ value: "email" as const, label: t("routines.form.kind.email") }] : []),
-                      ...(hasMillionSend
-                        ? [{ value: "connector" as const, label: t("routines.form.kind.connector") }]
-                        : []),
                       { value: "webhook" as const, label: t("routines.form.kind.webhook") },
                     ]}
                   />
                 </Field>
-                {kind === "email" && <EmailTriggerFields value={email} onChange={setEmail} agentId={agentId} />}
-                {kind === "connector" && (
-                  <ConnectorTriggerFields value={connector} onChange={setConnector} agentId={agentId} />
-                )}
                 {kind === "webhook" &&
                   (routine?.trigger.type === "webhook" ? (
                     <WebhookPanel routine={routine} runs={routine.recentRuns} />
@@ -2864,22 +2733,6 @@ function RoutineDialog({
                       {t("routines.form.keepUtc")}
                     </button>
                   </p>
-                )}
-                {kind !== "event" ? null : (
-                  <Field
-                    label={t("routines.form.event")}
-                    id="nr-event"
-                    hint={{
-                      name: t("common.about", { label: t("routines.form.event") }),
-                      text: t("routines.form.eventHelp", { org: org.name }),
-                    }}
-                  >
-                    <Select
-                      value={event}
-                      onValueChange={(v) => setEvent(v as RoutineEvent)}
-                      options={ROUTINE_EVENTS.map((e) => ({ value: e, label: t(`routines.event.${e}`) }))}
-                    />
-                  </Field>
                 )}
                 {busy && (
                   <p className="routine-note small ac-iconline" role="status">
