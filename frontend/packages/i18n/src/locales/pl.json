@@ -12231,7 +12231,8 @@
       "more": "Więcej opcji",
       "undo": "Cofnij",
       "saved": "{{agent}} myśli teraz z {{model}}.",
-      "readOnly": "Model agenta zmieniają tylko administratorzy i jego właściciel."
+      "readOnly": "Model agenta zmieniają tylko administratorzy i jego właściciel.",
+      "fixed": "Model tego asystenta ustawia się w ustawieniach serwera."
     },
     "title": "Kto myśli",
     "auto": {

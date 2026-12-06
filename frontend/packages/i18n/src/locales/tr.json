@@ -11305,7 +11305,8 @@
       "more": "Diğer seçenekler",
       "undo": "Geri al",
       "saved": "{{agent}} artık {{model}} ile düşünüyor.",
-      "readOnly": "Modeli yalnızca yöneticiler ve ajanın sahibi değiştirebilir."
+      "readOnly": "Modeli yalnızca yöneticiler ve ajanın sahibi değiştirebilir.",
+      "fixed": "Bu asistanın modeli sunucunun ayarlarında belirlenir."
     },
     "title": "Düşünen yapay zeka",
     "auto": {

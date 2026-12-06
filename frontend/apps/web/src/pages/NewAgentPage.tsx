@@ -736,8 +736,6 @@ function NewAgentFlow({
             }),
         });
       }
-    } else if (start?.brain === "model" && onStart && start.contextTokens !== null) {
-      await api.agents.setBrain(org.id, agent.id, { brain: "model", contextTokens: start.contextTokens });
     }
     // The rest is saved one part at a time. What fails is said, and the flow still ends on the new agent: its @ is
     // taken now, so "Criar" again would only be refused.

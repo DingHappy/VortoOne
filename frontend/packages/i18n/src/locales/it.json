@@ -11812,7 +11812,8 @@
       "more": "Altre opzioni",
       "undo": "Annulla",
       "saved": "{{agent}} ora pensa con {{model}}.",
-      "readOnly": "Solo gli admin e il proprietario dell'agente ne cambiano il modello."
+      "readOnly": "Solo gli admin e il proprietario dell'agente ne cambiano il modello.",
+      "fixed": "Il modello di questo assistente si imposta nelle impostazioni del server."
     },
     "title": "Chi pensa",
     "auto": {

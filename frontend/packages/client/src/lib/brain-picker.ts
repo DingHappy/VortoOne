@@ -710,59 +710,14 @@ export function modelPickerModels(
   });
 }
 
-/**
- * What a pick saves: on the tile and account in use, only the model (and Automático's effort, `modelInput`); on
- * another plan or account, the switch the new-agent step makes (`brainPickInput`); on an API tile, the API brain
- * (`brain`: null when it already thinks there) and the model (`model`).
- */
-export function modelPickerSave(
-  view: Pick<AgentBrain, "brain" | "account" | "effort" | "options">,
-  tile: PickerTile,
-  account: PickerAccount | undefined,
-  value: string,
-): { brain: AgentBrainInput | null; model?: string } {
-  if (tile.kind === "model") return { brain: view.brain === "model" ? null : { brain: "model" }, model: value };
-  const same = view.brain === tile.kind && (account?.id ?? null) === (view.account ?? null);
-  if (same) return { brain: { brain: tile.kind, ...modelInput(value, { ...view, brain: tile.kind }) } };
-  return {
-    brain: {
-      ...brainPickInput({ kind: tile.kind, ...(account?.id ? { accountId: account.id } : {}), model: value }),
-      ...(account?.id ? {} : { account: null }),
-      ...(isAuto(value) ? { model: AUTO, effort: AUTO } : {}),
-    },
-  };
-}
-
-/** What a pick replaced, for its Desfazer: the brain's choice and the API model. */
-export interface PickerBefore {
-  brain: AgentBrain["brain"];
-  account: string | null;
-  model: string | null;
-  effort: AgentBrain["effort"];
-  apiModel: string;
-}
-
-/**
- * Desfazer for a pick (`modelPickerSave`): puts back only what that pick saved. It goes by the pick, never by the
- * view it was made from, which is stale by the time the toast's button is pressed.
- */
-export function modelPickerUndo(
-  before: PickerBefore,
-  saved: ReturnType<typeof modelPickerSave>,
-): { brain: AgentBrainInput | null; model?: string } {
-  const brain: AgentBrainInput | null = !saved.brain
-    ? null
-    : before.brain === "model"
-      ? { brain: "model" }
-      : { brain: before.brain, account: before.account, model: before.model, effort: before.effort };
-  return saved.model !== undefined && saved.model !== before.apiModel ? { brain, model: before.apiModel } : { brain };
-}
-
-/** Whether the viewer changes this agent's AI and model in place: an admin or its owner, never for the team's right hand. */
+/** Whether the viewer changes this agent's model in place: an admin or its owner, never for the team's right hand. */
 export function mayPickModel(
-  agent: Pick<Agent, "builtin" | "ownerUserId"> | undefined,
+  agent: Pick<Agent, "builtin" | "ownerUserId" | "personalCodex" | "brain"> | undefined,
   meId: string | null | undefined,
   admin: boolean,
 ): boolean {
-  return Boolean(agent && !isRightHand(agent) && (admin || (meId && agent.ownerUserId === meId)));
+  // Only an agent on the workspace's models: a personal Codex has its own model setting, and a computer's plan has no
+  // save on the server.
+  const onModels = (agent?.brain?.kind ?? "model") === "model" && !agent?.personalCodex;
+  return Boolean(agent && onModels && !isRightHand(agent) && (admin || (meId && agent.ownerUserId === meId)));
 }

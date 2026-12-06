@@ -12013,6 +12013,7 @@ export const ptBR = {
       undo: "Desfazer",
       saved: "{{agent}} agora pensa com o {{model}}.",
       readOnly: "Só admins e quem é dono do agente mudam o modelo.",
+      fixed: "O modelo deste assistente é definido nas configurações do servidor.",
     },
     title: "Quem pensa",
     auto: {

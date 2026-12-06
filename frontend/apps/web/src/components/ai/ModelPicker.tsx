@@ -3,22 +3,18 @@ import {
   keys,
   useAgentBrain,
   useAiAccounts,
-  useApi,
   useCredentials,
   useModels,
   usePlatformKey,
   useUpdateAgent,
 } from "@vortoone/client";
-import { type EffortLevel, effortLevelsOf, effortOf, effortTextOf } from "@vortoone/client/lib/brain-advanced";
 import {
   mayPickModel,
   modelPickerModels,
-  modelPickerSave,
   modelPickerTiles,
-  modelPickerUndo,
-  type PickerBefore,
   type PickerModel,
 } from "@vortoone/client/lib/brain-picker";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { can } from "@vortoone/client/lib/permissions";
 import { modelStandInKey, planMeterText } from "@vortoone/client/lib/plan-usage";
 import { planOf } from "@vortoone/client/lib/plans";
@@ -28,7 +24,6 @@ import {
   BrainIcon,
   Button,
   cx,
-  EffortPixels,
   EventPill,
   EventPillAction,
   Icon,
@@ -45,7 +40,6 @@ import { TeamScene } from "@/components/arrival/TeamScene";
 import { useConnectAi } from "@/components/ConnectAi";
 import { useOrg } from "@/components/org-context";
 import { useAgentThinks } from "@/hooks/useAgentThinks";
-import { fullLook, lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { UseKeyForAll } from "./UseKeyForAll";
 import "./model-picker.css";
@@ -54,9 +48,10 @@ import "./model-picker.css";
 const SEARCH_FROM = 8;
 
 /**
- * The agent's AI and model, changed in place (a DM's header, its profile card, its side panel): a button saying what
- * it thinks with, opening the picker under the agent's sky. Whoever can't change it (not an admin, not its owner)
- * reads the same words, with nothing to press.
+ * The agent's model, changed in place (a DM's header, its profile card, its side panel): a button saying what it
+ * thinks with, opening the picker under the agent's sky. Only the model is picked here (`PATCH …/agents/{id}`); the
+ * server keeps no other "who thinks" setting. Whoever can't change it (not an admin, not its owner, an agent that
+ * doesn't think with the workspace's models) reads the same words, with nothing to press.
  */
 export function ModelPickerButton({
   agent,
@@ -186,7 +181,6 @@ function ModelPickerPanel({ agent, onClose }: { agent: Agent; onClose: () => voi
 function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
   const update = useUpdateAgent(org.id, agent.id);
@@ -198,7 +192,12 @@ function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; 
   const all = models.data?.models ?? [];
   const choices = modelChoices(all, credentials.data ?? view.keys ?? [], platform.data ?? false);
   const apiModel = apiModelOrDefault(agent.model);
-  const tiles = modelPickerTiles(t, view, agent.ownerUserId, choices, apiModel, all, desktopDefaultModel(models.data));
+  // Only the workspace's models: switching to a computer's plan or account has no save on the server.
+  const tiles = modelPickerTiles(t, view, agent.ownerUserId, choices, apiModel, all, desktopDefaultModel(models.data)).filter(
+    (x) => x.kind === "model",
+  );
+  // The main assistant's model is chosen here only where the server says so (the Desktop app's own server).
+  const locked = isMainChannelAgent(agent) && !view.canEdit;
   const [tileKey, setTileKey] = useState<string>();
   const tile = tiles.find((x) => x.key === tileKey) ?? tiles.find((x) => x.current) ?? tiles[0];
   const [accountId, setAccountId] = useState<string | null | undefined>(undefined);
@@ -207,21 +206,14 @@ function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; 
   const [q, setQ] = useState("");
   const shown = q.trim() ? rows.filter((r) => r.label.toLowerCase().includes(q.trim().toLowerCase())) : rows;
   const [busy, setBusy] = useState(false);
-  const checked = rows.find((r) => r.checked);
-  const effortOn = tile?.current && checked && !checked.auto;
-  const effort = effortOf(view.brain, view.effort);
 
   const refresh = () => {
     for (const key of [keys.agentBrain(org.id, agent.id), keys.agents(org.id), keys.aiStatus(org.id)])
       void qc.invalidateQueries({ queryKey: key });
   };
-  const apply = async (brainInput: Parameters<typeof api.agents.setBrain>[2] | null, model?: string) => {
-    if (brainInput) await api.agents.setBrain(org.id, agent.id, brainInput);
-    if (model !== undefined) await update.mutateAsync({ model });
-  };
-  const putBack = async (undo: ReturnType<typeof modelPickerUndo>) => {
+  const putBack = async (model: string) => {
     try {
-      await apply(undo.brain, undo.model);
+      await update.mutateAsync({ model });
     } catch {
       toast.show(t("agentPage.work.failed"), "error");
     } finally {
@@ -229,37 +221,20 @@ function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; 
     }
   };
   const pick = async (row: PickerModel) => {
-    if (!tile || busy || row.checked) return;
-    const before: PickerBefore = {
-      brain: view.brain,
-      account: view.account,
-      model: view.model,
-      effort: view.effort,
-      apiModel: agent.model,
-    };
-    const saving = modelPickerSave(view, tile, account, row.value);
+    if (!tile || busy || locked || row.checked) return;
+    const before = agent.model;
     setBusy(true);
     try {
-      await apply(saving.brain, saving.model);
+      await update.mutateAsync({ model: row.value });
       onClose();
       toast.show(t("brain.picker.saved", { agent: agent.name, model: row.label }), "success", {
         label: t("brain.picker.undo"),
-        run: () => void putBack(modelPickerUndo(before, saving)),
+        run: () => void putBack(before),
       });
     } catch {
       toast.show(t("agentPage.work.failed"), "error");
     } finally {
       setBusy(false);
-      refresh();
-    }
-  };
-  const setEffort = async (e: EffortLevel) => {
-    if (!tile || e === effort) return;
-    try {
-      await api.agents.setBrain(org.id, agent.id, { brain: tile.kind, effort: e });
-    } catch {
-      toast.show(t("agentPage.work.failed"), "error");
-    } finally {
       refresh();
     }
   };
@@ -361,7 +336,7 @@ function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; 
             aria-selected={r.checked}
             className="ac-menu__item mp__model"
             data-refused={r.refused || undefined}
-            disabled={busy}
+            disabled={busy || locked}
             onClick={() => void pick(r)}
           >
             <span className="ac-menu__label">
@@ -378,21 +353,8 @@ function PickerBody({ agent, view, onClose }: { agent: Agent; view: AgentBrain; 
           </button>
         ))}
       </div>
-      {effortOn && tile && (
-        <div className="mp__effort">
-          <EffortPixels
-            label={t("agentPage.work.brain.effort")}
-            value={effort}
-            onValueChange={(e) => void setEffort(e)}
-            color={fullLook(lookOf(agent)).color}
-            steps={effortLevelsOf(tile.kind).map((e) => ({ value: e, label: t(`agentPage.work.brain.efforts.${e}`) }))}
-            hint={(e) => t(`agentPage.work.brain.effortText.${effortTextOf(tile.kind, e)}`)}
-            unset={t("agentPage.work.brain.efforts.none")}
-          />
-        </div>
-      )}
       <div className="mp__foot">
-        <small>{t("brain.picker.applies")}</small>
+        <small>{t(locked ? "brain.picker.fixed" : "brain.picker.applies")}</small>
         {openPanel && (
           <Button
             size="sm"

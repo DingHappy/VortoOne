@@ -86,6 +86,7 @@ flowchart LR
 | 2026-12-05 | 后端一律拒绝、主人已定不做的 Desktop 入口：agent 权限页与新建 agent 里改连接器级别、选仓库、选应用的控件（后端从没接受过这些写入，权限来自岗位，改要让助理提变更；页面改为只读）；「删除这个家」的设置卡片、账号页按钮、首次设置菜单与对话框，以及后端 `ORG/deletion` 三条路由；Postgres 数据库的连接器目录项、连接流程、agent 页数据库卡片，以及后端 `ORG/databases` 与 agent 的 `databases` 共 8 条路由 | 收敛第三轮 |
 | 2026-12-05 | 第四批后端一律拒绝、主人已定不做的入口：GitHub App（连接器页卡片与服务器卡片、连接流程里装 App、核对 GitHub 组织、技能安装「从已连接的 GitHub 选」、导入页粘 GitHub 链接、例行工作的事件 webhook 设置、GitHub 通知的「请它回答」）、官方连接器目录的 key 连接与 OAuth（含 Desktop 授权回跳页 `/desktop/connector` 与回跳提示）、Composio 一键连 Gmail/Outlook 与用量行、S3 存储（存储页改为只读显示存放位置）、新建第二个空间、切换同浏览器的其它账号、agent 页「免审批合并」，以及后端对应的 27 条路由；自定义 MCP 连接器、IMAP 邮箱、Wiki 的 GitHub 导入照常 | 收敛第三轮 |
 | 2026-12-05 | 例行工作表单里后端从不接受的触发方式：按事件（Sentry / GitHub / 任务 / 部署）、收到邮件、MillionSend 邮件三种选项、对应模板（新邮件、新任务、新 PR）、「需要 webhook」状态与相关文案 | 服务端只认按时间、一次性和 webhook 三种触发（`_routine_schedule` 其余一律 `routine.trigger_unsupported`，校验保留），也从不返回别的触发类型；Desktop 只保留这三种 |
+| 2026-12-06 | 「谁来思考」里保存一定失败的写入：模型选择器的思考强度、详细设置里的思考强度与上下文长度（模型选择器和对话框里的「更多设置」）、新建 agent 时的上下文长度；个人 Codex 与按电脑订阅思考的 agent 不再从模型选择器改；主助理只在服务端允许（Desktop 自带的服务）时可改模型，其余显示「在服务器设置里配置」 | 服务端没有 `PUT …/agents/{id}/brain`；能保存的只有 `PATCH …/agents/{id}` 的 `model`（主助理限 Desktop 自带的服务）。换账号、换电脑、订阅那套写入留给连接电脑线 |
 
 `.vortoone/dev_plans/` 等旧数据只读保留。新增接口前先确认有前端会调用它。
 

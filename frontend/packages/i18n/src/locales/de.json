@@ -11364,7 +11364,8 @@
       "more": "Weitere Optionen",
       "undo": "Rückgängig",
       "saved": "{{agent}} denkt jetzt mit {{model}}.",
-      "readOnly": "Nur Admins und der Eigentümer des Agenten ändern sein Modell."
+      "readOnly": "Nur Admins und der Eigentümer des Agenten ändern sein Modell.",
+      "fixed": "Das Modell dieses Assistenten wird in den Einstellungen des Servers festgelegt."
     },
     "title": "Wer denkt",
     "auto": {
