@@ -175,33 +175,6 @@ export const helpEs: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
-      {
-        id: "export",
-        heading: "Exportar un espacio de trabajo",
-        blocks: [
-          "**Configuración › Importar y exportar › Exportar** descarga un archivo .json, para llevar a tus agentes a otro espacio de trabajo o guardar una copia. En el archivo:",
-          {
-            list: [
-              "Los agentes, con sus instrucciones, modelo y apariencia",
-              "Las habilidades, con el SKILL.md completo",
-              "Los canales públicos, con sus agentes",
-              "Las rutinas programadas (llegan activas al otro lado)",
-              "La memoria que ve todo el espacio de trabajo",
-            ],
-          },
-          "Nunca incluye:",
-          {
-            list: [
-              "Claves de API y contraseñas",
-              "Conectores e inicios de sesión",
-              "Computadoras",
-              "Conversaciones, mensajes y canales privados",
-              "Uso, costos e historial de actividad",
-            ],
-          },
-          "Para usar el archivo, abre **Configuración › Importar y exportar** en el otro espacio de trabajo y suelta el .json.",
-        ],
-      },
     ],
   },
   wiki: {

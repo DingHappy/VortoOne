@@ -2181,11 +2181,6 @@
       "lead": "Siapa yang mengurus agen, kanal tempat mereka berada, apa yang dikerjakan masing-masing sendiri, dan apa yang menunggu seseorang. Garis putus-putus adalah agen yang saling minta bantuan dalam sehari terakhir.",
       "short": "Siapa yang mengurus tiap agen dan di mana ia bekerja.",
       "lodi": "Menata tim bersamamu",
-      "hint": "Seret agen ke kanal lain dan {{name}} menyiapkan perubahan untuk kamu terapkan",
-      "proposed": "{{name}} menyiapkan perubahan di percakapanmu. Terapkan di sana.",
-      "open": "Buka",
-      "reasonMove": "Pindahkan {{agent}} dari #{{from}} ke #{{to}}, dari peta tim.",
-      "reasonJoin": "Tambahkan {{agent}} ke #{{to}}, dari peta tim.",
       "waiting_other": "{{count}} permintaan menunggu persetujuan",
       "moreRoutines_other": "dan {{count}} rutinitas lagi",
       "empty": "Tambahkan agen ke kanal dan agen itu muncul di sini, beserta orang yang mengurusnya.",
@@ -13714,10 +13709,6 @@
         "invalidInput": "Periksa kolom-kolomnya lalu coba lagi.",
         "tooManyItems": "Vault penuh. Hapus item sebelum menyinkronkan lebih banyak."
       }
-    },
-    "feedback": {
-      "filesGone": "File yang ditambahkan sudah hilang. Tambahkan lagi.",
-      "filesPending": "Terlalu banyak file menunggu dikirim. Kirim atau hapus beberapa, lalu coba lagi."
     }
   },
   "machines": {
@@ -15116,7 +15107,7 @@
       "devices": "Perangkat",
       "usage": "AI dan pemakaian",
       "audit": "Log audit",
-      "import": "Impor dan ekspor",
+      "import": "Impor",
       "billing": "Paket dan tagihan",
       "media": "GIF dan stiker",
       "voice": "Suara",
@@ -15148,7 +15139,7 @@
       "storage": "Tempat file ruang kerja disimpan.",
       "usage": "Akun AI ruang kerja, dan berapa banyak yang dipakai tiap orang dan tiap agen.",
       "audit": "Apa yang dilakukan agen di luar percakapan dan apa yang diubah orang.",
-      "import": "Bawa agen dari aplikasi atau ruang kerja lain, atau bawa yang ini.",
+      "import": "Bawa agen dari aplikasi atau ruang kerja lain.",
       "billing": "Paket, kartu, dan tagihan, di halaman kami di luar aplikasi.",
       "media": "Apa yang bisa dikirim di percakapan, serta GIF dan stiker agen.",
       "voice": "Pesan suara di percakapan, dan siapa yang mengubah suara menjadi teks.",
@@ -15261,11 +15252,7 @@
       "members_other": "{{count}} anggota"
     },
     "import": {
-      "title": "Impor",
-      "exportTitle": "Ekspor",
-      "download": "Unduh file",
-      "neverLine": "Tidak pernah menyertakan kunci, kata sandi, login, atau percakapan.",
-      "whatsIn": "Isi file ini"
+      "title": "Impor"
     },
     "readOnly": "Hanya admin yang bisa mengubah pengaturan.",
     "default": "Default ruang kerja",
@@ -18677,17 +18664,6 @@
     "aboutItem": "Tentang: {{name}}",
     "aboutThis": "Tentang yang kamu klik",
     "aboutDrop": "Jangan kirim kutipan ini",
-    "attach": "Lampirkan foto atau video",
-    "filesHint": "Hingga {{images}} foto berukuran {{imageMb}} MB dan satu video {{videoMb}} MB, disimpan selama {{days}} hari.",
-    "removeFile": "Hapus {{name}}",
-    "uploading": "Mengirim {{name}}",
-    "fileType": "Hanya foto dan video yang bisa dilampirkan.",
-    "fileTooLarge": "{{name}} terlalu besar: batasnya {{mb}} MB.",
-    "fileTooMany": "Satu masukan memuat hingga {{images}} foto dan satu video.",
-    "attachPhoto": "Lampirkan foto",
-    "photosHint": "Hingga {{images}} foto berukuran {{imageMb}} MB.",
-    "photoType": "Hanya foto yang bisa dilampirkan.",
-    "photosTooMany": "Satu masukan memuat hingga {{images}} foto.",
     "send": "Kirim",
     "thanks": "Terkirim. Terima kasih.",
     "reply": "Semua dibaca. Balasan, kalau perlu, dikirim ke {{email}}.",

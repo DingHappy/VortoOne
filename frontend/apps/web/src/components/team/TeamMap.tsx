@@ -1,6 +1,5 @@
 import type { Routine, Team, TeamAgent } from "@vortoone/client";
-import { useAgentGroups, useApprovals, useProposeChannelMove, useRoutines } from "@vortoone/client";
-import { errorText } from "@vortoone/client/lib/errors";
+import { useAgentGroups, useApprovals, useRoutines } from "@vortoone/client";
 import { can } from "@vortoone/client/lib/permissions";
 import {
   mapColumns,
@@ -11,13 +10,12 @@ import {
 } from "@vortoone/client/lib/team-views";
 import { excerpt } from "@vortoone/client/lib/text";
 import { Button, EmptyState, HintLine, Icon } from "@vortoone/ui";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type DragEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { lookOf } from "@/lib/look";
-import { useToast } from "@/lib/toast";
 import { useWhen } from "@/pages/RoutinesPage";
 import { useSetReportsTo } from "./ReportsTo";
 import { ChannelName, useTeamLookups } from "./shared";
@@ -40,9 +38,8 @@ interface Line {
  * Equipe › Mapa (ADR 0148): the people who look after the agents on top, one column per channel with its agents,
  * what each does on its own (routines) and what waits for a person, dashed lines between agents that asked each
  * other in the last day, and the right hand under them. When an agent reports to another, a band of supervisors sits
- * between the people and the channels, with a solid line to each report. Dropping an agent on another channel asks
- * the right hand for a settings card in my DM with it, applied there like any other; dropping it on a supervisor in
- * the band (who manages agents) makes it report there at once, with Desfazer.
+ * between the people and the channels, with a solid line to each report. Who manages agents drops an agent on a
+ * supervisor in the band to make it report there at once, with Desfazer; its channels change in its settings.
  */
 export function TeamMap({ team }: { team: Team }) {
   const { t } = useTranslation();
@@ -52,9 +49,6 @@ export function TeamMap({ team }: { team: Team }) {
   const routines = useRoutines(org.id).data ?? [];
   const approvals = useApprovals(org.id).data ?? [];
   const when = useWhen();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const propose = useProposeChannelMove(org.id);
   const columns = mapColumns(team.agents, look.channelOrder, look.isLodi);
   const sups = supervisors(team.agents.filter((a) => !look.isLodi(a)));
   const setReportsTo = useSetReportsTo();
@@ -72,7 +66,7 @@ export function TeamMap({ team }: { team: Team }) {
       return here ? target === channelId : first;
     });
 
-  const [dragging, setDragging] = useState<{ agentId: string; from: string | null } | null>(null);
+  const [dragging, setDragging] = useState<{ agentId: string } | null>(null);
   // While who manages agents drags one, the band also offers every agent it may report to: the first supervisor is
   // made here too, not only on the Organograma.
   const band =
@@ -203,55 +197,6 @@ export function TeamMap({ team }: { team: Team }) {
       },
     };
   };
-  const drop = (to: string) => {
-    if (!dragging) return;
-    const { agentId, from } = dragging;
-    setDragging(null);
-    setOver(null);
-    const agent = team.agents.find((a) => a.id === agentId);
-    if (!agent || agent.channelIds?.includes(to)) return;
-    const toName = look.channelById.get(to)?.name ?? "";
-    const fromName = from ? (look.channelById.get(from)?.name ?? "") : "";
-    propose.mutate(
-      {
-        agentId,
-        fromChannelId: from,
-        toChannelId: to,
-        reason: from
-          ? t("team.map.reasonMove", { agent: agent.name, from: fromName, to: toName })
-          : t("team.map.reasonJoin", { agent: agent.name, to: toName }),
-      },
-      {
-        onError: (e) => toast.show(errorText(t, e), "error"),
-        onSuccess: (r) =>
-          toast.show(t("team.map.proposed", { name: look.lodi?.name ?? "" }), "success", {
-            label: t("team.map.open"),
-            run: () =>
-              void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: r.rightHandId } }),
-          }),
-      },
-    );
-  };
-  const zone = (channelId: string | null) =>
-    channelId === null
-      ? {}
-      : {
-          "data-drop": over === channelId || undefined,
-          onDragOver: (e: DragEvent<HTMLElement>) => {
-            if (!dragging || dragging.from === channelId) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-            if (over !== channelId) setOver(channelId);
-          },
-          onDragLeave: (e: DragEvent<HTMLElement>) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === channelId ? null : o));
-          },
-          onDrop: (e: DragEvent<HTMLElement>) => {
-            e.preventDefault();
-            drop(channelId);
-          },
-        };
-
   // Every agent still outside the channels: there's no map to draw yet. One in a channel I don't see is placed.
   if (columns.every((c) => c.channelId === null && c.agents.every((a) => !a.channelIds?.length))) {
     // The one agent this person may place: an agent's channels are its owner's or who manages agents' to change.
@@ -349,7 +294,6 @@ export function TeamMap({ team }: { team: Team }) {
                 data-map-col={c.channelId ?? NO_CHANNEL}
                 data-none={c.channelId ? undefined : ""}
                 aria-label={channel ? `#${channel.name}` : t("team.list.noChannel")}
-                {...zone(c.channelId)}
               >
                 <header className="team-map__head">
                   {channel ? (
@@ -377,12 +321,15 @@ export function TeamMap({ team }: { team: Team }) {
                       routines={routinesIn(a, c.channelId, first)}
                       when={when}
                       waiting={first ? waiting(a.id) : 0}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData(AGENT_DRAG, a.id);
-                        // A channel moves it, a supervisor links it: a drop whose effect isn't allowed never fires.
-                        e.dataTransfer.effectAllowed = "linkMove";
-                        setDragging({ agentId: a.id, from: c.channelId });
-                      }}
+                      onDragStart={
+                        arranges
+                          ? (e) => {
+                              e.dataTransfer.setData(AGENT_DRAG, a.id);
+                              e.dataTransfer.effectAllowed = "link";
+                              setDragging({ agentId: a.id });
+                            }
+                          : undefined
+                      }
                       onDragEnd={() => {
                         setDragging(null);
                         setOver(null);
@@ -401,7 +348,7 @@ export function TeamMap({ team }: { team: Team }) {
               const channel = look.channelById.get(id);
               return (
                 channel && (
-                  <span key={id} className="team-chip team-map__drop" data-map-col={id} {...zone(id)}>
+                  <span key={id} className="team-chip" data-map-col={id}>
                     <ChannelName name={channel.name} private={channel.visibility === "private"} />
                   </span>
                 )
@@ -423,10 +370,6 @@ export function TeamMap({ team }: { team: Team }) {
           </Link>
         )}
       </div>
-      <p className="team-map__hint muted">
-        <Icon name="arrowRight" size={14} />
-        {t("team.map.hint", { name: look.lodi?.name ?? "" })}
-      </p>
     </section>
   );
 }
@@ -448,7 +391,8 @@ function MapCard({
   routines: Routine[];
   when: (r: Routine) => string;
   waiting: number;
-  onDragStart: (e: DragEvent<HTMLElement>) => void;
+  /** Who manages agents drags it onto a supervisor in the band. */
+  onDragStart?: (e: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
 }) {
   const { t } = useTranslation();
@@ -459,7 +403,7 @@ function MapCard({
   return (
     <article
       className="team-map__card"
-      draggable
+      draggable={onDragStart ? true : undefined}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       data-map-agent={first ? agent.id : undefined}

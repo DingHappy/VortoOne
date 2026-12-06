@@ -559,8 +559,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | POST | `/api/app/feedback` | `system.sendFeedback` | 已认证成员或所有者提交本地文字反馈，另有仅所有者可读的本地收件箱 |
-| ☑ | POST | `/api/app/feedback/files` | `system.uploadFeedbackFile` | 反馈暂时只收文字：409。 |
-| ☑ | DELETE | `/api/app/feedback/files/{x}` | `system.dropFeedbackFile` | 没有附件：404。 |
+| — | POST | `/api/app/feedback/files` | `system.uploadFeedbackFile` | 不做：反馈只收文字。路由、客户端方法和反馈对话框的附件按钮已于 2026-12-06 删除。 |
+| — | DELETE | `/api/app/feedback/files/{x}` | `system.dropFeedbackFile` | 同上 |
 | ☑ | POST | `/api/app/feedback/offers/{x}` | `system.decideFeedbackOffer` | agent 主动提出的反馈报告还没有：404。 |
 
 ### /api/app/jev（4 个，要做 0）
@@ -759,7 +759,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `ORG/team` | `agents.team` | 只读名册，活动沿用自己的会话。团队图的汇报关系只显示双方已可见的连线。 |
-| ☑ | POST | `ORG/team/channel-move` | `agents.proposeChannelMove` | agent 还不会提议搬移频道：409。 |
+| — | POST | `ORG/team/channel-move` | `agents.proposeChannelMove` | 不做：agent 的频道在它的设置里改。路由、客户端方法和团队地图里拖到频道已于 2026-12-06 删除（拖到上级保留）。 |
 
 ### org/team-templates（2 个，要做 0）
 

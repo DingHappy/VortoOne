@@ -1053,15 +1053,6 @@ export function useSetEndpointModels(orgId: string) {
   });
 }
 
-/** The team map's drag (ADR 0148): the right hand posts a settings card in my DM with it; nothing changes yet. */
-export function useProposeChannelMove(orgId: string) {
-  const api = useApi();
-  return useMutation({
-    mutationFn: (input: { agentId: string; fromChannelId: string | null; toChannelId: string; reason: string }) =>
-      api.agents.proposeChannelMove(orgId, input),
-  });
-}
-
 /**
  * Responde a (ADR 0148 addendum): sets who agents report to at once; the team and the agents read again. Resolves with
  * what they were (for Desfazer, the same mutation with it).

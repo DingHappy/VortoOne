@@ -2380,11 +2380,6 @@
       "lead": "Kto opiekuje się agentami, w jakich kanałach są, co każdy robi sam i co czeka na człowieka. Linie przerywane to agenci, którzy w ostatniej dobie prosili się nawzajem o pomoc.",
       "short": "Kto opiekuje się każdym agentem i gdzie on pracuje.",
       "lodi": "Porządkuje zespół razem z tobą",
-      "hint": "Przeciągnij agenta do innego kanału, a {{name}} przygotuje zmianę do zastosowania",
-      "proposed": "{{name}} przygotował zmianę w waszej rozmowie. Zastosuj ją tam.",
-      "open": "Otwórz",
-      "reasonMove": "Przenieść {{agent}} z #{{from}} do #{{to}}, z mapy zespołu.",
-      "reasonJoin": "Dodać {{agent}} do #{{to}}, z mapy zespołu.",
       "waiting_one": "{{count}} prośba czeka na zatwierdzenie",
       "waiting_few": "{{count}} prośby czekają na zatwierdzenie",
       "waiting_many": "{{count}} próśb czeka na zatwierdzenie",
@@ -15164,10 +15159,6 @@
         "invalidInput": "Sprawdź pola i spróbuj ponownie.",
         "tooManyItems": "Vault jest pełny. Usuń elementy, zanim zsynchronizujesz więcej."
       }
-    },
-    "feedback": {
-      "filesGone": "Dodany plik zniknął. Dodaj go ponownie.",
-      "filesPending": "Zbyt wiele plików czeka na wysłanie. Wyślij lub usuń część i spróbuj ponownie."
     }
   },
   "machines": {
@@ -16621,7 +16612,7 @@
       "devices": "Urządzenia",
       "usage": "AI i zużycie",
       "audit": "Dziennik audytu",
-      "import": "Import i eksport",
+      "import": "Import",
       "billing": "Plan i płatności",
       "media": "GIF-y i naklejki",
       "voice": "Głos",
@@ -16653,7 +16644,7 @@
       "storage": "Gdzie są przechowywane pliki przestrzeni roboczej.",
       "usage": "Konta AI przestrzeni roboczej oraz ile zużywa każda osoba i każdy agent.",
       "audit": "Co agenci zrobili poza rozmową i co zmienili ludzie.",
-      "import": "Przenieś agentów z innej aplikacji lub przestrzeni albo zabierz tę.",
+      "import": "Przenieś agentów z innej aplikacji lub przestrzeni.",
       "billing": "Plan, karta i faktury, na naszej stronie poza aplikacją.",
       "media": "Co można wysłać w rozmowie, oraz GIF-y i naklejki agentów.",
       "voice": "Wiadomości głosowe w rozmowach i to, kto zamienia głos na tekst.",
@@ -16769,11 +16760,7 @@
       "members_other": "{{count}} członków"
     },
     "import": {
-      "title": "Import",
-      "exportTitle": "Eksport",
-      "download": "Pobierz plik",
-      "neverLine": "Nigdy nie zawiera kluczy, haseł, logowań ani rozmów.",
-      "whatsIn": "Co jest w pliku"
+      "title": "Import"
     },
     "readOnly": "Ustawienia zmieniają tylko administratorzy.",
     "default": "Domyślny w przestrzeni roboczej",
@@ -20390,17 +20377,6 @@
     "aboutItem": "Dotyczy: {{name}}",
     "aboutThis": "O tym, co kliknięto",
     "aboutDrop": "Nie wysyłaj tego fragmentu",
-    "attach": "Dodaj zdjęcie lub wideo",
-    "filesHint": "Do {{images}} zdjęć po {{imageMb}} MB i jedno wideo do {{videoMb}} MB, przechowywane przez {{days}} dni.",
-    "removeFile": "Usuń {{name}}",
-    "uploading": "Wysyłanie {{name}}",
-    "fileType": "Można dodać tylko zdjęcia i wideo.",
-    "fileTooLarge": "{{name}} jest za duży: limit to {{mb}} MB.",
-    "fileTooMany": "Jedna opinia mieści do {{images}} zdjęć i jedno wideo.",
-    "attachPhoto": "Dodaj zdjęcie",
-    "photosHint": "Do {{images}} zdjęć po {{imageMb}} MB.",
-    "photoType": "Można dodać tylko zdjęcia.",
-    "photosTooMany": "Jedna opinia mieści do {{images}} zdjęć.",
     "send": "Wyślij",
     "thanks": "Dostarczono. Dziękujemy.",
     "reply": "Wszystko jest czytane. Odpowiedź, jeśli będzie potrzebna, przyjdzie na {{email}}.",

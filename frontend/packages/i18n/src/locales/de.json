@@ -2245,11 +2245,6 @@
       "lead": "Wer sich um die Agenten kümmert, in welchen Kanälen sie sind, was jeder selbstständig macht und was auf eine Person wartet. Gestrichelte Linien verbinden Agenten, die sich am letzten Tag um Hilfe gebeten haben.",
       "short": "Wer sich um jeden Agenten kümmert und wo er arbeitet.",
       "lodi": "Organisiert das Team mit dir",
-      "hint": "Zieh einen Agenten in einen anderen Kanal und {{name}} bereitet die Änderung vor, die du anwendest",
-      "proposed": "{{name}} hat die Änderung in deiner Unterhaltung vorbereitet. Wende sie dort an.",
-      "open": "Öffnen",
-      "reasonMove": "{{agent}} von #{{from}} nach #{{to}} verschieben, aus der Teamkarte.",
-      "reasonJoin": "{{agent}} zu #{{to}} hinzufügen, aus der Teamkarte.",
       "waiting_one": "{{count}} Anfrage wartet auf Freigabe",
       "waiting_other": "{{count}} Anfragen warten auf Freigabe",
       "moreRoutines_one": "und {{count}} weitere Routine",
@@ -14179,10 +14174,6 @@
         "invalidInput": "Prüf die Felder und versuch es noch einmal.",
         "tooManyItems": "Der Vault ist voll. Lösch Einträge, bevor du mehr synchronisierst."
       }
-    },
-    "feedback": {
-      "filesGone": "Eine Datei, die du hinzugefügt hast, ist weg. Füg sie noch einmal hinzu.",
-      "filesPending": "Zu viele Dateien warten darauf, gesendet zu werden. Sende oder entferne einige und versuch es noch einmal."
     }
   },
   "machines": {
@@ -15599,7 +15590,7 @@
       "devices": "Geräte",
       "usage": "KI und Verbrauch",
       "audit": "Audit-Log",
-      "import": "Import und Export",
+      "import": "Import",
       "billing": "Tarif und Abrechnung",
       "media": "GIFs und Sticker",
       "voice": "Sprachnachrichten",
@@ -15631,7 +15622,7 @@
       "storage": "Wo die Dateien des Workspace liegen.",
       "usage": "Die KI-Konten des Workspace und wie viel jede Person und jeder Agent nutzt.",
       "audit": "Was Agenten außerhalb der Unterhaltung taten und was Personen änderten.",
-      "import": "Hol Agenten aus einer anderen App oder einem anderen Workspace, oder nimm diesen mit.",
+      "import": "Hol Agenten aus einer anderen App oder einem anderen Workspace.",
       "billing": "Plan, Karte und Rechnungen, auf einer Seite von uns außerhalb der App.",
       "media": "Was man in Unterhaltungen senden kann, und die GIFs und Sticker der Agenten.",
       "voice": "Sprachnachrichten in Unterhaltungen und wer Sprache in Text umwandelt.",
@@ -15745,11 +15736,7 @@
       "members_other": "{{count}} Mitglieder"
     },
     "import": {
-      "title": "Import",
-      "exportTitle": "Export",
-      "download": "Datei herunterladen",
-      "neverLine": "Enthält nie Schlüssel, Passwörter, Anmeldungen oder Unterhaltungen.",
-      "whatsIn": "Was in der Datei steht"
+      "title": "Import"
     },
     "readOnly": "Nur Admins ändern Einstellungen.",
     "default": "Workspace-Standard",
@@ -19173,17 +19160,6 @@
     "aboutItem": "Zu: {{name}}",
     "aboutThis": "Zu dem, was du angeklickt hast",
     "aboutDrop": "Diesen Ausschnitt nicht senden",
-    "attach": "Foto oder Video anhängen",
-    "filesHint": "Bis zu {{images}} Fotos mit {{imageMb}} MB und ein Video mit {{videoMb}} MB, {{days}} Tage aufbewahrt.",
-    "removeFile": "{{name}} entfernen",
-    "uploading": "{{name}} wird gesendet",
-    "fileType": "Es lassen sich nur Fotos und Videos anhängen.",
-    "fileTooLarge": "{{name}} ist zu groß: Das Limit liegt bei {{mb}} MB.",
-    "fileTooMany": "Ein Feedback fasst bis zu {{images}} Fotos und ein Video.",
-    "attachPhoto": "Foto anhängen",
-    "photosHint": "Bis zu {{images}} Fotos mit {{imageMb}} MB.",
-    "photoType": "Es lassen sich nur Fotos anhängen.",
-    "photosTooMany": "Ein Feedback fasst bis zu {{images}} Fotos.",
     "send": "Senden",
     "thanks": "Zugestellt. Danke.",
     "reply": "Alles wird gelesen. Eine Antwort, falls nötig, kommt an {{email}}.",

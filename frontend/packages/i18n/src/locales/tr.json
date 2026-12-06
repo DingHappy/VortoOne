@@ -2245,11 +2245,6 @@
       "lead": "Ajanlarla kim ilgileniyor, hangi kanallarda bulunuyorlar, her biri kendi başına ne yapıyor ve ne bir kişiyi bekliyor. Kesikli çizgiler son bir günde birbirinden yardım isteyen ajanlardır.",
       "short": "Her ajanla kim ilgileniyor ve ajan nerede çalışıyor.",
       "lodi": "Ekibi sizinle düzenler",
-      "hint": "Bir ajanı başka bir kanala sürükleyin, {{name}} değişikliği uygulamanız için hazırlasın",
-      "proposed": "{{name}} değişikliği konuşmanızda hazırladı. Orada uygulayın.",
-      "open": "Aç",
-      "reasonMove": "Ekip haritasından: {{agent}} #{{from}} kanalından #{{to}} kanalına taşınsın.",
-      "reasonJoin": "Ekip haritasından: {{agent}} #{{to}} kanalına eklensin.",
       "waiting_one": "{{count}} istek onay bekliyor",
       "waiting_other": "{{count}} istek onay bekliyor",
       "moreRoutines_one": "ve {{count}} rutin daha",
@@ -14117,10 +14112,6 @@
         "invalidInput": "Alanları kontrol edip tekrar deneyin.",
         "tooManyItems": "Vault dolu. Daha fazlasını eşitlemeden önce öğe silin."
       }
-    },
-    "feedback": {
-      "filesGone": "Eklediğiniz bir dosya artık yok. Yeniden ekleyin.",
-      "filesPending": "Gönderilmeyi bekleyen çok fazla dosya var. Bazılarını gönderip ya da kaldırıp tekrar deneyin."
     }
   },
   "machines": {
@@ -15537,7 +15528,7 @@
       "devices": "Cihazlar",
       "usage": "Yapay zeka ve kullanım",
       "audit": "Denetim kaydı",
-      "import": "İçe ve dışa aktarma",
+      "import": "İçe aktarma",
       "billing": "Plan ve faturalandırma",
       "media": "GIF'ler ve çıkartmalar",
       "voice": "Ses",
@@ -15569,7 +15560,7 @@
       "storage": "Çalışma alanının dosyalarının durduğu yer.",
       "usage": "Çalışma alanının yapay zeka hesapları ve her kişinin ve her ajanın ne kadar kullandığı.",
       "audit": "Ajanların konuşma dışında yaptıkları ve kişilerin değiştirdikleri.",
-      "import": "Başka bir uygulamadan veya çalışma alanından ajan getirin ya da bunu taşıyın.",
+      "import": "Başka bir uygulamadan veya çalışma alanından ajan getirin.",
       "billing": "Plan, kart ve faturalar, uygulama dışındaki sayfamızda.",
       "media": "Konuşmada neler gönderilebildiği ve ajanların GIF'leri ile çıkartmaları.",
       "voice": "Konuşmalardaki sesli mesajlar ve sesi metne kimin dönüştürdüğü.",
@@ -15683,11 +15674,7 @@
       "members_other": "{{count}} üye"
     },
     "import": {
-      "title": "İçe aktar",
-      "exportTitle": "Dışa aktar",
-      "download": "Dosyayı indir",
-      "neverLine": "Asla anahtar, şifre, oturum bilgisi ya da konuşma içermez.",
-      "whatsIn": "Dosyada neler var"
+      "title": "İçe aktar"
     },
     "readOnly": "Ayarları yalnızca yöneticiler değiştirir.",
     "default": "Çalışma alanı varsayılanı",
@@ -19105,17 +19092,6 @@
     "aboutItem": "Konu: {{name}}",
     "aboutThis": "Tıkladığınız şey hakkında",
     "aboutDrop": "Bu alıntıyı gönderme",
-    "attach": "Fotoğraf veya video ekle",
-    "filesHint": "En fazla {{images}} fotoğraf ({{imageMb}} MB) ve bir video ({{videoMb}} MB), {{days}} gün saklanır.",
-    "removeFile": "{{name}} dosyasını kaldır",
-    "uploading": "{{name}} gönderiliyor",
-    "fileType": "Yalnızca fotoğraf ve video eklenebilir.",
-    "fileTooLarge": "{{name}} çok büyük: sınır {{mb}} MB.",
-    "fileTooMany": "Bir geri bildirime en fazla {{images}} fotoğraf ve bir video eklenebilir.",
-    "attachPhoto": "Fotoğraf ekle",
-    "photosHint": "En fazla {{images}} fotoğraf ({{imageMb}} MB).",
-    "photoType": "Yalnızca fotoğraf eklenebilir.",
-    "photosTooMany": "Bir geri bildirime en fazla {{images}} fotoğraf eklenebilir.",
     "send": "Gönder",
     "thanks": "Ulaştı. Teşekkürler.",
     "reply": "Hepsi okunur. Gerekirse yanıt {{email}} adresine gelir.",

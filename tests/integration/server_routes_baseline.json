@@ -72,18 +72,6 @@
     ]
   },
   {
-    "path": "/api/app/feedback/files",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/feedback/files/{file_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
     "path": "/api/app/feedback/offers/{message_id}",
     "methods": [
       "POST"
@@ -997,12 +985,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/team-week/{message_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team/channel-move",
     "methods": [
       "POST"
     ]

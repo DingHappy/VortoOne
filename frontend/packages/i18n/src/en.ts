@@ -2509,12 +2509,6 @@ export const en = {
       /** The one line over the map, with `lead` behind its ⓘ. */
       short: "Who looks after each agent and where it works.",
       lodi: "Organizes the team with you",
-      hint: "Drag an agent to another channel and {{name}} prepares the change for you to apply",
-      proposed: "{{name}} prepared the change in your conversation. Apply it there.",
-      open: "Open",
-      /** The card's reason line, in the right hand's DM. */
-      reasonMove: "Move {{agent}} from #{{from}} to #{{to}}, from the team map.",
-      reasonJoin: "Add {{agent}} to #{{to}}, from the team map.",
       waiting_one: "{{count}} request waits for approval",
       waiting_other: "{{count}} requests wait for approval",
       moreRoutines_one: "and {{count}} more routine",
@@ -2523,7 +2517,7 @@ export const en = {
       emptyTitle: "See where each agent works",
       emptyAction: "Add to a channel",
       emptyViewer: "Whoever manages the agents adds them to channels, and the map shows up here.",
-      /** Channels with no agent yet, under the columns: drop an agent on one. */
+      /** Channels with no agent yet, under the columns. */
       others: "Other channels",
       band: "Supervisors",
       reportsTo: "Reports to {{name}}",
@@ -14778,11 +14772,6 @@ export const en = {
         tooManyItems: "The Vault is full. Remove items before syncing more.",
       },
     },
-    /** The feedback form's files (ADR 0160): one gone before the feedback was sent, or too many waiting to be sent. */
-    feedback: {
-      filesGone: "A file you added is gone. Add it again.",
-      filesPending: "Too many files are waiting to be sent. Send or remove some, then try again.",
-    },
   },
   machines: {
     /** Why a computer can't run the agent browser or desktop use yet, by the runner's code; a command may follow. */
@@ -16341,7 +16330,7 @@ export const en = {
       devices: "Devices",
       usage: "AI and usage",
       audit: "Audit log",
-      import: "Import and export",
+      import: "Import",
       billing: "Plan and billing",
       media: "GIFs and stickers",
       voice: "Voice",
@@ -16375,7 +16364,7 @@ export const en = {
       storage: "Where the workspace's files live.",
       usage: "The workspace's AI accounts, and how much each person and agent uses.",
       audit: "What agents did outside the conversation and what people changed.",
-      import: "Bring agents from another app or workspace, or take this one along.",
+      import: "Bring agents from another app or workspace.",
       billing: "The plan, card and invoices, on a page of ours outside the app.",
       media: "What can be sent in a conversation, and the agents' GIFs and stickers.",
       voice: "Voice messages in conversations, and who turns voice into text.",
@@ -16504,10 +16493,6 @@ export const en = {
     },
     import: {
       title: "Import",
-      exportTitle: "Export",
-      download: "Download the file",
-      neverLine: "Never includes keys, passwords, logins or conversations.",
-      whatsIn: "What's in the file",
     },
     readOnly: "Only admins change settings.",
     default: "Workspace default",
@@ -20151,19 +20136,6 @@ export const en = {
     aboutItem: "About: {{name}}",
     aboutThis: "About what you clicked",
     aboutDrop: "Don't send this excerpt",
-    attach: "Add a photo or video",
-    /** Beside Add a photo or video. */
-    filesHint: "Up to {{images}} photos of {{imageMb}} MB and one video of {{videoMb}} MB, kept for {{days}} days.",
-    removeFile: "Remove {{name}}",
-    /** A file being uploaded: read by screen readers only. */
-    uploading: "Sending {{name}}",
-    fileType: "Only photos and videos can be attached.",
-    fileTooLarge: "{{name}} is too large: the limit is {{mb}} MB.",
-    fileTooMany: "One feedback takes up to {{images}} photos and one video.",
-    attachPhoto: "Add a photo",
-    photosHint: "Up to {{images}} photos of {{imageMb}} MB.",
-    photoType: "Only photos can be attached.",
-    photosTooMany: "One feedback takes up to {{images}} photos.",
     send: "Send",
     thanks: "Delivered. Thank you.",
     reply: "Everything is read. An answer, if one is needed, comes to {{email}}.",

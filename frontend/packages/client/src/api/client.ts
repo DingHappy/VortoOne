@@ -144,7 +144,6 @@ import type {
   PriceReference,
   EndpointModel,
   EndpointStyle,
-  FeedbackFile,
   FeedbackInboxPage,
   FeedbackInput,
   FeedbackOffer,
@@ -404,9 +403,6 @@ export interface ApiClient {
     /** Submits feedback through the mode reported by the server. */
     sendFeedback(input: FeedbackInput): Promise<void>;
     feedbackInbox(orgId: string, cursor?: number): Promise<FeedbackInboxPage>;
-    /** A picture or a video for the feedback being written: kept an hour unless it is sent. */
-    uploadFeedbackFile(file: File): Promise<FeedbackFile>;
-    dropFeedbackFile(id: string): Promise<void>;
     /**
      * A report an agent offered under its reply (`meta.feedbackOffer`): I send it or put it away, once. Answers with
      * the offer as it stands.
@@ -686,11 +682,6 @@ export interface ApiClient {
      * before: the same call with it is Desfazer.
      */
     setLines(orgId: string, changes: AgentLineChange[]): Promise<{ previous: AgentLineChange[] }>;
-    /** The team map's drag (ADR 0148): the right hand's settings card in my DM with it; nothing changes yet. */
-    proposeChannelMove(
-      orgId: string,
-      input: { agentId: string; fromChannelId: string | null; toChannelId: string; reason: string },
-    ): Promise<{ channelId: string; messageId: string; rightHandId: string }>;
     create(orgId: string, input: AgentInput): Promise<Agent>;
     personalCodexStatus(orgId: string): Promise<PersonalCodexStatus>;
     createPersonalCodex(orgId: string, input: PersonalCodexAgentInput): Promise<Agent>;
@@ -888,8 +879,6 @@ export interface ApiClient {
      * folder is never overwritten (`exists`); a credential store is refused (`import.secret_file`).
      */
     copyFile(orgId: string, input: ImportFileInput): Promise<ImportedFile>;
-    /** Same-origin URL that downloads this workspace as a bundle (`.json`). */
-    exportUrl(orgId: string): string;
   };
   chat: {
     channels(orgId: string): Promise<Channel[]>;
