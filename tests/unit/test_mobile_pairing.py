@@ -179,19 +179,3 @@ def test_cross_site_pairing_and_missing_admin_configuration_are_rejected(api, mo
     monkeypatch.delenv("VORTOONE_API_TOKEN")
     monkeypatch.delenv("AUTODEV_API_TOKEN", raising=False)
     assert api.post("/api/mobile/pairing/start", json=body).status_code == 403
-
-
-def test_mobile_shell_is_public_but_only_built_assets_can_be_read(api, tmp_path, monkeypatch):
-    from src.web.routers import mobile_pages
-
-    directory = tmp_path / "bundle"
-    monkeypatch.setattr(mobile_pages, "_DIRECTORY", directory)
-    assert api.get("/mobile").status_code == 503
-    directory.mkdir()
-    (directory / "index.html").write_text("<html>Static shell only</html>")
-    response = api.get("/mobile")
-    assert response.status_code == 200
-    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
-    assert response.headers["cache-control"] == "no-store"
-    assert api.get("/static/mobile/grants.json").status_code == 404
-    assert api.get("/static/mobile/assets/..%2Fsecret.js").status_code == 404

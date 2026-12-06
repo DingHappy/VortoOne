@@ -129,7 +129,7 @@ def http_workspace_requirement(path: str, scope: str | None = None, *, method: s
         return None  # These routes authenticate each computer directly.
     if re.fullmatch(re.escape(DOWNLOAD_PREFIX) + r"[a-f0-9]{32}", normalized):
         return None  # The download route requires home ownership.
-    if normalized in ("/", "/mobile", "/mobile/", "/mobile/manage", "/ws"):
+    if normalized in ("/", "/ws"):
         return None
     if any(normalized == prefix.rstrip("/") or normalized.startswith(prefix)
            for prefix in _GENERAL_HTTP_PREFIXES):

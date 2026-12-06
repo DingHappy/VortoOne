@@ -56,7 +56,7 @@ _EXEMPT_PREFIXES = ("/docs", "/redoc", "/openapi.json", "/static", "/api/auth/ha
                     "/api/app/invitations/",
                     # 例行工作的 webhook 触发地址：凭地址里的随机串（和签名）进，不认登录（routine_hooks.py）
                     "/api/routine-hooks/")
-_EXEMPT_EXACT = {"/", "/mobile", "/mobile/", "/mobile/manage",
+_EXEMPT_EXACT = {"/",
                  "/api/health", "/api/health/quick",
                  "/api/auth/login", "/api/auth/logout", "/api/auth/status",
                  # 新版 Desktop 界面在登录前要读的服务信息与登录入口（routers/app_api.py）：不含任何数据
