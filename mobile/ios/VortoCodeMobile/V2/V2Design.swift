@@ -144,17 +144,82 @@ struct ChannelIconBadge: View {
 
 struct WorkspaceMonogramBadge: View {
     let name: String
+    var logoUrl: String? = nil
     var size: CGFloat = 28
 
+    /// 克制的低饱和多空间渐变色板（类似 Linear / Slack 工作空间徽章，避免千篇一律纯蓝与气泡缺角）
+    private static let gradients: [(Color, Color)] = [
+        // 0: Deep Slate Indigo
+        (Color(red: 0.30, green: 0.42, blue: 0.90), Color(red: 0.21, green: 0.30, blue: 0.76)),
+        // 1: Jade Teal
+        (Color(red: 0.16, green: 0.64, blue: 0.54), Color(red: 0.10, green: 0.49, blue: 0.42)),
+        // 2: Warm Coral Terracotta
+        (Color(red: 0.92, green: 0.44, blue: 0.35), Color(red: 0.80, green: 0.31, blue: 0.25)),
+        // 3: Amethyst Violet
+        (Color(red: 0.51, green: 0.38, blue: 0.88), Color(red: 0.38, green: 0.26, blue: 0.74)),
+        // 4: Warm Amber Bronze
+        (Color(red: 0.85, green: 0.55, blue: 0.18), Color(red: 0.71, green: 0.42, blue: 0.11)),
+        // 5: Refined Graphite Slate
+        (Color(red: 0.32, green: 0.37, blue: 0.44), Color(red: 0.21, green: 0.25, blue: 0.31)),
+    ]
+
+    private var gradientPair: (Color, Color) {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return Self.gradients[0] }
+        let hash = cleaned.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }
+        return Self.gradients[abs(hash) % Self.gradients.count]
+    }
+
+    private var monogram: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "V" : String(trimmed.prefix(1)).uppercased()
+    }
+
     var body: some View {
-        AgentCutShape()
-            .fill(Palette.accent)
-            .frame(width: size, height: size)
-            .overlay(
-                Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-                    .font(.system(size: size * 0.48, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        let pair = gradientPair
+
+        Group {
+            if let logoUrl, let url = URL(string: logoUrl), !logoUrl.isEmpty {
+                AsyncImage(url: url) { phase in
+                    if case .success(let img) = phase {
+                        img
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        monogramSurface(pair: pair)
+                    }
+                }
+            } else {
+                monogramSurface(pair: pair)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.28), Color.white.opacity(0.04)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 0.75
             )
+        )
+    }
+
+    private func monogramSurface(pair: (Color, Color)) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [pair.0, pair.1],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Text(monogram)
+                .font(.system(size: size * 0.46, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: Color.black.opacity(0.14), radius: 1, y: 0.5)
+        }
     }
 }
 

@@ -106,7 +106,11 @@ struct MessagesTabView: View {
                         showWorkspaceSwitcher = true
                     } label: {
                         ZStack(alignment: .topTrailing) {
-                            WorkspaceMonogramBadge(name: store.currentWorkspaceName, size: 28)
+                            WorkspaceMonogramBadge(
+                                name: store.currentWorkspaceName,
+                                logoUrl: store.bootstrap?.home.logo,
+                                size: 28
+                            )
                             if store.otherWorkspacesUnread > 0 {
                                 Circle()
                                     .fill(Palette.dangerText)
