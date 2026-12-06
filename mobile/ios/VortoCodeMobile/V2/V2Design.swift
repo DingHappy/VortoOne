@@ -110,13 +110,15 @@ struct AgentAvatarBadge: View {
     let name: String
     var isPrivateAssistant: Bool = false
     var isBusy: Bool = false
+    var appearance: V2AgentAppearance? = nil
     var size: CGFloat = 44
     var showPresence: Bool = false
 
     var body: some View {
         SlimeAvatar(
             mood: isBusy ? .thinking : .idle,
-            color: SlimeColor.forAgent(name: name, isPrivateAssistant: isPrivateAssistant),
+            color: SlimeColor.forAgent(name: name, isPrivateAssistant: isPrivateAssistant, appearance: appearance),
+            appearance: appearance,
             size: size,
             framed: true,
             showPresence: showPresence || isBusy
@@ -251,5 +253,107 @@ struct SectionTagPill: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Capsule(style: .continuous).fill(tint.opacity(0.12)))
+    }
+}
+
+/// 统一暖纸质卡片与区块标题（消除与桌面端 / 登录页的视觉割裂感）
+struct VortoEditorialCard<Content: View>: View {
+    var padding: CGFloat = 14
+    var cornerRadius: CGFloat = 18
+    @ViewBuilder var content: () -> Content
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        content()
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Palette.surface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(Palette.border, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.24 : 0.035), radius: 8, y: 2)
+            )
+    }
+}
+
+struct VortoSectionHeader: View {
+    let title: String
+    var subtitle: String? = nil
+    var count: Int? = nil
+    var tint: Color = Palette.inkMuted
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Palette.inkMuted)
+                .textCase(.none)
+            if let count, count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule(style: .continuous).fill(tint.opacity(0.12)))
+            }
+            if let subtitle, !subtitle.isEmpty {
+                Text("· \(subtitle)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.inkMuted.opacity(0.75))
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+    }
+}
+
+/// 离线缓存 / 待发队列状态条（冷静、非打扰式提示）
+struct OfflineStatusPill: View {
+    let isOffline: Bool
+    let lastSyncedAt: Date?
+    let pendingCount: Int
+    let onRetry: () -> Void
+
+    private var labelText: String {
+        if isOffline {
+            if let dt = lastSyncedAt {
+                return "离线浏览 · 上次同步 \(CompactDateFormat.short(dt))"
+            }
+            return "离线浏览 · 显示本地缓存"
+        }
+        return "\(pendingCount) 条消息等待重发"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isOffline ? "wifi.slash" : "arrow.triangle.2.circlepath")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.warnText)
+            Text(labelText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            if isOffline && pendingCount > 0 {
+                SectionTagPill(text: "待发 \(pendingCount)", tint: Palette.warnText)
+            }
+            Spacer(minLength: 4)
+            Button("重试", action: onRetry)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.accent)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Palette.warnBg.opacity(0.85))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Palette.warnText.opacity(0.22), lineWidth: 1)
+                )
+        )
     }
 }

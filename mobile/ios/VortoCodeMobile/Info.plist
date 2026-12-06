@@ -46,6 +46,10 @@
 	<string>批准助理拟好的动作前，用 Face ID 确认是你本人。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接你配置的常驻助手，只访问你选择的助手地址。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>在对话输入框中通过语音直接口述消息内容（仅在设备本地转文字）。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>将你在聊天中口述的语音实时转为文字，方便外出时向团队或 AI 派活。</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchScreen</key>

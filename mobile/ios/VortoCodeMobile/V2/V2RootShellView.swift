@@ -58,5 +58,8 @@ struct V2RootShellView: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: store.bannerError)
+        .sheet(item: $store.activeDocumentRequest) { req in
+            DeliverableReaderView(store: store, request: req)
+        }
     }
 }

@@ -100,7 +100,8 @@ _GENERAL_HTTP_PATTERNS = (
                r"|bootstrap|conversations|dms/open|channels/(create|join|read|mute)"
                r"|messages|messages/(send|reaction)|thread"
                r"|notifications|notifications/read|approvals|approvals/decide"
-               r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create))"),
+               r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create"
+               r"|workbench|document|document/file|attachments/upload))"),
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )
 _PROJECT_HTTP_PREFIXES = (

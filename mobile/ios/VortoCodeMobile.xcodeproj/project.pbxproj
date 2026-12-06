@@ -19,8 +19,11 @@
 		522F755EB054DF5DAA12770E /* MessagesTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE2540688D5CB3740E6A3AB /* MessagesTabView.swift */; };
 		5DAED46B874CF064FE97F731 /* PlatformOAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860971DA176685FDD059F03E /* PlatformOAuthTests.swift */; };
 		6B7E7D748828CAF1F416CB52 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8466DF1CB3B102FD253D9F /* NotificationService.swift */; };
+		6E740BFDD738AFB9F177F49F /* DeliverableReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E13383437AA7AB2AB96B12 /* DeliverableReaderView.swift */; };
 		7799569DE44BCD5A86C8EAC5 /* EntryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E92810A89CA01863E62F84 /* EntryUITests.swift */; };
+		781382BCEA3895B07D5E5C66 /* WorkspaceCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1B18B587C2720E61031F206 /* WorkspaceCache.swift */; };
 		7993921272764FDAB1F8EF53 /* AuthFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08B5D92802DF60B29440D58D /* AuthFlowView.swift */; };
+		81DF3678A86C0B0F6CD54067 /* SpeechInputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A47BF74EF2BC5F21C9BED3 /* SpeechInputController.swift */; };
 		860EF081C5E12019994EC997 /* WorkspaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E207C2F33CCC436509CAEAC6 /* WorkspaceStore.swift */; };
 		89D71AF7B52447621E76808C /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D4AABD72F226C6E40F9C1D /* DesignSystem.swift */; };
 		8DF2203D4C0CDF6B8A73CB99 /* MeTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04599D989EBC708BC83BEBB /* MeTabView.swift */; };
@@ -110,11 +113,14 @@
 		6F350C3C9645BBF1EAB61812 /* MobileCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MobileCore; path = Packages/MobileCore; sourceTree = SOURCE_ROOT; };
 		704EF6472F7F4D23B05FBC47 /* PendingLogoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingLogoutView.swift; sourceTree = "<group>"; };
 		76E92810A89CA01863E62F84 /* EntryUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryUITests.swift; sourceTree = "<group>"; };
+		85A47BF74EF2BC5F21C9BED3 /* SpeechInputController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechInputController.swift; sourceTree = "<group>"; };
 		860971DA176685FDD059F03E /* PlatformOAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformOAuthTests.swift; sourceTree = "<group>"; };
+		86E13383437AA7AB2AB96B12 /* DeliverableReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliverableReaderView.swift; sourceTree = "<group>"; };
 		A04599D989EBC708BC83BEBB /* MeTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeTabView.swift; sourceTree = "<group>"; };
 		B412F3F554FC472C1EDED98F /* NativeFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFlowUITests.swift; sourceTree = "<group>"; };
 		B473695B15D574C0915F7FC7 /* OwnerSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerSession.swift; sourceTree = "<group>"; };
 		C39DC27C671D75102B31BCED /* ActivityTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTabView.swift; sourceTree = "<group>"; };
+		D1B18B587C2720E61031F206 /* WorkspaceCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceCache.swift; sourceTree = "<group>"; };
 		DCA5CB1939BF36840106DF36 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		DEDEE7D7C370373ABF11A706 /* VortoCodeMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = VortoCodeMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E207C2F33CCC436509CAEAC6 /* WorkspaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStore.swift; sourceTree = "<group>"; };
@@ -227,6 +233,7 @@
 			isa = PBXGroup;
 			children = (
 				C39DC27C671D75102B31BCED /* ActivityTabView.swift */,
+				86E13383437AA7AB2AB96B12 /* DeliverableReaderView.swift */,
 			);
 			path = Activity;
 			sourceTree = "<group>";
@@ -236,6 +243,7 @@
 			children = (
 				4983467E351B2B54E50A6732 /* V2Design.swift */,
 				1A32B89A386B13F55F822C80 /* V2RootShellView.swift */,
+				D1B18B587C2720E61031F206 /* WorkspaceCache.swift */,
 				E207C2F33CCC436509CAEAC6 /* WorkspaceStore.swift */,
 				31B556E52017183BED5F9A1B /* WorkspaceVault.swift */,
 				55128B6F69675CA8DE78C2E8 /* Activity */,
@@ -280,6 +288,7 @@
 				0FFF3FDD42B32450A945788A /* ConversationDetailView.swift */,
 				4CE2540688D5CB3740E6A3AB /* MessagesTabView.swift */,
 				130C0FD2B6F35A21269CC94E /* NewConversationSheet.swift */,
+				85A47BF74EF2BC5F21C9BED3 /* SpeechInputController.swift */,
 			);
 			path = Messages;
 			sourceTree = "<group>";
@@ -455,6 +464,7 @@
 				5024BC2D5CCE34DEB1008E89 /* AssistantSession.swift in Sources */,
 				7993921272764FDAB1F8EF53 /* AuthFlowView.swift in Sources */,
 				E34B1517AF83F9F699DE38CA /* ConversationDetailView.swift in Sources */,
+				6E740BFDD738AFB9F177F49F /* DeliverableReaderView.swift in Sources */,
 				89D71AF7B52447621E76808C /* DesignSystem.swift in Sources */,
 				CD8F57F366E8D6DC7E795CA5 /* DeviceKeys.swift in Sources */,
 				E3264189BCA4A4673CFDED02 /* EntryPolicy.swift in Sources */,
@@ -469,9 +479,11 @@
 				E5E765D47B65F019D3654321 /* PlatformOAuth.swift in Sources */,
 				A7AFF9E00C3F3B4ADE47A39D /* QRScannerView.swift in Sources */,
 				D6CAB7BFB8CCC5F29C98B6D7 /* SessionVault.swift in Sources */,
+				81DF3678A86C0B0F6CD54067 /* SpeechInputController.swift in Sources */,
 				C2D919C484DB2B4E1F2373B9 /* V2Design.swift in Sources */,
 				92FA4CB301F5C799D7BE301B /* V2RootShellView.swift in Sources */,
 				223A5F3691C2D4300A3D8F67 /* VortoCodeMobileApp.swift in Sources */,
+				781382BCEA3895B07D5E5C66 /* WorkspaceCache.swift in Sources */,
 				C06ABD94EE8735410A9BFD84 /* WorkspacePickerView.swift in Sources */,
 				860EF081C5E12019994EC997 /* WorkspaceStore.swift in Sources */,
 				CBD0506F2B9CC6423A62F8DD /* WorkspaceVault.swift in Sources */,

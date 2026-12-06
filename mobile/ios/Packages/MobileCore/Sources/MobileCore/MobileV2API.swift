@@ -378,7 +378,8 @@ public final class MobileV2API: Sendable {
         clientId: String? = nil,
         threadId: String? = nil,
         replyTo: String? = nil,
-        openThread: Bool = false
+        openThread: Bool = false,
+        attachments: [V2AttachmentRef] = []
     ) async throws -> V2Message {
         struct Body: Encodable {
             let channelId: String
@@ -387,6 +388,7 @@ public final class MobileV2API: Sendable {
             let threadId: String?
             let replyTo: String?
             let openThread: Bool
+            let attachments: [V2AttachmentRef]
         }
         return try await request(
             origin: origin,
@@ -399,7 +401,8 @@ public final class MobileV2API: Sendable {
                 clientId: clientId,
                 threadId: threadId,
                 replyTo: replyTo,
-                openThread: openThread
+                openThread: openThread,
+                attachments: attachments
             )
         )
     }
@@ -599,6 +602,93 @@ public final class MobileV2API: Sendable {
             path: "/api/mobile/v2/invitations/create",
             token: token,
             body: Body(email: email)
+        )
+    }
+
+    // MARK: - Workbench, Deliverables Reader & Attachments
+
+    public func workbench(origin: String, token: String) async throws -> V2Workbench {
+        try await request(origin: origin, method: "GET", path: "/api/mobile/v2/workbench", token: token)
+    }
+
+    public func document(
+        origin: String,
+        token: String,
+        kind: V2DocumentKind,
+        id: String
+    ) async throws -> V2DocumentDetail {
+        try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/document",
+            query: [
+                URLQueryItem(name: "kind", value: kind.rawValue),
+                URLQueryItem(name: "id", value: id),
+            ],
+            token: token
+        )
+    }
+
+    public func documentFileData(origin: String, token: String, id: String) async throws -> Data {
+        let cleanOrigin = origin.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard var components = URLComponents(string: cleanOrigin + "/api/mobile/v2/document/file") else {
+            throw MobileV2APIError.invalidOrigin
+        }
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        guard let url = components.url else {
+            throw MobileV2APIError.invalidOrigin
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("*/*", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transport.data(for: req)
+        } catch {
+            throw MobileV2APIError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw MobileV2APIError.network("无效的服务器响应")
+        }
+        if !(200..<300).contains(http.statusCode) {
+            let msg = decodeErrorMessage(from: data)
+            switch http.statusCode {
+            case 401: throw MobileV2APIError.unauthorized(msg)
+            case 403: throw MobileV2APIError.forbidden(msg)
+            case 429: throw MobileV2APIError.rateLimited(msg)
+            default: throw MobileV2APIError.serverError(http.statusCode, msg)
+            }
+        }
+        return data
+    }
+
+    public func uploadAttachment(
+        origin: String,
+        token: String,
+        filename: String,
+        mimeType: String,
+        data: Data,
+        title: String? = nil
+    ) async throws -> V2AttachmentRef {
+        struct Body: Encodable {
+            let filename: String
+            let mimeType: String
+            let dataBase64: String
+            let title: String?
+        }
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/attachments/upload",
+            token: token,
+            body: Body(
+                filename: filename,
+                mimeType: mimeType,
+                dataBase64: data.base64EncodedString(),
+                title: title
+            )
         )
     }
 

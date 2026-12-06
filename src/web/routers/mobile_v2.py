@@ -11,15 +11,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any, Dict, Literal, Optional
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -175,6 +178,31 @@ async def _proxy_app(
         return resp.status_code, resp.json()
     except ValueError:
         return resp.status_code, {"detail": resp.text[:400]}
+
+
+async def _proxy_app_raw(
+    request: Request,
+    session: Dict[str, Any],
+    method: str,
+    app_path: str,
+    *,
+    params: Optional[Dict[str, Any]] = None,
+    files: Optional[Dict[str, Any]] = None,
+    data: Optional[Dict[str, Any]] = None,
+) -> httpx.Response:
+    relay_url, asgi_app, secret = _bridge_target(request)
+    headers = _bridge_headers(session, secret)
+    headers["Accept"] = "*/*"
+    clean_params = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
+    try:
+        if asgi_app is not None:
+            transport = httpx.ASGITransport(app=asgi_app, client=("127.0.0.1", 0))
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", timeout=30.0) as client:
+                return await client.request(method, app_path, params=clean_params, files=files, data=data, headers=headers)
+        async with httpx.AsyncClient(base_url=str(relay_url), timeout=30.0) as client:
+            return await client.request(method, app_path, params=clean_params, files=files, data=data, headers=headers)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="常驻主服务暂时不可达") from None
 
 
 def _forward_response(status: int, payload: Any) -> JSONResponse:
@@ -556,13 +584,20 @@ async def conversations(request: Request):
     if dms_s >= 400 and ch_s >= 400:
         return _forward_response(dms_s, dms_d)
 
+    members_list = (mem_d or {}).get("members", []) if mem_s == 200 and isinstance(mem_d, dict) else []
+    member_count = max(1, len(members_list))
+
     return _reply(
         {
             "dms": (dms_d or {}).get("dms", []) if dms_s == 200 and isinstance(dms_d, dict) else [],
             "channels": (ch_d or {}).get("channels", []) if ch_s == 200 and isinstance(ch_d, dict) else [],
-            "members": (mem_d or {}).get("members", []) if mem_s == 200 and isinstance(mem_d, dict) else [],
+            "members": members_list,
             "agents": (ag_d or {}).get("agents", []) if ag_s == 200 and isinstance(ag_d, dict) else [],
             "agentStatus": (st_d or {}).get("agents", []) if st_s == 200 and isinstance(st_d, dict) else [],
+            "teamMode": {
+                "memberCount": member_count,
+                "isPersonal": member_count <= 1,
+            },
         }
     )
 
@@ -667,14 +702,23 @@ async def list_messages(
     return _forward_response(status, data)
 
 
+class _MessageAttachmentRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=200)
+    mimeType: Optional[str] = Field(default=None, max_length=120)
+    size: Optional[int] = Field(default=None, ge=0, le=50_000_000)
+
+
 class _SendMessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     channelId: str = Field(min_length=1, max_length=128)
-    body: str = Field(min_length=1, max_length=20000)
+    body: str = Field(default="", max_length=20000)
     clientId: Optional[str] = Field(default=None, max_length=120)
     threadId: Optional[str] = Field(default=None, max_length=128)
     replyTo: Optional[str] = Field(default=None, max_length=128)
     openThread: bool = False
+    attachments: list[_MessageAttachmentRef] = Field(default_factory=list, max_length=6)
 
 
 @router.post("/messages/send")
@@ -682,7 +726,18 @@ async def send_message(body: _SendMessageBody, request: Request):
     session = _authenticate(request)
     org = _home_org_prefix(os.getcwd())
     cid = quote(body.channelId, safe="")
-    payload: Dict[str, Any] = {"body": body.body, "openThread": body.openThread}
+    text = body.body.strip()
+    if body.attachments:
+        refs = []
+        for item in body.attachments:
+            safe_label = item.name.replace("[", "(").replace("]", ")").replace("\n", " ").strip() or item.id
+            safe_id = quote(item.id.strip(), safe="_-.")
+            refs.append(f"[📎 {safe_label}](vorto-artifact://{safe_id})")
+        suffix = "\n".join(refs)
+        text = f"{text}\n\n{suffix}" if text else suffix
+    if not text:
+        return _error(400, "empty_message", "消息内容或附件不能同时为空")
+    payload: Dict[str, Any] = {"body": text, "openThread": body.openThread}
     if body.clientId:
         payload["clientId"] = body.clientId
     if body.threadId:
@@ -969,6 +1024,300 @@ async def create_invitation(body: _CreateInvitationBody, request: Request):
                 except PlatformClientError as error:
                     logger.warning("同步统一邀请码到瘦登录平台失败（本地邀请仍可用）：%s", error)
     return _forward_response(code, data)
+
+
+# ── 工作台、交付物阅读与附件上传 ──────────────────────────────────────────────
+
+_MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+_SAFE_FILENAME_RE = re.compile(r"[^\w.\- ()\u4e00-\u9fff]+")
+
+
+def _sanitize_upload_filename(raw: str) -> str:
+    base = os.path.basename(raw.strip().replace("\\", "/"))
+    cleaned = _SAFE_FILENAME_RE.sub("_", base).strip(" .")
+    if not cleaned or cleaned in {".", ".."}:
+        return "attachment.bin"
+    return cleaned[:160]
+
+
+@router.get("/workbench")
+async def workbench(request: Request):
+    """对齐桌面端工作台：一次聚合进行中任务、Mission、待采纳提议、例行工作、最近交付物与团队知识。"""
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+
+    results = await asyncio.gather(
+        _proxy_app(request, session, "GET", f"{org}/active-runs"),
+        _proxy_app(request, session, "GET", f"{org}/missions", params={"status": "open", "limit": 20}),
+        _proxy_app(request, session, "GET", f"{org}/proposals"),
+        _proxy_app(request, session, "GET", f"{org}/routines"),
+        _proxy_app(request, session, "GET", f"{org}/artifacts"),
+        _proxy_app(request, session, "GET", f"{org}/wiki/pages"),
+        _proxy_app(request, session, "GET", f"{org}/members"),
+        _proxy_app(request, session, "GET", f"{org}/team"),
+    )
+    (
+        (runs_s, runs_d),
+        (mis_s, mis_d),
+        (prop_s, prop_d),
+        (rout_s, rout_d),
+        (art_s, art_d),
+        (wiki_s, wiki_d),
+        (mem_s, mem_d),
+        (team_s, team_d),
+    ) = results
+
+    runs_list = (runs_d or {}).get("runs", []) if runs_s == 200 and isinstance(runs_d, dict) else []
+    missions_list = (mis_d or {}).get("missions", []) if mis_s == 200 and isinstance(mis_d, dict) else []
+    mission_counts = (mis_d or {}).get("counts", {}) if mis_s == 200 and isinstance(mis_d, dict) else {}
+    proposals_raw = (prop_d or {}).get("proposals", []) if prop_s == 200 and isinstance(prop_d, dict) else []
+    proposals_list = [
+        item for item in proposals_raw
+        if isinstance(item, dict) and str(item.get("status") or "pending") in {"pending", "open", "asked"}
+    ]
+    routines_list = (rout_d or {}).get("routines", []) if rout_s == 200 and isinstance(rout_d, dict) else []
+    artifacts_list = (art_d or {}).get("artifacts", []) if art_s == 200 and isinstance(art_d, dict) else []
+    wiki_raw = wiki_d if wiki_s == 200 else []
+    if isinstance(wiki_raw, dict):
+        wiki_pages = wiki_raw.get("pages", [])
+    elif isinstance(wiki_raw, list):
+        wiki_pages = wiki_raw
+    else:
+        wiki_pages = []
+    members_list = (mem_d or {}).get("members", []) if mem_s == 200 and isinstance(mem_d, dict) else []
+    member_count = max(1, len(members_list))
+    team_dir = team_d if team_s == 200 and isinstance(team_d, dict) else None
+
+    return _reply(
+        {
+            "teamMode": {
+                "memberCount": member_count,
+                "isPersonal": member_count <= 1,
+            },
+            "workingRuns": runs_list[:20],
+            "missions": missions_list[:20],
+            "missionCounts": {
+                "active": int(mission_counts.get("active") or 0),
+                "waitingYou": int(mission_counts.get("waitingYou") or 0),
+                "closed": int(mission_counts.get("closed") or 0),
+            },
+            "proposals": proposals_list[:20],
+            "routines": routines_list[:20],
+            "artifacts": artifacts_list[:20],
+            "wikiPages": wiki_pages[:20],
+            "teamDirectory": team_dir,
+        }
+    )
+
+
+@router.get("/document")
+async def get_document(
+    request: Request,
+    kind: Literal["artifact", "wiki", "mission"] = Query(...),
+    id: str = Query(min_length=1, max_length=200),
+):
+    """移动原生阅读器统一读取接口：支持 AI 交付物/上传文件、团队 Wiki 与 Mission 详情。"""
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    clean_id = id.strip()
+    if not clean_id or ".." in clean_id or "/" in clean_id or "\\" in clean_id:
+        return _error(400, "invalid_id", "文档编号无效")
+    encoded_id = quote(clean_id, safe="")
+
+    if kind == "wiki":
+        status, data = await _proxy_app(request, session, "GET", f"{org}/wiki/pages/{encoded_id}")
+        if status >= 400 or not isinstance(data, dict):
+            return _forward_response(status, data)
+        raw_page = data.get("page")
+        page: Dict[str, Any] = raw_page if isinstance(raw_page, dict) else data
+        return _reply(
+            {
+                "id": str(page.get("slug") or clean_id),
+                "kind": "wiki",
+                "title": str(page.get("title") or clean_id),
+                "subtitle": str(page.get("folder") or "团队知识库"),
+                "mimeType": "text/markdown",
+                "markdown": str(page.get("body") or page.get("content") or ""),
+                "updatedAt": page.get("updatedAt") or page.get("updated"),
+                "authorName": page.get("updatedByName") or page.get("authorName"),
+                "imagePreviewable": False,
+                "downloadable": False,
+            }
+        )
+
+    if kind == "mission":
+        (m_s, m_d), (d_s, d_d) = await asyncio.gather(
+            _proxy_app(request, session, "GET", f"{org}/missions/{encoded_id}"),
+            _proxy_app(request, session, "GET", f"{org}/missions/{encoded_id}/deliveries"),
+        )
+        if m_s >= 400 or not isinstance(m_d, dict):
+            return _forward_response(m_s, m_d)
+        deliveries = (d_d or {}).get("deliveries", []) if d_s == 200 and isinstance(d_d, dict) else []
+        raw_plan = m_d.get("plan")
+        plan: Dict[str, Any] = raw_plan if isinstance(raw_plan, dict) else {}
+        lines = [f"## 目标\n\n{m_d.get('goal') or ''}"]
+        items = plan.get("items") or []
+        if items:
+            lines.append("\n## 执行计划\n")
+            for step in items:
+                mark = "x" if step.get("status") == "done" else " "
+                lines.append(f"- [{mark}] {step.get('title') or ''}")
+        if deliveries:
+            lines.append("\n## 交付记录\n")
+            for item in deliveries:
+                title = item.get("title") or item.get("summary") or item.get("id") or "交付项"
+                body_text = item.get("body") or item.get("note") or ""
+                lines.append(f"### {title}\n\n{body_text}".strip())
+        return _reply(
+            {
+                "id": str(m_d.get("id") or clean_id),
+                "kind": "mission",
+                "title": str(m_d.get("title") or "Mission"),
+                "subtitle": str(m_d.get("status") or "active"),
+                "mimeType": "text/markdown",
+                "markdown": "\n".join(lines).strip(),
+                "updatedAt": m_d.get("startedAt") or m_d.get("createdAt"),
+                "mission": m_d,
+                "deliveries": deliveries,
+                "imagePreviewable": False,
+                "downloadable": False,
+            }
+        )
+
+    # kind == "artifact"
+    status, data = await _proxy_app(request, session, "GET", f"{org}/artifacts/{encoded_id}")
+    if status >= 400 or not isinstance(data, dict):
+        return _forward_response(status, data)
+    raw_content = data.get("content")
+    content: Dict[str, Any] = raw_content if isinstance(raw_content, dict) else {}
+    content_kind = str(content.get("kind") or data.get("kind") or "document")
+    mime_type = str(content.get("contentType") or ("text/html" if content_kind == "html" else "text/markdown"))
+    markdown: Optional[str] = None
+    html: Optional[str] = None
+    table_columns: Optional[list[str]] = None
+    table_rows: Optional[list[list[str]]] = None
+
+    if content_kind == "document":
+        markdown = str(content.get("markdown") or "")
+    elif content_kind == "table":
+        table_columns = [str(c) for c in (content.get("columns") or [])]
+        table_rows = [[str(cell) for cell in row] for row in (content.get("rows") or []) if isinstance(row, list)]
+        header = "| " + " | ".join(table_columns) + " |" if table_columns else ""
+        sep = "| " + " | ".join("---" for _ in table_columns) + " |" if table_columns else ""
+        body_rows = ["| " + " | ".join(row) + " |" for row in table_rows[:100]]
+        markdown = "\n".join(part for part in [header, sep, *body_rows] if part)
+    elif content_kind == "file":
+        if isinstance(content.get("text"), str):
+            markdown = content["text"]
+    elif content_kind == "html":
+        html = str(content.get("html") or "")
+
+    is_image = mime_type.lower() in {"image/png", "image/jpeg", "image/jpg"}
+    return _reply(
+        {
+            "id": str(data.get("id") or clean_id),
+            "kind": "artifact",
+            "artifactKind": content_kind,
+            "title": str(data.get("title") or content.get("name") or clean_id),
+            "subtitle": str(content.get("name") or data.get("kind") or "交付物"),
+            "mimeType": mime_type,
+            "size": content.get("size"),
+            "markdown": markdown,
+            "html": html,
+            "tableColumns": table_columns,
+            "tableRows": table_rows,
+            "updatedAt": data.get("updatedAt") or data.get("createdAt"),
+            "imagePreviewable": is_image,
+            "downloadable": content_kind in {"file", "document", "table", "html"},
+        }
+    )
+
+
+@router.get("/document/file")
+async def get_document_file(request: Request, id: str = Query(min_length=1, max_length=200)):
+    """安全代理已上传制品的原始字节（供 iOS 图片预览与文件分享）。"""
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    clean_id = id.strip()
+    if not clean_id or ".." in clean_id or "/" in clean_id or "\\" in clean_id:
+        return _error(400, "invalid_id", "文件编号无效")
+    encoded_id = quote(clean_id, safe="")
+    resp = await _proxy_app_raw(request, session, "GET", f"{org}/artifacts/{encoded_id}/file")
+    if resp.status_code >= 400:
+        try:
+            payload = resp.json()
+        except ValueError:
+            payload = {"detail": resp.text[:300] or "无法读取文件"}
+        return _reply(payload, status=resp.status_code)
+    headers = {
+        **_PRIVATE,
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if "content-disposition" in resp.headers:
+        headers["Content-Disposition"] = resp.headers["content-disposition"]
+    return Response(
+        content=resp.content,
+        status_code=resp.status_code,
+        media_type=resp.headers.get("content-type", "application/octet-stream"),
+        headers=headers,
+    )
+
+
+class _UploadAttachmentBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    filename: str = Field(min_length=1, max_length=200)
+    mimeType: str = Field(default="application/octet-stream", min_length=1, max_length=120)
+    dataBase64: str = Field(min_length=1, max_length=12_000_000)
+    title: Optional[str] = Field(default=None, max_length=200)
+
+
+@router.post("/attachments/upload")
+async def upload_attachment(body: _UploadAttachmentBody, request: Request):
+    """上传照片或文件为 VortoOne Drive 制品，返回统一引用供聊天发送与电脑端同步查看。"""
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    try:
+        raw_bytes = base64.b64decode(body.dataBase64, validate=True)
+    except (binascii.Error, ValueError):
+        return _error(400, "invalid_base64", "附件编码无效")
+    if not raw_bytes:
+        return _error(400, "empty_file", "附件内容不能为空")
+    if len(raw_bytes) > _MAX_ATTACHMENT_BYTES:
+        return _error(413, "file_too_large", "单个附件不能超过 8 MB")
+
+    safe_name = _sanitize_upload_filename(body.filename)
+    safe_mime = body.mimeType.strip().lower() or "application/octet-stream"
+    title = (body.title or safe_name).strip()[:180] or safe_name
+
+    resp = await _proxy_app_raw(
+        request,
+        session,
+        "POST",
+        f"{org}/artifacts/files",
+        files={"file": (safe_name, raw_bytes, safe_mime)},
+        data={"title": title},
+    )
+    if resp.status_code >= 400:
+        try:
+            err_payload = resp.json()
+        except ValueError:
+            err_payload = {"detail": resp.text[:300] or "上传失败"}
+        return _reply(err_payload, status=resp.status_code)
+
+    created = resp.json() if resp.content else {}
+    artifact_id = str(created.get("id") or "")
+    return _reply(
+        {
+            "id": artifact_id,
+            "title": str(created.get("title") or title),
+            "filename": safe_name,
+            "mimeType": safe_mime,
+            "size": len(raw_bytes),
+            "kind": str(created.get("kind") or "file"),
+        },
+        status=201,
+    )
 
 
 # ── 实时 WebSocket 代理（/api/mobile/v2/ws）────────────────────────────────────

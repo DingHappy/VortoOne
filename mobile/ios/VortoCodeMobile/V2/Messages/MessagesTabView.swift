@@ -1,18 +1,55 @@
 import MobileCore
 import SwiftUI
 
-/// Tab 1：消息优先主屏（空间切换 + 条件灵动条 + 置顶私人助理 + 频道/真人私聊/团队专员统一流）。
+/// Tab 1：协作消息主屏（团队优先关系模型：私人助理 / 团队频道 / 团队同事 / 共享 AI 专员；单人空间自动折叠空团队区块）。
 struct MessagesTabView: View {
     @ObservedObject var store: WorkspaceStore
     @State private var showWorkspaceSwitcher: Bool = false
     @State private var showNewConversation: Bool = false
     @State private var showAddServer: Bool = false
 
+    private var visibleFilters: [MessageFilter] {
+        // 个人模式本质是 1 人团队：当没有其他成员且没有团队频道时，隐藏团队专属筛选胶囊
+        if store.isPersonalWorkspace && store.conversations.channels.isEmpty {
+            return [.all, .unread, .agent]
+        }
+        return MessageFilter.allCases
+    }
+
+    private func filterTitle(_ f: MessageFilter) -> String {
+        switch f {
+        case .dm: return "同事"
+        default: return f.title
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $store.navigationPath) {
             let projection = store.directoryProjection
+            let showGroupedTeamSections = store.messageFilter == .all
+                && store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
             List {
+                // Offline / Outbox Status Pill (calm, non-intrusive)
+                if store.isOfflineMode || !store.pendingOutbox.isEmpty {
+                    Section {
+                        OfflineStatusPill(
+                            isOffline: store.isOfflineMode,
+                            lastSyncedAt: store.lastSyncedAt,
+                            pendingCount: store.pendingOutbox.count,
+                            onRetry: {
+                                Task {
+                                    await store.refreshAll()
+                                    await store.flushPendingOutbox()
+                                }
+                            }
+                        )
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+
                 // Conditional Live Action Strip (Approvals or Busy AI)
                 if store.pendingApprovalCount > 0 || !store.busyAgents.isEmpty {
                     Section {
@@ -31,7 +68,7 @@ struct MessagesTabView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
-                // Pinned Private Assistant (Sky-tinted living anchor)
+                // Pinned Private Assistant (Sky-tinted living anchor — clearly marked private)
                 if let assistant = projection.pinnedAssistant {
                     Section {
                         Button {
@@ -40,54 +77,56 @@ struct MessagesTabView: View {
                             PinnedAssistantRow(item: assistant)
                         }
                         .buttonStyle(.plain)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 8, trailing: 16))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .accessibilityIdentifier("messages.pinnedAssistant")
                     }
                 }
 
-                // Flat Native IM Conversation Stream
-                Section {
-                    if projection.rows.isEmpty && projection.pinnedAssistant == nil {
+                // Team-First Clear Relationship Sections vs Filtered Flat Stream
+                if projection.rows.isEmpty && projection.pinnedAssistant == nil {
+                    Section {
                         emptyStateView
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
-                    } else {
+                    }
+                } else if showGroupedTeamSections {
+                    let channels = projection.rows.filter { $0.kind == .channel }
+                    let teammates = projection.rows.filter { $0.kind == .personDM }
+                    let specialists = projection.rows.filter { $0.kind == .agentDM }
+
+                    if !channels.isEmpty {
+                        conversationGroupSection(
+                            title: "团队频道",
+                            subtitle: "同事与 AI 共同协作",
+                            count: channels.count,
+                            tint: Palette.accent,
+                            items: channels
+                        )
+                    }
+                    if !teammates.isEmpty {
+                        conversationGroupSection(
+                            title: "团队同事",
+                            subtitle: "成员私聊",
+                            count: teammates.count,
+                            tint: Palette.okText,
+                            items: teammates
+                        )
+                    }
+                    if !specialists.isEmpty {
+                        conversationGroupSection(
+                            title: store.isPersonalWorkspace ? "AI 专员" : "共享 AI 专员",
+                            subtitle: store.isPersonalWorkspace ? "按需分派专业工作" : "团队共享 · 频道内 @ 即可呼叫",
+                            count: specialists.count,
+                            tint: Palette.accent,
+                            items: specialists
+                        )
+                    }
+                } else {
+                    Section {
                         ForEach(projection.rows) { item in
-                            Button {
-                                store.navigationPath.append(item)
-                            } label: {
-                                ConversationRow(item: item)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-                            .listRowBackground(Palette.bg)
-                            .accessibilityIdentifier("messages.row.\(item.id)")
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if item.unreadCount > 0 {
-                                    Button {
-                                        Task { await store.markConversationRead(item.id) }
-                                    } label: {
-                                        Label("标为已读", systemImage: "checkmark.circle")
-                                    }
-                                    .tint(Palette.accent)
-                                }
-                            }
-                            .swipeActions(edge: .trailing) {
-                                if item.kind == .channel {
-                                    Button {
-                                        Task { await store.toggleMute(channelId: item.id, currentlyMuted: item.muted) }
-                                    } label: {
-                                        Label(
-                                            item.muted ? "取消静音" : "静音",
-                                            systemImage: item.muted ? "bell.fill" : "bell.slash.fill"
-                                        )
-                                    }
-                                    .tint(.orange)
-                                }
-                            }
+                            conversationRowButton(item)
                         }
                     }
                 }
@@ -95,7 +134,11 @@ struct MessagesTabView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Palette.bg.ignoresSafeArea())
-            .searchable(text: $store.searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索频道、同事或 AI")
+            .searchable(
+                text: $store.searchText,
+                placement: .navigationBarDrawer(displayMode: .automatic),
+                prompt: store.isPersonalWorkspace ? "搜索助理、专员或对话" : "搜索频道、同事或共享 AI"
+            )
             .refreshable {
                 await store.refreshAll()
             }
@@ -174,6 +217,61 @@ struct MessagesTabView: View {
         }
     }
 
+    @ViewBuilder
+    private func conversationGroupSection(
+        title: String,
+        subtitle: String,
+        count: Int,
+        tint: Color,
+        items: [ConversationItem]
+    ) -> some View {
+        Section {
+            ForEach(items) { item in
+                conversationRowButton(item)
+            }
+        } header: {
+            VortoSectionHeader(title: title, subtitle: subtitle, count: count, tint: tint)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+        }
+    }
+
+    private func conversationRowButton(_ item: ConversationItem) -> some View {
+        Button {
+            store.navigationPath.append(item)
+        } label: {
+            ConversationRow(item: item, isPersonalWorkspace: store.isPersonalWorkspace)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+        .listRowBackground(Palette.bg)
+        .accessibilityIdentifier("messages.row.\(item.id)")
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if item.unreadCount > 0 {
+                Button {
+                    Task { await store.markConversationRead(item.id) }
+                } label: {
+                    Label("标为已读", systemImage: "checkmark.circle")
+                }
+                .tint(Palette.accent)
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            if item.kind == .channel {
+                Button {
+                    Task { await store.toggleMute(channelId: item.id, currentlyMuted: item.muted) }
+                } label: {
+                    Label(
+                        item.muted ? "取消静音" : "静音",
+                        systemImage: item.muted ? "bell.fill" : "bell.slash.fill"
+                    )
+                }
+                .tint(.orange)
+            }
+        }
+    }
+
     // MARK: - Live Status Strip
 
     @ViewBuilder
@@ -191,7 +289,7 @@ struct MessagesTabView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Text("去拍板")
+                    Text("去工作台")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.85))
                     Image(systemName: "chevron.right")
@@ -220,9 +318,13 @@ struct MessagesTabView: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
+                    AgentAvatarBadge(
+                        name: firstBusy.agent.name,
+                        isPrivateAssistant: firstBusy.agent.isPrivateAssistant,
+                        isBusy: true,
+                        appearance: firstBusy.agent.appearance,
+                        size: 22
+                    )
                     Text("\(firstBusy.agent.name)：\(firstBusy.status.detail ?? "正在处理任务…")")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.ink)
@@ -232,8 +334,8 @@ struct MessagesTabView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Palette.inkMuted)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(
                     Capsule(style: .continuous)
                         .fill(Palette.accentSoft)
@@ -248,14 +350,14 @@ struct MessagesTabView: View {
     private var filterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(MessageFilter.allCases) { f in
+                ForEach(visibleFilters) { f in
                     let active = store.messageFilter == f
                     Button {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             store.messageFilter = f
                         }
                     } label: {
-                        Text(f.title)
+                        Text(filterTitle(f))
                             .font(.system(size: 13, weight: active ? .semibold : .medium))
                             .foregroundStyle(active ? Palette.bg : Palette.inkMuted)
                             .padding(.horizontal, 14)
@@ -310,7 +412,14 @@ private struct PinnedAssistantRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AgentAvatarBadge(name: item.title, isPrivateAssistant: true, isBusy: item.isBusy, size: 46, showPresence: true)
+            AgentAvatarBadge(
+                name: item.title,
+                isPrivateAssistant: true,
+                isBusy: item.isBusy,
+                appearance: item.appearance,
+                size: 46,
+                showPresence: true
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -318,7 +427,7 @@ private struct PinnedAssistantRow: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                    SectionTagPill(text: "私人助理", tint: Palette.accent)
+                    SectionTagPill(text: "私人助理 · 仅你可见", tint: Palette.accent)
                     Spacer()
                     if let dt = item.lastActivityAt {
                         Text(CompactDateFormat.short(dt))
@@ -340,22 +449,23 @@ private struct PinnedAssistantRow: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(scheme == .dark ? Color(red: 0.09, green: 0.12, blue: 0.18) : Color(red: 0.94, green: 0.97, blue: 1.0))
+                .fill(scheme == .dark ? Color(red: 0.09, green: 0.12, blue: 0.18) : Palette.sidebar)
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Palette.accent.opacity(scheme == .dark ? 0.25 : 0.14), lineWidth: 1)
+                        .strokeBorder(Palette.accent.opacity(scheme == .dark ? 0.28 : 0.16), lineWidth: 1)
                 )
         )
     }
 }
 
-// MARK: - Flat Native IM Conversation Row
+// MARK: - Unified Team Conversation Row
 
 private struct ConversationRow: View {
     let item: ConversationItem
+    let isPersonalWorkspace: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -369,7 +479,10 @@ private struct ConversationRow: View {
                         .lineLimit(1)
 
                     if item.kind == .agentDM {
-                        SectionTagPill(text: "AI", tint: Palette.accent)
+                        let roleLabel = item.subtitle.isEmpty ? (isPersonalWorkspace ? "AI 专员" : "共享 AI") : item.subtitle
+                        SectionTagPill(text: roleLabel, tint: Palette.accent)
+                    } else if item.kind == .personDM {
+                        SectionTagPill(text: "同事", tint: Palette.okText)
                     } else if item.muted {
                         Image(systemName: "bell.slash.fill")
                             .font(.system(size: 11))
@@ -413,9 +526,22 @@ private struct ConversationRow: View {
     private var avatarView: some View {
         switch item.kind {
         case .privateAssistant:
-            AgentAvatarBadge(name: item.title, isPrivateAssistant: true, isBusy: item.isBusy, size: 46, showPresence: true)
+            AgentAvatarBadge(
+                name: item.title,
+                isPrivateAssistant: true,
+                isBusy: item.isBusy,
+                appearance: item.appearance,
+                size: 46,
+                showPresence: true
+            )
         case .agentDM:
-            AgentAvatarBadge(name: item.title, isPrivateAssistant: false, isBusy: item.isBusy, size: 46)
+            AgentAvatarBadge(
+                name: item.title,
+                isPrivateAssistant: false,
+                isBusy: item.isBusy,
+                appearance: item.appearance,
+                size: 46
+            )
         case .personDM:
             PersonAvatar(name: item.title, online: true, size: 46)
         case .channel:

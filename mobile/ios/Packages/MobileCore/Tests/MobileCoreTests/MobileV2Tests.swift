@@ -262,4 +262,48 @@ final class MobileV2Tests: XCTestCase {
             XCTAssertEqual(msg, "该邀请码仅限受邀邮箱本人使用")
         }
     }
+
+    func testAttachmentParserWorkbenchAndAppearanceSync() async throws {
+        let parsed = V2MessageAttachmentParser.parse("请审阅以下文档\n\n[📎 发布清单.md](vorto-artifact://art_001)\n[📎 架构图.png](vorto-artifact://art_002)")
+        XCTAssertEqual(parsed.cleanBody, "请审阅以下文档")
+        XCTAssertEqual(parsed.attachments.count, 2)
+        XCTAssertEqual(parsed.attachments[0].id, "art_001")
+        XCTAssertEqual(parsed.attachments[0].name, "发布清单.md")
+        XCTAssertFalse(parsed.attachments[0].isImage)
+        XCTAssertEqual(parsed.attachments[1].id, "art_002")
+        XCTAssertTrue(parsed.attachments[1].isImage)
+
+        let transport = StubTransport()
+        transport.responseData = Data("""
+        {
+          "teamMode": {"memberCount": 3, "isPersonal": false},
+          "workingRuns": [{"runId": "r1", "agentId": "ag_res", "agentName": "小研", "status": "running", "detail": "梳理 Q4 竞品矩阵"}],
+          "missions": [{"id": "m1", "title": "iOS 2.0 体验统一", "goal": "对齐桌面端与移动端", "status": "active", "agentId": "ag_code", "plan": {"version": 1, "done": 2, "total": 4}}],
+          "missionCounts": {"active": 1, "waitingYou": 0, "closed": 2},
+          "proposals": [{"id": "p1", "title": "补充团队移动端规范", "status": "pending"}],
+          "routines": [{"id": "rt1", "name": "每日研发晨报", "schedule": "工作日 09:00", "enabled": true}],
+          "artifacts": [{"id": "art_1", "title": "移动端评测报告", "kind": "document"}],
+          "wikiPages": [{"slug": "mobile-release", "title": "移动端发布手册", "folder": "研发流程"}]
+        }
+        """.utf8)
+
+        let api = MobileV2API(transport: transport)
+        let wb = try await api.workbench(origin: "https://home.example.com", token: "v2m_tok")
+        XCTAssertEqual(wb.teamMode?.isPersonal, false)
+        XCTAssertEqual(wb.workingRuns.first?.displaySubtitle, "梳理 Q4 竞品矩阵")
+        XCTAssertEqual(wb.missions.first?.progressFraction, 0.5)
+        XCTAssertEqual(wb.artifacts.first?.kindLabel, "文档")
+        XCTAssertEqual(wb.wikiPages.first?.slug, "mobile-release")
+
+        transport.responseData = Data(#"{"id":"art_9","title":"demo.png","filename":"demo.png","mimeType":"image/png","size":4,"kind":"file"}"#.utf8)
+        let ref = try await api.uploadAttachment(
+            origin: "https://home.example.com",
+            token: "v2m_tok",
+            filename: "demo.png",
+            mimeType: "image/png",
+            data: Data([1, 2, 3, 4])
+        )
+        XCTAssertEqual(ref.id, "art_9")
+        XCTAssertTrue(ref.isImage)
+    }
 }

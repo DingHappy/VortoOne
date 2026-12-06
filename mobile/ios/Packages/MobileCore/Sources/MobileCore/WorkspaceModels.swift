@@ -10,16 +10,16 @@ public enum MobileV2Tab: String, CaseIterable, Hashable, Sendable {
     public var title: String {
         switch self {
         case .messages: return "消息"
-        case .activity: return "动态"
-        case .me: return "我的"
+        case .activity: return "工作台"
+        case .me: return "团队"
         }
     }
 
     public var iconName: String {
         switch self {
         case .messages: return "bubble.left.and.bubble.right.fill"
-        case .activity: return "bell.badge.fill"
-        case .me: return "person.crop.circle.fill"
+        case .activity: return "square.grid.2x2.fill"
+        case .me: return "person.2.fill"
         }
     }
 }
@@ -309,6 +309,28 @@ public struct V2Member: Codable, Equatable, Identifiable, Sendable {
     public var id: String { userId }
 }
 
+public struct V2AgentAppearance: Codable, Equatable, Hashable, Sendable {
+    public let color: String?
+    public let eyes: String?
+    public let accessory: String?
+
+    public init(color: String? = nil, eyes: String? = nil, accessory: String? = nil) {
+        self.color = color
+        self.eyes = eyes
+        self.accessory = accessory
+    }
+}
+
+public struct V2TeamMode: Codable, Equatable, Sendable {
+    public let memberCount: Int
+    public let isPersonal: Bool
+
+    public init(memberCount: Int, isPersonal: Bool) {
+        self.memberCount = memberCount
+        self.isPersonal = isPersonal
+    }
+}
+
 public struct V2Agent: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
@@ -317,6 +339,30 @@ public struct V2Agent: Codable, Equatable, Identifiable, Sendable {
     public let ownerUserId: String?
     public let canTalk: Bool?
     public let builtin: String?
+    public let appearance: V2AgentAppearance?
+    public let reportsToAgentId: String?
+
+    public init(
+        id: String,
+        name: String,
+        handle: String,
+        role: String,
+        ownerUserId: String? = nil,
+        canTalk: Bool? = nil,
+        builtin: String? = nil,
+        appearance: V2AgentAppearance? = nil,
+        reportsToAgentId: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+        self.role = role
+        self.ownerUserId = ownerUserId
+        self.canTalk = canTalk
+        self.builtin = builtin
+        self.appearance = appearance
+        self.reportsToAgentId = reportsToAgentId
+    }
 
     public var isPrivateAssistant: Bool {
         handle == "assistant" || handle == "personal" || builtin == "right_hand"
@@ -342,8 +388,36 @@ public struct V2Conversations: Codable, Equatable, Sendable {
     public let members: [V2Member]
     public let agents: [V2Agent]
     public let agentStatus: [V2AgentStatus]
+    public let teamMode: V2TeamMode?
 
-    public static let empty = V2Conversations(dms: [], channels: [], members: [], agents: [], agentStatus: [])
+    public init(
+        dms: [V2DirectMessage],
+        channels: [V2Channel],
+        members: [V2Member],
+        agents: [V2Agent],
+        agentStatus: [V2AgentStatus],
+        teamMode: V2TeamMode? = nil
+    ) {
+        self.dms = dms
+        self.channels = channels
+        self.members = members
+        self.agents = agents
+        self.agentStatus = agentStatus
+        self.teamMode = teamMode
+    }
+
+    public var isPersonalWorkspace: Bool {
+        teamMode?.isPersonal ?? (members.count <= 1)
+    }
+
+    public static let empty = V2Conversations(
+        dms: [],
+        channels: [],
+        members: [],
+        agents: [],
+        agentStatus: [],
+        teamMode: nil
+    )
 }
 
 public struct V2OpenDMResponse: Codable, Equatable, Sendable {
@@ -644,6 +718,529 @@ public struct V2InvitationResponse: Codable, Equatable, Sendable {
     public let platformDeepLink: String?
 }
 
+// MARK: - Attachments, Workbench, Deliverable Reader & Offline Cache
+
+public struct V2AttachmentRef: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let mimeType: String?
+    public let size: Int?
+    public let kind: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, filename, title, mimeType, size, kind
+    }
+
+    public init(id: String, name: String, mimeType: String? = nil, size: Int? = nil, kind: String? = nil) {
+        self.id = id
+        self.name = name
+        self.mimeType = mimeType
+        self.size = size
+        self.kind = kind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = (try? c.decode(String.self, forKey: .name))
+            ?? (try? c.decode(String.self, forKey: .filename))
+            ?? (try? c.decode(String.self, forKey: .title))
+            ?? id
+        mimeType = try? c.decode(String.self, forKey: .mimeType)
+        size = try? c.decode(Int.self, forKey: .size)
+        kind = try? c.decode(String.self, forKey: .kind)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(mimeType, forKey: .mimeType)
+        try c.encodeIfPresent(size, forKey: .size)
+    }
+
+    public var isImage: Bool {
+        if let mime = mimeType?.lowercased(), mime.hasPrefix("image/") { return true }
+        let ext = (name as NSString).pathExtension.lowercased()
+        return ["png", "jpg", "jpeg", "webp", "heic"].contains(ext)
+    }
+
+    public var formattedSize: String {
+        guard let size, size > 0 else { return "" }
+        if size < 1024 { return "\(size) B" }
+        if size < 1024 * 1024 { return "\(max(1, size / 1024)) KB" }
+        return String(format: "%.1f MB", Double(size) / (1024.0 * 1024.0))
+    }
+}
+
+public enum V2MessageAttachmentParser {
+    private static let pattern = try? NSRegularExpression(
+        pattern: #"\[(?:📎\s*)?([^\]]+)\]\(vorto-artifact://([A-Za-z0-9_.\-%]+)\)"#,
+        options: []
+    )
+
+    public static func parse(_ rawBody: String) -> (cleanBody: String, attachments: [V2AttachmentRef]) {
+        guard let regex = pattern, rawBody.contains("vorto-artifact://") else {
+            return (rawBody, [])
+        }
+        let ns = rawBody as NSString
+        let matches = regex.matches(in: rawBody, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return (rawBody, []) }
+
+        var attachments: [V2AttachmentRef] = []
+        var cleaned = rawBody
+        for match in matches.reversed() {
+            if match.numberOfRanges >= 3 {
+                let label = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawId = ns.substring(with: match.range(at: 2))
+                let decodedId = rawId.removingPercentEncoding ?? rawId
+                attachments.insert(V2AttachmentRef(id: decodedId, name: label.isEmpty ? decodedId : label), at: 0)
+            }
+            if let range = Range(match.range, in: cleaned) {
+                cleaned.removeSubrange(range)
+            }
+        }
+        cleaned = cleaned
+            .replacingOccurrences(of: "\n\n\n", with: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (cleaned, attachments)
+    }
+}
+
+public struct V2PendingOutboxMessage: Codable, Equatable, Identifiable, Sendable {
+    public let clientId: String
+    public let channelId: String
+    public let body: String
+    public let threadId: String?
+    public let replyTo: String?
+    public let attachments: [V2AttachmentRef]
+    public let createdAt: Date
+    public var lastError: String?
+
+    public var id: String { clientId }
+
+    public init(
+        clientId: String,
+        channelId: String,
+        body: String,
+        threadId: String? = nil,
+        replyTo: String? = nil,
+        attachments: [V2AttachmentRef] = [],
+        createdAt: Date = Date(),
+        lastError: String? = nil
+    ) {
+        self.clientId = clientId
+        self.channelId = channelId
+        self.body = body
+        self.threadId = threadId
+        self.replyTo = replyTo
+        self.attachments = attachments
+        self.createdAt = createdAt
+        self.lastError = lastError
+    }
+}
+
+public struct V2WorkingRun: Codable, Equatable, Identifiable, Sendable {
+    public let runId: String
+    public let agentId: String?
+    public let agentName: String?
+    public let channelId: String?
+    public let status: String
+    public let detail: String?
+    public let summary: String?
+    public let startedAt: String?
+
+    public var id: String { runId }
+
+    enum CodingKeys: String, CodingKey {
+        case runId, id, agentId, agentName, channelId, status, detail, summary, title, startedAt
+    }
+
+    public init(
+        runId: String,
+        agentId: String? = nil,
+        agentName: String? = nil,
+        channelId: String? = nil,
+        status: String = "running",
+        detail: String? = nil,
+        summary: String? = nil,
+        startedAt: String? = nil
+    ) {
+        self.runId = runId
+        self.agentId = agentId
+        self.agentName = agentName
+        self.channelId = channelId
+        self.status = status
+        self.detail = detail
+        self.summary = summary
+        self.startedAt = startedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        runId = (try? c.decode(String.self, forKey: .runId))
+            ?? (try? c.decode(String.self, forKey: .id))
+            ?? UUID().uuidString
+        agentId = try? c.decode(String.self, forKey: .agentId)
+        agentName = try? c.decode(String.self, forKey: .agentName)
+        channelId = try? c.decode(String.self, forKey: .channelId)
+        status = (try? c.decode(String.self, forKey: .status)) ?? "running"
+        detail = (try? c.decode(String.self, forKey: .detail))
+            ?? (try? c.decode(String.self, forKey: .title))
+        summary = try? c.decode(String.self, forKey: .summary)
+        startedAt = try? c.decode(String.self, forKey: .startedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(runId, forKey: .runId)
+        try c.encodeIfPresent(agentId, forKey: .agentId)
+        try c.encodeIfPresent(agentName, forKey: .agentName)
+        try c.encodeIfPresent(channelId, forKey: .channelId)
+        try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(detail, forKey: .detail)
+        try c.encodeIfPresent(summary, forKey: .summary)
+        try c.encodeIfPresent(startedAt, forKey: .startedAt)
+    }
+
+    public var displaySubtitle: String {
+        let text = detail ?? summary ?? ""
+        return text.isEmpty ? "正在执行任务…" : text
+    }
+}
+
+public struct V2MissionPlanItem: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let status: String
+}
+
+public struct V2MissionPlan: Codable, Equatable, Sendable {
+    public let version: Int?
+    public let done: Int
+    public let total: Int
+    public let doing: Int?
+    public let waiting: Int?
+    public let items: [V2MissionPlanItem]?
+}
+
+public struct V2MissionSummary: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let goal: String?
+    public let status: String
+    public let agentId: String?
+    public let channelId: String?
+    public let threadId: String?
+    public let plan: V2MissionPlan?
+    public let runningTasks: Int?
+    public let createdAt: String?
+    public let startedAt: String?
+
+    public var statusLabel: String {
+        switch status {
+        case "waiting_you", "awaiting_close": return "等你确认"
+        case "active": return "推进中"
+        case "paused": return "已暂停"
+        case "proposed": return "待启动"
+        case "done": return "已完成"
+        default: return status
+        }
+    }
+
+    public var progressFraction: Double {
+        guard let plan, plan.total > 0 else { return 0 }
+        return min(1.0, max(0.0, Double(plan.done) / Double(plan.total)))
+    }
+}
+
+public struct V2MissionCounts: Codable, Equatable, Sendable {
+    public let active: Int
+    public let waitingYou: Int
+    public let closed: Int
+
+    public static let zero = V2MissionCounts(active: 0, waitingYou: 0, closed: 0)
+}
+
+public struct V2ProposalItem: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let summary: String?
+    public let status: String?
+    public let agentId: String?
+    public let createdAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, text, proposedText, summary, reason, status, agentId, createdAt
+    }
+
+    public init(id: String, title: String, summary: String? = nil, status: String? = "pending", agentId: String? = nil, createdAt: String? = nil) {
+        self.id = id
+        self.title = title
+        self.summary = summary
+        self.status = status
+        self.agentId = agentId
+        self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        title = (try? c.decode(String.self, forKey: .title))
+            ?? (try? c.decode(String.self, forKey: .summary))
+            ?? "团队背景更新提议"
+        summary = (try? c.decode(String.self, forKey: .proposedText))
+            ?? (try? c.decode(String.self, forKey: .text))
+            ?? (try? c.decode(String.self, forKey: .reason))
+        status = try? c.decode(String.self, forKey: .status)
+        agentId = try? c.decode(String.self, forKey: .agentId)
+        createdAt = try? c.decode(String.self, forKey: .createdAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(summary, forKey: .summary)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encodeIfPresent(agentId, forKey: .agentId)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
+    }
+}
+
+public struct V2RoutineItem: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let schedule: String?
+    public let agentId: String?
+    public let agentName: String?
+    public let enabled: Bool?
+    public let nextRunAt: String?
+    public let lastRunAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, title, schedule, scheduleLabel, agentId, agentName, enabled, active, nextRunAt, lastRunAt
+    }
+
+    public init(
+        id: String,
+        name: String,
+        schedule: String? = nil,
+        agentId: String? = nil,
+        agentName: String? = nil,
+        enabled: Bool? = true,
+        nextRunAt: String? = nil,
+        lastRunAt: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.schedule = schedule
+        self.agentId = agentId
+        self.agentName = agentName
+        self.enabled = enabled
+        self.nextRunAt = nextRunAt
+        self.lastRunAt = lastRunAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        name = (try? c.decode(String.self, forKey: .name))
+            ?? (try? c.decode(String.self, forKey: .title))
+            ?? "例行工作"
+        schedule = (try? c.decode(String.self, forKey: .scheduleLabel))
+            ?? (try? c.decode(String.self, forKey: .schedule))
+        agentId = try? c.decode(String.self, forKey: .agentId)
+        agentName = try? c.decode(String.self, forKey: .agentName)
+        enabled = (try? c.decode(Bool.self, forKey: .enabled))
+            ?? (try? c.decode(Bool.self, forKey: .active))
+        nextRunAt = try? c.decode(String.self, forKey: .nextRunAt)
+        lastRunAt = try? c.decode(String.self, forKey: .lastRunAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(schedule, forKey: .schedule)
+        try c.encodeIfPresent(agentId, forKey: .agentId)
+        try c.encodeIfPresent(agentName, forKey: .agentName)
+        try c.encodeIfPresent(enabled, forKey: .enabled)
+        try c.encodeIfPresent(nextRunAt, forKey: .nextRunAt)
+        try c.encodeIfPresent(lastRunAt, forKey: .lastRunAt)
+    }
+}
+
+public struct V2ArtifactSummary: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let kind: String
+    public let updatedAt: String?
+    public let createdAt: String?
+    public let version: Int?
+
+    public var kindLabel: String {
+        switch kind.lowercased() {
+        case "document", "markdown": return "文档"
+        case "table": return "表格"
+        case "html": return "报告"
+        case "file": return "文件"
+        default: return "交付物"
+        }
+    }
+
+    public var parsedDate: Date? {
+        updatedAt.flatMap(V2DateParser.parse) ?? createdAt.flatMap(V2DateParser.parse)
+    }
+}
+
+public struct V2WikiPageSummary: Codable, Equatable, Identifiable, Sendable {
+    public let slug: String
+    public let title: String
+    public let folder: String?
+    public let updatedAt: String?
+    public let pinned: Bool?
+
+    public var id: String { slug }
+
+    enum CodingKeys: String, CodingKey {
+        case slug, id, title, folder, updatedAt, updated, pinned
+    }
+
+    public init(slug: String, title: String, folder: String? = nil, updatedAt: String? = nil, pinned: Bool? = nil) {
+        self.slug = slug
+        self.title = title
+        self.folder = folder
+        self.updatedAt = updatedAt
+        self.pinned = pinned
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        slug = (try? c.decode(String.self, forKey: .slug))
+            ?? (try? c.decode(String.self, forKey: .id))
+            ?? UUID().uuidString
+        title = (try? c.decode(String.self, forKey: .title)) ?? slug
+        folder = try? c.decode(String.self, forKey: .folder)
+        updatedAt = (try? c.decode(String.self, forKey: .updatedAt))
+            ?? (try? c.decode(String.self, forKey: .updated))
+        pinned = try? c.decode(Bool.self, forKey: .pinned)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(slug, forKey: .slug)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(folder, forKey: .folder)
+        try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
+        try c.encodeIfPresent(pinned, forKey: .pinned)
+    }
+
+    public var parsedDate: Date? {
+        updatedAt.flatMap(V2DateParser.parse)
+    }
+}
+
+public struct V2Workbench: Codable, Equatable, Sendable {
+    public let teamMode: V2TeamMode?
+    public let workingRuns: [V2WorkingRun]
+    public let missions: [V2MissionSummary]
+    public let missionCounts: V2MissionCounts?
+    public let proposals: [V2ProposalItem]
+    public let routines: [V2RoutineItem]
+    public let artifacts: [V2ArtifactSummary]
+    public let wikiPages: [V2WikiPageSummary]
+
+    public init(
+        teamMode: V2TeamMode? = nil,
+        workingRuns: [V2WorkingRun] = [],
+        missions: [V2MissionSummary] = [],
+        missionCounts: V2MissionCounts? = nil,
+        proposals: [V2ProposalItem] = [],
+        routines: [V2RoutineItem] = [],
+        artifacts: [V2ArtifactSummary] = [],
+        wikiPages: [V2WikiPageSummary] = []
+    ) {
+        self.teamMode = teamMode
+        self.workingRuns = workingRuns
+        self.missions = missions
+        self.missionCounts = missionCounts
+        self.proposals = proposals
+        self.routines = routines
+        self.artifacts = artifacts
+        self.wikiPages = wikiPages
+    }
+
+    public static let empty = V2Workbench()
+}
+
+public enum V2DocumentKind: String, Codable, Hashable, Sendable {
+    case artifact
+    case wiki
+    case mission
+}
+
+public struct V2DocumentRequest: Identifiable, Hashable, Sendable {
+    public let kind: V2DocumentKind
+    public let id: String
+    public let titleHint: String
+
+    public init(kind: V2DocumentKind, id: String, titleHint: String = "") {
+        self.kind = kind
+        self.id = id
+        self.titleHint = titleHint
+    }
+}
+
+public struct V2DocumentDetail: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let kind: V2DocumentKind
+    public let artifactKind: String?
+    public let title: String
+    public let subtitle: String?
+    public let mimeType: String?
+    public let size: Int?
+    public let markdown: String?
+    public let html: String?
+    public let tableColumns: [String]?
+    public let tableRows: [[String]]?
+    public let updatedAt: String?
+    public let authorName: String?
+    public let imagePreviewable: Bool?
+    public let downloadable: Bool?
+}
+
+public struct V2WorkspaceCacheSnapshot: Codable, Equatable, Sendable {
+    public let savedAt: Date
+    public let bootstrap: V2Bootstrap?
+    public let conversations: V2Conversations
+    public let workbench: V2Workbench
+    public let notifications: [V2Notification]
+    public let approvals: [V2Approval]
+    public let messagesByChannel: [String: [V2Message]]
+    public let pendingOutbox: [V2PendingOutboxMessage]
+
+    public init(
+        savedAt: Date = Date(),
+        bootstrap: V2Bootstrap? = nil,
+        conversations: V2Conversations = .empty,
+        workbench: V2Workbench = .empty,
+        notifications: [V2Notification] = [],
+        approvals: [V2Approval] = [],
+        messagesByChannel: [String: [V2Message]] = [:],
+        pendingOutbox: [V2PendingOutboxMessage] = []
+    ) {
+        self.savedAt = savedAt
+        self.bootstrap = bootstrap
+        self.conversations = conversations
+        self.workbench = workbench
+        self.notifications = notifications
+        self.approvals = approvals
+        self.messagesByChannel = messagesByChannel
+        self.pendingOutbox = pendingOutbox
+    }
+}
+
 // MARK: - Realtime WebSocket Frames
 
 public enum V2RealtimeFrame: Equatable, Sendable {
@@ -783,6 +1380,7 @@ public struct ConversationItem: Identifiable, Equatable, Hashable, Sendable {
     public let peerHandle: String?
     public let isBusy: Bool
     public let busyDetail: String?
+    public let appearance: V2AgentAppearance?
 
     public init(
         id: String,
@@ -799,7 +1397,8 @@ public struct ConversationItem: Identifiable, Equatable, Hashable, Sendable {
         peerId: String?,
         peerHandle: String?,
         isBusy: Bool,
-        busyDetail: String?
+        busyDetail: String?,
+        appearance: V2AgentAppearance? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -816,6 +1415,7 @@ public struct ConversationItem: Identifiable, Equatable, Hashable, Sendable {
         self.peerHandle = peerHandle
         self.isBusy = isBusy
         self.busyDetail = busyDetail
+        self.appearance = appearance
     }
 
     public var isAI: Bool {
@@ -877,7 +1477,8 @@ public enum ConversationDirectory {
                 peerId: dm.with.id,
                 peerHandle: dm.with.handle,
                 isBusy: status?.isBusy ?? false,
-                busyDetail: status?.detail
+                busyDetail: status?.detail,
+                appearance: agent?.appearance
             )
             if isPrivateAssistant && pinned == nil {
                 pinned = row

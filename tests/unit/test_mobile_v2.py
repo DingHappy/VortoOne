@@ -553,3 +553,124 @@ def test_mobile_v2_invite_auto_bind_and_platform_client(workspace_env, monkeypat
     )
     assert bob_relogin.status_code == 200 and bob_relogin.json()["memberId"] == bob_data["memberId"]
 
+
+def test_mobile_v2_workbench_documents_and_attachments(workspace_env):
+    from src.web import app_views as views
+    from src.web.server import app
+
+    home_id = workspace_env["home_id"]
+    org_id = views.home_id(workspace_env["root"])
+    secret = "platform-assertion-hmac-secret-0123456789"
+    issuer = "https://account.vortotech.com"
+    client = TestClient(app)
+
+    owner_jwt = mint_hs256_assertion(secret=secret, issuer=issuer, subject="sub_owner_1", home_id=home_id)
+    owner_tok = client.post("/api/mobile/v2/session/exchange", json={"assertion": owner_jwt}).json()["token"]
+    owner_hdr = {"Authorization": f"Bearer {owner_tok}"}
+
+    alice_jwt = mint_hs256_assertion(secret=secret, issuer=issuer, subject="sub_alice_1", home_id=home_id)
+    alice_tok = client.post("/api/mobile/v2/session/exchange", json={"assertion": alice_jwt}).json()["token"]
+    alice_hdr = {"Authorization": f"Bearer {alice_tok}"}
+
+    # 1. conversations 返回 teamMode（已有 owner + Alice 两位成员，isPersonal=False）且保留 agent appearance
+    conv = client.get("/api/mobile/v2/conversations", headers=owner_hdr)
+    assert conv.status_code == 200, conv.text
+    conv_json = conv.json()
+    assert conv_json["teamMode"]["memberCount"] >= 2
+    assert conv_json["teamMode"]["isPersonal"] is False
+    assert any("appearance" in agent for agent in conv_json["agents"])
+
+    # 2. 写入一篇团队 Wiki 页面
+    wiki_create = client.post(
+        f"/api/app/organizations/{org_id}/wiki/pages",
+        headers={**workspace_env["owner_headers"], "Origin": "http://testserver"},
+        json={"title": "移动端发布手册", "body": "# 发布流程\n\n- 检查 CI\n- 真机验收"},
+    )
+    assert wiki_create.status_code in (200, 201), wiki_create.text
+    wiki_slug = wiki_create.json().get("slug") or wiki_create.json().get("page", {}).get("slug")
+    assert wiki_slug
+
+    # 3. Owner 上传 Markdown 交付物作为附件 -> 自动落盘到 Drive 并可经 /document 与 /document/file 读取
+    md_bytes = "# 移动端架构评审\n\n一切就绪。".encode("utf-8")
+    up = client.post(
+        "/api/mobile/v2/attachments/upload",
+        headers=owner_hdr,
+        json={
+            "filename": "architecture-review.md",
+            "mimeType": "text/markdown",
+            "dataBase64": base64.b64encode(md_bytes).decode("ascii"),
+            "title": "移动端架构评审",
+        },
+    )
+    assert up.status_code == 201, up.text
+    uploaded = up.json()
+    assert uploaded["id"] and uploaded["size"] == len(md_bytes)
+
+    # 非法 base64 被拒绝
+    bad_up = client.post(
+        "/api/mobile/v2/attachments/upload",
+        headers=owner_hdr,
+        json={"filename": "bad.txt", "mimeType": "text/plain", "dataBase64": "!!!not-base64!!!"},
+    )
+    assert bad_up.status_code == 400
+
+    # 成员不得越权上传到所有者私有 Drive（fail-closed）
+    member_up = client.post(
+        "/api/mobile/v2/attachments/upload",
+        headers=alice_hdr,
+        json={
+            "filename": "note.txt",
+            "mimeType": "text/plain",
+            "dataBase64": base64.b64encode(b"hello").decode("ascii"),
+        },
+    )
+    assert member_up.status_code == 403
+
+    # 4. /workbench 聚合返回团队模式、制品与 Wiki
+    wb_owner = client.get("/api/mobile/v2/workbench", headers=owner_hdr)
+    assert wb_owner.status_code == 200, wb_owner.text
+    wb_data = wb_owner.json()
+    assert wb_data["teamMode"]["isPersonal"] is False
+    assert any(item["id"] == uploaded["id"] for item in wb_data["artifacts"])
+    assert any(item.get("slug") == wiki_slug for item in wb_data["wikiPages"])
+
+    # 成员也能正常访问 /workbench（私有端点优雅降级为空列表）
+    wb_member = client.get("/api/mobile/v2/workbench", headers=alice_hdr)
+    assert wb_member.status_code == 200, wb_member.text
+    assert wb_member.json()["artifacts"] == []
+
+    # 5. /document 原生阅读器读取制品与 Wiki，且拒绝路径穿越
+    doc_art = client.get("/api/mobile/v2/document", headers=owner_hdr, params={"kind": "artifact", "id": uploaded["id"]})
+    assert doc_art.status_code == 200, doc_art.text
+    assert "一切就绪" in (doc_art.json().get("markdown") or "")
+
+    doc_wiki = client.get("/api/mobile/v2/document", headers=owner_hdr, params={"kind": "wiki", "id": wiki_slug})
+    assert doc_wiki.status_code == 200, doc_wiki.text
+    assert "真机验收" in (doc_wiki.json().get("markdown") or "")
+
+    doc_bad = client.get("/api/mobile/v2/document", headers=owner_hdr, params={"kind": "wiki", "id": "../secret"})
+    assert doc_bad.status_code == 400
+
+    # /document/file 代理原始字节并带沙箱安全头
+    raw_file = client.get("/api/mobile/v2/document/file", headers=owner_hdr, params={"id": uploaded["id"]})
+    assert raw_file.status_code == 200, raw_file.text
+    assert raw_file.content == md_bytes
+    assert raw_file.headers.get("x-content-type-options") == "nosniff"
+
+    # 6. 频道发消息支持携带 attachments（即使纯文字为空也能发送）
+    ch = client.post("/api/mobile/v2/channels/create", headers=owner_hdr, json={"name": "design-sync"})
+    assert ch.status_code in (200, 201), ch.text
+    channel_id = ch.json()["id"]
+    sent = client.post(
+        "/api/mobile/v2/messages/send",
+        headers=owner_hdr,
+        json={
+            "channelId": channel_id,
+            "body": "",
+            "attachments": [{"id": uploaded["id"], "name": "architecture-review.md", "mimeType": "text/markdown"}],
+        },
+    )
+    assert sent.status_code == 200, sent.text
+    assert f"vorto-artifact://{uploaded['id']}" in (sent.json().get("body") or "")
+
+

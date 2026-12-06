@@ -4450,6 +4450,12 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/attachments/upload",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/bootstrap",
     "methods": [
       "GET"
@@ -4507,6 +4513,18 @@
     "path": "/api/mobile/v2/dms/open",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/document",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/document/file",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -4595,6 +4613,12 @@
   },
   {
     "path": "/api/mobile/v2/thread",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/workbench",
     "methods": [
       "GET"
     ]

@@ -149,6 +149,10 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("GET", "/api/mobile/v2/notification-prefs"),
     ("POST", "/api/mobile/v2/notification-prefs"),
     ("POST", "/api/mobile/v2/invitations/create"),
+    ("GET", "/api/mobile/v2/workbench"),
+    ("GET", "/api/mobile/v2/document"),
+    ("GET", "/api/mobile/v2/document/file"),
+    ("POST", "/api/mobile/v2/attachments/upload"),
 })
 
 

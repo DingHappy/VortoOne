@@ -120,7 +120,12 @@ struct NewConversationSheet: View {
                                     }
                                 } label: {
                                     HStack(spacing: 12) {
-                                        AgentAvatarBadge(name: agent.name, isPrivateAssistant: agent.isPrivateAssistant, size: 36)
+                                        AgentAvatarBadge(
+                                            name: agent.name,
+                                            isPrivateAssistant: agent.isPrivateAssistant,
+                                            appearance: agent.appearance,
+                                            size: 36
+                                        )
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(agent.name)
                                                 .font(.system(size: 15, weight: .semibold))

@@ -1,7 +1,9 @@
 import MobileCore
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// ADR-036 统一实时对话页（团队频道 / 真人私聊 / 私人助理 / 专员对话共用一套引擎）。
+/// ADR-036 统一实时对话页（支持语音口述、照片/文件上传、交付物原生预览、离线队列与同步体素史莱姆）。
 struct ConversationDetailView: View {
     @ObservedObject var store: WorkspaceStore
     let conversation: ConversationItem
@@ -14,6 +16,14 @@ struct ConversationDetailView: View {
     @State private var showChannelInfo: Bool = false
     @State private var rejectTargetApproval: V2Approval?
     @State private var rejectReason: String = ""
+
+    // Voice Dictation & Attachments (Block 2)
+    @StateObject private var speech = SpeechInputController()
+    @State private var showPhotoPicker: Bool = false
+    @State private var showFileImporter: Bool = false
+    @State private var pickedPhotoItem: PhotosPickerItem?
+    @State private var pendingAttachments: [V2AttachmentRef] = []
+    @State private var isUploadingAttachment: Bool = false
 
     @FocusState private var composerFocused: Bool
 
@@ -61,14 +71,30 @@ struct ConversationDetailView: View {
         }
         switch conversation.kind {
         case .channel: return conversation.isPrivateChannel ? "私有频道" : "公开频道"
-        case .personDM: return "私聊"
-        case .privateAssistant: return "你的私人助理"
-        case .agentDM: return "AI 专员"
+        case .personDM: return "团队成员私聊"
+        case .privateAssistant: return "私人助理 · 仅你可见"
+        case .agentDM: return store.isPersonalWorkspace ? "AI 专员" : "团队共享 AI 专员"
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            if store.isOfflineMode {
+                OfflineStatusPill(
+                    isOffline: true,
+                    lastSyncedAt: store.lastSyncedAt,
+                    pendingCount: store.pendingOutbox.count,
+                    onRetry: {
+                        Task {
+                            await store.refreshAll()
+                            await store.flushPendingOutbox()
+                        }
+                    }
+                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
+
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
@@ -96,6 +122,13 @@ struct ConversationDetailView: View {
                                 onOpenThread: {
                                     activeThreadRoot = msg
                                 },
+                                onOpenAttachment: { att in
+                                    store.activeDocumentRequest = V2DocumentRequest(
+                                        kind: .artifact,
+                                        id: att.id,
+                                        titleHint: att.name
+                                    )
+                                },
                                 onToggleReaction: { emoji in
                                     Task {
                                         await store.toggleReaction(
@@ -112,9 +145,12 @@ struct ConversationDetailView: View {
 
                         // Inline pending approvals for this conversation
                         ForEach(channelApprovals) { approval in
+                            let ag = store.agent(for: approval.agentId)
                             InlineApprovalCard(
                                 approval: approval,
-                                agentName: store.agent(for: approval.agentId)?.name ?? "专员",
+                                agentName: ag?.name ?? "专员",
+                                agentAppearance: ag?.appearance,
+                                isPrivateAssistant: ag?.isPrivateAssistant ?? false,
                                 isDeciding: store.decidingApprovalIds.contains(approval.id),
                                 onApprove: {
                                     Task { await store.decideApproval(approval, approve: true) }
@@ -193,6 +229,22 @@ struct ConversationDetailView: View {
         .task(id: messageKey) {
             await store.loadMessages(channelId: conversation.id, threadId: threadId ?? "")
         }
+        .onDisappear {
+            speech.stop()
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotoItem, matching: .images)
+        .onChange(of: pickedPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            pickedPhotoItem = nil
+            Task { await handlePickedPhoto(newItem) }
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.pdf, .plainText, .commaSeparatedText, .json, .image, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            Task { await handleImportedFile(result) }
+        }
         .navigationDestination(item: $activeThreadRoot) { root in
             ConversationDetailView(
                 store: store,
@@ -218,7 +270,7 @@ struct ConversationDetailView: View {
         }
     }
 
-    // MARK: - Composer & @Mention Autocomplete
+    // MARK: - Composer, Attachments & Voice Dictation
 
     private var composerArea: some View {
         VStack(spacing: 0) {
@@ -228,13 +280,19 @@ struct ConversationDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(activeMentionCandidates.prefix(8)) { candidate in
+                            let ag = candidate.isAgent ? store.conversations.agents.first { "agent:\($0.id)" == candidate.id } : nil
                             Button {
                                 draft = MentionParser.insert(candidate, into: draft)
                                 Haptics.light()
                             } label: {
                                 HStack(spacing: 6) {
                                     if candidate.isAgent {
-                                        AgentAvatarBadge(name: candidate.name, size: 22)
+                                        AgentAvatarBadge(
+                                            name: candidate.name,
+                                            isPrivateAssistant: ag?.isPrivateAssistant ?? false,
+                                            appearance: ag?.appearance,
+                                            size: 22
+                                        )
                                     } else {
                                         PersonAvatar(name: candidate.name, size: 22)
                                     }
@@ -260,6 +318,89 @@ struct ConversationDetailView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                }
+                .background(Palette.bg)
+            }
+
+            // Active Speech Recognition Banner
+            if speech.isRecording || speech.errorMessage != nil {
+                Divider()
+                HStack(spacing: 8) {
+                    if speech.isRecording {
+                        Circle()
+                            .fill(Palette.dangerText)
+                            .frame(width: 8, height: 8)
+                        Text("正在本地听写，说完点击停止即可发送…")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Palette.ink)
+                    } else if let err = speech.errorMessage {
+                        Image(systemName: "mic.slash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.warnText)
+                        Text(err)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.inkMuted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if speech.isRecording {
+                        Button("完成") {
+                            speech.stop()
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Palette.sidebar)
+            }
+
+            // Pending Uploaded Attachments Strip
+            if !pendingAttachments.isEmpty || isUploadingAttachment {
+                Divider()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if isUploadingAttachment {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.mini)
+                                Text("上传附件中…")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Palette.inkMuted)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Palette.surfaceMuted))
+                        }
+                        ForEach(pendingAttachments) { att in
+                            HStack(spacing: 6) {
+                                Image(systemName: att.isImage ? "photo" : "doc.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Palette.accent)
+                                Text(att.name)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Palette.ink)
+                                    .lineLimit(1)
+                                Button {
+                                    pendingAttachments.removeAll { $0.id == att.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Palette.inkMuted)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Palette.surface)
+                                    .overlay(Capsule().strokeBorder(Palette.border, lineWidth: 1))
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                 }
                 .background(Palette.bg)
             }
@@ -296,24 +437,36 @@ struct ConversationDetailView: View {
 
             Divider()
 
-            HStack(alignment: .bottom, spacing: 10) {
-                if conversation.kind == .channel {
-                    Button {
-                        if draft.isEmpty || draft.last?.isWhitespace == true {
-                            draft += "@"
-                        } else {
-                            draft += " @"
+            HStack(alignment: .bottom, spacing: 8) {
+                // Attachment & @Mention Actions Menu
+                Menu {
+                    if store.isOwner {
+                        Button {
+                            showPhotoPicker = true
+                        } label: {
+                            Label("发送照片", systemImage: "photo.on.rectangle")
                         }
-                        composerFocused = true
-                    } label: {
-                        Image(systemName: "at")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Palette.inkMuted)
-                            .frame(width: 34, height: 34)
-                            .background(Circle().fill(Palette.surfaceMuted))
+                        Button {
+                            showFileImporter = true
+                        } label: {
+                            Label("选择文件（PDF / 文档）", systemImage: "doc.badge.plus")
+                        }
                     }
-                    .buttonStyle(.plain)
+                    if conversation.kind == .channel {
+                        Button {
+                            insertAtMention()
+                        } label: {
+                            Label("提及同事或 AI (@)", systemImage: "at")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Palette.inkMuted)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Palette.surfaceMuted))
                 }
+                .accessibilityIdentifier("chat.attachButton")
 
                 TextField(composerPlaceholder, text: $draft, axis: .vertical)
                     .lineLimit(1...5)
@@ -331,7 +484,25 @@ struct ConversationDetailView: View {
                     )
                     .accessibilityIdentifier("chat.composerField")
 
-                let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                // On-device Voice Dictation Button
+                Button {
+                    Haptics.light()
+                    speech.toggle(currentText: draft) { updated in
+                        draft = updated
+                    }
+                } label: {
+                    Image(systemName: speech.isRecording ? "stop.fill" : "mic.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(speech.isRecording ? .white : Palette.inkMuted)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            Circle().fill(speech.isRecording ? Palette.dangerText : Palette.surfaceMuted)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat.voiceButton")
+
+                let canSend = (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty) && !isUploadingAttachment
                 Button {
                     sendCurrentDraft()
                 } label: {
@@ -352,26 +523,83 @@ struct ConversationDetailView: View {
         }
     }
 
+    private func insertAtMention() {
+        if draft.isEmpty || draft.last?.isWhitespace == true {
+            draft += "@"
+        } else {
+            draft += " @"
+        }
+        composerFocused = true
+    }
+
+    private func handlePickedPhoto(_ item: PhotosPickerItem) async {
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+        guard let rawData = try? await item.loadTransferable(type: Data.self), !rawData.isEmpty else {
+            return
+        }
+        // Normalize to JPEG so PNG/HEIC from Photos uploads smoothly under 8 MB
+        let uploadData: Data
+        let filename: String
+        let mime: String
+        if let uiImage = UIImage(data: rawData), let jpeg = uiImage.jpegData(compressionQuality: 0.82) {
+            uploadData = jpeg
+            filename = "photo-\(Int(Date().timeIntervalSince1970)).jpg"
+            mime = "image/jpeg"
+        } else {
+            uploadData = rawData
+            filename = "photo-\(Int(Date().timeIntervalSince1970)).png"
+            mime = "image/png"
+        }
+        if let uploaded = await store.uploadAttachment(filename: filename, mimeType: mime, data: uploadData) {
+            pendingAttachments.append(uploaded)
+            Haptics.success()
+        }
+    }
+
+    private func handleImportedFile(_ result: Result<[URL], Error>) async {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            store.bannerError = "无法读取所选文件"
+            return
+        }
+        let filename = url.lastPathComponent.isEmpty ? "file.bin" : url.lastPathComponent
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        if let uploaded = await store.uploadAttachment(filename: filename, mimeType: mime, data: data) {
+            pendingAttachments.append(uploaded)
+            Haptics.success()
+        }
+    }
+
     private var composerPlaceholder: String {
         if threadId != nil { return "在线程中回复…" }
         switch conversation.kind {
-        case .channel: return "在 #\(conversation.title) 发消息，输入 @ 可唤起同事或 AI…"
+        case .channel: return "在 #\(conversation.title) 发消息，可语音或 @ 呼叫…"
         case .personDM: return "给 \(conversation.title) 发消息…"
-        case .privateAssistant, .agentDM: return "给 \(conversation.title) 发消息或派活…"
+        case .privateAssistant, .agentDM: return "给 \(conversation.title) 发消息、语音或发文件…"
         }
     }
 
     private func sendCurrentDraft() {
+        speech.stop()
         let text = draft
         let reply = replyTarget?.id
+        let atts = pendingAttachments
         draft = ""
         replyTarget = nil
+        pendingAttachments = []
         Task {
             await store.sendMessage(
                 channelId: conversation.id,
                 body: text,
                 replyTo: reply,
-                threadId: threadId
+                threadId: threadId,
+                attachments: atts
             )
         }
     }
@@ -419,9 +647,9 @@ struct ConversationDetailView: View {
         VStack(spacing: 10) {
             switch conversation.kind {
             case .privateAssistant:
-                SlimeAvatar(mood: .idle, size: 54, framed: true)
+                SlimeAvatar(mood: .idle, appearance: conversation.appearance, size: 54, framed: true)
             case .agentDM:
-                AgentAvatarBadge(name: conversation.title, size: 54)
+                AgentAvatarBadge(name: conversation.title, appearance: conversation.appearance, size: 54)
             case .personDM:
                 PersonAvatar(name: conversation.title, online: true, size: 54)
             case .channel:
@@ -430,7 +658,7 @@ struct ConversationDetailView: View {
             Text(conversation.kind == .channel ? "欢迎来到 #\(conversation.title)" : conversation.title)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Palette.ink)
-            Text(conversation.subtitle.isEmpty ? "发一条消息开始对话吧" : conversation.subtitle)
+            Text(conversation.subtitle.isEmpty ? "发一条消息、语音或文件开始协作吧" : conversation.subtitle)
                 .font(.system(size: 14))
                 .foregroundStyle(Palette.inkMuted)
                 .multilineTextAlignment(.center)
@@ -451,6 +679,7 @@ private struct MessageRowView: View {
     let inThread: Bool
     let onReply: () -> Void
     let onOpenThread: () -> Void
+    let onOpenAttachment: (V2AttachmentRef) -> Void
     let onToggleReaction: (String) -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -459,23 +688,33 @@ private struct MessageRowView: View {
         !message.isAgent && message.author.id == store.myUserId
     }
 
+    private var isOutboxQueued: Bool {
+        if case .bool(true) = message.meta?["outbox"] { return true }
+        return false
+    }
+
+    private var authorAgent: V2Agent? {
+        message.isAgent ? store.agent(for: message.author.id) : nil
+    }
+
     private var authorName: String {
         if message.isAgent {
-            return store.agent(for: message.author.id)?.name ?? conversation.title
+            return authorAgent?.name ?? conversation.title
         }
         return store.memberName(for: message.author.id)
     }
 
     var body: some View {
+        let parsed = V2MessageAttachmentParser.parse(message.body)
         if isMine && conversation.kind != .channel {
-            ownRightAlignedRow
+            ownRightAlignedRow(cleanBody: parsed.cleanBody, attachments: parsed.attachments)
         } else {
-            leftAlignedImRow
+            leftAlignedImRow(cleanBody: parsed.cleanBody, attachments: parsed.attachments)
         }
     }
 
-    private var ownRightAlignedRow: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+    private func ownRightAlignedRow(cleanBody: String, attachments: [V2AttachmentRef]) -> some View {
+        VStack(alignment: .trailing, spacing: 5) {
             if let preview = message.replyPreviewText, !preview.isEmpty {
                 Text("回复：\(preview)")
                     .font(.system(size: 11))
@@ -484,24 +723,36 @@ private struct MessageRowView: View {
                     .padding(.horizontal, 10)
             }
 
-            Text(message.body)
-                .font(.system(size: 15))
-                .foregroundStyle(Palette.ink)
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(scheme == .dark ? Color(red: 0.14, green: 0.27, blue: 0.45) : Color(red: 0.89, green: 0.94, blue: 1.0))
-                )
-                .contextMenu { messageContextMenu }
+            if !cleanBody.isEmpty {
+                Text(cleanBody)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Palette.ink)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(scheme == .dark ? Color(red: 0.14, green: 0.27, blue: 0.45) : Color(red: 0.89, green: 0.94, blue: 1.0))
+                    )
+                    .contextMenu { messageContextMenu }
+            }
+
+            if !attachments.isEmpty {
+                attachmentsStack(attachments, alignment: .trailing)
+            }
 
             reactionsRow(alignment: .trailing)
 
-            if let dt = message.parsedDate {
-                Text(CompactDateFormat.short(dt))
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.inkMuted.opacity(0.8))
+            HStack(spacing: 4) {
+                if isOutboxQueued {
+                    Label("离线待发送", systemImage: "clock.arrow.circlepath")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.warnText)
+                } else if let dt = message.parsedDate {
+                    Text(CompactDateFormat.short(dt))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Palette.inkMuted.opacity(0.8))
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -509,13 +760,14 @@ private struct MessageRowView: View {
         .padding(.trailing, 16)
     }
 
-    private var leftAlignedImRow: some View {
+    private func leftAlignedImRow(cleanBody: String, attachments: [V2AttachmentRef]) -> some View {
         HStack(alignment: .top, spacing: 10) {
             if !isGrouped {
                 if message.isAgent {
                     AgentAvatarBadge(
                         name: authorName,
-                        isPrivateAssistant: conversation.kind == .privateAssistant && message.author.id == conversation.peerId,
+                        isPrivateAssistant: authorAgent?.isPrivateAssistant ?? (conversation.kind == .privateAssistant && message.author.id == conversation.peerId),
+                        appearance: authorAgent?.appearance ?? conversation.appearance,
                         size: 34
                     )
                 } else {
@@ -525,16 +777,19 @@ private struct MessageRowView: View {
                 Color.clear.frame(width: 34)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 if !isGrouped {
                     HStack(spacing: 6) {
                         Text(authorName)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(isMine ? Palette.accent : Palette.ink)
                         if message.isAgent {
-                            SectionTagPill(text: "AI", tint: Palette.accent)
+                            let tag = authorAgent?.isPrivateAssistant == true ? "私人助理" : (authorAgent?.role.isEmpty == false ? authorAgent!.role : "AI")
+                            SectionTagPill(text: tag, tint: Palette.accent)
                         }
-                        if let dt = message.parsedDate {
+                        if isOutboxQueued {
+                            SectionTagPill(text: "待发送", tint: Palette.warnText)
+                        } else if let dt = message.parsedDate {
                             Text(CompactDateFormat.short(dt))
                                 .font(.system(size: 11))
                                 .foregroundStyle(Palette.inkMuted)
@@ -555,18 +810,24 @@ private struct MessageRowView: View {
                     }
                 }
 
-                Group {
-                    if message.isAgent {
-                        MarkdownMessageView(text: message.body)
-                    } else {
-                        Text(message.body)
-                            .font(.system(size: 15))
-                            .foregroundStyle(Palette.ink)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                if !cleanBody.isEmpty {
+                    Group {
+                        if message.isAgent {
+                            MarkdownMessageView(text: cleanBody)
+                        } else {
+                            Text(cleanBody)
+                                .font(.system(size: 15))
+                                .foregroundStyle(Palette.ink)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .contextMenu { messageContextMenu }
                 }
-                .contextMenu { messageContextMenu }
+
+                if !attachments.isEmpty {
+                    attachmentsStack(attachments, alignment: .leading)
+                }
 
                 reactionsRow(alignment: .leading)
 
@@ -589,6 +850,47 @@ private struct MessageRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 16)
+    }
+
+    private func attachmentsStack(_ items: [V2AttachmentRef], alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 6) {
+            ForEach(items) { att in
+                Button {
+                    onOpenAttachment(att)
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: att.isImage ? "photo.fill" : "doc.text.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
+                            .frame(width: 30, height: 30)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.accentSoft))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(att.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                            Text("点击在手机直接预览")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Palette.inkMuted)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Palette.inkMuted.opacity(0.6))
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(Palette.surface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(Palette.border, lineWidth: 1)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     @ViewBuilder
@@ -658,6 +960,8 @@ private struct MessageRowView: View {
 struct InlineApprovalCard: View {
     let approval: V2Approval
     let agentName: String
+    var agentAppearance: V2AgentAppearance? = nil
+    var isPrivateAssistant: Bool = false
     let isDeciding: Bool
     let onApprove: () -> Void
     let onReject: () -> Void
@@ -667,7 +971,12 @@ struct InlineApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                AgentAvatarBadge(name: agentName, size: 28)
+                AgentAvatarBadge(
+                    name: agentName,
+                    isPrivateAssistant: isPrivateAssistant,
+                    appearance: agentAppearance,
+                    size: 28
+                )
                 VStack(alignment: .leading, spacing: 1) {
                     Text(approval.title.isEmpty ? approval.tool : approval.title)
                         .font(.system(size: 14, weight: .semibold))

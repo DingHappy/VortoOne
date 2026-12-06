@@ -50,6 +50,18 @@ _BRIDGE_ALLOWLIST = tuple(
         rf"{_ORG}/approvals/[A-Za-z0-9_.:~-]+/(approve|refuse)",
         rf"{_ORG}/notification-prefs",
         rf"{_ORG}/invitations",
+        rf"{_ORG}/active-runs",
+        rf"{_ORG}/missions",
+        rf"{_ORG}/missions/[A-Za-z0-9_.:-]+",
+        rf"{_ORG}/missions/[A-Za-z0-9_.:-]+/deliveries",
+        rf"{_ORG}/proposals",
+        rf"{_ORG}/routines",
+        rf"{_ORG}/artifacts",
+        rf"{_ORG}/artifacts/files",
+        rf"{_ORG}/artifacts/[A-Za-z0-9_.:-]+",
+        rf"{_ORG}/artifacts/[A-Za-z0-9_.:-]+/file",
+        rf"{_ORG}/wiki/pages",
+        rf"{_ORG}/wiki/pages/[^/?#]+",
         r"/api/ws",
     )
 )
@@ -75,6 +87,8 @@ def _is_loopback(connection) -> bool:
 
 
 def _allowed_path(path: str) -> bool:
+    if ".." in path.split("/") or "%2e" in path.lower() or "%2f" in path.lower():
+        return False
     return any(pattern.match(path) for pattern in _BRIDGE_ALLOWLIST)
 
 

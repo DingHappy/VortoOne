@@ -179,7 +179,23 @@ enum SlimeColor: String, CaseIterable, Sendable {
         }
     }
 
-    static func forAgent(name: String, isPrivateAssistant: Bool = false) -> SlimeColor {
+    static func fromServer(_ raw: String?) -> SlimeColor? {
+        guard let raw else { return nil }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "sky", "coral", "orange": return .sky
+        case "violet", "purple": return .violet
+        case "teal", "cyan", "mint": return .teal
+        case "indigo", "blue": return .indigo
+        case "amber", "yellow", "gold": return .amber
+        case "rose", "pink", "red": return .rose
+        case "green", "emerald": return .green
+        case "graphite", "gray", "grey", "slate": return .graphite
+        default: return nil
+        }
+    }
+
+    static func forAgent(name: String, isPrivateAssistant: Bool = false, appearance: V2AgentAppearance? = nil) -> SlimeColor {
+        if let serverColor = fromServer(appearance?.color) { return serverColor }
         if isPrivateAssistant { return .sky }
         let lower = name.lowercased()
         if lower.contains("研") || lower.contains("research") || lower.contains("产品") { return .violet }
@@ -192,9 +208,156 @@ enum SlimeColor: String, CaseIterable, Sendable {
     }
 }
 
+/// Exact pixel accessory definitions ported 1:1 from Desktop `engine.js` (lines 646–824).
+private enum SlimeAccessoryArt {
+    struct Spec {
+        let ox: Int
+        let oy: Int
+        let rows: [String]
+    }
+
+    static let palette: [Character: Color] = [
+        "K": Color(red: 0x1d / 255.0, green: 0x1d / 255.0, blue: 0x1b / 255.0),
+        "k": Color(red: 0x3a / 255.0, green: 0x3a / 255.0, blue: 0x37 / 255.0),
+        "W": Color.white,
+        "R": Color(red: 0xd0 / 255.0, green: 0x47 / 255.0, blue: 0x3c / 255.0),
+        "r": Color(red: 0x9e / 255.0, green: 0x30 / 255.0, blue: 0x29 / 255.0),
+        "Y": Color(red: 0xf2 / 255.0, green: 0xc1 / 255.0, blue: 0x4e / 255.0),
+        "y": Color(red: 0xc9 / 255.0, green: 0x9a / 255.0, blue: 0x2e / 255.0),
+        "P": Color(red: 0xec / 255.0, green: 0x6f / 255.0, blue: 0x9a / 255.0),
+        "p": Color(red: 0xb9 / 255.0, green: 0x46 / 255.0, blue: 0x6f / 255.0),
+        "B": Color(red: 0x3b / 255.0, green: 0x82 / 255.0, blue: 0xc4 / 255.0),
+        "G": Color(red: 0x23 / 255.0, green: 0x27 / 255.0, blue: 0x2e / 255.0),
+        "g": Color(red: 0x7d / 255.0, green: 0x87 / 255.0, blue: 0x96 / 255.0),
+        "N": Color(red: 0xe0 / 255.0, green: 0x60 / 255.0, blue: 0x4f / 255.0),
+        "n": Color(red: 0xa8 / 255.0, green: 0x44 / 255.0, blue: 0x36 / 255.0),
+        "V": Color(red: 0x8f / 255.0, green: 0x6f / 255.0, blue: 0xf0 / 255.0),
+        "F": Color.white,
+        "f": Color(red: 0xf7 / 255.0, green: 0xc9 / 255.0, blue: 0xda / 255.0),
+        "O": Color(red: 0xf2 / 255.0, green: 0xc1 / 255.0, blue: 0x4e / 255.0),
+        "M": Color(red: 0x5b / 255.0, green: 0x62 / 255.0, blue: 0x70 / 255.0),
+        "L": Color(red: 0x3f / 255.0, green: 0xae / 255.0, blue: 0x6a / 255.0),
+    ]
+
+    static let checker: [Character: (Character, Character)] = [
+        "c": ("K", "k"),
+        "h": ("Y", "y"),
+        "s": ("R", "r"),
+        "m": ("N", "n"),
+    ]
+
+    static let specs: [String: Spec] = [
+        "glasses": Spec(ox: 3, oy: 8, rows: [
+            " KKKK  KKKK ",
+            "KK  KKKK  KK",
+            " K  K  K  K ",
+            " K  K  K  K ",
+            " KKKK  KKKK ",
+        ]),
+        "hat": Spec(ox: 2, oy: -4, rows: [
+            "  KKKKKKKK  ",
+            "  KkKKKKKK  ",
+            "  KKKKKKKK  ",
+            "  RRRRRRRR  ",
+            "KKKKKKKKKKKK",
+            " KKKKKKKKKK ",
+        ]),
+        "cap": Spec(ox: 1, oy: -2, rows: [
+            "    GGgGGG        ",
+            "  GGGgGGGGGG      ",
+            " GGGGGGGGGGGG     ",
+            " GGGGGGGGGGGGKKKKK",
+        ]),
+        "headphones": Spec(ox: -1, oy: -2, rows: [
+            "     KKKKKKKK     ",
+            "   KK        KK   ",
+            "  K            K  ",
+            " K              K ",
+            " K              K ",
+            "K                K",
+            "K                K",
+            "K                K",
+            "KKK            KKK",
+            "KgK            KgK",
+            "KgK            KgK",
+            "KgK            KgK",
+            "KKK            KKK",
+        ]),
+        "bow": Spec(ox: 10, oy: -2, rows: ["PP   PP", "PPP PPP", "PPPpPPP", "PPP PPP", "PP   PP"]),
+        "crown": Spec(ox: 3, oy: -4, rows: [
+            "Y   YY   Y",
+            "YY  YY  YY",
+            "YhYYYYYYhY",
+            "YYYRYYBYYY",
+            "yyyyyyyyyy",
+        ]),
+        "antenna": Spec(ox: 6, oy: -5, rows: [" AA ", "AAAA", " AA ", " kk ", " kk ", "KKKK"]),
+        "headset": Spec(ox: -1, oy: -2, rows: [
+            "     kkkkkkkk     ",
+            "   kk        kk   ",
+            "  k            k  ",
+            " k              k ",
+            "k                k",
+            "k                k",
+            "KKK              k",
+            "KgK               ",
+            "KgK               ",
+            "KKK               ",
+            " k                ",
+            "  kkMM            ",
+        ]),
+        "beanie": Spec(ox: 1, oy: -4, rows: [
+            "      WW      ",
+            "     WWWW     ",
+            "   NNNNNNNN   ",
+            "  NNNNNNNNNN  ",
+            " NNNNNNNNNNNN ",
+            "mmmmmmmmmmmmmm",
+        ]),
+        "party": Spec(ox: 7, oy: -5, rows: ["   W   ", "   V   ", "  VVV  ", "  YYY  ", " VVVVV ", "VVVVVVV"]),
+        "flower": Spec(ox: 10, oy: -2, rows: [" FfF ", "FFOFF", "fOOOf", "FFOFF", " FfF ", "  L  "]),
+        "scarf": Spec(ox: -1, oy: 12, rows: [
+            " ssssssssssssssss ",
+            "RRRRRRRRRRRRRRRRRR",
+            "ssssssssssssssssRR",
+            "             RRR  ",
+            "             sss  ",
+        ]),
+    ]
+
+    static func draw(name: String, in ctx: inout GraphicsContext, size s: CGFloat, active: Bool) {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard key != "none", let spec = specs[key] else { return }
+        let unit = s / 16.0
+        for (ry, row) in spec.rows.enumerated() {
+            for (rx, ch) in row.enumerated() where ch != " " {
+                let resolvedColor: Color
+                if ch == "A" {
+                    resolvedColor = active ? Color(red: 0.96, green: 0.36, blue: 0.28) : Color(red: 0.95, green: 0.76, blue: 0.30)
+                } else if let pair = checker[ch] {
+                    let picked = ((rx + ry) % 2 == 0) ? pair.0 : pair.1
+                    resolvedColor = palette[picked] ?? Color.black
+                } else if let direct = palette[ch] {
+                    resolvedColor = direct
+                } else {
+                    continue
+                }
+                let rect = CGRect(
+                    x: CGFloat(spec.ox + rx) * unit,
+                    y: CGFloat(spec.oy + ry) * unit,
+                    width: unit + 0.35,
+                    height: unit + 0.35
+                )
+                ctx.fill(Path(rect), with: .color(resolvedColor))
+            }
+        }
+    }
+}
+
 struct SlimeAvatar: View {
     let mood: SlimeMood
     var color: SlimeColor = .sky
+    var appearance: V2AgentAppearance? = nil
     var size: CGFloat = 40
     var framed: Bool = true
     var showPresence: Bool = false
@@ -203,6 +366,17 @@ struct SlimeAvatar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let eyeColor = Color(red: 0x20 / 255.0, green: 0x24 / 255.0, blue: 0x24 / 255.0)
+
+    private var resolvedColor: SlimeColor {
+        SlimeColor.fromServer(appearance?.color) ?? color
+    }
+
+    private var hasTopAccessory: Bool {
+        guard let acc = appearance?.accessory?.lowercased(), !acc.isEmpty, acc != "none", acc != "glasses", acc != "scarf" else {
+            return false
+        }
+        return true
+    }
 
     var body: some View {
         Group {
@@ -219,7 +393,8 @@ struct SlimeAvatar: View {
     }
 
     private func frameContent(phase: TimeInterval) -> some View {
-        let pad = framed ? size * 0.10 : 0
+        let activeColor = resolvedColor
+        let pad = framed ? size * (hasTopAccessory ? 0.16 : 0.10) : (hasTopAccessory ? size * 0.10 : 0)
         let spriteSize = size - pad * 2
         let bounce: CGFloat = {
             guard !reduceMotion else { return 0 }
@@ -236,20 +411,20 @@ struct SlimeAvatar: View {
         return ZStack {
             if framed {
                 LinearGradient(
-                    colors: color.tileGradient(dark: scheme == .dark),
+                    colors: activeColor.tileGradient(dark: scheme == .dark),
                     startPoint: .top,
                     endPoint: .bottom
                 )
             }
 
             ZStack {
-                Image(color.assetName)
+                Image(activeColor.assetName)
                     .resizable()
                     .interpolation(.none)
                     .scaledToFit()
                     .opacity(mood == .offline ? 0.48 : 1.0)
 
-                // 与 engine.js 完全对齐的眼睛与标志性两像素斜角微笑
+                // 与 engine.js 完全对齐的 5 种眼型、两像素斜角微笑及像素配饰
                 Canvas { ctx, canvasSize in
                     let s = min(canvasSize.width, canvasSize.height)
                     let lookX: CGFloat = {
@@ -264,6 +439,7 @@ struct SlimeAvatar: View {
                         return mod > 4.58
                     }()
 
+                    let eyeStyle = (appearance?.eyes ?? "round").lowercased()
                     let eyeXs: [CGFloat] = [0.34, 0.64]
                     if mood == .offline || isBlinking {
                         let w = s * 0.085
@@ -281,9 +457,38 @@ struct SlimeAvatar: View {
                             let x = (cx + lookX) * s - w * 0.5
                             ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: h * 0.5), with: .color(Self.eyeColor))
                         }
+                    } else if eyeStyle == "happy" {
+                        let w = s * 0.11
+                        let h = s * 0.055
+                        let lw = max(1.2, s * 0.030)
+                        for cx in eyeXs {
+                            var p = Path()
+                            let center = CGPoint(x: (cx + lookX) * s, y: (0.62 + lookY) * s + h * 0.45)
+                            p.addArc(center: center, radius: max(1.5, w * 0.46), startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                            ctx.stroke(p, with: .color(Self.eyeColor), style: StrokeStyle(lineWidth: lw, lineCap: .round))
+                        }
+                    } else if eyeStyle == "sleepy" {
+                        let w = s * 0.10
+                        let h = s * 0.048
+                        for cx in eyeXs {
+                            var p = Path()
+                            let center = CGPoint(x: (cx + lookX) * s, y: (0.63 + lookY) * s)
+                            p.addArc(center: center, radius: max(1.5, w * 0.48), startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+                            p.closeSubpath()
+                            ctx.fill(p, with: .color(Self.eyeColor))
+                            let lid = CGRect(x: center.x - w * 0.5, y: center.y - h * 0.25, width: w, height: max(1.2, h * 0.35))
+                            ctx.fill(Path(roundedRect: lid, cornerRadius: 1), with: .color(Self.eyeColor))
+                        }
                     } else {
-                        let w = max(1.6, s * 0.058)
-                        let h = max(3.0, s * 0.132)
+                        let (wf, hf): (CGFloat, CGFloat) = {
+                            switch eyeStyle {
+                            case "dots": return (0.062, 0.068)
+                            case "wide": return (0.075, 0.168)
+                            default: return (0.058, 0.132)
+                            }
+                        }()
+                        let w = max(1.6, s * wf)
+                        let h = max(2.2, s * hf)
                         let y = (0.62 + lookY) * s - h * 0.5
                         for cx in eyeXs {
                             let x = (cx + lookX) * s - w * 0.5
@@ -292,15 +497,25 @@ struct SlimeAvatar: View {
                     }
 
                     // 两像素斜角微笑（engine.js 第 601–602 行）
-                    if s >= 20 {
+                    if s >= 14 {
                         let m = max(1.0, s * 0.030)
                         ctx.fill(Path(CGRect(x: (0.47 + lookX) * s, y: (0.72 + lookY) * s, width: m, height: m)), with: .color(Self.eyeColor))
                         ctx.fill(Path(CGRect(x: (0.50 + lookX) * s, y: (0.69 + lookY) * s, width: m, height: m)), with: .color(Self.eyeColor))
                     }
+
+                    // 像素配饰层（glasses / headphones / hat / crown / scarf 等）
+                    if let acc = appearance?.accessory, !acc.isEmpty, s >= 14 {
+                        SlimeAccessoryArt.draw(
+                            name: acc,
+                            in: &ctx,
+                            size: s,
+                            active: mood == .thinking || mood == .writing
+                        )
+                    }
                 }
             }
             .frame(width: spriteSize, height: spriteSize)
-            .offset(y: bounce)
+            .offset(y: bounce + (hasTopAccessory ? size * 0.05 : 0))
         }
         .clipShape(tileShape)
         .overlay {

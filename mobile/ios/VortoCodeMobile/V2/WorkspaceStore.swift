@@ -41,13 +41,21 @@ final class WorkspaceStore: ObservableObject {
     @Published var sendingChannelIds: Set<String> = []
     @Published var loadingChannelIds: Set<String> = []
 
-    // MARK: - Tab 2: Activity & Approvals
+    // MARK: - Tab 2: Workbench, Activity & Approvals
     @Published var activityFilter: ActivityFilter = .waiting
+    @Published var workbench: V2Workbench = .empty
     @Published var notifications: [V2Notification] = []
     @Published var approvals: [V2Approval] = []
     @Published var decidingApprovalIds: Set<String> = []
+    @Published var activeDocumentRequest: V2DocumentRequest?
 
-    // MARK: - Tab 3: Me / Devices / Invitations
+    // MARK: - Offline Resilience & Outbox Queue (Block 3)
+    @Published var isOfflineMode: Bool = false
+    @Published var lastSyncedAt: Date?
+    @Published var pendingOutbox: [V2PendingOutboxMessage] = []
+    @Published var isFlushingOutbox: Bool = false
+
+    // MARK: - Tab 3: Team / Devices / Invitations
     @Published var devices: [V2Device] = []
     @Published var isRefreshing: Bool = false
 
@@ -93,6 +101,31 @@ final class WorkspaceStore: ObservableObject {
 
     var currentWorkspaceName: String {
         bootstrap?.home.name ?? activeWorkspace?.name ?? "VortoOne"
+    }
+
+    /// 个人模式本质上就是 1 人团队；仅当无其他真人成员时自动折叠团队专属行，不切换产品模型。
+    var isPersonalWorkspace: Bool {
+        if let tm = workbench.teamMode ?? conversations.teamMode {
+            return tm.isPersonal
+        }
+        return conversations.members.count <= 1
+    }
+
+    var otherMembers: [V2Member] {
+        conversations.members.filter { $0.userId != myUserId }
+    }
+
+    var privateAssistantAgent: V2Agent? {
+        conversations.agents.first(where: \.isPrivateAssistant)
+    }
+
+    var sharedSpecialists: [V2Agent] {
+        conversations.agents.filter { !$0.isPrivateAssistant }
+    }
+
+    var localCacheSizeText: String {
+        guard let id = activeWorkspace?.id else { return "无缓存" }
+        return WorkspaceCache.cacheSizeText(workspaceId: id)
     }
 
     var directoryProjection: (pinnedAssistant: ConversationItem?, rows: [ConversationItem]) {
@@ -178,6 +211,8 @@ final class WorkspaceStore: ObservableObject {
             activeToken = autoToken
             let autoTab = env["VORTO_V2_AUTO_TAB"]
             let autoChannel = env["VORTO_V2_AUTO_CHANNEL"]
+            let autoDocKind = env["VORTO_V2_AUTO_DOC_KIND"]
+            let autoDocId = env["VORTO_V2_AUTO_DOC_ID"]
             Task {
                 await refreshAll()
                 await startRealtime()
@@ -189,8 +224,14 @@ final class WorkspaceStore: ObservableObject {
                 }
                 if let autoChannel, !autoChannel.isEmpty, let item = conversationItem(for: autoChannel) {
                     selectedTab = .messages
+                    try? await Task.sleep(nanoseconds: 300_000_000)
                     navigationPath = NavigationPath()
                     navigationPath.append(item)
+                }
+                if let autoDocKind, let kind = V2DocumentKind(rawValue: autoDocKind),
+                   let autoDocId, !autoDocId.isEmpty {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    activeDocumentRequest = V2DocumentRequest(kind: kind, id: autoDocId)
                 }
             }
             return
@@ -209,6 +250,7 @@ final class WorkspaceStore: ObservableObject {
            let token = WorkspaceVault.loadToken(for: chosen.id) {
             activeWorkspace = chosen
             activeToken = token
+            hydrateFromCache(workspaceId: chosen.id)
             Task {
                 await refreshAll()
                 await startRealtime()
@@ -539,11 +581,16 @@ final class WorkspaceStore: ObservableObject {
         WorkspaceVault.setActiveWorkspaceId(conn.id)
 
         // Reset view state for clean switch
+        workbench = .empty
         messagesByChannel = [:]
+        pendingOutbox = []
+        isOfflineMode = false
+        lastSyncedAt = nil
         typingHintByChannel = [:]
         toolHintByChannel = [:]
         navigationPath = NavigationPath()
         selectedTab = .messages
+        hydrateFromCache(workspaceId: conn.id)
 
         await refreshAll()
         if response.role == .owner {
@@ -568,10 +615,15 @@ final class WorkspaceStore: ObservableObject {
 
         bootstrap = nil
         conversations = .empty
+        workbench = .empty
         messagesByChannel = [:]
         notifications = []
         approvals = []
+        pendingOutbox = []
+        isOfflineMode = false
+        lastSyncedAt = nil
         navigationPath = NavigationPath()
+        hydrateFromCache(workspaceId: updated.id)
 
         await refreshAll()
         await startRealtime()
@@ -582,6 +634,7 @@ final class WorkspaceStore: ObservableObject {
         await stopRealtime()
         try? await api.logout(origin: current.origin, token: token)
         WorkspaceVault.deleteToken(for: current.id)
+        WorkspaceCache.clear(workspaceId: current.id)
         workspaces.removeAll { $0.id == current.id }
         WorkspaceVault.saveWorkspaces(workspaces)
 
@@ -589,14 +642,19 @@ final class WorkspaceStore: ObservableObject {
         notifications = []
         approvals = []
         conversations = .empty
+        workbench = .empty
         bootstrap = nil
         devices = []
+        pendingOutbox = []
+        isOfflineMode = false
+        lastSyncedAt = nil
         navigationPath = NavigationPath()
 
         if let next = workspaces.first, let nextToken = WorkspaceVault.loadToken(for: next.id) {
             activeWorkspace = next
             activeToken = nextToken
             WorkspaceVault.setActiveWorkspaceId(next.id)
+            hydrateFromCache(workspaceId: next.id)
             await refreshAll()
             await startRealtime()
         } else {
@@ -606,7 +664,7 @@ final class WorkspaceStore: ObservableObject {
         }
     }
 
-    // MARK: - Refresh Data
+    // MARK: - Refresh Data & Offline Cache
 
     func refreshAll() async {
         guard let ws = activeWorkspace, let token = activeToken else { return }
@@ -619,12 +677,18 @@ final class WorkspaceStore: ObservableObject {
             async let convTask = api.conversations(origin: ws.origin, token: token)
             async let notifTask = api.notifications(origin: ws.origin, token: token, filter: "all", limit: 60)
             async let appTask = api.approvals(origin: ws.origin, token: token)
+            async let wbTask: V2Workbench? = try? await api.workbench(origin: ws.origin, token: token)
 
-            let (boot, conv, notifs, apps) = try await (bootTask, convTask, notifTask, appTask)
+            let (boot, conv, notifs, apps, wb) = try await (bootTask, convTask, notifTask, appTask, wbTask)
             bootstrap = boot
             conversations = conv
             notifications = notifs.items
             approvals = apps
+            if let wb {
+                workbench = wb
+            }
+            isOfflineMode = false
+            lastSyncedAt = Date()
 
             var updated = ws
             updated.name = boot.home.name
@@ -636,11 +700,55 @@ final class WorkspaceStore: ObservableObject {
             updated.lastUsedAt = Date()
             activeWorkspace = updated
             upsertWorkspace(updated)
+            persistCache()
+
+            if !pendingOutbox.isEmpty {
+                await flushPendingOutbox()
+            }
         } catch MobileV2APIError.unauthorized(let msg) {
             bannerError = msg
         } catch {
-            bannerError = error.localizedDescription
+            if bootstrap != nil || !conversations.dms.isEmpty || !conversations.channels.isEmpty {
+                // Keep showing cached content calmly instead of flashing a red failure toast
+                isOfflineMode = true
+            } else {
+                bannerError = error.localizedDescription
+            }
         }
+    }
+
+    func hydrateFromCache(workspaceId: String) {
+        guard let snap = WorkspaceCache.load(workspaceId: workspaceId) else { return }
+        if bootstrap == nil { bootstrap = snap.bootstrap }
+        if conversations.dms.isEmpty && conversations.channels.isEmpty { conversations = snap.conversations }
+        if workbench == .empty { workbench = snap.workbench }
+        if notifications.isEmpty { notifications = snap.notifications }
+        if approvals.isEmpty { approvals = snap.approvals }
+        if messagesByChannel.isEmpty { messagesByChannel = snap.messagesByChannel }
+        if pendingOutbox.isEmpty { pendingOutbox = snap.pendingOutbox }
+        lastSyncedAt = snap.savedAt
+    }
+
+    func persistCache() {
+        guard let wsId = activeWorkspace?.id else { return }
+        let snap = V2WorkspaceCacheSnapshot(
+            savedAt: lastSyncedAt ?? Date(),
+            bootstrap: bootstrap,
+            conversations: conversations,
+            workbench: workbench,
+            notifications: notifications,
+            approvals: approvals,
+            messagesByChannel: messagesByChannel,
+            pendingOutbox: pendingOutbox
+        )
+        WorkspaceCache.save(snap, workspaceId: wsId)
+    }
+
+    func clearLocalCache() {
+        guard let wsId = activeWorkspace?.id else { return }
+        WorkspaceCache.clear(workspaceId: wsId)
+        lastSyncedAt = nil
+        Haptics.light()
     }
 
     func refreshDevices() async {
@@ -698,34 +806,103 @@ final class WorkspaceStore: ObservableObject {
                 limit: 80,
                 threadId: threadId
             )
-            messagesByChannel[key] = list
+            // Keep any unsent outbox rows for this channel pinned at the bottom
+            let queued = pendingOutbox
+                .filter { $0.channelId == channelId && ($0.threadId ?? "") == threadId }
+                .map { queuedMessageRow(from: $0) }
+            messagesByChannel[key] = list + queued
+            isOfflineMode = false
+            persistCache()
             await realtime.subscribe(channelId: channelId)
             if threadId.isEmpty {
                 try? await api.markChannelRead(origin: ws.origin, token: token, channelId: channelId)
             }
         } catch {
-            bannerError = error.localizedDescription
+            if (messagesByChannel[key] ?? []).isEmpty {
+                bannerError = error.localizedDescription
+            } else {
+                isOfflineMode = true
+            }
         }
+    }
+
+    func uploadAttachment(
+        filename: String,
+        mimeType: String,
+        data: Data,
+        title: String? = nil
+    ) async -> V2AttachmentRef? {
+        guard let ws = activeWorkspace, let token = activeToken else { return nil }
+        do {
+            return try await api.uploadAttachment(
+                origin: ws.origin,
+                token: token,
+                filename: filename,
+                mimeType: mimeType,
+                data: data,
+                title: title
+            )
+        } catch {
+            bannerError = error.localizedDescription
+            Haptics.error()
+            return nil
+        }
+    }
+
+    func loadDocument(kind: V2DocumentKind, id: String) async throws -> V2DocumentDetail {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作空间")
+        }
+        return try await api.document(origin: ws.origin, token: token, kind: kind, id: id)
+    }
+
+    func loadDocumentFileData(id: String) async throws -> Data {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作空间")
+        }
+        return try await api.documentFileData(origin: ws.origin, token: token, id: id)
+    }
+
+    private func formatMessagePreviewBody(body: String, attachments: [V2AttachmentRef]) -> String {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !attachments.isEmpty else { return trimmed }
+        let suffix = attachments.map { "[📎 \($0.name)](vorto-artifact://\($0.id))" }.joined(separator: "\n")
+        return trimmed.isEmpty ? suffix : "\(trimmed)\n\n\(suffix)"
+    }
+
+    private func queuedMessageRow(from item: V2PendingOutboxMessage) -> V2Message {
+        V2Message(
+            id: item.clientId,
+            channelId: item.channelId,
+            threadId: item.threadId,
+            author: V2MessageAuthor(type: "person", id: myUserId),
+            body: formatMessagePreviewBody(body: item.body, attachments: item.attachments),
+            meta: ["outbox": .bool(true)],
+            clientId: item.clientId,
+            createdAt: ISO8601DateFormatter().string(from: item.createdAt)
+        )
     }
 
     func sendMessage(
         channelId: String,
         body: String,
         replyTo: String? = nil,
-        threadId: String? = nil
+        threadId: String? = nil,
+        attachments: [V2AttachmentRef] = []
     ) async {
         guard let ws = activeWorkspace, let token = activeToken else { return }
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty || !attachments.isEmpty else { return }
 
         let key = (threadId?.isEmpty == false) ? "\(channelId)#\(threadId!)" : channelId
         let clientId = "ios-\(UUID().uuidString.lowercased())"
+        let displayBody = formatMessagePreviewBody(body: trimmed, attachments: attachments)
         let optimistic = V2Message(
             id: clientId,
             channelId: channelId,
             threadId: threadId,
             author: V2MessageAuthor(type: "person", id: myUserId),
-            body: trimmed,
+            body: displayBody,
             clientId: clientId,
             createdAt: ISO8601DateFormatter().string(from: Date())
         )
@@ -743,16 +920,69 @@ final class WorkspaceStore: ObservableObject {
                 body: trimmed,
                 clientId: clientId,
                 threadId: threadId,
-                replyTo: replyTo
+                replyTo: replyTo,
+                attachments: attachments
             )
             reconcileMessage(sent, inKey: key, replacingClientId: clientId)
+            isOfflineMode = false
+            persistCache()
             Haptics.light()
+        } catch let MobileV2APIError.network(reason) {
+            // Queue into persistent offline outbox instead of discarding the user's message
+            let queued = V2PendingOutboxMessage(
+                clientId: clientId,
+                channelId: channelId,
+                body: trimmed,
+                threadId: threadId,
+                replyTo: replyTo,
+                attachments: attachments,
+                createdAt: Date(),
+                lastError: reason
+            )
+            pendingOutbox.append(queued)
+            reconcileMessage(queuedMessageRow(from: queued), inKey: key, replacingClientId: clientId)
+            isOfflineMode = true
+            persistCache()
+            Haptics.warning()
         } catch {
-            // Rollback failed optimistic row
             messagesByChannel[key]?.removeAll { $0.id == clientId }
             bannerError = error.localizedDescription
             Haptics.error()
         }
+    }
+
+    func flushPendingOutbox() async {
+        guard !isFlushingOutbox, !pendingOutbox.isEmpty else { return }
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        isFlushingOutbox = true
+        defer { isFlushingOutbox = false }
+
+        var remaining: [V2PendingOutboxMessage] = []
+        for item in pendingOutbox {
+            let key = (item.threadId?.isEmpty == false) ? "\(item.channelId)#\(item.threadId!)" : item.channelId
+            do {
+                let sent = try await api.sendMessage(
+                    origin: ws.origin,
+                    token: token,
+                    channelId: item.channelId,
+                    body: item.body,
+                    clientId: item.clientId,
+                    threadId: item.threadId,
+                    replyTo: item.replyTo,
+                    attachments: item.attachments
+                )
+                reconcileMessage(sent, inKey: key, replacingClientId: item.clientId)
+            } catch {
+                var failed = item
+                failed.lastError = error.localizedDescription
+                remaining.append(failed)
+            }
+        }
+        pendingOutbox = remaining
+        if remaining.isEmpty {
+            isOfflineMode = false
+        }
+        persistCache()
     }
 
     func toggleReaction(channelId: String, messageId: String, reaction: String, threadId: String = "") async {
@@ -992,10 +1222,15 @@ final class WorkspaceStore: ObservableObject {
         switch frame {
         case .ready:
             isConnectedRealtime = true
+            isOfflineMode = false
+            if !pendingOutbox.isEmpty {
+                Task { await self.flushPendingOutbox() }
+            }
         case .messageCreated(let channelId, let msg):
             let key = (msg.threadId?.isEmpty == false) ? "\(channelId)#\(msg.threadId!)" : channelId
             reconcileMessage(msg, inKey: key, replacingClientId: msg.clientId)
             typingHintByChannel.removeValue(forKey: channelId)
+            persistCache()
         case .messageReactions(let channelId, let messageId, let reactions):
             updateReactions(reactions, messageId: messageId, inKey: channelId)
         case .agentTyping(let channelId, let agentId):
