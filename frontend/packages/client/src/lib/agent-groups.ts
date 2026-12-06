@@ -1,10 +1,4 @@
-import type { AgentGroup, OrgSummary } from "../api/types";
-import { can } from "./permissions";
-
-export const canEditAgentGroups = (org: OrgSummary) => org.directAgentGroupEdits === true && can(org, "manage_agents");
-
-/** The value of "no group" where a group is picked (never a group's id). */
-export const NO_GROUP = "none";
+import type { AgentGroup } from "../api/types";
 
 /** The group an agent is in, if any. */
 export const groupOf = (groups: readonly AgentGroup[] | undefined, agentId: string) =>
@@ -31,22 +25,4 @@ export function agentSections<T>(
     }),
   }));
   return { ungrouped: items.filter((item) => !placed.has(idOf(item))), groups: sections };
-}
-
-/**
- * The groups once an agent moves, as the server orders them: into `groupId` at `index` among its other agents (the
- * end without one), or out of any group (`groupId` null).
- */
-export function moveInGroups(
-  groups: readonly AgentGroup[],
-  agentId: string,
-  groupId: string | null,
-  index?: number,
-): AgentGroup[] {
-  return groups.map((g) => {
-    const others = g.agentIds.filter((id) => id !== agentId);
-    if (g.id !== groupId) return others.length === g.agentIds.length ? g : { ...g, agentIds: others };
-    const at = Math.max(0, Math.min(others.length, Math.trunc(index ?? others.length)));
-    return { ...g, agentIds: [...others.slice(0, at), agentId, ...others.slice(at)] };
-  });
 }

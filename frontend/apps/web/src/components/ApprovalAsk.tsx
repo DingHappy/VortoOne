@@ -3,8 +3,6 @@ import {
   approvalLine,
   approvalRuns,
   approveAllScope,
-  approveAlwaysAlso,
-  approveAlwaysOn,
   cardDeadline,
   itemOwnWords,
   type LinePlace,
@@ -29,7 +27,7 @@ import { Button } from "@vortoone/ui";
 import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AheadLine, ApproveAlways, CancelAhead } from "@/components/ApprovalItem";
+import { AheadLine, CancelAhead } from "@/components/ApprovalItem";
 import { useOrg } from "@/components/org-context";
 import { inlineWords } from "@/lib/markdown";
 import {
@@ -52,7 +50,7 @@ const DAY_MS = 24 * 3_600_000;
  * An approval waiting in the conversation, as a request card: the agent's words, what will happen drawn as an
  * attachment's cover (an email as it will go out), the exact action on its line with the app's
  * mark, "Ver o e-mail" / "Ver detalhes" opening it whole in the preview's place (with where it came from), then Approve
- * (held for high risk), "Aprovar sempre" where offered (what it covers on a line under the buttons) and "Agora não"
+ * (held for high risk), and "Agora não"
  * (which asks why, kept as a lesson), in one row under the text, and the fuse to its expiry. Who can't decide sees who it waits for.
  * Decided, expired or canceled, it is the same card: who decided and when where the buttons were.
  */
@@ -179,7 +177,6 @@ export function ApprovalAsk({
         ) : (
           <>
             <ApproveButton approval={approval} />
-            <ApproveAlways approval={approval} agent={agent} />
             <Button size="sm" onClick={() => setRefusing(true)}>
               {t("approval.notNow")}
             </Button>
@@ -310,7 +307,6 @@ export function ApprovalGroupAsk({
   const localOnly = waiting.length > 0 && waiting.every((a) => a.requiresLocalOwner && !a.canDecide);
   const leadItem = waiting[0] ?? first;
   const why = approvalWords(leadItem);
-  const always = approveAlwaysOn(items);
   const deadline = cardDeadline(items);
   const left = deadline ? Math.max(0, new Date(deadline).getTime() - Date.now()) / DAY_MS : 0;
   const partial = approveAllPartial(t, items, waits);
@@ -327,13 +323,11 @@ export function ApprovalGroupAsk({
       else next.delete(key);
       return next;
     });
-  const item = (a: Approval, inRun: boolean) => (
+  const item = (a: Approval) => (
     <GroupItem
       key={a.id}
       approval={a}
       lead={leadItem}
-      always={!inRun && always.has(a.id)}
-      also={approveAlwaysAlso(items, a)}
       place={line.get(a.id)}
       agent={agent}
       members={members}
@@ -363,7 +357,7 @@ export function ApprovalGroupAsk({
       body={
         <>
           {one ? (
-            isOpen(keys[0]) && <ul className="rq__items">{one.map((a) => item(a, true))}</ul>
+            isOpen(keys[0]) && <ul className="rq__items">{one.map((a) => item(a))}</ul>
           ) : (
             <ul className="rq__items">
               {runs.map((run, i) =>
@@ -371,16 +365,14 @@ export function ApprovalGroupAsk({
                   <RunItem
                     key={keys[i]}
                     run={run}
-                    items={items}
-                    always={always}
                     agent={agent}
                     open={isOpen(keys[i])}
                     onOpenChange={(open) => setOpen(keys[i], open)}
                   >
-                    {run.map((a) => item(a, true))}
+                    {run.map((a) => item(a))}
                   </RunItem>
                 ) : (
-                  run[0] && item(run[0], false)
+                  run[0] && item(run[0])
                 ),
               )}
             </ul>
@@ -390,7 +382,7 @@ export function ApprovalGroupAsk({
       }
       actions={
         one ? (
-          <RunActions run={one} items={items} always={always} agent={agent} />
+          <RunActions run={one} />
         ) : approveAllScope(items).ids.length > 1 ? (
           <ApproveAll items={items} />
         ) : undefined
@@ -409,40 +401,21 @@ export function ApprovalGroupAsk({
   );
 }
 
-/** A run's decision: "Aprovar todos", "Aprovar sempre" where its kind offers it, "Agora não para todos". */
-function RunActions({
-  run,
-  items,
-  always,
-  agent,
-}: {
-  run: Approval[];
-  items: Approval[];
-  always: Set<string>;
-  agent: Agent | undefined;
-}) {
+/** A run's decision: "Aprovar todos", "Agora não para todos". */
+function RunActions({ run }: { run: Approval[] }) {
   const { t } = useTranslation();
-  const lead = run.find((a) => always.has(a.id) && a.canDecide);
-  return (
-    <ApproveAll items={run} label={t("approval.run.approve")}>
-      {lead && <ApproveAlways approval={lead} agent={agent} also={approveAlwaysAlso(items, lead)} />}
-    </ApproveAll>
-  );
+  return <ApproveAll items={run} label={t("approval.run.approve")} />;
 }
 
 /** A run among other requests on a card: said as one, its buttons under it, "Ver cada um" unfolding its requests. */
 function RunItem({
   run,
-  items,
-  always,
   agent,
   open,
   onOpenChange,
   children,
 }: {
   run: Approval[];
-  items: Approval[];
-  always: Set<string>;
   agent: Agent | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -465,7 +438,7 @@ function RunItem({
         </span>
       </div>
       <div className="rq__item-acts">
-        <RunActions run={run} items={items} always={always} agent={agent} />
+        <RunActions run={run} />
       </div>
       {open && <ul className="rq__items">{children}</ul>}
     </li>
@@ -474,22 +447,17 @@ function RunItem({
 
 /**
  * One request on a shared card, one row: its values (and its own why and origin where they differ from the card's lead)
- * with "Ver detalhes" under them, and its own decision at the row's right end while it waits ("Aprovar sempre" on the
- * first of its kind), or how it ended once decided.
+ * with "Ver detalhes" under them, and its own decision at the row's right end while it waits, or how it ended once decided.
  */
 function GroupItem({
   approval,
   lead,
-  always,
-  also,
   place,
   agent,
   members,
 }: {
   approval: Approval;
   lead: Approval;
-  always: boolean;
-  also: string[];
   /** Where it stands on the card: an approved one runs after what the agent asked before it (`approvalLine`). */
   place: LinePlace | undefined;
   agent: Agent | undefined;
@@ -572,7 +540,6 @@ function GroupItem({
         !refusing && (
           <div className="rq__item-acts">
             <ApproveButton approval={approval} />
-            {always && <ApproveAlways approval={approval} agent={agent} also={also} />}
             <Button size="sm" onClick={() => setRefusing(true)}>
               {t("approval.notNow")}
             </Button>

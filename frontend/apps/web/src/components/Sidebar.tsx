@@ -1,6 +1,5 @@
 import type {
   Agent,
-  AgentGroup,
   AgentSort,
   Availability,
   Channel,
@@ -37,7 +36,7 @@ import {
   useTasksUnread,
   useUnreadThreads,
 } from "@vortoone/client";
-import { agentSections, canEditAgentGroups, groupOf } from "@vortoone/client/lib/agent-groups";
+import { agentSections } from "@vortoone/client/lib/agent-groups";
 import { WORK_TICK_MS, workLine } from "@vortoone/client/lib/agent-work";
 import {
   audienceChip,
@@ -142,15 +141,6 @@ import { useStreams } from "@/realtime/context";
 import { EmailDialog, ProfileDialog } from "./AccountSettings";
 import { AddPasswordDialog } from "./AddPassword";
 import { AgentAvatar } from "./AgentAvatar";
-import {
-  DeleteGroupDialog,
-  type GroupDialogFor,
-  GroupMenu,
-  GroupNameDialog,
-  useAgentDrag,
-  useGroupEntries,
-  useMoveAgent,
-} from "./AgentGroups";
 import { AgentWorkLine } from "./AgentWorkLine";
 import { AgoraButton } from "./Agora";
 import { ArchivedChannelsDialog } from "./ArchivedChannelsDialog";
@@ -452,54 +442,13 @@ export function Sidebar() {
     return { top, rest: sortAgents(rest, view.agentSort, me.user.id, busy) };
   };
   const loose = ordered(byGroup.ungrouped);
-  // Members never see an empty group; who arranges the agents keeps them, to drop agents in.
-  const agentGroups = byGroup.groups.filter((g) => g.items.length > 0 || (manages && g.group.agentIds.length === 0));
+  // An empty group has nothing to show.
+  const agentGroups = byGroup.groups.filter((g) => g.items.length > 0);
   const groupIds = agentGroups.map((g) => `group:${g.group.id}` as SectionId);
   // A long team starts with its groups closed. Closed, a group still shows who works, waits or wrote to me.
   const groupsOpen = shownAgents.length <= 12;
-  const editsGroups = canEditAgentGroups(org);
-  const organize = editsGroups && !rail;
-  const drag = useAgentDrag(groups);
-  const moveAgent = useMoveAgent(groups);
-  const [groupDialog, setGroupDialog] = useState<GroupDialogFor | null>(null);
-  const [deletingGroup, setDeletingGroup] = useState<AgentGroup | null>(null);
-  const groupMenuEntries = useGroupEntries();
-  const groupChoices = (group: AgentGroup) => ({
-    group,
-    index: groups.findIndex((g) => g.id === group.id),
-    count: groups.length,
-    onRename: () => setGroupDialog({ mode: "rename", group }),
-    onDelete: () => setDeletingGroup(group),
-  });
   const agentsUnread = shownAgents.reduce((n, a) => n + (dmOf.get(a.id)?.unread ?? 0), 0);
   const workingAgents = shownAgents.filter((a) => busy.has(a.id)).length;
-  // "Mudar de grupo" in an agent's right click: the keyboard's way to what dragging does.
-  const groupEntries = (a: Agent): MenuEntry[] => {
-    const current = groupOf(groups, a.id)?.id ?? null;
-    const choices = groups.length ? [{ id: null, name: t("agentGroups.none") }, ...groups] : [];
-    return [
-      { kind: "separator" },
-      ...(choices.length ? [{ kind: "header" as const, label: t("sidebarAgents.changeGroup") }] : []),
-      ...choices.map(
-        (g): MenuEntry => ({
-          kind: "item",
-          id: `group-${g.id ?? "none"}`,
-          label: g.name,
-          // The menu's other items have icons: the groups' line up with them. Its own group is dimmed.
-          icon: "layers",
-          disabled: g.id === current,
-          run: () => moveAgent(a.id, g.id),
-        }),
-      ),
-      {
-        kind: "item",
-        id: "new-group",
-        label: t("sidebarAgents.newGroupWith", { name: a.name }),
-        icon: "plus",
-        run: () => setGroupDialog({ mode: "create", agentIds: [a.id] }),
-      },
-    ];
-  };
   const agentRow = (a: Agent) => {
     const dm = dmOf.get(a.id);
     const unread = dm?.unread ?? 0;
@@ -507,7 +456,6 @@ export function Sidebar() {
       <ErrorBoundary
         key={a.id}
         resetKey={a}
-        // Still a row the drag counts (`useAgentDrag`), so a drop below it lands where the pointer is.
         fallback={() => (
           <div className="sidebar__row" data-agent-row={a.id}>
             <UnshownRow />
@@ -522,8 +470,6 @@ export function Sidebar() {
           pinned={pins.agents.includes(a.id)}
           onPrefetch={() => dm && prefetch(dm.channelId)}
           onOpen={() => markOpen(dm?.channelId ?? a.id)}
-          drag={organize ? drag.row(a.id) : undefined}
-          menuExtra={editsGroups ? groupEntries(a) : undefined}
         />
       </ErrorBoundary>
     );
@@ -605,9 +551,6 @@ export function Sidebar() {
       ? [item("archived-channels", t("channel.archivedTitle"), "archive", () => setShowArchived(true))]
       : [];
   const createAgentItem = makesAgents(org) ? [item("create-agent", t("shell.createAgent"), "plus", newAgent)] : [];
-  const newGroupItem = editsGroups
-    ? [item("new-group", t("agentGroups.newGroup"), "layers", () => setGroupDialog({ mode: "create" }))]
-    : [];
   const groupsClosed = groupIds.every((id) => !sections.isOpen(id, groupsOpen));
   // The channels the sidebar lists. A personal workspace (ADR 0159) leaves out #general while no one else is in it
   // (unless it is open or something new waits there). With none to list, its group conversations show only for who
@@ -628,7 +571,6 @@ export function Sidebar() {
     ...newCategoryItem,
     { kind: "separator" },
     ...createAgentItem,
-    ...newGroupItem,
     item("team", t("shell.team"), "agent", () => void navigate({ to: "/org/$orgId/team", params: { orgId } })),
     { kind: "separator" },
     sectionOrder.restore,
@@ -764,10 +706,9 @@ export function Sidebar() {
                     </MenuItem>
                   )}
                 </Menu>
-                <SectionAdd label={t(editsGroups ? "sidebarAgents.add" : "shell.createAgent")} entries={[...createAgentItem, ...newGroupItem]} />
+                <SectionAdd label={t("shell.createAgent")} entries={createAgentItem} />
               </>
             }
-            drop={organize ? drag.zone(null) : undefined}
           >
             {agentRows}
           </SidebarSection>
@@ -775,10 +716,6 @@ export function Sidebar() {
         {agentGroups.map(({ group, items }) => {
           const { top, rest } = ordered(items);
           const list = [...top, ...rest];
-          // Where a dragged row would land: a line before the row at that place among the others.
-          const others = list.filter((a) => a.id !== drag.dragging);
-          const lineAt = drag.over?.groupId === group.id ? drag.over.index : null;
-          const line = <span className="sidebar__drop-line" aria-hidden="true" />;
           const workingHere = list.filter((a) => busy.has(a.id)).length;
           return (
             <SidebarSection
@@ -789,37 +726,23 @@ export function Sidebar() {
               sections={sections}
               defaultOpen={groupsOpen}
               className="sidebar__section--category sidebar__section--group"
-              headProps={
-                editsGroups
-                  ? entityMenu(() => [{ kind: "header", label: group.name }, ...groupMenuEntries(groupChoices(group))])
-                  : undefined
-              }
               summary={
                 workingHere > 0 && (
                   <span className="sidebar__section-working">{t("sidebarAgents.working", { count: workingHere })}</span>
                 )
               }
               action={
-                <>
-                  {editsGroups && <GroupMenu {...groupChoices(group)} className="sidebar__section-add" />}
-                  <span className="sidebar__section-count" title={t("sidebarAgents.count", { count: list.length })}>
-                    {list.length}
-                  </span>
-                </>
+                <span className="sidebar__section-count" title={t("sidebarAgents.count", { count: list.length })}>
+                  {list.length}
+                </span>
               }
-              drop={organize ? drag.zone(group.id) : undefined}
             >
               {list.map((a, i) => (
                 <Fragment key={a.id}>
                   {i > 0 && i === top.length && <hr className="sidebar__pins-end" />}
-                  {lineAt === others.indexOf(a) && line}
                   {agentRow(a)}
                 </Fragment>
               ))}
-              {lineAt !== null && lineAt >= others.length && line}
-              {editsGroups && group.agentIds.length === 0 && (
-                <span className="sidebar__drop-hint">{t("agentGroups.dropHere")}</span>
-              )}
             </SidebarSection>
           );
         })}
@@ -1016,8 +939,6 @@ export function Sidebar() {
         withChannel={newCategory?.withChannel}
       />
       <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
-      {groupDialog && <GroupNameDialog purpose={groupDialog} onClose={() => setGroupDialog(null)} />}
-      {deletingGroup && <DeleteGroupDialog group={deletingGroup} onClose={() => setDeletingGroup(null)} />}
 
       {/* Beta: the way to the feedback form, a row of its own at the bottom, where this server takes it. Not beside
           the person's name, which it would leave no room for; the rail has no room for a row's words. */}
@@ -1825,8 +1746,7 @@ function PinnedMark() {
 /**
  * An agent in VORTOONE (its row is its DM); while it works, a light sweep in its color runs behind the row (a pulse in
  * the rail) and the line under its name says for whom or where and how long, workspace-wide (its work for me, ADR 0084
- * addendum of 2026-11-13). For who manages agents it drags to another group (`drag`) and its right click has Mudar de
- * grupo (`menuExtra`). `live`: it works, waits or wrote to me, so a closed group still shows it.
+ * addendum of 2026-11-13). `live`: it works, waits or wrote to me, so a closed group still shows it.
  */
 function AgentRow({
   agent: a,
@@ -1836,8 +1756,6 @@ function AgentRow({
   pinned,
   onPrefetch,
   onOpen,
-  drag,
-  menuExtra,
 }: {
   agent: Agent;
   unread: number;
@@ -1847,8 +1765,6 @@ function AgentRow({
   pinned?: boolean;
   onPrefetch: () => void;
   onOpen: () => void;
-  drag?: ReturnType<ReturnType<typeof useAgentDrag>["row"]>;
-  menuExtra?: MenuEntry[];
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -1879,7 +1795,7 @@ function AgentRow({
       : workLine(t, i18n.language, work, { agentName: (id) => dir.agentById.get(id)?.name, channelName }, clock);
   const navigate = useNavigate();
   const agentEntries = useAgentMenu();
-  const rowMenu = entityMenu(() => agentEntries(a, menuExtra));
+  const rowMenu = entityMenu(() => agentEntries(a));
   // Its owner and the admins: its settings on hover, like a channel's.
   const edits = can(org, "manage_agents") || a.ownerUserId === me.user.id;
   // Listed for who manages agents though it doesn't talk to them: the line says who it talks to.
@@ -1935,7 +1851,6 @@ function AgentRow({
         data-busy={busy}
         data-presence={shown?.presence}
         style={{ ...selectionSky(color), "--sel-glow-color": agentGradient(color)[1] } as CSSProperties}
-        {...drag}
       >
         {busy && <AgentTrail color={color} />}
         {busy && <AgentGlow color={color} />}

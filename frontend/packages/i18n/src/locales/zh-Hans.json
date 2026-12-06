@@ -2147,27 +2147,11 @@
   "agentGroups": {
     "group": "部门",
     "none": "无部门",
-    "newGroup": "新建部门",
-    "newFromAgent": "新建部门…",
-    "nameLabel": "名称",
-    "namePlaceholder": "例如：销售",
-    "create": "创建部门",
-    "renameTitle": "编辑部门",
-    "rename": "编辑",
     "options": "{{name}} 选项",
-    "moveUp": "上移",
-    "moveDown": "下移",
-    "delete": "删除部门",
-    "deleteTitle": "删除部门“{{name}}”？",
-    "deleteText": "其中的智能体会回到“智能体”。",
-    "dropHere": "把智能体拖到这里",
-    "moved": "{{name}} 已移到 {{group}}",
-    "movedOut": "{{name}} 已离开 {{group}}",
     "undo": "撤销"
   },
   "sidebarAgents": {
     "options": "智能体选项",
-    "add": "新建智能体或部门",
     "order": "顺序",
     "sort": {
       "workspace": "工作区的顺序",
@@ -2185,8 +2169,6 @@
     "workingIn": "正在 #{{channel}} 工作",
     "talksOnly": "只与 {{name}} 对话",
     "talksOnlyMore_other": "只与 {{name}} 和另外 {{count}} 人对话",
-    "changeGroup": "移到部门",
-    "newGroupWith": "包含 {{name}} 的新部门",
     "dmsEmpty": "你与成员的对话会显示在这里。"
   },
   "sidebarPins": {
@@ -2288,8 +2270,7 @@
       "workspace": "工作区",
       "responsible": "负责人：{{names}}",
       "lodi": "和你一起关注一切",
-      "supervisor": "主管：{{name}}",
-      "dragSector": "拖到一个智能体上，让这个部门的智能体向它汇报"
+      "supervisor": "主管：{{name}}"
     },
     "map": {
       "lead": "谁负责这些智能体、它们在哪些频道、各自独立做什么、哪些在等人处理。虚线表示过去一天里互相求助过的智能体。",
@@ -2317,27 +2298,18 @@
       "askText": "帮我把团队按部门整理一下。",
       "leadLabel": "负责人",
       "backupLabel": "替补",
-      "leadOf": "{{name}} 的负责人",
-      "backupOf": "{{name}} 的替补",
       "supervisor": "主管",
-      "supervisorOf": "{{name}} 的主管",
       "unsupervised_other": "{{count}} 个智能体没有主管",
-      "apply": "应用",
-      "supervisorDone_other": "{{sector}} 的 {{count}} 个智能体现在向 {{name}} 汇报",
-      "supervisorCleared_other": "{{sector}} 的 {{count}} 个智能体不再向主管汇报",
       "nobody": "无人",
       "none": "无",
       "channels": "频道",
       "routines": "例行工作",
       "leads": "负责 {{name}}",
       "covers": "替补 {{name}}",
-      "placeHint": "把智能体拖到某个部门即可放入该部门。",
       "gap": {
         "noLead": "还没有负责人。请选择负责这个部门的人。",
         "noBackup": "没有替补。负责人不在时，没人接手。"
       },
-      "emptyTitle": "按领域整理团队",
-      "empty": "每个部门都有负责人，大家都能看到谁负责什么。",
       "emptyViewerTitle": "看看谁负责什么",
       "emptyViewer": "已创建的部门会显示在这里。"
     },
@@ -4727,25 +4699,6 @@
       "head_other": "{{name}} 的 {{count}} 个{{what}}请求",
       "approve": "全部批准",
       "show": "逐个查看"
-    },
-    "always": {
-      "button": "始终批准",
-      "reads": "始终批准读取",
-      "note": "从现在起涵盖 {{actions}}，任何值都适用。如需撤销：{{name}} 页面的“工具和权限”。",
-      "noteTarget": "从现在起涵盖 {{actions}}。如需撤销：{{name}} 页面的“工具和权限”。",
-      "noteCommand": "从现在起涵盖计算机上的 {{actions}}，参数不限。如需撤销：{{name}} 页面的“工具和权限”。",
-      "noteReads": "从现在起仅涵盖 {{actions}} 在此项目（{{target}}）中的读取。会更改数据的操作仍需批准。如需撤销：{{name}} 页面的“工具和权限”。",
-      "noteReadsAll": "从现在起仅涵盖 {{actions}} 在此连接中的读取。会更改数据的操作仍需批准。如需撤销：{{name}} 页面的“工具和权限”。",
-      "pushTo": "推送到 {{repo}} 的 {{branch}}",
-      "done": "已批准。{{name}} 不会再询问这项操作。",
-      "undoHere": "如需撤销，请前往 {{name}} 页面的“工具和权限”。",
-      "undoHere_female": "如需撤销，请前往 {{name}} 页面的“工具和权限”。",
-      "open": "打开",
-      "routine": "在此例行工作中始终批准",
-      "thisRoutine": "此例行工作",
-      "noteRoutine": "从现在起，{{routine}}会自行执行{{actions}}，不限参数值。在此例行工作之外仍会询问。如需撤销：前往例行工作的设置。",
-      "doneRoutine": "已批准。{{routine}}不会再询问此操作。",
-      "undoRoutine": "如需撤销，请前往例行工作的设置。"
     },
     "email": {
       "from": "发件人",
@@ -13975,9 +13928,6 @@
       "routineMade": "这个智能体的例行工作已经创建。",
       "noRoutine": "这条建议没有可创建的例行工作。",
       "notRequester": "只有提出请求的人可以发送。"
-    },
-    "approval": {
-      "alwaysUnavailable": "这个请求不能永久批准，只能批准这一次。"
     },
     "mail": {
       "accountNotFound": "这个邮箱已不再连接，请在“连接器”中重新连接。",

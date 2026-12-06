@@ -45,7 +45,6 @@ const KNOWN = {
   "agent_proposal.not_requester": "errors.agentProposal.notRequester",
   "proposal.not_requester": "errors.agentProposal.notRequester",
   "agent_proposal.decided": "errors.agentProposal.decided",
-  "approval.always_unavailable": "errors.approval.alwaysUnavailable",
   setup_model_required: "onboarding.desktopSetup.modelMissing",
   setup_model_probe_failed: "onboarding.desktopSetup.modelTestFailed",
   setup_model_probe_auth: "onboarding.desktopSetup.modelTestAuth",

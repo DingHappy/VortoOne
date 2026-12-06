@@ -311,8 +311,6 @@ export interface OrgSummary {
   teamChannels?: boolean;
   /** This server lets the owner enroll eligible agents when creating a team channel. */
   initialChannelAgents?: boolean;
-  /** This server supports direct department and agent-group edits. */
-  directAgentGroupEdits?: boolean;
   /** Their highest role's position (0 the top), null with none: they manage the roles and people below it. */
   rank?: number | null;
   /** The workspace logo (`/api/app/org-logos/…`); null or absent = the agent mark. */
@@ -1038,16 +1036,6 @@ export interface AgentGroup {
   /** Who leads it: its agents with no owner report to them on the org chart. */
   leadUserId?: string | null;
   /** Who covers for the lead. */
-  backupUserId?: string | null;
-}
-
-/** What a setor's look and people may change to; null clears a person. */
-export interface AgentGroupPatch {
-  name?: string;
-  index?: number;
-  color?: string;
-  icon?: string;
-  leadUserId?: string | null;
   backupUserId?: string | null;
 }
 
@@ -2317,11 +2305,6 @@ export interface Approval {
   issue?: { id: string; number: number; title: string } | null;
   /** One approval only: what the agent said at each turn before asking. */
   trail?: { text: string; at: string }[];
-  /**
-   * "Aprovar sempre" is offered: approving with `always` lets the agent run this server tool (each of these wrapped
-   * actions; none: the tool itself) without asking again, with any values. Null or absent: not offered.
-   */
-  approveAlways?: { tool: string; actions: string[]; routineId?: string } | null;
   /** Approved ahead (`schedule_action`): when the routine's run does it by itself; null: it runs once approved. */
   runAt?: string | null;
   /** The routine whose run at `runAt` it is for. */

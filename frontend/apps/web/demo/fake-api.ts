@@ -104,7 +104,6 @@ import type {
   WorkspaceLimits,
 } from "@vortoone/client";
 import { ApiError, ORG_ROLE_ACT_LEVELS } from "@vortoone/client";
-import { moveInGroups } from "@vortoone/client/lib/agent-groups";
 import { answersOthers, audienceOf, listsAllAgents } from "@vortoone/client/lib/audience";
 import type { ChatPrefs } from "@vortoone/client/lib/chat-look";
 import { ISSUES_VIEW_DEFAULT } from "@vortoone/client/lib/issues-view";
@@ -2076,39 +2075,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           .map((g) => (all ? g : { ...g, agentIds: g.agentIds.filter((id) => ids.has(id)) }))
           .filter((g) => all || g.agentIds.length > 0);
       },
-      create: async (orgId, input) => {
-        state.calls.push({ method: "agentGroups.create", args: [orgId, input] });
-        const ids = input.agentIds ?? [];
-        state.agentGroups = [
-          ...(state.agentGroups ?? []).map((g) => ({ ...g, agentIds: g.agentIds.filter((id) => !ids.includes(id)) })),
-          { id: crypto.randomUUID(), name: input.name, agentIds: ids },
-        ];
-        return structuredClone(state.agentGroups);
-      },
-      update: async (orgId, groupId, patch) => {
-        state.calls.push({ method: "agentGroups.update", args: [orgId, groupId, patch] });
-        const { index: _, ...look } = patch;
-        const groups = (state.agentGroups ?? []).map((g) =>
-          g.id === groupId ? { ...g, ...look, name: patch.name || g.name } : g,
-        );
-        const group = groups.find((g) => g.id === groupId);
-        const others = groups.filter((g) => g.id !== groupId);
-        state.agentGroups =
-          group && patch.index !== undefined
-            ? [...others.slice(0, patch.index), group, ...others.slice(patch.index)]
-            : groups;
-        return structuredClone(state.agentGroups);
-      },
-      remove: async (orgId, groupId) => {
-        state.calls.push({ method: "agentGroups.remove", args: [orgId, groupId] });
-        state.agentGroups = (state.agentGroups ?? []).filter((g) => g.id !== groupId);
-        return structuredClone(state.agentGroups);
-      },
-      move: async (orgId, agentId, input) => {
-        state.calls.push({ method: "agentGroups.move", args: [orgId, agentId, input] });
-        state.agentGroups = moveInGroups(state.agentGroups ?? [], agentId, input.groupId, input.index);
-        return structuredClone(state.agentGroups);
-      },
     },
     personalOpenCode: {
       status: async () => ({ status: "unsupported" }),
@@ -3370,14 +3336,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!a) throw new ApiError(404, "not_found", "Approval not found");
         return structuredClone(a);
       },
-      approve: async (orgId, approvalId, reason, always, via) => {
+      approve: async (orgId, approvalId, reason, via) => {
         if (via) log("via", via);
-        if (!always) return decide(orgId, approvalId, "approved", reason);
-        const a = state.approvals.find((x) => x.id === approvalId);
-        const kind = a?.approveAlways;
-        if (!a || !kind)
-          throw new ApiError(409, "approval.always_unavailable", "This request can't be approved for good");
-        return decide(orgId, approvalId, "approved", reason, true);
+        return decide(orgId, approvalId, "approved", reason);
       },
       refuse: async (orgId, id, reason, via) => {
         if (via) log("via", via);
@@ -3855,14 +3816,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     };
   }
 
-  function decide(orgId: string, approvalId: string, status: "approved" | "refused", reason?: string, always?: true) {
-    log(
-      `approvals.${status === "approved" ? "approve" : "refuse"}`,
-      orgId,
-      approvalId,
-      reason,
-      ...(always ? [always] : []),
-    );
+  function decide(orgId: string, approvalId: string, status: "approved" | "refused", reason?: string) {
+    log(`approvals.${status === "approved" ? "approve" : "refuse"}`, orgId, approvalId, reason);
     const a = state.approvals.find((x) => x.id === approvalId);
     if (!a) throw new ApiError(404, "not_found", "Approval not found");
     if (a.status !== "pending") throw new ApiError(409, "conflict", "Already decided");

@@ -2168,27 +2168,11 @@
   "agentGroups": {
     "group": "Departamento",
     "none": "Sin departamento",
-    "newGroup": "Nuevo departamento",
-    "newFromAgent": "Nuevo departamento…",
-    "nameLabel": "Nombre",
-    "namePlaceholder": "Ej.: Ventas",
-    "create": "Crear departamento",
-    "renameTitle": "Editar departamento",
-    "rename": "Editar",
     "options": "Opciones de {{name}}",
-    "moveUp": "Subir",
-    "moveDown": "Bajar",
-    "delete": "Eliminar departamento",
-    "deleteTitle": "¿Eliminar el departamento {{name}}?",
-    "deleteText": "Sus agentes vuelven a Agentes.",
-    "dropHere": "Arrastra agentes aquí",
-    "moved": "{{name}} pasó a {{group}}",
-    "movedOut": "{{name}} salió de {{group}}",
     "undo": "Deshacer"
   },
   "sidebarAgents": {
     "options": "Opciones de Agentes",
-    "add": "Nuevo agente o departamento",
     "order": "Orden",
     "sort": {
       "workspace": "El del espacio de trabajo",
@@ -2214,8 +2198,6 @@
     "talksOnlyMore_one": "solo habla con {{name}} y {{count}} más",
     "talksOnlyMore_many": "solo habla con {{name}} y {{count}} más",
     "talksOnlyMore_other": "solo habla con {{name}} y {{count}} más",
-    "changeGroup": "Mover a departamento",
-    "newGroupWith": "Nuevo departamento con {{name}}",
     "dmsEmpty": "Tus conversaciones con personas aparecen aquí."
   },
   "sidebarPins": {
@@ -2323,8 +2305,7 @@
       "workspace": "Espacio de trabajo",
       "responsible": "Responsables: {{names}}",
       "lodi": "sigue todo contigo",
-      "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Arrastra hasta un agente para que los agentes de este sector le respondan"
+      "supervisor": "Supervisor: {{name}}"
     },
     "map": {
       "lead": "Quién se ocupa de los agentes, los canales donde están, lo que cada uno hace por su cuenta y lo que espera a una persona. Las líneas punteadas son agentes que se pidieron ayuda en el último día.",
@@ -2355,33 +2336,22 @@
       "askText": "Ayúdame a organizar el equipo en departamentos.",
       "leadLabel": "Responsable",
       "backupLabel": "Suplente",
-      "leadOf": "Responsable de {{name}}",
-      "backupOf": "Suplente en {{name}}",
       "supervisor": "Supervisor",
-      "supervisorOf": "Supervisor de {{name}}",
       "unsupervised_one": "{{count}} agente sin supervisor",
       "unsupervised_many": "{{count}} agentes sin supervisor",
       "unsupervised_other": "{{count}} agentes sin supervisor",
-      "apply": "Aplicar",
-      "supervisorDone_one": "{{count}} agente de {{sector}} ahora responde a {{name}}",
       "supervisorDone_many": "{{count}} agentes de {{sector}} ahora responden a {{name}}",
-      "supervisorDone_other": "{{count}} agentes de {{sector}} ahora responden a {{name}}",
-      "supervisorCleared_one": "{{count}} agente de {{sector}} ya no responde a un supervisor",
       "supervisorCleared_many": "{{count}} agentes de {{sector}} ya no responden a un supervisor",
-      "supervisorCleared_other": "{{count}} agentes de {{sector}} ya no responden a un supervisor",
       "nobody": "Nadie",
       "none": "Ninguno",
       "channels": "Canales",
       "routines": "Rutinas",
       "leads": "Responsable de {{name}}",
       "covers": "Suplente en {{name}}",
-      "placeHint": "Arrastra un agente a un departamento para ponerlo allí.",
       "gap": {
         "noLead": "Sin responsable. Elige quién se ocupa de este departamento.",
         "noBackup": "Sin suplente. Si el responsable no está, nadie lo cubre."
       },
-      "emptyTitle": "Organiza el equipo por áreas",
-      "empty": "Cada departamento tiene un responsable, así todos ven quién se ocupa de qué.",
       "emptyViewerTitle": "Mira quién se ocupa de qué",
       "emptyViewer": "Quien gestiona los agentes crea los departamentos, y aparecen aquí."
     },
@@ -4851,24 +4821,6 @@
       "head_other": "{{count}} pedidos de {{name}} para {{what}}",
       "approve": "Aprobar todos",
       "show": "Ver cada uno"
-    },
-    "always": {
-      "button": "Aprobar siempre",
-      "reads": "Aprobar siempre las lecturas",
-      "note": "Cubre {{actions}} de ahora en adelante, con cualquier valor. Para deshacerlo: Herramientas y acceso, en la página de {{name}}.",
-      "noteTarget": "Cubre {{actions}} de ahora en adelante. Para deshacerlo: Herramientas y acceso, en la página de {{name}}.",
-      "noteCommand": "Cubre {{actions}} en la computadora de ahora en adelante, con cualquier argumento. Para deshacerlo: Herramientas y acceso, en la página de {{name}}.",
-      "noteReads": "Cubre solo las lecturas de {{actions}} en este proyecto ({{target}}) de ahora en adelante. Lo que cambia datos sigue pidiendo. Para deshacerlo: Herramientas y acceso, en la página de {{name}}.",
-      "noteReadsAll": "Cubre solo las lecturas de {{actions}} en esta conexión de ahora en adelante. Lo que cambia datos sigue pidiendo. Para deshacerlo: Herramientas y acceso, en la página de {{name}}.",
-      "pushTo": "push a {{branch}} en {{repo}}",
-      "done": "Aprobado. {{name}} no volverá a pedir esto.",
-      "undoHere": "Para deshacerlo, ve a Herramientas y acceso, en la página de {{name}}.",
-      "open": "Abrir",
-      "routine": "Siempre en esta rutina",
-      "thisRoutine": "Esta rutina",
-      "noteRoutine": "{{routine}} hace {{actions}} por su cuenta a partir de ahora, con cualquier valor. Fuera de esta rutina sigue preguntando. Para deshacerlo: la configuración de la rutina.",
-      "doneRoutine": "Aprobado. {{routine}} no volverá a pedir esto.",
-      "undoRoutine": "Para deshacerlo, ve a la configuración de la rutina."
     },
     "email": {
       "from": "De",
@@ -14392,9 +14344,6 @@
       "routineMade": "La rutina de este agente ya se creó.",
       "noRoutine": "Esta propuesta no tiene una rutina para crear.",
       "notRequester": "Solo quien lo pidió puede enviarlo."
-    },
-    "approval": {
-      "alwaysUnavailable": "Este pedido no se puede aprobar para siempre. Aprueba solo este."
     },
     "mail": {
       "accountNotFound": "Este buzón ya no está conectado. Conéctalo de nuevo en Conectores.",

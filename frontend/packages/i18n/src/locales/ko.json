@@ -2052,27 +2052,11 @@
   "agentGroups": {
     "group": "부서",
     "none": "부서 없음",
-    "newGroup": "새 부서",
-    "newFromAgent": "새 부서…",
-    "nameLabel": "이름",
-    "namePlaceholder": "예: 영업",
-    "create": "부서 만들기",
-    "renameTitle": "부서 편집",
-    "rename": "편집",
     "options": "{{name}} 옵션",
-    "moveUp": "위로 이동",
-    "moveDown": "아래로 이동",
-    "delete": "부서 삭제",
-    "deleteTitle": "{{name}} 부서를 삭제할까요?",
-    "deleteText": "그룹의 에이전트는 에이전트 목록으로 돌아가요.",
-    "dropHere": "에이전트를 여기로 드래그하세요",
-    "moved": "{{name}}이(가) {{group}}(으)로 옮겨졌어요",
-    "movedOut": "{{name}}이(가) {{group}}에서 빠졌어요",
     "undo": "실행 취소"
   },
   "sidebarAgents": {
     "options": "에이전트 옵션",
-    "add": "새 에이전트 또는 부서",
     "order": "순서",
     "sort": {
       "workspace": "워크스페이스 순서",
@@ -2090,8 +2074,6 @@
     "workingIn": "#{{channel}}에서 작업 중",
     "talksOnly": "{{name}}와(과)만 대화",
     "talksOnlyMore_other": "{{name}} 외 {{count}}명과만 대화",
-    "changeGroup": "부서 옮기기",
-    "newGroupWith": "{{name}}이(가) 있는 새 부서",
     "dmsEmpty": "사람과의 대화가 여기에 표시돼요."
   },
   "sidebarPins": {
@@ -2193,8 +2175,7 @@
       "workspace": "워크스페이스",
       "responsible": "담당자: {{names}}",
       "lodi": "당신과 함께 모든 것을 지켜봐요",
-      "supervisor": "감독: {{name}}",
-      "dragSector": "에이전트 위로 끌어다 놓으면 이 부서의 에이전트가 그 에이전트에게 보고해요"
+      "supervisor": "감독: {{name}}"
     },
     "map": {
       "lead": "에이전트를 맡은 사람, 에이전트가 있는 채널, 각자 스스로 하는 일, 사람을 기다리는 일을 보여줘요. 점선은 지난 하루 동안 서로 도움을 요청한 에이전트예요.",
@@ -2221,27 +2202,18 @@
       "askText": "팀을 부서로 정리하도록 도와줘.",
       "leadLabel": "담당자",
       "backupLabel": "대리",
-      "leadOf": "{{name}} 담당자",
-      "backupOf": "{{name}} 대리",
       "supervisor": "감독",
-      "supervisorOf": "{{name}}의 감독",
       "unsupervised_other": "감독이 없는 에이전트 {{count}}명",
-      "apply": "적용",
-      "supervisorDone_other": "{{sector}}의 에이전트 {{count}}명이 이제 {{name}}에게 보고해요",
-      "supervisorCleared_other": "{{sector}}의 에이전트 {{count}}명이 더 이상 감독에게 보고하지 않아요",
       "nobody": "없음",
       "none": "없음",
       "channels": "채널",
       "routines": "루틴",
       "leads": "{{name}} 담당자",
       "covers": "{{name}} 대리",
-      "placeHint": "에이전트를 부서로 끌어다 놓으면 그 부서에 들어가요.",
       "gap": {
         "noLead": "아직 담당자가 없어요. 이 부서를 맡을 사람을 고르세요.",
         "noBackup": "대리가 없어요. 담당자가 없을 때 대신할 사람이 없어요."
       },
-      "emptyTitle": "팀을 분야별로 정리해 보세요",
-      "empty": "부서마다 담당자가 있어서 누가 무엇을 맡는지 모두가 알 수 있어요.",
       "emptyViewerTitle": "누가 무엇을 맡는지 확인해요",
       "emptyViewer": "에이전트를 관리하는 사람이 부서를 만들면 여기에 보여요."
     },
@@ -4553,24 +4525,6 @@
       "head_other": "{{name}}의 {{what}} 요청 {{count}}건",
       "approve": "모두 승인",
       "show": "하나씩 보기"
-    },
-    "always": {
-      "button": "항상 승인",
-      "reads": "읽기 항상 승인",
-      "note": "지금부터 {{actions}}에 값과 관계없이 적용돼요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "noteTarget": "지금부터 {{actions}}에 적용돼요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "noteCommand": "지금부터 컴퓨터에서 {{actions}}에 인수와 상관없이 적용돼요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "noteReads": "지금부터 이 프로젝트({{target}})에서 {{actions}}의 읽기에만 적용돼요. 데이터를 바꾸는 작업은 계속 승인을 요청해요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "noteReadsAll": "지금부터 이 연결에서 {{actions}}의 읽기에만 적용돼요. 데이터를 바꾸는 작업은 계속 승인을 요청해요. 되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "pushTo": "{{repo}}의 {{branch}}에 푸시",
-      "done": "승인했어요. {{name}}은(는) 이 요청을 다시 묻지 않아요.",
-      "undoHere": "되돌리려면 {{name}} 페이지의 도구 및 접근 권한으로 가세요.",
-      "open": "열기",
-      "routine": "이 루틴에서 항상 승인",
-      "thisRoutine": "이 루틴",
-      "noteRoutine": "이제부터 {{routine}}은 값에 상관없이 {{actions}}을 알아서 해요. 이 루틴 밖에서는 계속 물어봐요. 되돌리기: 루틴 설정.",
-      "doneRoutine": "승인했어요. {{routine}}은 이제 이걸 묻지 않아요.",
-      "undoRoutine": "되돌리려면 루틴 설정으로 가세요."
     },
     "email": {
       "from": "보낸 사람",
@@ -13449,9 +13403,6 @@
       "routineMade": "이 에이전트의 루틴은 이미 만들어졌어요.",
       "noRoutine": "이 제안에는 만들 루틴이 없어요.",
       "notRequester": "요청한 사람만 보낼 수 있어요."
-    },
-    "approval": {
-      "alwaysUnavailable": "이 요청은 영구 승인할 수 없어요. 이번 요청만 승인하세요."
     },
     "mail": {
       "accountNotFound": "이 메일함은 더 이상 연결되어 있지 않아요. 커넥터에서 다시 연결하세요.",

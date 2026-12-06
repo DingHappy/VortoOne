@@ -2052,27 +2052,11 @@
   "agentGroups": {
     "group": "Departemen",
     "none": "Tanpa departemen",
-    "newGroup": "Departemen baru",
-    "newFromAgent": "Departemen baru…",
-    "nameLabel": "Nama",
-    "namePlaceholder": "Mis.: Penjualan",
-    "create": "Buat departemen",
-    "renameTitle": "Edit departemen",
-    "rename": "Edit",
     "options": "Opsi {{name}}",
-    "moveUp": "Pindah ke atas",
-    "moveDown": "Pindah ke bawah",
-    "delete": "Hapus departemen",
-    "deleteTitle": "Hapus departemen {{name}}?",
-    "deleteText": "Agen di dalamnya kembali ke Agen.",
-    "dropHere": "Seret agen ke sini",
-    "moved": "{{name}} pindah ke {{group}}",
-    "movedOut": "{{name}} keluar dari {{group}}",
     "undo": "Urungkan"
   },
   "sidebarAgents": {
     "options": "Opsi agen",
-    "add": "Agen atau departemen baru",
     "order": "Urutan",
     "sort": {
       "workspace": "Urutan ruang kerja",
@@ -2090,8 +2074,6 @@
     "workingIn": "bekerja di #{{channel}}",
     "talksOnly": "hanya berbicara dengan {{name}}",
     "talksOnlyMore_other": "hanya berbicara dengan {{name}} dan {{count}} lainnya",
-    "changeGroup": "Pindahkan ke departemen",
-    "newGroupWith": "Departemen baru dengan {{name}}",
     "dmsEmpty": "Percakapanmu dengan orang muncul di sini."
   },
   "sidebarPins": {
@@ -2193,8 +2175,7 @@
       "workspace": "Ruang kerja",
       "responsible": "Penanggung jawab: {{names}}",
       "lodi": "mengikuti semuanya bersamamu",
-      "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Seret ke sebuah agen agar agen di sektor ini melapor kepadanya"
+      "supervisor": "Supervisor: {{name}}"
     },
     "map": {
       "lead": "Siapa yang mengurus agen, kanal tempat mereka berada, apa yang dikerjakan masing-masing sendiri, dan apa yang menunggu seseorang. Garis putus-putus adalah agen yang saling minta bantuan dalam sehari terakhir.",
@@ -2221,27 +2202,18 @@
       "askText": "Bantu aku menata tim ke dalam departemen.",
       "leadLabel": "Penanggung jawab",
       "backupLabel": "Pengganti",
-      "leadOf": "Penanggung jawab {{name}}",
-      "backupOf": "Pengganti di {{name}}",
       "supervisor": "Supervisor",
-      "supervisorOf": "Supervisor {{name}}",
       "unsupervised_other": "{{count}} agen tanpa supervisor",
-      "apply": "Terapkan",
-      "supervisorDone_other": "{{count}} agen {{sector}} sekarang melapor ke {{name}}",
-      "supervisorCleared_other": "{{count}} agen {{sector}} tidak lagi melapor ke supervisor",
       "nobody": "Tidak ada",
       "none": "Tidak ada",
       "channels": "Kanal",
       "routines": "Rutinitas",
       "leads": "Memimpin {{name}}",
       "covers": "Menggantikan di {{name}}",
-      "placeHint": "Seret agen ke sebuah departemen untuk menaruhnya di sana.",
       "gap": {
         "noLead": "Belum ada penanggung jawab. Pilih siapa yang mengurus departemen ini.",
         "noBackup": "Tidak ada pengganti. Kalau penanggung jawab pergi, tidak ada yang menggantikan."
       },
-      "emptyTitle": "Atur tim menurut bidang",
-      "empty": "Setiap departemen punya penanggung jawab, jadi semua orang tahu siapa mengurus apa.",
       "emptyViewerTitle": "Lihat siapa mengurus apa",
       "emptyViewer": "Orang yang mengelola agen membuat departemen, lalu departemen muncul di sini."
     },
@@ -4566,24 +4538,6 @@
       "head_other": "{{count}} permintaan dari {{name}} untuk {{what}}",
       "approve": "Setujui semua",
       "show": "Lihat satu per satu"
-    },
-    "always": {
-      "button": "Selalu setujui",
-      "reads": "Selalu setujui pembacaan",
-      "note": "Mencakup {{actions}} mulai sekarang, dengan nilai apa pun. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "noteTarget": "Mencakup {{actions}} mulai sekarang. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "noteCommand": "Mencakup {{actions}} di komputer mulai sekarang, dengan argumen apa pun. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "noteReads": "Hanya mencakup pembacaan oleh {{actions}} di proyek ini ({{target}}) mulai sekarang. Yang mengubah data tetap meminta persetujuan. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "noteReadsAll": "Hanya mencakup pembacaan oleh {{actions}} di koneksi ini mulai sekarang. Yang mengubah data tetap meminta persetujuan. Untuk membatalkan: Alat dan akses, di halaman {{name}}.",
-      "pushTo": "push ke {{branch}} di {{repo}}",
-      "done": "Disetujui. {{name}} tidak akan meminta ini lagi.",
-      "undoHere": "Untuk membatalkannya, buka Alat dan akses di halaman {{name}}.",
-      "open": "Buka",
-      "routine": "Selalu di rutinitas ini",
-      "thisRoutine": "Rutinitas ini",
-      "noteRoutine": "{{routine}} melakukan {{actions}} sendiri mulai sekarang, dengan nilai apa pun. Di luar rutinitas ini tetap bertanya. Untuk membatalkan: pengaturan rutinitas.",
-      "doneRoutine": "Disetujui. {{routine}} tidak akan meminta ini lagi.",
-      "undoRoutine": "Untuk membatalkannya, buka pengaturan rutinitas."
     },
     "email": {
       "from": "Dari",
@@ -13508,9 +13462,6 @@
       "routineMade": "Rutinitas agen ini sudah dibuat.",
       "noRoutine": "Usulan ini tidak punya rutinitas untuk dibuat.",
       "notRequester": "Hanya orang yang memintanya yang bisa mengirimnya."
-    },
-    "approval": {
-      "alwaysUnavailable": "Permintaan ini tidak bisa disetujui untuk seterusnya. Setujui yang ini saja."
     },
     "mail": {
       "accountNotFound": "Kotak surat ini sudah tidak terhubung. Hubungkan lagi di Konektor.",

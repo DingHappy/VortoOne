@@ -1,30 +1,18 @@
-import type { Agent, Approval, Member } from "@vortoone/client";
-import { useCancelApproval, useDecideApproval, useDecideApprovals } from "@vortoone/client";
+import type { Approval, Member } from "@vortoone/client";
+import { useCancelApproval } from "@vortoone/client";
 import {
   type ApprovalAction,
   aheadPhase,
   approvalAction,
   approvalRisk,
   approvalTraits,
-  approveAlwaysOffered,
 } from "@vortoone/client/lib/approval-kind";
-import {
-  alwaysRoutineName,
-  approveAlwaysHint,
-  approveAlwaysLabel,
-  decisionOutcome,
-} from "@vortoone/client/lib/approval-words";
+import { decisionOutcome } from "@vortoone/client/lib/approval-words";
 import { nextLabel, whenAt } from "@vortoone/client/lib/format";
-import { agentGrammar } from "@vortoone/client/lib/grammar";
-import { Button, cx, Icon, Tip } from "@vortoone/ui";
-import { useNavigate } from "@tanstack/react-router";
+import { Button, cx, Icon } from "@vortoone/ui";
 import type { TFunction } from "i18next";
-import { useContext } from "react";
 import { useTranslation } from "react-i18next";
-import { OpenDetailsContext } from "@/components/details-link";
-import { prepareBurst } from "@/components/Sky";
 import { useToast } from "@/lib/toast";
-import { useOpenAgentPanel } from "./agent-panel-context";
 import { useOrg } from "./org-context";
 
 // Its title, what it wants to do, whether it only looks and its values: the phone's own rules too.
@@ -63,90 +51,6 @@ export function decisionLabel(
   if (approval.status === "approved")
     return mine ? t("approval.approvedByYou", { when }) : t("approval.approvedBy", { name, when });
   return mine ? t("approval.refusedByYou", { when }) : t("approval.refusedBy", { name, when });
-}
-
-/**
- * "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's reads), where the request offers it: approves this one
- * and the agent's next calls of its kind, and with it `also` (the requests of that kind waiting beside it,
- * `approveAlwaysAlso`). Its tip says exactly what that covers and where to undo it: the row holds only buttons.
- */
-export function ApproveAlways({
-  approval,
-  agent,
-  also = [],
-}: {
-  approval: Approval;
-  agent: Agent | undefined;
-  also?: string[];
-}) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const openPanel = useOpenAgentPanel();
-  const decide = useDecideApproval(org.id);
-  const others = useDecideApprovals(org.id);
-  const details = useContext(OpenDetailsContext);
-  if (!approveAlwaysOffered(approval)) return null;
-  const g = agentGrammar(agent?.name ?? t("channel.unknownAgent"));
-  const kind = approval.approveAlways;
-  const routine = alwaysRoutineName(t, approval);
-  // In a conversation: the agent's Acesso in the panel beside it; elsewhere, its page.
-  const open = () =>
-    openPanel
-      ? openPanel(approval.agentId, "access")
-      : void navigate({
-          to: "/org/$orgId/agents/$agentId",
-          params: { orgId: org.id, agentId: approval.agentId },
-          search: { tab: "access" },
-        });
-  const always = (el: HTMLElement) => {
-    const burst = prepareBurst(el);
-    // Not `mutate`'s own onSuccess: the decided event can unmount this button before the reply, and that callback
-    // would then never send `also`. A failure is shown by the query client's mutation cache.
-    decide.mutateAsync({ id: approval.id, decision: "approve", always: true }).then(
-      () => {
-        burst();
-        if (also.length) others.mutate({ ids: also, decision: "approve" });
-        if (routine && kind?.routineId) {
-          const id = kind.routineId;
-          toast.show(
-            t("approval.always.doneRoutine", { routine }),
-            "info",
-            {
-              label: t("approval.always.open"),
-              run: () =>
-                details
-                  ? details({ kind: "routine", id })
-                  : void navigate({ to: "/org/$orgId/routines", params: { orgId: org.id }, search: { open: id } }),
-            },
-            t("approval.always.undoRoutine"),
-          );
-          return;
-        }
-        toast.show(
-          t("approval.always.done", { name: g.name }),
-          "info",
-          { label: t("approval.always.open"), run: open },
-          t("approval.always.undoHere", { context: g.context, name: g.name }),
-        );
-      },
-      () => {},
-    );
-  };
-  return (
-    <Tip tip={approveAlwaysHint(t, approval, g.name)} look="ac-hint__bubble ac-glass" align="center" button>
-      <Button
-        size="sm"
-        icon="check"
-        disabled={decide.isPending || others.isPending}
-        loading={decide.isPending}
-        onClick={(e) => always(e.currentTarget)}
-      >
-        {approveAlwaysLabel(t, approval)}
-      </Button>
-    </Tip>
-  );
 }
 
 /** A request for an action prepared ahead: that approving covers a later run, and when (its card, its details). */

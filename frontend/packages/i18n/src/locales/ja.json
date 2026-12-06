@@ -2052,27 +2052,11 @@
   "agentGroups": {
     "group": "部署",
     "none": "部署なし",
-    "newGroup": "新しい部署",
-    "newFromAgent": "新しい部署…",
-    "nameLabel": "名前",
-    "namePlaceholder": "例: 営業",
-    "create": "部署を作成",
-    "renameTitle": "部署を編集",
-    "rename": "編集",
     "options": "{{name}}のオプション",
-    "moveUp": "上へ移動",
-    "moveDown": "下へ移動",
-    "delete": "部署を削除",
-    "deleteTitle": "部署「{{name}}」を削除しますか?",
-    "deleteText": "グループ内のエージェントは「エージェント」に戻ります。",
-    "dropHere": "ここにエージェントをドラッグ",
-    "moved": "{{name}} は {{group}} に移動しました",
-    "movedOut": "{{name}} は {{group}} から外れました",
     "undo": "元に戻す"
   },
   "sidebarAgents": {
     "options": "エージェントのオプション",
-    "add": "新しいエージェントまたは部署",
     "order": "並び順",
     "sort": {
       "workspace": "ワークスペースの順",
@@ -2090,8 +2074,6 @@
     "workingIn": "#{{channel}} で作業中",
     "talksOnly": "{{name}} とだけ話します",
     "talksOnlyMore_other": "{{name}} とほか {{count}} 件とだけ話します",
-    "changeGroup": "部署を移動",
-    "newGroupWith": "{{name}} を含む新しい部署",
     "dmsEmpty": "メンバーとの会話はここに表示されます。"
   },
   "sidebarPins": {
@@ -2193,8 +2175,7 @@
       "workspace": "ワークスペース",
       "responsible": "担当者: {{names}}",
       "lodi": "あなたと一緒にすべてを見ています",
-      "supervisor": "監督：{{name}}",
-      "dragSector": "エージェントにドラッグすると、この部門のエージェントがそのエージェントに報告します"
+      "supervisor": "監督：{{name}}"
     },
     "map": {
       "lead": "エージェントの担当者、エージェントがいるチャンネル、それぞれが自分で行うこと、人の対応を待っていることを表示します。点線は直近 1 日に助けを求め合ったエージェントです。",
@@ -2221,27 +2202,18 @@
       "askText": "チームを部署に分けるのを手伝って。",
       "leadLabel": "担当者",
       "backupLabel": "代理",
-      "leadOf": "{{name}} の担当者",
-      "backupOf": "{{name}} の代理",
       "supervisor": "監督",
-      "supervisorOf": "{{name}} の監督",
       "unsupervised_other": "監督のいないエージェント {{count}} 件",
-      "apply": "適用",
-      "supervisorDone_other": "{{sector}} のエージェント {{count}} 件が {{name}} に報告するようになりました",
-      "supervisorCleared_other": "{{sector}} のエージェント {{count}} 件は監督に報告しなくなりました",
       "nobody": "なし",
       "none": "なし",
       "channels": "チャンネル",
       "routines": "ルーティン",
       "leads": "{{name}} の担当者",
       "covers": "{{name}} の代理",
-      "placeHint": "エージェントを部署にドラッグすると、その部署に入ります。",
       "gap": {
         "noLead": "担当者がまだいません。この部署を担当する人を選んでください。",
         "noBackup": "代理がいません。担当者が不在のとき、代わりに対応する人がいません。"
       },
-      "emptyTitle": "チームを分野ごとに整理しましょう",
-      "empty": "部署ごとに担当者がいるので、誰が何を見ているかが全員にわかります。",
       "emptyViewerTitle": "誰が何を担当しているかを確認",
       "emptyViewer": "部署はエージェントを管理する人が作成します。作成するとここに表示されます。"
     },
@@ -4555,24 +4527,6 @@
       "head_other": "{{name}} から {{what}} の依頼が {{count}} 件",
       "approve": "すべて承認",
       "show": "1 件ずつ見る"
-    },
-    "always": {
-      "button": "常に承認",
-      "reads": "読み取りを常に承認",
-      "note": "今後の{{actions}}を、どんな値でも対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteTarget": "今後の{{actions}}を対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteCommand": "今後、コンピューター上の{{actions}}を引数を問わず対象にします。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteReads": "このプロジェクト（{{target}}）での{{actions}}の読み取りだけを、今後対象にします。データを変更するものは引き続き確認します。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "noteReadsAll": "この接続での{{actions}}の読み取りだけを、今後対象にします。データを変更するものは引き続き確認します。取り消すには{{name}}のページの「ツールとアクセス」へ。",
-      "pushTo": "{{repo}}の{{branch}}へのプッシュ",
-      "done": "承認しました。{{name}}は今後これについて確認しません。",
-      "undoHere": "取り消すには、{{name}}のページの「ツールとアクセス」を開いてください。",
-      "open": "開く",
-      "routine": "このルーティンでは常に承認",
-      "thisRoutine": "このルーティン",
-      "noteRoutine": "今後、{{routine}}は{{actions}}を値にかかわらず確認なしで実行します。このルーティン以外では引き続き確認します。取り消しはルーティンの設定から行えます。",
-      "doneRoutine": "承認しました。{{routine}}は今後これを確認しません。",
-      "undoRoutine": "取り消すには、ルーティンの設定を開いてください。"
     },
     "email": {
       "from": "差出人",
@@ -13455,9 +13409,6 @@
       "routineMade": "このエージェントのルーティンはすでに作成されています。",
       "noRoutine": "この提案には作成するルーティンがありません。",
       "notRequester": "送信できるのは、依頼した人だけです。"
-    },
-    "approval": {
-      "alwaysUnavailable": "このリクエストは常に承認することはできません。今回だけ承認してください。"
     },
     "mail": {
       "accountNotFound": "このメールボックスはもう接続されていません。コネクタでもう一度接続してください。",
