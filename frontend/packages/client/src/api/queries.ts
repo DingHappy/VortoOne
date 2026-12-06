@@ -3413,17 +3413,6 @@ export const useMemoryAboutMe = (orgId: string, agentId: string, enabled = true)
   });
 };
 
-/** "O que fez por você": the agent's receipts, files and approvals that involve the viewer. */
-export function useAgentForYou(orgId: string, agentId: string, enabled = true) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.agentForYou(orgId, agentId),
-    queryFn: () => part(api, "agentForYou").get(orgId, agentId),
-    enabled: enabled && Boolean(api.agentForYou),
-    staleTime: 15_000,
-  });
-}
-
 export function useMemoryAction(orgId: string, agentId: string) {
   const api = useApi();
   const qc = useQueryClient();
@@ -5725,7 +5714,6 @@ function part<
     | "threadFollows"
     | "reads"
     | "working"
-    | "agentForYou"
     | "gifs",
 >(api: ApiClient, name: K): NonNullable<ApiClient[K]> {
   const value = api[name];

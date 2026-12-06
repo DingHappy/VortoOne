@@ -1015,12 +1015,6 @@ async def stop_agent_hold(org_id: str, agent_id: str, hold_id: str, request: Req
     return _owner_gate(request, org_id) or _error(404, "hold.not_found", "这个 agent 没有开着的程序")
 
 
-@router.get(_ORG + "/agents/{agent_id}/for-you")
-async def agent_for_you(org_id: str, agent_id: str, request: Request, limit: int = Query(20, ge=1, le=100)):
-    """agent 主动替人整理的东西还没有：空。"""
-    return _owner_gate(request, org_id) or _no_store({"items": [], "monthCount": 0})
-
-
 # ── 零散的如实回答（2026-11-24）──────────────────────────────────────────────────
 
 class _EmailUndo(BaseModel):

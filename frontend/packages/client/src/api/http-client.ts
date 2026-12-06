@@ -28,7 +28,6 @@ import type {
   AgentChannel,
   AgentComputer,
   AgentDetail,
-  AgentForYou,
   AgentGroup,
   AgentHolds,
   AgentLineChange,
@@ -347,10 +346,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`),
       send: (orgId, sessionId, input) =>
         request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`, { json: input }),
-    },
-    agentForYou: {
-      get: (orgId, agentId, limit) =>
-        request<AgentForYou>(`${org(orgId)}/agents/${enc(agentId)}/for-you`, { query: { limit } }),
     },
     pins: {
       list: async (orgId, channelId) =>

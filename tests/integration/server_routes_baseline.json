@@ -162,12 +162,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/for-you",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/holds/{hold_id}",
     "methods": [
       "DELETE"

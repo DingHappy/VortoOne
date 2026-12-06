@@ -3365,36 +3365,6 @@ export interface AgentAction {
   redoneAt: string | null;
 }
 
-/** One line of "O que fez por você" (`GET …/agents/{id}/for-you`). */
-export type AgentForYouItem =
-  | { type: "action"; at: string; channelId: string; action: AgentAction }
-  | {
-      type: "file";
-      at: string;
-      file: { id: string; kind: ArtifactKind; title: string; channelId: string | null; threadId: string | null };
-    }
-  | {
-      type: "approval";
-      at: string;
-      approval: {
-        id: string;
-        title: string;
-        status: ApprovalStatus;
-        channelId: string;
-        /** Where its card is; null: the main timeline. */
-        threadId: string | null;
-        /** Pending, and the viewer may decide it ("espera seu ok"). */
-        waitingOnYou: boolean;
-      };
-    };
-
-/** What an agent did for the viewer: their receipts, its files where both are, approvals on them; newest first. */
-export interface AgentForYou {
-  items: AgentForYouItem[];
-  /** Items since the first day of this month. */
-  monthCount: number;
-}
-
 export interface ReactionCount {
   /** `+1` / `-1` on agent replies are feedback for the agent. */
   reaction: string;
