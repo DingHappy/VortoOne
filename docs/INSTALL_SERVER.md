@@ -70,6 +70,12 @@ docker compose logs vortoone      # 第一次启动时这里有认领链接
 端口只映射到宿主机的 `127.0.0.1:8080`，别的设备照上面的办法经 Tailscale 连进来。
 容器里用 uid 10001 运行：要把 `/data` 换成宿主机目录，先把那个目录交给 10001。
 
+## 例行工作与心跳
+
+常开的电脑就是为了让例行工作和定时任务在 Desktop 关着时也照常跑，所以第一次装时 `server.env` 里写的是 `VORTOONE_CRON=1`。不想让它跑，改成 `0` 再重启服务。
+心跳（按 `.vortoone/HEARTBEAT.md` 定期值班）会持续用模型额度，写的是 `VORTOONE_HEARTBEAT=0`，要开改成 `1`。
+升级不会改写已有的 `server.env`。
+
 ## 模型
 
 在 `server.env` 里填 OpenAI 兼容的 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY`，重启服务。

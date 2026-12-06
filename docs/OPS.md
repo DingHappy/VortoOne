@@ -110,6 +110,8 @@ Background capabilities are disabled unless the operator enables them explicitly
 | Backlog claiming | `examples/BACKLOG.md.example` | Disabled |
 | IM bridge | `vc server --im <channel>` | Disabled |
 
+The runtime default stays off. The always-on server install (`deploy/install.sh` and the Docker image) writes `VORTOONE_CRON=1` into a fresh `server.env`, because running routines while Desktop is closed is what that install is for; `VORTOONE_HEARTBEAT` is written as `0`. An existing `server.env` is never rewritten. The Desktop-managed engine keeps both off.
+
 ### Phone notification quiet hours and duplicates
 
 Every proactive notice (scheduled jobs, heartbeat, assistant follow-ups, pipelines) goes through one notifier. It always writes the notice ledger (`/api/notices`) and broadcasts to connected Desktop clients; only the phone push is shaped:

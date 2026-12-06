@@ -131,19 +131,7 @@ main() {
   say "✓ 已装好 $VERSION"
 
   # ── 配置与启动脚本 ──
-  if [ ! -f "$DIR/server.env" ]; then
-    {
-      echo "# VortoOne 服务的设置。所有者令牌只在这里：别给别人看。改完重启服务生效。"
-      echo "VORTOONE_API_TOKEN=$(random_hex)"
-      echo "VORTOONE_PORT=$PORT"
-      echo "# 别的设备经 Tailscale 连进来时，填它在 tailnet 里的地址，例如 https://vortoone.tail1234.ts.net"
-      echo "VORTOONE_PUBLIC_URL="
-      echo "# 模型：OpenAI 兼容的地址和密钥（也可以以后在界面里填）"
-      echo "OPENAI_BASE_URL="
-      echo "OPENAI_API_KEY="
-    } > "$DIR/server.env"
-    chmod 600 "$DIR/server.env"
-  fi
+  [ -f "$DIR/server.env" ] || write_server_env
   PORT=$(sed -n 's/^VORTOONE_PORT=//p' "$DIR/server.env" | tail -1)
   case $PORT in ''|*[!0-9]*) PORT=8080 ;; esac
   write_scripts
@@ -219,6 +207,25 @@ find_uv() {
     rm -f -- "$tmp"
   fi
   echo "$tools/uv"
+}
+
+# 第一次装时生成 server.env。已经有的不动：用户改过的设置和所有者令牌都在里面。
+write_server_env() {
+  {
+    echo "# VortoOne 服务的设置。所有者令牌只在这里：别给别人看。改完重启服务生效。"
+    echo "VORTOONE_API_TOKEN=$(random_hex)"
+    echo "VORTOONE_PORT=$PORT"
+    echo "# 别的设备经 Tailscale 连进来时，填它在 tailnet 里的地址，例如 https://vortoone.tail1234.ts.net"
+    echo "VORTOONE_PUBLIC_URL="
+    echo "# 模型：OpenAI 兼容的地址和密钥（也可以以后在界面里填）"
+    echo "OPENAI_BASE_URL="
+    echo "OPENAI_API_KEY="
+    echo "# 例行工作和定时任务：常开的电脑就是为了让它们在 Desktop 关着时也照常跑。改成 0 就全部停下。"
+    echo "VORTOONE_CRON=1"
+    echo "# 心跳：助理定期按检查单（.vortoone/HEARTBEAT.md）值班，会持续用模型额度，默认不开。要开改成 1。"
+    echo "VORTOONE_HEARTBEAT=0"
+  } > "$DIR/server.env"
+  chmod 600 "$DIR/server.env"
 }
 
 write_scripts() {

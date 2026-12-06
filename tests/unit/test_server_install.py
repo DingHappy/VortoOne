@@ -323,3 +323,25 @@ def test_loopback_self_check_does_not_use_users_http_proxy(tmp_path):
     with _health_server("") as port:
         result = _shell(root, library, env, "self_check", service=0, port=port)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_fresh_server_env_runs_routines_by_default(tmp_path):
+    """常开的电脑装好就跑例行工作；心跳要额度，留给用户自己开。"""
+    root, library, env = _home(tmp_path)
+    seen = tmp_path / "service-env.json"
+    _executable(root / "versions" / "1" / "bin" / "vc", f"""
+import json, os, sys
+keys = ('VORTOONE_CRON', 'VORTOONE_HEARTBEAT', 'VORTOONE_API_TOKEN')
+with open({str(seen)!r}, 'w') as out:
+    json.dump({{'argv': sys.argv[1:], 'env': {{k: os.environ.get(k) for k in keys}}}}, out)
+""")
+    env.pop("VORTOONE_CRON", None)
+    env.pop("VORTOONE_HEARTBEAT", None)
+    result = _shell(root, library, env, 'write_server_env\nwrite_scripts\nsh "$DIR/run.sh"')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert oct((root / "server.env").stat().st_mode & 0o777) == "0o600"
+    started = json.loads(seen.read_text())
+    assert started["argv"][0] == "server"
+    assert started["env"]["VORTOONE_CRON"] == "1"
+    assert started["env"]["VORTOONE_HEARTBEAT"] == "0"
+    assert len(started["env"]["VORTOONE_API_TOKEN"]) == 64
