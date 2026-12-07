@@ -10,7 +10,6 @@ import asyncio
 import contextlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
 import json
 import logging
 import os
@@ -21,6 +20,8 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 from urllib.parse import quote
 
 import httpx
+
+from src.utils.file_lock import exclusive_file_lock
 
 logger = logging.getLogger(__name__)
 _BINDING_LOCK = threading.RLock()
@@ -228,12 +229,8 @@ class PlatformBindingStore:
         except OSError:
             pass
         with _BINDING_LOCK:
-            with open(self._lock_path, "a+", encoding="utf-8") as handle:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            with exclusive_file_lock(self._lock_path):
+                yield
 
     def read(self) -> Optional[Dict[str, Any]]:
         with self._locked():

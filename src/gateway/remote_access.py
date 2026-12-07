@@ -18,7 +18,6 @@ from __future__ import annotations
 import contextlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
 from ipaddress import IPv6Address, ip_address
 import json
 import logging
@@ -35,6 +34,7 @@ from urllib.parse import urlsplit
 
 from src.gateway.account_access import account_origin
 from src.utils.state_dir import state_dir
+from src.utils.file_lock import exclusive_file_lock
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +90,8 @@ class RemoteAccessStore:
         with contextlib.suppress(OSError):
             os.chmod(self._dir, 0o700)
         with _STORE_LOCK:
-            with open(self._lock_path, "a+", encoding="utf-8") as handle:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            with exclusive_file_lock(self._lock_path):
+                yield
 
     def _atomic_write(self, path: Path, content: str) -> None:
         fd, tmp = tempfile.mkstemp(prefix=f".{path.name}-", dir=str(self._dir))
