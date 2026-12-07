@@ -43,7 +43,8 @@ def test_older_active_task_stays_visible_and_blocks_a_duplicate_mention(tmp_path
 
     def mention(channel):
         assign_channel_mention(root, "owner", {"member": "helper", "prompt": "new task"},
-                               initiator=None, channel={"id": channel, "thread": "thread", "message": "new"},
+                               initiator=None, requester="owner-id",
+                               channel={"id": channel, "thread": "thread", "message": "new"},
                                replayed=False, audit=lambda: True)
 
     with pytest.raises(ValueError, match="上一件事"):

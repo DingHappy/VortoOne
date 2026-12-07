@@ -457,6 +457,7 @@ class TaskRunner:
         self._sem = asyncio.Semaphore(max_concurrent or bg_concurrency())
         self._running: Dict[str, asyncio.Task] = {}
         self._closing = False
+        self._shutdown_cancellations: set[asyncio.Task] = set()
         self._pause_requested: set[str] = set()
         self._subs: set = set()
         try:
@@ -499,9 +500,12 @@ class TaskRunner:
         self._closing = True
         pending = list(self._running.values())
         for future in pending:
+            if not future.done() and not cancel_requested(future):
+                self._shutdown_cancellations.add(future)
             future.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
+        self._shutdown_cancellations.difference_update(pending)
 
     def recover(self) -> List[BackgroundTask]:
         self._closing = False
@@ -572,6 +576,7 @@ class TaskRunner:
 
     def enqueue_existing(self, tid: str, execute: Callable[[], Awaitable[None]], *,
                          on_cancel: Callable[[], None], on_failure: Callable[[Exception], None],
+                         preserve_on_shutdown: bool = False,
                          admission: AbstractAsyncContextManager | Callable[[], AbstractAsyncContextManager] | None = None) -> bool:
         """Use the shared pool for durable work whose lifecycle is owned by another service.
 
@@ -610,7 +615,9 @@ class TaskRunner:
             # Cancelled before its first timeslice still needs a durable receipt.
             try:
                 if future.cancelled():
-                    on_cancel()
+                    # preserve_on_shutdown：关机打断的留给下次启动核对；明确的停止照常写停止记录。
+                    if not preserve_on_shutdown or future not in self._shutdown_cancellations:
+                        on_cancel()
                 else:
                     future.exception()  # Retrieve errors from a failed persistence callback.
             finally:
@@ -669,6 +676,7 @@ class TaskRunner:
     def cancel(self, tid: str) -> bool:
         t = self._running.get(tid)
         if t is not None and not t.done() and not is_private_channel_draft(self.ledger.load(tid)):
+            self._shutdown_cancellations.discard(t)
             if not cancel_requested(t):
                 request_cancel(t)
             return True
@@ -680,6 +688,7 @@ class TaskRunner:
         if running is None or running.done():
             return None
         self._pause_requested.add(tid)
+        self._shutdown_cancellations.discard(running)
         request_cancel(running)
         try:
             try:
