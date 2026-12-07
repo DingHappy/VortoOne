@@ -20,18 +20,16 @@ export const REAUTH_PASSWORD = "reauth.password";
  * takes `untranslatedText`; a guard test (`error-words.test.ts`) fails on a new code that isn't here or on its list.
  */
 const KNOWN = {
+  "message.local_save_failed": "channel.sendStorageFailed",
+  "message.send_unconfirmed": "channel.sendUnconfirmed",
+  "message.account_changed": "channel.sendUnconfirmed",
   no_ai: "noAi.sendFailure",
   // A new-password link an owner can't make (ADR 0158).
   "password_link.email": "errors.passwordLink.email",
   "password_link.server_owner": "errors.passwordLink.serverOwner",
   "password_link.other_workspace": "errors.passwordLink.otherWorkspace",
-  "webhook.github_no_access": "errors.webhook.githubNoAccess",
-  "webhook.github_failed": "errors.webhook.githubFailed",
   "webhook.invalid_secret": "errors.webhook.invalidSecret",
   "webhook.invalid_repo": "errors.webhook.invalidRepo",
-  "github_event.answered": "errors.githubEvent.answered",
-  "github_event.not_found": "errors.said.gone",
-  "github_event.agent_not_here": "errors.routine.agentNotInChannel",
   "channel.post_denied": "channel.perms.readOnlyComposer",
   "channel.permission_forbidden": "channel.perms.forbidden",
   "agent.handle_taken": "newAgent.errors.handleTaken",
@@ -47,11 +45,11 @@ const KNOWN = {
   "agent_proposal.not_requester": "errors.agentProposal.notRequester",
   "proposal.not_requester": "errors.agentProposal.notRequester",
   "agent_proposal.decided": "errors.agentProposal.decided",
-  "approval.always_unavailable": "errors.approval.alwaysUnavailable",
   setup_model_required: "onboarding.desktopSetup.modelMissing",
   setup_model_probe_failed: "onboarding.desktopSetup.modelTestFailed",
   setup_model_probe_auth: "onboarding.desktopSetup.modelTestAuth",
   setup_model_probe_endpoint: "onboarding.desktopSetup.modelTestEndpoint",
+  setup_model_probe_insecure_transport: "onboarding.desktopSetup.modelTestSecureAddress",
   setup_model_probe_rate_limit: "onboarding.desktopSetup.modelTestRateLimit",
   setup_model_probe_unavailable: "onboarding.desktopSetup.modelTestUnavailable",
   setup_model_probe_timeout: "onboarding.desktopSetup.modelTestTimeout",
@@ -75,10 +73,6 @@ const KNOWN = {
   "artifact.restore_forbidden": "errors.artifact.restoreForbidden",
   "artifact.version_not_found": "errors.artifact.versionNotFound",
   "artifact.format_unavailable": "errors.artifact.formatUnavailable",
-  "artifact.sharing_open": "errors.artifact.sharingOpen",
-  "artifact.sharing_forbidden": "errors.artifact.sharingForbidden",
-  "artifact.sharing_empty": "errors.artifact.sharingEmpty",
-  "artifact.sharing_too_many": "errors.artifact.sharingTooMany",
   "artifact.not_in_drive": "errors.artifact.notInDrive",
   "machine.forbidden": "errors.machine.forbidden",
   "device.forbidden": "errors.machine.forbidden",
@@ -202,7 +196,6 @@ const KNOWN = {
   "connector.unavailable": "errors.connector.unavailable",
   "connector.misconfigured": "errors.connector.misconfigured",
   // Facts only (the phone shows this one): the web's onboarding says `standing.createUnpaid` beside the way to pay.
-  "org.create_unpaid": "standing.createInactive",
   "credentials.plan_hold": "connectAi.key.closed",
   "machine.managed": "computerSetup.managedNotRemovable",
   "machine.managed_access": "computerSetup.managedAccess",
@@ -236,8 +229,6 @@ const KNOWN = {
   "email.undo_gone": "emailUndo.goneLead",
   "email.undo_taken": "emailUndo.takenLead",
   "invitation.ask_to_join": "errors.invitation.askToJoin",
-  "org.create_invite_only": "errors.org.createInviteOnly",
-  "org.not_restorable": "errors.org.notRestorable",
   "account.not_restorable": "errors.account.notRestorable",
   "issue.assignee_outside": "errors.issue.assigneeOutside",
   "issue_column.stage_full": "errors.issue.stageFull",
@@ -268,8 +259,6 @@ const KNOWN = {
   provider_email_unverified: "auth.providerUnverified",
   human_check: "errors.humanCheck",
   human_check_blocked: "errors.humanCheckBlocked",
-  // TypeSafe refused the key pasted for Jev: said under its field, nothing kept.
-  jev_key_invalid: "jev.steps.invalid",
   // GIPHY refused the key pasted for GIFs (ADR 0091): said under its field, nothing kept.
   gif_key_invalid: "settings.media.giphy.invalid",
   // A key's test call on save: nothing kept (`keyRefusal` adds the provider's words and where to fix it).
@@ -323,6 +312,7 @@ const KNOWN = {
   "pricing.sync_failed": "modelPricing.errors.syncFailed",
   "pricing.token_plan": "modelPricing.plan",
   "message.too_long": "channel.tooLong.fix",
+  message_too_long: "channel.tooLong.fix",
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
   "message.reply_not_found": "errors.replyGone",
@@ -407,7 +397,6 @@ const KNOWN = {
   "action_card.not_found": "errors.said.gone",
   "agent_proposal.not_found": "errors.said.gone",
   "approval_cover.not_found": "errors.said.gone",
-  "database.not_found": "errors.said.gone",
   "follow_up.not_found": "errors.said.gone",
   "message.not_found": "errors.said.gone",
   "mission.command_not_found": "errors.said.gone",
@@ -450,7 +439,6 @@ const KNOWN = {
   "right_hand.undone": "errors.said.alreadyDone",
   run_finished: "errors.said.alreadyDone",
   "secret.closed": "errors.said.alreadyDone",
-  "team_week.done": "errors.said.alreadyDone",
   "upload.not_pending": "errors.said.alreadyDone",
   // What an invite card names (a role) moved since: the server rewrote the card, so a refresh shows it as it is.
   "action_card.changed": "errors.said.changed",
@@ -486,7 +474,6 @@ const KNOWN = {
   "mail.invalid_alias": "errors.said.validEmail",
   "mail.invalid_from": "errors.said.validEmail",
   "mail.invalid_rule": "errors.said.validEmail",
-  "database.too_many": "errors.said.tooMany",
   "endpoint.too_many_models": "errors.said.tooMany",
   "mail.too_many_addresses": "errors.said.tooMany",
   "mail.too_many_aliases": "errors.said.tooMany",
@@ -498,10 +485,7 @@ const KNOWN = {
   "voice.limit": "errors.said.tooMany",
   "wiki.folder_depth": "errors.said.tooMany",
   "wiki.import_too_many": "errors.said.tooMany",
-  "database.host_required": "errors.said.fillIn",
   "device.name_required": "errors.said.fillIn",
-  "database.password_required": "errors.said.fillIn",
-  "database.user_required": "errors.said.fillIn",
   "endpoint.no_models": "errors.said.fillIn",
   "mail.hosts_required": "errors.said.fillIn",
   "mail.password_required": "errors.said.fillIn",
@@ -514,18 +498,14 @@ const KNOWN = {
   "routine.once_needs_time": "errors.said.fillIn",
   "routine.prompt_required": "errors.said.fillIn",
   "routine.schedule_required": "errors.said.fillIn",
-  "storage.credentials_required": "errors.said.fillIn",
   "wiki.folder_required": "errors.said.fillIn",
   "wiki.title_required": "errors.said.fillIn",
   "browser.bad_address": "errors.said.checkAddress",
-  "database.port": "errors.said.checkAddress",
-  "database.url": "errors.said.checkAddress",
   "url.credentials": "errors.said.checkAddress",
   "url.https_required": "errors.said.checkAddress",
   "url.internal": "errors.said.checkAddress",
   "url.invalid": "errors.said.checkAddress",
   "url.not_found": "errors.said.checkAddress",
-  "database.too_long": "errors.said.tooLong",
   "right_hand_approvals.guidance": "errors.said.tooLong",
   "status.too_long": "errors.said.tooLong",
   "wiki.body_too_long": "errors.said.tooLong",
@@ -534,8 +514,6 @@ const KNOWN = {
   "machine.cli_outdated": "errors.said.updateComputerApp",
   "machine.outdated": "errors.said.updateComputerApp",
   "machine.updates_itself": "errors.said.computerUpdatesItself",
-  "database.disabled": "errors.said.offHere",
-  "mail.composio_disabled": "errors.said.offHere",
   "mail.imap_disabled": "errors.said.offHere",
   "secret.computer_changed": "errors.said.offHere",
   "voice.unavailable": "errors.said.offHere",
@@ -546,7 +524,6 @@ const KNOWN = {
   "ai.still_missing": "errors.said.noAiYet",
   "artifact.purged": "errors.said.filePurged",
   "block.secret": "errors.said.looksSecret",
-  "block.spec": "errors.said.blockSpec",
   "browser.not_in_control": "errors.said.takeControl",
   "browser_profile.busy": "errors.said.profileBusy",
   "browser_profile.name_taken": "errors.said.nameTaken",
@@ -569,26 +546,14 @@ const KNOWN = {
   "routine.mail_agent_cannot_read": "errors.said.agentCantRead",
   "schedule.never": "errors.said.neverHappens",
   sole_owner: "errors.said.soleOwner",
-  "storage.test_first": "errors.said.testFirst",
   "voice.bad_duration": "errors.said.voiceLength",
   "voice.too_large": "errors.said.voiceLength",
   "upload.expired": "errors.said.sendAgain",
-  // The feedback form (ADR 0160): a file that went before the feedback was sent, or too many waiting to be sent.
-  "feedback.files_gone": "errors.feedback.filesGone",
-  "feedback.files_pending": "errors.feedback.filesPending",
   "upload.sha_mismatch": "errors.said.sendAgain",
   gif_key_env: "errors.said.serverKey",
-  jev_key_env: "errors.said.serverKey",
   "oauth.link_expired": "oauthReturn.expired",
   "oauth.link_used": "oauthReturn.used",
   "oauth.other_account": "oauthReturn.otherAccount",
-  "github_app.not_visible": "githubApp.notVisible",
-  "github_app.other_workspace": "githubApp.otherWorkspace",
-  "github_app.installed_outside": "githubApp.installedOutside",
-  "github_app.owner_required": "githubApp.requested",
-  "github_app.owner_unknown": "githubApp.ownerUnknown",
-  "github_app.misconfigured": "githubApp.misconfigured",
-  github_app_env: "githubApp.server.line.env",
 } as const;
 
 /** Better Auth's code when a blocked account tries to sign in (the server's `session.create.before` hook). */
@@ -763,14 +728,15 @@ export const sendFailureOf = (error: unknown): SendFailure | undefined =>
 
 /** A failed message's line: "Não enviada." and the refusal kept on it in the person's words, else that something went wrong. */
 export const sendFailureText = (t: TFunction, failure: SendFailure | undefined, locale?: string): string =>
-  t("channel.notSentWhy", {
+  failure?.code === "message.send_unconfirmed" ? t("channel.sendUnconfirmed") : t("channel.notSentWhy", {
     why: failure
       ? errorText(t, new ApiError(failure.status, failure.code, failure.message, failure.params), locale)
       : t("channel.notSentUnknown"),
   });
 
 /** Sending the same text again can't work: it has to change first. */
-export const sendNeedsEdit = (failure: SendFailure | undefined) => failure?.code === "message.too_long";
+export const sendNeedsEdit = (failure: SendFailure | undefined) =>
+  failure?.status === 413 || failure?.code === "message.too_long" || failure?.code === "message_too_long";
 
 /**
  * A message that failed to go out with no answer at all (`fetch` throws a `TypeError`: no network), or only the
@@ -977,45 +943,6 @@ export function signInRefusalText(t: TFunction, code: string, emails: boolean): 
   const refusal: ProviderRefusal = (Object.hasOwn(PROVIDER_REFUSALS, code) && PROVIDER_REFUSALS[code]) || "other";
   return t(`auth.refused.${refusal}`);
 }
-
-/**
- * Why a provider's return didn't connect: the code the server's callback sends back (`?connector_error=`,
- * `?github_app_error=`), or the API's own code when the app finished it (the desktop app's window).
- */
-const OAUTH_RETURNS = {
-  cancelled: "oauthReturn.cancelled",
-  expired: "oauthReturn.expired",
-  "oauth.link_expired": "oauthReturn.expired",
-  used: "oauthReturn.used",
-  "oauth.link_used": "oauthReturn.used",
-  other_account: "oauthReturn.otherAccount",
-  "oauth.other_account": "oauthReturn.otherAccount",
-  not_allowed: "common.notAllowed",
-  forbidden: "common.notAllowed",
-  not_visible: "githubApp.notVisible",
-  "github_app.not_visible": "githubApp.notVisible",
-  other_workspace: "githubApp.otherWorkspace",
-  "github_app.other_workspace": "githubApp.otherWorkspace",
-  installed_outside: "githubApp.installedOutside",
-  "github_app.installed_outside": "githubApp.installedOutside",
-  owner_required: "githubApp.requested",
-  "github_app.owner_required": "githubApp.requested",
-  owner_unknown: "githubApp.ownerUnknown",
-  "github_app.owner_unknown": "githubApp.ownerUnknown",
-  "github_app.misconfigured": "githubApp.misconfigured",
-  requested: "githubApp.requested",
-} as const;
-
-/**
- * A provider's return that didn't connect, by its code, in the person's words (any other code: it failed). `params`:
- * what the code names (`connector.misconfigured`, its `provider`).
- */
-export const oauthReturnText = (t: TFunction, code: string, params?: Record<string, unknown>): string => {
-  if (Object.hasOwn(OAUTH_RETURNS, code)) return t(OAUTH_RETURNS[code as keyof typeof OAUTH_RETURNS]);
-  // A connector account's own refusal comes as its full code (`connector.other_account`).
-  if (code.startsWith("connector.") && Object.hasOwn(KNOWN, code)) return t(KNOWN[code as keyof typeof KNOWN], params);
-  return t("oauthReturn.failed");
-};
 
 /** A key the provider refused on its test call, as a dialog says it: why, its words, and the page that fixes it. */
 export function keyRefusal(t: TFunction, error: unknown): { text: string; href: string; site: string } | null {

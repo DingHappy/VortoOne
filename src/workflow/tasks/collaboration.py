@@ -6,14 +6,11 @@ ledger under a lock and rejects stale rounds, including late worker results.
 """
 from __future__ import annotations
 
+import logging
 from typing import Callable
 
 from src.gateway.audit import _clip_text
 from src.workflow.tasks.errors import CollaborationConflict
-from src.workflow.tasks.task_chain_budget import prepare, reserve, validate_reserved
-from src.workflow.tasks.task_dependencies import (
-    dependency_state, has_dependencies, invalidate, resolve, validate_consumed,
-)
 from src.workflow.tasks.task_questions import answer, ask, cancel_open_questions, validate_answer
 from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, TASK_STATE_LOCK, _now, is_private_channel_draft
 from src.utils.ids import typed_id
@@ -21,6 +18,7 @@ from src.utils.ids import typed_id
 _LOCK = TASK_STATE_LOCK
 _MAX_ROUNDS = 3
 _MAX_MESSAGES = 32
+logger = logging.getLogger(__name__)
 
 
 def _text(value: object, limit: int = 4000) -> str:
@@ -59,7 +57,7 @@ class CollaborationService:
         """Trusted staff approval adapter: mutate the existing owned task in one transaction."""
         with _LOCK:
             task = self._load(task_id, expected_round)
-            from src.workflow.staff.team_roster import is_managed
+            from src.workflow.staff.managed import is_managed
             if not is_managed(task):
                 raise CollaborationConflict('不是专员任务，不能写入审批状态')
             update(task)
@@ -98,7 +96,6 @@ class CollaborationService:
 
     def create(self, prompt: str, assignee: str = "", acceptance: list[str] | None = None, *,
                task_id: str | None = None, dispatch: dict | None = None,
-               dependencies: dict | None = None, chain_limits: dict | None = None,
                task_type: str = "analysis", prompt_limit: int = 4000) -> BackgroundTask:
         """``prompt_limit``：要求的长度上限。任务小组交叉审查开发改动时要带 diff，会传更大的值（≤16000）。"""
         from src.workflow.tasks.model_evidence import TASK_TYPES
@@ -124,11 +121,6 @@ class CollaborationService:
             }
             if dispatch is not None:
                 task.collaboration["dispatch"] = dispatch
-            if dependencies:
-                task.dependencies = dependencies
-                task.status = "waiting"
-            if chain_limits is not None or (dispatch and dispatch.get("source") == "api"):
-                task.chain_budget = prepare(task, self.ledger, (dependencies or {}).get("requires", []), chain_limits)
             self._message(task, "assigned", task.owner_session, prompt)
             return self._save(task)
 
@@ -170,9 +162,6 @@ class CollaborationService:
             task = self._load(task_id, expected_round)
             if task.status != "queued":
                 raise CollaborationConflict("任务已经开始或结束，不能重复执行")
-            if has_dependencies(task):
-                validate_consumed(task, self.ledger)
-            validate_reserved(task, self.ledger)
             task.collaboration.pop('queue_proof', None)
             task.status = "running"
             self._message(task, "started", task.collaboration["assignee"], "已领取任务")
@@ -196,22 +185,26 @@ class CollaborationService:
 
     def finish(self, task_id: str, expected_round: int, result: str, *,
                error: str = "", cancelled: bool = False, tainted: bool = False,
-               model_observation: dict | None = None) -> BackgroundTask:
+               model_observation: dict | None = None, result_summary: str | None = None) -> BackgroundTask:
+        """Save the full delivery and an optional host-generated result for the conversation."""
         self._round(expected_round)
         with _LOCK:
             task = self._load(task_id, expected_round)
             if task.status != "running":
                 raise CollaborationConflict("任务不在运行中，拒绝重复提交结果")
-            if has_dependencies(task):
-                invalidate(task, self.ledger)
-                if task.dependencies["resolution"] == "invalidated":
-                    result, error, cancelled = "", task.dependencies["invalidation"]["reason"], False
-            if result and task.collaboration.get('dispatch', {}).get('source') == 'team':
+            source = task.collaboration.get('dispatch', {}).get('source')
+            if result and result_summary is not None:
                 from src.workflow.tasks.task_outputs import TaskOutputs
-                task.collaboration['output'] = TaskOutputs(self.ledger.repo_root).store(task.id, expected_round, result,
-                    tainted=task.collaboration.get('tainted', False) or tainted)
+                try:
+                    task.collaboration['output'] = TaskOutputs(self.ledger.repo_root).store(
+                        task.id, expected_round, result, tainted=task.collaboration.get('tainted', False) or tainted)
+                except (CollaborationConflict, OSError):
+                    if result_summary is None:
+                        raise
+                    logger.warning("Could not save developer notes for task %s round %d", task.id, expected_round)
             task.status = "cancelled" if cancelled else "failed" if error or not result.strip() else "done"
-            task.result, task.error = _text(result, 8000), _text(error, 1000)
+            task.result = _text(result if result_summary is None else result_summary, 8000)
+            task.error = _text(error, 1000)
             task.collaboration["tainted"] = task.collaboration.get("tainted", False) or tainted
             task.collaboration["review"] = "pending" if task.status == "done" else "not_submitted"
             if model_observation is not None:
@@ -236,7 +229,6 @@ class CollaborationService:
             desired = "accepted" if verdict == "accept" else "rework_requested"
             if task.status != "done":
                 raise CollaborationConflict("执行未成功提交结果，不能验收")
-            self._check_consumed(task)
             if task.collaboration["review"] == desired:
                 return task  # Replay of the same decision has no extra side effects.
             if task.collaboration["review"] != "pending":
@@ -247,11 +239,6 @@ class CollaborationService:
                     item["review"] = desired
             self._message(task, verdict, task.owner_session, note)
             return self._save(task)
-
-    def model_profiles(self, *, exclude: str = "") -> dict:
-        from src.workflow.tasks.model_evidence import profiles
-        with _LOCK:
-            return profiles(self.ledger, self.owner_identity(), exclude=exclude)
 
     def record_model_progress(self, task_id: str, expected_round: int, metrics: dict) -> BackgroundTask:
         """Keep spent effort when a worker durably yields for an answer."""
@@ -265,90 +252,11 @@ class CollaborationService:
             task.collaboration["model_observations"] = (records + [observation(task, metrics)])[-_MAX_ROUNDS:]
             return self._save(task)
 
-    def model_assessment_snapshot(self, task_id: str, expected_round: int) -> dict:
-        from src.workflow.tasks.model_evidence import snapshot
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            return snapshot(task)
-
-    def record_model_comparison(self, task_id: str, expected_round: int, expected_revision: str, report: dict) -> dict:
-        """Save derived advice on the original task, never an execution authorization."""
-        from src.workflow.tasks.model_evidence import revision, snapshot
-        self._round(expected_round)
-        if (not isinstance(report, dict) or report.get("automatic_execution") is not False
-                or not isinstance(report.get("candidates"), list) or len(report["candidates"]) > 65):
-            raise CollaborationConflict("模型比较记录无效")
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            if revision(snapshot(task)) != expected_revision:
-                raise CollaborationConflict("模型比较期间任务证据已变化")
-            record = {**report, "revision": expected_revision, "round": expected_round, "observed_at": _now()}
-            task.collaboration["model_comparison"] = record
-            self._save(task)
-            return record
-
-    def model_assessment_attempt(self, task_id: str, expected_round: int) -> dict | None:
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            return next((item for item in task.collaboration.get("model_assessment_attempts", [])
-                         if item["round"] == expected_round), None)
-
-    def claim_model_assessment(self, task_id: str, expected_round: int, expected_revision: str,
-                               decision: dict) -> tuple[dict, bool]:
-        """Persist one claim per result revision before an optional paid judgment."""
-        from src.workflow.tasks.model_evidence import revision, snapshot
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            if revision(snapshot(task)) != expected_revision:
-                raise CollaborationConflict("任务证据已变化，请重新评估")
-            previous = task.collaboration.get("model_assessment", {})
-            if previous.get("revision") == expected_revision:
-                return previous, False
-            attempts = task.collaboration.setdefault("model_assessment_attempts", [])
-            if decision["action"] == "judge_needed":
-                attempted = next((item for item in attempts if item["round"] == expected_round), None)
-                if attempted is not None:
-                    return {**attempted, "action": "evidence_needed", "stale": True,
-                            "reason": "本轮已经尝试评判且证据已变化；保留原记录，不自动重复调用"}, False
-            record = {**decision, "revision": expected_revision, "round": expected_round,
-                      "state": "running" if decision["action"] == "judge_needed" else "complete"}
-            task.collaboration["model_assessment"] = record
-            if decision["action"] == "judge_needed":
-                task.collaboration["model_assessment_attempts"] = (attempts + [record])[-_MAX_ROUNDS:]
-            self._save(task)
-            return record, True
-
-    def finish_model_assessment(self, task_id: str, expected_round: int, expected_revision: str,
-                                decision: dict) -> dict:
-        from src.workflow.tasks.model_evidence import revision, snapshot
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id)
-            attempts = task.collaboration.get("model_assessment_attempts", [])
-            attempt = next((item for item in attempts if item["round"] == expected_round
-                            and item["revision"] == expected_revision), {})
-            if attempt.get("state") != "running":
-                raise CollaborationConflict("评估结果已过期或已经提交")
-            stale = revision(snapshot(task)) != expected_revision
-            record = {**decision, "revision": expected_revision, "round": expected_round, "state": "complete"}
-            if stale:
-                record.update(stale=True, action="evidence_needed", reason="评判期间任务证据已变化，保留计量但不应用旧建议")
-            if task.collaboration.get("model_assessment", {}).get("revision") == expected_revision:
-                task.collaboration["model_assessment"] = record
-            task.collaboration["model_assessment_attempts"] = [
-                record if item["revision"] == expected_revision else item for item in attempts]
-            self._save(task)
-            return record
-
     def ask_question(self, task_id: str, expected_round: int, question: str,
                      options: list[str] | None = None, context: str = "", *, tainted: bool = False) -> BackgroundTask:
         self._round(expected_round)
         with _LOCK:
             task = self._load(task_id, expected_round)
-            self._check_consumed(task)
             item = ask(task, question, [] if options is None else options, context, tainted=tainted)
             self._message(task, "question", task.collaboration["assignee"], item["question"])
             return self._save(task)
@@ -360,9 +268,6 @@ class CollaborationService:
             _, replayed = validate_answer(task, expected_round, question_id, text)
             if replayed:
                 return task, True
-            if has_dependencies(task):
-                validate_consumed(task, self.ledger)
-            reserve(task, self.ledger, task.collaboration["round"] + 1)
             replayed = answer(task, expected_round, question_id, text)
             if not replayed:
                 self._message(task, "answer", task.owner_session, text)
@@ -378,35 +283,11 @@ class CollaborationService:
             if task.status not in {"waiting", "queued", "running", "blocked"} and not (timed_out and task.status == "cancelled"):
                 return task
             cancel_open_questions(task)
-            if isinstance(task.dependencies, dict) and task.dependencies.get("resolution") == "invalidated":
-                error, cancelled = task.dependencies["invalidation"]["reason"], False
             task.status = "cancelled" if cancelled else "failed"
             task.error = _text(error, 1000)
             task.collaboration["review"] = "not_submitted"
             self._message(task, task.status, task.owner_session, task.error or "任务已取消")
             return self._save(task)
-
-    def _check_consumed(self, task: BackgroundTask) -> None:
-        if has_dependencies(task):
-            if invalidate(task, self.ledger):
-                self._message(task, "dependencies_invalidated", task.owner_session, task.dependencies["invalidation"]["reason"])
-                self._save(task)
-            validate_consumed(task, self.ledger)
-
-    def check_execution_dependencies(self, task_id: str, expected_round: int) -> None:
-        """Injected request/tool checkpoint; no model or scheduler dependency."""
-        with _LOCK:
-            self._check_consumed(self._load(task_id, expected_round))
-
-    def reconcile_dependencies(self, task_id: str, expected_round: int) -> tuple[BackgroundTask, bool]:
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id, expected_round)
-            changed = invalidate(task, self.ledger)
-            if changed:
-                self._message(task, "dependencies_invalidated", task.owner_session, task.dependencies["invalidation"]["reason"])
-                self._save(task)
-            return task, changed
 
     def followup(self, task_id: str, expected_round: int, message: str) -> BackgroundTask:
         self._round(expected_round)
@@ -433,35 +314,8 @@ class CollaborationService:
             raise CollaborationConflict("任务已验收；新的工作请创建新任务")
         if number >= _MAX_ROUNDS:
             raise CollaborationConflict("已达到 3 轮执行上限，请交由用户决策")
-        if has_dependencies(task):
-            validate_consumed(task, self.ledger)
-        reserve(task, self.ledger, number + 1)
         task.collaboration["round"] = number + 1
         task.collaboration["review"] = "not_submitted"
         task.status, task.result, task.error = "queued", "", ""
         self._message(task, kind, task.owner_session, message)
         return self._save(task)
-
-    def release_dependencies(self, task_id: str, expected_round: int) -> tuple[BackgroundTask, bool]:
-        """Persist a single explicit release; failed requirements never start work."""
-        self._round(expected_round)
-        with _LOCK:
-            task = self._load(task_id)
-            state = dependency_state(task)
-            if state["released_round"] == expected_round and state["resolution"] in {"consumed", "failed", "invalidated"}:
-                return task, True
-            if task.status != "waiting" or task.collaboration["round"] != expected_round:
-                raise CollaborationConflict("任务不在等待依赖或轮次已变化")
-            inputs, failure, pending = resolve(task, self.ledger)
-            if pending and not failure:
-                raise CollaborationConflict("前置任务尚未完成并验收；未推进")
-            if not failure:
-                reserve(task, self.ledger, expected_round)
-            state.update(inputs=inputs if not failure else [], released_round=expected_round,
-                         resolution="failed" if failure else "consumed")
-            task.collaboration["tainted"] |= any(item["tainted"] for item in inputs)
-            task.status = "failed" if failure else "queued"
-            task.error = _text(failure, 1000)
-            self._message(task, "dependency_failed" if failure else "dependencies_consumed", task.owner_session,
-                          failure or "已固定并消费前置任务的验收结果版本")
-            return self._save(task), False

@@ -1,5 +1,7 @@
 # Agent 核心控制适配
 
+> **已退役（2026-12-05，ADR-035）**：Codex 监管整体删除，本文描述的会话控制合同（`backends/control.py`、`backends/codex.py`、`entry.control_existing`）已不在仓库里，保留作历史记录。
+
 方向是让助理、监督和交付逻辑复用有限的控制合同，各核心继续维护自己的上下文、工具与审批。当前只适配**已有会话**，不创建新的核心进程、任务库或执行池。
 
 ```text
@@ -25,7 +27,7 @@
 - Codex 观察员的 `run_action` 经 `entry.control_existing` 调用原控制器：不可变 SessionRequest 固定来源、会话、原动作和预期轮次，宿主显式提供已有 RPC 的适配对象，来源不匹配时在读取或写入前拒绝。入口不另写一份状态判定、不新建进程，不增加发送后重试或把受理改成完成。自动监管建议绑定产生建议的轮次；停止始终绑定原轮次。用户在自己的对话中明确要求发消息，仍可发到该会话的最新轮次。
 - 只有主人交接过的会话才能拟动作（ADR-010）：其余会话只汇报、只提醒。目标按会话 id 定位，同名时拒绝。交接后主人自己在 Codex 里发起的那一轮，监管不拟下一步。
 
-- `backends/acp.py`（ADR-014 S2 第一步）：Agent Client Protocol 通用客户端，一个适配器覆盖 DeepSeek Harness（`dsh --profile acp`）、OpenCode（`opencode acp`）等。一次会话只发一条提示：框架的每个权限请求交给宿主注入的判定函数，放行只选 `allow_once`、判定出错按拒绝；文件读写只在宿主给的根目录内，写入另需判定；不声明终端能力；出现非本地类别的工具调用即记为可能联网（宿主据此标污点）；超时先发 `session/cancel` 再结束进程组。子进程环境剥离操作密钥与 GitHub 令牌，常驻模式下 HOME / XDG 指到 `VORTOONE_WORKER_HOME/<框架>`。已接成任务上下文成员（`agents/team_engines.py`）：成员可选执行框架 opencode / deepseek-harness，权限按角色判定（研究员只允许读、搜索、联网抓取，审查员只允许读；开发成员只允许在本轮一次性 worktree 内读写，命令和联网一律不放，测试由 VortoOne 用 `worktree.run_tests` 在沙箱里跑，改动落成项目仓库的本地分支，见 `agents/team_delivery.py`）。DeepSeek Harness 的审批不覆盖联网和只读命令，另用 `--patch` 按角色关掉工具；OpenCode 以 `OPENCODE_CONFIG_CONTENT` 注入全部 ask 的配置。
+- `backends/acp.py`（ADR-014 S2 第一步）：Agent Client Protocol 通用客户端，一个适配器覆盖 DeepSeek Harness（`dsh --profile acp`）、OpenCode（`opencode acp`）等。一次会话只发一条提示：框架的每个权限请求交给宿主注入的判定函数，放行只选 `allow_once`、判定出错按拒绝；文件读写只在宿主给的根目录内，写入另需判定；不声明终端能力；出现非本地类别的工具调用即记为可能联网（宿主据此标污点）；超时先发 `session/cancel` 再结束进程组。子进程环境剥离操作密钥与 GitHub 令牌，常驻模式下 HOME / XDG 指到 `VORTOONE_WORKER_HOME/<框架>`。接入在 `agents/team_engines.py`（原为任务小组成员，小组已于 2026-12-05 按 ADR-034 第 3 批删除，现由登记的开发 agent 使用）：权限按角色判定（研究员只允许读、搜索、联网抓取，审查员只允许读；开发成员只允许在本轮一次性 worktree 内读写，命令和联网一律不放，测试由 VortoOne 用 `worktree.run_tests` 在沙箱里跑，改动落成项目仓库的本地分支，见 `agents/team_delivery.py`）。DeepSeek Harness 的审批不覆盖联网和只读命令，另用 `--patch` 按角色关掉工具；OpenCode 以 `OPENCODE_CONFIG_CONTENT` 注入全部 ask 的配置。
 
 `ControlReceipt` 只代表核心接受请求。`turn/interrupt` 返回成功不等于进程已停止，`turn/start` 返回成功不等于任务已完成；后续状态和证据需要另行核对。
 

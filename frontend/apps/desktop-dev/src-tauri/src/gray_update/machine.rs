@@ -70,6 +70,10 @@ pub(super) fn has_state(app: &AppHandle) -> Result<bool, &'static str> {
     Paths::for_app(app)?.exists()
 }
 
+pub(super) fn has_registration(app: &AppHandle) -> Result<bool, &'static str> {
+    record_exists(&Paths::for_app(app)?.token)
+}
+
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);

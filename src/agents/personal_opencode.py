@@ -9,9 +9,10 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypeGuard
 
 from src.agents.backends.acp import PROTOCOL_VERSION, AcpError, AcpSession
-from src.agents.external_workers import WorkerRun, worker_env, worker_home
+from src.agents.external_workers import WorkerRun, worker_binary, worker_env, worker_home
 
 _BINARIES = (Path("/opt/homebrew/bin/opencode"), Path("/usr/local/bin/opencode"))
 _SESSION_ID = re.compile(r"ses_[A-Za-z0-9]{1,124}\Z")
@@ -30,16 +31,26 @@ _MIMO_CURRENT = "mimo-v2.6-pro"
 
 
 def _binary() -> Path | None:
-    return next((path for path in _BINARIES if path.is_file() and os.access(path, os.X_OK)), None)
+    discovered = worker_binary("opencode")
+    candidates = (Path(discovered),) if discovered else ()
+    return next((path for path in (*candidates, *_BINARIES, Path.home() / ".opencode/bin/opencode")
+                 if path.is_absolute() and path.is_file() and os.access(path, os.X_OK)), None)
 
 
 def personal_opencode_status() -> str:
     if sys.platform != "darwin" or worker_home() is not None:
         return "unsupported"
-    return "ready" if _binary() is not None else "missing"
+    binary = _binary()
+    if binary is None:
+        return "missing"
+    try:
+        env = _chat_env(None, binary)
+        return "ready" if _preferred_models(env) else "unconfigured"
+    except (OSError, ValueError):
+        return "unconfigured"
 
 
-def is_opencode_session_id(value: object) -> bool:
+def is_opencode_session_id(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and _SESSION_ID.fullmatch(value) is not None
 
 
@@ -89,7 +100,7 @@ def _legacy_mimo_models(profile: dict) -> dict | None:
     return models if isinstance(models, dict) and _MIMO_LEGACY in models else None
 
 
-def _chat_env(config_home: str, binary: Path) -> dict[str, str]:
+def _chat_env(config_home: str | None, binary: Path) -> dict[str, str]:
     # Use the native model settings and login data. Do not load the personal
     # tool, agent, MCP, plugin, or instruction settings into a background chat.
     settings = _read_model_profile()
@@ -111,7 +122,6 @@ def _chat_env(config_home: str, binary: Path) -> dict[str, str]:
     env = {key: inherited[key] for key in allowed if key in inherited and not key.startswith("VORTOONE_")}
     env.update(
         PATH=os.pathsep.join((str(binary.parent), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")),
-        XDG_CONFIG_HOME=config_home,
         XDG_DATA_HOME=str(opencode_data_home()),
         XDG_STATE_HOME=str(_xdg_home("XDG_STATE_HOME", Path.home() / ".local/state")),
         XDG_CACHE_HOME=str(_xdg_home("XDG_CACHE_HOME", Path.home() / ".cache")),
@@ -124,6 +134,8 @@ def _chat_env(config_home: str, binary: Path) -> dict[str, str]:
         OPENCODE_DISABLE_SHARE="1",
         OPENCODE_DISABLE_LSP_DOWNLOAD="1",
     )
+    if config_home is not None:
+        env["XDG_CONFIG_HOME"] = config_home
     return env
 
 
@@ -144,7 +156,7 @@ def _preferred_models(env: dict[str, str]) -> list[str]:
             preferred.append(f"{entry['providerID']}/{entry['modelID']}")
     if _legacy_mimo_models(profile) is not None:
         preferred = [f"xiaomi/{_MIMO_CURRENT}" if model == f"xiaomi/{_MIMO_LEGACY}" else model for model in preferred]
-    return list(dict.fromkeys(preferred))
+    return list(dict.fromkeys(model for model in preferred if re.fullmatch(r"[^/]+/.+", model)))
 
 
 def _model_config(session: object) -> dict:
@@ -177,6 +189,7 @@ class _OpenCodeSession(AcpSession):
         if not isinstance(initialized, dict) or initialized.get("protocolVersion") != PROTOCOL_VERSION:
             raise AcpError("OpenCode 的会话协议版本不兼容")
         params: dict = {"cwd": self.cwd, "mcpServers": []}
+        session_id: object
         if self.resume_session_id:
             params["sessionId"] = self.resume_session_id
             session = await self._request("session/resume", params)
@@ -232,7 +245,10 @@ async def run_personal_opencode(
     status = personal_opencode_status()
     binary = _binary() if status == "ready" else None
     if binary is None:
-        error = "本机 OpenCode 不可用" if status == "missing" else "当前环境无法使用个人 OpenCode"
+        error = {
+            "missing": "本机 OpenCode 不可用",
+            "unconfigured": _MODEL_UNAVAILABLE,
+        }.get(status, "当前环境无法使用个人 OpenCode")
         return replace(run, error=error, failure_code=status)
     with TemporaryDirectory(prefix="vortoone-opencode-") as profile_dir:
         try:

@@ -10,7 +10,7 @@ struct Input: Decodable { let origin: String; let credential: NativeCredential }
             let entry = try AssistantEntry(input.origin, allowLoopback: true)
             let api = MobileAPI(entry: entry)
             let snapshot = try await api.snapshot(input.credential)
-            guard snapshot.sources.goals.data?.items.first?.objective == "核对同账号手机入口" else { exit(2) }
+            guard snapshot.sources.profile.data?.name == "手机验收助手" else { exit(2) }
             try await api.logout(input.credential)
             do { _ = try await api.snapshot(input.credential); exit(3) }
             catch let error as MobileError { guard error == .unauthorized else { exit(4) } }

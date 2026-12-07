@@ -8,13 +8,10 @@ from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
 
 def _recorded_usage(task):
-    return (task.team.get('usage') if task.kind == 'team' else task.collaboration.get('usage')) or {}
+    return task.collaboration.get('usage') or {}
 
 
 def _recorded_dispatch(task):
-    if task.kind == 'team' and task.team.get('staff_roster'):
-        return {'source': 'team', 'staff_roster': True, 'department': task.team.get('department', ''),
-                'member': task.team['coordinator'].get('member') or task.id + '-coordinator'}
     return task.collaboration.get('dispatch', {})
 
 
@@ -85,7 +82,7 @@ class StaffBudgets:
             return {'scope': 'accounting', 'reason': '外部框架用量尚不能可靠核对；已设额度时暂停，不按零放行', 'day': usage['day']}
         unknown = [_recorded_dispatch(t) for t in TaskLedger(self.root).list() if _recorded_usage(t).get('complete') is False
                    and _recorded_usage(t).get('day') == usage['day']
-                   and (_recorded_dispatch(t).get('source') == 'staff' or _recorded_dispatch(t).get('staff_roster') is True)] if limits_on else []
+                   and _recorded_dispatch(t).get('source') == 'staff'] if limits_on else []
         task_unknown = settings['task_tokens'] and current and _recorded_usage(current).get('complete') is False
         if task_unknown or unknown and (settings['daily_tokens']
                         or member['limits']['daily_tokens'] and any(t['member'] == member['id'] for t in unknown)

@@ -186,7 +186,8 @@ class _FakeSession:
         self._items = list(items)
         self.posts = 0
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, *, allow_redirects=True):
+        assert not allow_redirects
         item = self._items[min(self.posts, len(self._items) - 1)]
         self.posts += 1
         return _RaisingCM(item) if isinstance(item, BaseException) else item
@@ -331,7 +332,7 @@ async def test_stream_chat_streams_content_and_no_tools(monkeypatch):
               _chunk(_delta(content="呀"))]
     c = _client(3)
 
-    async def _fake_get():
+    async def _fake_get(_config):
         return _FakeOpenAI(chunks)
     monkeypatch.setattr(c, "_get_client", _fake_get)
     seen = []
@@ -358,7 +359,7 @@ async def test_custom_relay_stream_does_not_probe_stream_usage_twice(monkeypatch
 
     c = LLMClient(LLMConfig(base_url="https://api.example.com/v1", api_key="x"))
 
-    async def _fake_get():
+    async def _fake_get(_config):
         return RecordingOpenAI()
 
     monkeypatch.setattr(c, "_get_client", _fake_get)
@@ -376,7 +377,7 @@ async def test_stream_chat_returns_reasoning_for_tool_history(monkeypatch):
     ]
     c = _client(1)
 
-    async def _fake_get():
+    async def _fake_get(_config):
         return _FakeOpenAI(chunks)
 
     monkeypatch.setattr(c, "_get_client", _fake_get)
@@ -394,7 +395,7 @@ async def test_stream_chat_assembles_tool_calls_and_suppresses_content(monkeypat
     ]
     c = _client(3)
 
-    async def _fake_get():
+    async def _fake_get(_config):
         return _FakeOpenAI(chunks)
     monkeypatch.setattr(c, "_get_client", _fake_get)
     seen = []
@@ -419,7 +420,7 @@ async def test_content_filter_blocks_text_and_tools_without_retry(monkeypatch, b
             calls.append(kwargs)
             return SimpleNamespace(model='mimo-response', usage=usage,
                                    choices=[SimpleNamespace(finish_reason='content_filter', message=message)])
-        async def get_client():
+        async def get_client(_config):
             return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
         monkeypatch.setattr(client, '_get_client', get_client)
         run = client.chat

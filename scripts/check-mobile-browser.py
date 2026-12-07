@@ -129,7 +129,6 @@ def main(args):
             )
             from src.web.server import app
             from src.memory.assistant_profile import save_profile
-            from src.workflow.workbench.personal_goals import PersonalGoals
 
             # Fixture-only faults, applied after normal native authorization.
             # No diagnostic routes or bypasses are installed in the product app.
@@ -151,22 +150,10 @@ def main(args):
                         return JSONResponse({"detail": "isolated read failure"}, status_code=503, headers={"Cache-Control": "no-store"})
                     body = b"".join([part async for part in response.body_iterator])
                     value = json.loads(body)
-                    if mode == "empty-goals":
-                        value["sources"]["goals"]["data"] = {"items": [], "truncated": True}
-                    else:
-                        name = "goals" if mode == "goals-unavailable" else "profile"
-                        value["sources"][name] = {"status": "unavailable", "checked_at": None, "data": None}
+                    value["sources"]["profile"] = {"status": "unavailable", "checked_at": None, "data": None}
                     return JSONResponse(value, headers={"Cache-Control": "no-store"})
 
             save_profile(directory, name="手机验收助手")
-            PersonalGoals(directory).create(
-                {
-                    "request_id": "mobile-oauth-test",
-                    "objective": "核对同账号手机入口",
-                    "next_action": "查看原目标记录",
-                    "acceptance_criteria": ["用户验收"],
-                }
-            )
             with (
                 bridge.serve(app, port=port),
                 httpx.Client(follow_redirects=False, timeout=15, trust_env=False) as client,
@@ -196,10 +183,8 @@ def main(args):
                 snapshot = ensure(client.get(origin + "/api/mobile/browser/snapshot")).json()
                 assert not boot["capabilities"]["writes"]
                 assert set(boot) == {"schema_version", "instance_id", "device", "capabilities"}
-                assert (
-                    snapshot["sources"]["goals"]["data"]["items"][0]["objective"]
-                    == "核对同账号手机入口"
-                )
+                assert snapshot["sources"]["profile"]["data"] == {"name": "手机验收助手"}
+                assert "goals" not in snapshot["sources"]
                 payload = json.dumps([boot, snapshot])
                 assert not any(
                     metadata[key] in payload for key in ("desktop", "phone", "other", "password")
@@ -299,12 +284,6 @@ def main(args):
                 if args.preview:
                     from fastapi import FastAPI, HTTPException
 
-                    goal_store = PersonalGoals(directory)
-                    blocked = goal_store.create({
-                        "request_id": "mobile-browsing-test", "objective": "核对 PT 签到连接",
-                        "next_action": "检查 OAuth Scope", "acceptance_criteria": ["核对授权"],
-                    })
-                    goal_store.update(blocked["id"], {"revision": blocked["revision"], "blocker": "等待站点授权"})
                     fixture_app = FastAPI()
 
                     @fixture_app.get("/credentials")
@@ -317,17 +296,9 @@ def main(args):
 
                     @fixture_app.post("/mode")
                     def set_read_fault(payload: dict):
-                        if set(payload) != {"mode"} or payload["mode"] not in ("normal", "goals-unavailable", "profile-unavailable", "read-failed", "empty-goals", "logout-failed"):
+                        if set(payload) != {"mode"} or payload["mode"] not in ("normal", "profile-unavailable", "read-failed", "logout-failed"):
                             raise HTTPException(status_code=400, detail="Unknown fixture mode")
                         fault["mode"] = payload["mode"]
-                        return {"ok": True}
-
-                    @fixture_app.post("/goal-progress")
-                    def advance_synthetic_goal(payload: dict):
-                        if payload:
-                            raise HTTPException(status_code=400, detail="Fixed synthetic goal only")
-                        goal = goal_store.get("personal-mobile-oauth-test")
-                        goal_store.update(goal["id"], {"revision": goal["revision"], "next_action": "在详情页核对最新进展"})
                         return {"ok": True}
 
                     preview = Path(directory) / "browser-fixture.json"

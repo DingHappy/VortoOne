@@ -10,11 +10,12 @@ import {
   DialogBody,
   DialogFooter,
   Field,
+  Select,
   Textarea,
 } from "@vortoone/ui";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { CommandBlock } from "@/components/machine-bits";
@@ -25,7 +26,7 @@ import {
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { canOpenDesktopModelSettings, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
+import { canOpenDesktopModelSettings, openDesktopDeepSeekModelSetup, openDesktopModelSetup } from "@/lib/desktop-metadata";
 
 const request = createRequester();
 const TOOLS = [
@@ -43,17 +44,27 @@ type Status =
   | "cli_untrusted"
   | "login_required"
   | "setup_required"
+  | "check_required"
   | "key_missing"
+  | "key_choice_required"
   | "pi_config_missing"
   | "pi_config_unsupported"
   | "busy"
   | "unavailable";
+
+type ExecutorStatus = {
+  status: Status;
+  model?: string;
+  credentialId?: string | null;
+  credentials?: { id: string; label: string }[];
+};
 
 export function ExecutorSettings() {
   const { org, me } = useOrg();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const api = useApi();
+  const cache = useQueryClient();
   const local = !org.deletion && isLocalCodexOwner(org.role);
   const nativeModels = !org.deletion && org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   const dir = useDirectory(org.id);
@@ -63,6 +74,7 @@ export function ExecutorSettings() {
     : [];
   const [creating, setCreating] = useState(false);
   const [task, setTask] = useState<Tool | null>(null);
+  const [antigravityLoginRequired, setAntigravityLoginRequired] = useState(false);
   const models = useQuery({
     queryKey: keys.platformKey(org.id),
     queryFn: () => api.agents.platformKeyAvailable(org.id),
@@ -80,44 +92,68 @@ export function ExecutorSettings() {
   const tools = useQueries({
     queries: TOOLS.map(({ id }) => ({
       queryKey: [...keys.org(org.id), "executor", me.user.id, id],
-      queryFn: () => request<{ status: Status; model?: string }>(`${base}/${id}/status`),
+      queryFn: () => request<ExecutorStatus>(`${base}/${id}/status`),
       enabled: local,
       refetchOnWindowFocus: false,
       retry: false,
     })),
   });
+  useEffect(() => {
+    if (!nativeModels) return;
+    const refreshModels = () => {
+      void cache.invalidateQueries({ queryKey: keys.platformKey(org.id) });
+      if (local) {
+        void cache.invalidateQueries({
+          queryKey: [...keys.org(org.id), "executor", me.user.id, "deepseek-harness"],
+        });
+      }
+    };
+    window.addEventListener("vortoone:desktop-models-changed", refreshModels);
+    return () => window.removeEventListener("vortoone:desktop-models-changed", refreshModels);
+  }, [cache, local, me.user.id, nativeModels, org.id]);
   const connect = useMutation({
     meta: { silent: true },
     retry: false,
-    mutationFn: () =>
-      request<{ connected: true }>(`${base}/antigravity/connect`, {
+    mutationFn: (verifyOnly: boolean) =>
+      request<{ connected: boolean }>(`${base}/antigravity/connect`, {
         method: "POST",
-        json: {},
+        json: { verifyOnly },
       }),
-    onSuccess: () => tools[0]?.refetch(),
+    onSuccess: (result) => {
+      setAntigravityLoginRequired(!result.connected);
+      if (result.connected) return tools[0]?.refetch();
+    },
+  });
+  const chooseDeepSeek = useMutation({
+    meta: { silent: true },
+    retry: false,
+    mutationFn: (credentialId: string) =>
+      request(`${base}/deepseek-harness/credential`, { method: "POST", json: { credentialId } }),
+    onSuccess: () => tools[1]?.refetch(),
   });
   const detect = () => {
+    connect.reset();
+    chooseDeepSeek.reset();
     if (nativeModels) void models.refetch();
     if (local) void Promise.all([codex.refetch(), opencode.refetch(), ...tools.map((query) => query.refetch())]);
   };
   const checking =
     (nativeModels && models.isFetching) ||
     (local && (codex.isFetching || opencode.isFetching || tools.some((query) => query.isFetching)));
-  const status = (value: ReactNode, fetching: boolean, failed: boolean) =>
+  const status = (value: ReactNode, fetching: boolean, error: unknown) =>
     fetching
       ? t("common.loading")
-      : failed
-        ? t("executors.status.unavailable")
+      : error
+        ? errorText(t, error)
         : (value ?? t("executors.unknown"));
   const codexStatus = codex.data?.status;
   const openCodeStatus = opencode.data?.status;
-  const modelSettings = () => window.location.assign(NATIVE_MODEL_SETTINGS_PATH);
   const actions = (
     <Button
       icon="refresh"
       variant="ghost"
       loading={checking}
-      disabled={checking || connect.isPending}
+      disabled={checking || connect.isPending || chooseDeepSeek.isPending}
       onClick={detect}
     >
       {t("executors.detectAgain")}
@@ -136,16 +172,16 @@ export function ExecutorSettings() {
         {nativeModels && (
           <ConnectionRow name={t("executors.defaultModel")} status={status(
             models.data === undefined ? undefined : t(models.data ? "executors.modelConfigured" : "executors.modelMissing"),
-            models.isFetching, models.isError,
+            models.isFetching, models.error,
           )}>
-            <Button size="sm" variant="primary" onClick={modelSettings}>
+            <Button size="sm" variant="primary" onClick={() => openDesktopModelSetup(models.data !== false)}>
               {t("onboarding.desktopSetup.manageModels")}
             </Button>
           </ConnectionRow>
         )}
         {local && (
           <ConnectionRow name="Codex" status={status(
-            codexStatus && t(`personalCodex.status.${codexStatus}`), codex.isFetching, codex.isError,
+            codexStatus && t(`personalCodex.status.${codexStatus}`), codex.isFetching, codex.error,
           )} detail={codexAgents.map((agent) => (
             <Link key={agent.id} to="/org/$orgId/agents/$agentId"
               params={{ orgId: org.id, agentId: agent.id }} className="ac-link">
@@ -167,25 +203,43 @@ export function ExecutorSettings() {
           if (!query) return null;
           const current = query.data?.status;
           const model = query.data?.model;
+          const needsLogin = current === "setup_required" || current === "login_required" ||
+            (anti && current === "check_required" && antigravityLoginRequired);
+          const credentials = tool.id === "deepseek-harness" ? query.data?.credentials : undefined;
           return (
             <ConnectionRow key={tool.id} name={tool.name} status={status(
               current === "ready" && model ? t("executors.localModel", { model }) :
-                current && t(`executors.status.${current}`), query.isFetching, query.isError,
+                current && t(`executors.status.${needsLogin ? "login_required" : current}`), query.isFetching, query.error,
             )}>
               {query.isSuccess && (current === "cli_missing" || current === "cli_untrusted" ||
                 current === "pi_config_missing" || current === "pi_config_unsupported") && (
                 <SetupLink href={tool.install} />
               )}
-              {anti && query.isSuccess && (current === "login_required" || current === "setup_required") && (
+              {anti && query.isSuccess && (current === "check_required" || current === "login_required" || current === "setup_required") && (
                 <Button size="sm" loading={connect.isPending} disabled={query.isFetching || connect.isPending}
-                  onClick={() => connect.mutate()}>
-                  {t("executors.connectAntigravity")}
+                  onClick={() => connect.mutate(!needsLogin)}>
+                  {t(needsLogin ? "executors.connectAntigravity" : "executors.verifyAntigravity")}
                 </Button>
               )}
               {tool.id === "deepseek-harness" && nativeModels && query.isSuccess && current === "key_missing" && (
-                <Button size="sm" onClick={modelSettings}>{t("executors.configureDeepSeek")}</Button>
+                <Button size="sm" onClick={openDesktopDeepSeekModelSetup}>{t("executors.configureDeepSeek")}</Button>
               )}
-              {main && query.isSuccess && current === "ready" && !query.isFetching && (
+              {query.isSuccess && !!credentials?.length && (
+                <Select size="sm" aria-label={t("executors.chooseDeepSeekCredential")}
+                  placeholder={t("executors.chooseDeepSeekCredential")}
+                  value={query.data?.credentialId ?? ""}
+                  disabled={query.isFetching || chooseDeepSeek.isPending}
+                  onValueChange={(id) => chooseDeepSeek.mutate(id)}
+                  options={credentials.map(({ id, label }, index) => ({
+                    value: id,
+                    label: credentials.some((option) => option.label === label && option.id !== id)
+                      ? t("executors.deepSeekCredentialNumbered", { index: index + 1, label })
+                      : label,
+                  }))}
+                />
+              )}
+              {main && query.isSuccess && current === "ready" && !query.isFetching &&
+                (tool.id !== "deepseek-harness" || !chooseDeepSeek.isPending) && (
                 <Button size="sm" onClick={() => setTask(tool)}>{t("executors.prepareTask")}</Button>
               )}
             </ConnectionRow>
@@ -193,9 +247,9 @@ export function ExecutorSettings() {
         })}
         {local && (
           <ConnectionRow name="OpenCode" status={status(
-            openCodeStatus === "ready" ? t("executors.openCodeLocalConfig") :
+            openCodeStatus === "ready" ? t("executors.openCodeDetected") :
               openCodeStatus && t(`personalOpenCode.status.${openCodeStatus}`),
-            opencode.isFetching, opencode.isError,
+            opencode.isFetching, opencode.error,
           )}>
             {opencode.isSuccess && openCodeStatus === "missing" && <SetupLink href={OPENCODE_INSTALL} />}
             {opencode.isSuccess && openCodeStatus === "unconfigured" && <SetupLink href={OPENCODE_PROVIDERS} />}
@@ -209,6 +263,9 @@ export function ExecutorSettings() {
         )}
         {local && connect.isError && (
           <Alert tone="danger">{errorText(t, connect.error)}</Alert>
+        )}
+        {local && chooseDeepSeek.isError && (
+          <Alert tone="danger">{errorText(t, chooseDeepSeek.error)}</Alert>
         )}
       </Card>
       {local && creating && (
@@ -275,16 +332,13 @@ function ExecutorTaskDialog({
   const api = useApi();
   const navigate = useNavigate();
   const [task, setTask] = useState("");
-  const [clientId] = useState(newClientId);
+  const attemptIds = useRef(new Map<string, string>());
   const send = useMutation({
     meta: { silent: true },
     retry: false,
-    mutationFn: async (text: string) => {
+    mutationFn: async (input: { body: string; clientId: string }) => {
       const dm = await api.dms.open(org.id, { agentId });
-      return api.chat.post(org.id, dm.channelId, {
-        body: `/${tool.id} ${text}`,
-        clientId,
-      });
+      return api.chat.post(org.id, dm.channelId, input);
     },
     onSuccess: () => {
       void navigate({
@@ -296,7 +350,13 @@ function ExecutorTaskDialog({
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (task.trim() && !send.isPending) send.mutate(task.trim());
+    const text = task.trim();
+    if (!text || send.isPending) return;
+    const body = `/${tool.id} ${text}`;
+    // A lost response can be retried, but the assistant rejects the same ID with a different body.
+    const clientId = attemptIds.current.get(body) ?? newClientId();
+    attemptIds.current.set(body, clientId);
+    send.mutate({ body, clientId });
   };
   return (
     <Dialog

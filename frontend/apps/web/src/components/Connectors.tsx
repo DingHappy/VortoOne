@@ -1,22 +1,17 @@
-import type { Agent, DatabaseConnection, MailAccount } from "@vortoone/client";
+import type { Agent, MailAccount } from "@vortoone/client";
 import {
   keys,
   useAgents,
   useCatalog,
-  useComposioUsage,
   useConnections,
   useCustomServerAction,
   useCustomServers,
-  useDatabases,
   useDisconnect,
-  useGitHubApp,
   useMailAccounts,
-  useMailAction,
   useMailProviders,
   useRenameConnection,
 } from "@vortoone/client";
 import { levelIn } from "@vortoone/client/lib/access-levels";
-import { composioUsageText, nearComposioLimit } from "@vortoone/client/lib/composio";
 import {
   type ConnectedItem,
   connectedIds,
@@ -29,10 +24,8 @@ import {
 import { sameServer } from "@vortoone/client/lib/custom-tools";
 import { errorText } from "@vortoone/client/lib/errors";
 import { relativeTime } from "@vortoone/client/lib/format";
-import { appAccountsText, githubDisconnectNote } from "@vortoone/client/lib/github-app";
 import { choiceOf, newestAccount } from "@vortoone/client/lib/mail";
 import { can } from "@vortoone/client/lib/permissions";
-import { connectorBrand } from "@vortoone/client/lib/scopes";
 import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
   Button,
@@ -57,15 +50,6 @@ import { useTranslation } from "react-i18next";
 import { ConnectedRow } from "@/components/ConnectedRow";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorCatalogDialog, ConnectorIcon } from "@/components/ConnectorCatalog";
-import {
-  DatabaseConnectFlow,
-  DatabaseDisconnectDialog,
-  type DatabaseFlowState,
-  DatabaseReconnectDialog,
-  DatabaseRow,
-  DatabaseScopeDialog,
-} from "@/components/DatabaseConnect";
-import { GitHubAppPanel, GitHubAppServerCard } from "@/components/GitHubAppPanel";
 import { LoadingList } from "@/components/Loading";
 import {
   MailAddressesDialog,
@@ -79,8 +63,6 @@ import {
 import { useOrg } from "@/components/org-context";
 import { useAgentsAccess } from "@/hooks/useAgentsAccess";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
-import { takesConnectorReturn } from "@/lib/desktop";
-import { navigateAway } from "@/lib/navigate";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -111,14 +93,13 @@ export function ConnectorsSection({
   /** The mailbox Gmail/Outlook came back with. */
   account?: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { org } = useOrg();
   const admin = can(org, "manage_connectors");
   const catalog = useCatalog();
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
   const agents = useAgents(org.id);
-  const composio = useComposioUsage(org.id);
   const [adding, setAdding] = useState(false);
   const [flow, setFlow] = useState<FlowState | null>(null);
   const [removing, setRemoving] = useState<ConnectedItem | null>(null);
@@ -126,28 +107,11 @@ export function ConnectorsSection({
   const toast = useToast();
   const mailProviders = useMailProviders(org.id);
   const mailAccounts = useMailAccounts(org.id);
-  const { connectComposio } = useMailAction(org.id);
   const accounts = mailAccounts.data ?? [];
   const [mailFlow, setMailFlow] = useState<MailFlowState | null>(null);
   const [reconnecting, setReconnecting] = useState<MailAccount | null>(null);
   const [addressesOf, setAddressesOf] = useState<MailAccount | null>(null);
   const [removingMail, setRemovingMail] = useState<MailAccount | null>(null);
-  // People's Postgres databases (ADR 0039): rows of the same list, the same kind of flow.
-  const databases = useDatabases(org.id);
-  const dbList = databases.data ?? [];
-  const [dbFlow, setDbFlow] = useState<DatabaseFlowState | null>(null);
-  const [reconnectingDb, setReconnectingDb] = useState<DatabaseConnection | null>(null);
-  const [scopingDb, setScopingDb] = useState<DatabaseConnection | null>(null);
-  const [removingDb, setRemovingDb] = useState<DatabaseConnection | null>(null);
-  const reconnect = (account: MailAccount) => {
-    // Gmail/Outlook sign in again on the provider's page; the rest take a new app password or API key.
-    if (account.via === "composio" && (account.provider === "gmail" || account.provider === "outlook")) {
-      connectComposio.mutate(
-        { provider: account.provider, accountId: account.id, desktop: takesConnectorReturn() },
-        { onSuccess: (started) => navigateAway(started.redirectUrl) },
-      );
-    } else setReconnecting(account);
-  };
   // Back from Gmail/Outlook: "O que faz" for the mailbox that came in, or why it didn't.
   const mailReturned = useRef(false);
   useEffect(() => {
@@ -198,9 +162,6 @@ export function ConnectorsSection({
       Boolean(url && !item?.server?.accountLabel) &&
       all.filter((i) => i.server && url && sameServer(i.server.serverUrl, url)).length > 1;
     if (item && confirms) setFlow({ step: "done", item, naming });
-    // GitHub comes straight back when nothing is left to ask: the dialog says what it reaches now and where to add more.
-    if (item?.def?.id === "github" && admin && done === "reconnected")
-      setFlow({ step: 0, def: item.def, mode: "reconnect", item });
     window.history.replaceState(null, "", window.location.pathname);
   }, [connected, outcome, review, connections.data, servers.data, catalog.data, listsFetching, admin, t, toast]);
 
@@ -212,7 +173,6 @@ export function ConnectorsSection({
       total={agentList.length}
       admin={admin}
       onTools={() => setFlow({ step: 1, item })}
-      onWho={() => setFlow({ step: 2, item })}
       onRename={() => setRenaming(item)}
       onReconnect={() => setFlow({ step: 0, def: item.def, mode: "reconnect", item })}
       onAddAccount={() => setFlow({ step: 0, def: item.def, mode: "add", item })}
@@ -223,10 +183,8 @@ export function ConnectorsSection({
   const noneYet =
     loaded &&
     !mailAccounts.isLoading &&
-    !databases.isLoading &&
     apps.length === 0 &&
-    accounts.length === 0 &&
-    dbList.length === 0;
+    accounts.length === 0;
   const look = useRightHandLook();
 
   return (
@@ -246,9 +204,6 @@ export function ConnectorsSection({
             )
           }
         />
-        {composio.data && nearComposioLimit(composio.data) && (
-          <p className="small muted">{composioUsageText(t, i18n.language, composio.data)}</p>
-        )}
         {(connections.isLoading || servers.isLoading) && <LoadingList count={2} trailing />}
         {noneYet && (
           <EmptyState
@@ -266,7 +221,7 @@ export function ConnectorsSection({
             {t(admin ? "connectors.none" : "access.noConnectorsViewer")}
           </EmptyState>
         )}
-        {apps.length + accounts.length + dbList.length > 0 && (
+        {apps.length + accounts.length > 0 && (
           <List className="connected-list" aria-label={t("connectors.connectedList")}>
             {accounts.map((account) => (
               <MailRow
@@ -277,34 +232,14 @@ export function ConnectorsSection({
                 onTools={() => setMailFlow({ step: 1, account })}
                 onWho={() => setMailFlow({ step: 2, account })}
                 onAddresses={() => setAddressesOf(account)}
-                onReconnect={() => reconnect(account)}
+                onReconnect={() => setReconnecting(account)}
                 onDisconnect={() => setRemovingMail(account)}
-              />
-            ))}
-            {dbList.map((connection) => (
-              <DatabaseRow
-                key={`db-${connection.id}`}
-                connection={connection}
-                agents={agentList}
-                admin={admin}
-                onTools={() => setDbFlow({ step: 1, connection })}
-                onWho={() => setDbFlow({ step: 2, connection })}
-                onReconnect={() => setReconnectingDb(connection)}
-                onScope={() => setScopingDb(connection)}
-                onDisconnect={() => setRemovingDb(connection)}
               />
             ))}
             {apps.map(row)}
           </List>
         )}
-        <GitHubAppPanel
-          onConnectAccount={() => {
-            const github = defs.find((d) => d.id === "github");
-            if (github) setFlow({ step: 0, def: github, account: true });
-          }}
-        />
       </Card>
-      <GitHubAppServerCard />
       <Card aria-labelledby="sec-mcp">
         <CardHeader
           id="sec-mcp"
@@ -334,14 +269,9 @@ export function ConnectorsSection({
           loading={catalog.isLoading}
           onPick={(def) => {
             setAdding(false);
-            // Connected already: a server by address takes another account, a catalog connector a new sign-in. GitHub
-            // through the VortoOne app alone has no sign-in: it offers the app on another account, or an account.
+            // Connected already: a server by address takes another account, a catalog connector a new sign-in.
             const item = items.find((i) => i.def?.id === def.id);
-            setFlow(
-              item && !item.viaGithubApp
-                ? { step: 0, def, mode: item.custom ? "add" : "reconnect", item }
-                : { step: 0, def },
-            );
+            setFlow(item ? { step: 0, def, mode: item.custom ? "add" : "reconnect", item } : { step: 0, def });
           }}
           onOther={() => {
             setAdding(false);
@@ -355,23 +285,12 @@ export function ConnectorsSection({
               setMailFlow({ step: 0, choice });
             },
           }}
-          database={{
-            connected: dbList.length > 0,
-            onPick: () => {
-              setAdding(false);
-              setDbFlow({ step: 0 });
-            },
-          }}
         />
         <ConnectFlow flow={flow} onChange={setFlow} onClose={() => setFlow(null)} />
         <MailConnectFlow flow={mailFlow} onChange={setMailFlow} onClose={() => setMailFlow(null)} />
         <MailReconnectDialog account={reconnecting} onClose={() => setReconnecting(null)} />
         <MailAddressesDialog account={addressesOf} onClose={() => setAddressesOf(null)} />
         <MailDisconnectDialog account={removingMail} onClose={() => setRemovingMail(null)} />
-        <DatabaseConnectFlow flow={dbFlow} onChange={setDbFlow} onClose={() => setDbFlow(null)} />
-        <DatabaseReconnectDialog connection={reconnectingDb} onClose={() => setReconnectingDb(null)} />
-        <DatabaseScopeDialog connection={scopingDb} onClose={() => setScopingDb(null)} />
-        <DatabaseDisconnectDialog connection={removingDb} onClose={() => setRemovingDb(null)} />
         <DisconnectDialog
           item={removing}
           using={removing ? using(removing).length : 0}
@@ -393,7 +312,6 @@ function ServiceRow({
   total,
   admin,
   onTools,
-  onWho,
   onRename,
   onReconnect,
   onAddAccount,
@@ -404,7 +322,6 @@ function ServiceRow({
   total: number;
   admin: boolean;
   onTools: () => void;
-  onWho: () => void;
   onRename: () => void;
   onReconnect: () => void;
   onAddAccount: () => void;
@@ -412,11 +329,7 @@ function ServiceRow({
 }) {
   const { t, i18n } = useTranslation();
   const meta = [
-    item.viaGithubApp && item.account
-      ? appAccountsText(t, item.account)
-      : item.account
-        ? t("connectors.connectedAs", { account: item.account })
-        : null,
+    item.account ? t("connectors.connectedAs", { account: item.account }) : null,
     relativeTime(t, i18n.language, item.createdAt),
     t("connectors.toolsCount", { count: item.tools }),
   ].filter(Boolean);
@@ -470,9 +383,6 @@ function ServiceRow({
                 {t("connectors.review")}
               </Button>
             )}
-            <Button variant="link" aria-label={t("connectors.whoName", { name })} onClick={onWho}>
-              {t("connectors.who")}
-            </Button>
             <Button variant="link" aria-label={t("connectors.toolsName", { name })} onClick={onTools}>
               {t("connectors.tools")}
             </Button>
@@ -492,12 +402,9 @@ function ServiceRow({
               <MenuItem icon="edit" onSelect={onRename}>
                 {t("connectors.rename")}
               </MenuItem>
-              {/* GitHub through the app alone has no sign-in to renew: its accounts are on GitHub's side. */}
-              {!item.viaGithubApp && (
-                <MenuItem icon="refresh" onSelect={onReconnect}>
-                  {t("connectors.detail.reconnect")}
-                </MenuItem>
-              )}
+              <MenuItem icon="refresh" onSelect={onReconnect}>
+                {t("connectors.detail.reconnect")}
+              </MenuItem>
               {item.custom && (
                 <MenuItem icon="plus" onSelect={onAddAccount}>
                   {t("connectors.detail.addAccount")}
@@ -606,9 +513,6 @@ function DisconnectDialog({
   const { disconnect: customDisconnect } = useCustomServerAction(org.id);
   const pending = catalogDisconnect.isPending || customDisconnect.isPending;
   const name = item ? itemName(t, item) : "";
-  // GitHub and the VortoOne app: the app alone is uninstalled with it, an account goes and the app stays.
-  const installations = useGitHubApp(org.id, item?.def?.id === "github").data?.installations ?? [];
-  const githubNote = item ? githubDisconnectNote(t, item, installations) : null;
   return (
     <Dialog
       open={item !== null}
@@ -618,18 +522,6 @@ function DisconnectDialog({
       closeLabel={t("common.close")}
       width={440}
     >
-      {item?.viaComposio && (
-        <DialogBody>
-          <p className="small muted">
-            {t("connectors.composio.disconnectNote", { name: item.def ? connectorBrand(item.def) : name })}
-          </p>
-        </DialogBody>
-      )}
-      {githubNote && (
-        <DialogBody>
-          <p className="small muted">{githubNote}</p>
-        </DialogBody>
-      )}
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button
@@ -642,9 +534,7 @@ function DisconnectDialog({
               onSuccess: () => {
                 // Agents lose the connection's grants.
                 void qc.invalidateQueries({ queryKey: keys.access(org.id) });
-                toast.show(
-                  githubNote && !item.viaGithubApp ? t("githubApp.keptApp") : t("connectors.disconnected", { name }),
-                );
+                toast.show(t("connectors.disconnected", { name }));
                 onClose();
               },
             };

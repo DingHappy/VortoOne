@@ -1,5 +1,7 @@
 # 可扩展执行合同 v1
 
+> **2026-12-05 更新（ADR-035）**：Codex 监管退役，「Codex 已有会话」来源、Codex 观察员上报与 `control_existing` 已删除；下文相关段落保留作历史记录。自有 Agent、外部 CLI、ACP 来源不受影响。
+
 目标：让助理用稳定的数据合同理解不同执行核心，同时保留各核心的会话、工具与审批。当前先统一只读执行快照，不增加任务数据库、执行池、调度器或自动插件加载器。
 
 实现入口：`src/agents/backends/execution.py`。现有 MainAgent、外部 CLI 包装器、ACP 与 Codex 会话适配器均提供 `execution_report`，遵守结构化的 `ExecutionReporter` 协议；无需继承同一个核心基类。
@@ -109,7 +111,7 @@ Codex 观察员也在现有精简 thread 报告内携带 `execution`，与控制
 
 ## 6. 版本与扩展规则
 
-共同快照上的失败恢复决策见[执行恢复合同](EXECUTION_RECOVERY.md)。只有可信、身份匹配且确认未开始的失败才可能允许备用接手；possible/unknown 不通过自动重跑消除。当前已接入实验性 CLI 与开发/审查编排，不改变已有会话控制的禁止自动 fallback 规则。
+共同快照上的失败恢复决策见[执行恢复合同](EXECUTION_RECOVERY.md)。只有可信、身份匹配且确认未开始的失败才可能允许备用接手；possible/unknown 不通过自动重跑消除。实验性 CLI 实现/审查已于 2026-12-04 删除；该规则不改变已有会话控制的禁止自动 fallback 规则。
 
 1. 当前 schema_version=1。新增可选字段可继续使用 v1，旧读者忽略未知字段；不要修改既有字段含义。
 2. 未识别状态降为 unknown，保留 native_state；不能把未知状态映射为空闲或成功。
@@ -140,7 +142,7 @@ Codex 观察员也在现有精简 thread 报告内携带 `execution`，与控制
 
 首批绑定为 `team_engines.run_developer`，固定 OpenCode 开发岗位、原模型和一次性目录，仍调用原 run_external / AcpSession；原环境隔离、权限逐次复核、一次同会话 followup、时限与进程清理不变。固定项目专员从原 execute_development 注入此绑定；旧团队开发保留原入口。
 
-第 4 步：`ExternalWorkerAgent.run_turn` 用显式绑定把 Codex / Claude CLI 转交 `execute_once`，仍由原 `run_worker` 管理进程、协议解析、时限和清理。绑定固定执行者、目录、system 与本次读写模式；预期执行引用原样传入，没有引用时新建进程级尝试，不能携带已有 session/turn。调用前后复核原无人值守拒绝规则。实验开关仍默认关闭，提问、污点、用量和可信环境过滤保持；失败后的接手仅由原恢复合同决定，入口不增加重试。`last_run` 保留 CLI 尝试，实际接手者的报告仍来自原包装器。已有 Codex 会话控制随后单独迁移，不能用新 CLI 进程冒充原会话恢复。
+第 4 步（已删除，2026-12-04：`ExternalWorkerAgent` 随开发流水线残留移除，下文为历史记录）：`ExternalWorkerAgent.run_turn` 用显式绑定把 Codex / Claude CLI 转交 `execute_once`，仍由原 `run_worker` 管理进程、协议解析、时限和清理。绑定固定执行者、目录、system 与本次读写模式；预期执行引用原样传入，没有引用时新建进程级尝试，不能携带已有 session/turn。调用前后复核原无人值守拒绝规则。实验开关仍默认关闭，提问、污点、用量和可信环境过滤保持；失败后的接手仅由原恢复合同决定，入口不增加重试。`last_run` 保留 CLI 尝试，实际接手者的报告仍来自原包装器。已有 Codex 会话控制随后单独迁移，不能用新 CLI 进程冒充原会话恢复。
 
 第 5 步：同一 `entry.py` 提供不可变 SessionRequest 与 `control_existing`，显式来源须匹配宿主提供的会话适配器。原观察员的已批准动作实际使用此入口，再交回 `control_session` 重新读取原生状态、核对实例/轮次、能力和受理回执；这些检查仍只有原控制器一份。消息的自动建议/主人明确指令范围保持，停止始终绑定原轮次。此方法不经过 OneShotRequest，不启动 CLI、不复制上下文、不自动重发。写入后的回执不明仍向原动作记录为 unknown，取消仍向上传播；真实会话和安装版本验收另算。
 

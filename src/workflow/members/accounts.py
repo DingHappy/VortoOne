@@ -281,9 +281,21 @@ class MemberAccounts:
         """账号的公开部分（没有密码）。"""
         with _LOCK:
             account = self._load()["accounts"].get(str(account_id))
-        return None if account is None else {
-            "id": str(account_id), "email": account["email"], "name": account["name"],
-            "member": str(account.get("member") or ""), "created": str(account.get("created") or "")}
+        if account is None:
+            return None
+        ext = account.get("external_identity")
+        return {
+            "id": str(account_id),
+            "email": account["email"],
+            "name": account["name"],
+            "member": str(account.get("member") or ""),
+            "created": str(account.get("created") or ""),
+            "external_identity": (
+                {"issuer": str(ext["issuer"]), "subject": str(ext["subject"])}
+                if isinstance(ext, dict) and ext.get("issuer") and ext.get("subject")
+                else None
+            ),
+        }
 
     def bind_member(self, account_id: str, member_id: str) -> None:
         """账号接受邀请后，记下它在这个空间里是哪个成员。"""
@@ -292,6 +304,93 @@ class MemberAccounts:
             if account is None:
                 raise LookupError("没有这个账号")
             account["member"] = str(member_id)
+
+    @staticmethod
+    def _clean_external_identity(issuer: str, subject: str) -> Tuple[str, str]:
+        clean_issuer = str(issuer or "").strip().rstrip("/")
+        clean_subject = str(subject or "").strip()
+        if not 1 <= len(clean_issuer) <= 256 or any(ord(ch) < 32 or ord(ch) == 127 for ch in clean_issuer):
+            raise ValueError("平台签发方无效")
+        if not 1 <= len(clean_subject) <= 256 or any(ord(ch) < 32 or ord(ch) == 127 for ch in clean_subject):
+            raise ValueError("平台账号标识无效")
+        return clean_issuer, clean_subject
+
+    def bind_external_identity(self, member_id: str, issuer: str, subject: str) -> Dict[str, Any]:
+        """将成员账号绑定到统一平台身份（ADR-036）。同一平台身份在本空间内只能绑定一个成员。"""
+        clean_issuer, clean_subject = self._clean_external_identity(issuer, subject)
+        target = str(member_id or "").strip()
+        if not target:
+            raise ValueError("成员编号不能为空")
+        with self._change() as state:
+            account_id = next(
+                (key for key, item in state["accounts"].items() if item.get("member") == target),
+                None,
+            )
+            if account_id is None:
+                raise LookupError("没有这个成员账号")
+            for other_id, item in state["accounts"].items():
+                ext = item.get("external_identity")
+                if (
+                    other_id != account_id
+                    and isinstance(ext, dict)
+                    and ext.get("issuer") == clean_issuer
+                    and ext.get("subject") == clean_subject
+                ):
+                    raise ValueError("该平台账号已绑定到其他成员")
+            state["accounts"][account_id]["external_identity"] = {
+                "issuer": clean_issuer,
+                "subject": clean_subject,
+            }
+            account = state["accounts"][account_id]
+            return {
+                "id": account_id,
+                "email": account["email"],
+                "name": account["name"],
+                "member": str(account.get("member") or ""),
+                "created": str(account.get("created") or ""),
+                "external_identity": {"issuer": clean_issuer, "subject": clean_subject},
+            }
+
+    def unbind_external_identity(self, member_id: str) -> bool:
+        """解除成员账号的统一平台身份绑定（保留本地账号与密码登录）。"""
+        target = str(member_id or "").strip()
+        if not target:
+            return False
+        with self._change() as state:
+            account_id = next(
+                (key for key, item in state["accounts"].items() if item.get("member") == target),
+                None,
+            )
+            if account_id is None:
+                return False
+            existed = state["accounts"][account_id].pop("external_identity", None) is not None
+            return existed
+
+    def find_by_external_identity(self, issuer: str, subject: str) -> Optional[Dict[str, Any]]:
+        """按统一平台身份查找已绑定的成员账号（ADR-036）。"""
+        try:
+            clean_issuer, clean_subject = self._clean_external_identity(issuer, subject)
+        except ValueError:
+            return None
+        with _LOCK:
+            accounts = self._load()["accounts"]
+            for account_id, item in accounts.items():
+                ext = item.get("external_identity")
+                if (
+                    isinstance(ext, dict)
+                    and ext.get("issuer") == clean_issuer
+                    and ext.get("subject") == clean_subject
+                    and item.get("member")
+                ):
+                    return {
+                        "id": str(account_id),
+                        "email": item["email"],
+                        "name": item["name"],
+                        "member": str(item["member"]),
+                        "created": str(item.get("created") or ""),
+                        "external_identity": {"issuer": clean_issuer, "subject": clean_subject},
+                    }
+        return None
 
     def account_of(self, member_id: str) -> Optional[str]:
         with _LOCK:

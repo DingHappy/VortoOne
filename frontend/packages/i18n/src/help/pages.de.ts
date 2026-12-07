@@ -114,96 +114,6 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Bring deine Agenten mit",
-    summary:
-      "Hol Agenten aus einer anderen App oder einem anderen VortoOne-Workspace, mit ihren Anweisungen, Skills, Routinen und ihrem Gedächtnis.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Was mitkommt",
-        blocks: [
-          {
-            list: [
-              "Agenten, mit Name, Rolle, Anweisungen und Aussehen.",
-              "Skills, eingeschaltet für die Agenten, die sie hatten.",
-              "Öffentliche Kanäle, mit den Agenten darin.",
-              "Routinen, aktiv und nach ihrem Zeitplan. Pausiere sie unter **Routinen**, wenn du willst.",
-              "Gedächtnis: was sich jeder Agent merkt.",
-              "Die eigenen Dateien jedes Agenten (der Dateiordner von OpenBot.run, ein OpenClaw-Workspace), in einem Ordner mit seinem Namen im **Drive**. Schlüssel, Logins und Systemdateien bleiben zurück, und nichts, was schon da ist, wird ersetzt.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Was nie mitkommt",
-        blocks: [
-          "Schlüssel, Passwörter, Logins und Chatverläufe kommen nie mit: Die Agenten denken mit der KI des Workspace. Manches hat hier noch keine Entsprechung oder sollte nie in einer Datei reisen. Du kannst es später neu anlegen.",
-          "Dateien und Ordner werden in deinem Browser gelesen. Ein GitHub-Link geht über den Server des Workspace. Schlüssel- und Login-Dateien werden nie geöffnet, und nichts ändert sich, bevor du bestätigst.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Mit MCP verbinden",
-        blocks: [
-          "MCP lässt deine KI-App auf diesen Workspace zugreifen, damit sie die Agenten hier selbst anlegt, mit ihren Anweisungen, Skills und Routinen. Wähle deine App, nimm **Mit MCP verbinden** und dann:",
-          {
-            list: [
-              "Verbinde die Adresse, die der Schritt zeigt, mit den Schritten der App selbst. [So verbindest du jede App](/help/apps-de-ia#connect)",
-              "Wähle auf der Anmeldeseite **Agenten, Routinen und Skills erstellen und bearbeiten**.",
-              "Füge die Anfrage in die App ein. Die Agenten erscheinen im Schritt, sobald sie ankommen.",
-            ],
-          },
-          "Wenn sich eine App nicht verbinden lässt, wähle **Aus einer Datei** oder **Nur die Anfrage**, je nachdem, was der Schritt zeigt. [Aus einer anderen App](/help/import#other-apps) erklärt die Anfrage.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Aus einer anderen App",
-        blocks: [
-          "Wähle **Grok Bot**, **ChatGPT dots** oder **Andere App**. Kopiere die Anfrage, füge sie in dieser App ein und bring dann zurück, was sie liefert: Zieh die Datei hinein oder füge die ganze Antwort ein. Wo das in jeder App geht:",
-          {
-            list: [
-              "**Grok Bot**: im Chat mit deinem Bot. Er antwortet mit dem JSON: Kopiere die ganze Antwort.",
-              "**ChatGPT dots**: in einem neuen Chat. Lade die Datei herunter, die es erstellt.",
-              "**Claude**: in einer neuen Unterhaltung oder im Projekt deiner Agenten. Lade die Datei herunter, die es erstellt.",
-              "**Manus**: in einer neuen Aufgabe. Die Datei steht in den Ergebnissen der Aufgabe.",
-              "**Rakazo**: Schick sie an deinen Agenten. Er antwortet mit dem JSON: Kopiere die ganze Antwort.",
-              "**OpenBot**: keine Anfrage nötig. Zieh den Tenant-Ordner hinein (agents.yaml, agents/, model.yaml, skills.yaml) oder füge seinen GitHub-Link ein.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Einen Workspace exportieren",
-        blocks: [
-          "**Einstellungen\u00a0›\u00a0Import und Export\u00a0›\u00a0Export** lädt eine .json-Datei herunter, um deine Agenten in einen anderen Workspace mitzunehmen oder eine Kopie zu behalten. In der Datei:",
-          {
-            list: [
-              "Agenten, mit Anweisungen, Modell und Aussehen",
-              "Skills, mit der ganzen SKILL.md",
-              "Öffentliche Kanäle, mit ihren Agenten",
-              "Geplante Routinen (sie kommen auf der anderen Seite aktiv an)",
-              "Das Gedächtnis, das alle im Workspace sehen können",
-            ],
-          },
-          "Nie darin:",
-          {
-            list: [
-              "API-Schlüssel und Passwörter",
-              "Konnektoren und Logins",
-              "Computer",
-              "Unterhaltungen, Nachrichten und private Kanäle",
-              "Nutzung, Kosten und Aktivitätsverlauf",
-            ],
-          },
-          "Um die Datei zu nutzen, öffne im anderen Workspace **Einstellungen\u00a0›\u00a0Import und Export** und zieh die .json hinein.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Das Wiki",
     summary: "Was das Unternehmen weiß, in Seiten, die miteinander verlinkt sind.",
@@ -269,10 +179,9 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Einmal oder immer",
+        heading: "Eine Aktion pro Freigabe",
         blocks: [
           "Eine Freigabe gilt für genau eine Aktion, mit ihren Werten. Ändert der Agent irgendetwas, fragt er erneut.",
-          "**Immer freigeben** lässt den Agenten diese Art von Aktion ab jetzt mit beliebigen Werten tun, ohne zu fragen. Bei der Anfrage einer Routine macht **Immer in dieser Routine** dasselbe nur für diese Routine. **Immer freigeben** gibt es für jede Art von Aktion, auch für Merge und Deploy, solange der Agent auf der Stufe **Nur Riskantes** steht. **Immer in dieser Routine** gibt es nicht für Merge, Deploy, Rollback und Ähnliches. Rückgängig machen kannst du es unter **Tools und Zugriff** auf der Seite des Agenten oder in den Einstellungen der Routine.",
         ],
       },
       {
@@ -288,7 +197,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
             ],
           },
           "Eine Aktion im eigenen Postfach von jemandem wartet nur auf diese Person. Neuer Zugriff für einen Agenten wartet auf die, die Agenten verwalten.",
-          "Lodi, deine rechte Hand, kann außerdem für dich neue Agenten freigeben, die andere Agenten vorschlagen, und Änderungen an Modell, Budget und Kanälen eines Agenten, nur wenn du darum gebeten hast. Wer dich vertritt und was Lodi freigibt, legst du unter **Einstellungen\u00a0›\u00a0Du\u00a0›\u00a0Freigaben** fest.",
+          "Wer dich vertritt, legst du unter **Einstellungen › Du › Freigaben** fest.",
         ],
       },
       {
@@ -316,20 +225,12 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
           "Eine Nachricht, die einen Agenten mit @ erwähnt, geht an diesen Agenten. Eine Nachricht ohne Erwähnung wird von der ersten dieser Optionen gelesen, die der Workspace hat:",
           {
             list: [
-              "**Jev**, ein kleines, schnelles Modell für genau solche Entscheidungen.",
               "**Ein kleines Modell über einen der API-Schlüssel des Workspace**, etwa Claude Haiku 5.5 oder GPT-6 Luna.",
               "**Dein eigenes Claude- oder ChatGPT-Abo**, für die Nachrichten, die du schreibst, auf einem Server, den du selbst betreibst. Es liest sie auf dem Computer, auf dem es angemeldet ist, und braucht ein paar Sekunden.",
               "**Einfache Regeln**: Eine Antwort an einen Agenten geht an ihn, ebenso eine Nachricht direkt nach eurer Unterhaltung oder eine Nachricht in einem Kanal, in dem du mit nur einem Agenten bist.",
             ],
           },
           "Wenn nichts davon passt, antwortet kein Agent. Erwähne einen Agenten, um ihn zu rufen.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "Wenn VortoOne deinen Workspace hostet, ist Jev inklusive. Auf einem Server, den du selbst betreibst, nutzt es den TypeSafe-Schlüssel des Inhabers, etwa US$ 0,0001 pro Nachricht: [Jev einrichten](/help/jev#setup).",
         ],
       },
       {
@@ -343,103 +244,6 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "see",
         heading: "Sehen, wer gewählt hat",
         blocks: ["Öffne den Haken unter einer Nachricht. Die letzte Zeile sagt, wer die Agenten gewählt hat."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "Ein schnelles Modell von TypeSafe, das schnelle Entscheidungen für deine Agenten trifft. Auf deinem eigenen Server ist es optional, mit eigenem Schlüssel.",
-    sections: [
-      {
-        id: "what",
-        heading: "Was es tut",
-        blocks: [
-          {
-            list: [
-              "**Wählt, wer antwortet.** Eine Nachricht ohne @-Erwähnung geht in unter einer Sekunde an den richtigen Agenten, auch wenn deine Agenten mit einem Abo denken und du keinen API-Schlüssel hast.",
-              "**Hält das Gedächtnis ordentlich.** Es erkennt eine Wiederholung oder eine neuere Tatsache auch in anderen Worten: Die Wiederholung verschmilzt mit dem, was der Agent wusste, und die neuere Tatsache ersetzt die alte. Einmal am Tag räumt es den Rest auf.",
-              "**Sieht den Bildschirm.** In ihrem Browser und auf ihrem Desktop finden Agenten Buttons und Felder anhand einer Beschreibung, schauen bei kleinen genauer hin und prüfen am Bild des Bildschirms, ob ein Schritt geklappt hat.",
-              "**Liest weniger.** Jede Runde lädt nur die Tools, die der Agent wahrscheinlich braucht, also liest deine KI weniger und kostet weniger.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Ohne Jev",
-        blocks: [
-          "Alles funktioniert weiter, nur langsamer und weniger sorgfältig.",
-          {
-            list: [
-              "**Wer antwortet:** Ein kleines Modell über einen deiner API-Schlüssel wählt, etwa Claude Haiku 5.5 oder GPT-6 Luna. Ohne Schlüssel wählt das eigene Claude- oder ChatGPT-Abo jeder Person für die Nachrichten, die sie schreibt, in ein paar Sekunden. Sonst erreicht eine Antwort oder Folgenachricht trotzdem ihren Agenten. Erwähne einen Agenten, um ihn zu rufen. [Wie Agenten gewählt werden](/help/who-answers)",
-              "**Gedächtnis:** Wiederholungen in denselben Worten verschmelzen weiter. Wiederholungen und Neuerungen in anderen Worten bleiben getrennt.",
-              "**Bildschirm:** Agenten nutzen die Nummern auf dem Bildschirm und exakte Namen. Aus Bildern wird nichts gelesen.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Einrichten",
-        blocks: [
-          {
-            list: [
-              "Öffne https://console.typesafe.ai und melde dich mit Google oder deiner E-Mail-Adresse an. Ein neues Konto entsteht auf demselben Weg.",
-              "Lade in der Konsole Guthaben auf. Jev ist Prepaid.",
-              "Öffne https://console.typesafe.ai/keys, erstelle einen Schlüssel und kopiere ihn sofort.",
-              "Öffne in VortoOne **Einstellungen\u00a0›\u00a0KI und Verbrauch** und füge ihn unter **Jev** ein. Nur die Person, die diesen Server eingerichtet hat, sieht ihn.",
-            ],
-          },
-          "Auf einem Server, den du mit Docker betreibst, kannst du den Schlüssel stattdessen als `TYPESAFE_API_KEY` in `.env` eintragen. Dieser hat Vorrang vor dem in den Einstellungen.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "Was es kostet",
-        blocks: [
-          {
-            list: [
-              "US$ 0,042 pro Million Tokens, die Jev liest. Seine Antworten sind kostenlos. Zu wählen, wer antwortet, liest etwa 2.500 Tokens, also etwa US$ 0,0001. Ein Screenshot sind etwa 3.900 Tokens.",
-              "Gekauftes Guthaben gilt 12 Monate. Schalte in der Konsole das automatische Aufladen ein, damit Jev das Guthaben nicht ausgeht.",
-              "**Einstellungen\u00a0›\u00a0KI und Verbrauch** zeigt, wie viele Entscheidungen Jev diesen Monat getroffen hat und was sie gekostet haben.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Deine Daten",
-        blocks: [
-          "Was Jev für eine Entscheidung liest:",
-          {
-            list: [
-              "Name und Beschreibung des Kanals, die Nachricht und die paar davor",
-              "Namen und Rollen deiner Agenten, den Anfang ihrer Anweisungen und die Tools, die sie nutzen können",
-              "Die Gedächtniseinträge, die es vergleicht",
-              "Die Aufgabe eines Agenten und den Anfang seiner Tool-Ergebnisse",
-              "Das Ziel einer Mission und die Befehle, die ein Agent dafür ausführen will",
-              "Die Tools, die eine verbundene App anbietet",
-              "Die Seite oder den Bildschirm, den ein Agent gerade nutzt, Screenshots eingeschlossen",
-            ],
-          },
-          "TypeSafe betreibt Jev in den USA und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
-          "Die Datenschutzerklärung von TypeSafe: https://typesafe.ai/legal/privacy-policy. Der Auftragsverarbeitungsvertrag: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "Wenn es stoppt",
-        blocks: [
-          {
-            list: [
-              "**Schlüssel nicht akzeptiert:** Erstelle einen neuen Schlüssel und füge ihn unter **Einstellungen\u00a0›\u00a0KI und Verbrauch** ein.",
-              "**Kein Guthaben mehr:** Lade in der Konsole Guthaben auf. Jev versucht es innerhalb von 30 Minuten erneut, oder klick auf **Erneut prüfen**.",
-              "**Ausgelastet oder nicht erreichbar:** TypeSafe kann Anfragen pro Sekunde begrenzen oder eine Weile nicht antworten. Jev macht von selbst weiter. Deine Limits: https://console.typesafe.ai/rate-limits. Für höhere schreib an sales@typesafe.ai.",
-            ],
-          },
-          "In der Zwischenzeit arbeiten Agenten wie unter [Ohne Jev](/help/jev#without).",
-        ],
       },
     ],
   },

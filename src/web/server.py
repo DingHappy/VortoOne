@@ -46,7 +46,7 @@ async def workspace_scope_middleware(request, call_next):
     # 公开发行元数据不读工作区，仅沿用鉴权闸已登记的精确读取方法。
     if (request.method, path) in PUBLIC_DOWNLOAD_ROUTES:
         return await call_next(request)
-    required = http_workspace_requirement(path)
+    required = http_workspace_requirement(path, method=request.method)
     if required is not None:
         label = "已有 Git 项目" if required == "project" else "隔离 Scratch"
         return JSONResponse(
@@ -68,22 +68,19 @@ from src.web.routers.realtime import router as realtime_router
 from src.web.routers.artifacts import router as artifacts_router
 from src.web.routers.auth_routes import router as auth_router
 from src.web.routers.tasks import router as tasks_router
-from src.web.routers.delegations import router as delegations_router
 from src.web.routers.task_inbox import router as task_inbox_router
 from src.web.routers.hooks import router as hooks_router
-from src.web.routers.pipelines import router as pipelines_router
 from src.web.routers.assistant import router as assistant_router
 from src.web.routers.personal_goals import router as personal_goals_router
 from src.web.routers.voice import router as voice_router
 from src.web.routers.ops_heartbeat import router as ops_heartbeat_router
-from src.web.routers.codex import router as codex_router
 from src.web.routers.mobile import router as mobile_router
-from src.web.routers.mobile_pages import router as mobile_pages_router
 from src.web.routers.account_access import router as account_access_router
 from src.web.routers.mobile_browser import router as mobile_browser_router
 from src.web.routers.mobile_native import router as mobile_native_router
 from src.web.routers.mobile_owner import router as mobile_owner_router
 from src.web.routers.mobile_member import router as mobile_member_router
+from src.web.routers.mobile_v2 import router as mobile_v2_router
 from src.web.routers.app_relay import router as app_relay_router
 from src.web.routers.timeline import router as timeline_router
 from src.web.routers.app_api import router as app_api_router, install_error_handler as _install_app_errors
@@ -93,14 +90,16 @@ from src.web.routers.desktop_releases import router as desktop_releases_router
 
 for _router in (
     pages_router, ops_router, realtime_router,
-    artifacts_router, auth_router, tasks_router, delegations_router, task_inbox_router, hooks_router, pipelines_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
-    codex_router, mobile_router, mobile_pages_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
-    mobile_member_router,
+    artifacts_router, auth_router, tasks_router, task_inbox_router, hooks_router, assistant_router, personal_goals_router, voice_router, ops_heartbeat_router,
+    mobile_router, account_access_router, mobile_browser_router, mobile_native_router, mobile_owner_router,
+    mobile_member_router, mobile_v2_router,
     app_relay_router, timeline_router, app_api_router,
     ai_apps_router, computers_router, desktop_releases_router,
 ):
     app.include_router(_router)
 _install_app_errors(app)
+import secrets as _secrets
+app.state.mobile_v2_inprocess_token = _secrets.token_urlsafe(32)
 # 最后注册 = 最外层：静态界面文件与界面自己的页面地址不含数据，先于鉴权应答；其余请求原样往里走
 from src.web.app_ui import app_ui_middleware as _app_ui_middleware
 app.middleware("http")(_app_ui_middleware)

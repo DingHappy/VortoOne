@@ -4,7 +4,10 @@ window.__agentesDesktop = window.__vortooneDesktop = Object.freeze({
   personalCodexHandoff: platform === "mac",
   renderer: "gpu",
   desktopSetupModelSettings: true,
+  desktopQuickModelSettings: true,
+  desktopDeepSeekModelSettings: true,
   desktopHomeModelSettings: true,
+  desktopMicrophoneSettings: platform === "mac",
   personalOpenCodeHandoff: platform === "mac",
   personalOpenCodeDesktopHandoff: desktopOpenCode,
 });

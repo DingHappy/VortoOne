@@ -37,6 +37,10 @@ def owner_proof(connection) -> bool:
     「持有登录 Cookie 就是主人」只在家里只有主人一个人时成立。接入成员（HOME_AND_MEMBERS_DESIGN 7.4、8）
     之后登录要分清是谁，这里得改成「是主人，或在这位专员的受众里」，回合权限按发起人封顶——不能沿用本判断。"""
     from src.web.auth import SESSION_COOKIE, ct_eq, get_api_token
+    if connection.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(connection)
+        return bridge is not None and bridge.role == "owner"
     token = get_api_token()
     if not token:
         return False
@@ -76,10 +80,15 @@ def send_task(root: str, member_id: str, body: str, via: Optional[Dict[str, Any]
         options = {"codex_attachment_ids": attachment_ids(codex_files), "codex_attachment_only": not body}
         if not body:
             body = "请阅读所附文件，并简要概述主要内容。"
-    if client_id and (codex_session is not None or codex_files is not None):
+    if client_id:
         import hashlib
 
-        prefix = "codex-attachment" if codex_session is None else f"codex-session:{codex_session}"
+        if codex_session is not None:
+            prefix = f"codex-session:{codex_session}"
+        elif codex_files is not None:
+            prefix = "codex-attachment"
+        else:
+            prefix = "owner-staff-chat"
         request_id = hashlib.sha256(f"{prefix}:{client_id}".encode()).hexdigest()[:32]
     with owner_route(root):
         result = conversations.submit(member_id, {

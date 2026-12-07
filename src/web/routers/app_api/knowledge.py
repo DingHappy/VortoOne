@@ -5,7 +5,7 @@ import asyncio
 import json
 import os
 import sqlite3
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Literal, Optional
 from fastapi import Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,13 +14,12 @@ from src.web import (
     app_calendar,
     app_channels,
     app_members,
-    app_notice_inbox,
     app_personal_vault,
     app_staff,
     member_auth,
 )
 from src.workflow.members.channels import is_team_channel
-from src.workflow.members.registry import MemberRegistry, is_member_id
+from src.workflow.members.registry import MemberRegistry
 from src.workflow.private_calendar import CalendarError, PrivateCalendar, date_range
 from src.workflow.wiki import MAX_BODY, WikiError
 from ._common import (
@@ -35,7 +34,6 @@ from ._common import (
     _pkg,
     _staff_of,
     _team_receipt,
-    _waiting_for,
     _who,
     _wiki_for,
 )
@@ -202,157 +200,6 @@ async def ai_account_missing(org_id: str, account_id: str, request: Request):
 @router.post("/api/app/machines/device/{user_code}/deny")
 async def machine_device_missing(user_code: str, request: Request):
     return _error(404, "not_found", "没有这个设备码：电脑用配对码配对")
-
-
-# 数据库：服务器没装 Postgres 驱动（依赖里没有），连不了；列表如实是空的
-_NO_DATABASES = "这台服务器还不能连数据库（没装 Postgres 驱动）"
-
-
-@router.get(_ORG + "/databases")
-async def databases(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id)
-    return refused or _no_store({"connections": []})
-
-
-@router.post(_ORG + "/databases")
-async def connect_database(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "databases.unavailable", _NO_DATABASES)
-
-
-@router.patch(_ORG + "/databases/{connection_id}")
-@router.delete(_ORG + "/databases/{connection_id}")
-@router.get(_ORG + "/databases/{connection_id}/tables")
-@router.get(_ORG + "/databases/{connection_id}/databases")
-async def database_connection(org_id: str, connection_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=request.method != "GET")
-    return refused or _error(404, "not_found", "没有这个数据库连接")
-
-
-@router.get(_ORG + "/agents/{agent_id}/databases")
-async def agent_databases(org_id: str, agent_id: str, request: Request):
-    refused = _agent_gate(request, org_id, agent_id)
-    return refused or _no_store({"databases": []})
-
-
-@router.put(_ORG + "/agents/{agent_id}/databases/{connection_id}")
-async def set_agent_database(org_id: str, agent_id: str, connection_id: str, request: Request):
-    refused = _agent_gate(request, org_id, agent_id, write=True)
-    return refused or _error(404, "not_found", "没有这个数据库连接")
-
-
-# GitHub App：这台服务器没有注册 GitHub App（状态接口已如实回「装不了」）
-_NO_GITHUB = "这台服务器还没有 GitHub App，连不了 GitHub"
-
-
-@router.post(_ORG + "/github-app/install")
-@router.post(_ORG + "/github-app/complete")
-@router.post(_ORG + "/agent-imports/github")
-async def github_app_action(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "github.unavailable", _NO_GITHUB)
-
-
-@router.delete(_ORG + "/github-app/installations/{installation_id}")
-async def remove_github_installation(org_id: str, installation_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(404, "not_found", "没有这个 GitHub 安装")
-
-
-@router.get(_ORG + "/github/repositories", member=member_auth.ALLOW)
-async def github_repositories(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, members_too=True)
-    return refused or _no_store({"connected": False, "accounts": [], "truncated": False})
-
-
-@router.get(_ORG + "/github/access")
-async def github_access(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id)
-    return refused or _no_store({"orgs": None, "manageUrl": None})
-
-
-def _server_owner(request: Request):
-    """服务器级的 GitHub App 设置：只有所有者（带所有者证明）。"""
-    root = os.getcwd()
-    if not member_auth.principal(request, root).is_owner:
-        return _error(403, "forbidden", "这里只有所有者能用")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return None
-
-
-@router.post("/api/app/github-app/manifest")
-async def github_app_manifest(request: Request):
-    return _server_owner(request) or _error(409, "github.unavailable", "这台服务器还不能注册 GitHub App")
-
-
-@router.delete("/api/app/github-app/settings")
-async def remove_github_app_settings(request: Request):
-    # 本来就没有 App：如实回「关着」的设置
-    return _server_owner(request) or _no_store({"source": None, "slug": None, "htmlUrl": None, "state": "off",
-                                                "canCreate": False})
-
-
-# GitHub / Sentry 的服务级 webhook（事件触发的例行工作）：这里没有事件触发
-def _webhook_off(provider: str) -> dict:
-    return {"provider": provider, "id": None, "url": None, "secret": None, "receivedAt": None, "refusedAt": None,
-            "secretSet": False, "canManage": False, "oneClick": False}
-
-
-@router.get(_ORG + "/webhooks/{provider}", member=member_auth.ALLOW)
-async def webhook_setup(org_id: str, provider: Literal["github", "sentry"], request: Request):
-    refused = _honest_gate(request, org_id, members_too=True)
-    return refused or _no_store(_webhook_off(provider))
-
-
-@router.put(_ORG + "/webhooks/{provider}")
-@router.put(_ORG + "/webhooks/{provider}/secret")
-async def ensure_webhook(org_id: str, provider: Literal["github", "sentry"], request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "webhooks.unavailable",
-                             "这里还没有按 GitHub / Sentry 事件触发的例行工作：用例行工作自己的 webhook 地址")
-
-
-@router.post(_ORG + "/webhooks/github/repository")
-async def add_github_webhook(org_id: str, request: Request):
-    refused = _honest_gate(request, org_id, write=True)
-    return refused or _error(409, "github.unavailable", _NO_GITHUB)
-
-
-# 网页推送（Web Push）这里关着：登记浏览器订阅如实拒绝；取消登记只管自己的，没有就什么都不做
-@router.post("/api/app/push/devices", member=member_auth.ALLOW)
-async def register_push_device(request: Request):
-    return _error(404, "web_push_off", "这台服务器没有开网页推送：手机通知用 iPhone App")
-
-
-class _PushForget(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    token: str = Field(min_length=1, max_length=4000)
-
-
-@router.post("/api/app/push/devices/forget", status_code=204, member=member_auth.ALLOW)
-async def forget_push_device(body: _PushForget, request: Request):
-    return Response(status_code=204)                         # 网页推送没登记过任何订阅：没有要停的
-
-
-class _PushStale(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    ids: List[str] = Field(max_length=100)
-
-
-@router.post("/api/app/push/stale", member=member_auth.ALLOW)
-async def stale_notices(body: _PushStale, request: Request):
-    """这些通知里已经读过、完成、推迟或没有了的：浏览器据此关掉还挂着的通知。"""
-    root = os.getcwd()
-    who = member_auth.principal(request, root)
-    try:
-        waiting = await _waiting_for(root, who)
-        stale = await asyncio.to_thread(app_notice_inbox.stale, root, body.ids, owner=who.is_owner,
-                                        member_id=who.id if who.is_member and is_member_id(who.id) else None,
-                                        waiting=waiting)
-    except (OSError, ValueError):
-        return _error(503, "unavailable", "通知记录暂时读不出来")
-    return _no_store({"stale": stale})
 
 
 def _register_empty(path: str, payload: Any) -> None:
@@ -581,46 +428,6 @@ async def connector_rename(org_id: str, server_id: str, request: Request):
     return await _connector_call(request, org_id, run)
 
 
-async def _connector_unsupported(request: Request, org_id: str):
-    from src.web import app_connectors
-    from src.workflow.workbench import custom_connectors
-
-    async def run(_root_path):
-        raise custom_connectors.ConnectorError("connector.unsupported", app_connectors.UNSUPPORTED, 409)
-    return await _connector_call(request, org_id, run)
-
-
-@router.post(_ORG + "/connectors")
-async def connector_with_key(org_id: str, request: Request):
-    """官方目录是空的：不存一份用不上的连接。"""
-    return await _connector_unsupported(request, org_id)
-
-
-@router.post(_ORG + "/connectors/oauth/complete")
-async def connector_oauth_complete(org_id: str, request: Request):
-    return await _connector_unsupported(request, org_id)
-
-
-@router.post(_ORG + "/connectors/{connector}/oauth/start")
-async def connector_oauth_start(org_id: str, connector: str, request: Request):
-    return await _connector_unsupported(request, org_id)
-
-
-@router.get(_ORG + "/github-app", member=member_auth.ALLOW)
-async def github_app_info(org_id: str, request: Request):
-    """Report the unsupported installation state so Desktop can show its off status."""
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None:
-        return _error(403, "forbidden", _NOT_MEMBER)
-    if who.is_owner and not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "读取服务器的 GitHub App 状态需要已认证的所有者")
-    setup = ({"source": None, "slug": None, "htmlUrl": None, "state": "off", "canCreate": False}
-             if who.is_owner else None)
-    return JSONResponse({"installable": False, "installations": [], "setup": setup, "ownerCreates": False},
-                        headers={"Cache-Control": "no-store"})
-
-
 # ── 个人 Vault：无原值读取，不参与 Agent 工具或共享 ────────────────────────────
 
 _VAULT = _ORG + "/vault"
@@ -764,14 +571,6 @@ async def mail_accounts(org_id: str, request: Request):
 async def connect_mail_imap(org_id: str, body: Dict[str, Any], request: Request):
     from src.web import app_mail
     return await _mail_call(org_id, request, lambda root: {"account": app_mail.connect(root, body)})
-
-
-@router.post(_ORG + "/mail/accounts/composio")
-async def connect_mail_composio(org_id: str, request: Request):
-    root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "团队邮箱只有已认证的所有者能管")
-    return _error(409, "mail.composio_unavailable", "这里没有 Gmail / Outlook 的一键连接：用 IMAP 和客户端专用密码接")
 
 
 @router.patch(_ORG + "/mail/accounts/{account_id}")
@@ -1118,52 +917,6 @@ def _owner_only(request: Request, org_id: str):
     return None
 
 
-class _Rsvp(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    status: Literal["accepted", "declined", "tentative", "yes", "no", "maybe"]
-
-
-@router.post(_ORG + "/calendar/events/{event_id}/rsvp")
-async def calendar_rsvp(org_id: str, event_id: str, body: _Rsvp, request: Request):
-    """日历只有自己的日程，没有发给别人的邀请：没有可回复的邀请。"""
-    return _owner_only(request, org_id) or _error(404, "calendar.invitation_not_found", "这里的日程都是自己的，没有要回复的邀请")
-
-
-@router.post(_ORG + "/calendar/proposals/{proposal_id}/confirm")
-@router.post(_ORG + "/calendar/proposals/{proposal_id}/dismiss")
-async def calendar_proposal(org_id: str, proposal_id: str, request: Request):
-    """agent 还不会提日程提议：没有这条提议。"""
-    return _owner_only(request, org_id) or _error(404, "calendar.proposal_not_found", "没有这条日程提议")
-
-
-@router.get(_ORG + "/reminders")
-async def reminders(org_id: str, request: Request):
-    """提醒还没有单独的存储：空列表（日程和例行工作在日历里）。"""
-    return _owner_only(request, org_id) or JSONResponse({"reminders": []}, headers={"Cache-Control": "no-store"})
-
-
-@router.post(_ORG + "/reminders")
-async def create_reminder(org_id: str, body: Dict[str, Any], request: Request):
-    return _owner_only(request, org_id) or _error(409, "reminder.unavailable",
-                                                  "单独的提醒还没有：可以在日历里建日程，或让助理排一条例行工作")
-
-
-@router.delete(_ORG + "/reminders/{reminder_id}")
-async def delete_reminder(org_id: str, reminder_id: str, request: Request):
-    return _owner_only(request, org_id) or _error(404, "reminder.not_found", "没有这条提醒")
-
-
-@router.get(_ORG + "/team-templates")
-async def team_templates(org_id: str, request: Request, locale: str = Query("", max_length=16)):
-    """还没有现成的团队模板：空列表（agent 在新建页一个个建）。"""
-    return _owner_only(request, org_id) or JSONResponse({"templates": []}, headers={"Cache-Control": "no-store"})
-
-
-@router.post(_ORG + "/team-templates/{template_id}/use")
-async def use_team_template(org_id: str, template_id: str, request: Request):
-    return _owner_only(request, org_id) or _error(404, "team_template.not_found", "没有这个团队模板")
-
-
 def _sandbox_settings() -> Dict[str, Any]:
     """照实：命令执行开关只在服务的环境里（VORTOONE_ENABLE_SHELL，全仓唯一一处）；跑命令前确认门每次都问人。"""
     from src.sandbox.policy import shell_enabled
@@ -1239,27 +992,6 @@ async def set_team_week(org_id: str, body: Dict[str, Any], request: Request):
     return _no_store(current)
 
 
-@router.post(_ORG + "/team-week/{message_id}")
-async def act_on_team_week(org_id: str, message_id: str, body: Dict[str, Any], request: Request):
-    return _owner_gate(request, org_id) or _error(404, "team_week.not_found", "早晚报里没有可以直接照做的条目")
-
-
-@router.get(_ORG + "/agents/{agent_id}/merge-repositories")
-async def merge_repositories(org_id: str, agent_id: str, request: Request):
-    """不经审批卡就合并的仓库：没有。合并一律要人确认。"""
-    return _owner_gate(request, org_id) or _no_store({"repositories": []})
-
-
-@router.put(_ORG + "/agents/{agent_id}/merge-repositories")
-async def set_merge_repositories(org_id: str, agent_id: str, body: Dict[str, Any], request: Request):
-    refused = _owner_gate(request, org_id)
-    if refused:
-        return refused
-    if body.get("repositories") != []:
-        return _error(409, "repositories.merge_needs_approval", "合并一律要人确认，这里不开免审批合并")
-    return _no_store({"repositories": []})
-
-
 class _AgentCommandApproval(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     commandApproval: Literal["always", "low_risk_auto", "never"]
@@ -1283,133 +1015,7 @@ async def stop_agent_hold(org_id: str, agent_id: str, hold_id: str, request: Req
     return _owner_gate(request, org_id) or _error(404, "hold.not_found", "这个 agent 没有开着的程序")
 
 
-@router.get(_ORG + "/agents/{agent_id}/for-you")
-async def agent_for_you(org_id: str, agent_id: str, request: Request, limit: int = Query(20, ge=1, le=100)):
-    """agent 主动替人整理的东西还没有：空。"""
-    return _owner_gate(request, org_id) or _no_store({"items": [], "monthCount": 0})
-
-
-@router.get(_ORG + "/imports")
-async def import_sources(org_id: str, request: Request):
-    return _owner_gate(request, org_id) or _no_store({"sources": []})
-
-
-@router.post(_ORG + "/imports")
-async def apply_import(org_id: str, body: Dict[str, Any], request: Request):
-    """从别的应用整包导入 agent 还没有：如实 409（Wiki、技能各有自己的导入）。"""
-    return _owner_gate(request, org_id) or _error(409, "import.unavailable",
-                                                  "整包导入还没有：Wiki、技能可以在各自的页面导入")
-
-
-@router.post(_ORG + "/imports/files")
-async def import_file(org_id: str, request: Request):
-    return _owner_gate(request, org_id) or _error(409, "import.unavailable", "整包导入还没有")
-
-
-@router.get(_ORG + "/blocks/{block_id}/state")
-@router.put(_ORG + "/blocks/{block_id}/state")
-@router.post(_ORG + "/blocks/{block_id}/draw")
-async def block_state(org_id: str, block_id: str, request: Request):
-    """可以多人一起改的互动块还没有（频道卡片是投票和选择卡，各有自己的接口）。"""
-    return _owner_gate(request, org_id, members_too=True) or _error(404, "block.not_found", "没有这个互动块")
-
-
-@router.post(_ORG + "/actions/{action_id}/undo")
-@router.post(_ORG + "/actions/{action_id}/redo")
-async def agent_action(org_id: str, action_id: str, request: Request):
-    """agent 的操作回执还没有：没有可以撤销或重做的。"""
-    return _owner_gate(request, org_id) or _error(404, "action.not_found", "没有这条操作回执")
-
-
-@router.get(_ORG + "/action-cards/{message_id}")
-async def action_card(org_id: str, message_id: str, request: Request):
-    return _owner_gate(request, org_id) or _error(404, "action_card.not_found", "没有这张操作卡")
-
-
-@router.post(_ORG + "/action-cards/{message_id}/{decision}")
-async def decide_action_card(org_id: str, message_id: str, decision: str, request: Request):
-    return _owner_gate(request, org_id) or _error(404, "action_card.not_found", "没有这张操作卡")
-
-
-@router.post(_ORG + "/memories/{memory_id}/revert")
-async def revert_memory(org_id: str, memory_id: str, request: Request):
-    """记忆没有留旧版本：没法退回。要改就直接编辑或删掉。"""
-    return _owner_gate(request, org_id) or _error(409, "memory.no_history", "记忆没有留旧版本，请直接编辑或删掉")
-
-
-@router.post(_ORG + "/task-manager/continue")
-async def task_manager_continue(org_id: str, body: Dict[str, Any], request: Request):
-    """跳过额度、让同一件事接着做还没有：额度等待由额度设置决定。"""
-    return _owner_gate(request, org_id) or _error(409, "task.continue_unavailable",
-                                                  "还不能跳过额度接着做：可以调高额度，或停下再重新派")
-
-
-@router.post(_ORG + "/team/channel-move")
-async def propose_channel_move(org_id: str, body: Dict[str, Any], request: Request):
-    return _owner_gate(request, org_id) or _error(409, "channel_move.unavailable",
-                                                  "agent 还不会提议搬移频道：可以直接在频道设置里改分类")
-
-
-@router.post("/api/app/organizations")
-async def create_organization(request: Request):
-    """一台服务只有一个家：这里不能再建新的空间。"""
-    return _error(409, "organization.single_home", "这台服务只有一个家，不能再建新的空间")
-
-
-@router.post("/api/app/feedback/files")
-async def upload_feedback_file(request: Request):
-    """反馈暂时只收文字：图片、视频请描述一下，或直接发给所有者。"""
-    return _error(409, "feedback.files_unavailable", "反馈暂时只收文字，附件还不能上传")
-
-
-@router.delete("/api/app/feedback/files/{file_id}")
-async def drop_feedback_file(file_id: str, request: Request):
-    return _error(404, "feedback.file_not_found", "没有这个附件")
-
-
-@router.post("/api/app/feedback/offers/{message_id}")
-async def feedback_offer(message_id: str, body: Dict[str, Any], request: Request):
-    """agent 主动提出的反馈报告还没有：没有这条。"""
-    return _error(404, "feedback.offer_not_found", "没有这条反馈提议")
-
-
 # ── 零散的如实回答（2026-11-24）──────────────────────────────────────────────────
-
-@router.post(_ORG + "/approvals/{approval_id}/cancel")
-async def cancel_approval(org_id: str, approval_id: str, request: Request):
-    """撤回一项提前批准、还没到时候执行的操作：这里没有提前批准（每次都当场问）。"""
-    return _owner_gate(request, org_id) or _error(409, "approval.not_ahead", "这里没有提前批准的操作：每一项都在当时问你")
-
-
-@router.post(_ORG + "/autonomy-proposals/{signal_id}")
-async def decide_costly_proposal(org_id: str, signal_id: str, body: Dict[str, Any], request: Request):
-    """agent 主动提出、没人要求的高花费工作：还没有这种提议。"""
-    return _owner_gate(request, org_id) or _error(404, "autonomy_proposal.not_found", "没有这条提议")
-
-
-@router.post(_ORG + "/routines/{routine_id}/continue")
-async def continue_routine_usage(org_id: str, routine_id: str, request: Request):
-    """额度快用完时暂停的那一次「现在接着做」：额度等待由额度设置决定，这里不跳过。"""
-    return _owner_gate(request, org_id) or _error(409, "routine.continue_unavailable",
-                                                  "不能跳过额度接着做：调高额度后它会自己接着做，或者停下再重新运行")
-
-
-class _AgentStyle(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-
-@router.put(_ORG + "/me/agent-style")
-async def set_agent_style(org_id: str, body: _AgentStyle, request: Request):
-    """按个人改 agent 跟你说话的方式还没有：agent 的口吻在它自己的设置里（对所有人一样）。"""
-    return _owner_gate(request, org_id, members_too=True) or _error(
-        409, "agent_style.unavailable", "还不能按个人改 agent 说话的方式：口吻在 agent 自己的设置里")
-
-
-@router.post(_ORG + "/vault/items/{item_id}/move")
-async def move_vault_item(org_id: str, item_id: str, body: Dict[str, Any], request: Request):
-    """保险库没有文件夹：没有可以移去的地方。"""
-    return _owner_gate(request, org_id) or _error(409, "vault.no_folders", "保险库没有文件夹，条目不用移动")
-
 
 class _EmailUndo(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)

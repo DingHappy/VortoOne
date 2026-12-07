@@ -1,9 +1,7 @@
 import {
-  type AgentStyle,
   ApiError,
   keys,
   useAiAccounts,
-  useSetAgentStyle,
   useSetShowActivity,
 } from "@vortoone/client";
 import { formatTimeLeft } from "@vortoone/client/lib/actions";
@@ -48,7 +46,6 @@ import { useAuth } from "@/auth/context";
 import { AppIconDialog, AppIconPicture, useAppIcon, useAppIconName } from "@/components/AppIconPicker";
 import { ChangeAvatarDialog } from "@/components/AvatarBuilder";
 import { ChatLookSettings } from "@/components/ChatLookSettings";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import { PrefRow } from "@/components/NoticePrefs";
 import { OpenOnPhoneDialog } from "@/components/OpenOnPhone";
 import { useOrg } from "@/components/org-context";
@@ -82,7 +79,6 @@ export function AccountSection() {
   const api = useApi();
   const plans = ownPlanLines(t, useAiAccounts(org.id).data, dir.agents, me.user.id);
   const showActivity = useSetShowActivity(org.id);
-  const agentStyle = useSetAgentStyle(org.id);
   const toast = useToast();
   // Looking at your plans: their usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
@@ -97,10 +93,9 @@ export function AccountSection() {
   const iconName = useAppIconName(icon);
   const [iconPicker, setIconPicker] = useState(false);
   // The e-mail, adding a password and deleting the account: their dialogs are the account button's, kept in the address
-  // so a sign-in again comes back to them, as deleting the workspace is (`?delete=1`).
+  // so a sign-in again comes back to them.
   const [, setAccount] = useOpenParam("account");
   const owner = org.role === "owner";
-  const [deletingOrg, setDeletingOrg] = useOpenParam("delete");
   const mine = dir.memberById.get(me.user.id);
   const zone = mine?.timezone || browserTimezone() || "UTC";
   return (
@@ -143,31 +138,6 @@ export function AccountSection() {
               />
             }
           />
-          {/* A server from before the choice sends no `agentStyle` and can't keep one. */}
-          {org.agentStyle !== undefined && (
-            <PrefRow
-              id="account-agent-style"
-              icon="message"
-              label={t("settings.account.agentStyle")}
-              hint={t("settings.account.agentStyleHelp")}
-              control={
-                <Segmented
-                  size="sm"
-                  label={t("settings.account.agentStyle")}
-                  value={org.agentStyle ?? "simple"}
-                  onValueChange={(v) =>
-                    agentStyle.mutate(v as AgentStyle, {
-                      onError: () => toast.show(t("settings.account.activityFailed")),
-                    })
-                  }
-                  options={[
-                    { value: "simple", label: t("settings.account.agentStyleSimple") },
-                    { value: "technical", label: t("settings.account.agentStyleTechnical") },
-                  ]}
-                />
-              }
-            />
-          )}
           <PrefRow
             id="account-phone"
             icon="phone"
@@ -303,16 +273,7 @@ export function AccountSection() {
               {t("deleteAccount.menu")}
             </Button>
           </div>
-          {owner && (
-            <div className="danger-pair__way">
-              <p className="small muted">{t("deleteOrg.card.text", { name: org.name })}</p>
-              <Button size="sm" variant="danger" onClick={() => setDeletingOrg(1)}>
-                {t("deleteOrg.card.title")}
-              </Button>
-            </div>
-          )}
         </div>
-        {owner && <DeleteWorkspaceDialog org={org} open={deletingOrg !== null} onClose={() => setDeletingOrg(null)} />}
       </Card>
       <ProfileDialog focus={profile} onClose={() => setProfile(null)} />
       <OpenOnPhoneDialog open={phone} onClose={() => setPhone(false)} />
@@ -532,6 +493,9 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   const toast = useToast();
   const dir = useDirectory(org.id);
   const mine = dir.memberById.get(me.user.id);
+  const savedHandle = mine?.handle ?? "";
+  const savedZone = mine?.timezone || browserTimezone() || "UTC";
+  const followsWorkspaceZone = mine?.usesWorkspaceTimezone === true;
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
   const [zone, setZone] = useState("");
@@ -541,11 +505,11 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   useEffect(() => {
     if (!focus) return;
     setName(me.user.name);
-    setHandle(mine?.handle ?? "");
-    setZone(mine?.timezone || browserTimezone() || "UTC");
-    setUseOrgZone(false);
+    setHandle(savedHandle);
+    setZone(savedZone);
+    setUseOrgZone(followsWorkspaceZone);
     setError(null);
-  }, [focus, mine, me.user.name]);
+  }, [focus, savedHandle, savedZone, followsWorkspaceZone, me.user.name]);
   const zoneOk = useOrgZone || isTimeZone(zone.trim());
   const nameOk = name.trim() !== "";
   const save = useMutation({
@@ -554,10 +518,14 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
         const result = await auth.updateName(name.trim());
         if (!result.ok) throw new AuthRefused(result);
       }
-      await api.orgs.updateMe(org.id, {
-        handle: handle.trim() || undefined,
-        timezone: useOrgZone ? null : zone.trim(),
-      });
+      const nextHandle = handle.trim();
+      const changes = {
+        ...(nextHandle && nextHandle !== savedHandle ? { handle: nextHandle } : {}),
+        ...(useOrgZone !== followsWorkspaceZone || (!useOrgZone && zone.trim() !== savedZone)
+          ? { timezone: useOrgZone ? null : zone.trim() }
+          : {}),
+      };
+      if (Object.keys(changes).length > 0) await api.orgs.updateMe(org.id, changes);
     },
     meta: { silent: true },
     onSuccess: () => {
@@ -572,7 +540,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
   return (
     <Dialog
       open={focus !== null}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !save.isPending && onClose()}
       title={t("shell.profileTitle")}
       closeLabel={t("common.close")}
       width={440}
@@ -620,7 +588,7 @@ export function ProfileDialog({ focus, onClose }: { focus: "name" | "timezone" |
           </DialogBody>
         </Locked>
         <DialogFooter>
-          <Button type="button" onClick={onClose}>
+          <Button type="button" disabled={save.isPending} onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button

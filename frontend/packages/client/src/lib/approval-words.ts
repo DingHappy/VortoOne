@@ -1,10 +1,9 @@
 import type { TFunction } from "i18next";
-import type { Approval, ApprovalCoverView, ApprovalRule, CardDelegate } from "../api/types";
+import type { Approval, ApprovalCoverView, CardDelegate } from "../api/types";
 import { serviceKey } from "./activity";
-import { aheadPhase, approvalAction, emailTitleWords, sqlReadsTarget } from "./approval-kind";
+import { aheadPhase, approvalAction, emailTitleWords } from "./approval-kind";
 import { humanize } from "./custom-tools";
 import { formatShortDate, formatTime, isUuid, lowerFirst, relativeDay } from "./format";
-import { agentGrammar } from "./grammar";
 import { catalogLabel, labelIsName, toolKey } from "./tool-labels";
 import { partsOf, toolName } from "./tool-review";
 
@@ -15,7 +14,7 @@ import { partsOf, toolName } from "./tool-review";
 
 type Tt = (key: string, options?: Record<string, unknown>) => string;
 
-/** The git tool whose grants "Aprovar sempre" keeps by target (`owner/repo:branch`, engine `git/branches.ts`). */
+/** The git tool that asks to push a branch (engine `git/branches.ts`). */
 const BRANCH_PUSH = "request_branch_push";
 
 /** The app's own tools whose approval title it says in the person's language (`approval.titles.*`). */
@@ -351,92 +350,6 @@ export const ownActionName = (t: TFunction, name: string) => {
   if (key) return t("routines.vaultKeys.named", { key });
   return /^[A-Z0-9_]+$/.test(name) ? actionName(t, name) : toolName(t, partsOf(name), name);
 };
-
-/** A remembered push (`owner/repo:branch`) in words: "enviar para ana/fix em acme/app". */
-function pushWords(t: TFunction, target: string) {
-  const at = target.indexOf(":");
-  return t("approval.always.pushTo", { repo: target.slice(0, at), branch: target.slice(at + 1) });
-}
-
-/** A command rule's tool (no connection, its action the command's kind); mirrors engine `approval-rules.ts` `COMMAND_RULE_TOOL`. */
-export const COMMAND_RULE_TOOL = "command";
-
-/** What "Aprovar sempre" covers on a card, in words: each action the tool runs, else the tool itself. */
-export function approveAlwaysWords(t: TFunction, approval: Pick<Approval, "approveAlways">) {
-  const kind = approval.approveAlways;
-  if (!kind) return "";
-  if (kind.routineId) return kind.actions.map((name) => ownActionName(t, name)).join(", ");
-  if (kind.tool === COMMAND_RULE_TOOL) return kind.actions.join(", ");
-  if (kind.tool === BRANCH_PUSH) return kind.actions.map((target) => pushWords(t, target)).join(", ");
-  const tool = toolName(t, partsOf(kind.tool), kind.tool);
-  if (sqlReadsTarget(kind.actions[0]) !== null) return tool;
-  return kind.actions.length > 0 ? kind.actions.map((slug) => actionName(t, slug)).join(", ") : tool;
-}
-
-/**
- * "Aprovar sempre", "Aprovar sempre leituras" where only the SQL reads of one project would be covered, or "Sempre
- * nesta rotina" on a routine's card.
- */
-export const approveAlwaysLabel = (t: TFunction, approval: Pick<Approval, "approveAlways">) =>
-  t(
-    approval.approveAlways?.routineId
-      ? "approval.always.routine"
-      : sqlReadsTarget(approval.approveAlways?.actions[0]) === null
-        ? "approval.always.button"
-        : "approval.always.reads",
-  );
-
-/** The name of the routine "Sempre nesta rotina" keeps a kind for; null on any other card. */
-export function alwaysRoutineName(t: TFunction, approval: Pick<Approval, "approveAlways" | "origin">) {
-  if (!approval.approveAlways?.routineId) return null;
-  const origin = approval.origin;
-  return (origin?.kind === "routine" && origin.routineName) || t("approval.always.thisRoutine");
-}
-
-/**
- * The line under "Aprovar sempre", on the card's face: exactly what approving for good covers (with any values, one
- * branch, or only the reads of one project) and where to undo it.
- */
-export function approveAlwaysHint(
-  t: TFunction,
-  approval: Pick<Approval, "approveAlways"> & Partial<Pick<Approval, "origin">>,
-  agentName: string,
-) {
-  const routine = alwaysRoutineName(t, { origin: null, ...approval });
-  if (routine) return t("approval.always.noteRoutine", { routine, actions: approveAlwaysWords(t, approval) });
-  const target = sqlReadsTarget(approval.approveAlways?.actions[0]);
-  const key =
-    target !== null
-      ? target
-        ? "approval.always.noteReads"
-        : "approval.always.noteReadsAll"
-      : approval.approveAlways?.tool === BRANCH_PUSH
-        ? "approval.always.noteTarget"
-        : approval.approveAlways?.tool === COMMAND_RULE_TOOL
-          ? "approval.always.noteCommand"
-          : "approval.always.note";
-  return t(key, { ...agentGrammar(agentName), actions: approveAlwaysWords(t, approval), target: target ?? "" });
-}
-
-/** Where a rule applies, for its list: the connection's name, or the agent's computer for a command. */
-export const approvalRuleServer = (t: TFunction, rule: Pick<ApprovalRule, "server">) =>
-  rule.server ?? t("approval.always.computer");
-
-/** A rule the agent runs without asking, in words: a push by its branch, its action, else the tool as labelled. */
-export function approvalRuleWords(
-  t: TFunction,
-  rule: Pick<ApprovalRule, "tool" | "action" | "toolLabel"> & { connectionId?: string | null },
-) {
-  const target = sqlReadsTarget(rule.action);
-  if (target !== null) {
-    const words = t("approval.always.readsRule", { tool: rule.toolLabel });
-    return target ? `${words} · ${target}` : words;
-  }
-  if (rule.tool === BRANCH_PUSH && rule.action) return pushWords(t, rule.action);
-  if (rule.tool === COMMAND_RULE_TOOL && !rule.connectionId) return rule.action;
-  if (rule.action) return actionName(t, rule.action);
-  return labelIsName(rule.toolLabel, rule.tool) ? toolName(t, partsOf(rule.tool), rule.tool) : rule.toolLabel;
-}
 
 /** How an action prepared ahead ended without running, in a line (its card, Aprovações, the phone's sheet). */
 export function aheadEndLine(t: TFunction, a: Pick<Approval, "runAt" | "status" | "executedAt" | "decidedAt">) {

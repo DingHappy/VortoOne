@@ -3464,8 +3464,7 @@ html:not([data-pointer]) .profile-trigger:focus-visible {
   .skill-history,
   .wiki-editor,
   .cal-side__section,
-  .cflow__key,
-  .imp-block
+  .cflow__key
 ) > :where(p, ul, ol) {
   margin-block: 0;
 }
@@ -12711,12 +12710,11 @@ html:not([data-pointer]) .sidebar__section-toggle:focus-visible {
 /* Every drag in the sidebar (a section, a channel, a category, an agent) marks where it lands the same way: one 2px
    line of the accent at reduced strength with round ends, in the gap before or after the row, from the names' column
    to the row's end. A line, not an opened gap: the rows stay under the pointer while it moves. A category that takes
-   a channel (`into`), or the group of agents it would land in, takes a faint tint of the accent. */
+   a channel (`into`) takes a faint tint of the accent. */
 .sidebar :is([data-drop="before"], [data-drop="after"]) {
   position: relative;
 }
-.sidebar :is([data-drop="before"], [data-drop="after"])::after,
-.sidebar__drop-line {
+.sidebar :is([data-drop="before"], [data-drop="after"])::after {
   content: "";
   position: absolute;
   left: var(--drop-inset, 36px);
@@ -12732,7 +12730,7 @@ html:not([data-pointer]) .sidebar__section-toggle:focus-visible {
 .sidebar [data-drop="after"]::after {
   bottom: -2px;
 }
-.sidebar :is([data-drop="into"], .sidebar__section[data-drop="true"]) {
+.sidebar [data-drop="into"] {
   background: color-mix(in srgb, var(--agent) 9%, transparent);
 }
 .channel-category__channel {
@@ -13049,25 +13047,6 @@ html:not([data-pointer]) .channel-perms__target:focus-visible {
   .sidebar__row-acts {
     display: none;
   }
-}
-/* Dragging an agent: the group it would land in, and inside it the line where it would go, an element in the list
-   with no height of its own (its margins take back its 2px and the gap it adds). */
-.sidebar__section[data-drop="true"] {
-  border-radius: var(--control-r-sm);
-}
-.sidebar__drop-line {
-  position: relative;
-  left: auto;
-  right: auto;
-  flex: none;
-  margin: -2px 8px -2px var(--drop-inset, 36px);
-}
-/* An empty group, for whoever organizes: where its agents go, in the column of the agents' names. */
-.sidebar__drop-hint {
-  padding: 6px 8px 6px 36px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--faint);
 }
 /* VORTOONE' groups (ADR 0083): the count at the header's end and, closed, how many work, in the trail's color. Closed,
    a group keeps in sight its agents that work, wait or wrote to me (`data-live`), as a category keeps its unread. */
@@ -14187,76 +14166,45 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
 .ai-accounts__name {
   font-weight: 600;
 }
-/* Who picks the agents (Settings › AI and usage): the title with how they are picked beside it, one line on who picks
-   now, and Jev's key under it for the installation's owner. */
-.who-card .ac-card__action > .ac-link,
-.jev__foot {
+/* Who picks the agents (Settings › AI and usage): the title with how they are picked beside it, and one line on who
+   picks now. */
+.who-card .ac-card__action > .ac-link {
   font-size: 13px;
   line-height: 18px;
 }
-.who-line,
-.jev__foot {
-  margin: 0;
-}
 .who-line {
+  margin: 0;
   font-size: 14px;
   line-height: 20px;
   color: var(--ink-muted);
 }
-.jev {
+/* A key of the server's own (GIPHY, the GitHub App): its steps while there's none, its last 4 and its state once set. */
+.key-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.jev:focus {
+.key-card:focus {
   outline: none;
 }
-/* TypeSafe's tile beside Jev's name and line: the name's capitals at the tile's top, the state and the key's actions
-   on the name's line (`.ac-captail`). */
-.jev__key {
+.key-card__key {
   align-items: flex-start;
 }
-/* A fact breaks between facts, never inside one ("US$ 0,13"). */
-.jev__fact {
-  white-space: nowrap;
-}
-.jev__title {
-  margin: 0;
-  font: inherit;
-  font-weight: 600;
-}
-.jev__body {
+.key-card__body {
   flex-direction: column;
   align-items: stretch;
 }
-.jev__body > .ac-btn {
+.key-card__body > .ac-btn {
   align-self: flex-start;
 }
 /* On a phone its lone main button takes the card's width (rule 23). */
 @media (max-width: 640px) {
-  .jev__body > .ac-btn:not(.ac-btn--ghost) {
+  .key-card__body > .ac-btn:not(.ac-btn--ghost) {
     align-self: stretch;
   }
 }
-/* Why Jev helps: an icon, the reason in bold and its few words, a line each. */
-.jev-why {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  line-height: 20px;
-}
-.jev-why .ac-icon {
-  color: var(--ink2);
-}
-.jev-why b {
-  font-weight: 600;
-}
 /* Under the key's field: where it is kept, or why it wasn't saved. */
-.jev-steps__below {
+.key-card-steps__below {
   margin: 0;
 }
 /* Leading a receipt's line under its message, the icon's 2px of padding reach out, so the icon starts on the text's
@@ -14303,70 +14251,6 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   border-top: 0;
 }
 
-/* Our notifications ask (WebPush.tsx `PushAskInline`, ADR 0071), under an agent's answer: the question, a
-   notification as the computer shows it, why, "Ativar avisos" and "Agora não". One card width with the other cards. */
-.push-ask {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  max-width: var(--msg-card-w);
-  margin-top: var(--space-2);
-  padding: var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--raised);
-  box-shadow: var(--e1);
-  transition:
-    opacity 0.3s var(--out),
-    transform 0.3s var(--out);
-}
-/* It comes under an answer that just arrived: it rises in, never pops. */
-@starting-style {
-  .push-ask {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  @starting-style {
-    .push-ask {
-      transform: none;
-    }
-  }
-}
-.push-ask__title {
-  gap: var(--space-2);
-  margin: 0;
-  font-size: 14.5px;
-  overflow-wrap: anywhere;
-}
-.push-ask__why {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.push-ask__acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-/* A notification as the computer shows it: a MediaRow (the face and the title on one line, the words full width). */
-.web-push-ask__example {
-  padding: var(--space-3);
-  border-radius: var(--radius-lg);
-  background: var(--raised);
-  box-shadow: var(--e2);
-}
-.web-push-ask__body {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted);
-}
-@media (max-width: 640px) {
-  .push-ask__acts > .ac-btn--primary {
-    flex: 1;
-  }
-}
-
 /* The person's own settings, Sua conta and Notificações (PrefRow in NoticePrefs.tsx): settings rows with an icon
    before the name and a control at the end (a switch, a chip, a choice of several). The icon sits in the agent page
    cells' tile (`.agp-cell__key`), in the name's type so its `ex` is the name's. */
@@ -14403,37 +14287,6 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-/* Configurações › Aprovações (ADR 0139): a row whose box is the choice, centred on its label, on the label's first line
-   when a line says under it why it is off. */
-.settings-row.rh-check {
-  gap: 12px;
-}
-.rh-check .ac-check {
-  flex: none;
-}
-.settings-row.rh-check:has(.settings-row__status) {
-  align-items: flex-start;
-}
-.settings-row.rh-check:has(.settings-row__status) .ac-check {
-  margin-top: 2px;
-}
-.rh-check .ac-check:disabled + .settings-row__text .settings-row__label {
-  color: var(--muted);
-}
-.rh-money {
-  gap: 10px;
-}
-.rh-money .ac-input-affix {
-  width: 120px;
-}
-/* The guidance under its label, as wide as the row: a wrap, not a column (`.ac-actrow`). */
-.settings-row.rh-guidance {
-  gap: 10px;
-}
-.rh-guidance > .ac-actrow__text + *,
-.rh-guidance > .ac-limit {
-  flex-basis: 100%;
 }
 /* Configurações › Sua conta: a line that opens something is a button, its chevron at the end. Its hover stays inside
    the card's corners. */
@@ -14883,6 +14736,14 @@ html:not([data-pointer]) .rh-set__face-edit:focus-visible {
 .rh-set__budget .ac-input-affix {
   width: 260px;
   min-width: 0;
+}
+/* Settings › right hand: the card's day and hour beside its name, before the row's switch. */
+.rh-set__week {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
 }
 .rh-set__face {
   display: flex;

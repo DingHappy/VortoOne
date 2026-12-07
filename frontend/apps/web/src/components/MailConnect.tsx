@@ -65,8 +65,6 @@ import { useOrg } from "@/components/org-context";
 import { reviewNote, ToolLevelsView, ToolReview, type ToolReviewState } from "@/components/ToolReview";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
-import { takesConnectorReturn } from "@/lib/desktop";
-import { navigateAway } from "@/lib/navigate";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -84,7 +82,6 @@ export const mailChoiceName = (t: TFunction, choice: MailChoice) => t(`mail.choi
 export function mailChoices(providers: MailProviders | undefined): MailChoice[] {
   if (!providers) return [];
   return [
-    ...(providers.composio ? (["gmail", "outlook"] as const) : []),
     ...(providers.imap && providers.presets.some((p) => p.id === "icloud") ? (["icloud"] as const) : []),
     ...(providers.imap ? (["other"] as const) : []),
   ];
@@ -162,11 +159,9 @@ export function MailConnectFlow({
             onNext={(account) => onChange({ step: 1, account })}
             onClose={onClose}
           />
-        ) : choice === "gmail" || choice === "outlook" ? (
-          <OAuthStep provider={choice} onClose={onClose} />
         ) : (
           <ImapStep
-            choice={choice}
+            choice={choice === "icloud" ? "icloud" : "other"}
             onConnected={(account) => onChange({ step: 0, choice, connected: account })}
             onClose={onClose}
           />
@@ -196,39 +191,6 @@ export function MailConnectFlow({
         />
       )}
     </Dialog>
-  );
-}
-
-/** Step 1, Gmail/Outlook: one sentence and "Conectar com Google"; the provider sends the person back. */
-function OAuthStep({ provider, onClose }: { provider: "gmail" | "outlook"; onClose: () => void }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const { connectComposio } = useMailAction(org.id);
-  const company = t(`mail.company.${provider}`);
-  return (
-    <>
-      <DialogBody className="cflow__body">
-        <p className="muted cflow__text">
-          {t(`mail.choice.${provider}.text`)} {t("mail.oauthText", { company })}
-        </p>
-      </DialogBody>
-      <DialogFooter bar note={t("connectFlow.nothingYet")}>
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button
-          variant="primary"
-          disabled={connectComposio.isPending}
-          loading={connectComposio.isPending}
-          onClick={() =>
-            connectComposio.mutate(
-              { provider, desktop: takesConnectorReturn() },
-              { onSuccess: (started) => navigateAway(started.redirectUrl) },
-            )
-          }
-        >
-          {t("mail.continueWith", { company })}
-        </Button>
-      </DialogFooter>
-    </>
   );
 }
 

@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from src.workflow.staff.owner_confirmation import owner_instance, require_owner_route
-from src.workflow.staff.team_roster import is_managed
+from src.workflow.staff.managed import is_managed
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
 
@@ -42,7 +42,7 @@ class StaffRecovery:
                 state = task.collaboration
                 card = state.get('approval') or {}
                 items.append({'id': task.id, 'digest': task_digest(task), 'prompt': task.prompt,
-                    'member': state['dispatch']['member'], 'team': state['dispatch'].get('root'),
+                    'member': state['dispatch']['member'],
                     'round': state['round'], 'error': task.error, 'result': task.result,
                     'log': list(task.log), 'messages': deepcopy(state.get('messages', [])),
                     'usage': deepcopy(state.get('usage')), 'approval': deepcopy(card),
@@ -87,11 +87,6 @@ class StaffRecovery:
     def _rework(self, task):
         dispatch = task.collaboration['dispatch']
         note = '主人核对重启前记录后要求返工；先核对可能已生效的动作，不重放旧审批。'
-        if dispatch['source'] == 'team':
-            from src.workflow.tasks.team import TeamService
-            TeamService(self.root).review(dispatch['root'], task.id, 'rework', note)
-            # The HTTP host wakes the existing TeamRunner after this durable decision.
-            return
         from src.workflow.staff.routines import Routines
         routines = Routines(self.root)
         previous = routines.prepare_rework(task) if dispatch.get('routine') else None

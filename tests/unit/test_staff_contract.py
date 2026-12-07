@@ -29,7 +29,7 @@ def test_builtin_roles_are_persisted_and_obey_the_operation_contract(tmp_path):
     assert json.loads(path.read_text())['roles'] == entries
 
 
-@pytest.mark.parametrize('kind', ['web', 'cli', 'im'])
+@pytest.mark.parametrize('kind', ['web', 'im'])
 @pytest.mark.parametrize('scope', ['general', 'project'])
 def test_s9_session_uses_registered_staff_for_new_work_and_keeps_old_lifecycle(tmp_path, kind, scope):
     from src.gateway.agent_session import build_session
@@ -90,7 +90,6 @@ def test_builtin_definitions_are_immutable_and_custom_updates_are_revisioned(tmp
     item['brief'] = '逐条列出证据。'
     assert registry.register_role(item)['revision'] == 2
     assert registry.set_role_enabled('reviewer', False)['enabled'] is False
-    assert 'reviewer' not in registry.team_roles()
 
 
 def test_failed_atomic_save_and_corrupt_file_do_not_restore_default_permissions(tmp_path, monkeypatch):
@@ -123,24 +122,6 @@ def test_calendar_reading_is_available_but_combined_writing_waits_for_later_desi
     for operations in [['read', 'write'], ['read', 'write', 'interact']]:
         with pytest.raises(ValueError, match='5.2'):
             registry.register_role({**role(operations=operations, tools=['calendar_events', 'calendar_add'], sees=['plugin:calendar']), 'id': 'calendar-writer'})
-
-
-def test_team_compatibility_view_keeps_existing_faces_and_execution_choices(tmp_path):
-    from src.workflow.staff.registry import StaffRegistry
-    from src.workflow.tasks.team import ROLES, TeamService
-    expected = {
-        'web-researcher': {'title': '研究员', 'tools': 'web_read', 'web': True, 'max_steps': 12, 'timeout_seconds': 600},
-        'reviewer': {'title': '审查员', 'tools': 'none', 'web': False, 'max_steps': 2, 'timeout_seconds': 600},
-        'developer': {'title': '开发', 'tools': 'code_write', 'web': False, 'max_steps': 40, 'timeout_seconds': 1800, 'engines': ('opencode',)},
-    }
-    assert ROLES == StaffRegistry(str(tmp_path)).team_roles() == expected
-    service = TeamService(str(tmp_path))
-    team = service.create('owner', objective='研究', acceptance=['来源'], members=[{'name': '研究员', 'role': 'web-researcher', 'engine': 'opencode'}])
-    assert team.team['members'][0]['engine'] == 'opencode'
-    StaffRegistry(str(tmp_path)).set_role_enabled('reviewer', False)
-    from src.workflow.tasks.errors import CollaborationConflict
-    with pytest.raises(CollaborationConflict):
-        service.create('owner', objective='审查', acceptance=['证据'], members=[{'name': '审查', 'role': 'reviewer'}])
 
 
 def staff_setup(tmp_path, *, tools=(), **grants):
@@ -569,7 +550,7 @@ async def test_unattended_staff_acceptance_and_missing_scope_fail_closed(tmp_pat
     assert outcome.status == 'blocked' and work.get(task.id).collaboration['review'] == 'pending'
 
 
-@pytest.mark.parametrize('kind,profile', [('web', 'external'), ('web', 'owner_device'), ('im', 'external'), ('cli', 'local')])
+@pytest.mark.parametrize('kind,profile', [('web', 'external'), ('web', 'owner_device'), ('im', 'external'), ('web', 'local')])
 async def test_real_general_session_assembles_staff_tools_and_shared_execution(kind, profile, tmp_path, monkeypatch):
     from src.gateway.agent_session import build_session
     from src.scheduling.staff_runner import set_staff_service
@@ -773,7 +754,7 @@ async def test_low_risk_proposal_stays_pending_after_shared_confirmation_on_all_
     async def human(message, kind):
         asked.append(kind)
         return True
-    agent = build_session(str(tmp_path), kind='cli' if profile == 'local' else 'web',
+    agent = build_session(str(tmp_path), kind='web',
         workspace_scope='general', capability_profile=profile, task_owner='owner', confirm=human,
         can_ask_human=True, trust_level='full')
     await agent._run_tool('staff_propose', {'kind': 'role', 'data': role(), 'reason': '独立只读核对'}, 'plan', lambda _: None)

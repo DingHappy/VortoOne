@@ -24,7 +24,9 @@ def test_inventory_redacts_arguments_environment_and_prompts_but_keeps_disabled_
     text = json.dumps(report)
     assert report["complete_for_declared_inputs"]
     assert report["legacy_references"] == 4
-    assert report["manual_reviews"] == 1
+    assert report["manual_reviews"] == 2                 # the prompt, and pipeline (retired 2026-12-04)
+    reasons = {row["command"]: row["reason"] for row in report["sources"][0]["references"]}
+    assert reasons["pipeline"] == "no_equivalent_internal_invocation"
     assert all(value not in text for value in ("PRIVATE_HOST", "PRIVATE_TOKEN", "PRIVATE_BODY"))
     assert report["sources"][0]["references"][0]["replacement_entry"] == "vortoone-runtime"
     assert report["retirement_authorized"] is False

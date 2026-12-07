@@ -117,9 +117,8 @@ def test_limits_validation_and_who_sees_what(priced):
     assert owner.post(f"{base}/usage/limits/request", json={}).status_code == 409
 
 
-def test_composio_and_an_empty_queue(priced):
+def test_an_empty_queue(priced):
     owner, base = priced["owner"], priced["base"]
-    assert owner.get(f"{base}/usage/composio").json()["calls"] == 0
     queue = owner.get(f"{base}/agents/{priced['agent']['id']}/usage-queue").json()
     assert queue["rows"] == [] and queue["reason"] is None
     assert owner.post(f"{base}/agents/{priced['agent']['id']}/usage-queue/cancel").json() == {"canceled": 0, "skipped": 0}

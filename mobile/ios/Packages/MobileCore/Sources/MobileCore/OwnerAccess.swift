@@ -30,7 +30,7 @@ public struct OwnerAccessSnapshot: Codable, Sendable, Equatable {
         public let sources: [String: String]?
         public var unavailableLabels: [String] {
             (sources ?? [:]).filter { $0.value != "current" }.keys.sorted().map {
-                ["audit": "审批审计", "app_cards": "回合审批", "codex": "Codex 动作", "dispatches": "任务单"][$0] ?? "未知来源"
+                ["audit": "审批审计", "app_cards": "回合审批"][$0] ?? "未知来源"
             }
         }
     }
@@ -55,12 +55,10 @@ public struct OwnerAccessSnapshot: Codable, Sendable, Equatable {
             case "card": return "卡片处理"
             case "card_wait": return "审批等待记录"
             case "decision": return "内核决定"
-            case "dispatch": return "任务单"
-            case "codex_action": return domainKind == "message" ? "Codex 消息" : domainKind == "interrupt" ? "Codex 叫停" : "Codex 动作"
             default: return "记录类型待核对"
             }
         }
-        public var label: String { ["dispatch", "codex_action"].contains(recordType) ? recordLabel : ApprovalLabels.category(operationKind) }
+        public var label: String { ApprovalLabels.category(operationKind) }
         public var originLabel: String {
             ["app": "App", "runtime": "助理运行端", "im": "IM"][origin] ?? "入口待核对"
         }
@@ -71,16 +69,7 @@ public struct OwnerAccessSnapshot: Codable, Sendable, Equatable {
                     : sourceStatus == "interrupted" ? "当前服务已无法接续旧卡，请先核对主聊天；不会重放批准或恢复执行"
                     : "原审批等待状态无法核对，请先检查主聊天"
             }
-            let labels = recordType == "codex_action" ? [
-                "proposed": "待批准", "approved": "已批准，等待交给 Codex", "sending": "正在交给 Codex，回执待核对",
-                "sent": "Codex 已受理，执行结果仍需核对", "failed": "来源记录为未发送成功",
-                "cancelled": "动作已撤回", "expired": "动作已过时", "unknown": "发送结果无法核对"
-            ] : [
-                "proposed": "待批准", "sending": "正在下发，结果待核对", "send_failed": "下发前失败，未提交",
-                "submission_unknown": "下发结果无法核对", "running": "运行端报告进行中", "waiting": "运行端等待处理",
-                "done": "运行端报告结束，验收仍需核对", "failed": "运行端报告失败", "cancelled": "任务单已取消", "stopped": "运行端已暂停或中断"
-            ]
-            return labels[sourceStatus] ?? "来源状态待核对"
+            return "来源状态待核对"     // 任务单、Codex 动作两类领域记录已按 ADR-034 / ADR-035 删除
         }
         public var outcomeLabel: String {
             switch approvalOutcome {

@@ -116,6 +116,8 @@ def _read_profile() -> tuple[str, _Profile | None]:
             # Retain only the selected model and its overrides.
             if "models" in config:
                 config["models"] = [item for item in config["models"] if item.get("id") == model]
+                if not config["models"]:
+                    return "pi_config_missing", None
             if "modelOverrides" in config:
                 overrides = config["modelOverrides"]
                 config["modelOverrides"] = {model: overrides[model]} if model in overrides else {}
@@ -123,6 +125,10 @@ def _read_profile() -> tuple[str, _Profile | None]:
         auth = _read_object(source / "auth.json").get(provider, {})
         if not isinstance(auth, dict) or (auth and auth.get("type") not in ("api_key", "oauth")):
             raise ValueError("Invalid Pi login")
+        if auth.get("type") == "api_key":
+            key = auth.get("key")
+            if not isinstance(key, str) or not key.strip():
+                auth = {}
         if auth.get("type") == "oauth":
             expires = auth.get("expires")
             if (not isinstance(expires, (int, float)) or not isinstance(auth.get("access"), str)
@@ -131,7 +137,8 @@ def _read_profile() -> tuple[str, _Profile | None]:
             # A refresh from a temporary profile could rotate the original Pi login's token.
             auth["refresh"] = ""
         _validate_connection_values(auth)
-        if not config.get("apiKey") and not auth:
+        api_key = config.get("apiKey")
+        if not (isinstance(api_key, str) and api_key.strip()) and not auth:
             return "pi_config_missing", None
         references = set(_ENV_REFERENCE.findall(json.dumps([config, auth])))
         inherited = worker_env()

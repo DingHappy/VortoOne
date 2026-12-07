@@ -354,8 +354,6 @@
     "phoneOff": "Aktifkan akses dulu.",
     "showQr": "Tampilkan kode QR",
     "usageRestart": "Mengubahnya akan memulai ulang VortoOne sebentar.",
-    "jev": "Jev",
-    "jevText": "Model cepat buatan TypeSafe yang memilih siapa yang menjawab, merapikan memori, dan membuat agen bisa melihat layar. Opsional, dengan kuncimu sendiri.",
     "reachFailed": "Akses dari perangkatmu tidak aktif: {{reason}}.",
     "backup": "Cadangkan sekarang",
     "backedUp": "Dicadangkan: {{file}}",

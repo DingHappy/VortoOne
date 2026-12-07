@@ -1,7 +1,7 @@
 """常驻助理再验一遍手机签名（纵深防御）：手机网关被攻破也伪造不了主人的请求。
 
 网关只能转发手机真正签过的原始请求；助理验签、核对设备没撤销、时间新鲜、nonce 没用过，
-操作由签进去的路径决定，批准类操作要批准钥匙。"""
+操作由签进去的路径决定；卡片批准声明的钥匙必须与签名的钥匙一致。"""
 
 import base64
 import json
@@ -41,24 +41,32 @@ def envelope(device_id, key, path, payload, *, key_kind="device", timestamp=None
 
 def test_a_genuine_request_opens_with_the_op_taken_from_the_signed_path(tmp_path):
     device_id, device, _ = phone(tmp_path)
-    env = envelope(device_id, device, "/api/mobile/native/capture", {"text": "买牛奶", "request_id": "cap-0001-abcd"})
+    env = envelope(device_id, device, "/api/mobile/native/staff/action", {"action_id": "act-0123456789"})
     op, data, who, kind = open_envelope(str(tmp_path), env)
-    assert (op, data["text"], who, kind) == ("capture", "买牛奶", device_id, "device")
+    assert (op, data["action_id"], who, kind) == ("staff_action", "act-0123456789", device_id, "device")
+
+
+def test_retired_codex_decision_path_no_longer_opens(tmp_path):
+    """Codex 监管已按 ADR-035 退役：手机签过名的「批 Codex 动作」请求也不再能转发执行。"""
+    device_id, device, _ = phone(tmp_path)
+    env = envelope(device_id, device, "/api/mobile/native/decide", {"action_id": "cdx-0123456789", "approve": False})
+    with pytest.raises(EnvelopeRejected):
+        open_envelope(str(tmp_path), env)
 
 
 @pytest.mark.parametrize("attack", ["no_envelope", "tampered_body", "wrong_key", "stale", "unknown_path",
-                                    "replay", "revoked", "device_key_for_dispatch_approval", "card_key_mismatch"])
+                                    "replay", "revoked", "card_key_mismatch"])
 def test_forgeries_are_rejected(tmp_path, attack):
     root = str(tmp_path)
     device_id, device, approval = phone(tmp_path)
-    path, payload, key, kind = "/api/mobile/native/capture", {"text": "x", "request_id": "cap-0002-abcd"}, device, "device"
+    path, payload, key, kind = "/api/mobile/native/staff/action", {"action_id": "act-0000000002"}, device, "device"
     if attack == "no_envelope":
         with pytest.raises(EnvelopeRejected):
-            open_envelope(root, {"op": "dispatch", "args": {"dispatch_id": "dsp-0123456789", "approve": True}})
+            open_envelope(root, {"op": "staff_action", "args": {"action_id": "act-0123456789"}})
         return
     env = envelope(device_id, key, path, payload, key_kind=kind)
     if attack == "tampered_body":
-        env["body"] = base64.b64encode(json.dumps({"text": "下发全部", "request_id": "cap-0002-abcd"}).encode()).decode()
+        env["body"] = base64.b64encode(json.dumps({"action_id": "act-0000000009"}).encode()).decode()
     elif attack == "wrong_key":
         env = envelope(device_id, Key(), path, payload)
     elif attack == "stale":
@@ -69,9 +77,6 @@ def test_forgeries_are_rejected(tmp_path, attack):
         open_envelope(root, env)
     elif attack == "revoked":
         MobileDevices(root).revoke(device_id)
-    elif attack == "device_key_for_dispatch_approval":
-        env = envelope(device_id, device, "/api/mobile/native/dispatch",
-                       {"dispatch_id": "dsp-0123456789", "approve": True, "digest": "d" * 64})
     elif attack == "card_key_mismatch":
         env = envelope(device_id, device, "/api/mobile/native/chat/card",
                        {"rid": "app-" + "a" * 16, "card_id": "card-1", "approve": True, "digest": "d" * 64,
@@ -81,7 +86,7 @@ def test_forgeries_are_rejected(tmp_path, attack):
 
 
 def test_the_gateway_cannot_choose_the_operation(tmp_path, monkeypatch):
-    """网关拿着令牌、也拿着一个真签名的「随手记」请求，想送到下发任务单的接口：拒。"""
+    """网关拿着令牌、也拿着一个真签名的员工动作请求，想送到对话接口或自己指定操作：拒。"""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("VORTOONE_API_TOKEN", "admin-token")
     monkeypatch.setenv("VORTOONE_WORKSPACE_SCOPE", "general")
@@ -90,8 +95,8 @@ def test_the_gateway_cannot_choose_the_operation(tmp_path, monkeypatch):
     from src.web.server import app
     local = TestClient(app, client=("127.0.0.1", 50000))
     auth = {"Authorization": "Bearer relay-token"}
-    capture = envelope(device_id, device, "/api/mobile/native/capture", {"text": "x", "request_id": "cap-0003-abcd"})
-    assert local.post("/api/assistant/app-relay/turn", headers=auth, json={"envelope": capture}).status_code == 401
-    forged = local.post("/api/assistant/app-relay/op", headers=auth,
-                        json={"op": "dispatch", "args": {"dispatch_id": "dsp-0123456789", "approve": True}})
+    staff = envelope(device_id, device, "/api/mobile/native/staff/action", {"action_id": "act-0000000003"})
+    assert local.post("/api/assistant/app-relay/turn", headers=auth, json={"envelope": staff}).status_code == 401
+    forged = local.post("/api/assistant/app-relay/turn", headers=auth,
+                        json={"op": "chat_send", "args": {"text": "替我发出去"}})
     assert forged.status_code == 401

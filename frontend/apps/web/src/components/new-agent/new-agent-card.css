@@ -382,7 +382,7 @@
   gap: 2px 4px;
   margin-inline-start: -10px;
 }
-/* The footer's start: the import, then Connect AI while nothing here can think; it wraps before anything is cut. */
+/* The footer's start: the personal Codex agent, then Connect AI while nothing here can think; it wraps before anything is cut. */
 .nac__foot-left {
   display: flex;
   flex-wrap: wrap;
@@ -390,58 +390,7 @@
   gap: 8px 16px;
   min-width: 0;
 }
-/* A link with its icon, as the app's other links with one: the row's middle, not .ac-iconline (a link is not a row). */
-.nac__import {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 
-/* "Outro app": the catalog as rows, its starting point's apps on top (AppsPickerDialog). */
-.nac-pick .ac-dialog__body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.nac-pick__group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.nac-pick__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.nac-pick__row {
-  gap: 12px;
-  min-height: 52px;
-  padding-block: var(--action-clear);
-  border-top: 1px solid var(--line);
-}
-.nac-pick__row:first-child {
-  border-top: 0;
-}
-.nac-pick__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.nac-pick__text b {
-  font-weight: 600;
-}
-.nac-pick__text small {
-  overflow: hidden;
-  color: var(--ink-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nac-pick__on {
-  gap: 6px;
-  color: var(--ink-muted);
-  font-size: 13.5px;
-}
 .nac__look {
   display: flex;
   flex-direction: column;

@@ -34,9 +34,10 @@ pub struct ShellState {
     /// 正在打开或关掉「让别的设备连进来」；人点了不等了。
     reaching: AtomicBool,
     reach_stop: AtomicBool,
+    backup_copy_failure: Mutex<Option<String>>,
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -67,35 +68,56 @@ fn phase(app: &tauri::AppHandle) -> String {
 
 /// 本机服务的阶段变了：记下并告诉所有窗口。
 pub fn set_phase(app: &tauri::AppHandle, value: &str) {
+    record_phase(app, value);
+    notify_status(app);
+}
+
+pub fn record_phase(app: &tauri::AppHandle, value: &str) {
     if let Ok(mut slot) = app.state::<ShellState>().phase.lock() {
         *slot = value.to_string();
     }
-    let _ = app.emit("local-server://status", status(app));
+}
+
+pub fn notify_status(app: &tauri::AppHandle) {
+    let gate = app.state::<crate::ConnectionGate>();
+    let generation = match gate.intent() {
+        Ok(intent) => *intent,
+        Err(_) => return,
+    };
+    let snapshot = status(app);
+    let Ok(intent) = gate.intent() else { return; };
+    if *intent == generation && snapshot["phase"].as_str() == Some(phase(app).as_str()) {
+        let _ = app.emit("local-server://status", snapshot);
+    }
 }
 
 /// 本机服务起来了（端口可能换了）：改列表里它的地址，当前没选别处时就选它。
-pub fn local_started(app: &tauri::AppHandle, port: u16) -> Result<(), String> {
+pub fn local_started(app: &tauri::AppHandle, port: u16, generation: u64, resumed_deadline: Option<u64>) -> Result<(), String> {
     let (config, data) = dirs(app)?;
     let url = backend::origin(port);
     let mut local = places::read_local(&config, &data);
-    let mut list = places::read_servers(&config);
-    list.moved(local.url.as_deref(), &url);
-    if list.current.as_deref().is_none_or(places::is_loopback) {
-        list.choose(&url)?;
+    if let Some(deadline) = resumed_deadline {
+        // Admission already checked the wall clock. Keep the deadline on disk until readiness.
+        if !local.release_due_hold(deadline, deadline) { return Err("本机暂停状态已变更。".into()); }
     }
+    let mut list = places::read_servers(&config);
+    list.local_started(local.url.as_deref(), &url)?;
     local.url = Some(url);
     local.installed = true;
-    let reshare = local.public_url.is_some() && local.reach_port != Some(port);
+    let reshare = local.public_url.clone().filter(|_| local.reach_port != Some(port));
     places::write_local(&config, &local)?;
     places::write_servers(&config, &list)?;
-    set_phase(app, "running");
-    if reshare {
+    if let Some(expected_public) = reshare {
         // 端口换了（上次的被占了）：Tailscale 那边改分享新端口；要人去开 HTTPS 的不在这里等
         let handle = app.clone();
         std::thread::spawn(move || {
             if reach::serve(port, &mut |_| {}, &|| true).is_ok() {
                 let Ok((config, data)) = dirs(&handle) else { return };
+                let gate = handle.state::<crate::ConnectionGate>();
+                let Ok(intent) = gate.intent() else { return; };
+                if *intent != generation || handle.state::<backend::Backend>().local_port() != Some(port) { return; }
                 let mut local = places::read_local(&config, &data);
+                if local.public_url.as_deref() != Some(expected_public.as_str()) { return; }
                 local.reach_port = Some(port);
                 let _ = places::write_local(&config, &local);
             }
@@ -127,6 +149,10 @@ pub fn status(app: &tauri::AppHandle) -> Value {
     let reach = local.public_url.is_some();
     // 开着却连不上 Tailscale：别人这会儿连不进来
     let tailnet_down = reach && reach::tailnet()["state"] != "on";
+    let backup_copy_failed = local.copy_to.as_ref().is_some_and(|folder| {
+        app.state::<ShellState>().backup_copy_failure.lock()
+            .is_ok_and(|failure| failure.as_ref() == Some(folder))
+    });
     json!({
         "bundled": bundled,
         "installed": if local.installed { "app" } else { "none" },
@@ -148,7 +174,7 @@ pub fn status(app: &tauri::AppHandle) -> Value {
         "heldUntil": local.held_until,
         "tailnetDown": tailnet_down,
         "backups": {"nightly": local.nightly, "copyTo": local.copy_to, "files": backups(&data, local.copy_to.as_deref()),
-                    "problem": Value::Null},
+                    "problem": backup_copy_failed.then_some("copy")},
         "awake": false,
         "eraseTo": local.installed.then(|| data.join(format!("erased-{}", stamp())).display().to_string()),
         "erased": local.erased,
@@ -224,16 +250,19 @@ fn choose(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> Result<()
     let (config, data) = dirs(app)?;
     let origin = places::origin(server).ok_or("只能打开 https 地址，或这台电脑上的 http 地址")?;
     let page = page_path(page)?;
-    let mut list = places::read_servers(&config);
-    list.choose(&origin)?;
-    places::write_servers(&config, &list)?;
+    let local = {
+        let gate = app.state::<crate::ConnectionGate>();
+        let _intent = gate.intent()?;
+        let mut list = places::read_servers(&config);
+        list.choose(&origin)?;
+        places::write_servers(&config, &list)?;
+        places::read_local(&config, &data)
+    };
     // An invitation belongs to its original origin, even when that origin points to this installation.
     if page.starts_with("/invite/") {
         return open_remote(app, &origin, Some(&page));
     }
-    let local = places::read_local(&config, &data);
-    if local.url.as_deref() == Some(origin.as_str()) || local.is_public(&origin)
-        || (places::is_loopback(&origin) && local.installed) {
+    if local.owns_server(&origin) {
         // A saved Tailscale alias points to this service. Handover goes to the live loopback child.
         let local_port = app.state::<backend::Backend>().local_port();
         if let Some(port) = local_port.filter(|_| phase(app) == "running") {
@@ -244,12 +273,6 @@ fn choose(app: &tauri::AppHandle, server: &str, page: Option<&str>) -> Result<()
         }
         crate::connect(app.clone());
         return Ok(());
-    }
-    if places::is_loopback(&origin) {
-        // 这台电脑上别人起的服务：照样只走它自己的页面
-        app.state::<crate::LiveAddress>().set_origin(&origin, 0);
-        let url = format!("{origin}{page}").parse().map_err(|_| "地址不对".to_string())?;
-        return crate::show_live(app, url);
     }
     open_remote(app, &origin, Some(&page))
 }
@@ -282,6 +305,9 @@ fn install(app: &tauri::AppHandle, choice: LocalChoice) -> Result<(), String> {
     let state = app.state::<ShellState>();
     let cancelled = || state.cancel.load(Ordering::SeqCst);
     let (config, data) = dirs(app)?;
+    let gate = app.state::<crate::ConnectionGate>();
+    let preparation = gate.maintenance()?;
+    let initial_generation = *gate.intent()?;
     emit_step(app, "database", "active", None);
     let local = places::read_local(&config, &data);
     let bundled = app.path().resource_dir().is_ok_and(|root| {
@@ -293,16 +319,22 @@ fn install(app: &tauri::AppHandle, choice: LocalChoice) -> Result<(), String> {
     emit_step(app, "database", "done", None);
     if cancelled() { return Err("cancelled".into()); }
     emit_step(app, "start", "active", None);
-    let mut local = places::read_local(&config, &data);
-    local.run = true;
-    local.held = false;
-    local.held_until = None;
-    local.erased = None;
-    if let Some(name) = owner_name { local.owner_name = Some(name); }
-    if let Some(email) = short(choice.email.clone(), 254) { local.owner_email = Some(email); }
-    places::write_local(&config, &local)?;
-    let started = crate::connect_now(app).and_then(|_| {
-        // 没有随包后端也没配源码路径时 connect_now 什么都不做：那不算起来了
+    let generation = {
+        let intent = gate.intent()?;
+        if *intent != initial_generation { return Err("cancelled".into()); }
+        let mut local = places::read_local(&config, &data);
+        local.run = true;
+        local.held = false;
+        local.held_until = None;
+        local.erased = None;
+        if let Some(name) = owner_name { local.owner_name = Some(name); }
+        if let Some(email) = short(choice.email.clone(), 254) { local.owner_email = Some(email); }
+        places::write_local(&config, &local)?;
+        *intent
+    };
+    drop(preparation);
+    let started = crate::start_backend_now(app, crate::BackendStart::Workspace, generation).and_then(|_| {
+        // 没有随包后端也没配源码路径时不会启动：那不算起来了
         if phase(app) == "running" { Ok(()) } else { Err("这个安装包里没有本机服务".into()) }
     });
     if let Err(error) = started {
@@ -311,11 +343,16 @@ fn install(app: &tauri::AppHandle, choice: LocalChoice) -> Result<(), String> {
     }
     emit_step(app, "start", "done", None);
     if cancelled() {
+        let mut intent = gate.intent()?;
+        if *intent != generation { return Err("cancelled".into()); }
         app.state::<backend::Backend>().stop();
         let mut local = places::read_local(&config, &data);
         local.run = false;
         let _ = places::write_local(&config, &local);
-        set_phase(app, "off");
+        *intent = intent.wrapping_add(1);
+        record_phase(app, "off");
+        drop(intent);
+        notify_status(app);
         return Err("cancelled".into());
     }
     // 所有者：App 保管的所有者密钥就是所有者，不另建账号
@@ -358,17 +395,25 @@ fn set_reach(app: &tauri::AppHandle, on: bool) -> Value {
     let Ok((config, data)) = dirs(app) else { return problem(json!({"reason": "serve"})) };
     let state = app.state::<ShellState>();
     state.reach_stop.store(false, Ordering::SeqCst);
-    let mut local = places::read_local(&config, &data);
+    let gate = app.state::<crate::ConnectionGate>();
+    let Ok(intent) = gate.intent() else { return problem(json!({"reason": "serve"})); };
+    let generation = *intent;
+    let local = places::read_local(&config, &data);
     let running = phase(app) == "running";
+    drop(intent);
     if !on {
-        if let Some(url) = local.public_url.take() { reach::unserve(&url); }
+        if let Some(url) = local.public_url { reach::unserve(&url); }
+        let Ok(intent) = gate.intent() else { return problem(json!({"reason": "back"})); };
+        let mut local = places::read_local(&config, &data);
+        local.public_url = None;
         local.reach_port = None;
         if write_public(&data, None).and_then(|_| places::write_local(&config, &local)).is_err() {
             return problem(json!({"reason": "back"}));
         }
+        drop(intent);
         if running {
             reach_stage(app, json!({"stage": "restarting"}));
-            if crate::connect_now(app).is_err() { return problem(json!({"reason": "back"})); }
+            if crate::resume_backend_now(app, generation).is_err() { return problem(json!({"reason": "back"})); }
         }
         let back = places::read_local(&config, &data).url.unwrap_or_default();
         return json!({"ok": true, "url": back});
@@ -382,13 +427,20 @@ fn set_reach(app: &tauri::AppHandle, on: bool) -> Value {
         Ok(public) => public,
         Err(why) => return problem(why.to_json()),
     };
-    local.public_url = Some(public.clone());
-    local.reach_port = Some(port);
-    if write_public(&data, Some(&public)).and_then(|_| places::write_local(&config, &local)).is_err() {
-        return problem(json!({"reason": "serve"}));
+    {
+        let Ok(intent) = gate.intent() else { return problem(json!({"reason": "serve"})); };
+        if *intent != generation || app.state::<backend::Backend>().local_port() != Some(port) {
+            return problem(json!({"reason": "start"}));
+        }
+        let mut local = places::read_local(&config, &data);
+        local.public_url = Some(public.clone());
+        local.reach_port = Some(port);
+        if write_public(&data, Some(&public)).and_then(|_| places::write_local(&config, &local)).is_err() {
+            return problem(json!({"reason": "serve"}));
+        }
     }
     reach_stage(app, json!({"stage": "restarting"}));
-    if crate::connect_now(app).is_err() {
+    if crate::resume_backend_now(app, generation).is_err() {
         return problem(json!({"reason": "start"}));
     }
     json!({"ok": true, "url": public})
@@ -409,47 +461,79 @@ fn private_backup_file(target: &Path) -> Result<std::fs::File, String> {
     let archive = options.open(target).map_err(|_| "无法创建私有备份文件，或同名备份已存在")?;
     #[cfg(unix)] {
         use std::os::unix::fs::PermissionsExt;
-        archive.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|_| "无法限制备份文件权限")?;
+        if archive.set_permissions(std::fs::Permissions::from_mode(0o600)).is_err() {
+            drop(archive);
+            let _ = std::fs::remove_file(target);
+            return Err("无法限制备份文件权限".into());
+        }
     }
     Ok(archive)
 }
 
+fn validate_backup_copy_folder(data: &Path, folder: &Path) -> Result<(), String> {
+    if !folder.is_absolute() || !folder.is_dir() { return Err("要选一个已有的文件夹".into()); }
+    let selected = folder.canonicalize().map_err(|_| "无法打开备份副本文件夹")?;
+    if data.join("backups").canonicalize().is_ok_and(|local| local == selected) {
+        return Err("backup-copy-local-folder".into());
+    }
+    Ok(())
+}
+
+fn copy_backup(source: &Path, folder: &Path) -> Result<(), String> {
+    let name = source.file_name().ok_or("备份文件缺少文件名")?;
+    let destination = folder.join(name);
+    let mut archive = std::fs::File::open(source).map_err(|e| e.to_string())?;
+    // A destination that already exists might be another path to the source.
+    let mut copy = private_backup_file(&destination)?;
+    let result = std::io::copy(&mut archive, &mut copy).and_then(|_| copy.sync_all());
+    drop(copy);
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&destination);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
 fn backup(app: &tauri::AppHandle) -> Result<String, String> {
+    let gate = app.state::<crate::ConnectionGate>();
+    let _operation = gate.maintenance()?;
     let (config, data) = dirs(app)?;
     let local = places::read_local(&config, &data);
-    let was_running = phase(app) == "running";
+    let backend = app.state::<backend::Backend>();
+    let generation = *gate.intent()?;
+    let was_running = backend.local_port().is_some();
     // 停着备份：数据库和文件不会写到一半
     if was_running { stop_local(app); }
     let result = (|| {
     let folder = data.join("backups");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let target = folder.join(format!("vortoone-{}.tar.gz", stamp()));
-    let mut parts = vec!["home".to_string()];
-    for extra in [places::OWNER_KEY_FILE, "model.env"] {
-        if data.join(extra).is_file() { parts.push(extra.into()); }
-    }
-    let archive = private_backup_file(&target)?;
-    // tar writes into the already-open 0600 file, with no public-permission creation window.
-    let made = Command::new("tar").arg("-czf").arg("-").arg("-C").arg(&data).args(&parts)
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::from(archive)).status();
+    let made = runtime_tool(app, [
+        std::ffi::OsStr::new("desktop-home-backup"),
+        std::ffi::OsStr::new("--data-dir"), data.as_os_str(),
+        std::ffi::OsStr::new("--archive"), target.as_os_str(),
+    ]);
     match made {
-        Ok(code) if code.success() => {
-            if let Some(copy_to) = local.copy_to.as_deref() {
-                let _ = std::fs::copy(&target, Path::new(copy_to).join(target.file_name().unwrap_or_default()));
-            }
+        Ok(_) => {
+            let failed_copy = local.copy_to.filter(|folder| copy_backup(&target, Path::new(folder)).is_err());
             let mut files = backups(&data, None);
             for old in files.drain(KEEP_BACKUPS.min(files.len())..) {
                 if let Some(path) = old["path"].as_str() { let _ = std::fs::remove_file(path); }
             }
+            let copy_failed = failed_copy.is_some();
+            if let Ok(mut failure) = app.state::<ShellState>().backup_copy_failure.lock() {
+                *failure = failed_copy;
+            }
+            if copy_failed { return Err("backup-copy".into()); }
             Ok(target.display().to_string())
         }
         _ => {
-            let _ = std::fs::remove_file(&target);
             Err("备份没有完成".into())
         }
     }
     })();
-    if was_running { crate::connect(app.clone()); }
+    notify_status(app);
+    if was_running { crate::resume_backend(app.clone(), generation); }
     result
 }
 
@@ -467,10 +551,13 @@ fn restore(app: &tauri::AppHandle, file: &str) -> Result<(), String> {
     if !ask(app, "恢复这份家的备份", "恢复聊天、设置等家数据；备份中的额外文件另存保留，供你找回。当前家数据会在旁边保留。\n\n恢复后，已连接的电脑需要重新配对。", "确认恢复") {
         return Err("cancelled".into());
     }
-    let was_running = phase(app) == "running";
+    let gate = app.state::<crate::ConnectionGate>();
+    let _operation = gate.maintenance()?;
+    let generation = *gate.intent()?;
+    let was_running = app.state::<backend::Backend>().local_port().is_some();
     stop_local(app);
     let restored = crate::connector::restore_home(app, &data, &path);
-    if restored.is_ok() || was_running { crate::connect(app.clone()); }
+    if restored.is_ok() || was_running { crate::resume_backend(app.clone(), generation); }
     restored
 }
 
@@ -483,38 +570,101 @@ fn destroy_live_window(app: &tauri::AppHandle) {
     }
 }
 
+fn archive_erased_files(
+    data: &Path,
+    target: &Path,
+    commit: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut folder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        folder.mode(0o700);
+    }
+    folder.create(target).map_err(|_| "move".to_string())?;
+    let mut moved = Vec::new();
+    let result = (|| {
+        for name in ["home", places::OWNER_KEY_FILE, "model.env", "backend.port", places::PUBLIC_URL_FILE] {
+            let source = data.join(name);
+            match std::fs::symlink_metadata(&source) {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err("move".into()),
+            }
+            std::fs::rename(&source, target.join(name)).map_err(|_| "move".to_string())?;
+            moved.push(name);
+        }
+        commit()
+    })();
+    if let Err(error) = &result {
+        let mut rollback_failed = false;
+        for name in moved.into_iter().rev() {
+            let source = data.join(name);
+            if std::fs::symlink_metadata(&source).is_ok() || std::fs::rename(target.join(name), &source).is_err() {
+                rollback_failed = true;
+            }
+        }
+        if rollback_failed {
+            return Err(format!("move-partial:{}", target.display()));
+        }
+        if !error.starts_with("move-partial:") {
+            let _ = std::fs::remove_dir(target);
+        }
+    }
+    result
+}
+
 fn erase(app: &tauri::AppHandle) -> Result<String, String> {
+    let gate = app.state::<crate::ConnectionGate>();
+    let _operation = gate.maintenance()?;
     let (config, data) = dirs(app)?;
-    let mut local = places::read_local(&config, &data);
+    let mut intent = gate.intent()?;
+    let local = places::read_local(&config, &data);
+    *intent = intent.wrapping_add(1);
     app.state::<backend::Backend>().stop();
+    record_phase(app, "stopped");
+    let target = data.join(format!("erased-{}", stamp()));
+    let result = archive_erased_files(&data, &target, || {
+        let original = places::read_servers(&config);
+        let mut list = original.clone();
+        if let Some(url) = local.url.as_deref() { list.remove(url); }
+        if let Some(public) = local.public_url.as_deref() { list.remove(public); }
+        places::write_servers(&config, &list).map_err(|_| "move".to_string())?;
+        let reset = places::LocalState {
+            erased: Some(target.display().to_string()),
+            ignore_legacy_model_env: true,
+            ..places::LocalState::default()
+        };
+        if places::write_local(&config, &reset).is_err() {
+            if places::write_servers(&config, &original).is_err() {
+                return Err(format!("move-partial:{}", target.display()));
+            }
+            return Err("move".into());
+        }
+        Ok(())
+    });
+    drop(intent);
+    if let Err(error) = result {
+        notify_status(app);
+        return Err(error);
+    }
     if let Some(public) = local.public_url.as_deref() {
         reach::unserve(public);
     }
-    let target = data.join(format!("erased-{}", stamp()));
-    std::fs::create_dir_all(&target).map_err(|_| "move".to_string())?;
-    for name in ["home", places::OWNER_KEY_FILE, "backend.port", places::PUBLIC_URL_FILE] {
-        if data.join(name).exists() {
-            std::fs::rename(data.join(name), target.join(name)).map_err(|_| "move".to_string())?;
-        }
-    }
-    let mut list = places::read_servers(&config);
-    if let Some(url) = local.url.as_deref() { list.remove(url); }
-    if let Some(public) = local.public_url.as_deref() { list.remove(public); }
-    places::write_servers(&config, &list)?;
-    local = places::LocalState { erased: Some(target.display().to_string()), ..places::LocalState::default() };
-    places::write_local(&config, &local)?;
     app.state::<crate::LiveAddress>().clear();
     destroy_live_window(app);
     set_phase(app, "off");
     if let Ok(mut mode) = app.state::<ShellState>().welcome_mode.lock() { *mode = Some("owner".into()); }
-    open_welcome_after_erase(app)?;
+    if let Err(error) = open_welcome_after_erase(app) {
+        eprintln!("无法打开清除后的设置窗口: {error}");
+    }
     Ok(target.display().to_string())
 }
 
 // ── 搬家：导出并停用这里、从搬家包导入（菜单「开发版」；排除规则只在后端 home_move.py 一处） ──────
 
 /// 用随包后端（源码开发时用 backend.json 的 Python）在这个家的目录里跑一个子命令，读它打的那一行 JSON。
-fn runtime_tool(app: &tauri::AppHandle, args: &[&str]) -> Result<Value, String> {
+fn runtime_tool(app: &tauri::AppHandle, args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> Result<Value, String> {
     let (config, data) = dirs(app)?;
     let runtime = app.path().resource_dir().map_err(|e| e.to_string())?.join("runtime").join(backend::BUNDLED_RUNTIME);
     let home = data.join("home");
@@ -565,6 +715,10 @@ pub fn move_out(app: tauri::AppHandle) {
         let Some(path) = app.dialog().file().add_filter("VortoOne 搬家包", &["gz"])
             .set_file_name(format!("vortoone-home-{}.tar.gz", stamp())).blocking_save_file()
             .and_then(|f| f.into_path().ok()) else { return };
+        let gate = app.state::<crate::ConnectionGate>();
+        let Ok(_operation) = gate.maintenance() else {
+            return tell(&app, "搬家", "本机服务正在启动或维护，请稍后重试。", true);
+        };
         let was_running = phase(&app) == "running";
         stop_local(&app);
         let target = path.display().to_string();
@@ -606,6 +760,10 @@ pub fn move_in(app: tauri::AppHandle) {
         let Ok((config, data)) = dirs(&app) else { return };
         let Some(path) = app.dialog().file().add_filter("VortoOne 搬家包", &["gz"]).blocking_pick_file()
             .and_then(|f| f.into_path().ok()) else { return };
+        let gate = app.state::<crate::ConnectionGate>();
+        let Ok(_operation) = gate.maintenance() else {
+            return tell(&app, "搬家", "本机服务正在启动或维护，请稍后重试。", true);
+        };
         let package = path.display().to_string();
         stop_local(&app);
         let mut result = runtime_tool(&app, &["home-import", &package]);
@@ -665,9 +823,13 @@ pub fn server_choose(window: tauri::WebviewWindow, app: tauri::AppHandle, server
 pub fn server_remove(window: tauri::WebviewWindow, app: tauri::AppHandle, server: String) -> Result<(), String> {
     check(&window)?;
     let config = dirs(&app)?.0;
-    let mut list = places::read_servers(&config);
-    list.remove(&server);
-    places::write_servers(&config, &list)?;
+    {
+        let gate = app.state::<crate::ConnectionGate>();
+        let _intent = gate.intent()?;
+        let mut list = places::read_servers(&config);
+        list.remove(&server);
+        places::write_servers(&config, &list)?;
+    }
     if places::origin(&server).is_some_and(|o| o == app.state::<crate::LiveAddress>().origin()) {
         app.state::<crate::LiveAddress>().clear();
         destroy_live_window(&app);
@@ -923,7 +1085,6 @@ pub fn app_info(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<V
             "nightlyBackups": false,
             "awake": false,
             "localEmailRequired": false,
-            "jev": false,
             "nativeUpdater": native_updater,
             "versionsWindow": true,
             "modelSettingsWindow": true,
@@ -963,20 +1124,40 @@ pub fn local_server_cancel(window: tauri::WebviewWindow, app: tauri::AppHandle) 
 pub fn local_server_start(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
     check(&window)?;
     let (config, data) = dirs(&app)?;
+    let gate = app.state::<crate::ConnectionGate>();
+    let mut intent = gate.intent()?;
     let mut local = places::read_local(&config, &data);
     if !local.installed { return Err("这台电脑上还没有设置服务".into()); }
     local.run = true;
     local.held = false;
     local.held_until = None;
     places::write_local(&config, &local)?;
-    crate::connect(app);
+    *intent = intent.wrapping_add(1);
+    let generation = *intent;
+    drop(intent);
+    crate::queue_backend_start(app, crate::BackendStart::Workspace, generation);
     Ok(())
+}
+
+pub fn schedule_resume(app: tauri::AppHandle, deadline: u64, generation: u64) {
+    std::thread::spawn(move || {
+        let gate = app.state::<crate::ConnectionGate>();
+        loop {
+            if !gate.is_current(generation) { return; }
+            let remaining = deadline.saturating_sub(now_ms());
+            if remaining == 0 { break; }
+            std::thread::sleep(Duration::from_millis(remaining.min(60_000)));
+        }
+        crate::queue_backend_start(app, crate::BackendStart::TimedResume(deadline), generation);
+    });
 }
 
 #[tauri::command]
 pub fn local_server_stop(window: tauri::WebviewWindow, app: tauri::AppHandle, forget: bool, minutes: Option<u64>) -> Result<(), String> {
     check(&window)?;
     let (config, data) = dirs(&app)?;
+    let gate = app.state::<crate::ConnectionGate>();
+    let mut intent = gate.intent()?;
     let mut local = places::read_local(&config, &data);
     if forget {
         local.run = false;
@@ -987,20 +1168,14 @@ pub fn local_server_stop(window: tauri::WebviewWindow, app: tauri::AppHandle, fo
         local.held_until = minutes.map(|m| now_ms() + m.min(24 * 60) * 60_000);
     }
     places::write_local(&config, &local)?;
-    stop_local(&app);
-    if let (false, Some(until)) = (forget, local.held_until) {
-        // 停一段时间：到点自己起来（期间有人点了「启动」或改了停多久，就不管了）
-        let handle = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(until.saturating_sub(now_ms())));
-            let Ok((config, data)) = dirs(&handle) else { return };
-            let mut current = places::read_local(&config, &data);
-            if current.held && current.held_until == Some(until) {
-                current.held = false;
-                current.held_until = None;
-                if places::write_local(&config, &current).is_ok() { crate::connect(handle); }
-            }
-        });
+    *intent = intent.wrapping_add(1);
+    let generation = *intent;
+    app.state::<backend::Backend>().stop();
+    record_phase(&app, "stopped");
+    drop(intent);
+    notify_status(&app);
+    if let Some(deadline) = local.timed_hold() {
+        schedule_resume(app.clone(), deadline, generation);
     }
     Ok(())
 }
@@ -1042,14 +1217,25 @@ pub async fn local_server_backup(window: tauri::WebviewWindow, app: tauri::AppHa
 pub fn local_server_backups_set(window: tauri::WebviewWindow, app: tauri::AppHandle, nightly: bool, copy_to: Option<String>) -> Result<(), String> {
     check(&window)?;
     let (config, data) = dirs(&app)?;
-    let mut local = places::read_local(&config, &data);
     if let Some(folder) = copy_to.as_deref() {
-        if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() { return Err("要选一个已有的文件夹".into()); }
+        validate_backup_copy_folder(&data, Path::new(folder))?;
     }
-    local.nightly = nightly;
-    local.copy_to = copy_to;
-    places::write_local(&config, &local)?;
-    let _ = app.emit("local-server://status", status(&app));
+    let copy_target_changed = {
+        let gate = app.state::<crate::ConnectionGate>();
+        let _intent = gate.intent()?;
+        let mut local = places::read_local(&config, &data);
+        let changed = local.copy_to != copy_to;
+        local.nightly = nightly;
+        local.copy_to = copy_to;
+        places::write_local(&config, &local)?;
+        changed
+    };
+    if copy_target_changed {
+        if let Ok(mut failure) = app.state::<ShellState>().backup_copy_failure.lock() {
+            *failure = None;
+        }
+    }
+    notify_status(&app);
     Ok(())
 }
 
@@ -1060,9 +1246,9 @@ pub async fn local_server_restore(window: tauri::WebviewWindow, app: tauri::AppH
 }
 
 #[tauri::command]
-pub fn local_server_erase(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<String, String> {
+pub async fn local_server_erase(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<String, String> {
     check(&window)?;
-    erase(&app)
+    tauri::async_runtime::spawn_blocking(move || erase(&app)).await.map_err(|_| "清除没有完成")?
 }
 
 #[tauri::command]
@@ -1238,6 +1424,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn erase_moves_the_saved_model_and_rolls_back_files_if_the_reset_cannot_commit() {
+        let root = std::env::temp_dir().join(format!("vortoone-erase-{}", crate::connector_secrets::random_id().unwrap()));
+        let old = root.join("erased");
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        std::fs::write(root.join("home").join("chat"), "fixture chat").unwrap();
+        std::fs::write(root.join("model.env"), "fixture model settings").unwrap();
+        let model = root.join("model.env");
+        let commit_error = archive_erased_files(&root, &old, || Err("move".into()));
+        assert_eq!(commit_error.unwrap_err(), "move");
+        assert_eq!(std::fs::read_to_string(&model).unwrap(), "fixture model settings");
+        assert!(root.join("home").join("chat").is_file());
+        assert!(!old.exists());
+
+        archive_erased_files(&root, &old, || Ok(())).unwrap();
+        assert!(!model.exists());
+        assert!(!root.join("home").exists());
+        assert_eq!(std::fs::read_to_string(old.join("model.env")).unwrap(), "fixture model settings");
+        assert!(old.join("home").join("chat").is_file());
+        assert!(archive_erased_files(&root, &old, || Ok(())).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     #[cfg(unix)]
     fn credential_backup_file_is_private_before_writing_and_cannot_replace_a_saved_backup() {
         use std::io::Write;
@@ -1251,6 +1460,47 @@ mod tests {
         drop(archive);
         assert!(private_backup_file(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"private backup fixture");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn backup_copy_preserves_the_local_archive_and_refuses_existing_destinations() {
+        let root = std::env::temp_dir().join(format!("vortoone-backup-copy-{}", crate::connector_secrets::random_id().unwrap()));
+        let local = root.join("backups");
+        let mirror = root.join("mirror");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::create_dir_all(&mirror).unwrap();
+        let source = local.join("vortoone-backup.tar.gz");
+        let replica = mirror.join("vortoone-backup.tar.gz");
+        let original = b"private backup fixture";
+        std::fs::write(&source, original).unwrap();
+
+        let same_folder = local.join(".");
+        assert_eq!(
+            validate_backup_copy_folder(&root, &same_folder).unwrap_err(),
+            "backup-copy-local-folder",
+        );
+        #[cfg(unix)]
+        {
+            let alias = root.join("alias");
+            std::os::unix::fs::symlink(&local, &alias).unwrap();
+            assert_eq!(
+                validate_backup_copy_folder(&root, &alias).unwrap_err(),
+                "backup-copy-local-folder",
+            );
+            assert!(copy_backup(&source, &alias).is_err());
+        }
+        assert!(copy_backup(&source, &same_folder).is_err());
+        assert!(copy_backup(&source, &root.join("disconnected-drive")).is_err());
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+
+        validate_backup_copy_folder(&root, &mirror).unwrap();
+        copy_backup(&source, &mirror).unwrap();
+        assert_eq!(std::fs::read(&replica).unwrap(), original);
+        std::fs::write(&replica, b"existing backup").unwrap();
+        assert!(copy_backup(&source, &mirror).is_err());
+        assert_eq!(std::fs::read(&replica).unwrap(), b"existing backup");
+        assert_eq!(std::fs::read(&source).unwrap(), original);
         std::fs::remove_dir_all(root).unwrap();
     }
 

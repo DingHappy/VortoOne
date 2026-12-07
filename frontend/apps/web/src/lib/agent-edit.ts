@@ -44,8 +44,6 @@ export interface Saved {
   machine?: string;
   /** Who thinks (owner and admins only; absent until loaded). */
   brain?: BrainChoice;
-  /** Its group (ADR 0083): `NO_GROUP` or a group id; absent until the groups load. */
-  group?: string;
 }
 
 /** What the person changed. `levels` only includes the resources touched. */
@@ -62,7 +60,6 @@ export interface Edits {
   channels?: string[];
   machine?: string;
   brain?: BrainChoice;
-  group?: string;
 }
 
 export type Field = Exclude<keyof Edits, "levels"> | "levels";
@@ -70,8 +67,9 @@ export type Field = Exclude<keyof Edits, "levels"> | "levels";
 /**
  * Who edits what (the server's rules): admins everything; the agent's owner its look, audience, channels, computer
  * and who thinks, including its API model. Channels, for both, only the ones they may put an agent in
- * (`addsAgentsTo`). Access and
- * repositories are admins' like its scopes: giving an agent more is an admin's call.
+ * (`addsAgentsTo`). Access is admins' like its scopes: giving an agent more is an admin's call. Its connector and
+ * built-in levels and its repositories come from its role and are read only here (a change goes through a proposal);
+ * mailboxes and databases keep their own saves.
  */
 export type Viewer = "admin" | "owner" | "member";
 export const OWNER_EDITS: ReadonlySet<Field> = new Set<Field>([
@@ -83,7 +81,7 @@ export const OWNER_EDITS: ReadonlySet<Field> = new Set<Field>([
   "model",
 ]);
 export const canEdit = (viewer: Viewer, field: Field) =>
-  viewer === "admin" || (viewer === "owner" && OWNER_EDITS.has(field));
+  field !== "repos" && (viewer === "admin" || (viewer === "owner" && OWNER_EDITS.has(field)));
 
 /** Where each field lives: its tab, and its section in Configurações. */
 export const FIELD_PLACE: Record<Field, { tab: AgentTab; sec?: AgentSection }> = {
@@ -99,7 +97,6 @@ export const FIELD_PLACE: Record<Field, { tab: AgentTab; sec?: AgentSection }> =
   channels: { tab: "settings", sec: "channels" },
   machine: { tab: "settings", sec: "computer" },
   brain: { tab: "settings", sec: "brain" },
-  group: { tab: "settings", sec: "identity" },
 };
 
 export const sameLook = (a: Look, b: Look) => a.color === b.color && a.eyes === b.eyes && a.accessory === b.accessory;
@@ -133,7 +130,6 @@ export function changedKeys(saved: Saved, edits: Edits): ChangeKey[] {
   if (edits.channels && saved.channels && !sameList(edits.channels, saved.channels)) add("channels");
   if (edits.machine !== undefined && saved.machine !== undefined && edits.machine !== saved.machine) add("machine");
   if (edits.brain && saved.brain && !sameBrain(edits.brain, saved.brain)) add("brain");
-  if (edits.group !== undefined && saved.group !== undefined && edits.group !== saved.group) add("group");
   return out;
 }
 

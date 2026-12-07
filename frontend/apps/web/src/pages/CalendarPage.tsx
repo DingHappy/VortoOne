@@ -1,5 +1,5 @@
 import type { CalendarEvent, CalendarRange, SeriesScope } from "@vortoone/client";
-import { useCalendar, useCalendarAction, useReminderAction, useRoutines } from "@vortoone/client";
+import { useCalendar, useCalendarAction, useRoutines } from "@vortoone/client";
 import {
   addDays,
   addMinutes,
@@ -15,11 +15,9 @@ import {
   collapseRoutines,
   type ItemSource,
   isBarItem,
-  myRsvp,
   onDay,
   rangeLabel,
   sameDay,
-  slotText,
   startOfDay,
   stepFocus,
   toItems,
@@ -27,13 +25,10 @@ import {
   viewDays,
   viewRange,
 } from "@vortoone/client/lib/calendar";
-import { errorText } from "@vortoone/client/lib/errors";
-import { joinNames } from "@vortoone/client/lib/format";
 import { can } from "@vortoone/client/lib/permissions";
 import { runPixelStatus, runPixels } from "@vortoone/client/lib/routine-view";
 import { browserTimezone } from "@vortoone/client/lib/routines";
 import {
-  ApprovalCard,
   Button,
   FilterToggle,
   Icon,
@@ -49,7 +44,7 @@ import {
 } from "@vortoone/ui";
 import { zonedInstant } from "@vortoone/ui/recurrence";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { actorKey, useActors } from "@/components/actors";
 import { AgendaView } from "@/components/calendar/AgendaView";
@@ -78,11 +73,10 @@ const SOURCES: { source: ItemSource; icon: IconName }[] = [
   { source: "person", icon: "person" },
   { source: "agent", icon: "agent" },
   { source: "routine", icon: "routines" },
-  { source: "reminder", icon: "bell" },
   { source: "deadline", icon: "issues" },
 ];
 type Filters = Record<ItemSource, boolean>;
-const ALL_SOURCES: Filters = { person: true, agent: true, routine: true, reminder: true, deadline: true };
+const ALL_SOURCES: Filters = { person: true, agent: true, routine: true, deadline: true };
 
 /** A pending edit or delete of a recurring event: which occurrences? */
 interface SeriesAsk {
@@ -108,11 +102,10 @@ const shortcutsFree = (e: KeyboardEvent) => {
  */
 export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: string }) {
   const { t, i18n } = useTranslation();
-  const { org, me } = useOrg();
+  const { org } = useOrg();
   const toast = useToast();
   const actors = useActors();
   const action = useCalendarAction(org.id);
-  const reminders = useReminderAction(org.id);
   const [now, setNow] = useState(() => new Date());
   // The calendar can be read in another zone: items are shown at that zone's wall-clock time.
   const [viewZone, setViewZone] = useState(() => browserTimezone() ?? "UTC");
@@ -203,7 +196,6 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
   };
   const placeholders = useDelayed(range.isLoading);
   const busy = useMemo(() => new Set(all.map((it) => calendarYmd(it.start))), [all]);
-  const proposal = range.data?.proposals[0];
 
   const newAt = (day: Date) => {
     const start = zonedInstant(calendarYmd(day), "09:00", viewZone);
@@ -293,35 +285,9 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
     if (isSeries(e)) setAsk({ action: "delete", run });
     else run();
   };
-  const cancelReminder = (id: string) => {
-    setOpenKey(null);
-    reminders.mutate(
-      { type: "cancel", id },
-      {
-        onSuccess: () => toast.show(t("calendar.reminderCancelled")),
-        onError: (error) => toast.show(errorText(t, error), "error"),
-      },
-    );
-  };
-  const respond = (item: CalItem, status: "accepted" | "declined") => {
-    const e = events.get(item.key);
-    if (!e) return;
-    action.mutate(
-      { type: "respond", id: e.id, status },
-      { onError: (error) => toast.show(errorText(t, error, i18n.language), "error") },
-    );
-  };
-  const rsvpOf = (item: CalItem) => {
-    const e = item.kind === "event" ? events.get(item.key) : undefined;
-    const status = myRsvp(e, me.user.id);
-    if (!e || !status) return undefined;
-    const answers = new Map(e.rsvp.filter((r) => r.type === "person").map((r) => [r.id, r.status]));
-    return { status, answers, onRespond: (next: "accepted" | "declined") => respond(item, next) };
-  };
   const details = (item: CalItem) => (
     <ItemDetails
       item={item}
-      rsvp={rsvpOf(item)}
       onEdit={
         item.kind === "event"
           ? () => {
@@ -331,7 +297,6 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
           : undefined
       }
       onDelete={item.kind === "event" ? () => remove(item) : undefined}
-      onCancel={item.reminderId && item.canCancel ? () => cancelReminder(item.reminderId as string) : undefined}
     />
   );
   const inGrid = items.filter((it) => days.some((d) => onDay(it, d)));
@@ -509,7 +474,6 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
         </div>
         {panel && (
           <aside className="cal-side" aria-label={t("calendar.panel")}>
-            {proposal && <Proposal proposal={proposal} />}
             <MiniMonth
               focus={focus}
               today={today}
@@ -600,51 +564,4 @@ function eventsByKey(range: CalendarRange | undefined) {
   for (const e of range?.events ?? [])
     map.set(e.occurrenceStart ? `${e.seriesId ?? e.id}@${e.occurrenceStart}` : e.id, e);
   return map;
-}
-
-function Proposal({ proposal }: { proposal: CalendarRange["proposals"][number] }) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const actors = useActors();
-  const action = useCalendarAction(org.id);
-  const agent = { type: "agent" as const, id: proposal.agentId };
-  const when = slotText(i18n.language, proposal.start, proposal.end);
-  const people = joinNames(proposal.participants.map(actors.name), t);
-  return (
-    <ApprovalCard
-      status="waiting"
-      aria-label={t("calendar.proposal")}
-      avatar={actors.avatar(agent)}
-      who={<Trans i18nKey="calendar.proposes" values={{ name: actors.name(agent) }} components={[<b key="b" />]} />}
-      title={proposal.title}
-      detail={[t("calendar.proposalDetail", { when, people }), proposal.note].filter(Boolean).join(" · ")}
-      actions={
-        <>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={action.isPending}
-            loading={action.isPending && action.variables?.type === "confirm"}
-            onClick={() =>
-              action.mutate(
-                { type: "confirm", id: proposal.id },
-                { onSuccess: () => toast.show(t("calendar.confirmed")) },
-              )
-            }
-          >
-            {t("calendar.confirm")}
-          </Button>
-          <Button
-            size="sm"
-            disabled={action.isPending}
-            loading={action.isPending && action.variables?.type === "dismiss"}
-            onClick={() => action.mutate({ type: "dismiss", id: proposal.id })}
-          >
-            {t("calendar.otherTime")}
-          </Button>
-        </>
-      }
-    />
-  );
 }

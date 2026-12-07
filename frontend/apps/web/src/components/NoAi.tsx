@@ -2,6 +2,7 @@ import type { Message } from "@vortoone/client";
 import { useAiStatus, useAuthConfig, useMessages, useThreadMessages } from "@vortoone/client";
 import { withoutApiKeys } from "@vortoone/client/lib/api-key-text";
 import type { BillingHold } from "@vortoone/client/lib/billing";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { FIX_BRAIN_SCREEN, failedRunFix } from "@vortoone/client/lib/errors";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import {
@@ -23,7 +24,6 @@ import {
 } from "@vortoone/client/lib/no-ai";
 import { can } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
-import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Button, Chip, Dialog, DialogFooter, EventPillAction, Icon, InfoHint } from "@vortoone/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -32,10 +32,11 @@ import { useTranslation } from "react-i18next";
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { useOpenBilling } from "@/components/BillingLinkButton";
 import { type ConnectAiRequest, useConnectAi } from "@/components/ConnectAi";
+import { DesktopAiSetupDialog } from "@/components/DesktopAiSetup";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestNote, RequestOpen } from "@/components/RequestCard";
-import { TeamTemplatesDialog } from "@/components/TeamPlan";
 import { useDirectory } from "@/hooks/useDirectory";
+import { canOpenDesktopModelSettings, desktopMetadata } from "@/lib/desktop-metadata";
 import { usePaidReturn } from "@/lib/paid-return";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { useChannelEvents } from "@/realtime/context";
@@ -55,11 +56,13 @@ export function NoAiBanner({
   dmAgentId,
   resume,
   onConnectWorkspace,
+  usePiHere,
 }: {
   agentIds: string[];
   dmAgentId?: string;
   resume?: boolean;
   onConnectWorkspace?: () => void;
+  usePiHere?: () => boolean;
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -67,34 +70,48 @@ export function NoAiBanner({
   const status = useAiStatus(org.id);
   const connect = useConnectAi();
   const held = usePlanHold() !== null;
+  const [openLocal, setOpenLocal] = useState(false);
+  const localDialog = openLocal && !held && !org.deletion
+    ? <DesktopAiSetupDialog usePiHere={usePiHere} onClose={() => setOpenLocal(false)} />
+    : null;
   // On a billing hold an AI comes after the plan: the agent's card and the hold's banner say so.
-  if (!status.data || !connect || held) return null;
+  if (!status.data || !connect || held) return localDialog;
   // On Home, a specialist with AI can coexist with a main assistant that still needs to be set up.
-  const mainId = resume && status.data.any ? agentIds.find((id) => isRightHand(dir.agentById.get(id))) : undefined;
+  const mainId = resume && status.data.any ? agentIds.find((id) => {
+    const agent = dir.agentById.get(id);
+    return isRightHand(agent) || isMainChannelAgent(agent);
+  }) : undefined;
   const target = dmAgentId ?? mainId;
   if (target) {
-    if (aiStateOf(status.data, target) !== "no_ai") return null;
+    if (aiStateOf(status.data, target) !== "no_ai") return localDialog;
     const agent = dir.agentById.get(target);
+    const desktopMain = isMainChannelAgent(agent) && !!usePiHere && org.role === "owner" &&
+      canOpenDesktopModelSettings(me.desktopManaged) && desktopMetadata()?.desktopQuickModelSettings === true;
     const name = agent?.name ?? t("channel.unknownAgent");
+    const connectAction = desktopMain ? () => setOpenLocal(true) :
+      resume && onConnectWorkspace ? onConnectWorkspace : () => connect.open({ agentId: target, chat: !!dmAgentId });
+    const actionLabel = resume || desktopMain ? "noAi.banner.resumeAction" :
+      agent?.personalCodex ? "personalCodex.check" : "noAi.action";
     return (
-      <div className="noai-banner ac-actline" role="status">
-        <span className="noai-banner__text ac-iconline">
-          <Icon name="plug" size={16} />
-          <b>
-            {agent?.personalCodex
-              ? t("personalCodex.notReady")
-              : t(noAiStatusKey(status.data, target), agentGrammar(name))}
-          </b>
-        </span>
-        {mayConnectAi(agent, me.user.id, org) && (
-          <Button size="sm" onClick={() => connect.open({ agentId: target, chat: !!dmAgentId })}>
-            {t(resume ? "noAi.banner.resumeAction" : agent?.personalCodex ? "personalCodex.check" : "noAi.action")}
-          </Button>
-        )}
-      </div>
+      <>
+        <div className="noai-banner ac-actline" role="status">
+          <span className="noai-banner__text ac-iconline">
+            <Icon name="plug" size={16} />
+            <b>
+              {desktopMain ? t("onboarding.desktopSetup.deferredSetupTitle") : agent?.personalCodex
+                ? t("personalCodex.notReady")
+                : t(noAiStatusKey(status.data, target), agentGrammar(name))}
+            </b>
+          </span>
+          {mayConnectAi(agent, me.user.id, org) && (
+            <Button size="sm" onClick={connectAction}>{t(actionLabel)}</Button>
+          )}
+        </div>
+        {localDialog}
+      </>
     );
   }
-  if (status.data.any || agentIds.length === 0) return null;
+  if (status.data.any || agentIds.length === 0) return localDialog;
   const action = t(resume ? "noAi.banner.resumeAction" : "noAi.banner.orgAction");
   // The workspace has no AI at all: Connect for the whole team, whoever is in the channel (ADR 0160, "For the whole
   // team"). Only someone else's agent alone in it opens its own dialog, which says who connects it.
@@ -237,7 +254,6 @@ function KeptCard({ message, card, hold }: { message: Message; card: NoAiCardMet
   const billingUrl = useAuthConfig().data?.billingUrl;
   const paid = usePaidReturn(org.id, hold !== null);
   const billing = useOpenBilling(org.id, "hold");
-  const [templates, setTemplates] = useState(false);
   const agent = dir.agentById.get(card.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
   const ai = aiStateOf(status.data, card.agentId);
@@ -296,41 +312,22 @@ function KeptCard({ message, card, hold }: { message: Message; card: NoAiCardMet
   }
   const code = hold ?? "payment";
   const canPay = can(org, "manage_billing") && Boolean(billingUrl);
-  // With no team yet, the way to one needs no model.
-  const noTeam = state === "held" && isRightHand(agent) && can(org, "create_agents") && dir.agents.every(isRightHand);
   const pays = state === "held" && canPay;
   return (
-    <>
-      <RequestNote
-        agent={agent}
-        title={t("noAi.kept.title")}
-        hint={t(code === "payment" ? "noAi.kept.plan" : "standing.billing.sub")}
-        actions={
-          pays || noTeam ? (
-            <>
-              {pays && (
-                <Button size="sm" variant="primary" loading={billing.isPending} onClick={() => billing.mutate()}>
-                  {t(`standing.billing.cta.${code}`)}
-                </Button>
-              )}
-              {noTeam && (
-                <Button
-                  size="sm"
-                  variant={pays ? "ghost" : "primary"}
-                  disabled={billing.isPending}
-                  onClick={() => setTemplates(true)}
-                >
-                  {t(modeKey(org, "teamPlan.start.templates"))}
-                </Button>
-              )}
-            </>
-          ) : undefined
-        }
-      >
-        {state === "held" && !canPay ? t("noAi.kept.askAdmin") : t(`noAi.kept.wait.${code}`)}
-      </RequestNote>
-      {noTeam && <TeamTemplatesDialog open={templates} onClose={() => setTemplates(false)} />}
-    </>
+    <RequestNote
+      agent={agent}
+      title={t("noAi.kept.title")}
+      hint={t(code === "payment" ? "noAi.kept.plan" : "standing.billing.sub")}
+      actions={
+        pays ? (
+          <Button size="sm" variant="primary" loading={billing.isPending} onClick={() => billing.mutate()}>
+            {t(`standing.billing.cta.${code}`)}
+          </Button>
+        ) : undefined
+      }
+    >
+      {state === "held" && !canPay ? t("noAi.kept.askAdmin") : t(`noAi.kept.wait.${code}`)}
+    </RequestNote>
   );
 }
 

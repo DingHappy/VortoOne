@@ -13,11 +13,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useApi } from "@/api/context";
+import { DesktopAiChoices, type LocalAi, type LocalAiTarget, prepareLocalAi, useOpenLocalAi } from "@/components/DesktopAiSetup";
 import { COMPACT_QUERY, useMediaQuery } from "@/components/NavDrawer";
 import { OrgMark } from "@/components/ProfilePhoto";
 import { BootSplash } from "@/components/Sky";
 import { StepRail } from "@/components/StepRail";
-import { desktopMetadata, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { desktopMetadata, NATIVE_MODEL_TESTED_EVENT, openDesktopModelSetup } from "@/lib/desktop-metadata";
 import { OnboardingPresets } from "./OnboardingPresets";
 import { OnboardingProgress } from "./OnboardingProgress";
 import { PurposeCards } from "./PurposeCards";
@@ -32,6 +35,7 @@ interface StepInput {
   name?: string;
   context?: string;
   skipModel?: true;
+  localAi?: LocalAi;
 }
 
 interface StepResult {
@@ -41,16 +45,25 @@ interface StepResult {
 
 export function DesktopSetupPage({ me }: { me: Me }) {
   const { t } = useTranslation();
+  const api = useApi();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const openLocalAi = useOpenLocalAi();
   const phone = useMediaQuery(COMPACT_QUERY);
   const [purpose, setPurpose] = useState<WorkspaceMode | null>(null);
   const setup = me.desktopSetup;
   const org = me.organizations.find((candidate) => candidate.role === "owner");
   const orgId = org?.id;
+  const localAiAvailable = me.desktopManaged === true && !!org && isLocalCodexOwner(org.role);
+  const preparedLocalAi = useRef<LocalAiTarget | undefined>(undefined);
   const advance = useMutation({
     meta: { silent: true },
-    mutationFn: async (input: StepInput) => {
+    mutationFn: async ({ localAi, ...input }: StepInput) => {
+      preparedLocalAi.current = undefined;
+      if (localAi) {
+        if (!orgId || !localAiAvailable) throw new Error("Local Desktop owner required");
+        preparedLocalAi.current = await prepareLocalAi(api, orgId, localAi, t("onboarding.desktopSetup.localAiSession"));
+      }
       let conflict: ApiError | undefined;
       let result: StepResult | undefined;
       try {
@@ -66,17 +79,34 @@ export function DesktopSetupPage({ me }: { me: Me }) {
     },
   });
 
+  const { isPending: advancing, mutate: submitStep } = advance;
+  useEffect(() => {
+    if (setup?.step !== "model") return;
+    const tested = () => {
+      if (!advancing) submitStep({ step: "model" });
+    };
+    window.addEventListener(NATIVE_MODEL_TESTED_EVENT, tested);
+    return () => window.removeEventListener(NATIVE_MODEL_TESTED_EVENT, tested);
+  }, [advancing, setup?.step, submitStep]);
+
   useEffect(() => {
     if (setup || advance.isPending) return;
-    const agentId = advance.data?.rightHandId;
-    if (orgId && agentId) {
-      void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId }, replace: true });
-    } else if (orgId) {
-      void navigate({ to: "/org/$orgId/home", params: { orgId }, replace: true });
-    } else {
+    if (!orgId) {
       void navigate({ to: "/", replace: true });
+      return;
     }
-  }, [setup, advance.isPending, advance.data?.rightHandId, orgId, navigate]);
+    const target = preparedLocalAi.current;
+    if (target) {
+      void openLocalAi(orgId, target, true);
+      return;
+    }
+    const agentId = advance.data?.rightHandId;
+    if (agentId) {
+      void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId }, replace: true });
+    } else {
+      void navigate({ to: "/org/$orgId/home", params: { orgId }, replace: true });
+    }
+  }, [setup, advance.isPending, advance.data, orgId, navigate, openLocalAi]);
 
   if (!setup) return <BootSplash />;
   const mode = setup.mode ?? purpose;
@@ -104,7 +134,7 @@ export function DesktopSetupPage({ me }: { me: Me }) {
             <Logo size={22} />
           </span>
         </div>
-        {!phone && <OnboardingProgress done={current} total={steps.length} current={current} />}
+        {!phone && mode && <OnboardingProgress done={current} total={steps.length} current={current} />}
         <StepRail
           label={t("onboarding.stepsLabel")}
           current={current}
@@ -120,7 +150,7 @@ export function DesktopSetupPage({ me }: { me: Me }) {
       </aside>
       <main className="onb__main">
         <div className="onb__cols">
-          {phone && (
+          {phone && mode && (
             <div className="onb__phone-top">
               <OnboardingProgress done={current} total={steps.length} current={current} />
             </div>
@@ -133,9 +163,14 @@ export function DesktopSetupPage({ me }: { me: Me }) {
             onModeChange={setPurpose}
             me={me}
             orgId={orgId}
+            localAiAvailable={localAiAvailable}
             logo={org?.logo}
             busy={advance.isPending}
-            error={advance.isError && advance.variables?.step === setup.step ? errorText(t, advance.error) : undefined}
+            error={advance.isError && advance.variables?.step === setup.step
+              ? advance.variables.localAi && !(advance.error instanceof ApiError)
+                ? t("onboarding.desktopSetup.localAiMissingTarget")
+                : errorText(t, advance.error)
+              : undefined}
             onSubmit={(input) => advance.mutate(input)}
           />
         </div>
@@ -143,7 +178,6 @@ export function DesktopSetupPage({ me }: { me: Me }) {
     </div>
   );
 }
-
 function DesktopSetupForm({
   title,
   setup,
@@ -151,6 +185,7 @@ function DesktopSetupForm({
   onModeChange,
   me,
   orgId,
+  localAiAvailable,
   logo,
   busy,
   error,
@@ -162,6 +197,7 @@ function DesktopSetupForm({
   onModeChange: (mode: WorkspaceMode | null) => void;
   me: Me;
   orgId?: string;
+  localAiAvailable: boolean;
   logo?: string | null;
   busy: boolean;
   error?: string;
@@ -174,6 +210,7 @@ function DesktopSetupForm({
   useEffect(() => heading.current?.focus(), []);
   const step = setup.step;
   const canOpenModel = step === "model" && desktopMetadata()?.desktopSetupModelSettings === true;
+  const hasAiChoices = step === "model" && !!orgId && (canOpenModel || localAiAvailable);
   const needsModel = step === "model" && !setup.modelConfigured;
   const input: StepInput = { step };
   if (step === "purpose" && mode) input.mode = mode;
@@ -182,18 +219,6 @@ function DesktopSetupForm({
     input.context = context.trim();
   }
   const blocked = (step === "purpose" && !mode) || (step === "name" && !input.name);
-  const action = t(step === "model" ? "onboarding.desktopSetup.verifyModelAndContinue" : "onboarding.actions.continue");
-  const openModel = canOpenModel && (
-    <Button
-      type="button"
-      variant={setup.modelConfigured ? "default" : "primary"}
-      block
-      disabled={busy}
-      onClick={() => window.location.assign(NATIVE_MODEL_SETTINGS_PATH)}
-    >
-      {t(setup.modelConfigured ? "onboarding.desktopSetup.manageModels" : "onboarding.desktopSetup.openModelSettings")}
-    </Button>
-  );
   const problem = error && (
     <p className="onb__error" role="alert">
       {error}
@@ -260,34 +285,35 @@ function DesktopSetupForm({
             </Field>
           </>
         )}
-        {step === "model" && (
-          <>
-            {canOpenModel && <p className="onb__lead">{t("onboarding.desktopSetup.modelSettingsLead")}</p>}
-            {(setup.modelConfigured || !canOpenModel) && (
-              <SettingNote icon={setup.modelConfigured ? "check" : "key"} live>
-                {t(setup.modelConfigured ? "onboarding.desktopSetup.modelSaved" : "onboarding.desktopSetup.modelMissing")}
-              </SettingNote>
-            )}
-            {needsModel && !canOpenModel && <p className="onb__help">{t("onboarding.desktopSetup.modelInApp")}</p>}
-          </>
-        )}
+        {step === "model" && (hasAiChoices && orgId ? (
+          <DesktopAiChoices
+            orgId={orgId}
+            userId={me.user.id}
+            detectLocal={localAiAvailable}
+            configured={setup.modelConfigured}
+            busy={busy}
+            onUse={(localAi) => onSubmit({ step: "model", localAi, skipModel: true })}
+            onConfigure={canOpenModel ? () => openDesktopModelSetup(setup.modelConfigured) : undefined}
+            onTest={() => onSubmit({ step: "model" })}
+            testLabel={t("onboarding.desktopSetup.verifyModelAndContinue")}
+          />
+        ) : (
+          <SettingNote icon={setup.modelConfigured ? "check" : "key"} live>
+            {t(setup.modelConfigured ? "onboarding.desktopSetup.modelSaved" : "onboarding.desktopSetup.modelInApp")}
+          </SettingNote>
+        ))}
       </div>
       {problem}
       <div className="onb__actions">
-        {needsModel ? (
-          openModel
-        ) : (
-          <>
-            <Button type="submit" variant="primary" block loading={busy} disabled={blocked}>
-              {action}
-            </Button>
-            {openModel}
-          </>
+        {!hasAiChoices && !needsModel && (
+          <Button type="submit" variant="primary" block loading={busy} disabled={blocked}>
+            {t(step === "model" ? "onboarding.desktopSetup.verifyModelAndContinue" : "onboarding.actions.continue")}
+          </Button>
         )}
         {step === "model" && (
           <div className="onb__skip">
             <Button variant="link" disabled={busy} onClick={() => onSubmit({ step: "model", skipModel: true })}>
-              {t(setup.modelConfigured ? "onboarding.desktopSetup.verifyModelLater" : "onboarding.desktopSetup.configureLater")}
+              {t(setup.modelConfigured ? "onboarding.desktopSetup.verifyModelLater" : "onboarding.desktopSetup.browseWorkspace")}
             </Button>
           </div>
         )}

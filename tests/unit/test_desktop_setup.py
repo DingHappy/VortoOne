@@ -17,6 +17,7 @@ BASE = "http://127.0.0.1:9381"
 ORIGIN = {"Origin": BASE}
 BEARER = {"Authorization": f"Bearer {OWNER_TOKEN}"}
 ROUTE = "/api/app/desktop-setup"
+NATIVE_PROBE = "/api/desktop/model-settings/probe"
 
 
 @pytest.fixture
@@ -61,7 +62,8 @@ def configured_model(monkeypatch):
     monkeypatch.setenv("OPENAI_API_BASE", "http://localhost:11434/v1")
     calls = []
 
-    async def probe(base, key, model):
+    async def probe(base, key, model, headers):
+        assert not headers
         calls.append((base, key, model))
 
     monkeypatch.setattr(app_credentials, "check_desktop_model", probe)
@@ -277,7 +279,8 @@ def test_failed_model_test_can_be_deferred_and_retried_from_home(installed, monk
     monkeypatch.setenv("OPENAI_API_KEY", exposed_key)
     calls = []
 
-    async def probe(base, key, model):
+    async def probe(base, key, model, headers):
+        assert not headers
         calls.append((base, key, model))
         return "setup_model_probe_failed"
 
@@ -352,6 +355,53 @@ def test_saved_default_gets_a_plain_chat_probe(installed, monkeypatch, base, key
     assert len(calls) == 1 and json.loads(marker.read_text())["step"] == "presets"
 
 
+def test_probe_uses_saved_headers_on_pinned_loopback_and_never_follows_redirect(installed, monkeypatch):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", "http://localhost:14444/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-model-key")
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "X-Gateway-Token: fixture-custom-token")
+    calls = []
+
+    def complete(request):
+        calls.append(request)
+        assert str(request.url) == "http://127.0.0.1:14444/v1/chat/completions"
+        assert request.headers["Host"] == "localhost:14444"
+        assert request.headers["Authorization"] == "Bearer fixture-model-key"
+        assert request.headers["X-Gateway-Token"] == "fixture-custom-token"
+        if len(calls) == 1:
+            return httpx.Response(307, headers={"Location": "http://outside.example.test/chat"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=False)
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_endpoint"
+    assert len(calls) == 1 and json.loads(marker.read_text())["step"] == "model"
+    advance(browser, "model", "presets")
+    assert len(calls) == 2
+
+
+def test_probe_never_sends_legacy_credentials_to_non_loopback_http(installed, monkeypatch):
+    spawn, marker = installed
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    monkeypatch.setenv("DEFAULT_MODEL", "chosen-model")
+    monkeypatch.setenv("OPENAI_API_BASE", "http://outside.example.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-model-key")
+
+    def unexpected(_request):
+        pytest.fail("Desktop setup must not send credentials to an external HTTP model endpoint")
+
+    _mock_model_http(monkeypatch, unexpected, trust_env=True)
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_insecure_transport"
+    assert "fixture-model-key" not in refused.text and json.loads(marker.read_text())["step"] == "model"
+
+
 @pytest.mark.parametrize(("upstream", "reason"), [
     (401, "auth"), (403, "auth"), (302, "endpoint"), (404, "endpoint"),
     (429, "rate_limit"), (503, "unavailable"), ("timeout", "timeout"),
@@ -416,12 +466,90 @@ def test_probe_result_cannot_advance_using_a_different_saved_model(installed, mo
     advance(browser, "purpose", "model", mode="personal")
     configured_model(monkeypatch)
 
-    async def changed(base, key, model):
+    async def changed(base, key, model, headers):
         monkeypatch.setenv("DEFAULT_MODEL", "another-model")
 
     monkeypatch.setattr(app_credentials, "check_desktop_model", changed)
     refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "setup_changed"
+    assert json.loads(marker.read_text())["step"] == "model"
+
+
+def test_native_probe_is_reused_after_matching_default_is_applied(installed, monkeypatch):
+    from src.llm import desktop_models
+    from src.web import app_credentials
+    from tests.unit.test_desktop_model_routing import _native_settings
+
+    spawn, marker = installed
+    model_file = marker.with_name("model.env")
+    monkeypatch.setenv("VORTOONE_DESKTOP_MODEL_SETTINGS_FILE", str(model_file))
+    monkeypatch.setattr(desktop_models, "_refreshed", None)
+    monkeypatch.setattr(app_credentials, "_SERVER_ENV", None)
+    monkeypatch.setattr(app_credentials, "_desktop_probe_receipt", None)
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    candidate = {"baseUrl": "https://api.openai.com/v1", "apiKey": "quick-test-key", "model": "quick-test-model"}
+    requests = []
+
+    def complete(request):
+        requests.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=True)
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=ORIGIN).status_code == 403
+    assert browser.post(NATIVE_PROBE, json=candidate, headers={**BEARER, **ORIGIN}).status_code == 403
+    assert spawn(peer="192.0.2.2").post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 403
+    assert requests == []
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 204
+    # A repeated activation attempt can reuse a successful probe while the original result is recent.
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 204
+    assert json.loads(marker.read_text())["step"] == "model"
+    for name in app_credentials._DEFAULT_KEYS:
+        monkeypatch.setenv(name, "")
+    saved = {"id": "tested", "base_url": candidate["baseUrl"], "model": candidate["model"], "api_key": candidate["apiKey"]}
+    _native_settings(model_file, {**saved, "model": "not-the-tested-model"})
+    activate = "/api/desktop/model-settings/refresh?tested=true"
+    mismatch = browser.post(activate, headers=BEARER)
+    assert mismatch.status_code == 409 and mismatch.json()["detail"] == "desktop_model_probe_target_changed"
+    _native_settings(model_file, saved)
+    assert browser.post(activate, headers=BEARER).status_code == 204
+    advance(browser, "model", "presets")
+    assert requests == ["Bearer quick-test-key"]
+    assert app_credentials._desktop_probe_receipt is None
+
+
+def test_native_probe_cannot_verify_different_credentials_or_rejected_candidate(installed, monkeypatch):
+    from src.web import app_credentials
+
+    spawn, marker = installed
+    monkeypatch.setenv("VORTOONE_DESKTOP_MODEL_SETTINGS_FILE", str(marker.with_name("model.env")))
+    monkeypatch.setattr(app_credentials, "_desktop_probe_receipt", None)
+    browser = spawn()
+    sign_in(browser)
+    advance(browser, "purpose", "model", mode="personal")
+    candidate = {"baseUrl": "https://api.openai.com/v1", "apiKey": "valid-quick-key", "model": "quick-test-model"}
+    requests = []
+
+    def complete(request):
+        auth = request.headers["Authorization"]
+        requests.append(auth)
+        if auth != "Bearer valid-quick-key":
+            return httpx.Response(401, json={"error": auth})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})
+
+    _mock_model_http(monkeypatch, complete, trust_env=True)
+    assert browser.post(NATIVE_PROBE, json=candidate, headers=BEARER).status_code == 204
+    rejected_key = "rejected-quick-key"
+    rejected = browser.post(NATIVE_PROBE, json={**candidate, "apiKey": rejected_key}, headers=BEARER)
+    assert rejected.status_code == 502 and rejected.json() == {"code": "setup_model_probe_auth"}
+    assert rejected_key not in rejected.text
+    monkeypatch.setenv("OPENAI_API_BASE", candidate["baseUrl"])
+    monkeypatch.setenv("OPENAI_API_KEY", rejected_key)
+    monkeypatch.setenv("DEFAULT_MODEL", candidate["model"])
+    refused = browser.patch(ROUTE, json={"step": "model"}, headers=ORIGIN)
+    assert refused.status_code == 502 and refused.json()["error"]["code"] == "setup_model_probe_auth"
+    assert requests == ["Bearer valid-quick-key", "Bearer rejected-quick-key", "Bearer rejected-quick-key"]
     assert json.loads(marker.read_text())["step"] == "model"
 
 
@@ -489,8 +617,6 @@ def test_existing_workspace_without_a_marker_uses_normal_landing(installed):
     assert "desktopSetup" not in profile and "desktopManaged" not in profile
     assert profile["user"]["canCreateWorkspace"] is False
     assert len(profile["organizations"]) == 1 and profile["organizations"][0]["role"] == "owner"
-    refused = browser.post("/api/app/organizations", json={"name": "New workspace"}, headers=ORIGIN)
-    assert refused.status_code == 409 and refused.json()["error"]["code"] == "organization.single_home"
     assert browser.patch(ROUTE, json={"step": "purpose", "mode": "team"}, headers=ORIGIN).status_code == 404
     assert not marker.exists()
 

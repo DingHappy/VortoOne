@@ -7,7 +7,8 @@ let reading = false;
 let folderTarget = null;
 let pairedTaskTarget = null;
 // 新界面「连接电脑」打开的配对链接带来的码：核对完家的身份再填进去，不替人点确认
-let linkedCode = "";
+let linkedPair = null;
+let pendingPairLink = null;
 const taskControl = element("paired-task-allow-control");
 const taskLogin = element("paired-task-allow-login");
 function resetTaskConsent() {
@@ -55,7 +56,11 @@ function shareButton(record, state, label, command, allowControl = false) {
     const share = state === "idle" || state === "unavailable";
     try { await invoke(command, { registrationId: record.registrationId, share, ...(allowControl && { allowControl }) }); }
     catch (error) { message(error); }
-    finally { busy = false; await refresh(); }
+    finally {
+      busy = false;
+      await refresh();
+      action.disabled = false;
+    }
   });
   return action;
 }
@@ -63,56 +68,74 @@ const taskBrowser = element("task-browser");
 const taskBrowserToggle = element("task-browser-toggle");
 const taskBrowserStatus = element("task-browser-status");
 let taskBrowserEnabled = null;
+let taskBrowserBusy = false;
 
-async function readTaskBrowser() {
+async function readTaskBrowser(actionError = "") {
+  if (taskBrowserBusy) return;
+  taskBrowserBusy = true;
+  taskBrowserToggle.disabled = true;
   try {
     taskBrowserEnabled = await invoke("task_browser_enabled");
     taskBrowser.hidden = typeof taskBrowserEnabled !== "boolean";
     taskBrowserToggle.textContent = taskBrowserEnabled ? "关闭任务浏览器" : "启用任务浏览器";
     taskBrowserToggle.disabled = taskBrowser.hidden;
+    taskBrowserStatus.textContent = actionError;
   } catch {
+    taskBrowserEnabled = null;
     taskBrowser.hidden = false;
-    taskBrowserToggle.disabled = true;
-    taskBrowserStatus.textContent = "任务浏览器设置暂时不可用。";
+    taskBrowserStatus.textContent = "暂时无法读取任务浏览器设置。请点「刷新」重试。";
+  } finally {
+    taskBrowserBusy = false;
   }
 }
 taskBrowserToggle.addEventListener("click", async () => {
   if (taskBrowserToggle.disabled || typeof taskBrowserEnabled !== "boolean") return;
+  taskBrowserBusy = true;
   taskBrowserToggle.disabled = true;
   taskBrowserStatus.textContent = "";
+  let actionError = "";
   try {
     await invoke("task_browser_set", { enabled: !taskBrowserEnabled });
   } catch (error) {
-    taskBrowserStatus.textContent = typeof error === "string" ? error : "无法更改任务浏览器设置。";
+    actionError = typeof error === "string" ? error : "无法更改任务浏览器设置。";
+  } finally {
+    taskBrowserBusy = false;
   }
-  await readTaskBrowser();
+  await readTaskBrowser(actionError);
 });
 void readTaskBrowser();
 
 async function takePairLink() {
-  let link = null;
-  try { link = await invoke("pair_link_take"); } catch { return; }
-  if (!link || typeof link.server !== "string" || typeof link.code !== "string") return;
-  reset();
-  element("origin").value = link.server;
-  linkedCode = link.code;
-  status.textContent = "已从「连接电脑」的链接填好家的地址。填上电脑名称，核对家的身份；配对码会在核对后填好，确认仍要你来点。";
+  const linkRead = await invoke("pair_link_take").catch(() => null);
+  if (linkRead && typeof linkRead.server === "string" && typeof linkRead.code === "string") pendingPairLink = linkRead;
+  if (busy || !pendingPairLink) return;
+  const link = pendingPairLink;
+  pendingPairLink = null;
+  busy = true;
+  try {
+    await discardPairPreview();
+    element("origin").value = link.server;
+    linkedPair = link;
+    status.textContent = "已从「连接电脑」的链接填好家的地址。填上电脑名称，核对家的身份；配对码会在核对后填好，确认仍要你来点。";
+  } catch (error) { message(error); }
+  finally { busy = false; }
 }
 
 let lastRenderedSignature = null;
 
 async function refresh() {
   if (reading || busy) return;
-  await takePairLink();
   reading = true;
+  const list = element("connections");
+  const listStatus = element("auto-status");
   try {
+    await takePairLink();
     const answer = await invoke("computers_get");
     const records = Array.isArray(answer) ? answer : answer.computers;
-    element("auto-status").textContent = answer.autoPairing?.message || "";
+    listStatus.textContent = answer.autoPairing?.message || "";
     const signature = JSON.stringify(records);
     if (signature === lastRenderedSignature) return;
     lastRenderedSignature = signature;
-    const list = element("connections");
     list.replaceChildren();
     if (!records.length) list.append(node("p", "尚未向任何家登记这台电脑。", "muted"));
     for (const record of records) {
@@ -185,12 +208,21 @@ async function refresh() {
         remove.disabled = true;
         try { await invoke("computer_remove", { registrationId: record.registrationId }); status.textContent = "已停止本机连接并删除凭据。家里的登记可由所有者另行移除。"; }
         catch (error) { message(error); }
-        finally { busy = false; await refresh(); }
+        finally {
+          busy = false;
+          await refresh();
+          remove.disabled = false;
+        }
       });
       card.append(remove);
       list.append(card);
     }
-  } catch (error) { message(error); }
+  } catch (error) {
+    listStatus.textContent = typeof error === "string" ? error : "本机连接列表暂时不可用。";
+    if (lastRenderedSignature === null) {
+      list.replaceChildren(node("p", "无法读取本机连接，请点「刷新」重试。", "muted"));
+    }
+  }
   finally { reading = false; }
 }
 element("paired-task-form").addEventListener("submit", async (event) => {
@@ -232,9 +264,14 @@ element("paired-task-cancel").addEventListener("click", () => {
 });
 function reset() {
   preview = null;
+  linkedPair = null;
   element("code").value = "";
   element("preview-form").hidden = false;
   element("pair-form").hidden = true;
+}
+async function discardPairPreview() {
+  if (preview) await invoke("computer_pair_cancel", { previewId: preview.previewId });
+  reset();
 }
 async function folderSettings(operation, extra = {}) {
   if (!folderTarget || busy) return;
@@ -275,13 +312,22 @@ element("folder-close").addEventListener("click", () => {
   element("folder-panel").hidden = true;
   element("folder-list").replaceChildren();
 });
-element("refresh").addEventListener("click", refresh);
-element("cancel").addEventListener("click", () => { if (!busy) { reset(); status.textContent = ""; } });
+element("refresh").addEventListener("click", () => Promise.all([refresh(), readTaskBrowser()]));
+element("cancel").addEventListener("click", async () => {
+  if (busy) return;
+  busy = element("cancel").disabled = true;
+  try {
+    await discardPairPreview();
+    status.textContent = "";
+    element("origin").focus();
+  } catch (error) { message(error); }
+  finally { busy = element("cancel").disabled = false; }
+});
 element("preview-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
   busy = true;
-  element("preview").disabled = true;
+  element("preview").disabled = element("origin").disabled = element("name").disabled = true;
   status.textContent = "正在通过受验证的连接核对家的身份…";
   try {
     const name = element("name").value.trim();
@@ -294,13 +340,16 @@ element("preview-form").addEventListener("submit", async (event) => {
     element("pair-form").hidden = false;
     element("code").focus();
     status.textContent = "核对以上家的地址和身份，再输入在这个家生成的电脑配对码。";
-    if (linkedCode) {
-      element("code").value = linkedCode;
-      linkedCode = "";
+    if (linkedPair && linkedPair.server === preview.origin) {
+      element("code").value = linkedPair.code;
       status.textContent = "核对以上家的地址和身份；配对码已从链接填好，确认无误再点「确认配对」。";
     }
+    linkedPair = null;
   } catch (error) { message(error); }
-  finally { busy = false; element("preview").disabled = false; }
+  finally {
+    busy = false;
+    element("preview").disabled = element("origin").disabled = element("name").disabled = false;
+  }
 });
 element("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();

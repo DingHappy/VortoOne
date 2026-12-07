@@ -9,6 +9,7 @@ import { outbox } from "../packages/client/src/api/outbox";
 import { flushOutbox, postMessageMutation } from "../packages/client/src/api/queries";
 import type { Message } from "../packages/client/src/api/types";
 import { sendFailureText, sendNeedsEdit } from "../packages/client/src/lib/errors";
+import { gatewayMessageLength } from "../packages/client/src/lib/message-length";
 import {
   agentWorkingIn,
   applyChannelEvent,
@@ -20,6 +21,26 @@ import { en } from "../packages/i18n/src/en";
 import zhHans from "../packages/i18n/src/locales/zh-Hans.json";
 
 const noModel = new ApiError(409, "no_ai", "Backend detail");
+
+test("a message rejected at the gateway limit can be edited instead of sending the same payload", async () => {
+  const body = "😊".repeat(4_001);
+  assert.equal(gatewayMessageLength(` ${body}\n`), 4_001);
+  for (const code of ["message.too_long", "message_too_long", "http_413"]) {
+    const client = new QueryClient();
+    const error = new ApiError(413, code, "Too long", { length: 4_001, max: 4_000 });
+    const api = { chat: { post: async () => { throw error; } } } as unknown as ApiClient;
+    const observer = new MutationObserver(client, postMessageMutation(api, client, "home", "staff", { me: { id: "owner" } }));
+    try {
+      await assert.rejects(observer.mutate({ clientId: "long-draft", body }), error);
+      const [message] = client.getQueryData<Message[]>(keys.messages("home", "staff")) ?? [];
+      assert.equal(message?.body, body);
+      assert.equal(sendNeedsEdit(message?.sendFailure), true);
+    } finally {
+      observer.reset();
+      client.clear();
+    }
+  }
+});
 
 test("a no-model refusal keeps the retryable draft and explains how to recover", async () => {
   const qc = new QueryClient();
@@ -104,10 +125,13 @@ test("an unanswered send stays queued until a definitive refusal identifies its 
   const key = keys.messages(orgId, channelId);
   const offline = new NetworkError(new Error("network unavailable"));
   let failure: Error = offline;
+  const owner = { user: { id: "owner" }, organizations: [{ id: orgId, role: "owner" }] };
   const api = {
     chat: { post: async () => { throw failure; } },
+    account: { me: async () => owner, authConfig: async () => ({ chatRequestIdempotency: true }) },
   } as unknown as ApiClient;
-  qc.setQueryData(keys.me, { user: { id: "owner" } });
+  qc.setQueryData(keys.me, owner);
+  qc.setQueryData(keys.authConfig, { chatRequestIdempotency: true });
   const observer = new MutationObserver(
     qc,
     postMessageMutation(api, qc, orgId, channelId, {

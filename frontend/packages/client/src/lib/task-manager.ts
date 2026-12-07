@@ -184,14 +184,12 @@ export function taskWaitWords(
   }
 }
 
-/** Tasks waiting on the same limit: the line over them says it once, with Continuar agora for a pause. */
+/** Tasks waiting on the same limit: the line over them says it once. */
 export interface TaskWaitGroup {
   key: string;
   tasks: ManagedTask[];
   /** The first task's wait, at the furthest any of them got. */
   wait: TaskWait;
-  /** The ones the viewer may press Continuar agora on. */
-  continuable: string[];
 }
 
 const USAGE_LIMITS = new Set(["plan_limit", "budget"]);
@@ -229,7 +227,6 @@ export function taskWaitGroups(tasks: ManagedTask[]): TaskWaitGroup[] {
         key,
         tasks: list,
         wait: { ...(waits[0] as TaskWait), percent: percents.length ? Math.max(...percents) : null },
-        continuable: list.filter((task) => task.wait?.canContinue).map((task) => task.runId),
       };
     });
 }

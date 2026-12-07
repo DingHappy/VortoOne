@@ -5,6 +5,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NEW_AGENT_EVENT } from "@/components/new-agent/NewAgentDialog";
+import { COPY_TEXT_FAILED } from "@/lib/clipboard";
 import {
   copyText,
   keepsSystemMenu,
@@ -36,6 +37,12 @@ export function ContextMenuHost() {
     setMenuHost(setOpen);
     return () => setMenuHost(null);
   }, []);
+
+  useEffect(() => {
+    const failed = () => toast.show(t("common.copyFailed"), "error");
+    window.addEventListener(COPY_TEXT_FAILED, failed);
+    return () => window.removeEventListener(COPY_TEXT_FAILED, failed);
+  }, [t, toast]);
 
   useEffect(() => {
     if (!inDesktopApp()) return;

@@ -46,6 +46,7 @@ from src.agents.tool_results import (
     RESULTS_PREFIX, UNKNOWN_RESULT, decode_tool_results, encode_tool_results,
 )
 from src.agents.wait_clock import start_turn
+from src.agents.turn_effects import TurnEffectFenceError, fence_turn_effect
 from src.agents.tools._common import _truthy
 from src.llm.streaming import StreamInterrupted, checked_callback, close_stream
 # 工具执行由独立 runtime 承担；旧辅助名字继续再导出以兼容存量调用方。
@@ -477,13 +478,6 @@ _ACTION_GUIDANCE = {
                          "遵守实际并行额度，不为看起来更全面而扩大任务或无依据重做全组。",
     "work_status": "【在办工作】用户询问整体进度或要接续已有事项时，先用 work_status 核对已有工作。"
                    "按用户所指的事项继续；来源缺失或读取失败保留未知，不把其他事项当成本次授权。",
-    "team_propose": "【任务协调】需要多个角色、多轮配合的大任务，可用 team_propose 拟目标、验收标准、成员与并发安排。"
-                    "小任务直接处理。角色、模型和执行框架以实际工具合同为准；提议、主人确认与真正开工分别汇报。"
-                    "open / private 的资料边界按工具合同执行，不能为方便协作复制私人记忆或放宽权限。",
-    "team_open": "【小组交付】汇报小组结果或处理验收前，用 team_open 核对对应小组、当前结果与逐条依据。"
-                 "成员交付仍是待核对资料；小组等待主人、执行结束和主人验收通过分别表达。",
-    "team_reply": "【小组问答】team_reply 只转达主人已经提供的回答；未知偏好、额外授权和验收意见不得自行补造。",
-    "team_decide": "【小组验收】只有主人明确对当前小组交付作出决定后才用 team_decide；模型总结和成员 done 不能代替主人验收。",
 }
 
 _TOOL_SELECTION_GUIDANCE = (
@@ -572,7 +566,7 @@ class MainAgent:
         self.max_steps = _env_int("VORTOONE_MAX_STEPS", 16 if max_steps is None else max_steps)
         # 步数预算与 plan/build 模式解耦（Framework Review 5.3 第 3 步）：
         # 默认单段预算统一为 16 步，避免只读检索撞上旧 plan 6 步上限后误弹切换提示。
-        # **调用方显式传了 max_steps 就照它办**（子 agent、bounded_check、测试刻意收紧的封顶不被放开）。
+        # **调用方显式传了 max_steps 就照它办**（子 agent、测试刻意收紧的封顶不被放开）。
         self.build_max_steps = _env_int("VORTOONE_BUILD_MAX_STEPS", self.max_steps)
         # 单段预算之外的自动续跑上限：仅防模型无限循环，不应成为正常推进的停止点。
         self.build_auto_continues = _env_int("VORTOONE_BUILD_AUTO_CONTINUES", 3, minimum=0)
@@ -717,7 +711,8 @@ class MainAgent:
         target = chat_target(str(model))
         if target is not None and hasattr(client, "use_endpoint"):
             provider, name = target
-            client.use_endpoint(provider.base_url, provider.api_key)
+            client.use_endpoint(provider.base_url, provider.api_key, custom_headers=provider.headers,
+                                desktop_choice=provider.desktop_choice)
             client.config.model = name
             return
         if hasattr(client, "reset_endpoint"):
@@ -1457,6 +1452,7 @@ class MainAgent:
             return
         from src.agents.taint import has_external
         tainted = bool(self._untrusted_input or has_external(older))
+        fence_turn_effect()
         try:
             self._on_compaction_notes(notes, tainted)
         except Exception:  # noqa: BLE001 —— 记忆候选是旁路
@@ -1664,9 +1660,9 @@ class MainAgent:
         ))
 
     async def _run_bound_tool(self, tool: Tool, args: dict, mode: str,
-                              say: Callable[[str], None]) -> str:
+                              say: Callable[[str], None], *, automatic_recall: bool = False) -> str:
         """Compatibility entry; all cores share the independent tool runtime."""
-        return (await self._tool_runtime(say).execute_bound(tool, args, mode)).text
+        return (await self._tool_runtime(say).execute_bound(tool, args, mode, automatic_recall=automatic_recall)).text
 
     # 直接改主工作区的工具 / 任何"真的跑了点什么"的工具（见 _unverified_writes_note）。
     _DIRECT_WRITE_TOOLS = ("edit_file", "write_file")
@@ -1790,13 +1786,15 @@ class MainAgent:
 
         stoppable=True（pre）：若任一钩子 should_stop → 返回阻止消息（非空即拦下工具）；否则 None。
         stoppable=False（post/error/lifecycle）：只产生观察事件，始终返回 None；Hook message 不注入模型。
-        无钩子系统 / 触发出错都安全返回 None（钩子绝不该让工具链崩）。
+        无钩子系统或普通钩子错误返回 None；回合状态写入失败须中止执行。
         """
         if self._hook_system is None:
             return None
         try:
             from src.hooks import HookEventType
             r = await self._hook_system.trigger(HookEventType(event_name), source="main_agent", data=data)
+        except TurnEffectFenceError:
+            raise
         except Exception:  # noqa: BLE001
             return None
         if stoppable:
@@ -1931,6 +1929,10 @@ class MainAgent:
                 report_state, report_result = ExecutionState.CANCELLED, None
                 report_error = ExecutionFailure("cancelled", "本机回合清理被取消", effect="possible")
                 raise
+            except TurnEffectFenceError as error:
+                report_state, report_result = ExecutionState.FAILED, None
+                report_error = ExecutionFailure("execution_failed", str(error), effect="possible")
+                raise
             finally:
                 reset_principal(principal_token)
                 if self._execution_report is not None and self._execution_report.ref == ref:
@@ -1953,7 +1955,9 @@ class MainAgent:
             tool = self.tools.get("recall_memory")
             if tool is not None and tool.read_only:
                 # Existing permission, capability, audit and tool-budget gates apply.
-                recalled = await self._run_tool("recall_memory", {"query": str(user_text)[:256], "_automatic": True}, mode, say)
+                recalled = await self._run_bound_tool(
+                    tool, {"query": str(user_text)[:256], "_automatic": True}, mode, say, automatic_recall=True,
+                )
                 if recalled.startswith(("<vortocode_untrusted_memory>", "<vortocode_memory>")):
                     self._turn_memory_context = recalled
         from src.llm.content import build_user_content

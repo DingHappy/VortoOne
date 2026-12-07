@@ -37,6 +37,10 @@ if [ ! -f /data/server.env ]; then
     echo "VORTOONE_PUBLIC_URL="
     echo "OPENAI_BASE_URL="
     echo "OPENAI_API_KEY="
+    echo "# 例行工作和定时任务：常开的电脑就是为了让它们在 Desktop 关着时也照常跑。改成 0 就全部停下。"
+    echo "VORTOONE_CRON=1"
+    echo "# 心跳：助理定期按检查单（.vortoone/HEARTBEAT.md）值班，会持续用模型额度，默认不开。要开改成 1。"
+    echo "VORTOONE_HEARTBEAT=0"
   } > /data/server.env
 fi
 set -a

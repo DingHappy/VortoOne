@@ -114,96 +114,6 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Przenieś swoich agentów",
-    summary:
-      "Przenieś agentów z innej aplikacji albo z innej przestrzeni roboczej VortoOne, z ich instrukcjami, umiejętnościami, rutynami i pamięcią.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Co zostaje przeniesione",
-        blocks: [
-          {
-            list: [
-              "Agenci, z nazwą, rolą, instrukcjami i wyglądem.",
-              "Umiejętności, włączone dla agentów, którzy je mieli.",
-              "Kanały publiczne, razem z agentami, którzy w nich są.",
-              "Rutyny, aktywne i według swojego harmonogramu. Jeśli chcesz, wstrzymaj je w **Rutyny**.",
-              "Pamięć: to, co pamięta każdy agent.",
-              "Własne pliki każdego agenta (folder plików OpenBot.run, workspace OpenClaw), w folderze z jego nazwą na **Drive**. Klucze, loginy i pliki systemowe zostają, a nic, co już tam jest, nie zostanie zastąpione.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Czego nigdy się nie przenosi",
-        blocks: [
-          "Klucze, hasła, loginy i historia czatów nigdy nie są przenoszone: agenci myślą dzięki AI przestrzeni roboczej. Niektóre rzeczy nie mają tu jeszcze odpowiednika albo nigdy nie powinny trafiać do pliku. Możesz je odtworzyć później.",
-          "Pliki i foldery są odczytywane w twojej przeglądarce. Link do GitHub przechodzi przez serwer przestrzeni roboczej. Pliki z kluczami i loginami nigdy nie są otwierane, a nic się nie zmieni, dopóki nie potwierdzisz.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Połącz przez MCP",
-        blocks: [
-          "Dzięki MCP twoja aplikacja AI ma dostęp do tej przestrzeni roboczej i sama utworzy tu agentów, z ich instrukcjami, umiejętnościami i rutynami. Wybierz swoją aplikację, zaznacz **Połącz przez MCP**, a potem:",
-          {
-            list: [
-              "Połącz adres, który pokazuje krok, według kroków samej aplikacji. [Jak połączyć, aplikacja po aplikacji](/help/apps-de-ia#connect)",
-              "Na stronie logowania wybierz **Tworzenie i edycja agentów, rutyn i umiejętności**.",
-              "Wklej prośbę w aplikacji. Agenci pojawią się w kroku, gdy dotrą.",
-            ],
-          },
-          "Jeśli aplikacja nie może się połączyć, wybierz **Z pliku** lub **Tylko prośba**, zależnie od tego, co pokazuje krok. Prośbę opisuje [Z innej aplikacji](/help/import#other-apps).",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Z innej aplikacji",
-        blocks: [
-          "Wybierz **Grok Bot**, **ChatGPT dots** albo **Inna aplikacja**. Skopiuj prośbę, wklej ją w tamtej aplikacji, a potem przynieś to, co zwróci: upuść plik albo wklej całą odpowiedź. Gdzie wkleić ją w każdej aplikacji:",
-          {
-            list: [
-              "**Grok Bot**: w czacie ze swoim botem. Odpowie plikiem JSON: skopiuj całą odpowiedź.",
-              "**ChatGPT dots**: w nowym czacie. Pobierz plik, który utworzy.",
-              "**Claude**: w nowej rozmowie albo w projekcie twoich agentów. Pobierz plik, który utworzy.",
-              "**Manus**: w nowym zadaniu. Plik znajdziesz w wynikach zadania.",
-              "**Rakazo**: wyślij ją swojemu agentowi. Odpowie plikiem JSON: skopiuj całą odpowiedź.",
-              "**OpenBot**: prośba nie jest potrzebna. Przeciągnij folder najemcy (agents.yaml, agents/, model.yaml, skills.yaml) albo wklej link do niego na GitHub.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Eksport przestrzeni roboczej",
-        blocks: [
-          "**Ustawienia › Import i eksport › Eksportuj** pobiera plik .json, żeby przenieść agentów do innej przestrzeni roboczej albo zachować kopię. W pliku są:",
-          {
-            list: [
-              "Agenci, z instrukcjami, modelem i wyglądem",
-              "Umiejętności, z całym plikiem SKILL.md",
-              "Kanały publiczne, z ich agentami",
-              "Zaplanowane rutyny (po drugiej stronie trafiają jako aktywne)",
-              "Pamięć, którą widzą wszyscy w przestrzeni roboczej",
-            ],
-          },
-          "Nigdy nie ma w nim:",
-          {
-            list: [
-              "Kluczy API i haseł",
-              "Konektorów i loginów",
-              "Komputerów",
-              "Rozmów, wiadomości i kanałów prywatnych",
-              "Użycia, kosztów i historii aktywności",
-            ],
-          },
-          "Żeby użyć pliku, otwórz **Ustawienia › Import i eksport** w drugiej przestrzeni roboczej i upuść plik .json.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "Wiki",
     summary: "To, co wie firma, na stronach połączonych ze sobą.",
@@ -267,10 +177,9 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Raz albo zawsze",
+        heading: "Jedno działanie na zatwierdzenie",
         blocks: [
           "Zatwierdzenie obejmuje jedno konkretne działanie, z jego wartościami. Jeśli agent cokolwiek zmieni, pyta ponownie.",
-          "**Zawsze zatwierdzaj** pozwala agentowi od teraz robić ten rodzaj działań z dowolnymi wartościami, bez pytania. Przy prośbie z rutyny **Zawsze w tej rutynie** robi to samo tylko dla tej rutyny. **Zawsze zatwierdzaj** pojawia się przy każdym rodzaju działania, także przy scalaniu i wdrażaniu, dopóki agent jest na poziomie **Tylko to, co ryzykowne**. **Zawsze w tej rutynie** nie pojawia się przy scalaniu, wdrażaniu, wycofywaniu i podobnych. Aby to cofnąć, przejdź do **Narzędzia i dostęp** na stronie agenta albo do ustawień rutyny.",
         ],
       },
       {
@@ -286,7 +195,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
             ],
           },
           "Działanie we własnej skrzynce pocztowej kogoś czeka tylko na tę osobę. Nowy dostęp dla agenta czeka na tych, którzy zarządzają agentami.",
-          "Lodi, twoja prawa ręka, może też zatwierdzać za ciebie nowych agentów proponowanych przez innych agentów oraz zmiany modelu, budżetu i kanałów agenta, tylko gdy prośba wyszła od ciebie. Kto cię zastępuje i co zatwierdza Lodi, wybierasz w **Ustawienia\u00a0›\u00a0Ty\u00a0›\u00a0Zatwierdzenia**.",
+          "Kto cię zastępuje, wybierasz w **Ustawienia › Ty › Zatwierdzenia**.",
         ],
       },
       {
@@ -312,20 +221,12 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
           "Wiadomość, która @wspomina agenta, trafia do tego agenta. Wiadomość bez wzmianki czyta pierwsza z tych opcji, jaką ma przestrzeń robocza:",
           {
             list: [
-              "**Jev**, mały, szybki model stworzony do takich decyzji.",
               "**Mały model na jednym z kluczy API przestrzeni roboczej**, na przykład Claude Haiku 5.5 albo GPT-6 Luna.",
               "**Twój własny plan Claude lub ChatGPT**, dla wiadomości, które piszesz, na serwerze, który prowadzisz samodzielnie. Czyta je na komputerze, na którym jest zalogowany, i zajmuje to kilka sekund.",
               "**Proste reguły**: odpowiedź agentowi trafia do niego, tak samo jak kolejna wiadomość zaraz po rozmowie z nim albo wiadomość na kanale, na którym poza tobą jest tylko jeden agent.",
             ],
           },
           "Gdy żadna z tych opcji nie pasuje, nie odpowiada żaden agent. Wspomnij agenta, żeby go zawołać.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "Gdy twoja przestrzeń robocza działa na VortoOne, Jev jest w cenie. Na serwerze, który prowadzisz samodzielnie, używa klucza TypeSafe właściciela, około 0,0001 USD za wiadomość: [Skonfiguruj Jeva](/help/jev#setup).",
         ],
       },
       {
@@ -337,103 +238,6 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "see",
         heading: "Kto wybrał",
         blocks: ["Otwórz znacznik pod wiadomością. Ostatni wiersz mówi, kto wybrał agentów."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "Szybki model od TypeSafe, który podejmuje drobne decyzje za twoich agentów. Na własnym serwerze jest opcjonalny, z twoim własnym kluczem.",
-    sections: [
-      {
-        id: "what",
-        heading: "Co robi",
-        blocks: [
-          {
-            list: [
-              "**Wybiera, kto odpowiada.** Wiadomość bez @wzmianki trafia do właściwego agenta w niecałą sekundę, nawet gdy twoi agenci myślą dzięki planowi i nie masz klucza API.",
-              "**Utrzymuje porządek w pamięci.** Wychwytuje powtórzenie albo nowszy fakt, nawet zapisane innymi słowami: powtórzenie łączy się z tym, co agent już wiedział, a nowszy fakt zastępuje stary. Raz dziennie porządkuje resztę.",
-              "**Widzi ekran.** W przeglądarce i na pulpicie agenci znajdują przyciski i pola na podstawie opisu, przyglądają się z bliska tym małym i sprawdzają na obrazie ekranu, czy krok się udał.",
-              "**Czyta mniej.** Każda tura wczytuje tylko narzędzia, których agent prawdopodobnie użyje, więc twoje AI czyta mniej i mniej kosztuje.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Bez niego",
-        blocks: [
-          "Wszystko dalej działa, tylko wolniej i mniej starannie.",
-          {
-            list: [
-              "**Kto odpowiada:** wybiera mały model na jednym z twoich kluczy API, na przykład Claude Haiku 5.5 albo GPT-6 Luna. Bez klucza dla wiadomości każdej osoby wybiera jej własny plan Claude lub ChatGPT, w kilka sekund. W pozostałych przypadkach odpowiedź albo kolejna wiadomość i tak trafia do swojego agenta. Wspomnij agenta, żeby go zawołać. [Jak wybierani są agenci](/help/who-answers)",
-              "**Pamięć:** powtórzenia tymi samymi słowami nadal się łączą. Powtórzenia i aktualizacje innymi słowami zostają osobno.",
-              "**Ekran:** agenci korzystają z numerów pokazanych na ekranie i dokładnych nazw. Nic nie jest odczytywane z obrazów.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Konfiguracja",
-        blocks: [
-          {
-            list: [
-              "Otwórz https://console.typesafe.ai i zaloguj się przez Google albo e-mailem. Nowe konto zakłada się tak samo.",
-              "Doładuj środki w konsoli. Jev działa na przedpłatę.",
-              "Otwórz https://console.typesafe.ai/keys, utwórz klucz i od razu go skopiuj.",
-              "W VortoOne otwórz **Ustawienia › AI i zużycie** i wklej go w sekcji **Jev**. Widzi go tylko osoba, która skonfigurowała ten serwer.",
-            ],
-          },
-          "Na serwerze uruchomionym przez Docker możesz zamiast tego wpisać klucz do `.env` jako `TYPESAFE_API_KEY`. Ten ma pierwszeństwo przed kluczem z Ustawień.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "Ile to kosztuje",
-        blocks: [
-          {
-            list: [
-              "0,042 USD za milion tokenów, które Jev przeczyta. Jego odpowiedzi są bezpłatne. Wybór, kto odpowiada, to około 2500 tokenów, czyli około 0,0001 USD. Zrzut ekranu to około 3900 tokenów.",
-              "Kupione środki są ważne 12 miesięcy. Włącz w konsoli automatyczne doładowania, żeby Jevowi ich nie zabrakło.",
-              "**Ustawienia › AI i zużycie** pokazują, ile decyzji Jev podjął w tym miesiącu i ile kosztowały.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Twoje dane",
-        blocks: [
-          "Co Jev czyta, żeby podjąć decyzję:",
-          {
-            list: [
-              "Nazwę i opis kanału, wiadomość i kilka poprzednich",
-              "Nazwy i role twoich agentów, początek ich instrukcji i narzędzia, których mogą używać",
-              "Porównywane elementy pamięci",
-              "Zadanie agenta i początek wyników jego narzędzi",
-              "Cel misji i polecenia, które agent chce dla niej uruchomić",
-              "Narzędzia, które oferuje podłączona aplikacja",
-              "Stronę lub ekran, których używa agent, łącznie ze zrzutami ekranu",
-            ],
-          },
-          "TypeSafe uruchamia Jeva w Stanach Zjednoczonych i nie trenuje swoich modeli na tym, co wysyłasz. Przechowuje dane tak długo, jak potrzebuje do świadczenia usługi. Zerowa retencja jest dostępna w planach dla firm.",
-          "Polityka prywatności TypeSafe: https://typesafe.ai/legal/privacy-policy. Umowa powierzenia przetwarzania danych: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "Gdy przestaje działać",
-        blocks: [
-          {
-            list: [
-              "**Klucz nie został przyjęty:** utwórz nowy klucz i wklej go w **Ustawienia › AI i zużycie**.",
-              "**Brak środków:** doładuj środki w konsoli. Jev spróbuje ponownie w ciągu 30 minut, możesz też kliknąć **Sprawdź ponownie**.",
-              "**Zajęty lub nieosiągalny:** TypeSafe może ograniczać liczbę żądań na sekundę albo na jakiś czas przestać odpowiadać. Jev sam wróci do pracy. Twoje limity: https://console.typesafe.ai/rate-limits. Po wyższe napisz na sales@typesafe.ai.",
-            ],
-          },
-          "W tym czasie agenci działają tak jak w sekcji [Bez niego](/help/jev#without).",
-        ],
       },
     ],
   },

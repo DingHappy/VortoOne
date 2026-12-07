@@ -49,6 +49,12 @@ async def test_a_message_becomes_one_staff_task_and_its_result_comes_back(home):
     task = service.collaboration("sid-owner").get(task_id)
     assert task.kind == "delegation" and task.collaboration["dispatch"]["member"] == home["member"]["id"]
     assert task.collaboration["dispatch"]["delivery"] == "notify" and task.collaboration["acceptance"] == []
+    path = f"{base}/channels/{channel}/messages"
+    config = client.get("/api/app/auth-config")
+    assert config.json()["chatRequestIdempotency"] is True and config.headers["Cache-Control"] == "no-store"
+    assert client.post(path, json={"body": message["body"], "clientId": "c1"}).json() == message
+    assert client.post(path, json={"body": "另一份材料", "clientId": "c1"}).status_code == 409
+    assert list(pool.jobs) == [task_id]
 
     runs = client.get(f"{base}/channels/{channel}/active-runs").json()["runs"]
     assert [(r["runId"], r["triggerMessageId"]) for r in runs] == [(task_id, message["id"])]

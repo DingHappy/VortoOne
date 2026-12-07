@@ -1,5 +1,5 @@
 import type { Agent, AgentAudience } from "@vortoone/client";
-import type { AccessResource, Level, LevelState } from "@vortoone/client/lib/access-levels";
+import type { AccessResource, LevelState } from "@vortoone/client/lib/access-levels";
 import type { agentGrammar } from "@vortoone/client/lib/grammar";
 import type { RepoChoice } from "@vortoone/client/lib/repos";
 import { modeKey } from "@vortoone/client/lib/workspace-mode";
@@ -33,8 +33,6 @@ export interface Draft {
   repos: RepoChoice | undefined;
   skills: string[] | undefined;
   channels: string[] | undefined;
-  /** `NO_GROUP` or a group id; undefined until the groups load. */
-  group: string | undefined;
 }
 
 export interface AgentEdit {
@@ -46,7 +44,6 @@ export interface AgentEdit {
   draft: Draft;
   edits: Edits;
   set: <F extends Exclude<keyof Edits, "levels">>(field: F, value: Edits[F]) => void;
-  setLevel: (resourceId: string, level: Level) => void;
   revert: (key: string) => void;
   changes: Change[];
   /** The change for a key (a field, or `levels:{id}`). */
@@ -57,8 +54,6 @@ export interface AgentEdit {
   resources: AccessResource[];
   accessState: "loading" | "ready" | "unavailable";
   goTo: (tab: AgentTab, sec?: AgentSection) => void;
-  /** Opens the repositories picker (on Ferramentas e acesso), with `add` already checked ("Liberar"). */
-  pickRepos: (add?: string) => void;
   /** "João" (the saved owner's first name), or null. */
   ownerFirst: string | null;
   /** Opens a dialog of How it works (who thinks, where it works, the browser); each saves at once. */

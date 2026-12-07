@@ -12,7 +12,6 @@ import {
   useAgents,
   useCatalog,
   useConnections,
-  useGitHubRepos,
   useSkill,
   useSkillAction,
   useSkills,
@@ -33,7 +32,6 @@ import { can } from "@vortoone/client/lib/permissions";
 import {
   changedByText,
   changesSinceLink,
-  githubRepoLink,
   hiddenRepoOf,
   hiddenRepoText,
   pickSkills,
@@ -42,7 +40,6 @@ import {
   SKILL_UPDATE_TOAST,
   type SkillPendingView,
   type SkillText,
-  searchRepos,
   skillPendingViews,
   skillPickOf,
   skillRefusalText,
@@ -80,7 +77,6 @@ import {
   InfoHint,
   Input,
   List,
-  ListRow,
   Locked,
   Menu,
   MenuItem,
@@ -97,7 +93,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorCatalog";
-import { LoadingLine, LoadingList, useStepText } from "@/components/Loading";
+import { LoadingList, useStepText } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
@@ -550,7 +546,6 @@ export function InstallSkillDialog({
   const mine = personal ? { personal } : {};
   const toast = useToast();
   const action = useSkillAction(org.id, { silent: true });
-  const repos = useGitHubRepos(org.id, open);
   const catalog = useCatalog();
   const connections = useConnections(org.id, open && connected);
   const dir = useDirectory(org.id);
@@ -589,7 +584,6 @@ export function InstallSkillDialog({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [via, setVia] = useState<SkillVia | null>(null);
   /** The connected GitHub's repositories in place of the tabs, to read one. */
-  const [browsing, setBrowsing] = useState(false);
   /** Connecting GitHub, over the dialog. */
   const [flow, setFlow] = useState<FlowState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -654,7 +648,6 @@ export function InstallSkillDialog({
     setError(null);
     setHidden(null);
     setChoices(null);
-    setBrowsing(false);
     setTurnOn(true);
     setScope(startScope ?? "team");
     if (initialUrl && readAgain.current !== initialUrl) {
@@ -743,18 +736,6 @@ export function InstallSkillDialog({
       closeLabel={t("common.close")}
       unsaved={unsaved}
     >
-      {browsing ? (
-        <ConnectedRepos
-          onBack={() => setBrowsing(false)}
-          onPick={(fullName) => {
-            const link = githubRepoLink(fullName);
-            setBrowsing(false);
-            setUrl(link);
-            setChoices(null);
-            read(link, true);
-          }}
-        />
-      ) : (
         <form
           style={{ display: "contents" }}
           onSubmit={(e) => {
@@ -795,14 +776,6 @@ export function InstallSkillDialog({
                       inputMode="url"
                     />
                   </Field>
-                  {admin && repos.data?.connected && !choices && (
-                    <div className="row">
-                      <Button size="sm" onClick={() => setBrowsing(true)}>
-                        <ConnectorIcon def={GITHUB_MARK} label="GitHub" />
-                        {t("skills.fromConnected")}
-                      </Button>
-                    </div>
-                  )}
                   {said && (
                     <div className="skill-hidden">
                       <Alert tone="neutral">{said.text}</Alert>
@@ -984,7 +957,6 @@ export function InstallSkillDialog({
             </Button>
           </DialogFooter>
         </form>
-      )}
       <ConnectFlow
         flow={flow}
         returnTo={returnTo?.(url.trim()) ?? returnHere(org.id, url.trim(), sendFor(url))}
@@ -996,58 +968,6 @@ export function InstallSkillDialog({
         onClose={() => setFlow(null)}
       />
     </Dialog>
-  );
-}
-
-/**
- * Instalar skill › Escolher do GitHub conectado: the repositories the workspace's GitHub reaches, by account, with a
- * search. Picking one reads it; Voltar goes back to the tabs.
- */
-function ConnectedRepos({ onPick, onBack }: { onPick: (fullName: string) => void; onBack: () => void }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const listing = useGitHubRepos(org.id);
-  const [q, setQ] = useState("");
-  const accounts = searchRepos(listing.data, q);
-  return (
-    <>
-      {listing.isLoading ? (
-        <div className="ac-dialog__body">
-          <LoadingLine width={220} />
-        </div>
-      ) : listing.isError ? (
-        <p className="ac-dialog__empty">{t("repos.unavailable")}</p>
-      ) : (
-        <DialogSearchList
-          query={q}
-          onQueryChange={setQ}
-          searchLabel={t("repos.search")}
-          searchPlaceholder={t("repos.search")}
-          listLabel={t("skills.connectedRepos")}
-          isEmpty={accounts.length === 0}
-          emptyText={q.trim() ? t("repos.noMatch", { q: q.trim() }) : t("repos.none")}
-        >
-          {accounts.map((a) => (
-            <section key={a.login} className="skill-repos" aria-label={a.login}>
-              <p className="ac-eyebrow">{a.login}</p>
-              {a.repositories.map((r) => (
-                <ListRow
-                  key={r.fullName}
-                  lead={<Icon name={r.private ? "lock" : "globe"} size={16} />}
-                  title={r.fullName}
-                  meta={r.private ? t("repos.private") : t("repos.public")}
-                  onClick={() => onPick(r.fullName)}
-                />
-              ))}
-            </section>
-          ))}
-          {listing.data?.truncated && <p className="small muted">{t("repos.truncated")}</p>}
-        </DialogSearchList>
-      )}
-      <DialogFooter>
-        <Button onClick={onBack}>{t("common.back")}</Button>
-      </DialogFooter>
-    </>
   );
 }
 

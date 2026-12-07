@@ -43,120 +43,36 @@ CLI 的既有环境变量配置在渠道无效时仍会记录警告并回落默�
 
 子 Agent 的执行结果仍交给原父任务验收流程。选择了审查模型、写入模型目标或执行结束，都不能替代实际审查与验收。角色分工本身不增加文件、执行、联网、发送或发布权限。
 
-## 快速决策与按需评判
+## 每轮用量记录
 
-`task_model_profiles` 从原任务台账读取当前会话、当前仓库内的模型表现；`task_model_assess`
-用任务 ID 和精确轮次评估是否继续原模型、建议升级、先验收结果或补证据。这两个工具已接入
-主 Agent 的原委派工具装配，不另建执行器或数据库。HTTP 下派通过同一委派执行器采集记录，
-可以由所属会话的主 Agent 读取；这不是所有助理聊天、独立 dev 任务或跨会话的全量计量。
+每轮原委派在任务里留一条用量记录（`model_observations`，最多保留 3 轮）：渠道/请求模型、
+任务经过时间、按模型的已记账响应 token、精确/估算来源、本轮状态和发起 Agent 的审查结论。
+`task` 可带 `task_type`（analysis、coding、review、documentation、translation、extraction，
+默认 analysis），这是调用方标签，不是系统验证过的分类。等待用户答复前已花掉的用量也记在原轮次。
+任务经过时间包含工具执行和确认等待，不是供应商的纯推理延迟。
 
-先走不调用模型的快速规则：已验收就结束，第三轮停止追加，等待中的任务先补输入，
-失效依赖先处理依赖；同一任务两轮失败/返工建议比较其他模型。
-只读角色至少有八个不同的同类任务、全部已验收、用量和单价记录齐全、验收率的 Wilson
-95% 下界至少 0.65，才会建议继续原模型。扫描不完整时不使用这个稳定表现捷径。
-这些是有版本的保守启发式，仍需核对当前结果，不是能力保证。
-
-证据不足时，可在 Desktop 高级模型设置填写「模型评判器」，或显式配置：
+运行方可用 `VORTOONE_MODEL_PRICES` 给出明确的渠道单价（每百万输入/输出 token），记录里会附
+费用估算。以下数字仅为演示，**不是任何模型报价**：
 
 ```dotenv
-# 以下全部是虚构模型标识。
-VORTOONE_MODEL_ROLES=research=default:reader-model,assess=default:judge-model
+VORTOONE_MODEL_PRICES={"default:reader-model":{"input_per_million":1,"output_per_million":2,"currency":"CNY"}}
 ```
 
-评判器留空关闭额外调用；配置无效时返回不可用，不回落默认付费模型。它是按需工具，
-不在每次任务结束后自动调用，也不监听完成事件启动新回合。评判工具属于对外操作，继续
-经过原有权限/确认门；明确注入客户端的委派装配不绕过它另开评判渠道，严格自动检查亦拒绝
-此对外工具。评判输入会发送到该角色配置的模型服务，请按自己的数据和服务范围选择。
+支持 USD/CNY/EUR，不换汇、不混加不同币种；缺价格、缺用量时费用保持 null。缓存优惠、阶梯价、
+工具费不在估算内，也不能当账单（`billing_verified` 恒为 false）。
 
-接口借鉴 [Jev 的原子问题与代码组合方式](https://docs.typesafe.ai/introduction)：
-分别预测当前结果满足验收的概率、原模型下一轮解决不足的概率、需要更强模型的概率，
-再由固定代码阈值组合建议。每条验收条件必须给出 met/missing/unknown；met 的引用必须
-是当前结果的原文。匹配引用不证明该内容真实，需要由原审查流程核对。
-普通 LLM 通过严格 JSON 验证提供这些预测；**没有集成 Jev API，也不宣称具备其类型生成保证、
-延迟或校准能力**。模型原始概率标为 unvalidated。后续发起 Agent 的 accept/rework 与预测
-形成 Brier 分数（越低越好），按工作模型和评判模型分别统计样本数；发起 Agent 的审查
-并非独立真值，不能以此冒充公开基准或用户验收。
+> 2026-12-04 起，建立在这些记录上的模型画像、继续/换模型评估（`task_model_profiles`、
+> `task_model_assess`、评判器角色 `assess`）和候选模型成本比较已删除：没有前端在用，
+> 生产台账里也没有这类记录。记录本身保留，专员恢复和任务视图仍在读它。
 
-每轮至多尝试一次模型评判，调用前先落盘认领；同版本并发/重试返回原记录。输入超过
-24,000 字符或粗估 6,000 token 时不调用、不截断证据。输出最多请求 800 token，20 秒超时，
-客户端重试为零。请求失败、过滤、无效输出或中断保持未知，不自动重放。进程崩溃留下的
-running 认领也不自动重试。任务变化后迟到的建议标为过期，仅保存计量，不用它推动执行。
-这是请求数量与本地等待限制，**不是供应商硬费用上限或远端停止凭据**。
-
-## 模型画像与边际成本记录
-
-每轮原委派记录渠道/请求模型、角色工具范围、任务经过时间、按模型的已记账响应 token、精确/估算
-来源、失败、发起 Agent 验收和返工。`task` 可指定 `task_type`：analysis、coding、review、
-documentation、translation、extraction，默认 analysis；这是调用方标签，并非系统验证过的
-语义分类。返工保留标签和历史。画像按渠道、模型、工具范围、任务类型分组，展示样本数、
-验收率、返工次数、耗时中位数/P95、token 中位数/P95/最大观察值和重复轮次。
-最大观察值是已见样本的边界，不能推导模型上下文或能力极限。
-任务经过时间包含工具执行和确认等待，不是供应商纯推理延迟；等待用户答复之前的已记账
-用量也保留在原轮次，恢复不抹掉前一轮投入。
-
-不采用旧目录中的固定质量评分或猜测价格。运行方可通过 `VORTOONE_MODEL_PRICES` 设置
-明确的渠道单价，单位为每百万输入/输出 token。以下数字仅为演示，**不是任何模型报价**：
-
-```dotenv
-VORTOONE_MODEL_PRICES={"default:reader-model":{"input_per_million":1,"output_per_million":2,"currency":"CNY"},"default:judge-model":{"input_per_million":3,"output_per_million":4,"currency":"CNY"}}
-```
-
-支持 USD/CNY/EUR，不换汇、不混加不同币种；缺价格、缺用量、异常轮次的总费用保持 null。
-每条已记账响应保留单价快照和费用估算，缓存优惠、阶梯价、工具费和供应商未返回的费用
-不在此估算内，也不把它当账单。范围包括本轮嵌套调用中进入原 `_account` 的响应；SDK
-内部尝试、绕过原记账路径的请求和未完成流式响应不保证可见。`accounted_responses` 只说明
-本轮正常返回且存在记账响应，不证明完整计费覆盖或模型权重。
-
-模型画像将评判费用与执行费用分开列出。只有同一币种、每轮都有价格且全部已审查的分组，
-才提供执行费用/已验收轮次，返工的费用也计入分子。评判建议另给下一轮历史均价及
-均价/预测成功率，用于比较原模型继续的边际投入；它依赖未校准预测，排除新评判费用，
-没有足够历史时保持未知。台账只扫描最多 512 个目录条目并返回覆盖状态，画像不跨仓库、
-不跨会话汇总，不保存第二份长期模型库。
-
-任务卡显示当前轮次的用量、耗时、费用估算及建议。任何建议都不会自动换模型、追加轮次、
-扩大权限或验收任务。下一步应使用固定公开基准和真实任务对照，验证成本、质量及概率校准
-后再考虑自动选模；本功能的模拟响应回归不能证明实际节省或 Jev 的线上效果。
-
-## 原模型与候选的成本比较
-
-任务卡的「评估模型与成本」只把请求草稿放入发起会话，用户发送后由主 Agent 读取最新
-`task_status` 并调用原 `task_model_assess`。比较本身不发模型请求；评判器未配置或额外
-调用未获确认时，也能返回比较和证据缺口。比较记录保存在原任务中，绑定轮次与结果版本；
-任务卡仅显示当前轮次的上次比较时间，不自动刷新或把旧比较当作新的执行授权。
-
-候选来自运行端已配置的默认模型、聊天模型清单、快速/均衡/强力档和有效工作角色配置，
-不因仅配置了 assess 角色而推荐评判器去执行工作。不从项目文件或历史记录擅自增加新的
-供应商目标。最多比较 64 个配置目标及当前模型，候选截断会使覆盖状态不完整。
-只登记过但未真正用于相同任务类型和工具范围的模型，显示「没有同类任务记录」。
-已配置不证明工具兼容、供应商响应或实际权重。默认回环无 Key 服务使用与真实客户端一致的
-非秘密占位符身份，不借用云端 Key，也不以此绕过服务认证。
-
-比较展示每个模型的任务数、验收率置信下界、任务耗时 P95，以及执行、评判、合计的
-每次验收费用估算。合计以历史已知执行/返工费用加评判费用，再除以已验收轮次；不只计入
-最后成功的一次。未知评判费用不当作零，不同币种不换算或混排。显示零费用要求明确的零单价。
-下一轮均价仍是历史观察估算，不是费用承诺。
-
-可参与比较的分组必须至少有八个不同的同类任务、全部轮次已结算为执行终态且已处理验收、
-验收率 Wilson 95% 下界不低于 0.65，用量不含缺失/估算，执行与评判的费用、币种和单价
-快照均完整。执行模型或评判器的历史单价与当前配置不一致时，仍保留历史费用，但停止使用
-该分组给排序建议；单价快照超过 64 个版本时同样标记覆盖不足。
-
-在合格的同币种分组中，代码寻找费用、质量置信下界和耗时之间的 Pareto 权衡。只有原模型
-也有足够证据，且某个候选的合计费用严格更低、质量下界不低、任务耗时 P95 不高，才提示
-「值得进一步核对」。更便宜但更慢、样本不足、价格变化或未结清费用都不会被包装为全面更优。
-失败的依赖先处理依赖，不通过购买一次评判推断成模型能力不足。
-
-这些是当前会话、当前仓库中的历史观察，任务难度、验收者和调用频率可能不同，不能证明
-在同一道题上换模型就会获益，也不能证明某模型属于更强档。样本门槛和质量阈值是第 1 版
-保守策略，尚未经过真实模型校准。公开标准题集的配对对照仍须使用原评测入口、固定题目、
-冻结代码和独立评分，单独核算评判开销；本轮工程回归与界面夹具不作为模型能力题库。
-
-固定公开题的角色隔离、请求归属、离线 token 预估和静态题型路由回测现已接入原标准评测，
-使用方法及尚未验证的边界见 [模型配对与离线路由回测](./MODEL_POLICY_REPLAY.md)。
+固定公开题的角色隔离、请求归属、离线 token 预估和静态题型路由回测在原标准评测里，
+见 [模型配对与离线路由回测](./MODEL_POLICY_REPLAY.md)。
 
 ## 外部执行者（Codex / Claude Code CLI）
 
-> **实验功能，默认关闭。** 主线由 VortoOne 自己的子 Agent 完成。只有同时设了 `VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS=1`，下面的角色表才生效；Desktop 在「设置 → 高级模型选项」里有对应开关（打开时弹原生确认，开关后重启当前引擎）。关着时 `cli:*` 选项不提供，已选的标注「不生效」，`vc doctor` / `vc workers status` 也会说明实验功能未开启。
+`agents/external_workers.py` 负责在本机运行 Codex CLI 或 Claude Code CLI：登记的开发 agent（下一节）和个人 Codex 私聊用它。
+
+> 隔离 dev 流水线的「实现 / 审查」角色表（`VORTOONE_EXTERNAL_WORKERS`、实验开关 `VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS`、冷却 `VORTOONE_EXTERNAL_WORKER_COOLDOWN_MIN`、`VORTO_QUESTION` 提问约定）随流水线退役，已于 2026-12-04 删除；还设着这些变量也不再生效。
 
 ### 两种模式，别混
 
@@ -165,49 +81,40 @@ VORTOONE_MODEL_PRICES={"default:reader-model":{"input_per_million":1,"output_per
 | 场景 | 你自己电脑上的 Desktop / 终端 | 常驻电脑（服务器）上的 VortoOne 服务 |
 | 判定 | 没设 `VORTOONE_WORKER_HOME` | 服务环境里设了 `VORTOONE_WORKER_HOME` |
 | CLI 登录与配置 | 你的个人登录；透传个人配置里的模型选择 | 只用 `$VORTOONE_WORKER_HOME/codex`、`/claude` 两个专用目录（0700），不碰服务账号 home 下任何个人配置 |
-| 在哪配置 | Desktop「设置 → 高级模型选项」 | 服务的 env 文件 / systemd drop-in |
+| 在哪配置 | 本机引擎的环境 | 服务的 env 文件 / systemd drop-in |
 | 登录 | 平时怎么登就怎么登 | `vc workers login codex`（设备码）/ `vc workers login claude` |
-| 查看状态 | `vc workers status`、设置页 | 服务器上 `vc workers status`；本机 Desktop 通过 `/api/delegations/capabilities` 的 `external_workers` 只读查看 |
-
-Desktop 只改本机引擎，不远程改常驻电脑的配置。
-
-隔离 dev 流水线的「实现」和「审查」两个角色可以交给本机已安装、已登录的 Codex CLI 或 Claude Code CLI。拆解、worktree 隔离、自测重试、逐件和集成验证、确认门、开 PR 仍由 VortoOne 负责，外部执行者只负责在给定目录里写代码或给出审查结论。
+| 查看状态 | `vc workers status` | 服务器上 `vc workers status` |
 
 ```dotenv
-VORTOONE_EXTERNAL_WORKERS=implement=codex,review=claude
 VORTOONE_EXTERNAL_WORKER_TIMEOUT=1800      # 单次运行秒数，超时终止整个进程组
 # VORTOONE_CODEX_BIN=/path/to/codex        # 可选，缺省从 PATH 查找
 # VORTOONE_CLAUDE_BIN=/path/to/claude
 ```
 
-- 配置只从主进程环境变量读取，不读仓库文件。只认 `implement`、`review` 两个角色和 `codex`、`claude` 两个执行者，其他值会被忽略并记警告。
-- 某个角色配置了外部执行者后，它的 `VORTOONE_MODEL_ROLES` 分工不再生效。调用方显式注入的审查模型（测试、预算客户端）仍然优先。
-- 实现角色只在流水线创建的一次性 worktree 里写。Codex 使用 `-s workspace-write`；Claude 使用 `--permission-mode dontAsk` 加工具白名单（读、查找、编辑、`pytest`）。审查角色一律只读：Codex 用 `-s read-only`，Claude 不给编辑工具。
+- 配置只从主进程环境变量读取，不读仓库文件。
+- 可写运行只在调用方给的工作目录里写。Codex 使用 `-s workspace-write`；Claude 使用 `--permission-mode dontAsk` 加工具白名单。只读运行：Codex 用 `-s read-only`，Claude 不给编辑工具。
 - Claude 的文件工具在白名单里一律带路径（`Read(./**)`、`Edit(./**)` 这种），只限工作目录。不带路径的 `Read` 等于允许读任何路径：2026-11-16 本机实测，放行 `Read` 时它读到了工作目录以外的文件，带上路径后同一个文件被拒。
-- **Codex 的读取范围限不住**：同日实测，它的 read-only 和 workspace-write 沙箱都能读到工作目录以外的文件，包括主目录里的。流水线里的 Codex 执行者（实验功能）仍有这个问题：它网络是关的，但读到的内容可能出现在它写的代码或审查结论里。
+- **Codex 的读取范围限不住**：同日实测，它的 read-only 和 workspace-write 沙箱都能读到工作目录以外的文件，包括主目录里的。网络是关的，但读到的内容可能出现在它写的代码或结论里。
 - 不使用任何 `--dangerously-*`、`danger-full-access`、`bypassPermissions` 参数。两者都不接入外部 MCP。
 - **个人配置只透传「用哪个模型、哪家服务」**，hooks、插件、记忆、通知、MCP、权限放宽都不继承：
   - Codex 以 `--ignore-user-config` 运行（登录凭据照常从 `CODEX_HOME` 读），再从 `config.toml` 回填 `model`、`model_reasoning_effort`、`model_provider`、`service_tier`，以及所选 `model_providers.<id>` 的定义。所以在 config.toml 里配的第三方供应商可以用；这个供应商 `env_key` 指向的环境变量，必须在 VortoOne 引擎的环境里也存在（从 Dock 启动的 Desktop 读不到 shell 配置文件里的变量）。
   - Claude 只加载 `local` 级 settings，再从 `~/.claude/settings.json`（或 `CLAUDE_CONFIG_DIR`）回填 `model`（转成 `--model`）、`env`（作为子进程环境变量传入，不进命令行参数）和 `apiKeyHelper`。用 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` 接第三方模型时，配在 settings.json 的 `env` 里即可，Desktop 启动时也能生效。`env` 里的 `GITHUB_TOKEN` 和 VortoOne 自己的密钥照样会被剥离。
   - 如果环境里设了 `ANTHROPIC_API_KEY`，Claude 会按 API 计费，而不是走订阅额度。
-- 不保存会话：Codex 用 `--ephemeral`，Claude 用 `--no-session-persistence`。每次实现或审查都是新会话，不会出现在你自己的 `resume` 列表里。订阅额度与你平时使用这两个 CLI 共享。
-- `vc doctor` 的 `workers` 一项会检查配置的执行者：命令有没有找到、有没有登录（`codex login status` / `claude auth status`），以及实际使用的模型和服务。
+- 一次性运行不保存会话：Codex 用 `--ephemeral`，Claude 用 `--no-session-persistence`，不会出现在你自己的 `resume` 列表里。订阅额度与你平时使用这两个 CLI 共享。
+- `vc doctor` 的 `workers` 一项检查本机装了的执行者：有没有登录（`codex login status` / `claude auth status`），以及实际使用的模型和服务；两个都没装时报「未安装」。
 - 子进程环境沿用 `sandbox/policy.child_env()` 的密钥剥离，并额外去掉 `GITHUB_TOKEN`、`GH_TOKEN`：push 和开 PR 只由 VortoOne 通过确认门完成。
 - 无人值守档位（cron/heartbeat）拒绝启动外部执行者。事件流里出现联网动作时，本回合会被标为污点。
-- **确认未启动才自动接手**：未找到 CLI 等确认进程尚未启动的不可用情况，才可由已授权的内置 Agent 在同一 worktree 接手，并设置 `VORTOONE_EXTERNAL_WORKER_COOLDOWN_MIN` 冷却（默认 30，`0` = 不冷却）。备用工厂不能再返回外部 CLI 适配器。进度会说明接手原因。
-- 已启动的 CLI 遇限流、登录/鉴权失败、非零退出等，不能只凭错误文本认定没有副作用：标为需人工核对，不自动切换，也停止当前开发/对应审查视角的自动重试。隔离工作区保留供核对，不自动覆盖同一工作区 ID。原执行报告和已确认的问题保留，执行者也不进入自动改用内置 Agent 的冷却路径。详细合同见[执行恢复](EXECUTION_RECOVERY.md)。
-- 开发任务里的实现执行者可以提问：缺少必要事实时，它会在最后一条回复里输出一行 `VORTO_QUESTION {"question": …, "options": […], "context": …}`，VortoOne 识别后调用同一个 `ask_task_question`，问题进入任务台账、推送给你、任务进入等待。回答之后，和内部子 Agent 一样在干净的 worktree 里带着问答上下文重做当前块，不续用外部 CLI 的会话。只有存在提问通道时（有所属会话的开发任务、未超过提问次数），才会把这条约定告诉执行者；没有通道时输出了这一行，按失败处理，不会当成结论。审查执行者不能提问。
+- 已启动的 CLI 遇限流、登录/鉴权失败、非零退出等，不能只凭错误文本认定没有副作用：标为需人工核对，不自动重试。详细合同见[执行恢复](EXECUTION_RECOVERY.md)。
 
 ### 登记的开发 agent 也可以用它们
 
 登记普通开发 agent 时，开发岗位可以选 `claude-code`，和 OpenCode 并列。Codex 使用下方的个人接入入口，运行时按项目副本隔离。
 
 - 和 OpenCode 开发成员同一份合同：只在这一轮的一次性项目副本里读写（读写规则都带路径，见上一节），副本里没有 `.env` 这类私密文件；交付分支和测试由 VortoOne 在它结束后做。
-- **不执行命令**：Claude Code 不给任何 `Bash`（连 `pytest` 也不给）。流水线里的 Codex 加了 `sandbox_workspace_write.network_access=false`，显式关网。
+- **不执行命令**：Claude Code 不给任何 `Bash`（连 `pytest` 也不给）。Codex 加了 `sandbox_workspace_write.network_access=false`，显式关网。
 - 登记在 agent 上的模型名会覆盖个人配置里的模型；名字只收字母数字开头的短名，以 `-` 开头的值不会进命令行。
 - **不可用就直说**：没装、没登录、订阅额度用完，这件事以失败结束并写明原因，不改用 API 模型，也不自动重试。
 - **默认只回应所有者**（主人 2026-11-16 定，参照 agentes-chat）：Claude Code 可以沿用所有者的个人登录，成员发起的任务默认不执行，除非所有者对这个 agent 打开「也回应别人」（`MemberRegistry.share_plan`，只有所有者能开关）。开关的界面入口还没有。
-- 任务小组不提供这两个框架，小组的开发成员仍只能是 OpenCode。
 
 ### 使用 Mac 上已登录的个人 Codex
 
@@ -227,7 +134,7 @@ VORTOONE_EXTERNAL_WORKER_TIMEOUT=1800      # 单次运行秒数，超时终止�
 - 每个会话固定一个空目录（Claude Code 按工作目录存会话），放在工作区外面（`VORTOONE_WORKER_HOME/agent-sessions`，没设时在系统临时目录）：放在工作区里，它会沿上级目录读到 CLAUDE.md 之类的资料。
 - **上下文上限 200K**：经 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` 交给 Claude Code 自己压缩，盖过个人配置里的同名设置。
 - 结果按读过外部内容处理（和其它 agent 的交付一样标污点）。用的是订阅，用量记为「不完整」，也不受部门额度约束。
-- 不交给 CLI 的：例行工作（无人值守时不用所有者的个人订阅）、任务小组的活、带交付材料的任务（CLI 读不到那些材料），都写明原因拒绝。
+- 不交给 CLI 的：例行工作（无人值守时不用所有者的个人订阅）、带交付材料的任务（CLI 读不到那些材料），都写明原因拒绝。
 - 要用记忆、事项、邮箱、日历这类工具的岗位，得等 MCP 桥（设计文档 `HOME_AND_MEMBERS_DESIGN.md` 落地顺序第 9 步）。
 - 成员发起的任务同样受「默认只回应所有者」约束。
 

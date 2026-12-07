@@ -231,6 +231,67 @@ async def test_interrupted_step_follows_the_recovery_setting(mission):
                                                                        and mission.seen.prompts))[1]
 
 
+async def test_restart_launches_the_claimed_next_step_exactly_once(mission, monkeypatch):
+    class RestartBeforeDispatch(Exception):
+        pass
+
+    async def interrupt_launch(*args, **kwargs):
+        raise RestartBeforeDispatch
+
+    mission.script.extend([
+        ([("mission_plan", {"items": PLAN_A})], "完成第一步"),
+        ([("mission_plan", {"items": PLAN_DONE})], "完成下一步"),
+    ])
+    async with _client(mission) as owner:
+        with monkeypatch.context() as fault:
+            fault.setattr(app_missions, "on_update", lambda *_: None)
+            assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+            [first] = await _until(lambda: [task for task in _steps(mission) if task.status == "done"])
+            fault.setattr(app_missions, "dispatch", interrupt_launch)
+            with pytest.raises(RestartBeforeDispatch):
+                await app_missions.advance(mission.root, first)
+
+        store = app_missions.runs(mission.root)
+        mission_id = mission.mission["id"]
+        assert store.by_task(first.id)["outcome"] == "done"
+        [next_step] = store.open_steps(mission_id)
+        assert next_step["launch_ready"] and next_step["trigger"] == "continue"
+        assert TaskLedger(mission.root).load(next_step["task_id"]) is None
+
+        await app_missions.sweep(mission.root)
+        await _settled(mission, "awaiting_close")
+        await app_missions.sweep(mission.root)
+        assert {task.id for task in _steps(mission)} == {first.id, next_step["task_id"]}
+        assert len(mission.seen.prompts) == 2
+
+
+async def test_restart_pauses_an_old_idle_mission_and_respects_a_user_pause(mission):
+    from src.agents.principal import OWNER, Principal
+
+    actor = Principal(OWNER, mission.mission["ownerId"])
+    mission_id = mission.mission["id"]
+    store = app_missions.runs(mission.root)
+    _, first = store.start(actor, mission_id)
+    store.set_plan(first, PLAN_A)
+    _, _, next_step = store.finish(first, "done")
+    with store.channels.registry._locked_state(), store.history.database(write=True) as conn:
+        # Previous versions could commit a completed step without its successor.
+        conn.execute("DELETE FROM mission_steps WHERE task_id = ?", (next_step,))
+        conn.execute("UPDATE mission_runs SET steps = 1 WHERE mission_id = ?", (mission_id,))
+
+    await app_missions.sweep(mission.root)
+    assert _get(mission)["status"] == "paused"
+    assert not store.open_steps(mission_id) and not mission.seen.prompts
+
+    _, resumed = store.resume(actor, mission_id)
+    store.set_plan(resumed, PLAN_A)
+    _, _, next_step = store.finish(resumed, "done")
+    store.pause(actor, mission_id)
+    await app_missions.sweep(mission.root)
+    assert store.by_task(next_step)["outcome"] == "not_started"
+    assert _get(mission)["status"] == "paused" and not mission.seen.prompts
+
+
 async def test_recovery_off_pauses_an_interrupted_step(mission):
     mission.seen.release = asyncio.Event()
     mission.script.append(([("mission_plan", {"items": PLAN_A})], "做着"))
@@ -271,7 +332,6 @@ async def test_honest_answers_for_computer_only_settings(mission):
         ("post", "/commands/retry", {}, 409, "mission.no_commands"),
         ("post", "/commands/c1/decide", {"decision": "allow"}, 404, "mission.command_not_found"),
         ("post", "/reviews/r1/approve", {}, 404, "mission.review_not_found"),
-        ("put", "/brain", {"model": "x"}, 409, "mission.brain_fixed"),
     ]
     for method, path, body, status, code in expect:
         response = getattr(owner, method)(route + path, **({"json": body} if body is not None else {}))
@@ -365,9 +425,9 @@ def test_stop_marks_the_step_so_a_late_cancel_after_resume_continues(mission):
     store.stop(owner, mission.mission["id"])
     _, again = store.resume(owner, mission.mission["id"])
     assert again is None                                   # 被停的那一步还没收尾：不另派
-    assert store.finish(first, "cancelled") == (mission.mission["id"], "continue")
-    second = store.claim_next(mission.mission["id"], "continue")
-    assert second and store.finish(second, "cancelled") == (mission.mission["id"], "interrupted")
+    mission_id, trigger, second = store.finish(first, "cancelled")
+    assert (mission_id, trigger) == (mission.mission["id"], "continue") and second
+    assert store.finish(second, "cancelled") == (mission_id, "interrupted", None)
     assert _get(mission)["status"] == "paused"
 
 

@@ -65,15 +65,28 @@ async def _check_relay() -> Check:
     """LLM 接口连通：GET /models（带 key、短超时）。不烧 token，只验网络+鉴权。"""
     import aiohttp
     from src.llm.client import DEFAULT_LLM_BASE_URL
+    from src.llm.providers import (INSECURE_MODEL_TRANSPORT, cleartext_loopback_base, custom_headers,
+                                   local_model_endpoint, model_transport_allowed)
+    from src.utils.http import local_session
     base = os.getenv("OPENAI_API_BASE", DEFAULT_LLM_BASE_URL).rstrip("/")
     key = os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
         return Check("relay", "warn", f"跳过（无 key）：{base}")
+    custom = custom_headers(os.getenv("OPENAI_CUSTOM_HEADERS"))
+    if not model_transport_allowed(base, key, custom):
+        return Check("relay", "fail", INSECURE_MODEL_TRANSPORT)
+    direct = cleartext_loopback_base(base)
+    headers = {"authorization": f"Bearer {key}", **dict(custom)}
+    if direct and direct != base:
+        from urllib.parse import urlsplit
+
+        headers["host"] = urlsplit(base).netloc
+    session = local_session if local_model_endpoint(base) else outbound_session
     try:
         # 与 llm/client.py 真正发请求的那条走**同一个工厂**：口径分岔的后果是体检说"可达"、
         # 真调用却直连失败——报告和事实说的不是一回事（这正是本次要根除的那类问题）。
-        async with outbound_session() as s:
-            async with s.get(f"{base}/models", headers={"Authorization": f"Bearer {key}"},
+        async with session() as s:
+            async with s.get(f"{direct or base}/models", headers=headers, allow_redirects=False,
                              timeout=aiohttp.ClientTimeout(total=_TIMEOUT)) as r:
                 if r.status == 200:
                     return Check("relay", "ok", f"LLM 接口可达且鉴权通过：{base}")
@@ -268,35 +281,28 @@ def _check_schedule_timezone(cwd: str) -> Check:
 
 
 def _check_external_workers() -> Check:
-    """配了外部执行者（Codex / Claude Code CLI）时：装了没、登录了没、实际用哪个模型。"""
-    from src.agents.external_workers import (EXPERIMENTAL_ENV, ROLE_ENV, describe_worker, experimental_enabled,
-                                             parse_role_workers, worker_home)
-    table = parse_role_workers(os.getenv(ROLE_ENV, ""))
-    if not table:
-        return Check("workers", "ok", "未配置外部执行者（实现/审查用内置子 Agent）")
-    if not experimental_enabled():
-        return Check("workers", "ok", f"外部执行者是实验功能，当前关闭（{EXPERIMENTAL_ENV} 未设为 1）："
-                                      "已配置的角色表不生效，实现/审查用内置子 Agent")
+    """本机外部 CLI（Codex / Claude Code，任务小组的开发 agent 会用）：装了没、登录了没、用哪个模型。"""
+    from src.agents.external_workers import WORKERS, describe_worker, worker_home
+    infos = [describe_worker(worker) for worker in WORKERS]
+    installed = [info for info in infos if info["binary"]]
+    if not installed:
+        return Check("workers", "ok", "未安装外部 CLI（Codex / Claude Code）")
     home = worker_home()
     parts = [f"常驻模式·专用登录 {home}" if home else "本机模式·个人登录"]
     level = "ok"
-    for role, worker in sorted(table.items()):
-        info = describe_worker(worker)
-        if not info["binary"]:
-            level = "fail"
-            parts.append(f"{role}={worker}：找不到命令（安装后重启，或设 VORTOONE_{worker.upper()}_BIN）")
-            continue
+    for info in installed:
+        worker = info["worker"]
         if info["logged_in"] is False:
             level = "fail"
             login = (f"vc workers login {worker}" if home else
                      "codex login" if worker == "codex" else "claude auth login")
-            parts.append(f"{role}={worker}：未登录（在终端运行 {login}）")
+            parts.append(f"{worker}：未登录（在终端运行 {login}）")
             continue
         if info["logged_in"] is None and level == "ok":
             level = "warn"
         bits = [b for b in (info.get("auth"), info.get("provider"),
                             f"模型 {info['model']}" if info.get("model") else "模型 CLI 默认") if b]
-        parts.append(f"{role}={worker}（{'，'.join(bits)}）")
+        parts.append(f"{worker}（{'，'.join(bits)}）")
     return Check("workers", level, "；".join(parts))
 
 

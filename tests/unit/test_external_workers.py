@@ -65,11 +65,8 @@ def _fold(worker, events):
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch, tmp_path_factory):
     taint.reset_taint()
-    for name in (ew.ROLE_ENV, ew.TIMEOUT_ENV, ew.WORKER_HOME_ENV, "VORTOONE_CODEX_BIN", "VORTOONE_CLAUDE_BIN"):
+    for name in (ew.TIMEOUT_ENV, ew.WORKER_HOME_ENV, "VORTOONE_CODEX_BIN", "VORTOONE_CLAUDE_BIN"):
         monkeypatch.delenv(name, raising=False)
-    ew._SUMMARY_CACHE.clear()
-    ew._COOLDOWN_UNTIL.clear()
-    monkeypatch.setenv(ew.EXPERIMENTAL_ENV, "1")     # 本文件测的就是这项实验功能；默认关闭另有专测
     # 测试绝不读真实的 ~/.codex / ~/.claude，也不能在 ~/.nvm 等兜底位置找到真 CLI：HOME 一并指到空目录
     empty = tmp_path_factory.mktemp("cli-home")
     monkeypatch.setenv("HOME", str(empty))
@@ -81,19 +78,6 @@ def _clean(monkeypatch, tmp_path_factory):
 
 
 # ── 配置 ──
-
-def test_role_table_accepts_only_known_roles_and_workers():
-    assert ew.parse_role_workers("implement=codex, review=CLAUDE") == {"implement": "codex", "review": "claude"}
-    assert ew.parse_role_workers("implement=gpt,deploy=codex,,review") == {}
-
-
-def test_no_config_keeps_internal_agents(monkeypatch, tmp_path):
-    assert ew.external_agent_for_role("implement", str(tmp_path)) is None
-    monkeypatch.setenv(ew.ROLE_ENV, "review=claude")
-    assert ew.external_agent_for_role("implement", str(tmp_path)) is None
-    reviewer = ew.external_agent_for_role("review", str(tmp_path))
-    assert reviewer.worker == "claude" and reviewer.write is False
-
 
 # ── 权限参数 ──
 
@@ -289,139 +273,6 @@ async def test_missing_binary_is_a_clear_error(tmp_path, monkeypatch):
 
 # ── Agent 适配 ──
 
-async def test_agent_refuses_unattended_profile(fake_cli, tmp_path):
-    from src.agents.capabilities import SessionCapabilities
-    caps = SessionCapabilities.for_profile("unattended", str(tmp_path))
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, capabilities=caps)
-    with pytest.raises(ew.ExternalWorkerError, match="无人值守"):
-        await agent.run_turn("go")
-    assert not (tmp_path / "impl.txt").exists()
-
-
-async def test_agent_failure_after_start_requires_inspection(fake_cli, tmp_path, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "fail")
-    agent = ew.ExternalWorkerAgent("claude", str(tmp_path), write=False)
-    with pytest.raises(ew.ExternalWorkerRecoveryRequired, match="需核对"):
-        await agent.run_turn("go")
-    assert "退出码" in agent.last_run.error
-
-
-async def test_agent_marks_taint_only_when_worker_went_online(fake_cli, tmp_path, monkeypatch):
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=False)
-    assert await agent.run_turn("go") == "codex finished"
-    assert not taint.is_tainted()
-    monkeypatch.setenv("FAKE_MODE", "web")
-    await agent.run_turn("go")
-    assert taint.is_tainted()
-
-
-async def test_plan_mode_never_writes(fake_cli, tmp_path):
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True)
-    await agent.run_turn("go", mode="plan")
-    assert not (tmp_path / "impl.txt").exists()
-
-
-def _git_repo(path):
-    path.mkdir()
-    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
-        subprocess.run(["git", *args], cwd=path, check=True)
-    (path / "README.md").write_text("x\n")
-    subprocess.run(["git", "add", "."], cwd=path, check=True)
-    subprocess.run(["git", "commit", "-qm", "init"], cwd=path, check=True)
-    return path
-
-
-async def test_isolated_task_collects_external_workers_diff(fake_cli, tmp_path):
-    from src.agents.worktree import run_isolated_task
-    repo = _git_repo(tmp_path / "repo")
-    diff, conclusion, _ = await run_isolated_task(
-        str(repo), "wt-ext", "implement it",
-        lambda wt: ew.ExternalWorkerAgent("codex", wt, write=True))
-    assert conclusion == "codex finished"
-    assert "impl.txt" in diff and "+done" in diff
-    assert not (repo / "impl.txt").exists()            # 主工作区不被碰
-
-
-# ── 提问（开发任务的 ask_task_question 通道） ──
-
-def test_parse_question_line_variants():
-    q = ew.parse_question('x\nVORTO_QUESTION {"question": "Q?", "options": ["a","b","c","d"], "context": "c"}')
-    assert q == {"question": "Q?", "options": ["a", "b", "c"], "context": "c"}
-    assert ew.parse_question("`VORTO_QUESTION: {\"question\": \"Q2\"}`")["question"] == "Q2"
-    assert ew.parse_question("VORTO_QUESTION which file?")["question"] == "which file?"   # JSON 坏了也不丢
-    assert ew.parse_question("all done") is None
-    assert ew.parse_question('VORTO_QUESTION {"question": ""}') is None
-
-
-class _Binding:
-    def __init__(self, *, with_tool=True, tainted=False):
-        from src.agents.tool import Tool, ToolTurnYield
-        self.asked = []
-
-        async def ask(args):
-            self.asked.append(args)
-            raise ToolTurnYield("开发问题已保存")
-
-        self.tool = Tool("ask_task_question", "ask", {}, ask, yields_turn=True, operation_kind='read') if with_tool else None
-        self.context, self.tainted = "", tainted
-
-
-async def test_worker_question_goes_through_the_task_question_tool(fake_cli, tmp_path, monkeypatch):
-    from src.agents.tool import ToolTurnYield
-    monkeypatch.setenv("FAKE_MODE", "ask")
-    binding, progress = _Binding(), []
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, question=binding,
-                                   on_progress=progress.append)
-    with pytest.raises(ToolTurnYield):
-        await agent.run_turn("implement rounding")
-    assert binding.asked == [{"question": "Round half up or half even?",
-                              "options": ["half up", "half even"], "context": "calc.py has no rounding yet"}]
-    assert any(e.text == "rules:True" for e in agent.last_run.events)     # 只有能提问时才教它怎么问
-    assert any(line.startswith("[codex] 提问") for line in progress)
-
-
-async def test_question_rules_only_when_a_question_channel_exists(fake_cli, tmp_path):
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, question=_Binding(with_tool=False))
-    await agent.run_turn("go")
-    assert any(e.text == "rules:False" for e in agent.last_run.events)
-
-
-async def test_question_without_channel_fails_instead_of_passing_as_conclusion(fake_cli, tmp_path, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "ask")
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True)
-    with pytest.raises(ew.ExternalWorkerError, match="不能提问"):
-        await agent.run_turn("go")
-
-
-async def test_tainted_question_history_keeps_turn_tainted(fake_cli, tmp_path):
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, question=_Binding(tainted=True))
-    await agent.run_turn("go")
-    assert taint.is_tainted()
-
-
-def test_reviewer_never_gets_a_question_channel(monkeypatch, tmp_path):
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex,review=claude")
-    binding = _Binding()
-    assert ew.external_agent_for_role("implement", str(tmp_path), question=binding).question is binding
-    assert ew.external_agent_for_role("review", str(tmp_path), question=binding).question is None
-
-
-async def test_dependent_block_question_suspends_and_leaves_branch_untouched(fake_cli, tmp_path, monkeypatch):
-    from src.agents.tool import ToolTurnYield
-    from src.agents.worktree import run_dependent_on_branch
-    repo = _git_repo(tmp_path / "repo")
-    subprocess.run(["git", "branch", "vorto/q"], cwd=repo, check=True)
-    before = subprocess.run(["git", "rev-parse", "vorto/q"], cwd=repo, capture_output=True, text=True).stdout
-    monkeypatch.setenv("FAKE_MODE", "ask")
-    binding = _Binding()
-    with pytest.raises(ToolTurnYield):
-        await run_dependent_on_branch(str(repo), "wt-q", "vorto/q", "implement rounding",
-                                      lambda wt: ew.ExternalWorkerAgent("codex", wt, write=True, question=binding),
-                                      "msg", None)
-    after = subprocess.run(["git", "rev-parse", "vorto/q"], cwd=repo, capture_output=True, text=True).stdout
-    assert binding.asked and before == after
-
-
 # ── 个人配置：隔离 + 只透传模型选择 ──
 
 _CODEX_CONFIG = """
@@ -505,34 +356,33 @@ async def test_third_party_claude_env_reaches_the_child_without_tokens(fake_cli,
 
 # ── doctor ──
 
-def test_doctor_reports_unconfigured_as_fine():
+def test_doctor_reports_no_installed_cli_as_fine(tmp_path, monkeypatch):
     from src.gateway.doctor import _check_external_workers
+    monkeypatch.setenv("PATH", str(tmp_path))
     check = _check_external_workers()
-    assert check.level == "ok" and "未配置" in check.detail
+    assert check.level == "ok" and "未安装" in check.detail
 
 
 def test_doctor_reports_login_and_model(fake_cli, tmp_path, monkeypatch):
     from src.gateway.doctor import _check_external_workers
     (tmp_path / "config.toml").write_text('model = "gpt-x"\n')
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex,review=claude")
     check = _check_external_workers()
     assert check.level == "ok", check.detail
-    assert "implement=codex（Logged in using ChatGPT，模型 gpt-x）" in check.detail
-    assert "review=claude（claude.ai，模型 CLI 默认）" in check.detail
+    assert "codex（Logged in using ChatGPT，模型 gpt-x）" in check.detail
+    assert "claude（claude.ai，模型 CLI 默认）" in check.detail
 
 
-def test_doctor_fails_when_logged_out_or_missing(fake_cli, tmp_path, monkeypatch):
+def test_doctor_fails_when_logged_out_and_skips_missing_clis(fake_cli, tmp_path, monkeypatch):
     from src.gateway.doctor import _check_external_workers
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
     monkeypatch.setenv("FAKE_LOGGED_OUT", "1")
     check = _check_external_workers()
     assert check.level == "fail" and "codex login" in check.detail
-    monkeypatch.setenv("VORTOONE_CODEX_BIN", str(tmp_path / "nope"))
-    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     monkeypatch.delenv("VORTOONE_CODEX_BIN")
+    monkeypatch.delenv("VORTOONE_CLAUDE_BIN")
     check = _check_external_workers()
-    assert check.level == "fail" and "找不到命令" in check.detail
+    assert check.level == "ok" and "未安装" in check.detail
 
 
 # ── 两种模式：本机（个人登录）/ 常驻（专用目录），不混 ──
@@ -576,7 +426,6 @@ async def test_resident_child_runs_against_dedicated_home(fake_cli, tmp_path, mo
 
 def test_doctor_names_the_mode_and_resident_login_command(fake_cli, tmp_path, monkeypatch):
     from src.gateway.doctor import _check_external_workers
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
     assert _check_external_workers().detail.startswith("本机模式·个人登录")
     monkeypatch.setenv(ew.WORKER_HOME_ENV, str(tmp_path / "workers"))
     monkeypatch.setenv("FAKE_LOGGED_OUT", "1")
@@ -585,7 +434,6 @@ def test_doctor_names_the_mode_and_resident_login_command(fake_cli, tmp_path, mo
 
 
 def test_workers_login_only_writes_into_the_dedicated_home(fake_cli, tmp_path, monkeypatch, capsys):
-    import subprocess
     from src import cli
     calls = []
     monkeypatch.setattr(subprocess, "run", lambda argv, env=None, **_: calls.append((argv, env)) or
@@ -599,30 +447,7 @@ def test_workers_login_only_writes_into_the_dedicated_home(fake_cli, tmp_path, m
     assert argv[1:] == ["login", "--device-auth"] and env["CODEX_HOME"] == str(dedicated / "codex")
 
 
-async def test_capabilities_expose_mode_and_status_without_credentials(fake_cli, tmp_path, monkeypatch):
-    from src.web.routers.delegations import capabilities
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex,review=claude")
-    monkeypatch.setenv(ew.WORKER_HOME_ENV, str(tmp_path / "workers"))
-    summary = (await capabilities())["external_workers"]
-    assert summary["mode"] == "resident" and summary["roles"] == {"implement": "codex", "review": "claude"}
-    assert {w["worker"]: w["logged_in"] for w in summary["workers"]} == {"claude": True, "codex": True}
-    assert set(summary["workers"][0]) == {"worker", "found", "path", "logged_in", "auth", "model", "provider"}
-
-
-def test_summary_cache_drops_when_configuration_changes(fake_cli, monkeypatch):
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    assert ew.workers_summary()["roles"] == {"implement": "codex"}
-    monkeypatch.setenv(ew.ROLE_ENV, "review=claude")
-    assert ew.workers_summary()["roles"] == {"review": "claude"}
-
-
-# ── 唯一的检测实现（Desktop 只读 capabilities，不再自己找） ──
-
-def test_summary_reports_both_clis_even_before_any_role_is_configured(fake_cli):
-    summary = ew.workers_summary()
-    assert summary["roles"] == {} and [w["worker"] for w in summary["workers"]] == ["codex", "claude"]
-    assert all(w["found"] and w["path"] for w in summary["workers"])
-
+# ── CLI 查找 ──
 
 def test_binary_found_outside_path_like_a_gui_launch(tmp_path, monkeypatch):
     home = tmp_path / "home"
@@ -658,78 +483,7 @@ def test_unavailable_signals_versus_ordinary_failures():
     assert not _fold("claude", [{"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}]).rate_limited
 
 
-class _Internal:
-    def __init__(self):
-        self.calls = []
-
-    async def run_turn(self, message, mode="build", emit=None, **_):
-        self.calls.append((message, mode))
-        return "internal did it"
-
-
-async def test_unavailable_worker_hands_the_block_to_the_internal_agent(fake_cli, tmp_path, monkeypatch):
-    monkeypatch.setattr(ew, "worker_binary", lambda _worker: None)
-    internal, progress = _Internal(), []
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, fallback=lambda: internal,
-                                   on_progress=progress.append)
-    assert await agent.run_turn("implement it") == "internal did it"
-    assert internal.calls == [("implement it", "build")]
-    assert ew.cooling_down("codex") and not ew.cooling_down("claude")
-    assert any("不可用" in line and "内置子 Agent 接手" in line for line in progress)
-
-
-async def test_started_failures_stop_automatic_repair(fake_cli, tmp_path, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "crash")
-    internal = _Internal()
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, fallback=lambda: internal)
-    with pytest.raises(ew.ExternalWorkerRecoveryRequired, match="需核对"):
-        await agent.run_turn("go")
-    assert "SyntaxError" in agent.last_run.error
-    assert internal.calls == [] and not ew.cooling_down("codex")
-
-
-async def test_without_fallback_unavailable_still_fails_honestly(fake_cli, tmp_path, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "limit")
-    with pytest.raises(ew.ExternalWorkerRecoveryRequired, match="需核对"):
-        await ew.ExternalWorkerAgent("codex", str(tmp_path), write=True).run_turn("go")
-
-
-def test_cooling_worker_is_skipped_until_the_cooldown_ends(monkeypatch, tmp_path):
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    ew.start_cooldown("codex")
-    progress = []
-    assert ew.external_agent_for_role("implement", str(tmp_path), on_progress=progress.append) is None
-    assert progress and "冷却中" in progress[0]
-    ew._COOLDOWN_UNTIL["codex"] = 0
-    assert ew.external_agent_for_role("implement", str(tmp_path)) is not None
-    monkeypatch.setenv(ew.COOLDOWN_ENV, "0")
-    ew.start_cooldown("codex")
-    assert not ew.cooling_down("codex")                            # 0 = 不冷却，每块都再试一次
-
-
 # ── 实验功能：默认关闭 ──
-
-def test_role_table_is_ignored_until_the_experimental_switch_is_on(monkeypatch, tmp_path):
-    monkeypatch.delenv(ew.EXPERIMENTAL_ENV)
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex,review=claude")
-    assert ew.worker_for_role("implement") is None
-    assert ew.external_agent_for_role("implement", str(tmp_path)) is None
-    summary = ew.workers_summary()
-    assert summary["experimental"] is False and summary["roles"] == {}
-    for off in ("0", "false", "", "no"):
-        monkeypatch.setenv(ew.EXPERIMENTAL_ENV, off)
-        assert ew.worker_for_role("implement") is None
-    monkeypatch.setenv(ew.EXPERIMENTAL_ENV, "1")
-    assert ew.worker_for_role("implement") == "codex"
-
-
-def test_doctor_says_the_experiment_is_off(monkeypatch):
-    from src.gateway.doctor import _check_external_workers
-    monkeypatch.delenv(ew.EXPERIMENTAL_ENV)
-    monkeypatch.setenv(ew.ROLE_ENV, "implement=codex")
-    check = _check_external_workers()
-    assert check.level == "ok" and "实验功能" in check.detail and "不生效" in check.detail
-
 
 async def test_worker_publishes_versioned_snapshots_with_host_owned_identity(fake_cli, tmp_path):
     reports = []
@@ -767,68 +521,6 @@ async def test_worker_cancellation_never_publishes_a_successful_completion(fake_
     assert reports[-1].state in {ExecutionState.CANCELLED, ExecutionState.UNKNOWN}
     assert all(report.state != ExecutionState.FINISHED for report in reports)
     assert reports[-1].error.effect == "possible"
-
-
-async def test_process_success_with_a_question_is_a_waiting_agent_turn(fake_cli, tmp_path, monkeypatch):
-    from src.agents.tool import ToolTurnYield
-    monkeypatch.setenv("FAKE_MODE", "ask")
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=False, question=_Binding())
-    with pytest.raises(ToolTurnYield):
-        await agent.run_turn("implement")
-    assert agent.last_run.ok and agent.last_run.execution_report.state == ExecutionState.FINISHED
-    assert agent.execution_report.state == ExecutionState.WAITING_USER
-    assert agent.execution_report.result is None
-
-
-async def test_unanswerable_cli_question_is_not_a_finished_agent_turn(fake_cli, tmp_path, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "ask")
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=False)
-    with pytest.raises(ew.ExternalWorkerError):
-        await agent.run_turn("implement")
-    assert agent.execution_report.state == ExecutionState.FAILED
-    assert agent.execution_report.error.code == "unsupported_input"
-
-
-async def test_fallback_reports_the_actual_native_executor(fake_cli, tmp_path, monkeypatch):
-    from src.agents.agent_loop import MainAgent
-    monkeypatch.setattr(ew, "worker_binary", lambda _worker: None)
-    class LLM:
-        async def chat(self, messages, **kwargs):
-            return {"content": "native result"}
-    native = MainAgent([], llm=LLM())
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=False, fallback=lambda: native)
-    assert await agent.run_turn("go") == "native result"
-    assert agent.last_run.execution_report.state == ExecutionState.FAILED
-    assert agent.execution_report.ref.backend_id == "vortocode"
-    assert agent.execution_report.state == ExecutionState.FINISHED
-
-
-@pytest.mark.parametrize("worker", ["codex", "claude"])
-@pytest.mark.parametrize("mode", ["build", "plan"])
-async def test_started_limit_never_constructs_fallback_or_starts_cooldown(fake_cli, tmp_path, monkeypatch, worker, mode):
-    monkeypatch.setenv("FAKE_MODE", "limit")
-    factories = []
-
-    def fallback():
-        factories.append(True)
-        return _Internal()
-
-    agent = ew.ExternalWorkerAgent(worker, str(tmp_path), write=mode == "build", fallback=fallback)
-    with pytest.raises(ew.ExternalWorkerRecoveryRequired) as error:
-        await agent.run_turn("go", mode=mode)
-    assert agent.last_run.started and error.value.snapshot.error.effect == "possible"
-    assert agent.execution_report.error.retryable is False
-    assert agent.execution_report.ref == agent.last_run.execution_report.ref
-    assert not factories and not ew.cooling_down(worker)
-
-
-async def test_fallback_cannot_recursively_select_an_external_agent(tmp_path, monkeypatch):
-    monkeypatch.setattr(ew, "worker_binary", lambda _worker: None)
-    another = ew.ExternalWorkerAgent("claude", str(tmp_path), write=True)
-    agent = ew.ExternalWorkerAgent("codex", str(tmp_path), write=True, fallback=lambda: another)
-    with pytest.raises(ew.ExternalWorkerError, match="递归"):
-        await agent.run_turn("go")
-    assert another.last_run is None and not ew.cooling_down("codex")
 
 
 async def test_each_worker_attempt_has_a_distinct_process_scoped_identity(fake_cli, tmp_path):

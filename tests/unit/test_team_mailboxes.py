@@ -82,8 +82,6 @@ def test_the_owner_connects_a_mailbox_after_a_real_login_and_never_sees_its_pass
     listed = owner.get(f"{base}/mail/accounts", headers=ORIGIN)
     for answer in (made, listed):
         assert SECRET not in answer.text                                                 # 授权码从不回给界面
-    assert owner.post(f"{base}/mail/accounts/composio", headers=ORIGIN,
-                      json={"provider": "gmail"}).json()["error"]["code"] == "mail.composio_unavailable"
 
 
 def test_changing_a_mailbox_tests_a_new_password_first(home, imap):

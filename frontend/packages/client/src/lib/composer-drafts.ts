@@ -4,8 +4,18 @@
  * where it likes (`localStorage` on the web). A blank text removes its entry, old entries go after `DRAFT_TTL_MS`,
  * and the book keeps the `MAX_DRAFTS` most recent ones.
  */
-export interface ComposerDraft {
+export interface MissionReplyTarget {
+  missionId: string;
+  label: string;
+}
+
+export interface ComposerDraftValue {
   text: string;
+  missionReply?: MissionReplyTarget;
+  missionSendId?: string;
+}
+
+export interface ComposerDraft extends ComposerDraftValue {
   /** When it was last typed (ms). */
   at: number;
 }
@@ -32,18 +42,36 @@ export function readDraftBook(raw: string | null, now: number): DraftBook {
   const book: DraftBook = {};
   for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
-    const { text, at } = value as { text?: unknown; at?: unknown };
+    const { text, at, missionReply, missionSendId } = value as Record<string, unknown>;
     if (typeof text !== "string" || typeof at !== "number" || !text.trim()) continue;
     if (now - at > DRAFT_TTL_MS) continue;
-    book[key] = { text, at };
+    if (missionReply !== undefined) {
+      if (!missionReply || typeof missionReply !== "object") continue;
+      const { missionId, label } = missionReply as Record<string, unknown>;
+      if (typeof missionId !== "string" || !missionId || typeof label !== "string") continue;
+      const sentId = typeof missionSendId === "string" && /^[A-Za-z0-9._-]{1,120}$/.test(missionSendId)
+        ? missionSendId : undefined;
+      book[key] = { text, at, missionReply: { missionId, label }, ...(sentId && { missionSendId: sentId }) };
+    } else {
+      book[key] = { text, at };
+    }
   }
   return book;
 }
 
 /** The book with `key`'s text set (or removed when blank), trimmed to the most recent `MAX_DRAFTS`. */
-export function withDraft(book: DraftBook, key: string, text: string, now: number): DraftBook {
+export function withDraft(
+  book: DraftBook,
+  key: string,
+  text: string,
+  now: number,
+  missionReply?: MissionReplyTarget,
+  missionSendId?: string,
+): DraftBook {
   const next: DraftBook = { ...book };
-  if (text.trim()) next[key] = { text, at: now };
+  if (text.trim()) next[key] = {
+    text, at: now, ...(missionReply && { missionReply, ...(missionSendId && { missionSendId }) }),
+  };
   else delete next[key];
   const keys = Object.keys(next);
   if (keys.length <= MAX_DRAFTS) return next;

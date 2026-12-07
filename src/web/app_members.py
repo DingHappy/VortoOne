@@ -205,6 +205,10 @@ def reorder_roles(root: str, actor: Principal, ids: Any) -> None:
     MemberRegistry(root).reorder_groups(actor, ids)
 
 
+def _profile_fields(profile: Dict[str, Any]) -> Dict[str, Any]:
+    return {**profile, "usesWorkspaceTimezone": "timezone" not in profile}
+
+
 def members(root: str) -> List[Dict[str, Any]]:
     """所有者与在册成员，附界面使用的个人头像、用户名和时区。"""
     from src.web import app_profile_avatar
@@ -214,18 +218,19 @@ def members(root: str) -> List[Dict[str, Any]]:
     default_timezone = owner["timezone"]
     requires_auth = views.owner_connection()
     profiles = profile_preferences(root) if requires_auth else {}
-    owner.update(profiles.get(owner["userId"], {}))
+    owner.update(_profile_fields(profiles.get(owner["userId"], {})))
     org_id = views.home_id(root)
     rows = [owner]
     for member_id, member in sorted(state["members"].items(), key=lambda pair: str(pair[1].get("joined") or "")):
         avatar = app_profile_avatar.current(root, org_id, member_id) if requires_auth else None
+        profile = profiles.get(member_id, {})
         rows.append({"userId": member_id, "name": str(member.get("name") or member_id),
                      "email": str(member.get("email") or ""), "image": None,
                      "avatarUrl": avatar,
                      "role": "member", "roleIds": [group for group in member.get("groups") or []
                                                    if group in state["groups"]],
                      "joinedAt": str(member.get("joined") or ""), "handle": member_id,
-                     "timezone": default_timezone, **profiles.get(member_id, {})})
+                     "timezone": default_timezone, **_profile_fields(profile)})
     return rows
 
 
@@ -254,21 +259,66 @@ def remove_member(root: str, actor: Principal, member_id: str) -> None:
     from src.workflow.ai_apps.store import AiApps
     from src.workflow.members.accounts import MemberAccounts
     from src.web import app_member_assistant
+    accounts = MemberAccounts(root)
+    external_subject = ""
+    try:
+        acct_id = accounts.account_of(member_id)
+        acct = accounts.get(acct_id) if acct_id else None
+        ext = (acct or {}).get("external_identity")
+        if isinstance(ext, dict) and ext.get("subject"):
+            external_subject = str(ext["subject"]).strip()
+    except (OSError, ValueError):
+        external_subject = ""
     MemberRegistry(root).remove_member(actor, member_id)
-    MemberAccounts(root).remove_member(member_id)
+    accounts.remove_member(member_id)
     AiApps(root).disconnect_person(member_id)        # 他连上来的 AI 应用和个人令牌一并作废
     app_member_assistant.forget(member_id)           # 他的私人助理会话不再留在内存里，等他决定的确认作废
     _revoke_phones(root, member_id)                  # 他的手机立刻撤销，不等 7 天保留期（ADR-033 第 4 条）
+    if external_subject:
+        _sync_platform_member_removal(root, external_subject)
+
+
+def _sync_platform_member_removal(root: str, subject: str) -> None:
+    """尽力同步瘦登录平台成员目录移除；失败不影响本家即刻撤销（本家已删除成员登记）。"""
+    import asyncio
+    from src.gateway.platform_client import PlatformClientError, platform_client_from_root
+    from src.workflow.home_identity import ensure_home_identity
+
+    client = platform_client_from_root(root)
+    if client is None:
+        return
+    home_id = str(ensure_home_identity(root)["home_instance_id"])
+
+    async def _run() -> None:
+        try:
+            await client.remove_member(home_id, subject=subject)
+        except PlatformClientError as error:
+            logger.warning("同步移出成员到瘦登录平台失败（本家已撤销）：%s", error)
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_run())
+        except Exception:
+            logger.warning("同步移出成员到瘦登录平台失败（本家已撤销）")
+    else:
+        loop.create_task(_run())
 
 
 def _revoke_phones(root: str, member_id: str) -> None:
     from src.gateway.member_devices import MemberDevices
     from src.gateway.mobile_devices import MobileStoreError
+    from src.gateway.mobile_v2_sessions import MobileV2Sessions, MobileV2StoreError
     try:
         MemberDevices(root, member_id).revoke_all()
     except (MobileStoreError, OSError, ValueError):
         # 登记读不出来时撤不了；他已不在册，手机入口每次都核对在册，读不到他的任何东西
         logger.warning("移出成员时没能撤销他的手机登记")
+    try:
+        MobileV2Sessions(root).revoke_member(member_id)
+    except (MobileV2StoreError, OSError, ValueError):
+        logger.warning("移出成员时没能撤销他的移动 v2 会话")
 
 
 def _delete_phones(root: str, member_ids) -> None:
@@ -765,8 +815,8 @@ def set_person_status(root: str, actor: Principal, body: Dict[str, Any]) -> Dict
 
     if actor.is_owner:
         row = views.person(root)
-        if views.owner_connection():
-            row.update(profile_preferences(root).get(actor.id, {}))
+        profile = profile_preferences(root).get(actor.id, {}) if views.owner_connection() else {}
+        row.update(_profile_fields(profile))
     else:
         row = next((person for person in members(root) if person["userId"] == actor.id), None)
         if row is None:
@@ -830,7 +880,7 @@ def team_directory(root: str, actor: Principal, *, activity: bool, main_running:
             for agent in agents
         ],
         "people": [{"id": row["userId"], "name": row["name"], "image": row["image"]} for row in members(root)],
-        # 当前没有在这个家内登记发给其他 agent 的咨询。
+        # 没有登记 agent 之间的咨询；新版 Desktop 已不读，旧版地图读它的 length，缺字段会报错，所以照发空列表。
         "consultations": [],
     }
 
@@ -841,38 +891,38 @@ def update_person_profile(root: str, actor: Principal, body: Dict[str, Any]) -> 
         raise Refused("还不是这个空间的成员")
     saved = save_profile(root, actor, body)
     timezone = saved["timezone"] if "timezone" in saved else views.person(root)["timezone"]
-    return {**person, "handle": saved.get("handle", "owner" if actor.is_owner else actor.id), "timezone": timezone}
+    return {**person, "handle": saved.get("handle", "owner" if actor.is_owner else actor.id), "timezone": timezone,
+            "usesWorkspaceTimezone": "timezone" not in saved}
 
 
 def member_send(root: str, actor: Principal, staff_id: str, text: str, client_id: Optional[str]) -> Dict[str, Any]:
     """成员在私聊里交给 agent 一件事。记下发起人；执行时按他的级别收窄，读以外的每一步都要所有者批准。"""
-    task = member_send_task(root, actor, staff_id, text)
+    task = member_send_task(root, actor, staff_id, text, client_id=client_id)
     return views.member_owner_message(root, staff_id, task, client_id, viewer=actor.id)
 
 
 def member_send_task(root: str, actor: Principal, staff_id: str, text: str,
-                     via: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                     via: Optional[Dict[str, Any]] = None, *, client_id: str | None = None) -> Dict[str, Any]:
     """member_send 的本体，返回任务。via：经哪个 AI 应用发来（/mcp 认出成员的连接时）。"""
     from src.gateway.audit import append_audit
     from src.gateway.main_conversation import main_chat_key
     from src.scheduling.staff_runner import get_staff_service
     from src.workflow.members.registry import Refused
-    from src.workflow.staff.conversations import StaffConversations
-    import uuid
     if usable_level(root, staff_id, actor) == "none":
         raise Refused("你不能和这个 agent 对话")
-    if len(text) > 4000:
-        raise ValueError("交给 agent 的一件事最多 4000 字")
+    if len(text) > views.STAFF_DM_MESSAGE_MAX_LENGTH:
+        raise ValueError(f"交给 agent 的一件事最多 {views.STAFF_DM_MESSAGE_MAX_LENGTH} 字")
     owner = main_chat_key(root)
     if not owner:
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
-    service = get_staff_service(root)
-    task_id = StaffConversations.request_task_id(staff_id, f"{actor.id}:{uuid.uuid4().hex}")
-    if not append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "member",
-                               "operation": "成员交给 agent 处理任务", "operation_kind": "execute",
-                               "staff_task": task_id, "initiator": actor.id, "agent": staff_id,
-                               **({"via": via.get("name"), "grant": via.get("grant")} if via else {})}, durable=True):
-        raise OSError("审计未能保存，没有派出")
-    task = service.assign(owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
-                          task_id=task_id, initiator=actor.id, via=via)
+
+    def audit(task_id: str) -> bool:
+        return append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "member",
+                                   "operation": "成员交给 agent 处理任务", "operation_kind": "execute",
+                                   "staff_task": task_id, "initiator": actor.id, "agent": staff_id,
+                                   **({"via": via.get("name"), "grant": via.get("grant")} if via else {})}, durable=True)
+
+    task = get_staff_service(root).assign_member_chat(
+        owner, {"member": staff_id, "prompt": text, "acceptance": [], "delivery": "notify"},
+        initiator=actor.id, client_id=client_id, via=via, audit=audit)
     return task.to_dict()

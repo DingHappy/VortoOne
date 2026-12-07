@@ -117,9 +117,6 @@ async def set_assistant_trust(org_id: str, request: Request):
 
 # ── agent 详情页的几项：如实给现在的状态 ─────────────────────────────────────
 
-_GROUPS_BY_PROPOSAL = "agent 分组就是部门；部门的调整要经提议、在审批里批准，请让助理提议"
-
-
 @router.get(_ORG + "/agent-groups", member=member_auth.ALLOW)
 async def agent_groups(org_id: str, request: Request):
     """agent 分组：就是已登记的部门（只读）。"""
@@ -130,46 +127,6 @@ async def agent_groups(org_id: str, request: Request):
         return {"groups": await asyncio.to_thread(views.agent_groups, root)}
     except (ValueError, OSError) as error:
         return _error(409, "unavailable", str(error))
-
-
-@router.post(_ORG + "/agent-groups")
-async def create_agent_group(org_id: str):
-    _pkg()._root(org_id)
-    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
-
-
-@router.patch(_ORG + "/agent-groups/{group_id}")
-async def update_agent_group(org_id: str, group_id: str):
-    _pkg()._root(org_id)
-    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
-
-
-@router.delete(_ORG + "/agent-groups/{group_id}")
-async def remove_agent_group(org_id: str, group_id: str):
-    _pkg()._root(org_id)
-    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
-
-
-@router.put(_ORG + "/agents/{agent_id}/group")
-async def move_agent_group(org_id: str, agent_id: str):
-    if _agent(org_id, agent_id) is None:
-        return _error(404, "not_found", "没有这个角色")
-    return _error(409, "agent_group.by_proposal", _GROUPS_BY_PROPOSAL)
-
-
-@router.get(_ORG + "/agents/{agent_id}/approval-rules")
-async def approval_rules(org_id: str, agent_id: str):
-    """「以后都允许」的规则：这里每次批准都只批这一次（approve 拒绝 always），所以没有规则。"""
-    if _agent(org_id, agent_id) is None:
-        return _error(404, "not_found", "没有这个角色")
-    return {"rules": []}
-
-
-@router.delete(_ORG + "/agents/{agent_id}/approval-rules/{rule_id}", status_code=204)
-async def remove_approval_rule(org_id: str, agent_id: str, rule_id: str):
-    if _agent(org_id, agent_id) is None:
-        return _error(404, "not_found", "没有这个角色")
-    return _error(404, "not_found", "没有这条规则")
 
 
 @router.get(_ORG + "/agents/{agent_id}/learned-skills")

@@ -108,15 +108,13 @@ def build_subagent(repo_root, spec, *, llm=None, confirm=None, on_progress=None,
 def build_research_tools(repo_root, *, llm=None, max_steps=12, max_parallel=5,
                          default_parallel=2, confirm=None, on_progress=None,
                          capabilities=None, collaboration=None, on_child_tool=None,
-                         answer_task_question=None, release_task_dependencies=None, reconcile_task_dependencies=None,
                          legacy_creation=True):
     return _delegation.build_research_tools(
         repo_root, llm=llm, max_steps=max_steps, max_parallel=max_parallel,
         default_parallel=default_parallel, confirm=confirm, on_progress=on_progress,
         capabilities=capabilities, agent_factory=MainAgent,
         subagent_factory=build_subagent, collaboration=collaboration, on_child_tool=on_child_tool,
-        answer_task_question=answer_task_question, release_task_dependencies=release_task_dependencies,
-        reconcile_task_dependencies=reconcile_task_dependencies, legacy_creation=legacy_creation)
+        legacy_creation=legacy_creation)
 
 
 def build_agent_tools(repo_root: str, *, confirm, on_progress: Optional[Callable[[str], None]] = None,
@@ -128,8 +126,7 @@ def build_agent_tools(repo_root: str, *, confirm, on_progress: Optional[Callable
                       # 问不到人必拒——给了只会让模型反复撞一堵必然拒绝的墙。
                       with_im_media: Optional[bool] = None,
                       with_dev: bool = True, with_cron: bool = True,
-                      task_owner=None, on_task_update=None, answer_task_question=None, release_task_dependencies=None,
-                      reconcile_task_dependencies=None,
+                      task_owner=None, on_task_update=None,
                       on_diff: Optional[Callable[[str, str], None]] = None) -> list[Tool]:
     """标准主 agent 工具集（headless CLI 与 Web /agent 共用，保证二者"同源"、不漂移）。
 
@@ -157,9 +154,7 @@ def build_agent_tools(repo_root: str, *, confirm, on_progress: Optional[Callable
     tools = (build_read_tools(repo_root)
              + build_research_tools(repo_root, confirm=confirm, on_progress=on_progress,
                                     capabilities=capabilities, collaboration=collaboration,
-                                    legacy_creation=False,
-                                    answer_task_question=answer_task_question, release_task_dependencies=release_task_dependencies,
-                                    reconcile_task_dependencies=reconcile_task_dependencies)
+                                    legacy_creation=False)
              + build_memory_tools(repo_root, confirm, source=memory_source,
                                   session_id=memory_session_id)
              + build_skill_tools(repo_root, confirm))

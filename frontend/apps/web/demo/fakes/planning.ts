@@ -9,8 +9,7 @@
  * - Routines: `GET|POST …/routines`, `POST …/routines/parse-schedule|parse-rule { phrase }` → cron, rule and
  *   description in the workspace time zone (phrases looked up in a table, standing in for the model),
  *   `PATCH …/routines/{id} { active }`, `POST …/routines/{id}/run`, `GET …/routines/{id}/runs`.
- * - Calendar: `GET …/calendar?from&to` → events, routine runs, issue deadlines and agent proposals;
- *   `POST …/calendar/events`, `POST …/calendar/proposals/{id}/confirm|dismiss`.
+ * - Calendar: `GET …/calendar?from&to` → events, routine runs and issue deadlines; `POST …/calendar/events`.
  * Nothing runs: "Rodar agora" and "Pedir à Ada" only change local state. Seeded in development only.
  */
 
@@ -19,7 +18,6 @@ import type {
   ApiClient,
   ApiRule,
   CalendarEvent,
-  CalendarProposal,
   Issue,
   IssueActivity,
   IssueColumn,
@@ -32,8 +30,6 @@ import type {
   RoutineRun,
   RuleInfo,
   ScheduleParse,
-  WebhookProvider,
-  WebhookSetup,
 } from "@vortoone/client";
 import { ApiError } from "@vortoone/client";
 import { nextOccurrences } from "@vortoone/ui";
@@ -67,23 +63,6 @@ const UNREADABLE = "Não entendi. Tente “toda segunda às 9h” ou “dias út
 
 /** A webhook routine's address, as the server makes them (a 43-character token). */
 const hookUrl = () => `https://app.vortoone.test/api/hooks/${mockId("hook").padEnd(43, "x").slice(0, 43)}`;
-/** The workspace's webhook of a service: none made yet until `ensureWebhook`. */
-const webhookOf = (s: { webhooks: Map<WebhookProvider, WebhookSetup> }, provider: WebhookProvider) => {
-  const setup = s.webhooks.get(provider) ?? {
-    provider,
-    id: null,
-    url: null,
-    secret: null,
-    receivedAt: null,
-    refusedAt: null,
-    secretSet: false,
-    canManage: true,
-    oneClick: false,
-  };
-  s.webhooks.set(provider, setup);
-  return setup;
-};
-
 const hookOf = (s: { hooks: Map<string, RoutineHook> }, routineId: string) => {
   const hook = s.hooks.get(routineId) ?? { url: hookUrl(), signed: false, methods: ["POST"], calls: [] };
   s.hooks.set(routineId, hook);
@@ -207,10 +186,7 @@ interface Store {
   runs: Map<string, RoutineRun[]>;
   /** Webhook routines' addresses and calls. */
   hooks: Map<string, RoutineHook>;
-  /** GitHub's and Sentry's webhooks of the workspace. */
-  webhooks: Map<WebhookProvider, WebhookSetup>;
   events: CalendarEvent[];
-  proposals: CalendarProposal[];
 }
 
 export function createMockPlanning(
@@ -229,9 +205,7 @@ export function createMockPlanning(
       routines: [],
       runs: new Map(),
       hooks: new Map(),
-      webhooks: new Map(),
       events: [],
-      proposals: [],
     };
     if (!ctx.seed) return s;
     const [agents, members, channels] = await Promise.all([
@@ -398,7 +372,7 @@ export function createMockPlanning(
       name: "Revisar PR aberto",
       agentId: agent(0).id,
       target: { type: "artifact" },
-      trigger: { type: "event", event: "github.pr_opened" },
+      trigger: { type: "webhook", url: null, signed: false, methods: ["POST"] },
     });
     const monthly = routine({
       name: "Relatório mensal de reviews",
@@ -432,7 +406,6 @@ export function createMockPlanning(
       timezone: "America/Sao_Paulo",
       recurrence: "none",
       participants: [],
-      rsvp: [],
       channelId: null,
       issueId: null,
       createdBy: person(0),
@@ -460,16 +433,6 @@ export function createMockPlanning(
         participants: [...people(0, 2), agent(0)],
       }),
     );
-    s.proposals.push({
-      id: mockId("prop"),
-      agentId: agent(3).id,
-      title: "Revisão do roadmap",
-      start: at(3, 15),
-      end: at(3, 15, 45),
-      participants: people(0, 1, 2),
-      note: "livre para todos",
-      status: "pending",
-    });
     return s;
   });
 
@@ -853,10 +816,7 @@ export function createMockPlanning(
             timezone: input.trigger.timezone ?? "America/Sao_Paulo",
             description: input.trigger.at,
           };
-        else if (input.trigger.type === "webhook")
-          trigger = { type: "webhook", url: null, signed: false, methods: input.trigger.methods ?? ["POST"] };
-        else if (input.trigger.type === "connector") trigger = { ...input.trigger, status: "active", lastError: null };
-        else trigger = input.trigger;
+        else trigger = { type: "webhook", url: null, signed: false, methods: input.trigger.methods ?? ["POST"] };
         const agents = await ctx.lookup.agents(orgId);
         const id = mockId("rt");
         if (trigger.type === "webhook") {
@@ -902,9 +862,7 @@ export function createMockPlanning(
           const hook = hookOf(await store(orgId), id);
           if (patch.trigger.methods) hook.methods = patch.trigger.methods;
           r.trigger = { type: "webhook", url: hook.url, signed: false, methods: hook.methods };
-        } else if (patch.trigger?.type === "connector")
-          r.trigger = { ...patch.trigger, status: "active", lastError: null };
-        else if (patch.trigger) r.trigger = patch.trigger;
+        }
         r.nextRunAt =
           r.active && r.trigger.type === "schedule"
             ? (nextCronRun(r.trigger.cron, ctx.now())?.toISOString() ?? null)
@@ -972,12 +930,6 @@ export function createMockPlanning(
         const r = await findRoutine(orgId, id);
         return clone(r);
       },
-      continueUsage: async (orgId, id) => {
-        record("routines.continueUsage", id);
-        const r = await findRoutine(orgId, id);
-        if (r.state === "usage_paused") Object.assign(r, { state: "running", usagePause: null });
-        return clone(r);
-      },
       runs: async (orgId, id) => {
         await findRoutine(orgId, id);
         return clone((await store(orgId)).runs.get(id) ?? []);
@@ -1015,35 +967,12 @@ export function createMockPlanning(
         });
         return { runId: null, hook: clone(hook) };
       },
-      webhookSetup: async (orgId, provider) => clone(webhookOf(await store(orgId), provider)),
-      ensureWebhook: async (orgId, provider) => {
-        record("routines.ensureWebhook", provider);
-        const setup = webhookOf(await store(orgId), provider);
-        if (!setup.id) {
-          setup.id = mockId("webhook");
-          setup.url = `https://app.vortoone.test/api/webhooks/${provider}/${setup.id}`;
-          setup.secret = provider === "github" ? "gh-secret-1234" : null;
-        }
-        return clone(setup);
-      },
-      setWebhookSecret: async (orgId, provider, secret) => {
-        record("routines.setWebhookSecret", provider, secret);
-        const setup = webhookOf(await store(orgId), provider);
-        setup.secretSet = true;
-        setup.refusedAt = null;
-        return clone(setup);
-      },
-      addWebhookToRepo: async (orgId, repo) => {
-        record("routines.addWebhookToRepo", repo);
-        return clone(webhookOf(await store(orgId), "github"));
-      },
     },
     calendar: {
       range: async (orgId, from, to) => {
         const s = await store(orgId);
         const a = new Date(from);
         const b = new Date(to);
-        const inRange = (iso: string) => new Date(iso) >= a && new Date(iso) < b;
         const routines: Awaited<ReturnType<ApiClient["calendar"]["range"]>>["routines"] = [];
         for (const r of s.routines) {
           if (!r.active || r.trigger.type !== "schedule") continue;
@@ -1079,7 +1008,6 @@ export function createMockPlanning(
               date: i.dueDate as string,
               assignee: i.assignee,
             })),
-          proposals: s.proposals.filter((p) => inRange(p.start)),
         });
       },
       create: async (orgId, input) => {
@@ -1093,9 +1021,6 @@ export function createMockPlanning(
           timezone: input.timezone ?? "America/Sao_Paulo",
           recurrence: input.recurrence,
           participants: input.participants,
-          rsvp: input.participants
-            .filter((p) => p.type === "person")
-            .map((p) => ({ ...p, status: "needs_action" as const })),
           channelId: input.channelId ?? null,
           issueId: input.issueId ?? null,
           createdBy: await me(),
@@ -1105,42 +1030,6 @@ export function createMockPlanning(
         };
         record("calendar.create", input);
         (await store(orgId)).events.push(e);
-        return clone(e);
-      },
-      confirmProposal: async (orgId, id) => {
-        const s = await store(orgId);
-        const p = s.proposals.find((x) => x.id === id);
-        if (!p) throw new MockNotFoundError("Proposta não encontrada.");
-        s.proposals = s.proposals.filter((x) => x.id !== id);
-        const e: CalendarEvent = {
-          id: mockId("ev"),
-          title: p.title,
-          description: "",
-          start: p.start,
-          end: p.end,
-          allDay: false,
-          timezone: "America/Sao_Paulo",
-          recurrence: "none",
-          participants: [...p.participants, { type: "agent", id: p.agentId }],
-          rsvp: [],
-          channelId: null,
-          issueId: null,
-          createdBy: await me(),
-        };
-        s.events.push(e);
-        return clone(e);
-      },
-      dismissProposal: async (orgId, id) => {
-        const s = await store(orgId);
-        s.proposals = s.proposals.filter((x) => x.id !== id);
-      },
-      respond: async (orgId, id, status) => {
-        record("calendar.respond", orgId, id, status);
-        const e = (await store(orgId)).events.find((x) => x.id === id);
-        const mine = (await me()).id;
-        const row = e?.rsvp.find((r) => r.type === "person" && r.id === mine);
-        if (!e || !row) throw new MockNotFoundError("You are not invited to this event");
-        row.status = status;
         return clone(e);
       },
       update: async (orgId, id, patch, series) => {

@@ -3,7 +3,6 @@ import {
   keys,
   useAgentAccess,
   useAgentDetail,
-  useAgentGroups,
   useAgentRepos,
   useAgentSkills,
   useModels,
@@ -11,8 +10,7 @@ import {
   useRuns,
   useUpdateAgent,
 } from "@vortoone/client";
-import { type Level, levelsOf, resourcesOf } from "@vortoone/client/lib/access-levels";
-import { canEditAgentGroups, groupOf, NO_GROUP } from "@vortoone/client/lib/agent-groups";
+import { levelsOf, resourcesOf } from "@vortoone/client/lib/access-levels";
 import { audienceOf, audiencePatch, seesDetails } from "@vortoone/client/lib/audience";
 import { errorText } from "@vortoone/client/lib/errors";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
@@ -22,7 +20,7 @@ import { overLimitText, tooLongToSend } from "@vortoone/client/lib/message-lengt
 import { can } from "@vortoone/client/lib/permissions";
 import { pendingOnAgent } from "@vortoone/client/lib/proposals";
 import { isAuto } from "@vortoone/client/lib/providers";
-import { type RepoChoice, repoChoiceOf, repoListOf, reposText } from "@vortoone/client/lib/repos";
+import { repoChoiceOf, reposText } from "@vortoone/client/lib/repos";
 import { isRightHand, tellsNameStory } from "@vortoone/client/lib/right-hand";
 import { isPersonal } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -46,7 +44,7 @@ import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { resourceName, useConnectedById, useSetLevels } from "@/components/AccessLevels";
+import { resourceName, useConnectedById } from "@/components/AccessLevels";
 import { audienceValid } from "@/components/AgentAudience";
 import { NO_OWNER } from "@/components/AgentFields";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
@@ -90,7 +88,6 @@ import { MemoryTab } from "./agent/MemoryTab";
 import { OverviewTab } from "./agent/OverviewTab";
 import { AgentPublicCard } from "./agent/PublicCard";
 import { useVisibleChannels } from "./agent/pieces";
-import { RepoDialog } from "./agent/Repos";
 import { SaveBar } from "./agent/SaveBar";
 import { SettingsTab } from "./agent/SettingsTab";
 import { UsageTab } from "./agent/UsageTab";
@@ -200,7 +197,6 @@ function AgentProfile({
   const detail = useAgentDetail(org.id, agent.id);
   const access = useAgentAccess(org.id, agent.id);
   const repos = useAgentRepos(org.id, agent.id);
-  const groups = useAgentGroups(org.id);
   const library = useAgentSkills(org.id, agent.id);
   const proposals = useProposals(org.id);
   const runs = useRuns(org.id, agent.id, viewer !== "member");
@@ -208,7 +204,6 @@ function AgentProfile({
   const items = useConnectedById();
   const update = useUpdateAgent(org.id, agent.id);
   const asks = useWidenAsk(agent);
-  const setLevels = useSetLevels();
   const [edits, setEdits] = useState<Edits>({});
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -216,7 +211,6 @@ function AgentProfile({
   /** The dialog of the sentence under the name that is open (who thinks, where it works, the browser). */
   const [work, setWork] = useState<WorkDialog | null>(null);
   /** The repositories picker: open, with a repository to add ("Liberar"). */
-  const [picking, setPicking] = useState<{ add?: string } | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   /* ---------- What the server has ---------- */
@@ -238,9 +232,8 @@ function AgentProfile({
       skills: library.data ? sortIds(library.data.filter((s) => s.enabled).map((s) => s.id)) : undefined,
       channels:
         d && visible.ready ? sortIds(d.channels.map((c) => c.id).filter((id) => visibleIds.has(id))) : undefined,
-      group: groups.data ? (groupOf(groups.data, agent.id)?.id ?? NO_GROUP) : undefined,
     };
-  }, [agent, detail.data, access.data, repos.data, library.data, visible, groups.data]);
+  }, [agent, detail.data, access.data, repos.data, library.data, visible]);
 
   /* ---------- The draft ---------- */
 
@@ -255,7 +248,6 @@ function AgentProfile({
     repos: edits.repos ?? saved.repos,
     skills: edits.skills ?? saved.skills,
     channels: edits.channels ?? saved.channels,
-    group: edits.group ?? saved.group,
   };
 
   /* ---------- What changed, said in words ---------- */
@@ -286,7 +278,6 @@ function AgentProfile({
       : t("agentPage.none");
   const modelText = (id: string) =>
     isAuto(id) ? t("brain.auto.label") : (models.data?.models.find((m) => m.id === id)?.label ?? id);
-  const groupText = (id: string | undefined) => groups.data?.find((g) => g.id === id)?.name ?? t("agentGroups.none");
   const resourceById = new Map(resources.map((r) => [r.id, r]));
 
   const changes: Change[] = changedKeys(saved, edits).map(({ key, field, resource }) => {
@@ -364,8 +355,6 @@ function AgentProfile({
           was: channelText(saved.channels ?? []),
           now: channelText(draft.channels ?? []),
         };
-      case "group":
-        return { ...base, label: label("group"), was: groupText(saved.group), now: groupText(draft.group) };
       default:
         // The computer and who thinks are saved by their own dialogs (the sentence under the name).
         return { ...base, label: label(field), was: "", now: "" };
@@ -398,8 +387,6 @@ function AgentProfile({
   /* ---------- Editing ---------- */
 
   const set: AgentEdit["set"] = (field, value) => setEdits((e) => ({ ...e, [field]: value }));
-  const setLevel = (id: string, level: Level) =>
-    setEdits((e) => ({ ...e, levels: { ...(e.levels ?? {}), [id]: level } }));
   const revert = (key: string) => setEdits((e) => revertKey(e, key));
   const discard = () => setEdits({});
 
@@ -466,31 +453,6 @@ function AgentProfile({
         fail(e, false);
       }
     }
-    // 2. Access levels: one write (reads the grants fresh, sets every changed level).
-    if (!failed && fields.has("levels")) {
-      const levels: Record<string, Level> = {};
-      for (const c of changes) {
-        const id = c.key.slice("levels:".length);
-        const l = edits.levels?.[id];
-        if (c.field === "levels" && l) levels[id] = l;
-      }
-      try {
-        await setLevels.mutateAsync({ agentId: agent.id, changes: levels });
-        done.push("levels");
-      } catch (e) {
-        fail(e, false);
-      }
-    }
-    // 2b. GitHub repositories: the whole ordered list (empty = every repository).
-    if (!failed && fields.has("repos") && draft.repos) {
-      try {
-        const next = await api.repositories.set(org.id, agent.id, repoListOf(draft.repos));
-        qc.setQueryData<string[]>(keys.agentRepos(org.id, agent.id), next);
-        done.push("repos");
-      } catch (e) {
-        fail(e, true);
-      }
-    }
     // 3. Skills: the whole library with on/off.
     if (!failed && fields.has("skills") && library.data) {
       try {
@@ -521,18 +483,6 @@ function AgentProfile({
         );
         void qc.invalidateQueries({ queryKey: keys.agentDetail(org.id, agent.id) });
         done.push("channels");
-      } catch (e) {
-        fail(e, true);
-      }
-    }
-    // 5. Its group (at the end of the chosen one).
-    if (!failed && fields.has("group") && draft.group) {
-      try {
-        const next = await api.agentGroups.move(org.id, agent.id, {
-          groupId: draft.group === NO_GROUP ? null : draft.group,
-        });
-        qc.setQueryData(keys.agentGroups(org.id), next);
-        done.push("group");
       } catch (e) {
         fail(e, true);
       }
@@ -661,22 +611,16 @@ function AgentProfile({
     draft,
     edits,
     set,
-    setLevel,
     revert,
     changes,
     changeOf: (key) => byKey.get(key),
     can: (field) =>
       canEdit(viewer, field) &&
-      (field !== "group" || canEditAgentGroups(org)) &&
       !(agent.personalCodex && ["audience", "channels", "instructions", "key", "machine", "model", "owner", "role"].includes(field)),
     errors,
     resources,
     accessState: access.isLoading ? "loading" : access.data ? "ready" : "unavailable",
     goTo,
-    pickRepos: (add) => {
-      goTo("access");
-      setPicking({ add });
-    },
     ownerFirst,
     openWork: setWork,
     workOpen: work,
@@ -799,16 +743,6 @@ function AgentProfile({
           </div>
           <SaveBar saving={saving} onSave={() => void save()} onDiscard={discard} onJump={(c) => goTo(c.tab, c.sec)} />
         </div>
-      )}
-      {picking && (
-        <RepoDialog
-          add={picking.add}
-          onClose={() => setPicking(null)}
-          onUse={(next: RepoChoice) => {
-            set("repos", next);
-            setPicking(null);
-          }}
-        />
       )}
 
       <WorkDialogs

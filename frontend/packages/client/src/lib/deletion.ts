@@ -86,13 +86,6 @@ export function otherWorkspaces<O extends WorkspaceState>(orgs: readonly O[], or
   return [...others.filter(workspaceOpens), ...others.filter((o) => !workspaceOpens(o))];
 }
 
-/**
- * The workspaces a person could delete instead of their account (ADR 0088 §1): theirs to delete, and not closed. One
- * still being set up counts: its onboarding deletes it (`soleOwnerWaysOut`).
- */
-export const deletableWorkspaces = <O extends WorkspaceState>(orgs: readonly O[]) =>
-  orgs.filter((o) => o.role === "owner" && !o.deletion && o.standing?.state !== "suspended");
-
 type ListedWorkspace = Pick<OrgSummary, "id" | "name" | "createdAt" | "standing"> & {
   deletion?: Pick<OrgDeletion, "dueAt">;
 };
@@ -186,15 +179,6 @@ export interface AccountDeletionLine {
 export const staysBehindSection = (kind: AccountDeletionPlan["staysBehind"][number]["kind"]) =>
   kind === "key" ? ("usage" as const) : ("connectors" as const);
 
-/**
- * The ways out of a workspace that keeps the account (`soleOwner`), as the web app's paths: make someone else an
- * owner, or delete it. One still being set up has neither page yet: its onboarding is where it's finished, and where
- * it's deleted.
- */
-export const soleOwnerWaysOut = (orgId: string, settingUp: boolean) =>
-  settingUp
-    ? { people: "/onboarding", delete: "/onboarding?delete=1" }
-    : { people: `/org/${orgId}/settings/members`, delete: `/org/${orgId}/settings/general?delete=1` };
 
 /**
  * What a workspace that closes with the account holds, in words: "3 agentes e 40 mensagens" with `common`'s list,

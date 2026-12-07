@@ -1,6 +1,5 @@
 import type { CommandApproval, Mission, MissionExecutor, MissionParticipantRole } from "@vortoone/client";
 import {
-  cacheMission,
   keys,
   refreshMission,
   useChannels,
@@ -15,7 +14,6 @@ import { canTalk } from "@vortoone/client/lib/audience";
 import { computerNameOf } from "@vortoone/client/lib/computer";
 import { errorText } from "@vortoone/client/lib/errors";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
-import { executorName } from "@vortoone/client/lib/missions";
 import { can } from "@vortoone/client/lib/permissions";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -29,7 +27,6 @@ import {
   Locked,
   Menu,
   MenuItem,
-  MenuSeparator,
   overLimit,
   RadioCard,
   RadioGroup,
@@ -575,11 +572,7 @@ export function ShareMissionDialog({
   const people = useMissionParticipants(org.id, mission.id, open);
   const [q, setQ] = useState("");
   const [role, setRole] = useState<MissionParticipantRole>("decide");
-  const [handing, setHanding] = useState<{ userId: string; name: string } | null>(null);
-  const [lend, setLend] = useState(true);
   const [busy, setBusy] = useState(false);
-  const lendId = useId();
-  const executor = executorName(mission.executor, dir.agentById.get(mission.agentId)?.name ?? "");
   const list = people.data;
   const taken = new Set([list?.owner?.userId, ...(list?.participants ?? []).map((p) => p.userId)].filter(Boolean));
   const query = q.trim().toLowerCase();
@@ -613,34 +606,10 @@ export function ShareMissionDialog({
     { value: "decide" as const, label: t("missions.share.decide") },
     { value: "comment" as const, label: t("missions.share.comment") },
   ];
-  const handOver = async () => {
-    const target = handing;
-    if (!target) return;
-    setBusy(true);
-    try {
-      const out = await api.missions.transfer(org.id, mission.id, {
-        userId: target.userId,
-        ...(mission.machine ? { lendMachine: lend } : {}),
-      });
-      cacheMission(qc, org.id, out);
-      refreshMission(qc, org.id, mission.id);
-      setHanding(null);
-      onOpenChange(false);
-      toast.show(
-        out.code === "mission.needs_computer"
-          ? t("missions.share.handedNeedsComputer", { name: target.name })
-          : t("missions.share.handed", { name: target.name }),
-      );
-    } catch (error) {
-      toast.show(errorText(t, error), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <>
       <Dialog
-        open={open && !handing}
+        open={open}
         onOpenChange={onOpenChange}
         title={t("missions.share.title")}
         description={t("missions.share.text")}
@@ -744,12 +713,6 @@ export function ShareMissionDialog({
                           />
                         }
                       >
-                        {mission.role === "owner" && (
-                          <MenuItem icon="arrowRight" onSelect={() => setHanding({ userId: p.userId, name: p.name })}>
-                            {t("missions.share.handOver")}
-                          </MenuItem>
-                        )}
-                        {mission.role === "owner" && <MenuSeparator />}
                         <MenuItem
                           icon="trash"
                           onSelect={() =>
@@ -779,46 +742,6 @@ export function ShareMissionDialog({
         <DialogFooter>
           <Button variant="primary" onClick={() => onOpenChange(false)}>
             {t("missions.share.done")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
-      <Dialog
-        open={Boolean(handing)}
-        onOpenChange={(o) => !o && setHanding(null)}
-        width={480}
-        title={t("missions.share.handTitle", { name: handing?.name ?? "" })}
-        description={t("missions.share.handText", {
-          executor,
-          context: agentGrammar(executor).context,
-          name: handing?.name ?? "",
-        })}
-        closeLabel={t("common.cancel")}
-      >
-        <Locked when={busy}>
-          <DialogBody>
-            {mission.machine && (
-              <div className="mi-optrow">
-                <div>
-                  <label htmlFor={lendId}>
-                    {t("missions.share.lend", {
-                      computer: computerNameOf(t, org.name, mission.machine.name, isPersonal(org)),
-                    })}
-                  </label>
-                  <small>{t("missions.share.lendText", { name: handing?.name ?? "" })}</small>
-                </div>
-                <Switch id={lendId} checked={lend} onCheckedChange={setLend} />
-              </div>
-            )}
-            <div className="mi-notes ac-iconline">
-              <Icon name="info" size={14} />
-              <span>{t("missions.share.handNote")}</span>
-            </div>
-          </DialogBody>
-        </Locked>
-        <DialogFooter>
-          <Button onClick={() => setHanding(null)}>{t("common.cancel")}</Button>
-          <Button variant="primary" loading={busy} onClick={() => void handOver()}>
-            {t("missions.share.handConfirm", { name: handing?.name ?? "" })}
           </Button>
         </DialogFooter>
       </Dialog>

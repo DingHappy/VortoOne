@@ -1,6 +1,8 @@
 """搬家：导出带上该带的、留下凭据和绑在这台电脑上的；导入只进空的家，包里每一项都核对；搬走的家停用。"""
 import io
 import json
+import os
+import stat
 import tarfile
 from pathlib import Path
 
@@ -44,6 +46,36 @@ def test_the_package_carries_the_home_and_leaves_secrets_behind(tmp_path):
     assert {"mobile-devices", "ai_apps", "im-bots", "runtime.lock", "worktrees", "logs",
             "computer-job-intents"} <= set(result["left_behind"])
     assert M.moved(str(tmp_path / "old")) is None            # 只导出不搬走：旧的家照常
+
+
+def test_move_archives_are_private_and_round_trip_hardlinked_files(tmp_path):
+    state = _home(tmp_path / "old")
+    os.link(state / "sessions.db", state / "second-chats.db")
+    package = tmp_path / "move.tar.gz"
+    M.export_home(str(state.parent), str(package))
+    if os.name != "nt":
+        assert stat.S_IMODE(package.stat().st_mode) == 0o600
+    with tarfile.open(package) as archive:
+        assert archive.getmember(".vortoone/second-chats.db").isfile()
+    M.import_home(str(tmp_path / "new"), str(package))
+    assert (tmp_path / "new" / ".vortoone" / "second-chats.db").read_text() == "chat-db"
+    original = package.read_bytes()
+    with pytest.raises(M.MoveError, match="目标文件已经存在"):
+        M.export_home(str(state.parent), str(package), moving=True)
+    assert package.read_bytes() == original
+    assert M.moved(str(state.parent)) is None
+
+
+def test_archive_publish_never_replaces_a_concurrently_created_file(tmp_path):
+    from src.utils.home_archive import private_archive
+
+    target = tmp_path / "competing.tar.gz"
+    with pytest.raises(FileExistsError):
+        with private_archive(target) as output:
+            output.write(b"first writer")
+            target.write_bytes(b"competing writer")
+    assert target.read_bytes() == b"competing writer"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 def test_moving_out_stops_the_old_home_and_keeps_its_data(tmp_path):
@@ -109,6 +141,22 @@ def _package(path: Path, members, manifest=None):
                 info.type = tarfile.CHRTYPE
                 archive.addfile(info)
     return path
+
+
+@pytest.mark.parametrize("member", ["embedded\\separator", "file:stream", "NUL.txt", "directory."])
+def test_import_rejects_windows_path_aliases(tmp_path, monkeypatch, member):
+    monkeypatch.setattr(M, "_WINDOWS", True)
+    package = _package(tmp_path / "bad.tar.gz", [(f".vortoone/{member}", "file")])
+    with pytest.raises(M.MoveError, match="不该有的路径"):
+        M.import_home(str(tmp_path / "new"), str(package))
+
+
+def test_windows_import_skips_case_variants_of_device_credentials(tmp_path, monkeypatch):
+    monkeypatch.setattr(M, "_WINDOWS", True)
+    package = _package(tmp_path / "move.tar.gz", [(".vortoone/AI_Apps/state.json", "file")])
+    root = tmp_path / "new"
+    assert M.import_home(str(root), str(package))["files"] == 0
+    assert not (root / ".vortoone" / "AI_Apps").exists()
 
 
 @pytest.mark.parametrize("name, kind", [

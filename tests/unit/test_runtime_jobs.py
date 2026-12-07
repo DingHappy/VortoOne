@@ -40,54 +40,6 @@ def test_internal_collectors_preserve_arguments_and_exit_codes(
     assert calls == ["prepare", expected]
 
 
-def test_pipeline_preserves_review_identity_flags_and_existing_implementation(monkeypatch):
-    from src.workflow.pipeline import pipeline_cli
-
-    calls = []
-    monkeypatch.setattr(runtime_entry, "prepare_runtime", lambda: None)
-
-    async def run(*args, **options):
-        calls.append((args, options))
-        return 1
-
-    monkeypatch.setattr(pipeline_cli, "run_pipeline_cli", run)
-    assert (
-        runtime_entry.main(
-            [
-                "pipeline",
-                "review",
-                "sample",
-                "--reject",
-                "--review-token",
-                "reviewed-version",
-                "--rollback-to",
-                "draft",
-                "--comment",
-                "revise",
-                "--yes",
-                "--max-stages",
-                "2",
-                "--if-idle",
-            ]
-        )
-        == 1
-    )
-    assert calls == [
-        (
-            ("review", "sample"),
-            {
-                "verdict": "reject",
-                "comment": "revise",
-                "rollback_to": "draft",
-                "max_stages": 2,
-                "yes": True,
-                "if_idle": True,
-                "review_token": "reviewed-version",
-            },
-        )
-    ]
-
-
 def test_internal_cron_run_uses_the_existing_scheduler_and_validated_name(
     tmp_path, monkeypatch, capsys
 ):
@@ -166,3 +118,10 @@ def test_incomplete_inventory_is_not_a_successful_preflight_even_when_unchanged(
     assert runtime_entry.main(["legacy-verify", str(output)]) == 2
     result = json.loads(capsys.readouterr().out)
     assert result["unchanged"] and not result["complete_for_declared_inputs"]
+
+
+def test_the_retired_pipeline_command_is_gone(monkeypatch):
+    """非代码流水线已于 2026-12-04 退役：旧的 `pipeline` 作业命令不再被接受。"""
+    monkeypatch.setattr(runtime_entry, "prepare_runtime", lambda: None)
+    with pytest.raises(SystemExit):
+        runtime_entry.main(["pipeline", "list"])

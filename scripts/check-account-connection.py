@@ -177,18 +177,9 @@ def run(args):
             from src.web.server import app
             from src.memory.assistant_profile import save_profile
             from src.gateway.main_conversation import claim_main_chat
-            from src.workflow.workbench.personal_goals import PersonalGoals
 
             save_profile(directory, name="Smoke assistant")
             claim_main_chat(directory, "sid-smoke-main")
-            PersonalGoals(directory).create(
-                {
-                    "request_id": "account-acceptance",
-                    "objective": "Account read",
-                    "next_action": "Inspect",
-                    "acceptance_criteria": ["User verifies"],
-                }
-            )
             with serve(app) as port:
                 path = "/api/mobile/account/registration"
                 registered = request(
@@ -233,28 +224,16 @@ def run(args):
                 print(
                     "Real provider identity: same account accepted; other account and untrusted bridge rejected."
                 )
-                configuration = {
-                    "origin": f"http://127.0.0.1:{port}",
-                    "instance_id": grant["instance_id"],
-                    "token": resource,
-                }
-                command = [
-                    "node",
-                    "--experimental-strip-types",
-                    str(ROOT / "packages/mobile-client/scripts/contract-smoke.ts"),
-                ]
-
                 def reader(revoked=False):
-                    result = subprocess.run(
-                        command,
-                        input=json.dumps({**configuration, "revoked": revoked}),
-                        text=True,
-                        capture_output=True,
-                        cwd=ROOT,
-                        timeout=20,
-                    )
-                    if result.returncode:
-                        raise RuntimeError("Account TS read check failed")
+                    headers = {"Authorization": f"Bearer {resource}"}
+                    expected = 401 if revoked else 200
+                    boot = request(port, "GET", "/api/mobile/v1/bootstrap", headers, expected=expected)
+                    snap = request(port, "GET", "/api/mobile/v1/snapshot", headers, expected=expected)
+                    if not revoked and (
+                        boot.get("instance_id") != grant["instance_id"]
+                        or snap.get("instance_id") != grant["instance_id"]
+                    ):
+                        raise RuntimeError("Account read check instance mismatch")
 
                 reader()
                 request(metadata["port"], "POST", "/api/logout", metadata["phone"])

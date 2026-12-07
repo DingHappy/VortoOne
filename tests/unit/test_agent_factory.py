@@ -26,17 +26,17 @@ def test_native_default_reads_env(monkeypatch):
 
 
 def test_headless_and_web_agents_honor_native_env(monkeypatch, tmp_path):
-    """回归：此前 CLI/web 硬写 native=False、忽略 VORTOONE_NATIVE_TOOLS（只 TUI 读它）。现三端统一。"""
+    """回归：此前 IM/web 硬写 native=False、忽略 VORTOONE_NATIVE_TOOLS（只 TUI 读它）。现三端统一。"""
     monkeypatch.chdir(tmp_path)
     from src.gateway.agent_session import build_session
     from src.web.routers.realtime import _new_agent
 
     monkeypatch.setenv("VORTOONE_NATIVE_TOOLS", "1")
-    assert build_session(str(tmp_path), kind="cli", confirm=_confirm)._native is True   # 本机终端档遵从 env
+    assert build_session(str(tmp_path), kind="im", confirm=_confirm)._native is True
     assert _new_agent()._native is True                       # web 现遵从 env
 
     monkeypatch.setenv("VORTOONE_NATIVE_TOOLS", "0")
-    assert build_session(str(tmp_path), kind="cli", confirm=_confirm)._native is False
+    assert build_session(str(tmp_path), kind="im", confirm=_confirm)._native is False
     assert _new_agent()._native is False
 
 

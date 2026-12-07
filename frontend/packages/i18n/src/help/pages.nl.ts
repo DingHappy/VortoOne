@@ -114,96 +114,6 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
-  import: {
-    title: "Je agents meenemen",
-    summary:
-      "Neem agents mee uit een andere app, of uit een andere VortoOne-werkruimte, met hun instructies, skills, routines en geheugen.",
-    sections: [
-      {
-        id: "comes",
-        heading: "Wat er meekomt",
-        blocks: [
-          {
-            list: [
-              "Agents, met hun naam, rol, instructies en uiterlijk.",
-              "Skills, aan voor de agents die ze hadden.",
-              "Openbare kanalen, met de agents erin.",
-              "Routines, actief en volgens hun schema. Pauzeer ze in **Routines** als je wilt.",
-              "Geheugen: wat elke agent onthoudt.",
-              "De eigen bestanden van elke agent (de bestandenmap van OpenBot.run, een OpenClaw-werkruimte), in een map met zijn naam in de **Drive**. Sleutels, logins en systeembestanden blijven achter, en niets wat er al staat wordt vervangen.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "Wat nooit meekomt",
-        blocks: [
-          "Sleutels, wachtwoorden, logins en chatgeschiedenis komen nooit mee: de agents denken met de AI van de werkruimte. Sommige dingen hebben hier nog geen tegenhanger, of horen nooit in een bestand te reizen. Je kunt ze later opnieuw aanmaken.",
-          "Bestanden en mappen worden in je browser gelezen. Een GitHub-link gaat via de server van de werkruimte. Sleutel- en loginbestanden worden nooit geopend, en er verandert niets tot je bevestigt.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Verbinden met MCP",
-        blocks: [
-          "Met MCP kan je AI-app bij deze werkruimte, zodat die de agents hier zelf aanmaakt, met hun instructies, skills en routines. Kies je app, selecteer **Verbinden met MCP** en dan:",
-          {
-            list: [
-              "Koppel het adres dat de stap toont, met de stappen van de app zelf. [Zo koppel je het, per app](/help/apps-de-ia#connect)",
-              "Kies op de inlogpagina **Agents, routines en skills maken en bewerken**.",
-              "Plak het verzoek in de app. De agents verschijnen in de stap zodra ze binnenkomen.",
-            ],
-          },
-          "Kan een app niet koppelen, kies dan **Uit een bestand** of **Alleen het verzoek**, afhankelijk van wat de stap toont. [Uit een andere app](/help/import#other-apps) legt het verzoek uit.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "Uit een andere app",
-        blocks: [
-          "Kies **Grok Bot**, **ChatGPT dots** of **Een andere app**. Kopieer het verzoek, plak het in die app en breng terug wat die teruggeeft: sleep het bestand erin, of plak het hele antwoord. Waar elke app het neerzet:",
-          {
-            list: [
-              "**Grok Bot**: in de chat met je bot. Hij antwoordt met de JSON: kopieer het hele antwoord.",
-              "**ChatGPT dots**: in een nieuwe chat. Download het bestand dat hij maakt.",
-              "**Claude**: in een nieuw gesprek, of in het project van je agents. Download het bestand dat hij maakt.",
-              "**Manus**: in een nieuwe taak. Het bestand staat in de resultaten van de taak.",
-              "**Rakazo**: stuur het naar je agent. Hij antwoordt met de JSON: kopieer het hele antwoord.",
-              "**OpenBot**: geen verzoek nodig. Sleep de tenantmap (agents.yaml, agents/, model.yaml, skills.yaml) erin of plak de GitHub-link ervan.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Een werkruimte exporteren",
-        blocks: [
-          "**Instellingen › Importeren en exporteren › Exporteren** downloadt een .json-bestand, om je agents mee te nemen naar een andere werkruimte of om een kopie te bewaren. In het bestand:",
-          {
-            list: [
-              "Agents, met hun instructies, model en uiterlijk",
-              "Skills, met de hele SKILL.md",
-              "Openbare kanalen, met hun agents",
-              "Geplande routines (ze komen actief aan de andere kant aan)",
-              "Het geheugen dat iedereen in de werkruimte kan zien",
-            ],
-          },
-          "Nooit erin:",
-          {
-            list: [
-              "API-sleutels en wachtwoorden",
-              "Connectors en logins",
-              "Computers",
-              "Gesprekken, berichten en privékanalen",
-              "Gebruik, kosten en activiteitengeschiedenis",
-            ],
-          },
-          "Om het bestand te gebruiken, open je **Instellingen › Importeren en exporteren** in de andere werkruimte en sleep je de .json erin.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "De wiki",
     summary: "Wat het bedrijf weet, in pagina's die naar elkaar linken.",
@@ -267,10 +177,9 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
       },
       {
         id: "always",
-        heading: "Eén keer, of altijd",
+        heading: "Eén actie per goedkeuring",
         blocks: [
           "Goedkeuren geldt voor één precieze actie, met haar waarden. Verandert de agent iets, dan vraagt hij het opnieuw.",
-          "**Altijd goedkeuren** laat de agent dat soort actie vanaf nu doen, met elke waarde, zonder te vragen. Bij het verzoek van een routine doet **Altijd in deze routine** hetzelfde, alleen voor die routine. **Altijd goedkeuren** wordt aangeboden voor elk soort actie, ook mergen en deployen, zolang de agent op het niveau **Alleen wat riskant is** staat. **Altijd in deze routine** wordt niet aangeboden voor mergen, deployen, terugdraaien en dergelijke. Ongedaan maken doe je in **Tools en toegang** op de pagina van de agent, of in de instellingen van de routine.",
         ],
       },
       {
@@ -286,7 +195,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
             ],
           },
           "Een actie in iemands eigen mailbox wacht alleen op die persoon. Nieuwe toegang voor een agent wacht op wie agents beheert.",
-          "Lodi, je rechterhand, kan ook voor jou nieuwe agents goedkeuren die andere agents voorstellen, en wijzigingen in het model, budget en de kanalen van een agent, alleen als jij erom vroeg. Wie jou vervangt en wat Lodi goedkeurt, kies je in **Instellingen\u00a0›\u00a0Jij\u00a0›\u00a0Goedkeuringen**.",
+          "Wie jou vervangt, kies je in **Instellingen › Jij › Goedkeuringen**.",
         ],
       },
       {
@@ -312,20 +221,12 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
           "Een bericht dat een agent @vermeldt, gaat naar die agent. Een bericht zonder vermelding wordt gelezen door de eerste van deze die de werkruimte heeft:",
           {
             list: [
-              "**Jev**, een klein, snel model gemaakt voor beslissingen zoals deze.",
               "**Een klein model op een van de API-sleutels van de werkruimte**, zoals Claude Haiku 5.5 of GPT-6 Luna.",
               "**Je eigen Claude- of ChatGPT-abonnement**, voor de berichten die jij schrijft, op een server die je zelf beheert. Het leest ze op de computer waar het is ingelogd, en dat duurt een paar seconden.",
               "**Eenvoudige regels**: een antwoord aan een agent gaat naar die agent, net als een vervolgbericht vlak nadat je met hem sprak, of een bericht in een kanaal waar je alleen bent met één agent.",
             ],
           },
           "Past geen van deze, dan antwoordt er geen agent. Vermeld een agent om hem op te roepen.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "Als VortoOne je werkruimte host, zit Jev erbij inbegrepen. Op een server die je zelf beheert, gebruikt hij de TypeSafe-sleutel van de eigenaar, ongeveer US$ 0,0001 per bericht: [Jev instellen](/help/jev#setup).",
         ],
       },
       {
@@ -339,103 +240,6 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "see",
         heading: "Zien wie er koos",
         blocks: ["Open het vinkje onder een bericht. De laatste regel zegt wie de agents koos."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "Een snel model van TypeSafe dat snelle beslissingen neemt voor je agents. Op je eigen server is het optioneel, met een eigen sleutel.",
-    sections: [
-      {
-        id: "what",
-        heading: "Wat het doet",
-        blocks: [
-          {
-            list: [
-              "**Kiest wie antwoordt.** Een bericht waarin niemand is @vermeld, gaat in minder dan een seconde naar de juiste agent, ook als je agents denken met een abonnement en je geen API-sleutel hebt.",
-              "**Houdt het geheugen netjes.** Het herkent een herhaling of een nieuwer feit, ook in andere woorden: de herhaling gaat op in wat de agent al wist, en het nieuwere feit vervangt het oude. Eén keer per dag ruimt het de rest op.",
-              "**Ziet het scherm.** In hun browser en op hun bureaublad vinden agents knoppen en velden aan de hand van een beschrijving, kijken ze beter naar kleine, en controleren ze op de afbeelding van het scherm of een stap gelukt is.",
-              "**Leest minder.** Elke beurt laadt alleen de tools die de agent waarschijnlijk nodig heeft, zodat je AI minder leest en minder kost.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Zonder Jev",
-        blocks: [
-          "Alles blijft werken, alleen trager en minder zorgvuldig.",
-          {
-            list: [
-              "**Wie antwoordt:** een klein model op een van je API-sleutels kiest, zoals Claude Haiku 5.5 of GPT-6 Luna. Zonder sleutel kiest het eigen Claude- of ChatGPT-abonnement van elke persoon voor de berichten die die persoon schrijft, in een paar seconden. Anders komt een antwoord of een vervolgbericht nog steeds bij zijn agent aan. Vermeld een agent om hem op te roepen. [Hoe agents worden gekozen](/help/who-answers)",
-              "**Geheugen:** herhalingen in dezelfde woorden worden nog steeds samengevoegd. Herhalingen en updates in andere woorden blijven apart.",
-              "**Scherm:** agents gebruiken de nummers op het scherm en exacte namen. Er wordt niets uit afbeeldingen gelezen.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Instellen",
-        blocks: [
-          {
-            list: [
-              "Open https://console.typesafe.ai en log in met Google of je e-mailadres. Een nieuw account maak je op dezelfde manier.",
-              "Zet tegoed in de console. Jev is prepaid.",
-              "Open https://console.typesafe.ai/keys, maak een sleutel aan en kopieer hem meteen.",
-              "Open in VortoOne **Instellingen › AI en gebruik** en plak hem onder **Jev**. Alleen degene die deze server heeft ingericht, ziet hem.",
-            ],
-          },
-          "Op een server die je met Docker draait, kun je de sleutel ook in `.env` zetten als `TYPESAFE_API_KEY`. Die gaat voor op de sleutel in Instellingen.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "Wat het kost",
-        blocks: [
-          {
-            list: [
-              "US$ 0,042 per miljoen tokens die Jev leest. Zijn antwoorden zijn gratis. Kiezen wie antwoordt leest ongeveer 2.500 tokens, dus ongeveer US$ 0,0001. Een screenshot is ongeveer 3.900 tokens.",
-              "Tegoed dat je koopt, blijft 12 maanden geldig. Zet automatisch opwaarderen aan in de console, zodat Jev niet zonder komt te zitten.",
-              "**Instellingen › AI en gebruik** laat zien hoeveel beslissingen Jev deze maand nam, en wat ze kostten.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Je gegevens",
-        blocks: [
-          "Wat Jev leest om te beslissen:",
-          {
-            list: [
-              "De naam en beschrijving van het kanaal, het bericht en de paar berichten ervoor",
-              "De namen en rollen van je agents, het begin van hun instructies en de tools die ze kunnen gebruiken",
-              "De geheugenitems die het vergelijkt",
-              "De taak van een agent en het begin van de resultaten van zijn tools",
-              "Het doel van een missie en de opdrachten die een agent ervoor wil uitvoeren",
-              "De tools die een gekoppelde app aanbiedt",
-              "De pagina of het scherm dat een agent gebruikt, schermafbeeldingen inbegrepen",
-            ],
-          },
-          "TypeSafe draait Jev in de Verenigde Staten en traint zijn modellen niet op wat je stuurt. Het bewaart gegevens zo lang als nodig is om de dienst te leveren. Met de enterprise-abonnementen kun je ervoor kiezen dat er niets wordt bewaard.",
-          "Het privacybeleid van TypeSafe: https://typesafe.ai/legal/privacy-policy. De verwerkersovereenkomst: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "Als het stopt",
-        blocks: [
-          {
-            list: [
-              "**Sleutel niet geaccepteerd:** maak een nieuwe sleutel aan en plak hem in **Instellingen › AI en gebruik**.",
-              "**Tegoed op:** zet tegoed in de console. Jev probeert het binnen 30 minuten opnieuw, of klik op **Opnieuw controleren**.",
-              "**Druk of onbereikbaar:** TypeSafe kan het aantal verzoeken per seconde beperken, of een tijdje niet antwoorden. Jev pakt het vanzelf weer op. Je limieten: https://console.typesafe.ai/rate-limits. Voor hogere limieten schrijf je naar sales@typesafe.ai.",
-            ],
-          },
-          "Intussen werken agents zoals in [Zonder Jev](/help/jev#without).",
-        ],
       },
     ],
   },

@@ -9,12 +9,6 @@ import type { Permission } from "./permissions";
  */
 export const APP_PAGES = {
   billing: { web: "/settings/billing", phone: null, may: "manage_billing", label: "settings.section.billing" },
-  delete_workspace: {
-    web: "/settings/general?delete=1",
-    phone: null,
-    may: "manage_owners",
-    label: "deleteOrg.card.title",
-  },
   delete_account: {
     web: "/settings/account?account=delete",
     phone: "/account-delete",

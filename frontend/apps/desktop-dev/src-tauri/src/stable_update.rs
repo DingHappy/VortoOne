@@ -95,13 +95,13 @@ pub fn check(app: AppHandle, manual: bool) {
 
 pub async fn check_from_versions(app: &AppHandle) -> Result<CheckOutcome, &'static str> {
     let _guard = begin(app)?;
-    let Some(managed) = Managed::read(app)? else {
+    let Some(managed) = check_for_standard_update(app).await? else {
         return Ok(CheckOutcome::EnrollmentInvalid);
     };
-    match find_managed_update(app, &managed).await? {
+    match restore_managed_update(app, managed.outcome)? {
         RolloutCheck::NoOffer(outcome) => Ok(outcome),
         RolloutCheck::Offer(update) => {
-            let installed = install_update(app, update, Some(&managed)).await?;
+            let installed = install_update(app, update, Some(&managed.device)).await?;
             Ok(if installed {
                 CheckOutcome::Installing
             } else {
@@ -123,38 +123,43 @@ async fn run_check(app: &AppHandle, manual: bool) -> Result<(), &'static str> {
         Err(error) if manual => return Err(error),
         Err(_) => return Ok(()),
     };
-    let (device, legacy, update) = match managed {
+    let (device, update) = match managed {
         Some(managed) => {
-            let legacy = managed.legacy;
-            let update = match restore_managed_update(app, managed.outcome) {
-                Ok(RolloutCheck::Offer(update)) => Ok(Some(update)),
-                Ok(RolloutCheck::NoOffer(CheckOutcome::EnrollmentInvalid)) if legacy => {
-                    Err(POLICY_ERROR)
+            match restore_managed_update(app, managed.outcome) {
+                Ok(RolloutCheck::Offer(update)) => (Some(managed.device), update),
+                Ok(RolloutCheck::NoOffer(outcome)) if manual => {
+                    let message = managed_check_message(outcome, managed.legacy);
+                    return update_dialog(app, message, false).await.map(|_| ());
                 }
-                Ok(RolloutCheck::NoOffer(CheckOutcome::EnrollmentInvalid)) => {
-                    Err("暂时无法检查更新，请稍后重试。")
-                }
-                Ok(RolloutCheck::NoOffer(_)) => Ok(None),
-                Err(error) => Err(error),
-            };
-            (Some(managed.device), legacy, update)
+                Err(error) if manual => return Err(error),
+                _ => return Ok(()),
+            }
         }
-        None => (None, false, find_public_update(app).await),
+        None => match find_public_update(app).await {
+            Ok(Some(update)) => (None, update),
+            Ok(None) if manual => {
+                return update_dialog(app, "VortoOne 已经是最新版本。", false)
+                    .await
+                    .map(|_| ());
+            }
+            Err(error) if manual => return Err(error),
+            _ => return Ok(()),
+        },
     };
-    match update {
-        Ok(Some(update)) => install_update(app, update, device.as_ref())
-            .await
-            .map(|_| ()),
-        Ok(None) if manual => {
-            let message = if legacy {
-                "这台设备目前没有可用的灰度更新。"
-            } else {
-                "VortoOne 已经是最新版本。"
-            };
-            update_dialog(app, message, false).await.map(|_| ())
+    install_update(app, update, device.as_ref()).await.map(|_| ())
+}
+
+fn managed_check_message(outcome: CheckOutcome, legacy: bool) -> &'static str {
+    match outcome {
+        CheckOutcome::AwaitingAssignment => "此电脑已登记，正在等待管理员分配版本。",
+        CheckOutcome::Paused => "分配的版本已暂停，请等待管理员恢复。",
+        CheckOutcome::UpToDate => "此电脑已达到管理员分配的灰度版本。",
+        CheckOutcome::Unavailable => "分配的版本暂不可用，请联系管理员。",
+        CheckOutcome::EnrollmentInvalid if legacy => POLICY_ERROR,
+        CheckOutcome::EnrollmentInvalid => "暂时无法核对此电脑的灰度登记，请稍后重试。",
+        CheckOutcome::NoUpdate | CheckOutcome::Declined | CheckOutcome::Installing => {
+            "此电脑暂时没有可安装的灰度更新。"
         }
-        Err(message) if manual => Err(message),
-        _ => Ok(()),
     }
 }
 
@@ -179,13 +184,6 @@ fn build_updater(app: &AppHandle, target: Option<&str>) -> Result<Updater, &'sta
     builder
         .build()
         .map_err(|_| "更新组件不可用，请打开下载页查看最新版本。")
-}
-
-async fn find_managed_update(
-    app: &AppHandle,
-    managed: &Managed,
-) -> Result<RolloutCheck<Update>, &'static str> {
-    restore_managed_update(app, managed.check(app).await?)
 }
 
 fn restore_managed_update(
@@ -514,6 +512,24 @@ async fn update_dialog(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn managed_checks_report_rollout_status_in_the_manual_update_dialog() {
+        for (outcome, expected) in [
+            (CheckOutcome::AwaitingAssignment, "等待管理员分配"),
+            (CheckOutcome::Paused, "已暂停"),
+            (CheckOutcome::UpToDate, "已达到管理员分配"),
+            (CheckOutcome::Unavailable, "暂不可用"),
+            (CheckOutcome::NoUpdate, "没有可安装"),
+        ] {
+            assert!(managed_check_message(outcome, false).contains(expected));
+            assert!(managed_check_message(outcome, true).contains(expected));
+        }
+        assert_ne!(
+            managed_check_message(CheckOutcome::EnrollmentInvalid, false),
+            managed_check_message(CheckOutcome::EnrollmentInvalid, true)
+        );
+    }
 
     #[test]
     fn portable_updates_require_a_matching_static_target_and_direct_installer() {

@@ -26,8 +26,6 @@ from ._common import (
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
-    _RIGHT_HAND_FIELDS,
-    _RIGHT_HAND_OFF,
     _as_member,
     _body,
     _codex_channel,
@@ -42,7 +40,6 @@ from ._common import (
     _person_dm_call,
     _person_dm_empty,
     _pkg,
-    _right_hand,
     _staff_actions,
     _staff_proposal_approvals,
     _staff_read,
@@ -730,31 +727,6 @@ async def decide_memory_candidate(org_id: str, candidate_id: str, body: _MemoryC
     return await _review_call(run)
 
 
-@router.get(_ORG + "/me/right-hand-approvals", member=member_auth.ALLOW)
-async def right_hand_approvals(org_id: str, request: Request):
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None:
-        return _error(403, "forbidden", _NOT_MEMBER)
-    return await asyncio.to_thread(_right_hand, root, who)
-
-
-@router.put(_ORG + "/me/right-hand-approvals", member=member_auth.ALLOW)
-async def set_right_hand_approvals(org_id: str, request: Request):
-    """只接受「保持关着」；要打开的如实拒绝，不存一份不生效的设置。"""
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None:
-        return _error(403, "forbidden", _NOT_MEMBER)
-    body = await _body(request)
-    if not body or set(body) - _RIGHT_HAND_FIELDS:
-        return _error(400, "invalid", "只能改开关、两类提议、预算上限和说明")
-    current = await asyncio.to_thread(_right_hand, root, who)
-    if any(body[key] != current[key] for key in body):
-        return _error(409, "right_hand.unavailable", _RIGHT_HAND_OFF)
-    return current
-
-
 @router.post(_ORG + "/right-hand-decisions/{decision_id}/undo", status_code=204)
 async def undo_right_hand(org_id: str, decision_id: str):
     _pkg()._root(org_id)
@@ -800,20 +772,6 @@ async def correct_agent_message(org_id: str, message_id: str, body: _MessageCorr
     """把纠正存成 agent 的经验还没有：如实拒绝，不存一份不生效的数据。"""
     return await _message_unavailable(request, org_id, "message.correction_unavailable",
                                       "纠正还不能存成 agent 的经验；可以直接在对话里告诉它")
-
-
-@router.post(_ORG + "/messages/{message_id}/github-answer")
-async def answer_github_message(org_id: str, message_id: str, request: Request):
-    return await _message_unavailable(request, org_id, "github_event.unavailable", "这里没有接 GitHub 事件")
-
-
-@router.post(_ORG + "/messages/{message_id}/actions/undo")
-async def undo_message_actions(org_id: str, message_id: str, request: Request):
-    """agent 的回答下面没有可撤销的操作回执：什么都不用撤。"""
-    root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return JSONResponse({"actions": [], "failed": []}, headers={"Cache-Control": "no-store"})
 
 
 @router.put(_ORG + "/skill-settings")
@@ -1039,22 +997,6 @@ async def reply_to_card(org_id: str, artifact_id: str, body: _CardReply, request
         except Exception:  # noqa: BLE001 —— 回复已经发出；交给 agent 失败时它会在话题里说明
             logging.getLogger(__name__).warning("卡片上的回复没能交给 agent", exc_info=True)
     return result
-
-
-@router.post(_ORG + "/artifacts/{artifact_id}/keep")
-async def keep_artifact(org_id: str, artifact_id: str, request: Request):
-    """频道里的卡片跟着话题走，不进 Drive；Drive 里的制品本来就在。如实说明。"""
-    if not member_auth.principal(request, _pkg()._root(org_id)).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return _error(409, "artifact.keep_unavailable", "频道里的卡片跟着话题保存，不另存进 Drive")
-
-
-@router.put(_ORG + "/artifacts/{artifact_id}/sharing")
-async def set_artifact_sharing(org_id: str, artifact_id: str, body: Dict[str, Any], request: Request):
-    """这里的制品是所有者私有的（频道卡片跟着话题的人），还不能另外共享给别人。"""
-    if not member_auth.principal(request, _pkg()._root(org_id)).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "artifact.sharing_forbidden", "只有所有者能改共享范围")
-    return _error(409, "artifact.sharing_unavailable", "制品还不能另外共享：频道里的卡片跟着话题的人，Drive 里的只给所有者")
 
 
 @router.get(_ORG + "/artifacts/{artifact_id}", member=member_auth.ALLOW_ARTIFACT_CARD)

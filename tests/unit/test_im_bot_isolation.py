@@ -113,8 +113,7 @@ async def test_isolated_entry_cannot_consume_foreign_durable_approvals(tmp_path,
     async def forbidden(*args, **kwargs):
         pytest.fail("a specialist handled a primary approval")
 
-    for method in ("_decide_dispatch", "_open_dispatch_pr", "_confirm_dispatch_goal", "_decide_codex_action"):
-        monkeypatch.setattr(isolated, method, forbidden)
+    monkeypatch.setattr(isolated, "_safe_send", forbidden)    # 任务单、Codex 按钮已删除：旧按钮也不该在专员入口回话
     await isolated._on_event(ChannelEvent(kind="callback", sender_id=isolated.owner_id, callback_id=prefix + "example", approved=True))
     local = asyncio.get_running_loop().create_future()
     isolated._pending["local"] = local

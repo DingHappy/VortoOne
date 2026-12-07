@@ -154,38 +154,6 @@ async def test_contracts_are_live_and_full_provider_schema_keeps_precedence():
     assert (await runtime.execute("read", {"count": "provider handled"})).status == "succeeded"
 
 
-async def test_real_team_contracts_validate_nested_members_and_evidence_without_starting_work(tmp_path):
-    from src.agents.tools.team import build_team_tools
-    from src.agents.team_coordinator import build_tools
-
-    asked = []
-
-    async def confirm(message):
-        asked.append(message)
-        return True
-
-    tools = build_team_tools(str(tmp_path), confirm=confirm, owner="owner")
-    tools += build_tools(str(tmp_path), "unused-root", kick=lambda _root: pytest.fail("must not schedule"))
-    registry = {tool.name: tool for tool in tools}
-    runtime = ToolRuntime(lambda: registry, ToolExecutionContext(
-        capabilities=SessionCapabilities.for_profile("local", str(tmp_path))))
-    for tool in tools:
-        validate_arguments({}, tool.argument_schema)  # Inspect optional/required field constraints without supplying a call.
-    members = {"objective": "Review evidence", "acceptance": ["Evidence"], "reason": "independent_review",
-               "members": [{"name": "researcher", "role": "reviewer", "engine": "vortocode"},
-                           {"member": "staff-reviewer"}]}
-    evidence = {"evidence": [{"criterion": 1, "evidence": "file.txt:1"}]}
-    validate_arguments(members, registry["team_propose"].argument_schema)
-    validate_arguments(evidence, registry["team_submit"].argument_schema)
-    members["members"][0]["engine"] = "not-a-real-engine"
-    evidence["evidence"][0]["criterion"] = True
-    for name, args, path in [("team_propose", members, "$.members[0].engine"),
-                             ("team_submit", evidence, "$.evidence[0].criterion")]:
-        result = await runtime.execute(name, args, "build")
-        assert result.status == "blocked" and path in result.text
-    assert asked == []
-
-
 @pytest.mark.parametrize("isolated", [False, True])
 @pytest.mark.parametrize("name,args", [
     ("write_file", {"path": "note.txt"}),

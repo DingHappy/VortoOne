@@ -75,7 +75,7 @@ final class StaffApprovalTests: XCTestCase {
     func testStaffWaitsAppearWithFullSourceFlagsAndDesktopOnlyCardsStayReadonly() throws {
         let ordinary = try staffCard(["tainted": true])
         let high = try staffCard(["id": "high", "kind": "execute", "risk": "high", "approval_level": "desktop", "can_decide": false])
-        let items = WaitingItem.collect(cards: [], decisions: [], dispatches: [], staff: [ordinary, high])
+        let items = WaitingItem.collect(cards: [], staff: [ordinary, high])
         XCTAssertEqual(items.count, 2); XCTAssertEqual(items[0].kind, .staff); XCTAssertTrue(items[0].tainted)
         XCTAssertTrue(items[1].title.contains("电脑")); XCTAssertEqual(ordinary.argsText, "{\"text\":\"完整正文\"}")
     }

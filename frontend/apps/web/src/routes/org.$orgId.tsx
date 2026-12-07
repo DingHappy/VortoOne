@@ -21,7 +21,6 @@ import { RefetchBar } from "@/components/Loading";
 import { OutageNotices } from "@/components/MachineOutages";
 import { NavDrawerProvider, NavScrim, ShellBar } from "@/components/NavDrawer";
 import { NoticeIsland } from "@/components/NoticeIsland";
-import { PushOpens } from "@/components/NotificationOpen";
 import { NotMember } from "@/components/NotMember";
 import { NewAgentProvider } from "@/components/new-agent/NewAgentDialog";
 import { OrgProvider } from "@/components/org-context";
@@ -29,7 +28,6 @@ import { RemoveMemberProvider } from "@/components/RemoveMember";
 import { Sidebar } from "@/components/Sidebar";
 import { BootSplash } from "@/components/Sky";
 import { DeletingBanner, HoldBanner, SuspendedScreen } from "@/components/Standing";
-import { useWebPushClear, useWebPushRefresh } from "@/components/WebPush";
 import { ComputerSetupNotice } from "@/components/WorkspaceComputer";
 import { HeaderSearchProvider } from "@/hooks/useWorkspaceSearch";
 import { useServerLocale } from "@/i18n";
@@ -64,11 +62,7 @@ function OrgLayout() {
   const href = useRouterState({ select: (s) => s.location.href });
   // "Criar agente" is a focused flow with its own rail: no sidebar while it's open (admins only; others see why not).
   const focused = /\/agents\/new\/?$/.test(path) && can(membership, "create_agents");
-  // Notifications in this browser (ADR 0071), when already on: the server hears of them again, quietly.
-  useWebPushRefresh(me.user.id);
   useServerLocale(me.user);
-  // …and the ones it still shows for what was already read elsewhere close.
-  useWebPushClear();
   usePageTextSize(membership?.chatPrefs);
   // An agent picked as the app icon follows its name and look in its workspace (ADR 0179).
   useFollowPickedAgent(orgId);
@@ -152,7 +146,6 @@ function OrgLayout() {
                           <div className="shell__pages">
                             <ComputerDialogProvider>
                               <DetailsHost>
-                                <PushOpens />
                                 {/* What reaches me while I'm here, at the top of the work area (ADR 0071 §9). */}
                                 {!focused && <NoticeIsland />}
                                 <Arrival />

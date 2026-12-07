@@ -52,8 +52,6 @@ _GENERAL_HTTP_PREFIXES = (
     "/api/agent/sessions",
     "/api/agent/activity",      # 助理模式动态：只读各会话的回合摘要，与会话列表同级，不碰项目/Shell/Git
     "/api/resident/projects",   # 常驻电脑上的项目登记表：只读名称/目录/端口，不读项目内容
-    "/api/codex/",              # Mac 上 Codex 观察员报进度 / 助理读进度：只存精简状态，不碰项目、Shell、Git
-    "/api/teams",               # 任务小组（ADR-014 S3）：读小组视图，主人点验收 / 回话 / 停止；不碰项目文件、Shell、Git
     "/api/assistant/",          # 常驻助理的名字/关于你/长期记忆（查看与删除）
     "/api/im/",                 # IM 桥状态与同机转发通知：常驻助理持有 Telegram 时 8080 经这里转发（真机曾被挡）
     "/api/ops/heartbeat",       # 运维心跳报到：只写报到状态、推一条通知，专用令牌（routers/ops_heartbeat.py）
@@ -71,6 +69,12 @@ _GENERAL_HTTP_PREFIXES = (
     "/api/journal",
     "/api/notices",
 )
+# The native shell tests and applies the managed model without touching a project.
+# Both handlers independently require the loopback owner's bearer credential.
+_GENERAL_HTTP_ROUTES = frozenset({
+    ("POST", "/api/desktop/model-settings/probe"),
+    ("POST", "/api/desktop/model-settings/refresh"),
+})
 # 只放行精确形状（不是 /api/cron 前缀）：助理「定时」页的启停与执行历史。启停只认已有作业名+版本、
 # 不收命令/提示词；手动触发 /run 与作业表全景仍需工作区（真机 2026-10-13：常驻助理上点历史 409）。
 _GENERAL_HTTP_PATTERNS = (
@@ -83,18 +87,21 @@ _GENERAL_HTTP_PATTERNS = (
                r"|browser/(status|bootstrap|snapshot|logout)"
                r"|account/(login|callback|registration|connect)"
                r"|native/(authorize|exchange|bootstrap|snapshot|logout"
-               # 主人终端写入：只动常驻助理自己的目标、撤销记录和 Codex 待批动作，不碰项目文件、Shell 或 Git
-               r"|keys|decisions|decide|capture|changes|undo|push"
+               # 主人终端写入：只动手机登记（钥匙、推送），不碰项目文件、Shell 或 Git
+               r"|keys|push"
                # 对话：转给常驻助理以 owner_device 档案跑回合，不碰项目文件、Shell 或 Git
                r"|chat|chat/(send|turn|card)"
                # 专员卡片只读投影与验签后的普通单次决定，不授予岗位或任务权限（L6）
                r"|staff/(actions|action)"
-               # 任务单：只读常驻助理已有的任务单，下发 / 撤回交给常驻助理执行
-               r"|dispatches|dispatch"
-               # 动态时间线（只读汇总）与恢复被暂停的目标
-               r"|timeline|access|goal-advance/resume"
-               # 任务小组（群聊、回话、验收 / 退回、停止）与旁聊（只读），都转给常驻助理（ADR-017 M3）
-               r"|teams|team|team/(message|decide|stop)|side-chats|side-chat))"),
+               # 审核记录（只读）
+               r"|access)"
+               # Mobile Gateway v2（ADR-036）：协作频道、私聊、私人助理、通知与验签审批，不碰项目文件/Shell/Git
+               r"|v2/(discovery|session/(exchange|email|owner-token|logout)|account/bind-platform"
+               r"|bootstrap|conversations|dms/open|channels/(create|join|read|mute)"
+               r"|messages|messages/(send|reaction)|thread"
+               r"|notifications|notifications/read|approvals|approvals/decide"
+               r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create"
+               r"|workbench|document|document/file|attachments/upload))"),
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )
 _PROJECT_HTTP_PREFIXES = (
@@ -110,7 +117,7 @@ _PROJECT_HTTP_PREFIXES = (
 )
 
 
-def http_workspace_requirement(path: str, scope: str | None = None) -> str | None:
+def http_workspace_requirement(path: str, scope: str | None = None, *, method: str | None = None) -> str | None:
     """Return the scope required for an HTTP endpoint, or ``None`` if allowed.
 
     WebSocket agent authority is enforced by its tool set.  This is the second
@@ -120,6 +127,8 @@ def http_workspace_requirement(path: str, scope: str | None = None) -> str | Non
     active = normalize_workspace_scope(scope or current_workspace_scope())
     if active != GENERAL:
         return None
+    if (method, path) in _GENERAL_HTTP_ROUTES:
+        return None
     normalized = "/" + str(path or "").lstrip("/")
     from src.gateway.computer_protocol import DOWNLOAD_PREFIX, TRANSFER_PATH
     if normalized in ("/api/computers/identity", "/api/computers/pair", "/api/computers/native-pair",
@@ -127,7 +136,7 @@ def http_workspace_requirement(path: str, scope: str | None = None) -> str | Non
         return None  # These routes authenticate each computer directly.
     if re.fullmatch(re.escape(DOWNLOAD_PREFIX) + r"[a-f0-9]{32}", normalized):
         return None  # The download route requires home ownership.
-    if normalized in ("/", "/mobile", "/mobile/", "/mobile/manage", "/ws"):
+    if normalized in ("/", "/ws"):
         return None
     if any(normalized == prefix.rstrip("/") or normalized.startswith(prefix)
            for prefix in _GENERAL_HTTP_PREFIXES):

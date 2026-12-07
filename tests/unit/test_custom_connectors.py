@@ -331,7 +331,7 @@ async def test_a_member_turn_cannot_use_the_owners_account(space):
     assert space.remote.calls == []
 
 
-@pytest.mark.parametrize("options", [{"kind": "im"}, {"kind": "cli"}, {"capability_profile": "owner_device"},
+@pytest.mark.parametrize("options", [{"kind": "im"}, {"capability_profile": "owner_device"},
                                      {"capability_profile": "unattended"}, {"capability_profile": "local"},
                                      {"untrusted_input": True}, {"workspace_scope": "project"},
                                      {"workspace_scope": "scratch"}])
@@ -376,12 +376,6 @@ def test_changing_needs_the_owner_proof(space, monkeypatch):
     assert space.owner.get(f"{space.api}/custom").status_code == 200
     for answer in (_connect(space), _review(space, server), space.owner.delete(f"{space.api}/custom/{server['id']}")):
         assert answer.status_code == 403 and answer.json()["error"]["code"] == "owner_proof_required"
-
-
-@pytest.mark.parametrize("path", ["", "/oauth/complete", "/github/oauth/start"])
-def test_the_official_catalog_and_oauth_say_they_are_not_there(space, path):
-    answer = space.owner.post(space.api + path, json={})
-    assert answer.status_code == 409 and answer.json()["error"]["code"] == "connector.unsupported"
 
 
 def test_an_unknown_connector_is_not_found(space):

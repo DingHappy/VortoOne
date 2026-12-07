@@ -67,10 +67,6 @@ export function serializeContent(content: ArtifactContent): { text: string; type
       return { text: content.html, type: "text/html" };
     case "file":
       return { text: content.text ?? "", type: content.contentType };
-    case "block":
-      return content.spec
-        ? { text: JSON.stringify(content.spec, null, 2), type: "application/json" }
-        : { text: content.html ?? "", type: "text/html" };
     case "poll":
       return { text: content.question, type: "text/plain" };
     case "choices":
@@ -239,21 +235,6 @@ export function createMockArtifacts(
       };
     },
     get: async (orgId, id, version) => detail(orgId, await find(orgId, id), version),
-    keep: async (orgId, id) => {
-      const s = await find(orgId, id);
-      s.meta.inDrive = true;
-      return view(orgId, s);
-    },
-    reply: async () => ({ id: mockId("msg") }),
-    blockState: async (_orgId, id, version) => ({ id, version, state: {}, changes: {}, rev: 0 }),
-    setBlockState: async (_orgId, id, version, values) => ({ id, version, state: values, changes: {}, rev: 1 }),
-    drawBlock: async (_orgId, id, version, name, options) => ({
-      id,
-      version,
-      state: { [name]: options[0] },
-      changes: { [name]: { by: "me", name: "", at: new Date().toISOString(), drawn: options.length } },
-      rev: 1,
-    }),
     poll: async (_orgId, id) => openPoll(id),
     vote: async (_orgId, id) => openPoll(id),
     choices: async (_orgId, id) => ({ id, answer: null }),
@@ -264,19 +245,6 @@ export function createMockArtifacts(
       },
       messageId: mockId("msg"),
     }),
-    setSharing: async (orgId, id, sharing) => {
-      record("artifacts.setSharing", orgId, id, sharing);
-      const s = await find(orgId, id);
-      const listed = [...(sharing.userIds ?? []), ...(sharing.roleIds ?? [])];
-      if (sharing.mode === "people" && listed.length === 0) {
-        throw new ApiError(400, "artifact.sharing_empty", "Choose who sees it");
-      }
-      s.meta.sharing =
-        sharing.mode === "people"
-          ? { mode: "people", userIds: sharing.userIds ?? [], roleIds: sharing.roleIds ?? [] }
-          : { mode: sharing.mode, userIds: [], roleIds: [] };
-      return view(orgId, s);
-    },
     versions: async (orgId, id) =>
       (await find(orgId, id)).versions.map(({ content: _c, bytes: _b, ...v }) => clone(v)).reverse(),
     fileUrl: (orgId, id, options = {}) => {

@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import "./styles.css";
-import { authConfigQuery, createApiClient, createSnapshot, keys, type Me, meQuery, outbox } from "@vortoone/client";
+import { authConfigQuery, browserOutbox, createApiClient, createSnapshot, keys, type Me, meQuery, outbox } from "@vortoone/client";
 import { ErrorBoundary } from "@vortoone/client/lib/error-boundary";
 import { errorText } from "@vortoone/client/lib/errors";
 import { holdSkies, installTitleTips, trackInput } from "@vortoone/ui";
@@ -32,18 +32,15 @@ import {
   asksForPhone,
   desktopPlatform,
   desktopRenderer,
-  inDesktopApp,
 } from "./lib/desktop";
 import { tolerateForeignDomEdits } from "./lib/dom-guard";
 import { announceConfirmation, emailConfirmedToast } from "./lib/email-confirmation";
 import { catchEarlyErrors, reportError, setErrorScope, startErrorReports } from "./lib/error-reports";
 import { pageScrollReset } from "./lib/page-scroll";
-import { showReturnNotices } from "./lib/return-notices";
 import { snapshotStore } from "./lib/snapshot-store";
 import { installSounds } from "./lib/sounds";
 import { STORAGE_KEYS, sessionStore } from "./lib/storage";
 import { createToastStore } from "./lib/toast";
-import { withWebPushSignOut } from "./lib/web-push";
 import { routeTree } from "./routeTree.gen";
 
 // Errors from the very start wait for the server to say where reports go (ADR 0104), asked before anything that can
@@ -104,14 +101,13 @@ snapshot.start();
 // opened (`?as=`): what the one before saved or left waiting to send stays behind.
 const accountMoved = takeAccountMove();
 const asAccount = accountInLink(window.location.search);
-if (accountMoved || (asAccount && inDesktopApp())) sessionStore.remove(STORAGE_KEYS.outbox);
 followAccountChanges();
 watchAccount(api, () => queryClient.getQueryData<Me | null>(keys.me)?.user.id ?? null);
-// What waits for the connection survives a reload of this tab: a new version loaded after a deploy, for one.
-outbox.keep(queryClient, {
+// Pending sends survive the Desktop window and browser tab, scoped locally to their original account.
+outbox.keep(queryClient, browserOutbox(() => localStorage, STORAGE_KEYS.outbox, {
   read: () => sessionStore.get(STORAGE_KEYS.outbox),
   write: (value) => sessionStore.set(STORAGE_KEYS.outbox, value),
-});
+}));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void snapshot.flush();
 });
@@ -172,18 +168,10 @@ window.addEventListener("online", () => void checkAppVersion());
 document.addEventListener("copy", copyPillAddresses);
 setInterval(() => void checkAppVersion(), VERSION_CHECK_MS);
 
-// Back from a provider's sign-in that didn't connect (a connector, the GitHub App, a mailbox): why, once.
-showReturnNotices(i18n.t, toasts.show);
-
 const services: AppServices = {
   api,
-  // Signing out also stops this browser's notifications for the account (ADR 0071) and forgets unsent texts.
-  auth: withComposerDraftsSignOut(
-    withWebPushSignOut(
-      createBetterAuthClient(window.location.origin, () => i18n.language),
-      api,
-    ),
-  ),
+  // Signing out also forgets unsent texts.
+  auth: withComposerDraftsSignOut(createBetterAuthClient(window.location.origin, () => i18n.language)),
   queryClient,
   i18n,
   toasts,
@@ -204,18 +192,13 @@ if (confirmation) {
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing from index.html");
 
-// The address names an account. In the desktop app, whose window the app itself steers, the browser moves to it
-// before anything is read; refused (not signed in on this window any more), the page opens as whoever is. In a
-// browser a link never moves the account by itself: whoever opened the address (the service worker, for a clicked
-// notification) moved it first, and the name only keeps the account before's saved start out of this load.
+// The address names an account. A link never moves the account by itself (this browser holds one): the name only
+// keeps the account before's saved start out of this load.
 if (asAccount) {
   const { pathname, search, hash } = window.location;
   window.history.replaceState(window.history.state, "", withoutAccount(pathname, search, hash));
 }
-const arrived =
-  asAccount && inDesktopApp() ? api.account.switchDeviceAccount(asAccount).catch(() => {}) : Promise.resolve();
-const restored = arrived
-  .then(() => (accountMoved || asAccount ? snapshotStore.remove().then(() => false) : snapshot.restore()))
+const restored = (accountMoved || asAccount ? snapshotStore.remove().then(() => false) : snapshot.restore())
   .catch(() => false)
   .then((found) => {
     // The saved `me` let the app open without asking: ask now (no session: sign-in, and the snapshot goes).
@@ -237,9 +220,8 @@ const renderError = (error: unknown) => {
 // A page's code from before a deploy is gone: the new version, with the boot sky in between (ErrorScreen).
 window.addEventListener("vite:preloadError", () => void reloadForNewVersion());
 
-// The account the address names comes first, however long its answer takes: the page never opens as another one.
-void arrived
-  .then(() => Promise.race([restored, new Promise((resolve) => setTimeout(resolve, SNAPSHOT_WAIT_MS))]))
+// The saved start, however long it takes, up to a short wait: the page opens either way.
+void Promise.race([restored, new Promise((resolve) => setTimeout(resolve, SNAPSHOT_WAIT_MS))])
   .then(() => {
     createRoot(root, { onCaughtError: renderError, onUncaughtError: renderError }).render(
       <StrictMode>

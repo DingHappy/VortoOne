@@ -3,7 +3,6 @@ import {
   useAddCredential,
   useAiAccounts,
   useAuthConfig,
-  useComposioUsage,
   useComputerSetup,
   useCredentials,
   useJoinRequests,
@@ -11,8 +10,6 @@ import {
   useRemoveCredential,
   useRemoveCredentialCopies,
   useRotateCredential,
-  useServerTelemetry,
-  useSetServerTelemetry,
   useSettings,
   useUpdateSettings,
   useUsageReport,
@@ -20,7 +17,6 @@ import {
 } from "@vortoone/client";
 import { selfHosted, showsAbout } from "@vortoone/client/lib/about";
 import { keyRemovalText } from "@vortoone/client/lib/ai-accounts";
-import { composioUsageText, showsComposioUsage } from "@vortoone/client/lib/composio";
 import { computerEdition } from "@vortoone/client/lib/computer";
 import { settingsFrozen } from "@vortoone/client/lib/deletion";
 import { CUSTOM_PROVIDER } from "@vortoone/client/lib/endpoints";
@@ -75,7 +71,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AboutSection } from "@/components/AboutSettings";
-import { AccessMatrixSection } from "@/components/AccessLevels";
 import { AccountSection } from "@/components/AccountSettings";
 import { AiAppsSection } from "@/components/AiApps";
 import { ApprovalsSection } from "@/components/ApprovalCover";
@@ -84,14 +79,12 @@ import { AutoModelsRow } from "@/components/AutoModels";
 import { usePlanHold } from "@/components/ai/ConnectAiSteps";
 import { DecisionsBackupCard } from "@/components/ai/DecisionsBackupCard";
 import { EndpointForm } from "@/components/ai/EndpointForm";
-import { WhoPicksSection } from "@/components/ai/Jev";
+import { WhoPicksSection } from "@/components/ai/WhoPicks";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectorsSection } from "@/components/Connectors";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
 import { DevicesSection } from "@/components/devices/DevicesSection";
-import { ImportExportSection } from "@/components/ImportFlow";
 import { BillingMeters } from "@/components/Limits";
 import { ErrorState, LoadingLine, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
@@ -106,7 +99,6 @@ import { RolesSection } from "@/components/roles/RolesSection";
 import { SkillsSection } from "@/components/Skills";
 import { StorageSection } from "@/components/StorageSettings";
 import { TeamMemoryCard } from "@/components/TeamMemory";
-import { OpenPrefsButton, useLocalServerHere } from "@/components/ThisMac";
 import { ModelPricing } from "@/components/ModelPricing";
 import { VoiceSettingsSection } from "@/components/VoiceSettings";
 import { VaultSection } from "@/components/vault/VaultSection";
@@ -117,7 +109,6 @@ import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { canOpenDesktopModelSettings } from "@/lib/desktop-metadata";
-import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import { InvitesPage } from "./InvitesPage";
 import { MembersPage } from "./MembersPage";
@@ -273,7 +264,6 @@ function Settings({
       {current === "audit" && <AuditSection agent={agent} />}
       {current === "media" && <MediaSettingsSection />}
       {current === "voice" && <VoiceSettingsSection />}
-      {current === "access" && <AccessMatrixSection />}
       {current === "connectors" && (
         <ConnectorsSection connected={connected} outcome={outcome} review={review} mail={mail} account={account} />
       )}
@@ -295,7 +285,6 @@ function Settings({
           )}
         </>
       )}
-      {current === "import" && <ImportExportSection />}
       {current === "billing" && <BillingSection />}
       {current === "about" && <AboutSection />}
     </>
@@ -665,8 +654,6 @@ function GeneralSection() {
 
       <TeamMemoryCard />
 
-      <UsageStatisticsCard />
-      {org.role === "owner" && !org.deletion && <DeleteWorkspaceCard />}
       <OrgLogoDialog open={logo} onClose={() => setLogo(false)} />
       <WorkspaceModeDialog
         open={switching}
@@ -675,121 +662,6 @@ function GeneralSection() {
         onSwitched={(next) => setName(next.name)}
       />
     </>
-  );
-}
-
-/**
- * Owners, at the bottom of Geral: deleting the workspace. Its dialog is kept in the address (`?delete=1`), which the
- * phone, the account's blockers and a sign-in again open.
- */
-function DeleteWorkspaceCard() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const [open, setOpen] = useOpenParam("delete");
-  return (
-    <Card aria-labelledby="sec-delete" className="settings-danger">
-      <CardHeader
-        id="sec-delete"
-        icon="trash"
-        title={t("deleteOrg.card.title")}
-        subtitle={t("deleteOrg.card.text", { name: org.name })}
-        action={
-          <Button size="sm" variant="danger" onClick={() => setOpen(1)}>
-            {t("deleteOrg.card.button")}
-          </Button>
-        }
-      />
-      <DeleteWorkspaceDialog org={org} open={open !== null} onClose={() => setOpen(null)} />
-    </Card>
-  );
-}
-
-/**
- * The usage report's switch (ADR 0060 §5): the title, the switch and "Ver o que é enviado". Only the
- * installation's owner gets it (the API answers `null` to everyone else, and on VortoOne itself).
- */
-function UsageStatisticsCard() {
-  const { t } = useTranslation();
-  const telemetry = useServerTelemetry();
-  const set = useSetServerTelemetry();
-  const [open, setOpen] = useState(false);
-  const here = useLocalServerHere();
-  const data = telemetry.data;
-  if (!data) return null;
-  // Switched off in the app that runs this server: on that very computer, its Preferences › Servers one click away.
-  const inApp = data.envOff && data.report.install === "desktop" && here;
-  return (
-    <Card aria-labelledby="sec-telemetry">
-      <CardHeader
-        id="sec-telemetry"
-        icon="chart"
-        title={t("settings.telemetry.title")}
-        action={
-          <Button
-            variant="link"
-            onClick={() => {
-              setOpen(true);
-              void telemetry.refetch();
-            }}
-          >
-            {t("settings.telemetry.see")}
-          </Button>
-        }
-      />
-      <div className="settings-rows">
-        <div className="settings-row ac-actrow">
-          <div className="settings-row__text ac-actrow__text">
-            <span className="ac-hintline">
-              <label className="settings-row__label" htmlFor="set-telemetry">
-                {t("settings.telemetry.label")}
-              </label>
-              <InfoHint name={t("common.about", { label: t("settings.telemetry.label") })} id="set-telemetry-hint">
-                {t("settings.telemetry.help")}
-              </InfoHint>
-            </span>
-            {inApp ? (
-              <span className="settings-row__status ac-actline">
-                <span id="set-telemetry-help">{t("settings.telemetry.envOffHere")}</span>
-                <OpenPrefsButton tab="servers">{t("machines.thisMac.openServers")}</OpenPrefsButton>
-              </span>
-            ) : (
-              data.envOff && (
-                <span className="settings-row__status" id="set-telemetry-help">
-                  {t(
-                    data.report.install === "desktop"
-                      ? "settings.telemetry.envOffDesktop"
-                      : "settings.telemetry.envOff",
-                  )}
-                </span>
-              )
-            )}
-          </div>
-          <div className="settings-row__control">
-            <Switch
-              id="set-telemetry"
-              checked={data.enabled && !data.envOff}
-              onCheckedChange={(on) => set.mutate(on)}
-              disabled={data.envOff || set.isPending}
-              aria-describedby={data.envOff ? "set-telemetry-hint set-telemetry-help" : "set-telemetry-hint"}
-            />
-          </div>
-        </div>
-      </div>
-      <Dialog
-        open={open}
-        onOpenChange={setOpen}
-        title={t("settings.telemetry.dialogTitle")}
-        description={t("settings.telemetry.dialogText")}
-        closeLabel={t("common.close")}
-        width={560}
-      >
-        <DialogBody>
-          <pre className="md__code" style={{ margin: 0, maxHeight: 420 }}>
-            {JSON.stringify(data.report, null, 2)}
-          </pre>
-        </DialogBody>
-      </Dialog>
-    </Card>
   );
 }
 
@@ -1226,8 +1098,6 @@ function UsageSection({ openConnections }: { openConnections: () => void }) {
   const usesApi = useWorkspaceUsesApi(org.id);
   const allowed = can(org, "view_usage") && usesApi;
   const report = useUsageReport(org.id, allowed);
-  // Calls, not money: every member sees them.
-  const composio = useComposioUsage(org.id);
   const nativeModelSettings = org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   return (
     <>
@@ -1250,11 +1120,6 @@ function UsageSection({ openConnections }: { openConnections: () => void }) {
         </Card>
       )}
       <PlanUsageCards />
-      {composio.data && showsComposioUsage(composio.data) && (
-        <Card>
-          <span className="small">{composioUsageText(t, i18n.language, composio.data)}</span>
-        </Card>
-      )}
       <KeysSection />
       <ModelPricing />
       {org.role === "owner" && <DecisionsBackupCard key={org.id} orgId={org.id} />}

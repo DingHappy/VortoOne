@@ -2,10 +2,12 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from src.web import app_channel_agents
+from src.workflow.staff.service import assign_channel_mention
 from src.workflow.tasks.tasks import BackgroundTask, TaskLedger
 
 
@@ -26,7 +28,7 @@ def _ids(ledger, channel="team"):
     return [task.id for task in ledger.active_channel_records(channel)]
 
 
-def test_older_active_task_stays_visible_and_blocks_a_duplicate_mention(tmp_path):
+def test_older_active_task_stays_visible_and_blocks_a_duplicate_mention(tmp_path, monkeypatch):
     root = str(tmp_path)
     ledger = TaskLedger(root)
     assert ledger.save(_task("work", status="running"))
@@ -35,8 +37,19 @@ def test_older_active_task_stays_visible_and_blocks_a_duplicate_mention(tmp_path
     assert all(task.id != "work" for task in ledger.list(limit=500))
 
     assert [row["runId"] for row in app_channel_agents.runs(root, "team")] == ["work"]
-    assert app_channel_agents._busy(root, "team", "helper")
-    assert not app_channel_agents._busy(root, "other", "helper")
+    dispatched = []
+    service = SimpleNamespace(assign=lambda *args, **kwargs: dispatched.append(kwargs["channel"]["id"]))
+    monkeypatch.setattr("src.scheduling.staff_runner.get_staff_service", lambda _root: service)
+
+    def mention(channel):
+        assign_channel_mention(root, "owner", {"member": "helper", "prompt": "new task"},
+                               initiator=None, channel={"id": channel, "thread": "thread", "message": "new"},
+                               replayed=False, audit=lambda: True)
+
+    with pytest.raises(ValueError, match="上一件事"):
+        mention("team")
+    mention("other")
+    assert dispatched == ["other"]
 
 
 def test_warm_index_reloads_only_current_channel_and_follows_committed_changes(tmp_path, monkeypatch):

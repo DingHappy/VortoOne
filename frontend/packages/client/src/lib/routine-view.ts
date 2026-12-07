@@ -3,11 +3,9 @@ import type {
   ApiRule,
   AppNotification,
   Routine,
-  RoutineEvent,
   RoutineRun,
   RoutineRunStatus,
   RoutineTarget,
-  WebhookProvider,
 } from "../api/types";
 import type { RunStatus } from "./calendar";
 import { clockAt, whenAt } from "./format";
@@ -37,9 +35,6 @@ export const isStoppable = (r: Pick<Routine, "state">) => r.state === "running" 
 /** Parar's words: a run waiting on its limit hasn't started its work, so stopping it is "Don't run it". */
 export const stopWordsKey = (r: Pick<Routine, "state">) =>
   r.state === "usage_paused" ? "routines.usagePause.dontRun" : "routines.stop";
-
-/** Continuar agora is offered only for a pause near the limit, never at the limit itself (nothing is left to use). */
-export const usageContinueOffered = (r: Pick<Routine, "usagePause">) => r.usagePause?.limit !== true;
 
 /**
  * A run as the pixel strip and the calendar draw it: told people (`ok`), nothing new (`silent`),
@@ -241,21 +236,6 @@ export function usagePauseRefetchMs(
   return next > 0 ? next + 1000 : 30_000;
 }
 
-/**
- * Why Continuar agora on a run paused near its limit is greyed for this viewer (`routines.usagePause.<reason>`):
- * only its creator, the agent's owner and admins (`canManage`) may press it, and not once the plan's window is used
- * up while the agent's long work may not use paid extra usage (`extra_off`) or the plan has none left
- * (`extra_used_up`). Null: they may.
- */
-export const usageContinueBlock = (r: Pick<Routine, "canManage" | "usagePause">) =>
-  !r.canManage
-    ? ("forbidden" as const)
-    : r.usagePause?.extraOff
-      ? ("extra_off" as const)
-      : r.usagePause?.extraUsedUp
-        ? ("extra_used_up" as const)
-        : null;
-
 /** Paused reasons with their own words (`routines.pausedReason.<reason>`). */
 const PAUSED_REASONS = [
   "creator_left",
@@ -318,15 +298,6 @@ export function routineStateWords(
       return {
         key: "routines.state.failing",
         values: { count: Math.max(1, r.failuresInRow) },
-        icon: "alert",
-        tone: "waiting",
-      };
-    case "needs_webhook":
-      return {
-        key: "routines.state.needsWebhook",
-        values: {
-          provider: r.trigger.type === "event" && eventWebhook(r.trigger.event) === "sentry" ? "Sentry" : "GitHub",
-        },
         icon: "alert",
         tone: "waiting",
       };
@@ -430,11 +401,3 @@ export function busyOnComputer(
     ? { key: "routines.busyComputer", values: { count: perDay, machine } }
     : { key: "routines.busyAnyComputer", values: { count: perDay } };
 }
-
-/** The service whose webhook brings an event (the engine's `EVENT_WEBHOOK`); null for one made here. */
-export const eventWebhook = (event: RoutineEvent): WebhookProvider | null =>
-  event === "sentry.issue_created"
-    ? "sentry"
-    : event === "github.pr_opened" || event === "deploy.succeeded"
-      ? "github"
-      : null;

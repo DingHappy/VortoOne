@@ -72,13 +72,11 @@ def build_delegation_executor(repo_root: str, *, llm: Any = None,
             return json.dumps({"task_id": task.id, "kind": task.kind, "round": state["round"],
                                "status": task.status, "plan_id": task.plan_id, "branch": task.branch,
                                "questions": question_views(task), "result": task.result, "error": task.error,
-                               "next_action": "读取精确问题后依据明确事实用 task_answer 回答；回答不扩大权限"
+                               "next_action": "开发流水线已退役，这个问题不会再被回答；任务只读保留"
                                if task.status == "blocked" else "核对计划与分支证据；执行完成不等于验收"}, ensure_ascii=False)
         if task.collaboration.get("tainted"):
             mark_tainted()
         next_action = (
-            "检查前置任务并记录验收；核对结果后用 task_release 显式推进"
-            if task.status == "waiting" else
             "本任务已验收；可以汇总结果或推进已授权的后续工作"
             if task.collaboration["review"] == "accepted" else
             "检查结果与证据，再调用 task_review 接受或返工；执行结束不等于验收通过"
@@ -90,25 +88,15 @@ def build_delegation_executor(repo_root: str, *, llm: Any = None,
             "检查失败或中断原因；需要继续时用 task_followup 补充要求，超出预算交给用户"
         )
         from src.workflow.tasks.task_questions import question_views
-        from src.workflow.tasks.task_chain_budget import budget_view
-        from src.workflow.tasks.tasks import TaskLedger
-        from src.workflow.tasks.task_dependencies import dependency_view
-        dependencies = dependency_view(task, collaboration.ledger if collaboration else TaskLedger(repo_root))
-        if dependencies.get("result_valid") is False:
-            next_action = dependencies["next_action"]
         return json.dumps({
             "task_id": task.id, "round": task.collaboration["round"],
             "status": task.status, "review": task.collaboration["review"],
             "assignee": task.collaboration["assignee"],
             "model_target": task.collaboration.get("model_target"),
             "model_observations": task.collaboration.get("model_observations", []),
-            "model_assessment": task.collaboration.get("model_assessment"),
-            "model_comparison": task.collaboration.get("model_comparison"),
             "acceptance": task.collaboration["acceptance"],
             "result": task.result, "error": task.error,
             "questions": question_views(task),
-            "chain_budget": budget_view(task, collaboration.ledger if collaboration else TaskLedger(repo_root)),
-            "dependencies": dependencies,
             "next_action": next_action,
         }, ensure_ascii=False)
 
@@ -154,9 +142,6 @@ def build_delegation_executor(repo_root: str, *, llm: Any = None,
                 sub._raise_llm_errors = True
                 from src.llm.providers import request_target_view
                 collaboration.record_model_target(task.id, task.collaboration["round"], request_target_view(getattr(sub, "_llm", None)))
-                if task.collaboration.get("dispatch", {}).get("source") == "api" and task.collaboration["round"] < 3:
-                    from src.agents.task_questions import build_question_tool
-                    sub.add_tools([build_question_tool(collaboration, task)])
             from src.agents.worktree_bindings import bind_worktree_owner
             binding = bind_worktree_owner(task_id=task.id, owner_session=task.owner_session) if task else nullcontext()
             with binding, merge_nested_taint() as nested:
@@ -198,7 +183,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                          confirm: Any = None, on_progress: Any = None,
                          capabilities: Any = None, agent_factory=MainAgent,
                          subagent_factory=None, collaboration=None, on_child_tool=None,
-                         answer_task_question=None, release_task_dependencies=None, reconcile_task_dependencies=None,
                          legacy_creation=True) -> list[Tool]:
     """Shared tool adapter around the role executor and collaboration service."""
     _spawn, _response = build_delegation_executor(
@@ -260,8 +244,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
     if not legacy_creation:
         tools = []  # Existing task lifecycle below remains available; new work uses staff_assign.
     if collaboration is not None:
-        from src.agents.tools.model_assessment import build_model_assessment_tools
-        tools += build_model_assessment_tools(collaboration, allow_judge=llm is None, confirm=confirm)
         from src.workflow.tasks.handoffs import CompletionInbox
         inbox = CompletionInbox(repo_root, collaboration.owner_identity,
                                 on_update=collaboration.notify_update)
@@ -335,9 +317,6 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                                                                str(args.get("message") or ""))
                     return _response(task)
                 return PreparedToolCall(resume_staff, f"继续原专员任务 {previous.id}？\n{args.get('message') or ''}", "execute")
-            if isinstance(dispatch, dict) and dispatch.get("source") == "api":
-                from src.workflow.tasks.errors import CollaborationConflict
-                raise CollaborationConflict("服务下派任务请通过原下派入口补充要求，以保留步骤、超时和并发限制")
             if previous.collaboration.get("tainted"):
                 from src.agents.taint import mark_tainted
                 mark_tainted()
@@ -370,63 +349,10 @@ def build_research_tools(repo_root: str, *, llm: Any = None,
                  {"task_id": "任务 ID", "round": "当前执行轮次整数", "verdict": "accept 或 rework",
                   "note": "具体审查理由与证据引用"}, _review, untrusted_source=True,
                  argument_schema={"round": {"type": "integer"}, "verdict": {"type": "string", "enum": ["accept", "rework"]}}, operation_kind='internal', possible_operations=('irreversible',), prepare=_review, classify=review_kind, internal_scope=InternalToolScope('collaboration', frozenset({'task_review'}), lambda _name, args: collaboration.get(str(args.get('task_id') or ''))), confirm=confirm),
-            Tool.prepared("task_followup", "给原执行 Agent 补充信息或返工要求并继续同一任务；继续前可用 task_model_assess 核对原模型收益，最多 3 轮，dev 仍需确认。",
+            Tool.prepared("task_followup", "给原执行 Agent 补充信息或返工要求并继续同一任务；最多 3 轮，dev 仍需确认。",
                  {"task_id": "任务 ID", "round": "当前执行轮次整数", "message": "补充信息或具体返工要求"}, _followup,
                  argument_schema={"round": {"type": "integer"}}, operation_kind='execute', confirm=confirm),
         ]
-        if answer_task_question is not None:
-            async def _answer(args: dict) -> str:
-                from src.workflow.tasks.errors import CollaborationConflict
-                if set(args) != {"task_id", "round", "question_id", "answer"}:
-                    raise CollaborationConflict("task_answer 必须提供 task_id、round、question_id 和 answer，不接受其他字段")
-                # Resolve the live owner for every invocation. The injected public
-                # dispatch operation owns validation, durable replay and scheduling.
-                task, replayed = answer_task_question(
-                    collaboration.owner_identity(), args["task_id"], args["round"],
-                    args["question_id"], args["answer"])
-                view = json.loads(_response(task))
-                view.update(replayed=replayed, answered_question_id=args["question_id"])
-                return json.dumps(view, ensure_ascii=False)
-
-            tools.append(Tool(
-                "task_answer",
-                "回答当前会话后台研究或开发子任务的具体问题。先用 task_status 读取精确问题 ID 与提问轮次；"
-                "只能依据用户已明确给出的信息或已核实事实回答，未知偏好/授权先询问用户，不得猜测。"
-                "回答后任务使用原预算的下一轮进入共享后台池，不等于执行完成或验收；最多三轮。"
-                "不扩大角色、工具或权限。相同答复重试不重复执行；过期或取消的问题拒绝。",
-                {"task_id": "task_status 返回的任务 ID", "round": "问题的提问轮次整数",
-                 "question_id": "该问题的精确 ID", "answer": "已确认的具体回答，最多 2000 字符"},
-                _answer, untrusted_source=True,
-                argument_schema={"round": {"type": "integer", "minimum": 1, "maximum": 2},
-                                 "answer": {"type": "string", "minLength": 1, "maxLength": 2000}}, operation_kind='internal', internal_scope=InternalToolScope('collaboration', frozenset({'task_answer'}), owned_record), confirm=confirm))
-        if release_task_dependencies is not None:
-            async def _release(args: dict) -> str:
-                from src.workflow.tasks.errors import CollaborationConflict
-                if set(args) != {"task_id", "round"}:
-                    raise CollaborationConflict("task_release 只接受 task_id 和精确 round")
-                task, replayed = release_task_dependencies(collaboration.owner_identity(), args["task_id"], args["round"])
-                return json.dumps({**json.loads(_response(task)), "replayed": replayed}, ensure_ascii=False)
-
-            tools.append(Tool("task_release", "显式推进当前会话等待依赖的只读后台任务。先读取 task_status 并核对"
-                              "前置任务的具体结果和验收；只有全部前置任务 done 且 accepted 才能消费其结果版本。"
-                              "不自动验收、不扩大预算或权限；原任务在共享池执行，前台不等待；重复推进只返回现状。",
-                              {"task_id": "等待依赖的任务 ID", "round": "该任务的精确执行轮次"},
-                              _release, untrusted_source=True,
-                              argument_schema={"round": {"type": "integer", "minimum": 1, "maximum": 3}}, operation_kind='execute', confirm=confirm))
-        if reconcile_task_dependencies is not None:
-            async def _reconcile(args: dict) -> str:
-                from src.workflow.tasks.errors import CollaborationConflict
-                if set(args) != {"task_id", "round"}:
-                    raise CollaborationConflict("task_reconcile 只接受 task_id 和精确 round")
-                task, changed, stopped = reconcile_task_dependencies(collaboration.owner_identity(), args["task_id"], args["round"])
-                return json.dumps({**json.loads(_response(task)), "invalidation_recorded": changed,
-                                   "stop_requested": stopped}, ensure_ascii=False)
-
-            tools.append(Tool("task_reconcile", "核对当前会话已消费的前置结果。失效时先持久记录，再请求停止在途执行；"
-                              "停止请求不等于清理完成，请读取最新 task_status。保留历史结果和审查，不能验收或复用失效结果；"
-                              "需要继续时选择有效前置重新下派。不会启动模型、重置额度或自动推进。",
-                              {"task_id": "已消费前置结果的任务 ID", "round": "该任务的精确执行轮次"}, _reconcile,
-                              untrusted_source=True, argument_schema={"round": {"type": "integer", "minimum": 1, "maximum": 3}}, operation_kind='internal', internal_scope=InternalToolScope('collaboration', frozenset({'task_reconcile'}), lambda _name, args: collaboration.get(str(args.get('task_id') or ''))), confirm=confirm))
     return tools
 
 

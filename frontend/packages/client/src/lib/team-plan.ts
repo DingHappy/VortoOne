@@ -4,25 +4,9 @@ import type { Message, ReplyChips, TeamPlan, TeamProposalCard } from "../api/typ
 import { errorText } from "./errors";
 
 /**
- * The right hand's team setup (ADR 0137 §10), platform-neutral: the business types, the answers tapped
+ * The right hand's team setup (ADR 0137 §10), platform-neutral: the areas of life, the answers tapped
  * under its questions (each one the person's own message), and what the team card counts and lists.
  */
-
-/** What the business does, the first run's row 1 (ADR 0155 §6): `other` asks for a sentence. */
-export const BUSINESS_TYPES = ["agency", "store", "clinic", "software", "support", "services", "other"] as const;
-export type BusinessType = (typeof BUSINESS_TYPES)[number];
-/** Every business type but `other` is a team template's id too (the server's `BUSINESS_TEMPLATES`). */
-export const isTemplateBusiness = (b: BusinessType): b is Exclude<BusinessType, "other"> => b !== "other";
-
-/** The template the onboarding's team step shows: the one picked, else the business's, else the first. */
-export const templateFor = <T extends { id: string }>(
-  templates: readonly T[],
-  picked: string | null,
-  business: BusinessType | null,
-): T | undefined => {
-  const wanted = picked ?? (business && isTemplateBusiness(business) ? business : null);
-  return templates.find((x) => x.id === wanted) ?? templates[0];
-};
 
 /**
  * A personal workspace's row 1 (ADR 0159): the areas of life the person wants help with, several at once, labelled
@@ -40,26 +24,6 @@ export const LIFE_AREAS = [
   "other",
 ] as const;
 export type LifeArea = (typeof LIFE_AREAS)[number];
-
-/** The personal template (the server's `PERSONAL_TEMPLATES`) that fits each area; none for `other`. */
-export const LIFE_AREA_TEMPLATE: Record<LifeArea, string | null> = {
-  routine: "life",
-  money: "life",
-  health: "health",
-  studies: "studies",
-  home: "home",
-  travel: "travel",
-  work: "freelance",
-  writing: "studies",
-  other: null,
-};
-
-/** The template the gallery opens on after row 1: the first picked area's, in the list's order; null for none. */
-export const lifeAreaTemplate = (areas: Iterable<LifeArea>): string | null => {
-  const picked = new Set(areas);
-  for (const a of LIFE_AREAS) if (picked.has(a) && LIFE_AREA_TEMPLATE[a]) return LIFE_AREA_TEMPLATE[a];
-  return null;
-};
 
 /**
  * What row 1 saves as a personal workspace's context, in the person's language: the areas picked as one sentence,
@@ -95,28 +59,6 @@ export function readAboutYou(tr: TFunction, context: string): { areas: LifeArea[
 
 /** Several answers tapped together go as one message, in this order. */
 export const ANSWER_JOINER = " · ";
-
-/**
- * The context the onboarding's step 2 saves (ADR 0162): the business type's words, then the sentence, joined as tapped
- * answers are ("Loja online · Vendemos cerâmica"), so a later visit on any device reads both back (`aboutOf`).
- */
-export const aboutContext = (t: TFunction, business: BusinessType | null, line: string) =>
-  [business && isTemplateBusiness(business) ? t(`teamPlan.business.${business}`) : "", line.trim()]
-    .filter(Boolean)
-    .join(ANSWER_JOINER);
-
-/** Step 2's answers in a workspace's context (`aboutContext`): the business type its words start with, the sentence. */
-export function aboutOf(t: TFunction, context: string): { business: BusinessType | null; line: string } {
-  const text = context.trim();
-  for (const b of BUSINESS_TYPES) {
-    if (!isTemplateBusiness(b)) continue;
-    const words = t(`teamPlan.business.${b}`);
-    if (text === words) return { business: b, line: "" };
-    if (text.startsWith(`${words}${ANSWER_JOINER}`))
-      return { business: b, line: text.slice(words.length + ANSWER_JOINER.length).trim() };
-  }
-  return { business: null, line: text };
-}
 
 export function replyChipsOf(meta: Record<string, unknown> | null | undefined): ReplyChips | null {
   const raw = meta?.replyChips as Partial<ReplyChips> | undefined;

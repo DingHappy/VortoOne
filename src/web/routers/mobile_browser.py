@@ -224,7 +224,7 @@ async def _read(request: Request, *, snapshot=False):
                 "schema_version": 1,
                 "instance_id": grant["instance_id"],
                 "device": grant["device"],
-                "capabilities": {"reads": ["profile", "main_chat", "goals"], "writes": []},
+                "capabilities": {"reads": ["profile", "main_chat"], "writes": []},
             }
         sessions._check(session)
         return JSONResponse(result, headers=_PRIVATE)

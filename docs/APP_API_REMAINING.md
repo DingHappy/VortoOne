@@ -38,7 +38,7 @@
 
 ## 约定（这次踩出来的）
 
-1. **不假装成功**：没有对应能力的写入回 4xx 并说明原因，不存一份不生效的数据。客户端对这几个接口的 404 本来就当「没有这功能」并藏起入口：遥测、Jev、GIF Key、语音 Key、`push/web`、首次引导进度，`settings` 里的 `*Available` 字段也是这个作用
+1. **不假装成功**：没有对应能力的写入回 4xx 并说明原因，不存一份不生效的数据。客户端对这几个接口的 404 本来就当「没有这功能」并藏起入口：GIF Key、语音 Key、首次引导进度（遥测、Jev 与网页推送的前端代码已于 2026-12-05 删除），`settings` 里的 `*Available` 字段也是这个作用
 2. **谁在调用**：一律用 `member_auth.principal(request, root)`，不要写死「登录的就是主人」
    - 成员能用的路由要加进 `member_auth.MEMBER_ROUTES`，处理函数里再按权限判断
    - `tests/unit/test_member_login.py` 会用成员会话把全服务扫一遍，并核对白名单里的路由都存在。它把路径参数填成 `x`，所以白名单正则别写成 `\d+`
@@ -76,7 +76,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/missions/{x}` | `missions.get` |  |
 | ☑ | PATCH | `ORG/missions/{x}` | `missions.setResumeTasks` | 仅所有者，开始以后才能设。开着时服务重启打断的一步自动重做；关着就暂停，在话题里说明。 |
 | ☑ | GET | `ORG/missions/{x}/brain` | `missions.brain` | 仅所有者读取草案绑定专员的模型。专员或岗位的登记版本变化、岗位停用时返回 409。只读，不探测模型或启动执行。 |
-| ☑ | PUT | `ORG/missions/{x}/brain` | `missions.setBrain` | 如实 409 `mission.brain_fixed`：用 agent 登记的模型，去 agent 设置里改。 |
+| — | PUT | `ORG/missions/{x}/brain` | `missions.setBrain` | 不做：Mission 用 agent 登记的模型，去 agent 设置里改。路由、客户端方法已于 2026-12-06 删除，Mission 设置里的模型一行改为只读 |
 | ☑ | POST | `ORG/missions/{x}/close` | `missions.close` | 仅所有者。草案只能取消；开始以后可标为完成或取消，正在做的一步一起停下。生成 Wiki 总结、删分支返回 409。 |
 | ☑ | PUT | `ORG/missions/{x}/command-approval` | `missions.setCommandApproval` | 只接受 `always`；其它 409 `mission.approval_fixed`，Mission 里不新增免确认。 |
 | ☑ | DELETE | `ORG/missions/{x}/command-rules/{x}` | `missions.removeCommandRule` | 没有自动放行规则，404。 |
@@ -108,7 +108,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/missions/{x}/settings` | `missions.settings` | 仅所有者读取已有草案；审批策略固定，草案没有规则或执行统计。 |
 | ☑ | POST | `ORG/missions/{x}/suggestions/{x}/{x}` | `missions.suggestion` | 没有拍板权的人在 Mission 话题里说的话记成建议（`meta.missionSuggestion`），采纳前不进 agent 提示。所有者或「决定」成员采纳或谢绝，采纳后交给 agent。 |
 | ☑ | GET | `ORG/missions/{x}/summary` | `missions.summary` |  |
-| ☑ | POST | `ORG/missions/{x}/transfer` | `missions.transfer` | 如实 409 `mission.transfer_unavailable`：每一步以所有者的身份派活，Mission 只能归所有者；可以把对方设成「决定」成员。 |
+| — | POST | `ORG/missions/{x}/transfer` | `missions.transfer` | 不做：每一步以所有者的身份派活，Mission 只能归所有者，可以把对方加成「决定」成员。路由、客户端方法与「转交」菜单项已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/missions/{x}/worktree/retry` | `missions.retryWorktree` | 没有项目副本，409 `mission.no_worktree`。 |
 | ☑ | POST | `ORG/missions/{x}/{x}` | `missions.control` | 仅所有者，`start/pause/resume/stop`。绑定的 agent 在话题里一步接一步做，只用团队安全工具、按外部内容处理话题；失败、被打断、没列计划、一次累计 10 步时暂停并说明，计划做完等收尾。agent 要先加进频道。 |
 
@@ -116,11 +116,11 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| — | PUT | `ORG/agents/{x}/access` | `access.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页 |
-| ☑ | GET | `ORG/agents/{x}/approval-rules` | `approvals.rules` | 没有按 agent 存的放行规则（只认主人的授权档位），是空的 |
-| ☑ | DELETE | `ORG/agents/{x}/approval-rules/{x}` | `approvals.removeRule` | 同上，一律 404 |
+| — | PUT | `ORG/agents/{x}/access` | `access.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
+| — | GET | `ORG/agents/{x}/approval-rules` | `approvals.rules` | 不做：没有按 agent 存的放行规则（只认主人的授权档位）。路由、客户端方法与 agent 页的规则卡已于 2026-12-06 删除 |
+| — | DELETE | `ORG/agents/{x}/approval-rules/{x}` | `approvals.removeRule` | 同上，已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/agents/{x}/audience/mail-loss` | `agents.mailLoss` | agent 不接邮箱，回空列表 |
-| — | PUT | `ORG/agents/{x}/brain` | `agents.setBrain` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页 |
+| — | PUT | `ORG/agents/{x}/brain` | `agents.setBrain` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页。2026-12-06 起 Desktop 只用 `PATCH ORG/agents/{x}` 改模型，思考强度、上下文长度等入口已删；换账号、换电脑的调用留给连接电脑线 |
 | ☑ | GET | `ORG/agents/{x}/brain${scope ` | `agents.brain` | 就是已接的只读 `brain`，`scope` 不影响结果 |
 | ☑ | PUT | `ORG/agents/{x}/browser` | `browser.setDomains` | 按 agent 限定网站还没有：开了服务器浏览器时 409 `browser.sites_unavailable`（开放除受限站点外的公开网站，点击输入每步确认），没开时 409 `computer.unavailable`。 |
 | ☑ | PUT | `ORG/agents/{x}/browser-profile` | `browserProfiles.setDefault` | 没有浏览器档案：404。 |
@@ -131,20 +131,20 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/agents/{x}/channels` | `agents.channels` | agent 所在的团队频道（只给所有者） |
 | ☑ | PUT | `ORG/agents/{x}/channels` | `agents.setChannels` | 所有者整组替换；主助理、本机 CLI、连登记项目的 agent 不进频道；不 @ 也回答回 409 |
 | ☑ | PUT | `ORG/agents/{x}/computer/target` | `sandbox.setTarget` | 如实 409 `computer.unavailable`。 |
-| ☑ | GET | `ORG/agents/{x}/databases` | `databases.agent` | 如实是空的：这台服务器还连不了数据库。 |
-| ☑ | PUT | `ORG/agents/{x}/databases/{x}` | `databases.setAgent` | 没有数据库连接：404。 |
+| — | GET | `ORG/agents/{x}/databases` | `databases.agent` | 不做：服务器连不了数据库（没装 Postgres 驱动）；路由、客户端方法与 agent 页的数据库卡片已于 2026-12-05 删除 |
+| — | PUT | `ORG/agents/{x}/databases/{x}` | `databases.setAgent` | 同上，已于 2026-12-05 删除 |
 | ☑ | GET | `ORG/agents/{x}/desktop/picture` | `desktop.picture` | 没有电脑和桌面：404 `desktop.no_machine`。 |
-| ☑ | GET | `ORG/agents/{x}/for-you` | `agentForYou.get` | agent 主动替人整理的东西还没有：空。 |
-| ☑ | PUT | `ORG/agents/{x}/group` | `agentGroups.move` | 分组就是部门，调整要经提议，回 409 |
+| — | GET | `ORG/agents/{x}/for-you` | `agentForYou.get` | 不做：agent 不另外替人整理一份清单。路由与客户端方法已于 2026-12-06 删除（Desktop 没有界面调用它） |
+| — | PUT | `ORG/agents/{x}/group` | `agentGroups.move` | 不做：分组就是部门，调整要经提议。路由、客户端方法和 agent 页的分组选择已于 2026-12-06 删除 |
 | ☑ | DELETE | `ORG/agents/{x}/holds/{x}` | `desktop.stopHold` | agent 在连接的电脑上开着的程序：这里没有，404（等连接电脑线）。 |
 | ☑ | GET | `ORG/agents/{x}/learned-skills` | `skills.learned` | agent 不自己写技能，是空的 |
 | ☑ | GET | `ORG/agents/{x}/mail` | `mail.agent` | 这个 agent 在每个团队邮箱上的级别和规则（没授权是 none）。只给已认证的所有者；主助理用自己的邮件插件，404。 |
 | ☑ | PUT | `ORG/agents/{x}/mail/{x}` | `mail.setAgent` | read：搜索、读信、看文件夹；read_write 另外能放草稿（每次都要人确认）。规则里的文件夹、发件人、最近几天在工具里执行。发信的规则（收件人、不问就发）422 `mail.send_unavailable`，删信 422 `mail.delete_unavailable`。只在所有者自己发起的事里给 agent 这些工具（主人 2026-11-24 定）。 |
-| ☑ | GET | `ORG/agents/{x}/merge-repositories` | `repositories.merge` | 不经审批就合并的仓库：没有（空）。合并一律要人确认。 |
-| ☑ | PUT | `ORG/agents/{x}/merge-repositories` | `repositories.setMerge` | 只接受空列表，否则 409 `repositories.merge_needs_approval`：不开免审批合并。 |
+| — | GET | `ORG/agents/{x}/merge-repositories` | `repositories.merge` | 不做：合并一律要人确认；路由、客户端方法与 agent 页「免审批合并」一行已于 2026-12-05 删除 |
+| — | PUT | `ORG/agents/{x}/merge-repositories` | `repositories.setMerge` | 同上，已于 2026-12-05 删除 |
 | ☑ | PUT | `ORG/agents/{x}/mission-command-approval` | `missions.setAgentDefault` | 只接受 `always`，和 Mission 自己的设置一致；其它 409。 |
-| — | PUT | `ORG/agents/{x}/repositories` | `repositories.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页 |
-| — | PUT | `ORG/agents/{x}/scopes` | `scopes.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；界面代码里没调用 |
+| — | PUT | `ORG/agents/{x}/repositories` | `repositories.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
+| — | PUT | `ORG/agents/{x}/scopes` | `scopes.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；界面代码里没调用；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
 | ☑ | GET | `ORG/agents/{x}/secrets` | `secrets.list` | 如实是空的：agent 没有电脑，没有交到电脑上的密钥。 |
 | ☑ | DELETE | `ORG/agents/{x}/secrets/{x}${machineId ` | `secrets.remove` | 没有这项密钥：404。 |
 | ☑ | GET | `ORG/agents/{x}/usage` | `agents.planUsage` | 仅所有者。这个 agent 这个月的 token 和折算的美元（只有 API 一个来源）。 |
@@ -263,7 +263,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | DELETE | `ORG/vault/items/{x}` | `vault.remove` | 只允许条目本人删除 |
 | ☑ | GET | `ORG/vault/items/{x}` | `vault.item` | 仅本人元数据，无原值 |
 | ☑ | PATCH | `ORG/vault/items/{x}` | `vault.update` | 只允许本人更新或换值，禁止共享 |
-| ☑ | POST | `ORG/vault/items/{x}/move` | `vault.move` | 保险库没有文件夹：409。 |
+| — | POST | `ORG/vault/items/{x}/move` | `vault.move` | 不做：保险库没有文件夹。路由、客户端方法与条目里的「移到团队/个人」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/vault/keys` | `vault.importKeys` | 「导入 .env」仅本人批量新增或显式替换，返回统计 |
 
 ### org/me（12 个，要做 0）
@@ -272,14 +272,14 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 |---|---|---|---|---|
 | ☑ | PATCH | `ORG/me` | `orgs.updateMe` | 本人修改空间内用户名和个人时区。时区清空后跟随空间默认；用户名按大小写无关的提及规则去重，成员与智能体共用命名空间，历史用户名仍留给本人。每人最多登记 16 个不同的自选用户名。 |
 | ☑ | PUT | `ORG/me/activity` | `orgs.setShowActivity` |  |
-| ☑ | PUT | `ORG/me/agent-style` | `orgs.setAgentStyle` | 还不能按个人改 agent 说话的方式：409，口吻在 agent 自己的设置里。 |
+| — | PUT | `ORG/me/agent-style` | `orgs.setAgentStyle` | 不做：口吻在 agent 自己的设置里，不能按个人改。路由、客户端方法、账户设置那一行与右手开场的提问卡已于 2026-12-06 删除 |
 | ☑ | GET | `ORG/me/approval-cover` | `approvals.covers` | 所有者托付一个成员替自己批主要聊天里的确认：一直或外出时，可设到期；默认只代批低风险的。读过外部内容的、网页登录、文件传输、设备钥匙、专员提议永远留给所有者；每次代批进审计 |
 | ☑ | PUT | `ORG/me/approval-cover` | `approvals.setCover` | 只有所有者能设；成员回 409 |
 | ☑ | DELETE | `ORG/me/avatar` | `orgs.removeAvatar` | 仅移除本人头像。 |
 | ☑ | PUT | `ORG/me/avatar` | `orgs.setAvatar` | 本人上传正方形 PNG 或 JPEG，支持头像绘制配方。仅当前空间的在册成员能读取，安全拒绝其他格式。 |
 | ☑ | PUT | `ORG/me/chat` | `orgs.setChatPrefs` |  |
-| ☑ | GET | `ORG/me/right-hand-approvals` | `approvals.rightHand` | 如实是关着的：会提议的只有助理自己，代批等于自己批自己的提议；打开回 409。等专员也能提议再接 |
-| ☑ | PUT | `ORG/me/right-hand-approvals` | `approvals.setRightHand` | 只接受保持关着，要打开回 409 |
+| — | GET | `ORG/me/right-hand-approvals` | `approvals.rightHand` | 不做：会提议的只有助理自己，代批等于自己批自己的提议。路由、客户端方法与设置卡已于 2026-12-06 删除 |
+| — | PUT | `ORG/me/right-hand-approvals` | `approvals.setRightHand` | 同上，已于 2026-12-06 删除 |
 | ☑ | PUT | `ORG/me/start` | `orgs.setStart` |  |
 | ☑ | PUT | `ORG/me/status` | `orgs.setStatus` | 状态按人保存，隐身只对本人可见；跨端更新需重新读取列表 |
 
@@ -294,10 +294,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/artifacts/{x}/download` | `artifacts.download` | 仅所有者可下载 HTML、已有历史版本和私有文件原件。 |
 | ☑ | GET | `ORG/artifacts/{x}/file` | `artifacts.fileBlob` | 仅所有者可读取 HTML、历史版本和私有文件原件。私有文件核对存储的 SHA-256。 |
 | ☑ | POST | `ORG/artifacts/{x}/files` | `artifacts.uploadVersion` | 所有者可为私有 TXT、Markdown、CSV、JSON 追加同格式文件及可选备注。原版本可单独预览或下载，回收和还原保留历史。其它制品或格式返回 415。 |
-| ☑ | POST | `ORG/artifacts/{x}/keep` | `artifacts.keep` | 频道卡片跟着话题保存，不另存进 Drive：如实 409。 |
-| ☑ | POST | `ORG/artifacts/{x}/reply` | `artifacts.reply` | 频道里 agent 发的投票、选择卡上回复：作为这个人在话题里的一条消息交给发卡的 agent 接着做（要能发言、能叫 agent）。别的制品 404。 |
+| — | POST | `ORG/artifacts/{x}/keep` | `artifacts.keep` | 不做：频道卡片跟着话题保存，不另存进 Drive。路由、客户端方法与卡片菜单「存进 Drive」已于 2026-12-06 删除 |
+| ☑ | POST | `ORG/artifacts/{x}/reply` | — | 频道里 agent 发的投票、选择卡上回复（Desktop 的 `artifacts.reply` 只给互动块用，已于 2026-12-06 随互动块删除；路由保留）：作为这个人在话题里的一条消息交给发卡的 agent 接着做（要能发言、能叫 agent）。别的制品 404。 |
 | ☑ | POST | `ORG/artifacts/{x}/restore` | `artifacts.restore` | 所有者可还原 Drive 删除的助理页面、已存历史版本和私有上传；到期回 `409 artifact.purged`，提前永久清除回 `410`。 |
-| ☑ | PUT | `ORG/artifacts/{x}/sharing` | `artifacts.setSharing` | 制品还不能另外共享（卡片跟着话题的人，Drive 里的只给所有者）：如实 409。 |
+| — | PUT | `ORG/artifacts/{x}/sharing` | `artifacts.setSharing` | 不做：制品不另外共享（卡片跟着话题的人，Drive 里的只给所有者）。路由与客户端方法已于 2026-12-06 删除，共享对话框只显示谁能看和复制链接 |
 | ☑ | GET | `ORG/artifacts/{x}/versions` | `artifacts.versions` | 仅已认证所有者。倒序列出可打开的版本。私有文档、表格和文本版本显示已保存的备注，旧网页不推断逐版作者或备注。 |
 | ☑ | POST | `ORG/artifacts/{x}/versions` | `artifacts.update` | 经认证的所有者可给私有文档和表格添加版本及备注。对照原版本编号，过时返回 409。旧版本可查看、下载；资料不共享到频道。 |
 
@@ -325,7 +325,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | POST | `ORG/channels/{x}/delete` | `chat.deleteChannel` | 仅所有者，要打一遍频道名。频道和消息、话题、话题上的 Mission、投票卡、已读、静音一起永久删除；频道里有 agent 在做事时 409；删前写持久审计（被拒的不记）。管理员暂不能删。 |
 | ☑ | GET | `ORG/channels/{x}/follow-ups` | `chat.followUps` | agent 约好回来跟进还没有：能读这个频道的人拿到空列表。 |
 | ☑ | DELETE | `ORG/channels/{x}/members/agents/{x}` | `chat.removeMember` | 所有者把 agent 拿出频道（删掉的 agent 也能拿出来） |
-| ☑ | PATCH | `ORG/channels/{x}/members/agents/{x}` | `chat.setAutoReply` | 只认「被 @ 才回答」；开不 @ 也回答第一期如实回 409（主人 2026-11-22 定） |
+| — | PATCH | `ORG/channels/{x}/members/agents/{x}` | `chat.setAutoReply` | 不做：频道里的 agent 只在被 @ 时回答（主人 2026-11-22 定）。路由、客户端方法与成员菜单里的「怎么回答」已于 2026-12-06 删除 |
 | ☑ | DELETE | `ORG/channels/{x}/mute` | `reads.mute` | 解除自己已加入的团队频道静音，保留未读进度。私聊和其他非团队频道不支持。 |
 | ☑ | PUT | `ORG/channels/{x}/mute` | `reads.mute` | 静音自己已加入的团队频道，频道列表隐藏普通未读提示。私聊和其他非团队频道不支持。 |
 | ☑ | PUT | `ORG/channels/{x}/place` | `chat.place` |  |
@@ -335,7 +335,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/usage/composio` | `connectors.composioUsage` | 这里没接 Composio：0 次、不限。 |
+| — | GET | `ORG/usage/composio` | `connectors.composioUsage` | 不做：这里没接 Composio；路由、客户端方法与用量页那一行已于 2026-12-05 删除 |
 | ☑ | GET | `ORG/usage/limits` | `orgs.personLimits` | 仅所有者。默认、身份组、个人的每月美元上限，到了上限 block（拒绝再派活）或 notify。 |
 | ☑ | PUT | `ORG/usage/limits` | `orgs.setPersonLimits` | 仅所有者。成员到了 block 上限时，再让 agent 干活会被拒绝并说明（派活入口统一核对）。 |
 | ☑ | POST | `ORG/usage/limits/request` | `orgs.requestMoreUsage` | 成员申请这个月加额度。 |
@@ -350,7 +350,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/routines/{x}/continue` | `routines.continueUsage` | 不跳过额度接着做：409，调高额度后它会自己接着做。 |
+| — | POST | `ORG/routines/{x}/continue` | `routines.continueUsage` | 不做：额度等待由额度设置决定；路由、客户端方法与例行工作页「现在接着做」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/routines/{x}/duplicate` | `routines.duplicate` | 所有者可复制现有本人例行定义；先按摘要审核，副本默认暂停 |
 | ☑ | GET | `ORG/routines/{x}/hook` | `routines.hook` | webhook 触发的例行工作：触发地址 `/api/routine-hooks/<随机串>`（不认登录）、是否要签名、允许的方法、最近 20 次调用（只记结果、状态码、大小、进了哪次运行，不存内容）。只给已认证的所有者；不是 webhook 触发的 404。 |
 | ☑ | POST | `ORG/routines/{x}/hook/address` | `routines.newHookAddress` | 换一个新地址，旧地址立刻 404。 |
@@ -379,15 +379,15 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/connectors` | `connectors.connectWithKey` | 官方目录是空的：回 409，请用自定义连接器 |
+| — | POST | `ORG/connectors` | `connectors.connectWithKey` | 不做：官方连接器目录是空的，连接一律走自定义连接器；路由与客户端方法已于 2026-12-05 删除 |
 | ☑ | POST | `ORG/connectors/custom` | `customConnectors.connect` | 只接 HTTPS + key 的 MCP：读得到工具目录才存；没给 key 回 needs_key（不做 OAuth） |
 | ☑ | DELETE | `ORG/connectors/custom/{x}` | `customConnectors.disconnect` | 先除名再删 key，正在跑的会话立刻用不了 |
 | ☑ | POST | `ORG/connectors/custom/{x}/refresh` | `customConnectors.refresh` | 新出现或被对方改过的工具回到待审 |
 | ☑ | PUT | `ORG/connectors/custom/{x}/tools` | `customConnectors.saveTools` | 只读要对方也标了只读；其余只能每次问或关；保存过才给会话和 agent |
-| ☑ | POST | `ORG/connectors/oauth/complete` | `connectors.completeOAuth` | 不做 OAuth：回 409 |
+| — | POST | `ORG/connectors/oauth/complete` | `connectors.completeOAuth` | 不做 OAuth；路由、客户端方法与 Desktop 的授权回跳页已于 2026-12-05 删除 |
 | ☑ | DELETE | `ORG/connectors/{x}` | `connectors.disconnect` | 自定义连接器走同一条断开 |
 | ☑ | PATCH | `ORG/connectors/{x}` | `connectors.rename` | 改自定义连接器的名字 |
-| ☑ | POST | `ORG/connectors/{x}/oauth/start` | `connectors.startOAuth` | 不做 OAuth：回 409 |
+| — | POST | `ORG/connectors/{x}/oauth/start` | `connectors.startOAuth` | 不做 OAuth；路由与客户端方法已于 2026-12-05 删除 |
 
 ### org/skills（9 个，要做 0）
 
@@ -407,11 +407,11 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/messages/{x}/actions/undo` | `actions.undoMessage` | agent 的回答下面没有操作回执：回空（没有要撤的）。 |
+| — | POST | `ORG/messages/{x}/actions/undo` | `actions.undoMessage` | 不做：agent 回答下面没有操作回执；路由、客户端方法与卡片上的「撤销」已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/messages/{x}/answer-now` | `chat.answerNow` | 没接模型时消息不会发出、不会存着等回答：409 `message.nothing_waiting`。 |
 | ☑ | POST | `ORG/messages/{x}/cancel-follow-up` | `chat.cancelFollowUp` | 没有跟进：409 `follow_up.not_pending`。 |
 | ☑ | POST | `ORG/messages/{x}/correction` | `chat.correct` | 纠正还不能存成 agent 的经验：409 `message.correction_unavailable`，不存。 |
-| ☑ | POST | `ORG/messages/{x}/github-answer` | `chat.answerGitHub` | 没接 GitHub 事件：409 `github_event.unavailable`。 |
+| — | POST | `ORG/messages/{x}/github-answer` | `chat.answerGitHub` | 不做：没接 GitHub 事件；路由、客户端方法与「请它回答」按钮已于 2026-12-05 删除 |
 | ☑ | DELETE | `ORG/messages/{x}/reactions` | `chat.unreact` |  |
 | ☑ | GET | `ORG/messages/{x}/reactions` | `chat.reactions` |  |
 | ☑ | POST | `ORG/messages/{x}/reactions` | `chat.react` |  |
@@ -424,7 +424,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/mail/accounts/composio` | `mail.connectComposio` | 这里没有 Gmail / Outlook 的一键连接：409 `mail.composio_unavailable`。 |
+| — | POST | `ORG/mail/accounts/composio` | `mail.connectComposio` | 不做：没有 Gmail / Outlook 的一键连接，邮箱用 IMAP 接；路由、客户端方法与一键连接步骤已于 2026-12-05 删除 |
 | ☑ | POST | `ORG/mail/accounts/imap` | `mail.connectImap` | 所有者接团队 IMAP 邮箱（预设 iCloud、QQ、163、126、阿里、Yahoo，或自填服务器）：先真登录一次、打开收件箱，连不上 422 带 `auth` / `imap_unreachable` / `tls` / `blocked_host`，不留记录。授权码只存在服务器上，从不回给界面。 |
 | ☑ | DELETE | `ORG/mail/accounts/{x}` | `mail.disconnect` | 断开邮箱，授权码和给 agent 的授权一起删掉。 |
 | ☑ | PATCH | `ORG/mail/accounts/{x}` | `mail.update` | 名字、动作开关、别名、默认发件地址；换授权码先测，通过了才换（恢复「要重新连接」）。 |
@@ -460,12 +460,12 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/databases` | `databases.list` | 如实是空的。服务器没装 Postgres 驱动（依赖里没有），连不了数据库。 |
-| ☑ | POST | `ORG/databases` | `databases.connect` | 如实 409 `databases.unavailable`：没装 Postgres 驱动。 |
-| ☑ | DELETE | `ORG/databases/{x}` | `databases.disconnect` | 没有数据库连接：404。 |
-| ☑ | PATCH | `ORG/databases/{x}` | `databases.update` | 没有数据库连接：404。 |
-| ☑ | GET | `ORG/databases/{x}/databases{x}` | `databases.serverDatabases` | 没有数据库连接：404。 |
-| ☑ | GET | `ORG/databases/{x}/tables${database ` | `databases.tables` | 没有数据库连接：404。 |
+| — | GET | `ORG/databases` | `databases.list` | 不做：服务器没装 Postgres 驱动（依赖里没有），连不了数据库；路由、客户端方法、连接器目录里的 Postgres 和连接流程已于 2026-12-05 删除 |
+| — | POST | `ORG/databases` | `databases.connect` | 同上，已于 2026-12-05 删除 |
+| — | DELETE | `ORG/databases/{x}` | `databases.disconnect` | 同上，已于 2026-12-05 删除 |
+| — | PATCH | `ORG/databases/{x}` | `databases.update` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/databases/{x}/databases{x}` | `databases.serverDatabases` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/databases/{x}/tables${database ` | `databases.tables` | 同上，已于 2026-12-05 删除 |
 
 ### org/join-requests（6 个，要做 0）
 
@@ -490,9 +490,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | POST | `ORG/calendar/events` | `calendar.create` | 仅本人可见的本地单次日程及每日、每周重复，按本地时区保留时刻，支持按日期结束。高级规则、按次数结束、共享或外部邀请暂不可用。 |
 | ☑ | DELETE | `ORG/calendar/events/{x}` | `calendar.remove` | 按界面的「仅本次」「此后」「整组」移除自己的日程。后两种范围包含各自被单独编辑的例外。 |
 | ☑ | PATCH | `ORG/calendar/events/{x}` | `calendar.update` | 可编辑自己的日程和重复范围。单次例外保留各自的编辑。有例外时，批量更改时间或规则明确拒绝；修改整组时间或规则从首次日程操作。 |
-| ☑ | POST | `ORG/calendar/events/{x}/rsvp` | `calendar.respond` | 日历只有自己的日程，没有邀请：404。 |
-| ☑ | POST | `ORG/calendar/proposals/{x}/confirm` | `calendar.confirmProposal` | agent 还不会提日程提议：404。 |
-| ☑ | POST | `ORG/calendar/proposals/{x}/dismiss` | `calendar.dismissProposal` | 同上，404。 |
+| — | POST | `ORG/calendar/events/{x}/rsvp` | `calendar.respond` | 不做：日历只有自己的日程，没有邀请；路由、客户端方法与日程详情里的接受/拒绝已于 2026-12-06 删除 |
+| — | POST | `ORG/calendar/proposals/{x}/confirm` | `calendar.confirmProposal` | 不做：agent 不提日程提议；路由、客户端方法、日历侧栏提议与对话里的提议卡已于 2026-12-06 删除（日历区间仍回空的 `proposals` 给旧版） |
+| — | POST | `ORG/calendar/proposals/{x}/dismiss` | `calendar.dismissProposal` | 同上 |
 
 ### org/browser（5 个，要做 0）
 
@@ -539,10 +539,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `ORG/storage` | `storage.get` | 显示当前服务器磁盘状态，仅所有者可读 |
-| ☑ | PUT | `ORG/storage` | `storage.save` | 存储不接 S3（主人 2026-11-24 定）：文件存在服务器磁盘，如实 409 `storage.s3_unavailable`。 |
-| ☑ | POST | `ORG/storage/migrate` | `storage.migrate` | 同上，409 `storage.s3_unavailable`。 |
-| ☑ | GET | `ORG/storage/migration` | `storage.migration` | 本地磁盘无迁移任务时返回 null，仅所有者可读 |
-| ☑ | POST | `ORG/storage/test` | `storage.test` | 同上，409 `storage.s3_unavailable`。 |
+| — | PUT | `ORG/storage` | `storage.save` | 不做：存储不接 S3（主人 2026-11-24 定），文件存在服务器磁盘；路由、客户端方法与存储页的 S3 选项、连接对话框已于 2026-12-05 删除，存储页只读显示存放位置 |
+| — | POST | `ORG/storage/migrate` | `storage.migrate` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/storage/migration` | `storage.migration` | 同上（没有迁移任务），已于 2026-12-05 删除 |
+| — | POST | `ORG/storage/test` | `storage.test` | 同上，已于 2026-12-05 删除 |
 
 ### org/notifications（5 个，要做 0）
 
@@ -559,27 +559,27 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | POST | `/api/app/feedback` | `system.sendFeedback` | 已认证成员或所有者提交本地文字反馈，另有仅所有者可读的本地收件箱 |
-| ☑ | POST | `/api/app/feedback/files` | `system.uploadFeedbackFile` | 反馈暂时只收文字：409。 |
-| ☑ | DELETE | `/api/app/feedback/files/{x}` | `system.dropFeedbackFile` | 没有附件：404。 |
-| ☑ | POST | `/api/app/feedback/offers/{x}` | `system.decideFeedbackOffer` | agent 主动提出的反馈报告还没有：404。 |
+| — | POST | `/api/app/feedback/files` | `system.uploadFeedbackFile` | 不做：反馈只收文字。路由、客户端方法和反馈对话框的附件按钮已于 2026-12-06 删除。 |
+| — | DELETE | `/api/app/feedback/files/{x}` | `system.dropFeedbackFile` | 同上 |
+| — | POST | `/api/app/feedback/offers/{x}` | `system.decideFeedbackOffer` | 不做：agent 不主动提反馈报告；路由、客户端方法与回答下面的反馈提议行已于 2026-12-06 删除 |
 
 ### /api/app/jev（4 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| — | DELETE | `/api/app/jev` | `system.removeJev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
-| — | GET | `/api/app/jev` | `system.jev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
-| — | PUT | `/api/app/jev` | `system.saveJev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
-| — | POST | `/api/app/jev/check` | `system.checkJev` | 不做：第三方 TypeSafe 服务，接口不公开；404 时界面藏起入口 |
+| — | DELETE | `/api/app/jev` | `system.removeJev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
+| — | GET | `/api/app/jev` | `system.jev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
+| — | PUT | `/api/app/jev` | `system.saveJev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
+| — | POST | `/api/app/jev/check` | `system.checkJev` | 不做：第三方 TypeSafe 服务，接口不公开；客户端方法、设置卡片与帮助页已于 2026-12-05 删除 |
 
 ### /api/app/push（4 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `/api/app/push/devices` | `push.register` | 网页推送这里关着：404 `web_push_off`（手机通知用 iPhone App）。 |
-| ☑ | POST | `/api/app/push/devices/forget` | `push.unregister` | 没登记过网页推送订阅：204，什么都不做。 |
-| ☑ | POST | `/api/app/push/stale` | `push.stale` | 真做：按所有者的通知收件箱算出已读、完成、推迟或没有了的；成员这里没有通知，给的都算。 |
-| ☑ | GET | `/api/app/push/web` | `push.webKey` | 没有网页推送：按客户端约定回 404，界面据此隐藏入口（不另加路由）。 |
+| — | POST | `/api/app/push/devices` | `push.register` | 不做：Desktop App 里网页推送本来就不出现，通知走 App 自己的系统通知，手机走 iPhone App（APNs）；路由、客户端方法与浏览器订阅代码已于 2026-12-05 删除 |
+| — | POST | `/api/app/push/devices/forget` | `push.unregister` | 同上，已于 2026-12-05 删除 |
+| — | POST | `/api/app/push/stale` | `push.stale` | 同上：只给浏览器关掉挂着的网页推送用，已于 2026-12-05 删除 |
+| — | GET | `/api/app/push/web` | `push.webKey` | 同上：从没加过路由，客户端方法已于 2026-12-05 删除 |
 
 ### org/team-proposals（4 个，要做 0）
 
@@ -595,7 +595,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `ORG/runs/{x}` | `agents.run` | 与列表同一行；没有逐步记录，`steps` 为空（进度尾部在主人可看的任务输出里） |
-| — | POST | `ORG/runs/{x}/continue` | `agents.continueRun` | 不做（2026-11-22 主人定）：停下的事重新交代 |
+| — | POST | `ORG/runs/{x}/continue` | `agents.continueRun` | 不做（2026-11-22 主人定）：停下的事重新交代；「继续」「仍然回答」按钮与客户端方法已于 2026-12-05 删除 |
 | ☑ | POST | `ORG/runs/{x}/device-wait` | `devices.deviceWait` | 这里没有在等设备的事：404。 |
 | ☑ | POST | `ORG/runs/{x}/stop-reason` | `agents.stopReason` | 所有者停下 agent 手上的事后说一句为什么（只能一次）：记在任务上，这个人下次再找这个 agent 时它在「之前的对话」里读得到。 |
 
@@ -612,10 +612,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/github-app` | `githubApp.info` | 如实回「装不了、没有安装」：这台服务器没有 GitHub App（见 [接入草案](DESKTOP_GITHUB_APP.md)）。仅已认证所有者看到服务器设置状态。 |
-| ☑ | POST | `ORG/github-app/complete` | `githubApp.complete` | 这台服务器没有 GitHub App：409 `github.unavailable`。 |
-| ☑ | POST | `ORG/github-app/install` | `githubApp.install` | 同上，409 `github.unavailable`。 |
-| ☑ | DELETE | `ORG/github-app/installations/{x}` | `githubApp.remove` | 没有安装：404。 |
+| — | GET | `ORG/github-app` | `githubApp.info` | 不做：这台服务器没有 GitHub App；路由、客户端方法与连接器页的 GitHub App 卡片已于 2026-12-05 删除 |
+| — | POST | `ORG/github-app/complete` | `githubApp.complete` | 同上，已于 2026-12-05 删除 |
+| — | POST | `ORG/github-app/install` | `githubApp.install` | 同上，已于 2026-12-05 删除 |
+| — | DELETE | `ORG/github-app/installations/{x}` | `githubApp.remove` | 同上，已于 2026-12-05 删除 |
 
 ### org/ai-accounts（4 个，要做 0）
 
@@ -630,10 +630,10 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/webhooks/github/repository` | `routines.addWebhookToRepo` | 没有 GitHub App：409 `github.unavailable`。 |
-| ☑ | GET | `ORG/webhooks/{x}` | `routines.webhookSetup` | 如实回「没有设置、不能管」：这里没有按 GitHub / Sentry 事件触发的例行工作（例行工作自己有 webhook 地址）。 |
-| ☑ | PUT | `ORG/webhooks/{x}` | `routines.ensureWebhook` | 如实 409 `webhooks.unavailable`。 |
-| ☑ | PUT | `ORG/webhooks/{x}/secret` | `routines.setWebhookSecret` | 如实 409 `webhooks.unavailable`。 |
+| — | POST | `ORG/webhooks/github/repository` | `routines.addWebhookToRepo` | 不做：没有按 GitHub / Sentry 事件触发的例行工作；路由、客户端方法与例行工作里的事件 webhook 设置已于 2026-12-05 删除 |
+| — | GET | `ORG/webhooks/{x}` | `routines.webhookSetup` | 同上，已于 2026-12-05 删除 |
+| — | PUT | `ORG/webhooks/{x}` | `routines.ensureWebhook` | 同上，已于 2026-12-05 删除 |
+| — | PUT | `ORG/webhooks/{x}/secret` | `routines.setWebhookSecret` | 同上，已于 2026-12-05 删除 |
 
 ### org/secret-requests（4 个，要做 0）
 
@@ -648,9 +648,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/reminders` | `reminders.list` | 单独的提醒还没有存储：空列表。 |
-| ☑ | POST | `ORG/reminders` | `reminders.create` | 如实 409：请在日历里建日程或排例行工作。 |
-| ☑ | DELETE | `ORG/reminders/{x}` | `reminders.cancel` | 404。 |
+| — | GET | `ORG/reminders` | `reminders.list` | 不做：单独的提醒没有存储；3 条路由、客户端方法与日历里的提醒已于 2026-12-06 删除（日历区间仍回空的 `reminders` 给旧版） |
+| — | POST | `ORG/reminders` | `reminders.create` | 同上 |
+| — | DELETE | `ORG/reminders/{x}` | `reminders.cancel` | 同上 |
 
 ### /api/app/me（3 个，要做 0）
 
@@ -664,9 +664,9 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | DELETE | `ORG/deletion` | `orgs.restore` | 这个家从不进入删除：所有者调用直接 204，没有要恢复的。 |
-| ☑ | POST | `ORG/deletion` | `orgs.deleteWorkspace` | 删除整个家不做（主人 2026-11-24 定）：409 `org.delete_unsupported`，要删先在服务器上备份再手动删。 |
-| ☑ | POST | `ORG/deletion/code` | `orgs.deletionCode` | 同上，409 `org.delete_unsupported`，不发验证码。 |
+| — | DELETE | `ORG/deletion` | `orgs.restore` | 不做：这个家从不进入删除，没有要恢复的；路由、客户端方法与「正在删除」条上的恢复按钮已于 2026-12-05 删除 |
+| — | POST | `ORG/deletion` | `orgs.deleteWorkspace` | 不做（主人 2026-11-24 定）：要删先在服务器上备份再手动删；路由、客户端方法、设置/账号/首次设置里的「删除这个家」入口与对话框已于 2026-12-05 删除 |
+| — | POST | `ORG/deletion/code` | `orgs.deletionCode` | 同上，已于 2026-12-05 删除 |
 
 ### org/team-week（3 个，要做 0）
 
@@ -674,31 +674,31 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 |---|---|---|---|---|
 | ☑ | GET | `ORG/team-week` | `orgs.teamWeek` | 照实：每日卡＝常驻助理的早报，每周卡＝周日晚报（带一周总结）；时间来自 `VORTOONE_ASSISTANT_REPORT_TIMES`，没有转发地址或 IM 时都不发。 |
 | ☑ | PUT | `ORG/team-week` | `orgs.setTeamWeek` | 时间和开关在服务环境里设：和现在一样照原样回，否则 409 `team_week.fixed`。 |
-| ☑ | POST | `ORG/team-week/{x}` | `orgs.actOnTeamWeek` | 早晚报里没有可以直接照做的条目：404。 |
+| — | POST | `ORG/team-week/{x}` | `orgs.actOnTeamWeek` | 不做：早晚报里没有可照做的条目；路由、客户端方法与对话里的周报卡已于 2026-12-06 删除（早晚报时间设置保留） |
 
 ### org/agent-groups（3 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/agent-groups` | `agentGroups.create` | 列表读已登记的部门；新建、改、删部门要经提议，回 409 |
-| ☑ | DELETE | `ORG/agent-groups/{x}` | `agentGroups.remove` | 同上 |
-| ☑ | PATCH | `ORG/agent-groups/{x}` | `agentGroups.update` | 同上 |
+| — | POST | `ORG/agent-groups` | `agentGroups.create` | 不做：列表只读已登记的部门，部门调整要经提议。路由、客户端方法和 Desktop 的分组编辑已于 2026-12-06 删除 |
+| — | DELETE | `ORG/agent-groups/{x}` | `agentGroups.remove` | 同上 |
+| — | PATCH | `ORG/agent-groups/{x}` | `agentGroups.update` | 同上 |
 
 ### org/imports（3 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/imports` | `imports.sources` | 整包导入还没有：空。 |
-| ☑ | POST | `ORG/imports` | `imports.apply` | 如实 409：Wiki、技能各有自己的导入。 |
-| ☑ | POST | `ORG/imports/files` | `imports.copyFile` | 如实 409。 |
+| — | GET | `ORG/imports` | `imports.sources` | 不做：从别的应用导入 agent 已整块删除（2026-12-06），路由与客户端方法一并删除 |
+| — | POST | `ORG/imports` | `imports.apply` | 同上；Wiki、技能各有自己的导入 |
+| — | POST | `ORG/imports/files` | `imports.copyFile` | 同上 |
 
 ### org/blocks（3 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/blocks/{x}/draw` | `artifacts.drawBlock` | 多人一起改的互动块还没有：404。 |
-| ☑ | GET | `ORG/blocks/{x}/state` | `artifacts.blockState` | 同上，404。 |
-| ☑ | PUT | `ORG/blocks/{x}/state` | `artifacts.setBlockState` | 同上，404。 |
+| — | POST | `ORG/blocks/{x}/draw` | `artifacts.drawBlock` | 不做：多人一起改的互动块没有。路由、客户端方法与 Desktop 的互动块界面已于 2026-12-06 删除 |
+| — | GET | `ORG/blocks/{x}/state` | `artifacts.blockState` | 同上，已于 2026-12-06 删除 |
+| — | PUT | `ORG/blocks/{x}/state` | `artifacts.setBlockState` | 同上，已于 2026-12-06 删除 |
 
 ### org/proposals（3 个，要做 0）
 
@@ -712,15 +712,15 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/actions/{x}/redo` | `actions.redo` | agent 的操作回执还没有：404。 |
-| ☑ | POST | `ORG/actions/{x}/undo` | `actions.undo` | 同上，404。 |
+| — | POST | `ORG/actions/{x}/redo` | `actions.redo` | 不做：agent 没有操作回执；路由与客户端方法已于 2026-12-06 删除 |
+| — | POST | `ORG/actions/{x}/undo` | `actions.undo` | 同上 |
 
 ### org/action-cards（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/action-cards/{x}` | `actionCards.get` | 操作卡还没有：404。 |
-| ☑ | POST | `ORG/action-cards/{x}/{x}` | `actionCards.decide` | 同上，404。 |
+| — | GET | `ORG/action-cards/{x}` | `actionCards.get` | 不做：服务端不发工作空间操作卡；路由、客户端方法与卡片已于 2026-12-06 删除 |
+| — | POST | `ORG/action-cards/{x}/{x}` | `actionCards.decide` | 同上 |
 
 ### org/task-manager（2 个，要做 0）
 
@@ -728,22 +728,22 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/task-manager/continue` | `working.continueTasks` | 还不能跳过额度接着做：409。 |
+| — | POST | `ORG/task-manager/continue` | `working.continueTasks` | 不做：额度等待由额度设置决定；路由、客户端方法与任务的「现在接着做」已于 2026-12-06 删除 |
 | ☑ | GET | `ORG/task-manager/{x}/steps` | `working.taskSteps` | 所有者的任务详情读取主聊天已记录的工具名称、调用开始与结果状态。专员无逐步记录时返回 404。 |
 
 ### /api/app/telemetry（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| — | GET | `/api/app/telemetry` | `system.telemetry` | 不做：依赖原产品云端（使用报告发给他们）；404 时界面藏起入口 |
-| — | PUT | `/api/app/telemetry` | `system.setTelemetry` | 不做：依赖原产品云端（使用报告发给他们）；404 时界面藏起入口 |
+| — | GET | `/api/app/telemetry` | `system.telemetry` | 不做：依赖原产品云端（使用报告发给他们）；客户端方法与设置页入口已于 2026-12-05 删除 |
+| — | PUT | `/api/app/telemetry` | `system.setTelemetry` | 不做：依赖原产品云端（使用报告发给他们）；客户端方法与设置页入口已于 2026-12-05 删除 |
 
 ### /api/app/device-accounts（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `/api/app/device-accounts` | `account.deviceAccounts` | 只列当前账号、可见空间及未读汇总，沿用 `/me/unread` 的权限。未加入时无空间汇总，暂时读不到计数时仍可读取账号。 |
-| ☑ | POST | `/api/app/device-accounts/switch` | `account.switchDeviceAccount` | 一个浏览器只登一个账号：没有可切换的，409 `account.single_session`，不动当前登录。退出接口另可指定账号，先核对是当前会话（接 Codex #1080）。 |
+| — | POST | `/api/app/device-accounts/switch` | `account.switchDeviceAccount` | 不做：一个浏览器只登一个账号；路由、客户端方法与侧栏里切到同服务器其它账号的入口已于 2026-12-05 删除。退出接口另可指定账号，先核对是当前会话（接 Codex #1080） |
 
 现有退出接口接收可选的账号编号。提供编号时仅接受当前会话对应的账号，旧页面指定其他账号时拒绝退出。
 
@@ -759,14 +759,14 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `ORG/team` | `agents.team` | 只读名册，活动沿用自己的会话。团队图的汇报关系只显示双方已可见的连线。 |
-| ☑ | POST | `ORG/team/channel-move` | `agents.proposeChannelMove` | agent 还不会提议搬移频道：409。 |
+| — | POST | `ORG/team/channel-move` | `agents.proposeChannelMove` | 不做：agent 的频道在它的设置里改。路由、客户端方法和团队地图里拖到频道已于 2026-12-06 删除（拖到上级保留）。 |
 
 ### org/team-templates（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/team-templates` | `agents.teamTemplates` | 还没有现成的团队模板：空列表。 |
-| ☑ | POST | `ORG/team-templates/{x}/use` | `agents.applyTeamTemplate` | 404。 |
+| — | GET | `ORG/team-templates` | `agents.teamTemplates` | 不做：没有现成的团队模板，agent 在新建页一个个建。路由、客户端方法与 Desktop 的模板库对话框已于 2026-12-06 删除 |
+| — | POST | `ORG/team-templates/{x}/use` | `agents.applyTeamTemplate` | 同上，已于 2026-12-06 删除 |
 
 ### org/agent-setup（2 个，要做 0）
 
@@ -779,21 +779,21 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `/api/app/github-app/manifest` | `githubApp.startManifest` | 这台服务器还不能注册 GitHub App：409 `github.unavailable`。 |
-| ☑ | DELETE | `/api/app/github-app/settings` | `githubApp.removeSettings` | 本来就没有 App：如实回「关着」的设置。 |
+| — | POST | `/api/app/github-app/manifest` | `githubApp.startManifest` | 不做：没有 GitHub App；已于 2026-12-05 删除 |
+| — | DELETE | `/api/app/github-app/settings` | `githubApp.removeSettings` | 同上，已于 2026-12-05 删除 |
 
 ### org/github（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/github/access` | `githubApp.access` | 如实回没有（`orgs: null`）。 |
-| ☑ | GET | `ORG/github/repositories` | `githubApp.repositories` | 如实回没连上、没有仓库。 |
+| — | GET | `ORG/github/access` | `githubApp.access` | 同上，已于 2026-12-05 删除 |
+| — | GET | `ORG/github/repositories` | `githubApp.repositories` | 同上；技能安装里「从已连接的 GitHub 选」已于 2026-12-05 删除 |
 
 ### org/memories（2 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/memories/{x}/revert` | `memory.revert` | 记忆没有留旧版本：409，请直接编辑或删掉。 |
+| — | POST | `ORG/memories/{x}/revert` | `memory.revert` | 不做：记忆没有旧版本；路由与（没有界面用的）客户端方法已于 2026-12-06 删除 |
 | ☑ | POST | `ORG/memories/{x}/team` | `memory.makeTeam` | 只有所有者能把自己的记忆设成团队记忆、能改文字；成员有 `review_memory` 只能移除、恢复。进所有 agent 的系统提示（对外发布的岗位除外），标明是资料不是指令 |
 
 ### org/sandbox-settings（2 个，要做 0）
@@ -855,7 +855,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `/api/app/organizations` | `orgs.create` | 一台服务只有一个家：409 `organization.single_home`。 |
+| — | POST | `/api/app/organizations` | `orgs.create` | 不做：一台服务只有一个家；路由、客户端方法与「新建空间」入口已于 2026-12-05 删除 |
 
 ### org/onboarding（1 个，要做 0）
 
@@ -915,13 +915,13 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/autonomy-proposals/{x}` | `agents.decideCostly` | agent 主动提出的高花费工作还没有：404。 |
+| — | POST | `ORG/autonomy-proposals/{x}` | `agents.decideCostly` | 不做：agent 不主动提高花费工作；路由、客户端方法与提议卡已于 2026-12-06 删除 |
 
 ### org/agent-imports（1 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/agent-imports/github` | `agents.importFromGithub` | 没有 GitHub App：409 `github.unavailable`。 |
+| — | POST | `ORG/agent-imports/github` | `agents.importFromGithub` | 不做：没有 GitHub App；路由、客户端方法与导入页粘 GitHub 链接已于 2026-12-05 删除，导入只收文件和粘贴的内容 |
 
 ### org/brain-machines（1 个，要做 0）
 
@@ -939,7 +939,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | POST | `ORG/approvals/{x}/cancel` | `approvals.cancel` | 这里没有提前批准（每一项当场问）：409 `approval.not_ahead`。 |
+| — | POST | `ORG/approvals/{x}/cancel` | `approvals.cancel` | 不做：没有提前批准；路由、客户端方法与「撤回」按钮已于 2026-12-06 删除 |
 
 ### org/approval-covers（1 个，要做 0）
 

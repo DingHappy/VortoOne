@@ -150,9 +150,6 @@ export const takesConnectorReturn = () => desktopMetadata()?.connectorReturn ===
 
 export const oauthReturnPath = (path: string) => (takesConnectorReturn() ? `desktop:${path}` : path);
 
-/** A mailbox's return in that link: `state=mail`, `code=connected|failed` (packages/engine oauth-return.ts). */
-export const DESKTOP_MAIL_STATE = "mail";
-
 /** The window opens this in the browser instead of loading it (main_window.rs). */
 export const BROWSER_SIGN_IN_PATH = "/desktop/sign-in";
 /** Loading this brings the window to the front (main_window.rs), then goes on to `to`. */
@@ -262,8 +259,6 @@ export const thisMac = {
   openPrefs: (tab: PrefsTab) => invoke<unknown>({ kind: "prefs", tab }),
   /** The menu bar's popover, where access requests are answered. */
   showRequests: () => invoke<unknown>({ kind: "requests" }),
-  /** System Settings on the microphone's list (a voice message macOS refused); an older app refuses it. */
-  openMicrophoneSettings: () => invoke<unknown>({ kind: "privacy", pane: "microphone" }),
   /** System Settings on the Local Network list (Wi-Fi pairing found no phone); an older app refuses it. */
   openLocalNetworkSettings: () => invoke<unknown>({ kind: "privacy", pane: "network" }),
   /**

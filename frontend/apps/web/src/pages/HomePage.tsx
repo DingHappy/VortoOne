@@ -7,6 +7,7 @@ import {
   useChannels,
   useComputerSetup,
   useDms,
+  useIssueColumns,
   useMissionList,
   useNotificationAction,
   useNotifications,
@@ -30,6 +31,7 @@ import {
 } from "@vortoone/client/lib/home";
 import { latestText } from "@vortoone/client/lib/message-body";
 import { waitingParts, waitingText } from "@vortoone/client/lib/missions";
+import { aiStateOf } from "@vortoone/client/lib/no-ai";
 import { allItems, waitingCardOf, widgetNoticeOf } from "@vortoone/client/lib/notifications";
 import { can } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
@@ -39,11 +41,12 @@ import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import { Button, Composer, EmptyState, GroupHeading, Icon, PageHeader, Select } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { OnboardingModelDialog } from "@/components/ai/OnboardingModelDialog";
 import { useConnectAi } from "@/components/ConnectAi";
+import { DesktopAiSetupDialog } from "@/components/DesktopAiSetup";
 import { useFirstRun } from "@/components/FirstRun";
 import { useMissionsWaitingYou } from "@/components/missions/MissionWaiting";
 import { PersonalCodexQuota } from "@/components/new-agent/PersonalCodexDialog";
@@ -57,9 +60,10 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useNow } from "@/hooks/useNow";
 import { agentLine, useAgentPresence } from "@/hooks/usePresence";
 import { TYPED_VALUES } from "@/i18n";
-import { desktopMetadata, NATIVE_MODEL_SETTINGS_PATH } from "@/lib/desktop-metadata";
+import { canOpenDesktopModelSettings } from "@/lib/desktop-metadata";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
+import { NewIssueDialog } from "./NewIssueDialog";
 import "./home.css";
 // Its "Para você" draws the inbox's rows (Face, SystemFace, the calm card).
 import "./notifications.css";
@@ -107,6 +111,15 @@ export function HomePage() {
   const askable = dir.agents
     .filter((a) => listsAgent(org, a) && canTalk(a))
     .sort((a, b) => (lastTalk.get(b.id) ?? "").localeCompare(lastTalk.get(a.id) ?? ""));
+  const browsing = me.desktopModelDeferred === true && org.role === "owner" &&
+    canOpenDesktopModelSettings(me.desktopManaged);
+  const ai = useAiStatus(org.id, browsing);
+  const chatAgents = browsing
+    ? askable.filter((agent) => {
+        const state = aiStateOf(ai.data, agent.id);
+        return state !== undefined && state !== "no_ai";
+      })
+    : askable;
 
   const personalCodex = askable.find((agent) => agent.personalCodex);
 
@@ -160,7 +173,7 @@ export function HomePage() {
       {askable.length > 0 && !org.deletion && (
         <div className="home-composer">
           <HomeAiSetup agentIds={askable.map((agent) => agent.id)} />
-          <AskAgent agents={askable} composer={composer} />
+          <AskAgent agents={chatAgents} composer={composer} />
         </div>
       )}
 
@@ -259,18 +272,12 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
   const auth = useAuthConfig();
   const setup = useComputerSetup(org.id, deferred || status.data?.any === false);
   const [modelOpen, setModelOpen] = useState(false);
-  const native = me.desktopManaged && org.role === "owner" && desktopMetadata()?.desktopHomeModelSettings === true;
-  useEffect(() => {
-    if (!deferred || !native) return;
-    const refresh = () => {
-      void status.refetch();
-    };
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [deferred, native, status.refetch]);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(false);
+  const native = org.role === "owner" && canOpenDesktopModelSettings(me.desktopManaged);
   const selfHosted = computerEdition(setup.data, auth.data?.workspaceComputer) === "selfhost";
   const openModel = native
-    ? () => window.location.assign(NATIVE_MODEL_SETTINGS_PATH)
+    ? () => setAiOpen(true)
     : selfHosted && can(org, "manage_credentials")
       ? () => setModelOpen(true)
       : undefined;
@@ -291,7 +298,7 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
               <Icon name="plug" size={16} />
               <b>{t(testModel.isPending
                 ? "onboarding.desktopSetup.testingModelConnection"
-                : configured ? "noAi.banner.modelUntested" : "noAi.banner.org")}</b>
+                : configured ? "noAi.banner.modelUntested" : "onboarding.desktopSetup.deferredSetupTitle")}</b>
             </span>
             {testModel.isError && <p className="ac-field__error" role="alert">{errorText(t, testModel.error)}</p>}
           </div>
@@ -301,9 +308,14 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
               if (openModel) openModel();
               else connect?.open({});
             }}>
-              {t(configured && native ? "onboarding.desktopSetup.manageModels" : "noAi.banner.resumeAction")}
+              {t("noAi.banner.resumeAction")}
             </Button>
-            {configured && (
+            {native && !configured && can(org, "post") && (
+              <Button size="sm" variant="ghost" onClick={() => setTaskOpen(true)}>
+                {t("onboarding.desktopSetup.createFirstTask")}
+              </Button>
+            )}
+            {configured && !native && (
               <Button size="sm" variant="primary" loading={testModel.isPending} onClick={() => testModel.mutate()}>
                 {t("onboarding.desktopSetup.testModelConnection")}
               </Button>
@@ -314,8 +326,16 @@ function HomeAiSetup({ agentIds }: { agentIds: string[] }) {
         <NoAiBanner agentIds={agentIds} resume onConnectWorkspace={openModel} />
       )}
       {modelOpen && <OnboardingModelDialog orgId={org.id} onClose={() => setModelOpen(false)} />}
+      {aiOpen && <DesktopAiSetupDialog onClose={() => setAiOpen(false)} />}
+      {taskOpen && <FirstDesktopTask onClose={() => setTaskOpen(false)} />}
     </>
   );
+}
+
+function FirstDesktopTask({ onClose }: { onClose: () => void }) {
+  const { org } = useOrg();
+  const columns = useIssueColumns(org.id);
+  return <NewIssueDialog open columnId={null} columns={columns.data ?? []} onClose={onClose} />;
 }
 
 /** "Ao abrir o app": Início, where I left off, or one of my channels (ADR 0108). */

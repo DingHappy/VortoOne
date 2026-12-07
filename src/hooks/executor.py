@@ -7,6 +7,8 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 from pydantic import BaseModel, Field
 
+from src.agents.turn_effects import TurnEffectFenceError, fence_turn_effect
+
 from .hook import Hook, HookCapability, HookEvent, HookEventType, HookResult
 from .registry import HookRegistry
 
@@ -116,6 +118,7 @@ class HookExecutor:
                     )
                 else:
                     invocation = event.invocation_snapshot(capabilities)
+                    fence_turn_effect()
                     result = await asyncio.wait_for(hook.execute(invocation), timeout=timeout)
                 if not isinstance(result, HookResult):
                     raise TypeError("hook 必须返回 HookResult")
@@ -166,6 +169,9 @@ class HookExecutor:
                     logger.warning(f"Hook {hook.name} failed, stopping execution")
                     break
             
+            except TurnEffectFenceError as error:
+                finish("failed", error=str(error))
+                raise
             except asyncio.TimeoutError:
                 logger.warning("Hook %s timed out", hook.name)
                 results.append({"hook": hook.name, "error": f"timeout ({timeout}s)"})

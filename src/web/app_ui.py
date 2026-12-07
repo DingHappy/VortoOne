@@ -4,7 +4,7 @@
 设了 VORTOONE_APP_UI_DIR（构建产物目录）才启用；没设时本服务的页面与原来完全一样。
 
 只放行不含数据的东西：目录里实际存在的静态文件，以及没有其它路由认领的页面地址（交给界面自己的
-路由，一律回 index.html）。/api、/ws 以及本服务已有的页面（/review、/mobile、/artifact/…）不经过这里，
+路由，一律回 index.html）。/api、/ws 以及本服务已有的页面（/mobile、/artifact/…）不经过这里，
 鉴权照旧。
 """
 

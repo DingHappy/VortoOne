@@ -6,7 +6,7 @@
 - 回合中途要人确认的动作变成**待批准卡**：App 轮询时看到，用设备钥匙签名批准或拒绝后回合继续。
   10 分钟没人处理按拒绝。阶段 A 里 ``owner_device`` 能触发的只有普通一类（你的事项、记忆），
   类别由内核传入，所需签名级别由服务端决定；未知类别按加强确认，不扩展 owner_device 工具面。
-- 回合与 Future 只在内存里；原审计保留不可执行的等待提示。重启后先核对，再显式准备新请求，不恢复旧批准。
+- 回合与 Future 只在内存里；已受理的请求 id 摘要单独保留。重启后先核对，再准备新请求，不恢复旧批准。
 - 回合进行中，App 轮询时还能拿到「到目前为止的回复」（``partial``）和执行步骤（``steps``，每步一句，
   和 Desktop 时间线同一个 ``tool_summary``）。只是展示：不带工具参数和结果，不改变确认与执行（ADR-017 M2）。
 
@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import secrets
+import sqlite3
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -158,6 +159,7 @@ class AppTurns:
         self.by_request: Dict[str, str] = {}
         self._agent: Any = None
         self._current: Optional[AppTurn] = None
+        self._admission_lock = asyncio.Lock()
 
     # —— 回合 ——
 
@@ -174,24 +176,32 @@ class AppTurns:
             return self.turns[existing]
         from src.gateway.audit import audit_snapshot
         from src.gateway.app_approval_journal import read_openings, request_ref
+        from src.gateway.app_turn_receipts import reserve
+
         saved = await asyncio.to_thread(audit_snapshot, self.root, 500)
-        # 两个相同请求可同时等待读取；回到事件循环后再核对，不能各建一个回合。
-        existing = self.by_request.get(request_id)
-        if existing in self.turns:
-            return self.turns[existing]
-        if saved["status"] == "unavailable":
-            raise AppTurnError("审批记录暂时无法核对，未开始新回合，请稍后再试")
-        openings, _partial = read_openings(saved["entries"])
-        if any(item["request_ref"] == request_ref(request_id) for item in openings.values()):
-            raise AppRequestNeedsReview("这个请求留有审批记录，可能已经处理或中断。请先核对主聊天和审批记录，不要重复发送原请求")
-        self._prune()
-        if len(self.turns) >= _MAX_TURNS:
-            raise AppTurnError("进行中的回合太多，请稍后再试")
-        turn = AppTurn("app-" + secrets.token_hex(8), request_id, text.strip(), started=self.clock())
-        self.turns[turn.rid] = turn
-        self.by_request[request_id] = turn.rid
-        asyncio.get_running_loop().create_task(self._run(turn))
-        return turn
+        async with self._admission_lock:
+            existing = self.by_request.get(request_id)
+            if existing in self.turns:
+                return self.turns[existing]
+            if saved["status"] == "unavailable":
+                raise AppTurnError("审批记录暂时无法核对，未开始新回合，请稍后再试")
+            openings, _partial = read_openings(saved["entries"])
+            if any(item["request_ref"] == request_ref(request_id) for item in openings.values()):
+                raise AppRequestNeedsReview("这个请求留有审批记录，可能已经处理或中断。请先核对主聊天和审批记录，不要重复发送原请求")
+            self._prune()
+            if len(self.turns) >= _MAX_TURNS:
+                raise AppTurnError("进行中的回合太多，请稍后再试")
+            try:
+                admitted = await asyncio.to_thread(reserve, self.root, request_id)
+            except (OSError, sqlite3.Error) as error:
+                raise AppTurnError("手机消息回执暂时不可用，未开始新回合，请稍后再试") from error
+            if not admitted:
+                raise AppRequestNeedsReview("这个请求已被受理，可能已经处理或中断。请先核对主要聊天，再决定是否发送新请求")
+            turn = AppTurn("app-" + secrets.token_hex(8), request_id, text.strip(), started=self.clock())
+            self.turns[turn.rid] = turn
+            self.by_request[request_id] = turn.rid
+            asyncio.get_running_loop().create_task(self._run(turn))
+            return turn
 
     def get(self, rid: str) -> Optional[AppTurn]:
         return self.turns.get(rid) if isinstance(rid, str) else None

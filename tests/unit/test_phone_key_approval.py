@@ -87,12 +87,11 @@ def test_pending_phone_cannot_write_through_the_gateway(owner, tmp_path):  # noq
     response, device_key, _ = bind(client, headers)
     assert response.status_code == 200 and response.json()["pending"] is True
     assert client.get("/api/mobile/native/bootstrap", headers=headers).json()["capabilities"]["writes"] == []
-    denied = signed(client, headers, device_id, "/api/mobile/native/capture",
-                    {"request_id": "cap-0009-abcd", "text": "x"}, device_key)
+    push = {"apns_token": "ab" * 32, "push_key": Key().public, "environment": "sandbox"}
+    denied = signed(client, headers, device_id, "/api/mobile/native/push", push, device_key)
     assert denied.status_code == 401
     store.decide_keys(device_id, True)
-    allowed = signed(client, headers, device_id, "/api/mobile/native/capture",
-                     {"request_id": "cap-0009-abcd", "text": "x"}, device_key)
+    allowed = signed(client, headers, device_id, "/api/mobile/native/push", push, device_key)
     assert allowed.status_code == 200
 
 

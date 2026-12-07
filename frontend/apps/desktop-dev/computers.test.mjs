@@ -133,6 +133,67 @@ test("automatic pairing failure is visible without implying an enabled connectio
   assert.equal(ui.calls.filter(({ name }) => name === "computers_get").length, 1);
 });
 
+test("a failed first list read shows the cause and can be retried from the refresh button", async () => {
+  let unavailable = true;
+  const ui = await page(async (name) => {
+    if (name !== "computers_get") throw new Error(`unexpected host command ${name}`);
+    if (unavailable) throw "家身份与配置记录不一致。";
+    return { computers: [] };
+  });
+  assert.match(text(ui.element("connections")), /无法读取本机连接.*刷新/);
+  assert.equal(ui.element("auto-status").textContent, "家身份与配置记录不一致。");
+
+  unavailable = false;
+  await ui.element("refresh").fire("click");
+  assert.match(text(ui.element("connections")), /尚未向任何家登记/);
+  assert.equal(ui.element("auto-status").textContent, "");
+});
+
+test("Refresh restores a failed task browser settings read without changing the setting", async () => {
+  let available = false;
+  const ui = await page(async (name) => {
+    if (name === "computers_get") return [];
+    if (name === "task_browser_enabled" && available) return true;
+    throw new Error("settings unavailable");
+  });
+  const toggle = ui.element("task-browser-toggle");
+  assert.ok(toggle.disabled);
+  assert.match(ui.element("task-browser-status").textContent, /刷新/);
+
+  available = true;
+  await ui.element("refresh").fire("click");
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.textContent, "关闭任务浏览器");
+  assert.equal(ui.element("task-browser-status").textContent, "");
+  assert.equal(ui.calls.some(({ name }) => name === "task_browser_set"), false);
+});
+
+for (const [label, command, reason] of [
+  ["移除本机连接", "computer_remove", "已取消移除"],
+  ["打开并分享专用浏览器", "computer_browser_share", "已取消分享"],
+  ["选择并分享显示器", "computer_desktop_share", "已取消分享"],
+]) {
+  test(`${label} can be retried after confirmation is canceled`, async () => {
+    let attempts = 0;
+    const ui = await page(async (name) => {
+      if (name === "computers_get") return { computers: [{
+        registrationId: HOME, homeInstanceId: HOME, name: "This Mac", origin: "https://home.example",
+        state: "online", enabled: true, browserShare: "idle", desktopShare: "idle",
+      }] };
+      assert.equal(name, command);
+      if (++attempts === 1) throw reason;
+    });
+    const card = ui.element("connections").children[0];
+    const button = card.children.find((child) => child.tag === "button" && child.textContent === label);
+    await button.fire("click");
+    assert.equal(ui.element("status").textContent, reason);
+    assert.equal(ui.element("connections").children[0], card);
+    assert.equal(button.disabled, false);
+    await button.fire("click");
+    assert.equal(attempts, 2);
+  });
+}
+
 test("the computer card starts and stops preview through native commands for its registration", async () => {
   let browserShare = "idle";
   const ui = await page(async (name, args) => {
@@ -287,6 +348,86 @@ test("a connect link only fills in the home and the code; pairing still waits fo
   assert.equal(ui.calls.filter((call) => call.name === "computer_pair_confirm").length, 0);   // 不替人确认
   await ui.element("pair-form").fire("submit");
   assert.equal(ui.calls.filter((call) => call.name === "computer_pair_confirm").length, 1);
+});
+
+test("a connect link does not fill a code for a different verified home", async () => {
+  let link = { server: "https://home.example", code: "ABCDEFGH2345" };
+  const ui = await page(async (name, args) => {
+    if (name === "pair_link_take") { const taken = link; link = null; return taken; }
+    if (name === "computers_get") return { computers: [] };
+    if (name === "computer_pair_preview") return { previewId: "other-preview", origin: args.origin, homeInstanceId: HOME };
+    throw new Error(`unexpected host command ${name}`);
+  });
+  ui.element("name").value = "My Mac";
+  ui.element("origin").value = "https://other.example";
+  await ui.element("preview-form").fire("submit");
+  assert.equal(ui.element("verified-origin").textContent, "https://other.example");
+  assert.equal(ui.element("code").value, "");
+});
+
+test("reselecting a home releases each pending native preview", async () => {
+  let current;
+  let issued = 0;
+  const ui = await page(async (name, args) => {
+    if (name === "pair_link_take") return null;
+    if (name === "computers_get") return { computers: [] };
+    if (name === "computer_pair_preview") {
+      assert.equal(current, undefined);
+      current = `preview-${++issued}`;
+      return { previewId: current, origin: args.origin, homeInstanceId: HOME };
+    }
+    if (name === "computer_pair_cancel") {
+      assert.equal(args.previewId, current);
+      current = undefined;
+      return;
+    }
+    throw new Error(`unexpected host command ${name}`);
+  });
+  ui.element("name").value = "My Mac";
+  ui.element("origin").value = "https://home.example";
+  for (let i = 0; i < 5; i++) {
+    await ui.element("preview-form").fire("submit");
+    assert.equal(ui.element("pair-form").hidden, false);
+    await ui.element("cancel").fire("click");
+    assert.equal(ui.element("preview-form").hidden, false);
+    assert.equal(ui.element("pair-form").hidden, true);
+  }
+  assert.equal(issued, 5);
+  assert.equal(current, undefined);
+});
+
+test("a link read during identity verification waits before replacing the active preview", async () => {
+  let nextLink = null;
+  const ui = await page(async (name, args) => {
+    if (name === "pair_link_take") { const taken = nextLink; nextLink = null; return taken; }
+    if (name === "computers_get") return { computers: [] };
+    if (name === "computer_pair_preview") return verification;
+    if (name === "computer_pair_cancel") {
+      assert.equal(args.previewId, "older-preview");
+      return;
+    }
+    throw new Error(`unexpected host command ${name}`);
+  });
+  ui.element("name").value = "My Mac";
+  ui.element("origin").value = "https://home.example";
+  let linkArrives;
+  let identityArrives;
+  const verification = new Promise((resolve) => { identityArrives = resolve; });
+  nextLink = new Promise((resolve) => { linkArrives = resolve; });
+  const reading = ui.timers[0]();
+  const verifying = ui.element("preview-form").fire("submit");
+  linkArrives({ server: "https://other.example", code: "ABCDEFGH2345" });
+  await reading;
+  assert.equal(ui.element("origin").value, "https://home.example");
+  identityArrives({ previewId: "older-preview", origin: "https://home.example", homeInstanceId: HOME });
+  await verifying;
+  assert.equal(ui.element("pair-form").hidden, false);
+  assert.equal(ui.element("code").value, "");
+
+  await ui.timers[0]();
+  assert.equal(ui.element("pair-form").hidden, true);
+  assert.equal(ui.element("origin").value, "https://other.example");
+  assert.equal(ui.calls.filter((call) => call.name === "computer_pair_cancel").length, 1);
 });
 
 test("unchanged polling ticks keep existing connection DOM nodes intact to preserve focus", async () => {

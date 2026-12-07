@@ -227,20 +227,6 @@ async def test_many_reader_instances_keep_parallel_turns_and_histories_separate(
         assert all(f"PRIVATE_QUESTION_{other}_ONLY" not in history for other in range(count) if other != index)
 
 
-async def test_reader_does_not_read_project_pipeline_metadata(tmp_path, monkeypatch):
-    instance = bot(tmp_path)
-
-    def forbidden(*_args):
-        pytest.fail("read-only bot consumed unrelated pipeline state")
-
-    for method in ("_pipeline_pointer", "_pipeline_status_line"):
-        monkeypatch.setattr(instance, method, forbidden)
-    await instance._run_turn("给出只读研究结论")
-    await instance._handle_command("/status")
-    await instance._handle_command("/mode build")
-    assert instance.mode == "plan" and not instance._with_dev
-
-
 @pytest.mark.parametrize("conversation,notification", [("primary", False), ("isolated", True)])
 def test_reader_cannot_become_a_primary_or_notification_sink(tmp_path, conversation, notification):
     with pytest.raises(ValueError, match="isolated interactive"):

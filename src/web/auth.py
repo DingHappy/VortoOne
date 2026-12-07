@@ -47,7 +47,7 @@ PUBLIC_DOWNLOAD_ROUTES = frozenset({("GET", "/api/desktop/latest")})
 
 # 鉴权豁免：页面 HTML 外壳（本身不含数据，数据走各自需鉴权的 API）、API 文档、健康检查、
 # 登录/状态端点（必须能在鉴权前访问，否则没法登录）。
-# 浏览器对话台与 PWA 已于 2026-10-17 退役；剩下的页面只有服务首页 / 与流水线审批台 /review。
+# 浏览器对话台与 PWA 已于 2026-10-17 退役，流水线审批台 /review 于 2026-12-04 退役；剩下的页面只有服务首页 /。
 # /api/auth/handover/<一次性交接码>：Desktop 外壳换登录用，凭码本身校验（routers/app_api.py）；
 # 发码的 POST /api/auth/handover 不在此列，仍要主人令牌。
 # /api/app/invitations/<邀请令牌>…：收到邀请的人还没有账号，凭令牌本身看邀请；接受邀请那一条由路由自己
@@ -56,7 +56,7 @@ _EXEMPT_PREFIXES = ("/docs", "/redoc", "/openapi.json", "/static", "/api/auth/ha
                     "/api/app/invitations/",
                     # 例行工作的 webhook 触发地址：凭地址里的随机串（和签名）进，不认登录（routine_hooks.py）
                     "/api/routine-hooks/")
-_EXEMPT_EXACT = {"/", "/review", "/mobile", "/mobile/", "/mobile/manage",
+_EXEMPT_EXACT = {"/",
                  "/api/health", "/api/health/quick",
                  "/api/auth/login", "/api/auth/logout", "/api/auth/status",
                  # 新版 Desktop 界面在登录前要读的服务信息与登录入口（routers/app_api.py）：不含任何数据
@@ -81,11 +81,7 @@ _EXEMPT_EXACT = {"/", "/review", "/mobile", "/mobile/", "/mobile/manage",
                  # 手机 App 对话的本机转发：只认专用令牌 + 回环来源（routers/app_relay.py）
                  "/api/assistant/app-relay/turn", "/api/assistant/app-relay/status",
                  "/api/assistant/app-relay/card", "/api/assistant/app-relay/chat",
-                 "/api/assistant/app-relay/op", "/api/assistant/app-relay/timeline",
                  "/api/assistant/app-relay/access",
-                 "/api/assistant/app-relay/teams", "/api/assistant/app-relay/team",
-                 "/api/assistant/app-relay/team-op", "/api/assistant/app-relay/side-chats",
-                 "/api/assistant/app-relay/side-chat",
                  '/api/assistant/app-relay/staff-actions', '/api/assistant/app-relay/staff-action',
                  # AI 应用接入（routers/ai_apps.py）：发现文档与 OAuth 端点各自核对授权码、令牌；
                  # /mcp 只认它自己发的 Bearer 令牌（主人令牌在那里不算数）。没设主人令牌时这一套整个关着
@@ -117,27 +113,47 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     ("GET", "/api/mobile/native/authorize"), ("POST", "/api/mobile/native/exchange"),
     ("GET", "/api/mobile/native/bootstrap"), ("GET", "/api/mobile/native/snapshot"),
     ("POST", "/api/mobile/native/logout"),
-    # 原生 App 作为主人终端的写入：原生会话 + 设备签名（批准另需生物识别钥匙），默认关闭
-    ("POST", "/api/mobile/native/keys"), ("GET", "/api/mobile/native/decisions"),
-    ("POST", "/api/mobile/native/decide"), ("POST", "/api/mobile/native/capture"),
-    ("GET", "/api/mobile/native/changes"), ("POST", "/api/mobile/native/undo"),
-    ("POST", "/api/mobile/native/push"),
+    # 原生 App 作为主人终端的写入：原生会话 + 设备签名，默认关闭
+    ("POST", "/api/mobile/native/keys"), ("POST", "/api/mobile/native/push"),
     # 对话：发送与批卡要设备签名；读取要求钥匙已被信任；经本机专用接口转给常驻助理（ADR-012）
     ("POST", "/api/mobile/native/chat/send"), ("GET", "/api/mobile/native/chat/turn"),
     ("GET", "/api/mobile/native/chat"), ("POST", "/api/mobile/native/chat/card"),
     # 普通专员卡片：受信设备读取，签名具体决定；高级别卡片只读（L6）
     ('GET', '/api/mobile/native/staff/actions'), ('POST', '/api/mobile/native/staff/action'),
-    # 任务单：读要求钥匙已被信任；下发要批准钥匙（Face ID），撤回用日常钥匙
-    ("GET", "/api/mobile/native/dispatches"), ("POST", "/api/mobile/native/dispatch"),
-    # 动态时间线：读要求钥匙已被信任；恢复被暂停的目标要日常钥匙签名
-    ("GET", "/api/mobile/native/timeline"), ("POST", "/api/mobile/native/goal-advance/resume"),
     ("GET", "/api/mobile/native/access"),
-    # 任务小组：读要求钥匙已被信任；在群里说话、验收 / 退回要批准钥匙（Face ID），停止用日常钥匙（ADR-017 M3）
-    ("GET", "/api/mobile/native/teams"), ("GET", "/api/mobile/native/team"),
-    ("POST", "/api/mobile/native/team/message"), ("POST", "/api/mobile/native/team/decide"),
-    ("POST", "/api/mobile/native/team/stop"),
-    # 旁聊：只读，要求钥匙已被信任
-    ("GET", "/api/mobile/native/side-chats"), ("GET", "/api/mobile/native/side-chat"),
+    # Mobile Gateway v2（ADR-036）：精确静态白名单，统一 v2m_ 移动会话与硬件签名校验
+    ("GET", "/api/mobile/v2/discovery"),
+    ("POST", "/api/mobile/v2/session/exchange"),
+    ("POST", "/api/mobile/v2/session/email"),
+    ("POST", "/api/mobile/v2/session/owner-token"),
+    ("POST", "/api/mobile/v2/session/logout"),
+    ("POST", "/api/mobile/v2/account/bind-platform"),
+    ("GET", "/api/mobile/v2/bootstrap"),
+    ("GET", "/api/mobile/v2/conversations"),
+    ("POST", "/api/mobile/v2/dms/open"),
+    ("POST", "/api/mobile/v2/channels/create"),
+    ("POST", "/api/mobile/v2/channels/join"),
+    ("POST", "/api/mobile/v2/channels/read"),
+    ("POST", "/api/mobile/v2/channels/mute"),
+    ("GET", "/api/mobile/v2/messages"),
+    ("POST", "/api/mobile/v2/messages/send"),
+    ("GET", "/api/mobile/v2/thread"),
+    ("POST", "/api/mobile/v2/messages/reaction"),
+    ("GET", "/api/mobile/v2/notifications"),
+    ("POST", "/api/mobile/v2/notifications/read"),
+    ("GET", "/api/mobile/v2/approvals"),
+    ("POST", "/api/mobile/v2/approvals/decide"),
+    ("POST", "/api/mobile/v2/keys"),
+    ("POST", "/api/mobile/v2/push"),
+    ("GET", "/api/mobile/v2/devices"),
+    ("POST", "/api/mobile/v2/devices/revoke"),
+    ("GET", "/api/mobile/v2/notification-prefs"),
+    ("POST", "/api/mobile/v2/notification-prefs"),
+    ("POST", "/api/mobile/v2/invitations/create"),
+    ("GET", "/api/mobile/v2/workbench"),
+    ("GET", "/api/mobile/v2/document"),
+    ("GET", "/api/mobile/v2/document/file"),
+    ("POST", "/api/mobile/v2/attachments/upload"),
 })
 
 
@@ -164,6 +180,12 @@ def ct_eq(candidate: str, token: str) -> bool:
 
 
 def _token_ok(request) -> bool:
+    if request.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(request)
+        if bridge is not None:
+            return bridge.role == "owner"
+        return False
     token = get_api_token()
     if not token:
         return True  # 未配置 token：本地开发放行
@@ -224,6 +246,10 @@ def require_shell() -> None:
 
 def ws_token_ok(websocket) -> bool:
     """WebSocket 鉴权：未配置 token 放行，否则校验 Bearer 头或**同源握手自带的 Cookie**（不再收 ?token=）。"""
+    if websocket.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(websocket)
+        return bridge is not None and bridge.role == "owner"
     token = get_api_token()
     if not token:
         return True

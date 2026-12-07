@@ -5,8 +5,7 @@
 2. 全档案工具清单审计：覆盖全部 ``build_session`` 会话档案与可选工具工厂，校验每个工具都有合法的
    ``operation_kind`` / ``possible_operations``、统一走 ``invoke_tool_handler`` 包装、交互式会话下非只读非内部工具
    均绑定确认门。
-3. ``mode="build"``（无 plan 兜底）行为阻断：拒绝确认或无人值守时，代表性写/执行/外发/不可逆工具不落地副作用；
-   混合读写工具（``codex_supervision``）读路径不误弹确认，写路径必过确认门。
+3. ``mode="build"``（无 plan 兜底）行为阻断：拒绝确认或无人值守时，代表性写/执行/外发/不可逆工具不落地副作用。
 4. 批量执行串行化：带非 ``read`` 操作类别或确认标记的工具即使未显式写 ``serial=True``，也不会在 ``run_tool_batch``
    中并发竞态确认卡。
 5. 手机 ``owner_device`` 能力档案补齐：新加的任务协作状态变更工具（``task_answer`` / ``task_release`` /
@@ -45,7 +44,7 @@ async def _deny(*_args, **_kwargs) -> bool:
 
 
 def _register_resident_project(tmp_path: Path, monkeypatch) -> Path:
-    """在工作区之外的隔离 HOME 下登记一个常驻项目，确保 build_dispatch_tools 与 BrowserConnections 正常挂载。"""
+    """在工作区之外的隔离 HOME 下登记一个常驻项目，确保 BrowserConnections 正常挂载。"""
     home = tmp_path / "fake_home"
     home.mkdir(parents=True, exist_ok=True)
     workspace = tmp_path / "workspace"
@@ -104,7 +103,6 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
     monkeypatch.setenv("VORTOONE_DESKTOP_SIDECAR", "1")
     monkeypatch.setenv("VORTOONE_ENABLE_BROWSER_CONTROL", "1")
     monkeypatch.setenv("VORTOONE_ENABLE_DESKTOP_CONTROL", "1")
-    monkeypatch.setattr("src.scheduling.team_runner.get_team_runner", lambda: object())
 
     root = str(workspace)
     member_root = workspace / ".vortoone" / "members" / "spaces" / "m_111111111111"
@@ -114,7 +112,7 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
         ("web-general", root, dict(kind="web", workspace_scope="general", confirm=_deny, can_ask_human=True, allow_local_files=True), True),
         ("web-project", root, dict(kind="web", workspace_scope="project", confirm=_deny, can_ask_human=True), True),
         ("web-scratch", root, dict(kind="web", workspace_scope="scratch", confirm=_deny, can_ask_human=True), True),
-        ("cli-project", root, dict(kind="cli", workspace_scope="project", confirm=_deny, can_ask_human=True), True),
+        ("local-project", root, dict(kind="web", workspace_scope="project", confirm=_deny, can_ask_human=True, capability_profile="local"), True),
         ("im-general", root, dict(kind="im", workspace_scope="general", confirm=_deny, can_ask_human=True), True),
         ("app-owner-device", root, dict(kind="web", workspace_scope="general", confirm=_deny, can_ask_human=True, capability_profile=OWNER_DEVICE_PROFILE), True),
         ("unattended-cron", root, dict(kind="web", workspace_scope="general", confirm=None, can_ask_human=False, capability_profile="unattended"), False),
@@ -137,8 +135,6 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
     assert {
         "save_memory", "personal_goal_create", "edit_file", "write_file",
         "run_command", "delete_artifact", "publish_artifact", "open_pr",
-        "codex_supervision",
-        "team_propose", "team_decide", "team_stop",
     } <= seen_non_read_only
 
     # 再补齐未默认挂载进 build_session 的全部可选工具工厂
@@ -188,19 +184,17 @@ def test_all_session_profiles_and_optional_toolsets_satisfy_safety_contract(tmp_
 
 
 async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_path, monkeypatch):
-    """脱离 plan 模式保护（全程 mode='build'）：拒绝或无人值守下，写/删/调监管/忘回答均不得产生副作用。"""
+    """脱离 plan 模式保护（全程 mode='build'）：拒绝或无人值守下，写/删均不得产生副作用。"""
     workspace = _register_resident_project(tmp_path, monkeypatch)
     root = str(workspace)
 
     from src.agents.tools.artifacts import ArtifactStore
-    from src.scheduling import codex_supervisor as sup
     from src.workflow.workbench.personal_goals import PersonalGoals
 
     store = ArtifactStore(root)
     artifact = store.publish("原稿", "<p>保留</p>")
-    sup.save_config(root, interval_minutes=30, nudge=True)
 
-    # 1. 有人值守但拒绝确认：web-general（含 codex_supervision、artifact、personal_goal）
+    # 1. 有人值守但拒绝确认：web-general（artifact、personal_goal）
     asked_kinds: list[tuple[str, str]] = []
 
     async def human_deny(message: str, kind: str | None = None) -> bool:
@@ -211,12 +205,7 @@ async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_pa
         root, kind="web", workspace_scope="general", llm=object(),
         confirm=human_deny, can_ask_human=True,
     )
-    # 读路径：codex_supervision 不带参数不应误弹写确认
-    read_sup = await general._run_tool("codex_supervision", {}, "build", lambda _: None)
-    assert "30" in read_sup and not asked_kinds
-
     # 写路径：全部经过确认门并因拒绝而零副作用
-    await general._run_tool("codex_supervision", {"interval_minutes": 60}, "build", lambda _: None)
     await general._run_tool("delete_artifact", {"id": artifact["id"]}, "build", lambda _: None)
     await general._run_tool(
         "personal_goal_create",
@@ -225,19 +214,16 @@ async def test_build_mode_blocks_mutating_tools_when_denied_or_unattended(tmp_pa
         lambda _: None,
     )
 
-    assert sup.load_config(root)["interval_minutes"] == 30
     assert store.exists(artifact["id"])
     assert PersonalGoals(root).list() == []
-    assert [k for k, _ in asked_kinds] == [trust.WRITE, trust.IRREVERSIBLE, trust.OWN_DATA]
+    assert [k for k, _ in asked_kinds] == [trust.IRREVERSIBLE, trust.OWN_DATA]
 
     # 2. 无人值守（unattended + can_ask_human=False）：全程 mode='build' 依然 fail-closed
     unattended = build_session(
         root, kind="web", workspace_scope="general", llm=object(),
         confirm=None, can_ask_human=False, capability_profile="unattended",
     )
-    await unattended._run_tool("codex_supervision", {"interval_minutes": 90}, "build", lambda _: None)
     await unattended._run_tool("delete_artifact", {"id": artifact["id"]}, "build", lambda _: None)
-    assert sup.load_config(root)["interval_minutes"] == 30
     assert store.exists(artifact["id"])
 
     # 3. 项目会话（web-project）：write_file 在 mode='build' 拒绝时不落盘

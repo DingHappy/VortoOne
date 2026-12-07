@@ -120,13 +120,3 @@ def test_the_owner_cannot_delete_their_account_here(home):
     assert owner.get("/api/app/me").status_code == 200
     assert TestClient(home["app"]).request("DELETE", "/api/app/account", json={}).status_code == 401
 
-
-def test_deleting_the_whole_home_is_refused_honestly(home):
-    owner, base = home["owner"], home["base"]
-    for path in (f"{base}/deletion/code", f"{base}/deletion"):
-        refused = owner.post(path, json={"password": "x"}, headers=ORIGIN)
-        assert (refused.status_code, refused.json()["error"]["code"]) == (409, "org.delete_unsupported")
-    assert owner.request("DELETE", f"{base}/deletion", headers=ORIGIN).status_code == 204
-    assert "deletion" not in owner.get("/api/app/me").json()["organizations"][0]
-    member = _join(home)
-    assert member.post(f"{base}/deletion", json={}).status_code == 403

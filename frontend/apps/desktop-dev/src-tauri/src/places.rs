@@ -87,21 +87,23 @@ impl ServerList {
         }
     }
 
-    /// 这台电脑上的服务换了地址（端口被占后换了一个）：列表里旧的那条换成新的，当前的跟着换。
-    pub fn moved(&mut self, old: Option<&str>, new: &str) {
-        let Some(new) = origin(new) else { return };
-        if let Some(old) = old.and_then(origin) {
-            if old != new {
-                for item in self.servers.iter_mut() {
-                    if *item == old { *item = new.clone(); }
-                }
-                if self.current.as_deref() == Some(old.as_str()) {
-                    self.current = Some(new.clone());
-                }
-                let mut seen = Vec::new();
-                self.servers.retain(|s| if seen.contains(s) { false } else { seen.push(s.clone()); true });
+    /// 记录本机服务的端口变化。当前选的是别的服务时，保留那个地址。
+    pub fn local_started(&mut self, old: Option<&str>, new: &str) -> Result<(), String> {
+        let new = origin(new).ok_or("本机服务地址无效")?;
+        if let Some(old) = old.and_then(origin).filter(|old| old != &new) {
+            for item in &mut self.servers {
+                if *item == old { *item = new.clone(); }
             }
+            if self.current.as_deref() == Some(old.as_str()) {
+                self.current = Some(new.clone());
+            }
+            let mut seen = Vec::new();
+            self.servers.retain(|s| if seen.contains(s) { false } else { seen.push(s.clone()); true });
         }
+        if self.current.is_none() {
+            self.choose(&new)?;
+        }
+        Ok(())
     }
 }
 
@@ -121,6 +123,8 @@ pub struct LocalState {
     pub copy_to: Option<String>,
     /// 清空重来时旧数据挪到了哪里。
     pub erased: Option<String>,
+    /// A reset retires the old source-mode settings file without touching that external file.
+    pub ignore_legacy_model_env: bool,
     /// 首次引导填的所有者名字和邮箱。所有者是 App 保管的所有者密钥，登录不靠它们；留给以后的账号与云端。
     pub owner_name: Option<String>,
     pub owner_email: Option<String>,
@@ -132,7 +136,8 @@ pub struct LocalState {
 impl Default for LocalState {
     fn default() -> Self {
         LocalState { installed: false, run: false, held: false, held_until: None, url: None, nightly: false,
-                     copy_to: None, erased: None, owner_name: None, owner_email: None, public_url: None,
+                     copy_to: None, erased: None, ignore_legacy_model_env: false,
+                     owner_name: None, owner_email: None, public_url: None,
                      reach_port: None }
     }
 }
@@ -222,6 +227,12 @@ pub fn desktop_setup_at_model(home: &Path) -> bool {
 }
 
 impl LocalState {
+    /// 只有已记录的地址才指向这个 App 管的服务。回环地址上的其他端口可以是另一个服务。
+    pub fn owns_server(&self, server: &str) -> bool {
+        let Some(server) = origin(server) else { return false; };
+        self.url.as_deref().and_then(origin).as_deref() == Some(server.as_str()) || self.is_public(&server)
+    }
+
     /// `server` 是不是这台电脑上的服务经 Tailscale 对外的地址：那还是这里，照本机的办法打开和登录。
     pub fn is_public(&self, server: &str) -> bool {
         self.installed && self.public_url.as_deref().is_some_and(|url| origin(url).as_deref() == origin(server).as_deref())
@@ -231,6 +242,21 @@ impl LocalState {
     pub fn should_start(&self, now_ms: u64) -> bool {
         self.installed && self.run && !(self.held && self.held_until.is_none_or(|until| now_ms < until))
     }
+
+    pub fn timed_hold(&self) -> Option<u64> {
+        self.held_until.filter(|_| self.installed && self.run && self.held)
+    }
+
+    pub fn hold_due(&self, deadline: u64, now_ms: u64) -> bool {
+        self.timed_hold() == Some(deadline) && now_ms >= deadline
+    }
+
+    pub fn release_due_hold(&mut self, deadline: u64, now_ms: u64) -> bool {
+        if !self.hold_due(deadline, now_ms) { return false; }
+        self.held = false;
+        self.held_until = None;
+        true
+    }
 }
 
 /// App 刚打开时做什么。
@@ -239,21 +265,22 @@ pub enum Opening {
     /// 启动这台电脑上的服务，主窗口打开它。
     Local,
     /// 主窗口打开别处的这个服务（它自己的登录页）。
-    Remote(String),
+    Remote { server: String, start_local: bool },
     /// 什么都还没选：首次引导。
     Welcome,
 }
 
 pub fn opening(list: &ServerList, local: &LocalState, now_ms: u64) -> Opening {
-    let local_url = local.url.as_deref().and_then(origin);
     match &list.current {
-        Some(current) if local_url.as_deref() == Some(current.as_str()) || local.is_public(current)
-            || (is_loopback(current) && local.installed) => {
+        Some(current) if local.owns_server(current) => {
             if local.should_start(now_ms) { Opening::Local } else { Opening::Welcome }
         }
-        Some(current) if !is_loopback(current) => Opening::Remote(current.clone()),
-        _ if local.should_start(now_ms) => Opening::Local,
-        _ => Opening::Welcome,
+        Some(current) => Opening::Remote {
+            server: current.clone(),
+            start_local: local.should_start(now_ms) && local.timed_hold().is_none(),
+        },
+        None if local.should_start(now_ms) => Opening::Local,
+        None => Opening::Welcome,
     }
 }
 
@@ -429,9 +456,44 @@ mod tests {
     fn a_new_local_port_replaces_the_old_entry() {
         let mut list = ServerList { current: Some("http://127.0.0.1:4000".into()),
                                     servers: vec!["https://a.example".into(), "http://127.0.0.1:4000".into()] };
-        list.moved(Some("http://127.0.0.1:4000"), "http://127.0.0.1:4011");
+        list.local_started(Some("http://127.0.0.1:4000"), "http://127.0.0.1:4011").unwrap();
         assert_eq!(list.servers, ["https://a.example", "http://127.0.0.1:4011"]);
         assert_eq!(list.current.as_deref(), Some("http://127.0.0.1:4011"));
+    }
+
+    #[test]
+    fn local_address_changes_preserve_another_selected_loopback() {
+        let first = "http://127.0.0.1:4000";
+        let other = "http://127.0.0.1:5000";
+        let next = "http://127.0.0.1:4011";
+        let mut list = ServerList::default();
+        list.local_started(None, first).unwrap();
+        assert_eq!(list.current.as_deref(), Some(first));
+        list.choose(other).unwrap();
+        list.local_started(Some(first), next).unwrap();
+        assert_eq!(list.servers, [next, other]);
+        assert_eq!(list.current.as_deref(), Some(other));
+    }
+
+    #[test]
+    fn a_saved_external_loopback_reopens_with_or_without_a_local_installation() {
+        let dir = temp("other-loopback");
+        let other = "http://127.0.0.1:5000";
+        let mut list = ServerList::default();
+        list.choose(other).unwrap();
+        write_servers(&dir, &list).unwrap();
+        let list = read_servers(&dir);
+        let installed = LocalState {
+            installed: true,
+            run: true,
+            url: Some("http://127.0.0.1:4000".into()),
+            ..LocalState::default()
+        };
+        assert!(installed.owns_server("http://127.0.0.1:4000/"));
+        assert!(!installed.owns_server(other));
+        assert_eq!(opening(&list, &LocalState::default(), 0), Opening::Remote { server: other.into(), start_local: false });
+        assert_eq!(opening(&list, &installed, 0), Opening::Remote { server: other.into(), start_local: true });
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -532,20 +594,49 @@ mod tests {
     }
 
     #[test]
+    fn relaunch_preserves_the_timed_hold_and_only_its_current_deadline_can_release_it() {
+        let dir = temp("hold-deadline");
+        let current = LocalState {
+            installed: true, run: true, held: true, held_until: Some(1000), ..LocalState::default()
+        };
+        write_local(&dir, &current).unwrap();
+        let mut restored = read_local(&dir, &dir);
+        assert_eq!(restored.timed_hold(), Some(1000));
+        assert!(!restored.release_due_hold(1000, 999));
+        assert!(!restored.release_due_hold(500, 1000));
+        assert!(restored.hold_due(1000, 1000));
+        assert_eq!(read_local(&dir, &dir).timed_hold(), Some(1000));
+        assert!(restored.release_due_hold(1000, 1000));
+        assert!(restored.should_start(1000));
+        assert!(!restored.release_due_hold(1000, 1001));
+
+        let mut indefinite = LocalState { held_until: None, ..current };
+        assert_eq!(indefinite.timed_hold(), None);
+        assert!(!indefinite.release_due_hold(1000, u64::MAX));
+        assert!(!indefinite.should_start(u64::MAX));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn what_opens_first() {
         let installed = LocalState { installed: true, run: true, url: Some("http://127.0.0.1:4000".into()), ..LocalState::default() };
         let none = LocalState::default();
         let remote = ServerList { current: Some("https://a.example".into()), servers: vec!["https://a.example".into()] };
         let here = ServerList { current: Some("http://127.0.0.1:4000".into()), servers: vec!["http://127.0.0.1:4000".into()] };
         assert_eq!(opening(&ServerList::default(), &none, 0), Opening::Welcome);
-        assert_eq!(opening(&remote, &none, 0), Opening::Remote("https://a.example".into()));
-        assert_eq!(opening(&remote, &installed, 0), Opening::Remote("https://a.example".into()));
+        let remote_open = |start_local| Opening::Remote { server: "https://a.example".into(), start_local };
+        assert_eq!(opening(&remote, &none, 0), remote_open(false));
+        assert_eq!(opening(&remote, &installed, 0), remote_open(true));
         assert_eq!(opening(&here, &installed, 0), Opening::Local);
         let held = LocalState { held: true, held_until: Some(1000), ..installed.clone() };
         assert_eq!(opening(&here, &held, 999), Opening::Welcome);
         assert_eq!(opening(&here, &held, 1000), Opening::Local);
+        assert_eq!(opening(&remote, &held, 999), remote_open(false));
+        assert_eq!(opening(&remote, &held, 1000), remote_open(false)); // The persisted timer owns this resume.
         let stopped = LocalState { held: true, held_until: None, ..installed.clone() };
         assert_eq!(opening(&here, &stopped, u64::MAX), Opening::Welcome);
+        assert_eq!(opening(&remote, &stopped, u64::MAX), remote_open(false));
+        assert_eq!(opening(&remote, &LocalState { run: false, ..installed.clone() }, 0), remote_open(false));
         // 选的是这里经 Tailscale 对外的地址：还是这里，照本机的办法打开
         let shared = LocalState { public_url: Some("https://box.tail1.ts.net".into()), ..installed };
         let public = ServerList { current: Some("https://box.tail1.ts.net/".into()), servers: vec![] };

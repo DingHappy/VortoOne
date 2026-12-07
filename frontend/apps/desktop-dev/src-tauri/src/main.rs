@@ -6,6 +6,8 @@ mod reach;
 mod shell;
 mod model_settings;
 #[cfg(target_os = "macos")]
+mod microphone_settings;
+#[cfg(target_os = "macos")]
 mod opencode_handoff;
 mod connector;
 mod connector_secrets;
@@ -26,6 +28,8 @@ use tauri::{
 
 const RELEASES: &str = "https://github.com/DingHappy/VortoOne/releases";
 const STABLE: &str = "https://github.com/DingHappy/VortoOne/releases/latest";
+#[cfg(target_os = "windows")]
+const AI_CONTENT_REPORT_ADDRESS: &str = "service@vortotech.com";
 
 fn is_stable_channel(config: &tauri::utils::config::Config) -> bool {
     config.identifier == "com.vorto.vortoone"
@@ -35,9 +39,9 @@ fn desktop_menu_name(config: &tauri::utils::config::Config) -> &'static str {
     if is_stable_channel(config) { "工作区" } else { "开发版" }
 }
 
-/// 关窗口时只藏起来的窗口：macOS 上的主窗口和欢迎窗口（App 照常留在 Dock 里）。其它系统照旧关掉。
+/// Keep these macOS windows alive when they are dismissed.
 fn hides_on_close(label: &str) -> bool {
-    cfg!(target_os = "macos") && (label == LIVE || label == "welcome")
+    cfg!(target_os = "macos") && (matches!(label, LIVE | "welcome") || is_model_settings_window(label))
 }
 
 fn desktop_window<'a>(
@@ -64,7 +68,21 @@ fn computer_download(url: &tauri::Url) -> bool {
         })
 }
 #[derive(Default)]
-struct ConnectionGate(std::sync::Mutex<()>);
+struct ConnectionGate(std::sync::Mutex<()>, std::sync::Mutex<u64>);
+
+impl ConnectionGate {
+    fn intent(&self) -> Result<std::sync::MutexGuard<'_, u64>, String> {
+        self.1.lock().map_err(|_| "本机服务状态不可用，请稍后重试。".into())
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.intent().is_ok_and(|current| *current == generation)
+    }
+
+    fn maintenance(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.0.try_lock().map_err(|_| "local-server-busy".into())
+    }
+}
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct LiveFullscreen(std::sync::atomic::AtomicBool);
@@ -77,6 +95,12 @@ impl LiveAddress {
     fn set(&self, port: u16) { self.set_origin(&backend::origin(port), port); }
     fn set_origin(&self, origin: &str, local_port: u16) {
         if let Ok(mut slot) = self.0.lock() { *slot = (origin.to_string(), local_port); }
+    }
+    fn replace_if_current(&self, previous: &str, port: u16) -> bool {
+        let Ok(mut slot) = self.0.lock() else { return false; };
+        if slot.0 != previous { return false; }
+        *slot = (backend::origin(port), port);
+        true
     }
     fn clear(&self) { self.set_origin("", 0); }
     fn port(&self) -> u16 { self.0.lock().map(|slot| slot.1).unwrap_or(0) }
@@ -120,7 +144,7 @@ enum NewWindowAction {
 }
 
 fn is_native_action_path(path: &str) -> bool {
-    path == SETUP_MODEL_PATH
+    model_settings_path(path)
         || path == NATIVE_UPDATE_CHECK_PATH
         || path.starts_with("/settings/native-open-codex/")
         || path.starts_with("/settings/native-open-opencode/")
@@ -161,11 +185,24 @@ fn show(
     height: f64,
 ) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(label) {
+        if is_model_settings_window(label) && hides_on_close(label) {
+            if window.is_minimized()? {
+                window.unminimize()?;
+            } else if !window.is_visible()? {
+                window.reload()?;
+            }
+        }
         window.show()?;
         window.set_focus()?;
         return Ok(());
     }
-    desktop_window(app, label, WebviewUrl::App(path.into()))
+    let window = desktop_window(app, label, WebviewUrl::App(path.into()));
+    let window = match label {
+        QUICK_MODEL_SETTINGS_WINDOW => window.initialization_script("window.__vortooneQuickModelSettings = true;"),
+        DEEPSEEK_MODEL_SETTINGS_WINDOW => window.initialization_script("window.__vortooneDeepSeekModelSettings = true;"),
+        _ => window,
+    };
+    window
         .title(title)
         .inner_size(width, height)
         .min_inner_size(900.0_f64.min(width), 600.0_f64.min(height))
@@ -191,13 +228,42 @@ fn show_versions(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 const LIVE: &str = "live";
+const MODEL_SETTINGS_WINDOW: &str = "model-settings";
+const QUICK_MODEL_SETTINGS_WINDOW: &str = "quick-model-settings";
+const DEEPSEEK_MODEL_SETTINGS_WINDOW: &str = "deepseek-model-settings";
 const SETUP_MODEL_PATH: &str = "/onboarding/native-model-settings";
+const QUICK_SETUP_MODEL_PATH: &str = "/onboarding/native-quick-model-settings";
+const DEEPSEEK_SETUP_MODEL_PATH: &str = "/settings/native-configure-deepseek";
 const NATIVE_UPDATE_CHECK_PATH: &str = "/settings/native-check-update";
 const BROWSER_SIGN_IN_PATH: &str = "/desktop/sign-in";
 const SIGNED_IN_PATH: &str = "/desktop/signed-in";
 
 fn show_model_settings(app: &tauri::AppHandle) -> tauri::Result<()> {
-    show(app, "model-settings", "model-settings.html", "配置模型", 620.0, 690.0)
+    show_model_settings_window(app, MODEL_SETTINGS_WINDOW)
+}
+
+fn model_settings_path(path: &str) -> bool {
+    matches!(path, SETUP_MODEL_PATH | QUICK_SETUP_MODEL_PATH | DEEPSEEK_SETUP_MODEL_PATH)
+}
+
+fn is_model_settings_window(label: &str) -> bool {
+    matches!(label, MODEL_SETTINGS_WINDOW | QUICK_MODEL_SETTINGS_WINDOW | DEEPSEEK_MODEL_SETTINGS_WINDOW)
+}
+
+fn show_model_settings_window(app: &tauri::AppHandle, label: &'static str) -> tauri::Result<()> {
+    let open = move |handle: &tauri::AppHandle| {
+        show(handle, label, "model-settings.html", "配置模型", 620.0, 690.0)
+    };
+    if !hides_on_close(label) {
+        return open(app);
+    }
+    // Serialize the visibility check and reopening on the AppKit thread.
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Err(error) = open(&handle) {
+            eprintln!("无法打开模型配置窗口: {error}");
+        }
+    })
 }
 
 fn ai_connections_target(mut url: tauri::Url) -> Option<tauri::Url> {
@@ -305,12 +371,21 @@ fn open_personal_codex(app: &tauri::AppHandle, target: &tauri::Url) {
 }
 
 fn setup_model_navigation(source: &tauri::Url, target: &tauri::Url, live_origin: &str, managed_origin: &str) -> bool {
-    let workspace_page = source.path().strip_prefix("/org/")
+    let workspace = source.path().strip_prefix("/org/")
         .and_then(|path| path.split_once('/'))
-        .is_some_and(|(org, page)| !org.is_empty() && matches!(page, "home" | "settings/usage"));
-    (source.path() == "/onboarding" || workspace_page)
-        && target.path() == SETUP_MODEL_PATH
+        .filter(|(org, _)| !org.is_empty());
+    let workspace_page = workspace
+        .is_some_and(|(_, page)| matches!(page, "home" | "settings/usage")
+            || page.strip_prefix("dm/agent/").is_some_and(|id| !id.is_empty() && id.bytes().all(|byte|
+                byte.is_ascii_hexdigit() || byte == b'-')));
+    let permitted_page = match target.path() {
+        SETUP_MODEL_PATH | QUICK_SETUP_MODEL_PATH => source.path() == "/onboarding" || workspace_page,
+        DEEPSEEK_SETUP_MODEL_PATH => workspace.is_some_and(|(_, page)| page == "settings/usage"),
+        _ => false,
+    };
+    permitted_page
         && target.query().is_none() && target.fragment().is_none()
+        && places::is_loopback(managed_origin)
         && live_origin == managed_origin
         && places::origin(source.as_str()).as_deref() == Some(managed_origin)
         && places::origin(target.as_str()).as_deref() == Some(managed_origin)
@@ -323,7 +398,12 @@ fn open_setup_model_settings(app: &tauri::AppHandle, target: &tauri::Url) {
     let Ok(data) = app.path().app_data_dir() else { return; };
     if setup_model_navigation(&source, target, &app.state::<LiveAddress>().origin(), &managed)
         && (source.path() != "/onboarding" || places::desktop_setup_at_model(&data.join("home"))) {
-        if let Err(error) = show_model_settings(app) {
+        let label = match target.path() {
+            QUICK_SETUP_MODEL_PATH => QUICK_MODEL_SETTINGS_WINDOW,
+            DEEPSEEK_SETUP_MODEL_PATH => DEEPSEEK_MODEL_SETTINGS_WINDOW,
+            _ => MODEL_SETTINGS_WINDOW,
+        };
+        if let Err(error) = show_model_settings_window(app, label) {
             eprintln!("无法打开模型配置窗口: {error}");
         }
     }
@@ -408,9 +488,45 @@ fn connect(app: tauri::AppHandle) {
     start_backend(app, true);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BackendStart {
+    Workspace,
+    Background,
+    Resume,
+    TimedResume(u64),
+}
+
+impl BackendStart {
+    fn opens_workspace(self, resume_local_window: bool, local_selected: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Workspace => true,
+            Self::Background => false,
+            Self::Resume | Self::TimedResume(_) => resume_local_window && local_selected(),
+        }
+    }
+}
+
 fn start_backend(app: tauri::AppHandle, open_workspace: bool) {
+    let mode = if open_workspace { BackendStart::Workspace } else { BackendStart::Background };
+    spawn_backend_start(app, mode);
+}
+
+fn spawn_backend_start(app: tauri::AppHandle, mode: BackendStart) {
+    let generation = match app.state::<ConnectionGate>().intent() {
+        Ok(current) => *current,
+        Err(error) => { eprintln!("连接后端失败: {error}"); return; }
+    };
+    queue_backend_start(app, mode, generation);
+}
+
+fn resume_backend(app: tauri::AppHandle, generation: u64) {
+    queue_backend_start(app, BackendStart::Resume, generation);
+}
+
+fn queue_backend_start(app: tauri::AppHandle, mode: BackendStart, generation: u64) {
     std::thread::spawn(move || {
-        if let Err(error) = start_backend_now(&app, open_workspace) {
+        if let Err(error) = start_backend_now(&app, mode, generation) {
+            if !app.state::<ConnectionGate>().is_current(generation) { return; }
             eprintln!("连接后端失败: {error}");
             let message = format!("{} · 没有连上后端：{error}", app.package_info().name);
             if let Some(window) = app.get_webview_window("main") {
@@ -420,15 +536,16 @@ fn start_backend(app: tauri::AppHandle, open_workspace: bool) {
     });
 }
 
-fn connect_now(app: &tauri::AppHandle) -> Result<(), String> {
-    start_backend_now(app, true)
+fn resume_backend_now(app: &tauri::AppHandle, generation: u64) -> Result<(), String> {
+    start_backend_now(app, BackendStart::Resume, generation)
 }
 
-fn start_backend_now(app: &tauri::AppHandle, open_workspace: bool) -> Result<(), String> {
+fn start_backend_now(app: &tauri::AppHandle, mode: BackendStart, generation: u64) -> Result<(), String> {
     let gate = app.state::<ConnectionGate>();
     let _guard = gate.0.lock().map_err(|_| "本机服务状态不可用，请稍后重试。")?;
     let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let backend = app.state::<backend::Backend>();
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
     let ui = resources.join("web");
     let runtime = resources.join("runtime").join(backend::BUNDLED_RUNTIME);
@@ -436,49 +553,100 @@ fn start_backend_now(app: &tauri::AppHandle, open_workspace: bool) -> Result<(),
     let config = if runtime.is_file() { None } else {
         let Ok(text) = std::fs::read_to_string(config_dir.join(backend::CONFIG_FILE)) else { return Ok(()); };
         let mut config = backend::parse_config(&text)?;
-        if let Some(path) = &env_file {
-            config.env_file = Some(path.clone());
-        }
+        config.env_file = env_file.clone();
         Some(config)
     };
-    std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-    app.state::<backend::Backend>().stop();
-    shell::set_phase(app, "starting");
-    let key = backend::owner_key(&data.join(places::OWNER_KEY_FILE))?;
-    let started = if let Some(config) = config {
-        backend::start(&config, &data.join("home"), &ui, &data.join("backend.log"), &key)
-    } else {
-        backend::start_bundled(
-            &runtime, env_file.as_deref(), &data.join("home"), &ui, &data.join("backend.log"), &key,
-            &app.package_info().version.to_string(),
-        )
-    };
-    let (mut child, port, token, native) = match started {
-        Ok(found) => found,
-        Err(error) => {
-            shell::set_phase(app, "failing");
-            return Err(error);
+    let address = app.state::<LiveAddress>();
+    let expected_live = address.origin();
+    let (resume_local_window, initial_selection) = {
+        let intent = gate.intent()?;
+        if *intent != generation { return Ok(()); }
+        let local = places::read_local(&config_dir, &data);
+        if !local.installed && local.erased.is_some() { return Ok(()); }
+        if let BackendStart::TimedResume(deadline) = mode {
+            if !local.hold_due(deadline, shell::now_ms()) { return Ok(()); }
+        } else if local.held || (local.installed && !local.run) {
+            return Ok(());
         }
+        std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+        backend.stop();
+        shell::record_phase(app, "starting");
+        (expected_live.is_empty() || local.owns_server(&expected_live), places::read_servers(&config_dir).current)
     };
-    if let Err(error) = shell::local_started(app, port) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
-    }
-    app.state::<backend::Backend>().install(child, native)?;
-    if !open_workspace {
-        connector::resume(app.clone());
+    shell::notify_status(app);
+    let home = data.join("home");
+    let log = data.join("backend.log");
+    let started = backend::owner_key(&data.join(places::OWNER_KEY_FILE)).and_then(|key| {
+        let cancelled = || !gate.is_current(generation);
+        if let Some(config) = config {
+            backend::start(&config, &home, &ui, &log, &key, cancelled)
+        } else {
+            backend::start_bundled(
+                &runtime, env_file.as_deref(), &home, &ui, &log, &key,
+                &app.package_info().version.to_string(), cancelled,
+            )
+        }
+    });
+    let installed = {
+        let intent = gate.intent()?;
+        if *intent != generation {
+            if let Ok((mut child, ..)) = started {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            return Ok(());
+        }
+        let result = started.and_then(|(child, port, token, native)| {
+            backend.install(child, native)?;
+            let deadline = match mode { BackendStart::TimedResume(deadline) => Some(deadline), _ => None };
+            if let Err(error) = shell::local_started(app, port, generation, deadline) {
+                backend.stop();
+                return Err(error);
+            }
+            Ok((port, token))
+        });
+        shell::record_phase(app, if result.is_ok() { "running" } else { "failing" });
+        result
+    };
+    shell::notify_status(app);
+    let (port, token) = installed?;
+    let local_selected = || places::read_servers(&config_dir).current.as_deref()
+        .is_none_or(|current| places::read_local(&config_dir, &data).owns_server(current));
+    if !mode.opens_workspace(resume_local_window, local_selected) {
+        if gate.is_current(generation) { connector::resume(app.clone()); }
         return Ok(());
     }
     let outcome = (|| {
         let url: tauri::Url = backend::sign_in_url(port, &token)?.parse().map_err(|_| "登录地址无效".to_string())?;
         app.add_capability(live_window_capability(port)).map_err(|e| e.to_string())?;
-        app.state::<LiveAddress>().set(port);
+        {
+            let intent = gate.intent()?;
+            if *intent != generation || (matches!(mode, BackendStart::Resume | BackendStart::TimedResume(_)) && !local_selected()) {
+                return Ok(());
+            }
+            if mode == BackendStart::Workspace {
+                let selected = places::read_servers(&config_dir).current;
+                if selected != initial_selection && !selected.as_deref().is_some_and(|server| {
+                    places::read_local(&config_dir, &data).owns_server(server)
+                }) {
+                    return Ok(());
+                }
+            }
+            if !address.replace_if_current(&expected_live, port) { return Ok(()); }
+        }
         watch_consents(app.clone(), port, token.clone());
-        show_live(app, url)
+        show_live_for_start(app, url, Some(generation))
     })();
-    if outcome.is_ok() { connector::resume(app.clone()); }
-    else { app.state::<backend::Backend>().stop(); }
+    if outcome.is_ok() || matches!(mode, BackendStart::Resume | BackendStart::TimedResume(_)) {
+        if gate.is_current(generation) { connector::resume(app.clone()); }
+    } else {
+        let intent = gate.intent()?;
+        if *intent != generation { return Ok(()); }
+        backend.stop();
+        shell::record_phase(app, "failing");
+        drop(intent);
+        shell::notify_status(app);
+    }
     outcome
 }
 
@@ -515,8 +683,15 @@ fn desktop_titlebar_script() -> String {
 
 /// 主窗口打开 url（本机服务的交接登录地址，或别处服务的页面）。已开着就原地导航。
 fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
+    show_live_for_start(app, url, None)
+}
+
+fn show_live_for_start(app: &tauri::AppHandle, url: tauri::Url, generation: Option<u64>) -> Result<(), String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
+        if generation.is_some_and(|value| !handle.state::<ConnectionGate>().is_current(value)) {
+            return;
+        }
         let address = handle.state::<LiveAddress>().inner().clone();
         if !address.allows(&url) {
             return;
@@ -543,6 +718,15 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
             .center()
             // 窗口只在后端自己的地址里走；外部链接交给系统浏览器
             .on_navigation(move |target| {
+                #[cfg(target_os = "macos")]
+                if target.path() == microphone_settings::PATH {
+                    if address.allows(target) {
+                        let app = setup_handle.clone();
+                        let target = target.clone();
+                        tauri::async_runtime::spawn_blocking(move || microphone_settings::open(&app, &target));
+                    }
+                    return false;
+                }
                 #[cfg(target_os = "macos")]
                 if opencode_handoff::is_handoff_path(target.path()) {
                     if address.allows(target) {
@@ -571,7 +755,7 @@ fn show_live(app: &tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
                     }
                     return false;
                 }
-                if target.path() == SETUP_MODEL_PATH && address.allows(target) {
+                if model_settings_path(target.path()) && address.allows(target) {
                     // WebView2 must finish this navigation callback before opening another window.
                     let app = setup_handle.clone();
                     let target = target.clone();
@@ -783,9 +967,12 @@ fn main() {
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             gray_update::gray_update_open_enrollment,
             model_settings::model_settings_get, model_settings::model_settings_save,
+            model_settings::model_settings_quick_save,
+            model_settings::model_settings_set_default,
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             model_settings::model_settings_list_models,
             connector::computers_get, connector::computer_pair_preview, connector::computer_pair_confirm,
+            connector::computer_pair_cancel,
             connector::computer_remove, connector::computers_open, connector::computer_folder_settings,
             connector::pair_link_take,
             connector::computer_browser_share,
@@ -807,7 +994,7 @@ fn main() {
             shell::autostart_set, shell::network_ask, shell::runner_add, shell::pair_link_info, shell::site_fetch,
             shell::open_versions, shell::open_model_settings, shell::open_computers, shell::check_native_update,
         ])
-        // macOS：关掉主窗口或欢迎窗口只是藏起来，App 和本机服务照常在 Dock 里；点 Dock 图标再打开，⌘Q 才退出
+        // macOS：关掉这些窗口只是藏起来；⌘Q 才退出 App。
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } if hides_on_close(window.label()) => {
                 api.prevent_close();
@@ -845,6 +1032,10 @@ fn main() {
             }
             product_menu = product_menu.separator().text("versions", "版本管理");
             if stable {
+                #[cfg(target_os = "windows")]
+                if stable_update::is_msix() {
+                    product_menu = product_menu.text("report-ai-content", "举报 AI 生成内容…");
+                }
                 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 if stable_update::supported() {
                     product_menu = product_menu.text("check-update", "检查更新…");
@@ -870,7 +1061,9 @@ fn main() {
             // 先打开哪个：上次选的服务；什么都还没选就是首次引导（HOME_AND_MEMBERS_DESIGN 第 4 节）
             let (config, data) = (app.path().app_config_dir()?, app.path().app_data_dir()?);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-            match places::opening(&places::read_servers(&config), &places::read_local(&config, &data), now) {
+            let local = places::read_local(&config, &data);
+            let timed_hold = local.timed_hold();
+            match places::opening(&places::read_servers(&config), &local, now) {
                 places::Opening::Local => {
                     show(
                         app.handle(),
@@ -880,15 +1073,20 @@ fn main() {
                         1440.0,
                         960.0,
                     )?;
-                    connect(app.handle().clone());
+                    if timed_hold.is_none() { connect(app.handle().clone()); }
                 }
-                places::Opening::Remote(server) => {
+                places::Opening::Remote { server, start_local } => {
                     if let Err(error) = shell::open_remote(app.handle(), &server, None) {
                         eprintln!("无法打开 {server}: {error}");
                         shell::open_window(app.handle(), "welcome").map_err(std::io::Error::other)?;
                     }
+                    if start_local { start_backend(app.handle().clone(), false); }
                 }
                 places::Opening::Welcome => shell::open_window(app.handle(), "welcome").map_err(std::io::Error::other)?,
+            }
+            if let Some(deadline) = timed_hold {
+                let generation = *app.state::<ConnectionGate>().intent().map_err(std::io::Error::other)?;
+                shell::schedule_resume(app.handle().clone(), deadline, generation);
             }
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if stable && stable_update::supported() {
@@ -923,6 +1121,19 @@ fn main() {
                 }
                 "move-in" => {
                     shell::move_in(app.clone());
+                    return;
+                }
+                #[cfg(target_os = "windows")]
+                "report-ai-content" if stable_update::is_msix() => {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                    let url = format!("mailto:{AI_CONTENT_REPORT_ADDRESS}?subject=VortoOne%20AI%20content%20report");
+                    if tauri_plugin_opener::open_url(url, None::<&str>).is_err() {
+                        app.dialog()
+                            .message(format!("请将要举报的 AI 生成内容发到 {AI_CONTENT_REPORT_ADDRESS}。"))
+                            .title("举报 AI 生成内容")
+                            .kind(MessageDialogKind::Info)
+                            .show(|_| {});
+                    }
                     return;
                 }
                 "settings" | "welcome" => {
@@ -1048,8 +1259,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closing_the_main_or_welcome_window_hides_it_on_macos_only() {
-        for label in [LIVE, "welcome"] {
+    fn closing_the_main_welcome_or_model_settings_window_hides_it_on_macos_only() {
+        for label in [LIVE, "welcome", MODEL_SETTINGS_WINDOW, QUICK_MODEL_SETTINGS_WINDOW, DEEPSEEK_MODEL_SETTINGS_WINDOW] {
             assert_eq!(hides_on_close(label), cfg!(target_os = "macos"));
         }
         for label in ["prefs", "models", "computers", "versions"] {
@@ -1096,6 +1307,47 @@ mod tests {
     }
 
     #[test]
+    fn maintenance_and_startup_share_admission_but_stop_can_cancel_a_waiting_start() {
+        let gate = ConnectionGate::default();
+        let startup = *gate.intent().unwrap();
+        let starting = gate.0.lock().unwrap();
+        assert_eq!(gate.maintenance().unwrap_err(), "local-server-busy");
+        {
+            let mut intent = gate.intent().unwrap();
+            *intent += 1;
+        }
+        assert!(!gate.is_current(startup));
+        drop(starting);
+
+        let backing_up = gate.maintenance().unwrap();
+        assert!(gate.0.try_lock().is_err());
+        drop(backing_up);
+        assert!(gate.0.try_lock().is_ok());
+        assert!(gate.is_current(startup + 1));
+    }
+
+    #[test]
+    fn background_resume_cannot_replace_a_workspace_selected_after_start() {
+        let address = LiveAddress::default();
+        let initially_visible = address.origin();
+        address.set_origin("http://127.0.0.1:5000", 0);
+        assert!(!address.replace_if_current(&initially_visible, 4000));
+        assert_eq!(address.origin(), "http://127.0.0.1:5000");
+    }
+
+    #[test]
+    fn local_service_resume_only_reopens_the_local_workspace() {
+        for mode in [BackendStart::Resume, BackendStart::TimedResume(1)] {
+            assert!(!mode.opens_workspace(false, || false));
+            assert!(!mode.opens_workspace(false, || true));
+            assert!(!mode.opens_workspace(true, || false));
+            assert!(mode.opens_workspace(true, || true));
+        }
+        assert!(BackendStart::Workspace.opens_workspace(false, || false));
+        assert!(!BackendStart::Background.opens_workspace(true, || true));
+    }
+
+    #[test]
     #[cfg(target_os = "macos")]
     fn resetting_live_address_stops_old_navigation_and_reopens_welcome() {
         let address = LiveAddress::default();
@@ -1137,13 +1389,30 @@ mod tests {
         assert!(setup_model_navigation(&home, &command, managed, managed));
         let usage = format!("{managed}/org/123/settings/usage").parse().unwrap();
         assert!(setup_model_navigation(&usage, &command, managed, managed));
+        let quick = format!("{managed}{QUICK_SETUP_MODEL_PATH}").parse().unwrap();
+        assert!(setup_model_navigation(&page, &quick, managed, managed));
+        assert!(setup_model_navigation(&home, &quick, managed, managed));
+        assert!(setup_model_navigation(&usage, &quick, managed, managed));
+        let deepseek = format!("{managed}{DEEPSEEK_SETUP_MODEL_PATH}").parse().unwrap();
+        assert!(is_native_action_path(DEEPSEEK_SETUP_MODEL_PATH));
+        assert!(setup_model_navigation(&usage, &deepseek, managed, managed));
+        assert!(!setup_model_navigation(&home, &deepseek, managed, managed));
+        assert!(!setup_model_navigation(&page, &deepseek, managed, managed));
+        let wrong_deepseek = format!("{managed}{DEEPSEEK_SETUP_MODEL_PATH}?provider=other").parse().unwrap();
+        assert!(!setup_model_navigation(&usage, &wrong_deepseek, managed, managed));
+        let dm = format!("{managed}/org/123/dm/agent/456").parse().unwrap();
+        assert!(setup_model_navigation(&dm, &quick, managed, managed));
+        assert!(setup_model_navigation(&dm, &command, managed, managed));
+        let thread = format!("{managed}/org/123/dm/agent/456/extra").parse().unwrap();
+        assert!(!setup_model_navigation(&thread, &quick, managed, managed));
+        assert!(is_native_action_path(QUICK_SETUP_MODEL_PATH));
         for wrong_page in [
             format!("{managed}/settings"),
             format!("{managed}/org//home"),
             format!("{managed}/org//settings/usage"),
             format!("{managed}/org/123/home/extra"),
             format!("{managed}/org/123/settings/usage/extra"),
-            format!("{managed}/org/123/dm/agent/456"),
+            format!("{managed}/org/123/dm/agent/456/extra"),
             "http://127.0.0.1:4322/org/123/home".to_string(),
         ] {
             assert!(!setup_model_navigation(&wrong_page.parse().unwrap(), &command, managed, managed));

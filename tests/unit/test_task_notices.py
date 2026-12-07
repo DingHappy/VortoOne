@@ -3,21 +3,15 @@ import asyncio
 from types import SimpleNamespace
 
 from src.scheduling import task_notices
-from src.workflow.tasks.dispatch import DispatchService
-from src.workflow.tasks.tasks import TaskRunner
+from src.workflow.tasks.collaboration import CollaborationService
 
 
-def _service(root, sent, *, execute):
+def _service(root, sent):
     async def notify(text):
         sent.append(text)
         return True
-
-    async def worker(task, progress):
-        return ""
-    runner = TaskRunner(str(root), worker, max_concurrent=1)
-    service = DispatchService(str(root), runner, execute=execute, validate_agent=lambda _: None,
-                              on_update=lambda task: task_notices.notify_transition(str(root), task, notify=notify))
-    return service, runner
+    return CollaborationService(str(root), "sid-owner",
+                                on_update=lambda task: task_notices.notify_transition(str(root), task, notify=notify))
 
 
 async def _settle():
@@ -27,43 +21,35 @@ async def _settle():
 
 async def test_finished_subtask_is_pushed_once_per_round(tmp_path):
     sent = []
-
-    async def execute(task, service):
-        round_number = task.collaboration["round"]
-        service.start(task.id, round_number)
-        service.finish(task.id, round_number, "分析结论")
-    service, runner = _service(tmp_path, sent, execute=execute)
-    task, _ = service.submit(session="owner", request_id="r1", prompt="查清登录 500 的原因")
-    await runner.join(task.id)
+    service = _service(tmp_path, sent)
+    task = service.create("查清登录 500 的原因")
+    service.start(task.id, 1)
+    service.finish(task.id, 1, "分析结论")
     await _settle()
     assert sent == ["🧩 后台子任务「查清登录 500 的原因」已完成，等你验收。回到对话里让我汇报。"]
-    service.review("owner", task.id, 1, "rework", "缺证据")          # 再次更新同一状态：不重复推
+    service.review(task.id, 1, "rework", "缺证据")          # 再次更新同一状态：不重复推
     await _settle()
     assert len(sent) == 1
-    service.followup("owner", task.id, 1, "补上日志证据")
-    await runner.join(task.id)
+    service.followup(task.id, 1, "补上日志证据")
+    service.start(task.id, 2)
+    service.finish(task.id, 2, "补充结论")
     await _settle()
     assert len(sent) == 2                                             # 新一轮完成，再推一次
 
 
 async def test_failure_is_pushed_and_cancellation_is_not(tmp_path):
     sent = []
-
-    async def fail(task, service):
-        service.start(task.id, task.collaboration["round"])
-        raise RuntimeError("boom")
-    service, runner = _service(tmp_path, sent, execute=fail)
-    failed, _ = service.submit(session="owner", request_id="r1", prompt="跑一遍分析")
-    await runner.join(failed.id)
+    service = _service(tmp_path, sent)
+    failed = service.create("跑一遍分析")
+    service.start(failed.id, 1)
+    service.abort(failed.id, 1, error="boom")
     await _settle()
     assert len(sent) == 1 and "失败了" in sent[0]
 
-    async def cancel(task, service):
-        service.start(task.id, task.collaboration["round"])
-        service.finish(task.id, task.collaboration["round"], "", cancelled=True)
-    service, runner = _service(tmp_path / "other", sent, execute=cancel)
-    cancelled, _ = service.submit(session="owner", request_id="r2", prompt="另一件")
-    await runner.join(cancelled.id)
+    other = _service(tmp_path / "other", sent)
+    cancelled = other.create("另一件")
+    other.start(cancelled.id, 1)
+    other.abort(cancelled.id, 1, cancelled=True)
     await _settle()
     assert len(sent) == 1
 
@@ -101,22 +87,6 @@ async def test_marks_survive_restart_and_nothing_is_sent_without_a_loop(tmp_path
 def test_no_event_loop_means_no_push_and_no_mark(tmp_path):
     assert task_notices.notify_transition(str(tmp_path), _task("done", round=1)) is False
     assert not (tmp_path / ".vortoone" / "logs" / "task_notified.json").exists()
-
-
-def test_runtime_dispatch_service_is_wired_to_owner_notices(tmp_path, monkeypatch):
-    from src.web import task_dispatch
-    from src.web.routers import tasks as task_routes
-    calls = []
-
-    async def worker(task, progress):
-        return ""
-    monkeypatch.setattr(task_routes, "get_runner", lambda: TaskRunner(str(tmp_path), worker))
-    monkeypatch.setattr(task_notices, "notify_transition", lambda root, task, **kw: calls.append((root, task.id)))
-    from src.workflow.tasks.tasks import BackgroundTask
-    task = BackgroundTask.new("delegate", "分析", tid="task-1")
-    task.status, task.collaboration = "done", {"round": 1}
-    task_dispatch.get_dispatch_service(str(tmp_path)).on_update(task)
-    assert calls == [(str(tmp_path), "task-1")]
 
 
 async def test_process_without_a_delivery_channel_does_not_push(tmp_path, monkeypatch):

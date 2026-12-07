@@ -120,7 +120,7 @@ async def native_read(request: Request, *, snapshot=False, logout=False):
                 "schema_version": 1,
                 "instance_id": grant["instance_id"],
                 "device": grant["device"],
-                "capabilities": {"reads": ["profile", "main_chat", "goals"],
+                "capabilities": {"reads": ["profile", "main_chat"],
                                  "writes": native_writes(current.root, grant["device"]["id"])},
             }
         )
@@ -144,7 +144,7 @@ def native_writes(root: str, device_id: str) -> list[str]:
 
     if not writes_enabled() or not MobileDevices(root).signing_key(device_id, "device"):
         return []
-    return ["capture", "decide", "undo"]
+    return ["decide"]
 
 
 @router.get("/api/mobile/native/bootstrap")

@@ -2,7 +2,6 @@ import {
   runningAgents,
   useAgentStatuses,
   useCancelFollowUp,
-  useContinueTasks,
   useNotificationCount,
   useTaskManager,
   useWaitingOnMe,
@@ -166,7 +165,6 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
   const sections = useMemo(() => agoraSections(view.data), [view.data]);
   const openTask = useOpenTask();
   const { stop, stopping } = useTaskStop();
-  const goOn = useContinueTasks(org.id);
   const cancelReturn = useCancelFollowUp(org.id);
   // What this list set going: a row asking whether to stop, returns being canceled, waits going on.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -239,19 +237,6 @@ function AgoraList({ onLeave, onQueue }: { onLeave: () => void; onQueue: (machin
           void navigate({ to: "/org/$orgId/task-manager", params: { orgId: org.id }, search: { task: task.runId } });
         },
       },
-      ...(task.wait?.canContinue
-        ? [
-            {
-              key: "continue",
-              icon: "play" as const,
-              label: t("usageCard.continue"),
-              run: () => {
-                mark(item.key, true);
-                goOn.mutate([task.runId], { onSettled: () => mark(item.key, false) });
-              },
-            },
-          ]
-        : []),
       ...(task.canStop
         ? [
             {

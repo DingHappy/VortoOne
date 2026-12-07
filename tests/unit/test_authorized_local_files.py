@@ -149,7 +149,7 @@ def test_opt_in_assembly_is_independent_of_workspace_and_does_not_promote_profil
     assert "read_local_file" in agent.tools
     assert {"read_file", "run_command", "git_status", "write_file"}.isdisjoint(agent.tools)
     assert "无需切换项目" in agent._system("plan")
-    for kind in ["web", "cli", "im"]:
+    for kind in ["web", "im"]:
         agent = build_session(str(tmp_path), kind=kind, workspace_scope="general")
         assert "read_local_file" not in agent.tools
     agent = build_session(str(tmp_path), kind="im", workspace_scope="general", allow_local_files=True)

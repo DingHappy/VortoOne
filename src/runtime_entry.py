@@ -12,6 +12,23 @@ from src.runtime_bootstrap import prepare_runtime
 from src.runtime_jobs import JOB_COMMANDS, add_job_commands, validate_job_args, run_job_command
 
 
+def add_home_move_commands(commands) -> None:
+    export = commands.add_parser("home-export", help="把当前目录的家导出成搬家包（不带凭据与绑在这台电脑上的东西）")
+    export.add_argument("output", help="新建的 .tar.gz 文件，不覆盖已有文件")
+    export.add_argument("--move", action="store_true", help="搬走：导出后这里的家停用，服务不再启动")
+    load = commands.add_parser("home-import", help="把搬家包导入到当前目录的家（先停掉服务）")
+    load.add_argument("package")
+    load.add_argument("--replace", action="store_true", help="这里已有数据时替换；原来的挪到旁边留着")
+
+
+def add_desktop_backup_commands(commands) -> None:
+    backup = commands.add_parser("desktop-home-backup", help="write a private native Desktop home backup")
+    restore = commands.add_parser("desktop-home-restore", help="restore native Desktop home data without reviving computer trust")
+    for command in (backup, restore):
+        command.add_argument("--data-dir", required=True)
+        command.add_argument("--archive", required=True)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vortoone-runtime", description="VortoOne internal service runner"
@@ -20,9 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("computer-connector", help="native-managed outbound computer control worker")
     commands.add_parser("computer-folder-settings", help="manage local folder grants through the native settings pipe")
     commands.add_parser("computer-file-action", help=argparse.SUPPRESS)
-    desktop_restore = commands.add_parser("desktop-home-restore", help="restore native Desktop home data without reviving computer trust")
-    desktop_restore.add_argument("--data-dir", required=True)
-    desktop_restore.add_argument("--archive", required=True)
+    add_desktop_backup_commands(commands)
     server = commands.add_parser("server", help="start the existing Gateway service")
     server.add_argument("--host", default="127.0.0.1")
     server.add_argument("--port", type=int, default=8080)
@@ -38,12 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     inventory.add_argument("--output", help="create a new private report; never overwrite an existing file")
     verify = commands.add_parser("legacy-verify", help="re-read declared inventory sources; never authorize removal")
     verify.add_argument("report")
-    export = commands.add_parser("home-export", help="把当前目录的家导出成搬家包（不带凭据与绑在这台电脑上的东西）")
-    export.add_argument("output", help="新建的 .tar.gz 文件，不覆盖已有文件")
-    export.add_argument("--move", action="store_true", help="搬走：导出后这里的家停用，服务不再启动")
-    load = commands.add_parser("home-import", help="把搬家包导入到当前目录的家（先停掉服务）")
-    load.add_argument("package")
-    load.add_argument("--replace", action="store_true", help="这里已有数据时替换；原来的挪到旁边留着")
+    add_home_move_commands(commands)
     saved = commands.add_parser("home-backup", help="备份当前目录的家（含凭据，0600），只留最新几份")
     saved.add_argument("--dir", required=True, help="备份放在哪个目录")
     saved.add_argument("--keep", type=int, default=7, help="留几份（默认 7）")
@@ -70,6 +80,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "computer-file-action":
         from src.gateway.computer_file_process import main as file_action
         return file_action()
+    if args.command == "desktop-home-backup":
+        return run_desktop_backup(args.data_dir, args.archive)
     if args.command == "desktop-home-restore":
         return run_desktop_restore(args.data_dir, args.archive)
     if args.command in {"legacy-inventory", "legacy-verify"}:
@@ -112,6 +124,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "canary":
         return asyncio.run(run_canary_cli())
     raise AssertionError(f"unsupported internal command: {args.command}")
+
+
+def run_desktop_backup(data_dir: str, archive: str) -> int:
+    import json
+    from src.utils.home_maintenance import HomeMaintenanceError
+    from src.workflow.desktop_backup import write_desktop_backup
+    try:
+        write_desktop_backup(data_dir, archive)
+    except (HomeMaintenanceError, OSError, ValueError):
+        print(json.dumps({"ok": False, "error": "desktop_backup_unavailable"}))
+        return 2
+    print(json.dumps({"ok": True}))
+    return 0
 
 
 def run_desktop_restore(data_dir: str, archive: str) -> int:

@@ -117,7 +117,7 @@ def test_patrol_rejects_unbounded_or_invalid_timeouts(seconds):
         reg.Patrol("bad", "", "", lambda _ctx: None, timeout_seconds=seconds)
 
 
-async def test_watch_still_follows_dispatches_and_sends_reports_after_patrol_timeout(tmp_path, monkeypatch):
+async def test_watch_still_sends_reports_after_patrol_timeout(tmp_path, monkeypatch):
     root, calls, sent = str(tmp_path), [], []
 
     async def stalled(_ctx):
@@ -127,11 +127,6 @@ async def test_watch_still_follows_dispatches_and_sends_reports_after_patrol_tim
         reg.Patrol("slow", "慢巡检", "", stalled, timeout_seconds=0.01),
         _patrol("after", calls),
     ])
-    items = [{"id": "d1", "project": "demo", "title": "修登录", "status": "running"}]
-
-    async def refresh(_root):
-        return items
-
     async def notify(text, **_kw):
         sent.append(text)
         return True
@@ -139,13 +134,11 @@ async def test_watch_still_follows_dispatches_and_sends_reports_after_patrol_tim
     async def writer(_root, _now, label):
         return label + "正文"
 
-    await asyncio.wait_for(watch.watch_once(root, T0, notify=notify, refresh=refresh, times=[]), timeout=1)
-    items[0]["status"] = "done"
+    await asyncio.wait_for(watch.watch_once(root, T0, notify=notify, times=[]), timeout=1)
     await asyncio.wait_for(watch.watch_once(
-        root, T0 + timedelta(minutes=1), notify=notify, refresh=refresh, times=["09:01"], writer=writer,
+        root, T0 + timedelta(minutes=1), notify=notify, times=["09:01"], writer=writer,
     ), timeout=1)
     assert [name for name, _ in calls] == ["after", "after"]
-    assert any("修登录" in text for text in sent)
     assert "早报正文" in sent
     assert reg.load_records(root)["slow"]["failures"] == 2
 
@@ -161,35 +154,28 @@ async def test_overview_lists_visible_patrols_with_last_run_and_failures(tmp_pat
     assert items[1]["schedule"] == "每 2 小时" and items[1]["failures"] == 0
 
 
-async def test_assistant_watch_runs_its_patrols_and_keeps_following_dispatches_when_one_breaks(tmp_path, monkeypatch):
+async def test_assistant_watch_runs_its_patrols_and_keeps_going_when_one_breaks(tmp_path, monkeypatch):
     root = str(tmp_path)
-    assert [patrol.name for patrol in watch.PATROLS] == ["ops", "goals", "goal_advance", "codex", "usage", "phone_keys", "plugins",
+    assert [patrol.name for patrol in watch.PATROLS] == ["ops", "goals", "usage", "phone_keys", "plugins",
                                                          "member_briefs", "member_push"]
 
     async def broken(_ctx):
         raise ValueError("bad ops file")
 
-    monkeypatch.setattr(watch, "PATROLS", [reg.Patrol("ops", "运维心跳", "", broken), *watch.PATROLS[1:]])
-    items = [{"id": "d1", "project": "demo", "title": "修登录", "status": "running"}]
-
-    async def refresh(_root):
-        return items
-
-    sent: list = []
+    calls: list = []
+    monkeypatch.setattr(watch, "PATROLS", [reg.Patrol("ops", "运维心跳", "", broken), _patrol("after", calls)])
 
     async def notify(text, **_kw):
-        sent.append(text)
         return True
 
-    await watch.watch_once(root, T0, notify=notify, refresh=refresh, times=[])
-    items[0]["status"] = "done"
-    await watch.watch_once(root, T0 + timedelta(minutes=1), notify=notify, refresh=refresh, times=[])
-    assert any("修登录" in text for text in sent)                        # 运维心跳坏了，任务单照样跟进
+    await watch.watch_once(root, T0, notify=notify, times=[])
+    await watch.watch_once(root, T0 + timedelta(minutes=1), notify=notify, times=[])
+    assert [name for name, _ in calls] == ["after", "after"]              # 运维心跳坏了，后面的巡检照样跑
     assert reg.load_records(root)["ops"]["failures"] == 2
 
 
 def test_schedule_page_shows_patrols_that_have_work_on_this_machine(tmp_path, monkeypatch):
-    from src.scheduling import codex_watch, ops_heartbeats
+    from src.scheduling import ops_heartbeats
 
     root = str(tmp_path)
     monkeypatch.setenv("VORTOONE_IM", "telegram")
@@ -197,7 +183,5 @@ def test_schedule_page_shows_patrols_that_have_work_on_this_machine(tmp_path, mo
     assert "模型用量报警" in titles and "运维心跳" not in titles and "监管 Codex" not in titles
     assert "日程与新邮件提醒" not in titles and "个人目标提醒" not in titles
     ops_heartbeats.record(root, "nas-backup", ok=True)
-    codex_watch.record_report(root, {"threads": []}, now=T0)
     items = {item["title"]: item for item in watch.schedule_overview(root)}
-    assert "运维心跳" in items and items["监管 Codex"]["schedule"] == "每 30 分钟"
-    assert items["监管 Codex"]["id"] == "patrol-codex" and items["监管 Codex"]["detail"]
+    assert "运维心跳" in items and "监管 Codex" not in items                  # Codex 监管已按 ADR-035 退役

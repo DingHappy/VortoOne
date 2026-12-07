@@ -3,6 +3,7 @@ import { keys, useAgents, useApi, useSetComputerTarget, useUpdateAgent } from "@
 import type { BrainScreen } from "@vortoone/client/lib/agent-edit";
 import { autonomyWords, setupOutcome } from "@vortoone/client/lib/agent-setup";
 import { signInPlan } from "@vortoone/client/lib/ai-accounts";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { EVERYONE_AUDIENCE, setupPlanQuestion } from "@vortoone/client/lib/audience";
 import { thinksWith } from "@vortoone/client/lib/brain";
 import {
@@ -147,11 +148,15 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
   const s = useBrainState(view, { added, signingIn });
   const notShared = notSharedText(t, s.currentAccount?.provider);
 
-  const mayModel = s.kind === "model" ? can("model") : can("brain");
+  // The main assistant's model is picked here only where the server says so (the Desktop app's own server).
+  const fixedMain = s.kind === "model" && isMainChannelAgent(agent) && !view.canEdit;
+  const mayModel = s.kind === "model" ? can("model") && !fixedMain : can("brain");
+  // On the workspace's models the server keeps nothing past the model: effort and context have no save.
+  const mayMore = s.kind !== "model";
   // The way through the screens: back pops one, a save lands on the first again. At its limit it opens on the way out,
   // unless a link asked for a screen of its own.
   const [trail, setTrail] = useState<Screen[]>(() => {
-    const asked = at === "model" ? mayModel : at === "switch" ? can("brain") : at === "more";
+    const asked = at === "model" ? mayModel : at === "switch" ? can("brain") : at === "more" && mayMore;
     return at && asked ? ["glance", at] : [s.limitedNow ? "limit" : "glance"];
   });
   const screen: Screen = trail[trail.length - 1] ?? "glance";
@@ -748,9 +753,13 @@ function BrainFlow({ view, onClose, at }: { view: AgentBrain; onClose: () => voi
                   : undefined
               }
             />
-            <BrainLine label={t("agentPage.work.brain.v2.more")} value={s.moreLine} onOpen={openMore} />
+            {mayMore && <BrainLine label={t("agentPage.work.brain.v2.more")} value={s.moreLine} onOpen={openMore} />}
           </div>
-          {s.kind === "model" && !can("model") && <SettingNote icon="lock">{adminsOnly}</SettingNote>}
+          {fixedMain ? (
+            <SettingNote icon="lock">{t("brain.picker.fixed")}</SettingNote>
+          ) : (
+            s.kind === "model" && !can("model") && <SettingNote icon="lock">{adminsOnly}</SettingNote>
+          )}
         </>
       );
     if (screen === "switch" || screen === "all")

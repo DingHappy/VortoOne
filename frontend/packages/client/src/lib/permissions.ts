@@ -42,6 +42,12 @@ export type Permission = RolePermission | "read" | "manage_owners";
 export const can = (org: { permissions?: readonly string[] } | null | undefined, permission: Permission) =>
   org?.permissions?.includes(permission) === true;
 
+/**
+ * Whether "Reports to" is changeable here: the owner's alone, as the server's `agent-lines` route allows (an
+ * authenticated owner); everyone else reads it.
+ */
+export const setsReportsTo = (org: { role?: string } | null | undefined) => org?.role === "owner";
+
 /** Whether a way into a new agent shows: `create_agents`, in a workspace not being deleted (it takes none, ADR 0088). */
 export const makesAgents = (org: { permissions?: readonly string[]; deletion?: unknown } | null | undefined) =>
   can(org, "create_agents") && !org?.deletion;
@@ -72,17 +78,6 @@ export const managesChannel = (
   channel?.can
     ? channel.can.manage
     : can(org, "manage_channels") || (!!meId && channel?.isMember === true && channel.createdByUserId === meId);
-
-/**
- * Who picks how an agent replies in a channel: who manages the channel, or the agent's owner. Mirrors the server's
- * `setChannelAgentAutoReply` (packages/engine/src/channels.ts).
- */
-export const setsAutoReply = (
-  channel: ChannelLike | null | undefined,
-  agent: { ownerUserId?: string | null } | null | undefined,
-  meId: string | null | undefined,
-  org: Membership,
-) => managesChannel(channel, meId, org) || (!!meId && agent?.ownerUserId === meId);
 
 /**
  * Whether this person may put an agent in a channel or take it out of it: a channel they're in and may post in, or

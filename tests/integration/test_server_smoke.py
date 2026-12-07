@@ -96,7 +96,7 @@ def test_root_is_a_service_banner_after_console_retirement(client):
     r = client.get("/")
     assert r.status_code == 200
     body = r.json()
-    assert body["message"] == "VortoOne API" and "/review" in body["clients"]
+    assert body["message"] == "VortoOne API" and "Desktop" in body["clients"]
 
 
 def test_websocket_basic(client):
@@ -118,7 +118,7 @@ def test_all_readonly_endpoints_no_500(client):
                 and not x["path"].startswith(("/docs", "/openapi", "/redoc"))]
     # These optional surfaces have dedicated unready checks below. Never permit
     # a 500, or a 503 from any other endpoint, to pass this import/smoke guard.
-    unready_paths = {"/mobile", "/mobile/", "/mobile/manage", "/api/mobile/native/authorize"}
+    unready_paths = {"/api/mobile/native/authorize"}
     failures = {}
     for path in gettable:
         status = client.get(path).status_code
@@ -127,16 +127,10 @@ def test_all_readonly_endpoints_no_500(client):
     assert not failures, f"以下端点返回 5xx: {failures}"
 
 
-def test_optional_mobile_entry_reports_unready_without_build_or_account(client, monkeypatch, tmp_path):
-    from src.web.routers import mobile_pages
-
-    monkeypatch.setattr(mobile_pages, "_DIRECTORY", tmp_path)
+def test_optional_mobile_entry_reports_unready_without_account(client, monkeypatch):
     monkeypatch.delenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", raising=False)
-    for path in ("/mobile", "/mobile/", "/mobile/manage"):
-        response = client.get(path)
-        assert response.status_code == 503
-        assert response.json()["detail"] == "手机入口尚未构建"
-        assert response.headers["cache-control"] == "no-store"
+    for retired in ("/mobile", "/mobile/", "/mobile/manage"):
+        assert client.get(retired).status_code == 404
     response = client.get("/api/mobile/native/authorize")
     assert response.status_code == 503
     assert response.json()["detail"] == "账号连接暂不可用，请稍后重试"

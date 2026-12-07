@@ -1,6 +1,6 @@
 # 任务上下文：主 agent 协调多个职责分明的成员（设计稿 v0.1）
 
-状态：已决定（ADR-014，2026-11-03），未实现。§12 的待定项已按本稿建议确认。
+状态：**已删除**（2026-12-05，ADR-034 第 3 批）。曾按 ADR-014 实现过，后随「一件活」收拢删掉；开发 agent 的一次性副本与外部框架接入（`agents/team_delivery.py`、`team_engines.py`）保留。本稿只作历史记录。
 
 ## 0. 结论
 
@@ -28,7 +28,7 @@
 | 已有 | 位置 | 对本设计的意义 |
 | --- | --- | --- |
 | 子任务生命周期 | `workflow/tasks/collaboration.py`、`tasks.py` | 成员的每次派活就是一条协作子任务，不新建记录 |
-| 根额度的规则 | `workflow/tasks/task_chain_budget.py` | 沿用其规则，额度另记在根任务的 `team` 字段 |
+| 根额度的规则 | 原 `workflow/tasks/task_chain_budget.py`（2026-12-04 已删，见 git 历史） | 沿用其规则，额度另记在根任务的 `team` 字段 |
 | 角色卡 | `.vortoone/agents/*.md`（`agents/subagents.py`） | 成员的职责、工具面、模型；工具面是封闭枚举 |
 | 结果推送 | `scheduling/task_notices.py`（G2） | 完成、失败、等回答推给主人 |
 | 在办汇总 | `scheduling/work_status.py`（G3） | 增加「任务上下文」一段 |

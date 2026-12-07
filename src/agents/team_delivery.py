@@ -248,6 +248,7 @@ def describe(delivery: Dict[str, Any], project: str) -> str:
     verified = delivery.get("verified")
     status = "通过" if verified is True else "没通过" if verified is False else "没跑"
     lines = [f"【交付】分支 {delivery.get('branch')}（常驻电脑上 {project} 仓库的本地分支，未推送、未合并）",
+             *([f"提交 {delivery['head']}"] if delivery.get("head") else []),
              *([f"接着上一件的分支 {delivery['continues']} 改的：这个分支里也有那一件的改动，合这一个就够了；"
                 "不要那一件的话，先删掉那个分支再交代"] if delivery.get("continues") else []),
              f"改动文件（{len(files)}）：{shown}",

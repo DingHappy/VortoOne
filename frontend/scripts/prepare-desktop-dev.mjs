@@ -86,7 +86,14 @@ await writeFile(
   new URL("versions.html", output),
   `<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pageTitle}</title>
 <link rel="stylesheet" href="version-manager.css"><main><h1 id="version-title" tabindex="-1">版本管理</h1>${versionDetails}
-${stableChannel ? '<div id="private-version-controls"></div>' : ""}
+${stableChannel ? `<div id="private-version-controls"></div>
+<section id="gray-status-error" aria-labelledby="gray-status-error-title" hidden>
+  <h2 id="gray-status-error-title">灰度更新</h2>
+  <div class="row">
+    <p role="status">暂时无法读取此电脑的灰度登记状态。</p>
+    <button id="gray-status-retry" class="secondary" type="button">重试</button>
+  </div>
+</section>` : ""}
 <details><summary>构建信息</summary><p>提交：${escape(commit)}</p><p>应用标识：${escape(config.identifier)}</p>
 ${stableChannel ? `<div id="machine-code-controls" hidden>
   <div class="row">

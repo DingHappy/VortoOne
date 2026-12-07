@@ -1,7 +1,6 @@
 import type { TFunction } from "i18next";
 import { ApiError } from "../api/http";
 import type {
-  GitHubRepositories,
   Skill,
   SkillAgentChange,
   SkillChoice,
@@ -43,9 +42,6 @@ export function pickSkills(picked: ReadonlySet<string>, paths: string[], on: boo
   }
   return next;
 }
-
-/** A repository's link on GitHub, as the import reads it. */
-export const githubRepoLink = (fullName: string) => `https://github.com/${fullName}`;
 
 const ownerOf = (url: string) => /^https:\/\/github\.com\/([^/?#]+)/.exec(url.trim())?.[1] ?? "";
 
@@ -109,14 +105,6 @@ export function hiddenRepoText(t: TFunction, hidden: HiddenRepo, mayConnect: boo
 export function skillRefusalText(t: TFunction, error: unknown, mayConnect: boolean) {
   const hidden = hiddenRepoOf(error);
   return hidden ? hiddenRepoText(t, hidden, mayConnect).text : errorText(t, error);
-}
-
-/** The repositories the workspace's GitHub reaches whose name has the query, by account (those left with none out). */
-export function searchRepos(listing: GitHubRepositories | undefined, query: string) {
-  const q = query.trim().toLowerCase();
-  return (listing?.accounts ?? [])
-    .map((a) => ({ ...a, repositories: a.repositories.filter((r) => !q || r.fullName.toLowerCase().includes(q)) }))
-    .filter((a) => a.repositories.length > 0);
 }
 
 /** What "Atualizar do link" says, by what it did (`SkillSourceUpdate.status`). */

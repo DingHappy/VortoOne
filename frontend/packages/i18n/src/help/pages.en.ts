@@ -113,96 +113,6 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
-  import: {
-    title: "Bring your agents",
-    summary:
-      "Bring agents from another app, or from another VortoOne workspace, with their instructions, skills, routines and memory.",
-    sections: [
-      {
-        id: "comes",
-        heading: "What comes along",
-        blocks: [
-          {
-            list: [
-              "Agents, with their name, role, instructions and look.",
-              "Skills, on for the agents that had them.",
-              "Public channels, with the agents in them.",
-              "Routines, active and on their schedule. Pause them in **Routines** if you want.",
-              "Memory: what each agent remembers.",
-              "Each agent's own files (OpenBot.run's files folder, an OpenClaw workspace), in a folder with its name in the **Drive**. Keys, logins and system files stay behind, and nothing already there is replaced.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "never",
-        heading: "What never comes along",
-        blocks: [
-          "Keys, passwords, logins and chat history never come along: the agents think with the workspace's AI. Some things have no equivalent here yet, or should never travel in a file. You can recreate them later.",
-          "Files and folders are read in your browser. A GitHub link goes through the workspace's server. Key and login files are never opened, and nothing changes until you confirm.",
-        ],
-      },
-      {
-        id: "mcp",
-        heading: "Connect with MCP",
-        blocks: [
-          "MCP lets your AI app reach this workspace, so it creates the agents here itself, with their instructions, skills and routines. Choose your app, pick **Connect with MCP**, then:",
-          {
-            list: [
-              "Connect the address the step shows, in that app's own steps. [How to connect, app by app](/help/apps-de-ia#connect)",
-              "On the sign-in page, pick **Create and edit agents, routines and skills**.",
-              "Paste the request into the app. The agents show up on the step as they arrive.",
-            ],
-          },
-          "When an app can't connect, choose **From a file** or **Prompt only**, whichever the step shows. [From another app](/help/import#other-apps) covers the request.",
-        ],
-      },
-      {
-        id: "other-apps",
-        heading: "From another app",
-        blocks: [
-          "Choose **Grok Bot**, **ChatGPT dots** or **Another app**. Copy the request, paste it in that app, then bring back what it returns: drop the file, or paste the whole reply. Where each app puts it:",
-          {
-            list: [
-              "**Grok Bot**: in the chat with your bot. It replies with the JSON: copy the whole reply.",
-              "**ChatGPT dots**: in a new chat. Download the file it makes.",
-              "**Claude**: in a new conversation, or in your agents' project. Download the file it makes.",
-              "**Manus**: in a new task. The file is in the task's results.",
-              "**Rakazo**: send it to your agent. It replies with the JSON: copy the whole reply.",
-              "**OpenBot**: no request needed. Drag the tenant folder (agents.yaml, agents/, model.yaml, skills.yaml) or paste its GitHub link.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "export",
-        heading: "Export a workspace",
-        blocks: [
-          "**Settings\u00a0›\u00a0Import and export\u00a0›\u00a0Export** downloads a .json file, to take your agents to another workspace or to keep a copy. In the file:",
-          {
-            list: [
-              "Agents, with their instructions, model and look",
-              "Skills, with the whole SKILL.md",
-              "Public channels, with their agents",
-              "Scheduled routines (they arrive active on the other side)",
-              "The memory everyone in the workspace can see",
-            ],
-          },
-          "Never in it:",
-          {
-            list: [
-              "API keys and passwords",
-              "Connectors and logins",
-              "Computers",
-              "Conversations, messages and private channels",
-              "Usage, costs and activity history",
-            ],
-          },
-          "To use the file, open **Settings\u00a0›\u00a0Import and export** in the other workspace and drop the .json.",
-        ],
-      },
-    ],
-  },
   wiki: {
     title: "The wiki",
     summary: "What the company knows, in pages linked to each other.",
@@ -264,10 +174,9 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
       },
       {
         id: "always",
-        heading: "Once, or always",
+        heading: "One action per approval",
         blocks: [
           "Approving covers one exact action, with its values. If the agent changes anything, it asks again.",
-          "**Always approve** lets the agent do that kind of action from now on, with any values, without asking. On a routine's request, **Always in this routine** does the same for that routine only. **Always approve** is there for any kind of action, merge and deploy too, while the agent is at **Only what is risky**. **Always in this routine** is not offered for merge, deploy, roll back and the like. To undo it, go to **Tools and access** on the agent's page, or to the routine's settings.",
         ],
       },
       {
@@ -283,7 +192,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
             ],
           },
           "An action in someone's own mailbox waits for that person alone. New access for an agent waits for those who manage agents.",
-          "Lodi, your right hand, can also approve for you the new agents other agents propose and changes to an agent's model, budget and channels, only when you asked for them. Who covers you and what Lodi approves are chosen in **Settings\u00a0›\u00a0You\u00a0›\u00a0Approvals**.",
+          "Who covers you is chosen in **Settings › You › Approvals**.",
         ],
       },
       {
@@ -309,20 +218,12 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
           "A message that @mentions an agent goes to that agent. A message that mentions nobody is read by the first of these the workspace has:",
           {
             list: [
-              "**Jev**, a small, fast model made for decisions like this one.",
               "**A small model on one of the workspace's API keys**, such as Claude Haiku 5.5 or GPT-6 Luna.",
               "**Your own Claude or ChatGPT plan**, for the messages you write, on a server you run yourself. It reads them on the computer where it's signed in, and takes a few seconds.",
               "**Simple rules**: a reply to an agent goes to it, and so does a follow-up right after you talked with it, or a message in a channel where you are alone with one agent.",
             ],
           },
           "When none of these fits, no agent answers. Mention an agent to call it.",
-        ],
-      },
-      {
-        id: "jev",
-        heading: "Jev",
-        blocks: [
-          "When VortoOne hosts your workspace, Jev is included. On a server you run yourself, it uses the owner's TypeSafe key, about US$ 0.0001 a message: [Set up Jev](/help/jev#setup).",
         ],
       },
       {
@@ -334,103 +235,6 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "see",
         heading: "Seeing who picked",
         blocks: ["Open the check under a message. Its last line says who picked the agents."],
-      },
-    ],
-  },
-  jev: {
-    title: "Jev",
-    summary:
-      "A fast model by TypeSafe that makes quick decisions for your agents. On your own server it's optional, with a key of your own.",
-    sections: [
-      {
-        id: "what",
-        heading: "What it does",
-        blocks: [
-          {
-            list: [
-              "**Picks who answers.** A message nobody @mentioned goes to the right agent in under a second, even when your agents think with a plan and you have no API key.",
-              "**Keeps memory tidy.** It spots a repeat or a newer fact even in other words: the repeat merges with what the agent knew, and the newer fact replaces the old one. Once a day it tidies the rest.",
-              "**Sees the screen.** On their browser and desktop, agents find buttons and fields from a description, look closer at small ones, and check on the screen's image that a step worked.",
-              "**Reads less.** Each turn loads only the tools the agent will likely need, so your AI reads less and costs less.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "without",
-        heading: "Without it",
-        blocks: [
-          "Everything keeps working, more slowly and with less care.",
-          {
-            list: [
-              "**Who answers:** a small model on one of your API keys picks, such as Claude Haiku 5.5 or GPT-6 Luna. Without a key, each person's own Claude or ChatGPT plan picks for the messages they write, in a few seconds. Otherwise a reply or a follow-up still reaches its agent. Mention an agent to call it. [How agents are picked](/help/who-answers)",
-              "**Memory:** repeats in the same words still merge. Repeats and updates in other words stay apart.",
-              "**Screen:** agents use the numbers shown on the screen and exact names. Nothing is read from images.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "setup",
-        heading: "Set it up",
-        blocks: [
-          {
-            list: [
-              "Open https://console.typesafe.ai and sign in with Google or your email. A new account is made the same way.",
-              "Add credit in the console. Jev is prepaid.",
-              "Open https://console.typesafe.ai/keys, create a key and copy it right away.",
-              "In VortoOne, open **Settings\u00a0›\u00a0AI and usage** and paste it under **Jev**. Only the person who set up this server sees it.",
-            ],
-          },
-          "On a server you run with Docker, you can put the key in `.env` as `TYPESAFE_API_KEY` instead. That one wins over the one in Settings.",
-        ],
-      },
-      {
-        id: "cost",
-        heading: "What it costs",
-        blocks: [
-          {
-            list: [
-              "US$ 0.042 per million tokens Jev reads. Its answers are free. Picking who answers reads about 2,500 tokens, so about US$ 0.0001. A screenshot is about 3,900 tokens.",
-              "Credits you buy last 12 months. Turn on automatic refills in the console so Jev doesn't run out.",
-              "**Settings\u00a0›\u00a0AI and usage** shows how many decisions Jev made this month, and what they cost.",
-            ],
-          },
-        ],
-      },
-      {
-        id: "data",
-        heading: "Your data",
-        blocks: [
-          "What Jev reads to decide:",
-          {
-            list: [
-              "The channel's name and description, the message and the few before it",
-              "Your agents' names and roles, the start of their instructions and the tools they can use",
-              "The memory items it compares",
-              "An agent's task and the start of its tool results",
-              "A mission's goal and the commands an agent wants to run for it",
-              "The tools a connected app offers",
-              "The page or screen an agent is using, screenshots included",
-            ],
-          },
-          "TypeSafe runs Jev in the United States and doesn't train its models on what you send. It keeps data as long as it needs to run the service. Zero retention is available on its enterprise plans.",
-          "TypeSafe's privacy policy: https://typesafe.ai/legal/privacy-policy. Its data processing agreement: https://typesafe.ai/legal/data-processing.",
-        ],
-      },
-      {
-        id: "problems",
-        heading: "When it stops",
-        blocks: [
-          {
-            list: [
-              "**Key not accepted:** create a new key and paste it in **Settings\u00a0›\u00a0AI and usage**.",
-              "**Out of credit:** add credit in the console. Jev tries again within 30 minutes, or click **Check again**.",
-              "**Busy or unreachable:** TypeSafe may limit requests per second, or stop answering for a while. Jev picks up again by itself. Your limits: https://console.typesafe.ai/rate-limits. For higher ones, write to sales@typesafe.ai.",
-            ],
-          },
-          "Meanwhile, agents work as in [Without it](/help/jev#without).",
-        ],
       },
     ],
   },

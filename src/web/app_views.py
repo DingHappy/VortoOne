@@ -36,6 +36,8 @@ OWNER_PERMISSIONS = [
 
 MAIN_AGENT_HANDLE = "assistant"
 OWNER_NAME = "我"
+CHAT_MESSAGE_MAX_LENGTH = 20_000
+STAFF_DM_MESSAGE_MAX_LENGTH = 4_000
 
 
 def _id(*parts: str) -> str:
@@ -164,6 +166,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
         row = {
             "id": member_agent_id(root, member_id), "name": str(member.get("name") or member_id),
             "handle": member_id, "role": titles.get(str(member.get("role")), str(member.get("role") or "")),
+            "messageMaxLength": STAFF_DM_MESSAGE_MAX_LENGTH,
             "instructions": briefs.get(str(member.get("role")), ""),    # 岗位登记的职责说明
             "model": str(member.get("model") or ""), "ownerUserId": owner,
             "hasCredential": model_connected(), "createdAt": str(extra.get("created") or created),
@@ -380,10 +383,15 @@ def _main_view(root: str, *, include_activities: bool = False) -> Dict[str, Any]
     live = live_session_view(key, include_activities=True) if include_activities else live_session_view(key)
     if live is not None:
         return live
+    return _saved_main_view(root, key, include_activities=include_activities)
+
+
+def _saved_main_view(root: str, key: str, *, include_activities: bool = False) -> Dict[str, Any]:
     from src.gateway.session_store import load_session
     data = load_session(root, key) or {}
     view = {"transcript": [item for item in data.get("transcript") or [] if isinstance(item, dict)],
-            "queued": [item for item in data.get("prompt_queue") or [] if isinstance(item, dict)]}
+            "queued": [item for item in data.get("prompt_queue") or [] if isinstance(item, dict)],
+            "active": data.get("active_main_prompt")}
     if include_activities:
         view["activities"] = [item for item in data.get("activities") or [] if isinstance(item, dict)]
     return view
@@ -446,7 +454,28 @@ def main_user_message_exists(root: str, target: str) -> bool:
 
 def main_messages(root: str, *, before: str = "", limit: int = 100) -> List[Dict[str, Any]]:
     """主要聊天的记录，按时间从早到晚；排在队列里还没开始的输入接在最后。before 是界面翻页用的时间。"""
-    view = _main_view(root)
+    rows = _main_message_rows(root, _main_view(root))
+    if before:
+        cutoff = _iso(before)
+        rows = [row for row in rows if row["createdAt"] < cutoff]
+    from src.web import app_voice
+    return app_voice.attach_main_voices(root, rows[-max(1, min(int(limit), 400)):])
+
+
+def main_saved_message(root: str, target: str) -> Optional[Dict[str, Any]]:
+    """A runtime reservation alone is never a send receipt."""
+    key = main_chat_key(root)
+    if not key:
+        return None
+    row = next((row for row in _main_message_rows(root, _saved_main_view(root, key))
+                if row["id"] == target and row["author"]["type"] == "person"), None)
+    if row is None:
+        return None
+    from src.web import app_voice
+    return app_voice.attach_main_voices(root, [row])[0]
+
+
+def _main_message_rows(root: str, view: Dict[str, Any]) -> List[Dict[str, Any]]:
     items = view["transcript"]
     from src.gateway.transcript_order import transcript_sequences
     sequences = transcript_sequences(items)
@@ -454,17 +483,17 @@ def main_messages(root: str, *, before: str = "", limit: int = 100) -> List[Dict
                      created=_iso(item.get("at")), run_id=str(item.get("rid") or "") or None, sequence=sequence)
             for item, mid, sequence in zip(items, _message_ids(items), sequences)]
     known = {row["id"] for row in rows}
-    for queued in view.get("queued") or []:
+    active = view.get("active")
+    pending = ([active] if isinstance(active, dict) else []) + (view.get("queued") or [])
+    for queued in pending:
         rid = str(queued.get("rid") or queued.get("id") or "")
-        if rid and message_id(rid, "user") not in known:
-            rows.append(_message(root, message_id(rid, "user"), from_owner=True,
+        mid = message_id(rid, "user")
+        if rid and mid not in known:
+            known.add(mid)
+            rows.append(_message(root, mid, from_owner=True,
                                  body=str(queued.get("text") or ""), created=_iso(queued.get("created_at")),
                                  sequence=(rows[-1]["sequence"] + 1 if rows else 1)))
-    if before:
-        cutoff = _iso(before)
-        rows = [row for row in rows if row["createdAt"] < cutoff]
-    from src.web import app_voice
-    return app_voice.attach_main_voices(root, rows[-max(1, min(int(limit), 400)):])
+    return rows
 
 
 # ── 确认 → 审批 ───────────────────────────────────────────────────────────────

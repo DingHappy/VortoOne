@@ -81,6 +81,23 @@ def test_a_key_the_endpoint_refuses_is_not_saved(home):
     assert [r["id"] for r in home["owner"].get(f"{home['base']}/credentials").json()["credentials"]] == ["server"]
 
 
+def test_external_http_credentials_cannot_be_saved_or_listed(home, clean_env, monkeypatch):
+    base = "http://service.example.test/v1"
+
+    async def unexpected(*_):
+        pytest.fail("No authenticated model discovery request should be sent")
+
+    monkeypatch.setattr(creds, "list_models", unexpected)
+    refused = _add(home, base=base)
+    assert refused.status_code == 400 and refused.json()["error"]["code"] == "endpoint.insecure_transport"
+    assert not clean_env and not creds._path(home["root"]).exists()
+    refused = home["owner"].post(f"{home['base']}/credentials/endpoint-models", json={
+        "style": "openai", "baseURL": base, "apiKey": SECRET,
+    })
+    assert refused.status_code == 400 and refused.json()["error"]["code"] == "endpoint.insecure_transport"
+    assert SECRET not in refused.text
+
+
 def test_only_openai_compatible_custom_endpoints_are_accepted(home):
     owner, base = home["owner"], home["base"]
     anthropic = owner.post(f"{base}/credentials", json={"provider": "anthropic", "label": "A", "apiKey": SECRET})

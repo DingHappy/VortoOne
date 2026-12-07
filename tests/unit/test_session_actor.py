@@ -84,6 +84,38 @@ async def test_hydrated_queue_runs_once_and_stop_preserves_remaining_input():
     assert actors.snapshot(context)["items"] == []
 
 
+@pytest.mark.asyncio
+async def test_removing_durable_prompt_keeps_queue_until_write_succeeds():
+    actors = SessionActors(clean_item=lambda raw: raw)
+    queued = {**prompt("remove"), "main_input": {"blocked": False}}
+    session = {"prompt_queue": [prompt("before"), queued, prompt("after")]}
+    persisted = ["before", "remove", "after"]
+    published = []
+    write_allowed = False
+
+    def persist():
+        if not write_allowed:
+            return False
+        persisted[:] = [item["id"] for item in session["prompt_queue"]]
+        return True
+
+    async def publish():
+        published.append([item["id"] for item in actors.snapshot(context)["items"]])
+
+    async def unexpected_execution(_item):
+        pytest.fail("Removing a queued input must not run any turn.")
+
+    context = ActorContext("main-dm", lambda: session, lambda: None, persist, publish, unexpected_execution)
+    await actors.remove(context, "remove")
+    assert [item["id"] for item in actors.snapshot(context)["items"]] == persisted == ["before", "remove", "after"]
+    assert all(items == persisted for items in published)
+
+    write_allowed = True
+    await actors.remove(context, "remove")
+    assert published[-1] == persisted == ["before", "after"]
+    assert [item["id"] for item in actors.snapshot(context)["items"]] == persisted
+
+
 def immediate_context(actors, *, execute=None, cancel_unstarted=None):
     session = {}
     persisted = []
@@ -109,6 +141,22 @@ async def drain(actors):
         await asyncio.gather(*actors.tasks.values(), return_exceptions=True)
         await asyncio.sleep(0)
     raise AssertionError("actor lifecycle did not finish")
+
+
+@pytest.mark.asyncio
+async def test_shutdown_before_durable_input_runs_preserves_restart_reservation():
+    from dataclasses import replace
+
+    actors = SessionActors(clean_item=lambda raw: raw)
+    context, session, _ = immediate_context(actors)
+    context = replace(context, persist=lambda: True)
+    item = {**prompt("first"), "main_input": {"blocked": False}}
+    assert await actors.start(context, item)
+    actors.tasks["owner"].cancel()
+    await drain(actors)
+    assert session["active_main_prompt"] == item
+    assert not session["prompt_queue_paused"]
+    assert not session.get("prompt_queue")
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,6 @@ import type {
   Agent,
   AgentQuestion,
   ApiClient,
-  BlockState,
   BudgetEvent,
   Channel,
   ChannelEvent,
@@ -39,7 +38,6 @@ import {
   type ConnectionStatus,
   type ConsultsState,
   type CountedPointer,
-  cacheActionCard,
   cacheAgentProposal,
   cacheApproval,
   cacheCardDelegate,
@@ -97,7 +95,6 @@ import {
   useSendWaiting,
 } from "@vortoone/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@vortoone/client/lib/audience";
-import { newerBlockState } from "@vortoone/client/lib/blocks";
 import { deviceWaitEventOf } from "@vortoone/client/lib/devices";
 import { knownErrorText } from "@vortoone/client/lib/errors";
 import { formatPercent } from "@vortoone/client/lib/format";
@@ -115,7 +112,6 @@ import { desktopNotice, inDesktopApp, thisMac } from "@/lib/desktop";
 import { feedIsland, island } from "@/lib/island";
 import { notificationAudience } from "@/lib/sounds";
 import { useToast } from "@/lib/toast";
-import { settleShownPushes } from "@/lib/web-push";
 
 /** Live state shared by the channel and the sidebar: runs, receipts and who is typing. */
 export interface LiveState {
@@ -507,9 +503,6 @@ export function RealtimeProvider({
         const sound = mine ? soundForEvent(event, background) : null;
         if (sound) playSound(sound);
       }
-      // Notifications in this browser (ADR 0071): what was read, done or snoozed closes there too; a drop in
-      // the badge ("Marcar tudo como lido") has one tab ask the server which shown ones went stale.
-      if (isNotificationEvent(event)) settleShownPushes(orgId, event, notificationAudience().mine);
       // In the desktop app: what a phone would get pushed, shown by the app while its window is in the background,
       // unless the person turned that kind off (`alert`, ADR 0071 §8).
       if (
@@ -847,12 +840,6 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       // A file's cards and viewer, an agent's memory list.
       applyConversationEvent(qc, orgId, event);
       if (event.type === "poll.updated") qc.setQueryData(keys.poll(orgId, event.poll.id), event.poll);
-      if (event.type === "block.state") {
-        const { block } = event;
-        qc.setQueryData<BlockState>(keys.blockState(orgId, block.id, block.version), (old) =>
-          newerBlockState(old, block),
-        );
-      }
       if (event.type === "choices.updated") qc.setQueryData(keys.choices(orgId, event.choices.id), event.choices);
       if (event.type === "thread.updated") applyThreadEvent(qc, orgId, event);
       // An agent's browser request changed (ADR 0040): its card, the live view, the agent's open request.
@@ -866,17 +853,7 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       // The right hand's team card changed (created, failed, adjusted, dismissed, undone): the whole card.
       if (event.type === "team.proposal.updated") cacheTeamCard(qc, orgId, event, event.card);
       // An agent's event proposal was confirmed or dismissed: its card says so.
-      if (event.type === "calendar.proposal.updated")
-        cacheMessageMeta(qc, orgId, event.channelId, event.messageId, () => ({ calendarProposal: event.proposal }));
       if (event.type === "card.delegate") cacheCardDelegate(qc, orgId, event, event.delegate);
-      // A right hand's card of a workspace change was applied, dismissed or sent on: the whole card.
-      if (event.type === "action_card.updated") cacheActionCard(qc, orgId, event, event.card);
-      // A report an agent offered was sent or put away (on another device of the person's): its row follows.
-      if (event.type === "feedback_offer.updated") {
-        cacheMessageMeta(qc, orgId, event.channelId, event.messageId, () => ({ feedbackOffer: event.offer }));
-        if (event.threadId)
-          void qc.invalidateQueries({ queryKey: keys.thread(orgId, event.channelId, event.threadId) });
-      }
       // An agent's wait for a device ended (or changed): its card flips to how it ended, without a reload.
       const deviceWait = deviceWaitEventOf(event);
       if (deviceWait) {

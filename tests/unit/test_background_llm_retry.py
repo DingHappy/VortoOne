@@ -7,9 +7,6 @@ import openai
 import pytest
 
 from src.agents.agent_loop import MainAgent
-from src.agents.team_coordinator import coordinator_turn
-from src.agents.team_members import run_member
-from tests.unit.test_team_runtime import _root
 
 
 @pytest.fixture
@@ -48,27 +45,15 @@ def factory(tools, **kwargs):
     return MainAgent(tools, **kwargs)
 
 
-@pytest.mark.parametrize('kind', ['member', 'coordinator', 'staff'])
-async def test_one_transient_503_does_not_fail_a_background_turn(tmp_path, transport, kind):
+async def test_one_transient_503_does_not_fail_a_background_turn(tmp_path, transport):
     outcomes, requests, clients = transport
     outcomes.extend([503, 200])
     try:
-        if kind == 'member':
-            service, root = _root(tmp_path)
-            child = service.assign(root.id, '审查员', '核对公开材料', '结论')
-            finished = await run_member(str(tmp_path), root.id, child.id, agent_factory=factory)
-            assert finished.status == 'done'
-        elif kind == 'coordinator':
-            _, root = _root(tmp_path)
-            error = await coordinator_turn(str(tmp_path), root.id, ['核对进度'], kick=lambda _: None,
-                                           agent_factory=factory)
-            assert error is None
-        else:
-            from src.agents.staff import build_staff_member
-            from src.workflow.staff.registry import StaffRegistry
-            role = StaffRegistry(str(tmp_path)).role('reviewer')
-            agent = build_staff_member(str(tmp_path), role, {'model': ''}, check=lambda: None, agent_factory=factory)
-            assert await agent.run_turn('核对公开材料', mode='plan') == '离线核对完成'
+        from src.agents.staff import build_staff_member
+        from src.workflow.staff.registry import StaffRegistry
+        role = StaffRegistry(str(tmp_path)).role('reviewer')
+        agent = build_staff_member(str(tmp_path), role, {'model': ''}, check=lambda: None, agent_factory=factory)
+        assert await agent.run_turn('核对公开材料', mode='plan') == '离线核对完成'
         assert len(requests) == 2 and requests[0] == requests[1]
     finally:
         for client in clients:
@@ -99,24 +84,6 @@ async def test_model_retry_after_a_tool_result_never_executes_the_tool_twice(tra
         await agent._client().close()
 
 
-async def test_role_model_copy_and_retry_bound_do_not_change_a_cached_client(tmp_path, transport, monkeypatch):
-    from src.agents.team_members import build_member
-    from src.llm.client import LLMClient, LLMConfig
-    outcomes, requests, clients = transport
-    shared = LLMClient(LLMConfig(base_url='https://role.invalid/v1', api_key='offline-fixture',
-                                 model='role-original', max_retries=9))
-    monkeypatch.setattr('src.llm.providers.client_for_role', lambda _: shared)
-    agent = build_member('reviewer', 'role-selected', max_steps=3, agent_factory=factory)
-    try:
-        with pytest.raises(openai.InternalServerError):
-            await agent.run_turn('核对材料', mode='plan')
-        assert len(requests) == 3 and all(req['model'] == 'role-selected' for req in requests)
-        assert shared.config.model == 'role-original' and shared.config.max_retries == 9
-        assert agent._client().config is not shared.config
-    finally:
-        await agent._client().close()
-
-
 @pytest.mark.parametrize('statuses, count, success', [([503, 200], 2, True), ([503] * 4, 3, False), ([401, 200], 1, False)])
 async def test_sdk_unavailable_fallback_has_the_same_background_bound(statuses, count, success, monkeypatch):
     from src.llm.background import background_client
@@ -137,7 +104,7 @@ async def test_sdk_unavailable_fallback_has_the_same_background_bound(statuses, 
         def post(self, *args, **kwargs):
             calls.append(kwargs['json'])
             return Response(statuses.pop(0))
-    async def no_sdk(): return None
+    async def no_sdk(_config): return None
     monkeypatch.setattr(client, '_get_client', no_sdk)
     monkeypatch.setattr(client, '_endpoint_session', lambda **kwargs: Session())
     if success:
@@ -179,11 +146,14 @@ async def test_stream_interruption_or_cancellation_does_not_replay_partial_outpu
 async def test_background_retries_are_bounded_and_permanent_errors_fail_immediately(tmp_path, transport, status, expected):
     outcomes, requests, clients = transport
     outcomes.extend([status] * 5)
-    service, root = _root(tmp_path)
-    child = service.assign(root.id, '审查员', '核对公开材料', '结论')
+    from src.agents.staff import build_staff_member
+    from src.workflow.staff.registry import StaffRegistry
+    role = StaffRegistry(str(tmp_path)).role('reviewer')
+    agent = build_staff_member(str(tmp_path), role, {'model': ''}, check=lambda: None, agent_factory=factory)
     try:
-        finished = await run_member(str(tmp_path), root.id, child.id, agent_factory=factory)
-        assert finished.status == 'failed' and str(status) in finished.error
+        with pytest.raises(openai.APIStatusError) as caught:
+            await agent.run_turn('核对公开材料', mode='plan')
+        assert caught.value.status_code == status
         assert len(requests) == expected
     finally:
         for client in clients:

@@ -23,7 +23,17 @@ def test_ledger_write_ahead_and_recover(tmp_path):
     led.save(t)
     recovered = led.recover_interrupted()
     assert [r.id for r in recovered] == [t.id]
-    assert led.load(t.id).status == "interrupted"      # running → interrupted（可 dev_resume 续跑）
+    assert led.load(t.id).status == "interrupted"      # running → interrupted
+
+
+def test_queued_dev_task_is_interrupted_because_nothing_runs_it_any_more(tmp_path):
+    """开发流水线退役（ADR-015 W3）后，排队中的 dev / dev-resume 永远不会开始；别的排队任务不动。"""
+    led = TaskLedger(str(tmp_path))
+    dev, resume, team = led.create("dev", "旧开发"), led.create("dev-resume", "旧续跑"), led.create("team", "小组")
+    recovered = {task.id for task in led.recover_interrupted()}
+    assert recovered == {dev.id, resume.id}
+    assert led.load(dev.id).status == "interrupted" and "已退役" in led.load(dev.id).error
+    assert led.load(team.id).status == "queued"
 
 
 def test_runner_recover_notifies_subscribers(tmp_path):

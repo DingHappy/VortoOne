@@ -9,7 +9,7 @@ from copy import deepcopy
 from src.agents.trust import KINDS, INTERNAL, DELIVER, IRREVERSIBLE
 from src.utils.state_dir import state_dir
 from src.workflow.tasks.tasks import TASK_STATE_LOCK
-from src.workflow.staff.roles import builtin_roles, canonical_roles, published_roles, standing_roles, team_role_view
+from src.workflow.staff.roles import builtin_roles, canonical_roles, published_roles, standing_roles
 
 _ID = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}$')
 _ENGINES = {'vortocode', 'opencode', 'deepseek-harness', 'claude-code', 'codex'}
@@ -45,8 +45,9 @@ def tool_catalog(root: str) -> dict:
     if 'list_dispatches' not in catalog:
         from src.agents.tool import Tool
         async def unavailable(_args):
-            return '没有登记可读的项目任务单；未读取项目文件或保留的旧任务单。'
-        catalog['list_dispatches'] = Tool('list_dispatches', '读取已登记项目的任务单状态；未登记时没有可读内容。',
+            return '任务单已停用（ADR-034 第 3 批），没有可读的任务单。'
+        # 只为旧岗位记录里还写着这个工具名留着，免得已登记的岗位校验不过；任务单本身已删除
+        catalog['list_dispatches'] = Tool('list_dispatches', '任务单已停用，没有可读内容。',
             {}, unavailable, operation_kind='read', untrusted_source=True)
     return catalog
 
@@ -316,9 +317,6 @@ class StaffRegistry:
             item.update(enabled=enabled, revision=item['revision'] + 1)
             self._write('roles.json', {'version': 1, 'roles': entries})
             return deepcopy(item)
-
-    def team_roles(self) -> dict:
-        return team_role_view(self.roles())
 
     def validate_member(self, data: dict, *, new: bool = False) -> dict:
         from datetime import datetime, timezone

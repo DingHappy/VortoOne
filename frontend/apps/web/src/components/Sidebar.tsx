@@ -1,8 +1,6 @@
 import type {
   Agent,
-  AgentGroup,
   AgentSort,
-  ApiClient,
   Availability,
   Channel,
   ChannelCategory,
@@ -38,7 +36,7 @@ import {
   useTasksUnread,
   useUnreadThreads,
 } from "@vortoone/client";
-import { agentSections, canEditAgentGroups, groupOf } from "@vortoone/client/lib/agent-groups";
+import { agentSections } from "@vortoone/client/lib/agent-groups";
 import { WORK_TICK_MS, workLine } from "@vortoone/client/lib/agent-work";
 import {
   audienceChip,
@@ -126,7 +124,6 @@ import { useSidebarPins } from "@/hooks/useSidebarPins";
 import { useSignOut } from "@/hooks/useSignOut";
 import { useUnreadTitle } from "@/hooks/useUnreadTitle";
 import { useWorkspaceGroups } from "@/hooks/useWorkspaceGroups";
-import { switchAccount } from "@/lib/accounts";
 import { requestAgentPanel } from "@/lib/agent-panel-ask";
 import { requestChannelDetails } from "@/lib/channel-details";
 import type { MenuEntry } from "@/lib/context-menu";
@@ -138,21 +135,12 @@ import { ownPlanLines, planNearLimit, planWord } from "@/lib/plan-usage";
 import { useScrollEdges } from "@/lib/scroll-edges";
 import { rightHandSeen, STORAGE_KEYS, sessionStore, storage, storedStrings } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
-import { offersNewWorkspace, type WorkspaceGroup } from "@/lib/workspaces";
+import type { WorkspaceGroup } from "@/lib/workspaces";
 import type { SettingsSection } from "@/pages/settings-sections";
 import { useStreams } from "@/realtime/context";
 import { EmailDialog, ProfileDialog } from "./AccountSettings";
 import { AddPasswordDialog } from "./AddPassword";
 import { AgentAvatar } from "./AgentAvatar";
-import {
-  DeleteGroupDialog,
-  type GroupDialogFor,
-  GroupMenu,
-  GroupNameDialog,
-  useAgentDrag,
-  useGroupEntries,
-  useMoveAgent,
-} from "./AgentGroups";
 import { AgentWorkLine } from "./AgentWorkLine";
 import { AgoraButton } from "./Agora";
 import { ArchivedChannelsDialog } from "./ArchivedChannelsDialog";
@@ -288,8 +276,8 @@ export function Sidebar() {
   const [creatingChannel, setCreatingChannel] = useState<boolean | string>(false);
   // A new category: empty, or with the channel whose menu asked for it.
   const [newCategory, setNewCategory] = useState<{ withChannel?: string } | null>(null);
-  // Archived channels this person may bring back: "Canais arquivados" in Canais' + while there are some.
-  const archivedChannels = useArchivedChannels(orgId).data ?? [];
+  // Keep the archives reachable when a failed request can be retried there.
+  const archivedChannels = useArchivedChannels(orgId);
   const [showArchived, setShowArchived] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const navigate = useNavigate();
@@ -454,54 +442,13 @@ export function Sidebar() {
     return { top, rest: sortAgents(rest, view.agentSort, me.user.id, busy) };
   };
   const loose = ordered(byGroup.ungrouped);
-  // Members never see an empty group; who arranges the agents keeps them, to drop agents in.
-  const agentGroups = byGroup.groups.filter((g) => g.items.length > 0 || (manages && g.group.agentIds.length === 0));
+  // An empty group has nothing to show.
+  const agentGroups = byGroup.groups.filter((g) => g.items.length > 0);
   const groupIds = agentGroups.map((g) => `group:${g.group.id}` as SectionId);
   // A long team starts with its groups closed. Closed, a group still shows who works, waits or wrote to me.
   const groupsOpen = shownAgents.length <= 12;
-  const editsGroups = canEditAgentGroups(org);
-  const organize = editsGroups && !rail;
-  const drag = useAgentDrag(groups);
-  const moveAgent = useMoveAgent(groups);
-  const [groupDialog, setGroupDialog] = useState<GroupDialogFor | null>(null);
-  const [deletingGroup, setDeletingGroup] = useState<AgentGroup | null>(null);
-  const groupMenuEntries = useGroupEntries();
-  const groupChoices = (group: AgentGroup) => ({
-    group,
-    index: groups.findIndex((g) => g.id === group.id),
-    count: groups.length,
-    onRename: () => setGroupDialog({ mode: "rename", group }),
-    onDelete: () => setDeletingGroup(group),
-  });
   const agentsUnread = shownAgents.reduce((n, a) => n + (dmOf.get(a.id)?.unread ?? 0), 0);
   const workingAgents = shownAgents.filter((a) => busy.has(a.id)).length;
-  // "Mudar de grupo" in an agent's right click: the keyboard's way to what dragging does.
-  const groupEntries = (a: Agent): MenuEntry[] => {
-    const current = groupOf(groups, a.id)?.id ?? null;
-    const choices = groups.length ? [{ id: null, name: t("agentGroups.none") }, ...groups] : [];
-    return [
-      { kind: "separator" },
-      ...(choices.length ? [{ kind: "header" as const, label: t("sidebarAgents.changeGroup") }] : []),
-      ...choices.map(
-        (g): MenuEntry => ({
-          kind: "item",
-          id: `group-${g.id ?? "none"}`,
-          label: g.name,
-          // The menu's other items have icons: the groups' line up with them. Its own group is dimmed.
-          icon: "layers",
-          disabled: g.id === current,
-          run: () => moveAgent(a.id, g.id),
-        }),
-      ),
-      {
-        kind: "item",
-        id: "new-group",
-        label: t("sidebarAgents.newGroupWith", { name: a.name }),
-        icon: "plus",
-        run: () => setGroupDialog({ mode: "create", agentIds: [a.id] }),
-      },
-    ];
-  };
   const agentRow = (a: Agent) => {
     const dm = dmOf.get(a.id);
     const unread = dm?.unread ?? 0;
@@ -509,7 +456,6 @@ export function Sidebar() {
       <ErrorBoundary
         key={a.id}
         resetKey={a}
-        // Still a row the drag counts (`useAgentDrag`), so a drop below it lands where the pointer is.
         fallback={() => (
           <div className="sidebar__row" data-agent-row={a.id}>
             <UnshownRow />
@@ -524,8 +470,6 @@ export function Sidebar() {
           pinned={pins.agents.includes(a.id)}
           onPrefetch={() => dm && prefetch(dm.channelId)}
           onOpen={() => markOpen(dm?.channelId ?? a.id)}
-          drag={organize ? drag.row(a.id) : undefined}
-          menuExtra={editsGroups ? groupEntries(a) : undefined}
         />
       </ErrorBoundary>
     );
@@ -603,13 +547,10 @@ export function Sidebar() {
     ? [item("new-category", t("channelCategories.newCategory"), "layers", () => setNewCategory({}))]
     : [];
   const archivedItem =
-    archivedChannels.length > 0
+    (archivedChannels.data?.length ?? 0) > 0 || archivedChannels.isError
       ? [item("archived-channels", t("channel.archivedTitle"), "archive", () => setShowArchived(true))]
       : [];
   const createAgentItem = makesAgents(org) ? [item("create-agent", t("shell.createAgent"), "plus", newAgent)] : [];
-  const newGroupItem = editsGroups
-    ? [item("new-group", t("agentGroups.newGroup"), "layers", () => setGroupDialog({ mode: "create" }))]
-    : [];
   const groupsClosed = groupIds.every((id) => !sections.isOpen(id, groupsOpen));
   // The channels the sidebar lists. A personal workspace (ADR 0159) leaves out #general while no one else is in it
   // (unless it is open or something new waits there). With none to list, its group conversations show only for who
@@ -619,7 +560,7 @@ export function Sidebar() {
   const listedChannels = (channels.data ?? []).filter(
     (c) => !dmChannels.has(c.id) && !(personal && alone && quietGeneral(c)),
   );
-  const channelsShown = !personal || listedChannels.length > 0 || newChannelItem.length > 0;
+  const channelsShown = !personal || listedChannels.length > 0 || newChannelItem.length > 0 || archivedItem.length > 0;
   // A tool's link keeps the browser's menu, from the mouse and the keyboard alike.
   const spaceEvent = (e: { target: EventTarget }) => !(e.target instanceof Element && e.target.closest("a[href]"));
   const sidebarMenu = entityMenu(() => [
@@ -630,7 +571,6 @@ export function Sidebar() {
     ...newCategoryItem,
     { kind: "separator" },
     ...createAgentItem,
-    ...newGroupItem,
     item("team", t("shell.team"), "agent", () => void navigate({ to: "/org/$orgId/team", params: { orgId } })),
     { kind: "separator" },
     sectionOrder.restore,
@@ -766,10 +706,9 @@ export function Sidebar() {
                     </MenuItem>
                   )}
                 </Menu>
-                <SectionAdd label={t(editsGroups ? "sidebarAgents.add" : "shell.createAgent")} entries={[...createAgentItem, ...newGroupItem]} />
+                <SectionAdd label={t("shell.createAgent")} entries={createAgentItem} />
               </>
             }
-            drop={organize ? drag.zone(null) : undefined}
           >
             {agentRows}
           </SidebarSection>
@@ -777,10 +716,6 @@ export function Sidebar() {
         {agentGroups.map(({ group, items }) => {
           const { top, rest } = ordered(items);
           const list = [...top, ...rest];
-          // Where a dragged row would land: a line before the row at that place among the others.
-          const others = list.filter((a) => a.id !== drag.dragging);
-          const lineAt = drag.over?.groupId === group.id ? drag.over.index : null;
-          const line = <span className="sidebar__drop-line" aria-hidden="true" />;
           const workingHere = list.filter((a) => busy.has(a.id)).length;
           return (
             <SidebarSection
@@ -791,37 +726,23 @@ export function Sidebar() {
               sections={sections}
               defaultOpen={groupsOpen}
               className="sidebar__section--category sidebar__section--group"
-              headProps={
-                editsGroups
-                  ? entityMenu(() => [{ kind: "header", label: group.name }, ...groupMenuEntries(groupChoices(group))])
-                  : undefined
-              }
               summary={
                 workingHere > 0 && (
                   <span className="sidebar__section-working">{t("sidebarAgents.working", { count: workingHere })}</span>
                 )
               }
               action={
-                <>
-                  {editsGroups && <GroupMenu {...groupChoices(group)} className="sidebar__section-add" />}
-                  <span className="sidebar__section-count" title={t("sidebarAgents.count", { count: list.length })}>
-                    {list.length}
-                  </span>
-                </>
+                <span className="sidebar__section-count" title={t("sidebarAgents.count", { count: list.length })}>
+                  {list.length}
+                </span>
               }
-              drop={organize ? drag.zone(group.id) : undefined}
             >
               {list.map((a, i) => (
                 <Fragment key={a.id}>
                   {i > 0 && i === top.length && <hr className="sidebar__pins-end" />}
-                  {lineAt === others.indexOf(a) && line}
                   {agentRow(a)}
                 </Fragment>
               ))}
-              {lineAt !== null && lineAt >= others.length && line}
-              {editsGroups && group.agentIds.length === 0 && (
-                <span className="sidebar__drop-hint">{t("agentGroups.dropHere")}</span>
-              )}
             </SidebarSection>
           );
         })}
@@ -1018,8 +939,6 @@ export function Sidebar() {
         withChannel={newCategory?.withChannel}
       />
       <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
-      {groupDialog && <GroupNameDialog purpose={groupDialog} onClose={() => setGroupDialog(null)} />}
-      {deletingGroup && <DeleteGroupDialog group={deletingGroup} onClose={() => setDeletingGroup(null)} />}
 
       {/* Beta: the way to the feedback form, a row of its own at the bottom, where this server takes it. Not beside
           the person's name, which it would leave no room for; the rail has no room for a row's words. */}
@@ -1827,8 +1746,7 @@ function PinnedMark() {
 /**
  * An agent in VORTOONE (its row is its DM); while it works, a light sweep in its color runs behind the row (a pulse in
  * the rail) and the line under its name says for whom or where and how long, workspace-wide (its work for me, ADR 0084
- * addendum of 2026-11-13). For who manages agents it drags to another group (`drag`) and its right click has Mudar de
- * grupo (`menuExtra`). `live`: it works, waits or wrote to me, so a closed group still shows it.
+ * addendum of 2026-11-13). `live`: it works, waits or wrote to me, so a closed group still shows it.
  */
 function AgentRow({
   agent: a,
@@ -1838,8 +1756,6 @@ function AgentRow({
   pinned,
   onPrefetch,
   onOpen,
-  drag,
-  menuExtra,
 }: {
   agent: Agent;
   unread: number;
@@ -1849,8 +1765,6 @@ function AgentRow({
   pinned?: boolean;
   onPrefetch: () => void;
   onOpen: () => void;
-  drag?: ReturnType<ReturnType<typeof useAgentDrag>["row"]>;
-  menuExtra?: MenuEntry[];
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -1881,7 +1795,7 @@ function AgentRow({
       : workLine(t, i18n.language, work, { agentName: (id) => dir.agentById.get(id)?.name, channelName }, clock);
   const navigate = useNavigate();
   const agentEntries = useAgentMenu();
-  const rowMenu = entityMenu(() => agentEntries(a, menuExtra));
+  const rowMenu = entityMenu(() => agentEntries(a));
   // Its owner and the admins: its settings on hover, like a channel's.
   const edits = can(org, "manage_agents") || a.ownerUserId === me.user.id;
   // Listed for who manages agents though it doesn't talk to them: the line says who it talks to.
@@ -1937,7 +1851,6 @@ function AgentRow({
         data-busy={busy}
         data-presence={shown?.presence}
         style={{ ...selectionSky(color), "--sel-glow-color": agentGradient(color)[1] } as CSSProperties}
-        {...drag}
       >
         {busy && <AgentTrail color={color} />}
         {busy && <AgentGlow color={color} />}
@@ -2359,10 +2272,8 @@ function useWorkspaceLook() {
 }
 
 /**
- * Your workspaces in the account menu of a personal workspace (ADR 0159): the workspace menu's list, then New
- * workspace when the person may make one. In the desktop app (ADR 0154) by server, then Add workspace; New workspace
- * (it makes one here) sits under this server's workspaces only on a server of one's own, since on VortoOne Add
- * workspace makes one (`offersNewWorkspace`). Mounted only while the menu is open: the counts load then. No role beside
+ * Your workspaces in the account menu of a personal workspace (ADR 0159): the workspace menu's list. In the desktop app
+ * (ADR 0154) by server, then Add workspace. Mounted only while the menu is open: the counts load then. No role beside
  * each: one person's own workspaces.
  */
 function MenuWorkspaces() {
@@ -2371,14 +2282,8 @@ function MenuWorkspaces() {
   const look = useWorkspaceLook();
   const notes = workspaceNotes(t, i18n.language, me.organizations);
   const groups = useWorkspaceGroups({ orgs: me.organizations, currentOrgId: org.id });
-  const api = useApi();
   const navigate = useNavigate();
   const go = (orgId: string) => void navigate({ to: "/org/$orgId", params: { orgId } });
-  const newWorkspace = offersNewWorkspace(me.user.canCreateWorkspace, groups) && (
-    <MenuItem icon="plus" onSelect={() => void navigate({ to: "/onboarding" })}>
-      {t("shell.newWorkspace")}
-    </MenuItem>
-  );
   const addAccount = (
     <MenuItem
       icon="plus"
@@ -2395,14 +2300,6 @@ function MenuWorkspaces() {
         {groups.map((g) => (
           <Fragment key={groupKey(g)}>
             {groups.length > 1 && <MenuHeading>{groupTitle(t, g)}</MenuHeading>}
-            {accountAlone(g) && (
-              <MenuItem
-                leading={<Avatar kind="person" name={g.account.name} size="sm" />}
-                onSelect={() => void switchAccount(api, g.account.userId).catch(() => {})}
-              >
-                {g.account.name}
-              </MenuItem>
-            )}
             {g.rows.map((o) => {
               const shown = g.here ? look(o, "sm", 20) : look({ ...o, id: "" }, "sm", 20);
               return (
@@ -2416,14 +2313,13 @@ function MenuWorkspaces() {
                   onSelect={() => {
                     if (g.here) {
                       if (!o.current) go(o.id);
-                    } else openElsewhere(api, g, o.id);
+                    } else openElsewhere(g, o.id);
                   }}
                 >
                   {shown.name}
                 </MenuItem>
               );
             })}
-            {g.here && newWorkspace}
           </Fragment>
         ))}
         {groups.some((g) => g.desktop) && (
@@ -2455,7 +2351,6 @@ function MenuWorkspaces() {
           </MenuItem>
         );
       })}
-      {newWorkspace}
       {addAccount}
     </>
   );
@@ -2474,17 +2369,12 @@ function groupTitle(t: TFunction, g: WorkspaceGroup): string {
   return g.several && g.account ? `${server} · ${g.account.email}` : server;
 }
 
-/** Another account of this browser with no workspace yet: its own row is the way to it. */
-const accountAlone = (g: WorkspaceGroup): g is WorkspaceGroup & { account: NonNullable<WorkspaceGroup["account"]> } =>
-  g.sameServer && !g.here && g.account !== null && g.rows.length === 0;
-
 /**
- * Opens a workspace that isn't the open account's: another account of this browser on this server (the browser moves
- * to it, ADR 0183), or another server of the desktop app (the window goes there, as the account it belongs to).
+ * Opens a workspace that isn't the open account's: another server of the desktop app (the window goes there, as the
+ * account it belongs to). This browser holds one account, so no other account of this server has one here.
  */
-function openElsewhere(api: ApiClient, g: WorkspaceGroup, orgId: string) {
-  if (g.sameServer && g.account) void switchAccount(api, g.account.userId, `/org/${orgId}`).catch(() => {});
-  else void thisMac.openWorkspace(g.server, orgId, g.account?.userId).catch(() => {});
+function openElsewhere(g: WorkspaceGroup, orgId: string) {
+  void thisMac.openWorkspace(g.server, orgId, g.account?.userId).catch(() => {});
 }
 
 /**
@@ -2595,10 +2485,8 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
   const look = useWorkspaceLook();
   const notes = workspaceNotes(t, i18n.language, me.organizations);
   const groups = useWorkspaceGroups({ orgs: me.organizations, currentOrgId: org.id });
-  const api = useApi();
   const navigate = useNavigate();
   const overview = useOverview(org.id);
-  const managesAgents = can(org, "manage_agents");
   const connections = useConnections(org.id);
   const skills = useSkills(org.id);
   const invite = useInviteDialog();
@@ -2615,17 +2503,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
       invite.open();
     } else go("members")();
   };
-  const newWorkspace = offersNewWorkspace(me.user.canCreateWorkspace, groups) && (
-    <MenuOverlayItem
-      icon="plus"
-      onSelect={() => {
-        onDone();
-        void navigate({ to: "/onboarding" });
-      }}
-    >
-      {t("shell.newWorkspace")}
-    </MenuOverlayItem>
-  );
   const addAccount = (
     <MenuOverlayItem
       icon="plus"
@@ -2659,11 +2536,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
         >
           {t("settings.section.connectors")}
         </MenuOverlayItem>
-        {managesAgents && (
-          <MenuOverlayItem icon="agent" shortcut={next()} onSelect={go("access")}>
-            {t("settings.section.access")}
-          </MenuOverlayItem>
-        )}
         <MenuOverlayItem icon="book" shortcut={next()} count={skills.data?.length || undefined} onSelect={go("skills")}>
           {t("settings.section.skills")}
         </MenuOverlayItem>
@@ -2715,17 +2587,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
                     )}
                   </span>
                 )}
-                {accountAlone(g) && (
-                  <MenuOverlayItem
-                    leading={<Avatar kind="person" name={g.account.name} size="md" />}
-                    onSelect={() => {
-                      onDone();
-                      void switchAccount(api, g.account.userId).catch(() => {});
-                    }}
-                  >
-                    {g.account.name}
-                  </MenuOverlayItem>
-                )}
                 {g.rows.map((o) => {
                   const here = g.here ? me.organizations.find((m) => m.id === o.id) : undefined;
                   const shown = look(here ? o : { ...o, id: "" }, "md", 32);
@@ -2749,7 +2610,7 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
                       }
                       onSelect={() => {
                         onDone();
-                        if (!g.here) openElsewhere(api, g, o.id);
+                        if (!g.here) openElsewhere(g, o.id);
                         else if (!o.current) void navigate({ to: "/org/$orgId", params: { orgId: o.id } });
                       }}
                     >
@@ -2757,7 +2618,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
                     </MenuOverlayItem>
                   );
                 })}
-                {g.here && newWorkspace}
               </Fragment>
             ))}
             <MenuOverlaySeparator />
@@ -2799,7 +2659,6 @@ function WorkspaceMenuOptions({ onDone }: { onDone: () => void }) {
               );
             })}
             <MenuOverlaySeparator />
-            {newWorkspace}
             {addAccount}
           </>
         )}

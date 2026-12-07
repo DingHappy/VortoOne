@@ -91,8 +91,6 @@ class BackgroundTask:
     continuation: dict = field(default_factory=dict)  # Explicit result-bound check grants and attempts.
     recovery: dict = field(default_factory=dict)  # Durable, single-use development resumption contract.
     development: dict = field(default_factory=dict)  # Bounded, plan/block-bound development questions.
-    dependencies: dict = field(default_factory=dict)  # Explicit read-task requirements and consumed versions.
-    chain_budget: dict = field(default_factory=dict)  # Root execution allowances or a member's fixed root identity.
     goal_submission: dict = field(default_factory=dict)  # Snapshot-bound Goal submission; never replay enqueue.
     team: dict = field(default_factory=dict)  # Task-context root (ADR-014): roster, limits, usage, owner inbox.
     log: List[str] = field(default_factory=list)   # 进度尾部
@@ -299,54 +297,6 @@ class TaskLedger:
     def has_record(self, tid: str) -> bool:
         return isinstance(tid, str) and _clean_id(tid) == tid and self._path(tid).exists()
 
-    def scan_inventory(self):
-        from src.workflow.tasks.task_scan import inventory
-        return inventory(self)
-
-    def read_scan_record(self, entry):
-        from src.workflow.tasks.task_scan import read_record
-        return read_record(self, entry)
-
-    def load_scan(self, scan_id: str):
-        from src.workflow.tasks.task_scan import load
-        return load(self, scan_id)
-
-    def read_scan_checkpoint(self, scan_id: str, *, max_bytes: int):
-        from src.workflow.tasks.task_scan import read_checkpoint
-        return read_checkpoint(self, scan_id, max_bytes=max_bytes)
-
-    def save_scan(self, state: dict) -> None:
-        from src.workflow.tasks.task_scan import save
-        save(self, state)
-
-    def scan_ids(self) -> list[str]:
-        from src.workflow.tasks.task_scan import ids
-        return ids(self)
-
-    def load_scan_archive(self, archive_id: str):
-        from src.workflow.tasks.task_scan import load_archive
-        return load_archive(self, archive_id)
-
-    def save_scan_archive(self, artifact: dict) -> None:
-        from src.workflow.tasks.task_scan import save_archive
-        save_archive(self, artifact)
-
-    def scan_archive_ids(self) -> list[str]:
-        from src.workflow.tasks.task_scan import archive_ids
-        return archive_ids(self)
-
-    def load_scan_retirement(self, scan_id: str):
-        from src.workflow.tasks.task_scan import load_retirement
-        return load_retirement(self, scan_id)
-
-    def save_scan_retirement(self, record: dict) -> None:
-        from src.workflow.tasks.task_scan import save_retirement
-        save_retirement(self, record)
-
-    def scan_retirement_ids(self) -> list[str]:
-        from src.workflow.tasks.task_scan import retirement_ids
-        return retirement_ids(self)
-
     def active_channel_records(self, channel_id: str) -> List[BackgroundTask]:
         """Read live staff work without a history limit. Rebuild after offline replacements."""
         directory = self._dir().absolute()
@@ -434,26 +384,15 @@ class TaskLedger:
         return LedgerScan(tuple(tasks), scanned, skipped, False)
 
     def recover_interrupted(self) -> List[BackgroundTask]:
-        """启动时调用：把上次崩在半路（仍标 running）的任务改标 interrupted（可交 dev_resume 续跑）。"""
-        from src.workflow.tasks.submissions import is_submission_task_id
-        from src.workflow.tasks.goal_submission import is_goal_submission_task_id
+        """启动时调用：把上次崩在半路（仍标 running）的任务和再也不会执行的排队开发任务改标 interrupted。"""
         recovered = []
         for t in self.list():
-            dispatch = t.collaboration.get("dispatch", {}) if isinstance(t.collaboration, dict) else {}
-            queued_submission = t.status == "queued" and t.kind == "dev" and is_submission_task_id(t.id)
-            queued_goal = t.status == "queued" and is_goal_submission_task_id(t.id)
-            if t.status == "running" or (
-                t.status == "queued" and (
-                    isinstance(dispatch, dict) and dispatch.get("source") == "api"
-                    or queued_submission
-                    or queued_goal
-                    or isinstance(t.recovery, dict) and t.recovery.get("source_task_id")
-                    or isinstance(t.development, dict) and t.development.get("execution_revision")
-                )
-            ):
+            # Nothing runs development tasks any more (ADR-015 W3): a queued one can never start.
+            queued_dev = t.status == "queued" and t.kind in {"dev", "dev-resume"}
+            if t.status == "running" or queued_dev:
                 t.status = "interrupted"
-                if (queued_submission or queued_goal) and not t.error:
-                    t.error = "运行时重启时发现未完成的排队提交；未自动重放，请核对原任务及持久计划。"
+                if queued_dev and not t.error:
+                    t.error = "开发流水线已退役，排队中的开发任务不会再执行。"
                 if t.development:
                     from src.workflow.tasks.task_questions import cancel_open_questions
                     cancel_open_questions(t)

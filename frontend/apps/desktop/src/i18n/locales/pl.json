@@ -366,8 +366,6 @@
     "phoneOff": "Najpierw włącz dostęp.",
     "showQr": "Pokaż kod QR",
     "usageRestart": "Zmiana na chwilę uruchomi ponownie VortoOne.",
-    "jev": "Jev",
-    "jevText": "Szybki model od TypeSafe, który wybiera, kto odpowiada, porządkuje pamięć i pozwala agentom widzieć ekran. Opcjonalny, z twoim własnym kluczem.",
     "reachFailed": "Dostęp z twoich urządzeń się nie włączył: {{reason}}.",
     "backup": "Zrób kopię zapasową teraz",
     "backedUp": "Kopia zapasowa: {{file}}",

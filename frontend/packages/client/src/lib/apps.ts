@@ -7,10 +7,8 @@ import type {
   AppNotification,
   AppsList,
   ConnectedApp,
-  OrgStanding,
   PersonalToken,
 } from "../api/types";
-import { billingHoldOf, standingActive } from "./billing";
 import { formatShortDate, joinNames, relativeTime } from "./format";
 import { webSettingsUrl } from "./server";
 
@@ -72,31 +70,6 @@ export function appCreatedLine(t: TFunction, n: Pick<AppNotification, "latest">)
     t(`apps.created.${k}`, { count: created[k] }),
   );
   return t("apps.created.notice", { app: n.latest.title ?? "", what: joinNames(what, t) });
-}
-
-/**
- * The import's "Connect with MCP" way in: the address to connect and the request to paste, or unavailable with the
- * line saying why: apps that call from their own servers can't reach this one (a self-hosted server on a private
- * host), or the workspace is on a hold, which refuses an app's sign-in and its calls (`workRefusal`), as a new Cloud
- * workspace is until its first plan. Null while loading.
- */
-export function aiAppImport(
-  t: TFunction,
-  list: Pick<AppsList, "serverUrl" | "serverPublic"> | undefined,
-  standing: Pick<OrgStanding, "state" | "reason"> | null | undefined,
-) {
-  if (!list) return null;
-  if (!list.serverPublic) return { available: false as const, note: t("onboarding.import.aiApp.private") };
-  if (!standingActive(standing))
-    return {
-      available: false as const,
-      note: t(billingHoldOf(standing) ? "onboarding.import.aiApp.held" : "onboarding.import.aiApp.paused"),
-    };
-  return {
-    available: true as const,
-    url: list.serverUrl,
-    prompt: t("onboarding.import.aiApp.prompt", { url: list.serverUrl }),
-  };
 }
 
 /** The workspace a consent pre-selects: the current one, else the first one that isn't paused. */

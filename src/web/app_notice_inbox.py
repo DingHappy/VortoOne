@@ -375,18 +375,6 @@ def clear(root: str, filter_name: NoticeFilter, *, done: bool, member_id: str | 
     return result
 
 
-def stale(root: str, ids, *, owner: bool, member_id: str | None = None, waiting=(), mentions=()) -> list:
-    """这些通知里已经不是「开着、未读」的（读过、完成、推迟或没有了）：浏览器据此关掉还挂着的通知。
-    成员只按他自己的收件箱算；认不出是哪个成员的，给的都算。"""
-    wanted = [str(item) for item in ids]
-    if not owner and member_id is None:
-        return wanted
-    items = _with_waiting(_items(root, None if owner else member_id), waiting, mentions)
-    now = _format_date(datetime.now(timezone.utc))
-    return [notice_id for notice_id in wanted
-            if notice_id not in items or items[notice_id]["readAt"] is not None or not _visible(items[notice_id], now)]
-
-
 def give_feedback(root: str, notice_id: str, value):
     """所有者对台账里一条通知的提醒反馈。不是台账里的（等你处理、@我、成员的）返回 NoticeMissing。"""
     from src.web import app_notice_feedback

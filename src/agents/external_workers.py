@@ -1,16 +1,11 @@
-"""外部执行者：把隔离 dev 流水线的「实现 / 审查」角色交给本机 Codex CLI 或 Claude Code CLI。
+"""外部执行者：在本机运行 Codex CLI 或 Claude Code CLI，并把事件折成共同执行报告。
 
-VortoOne 仍是中介：拆解、worktree 隔离、自测重试、逐件与集成验证、确认门、开 PR 全走原流水线，
-这里只把「谁来写 / 谁来审」换成外部 CLI。`ExternalWorkerAgent` 与 `MainAgent` 同样暴露
-`run_turn(message, mode, emit)`，所以 `dev_tools` 只在两个工厂点换实现即可。
-
-**实验功能，默认关闭**：必须同时设 `VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS=1`，否则角色表一律不生效，
-实现与审查照旧走 VortoOne 自己的子 Agent。主线以自研框架为准，这条路只供试用。
+调用方是任务小组里用本机 CLI 的开发 agent（`team_engines`）和主人的个人 Codex 私聊。
+隔离 dev 流水线的「实现 / 审查」角色表与它的实验开关
+随流水线退役，已于 2026-12-04 删除。
 
 配置（只认主进程环境变量，不读仓库文件——能改仓库的不该能换执行者）::
 
-    VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS=1
-    VORTOONE_EXTERNAL_WORKERS=implement=codex,review=claude
     VORTOONE_EXTERNAL_WORKER_TIMEOUT=1800        # 单次运行秒数，超时杀整个进程组
     VORTOONE_CODEX_BIN / VORTOONE_CLAUDE_BIN    # 可选：CLI 路径（缺省走 PATH）
     VORTOONE_WORKER_HOME=~/.vortoone/workers    # 常驻模式：CLI 用这里的专用登录与配置
@@ -23,14 +18,14 @@ VortoOne 仍是中介：拆解、worktree 隔离、自测重试、逐件与集�
   用 `vc workers login codex|claude` 登录进去。
 
 安全边界（改之前先读 docs/MODEL_ROUTING.md「外部执行者」）：
-- 可写只在流水线给的一次性 worktree 里；审查一律只读。
+- 可写只在调用方给的工作目录里；只读运行不给写工具。
 - 永不拼 `--dangerously-*` / `danger-full-access` / `bypassPermissions`；显式参数覆盖用户级放宽。
 - 子进程环境走 `sandbox.policy.child_env()`，再剥 GitHub 令牌：交付由 VortoOne 做，执行者不 push。
 - unattended 档位 fail-closed；事件里出现联网动作就把本回合标污点。
 - 不继承个人配置里的 hooks / 插件 / 记忆 / 通知 / MCP / 权限放宽，只透传「用哪个模型、哪家服务」：
   Codex 用 `--ignore-user-config` 再按白名单回填 model / model_provider；Claude 只加载 local 级
   settings，再从用户 settings.json 回填 `model` 与 `env`（第三方模型通常配在这里）。
-- 流水线不存会话：Codex `--ephemeral`、Claude `--no-session-persistence`。本机个人 Codex 的
+- 一次性运行不存会话：Codex `--ephemeral`、Claude `--no-session-persistence`。本机个人 Codex 的
   私聊可由可信调用方明确请求保存和续接。
 """
 from __future__ import annotations
@@ -47,22 +42,18 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional, TypedDict
 
-from src.agents.backends.entry import ExecutionBinding, OneShotRequest, execute_once
 from src.agents.backends.execution import (
     ExecutionFailure, ExecutionProgress, ExecutionRef, ExecutionResult, ExecutionSnapshot,
     ExecutionState, ExecutionUsage, new_run_id, process_instance,
 )
-from src.agents.backends.recovery import RecoveryRequired, decide_failure_recovery
 
 logger = logging.getLogger(__name__)
 
 WORKERS = ("codex", "claude")
-ROLES = ("implement", "review")
-ROLE_ENV = "VORTOONE_EXTERNAL_WORKERS"
 TIMEOUT_ENV = "VORTOONE_EXTERNAL_WORKER_TIMEOUT"
 DEFAULT_TIMEOUT = 1800
 # 交付（push / 开 PR）只由 VortoOne 做；外部执行者拿不到仓库写令牌。
@@ -97,10 +88,6 @@ PERSONAL_CODEX_SESSION_BUSY_MESSAGE = (
 
 class ExternalWorkerError(RuntimeError):
     """外部 CLI 没有给出可用结果（找不到命令、超时、非零退出、事件报错）。"""
-
-
-class ExternalWorkerRecoveryRequired(ExternalWorkerError, RecoveryRequired):
-    """An external attempt may have effects; its caller must not retry automatically."""
 
 
 @dataclass
@@ -154,39 +141,6 @@ class WorkerRun:
 
 
 # ── 配置 ──────────────────────────────────────────────────────────────────
-
-def parse_role_workers(raw: str) -> dict[str, str]:
-    """`implement=codex,review=claude` → {role: worker}。未知角色/执行者忽略并告警（不猜）。"""
-    table: dict[str, str] = {}
-    for part in (raw or "").split(","):
-        if not part.strip():
-            continue
-        role, _, worker = part.partition("=")
-        role, worker = role.strip().lower(), worker.strip().lower()
-        if role in ROLES and worker in WORKERS:
-            table[role] = worker
-        else:
-            logger.warning("忽略无效的外部执行者配置项 %r（角色 %s，执行者 %s）",
-                           part.strip(), "/".join(ROLES), "/".join(WORKERS))
-    return table
-
-
-EXPERIMENTAL_ENV = "VORTOONE_EXPERIMENTAL_EXTERNAL_WORKERS"
-
-
-def experimental_enabled() -> bool:
-    """实验开关：没打开时角色表不生效（fail-closed 到内置子 Agent）。"""
-    return os.getenv(EXPERIMENTAL_ENV, "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def active_role_workers() -> dict[str, str]:
-    """真正生效的角色表：实验开关关着时为空。"""
-    return parse_role_workers(os.getenv(ROLE_ENV, "")) if experimental_enabled() else {}
-
-
-def worker_for_role(role: str) -> Optional[str]:
-    return active_role_workers().get(role)
-
 
 def worker_timeout() -> int:
     try:
@@ -1051,16 +1005,13 @@ def describe_event(worker: str, event: WorkerEvent) -> str:
     return ""
 
 
-# ── 不可用 → 切换到内置子 Agent ────────────────────────────────────────────
-# 「执行者不可用」（没装、没登录、额度/限流）和「执行者干砸了」是两回事：前者换个执行者就能继续，
-# 后者交给流水线原有的重试与自修复。只有前者切换，并让该执行者冷却一段时间，后面的块直接用内置的。
-COOLDOWN_ENV = "VORTOONE_EXTERNAL_WORKER_COOLDOWN_MIN"
+# ── 不可用 ──────────────────────────────────────────────────────────────────
+# 「执行者不可用」（没装、没登录、额度/限流）和「执行者干砸了」是两回事，调用方据此给不同的提示。
 _UNAVAILABLE_SIGNALS = (
     "找不到", "not logged in", "please run /login", "run /login", "login required", "unauthorized",
     "authentication", "oauth token", "invalid api key", "401", "usage limit", "rate limit",
     "rate_limit", "limit reached", "quota", "429", "credit balance", "insufficient_quota",
 )
-_COOLDOWN_UNTIL: dict[str, float] = {}
 
 
 def is_unavailable(run: WorkerRun) -> bool:
@@ -1068,198 +1019,6 @@ def is_unavailable(run: WorkerRun) -> bool:
         return True
     text = (run.error or "").lower()
     return any(signal in text for signal in _UNAVAILABLE_SIGNALS)
-
-
-def _cooldown_seconds() -> float:
-    try:
-        minutes = float(os.getenv(COOLDOWN_ENV, "30") or 30)
-    except ValueError:
-        minutes = 30.0
-    return max(0.0, minutes) * 60
-
-
-def cooling_down(worker: str) -> bool:
-    import time
-    return _COOLDOWN_UNTIL.get(worker, 0.0) > time.monotonic()
-
-
-def start_cooldown(worker: str) -> None:
-    import time
-    seconds = _cooldown_seconds()
-    if seconds > 0:
-        _COOLDOWN_UNTIL[worker] = time.monotonic() + seconds
-
-
-QUESTION_MARKER = "VORTO_QUESTION"
-QUESTION_RULES = (
-    "\n\n【缺少必要事实时】不要猜测，也不要改与任务无关的东西。先停止修改，"
-    f"然后让最后一条回复只包含一行：{QUESTION_MARKER} " + '{"question": "具体问题", '
-    '"options": ["最多 3 个建议答案"], "context": "已确认的事实、文件证据和未完成内容"}'
-    "\n这一行会转给人回答；回答后会在干净的工作区重新实现本块，未提交的改动不会保留。"
-)
-
-
-def parse_question(text: str) -> Optional[dict]:
-    """从结论里找 `VORTO_QUESTION {json}` 行；JSON 坏了就把整行余下部分当问题，不丢。"""
-    for line in reversed((text or "").splitlines()):
-        stripped = line.strip().strip("`").strip()
-        if not stripped.startswith(QUESTION_MARKER):
-            continue
-        rest = stripped[len(QUESTION_MARKER):].strip().lstrip(":：").strip()
-        try:
-            data = json.loads(rest)
-        except ValueError:
-            data = {"question": rest}
-        if not isinstance(data, dict):
-            data = {"question": str(data)}
-        question = str(data.get("question") or "").strip()
-        if not question:
-            return None
-        options = data.get("options") if isinstance(data.get("options"), list) else []
-        return {"question": question[:2000], "options": [str(o)[:200] for o in options[:3]],
-                "context": str(data.get("context") or "")[:4000]}
-    return None
-
-
-class ExternalWorkerAgent:
-    """与 MainAgent 同形的最小适配：流水线只调 `run_turn`。"""
-
-    def __init__(self, worker: str, cwd: str, *, write: bool, system: str = "",
-                 capabilities: Any = None,
-                 on_progress: Optional[Callable[[str], None]] = None,
-                 question: Any = None, fallback: Optional[Callable[[], Any]] = None) -> None:
-        if worker not in WORKERS:
-            raise ValueError(f"未知外部执行者 {worker!r}")
-        # 执行者不可用时接手的内置子 Agent 工厂（同一 worktree、同一提问绑定）；不给则如实失败
-        self.fallback = fallback
-        self.worker, self.cwd, self.write, self.system = worker, str(cwd), write, system
-        # 开发任务的提问绑定（task_questions.DevelopmentQuestionBinding）：执行者没有我们的工具，
-        # 只能按约定输出一行 VORTO_QUESTION；由这里替它调用同一个 ask_task_question。
-        self.question = question
-        self.capabilities = capabilities
-        self.on_progress = on_progress
-        self.tools: dict = {}
-        self.last_run: Optional[WorkerRun] = None
-        self._execution_report: ExecutionSnapshot | None = None
-        self._effective_agent: Any = None
-
-    @property
-    def execution_report(self) -> ExecutionSnapshot | None:
-        if self._effective_agent is not None:
-            return getattr(self._effective_agent, "execution_report", None)
-        return self._execution_report
-
-    async def run_turn(self, message: str, mode: str = "build", emit: Any = None,
-                       execution_ref: ExecutionRef | None = None, **_: Any) -> str:
-        from src.agents.capabilities import UNATTENDED_PROFILE
-        self._execution_report = None
-        self._effective_agent = None
-
-        def check() -> None:
-            if getattr(self.capabilities, "profile", None) == UNATTENDED_PROFILE:
-                raise ExternalWorkerError("无人值守档位不允许启动外部执行者（fail-closed）")
-
-        check()
-
-        def observe(snapshot: ExecutionSnapshot) -> None:
-            # Process exit is a source fact. This adapter must still check errors
-            # and structured questions before reporting its own turn finished.
-            self._execution_report = (replace(snapshot, state=ExecutionState.RUNNING,
-                progress=ExecutionProgress("执行者已返回，正在核对结果"))
-                if snapshot.state == ExecutionState.FINISHED else snapshot)
-
-        def _event(event: WorkerEvent) -> None:
-            line = describe_event(self.worker, event)
-            if line and self.on_progress is not None:
-                self.on_progress(line)
-
-        tool = getattr(self.question, "tool", None)
-        system = self.system + (QUESTION_RULES if tool is not None else "")
-        from src.agents.taint import mark_tainted
-        if getattr(self.question, "tainted", False):
-            mark_tainted()                     # 之前的问答来自不可信回合：本回合同样按污点处理
-        # Bind the existing CLI runner explicitly; the common entry does not
-        # select a program, add a retry or take ownership of fallback/questions.
-        worker, cwd, write = self.worker, self.cwd, self.write and mode != "plan"
-        ref = execution_ref or ExecutionRef(worker, process_instance('external-cli'), new_run_id())
-        request = OneShotRequest(ref, message, worker_timeout())
-
-        async def invoke(call: OneShotRequest) -> WorkerRun:
-            return await run_worker(worker, call.prompt, cwd, write=write, system=system,
-                timeout=call.timeout, on_event=_event, execution_ref=call.ref, on_snapshot=observe)
-
-        binding = ExecutionBinding(worker, frozenset({'execution.run'}), invoke)
-        run = await execute_once(binding, request, check=check)
-        self.last_run = run
-        if run.used_network:
-            mark_tainted()
-        if not run.ok:
-            report = run.execution_report
-            self._execution_report = report
-            decision = decide_failure_recovery(report, expected_ref=execution_ref or report.ref,
-                                                unavailable=is_unavailable(run))
-            if decision.action == "inspect":
-                if report.error is not None:
-                    report = replace(report, error=replace(report.error, retryable=False))
-                self._execution_report = report
-                raise ExternalWorkerRecoveryRequired(
-                    f"{self.worker} 执行结果需核对，可能已产生副作用；未自动切换或重跑，请先核对原执行记录",
-                    report, self.cwd)
-            if self.fallback is not None and decision.action == "fallback":
-                candidate = self.fallback()
-                if isinstance(candidate, ExternalWorkerAgent) or not callable(getattr(candidate, "run_turn", None)):
-                    raise ExternalWorkerError("备用执行者配置无效，不能递归切换外部 CLI")
-                start_cooldown(self.worker)
-                if self.on_progress is not None:
-                    self.on_progress(f"[{self.worker}] 不可用（{(run.error or '')[:60]}），本块改由内置子 Agent 接手；"
-                                     f"{int(_cooldown_seconds() // 60)} 分钟内不再派给 {self.worker}")
-                self._effective_agent = candidate
-                return await self._effective_agent.run_turn(message, mode=mode, emit=emit)
-            raise ExternalWorkerError(run.error or f"{self.worker} 未给出结果")
-        asked = parse_question(run.final_text)
-        if asked is not None:
-            if tool is None:                   # 没有提问通道（非开发任务 / 提问次数用尽）：如实失败，不装成结论
-                self._execution_report = replace(run.execution_report, state=ExecutionState.FAILED,
-                    error=ExecutionFailure("unsupported_input", "执行者需要人工信息，但当前任务没有提问通道", effect="possible"))
-                raise ExternalWorkerError(f"{self.worker} 需要人工确认但当前任务不能提问：{asked['question'][:300]}")
-            if self.on_progress is not None:
-                self.on_progress(f"[{self.worker}] 提问：{asked['question'][:100]}")
-            self._execution_report = replace(run.execution_report, state=ExecutionState.WAITING_USER,
-                result=None, progress=ExecutionProgress(asked["question"]))
-            try:
-                await tool.handler(asked)      # 落台账并抛 ToolTurnYield，与内部子 agent 提问同一路径
-            except asyncio.CancelledError:
-                self._execution_report = replace(self._execution_report, state=ExecutionState.UNKNOWN,
-                    error=ExecutionFailure("input_uncertain", "提问处理被取消，请核对原任务状态", effect="possible"))
-                raise
-            except Exception as error:
-                from src.agents.tool import ToolTurnYield
-                if not isinstance(error, ToolTurnYield):
-                    self._execution_report = replace(self._execution_report, state=ExecutionState.FAILED,
-                        error=ExecutionFailure("input_failed", str(error), effect="possible"))
-                raise
-            self._execution_report = replace(self._execution_report, state=ExecutionState.UNKNOWN,
-                error=ExecutionFailure("input_unconfirmed", "提问未确认形成持久暂停，请核对原任务", effect="possible"))
-            return run.final_text
-        self._execution_report = run.execution_report
-        return run.final_text
-
-
-def external_agent_for_role(role: str, cwd: str, *, system: str = "", capabilities: Any = None,
-                            on_progress: Optional[Callable[[str], None]] = None,
-                            question: Any = None, fallback: Optional[Callable[[], Any]] = None
-                            ) -> Optional[ExternalWorkerAgent]:
-    """角色配了外部执行者就造一个；没配、或它正在冷却，返回 None（调用方照旧用内部子 agent）。"""
-    worker = worker_for_role(role)
-    if worker is None:
-        return None
-    if cooling_down(worker):
-        if on_progress is not None:
-            on_progress(f"[{worker}] 冷却中（刚才不可用），本块用内置子 Agent")
-        return None
-    return ExternalWorkerAgent(worker, cwd, write=role == "implement", system=system,
-                               capabilities=capabilities, on_progress=on_progress,
-                               question=question if role == "implement" else None, fallback=fallback)
 
 
 def describe_worker(worker: str) -> dict:
@@ -1308,31 +1067,3 @@ def login_argv(worker: str) -> list[str]:
     if worker == "codex":
         return [binary, "login", "--device-auth"]
     return [binary, "auth", "login"]
-
-
-_SUMMARY_CACHE: dict = {}
-
-
-def workers_summary(max_age: float = 60.0) -> dict:
-    """给 /api/delegations/capabilities：本实例的执行者模式与状态（只读，不含凭据）。
-
-    这是唯一的检测实现：Desktop 不论看本机引擎还是常驻电脑，都读对应实例的这一份。
-    登录检查要起子进程，按 max_age 缓存；配置一变（角色表 / 模式目录）立即失效。
-    """
-    import time
-    table = active_role_workers()
-    key = (os.getenv(ROLE_ENV, ""), os.getenv(WORKER_HOME_ENV, ""), experimental_enabled())
-    cached = _SUMMARY_CACHE.get("value")
-    if cached and _SUMMARY_CACHE.get("key") == key and time.monotonic() - _SUMMARY_CACHE["at"] < max_age:
-        return cached
-    workers = []
-    for worker in WORKERS:                     # 两个都报：设置页要在选择之前就能看到哪个可用
-        info = describe_worker(worker)
-        workers.append({"worker": worker, "found": bool(info["binary"]), "path": info["binary"] or "",
-                        "logged_in": info["logged_in"], "auth": info["auth"], "model": info["model"],
-                        "provider": info.get("provider", "")})
-    value = {"experimental": experimental_enabled(),
-             "mode": worker_mode(), "home": str(worker_home()) if worker_home() else None,
-             "roles": table, "workers": workers}
-    _SUMMARY_CACHE.update(value=value, key=key, at=time.monotonic())
-    return value

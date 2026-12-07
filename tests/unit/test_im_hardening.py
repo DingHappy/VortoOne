@@ -261,15 +261,15 @@ async def test_taint_survives_every_turn_not_just_the_first(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_im_session_declares_untrusted_input_but_cli_does_not(tmp_path, monkeypatch):
-    """端差异钉死在工厂：kind="im" 强制污点入口，CLI/Web 不受影响（免得误伤本地端）。"""
+async def test_im_session_declares_untrusted_input_but_web_does_not(tmp_path, monkeypatch):
+    """端差异钉死在工厂：kind="im" 强制污点入口，Web 不受影响（免得误伤本地端）。"""
     monkeypatch.chdir(tmp_path)
     from src.gateway.agent_session import build_session
 
     im = build_session(str(tmp_path), kind="im", confirm=None, can_ask_human=True)
-    cli = build_session(str(tmp_path), kind="cli", confirm=None)
+    web = build_session(str(tmp_path), kind="web", confirm=None, capability_profile="local")
     assert im._untrusted_input is True                     # 端没申报也强制置位
-    assert cli._untrusted_input is False
+    assert web._untrusted_input is False
 
 
 @pytest.mark.asyncio

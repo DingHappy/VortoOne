@@ -19,7 +19,6 @@ from src.workflow.members.channels import is_team_channel
 from src.workflow.members.direct_messages import is_person_dm
 from src.workflow.members.registry import Damaged, Refused
 from ._common import (
-    _AUTO_REPLY_OFF,
     _NEEDS_OWNER,
     _NOT_MEMBER,
     _ORG,
@@ -236,11 +235,6 @@ class _ChannelPerson(BaseModel):
     agentId: str | None = None
 
 
-class _AgentAutoReply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    autoReply: StrictBool
-
-
 class _ChannelOverrideTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: str
@@ -440,20 +434,6 @@ async def remove_team_channel_agent(org_id: str, channel_id: str, agent_id: str,
         return _error(404, "not_found", "没有这个 agent")
     return _team_response(await _team_call(request, org_id, lambda service, actor:
         _team_receipt(lambda: service.set_agent(actor, channel_id, staff, False)), channel_id=channel_id))
-
-
-@router.patch(_ORG + "/channels/{channel_id}/members/agents/{agent_id}", status_code=204)
-async def set_team_channel_agent(org_id: str, channel_id: str, agent_id: str, body: _AgentAutoReply,
-                                 request: Request):
-    staff = await asyncio.to_thread(_channel_member_handle, _pkg()._root(org_id), agent_id)
-
-    def change(service, actor):
-        if staff is None or not service.has_agent(actor, channel_id, staff):
-            raise LookupError("这个 agent 不在这个频道里")
-        if body.autoReply:
-            return _error(409, "agent_channels.auto_reply_unavailable", _AUTO_REPLY_OFF)
-        return Response(status_code=204)                    # 本来就只在被 @ 时回答
-    return _team_response(await _team_call(request, org_id, change, channel_id=channel_id))
 
 
 @router.delete(_ORG + "/channels/{channel_id}/members/people/{person_id}", status_code=204, member=member_auth.ALLOW_TEAM_CHANNEL)
@@ -867,10 +847,20 @@ class _Post(BaseModel):
     openThread: bool = False
 
 
+def _over_message_limit(length: int, limit: int) -> JSONResponse:
+    return JSONResponse({"error": {"code": "message.too_long", "message": f"每条消息最多 {limit} 字",
+                                    "params": {"length": length, "max": limit}}}, status_code=413)
+
+
 @router.post(_ORG + "/channels/{channel_id}/messages", member=member_auth.ALLOW)
 async def post_message(org_id: str, channel_id: str, body: _Post, request: Request):
     """主人在私聊里发一条：交给主要聊天开一个回合（前面还有回合就排队）。应答是这条消息本身，
     助理的回复之后经实时连接或下一次读取出现。"""
+    expected_author = request.headers.get("x-vortoone-expected-author-id")
+    if expected_author is not None:
+        caller = _who(request, _pkg()._root(org_id))
+        if caller is None or caller.id != expected_author:
+            return _error(409, "message.account_changed", "登录账号已经更换，请切回原账号再处理待发消息")
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
         return codex
@@ -881,8 +871,8 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             return _error(422, "message.media_off", "和你的助理私聊目前只支持文字")
         if not text:
             return _error(400, "empty_message", "消息不能为空")
-        if len(text) > 20000:
-            return _error(413, "message_too_long", "消息太长")
+        if len(text) > views.CHAT_MESSAGE_MAX_LENGTH:
+            return _over_message_limit(len(text), views.CHAT_MESSAGE_MAX_LENGTH)
         return await _own_assistant_call(lambda: app_member_assistant.post(
             own[0], own[1].id, text, (body.clientId or "")[:120] or None))
     team_channel = is_team_channel(channel_id)
@@ -899,8 +889,8 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
     codex_files = extra.get("attachments") if member and extra.get("attachments") not in (None, []) else None
     if not text and not wanted_media and codex_files is None:
         return _error(400, "empty_message", "消息不能为空")
-    if len(text) > 20000:
-        return _error(413, "message_too_long", "消息太长")
+    if member is None and len(text) > views.CHAT_MESSAGE_MAX_LENGTH:
+        return _over_message_limit(len(text), views.CHAT_MESSAGE_MAX_LENGTH)
     client_id = (body.clientId or "")[:120] or None
     if task_channel:
         if set(extra) - {"attachments", "steer"}:
@@ -926,25 +916,32 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
             media = await _gif_for_message(org_id, wanted_media)
             if isinstance(media, JSONResponse):
                 return media
-        posted = await _team_call(request, org_id, lambda service, actor: service.post(
+        receipt = await _team_call(request, org_id, lambda service, actor: service.post_with_receipt(
             actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
             reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media))
-        if isinstance(posted, dict) and posted.get("threadId"):
+        if not isinstance(receipt, tuple):
+            return receipt
+        posted, created = receipt
+        if created and posted.get("threadId"):
             await _note_mission_suggestion(request, org_id, posted)
-        if isinstance(posted, dict) and "@" in text:
-            await _pkg()._call_channel_agents(request, org_id, channel_id, posted)
+        if "@" in text:
+            await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created)
         return posted
     if body.threadId:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")
     if codex_files is None and not codex:
+        def member_post(root, staff, who):
+            if len(text) > views.STAFF_DM_MESSAGE_MAX_LENGTH:
+                return _over_message_limit(len(text), views.STAFF_DM_MESSAGE_MAX_LENGTH)
+            return app_members.member_send(root, who, staff, text, client_id)
+
         answer = await _as_member(request, org_id, channel_id,
-                                  lambda root, staff, who: app_members.member_send(root, who, staff, text, client_id),
-                                  dispatch=True)
+                                  member_post, dispatch=True)
         if answer is not None:
             return answer
     if member:
-        if len(text) > 4000:
-            return _error(413, "message_too_long", "交给专员的一件事最多 4000 字")
+        if len(text) > views.STAFF_DM_MESSAGE_MAX_LENGTH:
+            return _over_message_limit(len(text), views.STAFF_DM_MESSAGE_MAX_LENGTH)
         if not app_staff.owner_proof(request):
             return _error(403, "owner_proof_required", _NEEDS_OWNER)
         from src.web.routers.computers import direct_local_request, has_computer_owner_proof
@@ -1388,7 +1385,7 @@ async def _deliver_voice(request, root, org_id, channel_id, author, wanted, audi
     else:
         previous = await asyncio.to_thread(
             app_voice.find_sent_main_clip, root, channel=channel_id, author=author, client=client,
-            message_exists=lambda mid: views.main_user_message_exists(root, mid))
+            message_exists=lambda mid: views.main_saved_message(root, mid) is not None)
         if previous is not None:
             return {"clipId": previous["id"]}
         if not views.model_connected() and not main_model_available(root):

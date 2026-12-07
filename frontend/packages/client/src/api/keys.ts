@@ -5,8 +5,6 @@ import type { ScreenKind } from "./types";
 export const keys = {
   health: ["health"] as const,
   instance: ["instance"] as const,
-  telemetry: ["telemetry"] as const,
-  jev: ["jev"] as const,
   /** The installation's GIPHY key (ADR 0091), not a workspace's: it stays when switching organizations. */
   gifKey: ["gif-key"] as const,
   speechKey: ["speech-key"] as const,
@@ -15,7 +13,6 @@ export const keys = {
   accountDeletion: ["account-deletion"] as const,
   phoneSignIn: ["phone-sign-in"] as const,
   /** The server's Web Push key (ADR 0071); `null` = Web Push off on this server. */
-  webPushKey: ["push", "web-key"] as const,
   models: ["models"] as const,
   invitation: (token: string) => ["invitation", token] as const,
   invitationReceipt: (token: string, viewerId: string) => ["invitation", token, viewerId] as const,
@@ -34,8 +31,6 @@ export const keys = {
   formerAgents: (orgId: string) => ["org", orgId, "agents", "former"] as const,
   /** An agent's proposal of a new agent, by its card's message (ADR 0081). */
   agentProposal: (orgId: string, messageId: string) => ["org", orgId, "agent-proposal", messageId] as const,
-  actionCard: (orgId: string, messageId: string) => ["org", orgId, "action-card", messageId] as const,
-  teamTemplates: (orgId: string, locale: string) => ["org", orgId, "team-templates", locale] as const,
   team: (orgId: string) => ["org", orgId, "team"] as const,
   credentials: (orgId: string) => ["org", orgId, "credentials"] as const,
   /** Under `credentials`: a key added, rotated or removed refreshes it too. */
@@ -64,20 +59,15 @@ export const keys = {
   approval: (orgId: string, approvalId: string) => ["org", orgId, "approvals", approvalId] as const,
   catalog: ["connector-catalog"] as const,
   connections: (orgId: string) => ["org", orgId, "connections"] as const,
-  githubApp: (orgId: string) => ["org", orgId, "github-app"] as const,
-  githubRepos: (orgId: string) => ["org", orgId, "github-repositories"] as const,
-  githubAccess: (orgId: string) => ["org", orgId, "github-access"] as const,
   agentRepos: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "repositories"] as const,
-  agentMergeRepos: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "merge-repositories"] as const,
   customServers: (orgId: string) => ["org", orgId, "custom-servers"] as const,
   scopes: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "scopes"] as const,
   /** What the agent runs without asking ("Aprovar sempre"). */
   approvalCovers: (orgId: string) => ["org", orgId, "approval-covers"] as const,
-  rightHandApprovals: (orgId: string) => ["org", orgId, "right-hand-approvals"] as const,
   assistantTrust: (orgId: string) => ["org", orgId, "assistant-trust"] as const,
   phoneKeys: (orgId: string) => ["org", orgId, "phone-keys"] as const,
+  remoteAccess: (orgId: string) => ["org", orgId, "remote-access"] as const,
   memoryCandidates: (orgId: string) => ["org", orgId, "memory-candidates"] as const,
-  approvalRules: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "approval-rules"] as const,
   runs: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "runs"] as const,
   /** Whether the agent has a run going now (its newest running run, if any). */
   runningRuns: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "runs", "running"] as const,
@@ -111,7 +101,6 @@ export const keys = {
   mySuggestions: (orgId: string) => ["org", orgId, "invitations", "suggestions"] as const,
   inviteLinks: (orgId: string) => ["org", orgId, "invitations", "links"] as const,
   usageReport: (orgId: string) => ["org", orgId, "usage-report"] as const,
-  composioUsage: (orgId: string) => ["org", orgId, "usage-composio"] as const,
   audit: (orgId: string, query: object) => ["org", orgId, "audit", query] as const,
   /** The usage views; an agent's sits under it, so one invalidation refreshes both. */
   planUsage: (orgId: string) => ["org", orgId, "plan-usage"] as const,
@@ -129,7 +118,6 @@ export const keys = {
   memory: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "memory"] as const,
   /** Under `memory`: invalidating an agent's memories also refreshes "O que sabe sobre você". */
   memoryAboutMe: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "memory", "me"] as const,
-  agentForYou: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "for-you"] as const,
   proposals: (orgId: string) => ["org", orgId, "proposals"] as const,
   /** A chat card's rows (under `proposals`: deciding any refreshes it too). */
   cardProposals: (orgId: string, ids: string[]) => ["org", orgId, "proposals", "card", ids.join(",")] as const,
@@ -215,7 +203,6 @@ export const keys = {
   routineRuns: (orgId: string, id: string) => ["org", orgId, "routines", "runs", id] as const,
   routineTakeover: (orgId: string, id: string, userId: string) => ["org", orgId, "routine-takeover", id, userId] as const,
   routineHook: (orgId: string, id: string) => ["org", orgId, "routines", "hook", id] as const,
-  webhookSetup: (orgId: string, provider: string) => ["org", orgId, "routines", "webhook", provider] as const,
   calendar: (orgId: string) => ["org", orgId, "calendar"] as const,
   calendarRange: (orgId: string, from: string, to: string, timezone?: string) =>
     ["org", orgId, "calendar", from, to, timezone] as const,
@@ -224,9 +211,7 @@ export const keys = {
     ["org", orgId, "artifacts", "one", id, version ?? "latest"] as const,
   artifactVersions: (orgId: string, id: string) => ["org", orgId, "artifacts", "versions", id] as const,
   poll: (orgId: string, id: string) => ["org", orgId, "polls", id] as const,
-  blockState: (orgId: string, id: string, version: number) => ["org", orgId, "blocks", id, version] as const,
   choices: (orgId: string, id: string) => ["org", orgId, "choices", id] as const,
-  storageMigration: (orgId: string) => ["org", orgId, "storage", "migration"] as const,
   search: (orgId: string, q: string, kinds: string) => ["org", orgId, "search", q, kinds] as const,
   reactions: (orgId: string, messageId: string) => ["org", orgId, "reactions", messageId] as const,
   /** Every notification read (prefix): lists per filter and the badge count. */
@@ -260,7 +245,6 @@ export const keys = {
   working: (orgId: string) => ["org", orgId, "working"] as const,
   taskManager: (orgId: string) => ["org", orgId, "task-manager"] as const,
   taskSteps: (orgId: string, runId: string) => ["org", orgId, "task-manager", "steps", runId] as const,
-  reminders: (orgId: string) => ["org", orgId, "reminders"] as const,
   /** Every mailbox read (prefix). */
   mail: (orgId: string) => ["org", orgId, "mail"] as const,
   mailProviders: (orgId: string) => ["org", orgId, "mail", "providers"] as const,
@@ -268,14 +252,6 @@ export const keys = {
   mailFolders: (orgId: string, accountId: string) => ["org", orgId, "mail", "folders", accountId] as const,
   mailSuggested: (orgId: string, accountId: string) => ["org", orgId, "mail", "suggested", accountId] as const,
   agentMail: (orgId: string, agentId: string) => ["org", orgId, "mail", "agent", agentId] as const,
-  /** Every database read (prefix). */
-  databases: (orgId: string) => ["org", orgId, "databases"] as const,
-  databaseList: (orgId: string) => ["org", orgId, "databases", "list"] as const,
-  databaseTables: (orgId: string, connectionId: string, database = "") =>
-    ["org", orgId, "databases", "tables", connectionId, database] as const,
-  serverDatabases: (orgId: string, connectionId: string) =>
-    ["org", orgId, "databases", "server", connectionId] as const,
-  agentDatabases: (orgId: string, agentId: string) => ["org", orgId, "databases", "agent", agentId] as const,
   /** The agent browser (ADR 0040): an agent's settings, its open request on each screen, one request (prefix). */
   browser: (orgId: string) => ["org", orgId, "browser"] as const,
   agentBrowser: (orgId: string, agentId: string) => ["org", orgId, "browser", "agent", agentId] as const,

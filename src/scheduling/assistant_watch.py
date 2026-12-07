@@ -1,8 +1,8 @@
-"""常驻助理的巡检与汇报：Desktop 关着也照常跟进派出去的活，有变化推到手机，早晚各报一次。
+"""常驻助理的巡检与汇报：Desktop 关着也照常巡检，有事推到手机，早晚各报一次。
 
-- 每分钟向开发专员刷新已下发任务的状态（assistant_dispatch.refresh），状态一变就推送：
-  新写好等你确认的任务单、完成（含分支）、失败、在等人回答。手机上只是提醒，确认下发仍在 Desktop。
-- 早报 / 晚报（默认 09:00、21:00，本机时区）：今天聊了几件事、任务单各状态几件、哪些等你处理。
+- 每分钟跑一轮登记的巡检（``PATROLS``：运维心跳、目标提醒、用量、日程与邮件等）。
+  派活台账（任务单）已按 ADR-034 第 3 批删除，不再刷新、推送或催办任务单。
+- 早报 / 晚报（默认 09:00、21:00，本机时区）：今天聊了几件事、哪些等你处理。
   模型整理台账素材，不可用时发数据版；投递失败复用已保存正文。
 - 推送：本进程持有 IM 桥就直接发；否则交给 ``VORTOONE_OWNER_NOTIFY_URL`` 指向的同机服务。
   两者都没有就不启动——Desktop 本机的通用会话（IM 固定关、不配转发）不会冒出推送。
@@ -19,7 +19,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from src.workflow.tasks import assistant_dispatch
 from src.scheduling.patrols import Patrol, PatrolContext, overview as patrol_overview, run_patrols
 from src.utils.state_dir import state_dir
 
@@ -27,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = 60
 _REPORT_GRACE = timedelta(hours=2)          # 错过整点（重启、断网）两小时内补发，再晚就不补
-_NOTIFY_STATUSES = {"proposed", "waiting", "done", "failed", "send_failed", "submission_unknown"}
 
 # True = 发送或入补发队列已受理；不代表用户已读。
 Notify = Callable[[str], Awaitable[bool]]
@@ -67,7 +65,7 @@ def owner_reporter(root: str) -> Notify:
         except Exception as error:  # noqa: BLE001 —— 推送是旁路
             logger.warning("助理汇报失败：%s", type(error).__name__)
             return False
-    report.accepts_confirm = True  # type: ignore[attr-defined]  # 任务单通知可带「批准 / 拒绝」按钮
+    report.accepts_confirm = True  # type: ignore[attr-defined]  # 通知可带「批准 / 拒绝」按钮
     report.accepts_timed = True  # type: ignore[attr-defined]    # 主人定时的提醒不受安静时段影响
     return report
 
@@ -107,7 +105,6 @@ def _save_state(root: str, state: Dict[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
-_DIGEST_LIMIT = 300
 _SENTENCE_ENDS = "。！？；\n"
 
 
@@ -120,141 +117,8 @@ def _clip_head(text: str, limit: int) -> str:
     return (head[:cut + 1] if cut >= limit // 3 else head).rstrip() + "…"
 
 
-def dispatch_pr_ready(item: Dict[str, Any]) -> bool:
-    return (item.get("status") == "done" and not item.get("error") and not item.get("pr_url")
-            and str(item.get("branch") or "").startswith("vorto/"))
-
-
-def status_message(item: Dict[str, Any]) -> str:
-    title = f"{item.get('project')}：{item.get('title')}"
-    status = item.get("status")
-    review = item.get("outcome_review") if isinstance(item.get("outcome_review"), dict) else {}
-    outcome = assistant_dispatch.current_outcome(item)
-    review_note = ("\n助理复盘未完成，需人工核对；未自动重复调用模型。"
-                   if not outcome and review else "")
-    if status == "proposed":
-        if item.get("retry_note"):        # 助理复盘失败后起草的下一次：把换的做法摆出来，你看了再批
-            title += f"（第 {item.get('attempt') or 2} 次）\n这次换个做法：{_clip_head(str(item['retry_note']), 400)}"
-        if item.get("tainted"):
-            return (f"📝 助理写好了任务单，等你确认下发——{title}\n这张是在读过网页等外部内容后写的，"
-                    "为安全起见只能在 Desktop 助理的「动态」里确认。")
-        return (f"📝 助理写好了任务单，等你确认下发——{title}\n点「批准」就交给常驻电脑去做，「拒绝」撤回；"
-                "也可以在 Desktop 助理的「动态」里确认。回复文字不会下发。")
-    if status == "waiting":
-        question = item.get("question") if isinstance(item.get("question"), dict) else None
-        if not question:
-            return f"⏸ {title} 在等人回答，到工作台的常驻电脑项目里处理。"
-        options = question.get("options") or []
-        text = f"❓ {title} 做到一半要问你：\n{_clip_head(str(question.get('question') or ''), 600)}"
-        if options:
-            text += "\n选项：" + "\n".join(f"{index}. {option}" for index, option in enumerate(options, 1))
-        return text + "\n直接回我答案（选项回编号也行），我转给它接着做；24 小时内有效。"
-    if status == "done":
-        text = _completion_brief(item, title)
-        if dispatch_pr_ready(item):
-            text += "\n点「批准」开一个 draft PR 给你审（合并仍由你在 GitHub 上点），「拒绝」先放着。"
-        return text + review_note
-    if status == "submission_unknown":
-        return f"⚠ {title} 提交结果待核对，请在 Desktop 的任务卡核对状态。"
-    retry = ("\n要再试，回我「改一改再派」并说说想怎么改，我带上这次的错误重写任务单。"
-             if int(item.get("attempt") or 1) < assistant_dispatch.MAX_ATTEMPTS else
-             f"\n这件事已经试了 {assistant_dispatch.MAX_ATTEMPTS} 次，建议换个做法或拆小再派。")
-    if outcome.get("kind") == "diagnosis":
-        retry = f"\n我的判断：{_clip_head(str(outcome.get('diagnosis') or ''), 300)}"
-        if outcome.get("draft_id"):
-            retry += f"\n已拟好第 {int(item.get('attempt') or 1) + 1} 次的任务单（换个做法：{_clip_head(str(outcome.get('change') or ''), 200)}），马上推给你确认。"
-        elif outcome.get("capped"):
-            retry += f"\n这件事已经试了 {assistant_dispatch.MAX_ATTEMPTS} 次，建议换个做法或拆小再派。"
-        elif outcome.get("draft_error") or outcome.get("retry"):
-            retry += "\n后续任务单尚未确认生成，请先核对任务列表；未自动重复起草。"
-        else:
-            retry += "\n换个做法也难成，需要你拿主意：回我想怎么改，我重写任务单。"
-    return f"❌ {title} 失败：{_clip_head(str(item.get('error') or '没有错误信息').strip(), _DIGEST_LIMIT)}" + retry + review_note
-
-
-def _completion_brief(item: Dict[str, Any], title: str) -> str:
-    """从已有台账给结论与证据缺口；不把原始输出或模型总结升级为验证结论。"""
-    evidence = item.get("delivery_evidence") if isinstance(item.get("delivery_evidence"), dict) else {}
-    verification = evidence.get("verification")
-    if item.get("sync_state") == "unreachable":
-        conclusion = "上次记录为执行结束，当前状态无法核实"
-        next_step = "先在 Desktop 核对任务状态，再决定是否审查。"
-    elif item.get("error"):
-        conclusion = "执行已结束，但仍有错误记录"
-        next_step = "先核对错误，再决定是否返工。"
-    elif item.get("delivery_error"):
-        conclusion = "执行已结束，交付证据暂时无法读取"
-        next_step = "先在 Desktop 核对交付证据，再审查。"
-    elif verification == "failed":
-        conclusion = "执行已结束，但自动验证没通过"
-        next_step = "先查看失败项，再决定是否返工。"
-    elif verification == "stale":
-        conclusion = "执行已结束，验证结果已过期"
-        next_step = "先验证当前提交，再审查。"
-    elif verification == "passed":
-        conclusion = "执行已结束，当前提交自动验证通过；待人工审查"
-        next_step = "审查改动和验收标准后，再决定是否验收。"
-    else:
-        conclusion = "执行已结束，尚无当前提交的验证结果"
-        next_step = "先取得当前提交的验证结果，再审查。"
-    verified = verification == "passed" and not (
-        item.get("error") or item.get("delivery_error") or item.get("sync_state") == "unreachable")
-    text = f"{'📋' if verified else '⚠'} {title}：{conclusion}。"
-    if item.get("error"):
-        text += f"\n错误记录：{_clip_head(str(item['error']), 160)}"
-    text += _acceptance_lines(item)
-    text += f"\n下一步：{next_step}"
-    return text + "\n详细结果与依据在 Desktop 助理的「动态」里。"
-
-
-def goal_message(item: Dict[str, Any]) -> str:
-    link = item.get("goal_link") or {}
-    text = (f"🎯 「{item.get('title')}」是为目标「{_clip_head(str(link.get('objective') or ''), 80)}」做的，"
-            f"对应验收标准：{_clip_head(str(link.get('criterion') or ''), 120)}")
-    rows = _acceptance_rows(item)
-    if rows:
-        text += f"\n（助理对照任务验收标准：{sum(row.get('verdict') == 'met' for row in rows)}/{len(rows)} 条对上）"
-    return text + "\n做完了算不算达成这一条？点「批准」记为通过（等于你亲自确认），「拒绝」先不算。"
-
-
-_MARKS = {"met": "✓", "unmet": "✗", "unknown": "?"}
-
-
-def _acceptance_rows(item: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """按当前原始标准重验已有对照；只解析数据，不调用模型。"""
-    from src.scheduling.dispatch_review import parse_outcome
-
-    outcome = assistant_dispatch.current_outcome(item)
-    if outcome.get("kind") != "acceptance":
-        return []
-    # 旧记录也要按当前原始标准重新校验，不信任额外标准、重复行或无依据的 met。
-    checked = parse_outcome(json.dumps(outcome, ensure_ascii=False), item)
-    return checked["criteria"] if checked else []
-
-
-def _acceptance_lines(item: Dict[str, Any]) -> str:
-    """先显示未对上与待核实项；有界展示不改变原标准顺序和完整台账。"""
-    rows = _acceptance_rows(item)
-    if not rows:
-        return "\n验收对照：尚未取得有效复盘，需核对原始标准。" if item.get("criteria") else ""
-    met = sum(row.get("verdict") == "met" for row in rows)
-    lines = [f"\n验收对照（助理看输出判断，不代表人工验收）：{met}/{len(rows)} 条对上"]
-    ordered = [row for row in rows if row.get("verdict") != "met"] + [row for row in rows if row.get("verdict") == "met"]
-    for row in ordered[:3]:
-        evidence = f"——{_clip_head(str(row.get('evidence') or ''), 80)}" if row.get("evidence") else ""
-        lines.append(f"{_MARKS.get(str(row.get('verdict')), '?')} {_clip_head(str(row.get('text') or ''), 80)}{evidence}")
-    if len(rows) > 3:
-        lines.append(f"另有 {len(rows) - 3} 条标准，完整对照见「动态」。")
-    return "\n".join(lines)
-
-
-STATUS_NAMES = {"proposed": "等你确认下发", "send_failed": "下发失败", "running": "在做", "waiting": "在等人回答",
-                "done": "执行结束，待审查", "failed": "失败", "stopped": "已停下",
-                "sending": "正在下发", "submission_unknown": "提交结果待核对"}
-
-
 def report_material(root: str, now: datetime):
-    """今天的对话、今天相关的任务单、等你处理的事（attention_items，按紧急程度排好）。"""
+    """今天的对话、等你处理的事（attention_items，按紧急程度排好）。"""
     from src.gateway.turn_digest import recent_turns
 
     today = now.date()
@@ -266,49 +130,20 @@ def report_material(root: str, now: datetime):
             return None
 
     turns = [turn for turn in recent_turns(root, 200) if local_day(turn.get("at", "")) == today]
-    items = [item for item in assistant_dispatch.list_dispatches(root) if item.get("status") != "cancelled"]
-    active = [item for item in items if item.get("status") in ("proposed", "running", "waiting", "send_failed", "sending", "submission_unknown")
-              or local_day(item.get("updated_at", "")) == today]
-    # 「等你处理」用全入口共用的那一份（决策队列 + 任务单），不再只数任务单
+    # 「等你处理」用全入口共用的那一份（决策队列）
     from src.workflow.tasks.attention import attention_items
     waiting = attention_items(root)
-    return turns, active, waiting
-
-
-_CODEX_ACTION_ID = re.compile(r"(?<![0-9A-Za-z-])cdx-[0-9a-f]{6,}(?![0-9a-f])")   # 紧贴汉字时 \b 不算边界
-
-
-def _codex_now_status(root: str) -> Callable[[str], str]:
-    """对话结局是当时写的（「拟好了，待批准」），到晚报时早就发出或过时了。
-    真机 2026-10-29 晚报：把白天三条「待批准」当成现在还在等，其实都已发出。
-    这里按编号补上现在的状态；编号随后被 _scrub_ids 去掉，留下的是状态。"""
-    from src.scheduling.codex_watch import ACTION_STATUS_TEXT, load_actions
-    status = {str(item.get("id")): str(item.get("status") or "") for item in load_actions(root)}
-
-    def describe(text: str) -> str:
-        found = [ACTION_STATUS_TEXT.get(status[action_id], status[action_id])
-                 for action_id in dict.fromkeys(_CODEX_ACTION_ID.findall(text)) if action_id in status]
-        return f"（现在：{'；'.join(found)}）" if found else ""
-    return describe
+    return turns, waiting
 
 
 def build_report(root: str, now: datetime, label: str) -> str:
-    """早报 / 晚报正文：今天的对话、任务单状态、等你处理的。"""
-    turns, active, waiting = report_material(root, now)
+    """早报 / 晚报正文：今天的对话、等你处理的。"""
+    turns, waiting = report_material(root, now)
     lines = [f"🗒 {label}（{now:%m月%d日 %H:%M}）"]
     if turns:
         lines.append(f"今天聊了 {len(turns)} 件事。")
-    now_status = _codex_now_status(root)
     for turn in turns[:5]:
-        title, outcome = turn.get("title"), str(turn.get("outcome") or "—")
-        lines.append(f"· {title}：{outcome}{now_status(f'{title} {outcome}')}")
-    names = STATUS_NAMES
-    if active:
-        lines.append("")
-        lines.append("任务单：")
-        for item in active[:10]:
-            freshness = " · 当前无法核实" if item.get("sync_state") == "unreachable" else ""
-            lines.append(f"· [{names.get(item.get('status'), item.get('status'))}] {item.get('project')}：{item.get('title')}{freshness}")
+        lines.append(f"· {turn.get('title')}：{turn.get('outcome') or '—'}")
     lines.append("")
     lines.append(f"等你处理：{len(waiting)} 件。" if waiting else "没有等你处理的事。")
     for item in waiting[:5]:
@@ -316,44 +151,21 @@ def build_report(root: str, now: datetime, label: str) -> str:
     return "\n".join(lines)
 
 
-def _before_today(value: Any, now: datetime) -> bool:
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return False
-    moment = moment if moment.tzinfo else moment.astimezone()
-    return moment.astimezone(now.tzinfo).date() < now.date()
-
-
-def _only_old_proposals(active: List[Dict[str, Any]], waiting: List[Dict[str, Any]], now: datetime) -> bool:
-    """今天唯一的「事」是早就写好、今天没动过的待确认任务单：早报已经提过、按钮也在，晚报不必再说一遍。"""
-    if not active or any(item.get("status") != "proposed" or not _before_today(item.get("updated_at"), now)
-                         for item in active):
-        return False
-    return all(item.get("kind") == "dispatch" and str(item.get("id", "")).endswith(":proposed")
-               and _before_today(item.get("created"), now) for item in waiting)
-
-
 def quiet_report(root: str, now: datetime, label: str) -> Optional[str]:
-    """今天什么都没发生时的报告：早报一行（顺带说明助理还在），晚报不发（空串）。有事返回 None。
-
-    只剩早就写好、今天没动过的待确认任务单时，早报照常提（带按钮），晚报不再重复
-    （真机 2026-10-21：同一张单子两天推了 6 次，晚报整份只有这一句）。"""
-    turns, active, waiting = report_material(root, now)
-    if label != "早报" and not turns and _only_old_proposals(active, waiting, now):
-        return ""
-    if turns or active or waiting:
+    """今天什么都没发生时的报告：早报一行（顺带说明助理还在），晚报不发（空串）。有事返回 None。"""
+    turns, waiting = report_material(root, now)
+    if turns or waiting:
         return None
     return f"🗒 {label}：今天没有需要你处理的事。" if label == "早报" else ""
 
 
 _REPORT_SYSTEM = (
-    "你是用户的私人助理「{name}」。{soul}下面是今天的工作素材（对话摘要、任务单状态、等用户处理的事）。"
+    "你是用户的私人助理「{name}」。{soul}下面是今天的工作素材（对话摘要、等用户处理的事）。"
     "写一份给用户手机上扫一眼的{label}：第一句先说要用户处理的事（没有就说没有），再用一两句讲今天做成了什么、"
     "还在进行什么。最多 5 行，每行不超过 40 个字；素材里没有的类别直接不提，不写「暂无」；"
     "不用标题、表情符号和加粗。口语、具体；只依据素材，不要编造素材里没有的结果。"
-    "同一件事在素材里可能出现好几次（聊过、任务单、等你处理），只说一次；不写内部编号。"
-    "对话结局是当时写的，后来可能变了：括号里「现在：」和「等你处理」才是现在的状态，以它们为准。"
+    "同一件事在素材里可能出现好几次（聊过、等你处理），只说一次；不写内部编号。"
+    "对话结局是当时写的，后来可能变了：「等你处理」才是现在的状态，以它为准。"
     "直接对用户说事，不要提「素材」这个词，也不要写「没有别的可说」这类话（没有就不写）。"
 )
 
@@ -422,22 +234,7 @@ async def compose_report(root: str, now: datetime, label: str, *, llm: Any = Non
     新闻标题是外部内容：只原样附在模型写完的正文后面，**不进模型上下文**，免得被当成指令。
     """
     body = await _compose_body(root, now, label, llm=llm)
-    if body and label == "晚报" and now.weekday() == 6:
-        # 周日晚报附一段本周派活成绩（确定性数字，不进模型上下文）；这周没下发过就不带
-        try:
-            from src.workflow.tasks.dispatch_stats import dispatch_stats, stats_text
-            stats = dispatch_stats(root, now, 7)
-            if stats["sent"]:
-                body += "\n\n" + stats_text(stats, title="📊 本周派活")
-        except Exception as error:  # noqa: BLE001 —— 统计是附带的
-            logger.warning("派活统计失败：%s", type(error).__name__)
     if label == "晚报":
-        # 今天 Codex 各会话做成了什么（确定性数字和 Codex 自己的话，不进模型上下文）；
-        # 别的都没发生、但 Codex 干了一天活的日子，晚报也发这一段
-        from src.scheduling.codex_watch import day_summary
-        codex_day = day_summary(root, now)
-        if codex_day:
-            body = f"{body or '🗒 晚报'}\n\n{codex_day}"
         changes = owner_changes_today(root, now)
         if changes:
             body = f"{body or '🗒 晚报'}\n\n{changes}"
@@ -445,14 +242,13 @@ async def compose_report(root: str, now: datetime, label: str, *, llm: Any = Non
         return body
     from src.scheduling.ops_heartbeats import brief_line
     # 运维摘要只在配了运维心跳的常驻机器上有（没有报到记录就是空串）；同样不进模型上下文
-    from src.scheduling.codex_watch import brief as codex_brief
     # 插件的今日段落（如日历）：外部内容，同样只附在正文后面
     from src.plugins import morning_briefs
     calendar = await morning_briefs(now)
     # 昨天的模型用量（只在早报带一行；数字来自本机台账，不进模型上下文）
     from src.llm.usage_ledger import summary_line
     usage = summary_line(now) if label == "早报" else ""
-    extras = [part for part in (*calendar, codex_brief(root, now), brief_line(root, now), usage, news_section(now))
+    extras = [part for part in (*calendar, brief_line(root, now), usage, news_section(now))
               if part]
     return "\n\n".join([body, *extras])
 
@@ -563,21 +359,6 @@ async def _patrol_goals(ctx: PatrolContext) -> None:
     await poll_goal_followups(ctx.root, ctx.now, notify=ctx.notify)
 
 
-async def _patrol_goal_advance(ctx: PatrolContext) -> None:
-    """主动推进个人目标：判断下一步，拟任务单 / 问你 / 给建议（只提议，下发仍要你批）。"""
-    from src.scheduling.goal_advancer import advance_once
-
-    async def tell(text: str) -> bool:
-        return await _notify_accepted(ctx.notify, text)
-    await advance_once(ctx.root, ctx.now, state=ctx.state, notify=tell)
-
-
-async def _patrol_codex(ctx: PatrolContext) -> None:
-    """定时监管 Mac 上的 Codex：卡住 / 连续失败 / 做完后判断下一步 / 定时进度（节奏由它自己的配置管）。"""
-    from src.scheduling.codex_supervisor import supervise_once
-    await supervise_once(ctx.root, ctx.now, notify=ctx.notify)
-
-
 async def _patrol_usage(ctx: PatrolContext) -> None:
     await _usage_runaway(ctx.now, ctx.state, ctx.notify)
 
@@ -612,16 +393,6 @@ def _has_ops(root: str) -> bool:
     return bool(sources(root))
 
 
-def _has_codex(root: str) -> bool:
-    from src.scheduling.codex_watch import load_state
-    return bool(load_state(root).get("received_at"))
-
-
-def _codex_schedule(root: str) -> str:
-    from src.scheduling.codex_supervisor import load_config
-    return f"每 {load_config(root)['interval_minutes']} 分钟"
-
-
 def _has_reminder_plugins(_root: str) -> bool:
     from src.plugins import enabled_plugins
     return any(plugin.reminders is not None for plugin in enabled_plugins())
@@ -641,10 +412,6 @@ PATROLS: List[Patrol] = [
     Patrol("ops", "运维心跳", "家里其它机器的定时活（备份、恢复演练）报失败或该报没报时推一条",
            _patrol_ops, visible=_has_ops),
     Patrol("goals", "个人目标提醒", "到点推你批准过的目标提醒", _patrol_goals, visible=lambda _root: False),
-    Patrol("goal_advance", "主动推进目标", "每个还在进行的目标最多 12 小时想一次下一步，没有新变化就不再想；拟任务单、问你或给建议，下发仍要你批",
-           _patrol_goal_advance, every=timedelta(hours=1), timeout_seconds=300),
-    Patrol("codex", "监管 Codex", "看着 Mac 上的 Codex：卡住、出错、要你定方向时找你，定时汇报进度",
-           _patrol_codex, visible=_has_codex, schedule=_codex_schedule, timeout_seconds=120),
     Patrol("usage", "模型用量报警", "当天用量超过 200 万 token 且是前 7 天日均的 3 倍时提醒一次", _patrol_usage),
     Patrol("phone_keys", "手机写入权限", "有手机申请或获得写入权限时告诉你", _patrol_phone_keys,
            visible=lambda _root: False),
@@ -657,50 +424,14 @@ PATROLS: List[Patrol] = [
 ]
 
 
-async def watch_once(root: str, now: datetime, *, notify: Notify, refresh=assistant_dispatch.refresh,
-                     times: Optional[List[str]] = None, writer=None, review=None) -> None:
-    """巡检一轮：先跑登记的各项巡检，再刷新任务状态、推送变化、到点发报告。首次运行只记下现状，不把旧账推一遍。"""
-    state = _load_state(root)
-    first_run = state is None
-    state = state or {"seen": {}, "reports": []}
+async def watch_once(root: str, now: datetime, *, notify: Notify, times: Optional[List[str]] = None,
+                     writer=None) -> None:
+    """巡检一轮：先跑登记的各项巡检，再到点发报告。"""
+    state = _load_state(root) or {"reports": []}
+    for retired in ("seen", "nudged"):          # 派活台账删掉前留下的任务单进度（ADR-034 第 3 批）
+        state.pop(retired, None)
     await run_patrols(PATROLS, PatrolContext(root=root, now=now, notify=notify, state=state))
     _save_state(root, state)
-    items = await refresh(root)
-    item_ids = {item["id"] for item in items}
-    seen: Dict[str, str] = {key: value for key, value in state.setdefault("seen", {}).items()
-                            if key in item_ids}
-    state["seen"] = seen
-    if first_run:
-        seen.update({item["id"]: str(item.get("status") or "") for item in items})
-    # 首次快照整体保存，不能因首条通知失败，把下一轮误当成首次而吞掉重试。
-    _save_state(root, state)
-    if not first_run:
-        for item in items:
-            status = str(item.get("status") or "")
-            if seen.get(item["id"]) == status:
-                continue
-            if review is not None and status in {"done", "failed"}:
-                # 结束了先复盘：做完对照验收标准，失败诊断原因、值得再试就起草下一次（下发仍要你批）
-                from src.scheduling.dispatch_review import follow_up
-                item = await follow_up(root, item, review)
-                status = str(item.get("status") or "")
-                if seen.get(item["id"]) == status:
-                    continue
-            # 等确认的任务单带「批准 / 拒绝」按钮（读过外部内容的不带，只能在 Desktop 确认）
-            confirm_id = item["id"] if status == "proposed" and not item.get("tainted") else ""
-            if status == "done" and dispatch_pr_ready(item):
-                confirm_id = assistant_dispatch.pr_confirm_id(item["id"])
-            if status in _NOTIFY_STATUSES and not await _notify_accepted(notify, status_message(item), confirm_id):
-                continue
-            if status == "done" and assistant_dispatch.goal_confirm_ready(item):
-                # 挂在个人目标上的活：做完问你算不算达成那条验收标准（只问一次；没送到的在任务卡上还能点）
-                await _notify_accepted(notify, goal_message(item), assistant_dispatch.goal_confirm_id(item["id"]))
-            seen[item["id"]] = status
-            # 后续项失败或取消时，已受理的项不能被整轮重放。
-            _save_state(root, state)
-    if not first_run:
-        await _nudge_overdue(root, now, items, state, notify)
-        _save_state(root, state)
     sent: List[str] = state.setdefault("reports", [])
     due_reports = {}
     for hhmm in times if times is not None else report_times():
@@ -722,28 +453,14 @@ async def watch_once(root: str, now: datetime, *, notify: Notify, refresh=assist
                 logger.warning("助理报告生成失败：%s", type(error).__name__)
                 continue
             _save_state(root, state)
-        text, confirm_id, covered = drafts[key], "", ""
-        pending = [item for item in items if item.get("status") == "proposed"]
-        if text and len(pending) == 1 and not pending[0].get("tainted"):
-            # 只有一张单子等你确认：报告直接带它的「批准 / 拒绝」，这张单子就不再另推「写好一天了」
-            only = pending[0]
-            text += f"\n\n下面的按钮对应等你确认的任务单：{only.get('project')}：{only.get('title')}"
-            confirm_id = covered = only["id"]
-        if not text or await _notify_accepted(notify, text, confirm_id):   # 空串：今天不必报
-            if covered and getattr(notify, "accepts_confirm", False):
-                state.setdefault("nudged", {})[covered] = "pending"
+        text = drafts[key]
+        if not text or await _notify_accepted(notify, text):   # 空串：今天不必报
             sent.append(key)
             del drafts[key]
             state["reports"] = sent[-20:]
             _save_state(root, state)
     state["reports"] = sent[-20:]
     _save_state(root, state)
-
-
-LONG_RUNNING = timedelta(hours=3)            # 下发后这么久还没结束：提醒一次，可能卡住
-WAITING_REMIND = timedelta(hours=6)          # 任务的问题这么久没人答：再提醒一次（问题一般 24 小时过期）
-PROPOSED_REMIND = timedelta(hours=24)        # 写好的任务单这么久没人确认：再提醒一次
-PROPOSED_EXPIRE = timedelta(days=7)          # 一周没确认：自动撤回（还没执行过，撤回不丢东西）
 
 
 def _when(value: Any) -> Optional[datetime]:
@@ -754,61 +471,12 @@ def _when(value: Any) -> Optional[datetime]:
     return moment if moment.tzinfo else moment.astimezone()
 
 
-async def _nudge_overdue(root: str, now: datetime, items: List[Dict[str, Any]], state: Dict[str, Any],
-                         notify: Notify) -> None:
-    """没人管的单子：跑太久的提醒一次；等确认太久的提醒一次，一周后自动撤回。"""
-    now = now if now.tzinfo else now.astimezone()
-    ids = {item["id"] for item in items}
-    nudged: Dict[str, str] = {key: value for key, value in (state.get("nudged") or {}).items() if key in ids}
-    state["nudged"] = nudged
-    for item in items:
-        title = f"{item.get('project')}：{item.get('title')}"
-        status = item.get("status")
-        if status == "running":
-            # 你回答过问题它才接着做：从接着做的那一刻重新计时
-            started = str(item.get("resumed_at") or item.get("sent_at") or "")
-            since = _when(started)
-            if since and now - since >= LONG_RUNNING and nudged.get(item["id"]) != f"long:{started}":
-                hours = int((now - since).total_seconds() // 3600)
-                where = assistant_dispatch.progress_line(item)
-                if await _notify_accepted(notify, f"🐢 {title} 已经做了 {hours} 小时还没结束，可能卡住了。"
-                                                  + (f"现在：{where}。" if where else "")
-                                                  + "到 Desktop 的任务卡或常驻电脑项目里看一眼。"):
-                    nudged[item["id"]] = f"long:{started}"
-        elif status == "waiting" and isinstance(item.get("question"), dict):
-            question = item["question"]
-            since = _when(question.get("seen_at"))
-            key = f"ask:{question.get('id')}"
-            if since and now - since >= WAITING_REMIND and nudged.get(item["id"]) != key:
-                if await _notify_accepted(notify, f"⏳ {title} 还在等你回答（问了 {int((now - since).total_seconds() // 3600)} 小时）："
-                                                  f"{_clip_head(str(question.get('question') or ''), 200)}\n"
-                                                  "直接回我答案就行；问题发出 24 小时后就过期、答不上了。"):
-                    nudged[item["id"]] = key
-        elif status == "proposed":
-            since = _when(item.get("created_at"))
-            if not since:
-                continue
-            if now - since >= PROPOSED_EXPIRE:
-                try:
-                    assistant_dispatch.cancel(root, item["id"], origin="runtime", decision_source="system")
-                except assistant_dispatch.DispatchError:
-                    continue
-                await _notify_accepted(notify, f"🗑 {title} 写好一周了一直没确认，已自动撤回（还没执行过）。要做的话跟我说一声重写。")
-                nudged[item["id"]] = "expired"
-            elif now - since >= PROPOSED_REMIND and nudged.get(item["id"]) != "pending":
-                confirm_id = "" if item.get("tainted") else item["id"]
-                if await _notify_accepted(notify, f"📝 {title} 写好一天了还在等你确认。{'点「批准」下发，「拒绝」撤回；' if confirm_id else ''}"
-                                                  "一周不确认会自动撤回。", confirm_id):
-                    nudged[item["id"]] = "pending"
-
-
 async def watch_loop(root: str, stop: asyncio.Event, *, notify: Optional[Notify] = None,
                      interval: float = INTERVAL_SECONDS) -> None:
     notify = notify or owner_reporter(root)
     while not stop.is_set():
         try:
-            from src.scheduling.dispatch_review import review_outcome
-            await watch_once(root, datetime.now().astimezone(), notify=notify, review=review_outcome)
+            await watch_once(root, datetime.now().astimezone(), notify=notify)
         except Exception as error:  # noqa: BLE001 —— 巡检失败不拖垮服务，下一轮再来
             logger.warning("助理巡检失败：%s", error)
         try:
@@ -824,14 +492,10 @@ def schedule_overview(root: str) -> List[Dict[str, Any]]:
         for hhmm in report_times():
             label = "早报" if int(hhmm.split(":")[0]) < 12 else "晚报"
             items.append({"id": f"report-{hhmm}", "kind": "report", "title": label,
-                          "schedule": f"每天 {hhmm}", "detail": "今天聊过的事、任务单状态、等你处理的", "enabled": True})
+                          "schedule": f"每天 {hhmm}", "detail": "今天聊过的事、等你处理的", "enabled": True})
         items.append({"id": "follow-up", "kind": "watch", "title": "跟进派出去的活",
                       "schedule": f"每 {INTERVAL_SECONDS // 60} 分钟", "detail": "状态有变化就推到手机", "enabled": True})
         items += patrol_overview(PATROLS, root)
-        for item in items:
-            if item["id"] == "patrol-codex":       # 监管 Codex 的说明按它当前的配置写
-                from src.scheduling.codex_supervisor import describe_config, load_config
-                item["detail"] = describe_config(load_config(root))
     try:
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.workflow.workbench.personal_goals import PersonalGoals
@@ -895,9 +559,9 @@ def schedule_overview(root: str) -> List[Dict[str, Any]]:
 
 
 def build_status_tools(root: str) -> list:
-    """不联网的定时事项可用的只读状态工具：今天的动态、任务单、定时作业列表。
+    """不联网的定时事项可用的只读状态工具：今天的动态、定时作业列表。
 
-    全部只读、只读本机台账（任务单进度读开发专员的协作任务），没有任何出站通道——
+    全部只读、只读本机台账，没有任何出站通道——
     与「不联网的作业可以带关于你与记忆」同一条边界。联网作业不给。"""
     from src.agents.tool import Tool
     from src.gateway.turn_digest import recent_turns
@@ -952,12 +616,11 @@ def build_status_tools(root: str) -> list:
         return "最近推给用户的通知（新的在前）：\n\n" + "\n\n".join(rows) if rows else "最近没有推过通知。"
 
     tools = [Tool("recent_notices",
-                  "你最近主动推给用户手机的通知（Codex 巡视汇报、提醒、任务单状态、早晚报），新的在前。"
+                  "你最近主动推给用户手机的通知（提醒、早晚报），新的在前。"
                   "用户的话像是在回复一条通知（「就按这个做」「让它补测试」「第二个怎么回事」）时先查它，弄清在回哪条。",
                   {"limit": "条数，可选，默认 8，最多 20"}, _notices, untrusted_source=True, operation_kind='read'),
              Tool("today_activity", "今天和用户聊过的事（每件一行：时间、标题、结果）。", {}, _today, untrusted_source=True, operation_kind='read'),
              Tool("schedule_list", "列出定时事项（早晚报、跟进、你交代的作业）与上次运行时间。", {}, _cron, untrusted_source=True, operation_kind='read'),
              Tool("schedule_history", "读取指定定时作业最近保留的执行记录、成功/失败及错误；空记录不代表从未执行。",
                   {"name": "定时作业的精确名称"}, _history, untrusted_source=True, operation_kind='read')]
-    tools += [tool for tool in assistant_dispatch.build_dispatch_tools(root) if tool.name == "list_dispatches"]
     return tools

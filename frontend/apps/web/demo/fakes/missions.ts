@@ -306,12 +306,6 @@ export function createFakeMissions(
         (s.people.get(missionId) ?? []).filter((p) => p.userId !== userId),
       );
     },
-    transfer: async (orgId, missionId, input) => {
-      log("missions.transfer", orgId, missionId, input);
-      const m = await find(orgId, missionId);
-      touch(m, { ownerId: input.userId, role: "decide", canManage: false });
-      return clone(m);
-    },
     setExecutor: async (orgId, missionId, executor) => {
       log("missions.setExecutor", orgId, missionId, executor);
       const m = await find(orgId, missionId);
@@ -367,18 +361,6 @@ export function createFakeMissions(
       });
     },
     brain: async (orgId, missionId) => brainView(await find(orgId, missionId), await store(orgId)),
-    setBrain: async (orgId, missionId, input) => {
-      log("missions.setBrain", orgId, missionId, input);
-      const m = await find(orgId, missionId);
-      if (!m.canAct) throw new ApiError(403, "mission.not_allowed", "Only the owner or a decider");
-      const s = await store(orgId);
-      const cur = s.brains.get(missionId) ?? { brain: null, model: null };
-      const brain = input.brain === undefined ? cur.brain : input.brain;
-      if (brain !== cur.brain && m.status !== "proposed")
-        throw new ApiError(409, "mission.wrong_status", "Chosen before Start");
-      s.brains.set(missionId, { brain, model: input.model !== undefined ? input.model : cur.model });
-      return brainView(m, s);
-    },
     removeCommandRule: async (orgId, missionId, ruleId) => {
       log("missions.removeCommandRule", orgId, missionId, ruleId);
       const m = await find(orgId, missionId);

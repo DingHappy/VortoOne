@@ -3,7 +3,6 @@
 import type { ChatPrefs } from "../lib/chat-look";
 import type { RoleId } from "../lib/new-agent";
 import type { OnboardingStepId } from "../lib/onboarding";
-import type { Permission } from "../lib/permissions";
 import type { Seat } from "../lib/seat";
 import type { AudienceChoice } from "../lib/who-sees";
 
@@ -15,28 +14,6 @@ export interface Health {
   status: "ok" | "degraded";
   version: string;
   edition: Edition;
-}
-
-/** The usage report's switch, for the installation's owner (`GET /api/app/telemetry`). */
-export interface ServerTelemetry {
-  /** The owner's switch. */
-  enabled: boolean;
-  /** `TELEMETRY=off` on the server: nothing is sent, whatever the switch says. */
-  envOff: boolean;
-  /** Exactly what the next report sends (shown as is). */
-  report: Record<string, unknown>;
-}
-
-/** The installation's Jev key, for its pinned owner on a self-hosted server (`GET /api/app/jev`, ADR 0073). */
-export interface JevKey {
-  /** `env`: `TYPESAFE_API_KEY`, read-only here. `settings`: added in Settings. Null: none. */
-  source: "env" | "settings" | null;
-  /** The key's last 4 characters (the key itself is never returned). */
-  hint: string | null;
-  /** What its owner can fix: TypeSafe refused the key, or its account is out of credit. Else `ok`. */
-  state: "off" | "ok" | "invalid" | "no_credit";
-  /** Jev's calls this month (UTC), every workspace together. */
-  month: { decisions: number; costUsd: number };
 }
 
 /**
@@ -95,15 +72,6 @@ export interface SpeechTest {
   testToken: string;
 }
 
-/**
- * A device that hears pushes (`POST /api/app/push/devices`): the phone app's token (ADR 0035; an iPhone's with its
- * app's id and whether it is a development build, ADR 0178), or this
- * browser's Web Push subscription (ADR 0071: its endpoint and keys, from `PushSubscription.toJSON()`).
- */
-export type PushDeviceInput =
-  | { platform: "ios" | "android"; token: string; locale: string; appId?: string; sandbox?: boolean }
-  | { platform: "web"; endpoint: string; keys: { p256dh: string; auth: string }; locale: string };
-
 /** What the feedback form sends (`POST /api/app/feedback`): `id` is made by the app, so a retry goes once. */
 export interface FeedbackInput {
   id: string;
@@ -117,30 +85,11 @@ export interface FeedbackInput {
   about?: FeedbackAbout;
   /** What the app knows of where the person is, label and value, as the form listed it. */
   facts?: [string, string][];
-  /** Files added with `uploadFeedbackFile`. */
-  files?: string[];
 }
 
 export interface FeedbackInboxPage {
   items: { id: string; text: string; createdAt: string; author: "owner" | "member" }[];
   nextCursor: number | null;
-}
-
-/**
- * `message.meta.feedbackOffer` (server-made): a report about the app the agent offered on its own, under its reply.
- * Only `forUserId` sees its row and decides it (`decideFeedbackOffer`); `auto`: it went with the reply, because they
- * chose Always send.
- */
-export interface FeedbackOffer {
-  id: string;
-  forUserId: string;
-  /** The problem in a few words, as the row's one line. */
-  summary: string;
-  /** The report, as the email carries it. */
-  text: string;
-  state: "offered" | "sent" | "dismissed";
-  auto?: true;
-  decidedAt?: string;
 }
 
 export interface FeedbackAbout {
@@ -151,19 +100,14 @@ export interface FeedbackAbout {
   text?: string;
 }
 
-/** A picture or a video added to the feedback being written (`POST /api/app/feedback/files`). */
-export interface FeedbackFile {
-  id: string;
-  name: string;
-  size: number;
-  kind: "image" | "video";
-  contentType: string;
-}
-
 export interface AuthConfig {
   socialProviders: { google: boolean; github: boolean; apple?: boolean };
   signupOpen: boolean;
   firstRun: boolean;
+  /** Default per-message character limit advertised by the workspace server. */
+  messageMaxLength?: number;
+  /** Owner chat accepts a stable client ID and an expected authenticated sender when replaying a request. */
+  chatRequestIdempotency?: boolean;
   /** No account yet, and the first one only through the owner link (`/owner#claim=…`; absent: false). */
   ownerClaim?: boolean;
   /** "Esqueci a senha" can send its e-mail. */
@@ -183,8 +127,6 @@ export interface AuthConfig {
   workspaceComputer?: boolean;
   /** Whether workspace admins can configure their own S3-compatible storage. */
   workspaceS3Storage?: boolean;
-  /** Whether this server can preview and apply an imported workspace bundle. */
-  workspaceBundleImport?: boolean;
   /** The billing service (ADR 0079): owners and admins open a workspace's plan there; null or absent: no billing. */
   billingUrl?: string | null;
   /** One of VortoOne's own servers (`Instance.cloud`); absent: a self-hosted server too old to say. */
@@ -338,8 +280,6 @@ export interface OrgSummary {
   teamChannels?: boolean;
   /** This server lets the owner enroll eligible agents when creating a team channel. */
   initialChannelAgents?: boolean;
-  /** This server supports direct department and agent-group edits. */
-  directAgentGroupEdits?: boolean;
   /** Their highest role's position (0 the top), null with none: they manage the roles and people below it. */
   rank?: number | null;
   /** The workspace logo (`/api/app/org-logos/…`); null or absent = the agent mark. */
@@ -359,8 +299,6 @@ export interface OrgSummary {
   start?: StartChoice;
   /** From `GET /me`: whether I see what agents did under each reply. Absent (an older server): off. */
   showActivity?: boolean;
-  /** How agents talk to me here (ADR 0147): null until I pick (they talk simply); absent from an older server. */
-  agentStyle?: AgentStyle | null;
   /** How conversations look to me here: only what I chose (`chatLookOf`); absent from an older server. */
   chatPrefs?: ChatPrefs;
   /**
@@ -373,10 +311,6 @@ export interface OrgSummary {
 /** Who a workspace is for (ADR 0159): the server's `WORKSPACE_MODES`. */
 export const WORKSPACE_MODES = ["team", "personal"] as const;
 export type WorkspaceMode = (typeof WORKSPACE_MODES)[number];
-
-/** How agents talk to a person (ADR 0147): the server's `AGENT_STYLES`. */
-export const AGENT_STYLES = ["simple", "technical"] as const;
-export type AgentStyle = (typeof AGENT_STYLES)[number];
 
 /** What opens when the app starts in a workspace (ADR 0108): the app's home, where the person was, or a channel. */
 export type StartPage = "home" | "last" | "channel";
@@ -501,6 +435,8 @@ export interface Member {
   handle: string;
   /** IANA zone (the organization's if the person didn't pick one). */
   timezone: string;
+  /** Whether the effective zone follows the organization rather than a personal preference. */
+  usesWorkspaceTimezone?: boolean;
 }
 
 export interface Invitation {
@@ -925,6 +861,8 @@ export interface Agent {
   id: string;
   name: string;
   handle: string;
+  /** Character limit for messages in this agent's direct conversation, when it differs from the server default. */
+  messageMaxLength?: number;
   /** Handles it had before a rename: mentions still reach it by them, and no one else may take them. */
   previousHandles?: string[];
   role: string;
@@ -987,9 +925,9 @@ export interface Agent {
  * A step of a new agent's setup checklist (ADR 0155 §2), in `SETUP_STEPS`' order, or of the right hand's first run
  * (§6: `about`, `team`, `ai`, `apps`, `people`, in `FIRST_RUN_STEPS`' order). Both in lib/setup-checklist.
  */
-export type SetupStep = AgentSetupStep | "about" | "team" | "people";
-/** A new agent's own steps (ADR 0155 §2). */
-export type AgentSetupStep = "ai" | "apps" | "where" | "who" | "how";
+export type SetupStep = AgentSetupStep | "about" | "team" | "apps" | "people";
+/** A new agent's own steps (ADR 0155 §2). Its apps come from its role, so they aren't a step of its own. */
+export type AgentSetupStep = "ai" | "where" | "who" | "how";
 
 /** A new agent's setup checklist (ADR 0155 §2). */
 export interface AgentSetupChecklist {
@@ -1070,16 +1008,6 @@ export interface AgentGroup {
   backupUserId?: string | null;
 }
 
-/** What a setor's look and people may change to; null clears a person. */
-export interface AgentGroupPatch {
-  name?: string;
-  index?: number;
-  color?: string;
-  icon?: string;
-  leadUserId?: string | null;
-  backupUserId?: string | null;
-}
-
 /** An agent on the team screen: what it can do. What it does comes from its instructions (`Agent`). */
 export interface TeamAgent {
   id: string;
@@ -1107,20 +1035,10 @@ export interface AgentLineChange {
   reportsToAgentId: string | null;
 }
 
-/** One agent asked another (`ask_agent`); the question itself stays private. */
-export interface TeamConsultation {
-  id: string;
-  askerAgentId: string;
-  targetAgentId: string;
-  status: string;
-  createdAt: string;
-}
-
-/** The team screen: agents, the people responsible for them, the last day's consultations. */
+/** The team screen: agents and the people responsible for them. */
 export interface Team {
   agents: TeamAgent[];
   people: { id: string; name: string; image: string | null }[];
-  consultations: TeamConsultation[];
 }
 
 /** `Agent.brain`: shown next to its name instead of the API model when a computer thinks. */
@@ -1254,9 +1172,6 @@ export interface AgentInput {
   setup?: { role: RoleId | null; hello?: string; starter?: string; apps?: Record<string, "read" | "write"> };
 }
 
-/** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */
-export type CostlyDecision = "go" | "not_now" | "never" | "always";
-
 /**
  * The AI a proposed agent starts with (ADR 0081): an account of the person it was proposed for that thinks for
  * no agent, else the workspace's model (it has a key), else none (connected after it is created).
@@ -1371,15 +1286,6 @@ export interface TeamProposalCard {
   /** The last try failed at `step`, creating nothing: `reason` in English, `status`/`code`/`params` to translate. */
   error?: { step: string; reason: string; status?: number; code?: string; params?: Record<string, unknown> } | null;
   undoneAt?: string;
-}
-
-/** A team template by business type ("Ver modelos de time"), in the person's language. */
-export interface TeamTemplate {
-  id: string;
-  name: string;
-  sub: string;
-  description: string;
-  team: TeamPlan;
 }
 
 /** `meta.replyChips` of a right hand's question: answers to tap, each sent as the person's own message. */
@@ -1899,8 +1805,6 @@ export type ChannelEvent =
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   /** A vote came in or the poll closed (ADR 0113). */
   | { type: "poll.updated"; channelId: string; poll: Poll }
-  /** Someone changed what a live block shows, for everyone (ADR 0113): keep the newest `rev`. */
-  | { type: "block.state"; channelId: string; block: BlockState }
   /** A choice card was answered (ADR 0124). */
   | { type: "choices.updated"; channelId: string; choices: Choices }
   /** A long work changed (ADR 0121): moved, updated, waiting, queued or ended. Its anchor's line redraws. */
@@ -1983,22 +1887,6 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
     } & AgentProposalDecision)
-  /** An agent's event proposal was confirmed or dismissed: its card (`meta.calendarProposal`) as it is now. */
-  | {
-      type: "calendar.proposal.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      proposal: CalendarProposal;
-    }
-  /** A report an agent offered was sent or turned down: its row (`meta.feedbackOffer`) as it is now. */
-  | {
-      type: "feedback_offer.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      offer: FeedbackOffer;
-    }
   /** The right hand's team card changed (ADR 0137 §10): the whole card. */
   | {
       type: "team.proposal.updated";
@@ -2006,14 +1894,6 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
       card: TeamProposalCard;
-    }
-  /** A right hand's card of a workspace change was applied, dismissed or sent to whoever may: the whole card. */
-  | {
-      type: "action_card.updated";
-      channelId: string;
-      threadId: string | null;
-      messageId: string;
-      card: WorkspaceActionCard;
     }
   /** The right hand looked at a card for someone (ADR 0139): its `meta.actionCard.delegate` now. */
   | {
@@ -2346,39 +2226,15 @@ export interface Approval {
   issue?: { id: string; number: number; title: string } | null;
   /** One approval only: what the agent said at each turn before asking. */
   trail?: { text: string; at: string }[];
-  /**
-   * "Aprovar sempre" is offered: approving with `always` lets the agent run this server tool (each of these wrapped
-   * actions; none: the tool itself) without asking again, with any values. Null or absent: not offered.
-   */
-  approveAlways?: { tool: string; actions: string[]; routineId?: string } | null;
   /** Approved ahead (`schedule_action`): when the routine's run does it by itself; null: it runs once approved. */
   runAt?: string | null;
   /** The routine whose run at `runAt` it is for. */
   routineId?: string | null;
-  /** Approved ahead and not run yet, and you may withdraw it (`approvals.cancel`). */
-  canCancel?: boolean;
   /**
    * Asked with `request_approval` (ADR 0126): who decides, in words ("Diretoria"), and whose request it was, who
    * decides it only as an approver by role (`requesterDecides`). Null or absent: any other approval.
    */
   approvers?: { label: string; requestedByUserId: string | null; requesterDecides: boolean } | null;
-}
-
-/** A kind of call the agent runs without asking, approved for good by someone who decides its approvals. */
-export interface ApprovalRule {
-  id: string;
-  /** Null: a command on the agent's computer (`tool` is `command`, `action` its kind: `gh issue create`). */
-  connectionId: string | null;
-  /** The connection's name ("Composio"); null for a command. */
-  server: string | null;
-  /** The server's own tool name. */
-  tool: string;
-  /** How the workspace labelled that tool. */
-  toolLabel: string;
-  /** The wrapped action (`GITHUB_CREATE_AN_ISSUE_COMMENT`); empty: the tool itself. */
-  action: string;
-  createdByUserId: string | null;
-  createdAt: string;
 }
 
 /** The email a mail approval writes (draft, send, reply, forward), as its card shows it. */
@@ -2474,70 +2330,6 @@ export interface Connection {
   reconnectAdds?: string[];
   /** `needs_reconnect`: its sign-in stopped working, no tools until Reconectar. Older servers leave it out. */
   status?: "active" | "needs_reconnect";
-}
-
-/** An installation of our GitHub App bound to the organization (repository access for git and PRs). */
-export interface GitHubAppInstallation {
-  id: string;
-  installationId: number;
-  accountLogin: string;
-  accountType: string;
-  /** `all` or `selected` repositories. */
-  repositorySelection: string;
-  suspended: boolean;
-  /** GitHub's page where that account's admins choose its repositories. Absent from an older server. */
-  manageUrl?: string;
-  createdAt: string;
-}
-
-/** The server's own GitHub App (ADR 0156), for its pinned owner: from env (read-only here), made from Settings, or none. */
-export interface GitHubAppSetup {
-  source: "env" | "settings" | null;
-  slug: string | null;
-  /** The app's page on GitHub. */
-  htmlUrl: string | null;
-  /** `invalid`: a saved app this server can't open (another `VORTOONE_SECRET`). */
-  state: "off" | "ok" | "invalid";
-  /** No app yet: the manifest flow makes one. */
-  canCreate: boolean;
-  /**
-   * The events agents hear that the app isn't subscribed to on GitHub (by GitHub's names), and its page there where
-   * they're ticked. Absent when it has them all, or GitHub didn't answer.
-   */
-  events?: { missing: string[]; url: string };
-}
-
-/** `GET …/github-app`: whether the app can be installed here, the organization's installations, the server's app. */
-export interface GitHubAppInfo {
-  installable: boolean;
-  installations: GitHubAppInstallation[];
-  /** The server's pinned owner only; null for everyone else and on VortoOne. */
-  setup?: GitHubAppSetup | null;
-  /** The server has no app and its owner can make one in Settings (never on VortoOne). */
-  ownerCreates?: boolean;
-}
-
-/** A repository the organization's GitHub reaches. */
-export interface GitHubRepository {
-  /** `owner/name`. */
-  fullName: string;
-  owner: string;
-  name: string;
-  private: boolean;
-  updatedAt: string | null;
-}
-
-/** The repositories the organization's GitHub reaches (its connection and the app's installations), by account. */
-export interface GitHubRepositories {
-  connected: boolean;
-  accounts: { login: string; type: string; repositories: GitHubRepository[] }[];
-  truncated: boolean;
-}
-
-/** The organizations the GitHub connection reaches now (`null`: GitHub didn't answer) and GitHub's page to grant more. */
-export interface GitHubOrgAccess {
-  orgs: string[] | null;
-  manageUrl: string | null;
 }
 
 /** One permission of an agent: a built-in scope (`connectionId: null`) or a connection's scope. */
@@ -2781,6 +2573,7 @@ export interface Person {
   availability?: Availability;
   handle: string;
   timezone: string;
+  usesWorkspaceTimezone?: boolean;
 }
 
 /** A person as others see them (ADR 0084). */
@@ -3246,20 +3039,9 @@ export interface CustomServer {
   /** Why its tools couldn't be read the last time they were listed (short); null or absent when they were. */
   toolsError?: string | null;
   tools: CustomTool[];
-  /** What routines can wait on from it (ADR 0130). Older servers leave it out. */
-  events?: RoutineConnectorTrigger["event"][];
   /** Last time an admin saved the classification; null = never (nothing exposed). */
   reviewedAt: string | null;
   createdAt: string;
-}
-
-/** The workspace's Composio calls this month (UTC): connectors and mailboxes together (ADR 0107 §7). */
-export interface ComposioUsage {
-  calls: number;
-  /** The month's cap; null: none. */
-  limit: number | null;
-  /** `2026-11`. */
-  month: string;
 }
 
 /** What connecting did: a new account, a new sign-in for one ("Reconectar"), or the same account again. */
@@ -3583,79 +3365,6 @@ export interface AgentAction {
   redoneAt: string | null;
 }
 
-/** One line of "O que fez por você" (`GET …/agents/{id}/for-you`). */
-export type AgentForYouItem =
-  | { type: "action"; at: string; channelId: string; action: AgentAction }
-  | {
-      type: "file";
-      at: string;
-      file: { id: string; kind: ArtifactKind; title: string; channelId: string | null; threadId: string | null };
-    }
-  | {
-      type: "approval";
-      at: string;
-      approval: {
-        id: string;
-        title: string;
-        status: ApprovalStatus;
-        channelId: string;
-        /** Where its card is; null: the main timeline. */
-        threadId: string | null;
-        /** Pending, and the viewer may decide it ("espera seu ok"). */
-        waitingOnYou: boolean;
-      };
-    };
-
-/** What an agent did for the viewer: their receipts, its files where both are, approvals on them; newest first. */
-export interface AgentForYou {
-  items: AgentForYouItem[];
-  /** Items since the first day of this month. */
-  monthCount: number;
-}
-
-/**
- * The right hand's card of a workspace change (`workspace_action`): an action of its catalog (`create_role`…) for whoever
- * may make it, applied as them. Its receipt, with Desfazer, lands on the card's message.
- */
-export interface WorkspaceActionCard {
-  kind: "workspace_action";
-  forUserId: string;
-  params: {
-    /** The sentence: `rightHand.action.{action}` with `words`; done, `agentActions.workspace.changed_{action}`. */
-    action: string;
-    input: Record<string, unknown>;
-    words: Record<string, string>;
-    /** The key its screen asks for (the server checks it again); null: anyone. */
-    needs: Permission | null;
-    why: string;
-    /** The person it was for tried and the screen's own rule refused them: they send it on, not apply it. */
-    refused?: boolean;
-    /** It changes whoever applies it (their own status…): only the person it was for may. */
-    self?: boolean;
-  };
-  state: "pending" | "applied" | "dismissed";
-  decidedByUserId: string | null;
-  decidedAt: string | null;
-  /** Sent to whoever may ("Pedir a quem pode"). */
-  askedAt?: string | null;
-}
-
-/** `GET …/action-cards/{messageId}`: the card where it is, for its conversation or the inbox it was sent to. */
-export interface WorkspaceActionCardView {
-  messageId: string;
-  channelId: string;
-  threadId: string | null;
-  card: WorkspaceActionCard;
-}
-
-/** `POST …/messages/{messageId}/actions/undo` (Desfazer tudo). */
-export interface UndoAllResult {
-  /** The message's receipts now. */
-  actions: AgentAction[];
-  /** Changes that could not be undone, with the error code (`action.changed_since`, …). */
-  failed: { id: string; code: string; message: string }[];
-}
-
 export interface ReactionCount {
   /** `+1` / `-1` on agent replies are feedback for the agent. */
   reaction: string;
@@ -3874,14 +3583,6 @@ export interface StorageConfig {
   usage?: StorageUsage;
 }
 
-export type StorageStep = "write" | "read" | "list" | "delete";
-
-export interface StorageTestResult {
-  ok: boolean;
-  /** `code`: the failure's stable code (`storage.permission`…), absent from an older server. */
-  steps: { step: StorageStep; ok: boolean; error?: string | null; code?: string | null }[];
-}
-
 export interface StorageMigration {
   status: "running" | "failed" | "done";
   copied: number;
@@ -3891,7 +3592,7 @@ export interface StorageMigration {
 
 // ── Artifacts (expected: `…/artifacts`, events `artifact.created` / `artifact.updated`, `meta.artifacts`) ──
 
-export type ArtifactKind = "document" | "table" | "diff" | "diagram" | "html" | "file" | "block" | "poll" | "choices";
+export type ArtifactKind = "document" | "table" | "diff" | "diagram" | "html" | "file" | "poll" | "choices";
 
 /**
  * An uploaded file as is (ADR 0025): metadata only; the bytes come from the
@@ -3927,11 +3628,6 @@ export type ArtifactContent =
   | { kind: "diff"; files: ArtifactDiffFile[] }
   | { kind: "diagram"; mermaid: string }
   | { kind: "html"; html: string }
-  /**
-   * Parts the apps draw (`spec`, checked and drawn by `@vortoone/ui/blocks/spec`), or the agent's own page (`html`),
-   * which runs only when a person asks (ADR 0113). Exactly one of the two.
-   */
-  | { kind: "block"; spec?: Record<string, unknown>; html?: string; subtitle?: string }
   | { kind: "poll"; question: string; options: string[]; multiple: boolean }
   | { kind: "choices"; questions: ChoiceQuestion[] }
   | ArtifactFileContent;
@@ -3955,24 +3651,6 @@ export interface Choices {
     at: string;
     others?: (string | null)[];
   } | null;
-}
-
-/** Who set a block's value last; `drawn`: the server picked it among that many options. */
-export interface BlockChange {
-  by: string;
-  name: string;
-  at: string;
-  drawn?: number;
-}
-
-/** What a live block shows, the same for everyone in its conversation (ADR 0113). */
-export interface BlockState {
-  id: string;
-  version: number;
-  state: Record<string, unknown>;
-  changes: Record<string, BlockChange>;
-  /** Goes up on every change: the newest one wins. */
-  rev: number;
 }
 
 /** One person's mark in a poll: a row per option they chose. */
@@ -4292,8 +3970,6 @@ export interface IssueColumn {
   position: number;
 }
 
-export type RoutineEvent = "sentry.issue_created" | "github.pr_opened" | "issue.created" | "deploy.succeeded";
-
 /**
  * The rule as the API sends it: monthly/yearly positions are in `byWeekday`
  * ("2TU", "-1FR"); yearly may carry `byMonth`; `"once"` means no repeat.
@@ -4328,26 +4004,9 @@ export type RoutineTrigger =
       timezone: string;
       description: string;
     }
-  | { type: "event"; event: RoutineEvent }
   /** A one-off (reminders, "amanhã às 9h"): fires once at `at`, then the routine is inactive. */
   | { type: "once"; at: string; timezone: string; description: string }
-  | RoutineEmailTrigger
-  | RoutineWebhookTrigger
-  | RoutineConnectorTrigger;
-
-/** A connector's event (ADR 0130): "Quando chegar um e-mail no MillionSend", from an inbox or all of them. */
-export interface RoutineConnectorTrigger {
-  type: "connector";
-  connectionId: string;
-  event: "millionsend.email.received";
-  /** Null: every inbox of the team. */
-  inboxId: string | null;
-  /** `to`: the inbox's address ("Quando chegar um e-mail em vendas@…"). */
-  filter: Pick<RoutineEmailFilter, "from" | "subject"> & { to?: string };
-  /** `error`: the service refused the webhook (`lastError`); saving the routine again retries. */
-  status: "active" | "error";
-  lastError: string | null;
-}
+  | RoutineWebhookTrigger;
 
 /**
  * "Quando o webhook for chamado" (ADR 0106): a call to the routine's own address starts it. `url` only for who may
@@ -4388,48 +4047,6 @@ export interface RoutineHook {
   calls: RoutineHookCall[];
 }
 
-/** A service whose webhook brings routine events (`EVENT_WEBHOOK`). */
-export type WebhookProvider = "github" | "sentry";
-
-/** `GET …/webhooks/{provider}`: whether the service's webhook works here, and where and with what to set it up. */
-export interface WebhookSetup {
-  provider: WebhookProvider;
-  /** Null: none made yet. */
-  id: string | null;
-  /** Where the service sends its events (who sets webhooks up). */
-  url: string | null;
-  /** GitHub's secret, to paste there (who sets webhooks up). Sentry signs with its own. */
-  secret: string | null;
-  /** The last call with a valid signature: it works. */
-  receivedAt: string | null;
-  /** The last call whose signature didn't match. */
-  refusedAt: string | null;
-  /** Sentry: its integration's Client Secret was pasted here. */
-  secretSet: boolean;
-  canManage: boolean;
-  /** GitHub: the server may add the webhook to a repository itself (`addWebhookToRepo`). */
-  oneClick: boolean;
-}
-
-/** "Quando chegar um email" (ADR 0038): new mail in a folder of a connected mailbox, optionally filtered. */
-export interface RoutineEmailTrigger {
-  type: "email";
-  accountId: string;
-  folder: string;
-  filter: RoutineEmailFilter;
-  /** The mailbox needs reconnecting (or the watch failed): the routine shows "Precisa reconectar". */
-  status?: "active" | "needs_reconnect" | "error";
-}
-
-export interface RoutineEmailFilter {
-  /** Addresses or `@domain`s. */
-  from?: string[];
-  /** Subject contains. */
-  subject?: string;
-  /** Body contains. */
-  text?: string;
-}
-
 /** Where a routine created here delivers. */
 export type RoutineTargetInput = { type: "channel"; channelId: string } | { type: "dm" } | { type: "artifact" };
 
@@ -4452,8 +4069,7 @@ export type RoutineReport = "always" | "when_new";
 /**
  * Where a routine stands (ADR 0053 §11): `paused` (with `pausedReason`), `running` (a run working now),
  * `waiting_computer` (its run waits for the agent's computer: `waitingFor`), `waiting_person` (an approval
- * or an answer), `usage_paused` (its run waits on its plan or budget: `usagePause`), `failing` (its last runs failed: `failuresInRow`), `needs_webhook` (its event comes through a
- * GitHub or Sentry webhook the workspace doesn't have: it can't run yet).
+ * or an answer), `usage_paused` (its run waits on its plan or budget: `usagePause`), `failing` (its last runs failed: `failuresInRow`).
  */
 export type RoutineState =
   | "active"
@@ -4462,8 +4078,7 @@ export type RoutineState =
   | "waiting_computer"
   | "waiting_person"
   | "usage_paused"
-  | "failing"
-  | "needs_webhook";
+  | "failing";
 
 /** Why the server paused a routine (the app says it, with its one-tap fix); null: a person paused it. */
 export type RoutinePausedReason =
@@ -4655,11 +4270,8 @@ export interface RoutineInput {
   trigger:
     | { type: "schedule"; phrase: string; timezone?: string }
     | { type: "schedule"; rule: ApiRule }
-    | { type: "event"; event: RoutineEvent }
     | { type: "once"; at: string; timezone?: string }
-    | Omit<RoutineEmailTrigger, "status">
-    | { type: "webhook"; methods?: RoutineHookMethod[] }
-    | Omit<RoutineConnectorTrigger, "status" | "lastError">;
+    | { type: "webhook"; methods?: RoutineHookMethod[] };
   /** Ignored: every routine acts (ADR 0109). */
   access?: RoutineAccess;
   /** Default `when_new` ("Só quando tiver novidade"). */
@@ -4691,8 +4303,6 @@ export interface CalendarEvent {
   timezone: string;
   recurrence: Recurrence;
   participants: Actor[];
-  /** Each invited person's answer. */
-  rsvp: (Actor & { status: "needs_action" | "accepted" | "declined" })[];
   channelId: string | null;
   issueId: string | null;
   createdBy: Actor;
@@ -4729,45 +4339,13 @@ export type CalendarEventPatch = Partial<
   >
 >;
 
-/** An agent's suggested slot; a person confirms before anyone is invited. */
-export interface CalendarProposal {
-  id: string;
-  agentId: string;
-  /** Who asked: they confirm it (or who configures the workspace). Absent on an older server. */
-  requesterUserId?: string;
-  title: string;
-  start: string;
-  end: string;
-  participants: Actor[];
-  /** "livre para todos". */
-  note: string | null;
-  status: "pending" | "confirmed" | "dismissed";
-}
-
-export interface CalendarReminder {
-  id: string;
-  message: string;
-  at: string;
-  forUserId: string;
-  channelId: string;
-  threadId: string | null;
-  /** The agent that posts it. */
-  agentId: string;
-  /** The person who set it. */
-  createdBy: string | null;
-  canCancel: boolean;
-}
-
 export interface CalendarRange {
   privateOnly?: boolean;
   events: CalendarEvent[];
   /** Scheduled routine runs in the range. */
   routines: { routineId: string; name: string; agentId: string; at: string; target: RoutineTarget }[];
-  /** Pending reminders the viewer may see (absent on an older server). */
-  reminders?: CalendarReminder[];
   /** Issues due in the range (all-day), with who has each (absent on an older server). */
   deadlines: { issueId: string; number: number; title: string; date: string; assignee?: Actor | null }[];
-  proposals: CalendarProposal[];
 }
 
 export interface CalendarEventInput {
@@ -4835,15 +4413,6 @@ export interface AgentAccess {
 export interface ToolRef {
   connectionId: string | null;
   name: string;
-}
-
-/** `PUT …/agents/{id}/access`: replaces the agent's grants. */
-export interface AccessInput {
-  all: boolean;
-  /** Connection id → "all tools of this connector" (also future ones). */
-  connectors: Record<string, boolean>;
-  scopes: { connectionId: string | null; scope: string }[];
-  tools: { allow: ToolRef[]; deny: ToolRef[] };
 }
 
 // ── Skills (apps/server/src/routes/app/skills.ts) ────────────────────────────
@@ -5620,171 +5189,6 @@ export interface WikiImportResult {
   created: WikiPageSummary[];
   skipped: string[];
   failed: { title: string; reason: "title" | "too_long" }[];
-}
-
-/**
- * Everything an import can create, in one shape for every source (ADR 0055).
- * The app parses another product's files into it where the person is (their
- * browser); `POST …/imports` plans it (`dryRun`) and applies the picked items;
- * `GET …/export` returns this workspace as one. Keys are the source's own ids:
- * they only link items to each other and tell a re-import what it created.
- * Never carries keys, tokens or passwords.
- */
-export interface MigrationBundle {
-  format: "vortoone.bundle";
-  version: 1;
-  source: {
-    /** The app it came from: an import source id ("openmausbot", "openclaw"…) or "vortoone". */
-    app: string;
-    /** Stable id of the package or workspace in that app; with `app`, which earlier import an item belongs to. */
-    ref: string;
-    /** For the header ("Equipe de vendas", "~/.openclaw"). */
-    name: string;
-    files: string[];
-  };
-  agents: BundleAgent[];
-  skills: BundleSkill[];
-  channels: BundleChannel[];
-  routines: BundleRoutine[];
-  notes: BundleNote[];
-  /** What the person does afterwards: connect an app, add a key, sign in. */
-  todo: BundleTodo[];
-  /** What doesn't come along, as labels only. */
-  leftOut: { kind: string; label: string }[];
-}
-
-export interface BundleAgent {
-  key: string;
-  name: string;
-  handle: string;
-  role: string;
-  instructions: string;
-  /** A model id of our catalog, else null (the workspace's suggestion). */
-  model: string | null;
-  appearance: { color?: string; eyes?: string; accessory?: string };
-  /** Keys in `skills` this agent had on. */
-  skills: string[];
-}
-
-export interface BundleSkill {
-  key: string;
-  /** The whole SKILL.md: frontmatter with `name` and `description`, then the body. */
-  markdown: string;
-}
-
-export interface BundleChannel {
-  key: string;
-  name: string;
-  topic: string;
-  agents: { key: string; autoReply: boolean }[];
-}
-
-export interface BundleRoutine {
-  key: string;
-  name: string;
-  /** Key of the agent that runs it. */
-  agent: string;
-  prompt: string;
-  /** Key of a channel in the bundle; null posts in the importer's DM with the agent. */
-  channel: string | null;
-  trigger: { cron: string; timezone: string | null } | { rule: ApiRule } | { at: string };
-}
-
-export interface BundleNote {
-  key: string;
-  /** Key of the agent it belongs to; null for the whole workspace. */
-  agent: string | null;
-  kind: "fact" | "preference" | "decision" | "note" | "lesson";
-  title?: string;
-  content: string;
-}
-
-export interface BundleTodo {
-  kind: "connection" | "app" | "secret" | "model" | "file";
-  label: string;
-  url?: string;
-  /** Keys of the agents it matters to. */
-  agents: string[];
-}
-
-export type ImportItemKind = "agent" | "skill" | "channel" | "routine" | "note";
-
-export type ImportSkipReason =
-  | "exists"
-  | "model_not_in_catalog"
-  | "invalid_skill"
-  | "schedule_unsupported"
-  | "schedule_in_past"
-  | "secret_like"
-  | "agent_not_picked"
-  /** A routine whose channel isn't coming (unpicked, or a private channel with that name exists). */
-  | "channel_not_picked"
-  | "invalid"
-  | "failed"
-  /** A note on a created routine: its agent already had the most active routines, so it arrived paused. */
-  | "too_many_routines";
-
-export interface ImportItemResult {
-  kind: ImportItemKind;
-  key: string;
-  label: string;
-  action: "create" | "update" | "unchanged" | "skip";
-  /**
-   * Why it is skipped. On a create or update, a note: `model_not_in_catalog` (the workspace's
-   * default model instead), `exists` (a public channel with that name: the agents join it).
-   */
-  reason?: ImportSkipReason;
-  /** Fields cut to fit our limits. */
-  trimmed?: string[];
-  /** The @handle an agent gets (or got) when it isn't the bundle's: that one was taken, or is an id. */
-  renamedTo?: string;
-  /** The row created or updated (after an apply). */
-  targetId?: string;
-}
-
-export interface ImportInput {
-  bundle: MigrationBundle;
-  dryRun: boolean;
-  /**
-   * `kind:key` of the items to apply; default every item (items left out aren't in the plan). One
-   * apply creates or updates at most 200 (`import.too_many_items`): apply a big import in chunks,
-   * in the plan's order (each call is safe to repeat).
-   */
-  pick?: string[];
-}
-
-export interface ImportPlan {
-  items: ImportItemResult[];
-}
-
-/** One of an imported agent's own files, copied into its folder in the Drive (`POST …/imports/files`). */
-export interface ImportFileInput {
-  file: Blob;
-  /** The file's name, for its download. */
-  name: string;
-  /** The agent the import made (or an earlier one did). */
-  agentId: string;
-  /** Where it goes in the agent's folder, keeping the source's folders. */
-  path: string;
-  /** For its first version (the importer's language). */
-  note?: string;
-}
-
-export interface ImportedFile {
-  /** `exists`: the folder had a file with that name already, and it stays as it was. */
-  status: "created" | "exists";
-  artifactId: string;
-  /** `<folder>/<path>`. */
-  title: string;
-  /** The agent's folder in the Drive: its name. */
-  folder: string;
-}
-
-/** A source package this workspace brought things from, with how many of each kind came. */
-export interface ImportedSource {
-  app: string;
-  ref: string;
-  counts: Record<ImportItemKind, number>;
 }
 
 /** Where a page is mentioned: other pages, messages, issues. */
@@ -7092,25 +6496,6 @@ export type NotificationKind =
    */
   | "team_watch";
 
-/** "O Gerente aprova por você" (ADR 0139 §2): what the person let the workspace's right hand approve. */
-export interface RightHandApprovals {
-  enabled: boolean;
-  /** Creating agents other agents propose (no apps, open channels). */
-  newAgents: boolean;
-  /** Model on the same AI account, budget and open channels of an existing agent. */
-  agentChanges: boolean;
-  /** What it may add to one agent's budget in a month. */
-  budgetCapNanoUsd: number;
-  guidance: string;
-  /** Three decisions undone in a week stopped it. */
-  pausedAt: string | null;
-  rightHand: { id: string; name: string } | null;
-  /** What the person may decide themselves now: a kind they can't is greyed. */
-  mayDecide: { newAgents: boolean; agentChanges: boolean };
-  caps: { decisionsPerDay: number; newAgentsPerDay: number; monthNanoUsd: number };
-  used: { decisionsToday: number; newAgentsToday: number; monthNanoUsd: number };
-}
-
 /** ADR-032 A6: how often my own assistant asks me first (the owner's main assistant, a member's private one). */
 export type AssistantTrustLevel = "ask" | "reads" | "full";
 
@@ -7162,10 +6547,6 @@ export interface MemoryCandidates {
   /** After a decision: which old memories were replaced. */
   replaced?: string[];
 }
-
-export type RightHandApprovalsInput = Partial<
-  Pick<RightHandApprovals, "enabled" | "newAgents" | "agentChanges" | "budgetCapNanoUsd" | "guidance">
->;
 
 /**
  * `meta.actionCard.delegate` (ADR 0139 §2): the right hand looked at the card for `forUserId`. Deciding, approved
@@ -7815,37 +7196,6 @@ export interface TaskManagerView {
   doneToday?: number;
 }
 
-/** A one-off reminder in a conversation (`reminders.*`; also a routine in Rotinas). */
-export interface Reminder {
-  id: string;
-  message: string;
-  /** When it fires; null once done. */
-  at: string | null;
-  timezone: string;
-  /** When, in English ("tomorrow, Oct 16, at 09:00 (…)"): show `at` in the app's words instead. */
-  description: string;
-  forUserId: string;
-  channelId: string;
-  threadId: string | null;
-  done: boolean;
-}
-
-/**
- * "Lembrar": at `at` (ISO with offset) an agent of the conversation posts
- * "@you Reminder: …" where the message is. Agent: `agentId`, else the
- * message's agent author, else the first agent there you can talk to
- * (`reminder.no_agent` when none). Errors: `when.past`, `when.too_far`.
- */
-export interface ReminderInput {
-  channelId: string;
-  threadId?: string | null;
-  messageId?: string | null;
-  agentId?: string | null;
-  at: string;
-  text?: string | null;
-  timezone?: string | null;
-}
-
 // ── Mailboxes (ADR 0038) ────────────────────────────────────────────────────
 
 /** A preset for our IMAP/SMTP connector (iCloud, Locaweb, Hostinger, Zoho…). */
@@ -7975,96 +7325,6 @@ export interface AgentMailboxInput {
   level: "none" | MailLevel;
   canDelete: boolean;
   policy: MailPolicy;
-}
-
-// ── Databases (ADR 0039) ────────────────────────────────────────────────────
-
-/** Where the database lives (only for the help when connecting). */
-export type DatabaseProvider = "supabase" | "neon" | "railway" | "rds" | "render" | "other";
-
-/** What can be turned on or off for a database; one of the agents' database tools each. */
-export type DatabaseActionName = "list_tables" | "describe_table" | "query";
-
-/** A Postgres database the organization connected (never its password). */
-export interface DatabaseConnection {
-  id: string;
-  label: string;
-  provider: DatabaseProvider;
-  host: string;
-  port: number;
-  /** On a whole server, the sample database (where the rules' tables come from). */
-  database: string;
-  /** Agents read every database of the server, one per call. */
-  wholeServer: boolean;
-  /** Whole server: only the databases whose names start with this; null = every one. */
-  databasePrefix: string | null;
-  /** Whole server: how many databases agents see, when read in the last minutes; else null. */
-  databaseCount: number | null;
-  username: string;
-  sslmode: "require" | "disable";
-  status: "active" | "needs_reconnect";
-  lastError: string | null;
-  /** The user can change data: the app recommends a read-only one (agents only read anyway). */
-  canWrite: boolean;
-  createdAt: string;
-  offActions: DatabaseActionName[];
-  /** Columns hidden by default in agents' rules (`schema.table.column`). */
-  suggestedHidden: string[];
-  /** Agents that can read it. */
-  agents: { agentId: string }[];
-}
-
-/** Why a database didn't connect (`422 { error }`). */
-export type DatabaseConnectError = "auth" | "unreachable" | "blocked_host" | "tls" | "no_databases" | "unknown";
-
-export interface DatabaseConnectionInput {
-  label?: string;
-  provider?: DatabaseProvider;
-  /** `postgres://user:password@host:5432/database`; the fields win over it. */
-  url?: string;
-  host?: string;
-  port?: number;
-  database?: string;
-  username?: string;
-  password?: string;
-  sslmode?: "require" | "disable";
-  /** Every database of the server; the database, if given, is where the rules' tables come from. */
-  wholeServer?: boolean;
-  /** Whole server: only the databases whose names start with this. */
-  databasePrefix?: string;
-}
-
-export interface DatabaseTable {
-  schema: string;
-  name: string;
-  kind: string;
-  rowsEstimate: number;
-}
-
-/** An agent's rules for one database. */
-export interface DatabasePolicy {
-  /** `schema.table`; empty = every table. */
-  tables: string[];
-  /** `schema.table.column`, never read. */
-  hiddenColumns: string[];
-  /** Queries per day; null = no cap. */
-  dailyQueryCap: number | null;
-  /** Each query is cancelled past this. */
-  timeoutSeconds: number;
-  /** Whole-server connections: the only databases it reads; absent or empty = every one. */
-  databases?: string[];
-}
-
-/** An agent's access to one database. */
-export interface AgentDatabase {
-  connectionId: string;
-  level: "none" | "read";
-  policy: DatabasePolicy;
-}
-
-export interface AgentDatabaseInput {
-  level: "none" | "read";
-  policy: DatabasePolicy;
 }
 
 // ── Agent browser (ADR 0040) ─────────────────────────────────────────────────
@@ -8576,6 +7836,8 @@ export interface PhoneDevice {
 export interface ComputerDevice {
   id: string;
   machineKind: "connected" | "host" | "managed";
+  /** A native pairing without task dispatch or remotely editable sharing. */
+  connectorOnly?: boolean;
   name: string;
   os: string;
   arch: string;
@@ -8720,4 +7982,33 @@ export interface ComputerDeviceInput {
 export interface PhoneDeviceInput {
   name?: string;
   audience?: DeviceAudience;
+}
+
+/** Remote HTTPS access configuration for self-hosted / personal Mac homes (ADR-036 / P1 #5). */
+export type RemoteAccessMode = "off" | "custom" | "tailscale" | "cloudflare";
+
+export interface RemoteAccessTools {
+  cloudflared: boolean;
+  tailscale: boolean;
+  tailscaleOrigin: string | null;
+}
+
+export interface RemoteAccessStatus {
+  mode: RemoteAccessMode;
+  publicOrigin: string | null;
+  effectiveOrigin: string | null;
+  tunnelRunning: boolean;
+  tunnelStatus: "stopped" | "starting" | "running" | "error";
+  tunnelError: string | null;
+  hasCloudflareToken: boolean;
+  platformLinked: boolean;
+  tools: RemoteAccessTools;
+}
+
+export interface RemoteAccessUpdateInput {
+  mode: RemoteAccessMode;
+  publicOrigin?: string | null;
+  cloudflareToken?: string | null;
+  clearCloudflareToken?: boolean;
+  startTunnel?: boolean;
 }

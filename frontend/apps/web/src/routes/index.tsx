@@ -6,14 +6,13 @@ import { STORAGE_KEYS, storage } from "@/lib/storage";
 
 /**
  * Entry point: signed in, the last organization (opened anew: where the person chose, ADR 0108) or onboarding;
- * signed out, sign-in (the landing page is its own site, `LANDING_URL`). `?open=jev` (the desktop app's Jev row) goes
- * on to Settings › AI accounts, where the server's owner finds Jev's key, after signing in if need be. `?open=password`
+ * signed out, sign-in (the landing page is its own site, `LANDING_URL`). `?open=password`
  * (the desktop app's "Add a password") opens the add-a-password dialog in the workspace (`?account=password`).
  * `?open=devices` goes to device settings, and `?open=ai` opens the AI connections tab.
  */
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { open?: "jev" | "password" | "devices" | "ai" } =>
-    search.open === "jev" || search.open === "password" || search.open === "devices" || search.open === "ai"
+  validateSearch: (search: Record<string, unknown>): { open?: "password" | "devices" | "ai" } =>
+    search.open === "password" || search.open === "devices" || search.open === "ai"
       ? { open: search.open } : {},
   beforeLoad: async ({ context, search, preload }) => {
     const me = await context.queryClient.ensureQueryData(meQuery(context.api));
@@ -21,13 +20,6 @@ export const Route = createFileRoute("/")({
       throw redirect({ to: "/login", ...(search.open ? { search: { redirect: `/?open=${search.open}` } } : {}) });
     const landing = landingFor(me, storage.get(STORAGE_KEYS.lastOrg));
     if ("to" in landing) throw redirect({ to: landing.to });
-    if (search.open === "jev") {
-      throw redirect({
-        to: "/org/$orgId/settings/$section",
-        params: { orgId: landing.orgId, section: "usage" },
-        hash: "jev",
-      });
-    }
     if (search.open === "devices") {
       throw redirect({
         to: "/org/$orgId/settings/$section",

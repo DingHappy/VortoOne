@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import os
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from src.agents.backends.acp import AcpResult, AcpSession
 from src.agents.external_workers import worker_home
 from src.agents.team_engines import dsh_patch
 from src.sandbox.policy import resolve_sandbox, sandboxed_exec_argv
+from src.utils.state_dir import state_dir
 
 
 _APP = Path("/Applications/DeepSeek Harness.app")
@@ -38,10 +40,19 @@ _STATUS_MESSAGE = {
     "cli_missing": "请在本机安装官方 DeepSeek Harness Desktop。",
     "cli_untrusted": "本机 DeepSeek Harness 应用未通过签名校验。请重新安装官方版本。",
     "key_missing": "请在模型设置中保存一个 DeepSeek 官方端点及其 API Key。",
+    "key_choice_required": "请在「AI 接入」为 DeepSeek Harness 选择一份已保存的官方凭据。",
     "sandbox_unavailable": "本机 OS 沙箱不可用，DeepSeek Harness 未启动。",
 }
 
-Status = Literal["ready", "cli_missing", "cli_untrusted", "key_missing", "unsupported", "sandbox_unavailable"]
+Status = Literal["ready", "cli_missing", "cli_untrusted", "key_missing", "key_choice_required",
+                 "unsupported", "sandbox_unavailable"]
+
+
+@dataclass(frozen=True)
+class _Credential:
+    id: str
+    label: str
+    key: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,8 @@ class _Preflight:
     cli: Path | None = None
     sandbox_backend: str = ""
     api_key: str = field(default="", repr=False)
+    options: tuple[_Credential, ...] = ()
+    selected_id: str | None = None
 
 
 def _check_vendor_signature(app: Path) -> bool:
@@ -105,32 +118,76 @@ def _deepseek_tui_key() -> str:
     return _valid_key(key)
 
 
-def _official_key() -> str:
-    from src.llm import desktop_models
-    from src.llm.providers import DEFAULT_PROVIDER, ProviderSpec, providers
+def _credential_path() -> Path:
+    return state_dir(Path.cwd()) / "deepseek-harness-credential"
 
-    direct_key = _valid_key(os.getenv("DEEPSEEK_API_KEY", ""))
-    direct_base = os.getenv("DEEPSEEK_BASE_URL", "")
-    if direct_key and (not direct_base or _official_endpoint(direct_base)):
-        return direct_key
+
+def _remembered_credential() -> str | None:
+    if os.getenv("VORTOONE_BUNDLED_DESKTOP") != "1":
+        return None
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(_credential_path(), flags), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return ""
+            raw = stream.read(257)
+            return raw.decode() if len(raw) <= 256 else ""
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _official_credentials() -> tuple[_Credential | None, tuple[_Credential, ...]]:
+    from src.llm import desktop_models
+    from src.llm.providers import DEFAULT_PROVIDER, providers
+
+    options: dict[str, _Credential] = {}
+
+    def add(identity: str, label: str, key: str, base: str) -> None:
+        if _official_endpoint(base) and (valid := _valid_key(key)):
+            options[identity] = _Credential(identity, label, valid)
 
     native_default, native_models = desktop_models.saved()
     table = providers()
-    # Clear choices take precedence. Otherwise a single saved official key can
-    # coexist with unrelated default models, without choosing among accounts.
-    for endpoint in (table.get("deepseek"), native_default, table.get(DEFAULT_PROVIDER)):
-        if endpoint and _official_endpoint(endpoint.base_url):
-            key = _valid_key(endpoint.api_key)
-            if key:
-                return key
-    endpoints: tuple[desktop_models.DesktopModel | ProviderSpec, ...] = (*native_models, *table.values())
-    keys = {
-        key for endpoint in endpoints
-        if _official_endpoint(endpoint.base_url) and (key := _valid_key(endpoint.api_key))
-    }
-    if not keys:
-        return _deepseek_tui_key()
-    return keys.pop() if len(keys) == 1 else ""
+    add("direct", "DEEPSEEK_API_KEY", os.getenv("DEEPSEEK_API_KEY", ""),
+        os.getenv("DEEPSEEK_BASE_URL") or _MESSAGES_BASE)
+    for model in native_models:
+        add(model.choice, model.model, model.api_key, model.base_url)
+    for name, endpoint in sorted(table.items()):
+        add(f"provider:{name}", name, endpoint.api_key, endpoint.base_url)
+    primary = next((options[identity] for identity in (
+        "direct", "provider:deepseek", native_default.choice if native_default else "", f"provider:{DEFAULT_PROVIDER}",
+    ) if identity in options), None)
+    # The legacy default can remain an automatic fallback, but is not a fixed account reference.
+    options.pop(f"provider:{DEFAULT_PROVIDER}", None)
+    unique: dict[str, _Credential] = {}
+    for option in options.values():
+        unique.setdefault(option.key, option)
+    if primary:
+        # Prefer the stable saved model reference over a duplicate default-provider alias.
+        primary = unique.get(primary.key, primary)
+    elif len(unique) == 1:
+        primary = next(iter(unique.values()))
+
+    tui = _deepseek_tui_key()
+    if tui:
+        add("tui", "DeepSeek TUI", tui, _MESSAGES_BASE)
+        unique.setdefault(tui, options["tui"])
+        if not primary and len(unique) == 1:
+            primary = options["tui"]
+
+    remembered = _remembered_credential()
+    if remembered is not None:
+        primary = options.get(remembered)
+        if primary:
+            unique[primary.key] = primary
+    return primary, tuple(unique.values())
+
+
+def _official_key() -> str:
+    credential, _ = _official_credentials()
+    return credential.key if credential else ""
 
 
 def _preflight() -> _Preflight:
@@ -144,13 +201,49 @@ def _preflight() -> _Preflight:
     sandbox = resolve_sandbox(require_isolation=True)
     if not sandbox.isolated or sandbox.backend != "seatbelt":
         return _Preflight("sandbox_unavailable")
-    key = _official_key()
-    return _Preflight("ready", cli, sandbox.backend, key) if key else _Preflight("key_missing")
+    credential, options = _official_credentials()
+    if credential:
+        return _Preflight("ready", cli, sandbox.backend, credential.key, options, credential.id)
+    return _Preflight("key_choice_required" if options else "key_missing", options=options)
 
 
 async def personal_deepseek_harness_status() -> Status:
     """Check only local install, isolation, and configuration."""
     return (await asyncio.to_thread(_preflight)).status
+
+
+async def personal_deepseek_harness_view() -> dict:
+    result = await asyncio.to_thread(_preflight)
+    status = "unavailable" if result.status in {"unsupported", "sandbox_unavailable"} else result.status
+    selected_id = next((option.id for option in result.options if option.id == result.selected_id), None)
+    if not result.options or (len(result.options) == 1 and selected_id):
+        return {"status": status}
+    return {
+        "status": status, "credentialId": selected_id,
+        "credentials": [{"id": option.id, "label": option.label} for option in result.options],
+    }
+
+
+def select_personal_deepseek_harness_credential(credential_id: str) -> None:
+    """Remember a source reference only. Keys remain in their original configuration."""
+    if os.getenv("VORTOONE_BUNDLED_DESKTOP") != "1" or sys.platform != "darwin" or worker_home() is not None:
+        raise ValueError("请在本机 Desktop 选择 DeepSeek 凭据。")
+    _, options = _official_credentials()
+    if not any(option.id == credential_id for option in options):
+        raise ValueError("这份 DeepSeek 凭据已不可用，请重新检测。")
+    path = _credential_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(credential_id)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def _binding(key: str) -> str:

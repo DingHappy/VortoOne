@@ -1,7 +1,7 @@
 """手机签过名的原始请求，经手机网关原样转给常驻助理，由助理**再验一遍**（纵深防御，2026-11-02）。
 
 手机网关暴露在公网上。原来它验完签名就带专用令牌把「参数」转给常驻助理，助理只认令牌——网关一旦被攻破，
-拿到令牌的人就能不经手机以主人身份发起对话、下发任务单、批 Codex 动作。现在网关只能转发手机真正签过的
+拿到令牌的人就能不经手机以主人身份发起对话、批准卡片。现在网关只能转发手机真正签过的
 请求：助理用设备登记里的公钥验签、核对设备没被撤销、时间新鲜、nonce 没用过（与网关各记一份，互不影响），
 并且**操作由签进去的路径决定**，网关没法把「随手记」改成「下发」；批准类操作还要求是批准钥匙签的。
 """
@@ -17,22 +17,11 @@ from src.gateway import mobile_signing as signing
 
 # 手机上签名的路径 → 常驻助理上的操作。只有这些能经转发执行。
 PATH_OPS = {
-    "/api/mobile/native/capture": "capture",
-    "/api/mobile/native/undo": "undo",
-    "/api/mobile/native/decide": "decide_codex",
-    "/api/mobile/native/dispatch": "dispatch",
     "/api/mobile/native/chat/send": "chat_send",
     "/api/mobile/native/chat/card": "chat_card",
-    "/api/mobile/native/goal-advance/resume": "resume_goal",
-    "/api/mobile/native/team/message": "team_message",
-    "/api/mobile/native/team/decide": "team_decide",
-    "/api/mobile/native/team/stop": "team_stop",
     "/api/mobile/native/staff/action": "staff_action",
 }
-# 批准时必须是批准钥匙（Face ID）签的操作。对话里的卡片按卡片自己的风险级别在 AppTurns 里判。
-_APPROVAL_OPS = {"decide_codex", "dispatch"}
-# 不论批准还是拒绝都要批准钥匙：在小组群里说话、退回都会叫醒小组接着干活，验收会结束小组（ADR-017 M3）
-_ALWAYS_APPROVAL_OPS = {"team_message", "team_decide"}
+# 对话里的卡片按卡片自己的风险级别在 AppTurns 里判（批 Codex 动作已随 ADR-035 删除）。
 _MAX_BODY = 16 * 1024
 
 
@@ -89,10 +78,6 @@ def open_envelope(root: str, envelope: Any, *, now: Optional[float] = None) -> T
         raise EnvelopeRejected("请求体无效") from error
     if not isinstance(data, dict):
         raise EnvelopeRejected("请求体无效")
-    if op in _APPROVAL_OPS and data.get("approve") is True and fields["key_kind"] != "approval":
-        raise EnvelopeRejected("批准需要批准钥匙")
-    if op in _ALWAYS_APPROVAL_OPS and fields["key_kind"] != "approval":
-        raise EnvelopeRejected("这个操作需要批准钥匙")
     if op == "chat_card" and data.get("key_kind") != fields["key_kind"]:
         raise EnvelopeRejected("声明的钥匙与签名的钥匙不一致")
     return op, data, fields["device_id"], fields["key_kind"]

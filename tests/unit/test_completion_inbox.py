@@ -195,17 +195,10 @@ async def test_turn_reserved_before_queue_broadcast_yields(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["dev", "api"])
-async def test_next_user_turn_notified_until_receipt_without_injecting_result(tmp_path, monkeypatch, kind):
+async def test_next_user_turn_notified_until_receipt_without_injecting_result(tmp_path, monkeypatch):
     from src.web.routers import realtime
 
     service, task, inbox = setup_inbox(tmp_path)
-    if kind == "api":
-        original = inbox.pending()[0]
-        inbox.acknowledge(task.id, original["revision"], "已处理原始开发交接")
-        task = service.create("HTTP 下派研究", dispatch={"source": "api"})
-        service.start(task.id, 1)
-        task = service.finish(task.id, 1, "结果待处理")
     task.result = "外部结果不可直接拼入用户授权"
     service.ledger.save(task)
     seen = []
@@ -230,59 +223,6 @@ async def test_next_user_turn_notified_until_receipt_without_injecting_result(tm
     inbox.acknowledge(task.id, inbox.pending()[0]["revision"], "已核对交接")
     await realtime._run_agent_turn(object(), "继续检查", "plan")
     assert seen[1] == "继续检查"
-
-
-def test_service_delivery_rounds_share_inbox_without_conflating_acceptance(tmp_path):
-    from src.workflow.tasks.handoffs import completion_state
-    from src.workflow.tasks.worktree_sessions import task_session_view
-
-    service = CollaborationService(str(tmp_path), "sid-owner")
-    task = service.create("分析入口", "reviewer", ["提供证据"], dispatch={"source": "api"})
-    inbox = CompletionInbox(str(tmp_path), "sid-owner")
-    assert inbox.pending() == []
-    service.start(task.id, 1)
-    done = service.finish(task.id, 1, "同一段结果", tainted=True)
-    first = inbox.pending()[0]
-    assert {key: first[key] for key in ("kind", "round", "agent", "review", "tainted")} == {
-        "kind": "delegation", "round": 1, "agent": "reviewer", "review": "pending", "tainted": True}
-    assert first["acceptance"] == ["提供证据"]
-    assert completion_state(done)["handled"] is False
-    with pytest.raises(HandoffConflict):
-        CompletionInbox(str(tmp_path), "sid-other").acknowledge(task.id, first["revision"], "越权")
-    inbox.acknowledge(task.id, first["revision"], "已汇报证据尚未全部验证")
-    handled = service.get(task.id)
-    assert handled.collaboration["review"] == "pending"
-    assert task_session_view(str(tmp_path), handled, worktrees=[])["handoff"]["handling"]["handled"]
-    service.review(task.id, 1, "rework", "需要补充")
-    assert inbox.pending() == []  # Review messages do not invent a new delivery.
-    service.followup(task.id, 1, "补充入口证据")
-    assert inbox.pending() == []
-    service.start(task.id, 2)
-    service.finish(task.id, 2, "同一段结果", tainted=True)
-    second = CompletionInbox(str(tmp_path), "sid-owner").pending()[0]
-    assert second["round"] == 2 and second["revision"] != first["revision"]
-    with pytest.raises(HandoffConflict, match="变化"):
-        inbox.acknowledge(task.id, first["revision"], "旧回执")
-    service.review(task.id, 2, "accept", "已核对")
-    assert inbox.pending()[0]["revision"] == second["revision"]
-    inbox.acknowledge(task.id, second["revision"], "已验收并汇报")
-    assert service.get(task.id).collaboration["review"] == "accepted"
-    assert CompletionInbox(str(tmp_path), "sid-owner").pending() == []
-
-
-@pytest.mark.parametrize("status", ["failed", "cancelled", "interrupted"])
-def test_service_failures_remain_processable_with_save_failure_preserving_unread(tmp_path, monkeypatch, status):
-    service = CollaborationService(str(tmp_path), "sid-owner")
-    task = service.create("研究", dispatch={"source": "api"})
-    task.status = status
-    task.error = "执行未完成"
-    service.ledger.save(task)
-    inbox = CompletionInbox(str(tmp_path), "sid-owner")
-    item = inbox.pending()[0]
-    monkeypatch.setattr(inbox.ledger, "save", lambda _: False)
-    with pytest.raises(OSError):
-        inbox.acknowledge(task.id, item["revision"], "已说明阻塞")
-    assert inbox.pending()[0]["revision"] == item["revision"]
 
 
 def test_model_owned_and_corrupt_delegations_are_not_async_inbox_deliveries(tmp_path):

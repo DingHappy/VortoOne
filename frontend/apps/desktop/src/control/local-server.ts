@@ -237,6 +237,8 @@ export type HereView =
   | { kind: "form"; ask: boolean }
   /** The app runs it already: open it. */
   | { kind: "running"; server: string }
+  /** The bundled server is configured but cannot be opened yet. */
+  | { kind: "waiting"; reason: "starting" | "migrating" | "stopped" | "failing" }
   /** One already runs on this computer, installed from the terminal: use it (its owner page while it waits). */
   | { kind: "already"; server: string; claim: string | null }
   /** One is installed from the terminal but isn't running: it starts there (the app never runs it). */
@@ -254,7 +256,14 @@ export const ownerless = (status: LocalServerStatus) => status.installed === "ap
  */
 export function hereView(status: LocalServerStatus, answering: string | null): HereView {
   if (ownerless(status)) return { kind: "form", ask: true };
-  if (status.run) return { kind: "running", server: status.publicUrl ?? status.url ?? "" };
+  if (status.run) {
+    const server = status.publicUrl ?? status.url;
+    if (status.phase === "running" && server) return { kind: "running", server };
+    if (status.phase === "starting" || status.phase === "restarting")
+      return { kind: "waiting", reason: "starting" };
+    if (status.phase === "updating") return { kind: "waiting", reason: "migrating" };
+    return { kind: "waiting", reason: status.phase === "failing" ? "failing" : "stopped" };
+  }
   if (status.installed === "terminal")
     return status.serving && status.url
       ? { kind: "already", server: status.url, claim: status.claim }

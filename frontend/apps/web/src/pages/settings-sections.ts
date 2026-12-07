@@ -20,14 +20,12 @@ export type SettingsSection =
   | "roles"
   | "vault"
   | "audit"
-  | "access"
   | "connectors"
   | "skills"
   | "storage"
   | "devices"
   | "usage"
   | "billing"
-  | "import"
   | "media"
   | "voice"
   | "about";
@@ -73,11 +71,9 @@ export const SETTINGS_SECTIONS: {
   { id: "skills", icon: "bulb", allowed: () => true },
   // Every member keeps their own logins, keys and contacts there; team items show to who they're shared with (ADR 0144).
   { id: "vault", icon: "lock", allowed: () => true },
-  { id: "access", icon: "agent", allowed: (o) => can(o, "manage_agents") },
   // Every member sees the devices and can connect one (ADR 0025): computers and the phones they reach.
   { id: "devices", icon: "computer", allowed: (o) => can(o, "read") },
   { id: "storage", icon: "drive", allowed: (o) => can(o, "configure") },
-  { id: "import", icon: "archiveBox", allowed: (o) => can(o, "create_agents") },
   // What agents did and people changed: only for who may see it (it shows everyone's work).
   { id: "audit", icon: "shield", allowed: (o) => can(o, "view_audit") },
   // About information is available to everyone on a self-hosted server, never

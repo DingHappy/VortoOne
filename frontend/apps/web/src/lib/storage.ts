@@ -105,7 +105,7 @@ export const STORAGE_KEYS = {
   newAgentDraft: "agentes.newAgent.draft",
   /** In `sessionStore`: the last page this tab showed outside a flow, where the flow's exits go (lib/return-to.ts). */
   flowReturn: "agentes.flow.return",
-  /** In `sessionStore`: my messages waiting for the connection (the shared `outbox`), kept through a reload. */
+  /** Prefix for persistent pending chat records, and the earlier sessionStorage outbox key for migration. */
   outbox: "agentes.outbox",
   /** In `sessionStore`: this tab is loading again as another of the browser's accounts (lib/accounts.ts, ADR 0183). */
   accountMoved: "agentes.accountMoved",
@@ -117,8 +117,6 @@ export const STORAGE_KEYS = {
   sounds: "agentes.sounds",
   /** In `sessionStore`, this tab's id; in `storage`, the tab the person used last (it plays sounds while hidden). */
   soundTab: "agentes.sounds.tab",
-  /** How many times our notifications ask showed by itself in this browser (`usePushAsk`, ADR 0071). */
-  pushOffers: "agentes.push.offers",
   /** In `sessionStore`: when the boot last reloaded because the app's files didn't load (index.html keeps a copy). */
   bootRetry: "agentes.bootRetry",
   /** In `sessionStore`: when the app last reloaded into a new version (`reloadForNewVersion`). */

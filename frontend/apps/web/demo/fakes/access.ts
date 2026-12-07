@@ -1,10 +1,9 @@
 /**
  * Test fake — agent tool access, same shapes and resolution order as the
  * backend (packages/engine/src/access.ts): deny > tool > connector > scope > all.
- * - `GET/PUT /api/app/organizations/{orgId}/agents/{agentId}/access`
+ * - `GET /api/app/organizations/{orgId}/agents/{agentId}/access` (read only: access comes from the agent's role)
  */
 import type {
-  AccessInput,
   AccessScope,
   AccessState,
   AgentAccess,
@@ -12,6 +11,15 @@ import type {
   Connection,
   CustomServer,
 } from "@vortoone/client";
+
+type ToolRef = { connectionId: string | null; name: string };
+/** The fake's own record of an agent's grants (the real server keeps them in the agent's role). */
+type AccessInput = {
+  all: boolean;
+  connectors: Record<string, boolean>;
+  scopes: { connectionId: string | null; scope: string }[];
+  tools: { allow: ToolRef[]; deny: ToolRef[] };
+};
 
 type FakeTool = { name: string; label: string; description: string; sensitive: boolean; readOnly: boolean };
 const tool = (name: string, label: string, description: string, readOnly = false, sensitive = false): FakeTool => ({
@@ -179,7 +187,6 @@ export function fakeAccessTree(
 
 export function createFakeAccess(
   connections: (orgId: string) => Promise<Connection[]>,
-  log: (method: string, ...args: unknown[]) => void,
   /** Custom MCP servers (their classified tools join the tree). */
   servers: (orgId: string) => Promise<CustomServer[]> = async () => [],
 ): ApiClient["access"] & {
@@ -192,11 +199,6 @@ export function createFakeAccess(
     fakeAccessTree(input, await connections(orgId), await servers(orgId));
   return {
     get: async (orgId, agentId) => tree(orgId, of(agentId)),
-    set: async (orgId, agentId, input) => {
-      log("access.set", orgId, agentId, input);
-      inputs.set(agentId, structuredClone(input));
-      return tree(orgId, input);
-    },
     connected: (connectionId, agentIds) => {
       for (const agentId of agentIds) {
         const input = of(agentId);

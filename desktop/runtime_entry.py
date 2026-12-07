@@ -14,6 +14,7 @@ import os
 import sys
 from collections.abc import Sequence
 
+from src.runtime_entry import add_desktop_backup_commands, add_home_move_commands
 
 def local_port(value: str) -> int:
     try:
@@ -35,9 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     subcommands.add_parser("computer-connector", help="native-managed outbound computer control worker")
     subcommands.add_parser("computer-folder-settings", help="manage local folder grants through the native settings pipe")
     subcommands.add_parser("computer-file-action", help=argparse.SUPPRESS)
-    desktop_restore = subcommands.add_parser("desktop-home-restore", help="restore native Desktop home data without reviving computer trust")
-    desktop_restore.add_argument("--data-dir", required=True)
-    desktop_restore.add_argument("--archive", required=True)
+    add_desktop_backup_commands(subcommands)
+    add_home_move_commands(subcommands)
     subcommands.add_parser(
         "model-capabilities", help="check bundled model client without inference or credentials"
     )
@@ -85,9 +85,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "computer-file-action":
         from src.gateway.computer_file_process import main as file_action
         return file_action()
+    if args.command == "desktop-home-backup":
+        from src.runtime_entry import run_desktop_backup
+        return run_desktop_backup(args.data_dir, args.archive)
     if args.command == "desktop-home-restore":
         from src.runtime_entry import run_desktop_restore
         return run_desktop_restore(args.data_dir, args.archive)
+    if args.command in {"home-export", "home-import"}:
+        from src.runtime_entry import run_home_move
+        return run_home_move(args)
     if args.command == "resident-capabilities":
         import json
 

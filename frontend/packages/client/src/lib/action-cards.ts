@@ -4,10 +4,7 @@ import {
   type AgentDraft,
   type AgentProposalCard,
   type AiStatus,
-  type CalendarProposal,
   type CardDelegate,
-  type CostKind,
-  type CostlyDecision,
   type Member,
   type PersonLimitCard,
   type ProposedRoutine,
@@ -15,19 +12,14 @@ import {
   type Skill,
   type SuggestedAi,
   type TeamProposalCard,
-  WORKSPACE_ACTION_IDS,
-  type WorkspaceActionCard,
 } from "../api/types";
 import type { Level } from "./access-levels";
-import { workspaceActionContext, workspaceActionWords } from "./actions";
 import { type AppPage, isAppPage } from "./app-pages";
 import type { ConnectedItem } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
-import { formatUsd, joinNames } from "./format";
+import { joinNames } from "./format";
 import { aiStateOf, PLAN_BRAIN } from "./no-ai";
 import type { Permission } from "./permissions";
-import { COMPUTER_KEYS, COMPUTERS_ROW } from "./roles";
-import { type TeamWeekCard, teamWeekCardOf } from "./team-week";
 import { type UsagePauseCard, usagePauseCardOf } from "./usage-pause";
 
 /**
@@ -203,26 +195,7 @@ export interface OpenPageCard {
   why: string;
 }
 
-/** An agent's event proposal (`propose_event`): the person who asked confirms it, which creates the event. */
-export interface CalendarProposalCard {
-  kind: "calendar_proposal";
-  proposal: CalendarProposal;
-}
-
-const PROPOSAL_STATES: readonly string[] = ["pending", "confirmed", "dismissed"];
-
-/** The proposal on its message (`meta.calendarProposal`), only as the server writes it whole. */
-export function calendarProposalCardOf(meta: Record<string, unknown> | null | undefined): CalendarProposalCard | null {
-  const p = meta?.calendarProposal as Partial<CalendarProposal> | undefined;
-  if (!p || typeof p !== "object") return null;
-  const texts = [p.id, p.agentId, p.title, p.start, p.end].every((v) => typeof v === "string");
-  if (!texts || !Array.isArray(p.participants) || !PROPOSAL_STATES.includes(p.status ?? "")) return null;
-  return { kind: "calendar_proposal", proposal: p as CalendarProposal };
-}
-
 export type ActionCard =
-  | CalendarProposalCard
-  | WorkspaceActionCard
   | ApprovalsCard
   | MemberChangesCard
   | OpenPageCard
@@ -236,9 +209,7 @@ export type ActionCard =
   | TeamProposalCard
   | StretchCard
   | UsagePauseCard
-  | CostlyProposalCard
-  | PersonLimitCard
-  | TeamWeekCard;
+  | PersonLimitCard;
 
 /** The card an agent posts when the person behind its run is at their monthly limit (ADR 0141). */
 export const personLimitCardOf = (meta: Record<string, unknown> | null | undefined): PersonLimitCard | null => {
@@ -247,58 +218,6 @@ export const personLimitCardOf = (meta: Record<string, unknown> | null | undefin
     ? (c as PersonLimitCard)
     : null;
 };
-
-/**
- * An agent asks before costly work nobody asked for directly (ADR 0131 §3): opening a PR, installing packages, a long
- * job. Its person (or the agent's owner, or who manages agents) says go for this time, always, not now, or never for
- * this kind; the card keeps what they said.
- */
-export interface CostlyProposalCard {
-  kind: "autonomy_proposal";
-  signalId: string;
-  agentId: string;
-  cost: CostKind;
-  /** What it wants to run or call, as the agent would (a command, a tool). */
-  what: string;
-  forUserId: string | null;
-  state: "open" | CostlyDecision;
-  decidedByUserId: string | null;
-}
-
-/** The costly-work proposal on a message, or null. */
-export function costlyProposalOf(meta: Record<string, unknown> | null | undefined): CostlyProposalCard | null {
-  const raw = meta?.actionCard as Partial<CostlyProposalCard> | undefined;
-  if (raw?.kind !== "autonomy_proposal" || typeof raw.signalId !== "string" || typeof raw.agentId !== "string")
-    return null;
-  const cost: CostKind = raw.cost === "install" || raw.cost === "long" ? raw.cost : "pr";
-  const states = ["go", "not_now", "never", "always"] as const;
-  return {
-    kind: "autonomy_proposal",
-    signalId: raw.signalId,
-    agentId: raw.agentId,
-    cost,
-    what: typeof raw.what === "string" ? raw.what : "",
-    forUserId: typeof raw.forUserId === "string" ? raw.forUserId : null,
-    state: states.find((s) => s === raw.state) ?? "open",
-    decidedByUserId: typeof raw.decidedByUserId === "string" ? raw.decidedByUserId : null,
-  };
-}
-
-/** Who may decide it: the person it is for, the agent's owner, or someone who manages agents. */
-export const mayDecideCostly = (
-  card: CostlyProposalCard,
-  userId: string,
-  ownerOf: (agentId: string) => string | null | undefined,
-  managesAgents: boolean,
-) => card.forUserId === userId || mayRememberCostly(card, userId, ownerOf, managesAgents);
-
-/** Who may answer it for every time ("Sempre", "Nunca"), which changes the agent: its owner or who manages agents. */
-export const mayRememberCostly = (
-  card: CostlyProposalCard,
-  userId: string,
-  ownerOf: (agentId: string) => string | null | undefined,
-  managesAgents: boolean,
-) => ownerOf(card.agentId) === userId || managesAgents;
 
 /** An agent's proposal of a new agent (ADR 0081), or null. Unlike the Connect card, it keeps its state. */
 export function agentProposalOf(meta: Record<string, unknown> | null | undefined): AgentProposalCard | null {
@@ -365,10 +284,6 @@ export const suggestedAiText = (t: TFunction, ai: SuggestedAi) =>
 /** A created proposal's routine nobody made yet (its agent wasn't where it reports): it can still be made. */
 export const routineLeft = (card: AgentProposalCard) =>
   card.state === "created" && !!card.agentId && !!card.params.draft.routine && !card.routineId;
-
-/** The draft's connector levels as "Criar agente" keeps them (by connection; the rest none). */
-export const draftLevels = (draft: AgentDraft): Record<string, Level> =>
-  Object.fromEntries(draft.access.map((a) => [a.connectionId, a.level]));
 
 /**
  * The draft's mailbox levels the reviewer gives (their own mailboxes: only a mailbox's owner gives an agent access to
@@ -452,15 +367,10 @@ export function actionCardOf(meta: Record<string, unknown> | null | undefined): 
     teamProposalOf(meta) ??
     stretchCardOf(meta) ??
     usagePauseCardOf(meta) ??
-    costlyProposalOf(meta) ??
-    personLimitCardOf(meta) ??
-    teamWeekCardOf(meta) ??
-    calendarProposalCardOf(meta);
+    personLimitCardOf(meta);
   if (proposal) return proposal;
   const raw = meta?.actionCard;
   if (!raw || typeof raw !== "object") return null;
-  const workspace = workspaceActionCardOf(raw);
-  if (workspace) return workspace;
   if ((raw as { kind?: unknown }).kind === "settings_proposal") {
     const r = raw as { forUserId?: unknown; proposalIds?: unknown; delegate?: CardDelegate | null };
     const proposalIds = Array.isArray(r.proposalIds)
@@ -669,185 +579,3 @@ export function skillUpdateState(skill: Pick<Skill, "checkedAt" | "pendingUpdate
   if (skill.pendingUpdate && !skill.pendingUpdate.dismissed) return "waiting" as const;
   return skill.checkedAt && skill.checkedAt >= postedAt ? ("done" as const) : ("open" as const);
 }
-
-/**
- * The right hand's card of a workspace change (`workspace_action`), or null: an action of its catalog for whoever may,
- * with the words of its sentence (`rightHand.action.{action}`).
- */
-export function workspaceActionCardOf(raw: unknown): WorkspaceActionCard | null {
-  const c = (raw ?? {}) as Partial<WorkspaceActionCard>;
-  if (c.kind !== "workspace_action" || !c.params || typeof c.params.action !== "string") return null;
-  const words = Object.fromEntries(
-    Object.entries(c.params.words ?? {}).filter((e): e is [string, string] => typeof e[1] === "string"),
-  );
-  return {
-    kind: "workspace_action",
-    forUserId: typeof c.forUserId === "string" ? c.forUserId : "",
-    params: {
-      action: c.params.action,
-      input: c.params.input && typeof c.params.input === "object" ? c.params.input : {},
-      words,
-      needs: typeof c.params.needs === "string" ? c.params.needs : null,
-      why: typeof c.params.why === "string" ? c.params.why : "",
-      ...(c.params.refused === true ? { refused: true } : {}),
-      ...(c.params.self === true ? { self: true } : {}),
-    },
-    state: c.state === "applied" || c.state === "dismissed" ? c.state : "pending",
-    decidedByUserId: typeof c.decidedByUserId === "string" ? c.decidedByUserId : null,
-    decidedAt: typeof c.decidedAt === "string" ? c.decidedAt : null,
-    askedAt: typeof c.askedAt === "string" ? c.askedAt : null,
-  };
-}
-
-/** The addresses an applied invite card sent an invitation to: its sentence then says what happened. */
-const invitedBy = (card: WorkspaceActionCard) =>
-  card.params.action === "invite_people" && card.state === "applied" ? listed(card.params.words.invited) : [];
-
-/**
- * Whether the card's sentence says what happened (an applied invite card's "Convites enviados para …"): nothing over
- * it then says that it proposes a change.
- */
-export const actionCardSaysDone = (card: WorkspaceActionCard) => invitedBy(card).length > 0;
-
-/**
- * The card's sentence: `rightHand.action.{action}`, or the plain one for an action this build doesn't know. An invite
- * card that was applied says who got an invitation instead of what it would do.
- */
-export const actionCardKey = (card: WorkspaceActionCard) =>
-  actionCardSaysDone(card)
-    ? "rightHand.action.invite_people_sent"
-    : (WORKSPACE_ACTION_IDS as readonly string[]).includes(card.params.action)
-      ? `rightHand.action.${workspaceActionContext(card.params.action, card.params.words)}`
-      : "rightHand.action.other";
-
-/** The values of the card's sentence, in the reader's language (`workspaceActionWords`). */
-export const actionCardWords = (card: WorkspaceActionCard, t: TFunction): Record<string, string | number> => {
-  const invited = invitedBy(card);
-  return invited.length > 0
-    ? { emails: joinNames(invited, t), count: invited.length }
-    : workspaceActionWords(card.params.action, card.params.words, t);
-};
-
-/**
- * Everything else the card changes, under its sentence, so whoever applies it from their inbox sees all of it: what a
- * role or a channel's exception gives or takes in the permissions' own words ("conversar, dar missões e editar a wiki";
- * "+ editar a wiki, − aprovar ações"), a new name, where a role moves, a channel turned private, a new budget. Empty when
- * the sentence says it all. An invite card's lines are each their own (a line break between them), its roles a
- * sentence ("Com os cargos Vendas e Suporte.").
- */
-export function actionCardDetail(card: WorkspaceActionCard, t: TFunction, locale = "en"): string {
-  const input = card.params.input;
-  const keys = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : []);
-  const short = (k: string) => t(`permissions.${k}.short` as never, { defaultValue: k }) as string;
-  const change = (add: unknown, take: unknown) =>
-    [...keys(add).map((k) => `+ ${short(k)}`), ...keys(take).map((k) => `− ${short(k)}`)].join(", ");
-  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-  const parts = (...p: (string | false)[]) => p.filter(Boolean).join(" · ");
-  const renamed = text(input.name) && `→ ${text(input.name)}`;
-  switch (card.params.action) {
-    case "create_role":
-      return joinNames(keys(input.permissions).map(short), t);
-    case "update_role":
-      return parts(renamed, change(input.add_permissions, input.remove_permissions));
-    case "move_role":
-      return `${input.above === true ? "↑" : "↓"} ${card.params.words.other ?? ""}`.trim();
-    case "set_permission_holders": {
-      // Who has it once applied: everyone, then each role named; on the computers' ladder, each with its step, a line
-      // each.
-      const roles = (Array.isArray(input.roles) ? input.roles : []) as { name?: unknown; level?: unknown }[];
-      const holders = [
-        ...(Number(input.everyone) > 0
-          ? [{ name: t("rolesPage.everyoneName") as string, level: Number(input.everyone) }]
-          : []),
-        ...roles.filter((r) => Number(r.level) > 0).map((r) => ({ name: text(r.name), level: Number(r.level) })),
-      ];
-      if (holders.length === 0) return t("rightHand.action.holdersOwnersOnly") as string;
-      return input.row === COMPUTERS_ROW
-        ? holders.map((h) => `${h.name}: ${short(COMPUTER_KEYS[h.level - 1] ?? "")}`).join("\n")
-        : joinNames(
-            holders.map((h) => h.name),
-            t,
-          );
-    }
-    case "set_channel_permissions":
-      return change(input.allow, input.deny) || (t("channel.perms.clear") as string);
-    case "update_channel":
-      return parts(
-        text(input.name) && `→ #${text(input.name).replace(/^#/, "")}`,
-        text(input.topic),
-        typeof input.private === "boolean" &&
-          (t(input.private ? "channel.visibilityPrivate" : "channel.visibilityPublic") as string),
-      );
-    case "update_workspace":
-      return parts(
-        renamed,
-        text(input.timezone),
-        typeof input.default_budget_usd === "number" &&
-          (t("agent.budgetDefaultChoice", {
-            amount: t("agentPage.perMonth", { amount: formatUsd(locale, input.default_budget_usd) }),
-          }) as string),
-      );
-    case "decide_join_request":
-      return input.approve === true
-        ? keys(input.roleNames)
-            .map((n) => `+ ${n}`)
-            .join(", ")
-        : text(input.reason);
-    case "invite_people":
-      // The roles every address gets and, once sent, each address left out with why, a line each. Nothing on the
-      // card resends: an address that held an invitation is only said.
-      return [
-        keys(input.roleNames).length > 0 &&
-          (t("rightHand.action.invite_roles", {
-            roles: joinNames(keys(input.roleNames), t),
-            count: keys(input.roleNames).length,
-          }) as string),
-        ...INVITE_LEFT_OUT.flatMap((status) =>
-          listed(card.params.words[status]).map(
-            (email) => t(`members.batch.${status === "already_invited" ? "had_invite" : status}`, { email }) as string,
-          ),
-        ),
-      ]
-        .filter(Boolean)
-        .join("\n");
-    case "remove_ai_key":
-      return text(card.params.words.provider);
-    default:
-      return "";
-  }
-}
-
-/**
- * Why an address on an applied invite card got no invitation, as the server's words name it (`words.{status}`).
- * `already_invited` comes only in the answer to the tap of whoever applied it: the stored card never says it.
- */
-const INVITE_LEFT_OUT = ["already_invited", "already_member", "invalid_email"] as const;
-/** The addresses of one of the server's words ("a@example.com, b@example.com"). */
-const listed = (word: string | undefined) => (word ? word.split(", ").filter(Boolean) : []);
-
-/** The mark beside the card's sentence, by what it changes: a channel, people, an AI key, else the workspace. */
-export const actionCardMark = (card: WorkspaceActionCard): "channel" | "members" | "key" | "shield" => {
-  const { action } = card.params;
-  if (action.includes("channel")) return "channel";
-  return action === "invite_people" ? "members" : action === "remove_ai_key" ? "key" : "shield";
-};
-
-/** A change nothing brings back (a role, a channel or a key deleted): its button reads as a danger. */
-export const actionCardDestroys = (card: WorkspaceActionCard) => /^(delete|remove)_/.test(card.params.action);
-
-/** The words of the button that does what the card says: "Apagar" on one that deletes, else "Aplicar". */
-export const actionCardApplyKey = (card: WorkspaceActionCard) =>
-  actionCardDestroys(card) ? "rightHand.card.delete" : "rightHand.card.apply";
-
-/**
- * Whether this viewer gets Aplicar on the card: the key its screen asks for, unless they are the person it was for and
- * the screen already refused them (a role above theirs), who sends it on instead. The server checks again either way.
- */
-export const mayApplyCard = (
-  card: WorkspaceActionCard,
-  viewer: { userId: string; may: (key: Permission) => boolean },
-) =>
-  !(card.forUserId === viewer.userId && card.params.refused) &&
-  // Their own status or notifications: only theirs to apply.
-  !(card.params.self && card.forUserId !== viewer.userId) &&
-  (card.params.needs === null || viewer.may(card.params.needs));

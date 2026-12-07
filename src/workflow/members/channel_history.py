@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS mission_steps (
     finished TEXT,
     outcome TEXT,
     stop_requested INTEGER NOT NULL DEFAULT 0 CHECK(stop_requested IN (0, 1)),
+    launch_ready INTEGER NOT NULL DEFAULT 0 CHECK(launch_ready IN (0, 1)),
     PRIMARY KEY (mission_id, number)
 );
 CREATE TABLE IF NOT EXISTS mission_plans (
@@ -193,6 +194,11 @@ CREATE TABLE IF NOT EXISTS mission_suggestions (
     decided_by TEXT,
     decided_at TEXT,
     created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mission_reply_receipts (
+    message_id TEXT PRIMARY KEY NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    task_id TEXT,
+    delivered INTEGER NOT NULL DEFAULT 0 CHECK(delivered IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS mission_delivery_checks (
     delivery_id TEXT NOT NULL REFERENCES mission_deliveries(id) ON DELETE CASCADE,
@@ -282,6 +288,10 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN removed INTEGER NOT NULL DEFAULT 0")
     if "mission_card" not in columns:
         conn.execute("ALTER TABLE messages ADD COLUMN mission_card TEXT")
+    steps = {row[1] for row in conn.execute("PRAGMA table_info(mission_steps)")}
+    if "launch_ready" not in steps:
+        conn.execute("ALTER TABLE mission_steps ADD COLUMN launch_ready INTEGER NOT NULL DEFAULT 0 "
+                     "CHECK(launch_ready IN (0, 1))")
     deliveries = {row[1] for row in conn.execute("PRAGMA table_info(mission_deliveries)")}
     if deliveries and "wiki_page" not in deliveries:
         conn.execute("ALTER TABLE mission_deliveries ADD COLUMN wiki_page TEXT")      # 验收时存成的那页 Wiki
@@ -522,33 +532,41 @@ class ChannelHistory:
             ).fetchone() is not None
 
     def append(self, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None):
+        with self.database(write=True) as conn:
+            message, _created = self.append_in(conn, channel, actor, body, client, thread, reply_to, opened,
+                                                media, mission_card)
+            return message
+
+    def append_in(self, conn, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None):
+        """Append or read the exact prior message within the caller's transaction."""
         media = check_media(media)
         stored = json.dumps(media, ensure_ascii=False, sort_keys=True) if media else None
-        with self.database(write=True) as conn:
-            if client is not None:
-                existing = conn.execute("SELECT * FROM messages WHERE channel = ? AND author = ? AND client = ?",
-                                        (channel, actor, client)).fetchone()
-                if existing is not None:
-                    if (existing["body"], existing["thread"], existing["reply_to"], existing["opened"],
-                            existing["media"]) != (body, thread, reply_to, int(opened), stored):
-                        raise ValueError("同一条消息的重试内容发生变化")
-                    reactions = self.reactions(conn, [existing["id"]]).get(existing["id"])
-                    return self.message(existing, actor, reactions=reactions)
-            if thread is not None and self.find(conn, channel, thread)["thread"] is not None:
-                raise ValueError("线程需要使用频道中的原消息")
-            if thread is not None:
-                channel_threads.read(conn, thread, initialized=True).allow_reply()
-            if reply_to is not None:
-                self.find(conn, channel, reply_to)
-            now = self._next_stamp(conn, channel)
-            message_id = str(uuid.uuid4())
-            conn.execute(
-                "INSERT INTO messages(id, channel, author, body, created, client, thread, reply_to, opened, media,"
-                " mission_card) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (message_id, channel, actor, body, now, client, thread, reply_to, int(opened), stored, mission_card))
-            if thread is not None:
-                channel_threads.apply(conn, channel, thread, actor, "reopen", now)
-            return self.message(self.find(conn, channel, message_id), actor)
+        if client is not None:
+            existing = conn.execute("SELECT * FROM messages WHERE channel = ? AND author = ? AND client = ?",
+                                    (channel, actor, client)).fetchone()
+            if existing is not None:
+                if not _visible(existing):
+                    raise Missing("没有这条消息")
+                if (existing["body"], existing["thread"], existing["reply_to"], existing["opened"],
+                        existing["media"]) != (body, thread, reply_to, int(opened), stored):
+                    raise ValueError("同一条消息的重试内容发生变化")
+                reactions = self.reactions(conn, [existing["id"]]).get(existing["id"])
+                return self.message(existing, actor, reactions=reactions), False
+        if thread is not None and self.find(conn, channel, thread)["thread"] is not None:
+            raise ValueError("线程需要使用频道中的原消息")
+        if thread is not None:
+            channel_threads.read(conn, thread, initialized=True).allow_reply()
+        if reply_to is not None:
+            self.find(conn, channel, reply_to)
+        now = self._next_stamp(conn, channel)
+        message_id = str(uuid.uuid4())
+        conn.execute(
+            "INSERT INTO messages(id, channel, author, body, created, client, thread, reply_to, opened, media,"
+            " mission_card) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (message_id, channel, actor, body, now, client, thread, reply_to, int(opened), stored, mission_card))
+        if thread is not None:
+            channel_threads.apply(conn, channel, thread, actor, "reopen", now)
+        return self.message(self.find(conn, channel, message_id), actor), True
 
     @staticmethod
     def _next_stamp(conn, channel):

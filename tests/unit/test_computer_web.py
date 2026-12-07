@@ -241,7 +241,7 @@ def test_device_routes_project_native_pairing_and_only_rename(home):
     answer = owner.get(path)
     owner.headers['Origin'] = ORIGIN
     device = {
-        'id': CONNECTOR, 'machineKind': 'connected', 'name': 'My computer', 'os': 'other',
+        'id': CONNECTOR, 'machineKind': 'connected', 'name': 'My computer', 'os': 'other', 'connectorOnly': True,
         'arch': '', 'hostname': '', 'cpus': None, 'memoryGb': None, 'ownerUserId': owner_id,
         'belongsToWorkspace': False, 'spill': {'own': False, 'others': False}, 'systemMode': False,
         'audience': {'mode': 'owner', 'userIds': [], 'roleIds': []},

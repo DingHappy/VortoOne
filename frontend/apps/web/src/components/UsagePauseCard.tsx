@@ -4,8 +4,6 @@ import { errorText } from "@vortoone/client/lib/errors";
 import { clockAt } from "@vortoone/client/lib/format";
 import { can } from "@vortoone/client/lib/permissions";
 import {
-  answerAnywayOpen,
-  mayAnswerAnyway,
   mayContinueUsage,
   planLimitNote,
   type UsagePauseCard,
@@ -26,7 +24,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 
 /**
- * A minor action under a note or in a queue row ("Não rodar", "Responder mesmo assim", "Ver fila"): words only, in the
+ * A minor action under a note or in a queue row ("Não rodar", "Ver fila"): words only, in the
  * agent's color, lined up with the text above. Greyed with its reason in `title` when the viewer may not press it.
  */
 export function TextAction({
@@ -148,58 +146,10 @@ function UsageChecked({ message, agentId }: { message: Message; agentId: string 
   );
 }
 
-/**
- * "Responder mesmo assim" on a catch-up skipped as already handled (ADR 0136): the agent answers now, reading what was
- * posted since. Anyone who asked in it, the agent's owner and admins, for a week; anyone else sees it greyed.
- */
-export function AnswerAnywayButton({
-  runId,
-  agentId,
-  closed,
-}: {
-  runId: string;
-  agentId: string | null;
-  closed: CatchUpClosed;
-}) {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const dir = useDirectory(org.id);
-  const api = useApi();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [pending, setPending] = useState(false);
-  const owner = dir.agentById.get(agentId ?? "")?.ownerUserId;
-  const may = mayAnswerAnyway(closed, me.user.id, owner, can(org, "manage_agents"));
-  if (!answerAnywayOpen(closed)) return null;
-  return (
-    <TextAction
-      pending={pending}
-      disabled={!may}
-      title={t(may ? "usageCard.answerAnywayHint" : "usageCard.answerAnywayForbidden")}
-      onClick={async () => {
-        setPending(true);
-        try {
-          await api.agents.continueRun(org.id, runId);
-        } catch (error) {
-          toast.show(errorText(t, error), "error");
-        } finally {
-          setPending(false);
-          void qc.invalidateQueries({ queryKey: keys.agentStatus(org.id) });
-        }
-      }}
-    >
-      {t("usageCard.answerAnyway")}
-    </TextAction>
-  );
-}
-
-/** Under a skipped catch-up's note: "Responder mesmo assim" until someone presses it, and "Ver fila" (on the skips). */
-export function UsageWaitClosed({ message, wait }: { message: Message; wait: UsageWait & { closed: CatchUpClosed } }) {
+/** Under a skipped catch-up's note: "Ver fila" (on the skips). */
+export function UsageWaitClosed({ message }: { message: Message; wait: UsageWait & { closed: CatchUpClosed } }) {
   return (
     <span className="cq__acts">
-      {!wait.continuedByUserId && (
-        <AnswerAnywayButton runId={wait.runId} agentId={message.author.id ?? null} closed={wait.closed} />
-      )}
       {message.author.id && <SeeUsageQueue agentId={message.author.id} tab="skipped" />}
     </span>
   );

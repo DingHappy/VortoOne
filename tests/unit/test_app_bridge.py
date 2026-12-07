@@ -1,7 +1,11 @@
 """新版界面发消息、实时事件、停止与审批：用替身助理走真实的会话回合路径。"""
 
 import asyncio
+from collections import OrderedDict
 from datetime import datetime
+import os
+from shutil import copytree
+import stat
 
 import httpx
 import pytest
@@ -96,8 +100,8 @@ async def app_home(tmp_path, monkeypatch, request):
                "socket": socket, "bridge": bridge}
         # 会话表是进程级的：替身助理留在里面，会被之后遍历在线会话的测试碰到。
         # 先清掉排队的输入（否则停掉当前回合后队列会接着开下一轮），再停回合、摘订阅、删会话。
-        for session in realtime._SESSIONS.values():
-            if session.get("agent") is agent:
+        for key, session in realtime._SESSIONS.items():
+            if key == bridge.key or session.get("agent") is agent:
                 session["prompt_queue"] = []
         for _ in range(20):
             tasks = [task for task in realtime._WS_AGENT_TASKS.values() if not task.done()]
@@ -107,7 +111,11 @@ async def app_home(tmp_path, monkeypatch, request):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
         await realtime._detach_session_subscriber(bridge)
-        for key in [key for key, session in realtime._SESSIONS.items() if session.get("agent") is agent]:
+        attached = app_bridge.existing_bridge(str(root))
+        if attached is not None and attached is not bridge:
+            await realtime._detach_session_subscriber(attached)
+        for key in [key for key, session in realtime._SESSIONS.items()
+                    if key == bridge.key or session.get("agent") is agent]:
             realtime._SESSIONS.pop(key, None)
     app_bridge.reset_bridges()
 
@@ -118,6 +126,328 @@ async def _until(check, seconds=3.0):
             return
         await asyncio.sleep(0.01)
     raise AssertionError("等待的状态没有出现")
+
+
+async def _restart_main_chat(bridge, agent, monkeypatch):
+    from src.gateway import computer_file_authority
+    from src.utils.state_dir import state_dir
+    from src.web import app_bridge
+    from src.web.routers import realtime
+
+    task = realtime._WS_AGENT_TASKS.get(bridge.key)
+    await realtime._detach_session_subscriber(bridge)
+    if task is not None:
+        # Clean up the old coroutine without preserving shutdown events or state.
+        state = state_dir(bridge.root)
+        snapshot = copytree(state, state.with_name("crash-snapshot"))
+        assert realtime._cancel_agent_turn(bridge, reason="stop")
+        await asyncio.gather(task, return_exceptions=True)
+        await _until(lambda: not realtime._ACTORS.busy(bridge.key))
+        state.rename(state.with_name("shutdown-snapshot"))
+        snapshot.rename(state)
+    assert realtime._ACTORS.forget(bridge.key)
+    realtime._SESSIONS.pop(bridge.key, None)
+    realtime._EVENT_STREAM.forget_cached(bridge.key)
+    realtime._SESSION_EVENT_ROOTS.pop(bridge.key, None)
+    app_bridge.reset_bridges()
+    monkeypatch.setattr(computer_file_authority, "_queued", OrderedDict())
+    monkeypatch.setattr(realtime, "_new_agent", lambda: agent)
+    return await app_bridge.main_chat_bridge(bridge.root)
+
+
+def _authenticate_local_owner(app_home, monkeypatch):
+    from tests.unit.test_computer_web import claim_native_home
+
+    token = "synthetic-local-owner-restart-token"
+    claim_native_home({"root": app_home["bridge"].root}, monkeypatch)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    http = app_home["http"]
+    http.base_url = "http://127.0.0.1"
+    http.headers["Authorization"] = f"Bearer {token}"
+
+
+@pytest.mark.parametrize("owner_proof", [False, True], ids=["plain", "local-owner-proof"])
+@pytest.mark.parametrize("before_model", [True, False], ids=["before-executor", "while-model-runs"])
+async def test_main_dm_recovers_running_text_and_queued_input_once(app_home, monkeypatch, before_model, owner_proof):
+    from src.gateway.computer_file_authority import current_owner_turn
+    from src.web.routers import realtime
+
+    if owner_proof:
+        _authenticate_local_owner(app_home, monkeypatch)
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    first = {"body": "resume this text", "clientId": "crash-running-text"}
+    second = {"body": "then handle this text", "clientId": "crash-queued-text"}
+    started = asyncio.Event()
+
+    original = realtime._run_agent_turn
+
+    async def block_before_executor(websocket, text, *args, **kwargs):
+        if started.is_set():
+            return await original(websocket, text, *args, **kwargs)
+        assert text == first["body"]
+        assert (current_owner_turn.get() is not None) is owner_proof
+        started.set()
+        await asyncio.Future()
+
+    async def block_running_model(text, *_args, **_kwargs):
+        assert text == first["body"]
+        assert (current_owner_turn.get() is not None) is owner_proof
+        started.set()
+        await asyncio.Future()
+
+    if before_model:
+        monkeypatch.setattr(realtime, "_run_agent_turn", block_before_executor)
+    else:
+        monkeypatch.setattr(agent, "run_turn", block_running_model)
+    response = await http.post(url, json=first)
+    assert response.status_code == 200, response.text
+    await _until(started.is_set)
+    accepted = [(first, response.json()["id"])]
+    if not before_model:
+        queued = await http.post(url, json=second)
+        assert queued.status_code == 200, queued.text
+        assert len(realtime.live_session_view(bridge.key)["queued"]) == 1
+        accepted.append((second, queued.json()["id"]))
+
+    resumed = _Agent()
+    invocations = []
+    run_turn = resumed.run_turn
+
+    async def count_recovered_text(text, *args, **kwargs):
+        assert current_owner_turn.get() is None
+        invocations.append(text)
+        return await run_turn(text, *args, **kwargs)
+
+    monkeypatch.setattr(resumed, "run_turn", count_recovered_text)
+    restored = await _restart_main_chat(bridge, resumed, monkeypatch)
+    assert restored.key == bridge.key
+    await _until(lambda: bool(invocations))
+    assert invocations[0] == first["body"]
+    for sent, previous_id in accepted:
+        retry = await http.post(url, json=sent)
+        assert retry.status_code == 200, retry.text
+        assert retry.json()["id"] == previous_id
+
+    prompts = [message["body"] for message, _ in accepted]
+    await _until(lambda: invocations == prompts and not realtime._ACTORS.busy(bridge.key))
+    messages = (await http.get(url)).json()["messages"]
+    assert [(row["id"], row["body"]) for row in messages if row["author"]["type"] == "person"] == [
+        (mid, message["body"]) for message, mid in accepted
+    ]
+    assert [row["body"] for row in messages if row["author"]["type"] == "agent"] == [
+        "收到：" + prompt for prompt in prompts
+    ]
+
+    after_completion = _Agent()
+    await _restart_main_chat(restored, after_completion, monkeypatch)
+    assert (await http.get(url)).json()["messages"] == messages
+    assert not after_completion.started.is_set() and not realtime._ACTORS.busy(bridge.key)
+
+
+@pytest.mark.parametrize("owner_proof", [False, True], ids=["plain", "local-owner-proof"])
+async def test_main_dm_does_not_repeat_a_fenced_turn_after_restart(app_home, monkeypatch, owner_proof):
+    from src.agents.turn_effects import fence_turn_effect
+    from src.gateway.computer_file_authority import current_owner_turn
+    from src.web.routers import realtime
+
+    if owner_proof:
+        _authenticate_local_owner(app_home, monkeypatch)
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    fenced = {"body": "apply this external effect", "clientId": "crash-after-effect-fence"}
+    queued = {"body": "then handle this text", "clientId": "text-after-effect-fence"}
+    effects = []
+    effect_seen = asyncio.Event()
+
+    async def apply_and_block(text, *_args, **_kwargs):
+        assert text == fenced["body"]
+        assert (current_owner_turn.get() is not None) is owner_proof
+        fence_turn_effect()
+        effects.append(text)
+        effect_seen.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(agent, "run_turn", apply_and_block)
+    accepted = await http.post(url, json=fenced)
+    assert accepted.status_code == 200, accepted.text
+    await _until(effect_seen.is_set)
+    waiting = await http.post(url, json=queued)
+    assert waiting.status_code == 200, waiting.text
+
+    resumed = _Agent()
+    invocations = []
+    run_turn = resumed.run_turn
+
+    async def count_resumed_turn(text, *args, **kwargs):
+        invocations.append(text)
+        return await run_turn(text, *args, **kwargs)
+
+    monkeypatch.setattr(resumed, "run_turn", count_resumed_turn)
+    await _restart_main_chat(bridge, resumed, monkeypatch)
+    retry = await http.post(url, json=fenced)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == accepted.json()["id"]
+    await _until(lambda: invocations == [queued["body"]] and not realtime._ACTORS.busy(bridge.key))
+    assert effects == [fenced["body"]]
+    messages = (await http.get(url)).json()["messages"]
+    assert [row["id"] for row in messages if row["author"]["type"] == "person"] == [
+        accepted.json()["id"], waiting.json()["id"],
+    ]
+    interruption, reply = [row["body"] for row in messages if row["author"]["type"] == "agent"]
+    assert "中断" in interruption
+    assert reply == "收到：" + queued["body"]
+
+
+async def test_main_dm_keeps_queued_slash_receipt_without_restoring_owner_grant(app_home, monkeypatch):
+    from src.gateway import personal_handoff, session_store
+    from src.web.routers import realtime
+
+    _authenticate_local_owner(app_home, monkeypatch)
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    calls = []
+
+    async def stop_before_model(*args, **kwargs):
+        agent.started.set()
+        await asyncio.Future()
+
+    async def unexpected_executor(*args, **kwargs):
+        calls.append("executor")
+        raise AssertionError("Restored input must not invoke a local executor with an expired grant")
+
+    monkeypatch.setattr(agent, "run_turn", stop_before_model)
+    monkeypatch.setattr(personal_handoff, "run_owner_task", unexpected_executor)
+    first = await http.post(url, json={"body": "resume this text", "clientId": "text-before-local-executor"})
+    assert first.status_code == 200, first.text
+    await _until(agent.started.is_set)
+    handoff = {"body": "/pi queued local task", "clientId": "queued-local-executor"}
+    queued = await http.post(url, json=handoff)
+    assert queued.status_code == 200, queued.text
+    await _restart_main_chat(bridge, _Agent(), monkeypatch)
+    await _until(lambda: not realtime._ACTORS.busy(bridge.key))
+
+    retry = await http.post(url, json=handoff)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == queued.json()["id"]
+    messages = (await http.get(url)).json()["messages"]
+    assert [row["id"] for row in messages if row["author"]["type"] == "person"] == [
+        first.json()["id"], queued.json()["id"],
+    ]
+    reply, interruption = [row["body"] for row in messages if row["author"]["type"] == "agent"]
+    assert reply == "收到：resume this text"
+    assert "中断" in interruption
+    assert not calls
+    saved = session_store.load_session(bridge.root, bridge.key)
+    assert not saved.get("active_main_prompt") and not saved["prompt_queue"]
+
+
+async def test_main_dm_refuses_unsaved_input_before_running_and_allows_retry(app_home, monkeypatch):
+    from src.gateway import session_store
+    from src.web.routers import realtime
+
+    http, base, channel, bridge, agent, socket = (
+        app_home[key] for key in ("http", "base", "channel", "bridge", "agent", "socket")
+    )
+    url = f"{base}/channels/{channel}/messages"
+    message = {"body": "only run after saving", "clientId": "save-failure-then-retry"}
+    with monkeypatch.context() as blocked:
+        blocked.setattr(session_store, "save_session", lambda *args, **kwargs: False)
+        refused = await http.post(url, json=message)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "message.not_accepted"
+        assert not agent.started.is_set() and not realtime._ACTORS.busy(bridge.key)
+        assert (await http.get(url)).json()["messages"] == []
+
+    accepted = await http.post(url, json=message)
+    assert accepted.status_code == 200, accepted.text
+    await _until(lambda: bool(socket.events("run.finished")))
+    messages = (await http.get(url)).json()["messages"]
+    assert [row["body"] for row in messages] == [message["body"], "收到：" + message["body"]]
+
+
+@pytest.mark.parametrize("failure", ["directory", "file"])
+async def test_main_dm_receipt_agrees_with_atomically_replaced_session(app_home, monkeypatch, failure):
+    from src.web import app_views
+    from src.web.routers import realtime
+
+    if failure == "directory" and not hasattr(os, "O_DIRECTORY"):
+        pytest.skip("Platform does not support syncing a directory descriptor")
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    message = {"body": "save before running", "clientId": "synthetic-session-sync-failure"}
+    original_fsync, original_turn = os.fsync, agent.run_turn
+    sync_failures = []
+    turns = []
+
+    def selective_fsync(fd):
+        kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
+        if kind == failure:
+            sync_failures.append(kind)
+            raise OSError(f"synthetic {kind} sync failure")
+        original_fsync(fd)
+
+    async def count_turn(text, *args, **kwargs):
+        turns.append(text)
+        return await original_turn(text, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fsync", selective_fsync)
+    monkeypatch.setattr(agent, "run_turn", count_turn)
+    first = await http.post(url, json=message)
+    assert sync_failures
+    if failure == "file":
+        assert first.status_code == 409, first.text
+        assert first.json()["error"]["code"] == "message.not_accepted"
+        assert (await http.get(url)).json()["messages"] == []
+        assert not turns and not realtime._ACTORS.busy(bridge.key)
+        return
+
+    assert first.status_code == 200, first.text
+    receipt = first.json()
+    assert app_views.main_saved_message(bridge.root, receipt["id"])["body"] == message["body"]
+    await _until(lambda: not realtime._ACTORS.busy(bridge.key))
+    retry = await http.post(url, json=message)
+    assert retry.status_code == 200 and retry.json()["id"] == receipt["id"]
+    assert [row["body"] for row in (await http.get(url)).json()["messages"]] == [
+        message["body"], "收到：" + message["body"],
+    ]
+    assert turns == [message["body"]]
+
+
+async def test_main_dm_retries_writing_a_reply_without_rerunning_model(app_home, monkeypatch):
+    from src.gateway import session_store
+    from src.web.app_bridge import main_chat_bridge
+    from src.web.routers import realtime
+
+    http, base, channel, bridge, agent = (app_home[key] for key in ("http", "base", "channel", "bridge", "agent"))
+    url = f"{base}/channels/{channel}/messages"
+    prompt = "retry the final write"
+    invocations = []
+    original_run = agent.run_turn
+    save_session = session_store.save_session
+
+    async def count_turn(text, *args, **kwargs):
+        invocations.append(text)
+        return await original_run(text, *args, **kwargs)
+
+    def block_reply_write(root, key, transcript, *args, **kwargs):
+        if key == bridge.key and any(row["role"] == "assistant" for row in transcript):
+            return False
+        return save_session(root, key, transcript, *args, **kwargs)
+
+    monkeypatch.setattr(agent, "run_turn", count_turn)
+    with monkeypatch.context() as blocked:
+        blocked.setattr(session_store, "save_session", block_reply_write)
+        accepted = await http.post(url, json={"body": prompt, "clientId": "reply-write-failure"})
+        assert accepted.status_code == 200, accepted.text
+        await _until(lambda: invocations and not realtime._ACTORS.busy(bridge.key))
+        assert [row["body"] for row in (await http.get(url)).json()["messages"]] == [prompt]
+        assert session_store.load_session(bridge.root, bridge.key)["active_main_prompt"]["text"] == prompt
+
+    assert await main_chat_bridge(bridge.root) is bridge
+    assert invocations == [prompt]
+    assert [row["body"] for row in (await http.get(url)).json()["messages"]] == [prompt, "收到：" + prompt]
+    assert not session_store.load_session(bridge.root, bridge.key).get("active_main_prompt")
 
 
 async def test_voice_receipt_uses_the_protected_queued_turn_id(app_home, monkeypatch):
@@ -1317,7 +1647,8 @@ async def test_missing_key_on_remote_model_does_not_start_a_turn(app_home, monke
 
 
 @pytest.mark.parametrize(("outcome", "status"), [
-    ("connected", 200), ("busy", 409), ("failed", 502), ("changed", 409), ("unavailable", 503),
+    ("connected", 200), ("login_required", 200), ("busy", 409), ("failed", 502),
+    ("changed", 409), ("unavailable", 503),
 ])
 async def test_antigravity_connect_requires_local_owner_browser(app_home, monkeypatch, outcome, status):
     from src.agents.backends.acp import AcpResult
@@ -1330,8 +1661,11 @@ async def test_antigravity_connect_requires_local_owner_browser(app_home, monkey
     monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
     launched = []
 
-    async def connect():
-        launched.append(True)
+    async def connect(*, verify_only=False):
+        launched.append(verify_only)
+        if outcome == "login_required":
+            assert verify_only
+            return AcpResult(stop_reason="login_required")
         if outcome == "changed":
             invalidate_computer_trust(app_home["bridge"].root, "test")
         if outcome == "busy":
@@ -1356,11 +1690,12 @@ async def test_antigravity_connect_requires_local_owner_browser(app_home, monkey
         assert (await local.post(path, headers=forwarded)).status_code == 403
         assert launched == []
 
-        response = await local.post(path, json={}, headers={"Origin": origin})
+        verify_only = outcome == "login_required"
+        response = await local.post(path, json={"verifyOnly": verify_only}, headers={"Origin": origin})
         assert response.status_code == status, response.text
-        assert launched == [True] and not app_home["agent"].started.is_set()
+        assert launched == [verify_only] and not app_home["agent"].started.is_set()
         if status == 200:
-            assert response.json() == {"connected": True}
+            assert response.json() == {"connected": not verify_only}
             assert response.headers["cache-control"] == "no-store"
         else:
             expected = {"busy": "antigravity_connect_busy", "failed": "antigravity_connect_failed",
@@ -1471,10 +1806,10 @@ async def test_deepseek_harness_status_requires_local_owner_and_hides_backend_de
     monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
     probes = []
 
-    async def status():
+    async def view():
         return probes.pop(0)
 
-    monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_status", status)
+    monkeypatch.setattr("src.agents.backends.deepseek_harness.personal_deepseek_harness_view", view)
     path = f"{app_home['base']}/deepseek-harness/status"
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)), base_url="http://127.0.0.1",
@@ -1482,12 +1817,49 @@ async def test_deepseek_harness_status_requires_local_owner_and_hides_backend_de
         assert (await local.get(path)).status_code == 401
         local.cookies.set(SESSION_COOKIE, token)
         assert (await local.get(path, headers={"X-Forwarded-For": "192.0.2.9"})).status_code == 403
-        for actual, expected in (("ready", "ready"), ("cli_untrusted", "cli_untrusted"),
-                                 ("key_missing", "key_missing"), ("sandbox_unavailable", "unavailable")):
-            probes.append(actual)
+        for expected in (
+            {"status": "ready"}, {"status": "cli_untrusted"}, {"status": "key_missing"}, {"status": "unavailable"},
+            {"status": "key_choice_required", "credentials": [{"id": "saved", "label": "Fixture model"}]},
+        ):
+            probes.append(expected)
             response = await local.get(path)
             assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
-            assert response.json() == {"status": expected}
+            assert response.json() == expected
+
+
+async def test_deepseek_harness_selection_requires_same_origin_local_owner_browser(app_home, monkeypatch):
+    from src.web.auth import SESSION_COOKIE
+    from src.web.server import app
+
+    token = "synthetic-deepseek-harness-selection-owner"
+    monkeypatch.setenv("VORTOONE_API_TOKEN", token)
+    monkeypatch.setenv("VORTOONE_BUNDLED_DESKTOP", "1")
+    selected = []
+
+    def select(credential_id):
+        if credential_id != "known-profile":
+            raise ValueError
+        selected.append(credential_id)
+
+    monkeypatch.setattr("src.agents.backends.deepseek_harness.select_personal_deepseek_harness_credential", select)
+    path = f"{app_home['base']}/deepseek-harness/credential"
+    origin = "http://127.0.0.1"
+    choice = {"credentialId": "known-profile"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 49152)), base_url=origin,
+    ) as local:
+        assert (await local.post(path, json=choice, headers={"Authorization": f"Bearer {token}"})).status_code == 403
+        local.cookies.set(SESSION_COOKIE, token)
+        assert (await local.post(path, json=choice, headers={"Origin": "https://example.test"})).status_code == 403
+        assert (await local.post(
+            path, json=choice, headers={"Origin": origin, "X-Forwarded-For": "192.0.2.9"},
+        )).status_code == 403
+        assert selected == []
+        response = await local.post(path, json={"credentialId": "stale-profile"}, headers={"Origin": origin})
+        assert response.status_code == 409 and selected == []
+        response = await local.post(path, json=choice, headers={"Origin": origin})
+        assert response.status_code == 200 and response.json() == choice
+        assert response.headers["cache-control"] == "no-store" and selected == ["known-profile"]
 
 
 async def test_full_main_queue_returns_refusal_and_deduplicates_accepted_messages(app_home, monkeypatch):

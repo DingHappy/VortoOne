@@ -42,7 +42,7 @@ final class AssistantSessionTests: XCTestCase {
         try await until { gate.waiting }
         session.suspendReads()
         XCTAssertEqual(session.phase, .revoking)
-        XCTAssertEqual(session.reading.goals.freshness, .historical)
+        XCTAssertEqual(session.reading.profile.freshness, .historical)
         gate.resolve(())
         try await ready(session)
         XCTAssertEqual(session.credential?.token, new.token)
@@ -62,7 +62,7 @@ final class AssistantSessionTests: XCTestCase {
         session.logout(entry)
         XCTAssertEqual(session.credential?.token, credential.token)
         XCTAssertNotNil(h.saved)
-        XCTAssertEqual(session.reading.goals.freshness, .historical)
+        XCTAssertEqual(session.reading.profile.freshness, .historical)
         XCTAssertTrue(h.revocations.isEmpty)
         XCTAssertFalse(session.busy)
         XCTAssertTrue(session.pendingLogouts.isEmpty)
@@ -85,13 +85,13 @@ final class AssistantSessionTests: XCTestCase {
         h.saved = SavedSession(origin: entry.displayAddress, credential: try makeCredential())
         let session = AssistantSession(services: h.services)
         session.restore(entry); try await ready(session)
-        let checked = session.reading.goals.checkedDate
+        let checked = session.reading.profile.checkedDate
         h.readError = .unavailable
         await session.refreshAndWait(entry)
         XCTAssertNotNil(session.credential); XCTAssertNotNil(h.saved)
-        XCTAssertNotNil(session.reading.goals.data)
-        XCTAssertEqual(session.reading.goals.checkedDate, checked)
-        XCTAssertEqual(session.reading.goals.freshness, .historical)
+        XCTAssertNotNil(session.reading.profile.data)
+        XCTAssertEqual(session.reading.profile.checkedDate, checked)
+        XCTAssertEqual(session.reading.profile.freshness, .historical)
         XCTAssertEqual(session.note, MobileError.unavailable.localizedDescription)
     }
 
@@ -261,8 +261,7 @@ private func makeCredential(_ marker: String = "a", expired: Bool = false) throw
 private func makeSnapshot(_ instance: String) throws -> MobileSnapshot {
     func source(_ data: [String: Any]) -> [String: Any] { ["status":"current", "checked_at":"2026-10-26T10:00:00Z", "data":data] }
     let raw: [String: Any] = ["schema_version":1,"instance_id":instance,"sources":[
-        "profile":source(["name":"测试助手"]), "main_chat":source(["sid":NSNull()]),
-        "goals":source(["items":[],"truncated":false])]]
+        "profile":source(["name":"测试助手"]), "main_chat":source(["sid":NSNull()])]]
     return try MobileAPI.decoder.decode(MobileSnapshot.self, from: JSONSerialization.data(withJSONObject: raw))
 }
 

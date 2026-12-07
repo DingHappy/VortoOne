@@ -54,7 +54,8 @@ final class ChatQueueTests: XCTestCase {
         queue.enqueue("First message", requestId: "first")
         queue.enqueue("Second message", requestId: "second")
 
-        queue.submitted("first", turn: original)
+        XCTAssertTrue(queue.beginAttempt("first"))
+        XCTAssertTrue(queue.submitted("first", turn: original))
         XCTAssertNil(queue.settleSubmission(original, retryId: "unused"))
         XCTAssertNil(queue.settleSubmission(other, retryId: "unused"))
         XCTAssertEqual(queue.waitingItems.map(\.id), ["second"])
@@ -68,7 +69,8 @@ final class ChatQueueTests: XCTestCase {
         XCTAssertEqual(queue.next(after: turn("done"), needsReview: false), .none)
         XCTAssertEqual(queue.release(), .init(id: "retry", text: "First message"))
 
-        queue.submitted("retry", turn: retry)
+        XCTAssertTrue(queue.beginAttempt("retry"))
+        XCTAssertTrue(queue.submitted("retry", turn: retry))
         XCTAssertNil(queue.settleSubmission(busy, retryId: "obsolete"))
         XCTAssertEqual(queue.settleSubmission(retry, retryId: "unused"), "retry")
         XCTAssertEqual(queue.next(after: retry, needsReview: false), .send(.init(id: "second", text: "Second message")))
@@ -80,7 +82,8 @@ final class ChatQueueTests: XCTestCase {
                                outcome: "unknown")
         var queue = ChatQueue()
         queue.enqueue("First message", requestId: "first")
-        queue.submitted("first", turn: original)
+        XCTAssertTrue(queue.beginAttempt("first"))
+        XCTAssertTrue(queue.submitted("first", turn: original))
         XCTAssertEqual(queue.settleSubmission(unknown, retryId: "unused"), "first")
         XCTAssertEqual(queue.waitingItems.map(\.id), ["first"])
         XCTAssertEqual(queue.next(after: turn("done"), needsReview: true), .none)
@@ -102,6 +105,34 @@ final class ChatQueueTests: XCTestCase {
         XCTAssertEqual(queue.next(after: nil, needsReview: false), .none)
     }
 
+    func testGatewayLimitKeepsTheWholeDraftAndCountsUnicodeScalars() {
+        let exact = String(repeating: "😊", count: ChatQueue.maxTextLength)
+        let tooLong = exact + "尾"
+        XCTAssertFalse(ChatQueue.textTooLong(" \(exact)\n"))
+        XCTAssertTrue(ChatQueue.textTooLong(tooLong))
+        var queue = ChatQueue()
+        XCTAssertFalse(queue.enqueue(tooLong, requestId: "long"))
+        XCTAssertTrue(queue.items.isEmpty)
+        XCTAssertTrue(queue.enqueue(exact, requestId: "exact"))
+        XCTAssertEqual(queue.items.first?.text, exact)
+    }
+
+    func testAnAcceptedFirstSendKeepsItsTextAndLeavesFiveWaitingSlots() {
+        let running = turn("running")
+        var queue = ChatQueue()
+        XCTAssertTrue(queue.enqueue("First send", requestId: running.requestId))
+        XCTAssertTrue(queue.beginAttempt(running.requestId))
+        XCTAssertTrue(queue.submitted(running.requestId, turn: running))
+        for index in 0..<ChatQueue.limit {
+            XCTAssertTrue(queue.enqueue("Waiting \(index)", requestId: "waiting-\(index)"))
+        }
+        XCTAssertTrue(queue.isFull)
+        XCTAssertEqual(queue.waitingItems.count, ChatQueue.limit)
+        XCTAssertEqual(queue.settleSubmission(turn("busy"), retryId: "manual-retry"), running.requestId)
+        XCTAssertEqual(queue.waitingItems.first, .init(id: "manual-retry", text: "First send"))
+        XCTAssertEqual(queue.next(after: turn("done"), needsReview: false), .none)
+    }
+
     func testTurnDecodesStreamingFieldsAndStaysCompatible() throws {
         let raw: [String: Any] = ["rid": "app-0000000000000001", "request_id": "q", "state": "running", "reply": "",
                                   "error": "", "cards": [], "partial": "正在整理",
@@ -114,5 +145,40 @@ final class ChatQueueTests: XCTestCase {
         let legacy = try MobileAPI.decoder.decode(ChatTurn.self, from: JSONSerialization.data(withJSONObject: old))
         XCTAssertNil(legacy.partial); XCTAssertNil(legacy.steps)
         XCTAssertEqual(ChatStep(id: "x", summary: "s", status: "weird").statusLabel, "无法确认")
+    }
+
+    func testOutboxRecoveryPreservesDraftAndNeverResendsAnAmbiguousAttempt() throws {
+        var outbox = OwnerChatOutbox()
+        XCTAssertTrue(outbox.queue.enqueue("First message", requestId: "q"))
+        XCTAssertTrue(outbox.queue.enqueue("Second message", requestId: "next"))
+        outbox.draft = "Still editing"
+        let undelivered = try JSONDecoder().decode(OwnerChatOutbox.self, from: JSONEncoder().encode(outbox))
+        XCTAssertEqual(undelivered, outbox)
+        var restored = undelivered
+        restored.queue.restoreAfterLaunch()
+        XCTAssertNotNil(restored.queue.held)
+        XCTAssertEqual(restored.queue.next(after: nil, needsReview: false), .none)
+
+        XCTAssertFalse(outbox.queue.submitted("q", turn: turn("running")))
+        XCTAssertTrue(outbox.queue.beginAttempt("q"))
+        restored = try JSONDecoder().decode(OwnerChatOutbox.self, from: JSONEncoder().encode(outbox))
+        restored.queue.restoreAfterLaunch()
+        XCTAssertTrue(restored.queue.isValid)
+        XCTAssertEqual(restored.queue.reviewRequestId, "q")
+        XCTAssertFalse(restored.queue.beginAttempt("q"))
+        XCTAssertNil(restored.queue.release())
+        XCTAssertEqual(restored.queue.next(after: turn("done"), needsReview: false), .none)
+        XCTAssertTrue(restored.queue.renewAfterReview("q", requestId: "confirmed-new-request"))
+        XCTAssertEqual(restored.queue.release()?.id, "confirmed-new-request")
+
+        XCTAssertTrue(outbox.queue.submitted("q", turn: turn("running")))
+        restored = try JSONDecoder().decode(OwnerChatOutbox.self, from: JSONEncoder().encode(outbox))
+        restored.queue.restoreAfterLaunch()
+        XCTAssertEqual(restored.queue.submittedRid, turn("running").rid)
+        XCTAssertNil(restored.queue.reviewRequestId)
+        XCTAssertNil(restored.queue.release())
+        XCTAssertEqual(restored.queue.settleSubmission(turn("done"), retryId: "unused"), "q")
+        XCTAssertEqual(restored.queue.next(after: turn("done"), needsReview: false),
+                       .send(.init(id: "next", text: "Second message")))
     }
 }

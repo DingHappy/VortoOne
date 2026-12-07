@@ -14,6 +14,7 @@ from src.workflow.staff.owner_confirmation import owner_instance, require_owner_
 from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
 ACTION_TTL = 24 * 60 * 60
+WAITING_SCAN = 500
 MEMBER_APPROVAL_CHECK_INTERVAL = 1.0
 
 
@@ -25,7 +26,7 @@ class StaffActions:
 
     def _task(self, task_id):
         task = TaskLedger(self.service.root).load(task_id)
-        from src.workflow.staff.team_roster import is_managed
+        from src.workflow.staff.managed import is_managed
         if task is None or not is_managed(task):
             raise ValueError('专员任务不存在')
         return task
@@ -68,29 +69,50 @@ class StaffActions:
                 'args_text': json.dumps(p['args'], ensure_ascii=False, sort_keys=True, indent=2),
                 'can_decide': card['status'] == 'pending' and self._mobile_category(card)}
 
+    def waiting(self):
+        """此刻真有 agent 在等主人决定的卡：（[(任务, 卡)] 按任务编号排序, 是否都读出来了）。
+
+        Desktop 审批页（``/api/app/.../approvals``）和手机共用这一份（ADR-034），各自只决定怎么显示。
+        只看最近改动的 ``WAITING_SCAN`` 个任务：卡在暂停时会写任务，最长等 ``ACTION_TTL``，所以等着的卡
+        总在最近改动的那批里（台账不清理旧任务，按目录顺序读会漏）。只列这个进程里还有人在等的卡；
+        某张卡读不出来就跳过它并标为不完整，不让一张坏卡藏掉其它的。"""
+        from src.workflow.staff.managed import is_managed
+        with TASK_STATE_LOCK:
+            rows, complete = [], True
+            for task in TaskLedger(self.service.root).list(limit=WAITING_SCAN):
+                if (not is_managed(task) or task.status != 'blocked'
+                        or (task.collaboration.get('approval') or {}).get('status') != 'pending'):
+                    continue
+                try:
+                    card = self.view(task.id)
+                except (ValueError, KeyError, TypeError):
+                    complete = False
+                    continue
+                if card['status'] == 'pending':
+                    rows.append((task, card))
+            return sorted(rows, key=lambda row: row[0].id), complete
+
     def mobile_snapshot(self, *, task_id=None, after=''):
         """Bounded read projection; no Agent, continuation or new approval is created."""
         from src.utils.ids import typed_id
-        from src.workflow.staff.team_roster import is_managed
         if (task_id is not None and not typed_id(task_id, 'task') or not isinstance(after, str)
                 or after and not typed_id(after, 'task')):
             raise ValueError('专员任务编号无效')
         with TASK_STATE_LOCK:
             if task_id is not None:
                 return {'cards': [self._mobile_view(self.view(task_id))], 'next': None, 'source_complete': True}
-            scan = TaskLedger(self.service.root).scan()
-            tasks = sorted((task for task in scan.tasks if is_managed(task)
-                            and (task.collaboration.get('approval') or {}).get('status') == 'pending'
-                            and task.id > after), key=lambda task: task.id)
-            cards, size, complete, cursor, more = [], 0, scan.complete, after, False
-            for task in tasks:
+            waiting, complete = self.waiting()
+            cards, size, cursor, more = [], 0, after, False
+            for task, card in waiting:
+                if task.id <= after:
+                    continue
                 try:
-                    row = self._mobile_view(self.view(task.id))
+                    row = self._mobile_view(card)
                     count = len(json.dumps(row, ensure_ascii=False).encode())
                     if count > 256 * 1024:
                         raise ValueError('审批内容超过手机读取上限，须在电脑核对')
                 except (ValueError, KeyError, TypeError):
-                    complete, cursor = False, task.id
+                    complete = False
                     continue
                 if cards and (len(cards) == 8 or size + count > 256 * 1024):
                     more = True
@@ -278,7 +300,7 @@ class StaffActions:
     def recover(self):
         """A process cannot recover a Python continuation; never replay an old approved action."""
         for task in TaskLedger(self.service.root).list():
-            from src.workflow.staff.team_roster import is_managed
+            from src.workflow.staff.managed import is_managed
             if not is_managed(task):
                 continue
             card = task.collaboration.get('approval') or {}

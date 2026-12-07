@@ -23,7 +23,7 @@ import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
-import { AnswerAnywayButton, DontRunButton, TextAction } from "@/components/UsagePauseCard";
+import { DontRunButton, TextAction } from "@/components/UsagePauseCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useAgentPresence } from "@/hooks/usePresence";
 import { useToast } from "@/lib/toast";
@@ -154,7 +154,7 @@ export function UsageQueueDialog({
             ) : tab === "queued" ? (
               <WaitingRows queue={queue} agentId={agentId} now={now} onLeave={leave} />
             ) : (
-              <SkippedRows rows={queue.closed} agentId={agentId} now={now} onLeave={leave} />
+              <SkippedRows rows={queue.closed} now={now} onLeave={leave} />
             )}
           </div>
         ) : q.isError ? (
@@ -273,17 +273,15 @@ function WaitingRows({
 }
 
 /**
- * What it skipped in the last day as already handled (ADR 0136): where and when over why, and "Responder mesmo assim"
- * for who may. A wrong skip is one look and one click away.
+ * What it skipped in the last day as already handled (ADR 0136): where and when over why. A wrong skip is one look
+ * away.
  */
 function SkippedRows({
   rows,
-  agentId,
   now,
   onLeave,
 }: {
   rows: UsageQueueClosedRow[];
-  agentId: string;
   now: number;
   onLeave: () => void;
 }) {
@@ -303,8 +301,6 @@ function SkippedRows({
           <span className="uq__act">
             {row.continuedRunId ? (
               <span className="uq__done">{t("usageQueue.answeredAnyway")}</span>
-            ) : row.mayAnswer ? (
-              <AnswerAnywayButton runId={row.runId} agentId={agentId} closed={row.closed} />
             ) : null}
           </span>
         </li>

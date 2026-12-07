@@ -358,8 +358,6 @@
     "phoneOff": "Schalte zuerst die Erreichbarkeit ein.",
     "showQr": "QR-Code anzeigen",
     "usageRestart": "Eine Änderung startet VortoOne kurz neu.",
-    "jev": "Jev",
-    "jevText": "Ein schnelles Modell von TypeSafe, das entscheidet, wer antwortet, das Gedächtnis ordentlich hält und Agenten den Bildschirm sehen lässt. Optional, mit deinem eigenen Schlüssel.",
     "reachFailed": "Der Zugriff von deinen Geräten wurde nicht eingeschaltet: {{reason}}.",
     "backup": "Jetzt sichern",
     "backedUp": "Gesichert: {{file}}",

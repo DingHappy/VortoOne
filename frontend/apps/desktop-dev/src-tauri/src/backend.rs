@@ -274,10 +274,21 @@ fn request(
     path: &str,
     bearer: Option<&str>,
 ) -> Result<(u16, String), String> {
+    request_with_body(port, method, path, bearer, None, IO_WAIT)
+}
+
+fn request_with_body(
+    port: u16,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    body: Option<&[u8]>,
+    read_timeout: Duration,
+) -> Result<(u16, String), String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, IO_WAIT).map_err(|e| e.to_string())?;
     stream
-        .set_read_timeout(Some(IO_WAIT))
+        .set_read_timeout(Some(read_timeout))
         .map_err(|e| e.to_string())?;
     stream
         .set_write_timeout(Some(IO_WAIT))
@@ -285,13 +296,56 @@ fn request(
     let auth = bearer
         .map(|t| format!("Authorization: Bearer {t}\r\n"))
         .unwrap_or_default();
-    let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n");
+    let content_type = if body.is_some() { "Content-Type: application/json\r\n" } else { "" };
+    let body = body.unwrap_or_default();
+    let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}{content_type}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     stream
         .write_all(head.as_bytes())
+        .and_then(|_| stream.write_all(body))
         .map_err(|e| e.to_string())?;
     let mut raw = String::new();
     stream.read_to_string(&mut raw).map_err(|e| e.to_string())?;
     parse_response(&raw).ok_or_else(|| "后端应答无法解析".to_string())
+}
+
+pub fn probe_model_settings(
+    port: u16, owner_key: &str, base_url: &str, api_key: &str, model: &str,
+) -> Result<(), String> {
+    let body = serde_json::to_vec(&serde_json::json!({
+        "baseUrl": base_url, "apiKey": api_key, "model": model,
+    })).map_err(|_| "无法发送模型测试请求。")?;
+    let (status, body) = request_with_body(port, "POST", "/api/desktop/model-settings/probe",
+        Some(owner_key), Some(&body), Duration::from_secs(25))
+        .map_err(|_| "本机服务没有及时回应模型测试。请重试。")?;
+    if status == 204 { return Ok(()); }
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    // Never forward provider content or raw transport diagnostics to the configuration window.
+    let message = match error.get("code").and_then(serde_json::Value::as_str) {
+        Some("setup_model_probe_auth") => "模型服务拒绝了身份验证。请检查 API Key 是否有效，以及是否有权限使用这个模型。",
+        Some("setup_model_probe_endpoint") => "找不到模型或对话接口。请核对模型 ID。",
+        Some("setup_model_probe_rate_limit") => "模型服务限制了请求。请检查额度，或稍后重试。",
+        Some("setup_model_probe_timeout") => "等待模型回复超时。请稍后重试。",
+        Some("setup_model_probe_unavailable") => "模型服务暂时不可用。请稍后重试。",
+        Some("setup_model_probe_network") => "无法连接模型服务。请检查网络，或确认本机模型服务已启动。",
+        Some("setup_model_probe_insecure_transport") => "发出模型凭据需要 HTTPS 或本机回环地址。",
+        _ => "模型未返回可用的对话回复。请确认所选模型支持对话，或重试。",
+    };
+    Err(message.into())
+}
+
+pub fn refresh_model_settings(port: u16, owner_key: &str, tested: bool) -> Result<(), String> {
+    let path = if tested { "/api/desktop/model-settings/refresh?tested=true" }
+        else { "/api/desktop/model-settings/refresh" };
+    let (status, body) = request(port, "POST", path, Some(owner_key))
+        .map_err(|_| "模型配置已保存，本机服务暂时无法应用。请重试。")?;
+    if status == 204 { return Ok(()); }
+    let error: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    let message = if error.get("detail").and_then(serde_json::Value::as_str) == Some("desktop_model_probe_target_changed") {
+        "已保存模型配置，但当前工作区的默认模型未通过本次测试。请检查默认模型设置。"
+    } else {
+        "模型配置已保存，本机服务暂时无法应用。请重试。"
+    };
+    Err(message.into())
 }
 
 #[cfg(target_os = "macos")]
@@ -438,7 +492,9 @@ pub fn command(config: &Config, home: &Path, ui: &Path, port: u16, token: &str) 
         ])
         .arg(port.to_string());
     command.env("PYTHONPATH", &config.source);
-    configure(command, config.env_file.as_deref(), home, ui, token)
+    let mut command = configure(command, config.env_file.as_deref(), home, ui, token);
+    command.env(DESKTOP_MODEL_SETTINGS_FILE, home.with_file_name("model.env"));
+    command
 }
 
 pub fn bundled_command(
@@ -457,10 +513,8 @@ pub fn bundled_command(
     command.env_remove("PYTHONPATH").env_remove("PYTHONHOME");
     let mut command = configure(command, env_file, home, ui, token);
     set_bundled_desktop(&mut command, version);
-    // The bundled sidecar reads the catalogue from the path selected by the launcher.
-    if let Some(path) = env_file.filter(|path| path.is_absolute()) {
-        command.env(DESKTOP_MODEL_SETTINGS_FILE, path);
-    }
+    // Pin the native save path even before setup creates the first model file.
+    command.env(DESKTOP_MODEL_SETTINGS_FILE, home.with_file_name("model.env"));
     command
 }
 
@@ -515,8 +569,9 @@ pub fn start(
     ui: &Path,
     log: &Path,
     token: &str,
+    cancelled: impl Fn() -> bool,
 ) -> Result<(Child, u16, String, NativeBootstrap), String> {
-    start_with(home, ui, log, token, |port, token| {
+    start_with(home, ui, log, token, cancelled, |port, token| {
         command(config, home, ui, port, token)
     })
 }
@@ -529,8 +584,9 @@ pub fn start_bundled(
     log: &Path,
     token: &str,
     version: &str,
+    cancelled: impl Fn() -> bool,
 ) -> Result<(Child, u16, String, NativeBootstrap), String> {
-    start_with(home, ui, log, token, |port, token| {
+    start_with(home, ui, log, token, cancelled, |port, token| {
         bundled_command(runtime, env_file, home, ui, port, token, version)
     })
 }
@@ -572,8 +628,11 @@ fn start_with(
     ui: &Path,
     log: &Path,
     token: &str,
+    cancelled: impl Fn() -> bool,
     build: impl FnOnce(u16, &str) -> Command,
 ) -> Result<(Child, u16, String, NativeBootstrap), String> {
+    let cancelled_message = "本机服务启动已取消。";
+    if cancelled() { return Err(cancelled_message.into()); }
     if !ui.join("index.html").is_file() {
         return Err("安装包里没有界面文件".into());
     }
@@ -612,6 +671,11 @@ fn start_with(
     }
     let since = Instant::now();
     loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(cancelled_message.into());
+        }
         if let Ok(Some(status)) = child.try_wait() {
             return Err(format!("后端已退出（{status}），详见日志"));
         }
@@ -734,7 +798,7 @@ pub fn verify_standalone(resources: &Path, version: &str) -> Result<(), String> 
         let home = scratch.join("home");
         let log = scratch.join("backend.log");
         let (mut child, port, token, _native) =
-            start_with(&home, &ui, &log, &new_token()?, |port, token| {
+            start_with(&home, &ui, &log, &new_token()?, || false, |port, token| {
                 let mut cmd = bundled_command(&runtime, None, &home, &ui, port, token, version);
                 isolate_standalone_environment(&mut cmd, &scratch);
                 cmd = configure(cmd, None, &home, &ui, token);
@@ -936,7 +1000,7 @@ Authorization: Bearer hidden
         let command = bundled_command(
             Path::new("/App/runtime/vortocode-runtime"),
             Some(&env_file),
-            Path::new("/profile"),
+            Path::new("/profile/home"),
             Path::new("/App/web"),
             4321,
             "token",
@@ -954,8 +1018,8 @@ Authorization: Bearer hidden
         assert!(env[std::ffi::OsStr::new("PYTHONPATH")].is_none());
         assert!(env[std::ffi::OsStr::new("PYTHONHOME")].is_none());
         assert_eq!(
-            env[std::ffi::OsStr::new(DESKTOP_MODEL_SETTINGS_FILE)],
-            Some(env_file.as_os_str()),
+            env[std::ffi::OsStr::new(DESKTOP_MODEL_SETTINGS_FILE)].map(Path::new),
+            Some(Path::new("/profile/model.env")),
         );
         assert_eq!(
             env[std::ffi::OsStr::new("VORTOONE_BUNDLED_DESKTOP_VERSION")],
@@ -1008,7 +1072,10 @@ Authorization: Bearer hidden
             .collect();
         assert_eq!(env["VORTOONE_API_TOKEN"].as_deref(), Some("tok"));
         assert_eq!(env["VORTOONE_BUNDLED_DESKTOP_VERSION"], None);
-        assert_eq!(env[DESKTOP_MODEL_SETTINGS_FILE], None);
+        assert_eq!(
+            env[DESKTOP_MODEL_SETTINGS_FILE].as_deref(),
+            Path::new("/home").with_file_name("model.env").to_str(),
+        );
         assert_eq!(env["VORTOONE_WORKSPACE_SCOPE"].as_deref(), Some("general"));
         assert_eq!(env["VORTOONE_ENABLE_BROWSER_CONTROL"].as_deref(), Some("0"));
         assert_eq!(env["VORTOONE_APP_UI_DIR"].as_deref(), Some("/ui"));
@@ -1087,6 +1154,47 @@ Authorization: Bearer hidden
 
     #[test]
     #[cfg(unix)]
+    fn cancelling_an_unready_start_kills_and_reaps_the_pending_child() {
+        let scratch = std::env::temp_dir().join(format!("vortoone-cancel-start-{}", new_token().unwrap()));
+        let ui = scratch.join("ui");
+        let pid_file = scratch.join("child.pid");
+        fs::create_dir_all(&ui).unwrap();
+        fs::write(ui.join("index.html"), "fixture").unwrap();
+        let before_spawn = std::cell::Cell::new(true);
+        let child_pid = std::cell::Cell::new(None);
+        let result = start_with(
+            &scratch.join("home"), &ui, &scratch.join("backend.log"), "fixture-owner",
+            || {
+                if before_spawn.replace(false) { return false; }
+                let timeout = Instant::now() + Duration::from_secs(2);
+                while Instant::now() < timeout {
+                    if let Some(pid) = fs::read_to_string(&pid_file)
+                        .ok()
+                        .and_then(|contents| contents.strip_suffix('\n')?.parse::<libc::pid_t>().ok())
+                    {
+                        child_pid.set(Some(pid));
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                true
+            },
+            |_, _| {
+                let mut command = Command::new("/bin/sh");
+                command.args(["-c", "read -r ticket; printf '%s\\n' \"$$\" > \"$1\"; exec /bin/sleep 10", "fixture"])
+                    .arg(&pid_file);
+                command
+            },
+        );
+        assert_eq!(result.err().as_deref(), Some("本机服务启动已取消。"));
+        let pid = child_pid.get().expect("child should record its PID before cancellation");
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        fs::remove_dir_all(scratch).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn real_child_receives_bootstrap_only_on_stdin_and_native_http_never_uses_owner_auth() {
         let scratch = std::env::temp_dir().join(format!(
             "vortoone-native-bootstrap-{}",
@@ -1127,6 +1235,7 @@ http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
             &ui,
             &log,
             "owner-test-secret",
+            || false,
             |port, _| {
                 let mut command = Command::new("/usr/bin/python3");
                 command.env_clear().arg(&script).arg(port.to_string());
@@ -1214,6 +1323,7 @@ http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
             &var("VORTO_DEV_UI"),
             &scratch.join("backend.log"),
             &new_token().unwrap(),
+            || false,
         )
         .unwrap();
         let outcome = (|| {

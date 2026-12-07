@@ -86,8 +86,13 @@ async def antigravity_status(org_id: str, request: Request):
     return _no_store({"status": await personal_antigravity_status()})
 
 
+class _AntigravityConnect(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    verifyOnly: bool = False
+
+
 @router.post(_ORG + "/antigravity/connect")
-async def connect_antigravity(org_id: str, request: Request, response: Response):
+async def connect_antigravity(org_id: str, request: Request, response: Response, body: _AntigravityConnect | None = None):
     from src.agents.backends.antigravity import connect_personal_antigravity
     from src.gateway.connected_computers import ComputerUnavailable, ConnectedComputers
     from src.web.routers.computers import has_local_owner_browser_session
@@ -106,7 +111,8 @@ async def connect_antigravity(org_id: str, request: Request, response: Response)
     if identity["ownership_state"] == "unclaimed":
         return _error(409, "antigravity_owner_changed", owner_changed)
 
-    result = await connect_personal_antigravity()
+    verify_only = body is not None and body.verifyOnly
+    result = await (connect_personal_antigravity(verify_only=True) if verify_only else connect_personal_antigravity())
     try:
         same_owner = identity == await asyncio.to_thread(computers.identity)
     except (ComputerUnavailable, OSError):
@@ -117,6 +123,8 @@ async def connect_antigravity(org_id: str, request: Request, response: Response)
         return _error(409, "antigravity_connect_busy", result.error)
     if result.stop_reason in {"cli_missing", "unavailable"}:
         return _error(503, "antigravity_connect_unavailable", result.error)
+    if verify_only and result.stop_reason == "login_required":
+        return _no_store({"connected": False})
     if result.error or result.stop_reason != "authenticated":
         return _error(502, "antigravity_connect_failed", result.error or "Antigravity 尚未完成连接。")
     response.headers["Cache-Control"] = "no-store"
@@ -125,16 +133,37 @@ async def connect_antigravity(org_id: str, request: Request, response: Response)
 
 @router.get(_ORG + "/deepseek-harness/status")
 async def deepseek_harness_status(org_id: str, request: Request):
-    from src.agents.backends.deepseek_harness import personal_deepseek_harness_status
+    from src.agents.backends.deepseek_harness import personal_deepseek_harness_view
     from src.web.routers.computers import has_computer_owner_proof
 
     root = _pkg()._root(org_id)
     if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
             or not has_computer_owner_proof(request)):
         return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区查看 DeepSeek Harness。")
-    status = await personal_deepseek_harness_status()
-    public_status = status if status in {"ready", "cli_missing", "cli_untrusted", "key_missing"} else "unavailable"
-    return _no_store({"status": public_status})
+    return _no_store(await personal_deepseek_harness_view())
+
+
+class _DeepSeekHarnessCredential(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    credentialId: str = Field(min_length=1, max_length=256)
+
+
+@router.post(_ORG + "/deepseek-harness/credential")
+async def save_deepseek_harness_credential(org_id: str, request: Request, body: _DeepSeekHarnessCredential):
+    from src.agents.backends.deepseek_harness import select_personal_deepseek_harness_credential
+    from src.web.routers.computers import has_local_owner_browser_session
+
+    root = _pkg()._root(org_id)
+    if (not _local_setup_enabled(request) or not member_auth.principal(request, root).is_owner
+            or not has_local_owner_browser_session(request)):
+        return _error(403, "local_owner_required", "请在本机 VortoOne Desktop 的所有者工作区选择 DeepSeek 凭据。")
+    try:
+        await asyncio.to_thread(select_personal_deepseek_harness_credential, body.credentialId)
+    except ValueError:
+        return _error(409, "deepseek_harness_credential_unavailable", "这份 DeepSeek 凭据已不可用，请重新检测。")
+    except OSError:
+        return _error(503, "deepseek_harness_credential_save_failed", "暂时无法保存 DeepSeek 凭据选择，请重试。")
+    return _no_store({"credentialId": body.credentialId})
 
 
 @router.get(_ORG + "/pi/status")
@@ -162,6 +191,7 @@ class _LocalSetupAnswer(BaseModel):
 _DESKTOP_MODEL_PROBE_MESSAGES = {
     "setup_model_probe_auth": "模型服务拒绝了身份验证，请检查 API Key、套餐和地址是否匹配",
     "setup_model_probe_endpoint": "找不到模型或接口，请检查模型 ID 和 OpenAI 兼容服务地址",
+    "setup_model_probe_insecure_transport": "发送模型密钥或自定义请求头需要 HTTPS。请将服务地址改为 HTTPS 后重试。",
     "setup_model_probe_rate_limit": "模型服务暂时限制请求，请检查用量或稍后重试",
     "setup_model_probe_unavailable": "模型服务暂时不可用，请稍后重试",
     "setup_model_probe_timeout": "等待模型回复超时，请检查网络后重试",
@@ -172,6 +202,8 @@ _DESKTOP_MODEL_PROBE_MESSAGES = {
 
 @router.patch("/api/app/desktop-setup")
 async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
+    from src.llm import endpoints
+    from src.llm.providers import InsecureModelTransport
     from src.utils.home_maintenance import HomeMaintenanceError
     from src.web import app_credentials
     from src.web.routers.computers import has_local_owner_browser_session
@@ -186,6 +218,7 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
     try:
         answer = body.model_dump(exclude={"step", "skipModel"}, exclude_none=True)
         target = None
+        tested = False
         if body.step == "model" and not body.skipModel:
             if answer:
                 raise ValueError("试连使用这台服务已保存的配置")
@@ -196,22 +229,37 @@ async def save_desktop_setup(body: _LocalSetupAnswer, request: Request):
                 raise desktop_setup.SetupChanged
             try:
                 target = app_credentials.desktop_model_probe_target()
+            except InsecureModelTransport:
+                code = "setup_model_probe_insecure_transport"
             except ValueError:
                 code = "setup_model_probe_endpoint"
             else:
                 if target is None:
                     raise desktop_setup.ModelRequired
-                code = await app_credentials.check_desktop_model(*target)
+                tested = app_credentials.recent_desktop_model_probe(target)
+                code = None if tested else await app_credentials.check_desktop_model(*target)
             if code is not None:
                 return _error(502, code, _DESKTOP_MODEL_PROBE_MESSAGES[code])
 
         def model_configured() -> bool:
-            if target is not None and app_credentials.desktop_model_probe_target() != target:
-                raise desktop_setup.SetupChanged
+            if target is not None:
+                try:
+                    current_target = app_credentials.desktop_model_probe_target()
+                except ValueError:
+                    raise desktop_setup.SetupChanged from None
+                if current_target != target:
+                    raise desktop_setup.SetupChanged
             return views.model_connected()
 
-        result = await asyncio.to_thread(desktop_setup.advance, root, body.step, answer, model_configured,
-                                         skip_model=body.skipModel)
+        def advance():
+            # Hold the endpoint constant from the comparison through the durable step change.
+            with endpoints.LOCK:
+                result = desktop_setup.advance(root, body.step, answer, model_configured, skip_model=body.skipModel)
+                if result is not None and tested and target is not None:
+                    app_credentials.recent_desktop_model_probe(target, consume=True)
+                return result
+
+        result = await asyncio.to_thread(advance)
     except desktop_setup.SetupChanged:
         return _error(409, "setup_changed", "引导进度已更新，请重试")
     except HomeMaintenanceError:
@@ -444,31 +492,6 @@ async def restore_my_account(request: Request):
     return Response(status_code=204)
 
 
-@router.post(_ORG + "/deletion/code")
-@router.post(_ORG + "/deletion")
-async def delete_workspace(org_id: str, request: Request):
-    """删除整个家（频道、成员、agent、Wiki、文件、记录）不在这里做（主人 2026-11-24 定）：不可恢复的整家删除
-    如实拒绝，要删请在服务器上先备份再手动删。不发验证码，免得像是能删。"""
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None or not who.is_owner:
-        return _error(403, "forbidden", "只有所有者能处理这个家")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return _error(409, "org.delete_unsupported", "这个家不能在这里删除：要删，请先在服务器上备份，再手动删")
-
-
-@router.delete(_ORG + "/deletion", status_code=204)
-async def restore_workspace(org_id: str, request: Request):
-    root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None or not who.is_owner:
-        return _error(403, "forbidden", "只有所有者能处理这个家")
-    if not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", _NEEDS_OWNER)
-    return Response(status_code=204)                   # 这个家从不进入删除：没有要恢复的
-
-
 @router.put("/api/app/me/work-area", status_code=204, member=member_auth.ALLOW)
 async def set_work_area(body: Dict[str, Any], request: Request):
     root = os.getcwd()
@@ -556,23 +579,6 @@ async def storage_status(org_id: str, request: Request):
         "s3": None,
         "migration": None,
     }, headers={"Cache-Control": "no-store"})
-
-
-@router.get(_STORAGE + "/migration")
-async def storage_migration_status(org_id: str, request: Request):
-    if (refused := _storage_owner(org_id, request)) is not None:
-        return refused
-    return JSONResponse(None, headers={"Cache-Control": "no-store"})
-
-
-@router.put(_STORAGE)
-@router.post(_STORAGE + "/test")
-@router.post(_STORAGE + "/migrate")
-async def unavailable_s3_storage(org_id: str, request: Request):
-    if (refused := _storage_owner(org_id, request)) is not None:
-        return refused
-    # The server has no bucket to test, activate or migrate. Do not parse credentials.
-    return _error(409, "storage.s3_unavailable", "当前工作区使用服务器磁盘，S3 存储尚未开放")
 
 
 # 空间设置里有对应能力的：名字、个人或团队模式、默认时区（例行工作用的那个）、
@@ -968,7 +974,12 @@ async def invitations(org_id: str, request: Request):
 async def invite(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who, origin = member_auth.principal(request, root), _invitation_origin(request)
-    return await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
+    result = await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
+    if isinstance(result, dict):
+        from src.gateway.platform_client import enrich_invitation_with_platform
+
+        result = await enrich_invitation_with_platform(root, result, email=str(body.get("email") or ""))
+    return result
 
 
 @router.delete(_ORG + "/invitations/{invitation_id}", status_code=204, member=member_auth.ALLOW)
@@ -992,8 +1003,24 @@ async def all_invitations(org_id: str, request: Request):
 async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
-    return await _members_call(lambda: {"results": app_members.invite_many(root, who, body, _invitation_origin(request))},
-                               write=True)
+    result = await _members_call(
+        lambda: {"results": app_members.invite_many(root, who, body, _invitation_origin(request))},
+        write=True,
+    )
+    if isinstance(result, dict) and isinstance(result.get("results"), list):
+        from src.gateway.platform_client import enrich_invitation_with_platform, platform_client_from_root
+
+        if platform_client_from_root(root) is not None:
+            enriched = []
+            for item in result["results"]:
+                if isinstance(item, dict) and "/invite/" in str(item.get("url") or ""):
+                    enriched.append(
+                        await enrich_invitation_with_platform(root, item, email=str(item.get("email") or ""))
+                    )
+                else:
+                    enriched.append(item)
+            result = {**result, "results": enriched}
+    return result
 
 
 @router.patch(_ORG + "/invitations/{invitation_id}", member=member_auth.ALLOW)
@@ -1017,6 +1044,10 @@ async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any
     else:
         result = await _members_call(
             lambda: app_members.resend_invitation(root, who, invitation_id, _invitation_origin(request)), write=True)
+        if isinstance(result, dict):
+            from src.gateway.platform_client import enrich_invitation_with_platform
+
+            result = await enrich_invitation_with_platform(root, result)
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
@@ -1597,3 +1628,127 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
     if not is_member_id(user_id):
         return _error(404, "not_found", "没有这个成员")
     return await _phones_call(lambda: app_member_devices.revoke_member_phone(root, user_id, device_id))
+
+
+# ── 个人 Mac / NAT 远程访问（P1 #5：Cloudflare Tunnel / Tailscale Funnel / 自定义 HTTPS）──
+
+
+class _RemoteAccessUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["off", "custom", "tailscale", "cloudflare"]
+    publicOrigin: str | None = Field(default=None, max_length=300)
+    cloudflareToken: str | None = Field(default=None, max_length=2048)
+    clearCloudflareToken: bool = False
+    startTunnel: bool = True
+
+
+def _remote_access_payload(root: str, *, probe_tailscale: bool = True) -> Dict[str, Any]:
+    from src.gateway.platform_client import PlatformBindingStore
+    from src.gateway.remote_access import (
+        RemoteAccessStore,
+        active_public_origin,
+        detect_remote_tools,
+        tunnel_runner,
+    )
+
+    cfg = RemoteAccessStore(root).read()
+    tunnel = tunnel_runner(root).status()
+    effective = active_public_origin(root) or (
+        os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
+        or os.getenv("VORTOONE_PUBLIC_URL", "").strip()
+    ).rstrip("/")
+    binding = PlatformBindingStore(root).read()
+    return {
+        "mode": cfg["mode"],
+        "publicOrigin": cfg["public_origin"] or None,
+        "effectiveOrigin": effective or None,
+        "tunnelRunning": bool(tunnel["running"]),
+        "tunnelStatus": tunnel["status"],
+        "tunnelError": tunnel["error"],
+        "hasCloudflareToken": bool(cfg["has_cloudflare_token"]),
+        "platformLinked": bool(binding or os.getenv("VORTOONE_PLATFORM_HOME_TOKEN", "").strip()),
+        "tools": detect_remote_tools(probe_tailscale=probe_tailscale),
+    }
+
+
+@router.get(_ORG + "/remote-access")
+async def get_remote_access(org_id: str, request: Request, response: Response):
+    """查看本空间远程访问配置、受控隧道状态与本机工具检测（仅限已认证所有者）。"""
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看远程访问配置")
+    return await asyncio.to_thread(_remote_access_payload, root)
+
+
+@router.put(_ORG + "/remote-access")
+async def update_remote_access(
+    org_id: str,
+    body: _RemoteAccessUpdate,
+    request: Request,
+    response: Response,
+):
+    """配置或启停远程访问（Cloudflare Quick/Named Tunnel、Tailscale Funnel 或自定义 HTTPS），并立即同步到瘦登录平台。"""
+    from src.gateway.platform_client import PlatformBindingStore, sync_platform_heartbeat_once
+    from src.gateway.remote_access import RemoteAccessStore, active_public_origin, tunnel_runner
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能修改远程访问配置")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能修改远程访问配置")
+
+    store = RemoteAccessStore(root)
+    runner = tunnel_runner(root)
+    try:
+        saved = await asyncio.to_thread(
+            store.save,
+            mode=body.mode,
+            public_origin=body.publicOrigin or "",
+            cloudflare_token=body.cloudflareToken,
+            clear_cloudflare_token=body.clearCloudflareToken,
+        )
+    except ValueError as error:
+        return _error(400, "invalid_remote_access", str(error))
+    except OSError:
+        return _error(503, "storage_unavailable", "暂时无法保存远程访问配置")
+
+    if body.mode == "cloudflare" and body.startTunnel:
+        local_port = int(request.url.port or 8080)
+        token = await asyncio.to_thread(store.read_cloudflare_token)
+        try:
+            await asyncio.to_thread(
+                runner.start_cloudflare,
+                local_port=local_port,
+                tunnel_token=token,
+                named_origin=saved["public_origin"],
+            )
+        except ValueError as error:
+            return _error(400, "invalid_remote_access", str(error))
+        except RuntimeError as error:
+            return _error(503, "tunnel_unavailable", str(error))
+    else:
+        await asyncio.to_thread(runner.stop)
+
+    # 若已连接瘦登录平台，立即更新持久化 endpoint 并推送一次心跳，让手机工作空间目录秒级生效
+    live_origin = active_public_origin(root)
+    if live_origin:
+        binding = await asyncio.to_thread(PlatformBindingStore(root).read)
+        if binding is not None and binding.get("endpoint") != live_origin:
+            try:
+                await asyncio.to_thread(
+                    PlatformBindingStore(root).save,
+                    base_url=str(binding["base_url"]),
+                    home_id=str(binding["home_id"]),
+                    home_token=str(binding["home_token"]),
+                    endpoint=live_origin,
+                    name=str(binding.get("name") or ""),
+                )
+            except (ValueError, OSError):
+                pass
+        await sync_platform_heartbeat_once(root)
+
+    return await asyncio.to_thread(_remote_access_payload, root, probe_tailscale=False)

@@ -1,11 +1,12 @@
 //! 模型配置只允许随包的配置窗口读写；远端网页拿不到凭据或这些宿主命令。
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{hash_map::RandomState, BTreeMap, HashMap, HashSet},
     fs,
+    hash::BuildHasher,
     io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{LazyLock, Mutex},
 };
 use tauri::Manager;
 
@@ -15,11 +16,15 @@ const PROFILE_HEADER: &str = "# VortoOne model profiles: ";
 const LEGACY_PROFILE_ID: &str = "existing";
 const PROFILE_LIMIT: usize = 20;
 static MODEL_SETTINGS_WRITE: Mutex<()> = Mutex::new(());
+static MODEL_SETTINGS_REVISION: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
 pub fn env_file(config: &Path, data: &Path) -> Option<PathBuf> {
     let saved = data.join("model.env");
     if saved.is_file() {
         return Some(saved);
+    }
+    if crate::places::read_local(config, data).ignore_legacy_model_env {
+        return None;
     }
     // 保留旧开发版显式指定的模型配置，但运行程序始终优先使用随包后端。
     fs::read_to_string(config.join(crate::backend::CONFIG_FILE))
@@ -34,6 +39,7 @@ pub fn env_file(config: &Path, data: &Path) -> Option<PathBuf> {
 pub struct ModelView {
     profiles: Vec<ProfileView>,
     default_id: Option<String>,
+    revision: String,
 }
 
 #[derive(Serialize)]
@@ -43,6 +49,8 @@ struct ProfileView {
     base_url: String,
     model: String,
     has_key: bool,
+    has_custom_headers: bool,
+    is_selectable: bool,
     service_id: String,
 }
 
@@ -52,6 +60,15 @@ pub struct ModelInput {
     services: Option<Vec<ServiceInput>>,
     profiles: Option<Vec<ProfileInput>>,
     default_id: String,
+    revision: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuickModelInput {
+    base_url: String,
+    api_key: String,
+    model: String,
 }
 
 #[derive(Deserialize)]
@@ -80,7 +97,7 @@ struct ProfileInput {
     clear_key: bool,
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, PartialEq, Eq, Hash)]
 struct Profile {
     id: String,
     base_url: String,
@@ -88,6 +105,14 @@ struct Profile {
     api_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     custom_headers: Option<String>,
+}
+
+impl Profile {
+    fn has_custom_headers(&self) -> bool {
+        self.custom_headers
+            .as_ref()
+            .is_some_and(|value| !value.is_empty())
+    }
 }
 
 // The default stays in ordinary dotenv fields for the bundled runtime. The
@@ -143,9 +168,15 @@ impl ModelSettings {
         Ok(Self { env, profiles })
     }
 
+    fn revision(&self) -> String {
+        // Opaque to the webview, including changes to keys and custom headers.
+        format!("{:016x}", MODEL_SETTINGS_REVISION.hash_one(&self.profiles))
+    }
+
     fn view(&self) -> ModelView {
         ModelView {
             default_id: self.profiles.first().map(|profile| profile.id.clone()),
+            revision: self.revision(),
             profiles: self
                 .profiles
                 .iter()
@@ -154,6 +185,8 @@ impl ModelSettings {
                     base_url: profile.base_url.clone(),
                     model: profile.model.clone(),
                     has_key: !profile.api_key.trim().is_empty(),
+                    has_custom_headers: profile.has_custom_headers(),
+                    is_selectable: usable_profile(profile),
                     service_id: self
                         .profiles
                         .iter()
@@ -250,6 +283,33 @@ fn strict_model_url(base: &str) -> Option<tauri::Url> {
     Some(url)
 }
 
+fn loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") ||
+        host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
+}
+
+fn validate_model_transport(base: &str, key: &str, headers: Option<&str>) -> Result<(), String> {
+    let has_credentials = !matches!(key.trim(), "" | "not-required") || headers.is_some_and(|value| !value.is_empty());
+    if !has_credentials {
+        return Ok(());
+    }
+    let url = strict_model_url(base).ok_or("请填写有效的模型服务地址。")?;
+    if url.scheme() == "https" {
+        return Ok(());
+    }
+    // Parse the original authority so shorthand numbers never pass as a literal loopback address.
+    let authority = base.split_once("://").and_then(|(_, rest)| rest.split('/').next()).unwrap_or_default();
+    let host = if authority.starts_with('[') {
+        authority.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    if !loopback_host(host) {
+        return Err("发送模型密钥或自定义请求头需要 HTTPS，只有本机回环地址可以使用 HTTP。".into());
+    }
+    Ok(())
+}
+
 fn keyless_loopback(base: &str) -> bool {
     if base
         .chars()
@@ -302,6 +362,17 @@ fn profile_at_origin<'a>(id: &str, base: &str, profiles: &'a [Profile]) -> Optio
     })
 }
 
+fn custom_headers_at_base<'a>(profile: &'a Profile, base: &str) -> Option<&'a str> {
+    let saved = strict_model_url(&profile.base_url)?;
+    let selected = strict_model_url(base)?;
+    if saved.origin() == selected.origin() &&
+        saved.path().trim_end_matches('/') == selected.path().trim_end_matches('/')
+    {
+        return profile.custom_headers.as_deref();
+    }
+    None
+}
+
 fn profile_api_key<'a>(
     base: &str,
     supplied: &'a str,
@@ -309,6 +380,9 @@ fn profile_api_key<'a>(
     previous: Option<&'a Profile>,
 ) -> Result<&'a str, String> {
     let key = if clear {
+        if previous.is_some_and(Profile::has_custom_headers) {
+            return Err("此服务使用自定义请求头，请保留或更换 API Key。".into());
+        }
         ""
     } else if supplied.trim().is_empty() {
         previous.map_or("", |profile| profile.api_key.as_str())
@@ -356,6 +430,8 @@ fn validated_service(input: ServiceInput, previous: &[Profile]) -> Result<Vec<Pr
         None => None,
     };
     let key = profile_api_key(base, &input.api_key, input.clear_key, credential)?;
+    let headers = credential.and_then(|profile| custom_headers_at_base(profile, base));
+    validate_model_transport(base, key, headers)?;
     input
         .models
         .into_iter()
@@ -369,7 +445,7 @@ fn validated_service(input: ServiceInput, previous: &[Profile]) -> Result<Vec<Pr
                 base_url: base.into(),
                 model: model.into(),
                 api_key: key.into(),
-                custom_headers: credential.and_then(|profile| profile.custom_headers.clone()),
+                custom_headers: headers.map(str::to_owned),
             })
         })
         .collect()
@@ -377,7 +453,9 @@ fn validated_service(input: ServiceInput, previous: &[Profile]) -> Result<Vec<Pr
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod model_list {
-    use super::{profile_api_key, profile_at_origin, strict_model_url, valid_profile_id, Profile};
+    use super::{custom_headers_at_base, loopback_host, profile_api_key, profile_at_origin, strict_model_url,
+                valid_profile_id, validate_model_transport, Profile};
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION};
     use reqwest::{Client, StatusCode};
     use serde::{Deserialize, Serialize};
     use std::{collections::HashSet, net::SocketAddr, time::Duration};
@@ -401,7 +479,7 @@ mod model_list {
     }
 
     impl Input {
-        fn request<'a>(&'a self, profiles: &'a [Profile]) -> Result<(Url, &'a str), String> {
+        fn request<'a>(&'a self, profiles: &'a [Profile]) -> Result<(Url, &'a str, Option<&'a str>), String> {
             let base = self.base_url.trim();
             if !valid_profile_id(&self.id)
                 || self.api_key.len() > 16384
@@ -417,7 +495,9 @@ mod model_list {
             let previous = profile_at_origin(&self.id, base, profiles);
             // The returned reference may point to the saved profile as well as this input.
             let key = profile_api_key(base, &self.api_key, self.clear_key, previous)?;
-            Ok((endpoint, key))
+            let headers = previous.and_then(|profile| custom_headers_at_base(profile, base));
+            validate_model_transport(base, key, headers)?;
+            Ok((endpoint, key, headers))
         }
     }
 
@@ -427,7 +507,7 @@ mod model_list {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(12));
-        if matches!(endpoint.host_str(), Some("localhost" | "127.0.0.1")) {
+        if endpoint.host_str().is_some_and(loopback_host) {
             // Keep the URL hostname for TLS certificate validation and the HTTP Host header.
             client = client
                 .no_proxy()
@@ -456,15 +536,28 @@ mod model_list {
         Ok(Output { models })
     }
 
-    pub async fn fetch(input: Input, profiles: &[Profile]) -> Result<Output, String> {
-        let (endpoint, key) = input.request(profiles)?;
-        let client = model_client(&endpoint)?;
-        let mut request = client
-            .get(endpoint)
-            .header(reqwest::header::ACCEPT, "application/json");
+    fn request_headers(key: &str, custom: Option<&str>) -> Result<HeaderMap, String> {
+        let mut headers = HeaderMap::new();
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         if !key.is_empty() {
-            request = request.bearer_auth(key);
+            let mut value = HeaderValue::from_str(&format!("Bearer {key}"))
+                .map_err(|_| "API Key 包含无法发送的字符。")?;
+            value.set_sensitive(true);
+            headers.insert(AUTHORIZATION, value);
         }
+        for (name, value) in custom.unwrap_or_default().lines().filter_map(|line| line.split_once(':')) {
+            let Ok(name) = HeaderName::from_bytes(name.trim().as_bytes()) else { continue; };
+            let Ok(mut value) = HeaderValue::from_str(value.trim()) else { continue; };
+            value.set_sensitive(true);
+            headers.insert(name, value);
+        }
+        Ok(headers)
+    }
+
+    pub async fn fetch(input: Input, profiles: &[Profile]) -> Result<Output, String> {
+        let (endpoint, key, custom) = input.request(profiles)?;
+        let client = model_client(&endpoint)?;
+        let request = client.get(endpoint).headers(request_headers(key, custom)?);
         let request_error = |error: reqwest::Error| -> String {
             if error.is_timeout() {
                 "获取模型列表超时，请稍后重试。".into()
@@ -532,9 +625,10 @@ mod model_list {
                 custom_headers: None,
             }];
             let same = input("saved", "https://API.EXAMPLE.TEST:443/gateway/v1///", "");
-            let (url, key) = same.request(&profiles).unwrap();
+            let (url, key, headers) = same.request(&profiles).unwrap();
             assert_eq!(url.as_str(), "https://api.example.test/gateway/v1/models");
             assert_eq!(key, "test-saved-key");
+            assert_eq!(headers, None);
             let encoded = input("saved", "https://api.example.test/gateway%2Fname", "");
             assert_eq!(
                 encoded.request(&profiles).unwrap().0.path(),
@@ -560,6 +654,50 @@ mod model_list {
             let mut clear = same;
             clear.clear_key = true;
             assert!(clear.request(&profiles).is_err());
+        }
+
+        #[test]
+        fn model_listing_retains_headers_only_for_the_saved_service() {
+            let profiles = [Profile {
+                id: "ours".into(),
+                base_url: "https://gateway.example.test/v1".into(),
+                model: "model".into(),
+                api_key: "fixture-saved-key".into(),
+                custom_headers: Some("x-gateway-token: fixture-header\nAuthorization: Bearer fixture-gateway-key".into()),
+            }];
+            let own = input("ours", "https://gateway.example.test/v1/", "");
+            let (_, key, custom) = own.request(&profiles).unwrap();
+            let headers = request_headers(key, custom).unwrap();
+            assert_eq!(headers[AUTHORIZATION], "Bearer fixture-gateway-key");
+            assert_eq!(headers["x-gateway-token"], "fixture-header");
+            assert!(headers["x-gateway-token"].is_sensitive());
+
+            let sibling = input("ours", "https://gateway.example.test/other", "");
+            let (_, key, custom) = sibling.request(&profiles).unwrap();
+            let headers = request_headers(key, custom).unwrap();
+            assert_eq!(headers[AUTHORIZATION], "Bearer fixture-saved-key");
+            assert!(!headers.contains_key("x-gateway-token"));
+
+            let other = input("ours", "https://other.example.test/v1", "fixture-explicit-key");
+            let (_, key, custom) = other.request(&profiles).unwrap();
+            let headers = request_headers(key, custom).unwrap();
+            assert_eq!(headers[AUTHORIZATION], "Bearer fixture-explicit-key");
+            assert!(!headers.contains_key("x-gateway-token"));
+        }
+
+        #[test]
+        fn model_listing_blocks_legacy_external_http_with_credentials_before_building_headers() {
+            let endpoint = "http://remote.example.test/v1";
+            let legacy = [Profile {
+                id: "legacy-http".into(),
+                base_url: endpoint.into(),
+                model: "model".into(),
+                api_key: "fixture-legacy-key".into(),
+                custom_headers: None,
+            }];
+            assert!(input("legacy-http", endpoint, "").request(&legacy).unwrap_err().contains("HTTPS"));
+            assert!(input("new", endpoint, "fixture-explicit").request(&legacy).unwrap_err().contains("HTTPS"));
+            assert!(input("new", "http://127.0.0.1:11434/v1", "fixture-local").request(&[]).is_ok());
         }
 
         #[test]
@@ -656,8 +794,95 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
                 && additional.len() == profiles.len()
                 && profiles.iter().all(|profile| additional.contains(profile))
         });
+    if !profiles_unchanged && input.revision.is_some_and(|revision| revision != current.revision()) {
+        return Err("已保存的模型配置有更新。请重新打开设置后再编辑。".into());
+    }
     let settings_changed = previous != Some(target) || !profiles_unchanged;
-    let mut env: BTreeMap<_, _> = current.env.into_iter().collect();
+    write_profiles(target, current.env, primary, profiles)?;
+    Ok(settings_changed)
+}
+
+fn set_default(target: &Path, previous: Option<&Path>, default_id: &str) -> Result<bool, String> {
+    if !valid_profile_id(default_id) {
+        return Err("请选择一个已保存的模型。".into());
+    }
+    let ModelSettings { env, mut profiles } = ModelSettings::read(previous)?;
+    let index = profiles
+        .iter()
+        .position(|profile| profile.id == default_id)
+        .ok_or("所选模型已不在已保存的配置中，请重新打开设置。")?;
+    if !usable_profile(&profiles[index]) {
+        return Err("所选模型的配置不完整，请先检查模型服务。".into());
+    }
+    if index == 0 {
+        return Ok(false);
+    }
+    let primary = profiles.remove(index);
+    write_profiles(target, env, primary, profiles)?;
+    Ok(true)
+}
+
+fn save_quick(
+    target: &Path,
+    previous: Option<&Path>,
+    input: QuickModelInput,
+    test: impl FnOnce(&Profile) -> Result<(), String>,
+) -> Result<bool, String> {
+    // These are the bundled presets shown by the quick form. All other addresses
+    // and credential options stay in the existing model management flow.
+    if !matches!(input.base_url.as_str(),
+        "https://api.openai.com/v1" | "https://api.deepseek.com/v1" |
+        "https://api.xiaomimimo.com/v1" | "https://token-plan-cn.xiaomimimo.com/v1" |
+        "http://127.0.0.1:11434/v1" | "http://127.0.0.1:1234/v1" | "http://127.0.0.1:8000/v1"
+    ) {
+        return Err("请选择受支持的模型服务，或打开高级设置。".into());
+    }
+    let ModelSettings { env, mut profiles } = ModelSettings::read(previous)?;
+    let mut random = [0u8; 12];
+    getrandom::fill(&mut random).map_err(|_| "无法创建新模型配置。")?;
+    let id = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut primary = validated_service(ServiceInput {
+        base_url: input.base_url,
+        api_key: input.api_key.trim().into(),
+        clear_key: false,
+        credential_profile_id: None,
+        models: vec![ServiceModelInput { id, model: input.model }],
+    }, &[])?.remove(0);
+    let matching = profiles.iter().position(|profile| {
+        profile.base_url == primary.base_url && profile.model == primary.model
+            && profile.api_key == primary.api_key && !profile.has_custom_headers()
+    });
+    if let Some(index) = matching {
+        primary = profiles.remove(index);
+    } else if profiles.len() >= PROFILE_LIMIT {
+        return Err("已达模型配置上限，请打开高级设置调整已有模型。".into());
+    }
+    let changed = previous != Some(target) || matching != Some(0);
+    test(&primary)?;
+    if changed { write_profiles(target, env, primary, profiles)?; }
+    Ok(changed)
+}
+
+fn usable_profile(profile: &Profile) -> bool {
+    profile.base_url.len() <= 2048
+        && strict_model_url(&profile.base_url).is_some()
+        && validate_model_transport(&profile.base_url, &profile.api_key, profile.custom_headers.as_deref()).is_ok()
+        && !profile.model.trim().is_empty()
+        && profile.model.len() <= 256
+        && !profile.model.contains(['\r', '\n', '\0'])
+        && profile.api_key.len() <= 16384
+        && !profile.api_key.contains(['\r', '\n', '\0'])
+        && (!profile.api_key.trim().is_empty()
+            || (keyless_loopback(&profile.base_url) && !profile.has_custom_headers()))
+}
+
+fn write_profiles(
+    target: &Path,
+    env: HashMap<String, String>,
+    primary: Profile,
+    profiles: Vec<Profile>,
+) -> Result<(), String> {
+    let mut env: BTreeMap<_, _> = env.into_iter().collect();
     // These two legacy names are aliases for the default, not separate settings.
     env.remove("OPENAI_MODEL");
     env.remove("VORTOONE_MODEL");
@@ -692,8 +917,7 @@ fn save(target: &Path, previous: Option<&Path>, input: ModelInput) -> Result<boo
     for (key, value) in env {
         text.push_str(&format!("{key}={}\n", quote(&value)));
     }
-    atomic_write(target, &text)?;
-    Ok(settings_changed)
+    atomic_write(target, &text)
 }
 
 fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
@@ -728,7 +952,8 @@ fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
 }
 
 fn trusted(label: &str, url: &tauri::Url) -> bool {
-    label == "model-settings" && crate::packaged_page(url, "model-settings.html")
+    crate::is_model_settings_window(label)
+        && crate::packaged_page(url, "model-settings.html")
 }
 
 fn check(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -783,27 +1008,85 @@ pub async fn model_settings_save(
     app: tauri::AppHandle,
     input: ModelInput,
 ) -> Result<(), String> {
+    update_model_settings(window, app, false, move |target, previous| {
+        save(target, previous, input)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn model_settings_quick_save(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    input: QuickModelInput,
+) -> Result<(), String> {
+    if window.label() != crate::QUICK_MODEL_SETTINGS_WINDOW {
+        return Err("只有快速配置窗口可以保存并测试。".into());
+    }
+    let handle = app.clone();
+    update_model_settings(window, app, true, move |target, previous| {
+        let backend = handle.state::<crate::backend::Backend>();
+        let port = backend.local_port().ok_or("请先启动本机工作区。")?;
+        let key = crate::backend::owner_key(&target.with_file_name(crate::places::OWNER_KEY_FILE))?;
+        save_quick(target, previous, input, |profile| {
+            crate::backend::probe_model_settings(port, &key, &profile.base_url, &profile.api_key, &profile.model)
+        })
+    }).await
+}
+
+#[tauri::command]
+pub async fn model_settings_set_default(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    default_id: String,
+) -> Result<(), String> {
+    update_model_settings(window, app, false, move |target, previous| {
+        set_default(target, previous, &default_id)
+    })
+    .await
+}
+
+async fn update_model_settings(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    tested: bool,
+    update: impl FnOnce(&Path, Option<&Path>) -> Result<bool, String> + Send + 'static,
+) -> Result<(), String> {
     check(&window)?;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let settings_changed = tauri::async_runtime::spawn_blocking(move || {
-        let guard = MODEL_SETTINGS_WRITE
+    let handle = app.clone();
+    let active_port = tauri::async_runtime::spawn_blocking(move || {
+        let lifecycle = handle.state::<crate::ConnectionGate>();
+        let _operation = lifecycle.maintenance().map_err(|_| "本机服务正在启动或维护，请稍后保存。")?;
+        let _guard = MODEL_SETTINGS_WRITE
             .lock()
             .map_err(|_| "模型配置暂时不可用，请重试。".to_string())?;
-        let changed = save(
-            &data.join("model.env"),
-            env_file(&config, &data).as_deref(),
-            input,
-        )?;
-        drop(guard);
-        Ok::<bool, String>(changed)
+        update(&data.join("model.env"), env_file(&config, &data).as_deref())?;
+        let backend = handle.state::<crate::backend::Backend>();
+        // Retry activation even after an unchanged write if the previous response was lost.
+        let Some(port) = backend.local_port() else { return Ok(None); };
+        let key = crate::backend::owner_key(&data.join(crate::places::OWNER_KEY_FILE))
+            .map_err(|_| "模型配置已保存，本机服务暂时无法应用。请重试。".to_string())?;
+        crate::backend::refresh_model_settings(port, &key, tested)?;
+        Ok::<_, String>(Some(port))
     })
     .await
     .map_err(|_| "模型配置保存未完成，请重试。".to_string())??;
-    if settings_changed {
-        crate::connect(app);
+    if active_port.is_some_and(|port| app.state::<crate::LiveAddress>().port() == port) {
+        if let Some(workspace) = app.get_webview_window(crate::LIVE) {
+            let _ = workspace.eval("window.dispatchEvent(new Event('vortoone:desktop-models-changed'))");
+            if tested {
+                let _ = workspace.eval("window.dispatchEvent(new Event('vortoone:desktop-model-tested'))");
+            }
+        }
     }
-    let _ = window.close();
+    if crate::hides_on_close(window.label()) {
+        // Destroying this webview during its save IPC can race a WebKit layer commit.
+        let _ = window.hide();
+    } else {
+        let _ = window.close();
+    }
     Ok(())
 }
 
@@ -826,6 +1109,7 @@ mod tests {
             default_id: default.into(),
             services: None,
             profiles: Some(profiles),
+            revision: None,
         }
     }
 
@@ -833,6 +1117,100 @@ mod tests {
         crate::backend::allowed_env(&fs::read_to_string(path).unwrap())
             .into_iter()
             .collect()
+    }
+
+    #[test]
+    fn full_editor_save_rejects_a_stale_list_and_preserves_a_new_default() {
+        let root = test_root("stale-model-editor");
+        let target = root.join("model.env");
+        let with_models = |default: &str, add_deepseek: bool| {
+            let mut rows = vec![
+                profile("a", "https://provider-a.example/v1", "model-a", "key-a"),
+                profile("b", "https://provider-b.example/v1", "model-b", "key-b"),
+            ];
+            if add_deepseek {
+                rows.push(profile("deepseek", "https://api.deepseek.com/v1", "deepseek-flash", "key-d"));
+            }
+            settings(default, rows)
+        };
+        save(&target, None, with_models("a", false)).unwrap();
+        let stale = ModelSettings::read(Some(&target)).unwrap().view().revision;
+
+        set_default(&target, Some(&target), "b").unwrap();
+        let before = fs::read(&target).unwrap();
+        let mut outdated = with_models("a", true);
+        outdated.revision = Some(stale);
+        assert!(save(&target, Some(&target), outdated).unwrap_err().contains("有更新"));
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        let revision = ModelSettings::read(Some(&target)).unwrap().view().revision;
+        for changed in [true, false] {
+            let mut fresh = with_models("b", true);
+            fresh.revision = Some(revision.clone());
+            // If the save response was lost, repeating an already-applied edit may retry activation.
+            assert_eq!(save(&target, Some(&target), fresh).unwrap(), changed);
+        }
+        assert_eq!(ModelSettings::read(Some(&target)).unwrap().view().default_id.as_deref(), Some("b"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn quick_model_preserves_old_settings_on_rejection_and_other_profiles_on_success() {
+        let root = test_root("quick-model");
+        let target = root.join("model.env");
+        let previous = profile("prior", "https://existing.example/v1", "old-model", "old-key");
+        save(&target, None, settings("prior", vec![previous])).unwrap();
+        let before = fs::read(&target).unwrap();
+        let input = || QuickModelInput {
+            base_url: "https://api.openai.com/v1".into(),
+            api_key: " fixture-key ".into(),
+            model: "selected-model".into(),
+        };
+        let result = save_quick(&target, Some(&target), input(), |_| Err("Rejected".into()));
+        assert_eq!(result.unwrap_err(), "Rejected");
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        assert!(save_quick(&target, Some(&target), input(), |draft| {
+            assert_eq!(draft.api_key, "fixture-key");
+            assert_eq!(fs::read(&target).unwrap(), before);
+            Ok(())
+        }).unwrap());
+        let saved = ModelSettings::read(Some(&target)).unwrap();
+        assert_eq!(saved.profiles.len(), 2);
+        assert_eq!(saved.profiles[0].model, "selected-model");
+        assert_eq!(saved.profiles[1].model, "old-model");
+        assert!(!save_quick(&target, Some(&target), input(), |_| Ok(())).unwrap());
+
+        let mut non_preset = input();
+        non_preset.base_url = "https://other.example/v1".into();
+        assert!(save_quick(&target, Some(&target), non_preset, |_| panic!("Unexpected probe")).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_reset_retires_legacy_models_without_removing_the_external_file() {
+        let root = test_root("reset-legacy-models");
+        let legacy = root.join("external.env");
+        fs::write(&legacy, "OPENAI_API_KEY=fixture").unwrap();
+        fs::write(
+            root.join(crate::backend::CONFIG_FILE),
+            serde_json::json!({ "env_file": legacy }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(env_file(&root, &root), Some(legacy.clone()));
+
+        let reset = crate::places::LocalState {
+            ignore_legacy_model_env: true,
+            ..crate::places::LocalState::default()
+        };
+        crate::places::write_local(&root, &reset).unwrap();
+        assert_eq!(env_file(&root, &root), None);
+        assert!(legacy.is_file());
+
+        let saved = root.join("model.env");
+        fs::write(&saved, "OPENAI_API_KEY=new-fixture").unwrap();
+        assert_eq!(env_file(&root, &root), Some(saved));
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn test_root(suffix: &str) -> PathBuf {
@@ -846,6 +1224,10 @@ mod tests {
     fn remote_or_wrong_window_cannot_read_or_write_credentials() {
         assert!(trusted(
             "model-settings",
+            &"tauri://localhost/model-settings.html".parse().unwrap()
+        ));
+        assert!(trusted(
+            crate::DEEPSEEK_MODEL_SETTINGS_WINDOW,
             &"tauri://localhost/model-settings.html".parse().unwrap()
         ));
         for (label, url) in [
@@ -893,6 +1275,57 @@ mod tests {
         let error = save(&target, None, request).unwrap_err();
         assert!(error.contains("API Key"));
         assert!(!target.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn clearing_a_loopback_key_preserves_the_saved_profile_when_headers_need_it() {
+        use serde_json::json;
+
+        let root = test_root("local-clear-key");
+        let target = root.join("model.env");
+        let base = "http://127.0.0.1:8000/v1";
+        let headers = "x-gateway-token:fixture-header";
+        let legacy = format!(
+            "OPENAI_API_BASE={base}\nDEFAULT_MODEL=local-model\nOPENAI_API_KEY=fixture-key\n"
+        );
+        fs::write(
+            &target,
+            format!("{legacy}OPENAI_CUSTOM_HEADERS={headers}\n"),
+        )
+        .unwrap();
+        let request = |key, clear| {
+            serde_json::from_value(json!({
+                "defaultId": LEGACY_PROFILE_ID,
+                "services": [{
+                    "baseUrl": base,
+                    "apiKey": key,
+                    "clearKey": clear,
+                    "credentialProfileId": LEGACY_PROFILE_ID,
+                    "models": [{"id": LEGACY_PROFILE_ID, "model": "local-model"}],
+                }],
+            }))
+            .unwrap()
+        };
+        let view =
+            serde_json::to_value(ModelSettings::read(Some(&target)).unwrap().view()).unwrap();
+        assert_eq!(view["profiles"][0]["hasCustomHeaders"], true);
+        assert!(!view.to_string().contains(headers));
+        let before = fs::read(&target).unwrap();
+        let error = save(&target, Some(&target), request("", true)).unwrap_err();
+        assert!(error.contains("保留或更换 API Key"));
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        assert!(save(&target, Some(&target), request("replacement-key", false)).unwrap());
+        assert_eq!(values(&target)["OPENAI_API_KEY"], "replacement-key");
+        assert_eq!(values(&target)["OPENAI_CUSTOM_HEADERS"], headers);
+
+        fs::write(&target, legacy).unwrap();
+        assert!(save(&target, Some(&target), request("", true)).unwrap());
+        assert_eq!(values(&target)["OPENAI_API_KEY"], "");
+        let view = ModelSettings::read(Some(&target)).unwrap().view();
+        assert!(view.profiles[0].is_selectable);
+        assert!(!view.profiles[0].has_custom_headers);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1095,6 +1528,111 @@ mod tests {
         assert!(save(&target, Some(&target), input("b", &["a", "b", "c"])).unwrap());
         assert!(save(&target, Some(&target), input("b", &["a", "b"])).unwrap());
         assert!(!save(&target, Some(&target), input("b", &["a", "b"])).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn switching_the_default_preserves_saved_service_credentials_and_runtime_settings() {
+        let root = test_root("switch-default");
+        let target = root.join("model.env");
+        let first = Profile {
+            id: "first".into(),
+            base_url: "https://first.example.test/v1".into(),
+            model: "shared-model-name".into(),
+            api_key: "first-key".into(),
+            custom_headers: Some("x-first-token:first-header".into()),
+        };
+        let second = Profile {
+            id: "second".into(),
+            base_url: "https://second.example.test/v1".into(),
+            model: "shared-model-name".into(),
+            api_key: "latest-second-key".into(),
+            custom_headers: Some("x-second-token:second-header".into()),
+        };
+        let other = Profile {
+            id: "third".into(),
+            base_url: "http://localhost:11434/v1".into(),
+            model: "local-model".into(),
+            api_key: String::new(),
+            custom_headers: None,
+        };
+        write_profiles(
+            &target,
+            HashMap::from([("OPENAI_MAX_RETRIES".into(), "2".into())]),
+            first,
+            vec![second, other],
+        )
+        .unwrap();
+
+        assert!(set_default(&target, Some(&target), "second").unwrap());
+        let selected = ModelSettings::read(Some(&target)).unwrap();
+        assert_eq!(selected.view().default_id.as_deref(), Some("second"));
+        assert_eq!(
+            selected.env["OPENAI_API_BASE"],
+            "https://second.example.test/v1"
+        );
+        assert_eq!(selected.env["OPENAI_API_KEY"], "latest-second-key");
+        assert_eq!(
+            selected.env["OPENAI_CUSTOM_HEADERS"],
+            "x-second-token:second-header"
+        );
+        assert_eq!(selected.env["OPENAI_MAX_RETRIES"], "2");
+        assert_eq!(selected.profiles[1].api_key, "first-key");
+        assert_eq!(selected.profiles[2].id, "third");
+        assert!(!set_default(&target, Some(&target), "second").unwrap());
+
+        assert!(set_default(&target, Some(&target), "first").unwrap());
+        assert_eq!(
+            values(&target)["OPENAI_CUSTOM_HEADERS"],
+            "x-first-token:first-header"
+        );
+        assert!(set_default(&target, Some(&target), "third").unwrap());
+        assert_eq!(values(&target)["OPENAI_API_KEY"], "");
+        assert!(!values(&target).contains_key("OPENAI_CUSTOM_HEADERS"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selecting_an_invalid_missing_or_unusable_saved_model_does_not_change_the_file() {
+        let root = test_root("reject-default");
+        let target = root.join("model.env");
+        let profile = |id: &str, address: &str, model: &str, key: &str| Profile {
+            id: id.into(),
+            base_url: address.into(),
+            model: model.into(),
+            api_key: key.into(),
+            custom_headers: None,
+        };
+        let cloud = "https://service.example.test/v1";
+        let local = "http://localhost:11434/v1";
+        write_profiles(
+            &target,
+            HashMap::new(),
+            profile("cloud", cloud, "cloud-model", "saved-key"),
+            vec![
+                profile("no-model", cloud, "", "saved-key"),
+                profile("no-key", cloud, "cloud-model", ""),
+                profile("bad-url", "file:///invalid", "model", "saved-key"),
+                profile("usable", local, "local-model", ""),
+            ],
+        )
+        .unwrap();
+        let selectable: Vec<_> = ModelSettings::read(Some(&target))
+            .unwrap()
+            .view()
+            .profiles
+            .into_iter()
+            .filter(|profile| profile.is_selectable)
+            .map(|profile| profile.id)
+            .collect();
+        assert_eq!(selectable, ["cloud", "usable"]);
+        let original = fs::read(&target).unwrap();
+        for id in ["not valid", "removed", "no-model", "no-key", "bad-url"] {
+            assert!(set_default(&target, Some(&target), id).is_err());
+            assert_eq!(fs::read(&target).unwrap(), original);
+        }
+        assert!(set_default(&target, Some(&target), "usable").unwrap());
+        assert_eq!(values(&target)["DEFAULT_MODEL"], "local-model");
         fs::remove_dir_all(root).unwrap();
     }
 

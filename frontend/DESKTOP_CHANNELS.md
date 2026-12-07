@@ -84,7 +84,7 @@ npm run desktop-dev:draft  # 将已校验的开发包和校验和上传为发布
 
 ## 新版 Desktop 正式构建
 
-正式构建使用同一个新版外壳，版本取自 `apps/desktop-dev/src-tauri/tauri.stable.conf.json`。Dev 仍保留独立安装身份。正式版第一次启动创建自己的工作区，不导入旧版项目或凭据。旧版和 Dev 的数据文件保留在原处。
+正式构建使用同一个新版外壳，版本取自 `apps/desktop-dev/src-tauri/tauri.stable.conf.json`。发版准备时把根目录 `pyproject.toml` 的版本改成同一个号（常开电脑自报版本和服务器发布文件用它），单元测试会核对两处一致。Dev 仍保留独立安装身份。正式版第一次启动创建自己的工作区，不导入旧版项目或凭据。旧版和 Dev 的数据文件保留在原处。
 
 - Windows x64 和 Ubuntu 24.04 amd64 通过「VortoOne stable installer checks」生成 NSIS 与 DEB。两者都从固定的目标平台 CPython 归档构建，在对应平台安装并验证独立后端。
 - Apple Silicon Mac 从已合入 main 的干净提交运行 `node frontend/scripts/bundle-desktop-stable-macos.mjs <发布说明文件>`，生成 Developer ID 签名、公证的 DMG 和签名更新包。
@@ -106,8 +106,8 @@ Windows 和 Ubuntu 的正式版会在启动时检查更新，也可从「工作�
 
 ### Windows 商店版
 
-Microsoft Store 的 x64 MSIX 复用正式 Windows 构建的主程序、前端和完整随包后端（包括许可及对应的 FFmpeg 源码资料）。安装后由 Microsoft Store 更新。商店版和 EXE 版有各自的本机数据目录，可以并排安装；已有本机工作区走「搬家」导出与导入流程，模型凭据及设备连接按需要重新配置。
+Microsoft Store 的 x64 MSIX 复用正式 Windows 构建的主程序、前端和完整随包后端（包括许可及对应的 FFmpeg 源码资料）。安装后由 Microsoft Store 更新。商店版和 EXE 版有各自的本机数据目录，可以并排安装。已有本机工作区先把 EXE 升级到支持「搬家」的版本，再从「工作区」菜单导出搬家包并在商店版导入。模型凭据及设备连接按需要重新配置。
 
 在 Partner Center 预留应用名称后，将「产品管理 → 产品标识」里的包名称、发布者和发布者显示名称分别配置为 GitHub Actions 的 `VORTOONE_STORE_PACKAGE_NAME`、`VORTOONE_STORE_PUBLISHER`、`VORTOONE_STORE_PUBLISHER_DISPLAY_NAME`。在 main 上手动运行「VortoOne stable installer checks」，从独立的 `VortoOne-Store-windows-x64` 产物取出 MSIX，首次经 Partner Center 提交。也可以在 Windows x64 上先完成正式 NSIS 构建，再运行 `node frontend/scripts/bundle-desktop-store.mjs`。正式包保持未签名，由商店审核通过后签名。
 
-商店版本号使用 `(主版本 + 1).次版本.补丁号.0`，例如应用 0.3.21 对应 MSIX 1.3.21.0。Windows CI 使用独立测试标识和临时证书安装 MSIX，校验包身份、内置后端、登录交接和界面资源，并检查应用自己的更新器已关闭。上架前还要在 Windows 客户端验证实际窗口、从旧 EXE 迁移及安装更新，并在商店资料中披露实时生成式 AI。旧版 EXE 的用户可以继续使用原更新通道。
+商店版本号使用 `(主版本 + 1).次版本.补丁号.0`，例如应用 0.3.21 对应 MSIX 1.3.21.0。Windows CI 使用独立测试标识和临时证书安装 MSIX，校验包身份、内置后端、登录交接和界面资源，并检查应用自己的更新器已关闭。CI 也验证随包的 EXE 导出、MSIX 导入和同一包身份原地升级后的数据保留。正式上架时还要验证实际桌面窗口及 Microsoft Store 下发的更新，并在商店资料中披露实时生成式 AI。旧版 EXE 的用户可以继续使用原更新通道。

@@ -168,8 +168,10 @@ def _join_codes_on() -> bool:
 
 
 def _invitation_origin(request: Request) -> str:
-    """邀请优先走配置的 HTTPS 源。和 Desktop 一样，只收主机和可选端口。"""
-    configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip()
+    """邀请优先走配置的 HTTPS 源（环境变量或已开启的远程访问隧道）。和 Desktop 一样，只收主机和可选端口。"""
+    from src.gateway.remote_access import active_public_origin
+
+    configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip() or active_public_origin(os.getcwd())
     fallback = str(request.base_url).rstrip("/")   # 协议由 ASGI 提供，不从任意转发头拼链接
     if not re.fullmatch(r"https://[^/?#@\\\s\x00-\x1f\x7f]+/?", configured, flags=re.IGNORECASE):
         return fallback
@@ -250,7 +252,8 @@ def _member_dm(request: Request, org_id: str, channel_id: str):
     return root, staff_id, who
 
 
-async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any]) -> None:
+async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any], *,
+                               replayed: bool = False) -> None:
     """消息已经发出：叫到的 agent 接活。出了什么问题都不影响这条消息本身（agent 会在话题里说明）。
     留在事件循环线程：派活要把任务登记进执行池。"""
     root = _pkg()._root(org_id)
@@ -265,7 +268,7 @@ async def _call_channel_agents(request: Request, org_id: str, channel_id: str, m
         staff = [handle for handle in handles if handle != MAIN_CHANNEL_AGENT]
         if staff:
             await _pkg()._dispatch_ready(root)
-            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff)
+            app_channel_agents.call(root, service, actor, channel_id, message, handles=staff, replayed=replayed)
     except Exception:  # noqa: BLE001 —— 消息已存好，叫 agent 失败不能让发消息报错
         logging.getLogger(__name__).warning("频道里叫 agent 失败", exc_info=True)
 
@@ -512,25 +515,6 @@ async def _waiting_for(root: str, who) -> List[Dict[str, Any]]:
     """此刻等这个人决定的审批：所有者是全部待批（含专员提议），成员只有替所有者代批的那些。"""
     live = app_waiting.live_approvals(root, who)
     return live + await asyncio.to_thread(_staff_proposal_approvals, root) if who.is_owner else live
-
-
-# 「右手代批」：新版界面里是主助理替人处理别的 agent 提的新建 agent、改 agent 设置的提议。
-# 这里会提这类提议的只有主助理自己（专员不提议），代批就等于助理批自己的提议，违反「助理不能自己批」
-# （2026-11-22 放开提议时定的）。所以如实是关着的，打开回 409 并说明原因；等专员也能提议再接。
-_RIGHT_HAND_OFF = "现在会提议的只有助理自己，让它代批就是自己批自己的提议，所以不能打开"
-
-
-_RIGHT_HAND_FIELDS = {"enabled", "newAgents", "agentChanges", "budgetCapNanoUsd", "guidance"}
-
-
-def _right_hand(root: str, who) -> Dict[str, Any]:
-    main = views.main_agent_id(root)
-    name = next((a["name"] for a in views.agents(root) if a["id"] == main), None)
-    return {"enabled": False, "newAgents": False, "agentChanges": False, "budgetCapNanoUsd": 0, "guidance": "",
-            "pausedAt": None, "rightHand": {"id": main, "name": name} if who.is_owner else None,
-            "mayDecide": {"newAgents": who.is_owner, "agentChanges": who.is_owner},
-            "caps": {"decisionsPerDay": 0, "newAgentsPerDay": 0, "monthNanoUsd": 0},
-            "used": {"decisionsToday": 0, "newAgentsToday": 0, "monthNanoUsd": 0}}
 
 
 async def _owner_write(request: Request, root: str, what: str):

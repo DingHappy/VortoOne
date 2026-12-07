@@ -27,9 +27,8 @@ public struct MobileReadState: Sendable {
     public private(set) var instanceId: String?
     public private(set) var profile = ReadSource<Profile>()
     public private(set) var mainChat = ReadSource<MainChat>()
-    public private(set) var goals = ReadSource<Goals>()
     public var allCurrent: Bool {
-        profile.freshness == .current && mainChat.freshness == .current && goals.freshness == .current
+        profile.freshness == .current && mainChat.freshness == .current
     }
     public init() {}
 
@@ -40,12 +39,10 @@ public struct MobileReadState: Sendable {
         instanceId = snapshot.instanceId
         profile.accept(snapshot.sources.profile)
         mainChat.accept(snapshot.sources.mainChat)
-        goals.accept(snapshot.sources.goals)
     }
 
     public mutating func markHistorical() {
         profile.markHistorical()
         mainChat.markHistorical()
-        goals.markHistorical()
     }
 }

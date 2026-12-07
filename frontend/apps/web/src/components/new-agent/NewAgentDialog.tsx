@@ -1,8 +1,6 @@
-import type { ConnectorDef } from "@vortoone/client";
 import {
   keys,
   useAgents,
-  useCatalog,
   useChannels,
   useCreateAgent,
   useDms,
@@ -10,13 +8,11 @@ import {
   useSkill,
   useSkills,
 } from "@vortoone/client";
-import { type Level, saveLevels } from "@vortoone/client/lib/access-levels";
 import { errorText as failureText } from "@vortoone/client/lib/errors";
 import { FIELD_LIMITS } from "@vortoone/client/lib/field-limits";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { useHeldWhile } from "@vortoone/client/lib/hold";
 import { addsAgentsTo, can } from "@vortoone/client/lib/permissions";
-import { connectorName, scopeText } from "@vortoone/client/lib/scopes";
 import { skillsToGive } from "@vortoone/client/lib/skills";
 import { isPersonal } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -24,14 +20,12 @@ import {
   type AgentColor,
   agentTones,
   Button,
-  ChipButton,
   Dialog,
   DialogBody,
   DialogFooter,
   Icon,
   LimitLine,
   limitShown,
-  OptionList,
   overLimit,
   PixelSky,
   pixelBurst,
@@ -46,10 +40,8 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   createContext,
   type KeyboardEvent,
-  lazy,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -61,19 +53,15 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { useConnectedById } from "@/components/AccessLevels";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { LookPicker } from "@/components/AgentFields";
 import { useConnectAi } from "@/components/ConnectAi";
-import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
-import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { agentCoverOptions, facePool } from "@/components/Sky";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import {
   BLANK_LOOK,
-  type CardLevel,
   freeHandle,
   handleForName,
   PERSONAL_STARTERS,
@@ -89,14 +77,12 @@ import {
 } from "@/lib/new-agent";
 import { useScrollEdges } from "@/lib/scroll-edges";
 import { useToast } from "@/lib/toast";
-import { AppsPickerDialog } from "./AppsPicker";
 import { PersonalCodexDialog, usePersonalCodexStatus } from "./PersonalCodexDialog";
 import { useNewAgentBrain } from "./useNewAgentBrain";
 import "../team-plan.css";
 import "./new-agent-card.css";
 
 /** "Trazer agentes de outro app", loaded when it opens: every app's reader stays out of the app's first load. */
-const ImportAgentsDialog = lazy(() => import("./ImportAgentsDialog").then((m) => ({ default: m.ImportAgentsDialog })));
 
 /*
  * A new agent (ADR 0164): one dialog for every way in. On the left, from scratch first, then the ready-made starting
@@ -118,8 +104,6 @@ interface Draft {
   /** What it does, in its own voice: its bubble on the card, its first message, its setup's `hello`. */
   what: string;
   look: Look;
-  /** The connected apps it gets at once, at their levels (catalog ids). */
-  apps: Record<string, CardLevel>;
   /** The skills it opens when needed (library ids); null: its starting point's suggestions, as they load. */
   skills: string[] | null;
   /** How it works: its instructions, edited on the card. */
@@ -129,72 +113,8 @@ interface Draft {
 export interface NewAgentRequest {
   /** A channel's "Criar agente": it starts in that channel too. */
   channelId?: string | null;
-  /** Back from connecting an app elsewhere (OAuth): the card as it was, and the app that just connected. */
-  resume?: { sel: Pick; drafts: Partial<Record<Pick, Draft>>; connected: string | null };
   /** A plan account of the person's own just connected ("Criar um agente com este plano"): it thinks with that one. */
   accountId?: string;
-}
-
-/**
- * Connecting an app from the card may sign in on the provider's page, which reloads the app: the card waits here for
- * the way back (`?newAgent=resume`, plus the server's `?connected=`), for an hour, in this tab only.
- */
-const RESUME_KEY = "agentes:new-agent";
-const RESUME_PARAM = "newAgent";
-const RESUME_TTL = 60 * 60 * 1000;
-interface Saved {
-  org: string;
-  at: number;
-  channelId: string | null;
-  sel: Pick;
-  drafts: Partial<Record<Pick, Draft>>;
-  /** The app being connected (catalog id). */
-  pending: string;
-}
-
-function saveForReturn(saved: Omit<Saved, "at">) {
-  try {
-    sessionStorage.setItem(RESUME_KEY, JSON.stringify({ ...saved, at: Date.now() }));
-  } catch {
-    // No storage (a private window): back from the provider the card starts over.
-  }
-}
-
-function forgetReturn() {
-  try {
-    sessionStorage.removeItem(RESUME_KEY);
-  } catch {
-    // Nothing kept.
-  }
-}
-
-/** The card to reopen when this page is the way back from connecting one of its apps; takes its parameters out. */
-function takeResume(orgId: string): NewAgentRequest | null {
-  if (typeof window === "undefined") return null;
-  const url = new URL(window.location.href);
-  if (url.searchParams.get(RESUME_PARAM) !== "resume") return null;
-  const connected = url.searchParams.get("connected");
-  for (const param of [RESUME_PARAM, "connected", "outcome"]) url.searchParams.delete(param);
-  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  let saved: Saved | null = null;
-  try {
-    saved = JSON.parse(sessionStorage.getItem(RESUME_KEY) ?? "null") as Saved | null;
-  } catch {
-    saved = null;
-  }
-  forgetReturn();
-  if (!saved || saved.org !== orgId || Date.now() - saved.at > RESUME_TTL) return null;
-  return {
-    channelId: saved.channelId,
-    resume: { sel: saved.sel, drafts: saved.drafts, connected: connected === saved.pending ? connected : null },
-  };
-}
-
-/** The level an app comes onto the card at: write for a person's own agent, a team's at its role's (else read). */
-function cardLevelFor(personal: boolean, role: RoleId | null, appId: string): CardLevel | null {
-  if (personal) return "write";
-  const level = (ROLE_DEFAULTS[role ?? "custom"].levels as Record<string, Level>)[appId];
-  return level === "none" ? null : level === "write" ? "write" : "read";
 }
 
 interface Flight {
@@ -231,11 +151,6 @@ export function NewAgentProvider({ children }: { children: ReactNode }) {
     window.addEventListener(NEW_AGENT_EVENT, onAsk);
     return () => window.removeEventListener(NEW_AGENT_EVENT, onAsk);
   }, [open]);
-  // Back from connecting one of the card's apps on the provider's page: the card as it was.
-  useEffect(() => {
-    const back = takeResume(org.id);
-    if (back) setRequest({ ...back, n: 1 });
-  }, [org.id]);
   return (
     <NewAgentContext.Provider value={value}>
       {children}
@@ -367,11 +282,8 @@ function NewAgentDialog({
   const toast = useToast();
   const navigate = useNavigate();
   const personal = isPersonal(org);
-  const managesAgents = can(org, "manage_agents");
   const agents = useAgents(org.id);
   const members = useMembers(org.id);
-  const catalog = useCatalog();
-  const connected = useConnectedById();
   const channels = useChannels(org.id);
   const dms = useDms(org.id);
   const library = useSkills(org.id);
@@ -387,31 +299,15 @@ function NewAgentDialog({
     () => ["zero", ...(personal ? PERSONAL_STARTERS.map((s) => s.id) : ROLE_GROUPS.flatMap((g) => [...g.roles]))],
     [personal],
   );
-  const back = request.resume && picks.includes(request.resume.sel) ? request.resume : null;
-  const [sel, setSel] = useState<Pick>(back?.sel ?? picks[1] ?? "zero");
-  const [drafts, setDrafts] = useState<Partial<Record<Pick, Draft>>>(() => {
-    // Back from connecting an app: the cards as they were, that app on the one being made.
-    if (!back) return {};
-    const all = Object.fromEntries(
-      Object.entries(back.drafts).map(([k, d]) => [k, { ...d, instructions: d?.instructions ?? "" }]),
-    ) as Partial<Record<Pick, Draft>>;
-    const d = all[back.sel];
-    const level = back.connected ? (cardLevelFor(personal, roleOf(back.sel), back.connected) ?? "read") : null;
-    if (d && back.connected && level) all[back.sel] = { ...d, apps: { ...d.apps, [back.connected]: level } };
-    return all;
-  });
+  const [sel, setSel] = useState<Pick>(picks[1] ?? "zero");
+  const [drafts, setDrafts] = useState<Partial<Record<Pick, Draft>>>({});
   const [lookOpen, setLookOpen] = useState(false);
-  // Narrow: the list, then the card (back keeps the pick and every card's edits). Back from a provider's page, the card.
+  // Narrow: the list, then the card (back keeps the pick and every card's edits).
   const steps = useMediaQuery(NEW_AGENT_STEPS_QUERY);
-  const [step, setStep] = useState<"list" | "card">(back ? "card" : "list");
+  const [step, setStep] = useState<"list" | "card">("list");
   const onCard = !steps || step === "card";
   const onList = !steps || step === "list";
   const [preview, setPreview] = useState<LookPatch | null>(null);
-  const [picking, setPicking] = useState(false);
-  // An app being connected from the picker: it lands on the card once it shows as connected.
-  const [flow, setFlow] = useState<FlowState | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  const [appOpen, setAppOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addingSkills, setAddingSkills] = useState(false);
   const [skillOpen, setSkillOpen] = useState<string | null>(null);
@@ -428,36 +324,18 @@ function NewAgentDialog({
   const backButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // The catalog's apps by id, and the ones connected here (what a new agent may use at once).
-  const defs = useMemo(() => new Map((catalog.data?.connectors ?? []).map((d) => [d.id, d])), [catalog.data]);
-  const items = useMemo(() => [...connected.values()], [connected]);
-  const connectedApps = useMemo(() => {
-    const out = new Map<string, string>();
-    for (const item of items) if (item.def && !item.custom && !out.has(item.def.id)) out.set(item.def.id, item.id);
-    return out;
-  }, [items]);
-
   /**
-   * A starting point's card as it opens: its name, its voice, its look, its instructions and the apps it gets at once:
-   * only the ones connected here, each at its level (who doesn't manage agents gives none). Its starting point's other
-   * apps are suggested by its chat's checklist.
+   * A starting point's card as it opens: its name, its voice, its look and its instructions. What it may use comes
+   * from its role; its starting point's apps are suggested by its chat's checklist.
    */
   const fresh = (pick: Pick): Draft => {
-    const role = roleOf(pick);
     const starter = starterOf(pick);
-    const apps: Record<string, CardLevel> = {};
-    if (managesAgents)
-      for (const appId of connectedApps.keys()) {
-        const level = cardLevelFor(personal, role, appId);
-        if (level) apps[appId] = level;
-      }
-    if (pick === "zero") return { name: "", what: "", look: { ...BLANK_LOOK }, apps, skills: null, instructions: "" };
+    if (pick === "zero") return { name: "", what: "", look: { ...BLANK_LOOK }, skills: null, instructions: "" };
     if (starter)
       return {
         name: starter.name,
         what: tt(`newAgent.hello.${starter.id}`),
         look: { ...starter.look },
-        apps,
         skills: null,
         instructions: tt(`newAgent.starters.${starter.id}.instructions`),
       };
@@ -466,7 +344,6 @@ function NewAgentDialog({
       name: tt(`newAgent.roles.${id}.agent`),
       what: tt(`newAgent.hello.${id}`),
       look: { ...ROLE_DEFAULTS[id].look } as Look,
-      apps,
       skills: null,
       instructions: tt(`newAgent.roles.${id}.instructions`),
     };
@@ -690,11 +567,10 @@ function NewAgentDialog({
       const what = draft.what.trim();
       // How it works, as written on the card; from scratch with nothing there, what it does.
       const instructions = draft.instructions.trim() || what;
-      // Its checklist suggests its starting point's apps not connected yet, then the card's (ADR 0164).
-      const later = Object.entries(starterApps({ role, starter: starter?.id ?? null })).filter(
-        ([id]) => !connectedApps.has(id) && !draft.apps[id],
+      // Its checklist shows its starting point's apps (ADR 0164); what it may use comes from its role.
+      const setupApps = Object.fromEntries(
+        Object.entries(starterApps({ role, starter: starter?.id ?? null })).slice(0, SETUP_APPS_MAX),
       );
-      const setupApps = Object.fromEntries([...later, ...Object.entries(draft.apps)].slice(0, SETUP_APPS_MAX));
       const agent = await create.mutateAsync({
         name,
         handle,
@@ -724,15 +600,6 @@ function NewAgentDialog({
             joins.map((c) => ({ channelId: c.id })),
           ),
         );
-      // The connected apps at the card's levels; one taken off the card goes to none.
-      if (managesAgents) {
-        const chosen: Record<string, Level> = {};
-        for (const item of items) {
-          if (!item.def || item.custom) continue;
-          chosen[`connector:${item.id}`] = draft.apps[item.def.id] ?? "none";
-        }
-        if (Object.keys(chosen).length > 0) await savePart(failures, () => saveLevels(api, org.id, agent.id, chosen));
-      }
       const skills = library.data ?? [];
       if (skills.length > 0)
         await savePart(failures, () =>
@@ -774,40 +641,8 @@ function NewAgentDialog({
     }
   };
 
-  const appIds = Object.keys(draft.apps);
-  const levelFor = (appId: string): CardLevel => cardLevelFor(personal, role, appId) ?? "read";
-  const takeApp = (appId: string) => {
-    update({ apps: { ...draft.apps, [appId]: levelFor(appId) } });
-    react();
-  };
-  // Connecting from the picker: kept for the way back if the provider's page reloads the app.
-  const connectApp = (def: ConnectorDef) => {
-    saveForReturn({
-      org: org.id,
-      channelId: request.channelId ?? null,
-      sel,
-      drafts: { ...drafts, [sel]: draft },
-      pending: def.id,
-    });
-    setPending(def.id);
-    setFlow({ step: 0, def });
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once the app being connected shows as connected
-  useEffect(() => {
-    if (!pending || !connectedApps.has(pending)) return;
-    if (managesAgents) takeApp(pending);
-    setPending(null);
-    forgetReturn();
-  }, [pending, connectedApps]);
   const skillsLeft = lib.filter((s) => !chosenSkills.includes(s.id));
-  const appName = (id: string) => {
-    const def = defs.get(id);
-    return def ? connectorName(t, def) : id;
-  };
-  const appIcon = (id: string) => <ConnectorIcon def={defs.get(id) ?? null} label={appName(id)} />;
-
   const howLabel = name ? t("newAgentCard.how", g) : t("newAgentCard.howBlank");
-  const [importing, setImporting] = useState(false);
 
   return (
     <Dialog
@@ -1065,32 +900,6 @@ function NewAgentDialog({
                           </button>
                         </span>
                       )}
-                      <section className="nac__sec" aria-label={t("newAgentCard.uses")}>
-                        <span className="nac__head">
-                          <span className="nac__label">{t("newAgentCard.uses")}</span>
-                          {managesAgents && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon="plus"
-                              className="nac__plus"
-                              aria-haspopup="dialog"
-                              onClick={() => setPicking(true)}
-                            >
-                              {appIds.length ? t("newAgentCard.otherApp") : t("newAgentCard.chooseApps")}
-                            </Button>
-                          )}
-                        </span>
-                        <span className="nac__chips">
-                          {appIds.length === 0 && <span className="nac__none">{t("newAgentCard.usesNone")}</span>}
-                          {appIds.map((id) => (
-                            <ChipButton key={id} className="nac__app" lead={appIcon(id)} onClick={() => setAppOpen(id)}>
-                              {appName(id)}
-                              <span className="nac__level">{tt(`newAgentCard.level.${draft.apps[id] ?? "read"}`)}</span>
-                            </ChipButton>
-                          ))}
-                        </span>
-                      </section>
                       {skillsShown && (
                         <section className="nac__sec" aria-label={t("newAgentCard.skills")}>
                           <span className="nac__head">
@@ -1202,16 +1011,12 @@ function NewAgentDialog({
             </Button>
           </DialogFooter>
         ) : (
-          // Left: the import, and while nothing here can think, Connect AI over this dialog (the draft stays). Narrow,
+          // Left: while nothing here can think, Connect AI over this dialog (the draft stays). Narrow,
           // the list's step has no Create: a row leads to its card.
           <DialogFooter
             className="nac__foot"
             note={
               <span className="nac__foot-left">
-                <button type="button" className="ac-link nac__import" onClick={() => setImporting(true)}>
-                  <Icon name="download" size={16} />
-                  {t("newAgentCard.import")}
-                </button>
                 {canCreatePersonalCodex && personalCodexStatus.isSuccess && (
                   <Button size="sm" icon="brainCodex" onClick={() => setConnectingCodex(true)}>
                     {t("personalCodex.title")}
@@ -1249,42 +1054,6 @@ function NewAgentDialog({
           onClose={() => setSkillOpen(null)}
         />
       )}
-      {appOpen && (
-        <AppLevelDialog
-          def={defs.get(appOpen) ?? null}
-          name={appName(appOpen)}
-          agentName={name}
-          level={draft.apps[appOpen] ?? "read"}
-          onDone={(level) => {
-            update({ apps: { ...draft.apps, [appOpen]: level } });
-            setAppOpen(null);
-          }}
-          onRemove={() => {
-            const { [appOpen]: _gone, ...rest } = draft.apps;
-            update({ apps: rest });
-            setAppOpen(null);
-          }}
-          onClose={() => setAppOpen(null)}
-        />
-      )}
-      {picking && (
-        <AppsPickerDialog
-          agentName={name}
-          connectors={catalog.data?.connectors ?? []}
-          suggested={Object.keys(starterApps({ role, starter: starter?.id ?? null }))}
-          connected={new Set(connectedApps.keys())}
-          onCard={new Set(appIds)}
-          canConnect={can(org, "manage_connectors")}
-          onUse={(d) => takeApp(d.id)}
-          onConnect={connectApp}
-          onClose={() => setPicking(false)}
-        />
-      )}
-      {importing && (
-        <Suspense fallback={null}>
-          <ImportAgentsDialog orgId={org.id} standalone onClose={() => setImporting(false)} />
-        </Suspense>
-      )}
       {connectingCodex && canCreatePersonalCodex && (
         <PersonalCodexDialog
           orgId={org.id}
@@ -1297,17 +1066,6 @@ function NewAgentDialog({
           }}
         />
       )}
-      {/* Signing in on the provider's page comes back here, to this card (`takeResume`). */}
-      <ConnectFlow
-        flow={flow}
-        onChange={setFlow}
-        onClose={() => {
-          // Closed here, nothing comes back from a provider's page; one that did connect still lands on the card.
-          setFlow(null);
-          forgetReturn();
-        }}
-        returnTo={typeof window === "undefined" ? undefined : `${window.location.pathname}?${RESUME_PARAM}=resume`}
-      />
     </Dialog>
   );
 }
@@ -1414,84 +1172,6 @@ function SkillDialog({
       >
         <Button variant="primary" onClick={onClose}>
           {t("newAgentCard.skill.done")}
-        </Button>
-      </DialogFooter>
-    </Dialog>
-  );
-}
-
-/** One app on the card: how far the new agent goes there, what always asks first, and taking it off. */
-function AppLevelDialog({
-  def,
-  name,
-  agentName,
-  level,
-  onDone,
-  onRemove,
-  onClose,
-}: {
-  def: ConnectorDef | null;
-  name: string;
-  agentName: string;
-  level: CardLevel;
-  onDone: (level: CardLevel) => void;
-  onRemove: () => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [value, setValue] = useState<CardLevel>(level);
-  const asks = (def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label);
-  const g = agentGrammar(agentName);
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={name}
-      leading={<ConnectorIcon def={def} label={name} />}
-      description={
-        agentName ? t("newAgentCard.app.lead", { ...g, app: name }) : t("newAgentCard.app.leadBlank", { app: name })
-      }
-      closeLabel={t("common.close")}
-      width={460}
-      className="nac-app"
-    >
-      <DialogBody>
-        <OptionList<CardLevel>
-          aria-label={name}
-          value={value}
-          onValueChange={setValue}
-          options={[
-            {
-              value: "read",
-              title: t("newAgentCard.app.read"),
-              description: t("newAgentCard.app.readDesc", { app: name }),
-            },
-            {
-              value: "write",
-              title: t("newAgentCard.app.write"),
-              description: t("newAgentCard.app.writeDesc", { app: name }),
-            },
-          ]}
-        />
-        <p className="nac-app__asks ac-iconline">
-          <Icon name="shield" size={16} />
-          <span>
-            {asks.length > 0
-              ? t("newAgentCard.app.asks", { actions: asks.slice(0, 3).join(", ") })
-              : t("newAgentCard.app.asksAny")}
-          </span>
-        </p>
-      </DialogBody>
-      <DialogFooter
-        note={
-          <button type="button" className="ac-link" onClick={onRemove}>
-            {t("newAgentCard.app.remove", { app: name })}
-          </button>
-        }
-      >
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" onClick={() => onDone(value)}>
-          {t("newAgentCard.app.done")}
         </Button>
       </DialogFooter>
     </Dialog>

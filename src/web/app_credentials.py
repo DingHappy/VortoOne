@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +36,11 @@ MAX_MODELS, MAX_LABEL, MAX_KEY, MAX_URL = 50, 80, 400, 300
 CHECK_TIMEOUT = 20.0
 # 服务配置里原来的默认端点：设为默认前记下，换回去时用。None 表示还没换过。
 _SERVER_ENV: Optional[Dict[str, Optional[str]]] = None
-_DEFAULT_KEYS = ("OPENAI_API_BASE", "OPENAI_API_KEY", "DEFAULT_MODEL")
+_DEFAULT_KEYS = ("OPENAI_API_BASE", "OPENAI_API_KEY", "DEFAULT_MODEL", "OPENAI_CUSTOM_HEADERS")
+DesktopProbeTarget = tuple[str, str, str, tuple[tuple[str, str], ...]]
+_DESKTOP_PROBE_TTL = 120.0
+_DESKTOP_PROBE_LOCK = threading.Lock()
+_desktop_probe_receipt: tuple[bytes, float] | None = None
 
 
 class CredentialError(ValueError):
@@ -155,15 +161,54 @@ def _headers(key: str) -> Dict[str, str]:
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
+def _require_transport(base: str, key: str) -> None:
+    from src.llm.providers import InsecureModelTransport, require_model_transport
+
+    try:
+        require_model_transport(base, key)
+    except InsecureModelTransport as error:
+        raise CredentialError("endpoint.insecure_transport", str(error)) from None
+
+
+def _model_http_request(
+    base: str, key: str, custom: tuple[tuple[str, str], ...] = (), *, keyless: bool = False,
+) -> tuple[str, dict[str, str], dict[str, str]]:
+    from urllib.parse import urlsplit
+
+    from src.llm.providers import cleartext_loopback_base, keyless_loopback_base, require_model_transport
+
+    require_model_transport(base, key, custom)
+    direct = (keyless_loopback_base(base) if keyless else None) or cleartext_loopback_base(base)
+    headers = _headers(key)
+    if custom:
+        headers = {**{name.lower(): value for name, value in headers.items()}, **dict(custom)}
+    extensions = {}
+    if direct and direct != base:
+        original = urlsplit(base)
+        headers.pop("host", None)
+        headers["Host"] = original.netloc
+        if original.scheme == "https" and original.hostname:
+            extensions["sni_hostname"] = original.hostname
+    return direct or base, headers, extensions
+
+
 async def list_models(base_url: str, key: str) -> Tuple[List[Dict[str, str]], str]:
     """（模型列表, 错误）。端点不给列表就如实说没有。"""
     import httpx
+    from src.llm.providers import InsecureModelTransport, local_model_endpoint
+
     try:
-        async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False) as client:
-            response = await client.get(f"{base_url}/models", headers=_headers(key))
+        base, headers, extensions = _model_http_request(base_url, key)
+        async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False,
+                                    trust_env=not local_model_endpoint(base_url)) as client:
+            response = await client.get(f"{base}/models", headers=headers, extensions=extensions)
+        if response.is_redirect:
+            return [], "端点返回了重定向，请填写实际的服务地址。"
         if response.status_code >= 400:
             return [], f"端点回了 {response.status_code}"
         data = response.json()
+    except InsecureModelTransport as error:
+        return [], str(error)
     except (httpx.HTTPError, ValueError) as error:
         return [], f"连不上这个端点：{type(error).__name__}"
     items = data.get("data") if isinstance(data, dict) else None
@@ -181,45 +226,85 @@ _PROBE_TOOL = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {"ready": {"type": "boolean"}}, "required": ["ready"]}}}
 
 
-def desktop_model_probe_target() -> tuple[str, str, str] | None:
+def desktop_model_probe_target() -> DesktopProbeTarget | None:
     """Read the active Desktop default as one snapshot, including a keyless local address."""
     from src.llm import endpoints
     from src.llm.client import LLMConfig
-    from src.llm.providers import default_chat_ready, keyless_loopback_base
+    from src.llm.providers import custom_headers, default_chat_ready, keyless_loopback_base, require_model_transport
 
     with endpoints.LOCK:
-        if not default_chat_ready():
-            return None
         config = LLMConfig()
         key = os.getenv("OPENAI_API_KEY", "").strip()
+        headers = custom_headers(os.getenv("OPENAI_CUSTOM_HEADERS"))
+        require_model_transport(config.base_url, key, headers)
+        if not default_chat_ready():
+            return None
         base = _base_url(config.base_url, limit=2048)
         model = config.model.strip()
         if not model:
             return None
         if not key and keyless_loopback_base(base) is None:
             return None
-        return base, key, model
+        return base, key, model, headers
 
 
-async def check_desktop_model(base_url: str, key: str, model: str) -> str | None:
+def desktop_model_probe_candidate(base_url: str, key: str, model: str) -> DesktopProbeTarget:
+    from src.llm.providers import keyless_loopback_base, require_model_transport
+
+    base = _base_url(base_url, limit=2048)
+    key = _text(key, "API Key", 16384, required=False)
+    model = _text(model, "模型", 256)
+    if any(char in key or char in model for char in "\r\n\x00") or (not key and keyless_loopback_base(base) is None):
+        raise ValueError("Invalid Desktop model candidate")
+    require_model_transport(base, key)
+    return base, key, model, ()
+
+
+def _desktop_probe_digest(target: DesktopProbeTarget) -> bytes:
+    return hashlib.sha256(json.dumps(target, separators=(",", ":")).encode()).digest()
+
+
+def remember_desktop_model_probe(target: DesktopProbeTarget) -> None:
+    """Keep a short-lived result for the exact target, without retaining its key."""
+    global _desktop_probe_receipt
+    with _DESKTOP_PROBE_LOCK:
+        _desktop_probe_receipt = (_desktop_probe_digest(target), time.monotonic() + _DESKTOP_PROBE_TTL)
+
+
+def recent_desktop_model_probe(target: DesktopProbeTarget, *, consume: bool = False) -> bool:
+    global _desktop_probe_receipt
+    with _DESKTOP_PROBE_LOCK:
+        if _desktop_probe_receipt is None:
+            return False
+        digest, expires = _desktop_probe_receipt
+        if time.monotonic() >= expires:
+            _desktop_probe_receipt = None
+            return False
+        if digest != _desktop_probe_digest(target):
+            return False
+        if consume:
+            _desktop_probe_receipt = None
+        return True
+
+
+async def check_desktop_model(
+    base_url: str, key: str, model: str, custom: tuple[tuple[str, str], ...] = (),
+) -> str | None:
     """Test a short chat reply and return only a safe setup error code on failure."""
     from urllib.parse import urlsplit
 
     import httpx
 
     from src.llm.client import is_gemini_openai_base
-    from src.llm.providers import keyless_loopback_base, local_model_endpoint
+    from src.llm.providers import InsecureModelTransport, local_model_endpoint
 
     original = urlsplit(base_url)
     if original.path.rstrip("/").endswith("/chat/completions"):
         return "setup_model_probe_endpoint"
-    direct = keyless_loopback_base(base_url) if not key else None
-    headers = _headers(key)
-    extensions = {}
-    if direct and direct != base_url:
-        headers["Host"] = original.netloc
-        if original.scheme == "https":
-            extensions["sni_hostname"] = original.hostname
+    try:
+        base, headers, extensions = _model_http_request(base_url, key, custom, keyless=not key)
+    except InsecureModelTransport:
+        return "setup_model_probe_insecure_transport"
 
     body: Dict[str, Any] = {"model": model, "messages": [
         {"role": "user", "content": "Reply with OK."},
@@ -234,7 +319,7 @@ async def check_desktop_model(base_url: str, key: str, model: str) -> str | None
     try:
         async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False,
                                     trust_env=not local_model_endpoint(base_url)) as client:
-            response = await client.post(f"{direct or base_url}/chat/completions", headers=headers,
+            response = await client.post(f"{base}/chat/completions", headers=headers,
                                          extensions=extensions, json=body)
         status = response.status_code
         if status in (401, 403):
@@ -266,13 +351,18 @@ async def check_model(base_url: str, key: str, model: str, *, trust_env: bool = 
     import httpx
 
     from src.llm.client import is_gemini_openai_base
+    from src.llm.providers import InsecureModelTransport, local_model_endpoint
 
     # Gemini counts thinking tokens inside the completion budget.
     body = {"model": model, "max_tokens": 2048 if is_gemini_openai_base(base_url) else 32, "tools": [_PROBE_TOOL],
             "messages": [{"role": "user", "content": "Call report_ready with ready=true."}]}
     try:
-        async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False, trust_env=trust_env) as client:
-            response = await client.post(f"{base_url}/chat/completions", headers=_headers(key), json=body)
+        base, headers, extensions = _model_http_request(base_url, key)
+        async with httpx.AsyncClient(timeout=CHECK_TIMEOUT, follow_redirects=False,
+                                    trust_env=trust_env and not local_model_endpoint(base_url)) as client:
+            response = await client.post(f"{base}/chat/completions", headers=headers, extensions=extensions, json=body)
+        if response.is_redirect:
+            return {"model": model, "check": "failed", "error": "端点返回了重定向，请填写实际的服务地址。"}
         if response.status_code >= 400:
             detail = response.text[:200].strip()
             return {"model": model, "check": "failed", "error": f"{response.status_code} {detail}".strip()}
@@ -283,6 +373,8 @@ async def check_model(base_url: str, key: str, model: str, *, trust_env: bool = 
         content = message.get("content")
         if isinstance(content, str) and content.strip():
             return {"model": model, "check": "no_tools"}
+    except InsecureModelTransport as error:
+        return {"model": model, "check": "failed", "error": str(error)}
     except (httpx.HTTPError, ValueError, AttributeError, IndexError, TypeError) as error:
         return {"model": model, "check": "failed", "error": f"调用失败：{type(error).__name__}"}
     return {"model": model, "check": "failed", "error": "端点未返回模型回复"}
@@ -416,24 +508,44 @@ def _registered() -> Dict[str, Tuple[str, str]]:
     return {name: (os.environ[name + "_BASE"], os.environ.get(name + "_KEY", "")) for name in names}
 
 
-def apply(root: str) -> None:
+def apply(root: str, *, refresh_desktop: bool = False) -> None:
     """把记录里的端点登记进进程环境：每个有效的一个供应商；默认的那个换掉服务的默认端点。"""
     global _SERVER_ENV
     from src.llm import desktop_models, endpoints, spending_cap
     from src.llm.providers import LOCAL_MODEL_PLACEHOLDER
     spending_cap.set_price_root(root)
-    _, local_models = desktop_models.saved()
     with _LOCK, endpoints.LOCK:     # 整批一起改：任何客户端都读不到「新地址 + 旧 key」
         try:
             data = _read(root)
         except CredentialError:
+            if refresh_desktop:
+                raise
             return              # 读不出来就保持现状，不拿半份记录去改模型端点
+        default_before = tuple(os.environ.get(k) for k in _DEFAULT_KEYS)
+        old_local_models = ()
+        if refresh_desktop:
+            _, old_local_models = desktop_models.saved()
+            local_default, local_models = desktop_models.refresh()
+            if local_default is None:
+                raise CredentialError("invalid", "无法读取新保存的模型配置")
+            local_env = dict(zip(_DEFAULT_KEYS, (
+                local_default.base_url, local_default.api_key, local_default.model, local_default.custom_headers,
+            )))
+            if _SERVER_ENV is None:
+                for key, value in local_env.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+            else:
+                _SERVER_ENV = local_env
+        else:
+            _, local_models = desktop_models.saved()
         wanted = {}
         for item in data["credentials"]:
             if _active(item):
                 wanted[_env_name(item["id"])] = item
         before = _registered()
-        default_before = tuple(os.environ.get(k) for k in _DEFAULT_KEYS)
         for name in [k for k in os.environ if k.startswith(_ENV_PREFIX + _ENV_TAG)]:
             if name.endswith("_BASE") and name[:-5] not in wanted or name.endswith("_KEY") and name[:-4] not in wanted:
                 os.environ.pop(name, None)
@@ -446,6 +558,7 @@ def apply(root: str) -> None:
                 _SERVER_ENV = {k: os.environ.get(k) for k in _DEFAULT_KEYS}
             os.environ["OPENAI_API_BASE"] = default["endpoint"]["baseURL"]
             os.environ["OPENAI_API_KEY"] = default["key"]
+            os.environ.pop("OPENAI_CUSTOM_HEADERS", None)
             model = best_model(default["endpoint"]["models"])
             if model:
                 os.environ["DEFAULT_MODEL"] = model
@@ -459,7 +572,9 @@ def apply(root: str) -> None:
         after = _registered()
         active = (os.environ.get("OPENAI_API_BASE", ""), os.environ.get("OPENAI_API_KEY", ""))
         desktop_pairs = [(item.base_url, item.api_key or LOCAL_MODEL_PLACEHOLDER) for item in local_models]
-        endpoints.replaced([(pair, after.get(name)) for name, pair in before.items() if after.get(name) != pair],
+        retired_desktop_pairs = [(item.base_url, item.api_key or LOCAL_MODEL_PLACEHOLDER) for item in old_local_models]
+        endpoints.replaced([(pair, after.get(name)) for name, pair in before.items() if after.get(name) != pair]
+                           + [(pair, None) for pair in retired_desktop_pairs if pair not in desktop_pairs],
                            [*after.values(), *desktop_pairs, active])
         if tuple(os.environ.get(k) for k in _DEFAULT_KEYS) != default_before:
             endpoints.default_changed()
@@ -473,6 +588,7 @@ async def endpoint_models(body: Dict[str, Any]) -> Dict[str, Any]:
     _style(body.get("style"))
     base = _base_url(body.get("baseURL"))
     key = _key(body["apiKey"]) if body.get("apiKey") else ""
+    _require_transport(base, key)
     models, error = await list_models(base, key)
     return {"baseURL": base, "models": models, **({"error": error} if error else {})}
 
@@ -492,6 +608,7 @@ async def add(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
     _style(endpoint.get("style"))
     base, models = _base_url(endpoint.get("baseURL")), _models(endpoint.get("models"))
     key, label = _key(body.get("apiKey")), _text(body.get("label"), "名字", MAX_LABEL)
+    _require_transport(base, key)
     checks = [await check_model(base, key, m["id"]) for m in models]
     if all(c["check"] == "failed" for c in checks):
         raise CredentialError("credential.refused", "这个端点没接受这把密钥：" + (checks[0].get("error") or ""))
@@ -520,6 +637,7 @@ async def set_models(root: str, credential_id: str, models_in: Any) -> Dict[str,
     with _LOCK:
         item = dict(_find(_read(root), credential_id))
     models = _models(models_in)
+    _require_transport(item["endpoint"]["baseURL"], item["key"])
     checks = [await check_model(item["endpoint"]["baseURL"], item["key"], m["id"]) for m in models]
     for row, result in zip(models, checks):
         row["check"] = result["check"]
@@ -541,6 +659,7 @@ async def rotate(root: str, credential_id: str, body: Dict[str, Any]) -> Dict[st
     with _LOCK:
         item = dict(_find(_read(root), credential_id))
     model = best_model(item["endpoint"]["models"])
+    _require_transport(item["endpoint"]["baseURL"], key)
     result = await check_model(item["endpoint"]["baseURL"], key, model) if model else {"check": "failed"}
     if result["check"] == "failed":
         raise CredentialError("credential.refused", "这个端点没接受新密钥：" + str(result.get("error") or ""))
@@ -588,6 +707,7 @@ def make_default(root: str, credential_id: str) -> Dict[str, Any]:
                 raise CredentialError("credential.revoked", "这把密钥已经停用", 409)
             if not best_model(item["endpoint"]["models"]):
                 raise CredentialError("invalid", "这个端点还没有模型，先选模型")
+            _require_transport(item["endpoint"]["baseURL"], item["key"])
             data["default"] = credential_id
             _write(root, data)
             view = _view(item, _used_by(root, credential_id))

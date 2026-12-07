@@ -60,14 +60,6 @@ async def test_the_stop_reason_reaches_the_agent_next_time(team):
 
 
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
-    ("post", "/artifacts/a1/keep", None, 409, "artifact.keep_unavailable"),
-    ("put", "/artifacts/a1/sharing", {"mode": "everyone"}, 409, "artifact.sharing_unavailable"),
-    ("post", "/calendar/events/e1/rsvp", {"status": "accepted"}, 404, "calendar.invitation_not_found"),
-    ("post", "/calendar/proposals/p1/confirm", {}, 404, "calendar.proposal_not_found"),
-    ("post", "/calendar/proposals/p1/dismiss", {}, 404, "calendar.proposal_not_found"),
-    ("post", "/reminders", {"message": "喝水", "at": "2026-11-25T09:00:00Z"}, 409, "reminder.unavailable"),
-    ("delete", "/reminders/r1", None, 404, "reminder.not_found"),
-    ("post", "/team-templates/t1/use", {}, 404, "team_template.not_found"),
     ("post", "/runs/task-x/device-wait", {"action": "retry"}, 404, "run.not_waiting"),
 ])
 def test_features_we_do_not_have_say_so(home, method, path, body, status, code):
@@ -77,8 +69,6 @@ def test_features_we_do_not_have_say_so(home, method, path, body, status, code):
 
 def test_empty_lists_and_sandbox_settings_are_honest(home, monkeypatch):
     owner, base = home["owner"], home["base"]
-    assert owner.get(f"{base}/reminders").json() == {"reminders": []}
-    assert owner.get(f"{base}/team-templates").json() == {"templates": []}
     monkeypatch.delenv("VORTOONE_ENABLE_SHELL", raising=False)
     current = owner.get(f"{base}/sandbox-settings").json()
     assert current == {"enabled": False, "execTimeoutSeconds": 300, "maxTimeoutSeconds": 300, "requireApproval": True}
@@ -87,6 +77,6 @@ def test_empty_lists_and_sandbox_settings_are_honest(home, monkeypatch):
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "sandbox.settings_fixed"
     assert owner.put(f"{base}/sandbox-settings", json={"requireApproval": False}).status_code == 409   # 不另开免确认
     member = _join(home)
-    for method, path in (("get", "/sandbox-settings"), ("put", "/sandbox-settings"), ("get", "/reminders")):
+    for method, path in (("get", "/sandbox-settings"), ("put", "/sandbox-settings")):
         response = getattr(member, method)(base + path, **({"json": {}} if method == "put" else {}))
         assert response.status_code == 403, path

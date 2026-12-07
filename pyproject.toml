@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vortocode"
-version = "0.2.64"
+version = "0.3.25"
 description = "本地优先、可常驻运行的个人 AI Agent"
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -25,6 +25,9 @@ dependencies = [
     "psutil>=5.9.0",
     "markdown>=3.4",
     "jedi>=0.19",          # 语义代码导航（find_definition/find_references，LSP 级、无需外部 server）
+    # 服务启动时就导入（手机网关 v2、平台客户端）。openai/anthropic 3.x 改用 httpx2，不再顺带装 httpx，
+    # 不在这里声明的话，服务器安装包（只装 llm,mcp）一启动就 ModuleNotFoundError。
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
@@ -79,12 +82,8 @@ vc = "src.cli:main"
 where = ["."]
 include = ["src*"]
 
-# 审批台页面（/review）不在 src 包里：装进 <环境>/share/vortoone/web/，src/web/routers/pages.py 在那里找
 [tool.setuptools.package-data]
 "src.web" = ["speech_sample.mp3", "speech_sample.webm"]
-
-[tool.setuptools.data-files]
-"share/vortoone/web" = ["web/review.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

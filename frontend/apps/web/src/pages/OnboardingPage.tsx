@@ -1,5 +1,4 @@
 import {
-  ApiError,
   keys,
   type Me,
   meQuery,
@@ -10,7 +9,7 @@ import {
 } from "@vortoone/client";
 import { billingHoldOf } from "@vortoone/client/lib/billing";
 import { accountOutOfReach } from "@vortoone/client/lib/deletion";
-import { errorCode, errorText } from "@vortoone/client/lib/errors";
+import { errorText } from "@vortoone/client/lib/errors";
 import { firstName } from "@vortoone/client/lib/format";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { settingUp } from "@vortoone/client/lib/guards";
@@ -46,9 +45,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useAuth } from "@/auth/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { DeleteAccountDialog } from "@/components/DeleteAccount";
-import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
 import { ErrorState } from "@/components/Loading";
 import { COMPACT_QUERY, DESKTOP_QUERY, useMediaQuery } from "@/components/NavDrawer";
 import { OrgProvider } from "@/components/org-context";
@@ -126,8 +123,6 @@ function WorkspaceOnboardingPage() {
   const [logo, setLogo] = useState<{ imageBase64: string; contentType: string } | null>(null);
   const [logoDirty, setLogoDirty] = useState(false);
   const [logoOpen, setLogoOpen] = useState(false);
-  // Made here; else the one this person is setting up (another tab, a visit cut short), which resumes.
-  const [created, setCreated] = useState<string | null>(null);
   // A done step the person went back to, else the step the data says.
   const [picked, setPicked] = useState<RailStep | null>(null);
   // Stay on a successful AI step until its dialog closes and the person chooses Continue.
@@ -137,8 +132,7 @@ function WorkspaceOnboardingPage() {
   // whether the workspace had a key then.
   const [aiPick, setAiPick] = useState<{ choice: AiChoice; key: boolean } | null>(null);
   const [polling, setPolling] = useState(false);
-  // "Apagar este workspace" (`?delete=1`, which the phone's onboarding opens) and "Apagar conta", kept in the address.
-  const [deleting, setDeleting] = useOpenParam("delete");
+  // "Apagar conta", kept in the address.
   const [account, setAccount] = useOpenParam("account");
   const titleRef = useRef<HTMLHeadingElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -151,7 +145,8 @@ function WorkspaceOnboardingPage() {
   // and its last step stay until it opens.
   const leaving = useRef(false);
   const lastOrgId = useRef<string | null>(null);
-  const orgId = created ?? unfinished?.id ?? (leaving.current ? lastOrgId.current : null);
+  // The one this person is setting up (another tab, a visit cut short), which resumes.
+  const orgId = unfinished?.id ?? (leaving.current ? lastOrgId.current : null);
   lastOrgId.current = orgId;
   const mine = me.data?.organizations.find((o) => o.id === orgId);
   const org = orgDraft ?? mine?.name ?? "";
@@ -178,9 +173,9 @@ function WorkspaceOnboardingPage() {
   // Back from paying, until the billing service lifts the hold: `/me` again meanwhile, as the hold's banner does.
   const paid = usePaidReturn(orgId ?? "", held);
   useQuery({ ...meQuery(api), enabled: paid, refetchInterval: PAID_POLL_MS });
-  // Made here as "For me", one being set up that is, or "For me" picked and not made yet: the rail shows the personal
-  // path from the first question on (ADR 0159).
-  const personalNow = isPersonal(mine) || (personal && (created !== null || orgId === null));
+  // One being set up as "For me", or "For me" picked: the rail shows the personal path from the first question on
+  // (ADR 0159).
+  const personalNow = isPersonal(mine) || (personal && orgId === null);
 
   // Only the right hand needs to be usable. Older workspaces can already have other disconnected agents.
   const status = useAiStatus(orgId ?? "", orgId !== null && lodi !== undefined, polling ? AI_POLL_MS : false);
@@ -192,8 +187,6 @@ function WorkspaceOnboardingPage() {
       orgId,
       standing: mine?.standing,
       billingUrl: authConfig?.billingUrl,
-      context,
-      team: team.length,
       picked: pick,
       personal: personalNow,
       namingTeam: forTeam,
@@ -320,49 +313,29 @@ function WorkspaceOnboardingPage() {
   });
 
   const save = useMutation({
-    // Owning a workspace that waits for its first plan is said in place, with the way to that plan.
     meta: { silent: true },
-    onError: (e) => {
-      if (errorCode(e) !== "org.create_unpaid") toast.show(errorText(t, e), "error");
-    },
+    onError: (e) => toast.show(errorText(t, e), "error"),
     mutationFn: async () => {
-      let made: string | null = null;
-      // `/me` as the create answered it, while nothing after it changed it.
-      let now: Me | undefined;
-      if (!orgId) {
-        const res = await api.orgs.create({
-          // "For me": no name to ask, the word for it in the person's language (renamed in Settings like any other).
-          name: personal ? t("onboarding.personal.name") : org.trim(),
-          ...(personal ? { mode: "personal" as const } : { context: context.trim() || undefined }),
-          timezone: zoneNow,
-          // The person's own zone, detected here: agents read the local time from it (the language is `useServerLocale`'s).
-          memberTimezone: browserTimezone() ?? undefined,
-        });
-        made = res.organization.id;
-        now = res.me;
-      } else {
-        await api.orgs.updateSettings(orgId, {
-          name: org.trim(),
-          ...(contextDraft !== null ? { context: context.trim() } : {}),
-          ...(zone ? { timezone: zone } : {}),
-        });
-      }
-      const id = made ?? orgId ?? "";
+      // A server has one home, made when it starts: there is no other workspace to make here.
+      if (!orgId) return;
+      await api.orgs.updateSettings(orgId, {
+        name: org.trim(),
+        ...(contextDraft !== null ? { context: context.trim() } : {}),
+        ...(zone ? { timezone: zone } : {}),
+      });
+      const id = orgId;
       // The logo needs the workspace: picked before it existed, sent now (a team's only: "For me" asks none).
       if (logoDirty && !personal) {
         if (logo) await api.orgs.setLogo(id, logo);
         else await api.orgs.removeLogo(id);
         setLogoDirty(false);
-        now = undefined;
       }
       // The next step's data first, then the workspace among mine: it shows at once, with no splash between.
       await Promise.all([
         qc.prefetchQuery({ queryKey: keys.settings(id), queryFn: () => api.orgs.settings(id) }),
         qc.prefetchQuery({ queryKey: keys.agents(id), queryFn: () => api.agents.list(id) }),
       ]);
-      if (now) qc.setQueryData(keys.me, now);
-      else await qc.invalidateQueries({ queryKey: keys.me });
-      if (made) setCreated(made);
+      await qc.invalidateQueries({ queryKey: keys.me });
       setOrg(null);
       setContext(null);
       setPicked(null);
@@ -373,7 +346,7 @@ function WorkspaceOnboardingPage() {
   // person stays on a step of their own.
   const opening = useRef(false);
   useEffect(() => {
-    if (!known || at !== "open" || stay || opening.current || deleting !== null) return;
+    if (!known || at !== "open" || stay || opening.current) return;
     opening.current = true;
     open.mutate("done");
   });
@@ -402,11 +375,6 @@ function WorkspaceOnboardingPage() {
     return () => document.removeEventListener("keydown", press);
   }, []);
 
-  const refused = save.error;
-  const unpaidElsewhere =
-    refused instanceof ApiError && refused.code === "org.create_unpaid" && typeof refused.params?.orgId === "string"
-      ? refused.params.orgId
-      : null;
   const busy = save.isPending || open.isPending;
   const savedLogo = logoDirty ? null : mine?.logo;
   const shownLogo = logo ? `data:${logo.contentType};base64,${logo.imageBase64}` : (savedLogo ?? null);
@@ -433,7 +401,7 @@ function WorkspaceOnboardingPage() {
         />
       </div>
     );
-  if (!me.data || !known || (at === "open" && !stay && deleting === null)) return <BootSplash />;
+  if (!me.data || !known || (at === "open" && !stay)) return <BootSplash />;
 
   const lodiWords = { first: firstName(me.data.user.name), ...agentGrammar(lodiName) };
   const aiLabel = aiNamed && aiNamed !== "key" ? planLabel(t, aiNamed) : null;
@@ -529,11 +497,6 @@ function WorkspaceOnboardingPage() {
               </button>
             }
           >
-            {orgId && (
-              <MenuItem icon="trash" danger onSelect={() => setDeleting(1)}>
-                {t("onboarding.deleteLink")}
-              </MenuItem>
-            )}
             {accountOutOfReach(me.data.organizations) && (
               <MenuItem icon="trash" danger onSelect={() => setAccount("delete")}>
                 {t("deleteAccount.menu")}
@@ -565,14 +528,6 @@ function WorkspaceOnboardingPage() {
               {say}
             </p>
           </div>
-        )}
-        {orgId && (
-          <DeleteWorkspaceDialog
-            org={{ id: orgId, name }}
-            open={deleting !== null}
-            onClose={() => setDeleting(null)}
-            onDeleted={() => void navigate({ to: "/org/$orgId", params: { orgId } })}
-          />
         )}
         <DeleteAccountDialog open={account === "delete"} onClose={() => setAccount(null)} />
       </aside>
@@ -634,13 +589,6 @@ function WorkspaceOnboardingPage() {
                     {asking ? (
                       <div className="onb__answer">
                         <PurposeCards value={purpose} onValueChange={setPurpose} you={you} />
-                        {unpaidElsewhere && (
-                          <UnpaidNote
-                            orgId={unpaidElsewhere}
-                            name={me.data.organizations.find((o) => o.id === unpaidElsewhere)?.name}
-                            billing={Boolean(authConfig?.billingUrl)}
-                          />
-                        )}
                       </div>
                     ) : (
                       <div className="onb__answer">
@@ -724,13 +672,6 @@ function WorkspaceOnboardingPage() {
                           onSaved={() => setLogoOpen(false)}
                           onRemoved={() => setLogoOpen(false)}
                         />
-                        {unpaidElsewhere && (
-                          <UnpaidNote
-                            orgId={unpaidElsewhere}
-                            name={me.data.organizations.find((o) => o.id === unpaidElsewhere)?.name}
-                            billing={Boolean(authConfig?.billingUrl)}
-                          />
-                        )}
                       </div>
                     )}
                   </Locked>
@@ -861,33 +802,3 @@ function StepHost({
   return <>{children}</>;
 }
 
-/**
- * Owning a workspace that waits for its first plan: said in place, with the way into that workspace (someone who came
- * back to this page after making it was looking for it, not for another) and the way to its plan.
- */
-function UnpaidNote({ orgId, name, billing }: { orgId: string; name: string | undefined; billing: boolean }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  return (
-    <>
-      <p className="onb__status ac-iconline" role="alert">
-        <Icon name="pause" size={14} />
-        <span>{t("standing.createUnpaid")}</span>
-      </p>
-      {(name || billing) && (
-        <div className="row">
-          {name && (
-            <Button onClick={() => void navigate({ href: returnPlace(orgId) })}>
-              {t("standing.createUnpaidOpen", { name })}
-            </Button>
-          )}
-          {billing && (
-            <BillingLinkButton orgId={orgId} from="new_workspace" icon="external">
-              {t("standing.billing.cta.payment")}
-            </BillingLinkButton>
-          )}
-        </div>
-      )}
-    </>
-  );
-}

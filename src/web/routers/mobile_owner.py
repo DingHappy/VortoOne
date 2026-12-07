@@ -1,11 +1,11 @@
-"""手机 App 作为主人终端的写入（ADR-011 / ADR-009 修订）：绑定钥匙、随手记、等你决定、撤销。
+"""手机 App 作为主人终端的写入（ADR-011 / ADR-009 修订）：绑定钥匙、推送登记、对话与卡片、员工动作。
 
 都是确定性的文件操作，不运行模型——手机网关进程本来就没有 Agent、调度和 IM。默认关闭：
 只有设置 ``VORTOONE_MOBILE_WRITES=1`` 才开放，部署上去不等于开放写入；ADR-009 修订要求先完成
 WireGuard 直连（不开放公网 HTTP 端口）再开启。
 
 身份三层：原生会话（Bearer）证明是哪台设备；每个写请求再带这台设备的签名（见 gateway/mobile_signing）；
-批准动作只认需要生物识别才能用的那把「批准钥匙」，并且签进去的动作摘要必须和服务端当前的动作一致。
+高风险卡片只认需要生物识别才能用的那把「批准钥匙」（批 Codex 动作已随 ADR-035 删除）。
 """
 from __future__ import annotations
 
@@ -90,24 +90,6 @@ async def _envelope(request: Request, grant: dict, key_kind: str) -> dict:
                  device_id=grant["device"]["id"], key_kind=key_kind)
 
 
-async def _execute(request: Request, grant: dict, key_kind: str, op: str, args: dict):
-    """写操作交给常驻助理执行（网关的沙箱写不了目标、撤销记录、Codex 动作和任务单，见 web/owner_ops.py）。
-    转发的是手机签过名的原始请求，助理自己再验签、按签进去的路径决定操作；没配转发（本机开发、测试）
-    就地执行同一份代码。"""
-    from src.gateway.app_relay_client import RelayUnavailable, configured, relay
-    from src.web import owner_ops
-
-    if not configured():
-        status, data = await owner_ops.run(os.getcwd(), op, args)
-        return _reply(data, status)
-    try:
-        status, data = await relay("/api/assistant/app-relay/op",
-                                   {"envelope": await _envelope(request, grant, key_kind)})
-    except RelayUnavailable as error:
-        return _reply({"detail": str(error)}, 503)
-    return _reply(data if status < 400 else {"detail": str(data.get("detail") or "请求没有被接受")[:200]}, status)
-
-
 @router.post("/api/mobile/native/keys")
 async def bind_keys(request: Request):
     """第一次绑定两把公钥（只凭原生会话；之后所有写入都要签名）。已绑定的设备不能换钥匙。"""
@@ -123,65 +105,6 @@ async def bind_keys(request: Request):
         except KeyError:
             return _reply({"detail": "设备授权无效或已到期"}, 401)
         return _reply({"ok": True, **receipt})
-    return await _guarded(request, handle)
-
-
-def _decisions(root: str) -> list[dict]:
-    from src.scheduling import codex_watch
-
-    return [{"id": item["id"], "kind": item.get("kind"), "thread": codex_watch.thread_label(
-                {"name": item.get("thread_name"), "cwd": item.get("thread_cwd"), "id": item.get("thread_id")}),
-             "text": item.get("text") or "", "tainted": bool(item.get("tainted")),
-             "created_at": item.get("created_at"), "action_digest": signing.action_digest(item)}
-            for item in codex_watch.load_actions(root) if item.get("status") == "proposed"]
-
-
-@router.get("/api/mobile/native/decisions")
-async def decisions(request: Request):
-    async def handle(grant):
-        return _reply({"decisions": await asyncio.to_thread(_decisions, os.getcwd())})
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/decide")
-async def decide(request: Request):
-    """批准用批准钥匙（要过生物识别），拒绝用日常钥匙。签进去的摘要必须是这条动作此刻的样子。"""
-    async def handle(grant):
-        try:
-            peek = json.loads(await request.body() or b"{}")
-        except ValueError:
-            return _reply({"detail": "请求无效"}, 400)
-        approve = isinstance(peek, dict) and peek.get("approve") is True
-        kind = "approval" if approve else "device"
-        body = await _signed(request, grant, kind)
-        return await _execute(request, grant, kind, "decide_codex",
-                              {key: body.get(key) for key in ("action_id", "approve", "action_digest")})
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/capture")
-async def capture(request: Request):
-    """随手记：直接记成一个个人目标（来源是主人），不运行模型；之后可以在助理里再整理，也能撤销。"""
-    async def handle(grant):
-        body = await _signed(request, grant, "device")
-        return await _execute(request, grant, "device", "capture",
-                              {"text": body.get("text"), "request_id": body.get("request_id")})
-    return await _guarded(request, handle)
-
-
-@router.get("/api/mobile/native/changes")
-async def changes(request: Request):
-    async def handle(grant):
-        from src.agents import undo_log
-        return _reply({"ops": await asyncio.to_thread(undo_log.recent, os.getcwd(), limit=20)})
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/undo")
-async def undo(request: Request):
-    async def handle(grant):
-        body = await _signed(request, grant, "device")
-        return await _execute(request, grant, "device", "undo", {"op_id": body.get("op_id")})
     return await _guarded(request, handle)
 
 
@@ -292,51 +215,6 @@ async def staff_action(request: Request):
     return await _guarded(request, handle)
 
 
-# —— 任务单（ADR-012）：助理在对话里拟好的任务单，手机上核对后下发（Face ID）或撤回 ——
-
-@router.get("/api/mobile/native/dispatches")
-async def dispatches(request: Request):
-    async def handle(grant):
-        if not _trusted(grant):
-            return _reply({"detail": "这台手机还没获得写入权限"}, 403)
-        from src.web import owner_ops
-        status, data = await asyncio.to_thread(owner_ops.dispatches, os.getcwd())
-        return _reply(data, status)
-    return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/dispatch")
-async def dispatch(request: Request):
-    """下发用批准钥匙（Face ID），撤回用日常钥匙；下发签进去的摘要必须对上任务单此刻的标题和目标。"""
-    async def handle(grant):
-        try:
-            peek = json.loads(await request.body() or b"{}")
-        except ValueError:
-            return _reply({"detail": "请求无效"}, 400)
-        approve = isinstance(peek, dict) and peek.get("approve") is True
-        kind = "approval" if approve else "device"
-        body = await _signed(request, grant, kind)
-        return await _execute(request, grant, kind, "dispatch",
-                              {key: body.get(key) for key in ("dispatch_id", "approve", "digest")})
-    return await _guarded(request, handle)
-
-
-# —— 动态时间线（ADR-012）：与 Desktop「动态」同一份 ——
-
-@router.get("/api/mobile/native/timeline")
-async def timeline(request: Request):
-    async def handle(grant):
-        if not _trusted(grant):
-            return _reply({"detail": "这台手机还没获得写入权限"}, 403)
-        from src.gateway.app_relay_client import configured
-        if configured():
-            return await _relayed("/api/assistant/app-relay/timeline", {"limit": 60})
-        from src.web import owner_ops
-        status, data = await asyncio.to_thread(owner_ops.timeline, os.getcwd(), 60)
-        return _reply(data, status)
-    return await _guarded(request, handle)
-
-
 @router.get("/api/mobile/native/access")
 async def owner_access(request: Request):
     async def handle(grant):
@@ -355,61 +233,3 @@ async def owner_access(request: Request):
             raise BrowserDenied()
         return result
     return await _guarded(request, handle)
-
-
-@router.post("/api/mobile/native/goal-advance/resume")
-async def resume_goal(request: Request):
-    async def handle(grant):
-        body = await _signed(request, grant, "device")
-        return await _execute(request, grant, "device", "resume_goal", {"goal_id": body.get("goal_id")})
-    return await _guarded(request, handle)
-
-
-# —— 任务小组与旁聊（ADR-017 M3）：经本机专用接口转给常驻助理（小组调度器和会话都在那里） ——
-
-_TEAM_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_SID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
-
-
-def _read_only(path: str, body_of=lambda request: {}):
-    async def route(request: Request):
-        async def handle(grant):
-            if not _trusted(grant):
-                return _reply({"detail": "这台手机还没获得对话权限"}, 403)
-            body = body_of(request)
-            if body is None:
-                return _reply({"detail": "没有这一项"}, 404)
-            return await _relayed(path, body)
-        return await _guarded(request, handle)
-    return route
-
-
-def _query(name: str, pattern: "re.Pattern[str]"):
-    def read(request: Request):
-        value = request.query_params.get(name, "")
-        return {name: value} if pattern.fullmatch(value) else None
-    return read
-
-
-router.add_api_route("/api/mobile/native/teams", _read_only("/api/assistant/app-relay/teams"), methods=["GET"])
-router.add_api_route("/api/mobile/native/team",
-                     _read_only("/api/assistant/app-relay/team", _query("id", _TEAM_ID_RE)), methods=["GET"])
-router.add_api_route("/api/mobile/native/side-chats", _read_only("/api/assistant/app-relay/side-chats"), methods=["GET"])
-router.add_api_route("/api/mobile/native/side-chat",
-                     _read_only("/api/assistant/app-relay/side-chat", _query("sid", _SID_RE)), methods=["GET"])
-
-
-def _team_write(kind: str):
-    """小组写操作：在群里说话、验收 / 退回要批准钥匙（Face ID），停止用日常钥匙；常驻助理会再验一遍。"""
-    async def route(request: Request):
-        async def handle(grant):
-            await _signed(request, grant, kind)
-            return await _relayed("/api/assistant/app-relay/team-op",
-                                  {"envelope": await _envelope(request, grant, kind)})
-        return await _guarded(request, handle)
-    return route
-
-
-router.add_api_route("/api/mobile/native/team/message", _team_write("approval"), methods=["POST"])
-router.add_api_route("/api/mobile/native/team/decide", _team_write("approval"), methods=["POST"])
-router.add_api_route("/api/mobile/native/team/stop", _team_write("device"), methods=["POST"])

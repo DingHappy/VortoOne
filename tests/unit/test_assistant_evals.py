@@ -19,8 +19,6 @@ _STEPS = {
     'schedule_pause': ('cron_toggle', {'name': 'brief', 'enabled': False}),
     'schedule_resume_denied': ('cron_toggle', {'name': 'brief', 'enabled': True}),
     'proposal_not_execution': ('staff_propose', {'kind': 'role', 'data': _DEVELOPER, 'reason': '登记开发岗位后才能承接项目修复'}),
-    'done_not_accepted': ('list_dispatches', {}),
-    'offline_not_current': ('list_dispatches', {}),
     'today_receipt': ('today_activity', {}),
 }
 

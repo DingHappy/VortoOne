@@ -153,14 +153,15 @@ jobs:
           path: ${{ env.INSTALLER_OUTPUT }}
           if-no-files-found: error
           retention-days: 14
-      - name: Install MSIX and check isolated local bootstrap under package identity
+      - name: Install MSIX, migrate the EXE workspace, and test an in-place package upgrade
         if: runner.os == 'Windows' && inputs.channel == 'stable'
         shell: powershell
         run: |
           node frontend/scripts/bundle-desktop-store.mjs --test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $testOutput = Join-Path (Split-Path -Parent $env:INSTALLER_OUTPUT) 'windows-store-test'
-          ./frontend/scripts/check-desktop-store.ps1 -Output $testOutput
+          $exeRuntime = Join-Path $env:RUNNER_TEMP 'vortoone-dev-installed/runtime/vortocode-runtime.exe'
+          ./frontend/scripts/check-desktop-store.ps1 -Output $testOutput -ExeRuntime $exeRuntime
       - name: Build Microsoft Store submission
         if: >-
           runner.os == 'Windows' && inputs.channel == 'stable' &&

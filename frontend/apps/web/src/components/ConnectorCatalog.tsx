@@ -1,8 +1,6 @@
 import type { ConnectorCategory, ConnectorDef } from "@vortoone/client";
-import { composioOffText, hiddenWithoutComposio } from "@vortoone/client/lib/composio";
 import { CONNECTOR_MARK, OWN_MARK, SERVER_ICON } from "@vortoone/client/lib/connected";
 import type { MailChoice } from "@vortoone/client/lib/mail";
-import { can } from "@vortoone/client/lib/permissions";
 import { connectorDescription, connectorName, scopeText } from "@vortoone/client/lib/scopes";
 import { modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
@@ -21,7 +19,6 @@ import {
 import type { TFunction } from "i18next";
 import { type CSSProperties, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DatabaseIcon } from "@/components/DatabaseConnect";
 import { LoadingCards } from "@/components/Loading";
 import { MailIcon, mailAuthKind, mailChoiceName } from "@/components/MailConnect";
 import { useOrg } from "@/components/org-context";
@@ -103,7 +100,7 @@ export function ConnectorIcon({
 /** How a service connects, for the detail pane. */
 type HowKind = ReturnType<typeof authKind> | "appPassword" | "addressPassword";
 
-/** One service in the catalog: a catalog connector, a mailbox kind or the Postgres database. */
+/** One service in the catalog: a catalog connector or a mailbox kind. */
 interface Entry {
   key: string;
   name: string;
@@ -120,7 +117,7 @@ interface Entry {
   can: { text: string; asks: boolean }[];
   /** What connecting does to who can use it. */
   after: string;
-  /** Connected already, the button adds another account (mailboxes, databases, MCP servers) or signs in again. */
+  /** Connected already, the button adds another account (mailboxes, MCP servers) or signs in again. */
   again: "add" | "reconnect";
   /** Starts this service's connect flow (the same flows as before). */
   pick: () => void;
@@ -147,7 +144,7 @@ function capabilities(t: TFunction, exists: (key: string) => boolean, id: string
 }
 
 /** Suggestions, in order: the first three not connected yet (and ready on this server). */
-const SUGGESTED = ["github", "database", "linear", "notion", "mail-gmail", "drive", "sentry", "stripe", "slack"];
+const SUGGESTED = ["github", "linear", "notion", "mail-gmail", "drive", "sentry", "stripe", "slack"];
 
 /** The pane's "Não achou?" entry. */
 const OTHER = "other";
@@ -168,7 +165,6 @@ export function ConnectorCatalogDialog({
   onPick,
   onOther,
   mail,
-  database,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -182,15 +178,11 @@ export function ConnectorCatalogDialog({
   onOther: () => void;
   /** The "Email" group (ADR 0038): the mailboxes this server connects, which already have one, and the pick. */
   mail?: { choices: MailChoice[]; connected: Set<MailChoice>; onPick: (choice: MailChoice) => void };
-  /** The Postgres database (ADR 0039), in "Desenvolvimento"; it can be connected more than once. */
-  database?: { connected: boolean; onPick: () => void };
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "email" | "all" | "connected">("all");
-  // Without Composio here, the services that connect only through it are left out (admins read why at the end).
-  const composioOff = can(org, "manage_connectors") ? composioOffText(t, connectors, SUGGESTED) : null;
   const [selected, setSelected] = useState<string | null>(null);
   const exists = (key: string) => i18n.exists(key);
 
@@ -213,28 +205,8 @@ export function ConnectorCatalogDialog({
         pick: () => mail?.onPick(c),
       }),
     ),
-    ...(database
-      ? [
-          {
-            key: "database",
-            name: t("database.name"),
-            description: t("database.cardText"),
-            category: "dev",
-            connected: database.connected,
-            available: true,
-            soon: false,
-            icon: (size: "md" | "lg") => <DatabaseIcon size={size} />,
-            brandColor: null,
-            how: "addressPassword",
-            can: capabilities(t, exists, "database"),
-            after: t("connectors.detail.afterText"),
-            again: "add",
-            pick: database.onPick,
-          } satisfies Entry,
-        ]
-      : []),
     ...connectors
-      .filter((d) => !hiddenWithoutComposio(d) || connected.has(d.id))
+      .filter((d) => d.via !== "composio" || connected.has(d.id))
       .map(
         (d): Entry => ({
           key: d.id,
@@ -279,7 +251,7 @@ export function ConnectorCatalogDialog({
   const needle = q.trim().toLowerCase();
   const matches = (e: Entry) =>
     !needle ||
-    `${e.key} ${e.name} ${e.description} ${t(`connectors.category.${e.category}`)} ${e.key === "database" ? "postgres postgresql sql" : ""} ${e.category === "email" ? "email" : ""}`
+    `${e.key} ${e.name} ${e.description} ${t(`connectors.category.${e.category}`)} ${e.category === "email" ? "email" : ""}`
       .toLowerCase()
       .includes(needle);
   const inCategory = (e: Entry) =>
@@ -455,7 +427,6 @@ export function ConnectorCatalogDialog({
                     </button>
                   </li>
                 </ul>
-                {composioOff && <p className="small muted catalog__note">{composioOff}</p>}
               </section>
             </>
           )}

@@ -83,14 +83,6 @@ export interface WorkspaceGroup {
 export const serverLabel = (server: string) => (server === CLOUD_SERVER ? "VortoOne" : serverHost(server));
 
 /**
- * Whether the workspace menus offer New workspace, made on the server open now: when the person may make one there (on
- * VortoOne Cloud, while sign-up is by invitation, only an invitation does, ADR 0078). In the desktop app (`groups`)
- * on VortoOne, Add workspace makes one instead; its window can't make one on a server of one's own.
- */
-export const offersNewWorkspace = (canCreateWorkspace: boolean | undefined, groups: WorkspaceGroup[] | null) =>
-  canCreateWorkspace !== false && !groups?.some((g) => g.here && g.cloud && g.desktop);
-
-/**
  * This server's group first (its workspaces from `me`, its counts from `/me/unread` when it answered), then the other
  * accounts signed in on this browser (`accounts`, ADR 0183), then each other server of the app, in its order and by
  * account where it said them: signed in with workspaces, signed out there (to sign in again), or not answering (its

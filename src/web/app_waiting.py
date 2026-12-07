@@ -16,20 +16,11 @@ from src.web.app_bridge import existing_bridge
 
 
 def staff_actions(root: str) -> List[Any]:
-    """agent 在后台等批准的那一步：（任务, 审批卡）。执行池没连上或台账读不出来时不列。
-    只列这个进程里真的还有人在等的卡（重启前的卡显示为中断，批了也没人接着做）。"""
+    """agent 在后台等批准的那一步：（任务, 审批卡）。和手机读同一份（``StaffActions.waiting``）。
+    执行池没连上或台账读不出来时不列；只列这个进程里真的还有人在等的卡（重启前的卡批了也没人接着做）。"""
     from src.scheduling.staff_runner import get_staff_service
-    from src.workflow.tasks.tasks import TaskLedger
     try:
-        actions = get_staff_service(root).actions
-        rows = []
-        for task in TaskLedger(root).list(limit=500):
-            card = (task.collaboration or {}).get("approval") or {}
-            if task.status != "blocked" or card.get("status") != "pending":
-                continue
-            card = actions.view(task.id)
-            if card["status"] == "pending":
-                rows.append((task, card))
+        rows, _complete = get_staff_service(root).actions.waiting()
         return rows
     except (ValueError, OSError):
         return []

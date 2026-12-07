@@ -21,7 +21,6 @@ def get_services():
             from src.workflow.workbench.goals import sync_goal_from_task
             from src.workflow.tasks.worktree_sessions import task_session_view
             from src.web import task_events
-            from src.web.task_dispatch import observe_dependency_change
             try:
                 sync_goal_from_task(root, task)
             except Exception:  # Goal projection cannot fail the executing task.
@@ -30,7 +29,6 @@ def get_services():
             task_events.broadcast_task_update(view)
             if task.owner_session and task.status in _HANDOFF_STATUSES:
                 task_events.publish_task_handoff(task.owner_session, view)
-            observe_dependency_change(root, task)
 
         _SERVICES = RuntimeServices(root,
                                     on_update=on_update)
@@ -52,18 +50,46 @@ async def _finish_account_deletions(root: str, stop: asyncio.Event) -> None:
             await asyncio.wait_for(stop.wait(), timeout=ACCOUNT_DELETION_SWEEP_SECONDS)
 
 
+def _collect_unread_by_subject(root: str, issuer: str) -> dict[str, int]:
+    """统计本空间所有者及各已绑定成员的未读总数，供瘦登录平台在多空间切换器展示实时红点。"""
+    from src.agents.principal import MEMBER, OWNER, Principal
+    from src.gateway.platform_client import active_external_member_map, owner_external_subject
+    from src.web import app_channels, app_notice_inbox, app_views
+
+    ch_service = app_channels.channels(root)
+    result: dict[str, int] = {}
+
+    def _count_for(actor: Principal, member_id: str | None) -> int:
+        unread = sum(int(row.get("unreadCount") or 0) for row in ch_service.list(actor) if not row.get("muted"))
+        unread += int(ch_service.unread_thread_count(actor) or 0)
+        notices = (
+            app_notice_inbox.count(root, member_id=member_id)
+            if member_id
+            else app_notice_inbox.count(root)
+        )
+        return max(0, unread + int(notices.get("unread") or 0))
+
+    owner_sub = owner_external_subject(root, issuer)
+    if owner_sub:
+        with contextlib.suppress(Exception):
+            result[owner_sub] = _count_for(Principal(OWNER, app_views.owner_id(root), root), None)
+
+    for member_id, sub in active_external_member_map(root, issuer).items():
+        with contextlib.suppress(Exception):
+            result[sub] = _count_for(Principal(MEMBER, member_id, root), member_id)
+    return result
+
+
 @asynccontextmanager
 async def runtime_lifespan():
     from src.gateway.runtime import runtime_lifespan as host
     from src.web.routers.tasks import get_runner, scheduler_loop
-    from src.web.task_dispatch import get_dispatch_service
     from src.web.routers.realtime import session_actors
     # 所有者在新界面里加的模型端点：在恢复任务、接 IM 之前登记。晚了的话，恢复的任务会找不到它点名的端点，
     # 先建好的会话也会拿着服务配置的默认端点。
     from src.web.app_credentials import apply as apply_credentials
     apply_credentials(os.getcwd())
     async with host(os.getcwd(), runner=get_runner(), scheduler=scheduler_loop,
-                    audit_dependencies=lambda: get_dispatch_service().audit_dependencies(),
                     session_actors=session_actors()):
         from src.gateway.workspace_scope import GENERAL, current_workspace_scope
         from src.scheduling.assistant_watch import watch_enabled, watch_loop
@@ -71,19 +97,22 @@ async def runtime_lifespan():
         # 有通知通道的常驻助理（General）：跟进派出去的活、推送变化、早晚汇报
         if current_workspace_scope() == GENERAL and watch_enabled():
             watch = asyncio.create_task(watch_loop(os.getcwd(), stop))
-        # Mac 上的本机引擎：Desktop 注入了常驻助理的地址和令牌，就看着 Codex、把进度报过去
-        from src.scheduling.codex_observer import observe_loop, observer_enabled
-        observer = asyncio.create_task(observe_loop(stop)) if observer_enabled() else None
         # 成员注销自己的账号，7 天到期后真正移出：启动时一次，之后每小时一次
         deletions = asyncio.create_task(_finish_account_deletions(os.getcwd(), stop))
-        # 任务上下文（ADR-014）：常驻助理开的大任务，成员交回就叫醒协调人；启动时恢复被打断的回合
-        team_runner, continuations = None, None
-        if current_workspace_scope() == GENERAL:
+        # 已对接瘦登录平台时周期上报在线心跳、未读数并对账成员目录（未对接时为静默空操作）
+        from src.gateway.platform_client import platform_heartbeat_loop
+        platform_hb = asyncio.create_task(
+            platform_heartbeat_loop(
+                os.getcwd(),
+                stop,
+                unread_by_subject_provider=_collect_unread_by_subject,
+            )
+        )
+        # 常驻 agent 的调度（只在通用工作区装配）
+        general, continuations = current_workspace_scope() == GENERAL, None
+        if general:
             from src.scheduling.task_notices import notify_transition
-            from src.scheduling.team_runner import TeamRunner, set_team_runner
             root = os.getcwd()
-            team_runner = TeamRunner(root, get_runner(), on_update=lambda task: notify_transition(root, task))
-            set_team_runner(team_runner)
             from src.scheduling.staff_runner import set_staff_service
             from src.web import app_channel_agents, app_channel_relays, app_missions
 
@@ -108,24 +137,19 @@ async def runtime_lifespan():
             from src.agents.staff import set_wiki_tools
             from src.web.wiki_agent_tools import build_wiki_tools
             set_wiki_tools(build_wiki_tools)
-            try:
-                await team_runner.recover()
-            except Exception:  # noqa: BLE001 —— 恢复失败不挡住服务启动；坏掉的任务在列表里可见
-                logging.getLogger(__name__).warning("任务上下文恢复失败", exc_info=True)
         try:
             yield
         finally:
-            if team_runner is not None:
-                from src.scheduling.team_runner import set_team_runner
-                set_team_runner(None)
+            if general:
                 from src.scheduling.staff_runner import set_staff_service
                 set_staff_service(os.getcwd())
                 from src.agents.staff import set_full_toolset, set_wiki_tools
                 set_full_toolset(None)
                 set_wiki_tools(None)
-                await team_runner.close()
             stop.set()
-            for task in (watch, observer, deletions, continuations):
+            from src.gateway.remote_access import stop_all_tunnels
+            stop_all_tunnels()
+            for task in (watch, deletions, continuations, platform_hb):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

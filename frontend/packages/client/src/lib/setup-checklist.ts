@@ -11,10 +11,12 @@ import { leadsWithPlan } from "./right-hand";
  * says so (an AI that works, an app it may use, a channel it is in). These are the rules the apps share.
  */
 
-export const SETUP_STEPS: readonly AgentSetupStep[] = ["ai", "apps", "where", "who", "how"];
+// "apps" was a step until access came from the role (a change goes through a proposal): `setupDone` ignores its old
+// confirmations.
+export const SETUP_STEPS: readonly AgentSetupStep[] = ["ai", "where", "who", "how"];
 
-/** Only who manages agents changes its apps and how it works; its owner changes its AI, channels and audience. */
-const ADMIN_STEPS: ReadonlySet<AgentSetupStep> = new Set<AgentSetupStep>(["apps", "how"]);
+/** Only who manages agents changes how it works; its owner changes its AI, channels and audience. */
+const ADMIN_STEPS: ReadonlySet<AgentSetupStep> = new Set<AgentSetupStep>(["how"]);
 
 /** The ready-made role it started from, if the apps know it ("custom" is from scratch: none). */
 export const setupRole = (setup: AgentSetupChecklist | null | undefined): RoleId | null =>
@@ -40,8 +42,6 @@ export function setupSteps(
 export interface SetupFacts {
   /** Its AI works, or waits for its computer (not "no AI"). */
   ai?: boolean;
-  /** It may use at least one app. */
-  apps?: boolean;
   /** It is in at least one channel (DMs aside). */
   where?: boolean;
 }
@@ -50,7 +50,6 @@ export interface SetupFacts {
 export function setupDone(setup: AgentSetupChecklist, facts: SetupFacts): Set<AgentSetupStep> {
   const done = new Set<AgentSetupStep>(setup.done.filter((s): s is AgentSetupStep => SETUP_STEPS.includes(s as never)));
   if (facts.ai) done.add("ai");
-  if (facts.apps) done.add("apps");
   if (facts.where) done.add("where");
   return done;
 }
@@ -118,9 +117,6 @@ export const setupTaskKeys = (role: RoleId | null, starter?: string | null): str
 export interface SetupRowFacts {
   org: string;
   role: RoleId | null;
-  /** The apps it may use ("o Gmail e o Drive"), and the ones its role suggests; null when none. */
-  granted: string | null;
-  suggested: string | null;
   /** The channels it is in ("#suporte e #geral"), and the first one its role suggests ("#suporte"); null when none. */
   channels: string | null;
   firstChannel: string | null;
@@ -147,24 +143,6 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
       return done
         ? { title: t("agentSetup.ai.done"), action: t("agentSetup.switch") }
         : { title: t("agentSetup.ai.todo"), desc: t("agentSetup.ai.todoDesc"), action: t("agentSetup.ai.action") };
-    case "apps":
-      if (done) {
-        return {
-          title: f.granted ? t("agentSetup.apps.done", { apps: f.granted }) : t("agentSetup.apps.doneNone"),
-          action: t("agentSetup.change"),
-        };
-      }
-      return f.suggested
-        ? {
-            title: t("agentSetup.apps.todo", { apps: f.suggested }),
-            desc: t("agentSetup.apps.todoDesc"),
-            action: t("agentSetup.apps.action"),
-          }
-        : {
-            title: f.personal ? t("agentSetup.apps.todoNonePersonal") : t("agentSetup.apps.todoNone", { org: f.org }),
-            desc: t("agentSetup.apps.todoNoneDesc"),
-            action: t("agentSetup.choose"),
-          };
     case "where":
       if (done) {
         return {

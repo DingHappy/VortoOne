@@ -350,7 +350,7 @@ function StoppedHere({ local }: { local: LocalServerStatus }) {
 
 /**
  * VortoOne on this computer (the app runs it): its state and address, reach from the person's other
- * devices (Tailscale) and the phone's QR code with it, the usage-statistics switch, the way to Jev's key, its
+ * devices (Tailscale) and the phone's QR code with it, the usage-statistics switch, its
  * version, data and backups, Restart and Stop, "Stop running it here…" (its data stays) and "Erase and start over…".
  */
 function HereServer({ local, current }: { local: LocalServerStatus; current: string | null }) {
@@ -358,7 +358,6 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
   const host = useHost();
   const info = useAppInfo();
   const canUsage = hostSupports(info, "localUsage");
-  const canJev = hostSupports(info, "jev");
   const canNightly = hostSupports(info, "nightlyBackups");
   const toast = useToast();
   const tailnet = useTailnet();
@@ -399,11 +398,25 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
   }, [host, address, running]);
 
   const setBackups = (nightly: boolean, copyTo: string | null) =>
-    void host.setLocalBackups(nightly, copyTo).catch(() => toast(t("desktop.common.error"), "alert"));
+    void host.setLocalBackups(nightly, copyTo).catch((error) =>
+      toast(t(error === "backup-copy-local-folder" ? "desktop.server.copyToLocalFolder" : "desktop.common.error"), "alert"),
+    );
   const chooseCopyTo = async () => {
     const dir = await host.pickFolder().catch(() => null);
     if (dir) setBackups(backups.nightly, dir);
   };
+  const backup = () =>
+    run("backup", async () => {
+      try {
+        const file = await host.backupLocalServer();
+        toast(t("desktop.server.backedUp", { file: shortPath(file) }), "check");
+      } catch (error) {
+        const message = error === "backup-copy" ? "desktop.server.backedUpCopyFailed"
+          : error === "local-server-busy" ? "desktop.server.maintenanceBusy"
+            : "desktop.common.error";
+        toast(t(message), "alert");
+      }
+    });
   const restore = (file: string) =>
     run("restore", async () => {
       try {
@@ -412,7 +425,10 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
         toast(t("desktop.server.restored", { time: at ? backupTime(at) : "" }), "check");
       } catch (e) {
         if (e !== "cancelled") {
-          toast(t(e === "start" ? "desktop.server.restoreFailed" : "desktop.server.restoreUnreadable"), "alert");
+          const message = e === "local-server-busy" ? "desktop.server.maintenanceBusy"
+            : e === "start" ? "desktop.server.restoreFailed"
+              : "desktop.server.restoreUnreadable";
+          toast(t(message), "alert");
         }
       } finally {
         setRestoring(null);
@@ -551,23 +567,6 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
             }
           />
         )}
-        {/* Only the way there, no state: Jev's key is the server's, its owner sets it on the web, and the app has no
-            session there to read it with. */}
-        {canJev && (
-          <PrefRow
-            title={t("desktop.server.jev")}
-            hint={hintFor(t, t("desktop.server.jev"), t("desktop.server.jevText"))}
-            end={
-              <Button
-                size="sm"
-                disabled={!running}
-                onClick={() => void host.openExternal(`${address}/?open=jev`).catch(() => {})}
-              >
-                {t("desktop.servers.open")}
-              </Button>
-            }
-          />
-        )}
         {local.version && <PrefRow desc={t("desktop.server.version", { version: local.version })} />}
       </PrefCard>
       <CardTitle>{t("desktop.server.backups")}</CardTitle>
@@ -643,20 +642,15 @@ function HereServer({ local, current }: { local: LocalServerStatus; current: str
               <Button
                 size="sm"
                 loading={busy === "backup"}
-                disabled={!up || busy !== null}
-                onClick={() =>
-                  void act("backup", async () => {
-                    const file = await host.backupLocalServer();
-                    toast(t("desktop.server.backedUp", { file: shortPath(file) }), "check");
-                  })
-                }
+                disabled={!running || busy !== null}
+                onClick={() => void backup()}
               >
                 {t("desktop.server.backup")}
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={!lastBackup || busy !== null}
+                disabled={!lastBackup || busy !== null || MOVING.has(local.phase)}
                 onClick={() => setRestoring(lastBackup?.path ?? null)}
               >
                 {t("desktop.server.restore")}
@@ -860,8 +854,15 @@ function EraseHere({ local, disabled }: { local: LocalServerStatus; disabled: bo
         setAsking(false);
         toast(t("desktop.server.erased", { path: shortPath(to) }), "check");
       } catch (e) {
+        const recoveryPath = typeof e === "string" && e.startsWith("move-partial:")
+          ? e.slice("move-partial:".length)
+          : null;
         setFailed(
-          e === "held"
+          recoveryPath
+            ? t("desktop.server.eraseMovePartial", { path: shortPath(recoveryPath) })
+            : e === "local-server-busy"
+            ? t("desktop.server.maintenanceBusy")
+            : e === "held"
             ? t("desktop.server.eraseHeld")
             : e === "move"
               ? t("desktop.server.eraseMoveFailed", { path: shortPath(local.dir) })

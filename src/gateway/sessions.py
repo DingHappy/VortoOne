@@ -43,7 +43,7 @@ class SessionTable:
             return self._get(key, repo_root=repo_root, factory=factory, max_sessions=max_sessions)
 
     def _protected(self, key: str) -> bool:
-        if self.data[key].get("prompt_queue"):
+        if self.data[key].get("prompt_queue") or self.data[key].get("active_main_prompt"):
             return True
         try:
             return self._is_protected is not None and self._is_protected(key) is not False
@@ -98,6 +98,7 @@ class SessionTable:
                 "transcript": transcript,
                 "activities": activities,
                 "prompt_queue": prompt_queue,
+                "active_main_prompt": (saved or {}).get("active_main_prompt"),
                 "prompt_queue_paused": bool(saved and saved.get("prompt_queue_paused") is True),
                 "last": 0.0,
                 "updated": now,
@@ -124,15 +125,17 @@ class SessionTable:
     def pop(self, key: str) -> Optional[Dict[str, Any]]:
         return self.data.pop(key, None)
 
-    def persist(self, key: str, repo_root: str, *, transcript: Optional[list] = None) -> bool:
+    def persist(self, key: str, repo_root: str, *, transcript: Optional[list] = None,
+                durable: bool = False) -> bool:
         """Return save success (including a clean draft with nothing to save).
 
         A transcript override stages a durable append before changing live state.
         """
         with self._persist_lock:
-            return self._persist(key, repo_root, transcript=transcript)
+            return self._persist(key, repo_root, transcript=transcript, durable=durable)
 
-    def _persist(self, key: str, repo_root: str, *, transcript: Optional[list] = None) -> bool:
+    def _persist(self, key: str, repo_root: str, *, transcript: Optional[list],
+                 durable: bool) -> bool:
         sess = self.data.get(key)
         if not sess:
             return False
@@ -145,14 +148,28 @@ class SessionTable:
             from src.workflow.tasks.dashboard import agent_context_summary
             agent = sess.get("agent")
             mode = getattr(agent, "_context_mode", "plan")
-            return save_session(repo_root, key, (sess.get("transcript") or []) if transcript is None else transcript,
-                         getattr(agent, "history", []) or [], getattr(agent, "plan", None),
+            active = sess.get("active_main_prompt")
+            checkpoint = sess.get("main_prompt_checkpoint") if active else None
+            model_state = (
+                getattr(agent, "history", []) or [], getattr(agent, "plan", None), agent_compression(agent),
+            )
+            if active and checkpoint is None:
+                # Other writes during inference must not checkpoint a partial model turn.
+                checkpoint = sess["main_prompt_checkpoint"] = copy.deepcopy(model_state)
+            history, plan, compression = checkpoint if checkpoint is not None else model_state
+            saved = save_session(repo_root, key, (sess.get("transcript") or []) if transcript is None else transcript,
+                         history, plan,
                          activities=sess.get("activities") or [],
                          prompt_queue=sess.get("prompt_queue") or [],
                          prompt_queue_paused=sess.get("prompt_queue_paused") is True,
+                         active_main_prompt=active or {}, durable=durable,
+                         require_directory_sync=False,
                          context_usage=agent_context_summary(agent, mode),
                          tool_names=session_tool_names(agent),
-                         behavior_fp=session_behavior_fp(agent), compression_state=agent_compression(agent)) is True
+                         behavior_fp=session_behavior_fp(agent), compression_state=compression) is True
+            if saved and not active:
+                sess.pop("main_prompt_checkpoint", None)
+            return saved
         except Exception:  # noqa: BLE001
             return False
 

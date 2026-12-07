@@ -1,7 +1,6 @@
 import type { LiveRun, Message } from "@vortoone/client";
-import { ApiError, continuedRunIdOf, keys, useContinuedRun, workingSinceOf } from "@vortoone/client";
+import { ApiError, keys, workingSinceOf } from "@vortoone/client";
 import { activityVerb, toolActivity } from "@vortoone/client/lib/activity";
-import { errorText } from "@vortoone/client/lib/errors";
 import { can } from "@vortoone/client/lib/permissions";
 import { playSound } from "@vortoone/client/lib/sounds";
 import { PixelStop, Spinner } from "@vortoone/ui";
@@ -11,8 +10,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useToast } from "@/lib/toast";
-import { useLive, useLiveStore } from "@/realtime/context";
+import { useLiveStore } from "@/realtime/context";
 
 /** Still working (thinking, writing or running a tool), not stopped yet. */
 export const isStoppable = (r: LiveRun) =>
@@ -60,35 +58,6 @@ export function useStopRun() {
       stop.mutate(r.runId);
     },
   };
-}
-
-/**
- * "Continuar" under a stopped answer: a new run of the same agent picks up
- * from where it stopped. The button goes away for everyone once it is
- * continued (`run.continued`, or `meta.canceled.continuedRunId` on reload).
- */
-export function useContinueRun() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const live = useLiveStore();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: (runId: string) => api.agents.continueRun(org.id, runId),
-    onSuccess: (out, runId) => live.continued(runId, out.runId),
-    onError: (err, runId) => {
-      // 409: already continued (by someone else) or the agent is busy here: the button has no job left.
-      if (err instanceof ApiError && err.status === 409) live.continued(runId, null);
-      toast.show(errorText(t, err), "error");
-    },
-  });
-}
-
-/** This stopped run was already continued (here, by someone else, or before a reload). */
-export function useWasContinued(runId: string | null | undefined, message?: Pick<Message, "id" | "meta">) {
-  const here = useLive((s) => (runId ? s.continued[runId] : undefined));
-  const heard = useContinuedRun(message?.id ?? "");
-  return here !== undefined || Boolean(heard) || Boolean(message && continuedRunIdOf(message));
 }
 
 /** "rodando código há 2 min", "escrevendo a resposta", "pensando há 1 min". */
