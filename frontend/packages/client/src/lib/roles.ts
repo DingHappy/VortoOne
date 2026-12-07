@@ -469,17 +469,6 @@ export function keyState(role: OrgRole, everyone: OrgRole | undefined, key: stri
 export const withKey = (role: OrgRole, key: string, on: boolean) =>
   on ? [...new Set([...role.permissions, key])] : role.permissions.filter((k) => k !== key);
 
-/**
- * What sums a role up, most telling first: its own keys past what `everyone` gives (every key of `everyone` for
- * itself). `administrator` stands alone.
- */
-export function summaryKeys(role: OrgRole, everyone: OrgRole | undefined): RolePermission[] {
-  if (role.permissions.includes("administrator")) return ["administrator"];
-  const base = baseOf(role, everyone);
-  const own = new Set(role.permissions);
-  return SUMMARY_ORDER.filter((k) => own.has(k) && !base.has(k));
-}
-
 /** "a, b e c" in the person's language; the phone's JavaScript engine has no `Intl.ListFormat`. */
 const wordList = (t: TFunction, locale: string, items: string[]) =>
   typeof Intl.ListFormat === "function"
@@ -501,19 +490,6 @@ export function areaLine(t: TFunction, locale: string, role: OrgRole, area: Perm
         reach.map((k) => t(`permissions.${k as RolePermission}.short`)),
       )
     : t("rolesPage.nothing");
-}
-
-/** The sentence that sums a role up: its own keys past what `everyone` gives, the first three, "and N more". */
-export function roleSummary(t: TFunction, locale: string, role: OrgRole, everyone: OrgRole | undefined) {
-  const keys = summaryKeys(role, everyone);
-  if (keys[0] === "administrator") return t("rolesPage.summary.admin");
-  const words = keys.slice(0, 3).map((k) => t(`permissions.${k}.say`));
-  if (keys.length > 3) words.push(t("rolesPage.summary.more", { count: keys.length - 3 }));
-  if (isEveryone(role))
-    return keys.length
-      ? t("rolesPage.summary.everyone", { list: wordList(t, locale, words) })
-      : t("rolesPage.summary.everyoneNone");
-  return keys.length ? t("rolesPage.summary.extra", { list: wordList(t, locale, words) }) : t("rolesPage.summary.none");
 }
 
 /** A person's rank: their highest role's position (an owner above all, `Infinity` with none). */

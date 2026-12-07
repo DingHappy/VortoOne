@@ -187,8 +187,6 @@ function WorkspaceOnboardingPage() {
       orgId,
       standing: mine?.standing,
       billingUrl: authConfig?.billingUrl,
-      context,
-      team: team.length,
       picked: pick,
       personal: personalNow,
       namingTeam: forTeam,
