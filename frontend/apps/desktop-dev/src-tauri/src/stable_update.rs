@@ -95,19 +95,20 @@ pub fn check(app: AppHandle, manual: bool) {
 
 pub async fn check_from_versions(app: &AppHandle) -> Result<CheckOutcome, &'static str> {
     let _guard = begin(app)?;
-    let Some(managed) = check_for_standard_update(app).await? else {
-        return Ok(CheckOutcome::EnrollmentInvalid);
-    };
-    match restore_managed_update(app, managed.outcome)? {
-        RolloutCheck::NoOffer(outcome) => Ok(outcome),
-        RolloutCheck::Offer(update) => {
-            let installed = install_update(app, update, Some(&managed.device)).await?;
+    let found = find_update(app).await;
+    let managed = found.managed;
+    match found.pick(version_of) {
+        Found::Install(update, device) => {
+            let installed = install_update(app, update, device.as_ref()).await?;
             Ok(if installed {
                 CheckOutcome::Installing
             } else {
                 CheckOutcome::Declined
             })
         }
+        Found::Nothing(_) if !managed => Ok(CheckOutcome::EnrollmentInvalid),
+        Found::Nothing(Ok(outcome)) => Ok(outcome.unwrap_or(CheckOutcome::NoUpdate)),
+        Found::Nothing(Err(error)) => Err(error),
     }
 }
 
@@ -118,35 +119,110 @@ async fn check_with_guard(app: &AppHandle, manual: bool, _guard: UpdateOperation
 }
 
 async fn run_check(app: &AppHandle, manual: bool) -> Result<(), &'static str> {
-    let managed = match check_for_standard_update(app).await {
-        Ok(managed) => managed,
-        Err(error) if manual => return Err(error),
-        Err(_) => return Ok(()),
-    };
-    let (device, update) = match managed {
-        Some(managed) => {
-            match restore_managed_update(app, managed.outcome) {
-                Ok(RolloutCheck::Offer(update)) => (Some(managed.device), update),
-                Ok(RolloutCheck::NoOffer(outcome)) if manual => {
-                    let message = managed_check_message(outcome, managed.legacy);
-                    return update_dialog(app, message, false).await.map(|_| ());
-                }
-                Err(error) if manual => return Err(error),
-                _ => return Ok(()),
-            }
+    let found = find_update(app).await;
+    let legacy = found.legacy;
+    match found.pick(version_of) {
+        Found::Install(update, device) => install_update(app, update, device.as_ref())
+            .await
+            .map(|_| ()),
+        Found::Nothing(_) if !manual => Ok(()),
+        Found::Nothing(Err(error)) => Err(error),
+        Found::Nothing(Ok(outcome)) => {
+            let message = match outcome {
+                Some(outcome) => managed_check_message(outcome, legacy),
+                None => "VortoOne 已经是最新版本。",
+            };
+            update_dialog(app, message, false).await.map(|_| ())
         }
-        None => match find_public_update(app).await {
-            Ok(Some(update)) => (None, update),
-            Ok(None) if manual => {
-                return update_dialog(app, "VortoOne 已经是最新版本。", false)
-                    .await
-                    .map(|_| ());
-            }
-            Err(error) if manual => return Err(error),
-            _ => return Ok(()),
-        },
+    }
+}
+
+/// 灰度只是提前给候选版本，不会把电脑压在公开版本以下：两边都查，装版本号更高的那个。
+/// 公开版本更新时直接装公开包，不向灰度服务上报（下次检查时设备会照常上报运行版本）。
+struct Candidates<U = Update, D = Managed> {
+    managed: bool,
+    legacy: bool,
+    device: Option<D>,
+    gray: Result<RolloutCheck<U>, &'static str>,
+    public: Result<Option<U>, &'static str>,
+}
+
+enum Found<U = Update, D = Managed> {
+    Install(U, Option<D>),
+    /// 没有可装的版本：`Some` 是灰度服务给出的状态，`None` 表示未登记灰度。
+    Nothing(Result<Option<CheckOutcome>, &'static str>),
+}
+
+async fn find_update(app: &AppHandle) -> Candidates {
+    let (managed, legacy, device, gray) = match check_for_standard_update(app).await {
+        Ok(Some(check)) => (
+            true,
+            check.legacy,
+            Some(check.device),
+            restore_managed_update(app, check.outcome),
+        ),
+        Ok(None) => (
+            false,
+            false,
+            None,
+            Ok(RolloutCheck::NoOffer(CheckOutcome::NoUpdate)),
+        ),
+        Err(error) => (true, false, None, Err(error)),
     };
-    install_update(app, update, device.as_ref()).await.map(|_| ())
+    let public = find_public_update(app).await;
+    Candidates {
+        managed,
+        legacy,
+        device,
+        gray,
+        public,
+    }
+}
+
+fn version_of(update: &Update) -> &str {
+    &update.version
+}
+
+impl<U, D> Candidates<U, D> {
+    fn pick(self, version: impl Fn(&U) -> &str) -> Found<U, D> {
+        let Candidates {
+            managed,
+            device,
+            gray,
+            public,
+            ..
+        } = self;
+        let (gray, gray_status) = match gray {
+            Ok(RolloutCheck::Offer(update)) => (Some(update), Ok(None)),
+            Ok(RolloutCheck::NoOffer(outcome)) => (None, Ok(managed.then_some(outcome))),
+            Err(error) => (None, Err(error)),
+        };
+        let (public, public_error) = match public {
+            Ok(update) => (update, None),
+            Err(error) => (None, Some(error)),
+        };
+        match (gray, public) {
+            (Some(gray), Some(public)) if newer(version(&public), version(&gray)) => {
+                Found::Install(public, None)
+            }
+            (Some(gray), _) => Found::Install(gray, device),
+            (None, Some(public)) => Found::Install(public, None),
+            (None, None) => Found::Nothing(match (gray_status, public_error) {
+                (Err(error), _) | (Ok(_), Some(error)) => Err(error),
+                (Ok(status), None) => Ok(status),
+            }),
+        }
+    }
+}
+
+/// `candidate` 是否比 `current` 新。正式版版本号是三段数字；解析不了就不认为更新。
+fn newer(candidate: &str, current: &str) -> bool {
+    fn parts(version: &str) -> Option<(u64, u64, u64)> {
+        let mut it = version.split('.').map(|part| part.parse::<u64>().ok());
+        let parsed = (it.next()??, it.next()??, it.next()??);
+        it.next().is_none().then_some(parsed)
+    }
+    matches!((parts(candidate), parts(current)), (Some(a), Some(b)) if a > b)
 }
 
 fn managed_check_message(outcome: CheckOutcome, legacy: bool) -> &'static str {
@@ -529,6 +605,114 @@ mod tests {
             managed_check_message(CheckOutcome::EnrollmentInvalid, false),
             managed_check_message(CheckOutcome::EnrollmentInvalid, true)
         );
+    }
+
+    fn candidates(
+        managed: bool,
+        gray: Result<RolloutCheck<&'static str>, &'static str>,
+        public: Result<Option<&'static str>, &'static str>,
+    ) -> Found<&'static str, ()> {
+        Candidates {
+            managed,
+            legacy: false,
+            device: managed.then_some(()),
+            gray,
+            public,
+        }
+        .pick(|version| version)
+    }
+
+    fn installs(found: Found<&'static str, ()>) -> Option<(&'static str, bool)> {
+        match found {
+            Found::Install(version, device) => Some((version, device.is_some())),
+            Found::Nothing(_) => None,
+        }
+    }
+
+    #[test]
+    fn rollout_never_holds_a_device_below_the_public_version() {
+        use CheckOutcome::*;
+        // 灰度没给版本（已达到分配、等待分配、暂停、不可用）时照常装公开版本。
+        for outcome in [UpToDate, AwaitingAssignment, Paused, Unavailable, NoUpdate] {
+            let found = candidates(true, Ok(RolloutCheck::NoOffer(outcome)), Ok(Some("0.3.26")));
+            assert_eq!(installs(found), Some(("0.3.26", false)));
+        }
+        // 灰度服务连不上也不挡公开更新。
+        let found = candidates(true, Err("rollout down"), Ok(Some("0.3.26")));
+        assert_eq!(installs(found), Some(("0.3.26", false)));
+        // 两边都有时装更高的；灰度候选更高或相同时走灰度并带上设备凭据。
+        let gray = |v| Ok(RolloutCheck::Offer(v));
+        assert_eq!(
+            installs(candidates(true, gray("0.3.25"), Ok(Some("0.3.26")))),
+            Some(("0.3.26", false))
+        );
+        assert_eq!(
+            installs(candidates(true, gray("0.3.27"), Ok(Some("0.3.26")))),
+            Some(("0.3.27", true))
+        );
+        assert_eq!(
+            installs(candidates(true, gray("0.3.26"), Ok(Some("0.3.26")))),
+            Some(("0.3.26", true))
+        );
+        assert_eq!(
+            installs(candidates(true, gray("0.3.27"), Err("offline"))),
+            Some(("0.3.27", true))
+        );
+        assert_eq!(
+            installs(candidates(
+                false,
+                Ok(RolloutCheck::NoOffer(NoUpdate)),
+                Ok(Some("0.3.26"))
+            )),
+            Some(("0.3.26", false))
+        );
+    }
+
+    #[test]
+    fn without_any_update_the_check_reports_rollout_status_or_the_first_error() {
+        use CheckOutcome::*;
+        let nothing = |found| match found {
+            Found::Nothing(status) => status,
+            Found::Install(..) => panic!("nothing to install"),
+        };
+        assert_eq!(
+            nothing(candidates(
+                true,
+                Ok(RolloutCheck::NoOffer(Paused)),
+                Ok(None)
+            )),
+            Ok(Some(Paused))
+        );
+        assert_eq!(
+            nothing(candidates(
+                false,
+                Ok(RolloutCheck::NoOffer(NoUpdate)),
+                Ok(None)
+            )),
+            Ok(None)
+        );
+        assert_eq!(
+            nothing(candidates(true, Err("rollout down"), Ok(None))),
+            Err("rollout down")
+        );
+        assert_eq!(
+            nothing(candidates(
+                true,
+                Ok(RolloutCheck::NoOffer(UpToDate)),
+                Err("offline")
+            )),
+            Err("offline")
+        );
+    }
+
+    #[test]
+    fn version_comparison_is_numeric_and_rejects_malformed_versions() {
+        assert!(newer("0.3.10", "0.3.9"));
+        assert!(newer("1.0.0", "0.99.99"));
+        assert!(!newer("0.3.26", "0.3.26"));
+        assert!(!newer("0.3.25", "0.3.26"));
+        assert!(!newer("0.3.27-beta", "0.3.26"));
+        assert!(!newer("0.3.27.1", "0.3.26"));
     }
 
     #[test]
