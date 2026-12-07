@@ -26,6 +26,7 @@ import {
   applyMachineEvent,
   applyMembershipEvent,
   applyNotificationEvent,
+  applyPersonalMuseReplyEvent,
   applyReactions,
   applyReceiptEvent,
   applyTypingEvent,
@@ -786,6 +787,7 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       resync();
       // Catch-up reads the channel timeline. Refresh thread summaries for missed replies.
       void qc.invalidateQueries({ queryKey: keys.channelThreads(orgId, channelId, "all") });
+      void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId, "board"] });
     });
     const offError = connection.onError((code, id) => {
       if (code !== "channel_access_lost" || id !== channelId) return;
@@ -886,6 +888,7 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
           void qc.invalidateQueries({ queryKey: keys.channels(orgId) });
       }
       if (event.type === "message.created") {
+        applyPersonalMuseReplyEvent(qc, orgId, event);
         if (event.message) cacheMessage(qc, orgId, event.message);
         // A return set, canceled or come: the bar's list reads again.
         if (event.message && isReturnLine(event.message.meta))
@@ -929,7 +932,7 @@ function catchUpLists(
 }
 
 /** An open task's activity, live: comments and events from others land in its feed (`useIssueLive`). */
-export function useIssueRealtime(orgId: string, issue: { id: string; channelId: string | null }) {
+export function useIssueRealtime(orgId: string, issue: Parameters<typeof useIssueLive>[2]) {
   useIssueLive(orgId, useRealtime().connection, issue);
 }
 

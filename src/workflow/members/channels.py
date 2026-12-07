@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from src.agents import identity_groups as rules
 from src.agents.principal import MEMBER, Principal
 from src.gateway.session_store import ChannelNameConflict, channel_metadata, normalize_channel
+from src.workflow.board.store import Board
 from src.workflow.members import channel_threads, inbox_events
 from src.workflow.members.channel_history import AGENT_AUTHOR, OWNER_KEY, ChannelHistory, _before, _stamp
 from src.workflow.members.registry import (
@@ -618,7 +619,7 @@ class TeamChannels:
                                                    if item["channel"] != channel_id}
 
     def delete(self, actor, channel_id, name, *, busy=False, dry_run=False):
-        """所有者永久删掉一个频道和它的全部内容（消息、话题、话题上的 Mission、投票卡、已读和静音）。
+        """所有者永久删掉一个频道和它的全部内容（消息、话题、话题上的 Mission、投票卡、已读、静音和个人 Muse 交接）。
         name 要和频道名一字不差（界面上让人打一遍确认）；频道里还有 agent 在做事（busy）时拒绝。"""
         with self.registry._change() as state:
             owner, _ = MemberRegistry._actor(state, actor)
@@ -633,12 +634,14 @@ class TeamChannels:
                 raise ValueError("频道里还有 agent 在做事，先停下再删")
             if dry_run:                             # 只核对，不删（调用方先写审计）
                 return
-            with self.history.database(write=True) as conn:
-                # 消息删掉时，置顶、表情、话题状态、话题已读与关注、话题上的 Mission 跟着删（外键级联）
-                conn.execute("DELETE FROM messages WHERE channel = ?", (channel_id,))
-                conn.execute("DELETE FROM read_markers WHERE channel = ?", (channel_id,))
-                conn.execute("DELETE FROM channel_mutes WHERE channel = ?", (channel_id,))
-            self.cards.forget_channel(channel_id)
+            # 与 Muse 回帖一样依次锁定成员登记、看板和频道记录。频道内容清理失败时，回滚 Muse 清理。
+            with Board(self.registry.root).forget_personal_muse_channel(channel_id):
+                with self.history.database(write=True) as conn:
+                    # 消息删掉时，置顶、表情、话题状态、话题已读与关注、话题上的 Mission 跟着删（外键级联）
+                    conn.execute("DELETE FROM messages WHERE channel = ?", (channel_id,))
+                    conn.execute("DELETE FROM read_markers WHERE channel = ?", (channel_id,))
+                    conn.execute("DELETE FROM channel_mutes WHERE channel = ?", (channel_id,))
+                self.cards.forget_channel(channel_id)
             del state["channels"][channel_id]
             state["channel_agent_asks"] = {key: item for key, item in state["channel_agent_asks"].items()
                                            if item["channel"] != channel_id}

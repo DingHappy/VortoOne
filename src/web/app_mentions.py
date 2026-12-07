@@ -1,4 +1,4 @@
-"""收件箱的「@我」（ADR-032 第 2 步补完）：团队频道里别人 @ 了你的那些消息，以及别人发给你还没读的私聊。
+"""从团队频道和看板投影收件箱条目（ADR-032）：频道提及、未读私聊和分给你的 Muse 验收结果。
 
 - 只认登记过的用户名，按整词匹配 ``@用户名``：用户名在家里唯一（``profile_preferences`` 的登记），
   所以不是按名字相似去猜；用户名前后是字母、数字、``_``、``-``、``.`` 的不算（``me@x.com`` 不是 @me）。
@@ -13,15 +13,19 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.agents import identity_groups as rules
 from src.web import app_views as views
+from src.workflow.board.store import Board, BoardError
 from src.workflow.members import inbox_events
 from src.workflow.members import person_store as store
-from src.workflow.members.registry import is_member_id
+from src.workflow.members.channel_history import AGENT_AUTHOR
+from src.workflow.members.registry import Damaged, Missing, Refused, is_member_id
 
 DAYS = 14
 LIMIT = 50
@@ -62,7 +66,6 @@ def _token(*words: str) -> re.Pattern[str]:
 
 def _may_mention_everyone(root: str):
     """发消息的人有没有「提及所有人」权限：所有者有；成员按他现在的身份组算。读不出登记就当没有。"""
-    from src.agents import identity_groups as rules
     from src.workflow.members.registry import MemberRegistry
     owner = views.owner_id(root)
     try:
@@ -119,6 +122,44 @@ def _write_status(root: str, person: str, data: Dict[str, Dict[str, Any]]) -> No
 
 def notice_id(message_id: str) -> str:
     return views._id("mention", message_id)
+
+
+def _muse_reviews(root, who, status):
+    from src.web import app_channels
+    from src.web.app_personal_muse_channel import EXTERNAL_MUSE_ID
+
+    board = Board(root)
+    if not board.path.exists():
+        return []
+    service = app_channels.channels(root)
+    with service.registry.while_actor_current(who) as state:
+        owner, held = service.registry._actor(state, who)
+        if not rules.has("material.edit", held, service.registry._posts(state), owner=owner):
+            return []
+        readable = [key for key, channel in state["channels"].items()
+                    if not channel["archived"] and service._access(state, who, channel).joined]
+        reviews = board.personal_muse_reviews(who.id, readable, limit=LIMIT)
+        if not reviews:
+            return []
+        items = []
+        with service.history.database() as history:
+            for review in reviews:
+                try:
+                    message = service.history.find(history, review["channel_id"], review["reply_id"])
+                except Missing:
+                    continue
+                if message["author"] != AGENT_AUTHOR + EXTERNAL_MUSE_ID or message["thread"] != review["thread_id"]:
+                    continue
+                reply_id, stamp = review["reply_id"], message["created"]
+                mark = status.get(reply_id, {})
+                items.append({"id": notice_id(reply_id), "kind": "issue_status", "waiting": False,
+                              "actors": [{"type": "agent", "id": EXTERNAL_MUSE_ID}], "count": 1,
+                              "source": {"channelId": review["channel_id"], "issueId": review["issue_id"],
+                                         "issueNumber": review["issue_number"]},
+                              "latest": {"statusTo": "in_review"}, "readAt": mark.get("readAt"),
+                              "doneAt": mark.get("doneAt"), "snoozedUntil": mark.get("snoozedUntil"),
+                              "createdAt": stamp, "updatedAt": stamp, "_message": reply_id})
+        return items
 
 
 def items(root: str, who) -> List[Dict[str, Any]]:
@@ -178,7 +219,12 @@ def items(root: str, who) -> List[Dict[str, Any]]:
                      "readAt": mark.get("readAt"), "doneAt": mark.get("doneAt"),
                      "snoozedUntil": mark.get("snoozedUntil"), "createdAt": stamp, "updatedAt": stamp,
                      "_message": last["id"]})
-    return rows
+    try:
+        reviews = _muse_reviews(root, who, status)
+    except (BoardError, sqlite3.Error, Damaged, Refused, OSError):
+        return rows  # 看板不可用时，其他频道提及和私聊仍可读。
+    reviewed = {item["id"] for item in reviews}
+    return [item for item in rows if item["id"] not in reviewed] + reviews
 
 
 def public(item: Dict[str, Any]) -> Dict[str, Any]:

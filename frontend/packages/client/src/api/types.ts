@@ -2945,6 +2945,8 @@ export interface ChannelBoardItem {
   issueId?: string;
   issueNumber?: number;
   resultPreview?: string;
+  /** A visible delivery in the channel, separate from the source message. */
+  personalMuseReply?: { replyId: string; threadId: string };
 }
 
 export interface ChannelBoard {
@@ -3865,6 +3867,10 @@ export interface Issue {
   backgroundWork?: WorkView | null;
   /** Execution of a task from a channel message. The result is included on authorized detail reads. */
   channelDispatch?: ChannelMessageTaskDispatch;
+  /** A personal Muse reply already posted in the issue's source thread. */
+  personalMuseReply?: { replyId: string; threadId: string; result: string };
+  /** Owner or assigned reviewer only: a handoff is waiting under a live lease. */
+  personalMusePending?: true;
   /** Its conversation (ADR 0145), once opened or written: a thread of its own channel. */
   conversation?: IssueConversation | null;
   /** The issue this one is a sub-issue of. */

@@ -3719,6 +3719,9 @@ export const useArtifactBlob = (orgId: string, id: string, version: number, enab
 
 // ── Issues ───────────────────────────────────────────────────────────────────
 
+const MUSE_PENDING_REFETCH_MS = 5_000;
+const PERSONAL_MUSE_ACTOR = "external:personal-muse";
+
 /** `project`: only a project's tasks (its id), or `none` for the ones with no project. The server filters. */
 export const useIssues = (orgId: string, q = "", project = "") => {
   const api = useApi();
@@ -3727,7 +3730,9 @@ export const useIssues = (orgId: string, q = "", project = "") => {
     queryFn: () => api.issues.list(orgId, { ...(q ? { q } : {}), ...(project ? { projectId: project } : {}) }),
     placeholderData: (prev) => prev,
     // While an agent works on an issue its steps change without an event: look again every 10 s.
-    refetchInterval: (query) => (query.state.data?.some((i) => i.work && i.work.state !== "stalled") ? 10_000 : false),
+    refetchInterval: ({ state: { data, status } }) =>
+      data?.some((issue) => issue.personalMusePending) && status !== "error" ? MUSE_PENDING_REFETCH_MS :
+        data?.some((issue) => issue.work && issue.work.state !== "stalled") ? 10_000 : false,
   });
 };
 
@@ -3739,6 +3744,7 @@ export const useIssue = (orgId: string, number: number, enabled = true) => {
     queryFn: () => api.issues.get(orgId, number),
     refetchInterval: ({ state: { data, status } }) => {
       if (status === "error") return false;
+      if (data?.personalMusePending) return MUSE_PENDING_REFETCH_MS;
       const dispatch = data?.channelDispatch?.state;
       return dispatch === "todo" || dispatch === "in_progress" || (data?.work && data.work.state !== "stalled")
         ? 10_000
@@ -3798,11 +3804,13 @@ export function applyIssueActivityEvent(
 export function useIssueLive(
   orgId: string,
   connection: RealtimeConnection | null,
-  issue: { id: string; channelId: string | null } | undefined,
+  issue: Pick<Issue, "id" | "number" | "channelId" | "source"> | undefined,
 ) {
   const qc = useQueryClient();
   const issueId = issue?.id;
   const channelId = issue?.channelId ?? null;
+  const number = issue?.number;
+  const sourceMessage = issue?.source.type === "message" ? issue.source.messageId : null;
   useEffect(() => {
     if (!connection || !issueId) return;
     const take = (event: { type: string }) => {
@@ -3810,16 +3818,28 @@ export function useIssueLive(
       applyIssueActivityEvent(qc, orgId, issueId, event);
     };
     const offOrg = connection.onUserEvent(take);
-    const offChannel = channelId ? connection.subscribe(channelId, take) : undefined;
+    const offChannel = channelId ? connection.subscribe(channelId, (event) => {
+      take(event);
+      applyPersonalMuseReplyEvent(qc, orgId, event);
+    }) : undefined;
+    const offSubscribed = channelId && sourceMessage && number !== undefined
+      ? connection.onSubscribed((id) => {
+          if (id === channelId) {
+            void qc.invalidateQueries({ queryKey: keys.issue(orgId, number), exact: true });
+            void qc.invalidateQueries({ queryKey: keys.issueActivity(orgId, issueId), exact: true });
+          }
+        })
+      : undefined;
     const offReconnect = connection.onReconnect(() => {
       void qc.invalidateQueries({ queryKey: keys.issueActivity(orgId, issueId) });
     });
     return () => {
       offOrg();
       offChannel?.();
+      offSubscribed?.();
       offReconnect();
     };
-  }, [connection, orgId, qc, issueId, channelId]);
+  }, [connection, orgId, qc, issueId, channelId, number, sourceMessage]);
 }
 
 export function useIssueAction(orgId: string) {
@@ -5910,6 +5930,42 @@ function readOncePerBurst(key: string, read: () => void) {
   );
 }
 
+function refreshMuseIssue(
+  qc: QueryClient, orgId: string, channelId: string, matches: (issue: Issue) => boolean,
+  target?: { id: string; number: number },
+) {
+  const affected = new Map<number, string>();
+  if (target) affected.set(target.number, target.id);
+  void qc.invalidateQueries({
+    queryKey: [...keys.issues(orgId), "list"],
+    predicate: (query) => (query.state.data as Issue[] | undefined)?.some(matches) === true,
+  });
+  for (const [, issue] of qc.getQueriesData<Issue>({ queryKey: [...keys.issues(orgId), "one"] })) {
+    if (issue && matches(issue)) affected.set(issue.number, issue.id);
+  }
+  for (const [number, id] of affected) {
+    void qc.invalidateQueries({ queryKey: keys.issue(orgId, number), exact: true });
+    void qc.invalidateQueries({ queryKey: keys.issueActivity(orgId, id), exact: true });
+  }
+  void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId, "board"] });
+}
+
+// An open task and its channel can share one socket subscription and receive the same event object.
+const seenMuseEvents = new WeakSet<object>();
+
+/** A private channel's existing message event refreshes its task projections by the original message ID. */
+export function applyPersonalMuseReplyEvent(qc: QueryClient, orgId: string, event: ChannelEvent) {
+  if (event.type !== "message.created" || event.message?.author.type !== "agent" ||
+      event.message.author.id !== PERSONAL_MUSE_ACTOR || event.message.channelId !== event.channelId) return;
+  const sourceMessage = event.message.meta?.replyTo;
+  if (typeof sourceMessage !== "string" || !event.message.threadId || seenMuseEvents.has(event)) return;
+  seenMuseEvents.add(event);
+  refreshMuseIssue(qc, orgId, event.channelId, (issue) =>
+    issue.source.type === "message" && issue.source.channelId === event.channelId &&
+    issue.source.messageId === sourceMessage,
+  );
+}
+
 /** A task changed, a reply in its conversation too (ADR 0145): the boards on screen read again, once per burst. */
 export function applyIssueEvent(qc: QueryClient, orgId: string, event: { type: string }) {
   if (
@@ -5920,8 +5976,18 @@ export function applyIssueEvent(qc: QueryClient, orgId: string, event: { type: s
   )
     readOncePerBurst(`${orgId}:issues`, () => void qc.invalidateQueries({ queryKey: keys.issues(orgId) }));
   // A task's conversation has no members to hear `channel.activity`: a notice about the task is my news of it.
-  else if (event.type === "notification.upserted" && taskNoticeOf(event))
+  else if (event.type === "notification.upserted" && taskNoticeOf(event)) {
     readOncePerBurst(`${orgId}:unread-tasks`, () => void qc.invalidateQueries({ queryKey: keys.unreadTasks(orgId) }));
+    const notice = (event as { notification?: AppNotification }).notification;
+    if (!seenMuseEvents.has(event) && notice?.kind === "issue_status" && notice.latest?.statusTo === "in_review" &&
+        notice.actors?.some((actor) => actor.type === "agent" && actor.id === PERSONAL_MUSE_ACTOR)) {
+      const { channelId, issueId: id, issueNumber: number } = notice.source;
+      if (channelId && id && number !== undefined) {
+        seenMuseEvents.add(event);
+        refreshMuseIssue(qc, orgId, channelId, (issue) => issue.id === id, { id, number });
+      }
+    }
+  }
 }
 
 const taskNoticeOf = (event: { type: string }) =>

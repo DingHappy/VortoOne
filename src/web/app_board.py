@@ -84,8 +84,19 @@ def audience_of(choice: Any, who: Principal, root: str) -> Dict[str, Any]:
     return {"mode": "people", "userIds": list(dict.fromkeys(ids + [who.id])), "channelId": None}
 
 
+def muse_handoff(issue: Dict[str, Any], handoffs: dict) -> dict:
+    """Only a handoff that still belongs to this exact channel message."""
+    handoff = handoffs.get(issue["id"])
+    source = issue["source"]
+    if (handoff and handoff["channel_id"] == message_channel(issue)
+            and handoff["source_message"] == source.get("messageId")):
+        return handoff
+    return {}
+
+
 def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Optional[Dict[str, Any]] = None,
-          issues: Optional[Dict[str, Dict[str, Any]]] = None, detail: bool = False) -> Dict[str, Any]:
+          issues: Optional[Dict[str, Dict[str, Any]]] = None, detail: bool = False,
+          handoffs: dict | None = None) -> Dict[str, Any]:
     projects = projects if projects is not None else {item["id"]: item for item in board.projects()}
     project = projects.get(issue.get("projectId") or "")
     row = {**issue, "project": project, "pullRequests": [], "artifacts": [], "work": None, "blocked": None,
@@ -99,18 +110,36 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             parent = None
         if parent is None or not can_see(parent, who):
             row["parentIssueId"] = None
+    channel_id = message_channel(issue)
+    handoff = {}
+    if channel_id:
+        if handoffs is None:
+            handoffs = board.personal_muse_handoffs([issue["id"]])
+        handoff = muse_handoff(issue, handoffs)
+        assignee = issue.get("assignee") or {}
+        if (handoff.get("live") and not handoff["reply_id"]
+                and issue["status"] in {"todo", "in_progress", "in_review"}
+                and assignee == {"type": "person", "id": handoff["reviewer_id"]}
+                and (who.is_owner or who.id == handoff["reviewer_id"])):
+            row["personalMusePending"] = True
     if detail:
         row["subIssues"] = [{"id": child["id"], "number": child["number"], "title": child["title"],
                              "status": child["status"], "assignee": child["assignee"]}
                             for child in board.children(issue["id"]) if can_see(child, who)]
-        if channel_id := message_channel(issue):
+        if channel_id:
             from src.web import app_channels
 
             source = issue["source"]
             message_id = source.get("messageId")
-            source_message = app_channels.channels(board.root).history.work_sources(channel_id, [message_id]).get(message_id)
+            muse_reply_id = handoff.get("reply_id")
+            messages = app_channels.channels(board.root).history.work_sources(channel_id, [message_id, muse_reply_id])
+            source_message = messages.get(message_id)
             if source_message is not None:
                 row["source"] = {**source, "threadId": source_message["thread"]}
+            if muse_reply_id and (muse_reply := messages.get(muse_reply_id)) and muse_reply["thread"]:
+                row["personalMuseReply"] = {
+                    "replyId": muse_reply_id, "threadId": muse_reply["thread"], "result": muse_reply["body"],
+                }
             dispatch = dispatch_view(board, issue, include_result=True)
             if dispatch is not None:
                 row["channelDispatch"] = dispatch
@@ -122,7 +151,7 @@ def listing(root: str, who: Principal, *, q: str = "", project_id: str = "") -> 
     projects = {item["id"]: item for item in board.projects()}
     issues = {issue["id"]: issue for issue in board.issues()}
     needle = q.strip().lower()
-    rows = []
+    selected = []
     for issue in issues.values():
         if not can_see(issue, who):
             continue
@@ -131,8 +160,9 @@ def listing(root: str, who: Principal, *, q: str = "", project_id: str = "") -> 
         if needle and needle not in issue["title"].lower() and needle not in issue["description"].lower() \
                 and needle != f"#{issue['number']}":
             continue
-        rows.append(_view(board, issue, who, projects=projects, issues=issues))
-    return rows
+        selected.append(issue)
+    handoffs = board.personal_muse_handoffs([issue["id"] for issue in selected if message_channel(issue)])
+    return [_view(board, issue, who, projects=projects, issues=issues, handoffs=handoffs) for issue in selected]
 
 
 def _visible(root: str, who: Principal, issue: Dict[str, Any]) -> Dict[str, Any]:

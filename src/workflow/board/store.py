@@ -14,7 +14,7 @@ import uuid
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from src.utils.state_dir import state_dir
 
@@ -93,6 +93,30 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
     follow_dispatch INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (actor_id, client_id)
 );
+CREATE TABLE IF NOT EXISTS personal_muse_channel_grants (
+    channel_id TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL UNIQUE,
+    token_hash TEXT NOT NULL UNIQUE,
+    home_identity TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_muse_channel_tasks (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL UNIQUE REFERENCES issues(id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    reviewer_id TEXT NOT NULL,
+    issue_updated_at TEXT NOT NULL,
+    source_message TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    read_at TEXT,
+    reply_hash TEXT,
+    reply_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS personal_muse_channel_tasks_of_grant ON personal_muse_channel_tasks(grant_id, created_at);
+CREATE INDEX IF NOT EXISTS personal_muse_channel_tasks_of_reviewer ON personal_muse_channel_tasks(reviewer_id);
 """
 
 
@@ -367,6 +391,57 @@ class Board:
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
         return dict(row) if row is not None else None
 
+    def personal_muse_handoffs(self, issue_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Only the delivery fields needed by authorized Board projections."""
+        if not issue_ids or not self.path.exists():
+            return {}
+        handoffs = {}
+        now = datetime.now(timezone.utc).timestamp()
+        with self._db() as conn:
+            for start in range(0, len(issue_ids), 200):
+                batch = issue_ids[start:start + 200]
+                marks = ",".join("?" for _ in batch)
+                rows = conn.execute(
+                    "SELECT task.issue_id, task.channel_id, task.reviewer_id, task.source_message, task.reply_id, "
+                    "grant.expires_at > ? AS live FROM personal_muse_channel_tasks AS task "
+                    "LEFT JOIN personal_muse_channel_grants AS grant "
+                    "ON grant.grant_id = task.grant_id AND grant.channel_id = task.channel_id "
+                    f"WHERE task.issue_id IN ({marks})", (now, *batch),
+                )
+                handoffs.update((row["issue_id"], dict(row)) for row in rows)
+        return handoffs
+
+    def personal_muse_reviews(self, reviewer_id: str, channel_ids: Iterable[str], *, limit: int) -> List[Dict[str, Any]]:
+        """Only committed deliveries still needing this reviewer in channels they can read."""
+        channel_ids = tuple(channel_ids)
+        if not channel_ids or not self.path.exists():
+            return []
+        marks = ",".join("?" for _ in channel_ids)
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT t.channel_id, t.thread_id, t.reply_id, i.id AS issue_id, i.number AS issue_number "
+                "FROM personal_muse_channel_tasks t JOIN issues i ON i.id = t.issue_id "
+                "WHERE t.reviewer_id = ? AND t.reply_id IS NOT NULL AND i.status = 'in_review' "
+                "AND json_extract(i.assignee, '$.type') = 'person' AND json_extract(i.assignee, '$.id') = t.reviewer_id "
+                f"AND i.channel_id = t.channel_id AND t.channel_id IN ({marks}) ORDER BY i.updated DESC LIMIT ?",
+                (reviewer_id, *channel_ids, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    @contextmanager
+    def forget_personal_muse_channel(self, channel_id: str) -> Iterator[None]:
+        """Remove a channel's Muse grants and handoff rows when its content deletion succeeds."""
+        if not self.path.exists():
+            yield
+            return
+        try:
+            with self._db(write=True) as conn:
+                conn.execute("DELETE FROM personal_muse_channel_tasks WHERE channel_id = ?", (channel_id,))
+                conn.execute("DELETE FROM personal_muse_channel_grants WHERE channel_id = ?", (channel_id,))
+                yield
+        except sqlite3.Error as error:
+            raise BoardError("无法清理频道的个人 Muse 交接记录") from error
+
     def message_task_progress(self, issue_id, task_id, state):
         """Record the real run without resetting a later explicit board move or reassignment."""
         with self._db() as conn:
@@ -552,6 +627,13 @@ class Board:
             changes["updated"] = _now()
             assignments = ", ".join(f"{key} = ?" for key in changes)
             conn.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*changes.values(), issue_id))
+            if current["channelId"]:
+                # Keep following the card through cosmetic edits. Moving, reassigning, or changing the
+                # actual work clears the automatic review transition, even in the same millisecond.
+                follows_muse = set(patch) <= {"title", "priority", "labels", "dueDate", "boardRank"}
+                conn.execute("UPDATE personal_muse_channel_tasks SET issue_updated_at = ? "
+                             "WHERE issue_id = ? AND issue_updated_at = ? AND reply_id IS NULL",
+                             (changes["updated"] if follows_muse else "", issue_id, current["updatedAt"]))
             if stage is not None or ("assignee" in patch and patch["assignee"] != current["assignee"]):
                 conn.execute("UPDATE channel_message_tasks SET follow_dispatch = 0 WHERE issue_id = ?", (issue_id,))
             for event, text, params in events:
