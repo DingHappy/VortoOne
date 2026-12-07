@@ -34,6 +34,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentComputersCard } from "@/components/AgentComputer";
 import { ConnectedComputerPairing } from "@/components/ConnectedComputerPairing";
+import { RemoteAccessCard } from "@/components/RemoteAccessCard";
 import { HelpLink } from "@/components/HelpLink";
 import { HostComputerCard } from "@/components/Machines";
 import { useOrg } from "@/components/org-context";
@@ -84,6 +85,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   return (
     <>
       <ConnectedComputerPairing />
+      <RemoteAccessCard />
       {/* While the workspace computer is on its way, its setup card says where it is. */}
       {view && view.phase !== "ready" && <WorkspaceComputerCard view={view} />}
       <Toolbar

@@ -362,6 +362,7 @@ def _resolved_home_meta(root: str) -> tuple[str, str, str]:
     """返回 (home_id, home_name, public_endpoint)。"""
     from src.gateway.account_registration import AccountRegistration
     from src.gateway.mobile_devices import MobileStoreError
+    from src.gateway.remote_access import active_public_origin
     from src.workflow.home_identity import ensure_home_identity
 
     home_id = str(ensure_home_identity(root)["home_instance_id"])
@@ -374,7 +375,8 @@ def _resolved_home_meta(root: str) -> tuple[str, str, str]:
     except (MobileStoreError, ValueError, OSError):
         pass
     endpoint = (
-        os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
+        active_public_origin(root)
+        or os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
         or os.getenv("VORTOONE_PUBLIC_URL", "").strip()
         or str(saved.get("endpoint") or "").strip()
     ).rstrip("/")

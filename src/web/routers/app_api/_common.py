@@ -168,8 +168,10 @@ def _join_codes_on() -> bool:
 
 
 def _invitation_origin(request: Request) -> str:
-    """邀请优先走配置的 HTTPS 源。和 Desktop 一样，只收主机和可选端口。"""
-    configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip()
+    """邀请优先走配置的 HTTPS 源（环境变量或已开启的远程访问隧道）。和 Desktop 一样，只收主机和可选端口。"""
+    from src.gateway.remote_access import active_public_origin
+
+    configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip() or active_public_origin(os.getcwd())
     fallback = str(request.base_url).rstrip("/")   # 协议由 ASGI 提供，不从任意转发头拼链接
     if not re.fullmatch(r"https://[^/?#@\\\s\x00-\x1f\x7f]+/?", configured, flags=re.IGNORECASE):
         return fallback

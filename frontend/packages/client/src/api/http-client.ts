@@ -202,6 +202,7 @@ import type {
   AssistantTrust,
   MemoryCandidates,
   PhoneKeys,
+  RemoteAccessStatus,
   RoleMailLoss,
   RosterMember,
   Routine,
@@ -1090,6 +1091,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<PhoneKeys>(`${org(orgId)}/me/phone-keys/${enc(deviceId)}`, { json: { approve } }),
       removeTrustedPhone: (orgId, code) =>
         request<PhoneKeys>(`${org(orgId)}/me/phone-keys/trusted/${enc(code)}`, { method: "DELETE" }),
+      remoteAccess: (orgId) => request<RemoteAccessStatus>(`${org(orgId)}/remote-access`),
+      updateRemoteAccess: (orgId, input) =>
+        request<RemoteAccessStatus>(`${org(orgId)}/remote-access`, { method: "PUT", json: input }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>
         request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {

@@ -7983,3 +7983,32 @@ export interface PhoneDeviceInput {
   name?: string;
   audience?: DeviceAudience;
 }
+
+/** Remote HTTPS access configuration for self-hosted / personal Mac homes (ADR-036 / P1 #5). */
+export type RemoteAccessMode = "off" | "custom" | "tailscale" | "cloudflare";
+
+export interface RemoteAccessTools {
+  cloudflared: boolean;
+  tailscale: boolean;
+  tailscaleOrigin: string | null;
+}
+
+export interface RemoteAccessStatus {
+  mode: RemoteAccessMode;
+  publicOrigin: string | null;
+  effectiveOrigin: string | null;
+  tunnelRunning: boolean;
+  tunnelStatus: "stopped" | "starting" | "running" | "error";
+  tunnelError: string | null;
+  hasCloudflareToken: boolean;
+  platformLinked: boolean;
+  tools: RemoteAccessTools;
+}
+
+export interface RemoteAccessUpdateInput {
+  mode: RemoteAccessMode;
+  publicOrigin?: string | null;
+  cloudflareToken?: string | null;
+  clearCloudflareToken?: boolean;
+  startTunnel?: boolean;
+}

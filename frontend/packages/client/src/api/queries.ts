@@ -153,6 +153,8 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  RemoteAccessStatus,
+  RemoteAccessUpdateInput,
   Role,
   RoleInput,
   Routine,
@@ -2125,6 +2127,28 @@ export function usePhoneKeyAction(orgId: string) {
       onSuccess: done,
     }),
   };
+}
+
+/** Remote HTTPS access status & managed tunnel state (owner only). */
+export const useRemoteAccess = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.remoteAccess(orgId),
+    queryFn: () => api.approvals.remoteAccess(orgId),
+    enabled,
+  });
+};
+
+export function useUpdateRemoteAccess(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RemoteAccessUpdateInput) => api.approvals.updateRemoteAccess(orgId, input),
+    onSuccess: (next) => {
+      qc.setQueryData<RemoteAccessStatus>(keys.remoteAccess(orgId), next);
+      void qc.invalidateQueries({ queryKey: keys.phoneSignIn });
+    },
+  });
 }
 
 /** What my own assistant proposed to remember (the owner's main assistant, or a member's private one). */

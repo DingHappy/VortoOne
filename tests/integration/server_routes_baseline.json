@@ -690,6 +690,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/remote-access",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/remote-access",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/routines/{routine_id}/hook",
     "methods": [
       "GET"
