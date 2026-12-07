@@ -323,3 +323,158 @@ def test_loopback_self_check_does_not_use_users_http_proxy(tmp_path):
     with _health_server("") as port:
         result = _shell(root, library, env, "self_check", service=0, port=port)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_fresh_server_env_runs_routines_by_default(tmp_path):
+    """常开的电脑装好就跑例行工作；心跳要额度，留给用户自己开。"""
+    root, library, env = _home(tmp_path)
+    seen = tmp_path / "service-env.json"
+    _executable(root / "versions" / "1" / "bin" / "vc", f"""
+import json, os, sys
+keys = ('VORTOONE_CRON', 'VORTOONE_HEARTBEAT', 'VORTOONE_API_TOKEN')
+with open({str(seen)!r}, 'w') as out:
+    json.dump({{'argv': sys.argv[1:], 'env': {{k: os.environ.get(k) for k in keys}}}}, out)
+""")
+    env.pop("VORTOONE_CRON", None)
+    env.pop("VORTOONE_HEARTBEAT", None)
+    result = _shell(root, library, env, 'write_server_env\nwrite_scripts\nsh "$DIR/run.sh"')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert oct((root / "server.env").stat().st_mode & 0o777) == "0o600"
+    started = json.loads(seen.read_text())
+    assert started["argv"][0] == "server"
+    assert started["env"]["VORTOONE_CRON"] == "1"
+    assert started["env"]["VORTOONE_HEARTBEAT"] == "0"
+    assert len(started["env"]["VORTOONE_API_TOKEN"]) == 64
+
+
+# ── 别的设备怎么连进来：--tailscale / --domain ──
+
+_FAKE_TAILSCALE = """
+import json, os, sys, time
+args = sys.argv[1:]
+with open(os.environ['TS_LOG'], 'a') as out:
+    out.write(' '.join(args) + '\\n')
+mode = os.environ.get('TS_MODE', 'ok')
+if args[:2] == ['status', '--json']:
+    running = mode != 'offline'
+    print(json.dumps({'BackendState': 'Running' if running else 'NeedsLogin',
+                      'Self': {'DNSName': 'Box.tail1.ts.net.' if running else ''}}))
+elif args[:3] == ['serve', 'status', '--json']:
+    print(os.environ.get('TS_SERVE', '{}'))
+elif args[:2] == ['serve', '--bg']:
+    if mode == 'approve':
+        print('Serve is not enabled on your tailnet. To enable, visit:', flush=True)
+        print('', flush=True)
+        print('         https://login.tailscale.com/f/serve?node=abc123', flush=True)
+        time.sleep(2)
+    elif mode == 'denied':
+        print('Access denied: serve config denied', file=sys.stderr)
+        sys.exit(1)
+"""
+
+
+def _access_home(tmp_path, *, tailscale=True, mode="ok", serve=None):
+    root, library, env = _home(tmp_path)
+    commands = tmp_path / "commands"
+    if tailscale:
+        _executable(commands / "tailscale", _FAKE_TAILSCALE)
+    # 只留桩命令和系统工具：本机真装的 Tailscale 不能混进来
+    env.update(PATH=f"{commands}{os.pathsep}/usr/bin{os.pathsep}/bin",
+               TS_LOG=str(tmp_path / "tailscale.log"), TS_MODE=mode)
+    if serve is not None:
+        env["TS_SERVE"] = json.dumps(serve)
+    return root, library, env
+
+
+def _share(root, library, env):
+    return _shell(root, library, env, 'TS_APP=/nonexistent\nwrite_server_env\n'
+                  'if tailscale_share; then echo "SHARED=$SHARED"; else echo "WHY=$WHY"; exit 3; fi')
+
+
+def _public_url(root):
+    lines = (root / "server.env").read_text().splitlines()
+    return [line.split("=", 1)[1] for line in lines if line.startswith("VORTOONE_PUBLIC_URL=")]
+
+
+@pytest.mark.parametrize("serve,port", [
+    (None, 443),
+    ({"Web": {"box.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:18888"}}}}}, 443),
+    ({"Web": {"box.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}}}, 8443),
+    ({"TCP": {"443": {"HTTPS": True}}}, 8443),
+])
+def test_tailscale_share_writes_the_tailnet_address(tmp_path, serve, port):
+    root, library, env = _access_home(tmp_path, serve=serve)
+    result = _share(root, library, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    expected = "https://box.tail1.ts.net" + ("" if port == 443 else f":{port}")
+    assert f"SHARED={expected}" in result.stdout
+    assert _public_url(root) == [expected]
+    assert oct((root / "server.env").stat().st_mode & 0o777) == "0o600"
+    calls = (tmp_path / "tailscale.log").read_text()
+    assert f"serve --bg --https={port} http://127.0.0.1:18888" in calls
+
+
+def test_tailscale_share_relays_the_https_approval_page_and_waits(tmp_path):
+    root, library, env = _access_home(tmp_path, mode="approve")
+    result = _share(root, library, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "https://login.tailscale.com/f/serve?node=abc123" in result.stdout
+    assert _public_url(root) == ["https://box.tail1.ts.net"]
+
+
+@pytest.mark.parametrize("tailscale,mode,why", [
+    (False, "ok", "https://tailscale.com/download"),
+    (True, "offline", "没连上"),
+    (True, "denied", "--operator="),
+])
+def test_tailscale_share_explains_what_to_do_and_leaves_the_address_alone(tmp_path, tailscale, mode, why):
+    root, library, env = _access_home(tmp_path, tailscale=tailscale, mode=mode)
+    result = _share(root, library, env)
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert why in result.stdout
+    assert _public_url(root) == [""]
+
+
+def test_domain_writes_the_address_and_a_caddy_config(tmp_path):
+    root, library, env = _access_home(tmp_path, tailscale=False)
+    result = _shell(root, library, env, "write_server_env\nDOMAIN=chat.example.com\nuse_domain\naccess_help")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _public_url(root) == ["https://chat.example.com"]
+    caddy = (root / "Caddyfile").read_text()
+    assert "chat.example.com {" in caddy
+    assert "reverse_proxy 127.0.0.1:18888" in caddy
+    assert "caddyserver.com" in result.stdout
+
+
+@pytest.mark.parametrize("domain,ok", [
+    ("chat.example.com", True), ("a-b.example.co", True),
+    ("localhost", False), ("-bad.example.com", False), ("bad-.example.com", False),
+    ("a..b.com", False), ("chat.example.com/path", False), ("x" * 64 + ".com", False), ("", False),
+])
+def test_domain_check(tmp_path, domain, ok):
+    root, library, env = _home(tmp_path)
+    result = _shell(root, library, env, f"domain_ok {shlex.quote(domain)}")
+    assert (result.returncode == 0) is ok
+
+
+def test_without_remote_access_the_installer_suggests_both_ways(tmp_path):
+    root, library, env = _access_home(tmp_path, tailscale=False)
+    result = _shell(root, library, env, "TS_APP=/nonexistent\nwrite_server_env\naccess_help")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "https://tailscale.com/download" in result.stdout
+    assert "--tailscale" in result.stdout and "--domain" in result.stdout
+
+
+@pytest.mark.parametrize("args,message", [
+    (["--tailscale", "--domain", "chat.example.com"], "只能选一个"),
+    (["--domain", "chat.example.com", "--tailscale"], "只能选一个"),
+    (["--domain", "not a domain"], "域名不对"),
+])
+def test_access_options_are_checked_before_anything_happens(tmp_path, args, message):
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path)
+    result = subprocess.run(["sh", str(INSTALLER), *args, "--plan"], env=env,
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert not (tmp_path / ".local").exists()

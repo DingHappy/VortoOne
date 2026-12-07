@@ -22,7 +22,6 @@ def test_reads_are_honest(home, monkeypatch):
     agent = home["agent"]["id"]
     assert owner.put(f"{base}/agents/{agent}/mission-command-approval", json={"commandApproval": "always"}).json() == {
         "commandApproval": "always"}
-    assert owner.get(f"{base}/agents/{agent}/for-you").json() == {"items": [], "monthCount": 0}
     monkeypatch.setenv("VORTOONE_ASSISTANT_REPORT_TIMES", "08:00,22:00")
     monkeypatch.delenv("VORTOONE_IM", raising=False)
     monkeypatch.delenv("VORTOONE_NOTIFY_URL", raising=False)
@@ -68,6 +67,9 @@ def test_agent_import_is_gone(home):
     ("get", "/blocks/b1/state"),
     ("put", "/blocks/b1/state"),
     ("post", "/blocks/b1/draw"),
+    ("get", "/team-templates"),
+    ("post", "/team-templates/t1/use"),
+    ("get", "/agents/a1/for-you"),
 ])
 def test_routes_that_only_refused_are_gone(home, method, path):
     """2026-12-06：只会回 404/409 或空的接口和 Desktop 里调用它们的地方一起删了。"""

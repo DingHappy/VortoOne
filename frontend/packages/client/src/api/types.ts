@@ -1288,15 +1288,6 @@ export interface TeamProposalCard {
   undoneAt?: string;
 }
 
-/** A team template by business type ("Ver modelos de time"), in the person's language. */
-export interface TeamTemplate {
-  id: string;
-  name: string;
-  sub: string;
-  description: string;
-  team: TeamPlan;
-}
-
 /** `meta.replyChips` of a right hand's question: answers to tap, each sent as the person's own message. */
 export interface ReplyChips {
   choices: string[];
@@ -3372,36 +3363,6 @@ export interface AgentAction {
   undoneAt: string | null;
   undoneByUserId: string | null;
   redoneAt: string | null;
-}
-
-/** One line of "O que fez por você" (`GET …/agents/{id}/for-you`). */
-export type AgentForYouItem =
-  | { type: "action"; at: string; channelId: string; action: AgentAction }
-  | {
-      type: "file";
-      at: string;
-      file: { id: string; kind: ArtifactKind; title: string; channelId: string | null; threadId: string | null };
-    }
-  | {
-      type: "approval";
-      at: string;
-      approval: {
-        id: string;
-        title: string;
-        status: ApprovalStatus;
-        channelId: string;
-        /** Where its card is; null: the main timeline. */
-        threadId: string | null;
-        /** Pending, and the viewer may decide it ("espera seu ok"). */
-        waitingOnYou: boolean;
-      };
-    };
-
-/** What an agent did for the viewer: their receipts, its files where both are, approvals on them; newest first. */
-export interface AgentForYou {
-  items: AgentForYouItem[];
-  /** Items since the first day of this month. */
-  monthCount: number;
 }
 
 export interface ReactionCount {
@@ -8021,4 +7982,33 @@ export interface ComputerDeviceInput {
 export interface PhoneDeviceInput {
   name?: string;
   audience?: DeviceAudience;
+}
+
+/** Remote HTTPS access configuration for self-hosted / personal Mac homes (ADR-036 / P1 #5). */
+export type RemoteAccessMode = "off" | "custom" | "tailscale" | "cloudflare";
+
+export interface RemoteAccessTools {
+  cloudflared: boolean;
+  tailscale: boolean;
+  tailscaleOrigin: string | null;
+}
+
+export interface RemoteAccessStatus {
+  mode: RemoteAccessMode;
+  publicOrigin: string | null;
+  effectiveOrigin: string | null;
+  tunnelRunning: boolean;
+  tunnelStatus: "stopped" | "starting" | "running" | "error";
+  tunnelError: string | null;
+  hasCloudflareToken: boolean;
+  platformLinked: boolean;
+  tools: RemoteAccessTools;
+}
+
+export interface RemoteAccessUpdateInput {
+  mode: RemoteAccessMode;
+  publicOrigin?: string | null;
+  cloudflareToken?: string | null;
+  clearCloudflareToken?: boolean;
+  startTunnel?: boolean;
 }

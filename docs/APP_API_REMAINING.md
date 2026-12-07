@@ -134,7 +134,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | — | GET | `ORG/agents/{x}/databases` | `databases.agent` | 不做：服务器连不了数据库（没装 Postgres 驱动）；路由、客户端方法与 agent 页的数据库卡片已于 2026-12-05 删除 |
 | — | PUT | `ORG/agents/{x}/databases/{x}` | `databases.setAgent` | 同上，已于 2026-12-05 删除 |
 | ☑ | GET | `ORG/agents/{x}/desktop/picture` | `desktop.picture` | 没有电脑和桌面：404 `desktop.no_machine`。 |
-| ☑ | GET | `ORG/agents/{x}/for-you` | `agentForYou.get` | agent 主动替人整理的东西还没有：空。 |
+| — | GET | `ORG/agents/{x}/for-you` | `agentForYou.get` | 不做：agent 不另外替人整理一份清单。路由与客户端方法已于 2026-12-06 删除（Desktop 没有界面调用它） |
 | — | PUT | `ORG/agents/{x}/group` | `agentGroups.move` | 不做：分组就是部门，调整要经提议。路由、客户端方法和 agent 页的分组选择已于 2026-12-06 删除 |
 | ☑ | DELETE | `ORG/agents/{x}/holds/{x}` | `desktop.stopHold` | agent 在连接的电脑上开着的程序：这里没有，404（等连接电脑线）。 |
 | ☑ | GET | `ORG/agents/{x}/learned-skills` | `skills.learned` | agent 不自己写技能，是空的 |
@@ -765,8 +765,8 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
-| ☑ | GET | `ORG/team-templates` | `agents.teamTemplates` | 还没有现成的团队模板：空列表。 |
-| ☑ | POST | `ORG/team-templates/{x}/use` | `agents.applyTeamTemplate` | 404。 |
+| — | GET | `ORG/team-templates` | `agents.teamTemplates` | 不做：没有现成的团队模板，agent 在新建页一个个建。路由、客户端方法与 Desktop 的模板库对话框已于 2026-12-06 删除 |
+| — | POST | `ORG/team-templates/{x}/use` | `agents.applyTeamTemplate` | 同上，已于 2026-12-06 删除 |
 
 ### org/agent-setup（2 个，要做 0）
 

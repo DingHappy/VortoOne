@@ -13,6 +13,8 @@ on:
       - "scripts/build-server-release.sh"
       - "scripts/check-server-upgrade.sh"
       - "src/workflow/home_backup.py"
+      - "pyproject.toml"
+      - "constraints.txt"
       - ".github/workflows/server-release.yml"
   push:
     tags: ["server-v*"]

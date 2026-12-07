@@ -133,13 +133,7 @@
     },
     "everyoneNote": "Berlaku untuk setiap orang di ruang kerja. Peran lain hanya menambahkan.",
     "summary": {
-      "owner": "Bisa melakukan apa saja, kapan saja. Setiap ruang kerja punya setidaknya satu pemilik.",
-      "admin": "Bisa melakukan apa saja kecuali yang hanya bisa dilakukan pemilik.",
-      "extra": "Selain yang bisa dilakukan Semua orang: {{list}}.",
-      "none": "Belum ada tambahan dari yang bisa dilakukan Semua orang.",
-      "everyone": "Setiap orang di ruang kerja {{list}}.",
-      "everyoneNone": "Tidak ada yang bisa lebih dari membaca sampai sebuah peran mengizinkannya.",
-      "more_other": "{{count}} lagi"
+      "owner": "Bisa melakukan apa saja, kapan saja. Setiap ruang kerja punya setidaknya satu pemilik."
     },
     "owner": {
       "title": "Hanya pemilik",
@@ -345,176 +339,147 @@
     "administrator": {
       "title": "Administrator",
       "desc": "Bisa melakukan apa saja kecuali yang hanya bisa dilakukan pemilik.",
-      "short": "semuanya",
-      "say": "bisa melakukan apa saja kecuali yang hanya bisa dilakukan pemilik"
+      "short": "semuanya"
     },
     "post": {
       "title": "Kirim pesan",
       "desc": "Menulis dan memberi reaksi di kanal yang mereka ikuti.",
-      "short": "kirim pesan",
-      "say": "mengirim pesan"
+      "short": "kirim pesan"
     },
     "create_channels": {
       "title": "Buat kanal",
       "desc": "Terbuka atau privat.",
-      "short": "buat kanal",
-      "say": "membuat kanal"
+      "short": "buat kanal"
     },
     "mention_everyone": {
       "title": "Sebut semua",
       "desc": "Pakai @semua untuk memberi tahu semua orang di kanal, orang dan agen.",
-      "short": "sebut semua",
-      "say": "menyebut semua"
+      "short": "sebut semua"
     },
     "manage_channels": {
       "title": "Atur kanal",
       "desc": "Ganti nama, arsipkan, ubah anggota, dan atur kategori.",
-      "short": "atur kanal",
-      "say": "mengatur kanal"
+      "short": "atur kanal"
     },
     "talk_to_agents": {
       "title": "Bicara dengan agen",
       "desc": "Panggil nama mereka dan kirim pesan langsung.",
-      "short": "bicara",
-      "say": "berbicara dengan agen"
+      "short": "bicara"
     },
     "view_all_agents": {
       "title": "Lihat semua agen",
       "desc": "Di Tim dan bilah samping. Tanpa ini, hanya agen yang menjawab orang itu.",
-      "short": "lihat semua agen",
-      "say": "melihat semua agen"
+      "short": "lihat semua agen"
     },
     "assign_work": {
       "title": "Beri agen misi",
       "desc": "Minta pekerjaan panjang yang berjalan sendiri.",
-      "short": "beri misi",
-      "say": "memberi agen misi"
+      "short": "beri misi"
     },
     "manage_routines": {
       "title": "Buat rutinitas",
       "desc": "Pekerjaan yang dilakukan agen sendiri pada waktu tertentu.",
-      "short": "buat rutinitas",
-      "say": "membuat rutinitas"
+      "short": "buat rutinitas"
     },
     "approve_actions": {
       "title": "Setujui tindakan agen",
       "desc": "Merge, deploy, email keluar: semua yang minta izin dulu.",
-      "short": "setujui tindakan",
-      "say": "menyetujui tindakan agen"
+      "short": "setujui tindakan"
     },
     "create_agents": {
       "title": "Buat agen",
       "desc": "Siapa pun yang membuat agen bertanggung jawab atasnya.",
-      "short": "buat agen",
-      "say": "membuat agen"
+      "short": "buat agen"
     },
     "manage_agents": {
       "title": "Ubah agen mana pun",
       "desc": "Instruksi, otak, anggaran, dan apa yang dipakai masing-masing.",
-      "short": "edit agen",
-      "say": "mengedit agen mana pun"
+      "short": "edit agen"
     },
     "pair_computers": {
       "title": "Hubungkan komputer",
       "desc": "Hubungkan komputer tempat agen bekerja.",
-      "short": "hubungkan komputer",
-      "say": "menghubungkan komputer"
+      "short": "hubungkan komputer"
     },
     "control_computers": {
       "title": "Ambil alih layar agen",
       "desc": "Kendalikan desktop dan browser mereka.",
-      "short": "ambil alih layar",
-      "say": "mengambil alih layar agen"
+      "short": "ambil alih layar"
     },
     "control_browsers": {
       "title": "Pakai browser agen",
       "desc": "Melihat dan mengendalikan browser agen mana pun serta menjawab permintaan login.",
-      "short": "pakai browser agen",
-      "say": "memakai browser agen"
+      "short": "pakai browser agen"
     },
     "own_computers": {
       "title": "Pakai komputer agen sendiri",
       "desc": "Layar penuh dan terminal agen yang menjadi tanggung jawabnya dan komputer yang ia hubungkan.",
-      "short": "pakai komputer agen sendiri",
-      "say": "memakai komputer agen sendiri"
+      "short": "pakai komputer agen sendiri"
     },
     "own_browsers": {
       "title": "Pakai browser agen sendiri",
       "desc": "Browser agen yang menjadi tanggung jawabnya dan permintaan login untuknya.",
-      "short": "pakai browser agen sendiri",
-      "say": "memakai browser agen sendiri"
+      "short": "pakai browser agen sendiri"
     },
     "manage_connectors": {
       "title": "Hubungkan aplikasi",
       "desc": "GitHub, Gmail, Linear… untuk seluruh ruang kerja.",
-      "short": "hubungkan aplikasi",
-      "say": "menghubungkan aplikasi"
+      "short": "hubungkan aplikasi"
     },
     "manage_credentials": {
       "title": "Kunci AI",
       "desc": "Kunci API yang dipakai agen untuk berpikir.",
-      "short": "kunci AI",
-      "say": "mengurus kunci AI"
+      "short": "kunci AI"
     },
     "edit_wiki": {
       "title": "Ubah wiki",
       "desc": "Buat dan ubah halaman.",
-      "short": "edit wiki",
-      "say": "mengedit wiki"
+      "short": "edit wiki"
     },
     "upload_files": {
       "title": "Unggah file ke Drive",
       "desc": "Dan hapus file yang mereka unggah.",
-      "short": "unggah file",
-      "say": "mengunggah file"
+      "short": "unggah file"
     },
     "review_memory": {
       "title": "Tinjau apa yang dipelajari agen",
       "desc": "Terima atau tolak apa yang menjadi memori.",
-      "short": "tinjau memori",
-      "say": "meninjau apa yang dipelajari agen"
+      "short": "tinjau memori"
     },
     "invite_people": {
       "title": "Undang orang",
       "desc": "Kirim undangan dan tanggapi permintaan bergabung.",
-      "short": "undang",
-      "say": "mengundang orang"
+      "short": "undang"
     },
     "view_usage": {
       "title": "Lihat biaya dalam uang",
       "desc": "Pengeluaran tiap agen. Tanpa ini, hanya persentase.",
-      "short": "lihat biaya",
-      "say": "melihat biaya"
+      "short": "lihat biaya"
     },
     "view_audit": {
       "title": "Lihat log audit",
       "desc": "Semua yang dilakukan orang dan agen, lengkap dengan tanggal.",
-      "short": "log audit",
-      "say": "melihat log audit"
+      "short": "log audit"
     },
     "configure": {
       "title": "Ubah nama, logo, dan konteks",
       "desc": "Apa yang diketahui setiap agen tentang ruang kerja.",
-      "short": "nama dan konteks",
-      "say": "mengubah konteks ruang kerja"
+      "short": "nama dan konteks"
     },
     "manage_members": {
       "title": "Kelola orang",
       "desc": "Keluarkan orang dan beri peran di bawah peran mereka sendiri.",
-      "short": "kelola orang",
-      "say": "mengelola orang"
+      "short": "kelola orang"
     },
     "manage_roles": {
       "title": "Kelola peran",
       "desc": "Buat dan ubah peran di bawah peran mereka sendiri.",
-      "short": "kelola peran",
-      "say": "mengelola peran"
+      "short": "kelola peran"
     },
     "manage_billing": {
       "title": "Paket dan tagihan",
       "desc": "Paket, kartu, dan faktur.",
-      "short": "tagihan",
-      "say": "mengurus tagihan"
+      "short": "tagihan"
     }
   },
   "hosting": {
@@ -872,24 +837,7 @@
   },
   "onboarding": {
     "stepsLabel": "Langkah untuk memulai",
-    "optionalTag": "opsional",
     "stepDone": "(selesai)",
-    "stepNames": {
-      "workspace": "Ruang kerja",
-      "context": "Konteks",
-      "import": "Bawa agenmu",
-      "agents": "Agen",
-      "computer": "Komputer",
-      "ai": "AI",
-      "team": "Tim",
-      "done": "Selesai"
-    },
-    "hosts": {
-      "ada": "Hai, aku Ada. Aku akan menyiapkan semuanya bersamamu.",
-      "lia": "Hai, aku Lia. Aku melakukan riset.",
-      "theo": "Senang berkenalan, aku Theo. Aku mengatur tugas tim.",
-      "atlas": "Halo, ini Atlas. Aku mengurus komputer."
-    },
     "progress": {
       "left_other": "{{count}} langkah lagi",
       "done": "Semua siap"
@@ -897,12 +845,8 @@
     "flow": {
       "steps": {
         "name": "Nama ruang kerja",
-        "business": "Apa yang kalian lakukan",
-        "you": "Tentang kamu",
-        "team": "Timmu",
         "plan": "Nyalakan tim",
         "ai": "Hubungkan AI",
-        "people": "Undang orang",
         "namePersonal": "Untuk apa",
         "teamPersonal": "Agenmu",
         "planPersonal": "Nyalakan agen",
@@ -911,43 +855,9 @@
       "stepOf": "Langkah {{n}} dari {{total}}",
       "lodi": {
         "name": "Hai, {{first}}. Aku {{name}}. Aku akan menyusun tim bersamamu dalam sekitar dua menit.",
-        "business": "Dengan ini aku tahu siapa yang perlu masuk tim.",
-        "teamMade": "Timnya sudah tersusun. Kita lanjut kapan pun kamu siap.",
-        "teamMadePersonal": "Agenmu sudah di sini. Kita lanjut kapan pun kamu siap.",
-        "plan": "Setelah paketnya, tinggal hubungkan AI. Nanti aku tunjukkan di mana.",
         "planThen": "Setelah paketnya aktif, layar berikutnya untuk menghubungkan AI-mu.",
-        "you": "Sebelum tim, sedikit tentang kamu.",
-        "youPersonal": "Sebelum agen-agenmu, sedikit tentang kamu.",
-        "ai": "Langkah terakhir. Pilih AI yang sudah kamu pakai dan timmu bangun.",
         "aiPersonal": "Langkah terakhir. Pilih AI yang sudah kamu pakai dan aku bangun.",
-        "aiThen": "Pilih AI yang sudah kamu pakai dan timmu bangun. Setelah itu, tinggal mengundang orang-orangnya.",
-        "aiThenAlone": "Pilih AI yang sudah kamu pakai dan aku bangun. Setelah itu, tinggal mengundang orang-orangnya.",
-        "connected": "Nah, beres. Panggil aku di ruang kerja dan aku tunjukkan sisanya.",
-        "connectedThen": "Nah, beres. Tinggal mengundang orang-orang yang bekerja denganmu.",
-        "people": "Sekarang orang-orangnya. Kasih tahu email mereka dan aku kirim undangannya.",
-        "peopleLink": "Sekarang orang-orangnya. Kirim tautannya ke mereka dan aku tunjukkan tiap permintaan."
-      },
-      "you": {
-        "title": "Sekarang, tentang kamu",
-        "lead": "Nama dan fotomu terlihat oleh tim dan para agen.",
-        "leadPersonal": "Nama dan fotomu terlihat oleh agen-agenmu.",
-        "photo": "Fotomu",
-        "build": "Buat avatar",
-        "edit": "Ubah avatar",
-        "upload": "Unggah foto",
-        "area": "Kamu mengurus bidang apa?",
-        "areaHint": "Opsional. Hanya supaya kami tahu siapa yang memakai VortoOne."
-      },
-      "area": {
-        "options": {
-          "dev": "Pengembangan",
-          "marketing": "Marketing",
-          "sales": "Penjualan",
-          "finance": "Keuangan",
-          "ops": "Operasional",
-          "support": "Layanan pelanggan",
-          "other": "Lainnya"
-        }
+        "connected": "Nah, beres. Panggil aku di ruang kerja dan aku tunjukkan sisanya."
       },
       "preview": {
         "label": "Ruang kerjamu, saat kamu menjawab",
@@ -957,7 +867,6 @@
       },
       "plan": {
         "title": "Nyalakan timmu",
-        "lead": "Timmu sudah siap. Dengan paketnya dan sebuah AI, tim mulai hari ini.",
         "leadAlone": "Dengan paketnya dan sebuah AI, tangan kananmu mulai hari ini. Agen lainnya bisa kamu buat nanti.",
         "asleep": "Tidur sampai ada paket",
         "price": "<b>Paket {{name}}</b> · {{price}} per bulan",
@@ -977,7 +886,6 @@
         "titlePersonal": "Hubungkan AI supaya agenmu bisa berpikir",
         "titleAlone": "Hubungkan AI supaya {{name}} bisa berpikir",
         "later": "Hubungkan nanti",
-        "doneTitle": "Beres. Tim {{org}} sudah berpikir.",
         "doneTitlePersonal": "Beres. {{name}} sudah berpikir.",
         "doneLead": "{{label}}-mu menjawab untuk semua agen. Nanti bisa diganti satu per satu.",
         "doneLeadAny": "AI yang kamu hubungkan menjawab untuk semua agen. Nanti bisa diganti satu per satu.",
@@ -991,31 +899,17 @@
         "awakePersonal": "Agenmu sudah bangun",
         "awakeAlone": "{{name}} sudah bangun"
       },
-      "people": {
-        "title": "Siapa yang bekerja denganmu?",
-        "lead": "Undang orang-orang di timmu. Tiap orang menerima email untuk bergabung.",
-        "send": "Kirim undangan",
-        "later": "Undang nanti"
-      },
       "account": "Akunmu"
     },
     "railValue": {
-      "context": "Sudah ditulis",
-      "skipped": "Dilewati",
-      "later": "Nanti",
       "on": "Aktif",
-      "ai": "Terhubung",
-      "invites_other": "{{count}} undangan"
+      "ai": "Terhubung"
     },
     "back": "Kembali",
     "leave": "Kembali ke {{name}}",
     "actions": {
-      "continue": "Lanjut",
-      "create_other": "Buat {{count}} agen",
-      "saveAndContinue": "Simpan dan lanjut",
-      "invite_other": "Undang {{count}} orang"
+      "continue": "Lanjut"
     },
-    "yourCompany": "perusahaanmu",
     "purpose": {
       "title": "Untuk apa kamu akan memakai VortoOne?",
       "lead": "Bisa diubah nanti, tidak ada yang hilang.",
@@ -1054,46 +948,8 @@
       "inviteOnly": "Ruang kerja baru perlu undangan untuk saat ini.",
       "inviteOnlyAsk": "Ruang kerja baru perlu undangan untuk saat ini. Minta undangan di {{email}}."
     },
-    "vault": {
-      "title": "Sudah punya dokumentasi di Obsidian?",
-      "text": "Itu akan menjadi wiki ruang kerja.",
-      "ready": "Siap",
-      "optional": "opsional",
-      "when": "Masuk ke wiki saat kamu lanjut."
-    },
-    "context": {
-      "title": "Apa yang dilakukan perusahaanmu?",
-      "lead": "Aku dan agen lain membacanya sebelum menjawab.",
-      "starters": {
-        "sell": {
-          "label": "Apa yang kamu jual",
-          "text": "Yang kami jual: "
-        },
-        "who": {
-          "label": "Untuk siapa",
-          "text": "Pelanggan kami: "
-        },
-        "rules": {
-          "label": "Aturan internal",
-          "text": "Aturan internal: "
-        }
-      },
-      "label": "Konteks",
-      "placeholder": "Misalnya, {{org}} menjual perangkat lunak inventaris untuk peritel. Kami berbicara dengan pelanggan dalam bahasa Inggris. Deploy hanya di hari Selasa, disetujui oleh John."
-    },
     "import": {
       "pickFolder": "Pilih folder"
-    },
-    "agents": {
-      "title": "Pertahankan tim ini?",
-      "lead": "Aku sudah masuk: hapus centang siapa pun yang tidak kamu inginkan.",
-      "listLabel": "Agen siap pakai",
-      "importedTitle": "Agenmu, dan siapa lagi?",
-      "importedLabel": "Agen yang diimpor"
-    },
-    "brain": {
-      "title": "Siapa yang berpikir",
-      "failed": "Beberapa agen tidak bisa beralih ke akun {{brand}} di {{computer}}. Kamu bisa mengalihkan masing-masing di halamannya."
     },
     "presets": {
       "theo": {
@@ -1119,18 +975,7 @@
       }
     },
     "keyStep": {
-      "title": "AI mana yang akan mereka pakai?",
-      "lead": "Masuk dengan paket AI-mu: tidak perlu kunci API.",
-      "paid": "Paket VortoOne-mu sudah aktif. Komputer mereka sedang disiapkan.",
-      "confirming": "Mengonfirmasi pembayaran untuk paket VortoOne ruang kerja ini.",
-      "leadNoComputer": "Agenmu berpikir dengan kunci API, atau dengan paket AI-mu di komputer yang kamu hubungkan."
-    },
-    "budget": {
-      "title": "Batas pengeluaran per agen",
-      "label": "Batas bulanan per agen, dalam dolar",
-      "perMonth": "/bulan",
-      "noteKey": "Hanya untuk penggunaan API, ditagih oleh penyedia kunci, bukan oleh VortoOne. Saat agen mencapainya, agen berhenti dan memberitahumu. Paket tidak dihitung di sini.",
-      "notePlatform": "Hanya untuk penggunaan API. Saat agen mencapainya, agen berhenti dan memberitahumu."
+      "title": "AI mana yang akan mereka pakai?"
     },
     "keySite": "Buat kunci di {{site}}.",
     "keyNotPlan": "Pakai kunci bayar sesuai pemakaian: kunci dari paket langganan hanya berfungsi di alat coding.",
@@ -1148,85 +993,6 @@
     "keyFromOther": "Dari penyedia lain?",
     "anthropicWorkspace": "ID ruang kerja Claude Console",
     "anthropicWorkspaceHelp": "Hanya untuk kunci yang berfungsi di lebih dari satu ruang kerja. ID-nya diawali wrkspc_.",
-    "computer": {
-      "title": "Di mana kita akan bekerja?",
-      "lead": "Agen bekerja di komputer, dan tindakan sensitif tetap meminta persetujuanmu.",
-      "mine": "Komputer lain",
-      "mineDesc": "Mac, PC, atau server, dihubungkan dengan kode.",
-      "thisMac": "{{device}} ini",
-      "thisMacDesc": "Hanya di folder yang kamu izinkan.",
-      "thisMacConnecting": "Menghubungkan {{device}} ini…",
-      "thisMacConnected": "{{name}} terhubung. Agen yang dipilih akan bekerja di {{device}} ini.",
-      "thisMacFolders": "Pilih folder",
-      "otherComputer": "Hubungkan komputer lain",
-      "connected": "{{name}} ({{os}}) terhubung. Agen yang dipilih akan memakai komputer ini.",
-      "hostReady": "Agen yang dipilih akan bekerja di komputer server ini.",
-      "hostConnecting": "Agen yang dipilih akan bekerja di komputer server ini. Komputer terhubung dalam satu menit.",
-      "leadCloud": "Di komputer khusus untuk ruang kerja ini, selalu menyala.",
-      "leadCloudPaused": "Di komputer khusus untuk ruang kerja ini, disiapkan setelah ruang kerja aktif kembali.",
-      "payment": {
-        "title": "{{names}} dan aku sudah di sini. Kita hanya butuh komputer untuk mulai.",
-        "titleAlone": "Aku sudah di sini. Kita hanya butuh komputer untuk mulai.",
-        "lead": "Di sanalah kita bekerja, masing-masing dengan folder sendiri.",
-        "workspace": "Ruang kerja dibuat",
-        "context": "Konteks tersimpan",
-        "contextNote": "Setiap agen membacanya",
-        "agentsF_other": "{{names}} dibuat",
-        "agentsM_other": "{{names}} dibuat",
-        "offer": "Selalu menyala, siap dalam hitungan menit",
-        "offerNote": "Termasuk di setiap paket · batalkan kapan saja",
-        "get": "Dapatkan komputer mereka",
-        "later": "Nanti saja",
-        "rail": "Menunggumu"
-      }
-    },
-    "team": {
-      "title": "Siapa lagi yang bekerja denganmu?",
-      "payment": "Kamu bisa mengundang timmu setelah memilih paket VortoOne.",
-      "lead": "Undang mereka lewat email, atau bagikan tautannya.",
-      "leadLink": "Bagikan tautan undangan kepada mereka.",
-      "emails": "Email",
-      "placeholder": "nama@perusahaan.com",
-      "more": "Email lainnya…",
-      "emailsHint": "Tiap orang menerima undangan lewat email dan langsung bergabung.",
-      "invalidHelp": "Periksa email yang ditandai: mereka tidak akan diundang.",
-      "sent": "diundang",
-      "link": "Tautan undangan",
-      "linkHint": "Berlaku 30 hari. Matikan di Anggota.",
-      "linkHelp": "Kamu menyetujui tiap orang yang meminta.",
-      "meet": "Mereka akan bertemu di #general:"
-    },
-    "done": {
-      "title": "Selamat datang di {{org}}",
-      "inGeneralOne": "{{names}} sudah ada di #general.",
-      "inGeneralMany": "{{names}} sudah ada di #general.",
-      "textNone": "#general sudah siap. Buat agen kapan pun kamu mau.",
-      "invited_other": "Kami sudah mengirim {{count}} undangan lewat email.",
-      "wikiImporting": "Catatan Obsidian-mu masih dalam perjalanan ke wiki.",
-      "wikiPages_other": "Wiki berisi {{count}} halaman dari Obsidian.",
-      "computerPending": "Tertunda",
-      "open": "Buka #general",
-      "first": {
-        "read": "Aku sudah membaca yang kamu tulis tentang {{org}}. Mau aku mulai dengan ini?",
-        "unread": "Mau aku mulai dengan ini? Aku akan menanyakan yang perlu kuketahui.",
-        "empty": "Aku mulai dari mana?",
-        "label": "Pesan pertamamu di #general",
-        "placeholder": "Tulis pesan pertamamu",
-        "asks": {
-          "lia": "@{{handle}} Siapa 5 pesaing terdekat kita, dan apa yang mereka lakukan lebih baik dari kita?",
-          "theo": "@{{handle}} Rencanakan minggu pertama kita: apa yang sebaiknya dikerjakan masing-masing dulu?",
-          "ada": "@{{handle}} Apa yang bisa kamu bangun atau otomatiskan untuk kami lebih dulu?"
-        },
-        "ready": "{{name}} langsung mulai, di #general.",
-        "waiting": "{{name}} mulai begitu {{computer}} kembali.",
-        "noAi": "Belum ada AI yang terhubung: {{name}} menjawab setelah kamu menghubungkannya.",
-        "noAiAny": "Belum ada AI yang terhubung: agenmu menjawab setelah kamu menghubungkannya.",
-        "send": "Kirim ke {{name}}",
-        "sendGeneral": "Kirim di #general",
-        "skip": "Buka #general tanpa mengirim"
-      }
-    },
-    "skip": "Lewati langkah ini",
     "confirmation": {
       "sent": "Kami mengirim tautan konfirmasi ke {{email}}.",
       "first": "Sudah diundang? Konfirmasi email-mu dulu."
@@ -5734,8 +5500,6 @@
         "action": "Ceritakan",
         "title": "Apa yang dilakukan {{org}}?",
         "desc": "Semua agen membaca ini. Kamu bisa mengubahnya kapan saja.",
-        "line": "Dalam satu kalimat",
-        "optional": "Opsional. Tanpa kalimat, jenis yang kamu pilih yang dipakai.",
         "todoPersonal": "Ceritakan sedikit tentang dirimu.",
         "todoDescPersonal": "Semua agenmu membaca ini.",
         "donePersonal": "Saya sudah sedikit mengenalmu",
@@ -6406,8 +6170,6 @@
     },
     "chips": {
       "check": "periksa",
-      "roleOf": "Peran {{email}}",
-      "memberHint": "Apa yang bisa dilakukan semua orang",
       "member": "sudah ada di {{org}}",
       "memberPersonal": "sudah di sini",
       "invited": "sudah diundang"
@@ -6415,7 +6177,6 @@
     "dialog": {
       "title": "Undang ke {{org}}",
       "titlePersonal": "Undang seseorang ke ruang kerjamu",
-      "emails": "Email",
       "moreEmails": "Email lainnya…",
       "checkMarked": "Periksa email yang ditandai: mereka tidak akan menerima undangan.",
       "pasteHelp": "Tempel daftar kalau mau: koma, spasi, atau satu per baris.",
@@ -6433,9 +6194,7 @@
       "sentMany": "{{count}} undangan terkirim.",
       "alsoIn": "Mereka juga bergabung ke {{channels}}.",
       "orLink": {
-        "title": "Lebih suka kirim tautan?",
-        "text": "Yang membukanya meminta bergabung, dan kamu menyetujui.",
-        "open": "Lihat tautan"
+        "text": "Yang membukanya meminta bergabung, dan kamu menyetujui."
       },
       "role": {
         "titleOnePersonal": "Apa yang bisa dilakukan {{name}} di sini?",
@@ -6455,9 +6214,6 @@
         "title": "Ini tautan {{org}}.",
         "titlePersonal": "Ini tautan ruang kerjamu.",
         "lead": "Yang membukanya meminta bergabung. Aku tunjukkan tiap permintaan, dan kamu menyetujui.",
-        "how1": "Orang itu membuka tautan dan menyebutkan siapa dirinya.",
-        "how2": "Permintaan sampai ke yang bisa mengundang, di sini dan di ponsel.",
-        "how3": "Kamu menyetujui dan memilih peran orang itu saat bergabung.",
         "waiting_other": "{{count}} permintaan menunggumu",
         "seeRequests": "Lihat permintaan",
         "byEmail": "Undang lewat email"
@@ -6576,8 +6332,7 @@
       "earlierNoName": "Tautan sebelumnya, dibuat {{when}}. Berlaku sampai {{date}}.",
       "until": "Berlaku sampai {{date}}",
       "renew": "Perpanjang",
-      "renewed": "Tautan berlaku sampai {{date}}. Tautannya masih sama.",
-      "none": "Tidak ada tautan aktif."
+      "renewed": "Tautan berlaku sampai {{date}}. Tautannya masih sama."
     },
     "ownerLine": "Pemilik: {{name}}",
     "noOwner": "Tanpa pemilik",
@@ -17692,19 +17447,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Lihat template tim",
-      "templatesPersonal": "Lihat agen siap pakai"
-    },
-    "business": {
-      "agency": "Agensi",
-      "store": "Toko online",
-      "clinic": "Klinik atau praktik",
-      "software": "Software dan aplikasi",
-      "support": "Layanan pelanggan",
-      "services": "Kantor jasa",
-      "other": "Lainnya"
-    },
     "step": "Pertanyaan {{step}} dari {{of}}",
     "lifeArea": {
       "routine": "Jadwal dan rutinitas",
@@ -17770,24 +17512,6 @@
       "people": "Orang",
       "reviewer": "{{name}} meninjau minggu tim",
       "waits": "Menunggu persetujuanmu"
-    },
-    "templates": {
-      "title": "Template tim",
-      "lead": "Tim siap untuk jenis usahamu. Lalu {{name}} menyesuaikannya bersamamu.",
-      "heldLead": "Pilih yang paling mirip bisnismu. Semuanya bisa diubah nanti.",
-      "create": "Buat tim",
-      "scratch": "Buat agen dari awal",
-      "failed": "Tim tidak dibuat. Alasannya ada di kartu percakapan.",
-      "none": "Tidak ada yang cocok",
-      "noneSub": "Ceritakan apa yang kamu kerjakan dan {{name}} menyusunnya",
-      "tailor": "Nanti, cukup minta saya menyesuaikannya dengan bisnismu.",
-      "titlePersonal": "Agenmu",
-      "leadPersonal": "Agen siap pakai untuk bantuan yang kamu butuhkan. Lalu {{name}} menyesuaikannya untukmu.",
-      "heldLeadPersonal": "Pilih yang paling mendekati kebutuhanmu. Semuanya bisa diubah nanti.",
-      "createPersonal": "Buat agenku",
-      "failedPersonal": "Agenmu tidak dibuat. Alasannya ada di kartu percakapan.",
-      "noneSubPersonal": "Ceritakan apa yang kamu butuhkan dan {{name}} menyiapkannya",
-      "tailorPersonal": "Nanti, cukup minta saya menyesuaikannya dengan rutinitasmu."
     },
     "weekly": {
       "name": "Minggu tim",

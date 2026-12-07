@@ -153,6 +153,8 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  RemoteAccessStatus,
+  RemoteAccessUpdateInput,
   Role,
   RoleInput,
   Routine,
@@ -804,40 +806,6 @@ export function useTeamCard(orgId: string, where: { channelId: string; messageId
       onSuccess: settle,
     }),
   };
-}
-
-/** "Ver modelos de time": the six templates in this language. */
-export function useTeamTemplates(orgId: string, locale: string, enabled = true) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.teamTemplates(orgId, locale),
-    queryFn: () => api.agents.teamTemplates(orgId, locale),
-    enabled,
-    staleTime: 60_000,
-  });
-}
-
-/**
- * "Usar este modelo": its card and the right hand's first question land in the person's DM with it. Made, it stays
- * pending until the team is in the agents' list, its routines and channels read before it: a screen that shows the
- * team (the onboarding's last step, the sidebar) finds them there, and nothing on it changes while it arrives.
- */
-export function useApplyTeamTemplate(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ templateId, locale }: { templateId: string; locale?: string }) =>
-      api.agents.applyTeamTemplate(orgId, templateId, locale),
-    onSuccess: async ({ channelId, state }) => {
-      void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) });
-      if (state === "created")
-        await Promise.all([
-          qc.prefetchQuery({ ...routinesQuery(api, orgId), staleTime: 0 }),
-          qc.prefetchQuery({ ...channelsQuery(api, orgId), staleTime: 0 }),
-        ]);
-      await qc.invalidateQueries({ queryKey: keys.agents(orgId) });
-    },
-  });
 }
 
 /** The routine a proposal came with, once its agent is where it reports (the card's "Criar a rotina"). */
@@ -2161,6 +2129,28 @@ export function usePhoneKeyAction(orgId: string) {
   };
 }
 
+/** Remote HTTPS access status & managed tunnel state (owner only). */
+export const useRemoteAccess = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.remoteAccess(orgId),
+    queryFn: () => api.approvals.remoteAccess(orgId),
+    enabled,
+  });
+};
+
+export function useUpdateRemoteAccess(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RemoteAccessUpdateInput) => api.approvals.updateRemoteAccess(orgId, input),
+    onSuccess: (next) => {
+      qc.setQueryData<RemoteAccessStatus>(keys.remoteAccess(orgId), next);
+      void qc.invalidateQueries({ queryKey: keys.phoneSignIn });
+    },
+  });
+}
+
 /** What my own assistant proposed to remember (the owner's main assistant, or a member's private one). */
 export const useMemoryCandidates = (orgId: string, enabled = true) => {
   const api = useApi();
@@ -3446,17 +3436,6 @@ export const useMemoryAboutMe = (orgId: string, agentId: string, enabled = true)
     enabled,
   });
 };
-
-/** "O que fez por você": the agent's receipts, files and approvals that involve the viewer. */
-export function useAgentForYou(orgId: string, agentId: string, enabled = true) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.agentForYou(orgId, agentId),
-    queryFn: () => part(api, "agentForYou").get(orgId, agentId),
-    enabled: enabled && Boolean(api.agentForYou),
-    staleTime: 15_000,
-  });
-}
 
 export function useMemoryAction(orgId: string, agentId: string) {
   const api = useApi();
@@ -5759,7 +5738,6 @@ function part<
     | "threadFollows"
     | "reads"
     | "working"
-    | "agentForYou"
     | "gifs",
 >(api: ApiClient, name: K): NonNullable<ApiClient[K]> {
   const value = api[name];

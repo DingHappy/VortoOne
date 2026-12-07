@@ -61,52 +61,7 @@ export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number]["id"];
 
 export const stepIndex = (id: OnboardingStepId) => ONBOARDING_STEPS.findIndex((s) => s.id === id);
 
-export type RailStep = "purpose" | "name" | "business" | "you" | "team" | "plan" | "ai" | "people" | "presets";
-export const railSteps = (f: {
-  plan: boolean;
-  ai: boolean;
-  personal: boolean;
-  purpose?: boolean;
-  people?: boolean;
-  you?: boolean;
-}): RailStep[] => [
-  ...(f.purpose ? (["purpose"] as const) : []),
-  ...(f.personal ? (f.purpose ? [] : (["name"] as const)) : (["name", "business"] as const)),
-  ...(f.you ? (["you"] as const) : []),
-  "team",
-  ...(f.plan ? (["plan"] as const) : []),
-  ...(f.ai ? (["ai"] as const) : []),
-  ...(f.people ? (["people"] as const) : []),
-];
-
-/**
- * The step to show, read from the workspace's data (it exists, has its context, the person said who they are, has a
- * team, waits for its plan, its team thinks, its people were invited), so a workspace left at any step resumes there;
- * "open" once it is ready to open. `you`, `ai` and `people` say whether the rail has those steps at all.
- */
-export function railStepAt(f: {
-  created: boolean;
-  askingPurpose?: boolean;
-  context: boolean;
-  you?: boolean;
-  /** The person's step answered: their own area said, or skipped (`users.work_area`). */
-  about?: boolean;
-  team: boolean;
-  waitsForPlan: boolean;
-  personal: boolean;
-  ai: boolean;
-  thinks: boolean;
-  people?: boolean;
-  invited?: boolean;
-}): RailStep | "open" {
-  if (!f.created) return f.askingPurpose ? "purpose" : "name";
-  if (!f.personal && !f.context) return "business";
-  if (f.you && !f.about) return "you";
-  if (!f.team) return "team";
-  if (f.waitsForPlan) return "plan";
-  if (f.ai && !f.thinks) return "ai";
-  return f.people && !f.invited ? "people" : "open";
-}
+export type RailStep = "purpose" | "name" | "plan" | "ai" | "presets";
 
 export interface RailFunnel {
   /** Whether the right hand can use AI. Undefined while its status is being read. */
@@ -118,19 +73,17 @@ export interface RailFunnel {
 /**
  * The web asks for purpose and optional workspace details, honors an active billing hold, and offers presets once AI
  * is ready. The same persisted step IDs are used by older clients. A saved AI deferral or completed people step still
- * opens the workspace. A null funnel uses the phone's existing path through business, team and billing.
+ * opens the workspace.
  */
 export function railState(f: {
   orgId: string | null;
   standing: OrgStanding | undefined;
   billingUrl: string | null | undefined;
-  context: string;
-  team: number;
   picked: RailStep | null;
   personal?: boolean;
   /** A team workspace's purpose was chosen, and its name is now being entered. */
   namingTeam?: boolean;
-  funnel: RailFunnel | null;
+  funnel: RailFunnel;
 }) {
   const waitsForPlan = f.orgId ? billingHoldOf(f.standing) === "payment" : Boolean(f.billingUrl);
   const funnel = f.funnel;
@@ -139,28 +92,19 @@ export function railState(f: {
   const computer = stepIndex("computer");
   // A plan step shown once stays on the rail, answered, after paying; a server that never held the workspace has none.
   // Past it ("ai", "team"), only a server with billing showed it: a self-hosted one keeps none.
-  const hasPlanStep =
-    waitsForPlan || (funnel !== null && (passed === computer || (passed > computer && Boolean(f.billingUrl))));
-  const steps: RailStep[] = funnel
-    ? ["purpose", ...(personal ? [] : ["name"] as const), ...(hasPlanStep ? ["plan"] as const : []), "ai", "presets"]
-    : railSteps({ plan: waitsForPlan, ai: false, personal: false });
+  const hasPlanStep = waitsForPlan || passed === computer || (passed > computer && Boolean(f.billingUrl));
+  const steps: RailStep[] = [
+    "purpose",
+    ...(personal ? [] : (["name"] as const)),
+    ...(hasPlanStep ? (["plan"] as const) : []),
+    "ai",
+    "presets",
+  ];
   let at: RailStep | "open";
-  if (funnel) {
-    if (f.orgId === null) at = !personal && f.namingTeam ? "name" : "purpose";
-    else if (waitsForPlan) at = "plan";
-    else if (passed >= stepIndex("ai")) at = "open";
-    else at = funnel.thinks ? "presets" : "ai";
-  } else {
-    at = personal && f.orgId !== null ? "open" : railStepAt({
-      created: f.orgId !== null,
-      context: f.context.trim() !== "",
-      team: f.team > 0,
-      waitsForPlan,
-      personal: false,
-      ai: false,
-      thinks: false,
-    });
-  }
+  if (f.orgId === null) at = !personal && f.namingTeam ? "name" : "purpose";
+  else if (waitsForPlan) at = "plan";
+  else if (passed >= stepIndex("ai")) at = "open";
+  else at = funnel.thinks ? "presets" : "ai";
   const reached = at === "open" ? steps.length : steps.indexOf(at);
   const back = f.picked ? steps.indexOf(f.picked) : -1;
   const step = back >= 0 && back < reached ? steps[back] : steps[Math.min(reached, steps.length - 1)];
@@ -173,7 +117,7 @@ export function railState(f: {
     waitsForPlan,
     hasPlanStep,
     /** The right hand can use AI. */
-    thinks: funnel?.thinks === true,
+    thinks: funnel.thinks === true,
   };
 }
 

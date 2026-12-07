@@ -34,14 +34,11 @@ fi
 commit="$(git -C "$DEPLOY_DIR" rev-parse HEAD)"
 current="$(sed -n "s/^$RELEASE_KEY=//p" "$ENV_FILE" | tail -1)"
 current_dir="$RELEASES/$current"
-[[ -n "$current" && -d "$current_dir/web/mobile" ]] || fail "当前快照缺少 web/mobile（手机网页的构建产物），无法带入新快照：$current_dir"
 
 mkdir -p "$RELEASES"
 staging="$(mktemp -d "$RELEASES/.new-XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 git -C "$DEPLOY_DIR" archive "$commit" src | tar -x -C "$staging"
-mkdir -p "$staging/web"
-cp -a "$current_dir/web/mobile" "$staging/web/"
 
 release="$(python3 - "$staging" "$commit" <<'PY'
 import hashlib, json, os, sys, time

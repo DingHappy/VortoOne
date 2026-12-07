@@ -133,56 +133,159 @@ async def send(registration: dict, text: str, *, client: Any = None) -> str:
     return "failed"
 
 
-async def push_owner(root: str, text: str, *, category: PushCategory | None = None) -> bool:
-    """推给这台助理所有已登记推送的 App 设备。有一台送达（APNs 受理）就算 True；不代表用户已读。"""
-    if not configured():
+async def _push_via_platform(
+    root: str,
+    *,
+    subject: str,
+    text: str,
+    route_hint: dict[str, Any] | None = None,
+) -> bool:
+    """通过瘦登录平台密文推送中继（P1 #6）投递 ECIES 加密通知；自建 VPS 无需持有苹果 .p8 证书。"""
+    from src.gateway.platform_client import PlatformClientError, platform_client_from_root
+    from src.workflow.home_identity import ensure_home_identity
+
+    clean_sub = str(subject or "").strip()
+    if not clean_sub:
         return False
+    client = platform_client_from_root(root)
+    if client is None:
+        return False
+    home_id = str(ensure_home_identity(root)["home_instance_id"])
+    try:
+        targets = await client.fetch_push_targets(home_id, subject=clean_sub)
+    except PlatformClientError as error:
+        logger.warning("拉取平台推送目标失败：%s", error)
+        return False
+    if not targets:
+        return False
+
+    envelopes: list[dict[str, Any]] = []
+    snippet = text[:2000]
+    for target in targets[:32]:
+        if not isinstance(target, dict):
+            continue
+        dev_id = target.get("deviceId")
+        pub_key = str(target.get("publicKey") or "").strip()
+        if not dev_id or not pub_key:
+            continue
+        try:
+            sealed = encrypt(pub_key, snippet)
+        except Exception as error:  # noqa: BLE001 —— 单台设备公钥损坏不影响其它设备
+            logger.warning("平台推送本地 ECIES 加密失败：%s", type(error).__name__)
+            continue
+        envelopes.append({"deviceId": dev_id, "ciphertext": sealed})
+    if not envelopes:
+        return False
+
+    safe_hint = dict(route_hint) if isinstance(route_hint, dict) else {"kind": "notice"}
+    try:
+        res = await client.deliver_encrypted_push(
+            home_id,
+            subject=clean_sub,
+            route_hint=safe_hint,
+            envelopes=envelopes,
+        )
+        return int(res.get("delivered") or 0) > 0
+    except (PlatformClientError, ValueError) as error:
+        logger.warning("平台密文推送中继失败：%s", error)
+        return False
+
+
+async def push_owner(
+    root: str,
+    text: str,
+    *,
+    category: PushCategory | None = None,
+    route_hint: dict[str, Any] | None = None,
+) -> bool:
+    """推给这台助理所有已登记推送的 App 设备（支持本地直推 APNs 与瘦登录平台密文中继）。"""
     from src.gateway.mobile_devices import MobileDevices
+    from src.gateway.platform_client import owner_external_subject, platform_client_from_root
 
     store = MobileDevices(root)
     try:
         if category is not None and not store.push_preferences().get(category, False):
             return False
-        targets = store.push_targets()
-    except Exception as error:  # noqa: BLE001 —— 推送是附加通道，读不到登记不影响 IM
-        logger.warning("读取推送登记失败：%s", type(error).__name__)
+    except Exception as error:  # noqa: BLE001
+        logger.warning("读取推送偏好失败：%s", type(error).__name__)
         return False
+
     delivered = False
-    for device_id, registration in targets:
+    if configured():
         try:
-            result = await send(registration, text)
-        except Exception as error:  # noqa: BLE001 —— 单台设备失败不拖累其它设备和 IM
-            logger.warning("APNs 推送异常：%s", type(error).__name__)
-            continue
-        if result == "gone":
-            store.forget_push(device_id, registration["token"])
-        delivered = delivered or result == "ok"
+            targets = store.push_targets()
+        except Exception as error:  # noqa: BLE001 —— 推送是附加通道，读不到登记不影响 IM
+            logger.warning("读取推送登记失败：%s", type(error).__name__)
+            targets = []
+        for device_id, registration in targets:
+            try:
+                result = await send(registration, text)
+            except Exception as error:  # noqa: BLE001 —— 单台设备失败不拖累其它设备和 IM
+                logger.warning("APNs 推送异常：%s", type(error).__name__)
+                continue
+            if result == "gone":
+                store.forget_push(device_id, registration["token"])
+            delivered = delivered or result == "ok"
+
+    plat_client = platform_client_from_root(root)
+    if plat_client is not None:
+        owner_sub = owner_external_subject(root, plat_client.base_url)
+        if owner_sub:
+            hint = route_hint if route_hint is not None else ({"kind": category} if category else {"kind": "notice"})
+            relay_ok = await _push_via_platform(root, subject=owner_sub, text=text, route_hint=hint)
+            delivered = delivered or relay_ok
     return delivered
 
 
-async def push_member(root: str, member_id: str, text: str) -> bool:
-    """推给这个成员自己登记的手机（ADR-033 第 3 条），只读他那一本登记，不碰所有者的。
-
-    推哪几类、安静时段由调用方（``scheduling/member_push.py``）按他自己的设置判定；这里只管送达。
-    有一台送达（APNs 受理）就算 True；不代表他已读。"""
-    if not configured():
-        return False
+async def push_member(
+    root: str,
+    member_id: str,
+    text: str,
+    *,
+    route_hint: dict[str, Any] | None = None,
+) -> bool:
+    """推给这个成员自己登记的手机（支持本地直推 APNs 与瘦登录平台密文中继），绝不碰所有者的。"""
     from src.gateway.member_devices import MemberDevices
+    from src.gateway.platform_client import platform_client_from_root
+    from src.workflow.members.accounts import Damaged, MemberAccounts
 
-    try:
-        store = MemberDevices(root, member_id)
-        targets = store.push_targets()
-    except Exception as error:  # noqa: BLE001 —— 读不到登记就不推，不影响别人
-        logger.warning("读取成员的推送登记失败：%s", type(error).__name__)
-        return False
     delivered = False
-    for device_id, registration in targets:
+    if configured():
         try:
-            result = await send(registration, text)
-        except Exception as error:  # noqa: BLE001 —— 单台设备失败不拖累其它设备
-            logger.warning("APNs 推送异常：%s", type(error).__name__)
-            continue
-        if result == "gone":
-            store.forget_push(device_id, registration["token"])
-        delivered = delivered or result == "ok"
+            store = MemberDevices(root, member_id)
+            targets = store.push_targets()
+        except Exception as error:  # noqa: BLE001 —— 读不到登记就不推，不影响别人
+            logger.warning("读取成员的推送登记失败：%s", type(error).__name__)
+            targets = []
+        for device_id, registration in targets:
+            try:
+                result = await send(registration, text)
+            except Exception as error:  # noqa: BLE001 —— 单台设备失败不拖累其它设备
+                logger.warning("APNs 推送异常：%s", type(error).__name__)
+                continue
+            if result == "gone":
+                store.forget_push(device_id, registration["token"])
+            delivered = delivered or result == "ok"
+
+    plat_client = platform_client_from_root(root)
+    if plat_client is not None:
+        try:
+            accounts = MemberAccounts(root)
+            acct_id = accounts.account_of(member_id)
+            acct = accounts.get(acct_id) if acct_id else None
+        except (Damaged, OSError, ValueError):
+            acct = None
+        ext = (acct or {}).get("external_identity")
+        if (
+            isinstance(ext, dict)
+            and str(ext.get("issuer") or "").strip().rstrip("/") == plat_client.base_url
+            and str(ext.get("subject") or "").strip()
+        ):
+            relay_ok = await _push_via_platform(
+                root,
+                subject=str(ext["subject"]).strip(),
+                text=text,
+                route_hint=route_hint or {"kind": "message"},
+            )
+            delivered = delivered or relay_ok
     return delivered

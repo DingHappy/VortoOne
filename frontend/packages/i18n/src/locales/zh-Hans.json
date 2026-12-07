@@ -144,13 +144,7 @@
     },
     "everyoneNote": "适用于工作区中的每位成员。其他角色只会在此基础上增加权限。",
     "summary": {
-      "owner": "始终可以做所有事。每个工作区至少有一位所有者。",
-      "admin": "除所有者专属的操作外，什么都能做。",
-      "extra": "在“所有人”的权限之外：{{list}}。",
-      "none": "目前没有超出“所有人”的权限。",
-      "everyone": "工作区中的每位成员都可以{{list}}。",
-      "everyoneNone": "在有角色允许之前，所有人都只能查看。",
-      "more_other": "还有 {{count}} 项"
+      "owner": "始终可以做所有事。每个工作区至少有一位所有者。"
     },
     "owner": {
       "title": "仅限所有者",
@@ -356,182 +350,152 @@
     "administrator": {
       "title": "管理员",
       "desc": "除所有者专属的操作外，什么都能做。",
-      "short": "全部",
-      "say": "除所有者专属的操作外，什么都能做"
+      "short": "全部"
     },
     "post": {
       "title": "发送消息",
       "desc": "在所在的频道里发消息和回应。",
-      "short": "发送消息",
-      "say": "发送消息"
+      "short": "发送消息"
     },
     "create_channels": {
       "title": "创建频道",
       "desc": "公开或私密。",
-      "short": "创建频道",
-      "say": "创建频道"
+      "short": "创建频道"
     },
     "mention_everyone": {
       "title": "提及所有人",
       "desc": "用 @所有人 通知频道里的所有人，包括成员和智能体。",
-      "short": "提及所有人",
-      "say": "提及所有人"
+      "short": "提及所有人"
     },
     "manage_channels": {
       "title": "整理频道",
       "desc": "重命名、归档、调整成员，以及整理分类。",
-      "short": "整理频道",
-      "say": "整理频道"
+      "short": "整理频道"
     },
     "talk_to_agents": {
       "title": "与智能体对话",
       "desc": "点名呼叫它们，或直接给它们发消息。",
-      "short": "对话",
-      "say": "与智能体对话"
+      "short": "对话"
     },
     "view_all_agents": {
       "title": "查看所有智能体",
       "desc": "在团队和侧边栏中。关闭后，只显示会回应此人的智能体。",
-      "short": "查看所有智能体",
-      "say": "查看所有智能体"
+      "short": "查看所有智能体"
     },
     "assign_work": {
       "title": "给智能体分配专项任务",
       "desc": "交代能自己持续推进的长期工作。",
-      "short": "分配专项任务",
-      "say": "给智能体分配专项任务"
+      "short": "分配专项任务"
     },
     "manage_routines": {
       "title": "创建例行工作",
       "desc": "智能体在设定时间自己完成的工作。",
-      "short": "创建例行工作",
-      "say": "创建例行工作"
+      "short": "创建例行工作"
     },
     "approve_actions": {
       "title": "批准智能体的操作",
       "desc": "合并、部署、对外发送的邮件：所有需要先征得同意的操作。",
-      "short": "批准操作",
-      "say": "批准智能体的操作"
+      "short": "批准操作"
     },
     "create_agents": {
       "title": "创建智能体",
       "desc": "谁创建，谁负责。",
-      "short": "创建智能体",
-      "say": "创建智能体"
+      "short": "创建智能体"
     },
     "manage_agents": {
       "title": "编辑任意智能体",
       "desc": "指令、大脑、预算，以及每个智能体使用的东西。",
-      "short": "编辑智能体",
-      "say": "编辑任意智能体"
+      "short": "编辑智能体"
     },
     "act_for_members": {
       "title": "管理代成员办事",
       "desc": "可以调整岗位权限未超出你自身权限的智能体的代办开关。",
-      "short": "管理代办",
-      "say": "管理代成员办事"
+      "short": "管理代办"
     },
     "pair_computers": {
       "title": "连接电脑",
       "desc": "接入一台供智能体工作的电脑。",
-      "short": "连接电脑",
-      "say": "连接电脑"
+      "short": "连接电脑"
     },
     "control_computers": {
       "title": "接管智能体的屏幕",
       "desc": "控制它们的桌面和浏览器。",
-      "short": "接管屏幕",
-      "say": "接管智能体的屏幕"
+      "short": "接管屏幕"
     },
     "control_browsers": {
       "title": "使用智能体的浏览器",
       "desc": "查看和控制任何智能体的浏览器，并处理登录请求。",
-      "short": "使用智能体的浏览器",
-      "say": "使用智能体的浏览器"
+      "short": "使用智能体的浏览器"
     },
     "own_computers": {
       "title": "使用自己智能体的电脑",
       "desc": "本人负责的智能体以及本人连接的电脑的整个屏幕和终端。",
-      "short": "使用自己智能体的电脑",
-      "say": "使用自己智能体的电脑"
+      "short": "使用自己智能体的电脑"
     },
     "own_browsers": {
       "title": "使用自己智能体的浏览器",
       "desc": "本人负责的智能体的浏览器，以及发给本人的登录请求。",
-      "short": "使用自己智能体的浏览器",
-      "say": "使用自己智能体的浏览器"
+      "short": "使用自己智能体的浏览器"
     },
     "manage_connectors": {
       "title": "连接应用",
       "desc": "GitHub、Gmail、Linear…供整个工作区使用。",
-      "short": "连接应用",
-      "say": "连接应用"
+      "short": "连接应用"
     },
     "manage_credentials": {
       "title": "AI 密钥",
       "desc": "智能体用来思考的 API 密钥。",
-      "short": "AI 密钥",
-      "say": "管理 AI 密钥"
+      "short": "AI 密钥"
     },
     "edit_wiki": {
       "title": "编辑 wiki",
       "desc": "创建和修改页面。",
-      "short": "编辑 wiki",
-      "say": "编辑 wiki"
+      "short": "编辑 wiki"
     },
     "upload_files": {
       "title": "上传文件到 Drive",
       "desc": "也可以删除自己上传的文件。",
-      "short": "上传文件",
-      "say": "上传文件"
+      "short": "上传文件"
     },
     "review_memory": {
       "title": "审核智能体学到的内容",
       "desc": "接受或拒绝要写入记忆的内容。",
-      "short": "审核记忆",
-      "say": "审核智能体学到的内容"
+      "short": "审核记忆"
     },
     "invite_people": {
       "title": "邀请成员",
       "desc": "发送邀请，并处理加入申请。",
-      "short": "邀请",
-      "say": "邀请成员"
+      "short": "邀请"
     },
     "view_usage": {
       "title": "查看费用金额",
       "desc": "每个智能体花了多少。没有此权限时只能看到百分比。",
-      "short": "查看费用",
-      "say": "查看费用"
+      "short": "查看费用"
     },
     "view_audit": {
       "title": "查看审计日志",
       "desc": "成员和智能体做过的所有事，带日期。",
-      "short": "审计日志",
-      "say": "查看审计日志"
+      "short": "审计日志"
     },
     "configure": {
       "title": "修改名称、徽标和背景信息",
       "desc": "每个智能体都知道的工作区信息。",
-      "short": "名称和背景信息",
-      "say": "修改工作区的背景信息"
+      "short": "名称和背景信息"
     },
     "manage_members": {
       "title": "管理成员",
       "desc": "移除成员，并授予低于自己的角色。",
-      "short": "管理成员",
-      "say": "管理成员"
+      "short": "管理成员"
     },
     "manage_roles": {
       "title": "管理角色",
       "desc": "创建和修改低于自己的角色。",
-      "short": "管理角色",
-      "say": "管理角色"
+      "short": "管理角色"
     },
     "manage_billing": {
       "title": "套餐和账单",
       "desc": "套餐、银行卡和发票。",
-      "short": "账单",
-      "say": "管理账单"
+      "short": "账单"
     }
   },
   "hosting": {
@@ -901,8 +865,6 @@
       "testingModelConnection": "正在测试已保存的默认模型…",
       "modelTestConnected": "模型连接成功",
       "setupStatusRetry": "暂时无法确认配置状态，请重试。",
-      "businessHint": "简单介绍一下这个工作区的用途。",
-      "agentsHint": "这些智能体已经在工作区里。完成设置后，你可以继续添加。",
       "modelTitle": "连接 AI",
       "localAiTitle": "使用本机已有的 AI",
       "localAiLead": "沿用所选工具的登录或模型配置，直接开始对话。你也可以稍后配置 VortoOne 的默认模型。",
@@ -924,34 +886,12 @@
       "modelSaved": "默认模型已保存。",
       "modelMissing": "配置模型后，智能体就可以回复你。",
       "modelInApp": "请在这台电脑上打开 VortoOne 桌面版来修改模型配置。",
-      "openModelSettings": "选择模型服务",
       "manageModels": "管理模型",
       "verifyModelAndContinue": "测试模型并继续",
-      "verifyModelLater": "稍后验证",
-      "configureLater": "稍后配置",
-      "inviteHint": "让其他人能够访问这个工作区后，就可以在成员设置中发送邀请。",
-      "openWorkspace": "打开工作区",
-      "openMembers": "打开成员设置"
+      "verifyModelLater": "稍后验证"
     },
     "stepsLabel": "入门步骤",
-    "optionalTag": "可选",
     "stepDone": "（已完成）",
-    "stepNames": {
-      "workspace": "工作区",
-      "context": "背景信息",
-      "import": "带上你的智能体",
-      "agents": "智能体",
-      "computer": "电脑",
-      "ai": "AI",
-      "team": "团队",
-      "done": "完成"
-    },
-    "hosts": {
-      "ada": "你好，我是 Ada。我会和你一起把一切设置好。",
-      "lia": "你好，我是 Lia。我负责做研究。",
-      "theo": "很高兴认识你，我是 Theo。我负责整理团队的任务。",
-      "atlas": "嗨，我是 Atlas。我负责照看电脑。"
-    },
     "progress": {
       "left_other": "还剩 {{count}} 步",
       "done": "全部就绪"
@@ -959,12 +899,8 @@
     "flow": {
       "steps": {
         "name": "工作区名称",
-        "business": "你们做什么",
-        "you": "关于你",
-        "team": "你的团队",
         "plan": "开启团队",
         "ai": "连接 AI",
-        "people": "邀请成员",
         "namePersonal": "用途",
         "teamPersonal": "你的智能体",
         "planPersonal": "开启智能体",
@@ -973,43 +909,9 @@
       "stepOf": "第 {{n}} 步，共 {{total}} 步",
       "lodi": {
         "name": "你好，{{first}}。我是 {{name}}，我会帮你配置工作区。",
-        "business": "有了这些，我就知道该请谁加入团队了。",
-        "teamMade": "团队已经组好了。准备好了我们就继续。",
-        "teamMadePersonal": "你的智能体已经到了。准备好了我们就继续。",
-        "plan": "有了套餐之后，只差连接一个 AI。我会告诉你在哪里连接。",
         "planThen": "套餐开通后，下一个界面就是连接你的 AI。",
-        "you": "组建团队前，先简单了解一下你。",
-        "youPersonal": "在你的智能体之前，先简单了解一下你。",
-        "ai": "最后一步。选择你已经在用的 AI，团队就会醒来。",
         "aiPersonal": "连接你在用的 AI，我就能开始帮你。",
-        "aiThen": "选择你已经在用的 AI，团队就会醒来。之后只剩邀请成员了。",
-        "aiThenAlone": "选择你已经在用的 AI，我就会醒来。之后只剩邀请成员了。",
-        "connected": "好了。在工作区里叫我，我带你看看其余的。",
-        "connectedThen": "好了。现在只剩邀请和你一起工作的人了。",
-        "people": "现在轮到成员了。把他们的邮箱告诉我，我来发送邀请。",
-        "peopleLink": "现在轮到成员了。把链接发给他们，我会把每个申请展示给你。"
-      },
-      "you": {
-        "title": "现在，说说你",
-        "lead": "你的名字和照片会显示给团队和智能体。",
-        "leadPersonal": "你的名字和照片会显示给你的智能体。",
-        "photo": "你的照片",
-        "build": "创建头像",
-        "edit": "编辑头像",
-        "upload": "上传照片",
-        "area": "你负责哪方面的工作？",
-        "areaHint": "可选。只是想了解谁在使用 VortoOne。"
-      },
-      "area": {
-        "options": {
-          "dev": "开发",
-          "marketing": "市场营销",
-          "sales": "销售",
-          "finance": "财务",
-          "ops": "运营",
-          "support": "客户支持",
-          "other": "其他"
-        }
+        "connected": "好了。在工作区里叫我，我带你看看其余的。"
       },
       "preview": {
         "label": "你的工作区，随你的回答而变化",
@@ -1019,7 +921,6 @@
       },
       "plan": {
         "title": "开启你的团队",
-        "lead": "你的团队已就绪。有了套餐和 AI，今天就能开工。",
         "leadAlone": "有了套餐和 AI，你的得力助手今天就能开工。其他智能体以后再创建。",
         "asleep": "在套餐开通前休眠中",
         "price": "<b>{{name}}套餐</b> · 每月 {{price}}",
@@ -1054,7 +955,6 @@
           "unverified": "模型未通过验证。请核对模型 ID 后重试。",
           "inactive": "模型已通过测试，工作区暂未确认启用。"
         },
-        "doneTitle": "好了。{{org}} 的团队已经在思考了。",
         "doneTitlePersonal": "好了。{{name}} 已经在思考了。",
         "doneLead": "你的 {{label}} 为所有智能体作答。之后可以逐个更换。",
         "doneLeadAny": "你连接的 AI 为所有智能体作答。之后可以逐个更换。",
@@ -1073,31 +973,17 @@
         "lead": "可以多选，也可以先只使用主助理。",
         "say": "我会把你选中的智能体加到工作区。"
       },
-      "people": {
-        "title": "谁和你一起工作？",
-        "lead": "邀请你团队里的成员。每个人都会收到一封加入邮件。",
-        "send": "发送邀请",
-        "later": "稍后邀请"
-      },
       "account": "你的账号"
     },
     "railValue": {
-      "context": "已填写",
-      "skipped": "已跳过",
-      "later": "稍后",
       "on": "已开启",
-      "ai": "已连接",
-      "invites_other": "{{count}} 份邀请"
+      "ai": "已连接"
     },
     "back": "返回",
     "leave": "返回 {{name}}",
     "actions": {
-      "continue": "继续",
-      "create_other": "创建 {{count}} 个智能体",
-      "saveAndContinue": "保存并继续",
-      "invite_other": "邀请 {{count}} 人"
+      "continue": "继续"
     },
-    "yourCompany": "你的公司",
     "purpose": {
       "title": "你打算用 VortoOne 做什么？",
       "lead": "之后可以更改，不会丢失任何内容。",
@@ -1137,46 +1023,8 @@
       "inviteOnly": "目前创建新工作区需要邀请。",
       "inviteOnlyAsk": "目前创建新工作区需要邀请。请发邮件到 {{email}} 申请。"
     },
-    "vault": {
-      "title": "已经在 Obsidian 中写过文档？",
-      "text": "它会成为工作区的 Wiki。",
-      "ready": "已就绪",
-      "optional": "可选",
-      "when": "继续后会导入 Wiki。"
-    },
-    "context": {
-      "title": "公司是做什么的？",
-      "lead": "我和其他智能体回答之前都会先读这段内容。",
-      "starters": {
-        "sell": {
-          "label": "你们卖什么",
-          "text": "我们卖的是："
-        },
-        "who": {
-          "label": "面向谁",
-          "text": "我们的客户："
-        },
-        "rules": {
-          "label": "内部规矩",
-          "text": "内部规矩："
-        }
-      },
-      "label": "背景信息",
-      "placeholder": "例如：{{org}} 向零售商销售库存管理软件。我们用英语和客户沟通。只在周二部署，由 John 批准。"
-    },
     "import": {
       "pickFolder": "选择文件夹"
-    },
-    "agents": {
-      "title": "保留这个团队？",
-      "lead": "我已经加入了：不想要谁就取消勾选。",
-      "listLabel": "现成的智能体",
-      "importedTitle": "这是你的智能体，还要别的吗？",
-      "importedLabel": "导入的智能体"
-    },
-    "brain": {
-      "title": "思考方式",
-      "failed": "有些智能体无法切换到 {{computer}} 上的 {{brand}} 账号。你可以在每个智能体的页面上切换。"
     },
     "presetPicker": {
       "label": "可选的预设智能体",
@@ -1210,18 +1058,7 @@
       }
     },
     "keyStep": {
-      "title": "它们将使用哪个 AI？",
-      "lead": "用你的 AI 套餐登录：不需要 API 密钥。",
-      "paid": "你的 VortoOne 套餐已生效。它们的电脑正在准备中。",
-      "confirming": "正在确认此工作区 VortoOne 套餐的付款。",
-      "leadNoComputer": "你的智能体可以用 API 密钥思考，或者在你连接的电脑上用你的 AI 套餐思考。"
-    },
-    "budget": {
-      "title": "每个智能体的支出上限",
-      "label": "每个智能体每月上限（美元）",
-      "perMonth": "/月",
-      "noteKey": "仅限 API 用量，由密钥的服务商收费，而不是 VortoOne。智能体达到上限时会停下并告诉你。套餐不计入这里。",
-      "notePlatform": "仅限 API 用量。智能体达到上限时会停下并告诉你。"
+      "title": "它们将使用哪个 AI？"
     },
     "keySite": "在 {{site}} 创建密钥。",
     "keyNotPlan": "请使用按量付费的密钥：订阅套餐的密钥只能用于编程工具。",
@@ -1239,85 +1076,6 @@
     "keyFromOther": "是其他服务商的密钥？",
     "anthropicWorkspace": "Claude Console 工作区 ID",
     "anthropicWorkspaceHelp": "仅适用于在多个工作区中都有效的密钥。ID 以 wrkspc_ 开头。",
-    "computer": {
-      "title": "我们在哪里工作？",
-      "lead": "智能体在电脑上工作，敏感操作仍会请你审批。",
-      "mine": "其他电脑",
-      "mineDesc": "Mac、PC 或服务器，用一个代码连接。",
-      "thisMac": "这台{{device}}",
-      "thisMacDesc": "只在你允许的文件夹中。",
-      "thisMacConnecting": "正在连接这台{{device}}…",
-      "thisMacConnected": "{{name}} 已连接。选中的智能体将在这台{{device}}上工作。",
-      "thisMacFolders": "选择文件夹",
-      "otherComputer": "连接另一台电脑",
-      "connected": "{{name}}（{{os}}）已连接。选中的智能体将使用这台电脑。",
-      "hostReady": "选中的智能体将在此服务器所在的电脑上工作。",
-      "hostConnecting": "选中的智能体将在此服务器所在的电脑上工作。一分钟内就会连接。",
-      "leadCloud": "在一台专属于这个工作区、始终在线的电脑上。",
-      "leadCloudPaused": "在一台专属于这个工作区的电脑上，工作区恢复运行后即会准备好。",
-      "payment": {
-        "title": "{{names}} 和我都到了。只差我们的电脑就能开工了。",
-        "titleAlone": "我到了。只差我们的电脑就能开工了。",
-        "lead": "这是我们工作的地方，每个人都有自己的文件夹。",
-        "workspace": "工作区已创建",
-        "context": "背景信息已保存",
-        "contextNote": "每个智能体都会读取",
-        "agentsF_other": "已创建 {{names}}",
-        "agentsM_other": "已创建 {{names}}",
-        "offer": "始终在线，几分钟内就绪",
-        "offerNote": "每个套餐都包含 · 随时取消",
-        "get": "获取它们的电脑",
-        "later": "暂不",
-        "rail": "等你处理"
-      }
-    },
-    "team": {
-      "title": "还有谁和你一起工作？",
-      "payment": "选择 VortoOne 套餐后，你就可以邀请团队了。",
-      "lead": "通过邮件邀请他们，或分享链接。",
-      "leadLink": "把邀请链接分享给他们。",
-      "emails": "邮箱",
-      "placeholder": "name@company.com",
-      "more": "更多邮箱…",
-      "emailsHint": "每个人都会收到邀请邮件并直接加入。",
-      "invalidHelp": "请检查标出的邮箱：它们不会被邀请。",
-      "sent": "已邀请",
-      "link": "邀请链接",
-      "linkHint": "30 天内有效。可以在“成员”中停用。",
-      "linkHelp": "每个申请的人都由你批准。",
-      "meet": "他们会在 #general 见面："
-    },
-    "done": {
-      "title": "欢迎来到 {{org}}",
-      "inGeneralOne": "{{names}} 已在 #general 中。",
-      "inGeneralMany": "{{names}} 已在 #general 中。",
-      "textNone": "#general 已就绪。随时可以创建智能体。",
-      "invited_other": "我们已通过邮件发送 {{count}} 份邀请。",
-      "wikiImporting": "你的 Obsidian 笔记仍在导入 Wiki 中。",
-      "wikiPages_other": "Wiki 中有 {{count}} 个来自 Obsidian 的页面。",
-      "computerPending": "待处理",
-      "open": "打开 #general",
-      "first": {
-        "read": "我读了你写的关于 {{org}} 的内容。要不要我先从这件事开始？",
-        "unread": "要不要我先从这件事开始？我会问清楚需要了解的信息。",
-        "empty": "我该从什么开始？",
-        "label": "你在 #general 的第一条消息",
-        "placeholder": "写下你的第一条消息",
-        "asks": {
-          "lia": "@{{handle}} 我们最接近的 5 个竞争对手是谁？他们哪些方面做得比我们好？",
-          "theo": "@{{handle}} 规划一下我们的第一周：每个人应该先做什么？",
-          "ada": "@{{handle}} 你最先能为我们开发或自动化什么？"
-        },
-        "ready": "{{name}} 会立即在 #general 开始。",
-        "waiting": "{{computer}} 恢复后，{{name}} 就会开始。",
-        "noAi": "还没有连接 AI：连接后 {{name}} 就会回复。",
-        "noAiAny": "还没有连接 AI：连接后你的智能体就会回复。",
-        "send": "发送给 {{name}}",
-        "sendGeneral": "在 #general 发送",
-        "skip": "不发送，直接打开 #general"
-      }
-    },
-    "skip": "跳过这一步",
     "confirmation": {
       "sent": "我们已向 {{email}} 发送了确认链接。",
       "first": "已经被邀请了？请先确认你的邮箱。"
@@ -5942,8 +5700,6 @@
         "action": "告诉我",
         "title": "{{org}} 是做什么的？",
         "desc": "所有智能体都会读到这个。你随时可以修改。",
-        "line": "用一句话",
-        "optional": "选填。不写的话，就用你选的类型。",
         "todoPersonal": "跟我说说你自己。",
         "todoDescPersonal": "你所有的智能体都会读到这个。",
         "donePersonal": "我对你有了一些了解",
@@ -6721,8 +6477,6 @@
     },
     "chips": {
       "check": "请检查",
-      "roleOf": "{{email}} 的角色",
-      "memberHint": "所有人都能做的事",
       "member": "已在 {{org}} 中",
       "memberPersonal": "已在这里",
       "invited": "已邀请"
@@ -6730,7 +6484,6 @@
     "dialog": {
       "title": "邀请加入 {{org}}",
       "titlePersonal": "邀请别人加入你的工作区",
-      "emails": "邮箱",
       "moreEmails": "更多邮箱…",
       "checkMarked": "请检查标出的邮箱：它们不会收到邀请。",
       "pasteHelp": "也可以粘贴一个列表：用逗号、空格分隔，或每行一个。",
@@ -6748,9 +6501,7 @@
       "sentMany": "已发送 {{count}} 份邀请。",
       "alsoIn": "他们也会加入 {{channels}}。",
       "orLink": {
-        "title": "想改发链接？",
-        "text": "打开链接的人会申请加入，由你批准。",
-        "open": "查看链接"
+        "text": "打开链接的人会申请加入，由你批准。"
       },
       "role": {
         "titleOnePersonal": "{{name}} 在这里可以做什么？",
@@ -6770,9 +6521,6 @@
         "title": "这是 {{org}} 的链接。",
         "titlePersonal": "这是你的工作区的链接。",
         "lead": "打开链接的人会申请加入。我会把每个申请展示给你，由你批准。",
-        "how1": "对方打开链接，说明自己是谁。",
-        "how2": "申请会发给能邀请的人，在这里和手机上都能看到。",
-        "how3": "你批准时，选择对方以什么角色加入。",
         "waiting_other": "{{count}} 个申请在等你处理",
         "seeRequests": "查看申请",
         "byEmail": "通过邮件邀请"
@@ -6896,8 +6644,7 @@
       "earlierNoName": "之前的链接，生成于{{when}}。有效期至 {{date}}。",
       "until": "有效期至 {{date}}",
       "renew": "续期",
-      "renewed": "链接有效期已延长至 {{date}}。链接本身不变。",
-      "none": "没有有效的链接。"
+      "renewed": "链接有效期已延长至 {{date}}。链接本身不变。"
     },
     "ownerLine": "所有者：{{name}}",
     "noOwner": "无所有者",
@@ -18284,19 +18031,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "查看团队模板",
-      "templatesPersonal": "查看现成的智能体"
-    },
-    "business": {
-      "agency": "代理公司",
-      "store": "网店",
-      "clinic": "诊所或工作室",
-      "software": "软件与应用",
-      "support": "客户服务",
-      "services": "服务事务所",
-      "other": "其他"
-    },
     "step": "第 {{step}} 个问题，共 {{of}} 个",
     "lifeArea": {
       "routine": "日程和日常",
@@ -18362,24 +18096,6 @@
       "people": "人员",
       "reviewer": "{{name}}回顾团队的一周",
       "waits": "等待你的批准"
-    },
-    "templates": {
-      "title": "团队模板",
-      "lead": "适合你业务类型的现成团队。之后{{name}}会和你一起调整。",
-      "heldLead": "选择最接近你业务的那个。之后什么都能改。",
-      "create": "创建团队",
-      "scratch": "从零创建一个智能体",
-      "failed": "团队没有创建。原因在对话里的卡片上。",
-      "none": "都不是",
-      "noneSub": "说说你做什么，{{name}}来组建",
-      "tailor": "之后只要让我按你的业务调整就行。",
-      "titlePersonal": "你的智能体",
-      "leadPersonal": "按你想要的帮助准备好的智能体。之后{{name}}会按你的情况调整。",
-      "heldLeadPersonal": "选择最接近你需要的那个。之后什么都能改。",
-      "createPersonal": "创建我的智能体",
-      "failedPersonal": "你的智能体没有创建。原因在对话里的卡片上。",
-      "noneSubPersonal": "说说你需要什么，{{name}}来准备",
-      "tailorPersonal": "之后只要让我按你的日常安排调整就行。"
     },
     "weekly": {
       "name": "团队的一周",

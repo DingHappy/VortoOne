@@ -39,7 +39,6 @@ import type {
   AgentChannel,
   AgentComputer,
   AgentDetail,
-  AgentForYou,
   AgentGroup,
   AgentHolds,
   AgentInput,
@@ -270,6 +269,8 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  RemoteAccessStatus,
+  RemoteAccessUpdateInput,
   Role,
   RoleInput,
   RoleMailLoss,
@@ -327,7 +328,6 @@ import type {
   Team,
   TeamAgentDraft,
   TeamProposalCard,
-  TeamTemplate,
   ThreadAction,
   ThreadCreateInput,
   ThreadFilters,
@@ -705,19 +705,6 @@ export interface ApiClient {
         firstTask?: string;
       },
     ): Promise<{ card: TeamProposalCard }>;
-    /** "Ver modelos de time": the templates in `locale`. */
-    teamTemplates(orgId: string, locale?: string): Promise<TeamTemplate[]>;
-    /** "Criar o time": the template's team, made at once; its card in the person's DM with the right hand. */
-    applyTeamTemplate(
-      orgId: string,
-      templateId: string,
-      locale?: string,
-    ): Promise<{
-      channelId: string;
-      messageId: string;
-      state: TeamProposalCard["state"];
-      error: TeamProposalCard["error"] | null;
-    }>;
     update(orgId: string, agentId: string, input: Partial<AgentInput>): Promise<Agent>;
     /** Confirms a step of a new agent's setup checklist (ADR 0155 §2): its owner or whoever manages agents. */
     confirmSetup(orgId: string, agentId: string, step: SetupStep): Promise<Agent>;
@@ -986,6 +973,9 @@ export interface ApiClient {
     phoneKeys(orgId: string): Promise<PhoneKeys>;
     decidePhoneKey(orgId: string, deviceId: string, approve: boolean): Promise<PhoneKeys>;
     removeTrustedPhone(orgId: string, code: string): Promise<PhoneKeys>;
+    /** Owner remote HTTPS access & managed tunnel configuration (P1 #5). */
+    remoteAccess(orgId: string): Promise<RemoteAccessStatus>;
+    updateRemoteAccess(orgId: string, input: RemoteAccessUpdateInput): Promise<RemoteAccessStatus>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(
@@ -1776,10 +1766,6 @@ export interface ApiClient {
     /** Pinning again keeps the first pin. `pins.limit` past 100. */
     pin(orgId: string, channelId: string, messageId: string): Promise<MessagePin>;
     unpin(orgId: string, channelId: string, messageId: string): Promise<void>;
-  };
-  /** "O que fez por você": what an agent did that involves the viewer (agent profile). */
-  agentForYou?: {
-    get(orgId: string, agentId: string, limit?: number): Promise<AgentForYou>;
   };
   /** Follow or mute a thread (replies notify and count as unread only while you follow). */
   threadFollows?: {

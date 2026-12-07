@@ -61,9 +61,14 @@ def _issue_credential(request: Request, root: str, issue, *args, **kwargs):
 
 
 def server_url(request: Request) -> str:
-    """本服务对外的地址（不带结尾斜杠）。设了 VORTOONE_PUBLIC_URL 就用它，否则用这次请求自己用的地址。"""
+    """本服务对外的地址（不带结尾斜杠）。优先级：VORTOONE_PUBLIC_URL -> 已开启的远程访问 HTTPS 入口 -> 本次请求源。"""
+    from src.gateway.remote_access import active_public_origin
+
     configured = os.getenv("VORTOONE_PUBLIC_URL", "").strip().rstrip("/")
-    return configured or _origin(request)
+    if configured:
+        return configured
+    remote = active_public_origin(os.getcwd())
+    return remote or _origin(request)
 
 
 def urls(issuer: str) -> Dict[str, str]:

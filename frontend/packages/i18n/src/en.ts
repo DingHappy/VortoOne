@@ -154,13 +154,6 @@ export const en = {
     everyoneNote: "Applies to every person in the workspace. Other roles only add to it.",
     summary: {
       owner: "Can do everything, always. Every workspace has at least one owner.",
-      admin: "Can do everything but what only the owner does.",
-      extra: "On top of what Everyone can: {{list}}.",
-      none: "Nothing yet beyond what Everyone can.",
-      everyone: "Every person in the workspace {{list}}.",
-      everyoneNone: "Nobody can do more than read until a role allows it.",
-      more_one: "{{count}} more",
-      more_other: "{{count}} more",
     },
     owner: {
       title: "Only the owner",
@@ -391,182 +384,152 @@ export const en = {
       title: "Administrator",
       desc: "Can do everything but what only the owner does.",
       short: "everything",
-      say: "can do everything but what only the owner does",
     },
     post: {
       title: "Send messages",
       desc: "Write and react in the channels they're in.",
       short: "send messages",
-      say: "sends messages",
     },
     create_channels: {
       title: "Create channels",
       desc: "Open or private.",
       short: "create channels",
-      say: "creates channels",
     },
     /** `@everyone` is this language's word for the mention of everyone (packages/i18n/src/everyone.ts). */
     mention_everyone: {
       title: "Mention everyone",
       desc: "Use @everyone to notify everyone in a channel, people and agents.",
       short: "mention everyone",
-      say: "mentions everyone",
     },
     manage_channels: {
       title: "Arrange channels",
       desc: "Rename, archive, change who's in, and arrange categories.",
       short: "arrange channels",
-      say: "arranges channels",
     },
     talk_to_agents: {
       title: "Talk to agents",
       desc: "Call them by name and message them directly.",
       short: "talk",
-      say: "talks to the agents",
     },
     view_all_agents: {
       title: "See all agents",
       desc: "On Team and in the sidebar. Without it, only the ones that answer them.",
       short: "see all agents",
-      say: "sees all agents",
     },
     assign_work: {
       title: "Give agents missions",
       desc: "Ask for long work that carries on by itself.",
       short: "give missions",
-      say: "gives agents missions",
     },
     manage_routines: {
       title: "Create routines",
       desc: "Work the agent does on its own at set times.",
       short: "create routines",
-      say: "creates routines",
     },
     approve_actions: {
       title: "Approve agents' actions",
       desc: "Merges, deploys, emails going out: everything that asks first.",
       short: "approve actions",
-      say: "approves agents' actions",
     },
     create_agents: {
       title: "Create agents",
       desc: "Whoever creates one is responsible for it.",
       short: "create agents",
-      say: "creates agents",
     },
     manage_agents: {
       title: "Edit any agent",
       desc: "Instructions, brain, budget and what each one uses.",
       short: "edit agents",
-      say: "edits any agent",
     },
     act_for_members: {
       title: "Manage delegation for members",
       desc: "Change delegation on agents whose role permissions you already hold.",
       short: "manage delegation",
-      say: "manages delegation for members",
     },
     pair_computers: {
       title: "Connect computers",
       desc: "Plug in a computer where agents work.",
       short: "connect computers",
-      say: "connects computers",
     },
     control_computers: {
       title: "Take over the agents' screens",
       desc: "Control their desktop and their browser.",
       short: "take over screens",
-      say: "takes over the agents' screens",
     },
     control_browsers: {
       title: "Use the agents' browsers",
       desc: "See and control any agent's browser and answer sign-in requests.",
       short: "use the agents' browsers",
-      say: "uses the agents' browsers",
     },
     own_computers: {
       title: "Use their own agents' computers",
       desc: "The full screen and terminal of the agents they're responsible for and of the computers they connected.",
       short: "use their own agents' computers",
-      say: "uses their own agents' computers",
     },
     own_browsers: {
       title: "Use their own agents' browsers",
       desc: "The browser of the agents they're responsible for and sign-in requests made to them.",
       short: "use their own agents' browsers",
-      say: "uses their own agents' browsers",
     },
     manage_connectors: {
       title: "Connect apps",
       desc: "GitHub, Gmail, Linear… for the whole workspace.",
       short: "connect apps",
-      say: "connects apps",
     },
     manage_credentials: {
       title: "AI keys",
       desc: "The API keys agents think with.",
       short: "AI keys",
-      say: "looks after AI keys",
     },
     edit_wiki: {
       title: "Edit the wiki",
       desc: "Create and change pages.",
       short: "edit the wiki",
-      say: "edits the wiki",
     },
     upload_files: {
       title: "Upload files to the Drive",
       desc: "And delete the ones they uploaded.",
       short: "upload files",
-      say: "uploads files",
     },
     review_memory: {
       title: "Review what agents learn",
       desc: "Accept or refuse what becomes memory.",
       short: "review memory",
-      say: "reviews what agents learn",
     },
     invite_people: {
       title: "Invite people",
       desc: "Send invitations and answer requests to join.",
       short: "invite",
-      say: "invites people",
     },
     view_usage: {
       title: "See costs in money",
       desc: "What each agent spends. Without it, only percentages.",
       short: "see costs",
-      say: "sees costs",
     },
     view_audit: {
       title: "See the audit log",
       desc: "Everything people and agents did, dated.",
       short: "audit log",
-      say: "sees the audit log",
     },
     configure: {
       title: "Change name, logo and context",
       desc: "What every agent knows about the workspace.",
       short: "name and context",
-      say: "changes the workspace's context",
     },
     manage_members: {
       title: "Manage people",
       desc: "Remove people and give roles below their own.",
       short: "manage people",
-      say: "manages people",
     },
     manage_roles: {
       title: "Manage roles",
       desc: "Create and change roles below their own.",
       short: "manage roles",
-      say: "manages roles",
     },
     manage_billing: {
       title: "Plan and billing",
       desc: "The plan, the card and the invoices.",
       short: "billing",
-      say: "looks after billing",
     },
   },
   /** Where a workspace lives: the Cloud or one's own server (sign-in's Change, the desktop app's first screen). */
@@ -965,8 +928,6 @@ export const en = {
       testingModelConnection: "Testing the saved default model…",
       modelTestConnected: "Model connected",
       setupStatusRetry: "Could not confirm the setup status. Try again.",
-      businessHint: "Describe what your workspace will be used for.",
-      agentsHint: "These agents are in your workspace. You can add more after setup.",
       modelTitle: "Connect AI",
       localAiTitle: "Use AI already on this computer",
       localAiLead: "Open a conversation with the tool using its existing sign-in or model settings. You can set up VortoOne's default model later.",
@@ -988,34 +949,12 @@ export const en = {
       modelSaved: "Default model saved.",
       modelMissing: "Set up a model so your agents can respond.",
       modelInApp: "Open VortoOne Desktop to change the model settings on this computer.",
-      openModelSettings: "Choose a model service",
       manageModels: "Manage models",
       verifyModelAndContinue: "Test model and continue",
       verifyModelLater: "Test later",
-      configureLater: "Set up later",
-      inviteHint: "You can invite people from member settings once they can reach this workspace.",
-      openWorkspace: "Open workspace",
-      openMembers: "Open member settings",
     },
     stepsLabel: "Steps to get started",
-    optionalTag: "optional",
     stepDone: "(done)",
-    stepNames: {
-      workspace: "Workspace",
-      context: "Context",
-      import: "Bring your agents",
-      agents: "Agents",
-      computer: "Computer",
-      ai: "AI",
-      team: "Team",
-      done: "Done",
-    },
-    hosts: {
-      ada: "Hi, I'm Ada. I'll set everything up with you.",
-      lia: "Hi, I'm Lia. I do research.",
-      theo: "Nice to meet you, I'm Theo. I organize the team's tasks.",
-      atlas: "Hey, Atlas here. I look after the computers.",
-    },
     progress: {
       left_one: "{{count}} step left",
       left_other: "{{count}} steps left",
@@ -1028,15 +967,9 @@ export const en = {
     flow: {
       steps: {
         name: "Workspace name",
-        business: "What you do",
-        /** The person's own step: their photo, their name and their area. */
-        you: "About you",
-        team: "Your team",
         plan: "Turn the team on",
         /** The rail's last step: connecting the AI the team thinks with. */
         ai: "Connect an AI",
-        /** A team's last step: inviting the people who work there. */
-        people: "Invite people",
         /** A personal workspace's first step: what it is for ("For me"). */
         namePersonal: "What it's for",
         teamPersonal: "Your agents",
@@ -1046,56 +979,11 @@ export const en = {
       stepOf: "Step {{n}} of {{total}}",
       lodi: {
         name: "Hi, {{first}}. I'm {{name}}. I'll help you set up your workspace.",
-        business: "With that I'll know who to bring onto the team.",
-        /** Back on the team step once the team is made: the list of who is in it. */
-        teamMade: "The team is already put together. We move on whenever you're ready.",
-        teamMadePersonal: "Your agents are already here. We move on whenever you're ready.",
-        plan: "After the plan, all that's left is connecting an AI. I'll show you where.",
         /** On the plan step, with the AI step right after it. */
         planThen: "Once the plan is on, the next screen is where you connect your AI.",
-        /** The person's own area, asked once: on a team's rail after what it does, on a personal one after its purpose. */
-        you: "Before the team, a little about you.",
-        youPersonal: "Before your agents, a little about you.",
-        /** The AI step: picking an AI wakes the team (or, alone, Lodi). */
-        ai: "Last step. Pick the AI you already use and the team wakes up.",
         aiPersonal: "Connect the AI you use so I can start helping.",
-        /** The same where inviting people comes after it (a team's rail), for the team or the right hand alone. */
-        aiThen: "Pick the AI you already use and the team wakes up. Then all that's left is inviting people.",
-        aiThenAlone: "Pick the AI you already use and I wake up. Then all that's left is inviting people.",
         /** Once an AI is connected, before the workspace opens. */
         connected: "There we go. Call me in the workspace and I'll show you the rest.",
-        /** Once an AI is connected, with inviting people still to come. */
-        connectedThen: "There we go. All that's left is inviting the people you work with.",
-        /** The people step: by email, or (a server that sends no email) through the workspace's link. */
-        people: "Now the people. Give me their emails and I'll send the invitations.",
-        peopleLink: "Now the people. Send them the link and I'll show you each request.",
-      },
-      /**
-       * The person's own area (about them, never the workspace), asked once per account: on a team's rail after what
-       * it does, on a personal one after what it is for. Optional; the operator API reads it.
-       */
-      /** The person's own step (ADR 0162, amended 2026-11-12): their photo, their name and their area. */
-      you: {
-        title: "Now, about you",
-        lead: "Your name and photo show to the team and to the agents.",
-        leadPersonal: "Your name and photo show to your agents.",
-        photo: "Your photo",
-        build: "Build an avatar",
-        edit: "Edit avatar",
-        upload: "Upload a photo",
-        area: "What do you work on?",
-        areaHint: "Optional. Just so we know who uses VortoOne.",
-      },
-      area: {
-        options: {
-          dev: "Development",
-          marketing: "Marketing",
-          sales: "Sales",
-          finance: "Finance",
-          ops: "Operations",
-          support: "Customer support",
-          other: "Something else",
-        },
       },
       preview: {
         label: "Your workspace, as you answer",
@@ -1106,7 +994,6 @@ export const en = {
       },
       plan: {
         title: "Turn your team on",
-        lead: "Your team is ready. With the plan and an AI, it starts today.",
         /** The same, for a team with only its right hand (the team step was skipped). */
         leadAlone: "With the plan and an AI, your right hand starts today. You can create the other agents later.",
         asleep: "Asleep until the plan",
@@ -1147,8 +1034,6 @@ export const en = {
           unverified: "The model could not be verified. Check the model ID and try again.",
           inactive: "The model passed its test, but the workspace has not confirmed activation.",
         },
-        /** `{{org}}`: the workspace's name. */
-        doneTitle: "Done. The {{org}} team is thinking now.",
         /** `{{name}}`: the right hand, alone in a personal workspace. */
         doneTitlePersonal: "Done. {{name}} is thinking now.",
         /** `{{label}}`: the AI picked ("Claude"). */
@@ -1176,39 +1061,19 @@ export const en = {
         lead: "Pick as many as you need, or get started with your main assistant.",
         say: "I'll add the agents you choose to your workspace.",
       },
-      /** A team's last step (ADR 0162, amended 2026-11-11): inviting the people who work there. */
-      people: {
-        title: "Who works with you?",
-        lead: "Invite your teammates. Each one gets an email to join.",
-        /** The button while no address is typed yet. */
-        send: "Send invitations",
-        /** The quiet link under the button: the workspace opens with no invitations. */
-        later: "Invite later",
-      },
       account: "Your account",
     },
     railValue: {
-      context: "Written",
-      skipped: "Skipped",
-      later: "Later",
       /** The plan step, once the plan is on. */
       on: "On",
       /** The AI step, once an AI is connected (its name when picked here). */
       ai: "Connected",
-      invites_one: "{{count}} invite",
-      invites_other: "{{count}} invites",
     },
     back: "Back",
     leave: "Back to {{name}}",
     actions: {
       continue: "Continue",
-      create_one: "Create {{count}} agent",
-      create_other: "Create {{count}} agents",
-      saveAndContinue: "Save and continue",
-      invite_one: "Invite {{count}} person",
-      invite_other: "Invite {{count}} people",
     },
-    yourCompany: "your company",
     /** The first question (ADR 0159): who the workspace is for. "For me" makes a personal one at once. */
     purpose: {
       title: "What will you use VortoOne for?",
@@ -1252,39 +1117,8 @@ export const en = {
       inviteOnly: "New workspaces need an invitation for now.",
       inviteOnlyAsk: "New workspaces need an invitation for now. Ask for one at {{email}}.",
     },
-    vault: {
-      title: "Already documented in Obsidian?",
-      text: "It becomes the workspace's wiki.",
-      ready: "Ready",
-      optional: "optional",
-      when: "It goes into the wiki when you continue.",
-    },
-    context: {
-      title: "What does the company do?",
-      lead: "The other agents and I read it before answering.",
-      starters: {
-        sell: { label: "What you sell", text: "What we sell: " },
-        who: { label: "For whom", text: "Our customers: " },
-        rules: { label: "House rules", text: "House rules: " },
-      },
-      label: "Context",
-      placeholder:
-        "E.g. {{org}} sells inventory software to retailers. We talk to customers in English. Deploys only on Tuesdays, approved by John.",
-    },
     import: {
       pickFolder: "Choose a folder",
-    },
-    agents: {
-      title: "Keep this team?",
-      lead: "I'm already in: uncheck anyone you don't want.",
-      listLabel: "Ready-made agents",
-      importedTitle: "Your agents, and anyone else?",
-      importedLabel: "Imported agents",
-    },
-    brain: {
-      title: "Who thinks",
-      failed:
-        "Some agents couldn't switch to the {{brand}} account on {{computer}}. You can switch each one on its page.",
     },
     presetPicker: {
       label: "Optional preset agents",
@@ -1309,19 +1143,6 @@ export const en = {
     },
     keyStep: {
       title: "Which AI will they use?",
-      lead: "Sign in with your AI plan: no\u00a0API\u00a0key needed.",
-      paid: "Your VortoOne plan is active. Their computer is on its way.",
-      /** Back from paying, for a minute at most, until the billing service lifts the workspace's hold (ADR 0079). */
-      confirming: "Confirming the payment for this workspace's VortoOne plan.",
-      leadNoComputer: "Your agents think with an API\u00a0key, or with your AI plan on a computer you connect.",
-    },
-    budget: {
-      title: "Spending limit per agent",
-      label: "Monthly limit per agent, in dollars",
-      perMonth: "/month",
-      noteKey:
-        "Only for API usage, charged by the key's provider, not by VortoOne. When an agent reaches it, it stops and tells you. Plans don't count here.",
-      notePlatform: "Only for API usage. When an agent reaches it, it stops and tells you.",
     },
     keySite: "Create the key at {{site}}.",
     keyNotPlan: "Use a pay-as-you-go key: a subscription plan's key only works in coding tools.",
@@ -1340,91 +1161,6 @@ export const en = {
     keyFromOther: "Is it from another provider?",
     anthropicWorkspace: "Claude Console workspace ID",
     anthropicWorkspaceHelp: "Only for a key that works in more than one workspace. The ID starts with wrkspc_.",
-    computer: {
-      title: "Where will we work?",
-      lead: "Agents work on a computer, and sensitive actions still ask for your approval.",
-      mine: "Another computer",
-      mineDesc: "A Mac, a PC or a server, connected with a code.",
-      thisMac: "This {{device}}",
-      thisMacDesc: "Only in the folders you allow.",
-      thisMacConnecting: "Connecting this {{device}}…",
-      thisMacConnected: "{{name}} connected. The chosen agents will work on this {{device}}.",
-      thisMacFolders: "Choose folders",
-      otherComputer: "Connect another computer",
-      connected: "{{name}} ({{os}}) is connected. The chosen agents will use this computer.",
-      hostReady: "The chosen agents will work on this server's computer.",
-      hostConnecting: "The chosen agents will work on this server's computer. It connects within a minute.",
-      leadCloud: "On a computer just for this workspace, always on.",
-      leadCloudPaused: "On a computer just for this workspace, prepared once the workspace is working again.",
-      /** A new workspace waiting for its first plan: the team made, the computer the one thing left. */
-      payment: {
-        title: "{{names}} and I are here. Our computer is all we need to start.",
-        titleAlone: "I'm here. Our computer is all we need to start.",
-        lead: "It's where we work, each with our own folder.",
-        workspace: "Workspace created",
-        context: "Context saved",
-        contextNote: "Every agent reads it",
-        agentsF_one: "{{names}} created",
-        agentsF_other: "{{names}} created",
-        agentsM_one: "{{names}} created",
-        agentsM_other: "{{names}} created",
-        offer: "Always on, ready in minutes",
-        offerNote: "Comes with every plan · cancel anytime",
-        get: "Get their computer",
-        later: "Not now",
-        /** The rail's note under Computer while it waits for the plan. */
-        rail: "Waiting for you",
-      },
-    },
-    team: {
-      title: "Who else works with you?",
-      payment: "You can invite your team once you choose an VortoOne plan.",
-      lead: "Invite them by email, or share the link.",
-      leadLink: "Share the invitation link with them.",
-      emails: "Emails",
-      placeholder: "name@company.com",
-      more: "More emails…",
-      emailsHint: "Each person gets an invitation by email and joins directly.",
-      invalidHelp: "Check the marked emails: they won't be invited.",
-      sent: "invited",
-      link: "Invitation link",
-      linkHint: "Works for 30 days. Turn it off in Members.",
-      linkHelp: "You approve each person who asks.",
-      meet: "They'll meet in #general:",
-    },
-    done: {
-      title: "Welcome to {{org}}",
-      inGeneralOne: "{{names}} is already in #general.",
-      inGeneralMany: "{{names}} are already in #general.",
-      textNone: "#general is ready. Create an agent whenever you like.",
-      invited_one: "We emailed {{count}} invitation.",
-      invited_other: "We emailed {{count}} invitations.",
-      wikiImporting: "Your Obsidian notes are still arriving in the wiki.",
-      wikiPages_one: "The wiki has {{count}} page from Obsidian.",
-      wikiPages_other: "The wiki has {{count}} pages from Obsidian.",
-      computerPending: "Pending",
-      open: "Open #general",
-      first: {
-        read: "I read what you wrote about {{org}}. Want me to start with this?",
-        unread: "Want me to start with this? I'll ask what I need to know.",
-        empty: "What should I start with?",
-        label: "Your first message in #general",
-        placeholder: "Write your first message",
-        asks: {
-          lia: "@{{handle}} Who are our 5 closest competitors, and what do they do better than us?",
-          theo: "@{{handle}} Plan our first week: what should each of us do first?",
-          ada: "@{{handle}} What could you build or automate for us first?",
-        },
-        ready: "{{name}} starts right away, in #general.",
-        waiting: "{{name}} starts as soon as {{computer}} is back.",
-        noAi: "No AI connected yet: {{name}} answers once you connect one.",
-        noAiAny: "No AI connected yet: your agents answer once you connect one.",
-        send: "Send to {{name}}",
-        sendGeneral: "Send in #general",
-        skip: "Open #general without sending",
-      },
-    },
-    skip: "Skip this step",
     confirmation: {
       sent: "We sent a confirmation link to {{email}}.",
       first: "Already invited? Confirm your email first.",
@@ -6455,8 +6191,6 @@ export const en = {
         action: "Tell",
         title: "What does {{org}} do?",
         desc: "Every agent reads this. You can change it anytime.",
-        line: "In one sentence",
-        optional: "Optional. Without one, the type you picked counts.",
         todoPersonal: "Tell me a bit about yourself.",
         todoDescPersonal: "All your agents read this.",
         donePersonal: "I know a bit about you",
@@ -7254,8 +6988,6 @@ export const en = {
     // Addresses as chips, in the invite dialog and the onboarding's Team step (ADR 0090).
     chips: {
       check: "check",
-      roleOf: "Role of {{email}}",
-      memberHint: "What everyone can do",
       member: "already in {{org}}",
       memberPersonal: "already here",
       invited: "already invited",
@@ -7266,7 +6998,6 @@ export const en = {
       title: "Invite to {{org}}",
       // A personal workspace's words (ADR 0159): its name ("Personal") reads oddly in a sentence.
       titlePersonal: "Invite someone to your workspace",
-      emails: "Emails",
       moreEmails: "More emails…",
       checkMarked: "Check the marked emails: they won't get an invitation.",
       pasteHelp: "Paste a list if you like: commas, spaces or one per line.",
@@ -7285,9 +7016,7 @@ export const en = {
       sentMany: "{{count}} invitations sent.",
       alsoIn: "They also join {{channels}}.",
       orLink: {
-        title: "Rather send a link?",
         text: "Whoever opens it asks to join, and you approve.",
-        open: "See the link",
       },
       role: {
         // A personal workspace asks it plainly (ADR 0159): two choices, each one of the workspace's roles.
@@ -7313,9 +7042,6 @@ export const en = {
         title: "This is {{org}}'s link.",
         titlePersonal: "This is your workspace's link.",
         lead: "Whoever opens it asks to join. I'll show you each request, and you approve.",
-        how1: "The person opens the link and says who they are.",
-        how2: "The request reaches whoever invites, here and on the phone.",
-        how3: "You approve and pick the role they join with.",
         waiting_one: "One request waiting for you",
         waiting_other: "{{count}} requests waiting for you",
         seeRequests: "See requests",
@@ -7455,7 +7181,6 @@ export const en = {
       until: "Works until {{date}}",
       renew: "Renew",
       renewed: "The link works until {{date}}. It's still the same.",
-      none: "No active link.",
     },
     ownerLine: "Owner: {{name}}",
     noOwner: "No owner",
@@ -19003,20 +18728,6 @@ export const en = {
     // end of dashboards
   },
   teamPlan: {
-    start: {
-      templates: "See team templates",
-      /** A personal workspace's gallery: ready agents for one person (ADR 0159). */
-      templatesPersonal: "See ready agents",
-    },
-    business: {
-      agency: "Agency",
-      store: "Online store",
-      clinic: "Clinic or practice",
-      software: "Software and apps",
-      support: "Customer service",
-      services: "Services office",
-      other: "Something else",
-    },
     step: "Question {{step}} of {{of}}",
     /** A personal workspace's row 1 (ADR 0159): the areas of life the person wants help with. */
     lifeArea: {
@@ -19088,25 +18799,6 @@ export const en = {
       people: "People",
       reviewer: "{{name}} reviews the team's week",
       waits: "Waits for your approval",
-    },
-    templates: {
-      title: "Team templates",
-      lead: "A ready team for your kind of business. Then {{name}} fits it with you.",
-      heldLead: "Pick the closest to your business. You can change everything later.",
-      create: "Create the team",
-      scratch: "Create an agent from scratch",
-      failed: "The team wasn't created. The reason is on the card in the chat.",
-      none: "None of these",
-      noneSub: "Tell what you do and {{name}} builds it",
-      tailor: "Later, just ask me to fit it to your business.",
-      /** `<key>Personal`: the gallery in a personal workspace (ADR 0159), its templates by area of life. */
-      titlePersonal: "Your agents",
-      leadPersonal: "Ready agents for what you want help with. Then {{name}} fits them to you.",
-      heldLeadPersonal: "Pick the closest to what you need. You can change everything later.",
-      createPersonal: "Create my agents",
-      failedPersonal: "Your agents weren't created. The reason is on the card in the chat.",
-      noneSubPersonal: "Tell what you need and {{name}} sets them up",
-      tailorPersonal: "Later, just ask me to fit them to your routine.",
     },
     weekly: {
       name: "The team's week",

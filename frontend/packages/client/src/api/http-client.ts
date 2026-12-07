@@ -28,7 +28,6 @@ import type {
   AgentChannel,
   AgentComputer,
   AgentDetail,
-  AgentForYou,
   AgentGroup,
   AgentHolds,
   AgentLineChange,
@@ -203,6 +202,7 @@ import type {
   AssistantTrust,
   MemoryCandidates,
   PhoneKeys,
+  RemoteAccessStatus,
   RoleMailLoss,
   RosterMember,
   Routine,
@@ -240,7 +240,6 @@ import type {
   TaskSteps,
   Team,
   TeamProposalCard,
-  TeamTemplate,
   ThreadFilters,
   ThreadFollow,
   ThreadInfo,
@@ -348,10 +347,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`),
       send: (orgId, sessionId, input) =>
         request<PersonalOpenCodeTurn>(`${openCodeSession(orgId, sessionId)}/messages`, { json: input }),
-    },
-    agentForYou: {
-      get: (orgId, agentId, limit) =>
-        request<AgentForYou>(`${org(orgId)}/agents/${enc(agentId)}/for-you`, { query: { limit } }),
     },
     pins: {
       list: async (orgId, channelId) =>
@@ -802,19 +797,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PATCH",
           json: patch,
         }),
-      teamTemplates: async (orgId, locale) =>
-        (
-          await request<{ templates: TeamTemplate[] }>(`${org(orgId)}/team-templates`, {
-            ...(locale ? { query: { locale } } : {}),
-          })
-        ).templates,
-      applyTeamTemplate: (orgId, templateId, locale) =>
-        request<{
-          channelId: string;
-          messageId: string;
-          state: TeamProposalCard["state"];
-          error: TeamProposalCard["error"] | null;
-        }>(`${org(orgId)}/team-templates/${enc(templateId)}/use`, { json: locale ? { locale } : {} }),
       proposalRoutine: (orgId, messageId) =>
         request<AgentProposal>(`${org(orgId)}/agent-proposals/${enc(messageId)}/routine`, { json: {} }),
       update: (orgId, agentId, input) =>
@@ -1109,6 +1091,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<PhoneKeys>(`${org(orgId)}/me/phone-keys/${enc(deviceId)}`, { json: { approve } }),
       removeTrustedPhone: (orgId, code) =>
         request<PhoneKeys>(`${org(orgId)}/me/phone-keys/trusted/${enc(code)}`, { method: "DELETE" }),
+      remoteAccess: (orgId) => request<RemoteAccessStatus>(`${org(orgId)}/remote-access`),
+      updateRemoteAccess: (orgId, input) =>
+        request<RemoteAccessStatus>(`${org(orgId)}/remote-access`, { method: "PUT", json: input }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>
         request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {

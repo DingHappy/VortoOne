@@ -50,6 +50,36 @@ async def _finish_account_deletions(root: str, stop: asyncio.Event) -> None:
             await asyncio.wait_for(stop.wait(), timeout=ACCOUNT_DELETION_SWEEP_SECONDS)
 
 
+def _collect_unread_by_subject(root: str, issuer: str) -> dict[str, int]:
+    """统计本空间所有者及各已绑定成员的未读总数，供瘦登录平台在多空间切换器展示实时红点。"""
+    from src.agents.principal import MEMBER, OWNER, Principal
+    from src.gateway.platform_client import active_external_member_map, owner_external_subject
+    from src.web import app_channels, app_notice_inbox, app_views
+
+    ch_service = app_channels.channels(root)
+    result: dict[str, int] = {}
+
+    def _count_for(actor: Principal, member_id: str | None) -> int:
+        unread = sum(int(row.get("unreadCount") or 0) for row in ch_service.list(actor) if not row.get("muted"))
+        unread += int(ch_service.unread_thread_count(actor) or 0)
+        notices = (
+            app_notice_inbox.count(root, member_id=member_id)
+            if member_id
+            else app_notice_inbox.count(root)
+        )
+        return max(0, unread + int(notices.get("unread") or 0))
+
+    owner_sub = owner_external_subject(root, issuer)
+    if owner_sub:
+        with contextlib.suppress(Exception):
+            result[owner_sub] = _count_for(Principal(OWNER, app_views.owner_id(root), root), None)
+
+    for member_id, sub in active_external_member_map(root, issuer).items():
+        with contextlib.suppress(Exception):
+            result[sub] = _count_for(Principal(MEMBER, member_id, root), member_id)
+    return result
+
+
 @asynccontextmanager
 async def runtime_lifespan():
     from src.gateway.runtime import runtime_lifespan as host
@@ -69,6 +99,15 @@ async def runtime_lifespan():
             watch = asyncio.create_task(watch_loop(os.getcwd(), stop))
         # 成员注销自己的账号，7 天到期后真正移出：启动时一次，之后每小时一次
         deletions = asyncio.create_task(_finish_account_deletions(os.getcwd(), stop))
+        # 已对接瘦登录平台时周期上报在线心跳、未读数并对账成员目录（未对接时为静默空操作）
+        from src.gateway.platform_client import platform_heartbeat_loop
+        platform_hb = asyncio.create_task(
+            platform_heartbeat_loop(
+                os.getcwd(),
+                stop,
+                unread_by_subject_provider=_collect_unread_by_subject,
+            )
+        )
         # 常驻 agent 的调度（只在通用工作区装配）
         general, continuations = current_workspace_scope() == GENERAL, None
         if general:
@@ -108,7 +147,9 @@ async def runtime_lifespan():
                 set_full_toolset(None)
                 set_wiki_tools(None)
             stop.set()
-            for task in (watch, deletions, continuations):
+            from src.gateway.remote_access import stop_all_tunnels
+            stop_all_tunnels()
+            for task in (watch, deletions, continuations, platform_hb):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

@@ -974,7 +974,12 @@ async def invitations(org_id: str, request: Request):
 async def invite(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who, origin = member_auth.principal(request, root), _invitation_origin(request)
-    return await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
+    result = await _members_call(lambda: app_members.invite(root, who, body, origin), write=True)
+    if isinstance(result, dict):
+        from src.gateway.platform_client import enrich_invitation_with_platform
+
+        result = await enrich_invitation_with_platform(root, result, email=str(body.get("email") or ""))
+    return result
 
 
 @router.delete(_ORG + "/invitations/{invitation_id}", status_code=204, member=member_auth.ALLOW)
@@ -998,8 +1003,24 @@ async def all_invitations(org_id: str, request: Request):
 async def invite_many(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
-    return await _members_call(lambda: {"results": app_members.invite_many(root, who, body, _invitation_origin(request))},
-                               write=True)
+    result = await _members_call(
+        lambda: {"results": app_members.invite_many(root, who, body, _invitation_origin(request))},
+        write=True,
+    )
+    if isinstance(result, dict) and isinstance(result.get("results"), list):
+        from src.gateway.platform_client import enrich_invitation_with_platform, platform_client_from_root
+
+        if platform_client_from_root(root) is not None:
+            enriched = []
+            for item in result["results"]:
+                if isinstance(item, dict) and "/invite/" in str(item.get("url") or ""):
+                    enriched.append(
+                        await enrich_invitation_with_platform(root, item, email=str(item.get("email") or ""))
+                    )
+                else:
+                    enriched.append(item)
+            result = {**result, "results": enriched}
+    return result
 
 
 @router.patch(_ORG + "/invitations/{invitation_id}", member=member_auth.ALLOW)
@@ -1023,6 +1044,10 @@ async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any
     else:
         result = await _members_call(
             lambda: app_members.resend_invitation(root, who, invitation_id, _invitation_origin(request)), write=True)
+        if isinstance(result, dict):
+            from src.gateway.platform_client import enrich_invitation_with_platform
+
+            result = await enrich_invitation_with_platform(root, result)
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
@@ -1603,3 +1628,127 @@ async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request
     if not is_member_id(user_id):
         return _error(404, "not_found", "没有这个成员")
     return await _phones_call(lambda: app_member_devices.revoke_member_phone(root, user_id, device_id))
+
+
+# ── 个人 Mac / NAT 远程访问（P1 #5：Cloudflare Tunnel / Tailscale Funnel / 自定义 HTTPS）──
+
+
+class _RemoteAccessUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["off", "custom", "tailscale", "cloudflare"]
+    publicOrigin: str | None = Field(default=None, max_length=300)
+    cloudflareToken: str | None = Field(default=None, max_length=2048)
+    clearCloudflareToken: bool = False
+    startTunnel: bool = True
+
+
+def _remote_access_payload(root: str, *, probe_tailscale: bool = True) -> Dict[str, Any]:
+    from src.gateway.platform_client import PlatformBindingStore
+    from src.gateway.remote_access import (
+        RemoteAccessStore,
+        active_public_origin,
+        detect_remote_tools,
+        tunnel_runner,
+    )
+
+    cfg = RemoteAccessStore(root).read()
+    tunnel = tunnel_runner(root).status()
+    effective = active_public_origin(root) or (
+        os.getenv("VORTOONE_MOBILE_PUBLIC_ORIGIN", "").strip()
+        or os.getenv("VORTOONE_PUBLIC_URL", "").strip()
+    ).rstrip("/")
+    binding = PlatformBindingStore(root).read()
+    return {
+        "mode": cfg["mode"],
+        "publicOrigin": cfg["public_origin"] or None,
+        "effectiveOrigin": effective or None,
+        "tunnelRunning": bool(tunnel["running"]),
+        "tunnelStatus": tunnel["status"],
+        "tunnelError": tunnel["error"],
+        "hasCloudflareToken": bool(cfg["has_cloudflare_token"]),
+        "platformLinked": bool(binding or os.getenv("VORTOONE_PLATFORM_HOME_TOKEN", "").strip()),
+        "tools": detect_remote_tools(probe_tailscale=probe_tailscale),
+    }
+
+
+@router.get(_ORG + "/remote-access")
+async def get_remote_access(org_id: str, request: Request, response: Response):
+    """查看本空间远程访问配置、受控隧道状态与本机工具检测（仅限已认证所有者）。"""
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看远程访问配置")
+    return await asyncio.to_thread(_remote_access_payload, root)
+
+
+@router.put(_ORG + "/remote-access")
+async def update_remote_access(
+    org_id: str,
+    body: _RemoteAccessUpdate,
+    request: Request,
+    response: Response,
+):
+    """配置或启停远程访问（Cloudflare Quick/Named Tunnel、Tailscale Funnel 或自定义 HTTPS），并立即同步到瘦登录平台。"""
+    from src.gateway.platform_client import PlatformBindingStore, sync_platform_heartbeat_once
+    from src.gateway.remote_access import RemoteAccessStore, active_public_origin, tunnel_runner
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能修改远程访问配置")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能修改远程访问配置")
+
+    store = RemoteAccessStore(root)
+    runner = tunnel_runner(root)
+    try:
+        saved = await asyncio.to_thread(
+            store.save,
+            mode=body.mode,
+            public_origin=body.publicOrigin or "",
+            cloudflare_token=body.cloudflareToken,
+            clear_cloudflare_token=body.clearCloudflareToken,
+        )
+    except ValueError as error:
+        return _error(400, "invalid_remote_access", str(error))
+    except OSError:
+        return _error(503, "storage_unavailable", "暂时无法保存远程访问配置")
+
+    if body.mode == "cloudflare" and body.startTunnel:
+        local_port = int(request.url.port or 8080)
+        token = await asyncio.to_thread(store.read_cloudflare_token)
+        try:
+            await asyncio.to_thread(
+                runner.start_cloudflare,
+                local_port=local_port,
+                tunnel_token=token,
+                named_origin=saved["public_origin"],
+            )
+        except ValueError as error:
+            return _error(400, "invalid_remote_access", str(error))
+        except RuntimeError as error:
+            return _error(503, "tunnel_unavailable", str(error))
+    else:
+        await asyncio.to_thread(runner.stop)
+
+    # 若已连接瘦登录平台，立即更新持久化 endpoint 并推送一次心跳，让手机工作空间目录秒级生效
+    live_origin = active_public_origin(root)
+    if live_origin:
+        binding = await asyncio.to_thread(PlatformBindingStore(root).read)
+        if binding is not None and binding.get("endpoint") != live_origin:
+            try:
+                await asyncio.to_thread(
+                    PlatformBindingStore(root).save,
+                    base_url=str(binding["base_url"]),
+                    home_id=str(binding["home_id"]),
+                    home_token=str(binding["home_token"]),
+                    endpoint=live_origin,
+                    name=str(binding.get("name") or ""),
+                )
+            except (ValueError, OSError):
+                pass
+        await sync_platform_heartbeat_once(root)
+
+    return await asyncio.to_thread(_remote_access_payload, root, probe_tailscale=False)

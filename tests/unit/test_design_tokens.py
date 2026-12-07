@@ -79,7 +79,7 @@ def test_shared_copy_reaches_ios_swift():
     lambda data: data["groups"][0]["strings"].update({"Bad-Key": "x"}),              # 键不合法
     lambda data: data["groups"][3].update({"fallback": {"unknown": "x"}}),           # 有 unknown 没有 missing
     lambda data: data["groups"][3]["strings"].update({"label": "x"}),                # 和生成的函数名冲突
-    lambda data: data["groups"][0]["strings"].update({"feed": " "}),                 # 空文案
+    lambda data: data["groups"][0]["strings"].update({"chat": " "}),                 # 空文案
 ])
 def test_bad_copy_is_rejected(tmp_path, mutate):
     data = json.loads((ROOT / "design" / "copy.json").read_text(encoding="utf-8"))

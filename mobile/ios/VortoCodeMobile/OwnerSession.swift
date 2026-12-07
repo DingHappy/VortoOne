@@ -3,12 +3,22 @@ import UIKit
 import UserNotifications
 import MobileCore
 
+struct PushNotificationRoute: Equatable, Sendable {
+    let homeId: String?
+    let channelId: String?
+    let approvalId: String?
+}
+
 /// APNs 设备令牌由系统异步交给 AppDelegate；这里只转交，不持久化。
 @MainActor @Observable
 final class PushRegistry {
     static let shared = PushRegistry()
+    static let tokenDidUpdateNotification = Notification.Name("VortoPushTokenDidUpdate")
+    static let notificationDidTapNotification = Notification.Name("VortoPushNotificationDidTap")
+
     var token: String?
     var failed = false
+    var pendingRoute: PushNotificationRoute?
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -19,7 +29,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
-        Task { @MainActor in PushRegistry.shared.token = hex }
+        Task { @MainActor in
+            PushRegistry.shared.token = hex
+            PushRegistry.shared.failed = false
+            NotificationCenter.default.post(name: PushRegistry.tokenDidUpdateNotification, object: nil)
+        }
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Task { @MainActor in PushRegistry.shared.failed = true }
@@ -27,6 +41,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     // 前台收到也照常展示（正文已由通知扩展解密）
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions { [.banner, .sound, .list] }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let userInfo = response.notification.request.content.userInfo
+        let homeId = (userInfo["homeId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hint = userInfo["routeHint"] as? [String: Any]
+        let channelId = ((hint?["channelId"] as? String) ?? (hint?["dmId"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let approvalId = (hint?["approvalId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let route = PushNotificationRoute(
+            homeId: homeId?.isEmpty == true ? nil : homeId,
+            channelId: channelId?.isEmpty == true ? nil : channelId,
+            approvalId: approvalId?.isEmpty == true ? nil : approvalId
+        )
+        await MainActor.run {
+            PushRegistry.shared.pendingRoute = route
+            NotificationCenter.default.post(name: PushRegistry.notificationDidTapNotification, object: nil)
+        }
+    }
 }
 
 /// 主人终端的写入：对话、卡片批准、专员动作。与只读会话分开，写入失败不清除登录。

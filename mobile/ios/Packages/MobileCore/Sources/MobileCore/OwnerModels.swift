@@ -43,6 +43,23 @@ public struct ChatItem: Codable, Sendable, Equatable {
         default: return "电脑"
         }
     }
+    /// 解析 ISO-8601 时间戳，用于聊天页的时间分组与气泡时间展示。
+    public var parsedDate: Date? {
+        guard let at, !at.isEmpty else { return nil }
+        return MobileDateParser.parse(at)
+    }
+}
+
+/// 共用 ISO-8601 时间解析器（兼容带/不带毫秒的服务器时间戳）。
+public enum MobileDateParser {
+    public static func parse(_ value: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: value)
+    }
 }
 
 public struct ChatHistory: Codable, Sendable {

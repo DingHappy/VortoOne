@@ -56,7 +56,7 @@ _EXEMPT_PREFIXES = ("/docs", "/redoc", "/openapi.json", "/static", "/api/auth/ha
                     "/api/app/invitations/",
                     # 例行工作的 webhook 触发地址：凭地址里的随机串（和签名）进，不认登录（routine_hooks.py）
                     "/api/routine-hooks/")
-_EXEMPT_EXACT = {"/", "/mobile", "/mobile/", "/mobile/manage",
+_EXEMPT_EXACT = {"/",
                  "/api/health", "/api/health/quick",
                  "/api/auth/login", "/api/auth/logout", "/api/auth/status",
                  # 新版 Desktop 界面在登录前要读的服务信息与登录入口（routers/app_api.py）：不含任何数据
@@ -121,6 +121,39 @@ MOBILE_SELF_AUTHENTICATED = frozenset({
     # 普通专员卡片：受信设备读取，签名具体决定；高级别卡片只读（L6）
     ('GET', '/api/mobile/native/staff/actions'), ('POST', '/api/mobile/native/staff/action'),
     ("GET", "/api/mobile/native/access"),
+    # Mobile Gateway v2（ADR-036）：精确静态白名单，统一 v2m_ 移动会话与硬件签名校验
+    ("GET", "/api/mobile/v2/discovery"),
+    ("POST", "/api/mobile/v2/session/exchange"),
+    ("POST", "/api/mobile/v2/session/email"),
+    ("POST", "/api/mobile/v2/session/owner-token"),
+    ("POST", "/api/mobile/v2/session/logout"),
+    ("POST", "/api/mobile/v2/account/bind-platform"),
+    ("GET", "/api/mobile/v2/bootstrap"),
+    ("GET", "/api/mobile/v2/conversations"),
+    ("POST", "/api/mobile/v2/dms/open"),
+    ("POST", "/api/mobile/v2/channels/create"),
+    ("POST", "/api/mobile/v2/channels/join"),
+    ("POST", "/api/mobile/v2/channels/read"),
+    ("POST", "/api/mobile/v2/channels/mute"),
+    ("GET", "/api/mobile/v2/messages"),
+    ("POST", "/api/mobile/v2/messages/send"),
+    ("GET", "/api/mobile/v2/thread"),
+    ("POST", "/api/mobile/v2/messages/reaction"),
+    ("GET", "/api/mobile/v2/notifications"),
+    ("POST", "/api/mobile/v2/notifications/read"),
+    ("GET", "/api/mobile/v2/approvals"),
+    ("POST", "/api/mobile/v2/approvals/decide"),
+    ("POST", "/api/mobile/v2/keys"),
+    ("POST", "/api/mobile/v2/push"),
+    ("GET", "/api/mobile/v2/devices"),
+    ("POST", "/api/mobile/v2/devices/revoke"),
+    ("GET", "/api/mobile/v2/notification-prefs"),
+    ("POST", "/api/mobile/v2/notification-prefs"),
+    ("POST", "/api/mobile/v2/invitations/create"),
+    ("GET", "/api/mobile/v2/workbench"),
+    ("GET", "/api/mobile/v2/document"),
+    ("GET", "/api/mobile/v2/document/file"),
+    ("POST", "/api/mobile/v2/attachments/upload"),
 })
 
 
@@ -147,6 +180,12 @@ def ct_eq(candidate: str, token: str) -> bool:
 
 
 def _token_ok(request) -> bool:
+    if request.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(request)
+        if bridge is not None:
+            return bridge.role == "owner"
+        return False
     token = get_api_token()
     if not token:
         return True  # 未配置 token：本地开发放行
@@ -207,6 +246,10 @@ def require_shell() -> None:
 
 def ws_token_ok(websocket) -> bool:
     """WebSocket 鉴权：未配置 token 放行，否则校验 Bearer 头或**同源握手自带的 Cookie**（不再收 ?token=）。"""
+    if websocket.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        bridge = resolve_mobile_v2_bridge(websocket)
+        return bridge is not None and bridge.role == "owner"
     token = get_api_token()
     if not token:
         return True

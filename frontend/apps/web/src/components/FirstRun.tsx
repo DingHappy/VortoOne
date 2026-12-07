@@ -40,7 +40,6 @@ import {
   answerAfter,
   LIFE_AREAS,
   type LifeArea,
-  lifeAreaTemplate,
   readAboutYou,
 } from "@vortoone/client/lib/team-plan";
 import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
@@ -58,7 +57,7 @@ import { useChannelActions } from "@/components/channel-actions";
 import { useInviteDialog } from "@/components/invite/InviteDialog";
 import { useOrg } from "@/components/org-context";
 import { useFirstRunPowers } from "@/components/Standing";
-import { TeamTemplatesDialog } from "@/components/TeamPlan";
+import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
 import { useAgentThinks } from "@/hooks/useAgentThinks";
 import { useDirectory } from "@/hooks/useDirectory";
 
@@ -151,7 +150,7 @@ export function FirstRunCard({ agent, channelId }: { agent: Agent; channelId: st
   const billingUrl = useAuthConfig().data?.billingUrl;
   const navigate = useNavigate();
   const [open, setOpen] = useState<"about" | "apps" | null>(null);
-  const [templates, setTemplates] = useState<{ initial?: string } | null>(null);
+  const newAgent = useNewAgent();
   const burstRef = useRef<HTMLCanvasElement>(null);
   const { steps, done, held, team, facts } = run;
   const doneHere = steps.filter((s) => done.has(s));
@@ -186,8 +185,12 @@ export function FirstRunCard({ agent, channelId }: { agent: Agent; channelId: st
     // Its button leaves for the billing service (`actionNode` below), never this.
     plan: () => undefined,
     about: () => setOpen("about"),
-    team: () =>
-      done.has("team") ? void navigate({ to: "/org/$orgId/team", params: { orgId: org.id } }) : setTemplates({}),
+    // Not done yet: the new agent's dialog, with its ready-made starters (ADR 0164).
+    team: () => {
+      if (done.has("team")) void navigate({ to: "/org/$orgId/team", params: { orgId: org.id } });
+      else if (newAgent) newAgent.open();
+      else void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id } });
+    },
     // For the whole team: no one agent named, so the dialog offers them all.
     ai: () => connect?.open({ agentIds: [agent.id, ...team.map((a) => a.id)] }),
     apps: () => setOpen("apps"),
@@ -251,12 +254,6 @@ export function FirstRunCard({ agent, channelId }: { agent: Agent; channelId: st
     };
   });
 
-  // A personal workspace's row 1 saved: straight into the agents, once, with the template that fits the areas picked.
-  const aboutSaved = (initial: string | null) => {
-    setOpen(null);
-    if (!done.has("team") && steps.includes("team")) setTemplates(initial ? { initial } : {});
-  };
-
   // What to ask it. The team's first task is offered once, by the team card ("Primeira tarefa"), never here too.
   const asks = firstRunAsks(done, held, team.length > 0)
     ? (["fit", "who"] as const).map((k) => ({
@@ -284,11 +281,10 @@ export function FirstRunCard({ agent, channelId }: { agent: Agent; channelId: st
           context={run.context}
           typed={answerAfter(messages, null)}
           onClose={() => setOpen(null)}
-          onSaved={aboutSaved}
+          onSaved={() => setOpen(null)}
         />
       )}
       {open === "apps" && <AppsDialog team={team} onClose={() => setOpen(null)} />}
-      <TeamTemplatesDialog open={templates !== null} initial={templates?.initial} onClose={() => setTemplates(null)} />
     </SetupCardView>
   );
 }
@@ -367,7 +363,7 @@ function InviteLine({
  * A personal workspace's row 1 (ADR 0159): the areas of life the person wants help with, several at once, and one
  * optional sentence about them; saved as the workspace's context (`aboutYouContext`), which every agent reads, and
  * read back into the same answers when opened again. "Something else" asks for the sentence. What the person already
- * typed to the right hand comes filled in. Saved, the template that fits the areas picked.
+ * typed to the right hand comes filled in.
  */
 function AboutYouDialog({
   context,
@@ -378,7 +374,7 @@ function AboutYouDialog({
   context: string;
   typed: string | null;
   onClose: () => void;
-  onSaved: (template: string | null) => void;
+  onSaved: () => void;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -403,7 +399,7 @@ function AboutYouDialog({
       okDisabled={!text}
       busy={save.isPending}
       onClose={onClose}
-      onOk={() => save.mutate({ context: text }, { onSuccess: () => onSaved(lifeAreaTemplate(areas)) })}
+      onOk={() => save.mutate({ context: text }, { onSuccess: () => onSaved() })}
       note={save.isError ? <span className="setup-dlg__error">{errorText(t, save.error)}</span> : undefined}
     >
       <Locked when={save.isPending}>

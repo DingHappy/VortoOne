@@ -137,15 +137,8 @@
     "everyoneNote": "Dotyczy każdej osoby w przestrzeni roboczej. Inne role tylko coś do tego dodają.",
     "summary": {
       "owner": "Może wszystko, zawsze. Każda przestrzeń robocza ma co najmniej jednego właściciela.",
-      "admin": "Może wszystko poza tym, co należy tylko do właściciela.",
-      "extra": "Ponad to, co mogą Wszyscy: {{list}}.",
-      "none": "Na razie nic ponad to, co mogą Wszyscy.",
-      "everyone": "Każda osoba w przestrzeni roboczej {{list}}.",
-      "everyoneNone": "Nikt nie może nic poza czytaniem, dopóki rola na to nie pozwoli.",
-      "more_one": "jeszcze {{count}}",
       "more_few": "jeszcze {{count}}",
-      "more_many": "jeszcze {{count}}",
-      "more_other": "jeszcze {{count}}"
+      "more_many": "jeszcze {{count}}"
     },
     "owner": {
       "title": "Tylko właściciel",
@@ -384,176 +377,147 @@
     "administrator": {
       "title": "Administrator",
       "desc": "Może wszystko poza tym, co należy tylko do właściciela.",
-      "short": "wszystko",
-      "say": "może wszystko poza tym, co należy tylko do właściciela"
+      "short": "wszystko"
     },
     "post": {
       "title": "Wysyłanie wiadomości",
       "desc": "Pisanie i reagowanie na kanałach, w których jest.",
-      "short": "wysyłanie wiadomości",
-      "say": "wysyła wiadomości"
+      "short": "wysyłanie wiadomości"
     },
     "create_channels": {
       "title": "Tworzenie kanałów",
       "desc": "Otwartych lub prywatnych.",
-      "short": "tworzenie kanałów",
-      "say": "tworzy kanały"
+      "short": "tworzenie kanałów"
     },
     "mention_everyone": {
       "title": "Wzmianka o wszystkich",
       "desc": "Pisanie @wszyscy, żeby powiadomić wszystkich na kanale, osoby i agentów.",
-      "short": "wzmianka o wszystkich",
-      "say": "wspomina wszystkich"
+      "short": "wzmianka o wszystkich"
     },
     "manage_channels": {
       "title": "Porządkowanie kanałów",
       "desc": "Zmiana nazwy, archiwizacja, zmiana uczestników i porządkowanie kategorii.",
-      "short": "porządkowanie kanałów",
-      "say": "porządkuje kanały"
+      "short": "porządkowanie kanałów"
     },
     "talk_to_agents": {
       "title": "Rozmowa z agentami",
       "desc": "Wołanie ich po imieniu i pisanie do nich bezpośrednio.",
-      "short": "rozmowa",
-      "say": "rozmawia z agentami"
+      "short": "rozmowa"
     },
     "view_all_agents": {
       "title": "Widok wszystkich agentów",
       "desc": "W Zespole i na pasku bocznym. Bez tego tylko ci, którzy odpowiadają tej osobie.",
-      "short": "widok wszystkich agentów",
-      "say": "widzi wszystkich agentów"
+      "short": "widok wszystkich agentów"
     },
     "assign_work": {
       "title": "Zlecanie agentom misji",
       "desc": "Zlecanie długiej pracy, która toczy się sama.",
-      "short": "zlecanie misji",
-      "say": "zleca agentom misje"
+      "short": "zlecanie misji"
     },
     "manage_routines": {
       "title": "Tworzenie rutyn",
       "desc": "Praca, którą agent wykonuje sam o ustalonych porach.",
-      "short": "tworzenie rutyn",
-      "say": "tworzy rutyny"
+      "short": "tworzenie rutyn"
     },
     "approve_actions": {
       "title": "Zatwierdzanie działań agentów",
       "desc": "Scalenia, wdrożenia, wysyłane e-maile: wszystko, co najpierw pyta.",
-      "short": "zatwierdzanie działań",
-      "say": "zatwierdza działania agentów"
+      "short": "zatwierdzanie działań"
     },
     "create_agents": {
       "title": "Tworzenie agentów",
       "desc": "Kto tworzy agenta, ten za niego odpowiada.",
-      "short": "tworzenie agentów",
-      "say": "tworzy agentów"
+      "short": "tworzenie agentów"
     },
     "manage_agents": {
       "title": "Edycja każdego agenta",
       "desc": "Instrukcje, mózg, budżet i to, z czego każdy korzysta.",
-      "short": "edycja agentów",
-      "say": "edytuje każdego agenta"
+      "short": "edycja agentów"
     },
     "pair_computers": {
       "title": "Podłączanie komputerów",
       "desc": "Podłączenie komputera, na którym pracują agenci.",
-      "short": "podłączanie komputerów",
-      "say": "podłącza komputery"
+      "short": "podłączanie komputerów"
     },
     "control_computers": {
       "title": "Przejmowanie ekranów agentów",
       "desc": "Sterowanie ich pulpitem i przeglądarką.",
-      "short": "przejmowanie ekranów",
-      "say": "przejmuje ekrany agentów"
+      "short": "przejmowanie ekranów"
     },
     "control_browsers": {
       "title": "Używanie przeglądarek agentów",
       "desc": "Oglądanie i sterowanie przeglądarką każdego agenta oraz odpowiadanie na prośby o zalogowanie.",
-      "short": "używanie przeglądarek agentów",
-      "say": "używa przeglądarek agentów"
+      "short": "używanie przeglądarek agentów"
     },
     "own_computers": {
       "title": "Używanie komputerów własnych agentów",
       "desc": "Cały ekran i terminal agentów, za których ta osoba odpowiada, oraz komputerów, które podłączyła.",
-      "short": "używanie komputerów własnych agentów",
-      "say": "używa komputerów własnych agentów"
+      "short": "używanie komputerów własnych agentów"
     },
     "own_browsers": {
       "title": "Używanie przeglądarek własnych agentów",
       "desc": "Przeglądarka agentów, za których ta osoba odpowiada, i prośby o zalogowanie skierowane do niej.",
-      "short": "używanie przeglądarek własnych agentów",
-      "say": "używa przeglądarek własnych agentów"
+      "short": "używanie przeglądarek własnych agentów"
     },
     "manage_connectors": {
       "title": "Łączenie aplikacji",
       "desc": "GitHub, Gmail, Linear… dla całej przestrzeni roboczej.",
-      "short": "łączenie aplikacji",
-      "say": "łączy aplikacje"
+      "short": "łączenie aplikacji"
     },
     "manage_credentials": {
       "title": "Klucze AI",
       "desc": "Klucze API, którymi myślą agenci.",
-      "short": "klucze AI",
-      "say": "zarządza kluczami AI"
+      "short": "klucze AI"
     },
     "edit_wiki": {
       "title": "Edycja wiki",
       "desc": "Tworzenie i zmiana stron.",
-      "short": "edycja wiki",
-      "say": "edytuje wiki"
+      "short": "edycja wiki"
     },
     "upload_files": {
       "title": "Przesyłanie plików na Drive",
       "desc": "I usuwanie tych, które przesłał.",
-      "short": "przesyłanie plików",
-      "say": "przesyła pliki"
+      "short": "przesyłanie plików"
     },
     "review_memory": {
       "title": "Przegląd tego, czego uczą się agenci",
       "desc": "Akceptowanie lub odrzucanie tego, co trafia do pamięci.",
-      "short": "przegląd pamięci",
-      "say": "przegląda, czego uczą się agenci"
+      "short": "przegląd pamięci"
     },
     "invite_people": {
       "title": "Zapraszanie osób",
       "desc": "Wysyłanie zaproszeń i odpowiadanie na prośby o dołączenie.",
-      "short": "zapraszanie",
-      "say": "zaprasza osoby"
+      "short": "zapraszanie"
     },
     "view_usage": {
       "title": "Koszty w pieniądzach",
       "desc": "Ile wydaje każdy agent. Bez tego tylko procenty.",
-      "short": "widok kosztów",
-      "say": "widzi koszty"
+      "short": "widok kosztów"
     },
     "view_audit": {
       "title": "Dziennik audytu",
       "desc": "Wszystko, co zrobiły osoby i agenci, z datami.",
-      "short": "dziennik audytu",
-      "say": "widzi dziennik audytu"
+      "short": "dziennik audytu"
     },
     "configure": {
       "title": "Zmiana nazwy, logo i kontekstu",
       "desc": "To, co każdy agent wie o przestrzeni roboczej.",
-      "short": "nazwa i kontekst",
-      "say": "zmienia kontekst przestrzeni roboczej"
+      "short": "nazwa i kontekst"
     },
     "manage_members": {
       "title": "Zarządzanie osobami",
       "desc": "Usuwanie osób i nadawanie ról niższych niż własna.",
-      "short": "zarządzanie osobami",
-      "say": "zarządza osobami"
+      "short": "zarządzanie osobami"
     },
     "manage_roles": {
       "title": "Zarządzanie rolami",
       "desc": "Tworzenie i zmiana ról niższych niż własna.",
-      "short": "zarządzanie rolami",
-      "say": "zarządza rolami"
+      "short": "zarządzanie rolami"
     },
     "manage_billing": {
       "title": "Plan i płatności",
       "desc": "Plan, karta i faktury.",
-      "short": "płatności",
-      "say": "zarządza płatnościami"
+      "short": "płatności"
     }
   },
   "hosting": {
@@ -926,24 +890,7 @@
   },
   "onboarding": {
     "stepsLabel": "Pierwsze kroki",
-    "optionalTag": "opcjonalnie",
     "stepDone": "(gotowe)",
-    "stepNames": {
-      "workspace": "Przestrzeń robocza",
-      "context": "Kontekst",
-      "import": "Przenieś swoich agentów",
-      "agents": "Agenci",
-      "computer": "Komputer",
-      "ai": "AI",
-      "team": "Zespół",
-      "done": "Gotowe"
-    },
-    "hosts": {
-      "ada": "Cześć, jestem Ada. Skonfiguruję wszystko razem z tobą.",
-      "lia": "Cześć, jestem Lia. Zajmuję się researchem.",
-      "theo": "Miło mi, jestem Theo. Porządkuję zadania zespołu.",
-      "atlas": "Hej, tu Atlas. Opiekuję się komputerami."
-    },
     "progress": {
       "left_one": "Został {{count}} krok",
       "left_few": "Zostały {{count}} kroki",
@@ -954,12 +901,8 @@
     "flow": {
       "steps": {
         "name": "Nazwa przestrzeni roboczej",
-        "business": "Czym się zajmujecie",
-        "you": "O tobie",
-        "team": "Twój zespół",
         "plan": "Włącz zespół",
         "ai": "Połącz AI",
-        "people": "Zaproś ludzi",
         "namePersonal": "Do czego",
         "teamPersonal": "Twoi agenci",
         "planPersonal": "Włącz agentów",
@@ -968,43 +911,9 @@
       "stepOf": "Krok {{n}} z {{total}}",
       "lodi": {
         "name": "Cześć, {{first}}. Jestem {{name}}. Złożę z tobą zespół w jakieś dwie minuty.",
-        "business": "Dzięki temu wiem, kogo zaprosić do zespołu.",
-        "teamMade": "Zespół jest już gotowy. Ruszamy dalej, kiedy chcesz.",
-        "teamMadePersonal": "Twoi agenci już tu są. Ruszamy dalej, kiedy chcesz.",
-        "plan": "Po planie zostaje tylko podłączyć AI. Pokażę ci, gdzie.",
         "planThen": "Gdy plan będzie włączony, na następnym ekranie połączysz swoją AI.",
-        "you": "Zanim zajmiemy się zespołem, trochę o tobie.",
-        "youPersonal": "Zanim zajmiemy się agentami, trochę o tobie.",
-        "ai": "Ostatni krok. Wybierz AI, której już używasz, a zespół się obudzi.",
         "aiPersonal": "Ostatni krok. Wybierz AI, której już używasz, a ja się obudzę.",
-        "aiThen": "Wybierz AI, której już używasz, a zespół się obudzi. Potem zostaje tylko zaprosić ludzi.",
-        "aiThenAlone": "Wybierz AI, której już używasz, a ja się obudzę. Potem zostaje tylko zaprosić ludzi.",
-        "connected": "No i gotowe. Zawołaj mnie w przestrzeni roboczej, a pokażę ci resztę.",
-        "connectedThen": "No i gotowe. Zostaje tylko zaprosić osoby, z którymi pracujesz.",
-        "people": "Teraz ludzie. Podaj mi ich adresy e-mail, a wyślę zaproszenia.",
-        "peopleLink": "Teraz ludzie. Wyślij im link, a pokażę ci każdą prośbę."
-      },
-      "you": {
-        "title": "Teraz o tobie",
-        "lead": "Twoje imię i zdjęcie widzą zespół i agenci.",
-        "leadPersonal": "Twoje imię i zdjęcie widzą twoi agenci.",
-        "photo": "Twoje zdjęcie",
-        "build": "Stwórz awatar",
-        "edit": "Edytuj awatar",
-        "upload": "Prześlij zdjęcie",
-        "area": "Czym się zajmujesz?",
-        "areaHint": "Opcjonalnie. Tylko po to, żebyśmy wiedzieli, kto używa VortoOne."
-      },
-      "area": {
-        "options": {
-          "dev": "Programowanie",
-          "marketing": "Marketing",
-          "sales": "Sprzedaż",
-          "finance": "Finanse",
-          "ops": "Operacje",
-          "support": "Obsługa klienta",
-          "other": "Coś innego"
-        }
+        "connected": "No i gotowe. Zawołaj mnie w przestrzeni roboczej, a pokażę ci resztę."
       },
       "preview": {
         "label": "Twoja przestrzeń robocza, gdy odpowiadasz",
@@ -1014,7 +923,6 @@
       },
       "plan": {
         "title": "Włącz swój zespół",
-        "lead": "Twój zespół jest gotowy. Z planem i AI zaczyna dziś.",
         "leadAlone": "Z planem i AI twoja prawa ręka zaczyna dziś. Pozostałych agentów możesz utworzyć później.",
         "asleep": "Śpi do czasu planu",
         "price": "<b>Plan {{name}}</b> · {{price}} miesięcznie",
@@ -1035,7 +943,6 @@
         "titleAlone": "Połącz AI, żeby {{name}} mógł myśleć",
         "titleAlone_female": "Połącz AI, żeby {{name}} mogła myśleć",
         "later": "Połącz później",
-        "doneTitle": "Gotowe. Zespół {{org}} już myśli.",
         "doneTitlePersonal": "Gotowe. {{name}} już myśli.",
         "doneLead": "Twój {{label}} odpowiada za wszystkich agentów. Później możesz to zmienić, jednego po drugim.",
         "doneLeadAny": "Połączona AI odpowiada za wszystkich agentów. Później możesz to zmienić, jednego po drugim.",
@@ -1054,40 +961,23 @@
         "awakeAlone": "{{name}} obudził się",
         "awakeAlone_female": "{{name}} obudziła się"
       },
-      "people": {
-        "title": "Kto z tobą pracuje?",
-        "lead": "Zaproś osoby ze swojego zespołu. Każda dostanie e-mail, żeby dołączyć.",
-        "send": "Wyślij zaproszenia",
-        "later": "Zaproś później"
-      },
       "account": "Twoje konto"
     },
     "railValue": {
-      "context": "Napisany",
-      "skipped": "Pominięto",
-      "later": "Później",
       "on": "Włączony",
       "ai": "Połączona",
-      "invites_one": "{{count}} zaproszenie",
       "invites_few": "{{count}} zaproszenia",
-      "invites_many": "{{count}} zaproszeń",
-      "invites_other": "{{count}} zaproszenia"
+      "invites_many": "{{count}} zaproszeń"
     },
     "back": "Wstecz",
     "leave": "Wróć do {{name}}",
     "actions": {
       "continue": "Dalej",
-      "create_one": "Utwórz {{count}} agenta",
       "create_few": "Utwórz {{count}} agentów",
       "create_many": "Utwórz {{count}} agentów",
-      "create_other": "Utwórz {{count}} agenta",
-      "saveAndContinue": "Zapisz i przejdź dalej",
-      "invite_one": "Zaproś {{count}} osobę",
       "invite_few": "Zaproś {{count}} osoby",
-      "invite_many": "Zaproś {{count}} osób",
-      "invite_other": "Zaproś {{count}} osoby"
+      "invite_many": "Zaproś {{count}} osób"
     },
-    "yourCompany": "twoja firma",
     "purpose": {
       "title": "Do czego będziesz używać VortoOne?",
       "lead": "Możesz to później zmienić, nic nie przepadnie.",
@@ -1126,48 +1016,10 @@
       "inviteOnly": "Nowe przestrzenie robocze na razie wymagają zaproszenia.",
       "inviteOnlyAsk": "Nowe przestrzenie robocze na razie wymagają zaproszenia. Poproś o nie pod adresem {{email}}."
     },
-    "vault": {
-      "title": "Masz już dokumentację w Obsidianie?",
-      "text": "Stanie się wiki przestrzeni roboczej.",
-      "ready": "Gotowe",
-      "optional": "opcjonalnie",
-      "when": "Trafi do wiki, gdy przejdziesz dalej."
-    },
-    "context": {
-      "title": "Czym zajmuje się firma?",
-      "lead": "Ja i pozostali agenci czytamy to przed odpowiedzią.",
-      "starters": {
-        "sell": {
-          "label": "Co sprzedajecie",
-          "text": "Co sprzedajemy: "
-        },
-        "who": {
-          "label": "Dla kogo",
-          "text": "Nasi klienci: "
-        },
-        "rules": {
-          "label": "Zasady domu",
-          "text": "Zasady domu: "
-        }
-      },
-      "label": "Kontekst",
-      "placeholder": "Np. {{org}} sprzedaje oprogramowanie magazynowe sklepom. Z klientami rozmawiamy po angielsku. Wdrożenia tylko we wtorki, po zatwierdzeniu przez Johna."
-    },
     "import": {
       "pickFolder": "Wybierz folder",
       "linkSkipped_few": "{{count}} pliki ponad limit linku",
       "linkSkipped_many": "{{count}} plików ponad limit linku"
-    },
-    "agents": {
-      "title": "Zostawić ten zespół?",
-      "lead": "Ja już jestem w środku: odznacz tych, których nie chcesz.",
-      "listLabel": "Gotowi agenci",
-      "importedTitle": "Twoi agenci. Ktoś jeszcze?",
-      "importedLabel": "Zaimportowani agenci"
-    },
-    "brain": {
-      "title": "Kto myśli",
-      "failed": "Niektórzy agenci nie mogli przełączyć się na konto {{brand}} na {{computer}}. Możesz przełączyć każdego na jego stronie."
     },
     "presets": {
       "theo": {
@@ -1193,18 +1045,7 @@
       }
     },
     "keyStep": {
-      "title": "Z jakiego AI będą korzystać?",
-      "lead": "Zaloguj się swoim planem AI: bez klucza API.",
-      "paid": "Twój plan VortoOne jest aktywny. Ich komputer jest w drodze.",
-      "confirming": "Potwierdzamy płatność za plan VortoOne tej przestrzeni roboczej.",
-      "leadNoComputer": "Twoi agenci myślą z kluczem API albo z twoim planem AI na komputerze, który podłączysz."
-    },
-    "budget": {
-      "title": "Limit wydatków na agenta",
-      "label": "Miesięczny limit na agenta, w dolarach",
-      "perMonth": "/mies.",
-      "noteKey": "Tylko za użycie API, rozliczane przez dostawcę klucza, a nie przez VortoOne. Gdy agent go osiągnie, zatrzymuje się i daje ci znać. Plany się tu nie liczą.",
-      "notePlatform": "Tylko za użycie API. Gdy agent go osiągnie, zatrzymuje się i daje ci znać."
+      "title": "Z jakiego AI będą korzystać?"
     },
     "keySite": "Utwórz klucz na {{site}}.",
     "keyNotPlan": "Użyj klucza z płatnością za użycie: klucz z planu subskrypcyjnego działa tylko w narzędziach do programowania.",
@@ -1222,97 +1063,6 @@
     "keyFromOther": "Jest od innego dostawcy?",
     "anthropicWorkspace": "ID przestrzeni roboczej w Claude Console",
     "anthropicWorkspaceHelp": "Tylko dla klucza, który działa w więcej niż jednej przestrzeni roboczej. ID zaczyna się od wrkspc_.",
-    "computer": {
-      "title": "Gdzie będziemy pracować?",
-      "lead": "Agenci pracują na komputerze, a wrażliwe akcje nadal wymagają twojego zatwierdzenia.",
-      "mine": "Inny komputer",
-      "mineDesc": "Mac, PC lub serwer, podłączony kodem.",
-      "thisMac": "Ten {{device}}",
-      "thisMacDesc": "Tylko w folderach, na które pozwolisz.",
-      "thisMacConnecting": "Ten {{device}} się łączy…",
-      "thisMacConnected": "Podłączono {{name}}. Wybrani agenci będą pracować na tym urządzeniu: {{device}}.",
-      "thisMacFolders": "Wybierz foldery",
-      "otherComputer": "Podłącz inny komputer",
-      "connected": "{{name}} ({{os}}) jest podłączony. Wybrani agenci będą używać tego komputera.",
-      "hostReady": "Wybrani agenci będą pracować na komputerze tego serwera.",
-      "hostConnecting": "Wybrani agenci będą pracować na komputerze tego serwera. Połączy się w ciągu minuty.",
-      "leadCloud": "Na komputerze tylko dla tej przestrzeni roboczej, zawsze włączonym.",
-      "leadCloudPaused": "Na komputerze tylko dla tej przestrzeni roboczej, przygotowanym, gdy przestrzeń znów zacznie działać.",
-      "payment": {
-        "title": "{{names}} i ja już tu jesteśmy. Do startu potrzebujemy tylko naszego komputera.",
-        "titleAlone": "Już tu jestem. Do startu potrzebujemy tylko naszego komputera.",
-        "lead": "To tam pracujemy, każdy we własnym folderze.",
-        "workspace": "Utworzono przestrzeń roboczą",
-        "context": "Zapisano kontekst",
-        "contextNote": "Czyta go każdy agent",
-        "agentsF_one": "Utworzono: {{names}}",
-        "agentsF_few": "Utworzono: {{names}}",
-        "agentsF_many": "Utworzono: {{names}}",
-        "agentsF_other": "Utworzono: {{names}}",
-        "agentsM_one": "Utworzono: {{names}}",
-        "agentsM_few": "Utworzono: {{names}}",
-        "agentsM_many": "Utworzono: {{names}}",
-        "agentsM_other": "Utworzono: {{names}}",
-        "offer": "Zawsze włączony, gotowy w kilka minut",
-        "offerNote": "W każdym planie · możesz zrezygnować w dowolnej chwili",
-        "get": "Zamów ich komputer",
-        "later": "Nie teraz",
-        "rail": "Czeka na ciebie"
-      }
-    },
-    "team": {
-      "title": "Kto jeszcze z tobą pracuje?",
-      "payment": "Możesz zaprosić zespół, gdy wybierzesz plan VortoOne.",
-      "lead": "Zaproś ich e-mailem albo udostępnij link.",
-      "leadLink": "Udostępnij im link z zaproszeniem.",
-      "emails": "Adresy e-mail",
-      "placeholder": "imie@firma.com",
-      "more": "Więcej adresów…",
-      "emailsHint": "Każda osoba dostaje zaproszenie e-mailem i dołącza od razu.",
-      "invalidHelp": "Sprawdź zaznaczone adresy: nie zostaną zaproszone.",
-      "sent": "zaproszono",
-      "link": "Link z zaproszeniem",
-      "linkHint": "Działa przez 30 dni. Wyłączysz go w sekcji Członkowie.",
-      "linkHelp": "Zatwierdzasz każdą osobę, która poprosi.",
-      "meet": "Spotkają się na #general:"
-    },
-    "done": {
-      "title": "Witaj w {{org}}",
-      "inGeneralOne": "{{names}} jest już na #general.",
-      "inGeneralMany": "{{names}} są już na #general.",
-      "textNone": "#general jest gotowy. Utwórz agenta, kiedy zechcesz.",
-      "invited_one": "Wysłaliśmy {{count}} zaproszenie e-mailem.",
-      "invited_few": "Wysłaliśmy {{count}} zaproszenia e-mailem.",
-      "invited_many": "Wysłaliśmy {{count}} zaproszeń e-mailem.",
-      "invited_other": "Wysłaliśmy {{count}} zaproszenia e-mailem.",
-      "wikiImporting": "Twoje notatki z Obsidiana wciąż trafiają do wiki.",
-      "wikiPages_one": "Wiki ma {{count}} stronę z Obsidiana.",
-      "wikiPages_few": "Wiki ma {{count}} strony z Obsidiana.",
-      "wikiPages_many": "Wiki ma {{count}} stron z Obsidiana.",
-      "wikiPages_other": "Wiki ma {{count}} strony z Obsidiana.",
-      "computerPending": "W toku",
-      "open": "Otwórz #general",
-      "first": {
-        "read": "Przeczytałem, co napisano o {{org}}. Zacząć od tego?",
-        "unread": "Zacząć od tego? Zapytam o to, co muszę wiedzieć.",
-        "empty": "Od czego mam zacząć?",
-        "label": "Twoja pierwsza wiadomość na #general",
-        "placeholder": "Napisz swoją pierwszą wiadomość",
-        "asks": {
-          "lia": "@{{handle}} Kim jest naszych 5 najbliższych konkurentów i co robią lepiej od nas?",
-          "theo": "@{{handle}} Zaplanuj nasz pierwszy tydzień: od czego każde z nas powinno zacząć?",
-          "ada": "@{{handle}} Co możesz dla nas najpierw zbudować lub zautomatyzować?"
-        },
-        "ready": "{{name}} zaczyna od razu, na #general.",
-        "waiting": "{{name}} zacznie, gdy tylko {{computer}} wróci.",
-        "noAi": "Brak podłączonego AI: {{name}} odpowie, gdy je podłączysz.",
-        "noAiAny": "Brak podłączonego AI: twoi agenci odpowiedzą, gdy je podłączysz.",
-        "send": "Wyślij do {{name}}",
-        "sendGeneral": "Wyślij na #general",
-        "skip": "Otwórz #general bez wysyłania"
-      }
-    },
-    "skip": "Pomiń ten krok",
     "confirmation": {
       "sent": "Wysłaliśmy link potwierdzający na {{email}}.",
       "first": "Masz już zaproszenie? Najpierw potwierdź swój adres e-mail."
@@ -6308,8 +6058,6 @@
         "action": "Opowiedz",
         "title": "Czym zajmuje się {{org}}?",
         "desc": "Wszyscy agenci to czytają. Zmienisz to, kiedy chcesz.",
-        "line": "W jednym zdaniu",
-        "optional": "Opcjonalne. Bez zdania liczy się typ, który zaznaczysz.",
         "todoPersonal": "Opowiedz mi trochę o sobie.",
         "todoDescPersonal": "Wszyscy twoi agenci to czytają.",
         "donePersonal": "Wiem już trochę o tobie",
@@ -7022,8 +6770,6 @@
     },
     "chips": {
       "check": "sprawdź",
-      "roleOf": "Rola: {{email}}",
-      "memberHint": "Co może każdy",
       "member": "już w {{org}}",
       "memberPersonal": "już tutaj",
       "invited": "już zaproszono"
@@ -7031,7 +6777,6 @@
     "dialog": {
       "title": "Zaproś do {{org}}",
       "titlePersonal": "Zaproś kogoś do swojej przestrzeni",
-      "emails": "Adresy e-mail",
       "moreEmails": "Więcej adresów…",
       "checkMarked": "Sprawdź zaznaczone adresy: nie dostaną zaproszenia.",
       "pasteHelp": "Możesz wkleić listę: przecinki, spacje albo jeden adres w wierszu.",
@@ -7052,9 +6797,7 @@
       "sentMany": "Wysłane zaproszenia: {{count}}.",
       "alsoIn": "Dołączą też do: {{channels}}.",
       "orLink": {
-        "title": "Wolisz wysłać link?",
-        "text": "Osoba, która go otworzy, poprosi o dołączenie, a ty zatwierdzasz.",
-        "open": "Pokaż link"
+        "text": "Osoba, która go otworzy, poprosi o dołączenie, a ty zatwierdzasz."
       },
       "role": {
         "titleOnePersonal": "Co {{name}} może tu robić?",
@@ -7077,9 +6820,6 @@
         "title": "To jest link do {{org}}.",
         "titlePersonal": "To jest link do twojej przestrzeni.",
         "lead": "Osoba, która go otworzy, prosi o dołączenie. Pokażę ci każdą prośbę, a ty zatwierdzasz.",
-        "how1": "Osoba otwiera link i mówi, kim jest.",
-        "how2": "Prośba trafia do osób, które zapraszają, tutaj i na telefon.",
-        "how3": "Zatwierdzasz i wybierasz rolę, z jaką osoba dołącza.",
         "waiting_one": "Jedna prośba czeka na ciebie",
         "waiting_few": "{{count}} prośby czekają na ciebie",
         "waiting_many": "{{count}} próśb czeka na ciebie",
@@ -7210,8 +6950,7 @@
       "earlierNoName": "Wcześniejszy link, utworzony {{when}}. Działa do {{date}}.",
       "until": "Działa do {{date}}",
       "renew": "Odnów",
-      "renewed": "Link działa do {{date}}. To wciąż ten sam link.",
-      "none": "Brak aktywnego linku."
+      "renewed": "Link działa do {{date}}. To wciąż ten sam link."
     },
     "ownerLine": "Właściciel: {{name}}",
     "noOwner": "Brak właściciela",
@@ -19285,19 +19024,6 @@
     }
   },
   "teamPlan": {
-    "start": {
-      "templates": "Zobacz szablony zespołów",
-      "templatesPersonal": "Zobacz gotowych agentów"
-    },
-    "business": {
-      "agency": "Agencja",
-      "store": "Sklep internetowy",
-      "clinic": "Klinika lub gabinet",
-      "software": "Oprogramowanie i aplikacje",
-      "support": "Obsługa klienta",
-      "services": "Biuro usługowe",
-      "other": "Coś innego"
-    },
     "step": "Pytanie {{step}} z {{of}}",
     "lifeArea": {
       "routine": "Kalendarz i rytm dnia",
@@ -19372,24 +19098,6 @@
       "people": "Osoby",
       "reviewer": "{{name}} przegląda tydzień zespołu",
       "waits": "Czeka na twoją zgodę"
-    },
-    "templates": {
-      "title": "Szablony zespołów",
-      "lead": "Gotowy zespół dla twojego rodzaju firmy. Potem {{name}} dopasuje go z tobą.",
-      "heldLead": "Wybierz najbliższy twojej firmie. Później możesz zmienić wszystko.",
-      "create": "Utwórz zespół",
-      "scratch": "Utwórz agenta od zera",
-      "failed": "Zespół nie został utworzony. Powód jest na karcie w rozmowie.",
-      "none": "Żaden z nich",
-      "noneSub": "Opowiedz, co robisz, a {{name}} go złoży",
-      "tailor": "Potem po prostu poproś mnie, żebym dopasował go do twojej firmy.",
-      "titlePersonal": "Twoi agenci",
-      "leadPersonal": "Gotowi agenci do tego, w czym chcesz pomocy. Potem {{name}} dopasuje ich do ciebie.",
-      "heldLeadPersonal": "Wybierz to, co najbliższe twoim potrzebom. Później możesz zmienić wszystko.",
-      "createPersonal": "Utwórz moich agentów",
-      "failedPersonal": "Twoi agenci nie zostali utworzeni. Powód jest na karcie w rozmowie.",
-      "noneSubPersonal": "Opowiedz, czego potrzebujesz, a {{name}} ich skonfiguruje",
-      "tailorPersonal": "Potem po prostu poproś mnie, żebym dopasował ich do twojego rytmu dnia."
     },
     "weekly": {
       "name": "Tydzień zespołu",
