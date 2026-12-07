@@ -92,6 +92,8 @@ idna==3.20
     #   httpx2
     #   requests
     #   yarl
+imageio-ffmpeg==0.8.2
+    # via vortocode (pyproject.toml)
 iniconfig==2.3.1
     # via pytest
 jedi==0.20.0
