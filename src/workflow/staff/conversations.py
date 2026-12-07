@@ -282,6 +282,9 @@ class StaffConversations:
                 self._audit('主人请求停止角色任务', task.id, body['digest'], kind='write')
                 if not service.runner.cancel(task.id):
                     raise ValueError('当前执行池没有接到停止请求，请刷新核对，不自动重跑')
+                if task.status == 'queued' and task.collaboration['dispatch'].get('channel_mention_by'):
+                    # 排队中的频道呼叫重启后会恢复：先把停止落盘再答复，免得崩溃后又被重新排队。
+                    service.collaboration(task.owner_session).abort(task.id, body['round'], cancelled=True)
                 return {'task': self._view(self._task(member_id, task_id)), 'stop_requested': True}
             else:
                 raise ValueError('不支持的角色任务操作')

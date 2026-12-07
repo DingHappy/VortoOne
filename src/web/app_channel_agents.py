@@ -47,10 +47,6 @@ def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str
     return found[:MAX_CALLS]
 
 
-def _channel_tasks(root: str) -> List[Any]:
-    return [task for task in views._staff_tasks(root) if task.collaboration["dispatch"].get("channel")]
-
-
 def context_lines(root: str, service, actor, channel_id: str, thread: str | None, *,
                   skip=(), source: Dict[str, Any] | None = None) -> List[str]:
     """频道（或话题）最近几条。指定来源时只取它及之前的上下文，重试仍回应原消息。
@@ -111,7 +107,8 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
 
     assign_channel_mention(
         root, owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
-        initiator=actor.id if actor.is_member else None, channel=source, replayed=replayed, audit=audit)
+        initiator=actor.id if actor.is_member else None, requester=actor.id, channel=source, replayed=replayed,
+        audit=audit)
 
 
 def start_recommendation(root: str, service, actor, channel_id: str, *, agent_id: str,
@@ -233,12 +230,14 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
             _say(root, channel_id, staff, thread, f"没能接这件事：{error}", f"refused:{message['id']}:{staff}")
 
 
-def _say(root: str, channel_id: str, staff: str, thread: str, text: str, client: str, *, cards_of=None):
-    from src.workflow.members.registry import Damaged, Missing
+def _say(root: str, channel_id: str, staff: str, thread: str, text: str, client: str, *, cards_of=None,
+         reply_to=None, authorize=None):
+    from src.workflow.members.registry import Damaged, Missing, Refused
     try:
         return app_channels.channels(root).post_as_agent(channel_id, staff, views.member_agent_id(root, staff),
-                                                         text[:20000], thread=thread, client=client, cards_of=cards_of)
-    except (Missing, Damaged, OSError, ValueError):
+                                                         text[:20000], thread=thread, client=client, cards_of=cards_of,
+                                                         reply_to=reply_to, authorize=authorize)
+    except (Missing, Damaged, Refused, OSError, ValueError):
         log.info("频道里的 agent 回答没有发出", exc_info=True)
         return None
 
@@ -249,6 +248,14 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     where = dispatch.get("channel")
     if not where or is_private_channel_draft(task) or task.status not in _TERMINAL:
         return
+    reply_to = authorize = None
+    if dispatch.get("channel_mention_by"):
+        reply_to = where.get("message")                 # 回答挂在叫它的那条消息下面
+        if task.status == "done":
+            service = app_channels.channels(root)
+
+            def authorize(state):                       # 发起人这期间被收回了权限：结果不发进频道
+                service.check_task_mention(task, state=state)
     if task.status == "done":
         text = str(task.result or "").strip() or "（没有交回内容）"
     elif task.status == "cancelled":
@@ -258,7 +265,7 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     round_number = (task.collaboration or {}).get("round") or 1
     # 做完了：这件事发的投票、选择卡跟着回答一起出现；没做完的不发卡片
     return _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
-                cards_of=task.id if task.status == "done" else None)
+                cards_of=task.id if task.status == "done" else None, reply_to=reply_to, authorize=authorize)
 
 
 def on_update(root: str, task: Any) -> None:
@@ -295,15 +302,20 @@ def sweep(root: str) -> None:
     """启动时补发：重启前结束、还没交回的回答。已发过的同一条不会重复。"""
     from src.workflow.members.channel_relays import relay_task
 
-    for task in _channel_tasks(root):
-        if (task.status in _TERMINAL and not task.collaboration["dispatch"].get("mission")
-                and not relay_task(task.id)):
-            deliver(root, task)
+    # 读整本台账，不用界面那份只取最近 500 件的列表：很久以前结束、还没交回的回答也要补上。
     for task in TaskLedger(root).list():
         if task_origin(task):
             sync_message_task(root, task)
-        elif is_private_channel_draft(task) and task.status in _TERMINAL:
+            continue
+        if task.status not in _TERMINAL:
+            continue
+        if is_private_channel_draft(task):
             _complete_recommendation(root, task)
+            continue
+        dispatch = (task.collaboration or {}).get("dispatch") or {}
+        if (dispatch.get("source") == "staff" and dispatch.get("member") and dispatch.get("channel")
+                and not dispatch.get("mission") and not relay_task(task.id)):
+            deliver(root, task)
 
 
 def runs(root: str, channel_id: str) -> List[Dict[str, Any]]:

@@ -21,8 +21,22 @@
 """
 from __future__ import annotations
 
+import os
 import re
+import uuid
 from typing import Optional
+
+# 界面 id 的命名空间（uuid5）。Web 层的 app_views 也用它，两处共用这一份。
+_APP_NAMESPACE = uuid.UUID("6f1d2a57-6f0e-4f0b-9c7e-0a7e5c0f1a11")
+
+
+def app_id(*parts: str) -> str:
+    return str(uuid.uuid5(_APP_NAMESPACE, ":".join(parts)))
+
+
+def workspace_owner_id(root: str) -> str:
+    """这个家的所有者在界面和频道里的 id（由家目录的真实路径确定地推出）。"""
+    return app_id("owner", os.path.realpath(root))
 
 # 清洗型允许的字符集。全仓七处原先各写一遍这个正则，**七处完全一致**——
 # 核心判据没漂过，但五种变体的存在说明下一次漂移只是时间问题。

@@ -23,10 +23,17 @@ def seed_queue_proof(task):
 
 
 def never_started(task):
-    proof = task.collaboration.get('queue_proof')
-    return (task.status == 'queued' and task.collaboration.get('round') == 1
+    state = task.collaboration
+    proof = state.get('queue_proof')
+    if not (task.status == 'queued' and type(state.get('round')) is int and state['round'] == 1
             and isinstance(proof, dict) and type(proof.get('version')) is int and proof['version'] == 1
-            and type(proof.get('round')) is int and proof['round'] == 1 and proof.get('digest') == task_digest(task))
+            and type(proof.get('round')) is int and proof['round'] == 1 and proof.get('digest') == task_digest(task)):
+        return False
+    dispatch = state.get('dispatch') or {}
+    # 频道里来的事带着外部内容：只有绑定了原消息和发起人的呼叫能恢复（恢复前还要重新核对频道权限）。
+    if dispatch.get('channel') and not (dispatch.get('channel_mention_by') and state.get('tainted') is True):
+        return False
+    return True
 
 
 class StaffRecovery:

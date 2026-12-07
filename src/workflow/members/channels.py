@@ -470,15 +470,46 @@ class TeamChannels:
         _, access = self._find(state, actor, channel_id, archived=False, joined=True)
         return "talk_to_agents" in access.permissions
 
-    def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None):
+    def check_task_mention(self, task, *, state=None):
+        """重新核对一件频道呼叫：发起人现在还能在这个频道叫 agent、agent 还在频道里、原消息还在原话题里。
+        恢复排队、开始执行和交回结果前都要过这一关。返回原消息在频道里的顺序号。"""
+        from contextlib import nullcontext
+        from src.agents.principal import OWNER
+        from src.workflow.staff.initiators import initiator_of, level_on
+        from src.workflow.staff.service import channel_mention_task_id
+
+        dispatch = task.collaboration["dispatch"]
+        source, staff, requester = dispatch["channel"], dispatch["member"], dispatch["channel_mention_by"]
+        actor = initiator_of(task) or Principal(OWNER, requester)
+        if (task.id != channel_mention_task_id(source["id"], source["message"], staff) or actor.id != requester
+                or (actor.is_owner and actor.id != self.owner_id)):
+            raise Refused("频道原消息的发起人或接手人已变化")
+        scope = self.registry._locked_state() if state is None else nullcontext(state)
+        with scope as current, self.history.database() as conn:
+            channel, _ = self._find(current, actor, source["id"], archived=False, joined=True,
+                                    permission="talk_to_agents")
+            if actor.is_member and level_on(self.registry.root, staff, actor) == "none":
+                raise Refused("发起人已经不能让这个 agent 办事")
+            if staff not in (channel.get("agents") or {}):
+                raise Refused("这个 agent 已不在频道里")
+            message = self.history.find(conn, source["id"], source["message"])
+            if message["author"] != self._actor_key(actor) or (message["thread"] or message["id"]) != source["thread"]:
+                raise Refused("频道原消息的发起人或话题已变化")
+            return message["sequence"]
+
+    def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None,
+                      reply_to=None, authorize=None):
         """agent 交回的话。发之前再核对一次：频道还在、没归档、agent 还在里面；不满足就不发（抛 Missing）。
-        client 让同一件事的回答只发一次（重试、重启后补发都落到同一条）。"""
+        client 让同一件事的回答只发一次（重试、重启后补发都落到同一条）。
+        authorize(state)：在同一把锁里再做的核对（比如频道呼叫的发起人权限），不通过就抛错不发。"""
         recipients: list[str] = []
         with self.registry._locked_state() as state:
             channel = state["channels"].get(channel_id)
             if channel is None or channel["archived"] or staff_id not in (channel.get("agents") or {}):
                 raise Missing("agent 已不在这个频道里，没有发出回答")
-            message = self.history.append(channel_id, AGENT_AUTHOR + agent_id, text, client, thread, None, False,
+            if authorize is not None:
+                authorize(state)
+            message = self.history.append(channel_id, AGENT_AUTHOR + agent_id, text, client, thread, reply_to, False,
                                           mission_card=mission_card)
             if cards_of is not None:                # 这件事发的投票、选择卡：和回答同时出现，不留空档
                 self.cards.attach(cards_of, message["id"])
