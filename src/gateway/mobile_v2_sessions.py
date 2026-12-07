@@ -14,7 +14,6 @@ import binascii
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import hmac
 import json
@@ -30,6 +29,7 @@ from typing import Any, Callable, Dict, Iterator, Literal, Optional, Tuple
 from src.gateway import mobile_signing as signing
 from src.utils.state_dir import state_dir
 from src.workflow.home_identity import ensure_home_identity
+from src.utils.file_lock import exclusive_file_lock
 
 TOKEN_PREFIX = "v2m_"
 SESSION_TTL_DAYS = 30
@@ -291,12 +291,8 @@ class MobileV2Sessions:
         except OSError:
             pass
         with _LOCK:
-            with open(self._lock_path, "a+", encoding="utf-8") as handle:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            with exclusive_file_lock(self._lock_path):
+                yield
 
     def _load(self) -> Dict[str, Any]:
         if not self._path.exists():

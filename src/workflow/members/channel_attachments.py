@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -21,6 +20,7 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 import uuid
 
 from src.utils.state_dir import state_dir
+from src.utils.file_lock import exclusive_file_lock
 
 _LOCK = threading.RLock()
 _ID_RE = re.compile(r"^chatt_[a-f0-9]{32}$")
@@ -52,12 +52,8 @@ class ChannelAttachments:
         with contextlib.suppress(OSError):
             os.chmod(self._dir, 0o700)
         with _LOCK:
-            with open(self._lock_path, "a+", encoding="utf-8") as handle:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    yield
-                finally:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            with exclusive_file_lock(self._lock_path):
+                yield
 
     def _read_index(self) -> Dict[str, Dict[str, Any]]:
         if not self._index_path.exists():
