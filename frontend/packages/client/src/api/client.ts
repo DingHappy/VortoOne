@@ -269,6 +269,8 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  RemoteAccessStatus,
+  RemoteAccessUpdateInput,
   Role,
   RoleInput,
   RoleMailLoss,
@@ -971,6 +973,9 @@ export interface ApiClient {
     phoneKeys(orgId: string): Promise<PhoneKeys>;
     decidePhoneKey(orgId: string, deviceId: string, approve: boolean): Promise<PhoneKeys>;
     removeTrustedPhone(orgId: string, code: string): Promise<PhoneKeys>;
+    /** Owner remote HTTPS access & managed tunnel configuration (P1 #5). */
+    remoteAccess(orgId: string): Promise<RemoteAccessStatus>;
+    updateRemoteAccess(orgId: string, input: RemoteAccessUpdateInput): Promise<RemoteAccessStatus>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

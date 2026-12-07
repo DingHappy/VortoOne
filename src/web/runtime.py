@@ -147,6 +147,8 @@ async def runtime_lifespan():
                 set_full_toolset(None)
                 set_wiki_tools(None)
             stop.set()
+            from src.gateway.remote_access import stop_all_tunnels
+            stop_all_tunnels()
             for task in (watch, deletions, continuations, platform_hb):
                 if task is not None:
                     task.cancel()

@@ -75,6 +75,7 @@ import type {
   AssistantTrust,
   MemoryCandidate,
   PhoneKeys,
+  RemoteAccessStatus,
   Role,
   RoleMailLoss,
   Run,
@@ -251,6 +252,7 @@ export interface FakeState {
   /** When my own assistant asks me first (ADR-032 A6); unset: ask, up to reads. */
   assistantTrust?: AssistantTrust;
   phoneKeys?: PhoneKeys;
+  remoteAccess?: RemoteAccessStatus;
   memoryCandidates?: MemoryCandidate[];
   /** How many of the newest the unfiltered list returns (the server's window); all when unset. */
   approvalsWindow?: number;
@@ -3241,6 +3243,49 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const now = state.phoneKeys ?? { pending: [], trusted: [] };
         state.phoneKeys = { ...now, trusted: now.trusted.filter((t) => t.code !== code) };
         return structuredClone(state.phoneKeys);
+      },
+      remoteAccess: async (orgId) => {
+        log("approvals.remoteAccess", orgId);
+        return structuredClone(
+          state.remoteAccess ?? {
+            mode: "off",
+            publicOrigin: null,
+            effectiveOrigin: null,
+            tunnelRunning: false,
+            tunnelStatus: "stopped",
+            tunnelError: null,
+            hasCloudflareToken: false,
+            platformLinked: false,
+            tools: { cloudflared: false, tailscale: false, tailscaleOrigin: null },
+          },
+        );
+      },
+      updateRemoteAccess: async (orgId, input) => {
+        log("approvals.updateRemoteAccess", orgId, input);
+        const prev = state.remoteAccess ?? {
+          mode: "off" as const,
+          publicOrigin: null,
+          effectiveOrigin: null,
+          tunnelRunning: false,
+          tunnelStatus: "stopped" as const,
+          tunnelError: null,
+          hasCloudflareToken: false,
+          platformLinked: false,
+          tools: { cloudflared: false, tailscale: false, tailscaleOrigin: null },
+        };
+        const origin = input.mode === "off" ? null : (input.publicOrigin ?? prev.publicOrigin ?? null);
+        state.remoteAccess = {
+          ...prev,
+          mode: input.mode,
+          publicOrigin: origin,
+          effectiveOrigin: origin,
+          tunnelRunning: input.mode === "cloudflare" && input.startTunnel !== false,
+          tunnelStatus: input.mode === "cloudflare" && input.startTunnel !== false ? "running" : "stopped",
+          hasCloudflareToken: input.clearCloudflareToken
+            ? false
+            : Boolean(input.cloudflareToken || prev.hasCloudflareToken),
+        };
+        return structuredClone(state.remoteAccess);
       },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);
