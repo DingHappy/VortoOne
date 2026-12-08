@@ -8271,7 +8271,17 @@ export interface HarnessQuotaItem {
   probeError: string | null;
 }
 
+export interface HarnessQuotaAlert {
+  harnessId: string;
+  name: string;
+  severity: "warning" | "rate_limited" | string;
+  resetsAt: number | null;
+  messageZh: string;
+  messageEn: string;
+}
+
 export interface HarnessQuotasResponse {
   updatedAt: string;
   items: HarnessQuotaItem[];
+  alerts?: HarnessQuotaAlert[];
 }
