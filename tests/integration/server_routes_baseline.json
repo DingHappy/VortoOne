@@ -456,6 +456,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/harnesses",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/harnesses/{harness_id}/run",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/invite-links",
     "methods": [
       "GET"

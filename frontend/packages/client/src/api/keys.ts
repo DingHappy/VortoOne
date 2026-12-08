@@ -67,6 +67,7 @@ export const keys = {
   assistantTrust: (orgId: string) => ["org", orgId, "assistant-trust"] as const,
   phoneKeys: (orgId: string) => ["org", orgId, "phone-keys"] as const,
   remoteAccess: (orgId: string) => ["org", orgId, "remote-access"] as const,
+  harnesses: (orgId: string) => ["org", orgId, "harnesses"] as const,
   memoryCandidates: (orgId: string) => ["org", orgId, "memory-candidates"] as const,
   runs: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "runs"] as const,
   /** Whether the agent has a run going now (its newest running run, if any). */

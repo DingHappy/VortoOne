@@ -153,6 +153,7 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  HarnessRunInput,
   RemoteAccessStatus,
   RemoteAccessUpdateInput,
   Role,
@@ -2148,6 +2149,26 @@ export function useUpdateRemoteAccess(orgId: string) {
       qc.setQueryData<RemoteAccessStatus>(keys.remoteAccess(orgId), next);
       void qc.invalidateQueries({ queryKey: keys.phoneSignIn });
     },
+  });
+}
+
+/** Unified external AI harness registry status (owner only). */
+export const useHarnesses = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.harnesses(orgId),
+    queryFn: () => api.approvals.harnesses(orgId),
+    enabled,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+};
+
+export function useRunHarness(orgId: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: ({ harnessId, input }: { harnessId: string; input: HarnessRunInput }) =>
+      api.approvals.runHarness(orgId, harnessId, input),
   });
 }
 

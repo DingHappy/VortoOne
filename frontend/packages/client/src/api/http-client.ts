@@ -202,6 +202,8 @@ import type {
   AssistantTrust,
   MemoryCandidates,
   PhoneKeys,
+  HarnessesResponse,
+  HarnessRunResult,
   RemoteAccessStatus,
   RoleMailLoss,
   RosterMember,
@@ -1094,6 +1096,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       remoteAccess: (orgId) => request<RemoteAccessStatus>(`${org(orgId)}/remote-access`),
       updateRemoteAccess: (orgId, input) =>
         request<RemoteAccessStatus>(`${org(orgId)}/remote-access`, { method: "PUT", json: input }),
+      harnesses: (orgId) => request<HarnessesResponse>(`${org(orgId)}/harnesses`),
+      runHarness: (orgId, harnessId, input) =>
+        request<HarnessRunResult>(`${org(orgId)}/harnesses/${enc(harnessId)}/run`, {
+          method: "POST",
+          json: input,
+        }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>
         request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {
