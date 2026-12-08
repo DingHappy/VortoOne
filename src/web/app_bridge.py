@@ -203,7 +203,9 @@ class MainChatBridge:
                     if previous is not None and previous["body"] != body:
                         raise MessageNotAccepted()
                     return {**(previous or views.owner_message(self.root, rid, body)), "clientId": client_id}
-            if not personal_handoff and not views.model_connected() and not main_model_available(self.root):
+            from src.memory.assistant_profile import harness_override
+            if (not personal_handoff and not harness_override(self.root)
+                    and not views.model_connected() and not main_model_available(self.root)):
                 raise NoModel()
             rid = rid or uuid.uuid4().hex
             if client_id:

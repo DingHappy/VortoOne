@@ -61,6 +61,37 @@ def save_model_override(root: str, model: str) -> None:
     save_agent_settings(root, model=model)
 
 
+def harness_override(root: str) -> str:
+    """The main assistant's active external harness ID, or empty string for native vortocode."""
+    value = _assistant_metadata(_state(root) / "assistant.json").get("harness")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def save_harness_override(root: str, harness_id: str) -> str:
+    """Persist the main assistant's active harness ('' or 'vortocode' restores native vortocode)."""
+    from src.agents.harness_registry import get_harness_spec
+
+    clean = str(harness_id or "").strip()
+    if clean in {"", "vortocode"}:
+        normalized = ""
+    else:
+        if get_harness_spec(clean) is None:
+            raise ValueError(f"未知的外部 Harness：{clean}")
+        normalized = clean
+    path = _state(root) / "assistant.json"
+    with _PROFILE_LOCK:
+        data = _assistant_metadata(path)
+        updated = dict(data)
+        if normalized:
+            updated["harness"] = normalized
+        else:
+            updated.pop("harness", None)
+        if updated != data:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write(path, json.dumps(updated, ensure_ascii=False))
+    return normalized
+
+
 def appearance(root: str) -> Dict[str, str] | None:
     value = _assistant_metadata(_state(root) / "assistant.json").get("appearance")
     return value if isinstance(value, dict) and value else None

@@ -15,7 +15,9 @@ import { AudienceChip } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentSetupIntro, useSetupSteps } from "@/components/AgentSetup";
 import { useAgentPanelShown, useOpenAgentPanel } from "@/components/agent-panel-context";
+import { isMainChannelAgent } from "@vortoone/client/lib/channel-access";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
+import { MainHarnessPicker } from "@/components/HarnessHubCard";
 import { ComputerButton } from "@/components/computer/ComputerDialog";
 import { ErrorState } from "@/components/Loading";
 import { NavToggle } from "@/components/NavDrawer";
@@ -149,7 +151,12 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
               <PersonalCodexHandoff agentId={agent.id} sessionId={sessionId} />
               <PersonalCodexModelButton key={agent.id} agent={agent} />
             </>
-          ) : agent && !rightHand && <ModelPickerButton agent={agent} className="channel__brain" />}
+          ) : agent && !rightHand && (
+            <>
+              {isMainChannelAgent(agent) && <MainHarnessPicker />}
+              <ModelPickerButton agent={agent} className="channel__brain" />
+            </>
+          )}
           {agent && !rightHand && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
           {/* The same field as a channel's, held to this DM. */}
           <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />

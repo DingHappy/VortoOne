@@ -991,6 +991,7 @@ export interface ApiClient {
       input: RegisterProjectInput,
     ): Promise<{ project: RegisteredProject; projects: RegisteredProject[] }>;
     deleteProject(orgId: string, projectName: string): Promise<{ projects: RegisteredProject[] }>;
+    setMainHarness(orgId: string, harnessId: string): Promise<{ mainHarness: string }>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(
