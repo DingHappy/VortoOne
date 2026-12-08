@@ -257,6 +257,7 @@ async def run_dual_harness_pipeline(
             timeout=max(30.0, min(600.0, float(timeout))),
             child_id=child_id,
             workdir=str(worktree_path),
+            check=lambda: None,
             personal_codex=(builder_spec.id == "codex"),
         )
         delivery = await asyncio.to_thread(

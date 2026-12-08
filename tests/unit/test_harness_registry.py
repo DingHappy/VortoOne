@@ -1030,8 +1030,10 @@ def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path, iso
     async def fake_inspect_harness(hid: str):
         return {"codex": dict(ready_codex), "claude-code": dict(ready_claude), "gemini-cli": dict(ready_gemini)}.get(hid)
 
-    async def fake_run_developer(engine, model, prompt, *, timeout, child_id, workdir, **_kw):
+    async def fake_run_developer(engine, model, prompt, *, timeout, child_id, workdir, check, **_kw):
         assert engine == "codex"
+        assert callable(check)
+        check()
         target_file = Path(workdir) / "calc.py"
         target_file.write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
         return AcpResult(text="已为 add 函数补充类型标注。")
