@@ -2690,6 +2690,24 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/projects",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/people",
     "methods": [
       "GET"

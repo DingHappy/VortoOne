@@ -204,6 +204,7 @@ import type {
   PhoneKeys,
   HarnessesResponse,
   HarnessRunResult,
+  RegisteredProject,
   RemoteAccessStatus,
   RoleMailLoss,
   RosterMember,
@@ -1106,6 +1107,15 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<Agent>(`${org(orgId)}/harnesses/${enc(harnessId)}/agents`, {
           method: "POST",
           json: input,
+        }),
+      registerProject: (orgId, input) =>
+        request<{ project: RegisteredProject; projects: RegisteredProject[] }>(`${org(orgId)}/projects`, {
+          method: "POST",
+          json: input,
+        }),
+      deleteProject: (orgId, projectName) =>
+        request<{ projects: RegisteredProject[] }>(`${org(orgId)}/projects/${enc(projectName)}`, {
+          method: "DELETE",
         }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>

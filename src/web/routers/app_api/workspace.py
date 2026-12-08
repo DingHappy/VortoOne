@@ -1774,19 +1774,115 @@ class _HarnessAgentCreateBody(BaseModel):
     project: str = Field(default="", max_length=100)
 
 
-def _bound_agents_by_harness(root: str) -> Dict[str, List[Dict[str, str]]]:
-    """统计每个外部 Harness 已绑定的团队 AI 专员（Slime）列表。"""
+_PROJECT_BINDING_HARNESSES = frozenset({"codex", "claude-code", "opencode"})
+
+
+class _RegisterProjectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+    repoRoot: str = Field(min_length=1, max_length=1024)
+    port: int = Field(default=8080, ge=1024, le=65535)
+
+
+def _projects_view() -> List[Dict[str, Any]]:
+    from src.workflow.workbench.resident_projects import load_resident_projects
+
+    return [
+        {"name": str(item["name"]), "repoRoot": str(item["repo_root"]), "port": int(item["port"])}
+        for item in load_resident_projects()
+    ]
+
+
+def _bound_agents_by_harness(root: str) -> Dict[str, List[Dict[str, Any]]]:
+    """统计每个外部 Harness 已绑定的团队 AI 专员（Slime）列表（支持一对多及项目绑定展示）。"""
     from src.web import app_views
 
-    by_harness: Dict[str, List[Dict[str, str]]] = {}
+    by_harness: Dict[str, List[Dict[str, Any]]] = {}
     for row in app_views.agents(root):
         hid = row.get("harnessId") or ("codex" if row.get("personalCodex") else None)
         if not hid:
             continue
+        project = row.get("boundProject") or row.get("personalCodexProject") or None
         by_harness.setdefault(str(hid), []).append(
-            {"id": str(row["id"]), "name": str(row["name"]), "handle": str(row["handle"])}
+            {
+                "id": str(row["id"]),
+                "name": str(row["name"]),
+                "handle": str(row["handle"]),
+                "project": str(project) if project else None,
+            }
         )
     return by_harness
+
+
+@router.get(_ORG + "/projects")
+async def list_registered_projects(org_id: str, request: Request, response: Response):
+    """列出已登记的本地 Git 项目（供 Codex / Claude Code / OpenCode 写代码专员绑定）。"""
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看已登记项目")
+    return {"projects": await asyncio.to_thread(_projects_view)}
+
+
+@router.post(_ORG + "/projects")
+async def register_project(
+    org_id: str,
+    body: _RegisterProjectBody,
+    request: Request,
+    response: Response,
+):
+    """登记一个本地 Git 仓库根目录，供隔离写代码专员绑定。"""
+    from src.workflow.workbench.resident_projects import register_resident_project
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能登记本地项目")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能登记本地项目")
+    try:
+        entry = await asyncio.to_thread(
+            register_resident_project,
+            body.name,
+            body.repoRoot,
+            port=body.port,
+        )
+    except ValueError as error:
+        return _error(400, "invalid_project", str(error))
+    except OSError:
+        return _error(503, "unavailable", "暂时无法保存项目登记表")
+    return {
+        "project": {"name": entry["name"], "repoRoot": entry["repo_root"], "port": entry["port"]},
+        "projects": await asyncio.to_thread(_projects_view),
+    }
+
+
+@router.delete(_ORG + "/projects/{project_name}")
+async def delete_registered_project(
+    org_id: str,
+    project_name: str,
+    request: Request,
+    response: Response,
+):
+    """移除一个已登记的本地 Git 项目。"""
+    from src.workflow.workbench.resident_projects import remove_resident_project
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能移除本地项目")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能移除本地项目")
+    try:
+        removed = await asyncio.to_thread(remove_resident_project, project_name)
+    except OSError:
+        return _error(503, "unavailable", "暂时无法更新项目登记表")
+    if not removed:
+        return _error(404, "not_found", "没有找到这个已登记项目")
+    return {"projects": await asyncio.to_thread(_projects_view)}
 
 
 @router.get(_ORG + "/harnesses")
@@ -1801,8 +1897,12 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
         return _error(403, "forbidden", "只有已认证的所有者能查看外部 Harness 状态")
     payload = await inspect_all_harnesses()
     bound = await asyncio.to_thread(_bound_agents_by_harness, root)
+    projects = await asyncio.to_thread(_projects_view)
     for item in payload.get("harnesses", []):
-        item["boundAgents"] = bound.get(str(item.get("id") or ""), [])
+        hid = str(item.get("id") or "")
+        item["boundAgents"] = bound.get(hid, [])
+        item["supportsProjectBinding"] = hid in _PROJECT_BINDING_HARNESSES
+    payload["projects"] = projects
     return payload
 
 

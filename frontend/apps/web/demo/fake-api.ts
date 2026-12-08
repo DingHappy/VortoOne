@@ -3370,8 +3370,24 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           hasCredential: true,
           createdAt: new Date().toISOString(),
           harnessId,
+          ...(input.project ? { boundProject: input.project } : {}),
         };
         return created;
+      },
+      registerProject: async (orgId, input) => {
+        log("approvals.registerProject", orgId, input);
+        const project = { name: input.name, repoRoot: input.repoRoot, port: input.port ?? 8080 };
+        const prev = state.harnesses?.projects ?? [];
+        const projects = [...prev.filter((p) => p.name.toLowerCase() !== project.name.toLowerCase()), project];
+        if (state.harnesses) state.harnesses.projects = projects;
+        return { project, projects };
+      },
+      deleteProject: async (orgId, projectName) => {
+        log("approvals.deleteProject", orgId, projectName);
+        const prev = state.harnesses?.projects ?? [];
+        const projects = prev.filter((p) => p.name.toLowerCase() !== projectName.toLowerCase());
+        if (state.harnesses) state.harnesses.projects = projects;
+        return { projects };
       },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);

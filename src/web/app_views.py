@@ -176,9 +176,12 @@ def agents(root: str) -> List[Dict[str, Any]]:
                        audience={**private, "consultable": False}, audienceMode=private["mode"])
             if role and role.get("project"):
                 row["personalCodexProject"] = role["project"]
+                row["boundProject"] = role["project"]
         elif member.get("engine") and member.get("engine") != "vortocode":
             row["harnessId"] = str(member["engine"])
             row["hasCredential"] = True
+            if role and role.get("project"):
+                row["boundProject"] = role["project"]
         row["appearance"] = dict(extra["appearance"]) if extra.get("appearance") else None
         setup = extra.get("setup")
         if isinstance(setup, dict):

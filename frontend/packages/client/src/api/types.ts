@@ -901,6 +901,8 @@ export interface Agent {
   personalCodexProject?: string;
   /** External AI harness ID when this specialist is backed by a Harness Hub engine. */
   harnessId?: string;
+  /** Registered local Git project bound to this specialist for sandboxed code editing. */
+  boundProject?: string;
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null or absent for the others. */
   builtin?: "right_hand" | null;
   /** Responde a (ADR 0148 addendum): the agent it reports to; null or absent = its owner, else its setor's lead. */
@@ -8021,6 +8023,19 @@ export interface HarnessBoundAgent {
   id: string;
   name: string;
   handle: string;
+  project?: string | null;
+}
+
+export interface RegisteredProject {
+  name: string;
+  repoRoot: string;
+  port: number;
+}
+
+export interface RegisterProjectInput {
+  name: string;
+  repoRoot: string;
+  port?: number;
 }
 
 export interface HarnessInfo {
@@ -8039,6 +8054,7 @@ export interface HarnessInfo {
   summaryZh: string;
   summaryEn: string;
   boundAgents?: HarnessBoundAgent[];
+  supportsProjectBinding?: boolean;
 }
 
 export interface CreateHarnessAgentInput {
@@ -8057,6 +8073,7 @@ export interface HarnessesResponse {
     installed: number;
     ready: number;
   };
+  projects?: RegisteredProject[];
 }
 
 export interface HarnessRunInput {

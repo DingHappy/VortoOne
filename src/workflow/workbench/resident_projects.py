@@ -90,3 +90,83 @@ def load_resident_projects() -> List[Dict[str, Any]]:
         if len(projects) >= _MAX_PROJECTS:
             break
     return projects
+
+
+def _save_resident_projects(projects: List[Dict[str, Any]]) -> None:
+    """原子写入 resident_projects.json，保持私有权限（0o700 目录 + 0o600 文件）。"""
+    path = registry_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+    tmp = path.with_suffix(".json.tmp")
+    payload = json.dumps({"projects": projects}, ensure_ascii=False, indent=2) + "\n"
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, path)
+
+
+def register_resident_project(name: str, repo_root: str, *, port: int = 8080) -> Dict[str, Any]:
+    """登记一个本地 Git 仓库根目录供外部 Harness 写代码专员绑定使用。"""
+    import subprocess
+
+    clean_name = str(name or "").strip()
+    if not clean_name or len(clean_name) > 100:
+        raise ValueError("项目名称需为 1～100 个字符")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
+        raise ValueError("项目端口须在 1024～65535 之间")
+    raw_root = str(repo_root or "").strip()
+    if not raw_root or not Path(raw_root).is_absolute():
+        raise ValueError("项目路径必须是绝对路径")
+    try:
+        resolved = str(Path(raw_root).resolve(strict=True))
+    except OSError as error:
+        raise ValueError("项目目录不存在或无法访问") from error
+    if not Path(resolved).is_dir():
+        raise ValueError("项目路径必须是目录")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", resolved, "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError("无法校验 Git 仓库根目录，请确认本机已安装 git") from error
+    if proc.returncode != 0 or str(Path(proc.stdout.strip()).resolve()) != resolved:
+        raise ValueError("登记项目必须指向 Git 仓库根目录（包含 .git）")
+
+    existing = load_resident_projects()
+    if any(item["name"].lower() == clean_name.lower() for item in existing):
+        raise ValueError(f"已存在同名项目：{clean_name}")
+    if len(existing) >= _MAX_PROJECTS:
+        raise ValueError(f"最多可登记 {_MAX_PROJECTS} 个本地项目")
+
+    entry = {"name": clean_name, "repo_root": resolved, "port": port}
+    _save_resident_projects([*existing, entry])
+    return entry
+
+
+def remove_resident_project(name: str) -> bool:
+    """按名称移除一个已登记的本地 Git 项目。"""
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return False
+    existing = load_resident_projects()
+    kept = [item for item in existing if item["name"].lower() != clean_name.lower()]
+    if len(kept) == len(existing):
+        return False
+    _save_resident_projects(kept)
+    return True
