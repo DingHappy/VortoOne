@@ -351,6 +351,10 @@ public struct V2Agent: Codable, Equatable, Identifiable, Sendable {
     public let builtin: String?
     public let appearance: V2AgentAppearance?
     public let reportsToAgentId: String?
+    public let harnessId: String?
+    public let boundProject: String?
+    public let personalCodex: Bool?
+    public let personalCodexProject: String?
 
     public init(
         id: String,
@@ -361,7 +365,11 @@ public struct V2Agent: Codable, Equatable, Identifiable, Sendable {
         canTalk: Bool? = nil,
         builtin: String? = nil,
         appearance: V2AgentAppearance? = nil,
-        reportsToAgentId: String? = nil
+        reportsToAgentId: String? = nil,
+        harnessId: String? = nil,
+        boundProject: String? = nil,
+        personalCodex: Bool? = nil,
+        personalCodexProject: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -372,11 +380,95 @@ public struct V2Agent: Codable, Equatable, Identifiable, Sendable {
         self.builtin = builtin
         self.appearance = appearance
         self.reportsToAgentId = reportsToAgentId
+        self.harnessId = harnessId
+        self.boundProject = boundProject
+        self.personalCodex = personalCodex
+        self.personalCodexProject = personalCodexProject
     }
 
     public var isPrivateAssistant: Bool {
         handle == "assistant" || handle == "personal" || builtin == "right_hand"
     }
+
+    public var effectiveHarnessId: String? {
+        if let hid = harnessId, !hid.isEmpty, hid != "vortocode" {
+            return hid
+        }
+        if personalCodex == true {
+            return "codex"
+        }
+        return nil
+    }
+
+    public var effectiveProject: String? {
+        if let p = boundProject, !p.isEmpty { return p }
+        if let p = personalCodexProject, !p.isEmpty { return p }
+        return nil
+    }
+
+    public var harnessDisplayName: String? {
+        guard let hid = effectiveHarnessId else { return nil }
+        return V2HarnessItem.displayName(for: hid)
+    }
+
+    public var harnessBadgeText: String? {
+        guard let label = harnessDisplayName else { return nil }
+        if let proj = effectiveProject {
+            return "\(label) · \(proj)"
+        }
+        return label
+    }
+}
+
+public struct V2HarnessItem: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let vendor: String
+    public let `protocol`: String
+    public let status: String
+    public let installed: Bool
+    public let ready: Bool
+    public let model: String?
+    public let supportsProjectBinding: Bool?
+
+    public static func displayName(for harnessId: String) -> String {
+        switch harnessId {
+        case "", "vortocode": return "VortoOne 原生"
+        case "codex": return "ChatGPT (Codex)"
+        case "claude-code": return "Claude Code"
+        case "gemini-cli": return "Gemini CLI"
+        case "antigravity": return "Antigravity"
+        case "opencode": return "OpenCode"
+        case "deepseek-harness": return "DeepSeek"
+        case "pi": return "Pi"
+        case "qwen-code": return "Qwen Code"
+        default: return harnessId
+        }
+    }
+
+    public static func shortName(for harnessId: String) -> String {
+        switch harnessId {
+        case "", "vortocode": return "VortoOne"
+        case "codex": return "Codex"
+        case "claude-code": return "Claude"
+        case "gemini-cli": return "Gemini"
+        case "antigravity": return "Antigravity"
+        case "opencode": return "OpenCode"
+        case "deepseek-harness": return "DeepSeek"
+        case "pi": return "Pi"
+        case "qwen-code": return "Qwen"
+        default: return harnessId
+        }
+    }
+}
+
+public struct V2HarnessesResponse: Codable, Equatable, Sendable {
+    public let harnesses: [V2HarnessItem]
+    public let mainHarness: String?
+}
+
+public struct V2MainHarnessResponse: Codable, Equatable, Sendable {
+    public let mainHarness: String
 }
 
 public struct V2AgentStatus: Codable, Equatable, Identifiable, Sendable {
@@ -1460,9 +1552,19 @@ public enum ConversationDirectory {
             let kind: ConversationKind = isPrivateAssistant ? .privateAssistant : (isAgent ? .agentDM : .personDM)
             let subtitle: String
             if isPrivateAssistant {
-                subtitle = status?.isBusy == true ? (status?.detail ?? "正在思考…") : "你的私人助理"
+                if status?.isBusy == true {
+                    subtitle = status?.detail ?? "正在思考…"
+                } else if let harnessName = agent?.harnessDisplayName {
+                    subtitle = "私人助理 · \(harnessName)"
+                } else {
+                    subtitle = "你的私人助理"
+                }
             } else if let agent {
-                subtitle = agent.role.isEmpty ? "@\(agent.handle)" : agent.role
+                if let badge = agent.harnessBadgeText {
+                    subtitle = badge
+                } else {
+                    subtitle = agent.role.isEmpty ? "@\(agent.handle)" : agent.role
+                }
             } else if let member {
                 subtitle = member.role == .owner ? "所有者 · @\(member.handle)" : "@\(member.handle)"
             } else {

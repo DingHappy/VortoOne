@@ -406,6 +406,28 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    // MARK: - External AI Harnesses (Owner)
+
+    public func harnesses(origin: String, token: String) async throws -> V2HarnessesResponse {
+        try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/harnesses",
+            token: token
+        )
+    }
+
+    public func setMainHarness(origin: String, token: String, harnessId: String) async throws -> V2MainHarnessResponse {
+        struct Body: Encodable { let harnessId: String }
+        return try await request(
+            origin: origin,
+            method: "PUT",
+            path: "/api/mobile/v2/main-harness",
+            token: token,
+            body: Body(harnessId: harnessId)
+        )
+    }
+
     // MARK: - Messages, Threads & Reactions
 
     public func messages(

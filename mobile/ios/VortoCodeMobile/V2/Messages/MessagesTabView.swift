@@ -427,7 +427,10 @@ private struct PinnedAssistantRow: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                    SectionTagPill(text: "私人助理 · 仅你可见", tint: Palette.accent)
+                    SectionTagPill(
+                        text: item.subtitle.hasPrefix("私人助理 · ") ? item.subtitle : "私人助理 · 仅你可见",
+                        tint: Palette.accent
+                    )
                     Spacer()
                     if let dt = item.lastActivityAt {
                         Text(CompactDateFormat.short(dt))
