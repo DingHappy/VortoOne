@@ -1632,6 +1632,30 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/projects/{project_name}/branches",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/projects/{project_name}/cross-review",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/projects/{project_name}/diff",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/projects/{project_name}/merge",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/push",
     "methods": [
       "POST"

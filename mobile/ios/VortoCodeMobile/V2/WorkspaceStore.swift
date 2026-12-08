@@ -60,6 +60,7 @@ final class WorkspaceStore: ObservableObject {
     // MARK: - Tab 3: Team / Devices / Invitations / Harnesses
     @Published var devices: [V2Device] = []
     @Published var harnesses: [V2HarnessItem] = []
+    @Published var registeredProjects: [V2RegisteredProject] = []
     @Published var mainHarness: String = "vortocode"
     @Published var isSwitchingMainHarness: Bool = false
     @Published var isRefreshing: Bool = false
@@ -161,6 +162,48 @@ final class WorkspaceStore: ObservableObject {
         } catch {
             bannerError = error.localizedDescription
         }
+    }
+
+    func fetchProjectBranches(projectName: String) async throws -> V2ProjectBranchesResponse {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作区")
+        }
+        return try await api.projectBranches(origin: ws.origin, token: token, projectName: projectName)
+    }
+
+    func fetchProjectDiff(projectName: String, branch: String, base: String = "") async throws -> V2ProjectDiffResponse {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作区")
+        }
+        return try await api.projectDiff(origin: ws.origin, token: token, projectName: projectName, branch: branch, base: base)
+    }
+
+    func runCrossHarnessReview(
+        projectName: String,
+        branch: String,
+        reviewerHarnessId: String,
+        base: String = "",
+        focus: String = ""
+    ) async throws -> V2CrossReviewResponse {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作区")
+        }
+        return try await api.crossReviewBranch(
+            origin: ws.origin,
+            token: token,
+            projectName: projectName,
+            branch: branch,
+            reviewerHarnessId: reviewerHarnessId,
+            base: base,
+            focus: focus
+        )
+    }
+
+    func mergeProjectBranch(projectName: String, branch: String) async throws -> V2MergeBranchResponse {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作区")
+        }
+        return try await api.mergeProjectBranch(origin: ws.origin, token: token, projectName: projectName, branch: branch)
     }
 
     var localCacheSizeText: String {
@@ -918,10 +961,13 @@ final class WorkspaceStore: ObservableObject {
             }
             if let harnessResp {
                 harnesses = harnessResp.harnesses
+                registeredProjects = harnessResp.projects ?? []
                 mainHarness = harnessResp.mainHarness ?? "vortocode"
             } else if let activeHid = conv.agents.first(where: \.isPrivateAssistant)?.effectiveHarnessId {
+                registeredProjects = []
                 mainHarness = activeHid
             } else {
+                registeredProjects = []
                 mainHarness = "vortocode"
             }
             isOfflineMode = false
