@@ -980,7 +980,7 @@ def test_main_harness_persistent_sessions_resume_recover_and_reset(monkeypatch, 
     assert r_reset.json()["mainHarnessSessions"]["claude-code"]["active"] is True
 
 
-def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path):
+def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path, isolated_personal_codex_git):
     """一键双引擎协作流（Build + Cross-Review）：隔离副本写代码 → 落交付分支 → 自动交叉审查 → 一键安全合入。"""
     from pathlib import Path
     import subprocess
