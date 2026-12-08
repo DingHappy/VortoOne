@@ -26,7 +26,13 @@ from pathlib import Path
 import tempfile
 from typing import Any, Dict, Literal, Optional
 
-from src.agents.backends.acp import COMMANDS as ACP_COMMANDS, AcpError, AcpSession, framework_env
+from src.agents.backends.acp import (
+    COMMANDS as ACP_COMMANDS,
+    AcpError,
+    AcpSession,
+    Decide,
+    framework_env,
+)
 from src.agents.external_workers import (
     claude_config_dir,
     codex_home,
@@ -354,6 +360,7 @@ async def run_harness_turn(
     *,
     model: str = "",
     timeout: float = 120.0,
+    decide: Optional[Decide] = None,
 ) -> Dict[str, Any]:
     """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离临时工作目录，fail-closed 拒绝写/命令）。"""
     spec = get_harness_spec(harness_id)
@@ -441,7 +448,10 @@ async def run_harness_turn(
 
     argv = [binary, *cmd[1:]]
     with tempfile.TemporaryDirectory(prefix=f"vorto-acp-{spec.id}-") as work_dir:
-        session = AcpSession(argv, cwd=work_dir, env=framework_env(spec.id))
+        session_kwargs: Dict[str, Any] = {"cwd": work_dir, "env": framework_env(spec.id)}
+        if decide is not None:
+            session_kwargs["decide"] = decide
+        session = AcpSession(argv, **session_kwargs)
         try:
             res = await session.run(clean_prompt, timeout=clamped_timeout)
         except AcpError as error:

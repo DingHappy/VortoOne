@@ -281,7 +281,7 @@ def test_harness_specialist_lifecycle_api_and_execution(monkeypatch, tmp_path):
 
     seen_calls: list[tuple[str, str]] = []
 
-    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0):
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None):
         seen_calls.append((hid, prompt))
         return {"harnessId": hid, "ok": True, "text": "架构设计清晰，无明显单点瓶颈。", "error": None, "model": None}
 
@@ -308,3 +308,123 @@ def test_harness_specialist_lifecycle_api_and_execution(monkeypatch, tmp_path):
     exec_rec = final_task.collaboration.get("execution") or {}
     assert exec_rec.get("closed") is True
     assert exec_rec.get("snapshot", {}).get("state") == "finished"
+
+
+def test_harness_permission_ask_bridges_to_unified_and_mobile_approval_inbox(monkeypatch, tmp_path):
+    """Step 3：外部 Harness 的 ACP 权限询问桥接到 VortoOne 统一审批箱与 iOS 2.0 移动审批。"""
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    from src.agents import harness_registry as hr
+    from src.agents import staff as staff_exec
+    from src.agents.backends.acp import PermissionAsk
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_views
+    from src.workflow.staff.agent_lifecycle import create_harness_specialist
+    from src.workflow.staff.owner_confirmation import owner_route
+    from src.workflow.staff.registry import StaffRegistry
+    from src.workflow.staff.service import StaffService, _ActiveBudget, _BUDGET
+    from src.workflow.tasks.collaboration import CollaborationService
+
+    monkeypatch.chdir(tmp_path)
+    root = str(tmp_path)
+    owner = Principal(OWNER, app_views.owner_id(root))
+
+    staff_id = create_harness_specialist(
+        root,
+        owner,
+        harness_id="gemini-cli",
+        name="Gemini 审批测试专员",
+        handle="gemini-approve",
+        instructions="用于测试权限审批桥接",
+    )
+    reg = StaffRegistry(root)
+    member = reg.member(staff_id)
+    role = reg.role(member["role"])
+
+    class DummyRunner:
+        @asynccontextmanager
+        async def waiting_for_owner(self, _task_id):
+            yield
+
+    service = StaffService(root, runner=DummyRunner(), execute=lambda *a, **kw: None)
+    work = CollaborationService(root, owner.id)
+    task = work.create(
+        "请抓取公开文档并总结",
+        staff_id,
+        dispatch={"source": "staff", "member": staff_id, "role": role["id"]},
+    )
+    work.start(task.id, 1)
+
+    observed: dict = {}
+
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None):
+        assert decide is not None
+        # 1. 高危写/执行类权限询问立即 fail-closed 拒绝，不进入审批箱
+        denied_exec = await decide(PermissionAsk(title="Run rm -rf", kind="execute", raw_input={"cmd": "rm -rf /"}))
+        observed["denied_exec"] = denied_exec
+
+        # 2. 只读类权限询问进入统一审批箱（Desktop + iOS 2.0 mobile_snapshot 均可审批）
+        async def approve_from_mobile():
+            for _ in range(50):
+                snap = service.actions.mobile_snapshot()
+                if snap["cards"]:
+                    card = snap["cards"][0]
+                    observed["mobile_card"] = card
+                    with owner_route(root):
+                        service.actions.decide(
+                            card["task_id"],
+                            card["id"],
+                            approve=True,
+                            expected_digest=card["digest"],
+                            nonce=card["nonce"],
+                            round=card["round"],
+                            instance=card["instance"],
+                            runtime=card["runtime"],
+                        )
+                    return
+                await asyncio.sleep(0.01)
+            raise AssertionError("approval card never appeared in mobile_snapshot")
+
+        approver = asyncio.create_task(approve_from_mobile())
+        approved_fetch = await decide(
+            PermissionAsk(
+                title="Fetch release notes",
+                kind="fetch",
+                raw_input={"url": "https://example.com/notes"},
+                locations=["https://example.com/notes"],
+            )
+        )
+        await approver
+        observed["approved_fetch"] = approved_fetch
+        return {"harnessId": hid, "ok": True, "text": "已按批准读取并完成总结。", "error": None, "model": None}
+
+    monkeypatch.setattr(hr, "run_harness_turn", fake_run_harness_turn)
+
+    async def run_all():
+        budget = _ActiveBudget(task.id, 600)
+        token = _BUDGET.set(budget)
+        try:
+            budget.resume()
+            return await staff_exec._execute_harness_specialist(
+                root,
+                work.get(task.id),
+                work,
+                role,
+                member,
+                lambda: None,
+                service,
+            )
+        finally:
+            budget.pause()
+            _BUDGET.reset(token)
+
+    reply = asyncio.run(run_all())
+    assert reply == "已按批准读取并完成总结。"
+    assert observed["denied_exec"] is False
+    assert observed["approved_fetch"] is True
+    card = observed["mobile_card"]
+    assert card["tool"] == "harness:gemini-cli:fetch"
+    assert card["kind"] == "read"
+    assert card["can_decide"] is True
+    assert "Fetch release notes" in card["message"]
