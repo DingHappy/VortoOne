@@ -47,6 +47,8 @@ export interface ChannelActions {
   seeRequest?: (askId: string) => void;
   /** "Pedir correção" after my 👎: my reply in the same conversation, quoting that message and mentioning its agent. */
   requestCorrection?: (message: MessageType, text: string) => void;
+  /** Hand off a message to another specialist in this channel/thread (review or continue), quoting the original. */
+  handoffToAgent?: (message: MessageType, targetHandle: string, text: string) => void;
   /** A quote was clicked: scroll to the original and highlight it (paging back if needed). */
   jumpTo?: (messageId: string) => void;
   /** "Mudar algo" on a mission's plan: the next message goes to its executor ("Respondendo: Plano"). */
