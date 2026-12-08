@@ -1566,6 +1566,12 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/harnesses",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/invitations/create",
     "methods": [
       "POST"
@@ -1575,6 +1581,12 @@
     "path": "/api/mobile/v2/keys",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/main-harness",
+    "methods": [
+      "PUT"
     ]
   },
   {

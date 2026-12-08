@@ -1245,6 +1245,39 @@ async def create_invitation(body: _CreateInvitationBody, request: Request):
     return _forward_response(code, data)
 
 
+class _MobileMainHarnessBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    harnessId: str = Field(default="", max_length=64)
+
+
+@router.get("/harnesses")
+async def list_mobile_harnesses(request: Request):
+    """Owner 手机端读取外部 Harness 列表与主助理当前运行引擎。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以查看或切换外部 Harness")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(request, session, "GET", f"{org}/harnesses")
+    return _forward_response(code, data)
+
+
+@router.put("/main-harness")
+async def switch_mobile_main_harness(body: _MobileMainHarnessBody, request: Request):
+    """Owner 手机端远程切换主助理运行引擎（VortoOne 原生或任意已就绪外部 Harness）。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以切换主助理引擎")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(
+        request,
+        session,
+        "PUT",
+        f"{org}/main-harness",
+        json_body={"harnessId": body.harnessId},
+    )
+    return _forward_response(code, data)
+
+
 # ── 工作台、交付物阅读与附件上传 ──────────────────────────────────────────────
 
 _MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024

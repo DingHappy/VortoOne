@@ -217,11 +217,58 @@ struct ConversationDetailView: View {
 
             if threadId == nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showChannelInfo = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 16))
+                    HStack(spacing: 8) {
+                        if conversation.kind == .privateAssistant,
+                           store.isOwner,
+                           (!store.readyHarnesses.isEmpty || store.mainHarness != "vortocode")
+                        {
+                            Menu {
+                                Button {
+                                    Task { await store.switchMainHarness(to: "vortocode") }
+                                } label: {
+                                    Label(
+                                        "VortoOne 原生",
+                                        systemImage: store.mainHarness == "vortocode" ? "checkmark" : "sparkles"
+                                    )
+                                }
+                                ForEach(store.readyHarnesses) { harness in
+                                    Button {
+                                        Task { await store.switchMainHarness(to: harness.id) }
+                                    } label: {
+                                        Label(
+                                            harness.name,
+                                            systemImage: store.mainHarness == harness.id ? "checkmark" : "terminal"
+                                        )
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(V2HarnessItem.shortName(for: store.mainHarness))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                }
+                                .foregroundStyle(store.mainHarness == "vortocode" ? Palette.ink : Palette.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule().fill(
+                                        store.mainHarness == "vortocode"
+                                            ? Palette.sidebar
+                                            : Palette.accent.opacity(0.14)
+                                    )
+                                )
+                            }
+                            .disabled(store.isSwitchingMainHarness)
+                        }
+
+                        Button {
+                            showChannelInfo = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 16))
+                        }
                     }
                 }
             }

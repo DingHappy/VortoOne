@@ -57,8 +57,11 @@ final class WorkspaceStore: ObservableObject {
     @Published var pendingOutbox: [V2PendingOutboxMessage] = []
     @Published var isFlushingOutbox: Bool = false
 
-    // MARK: - Tab 3: Team / Devices / Invitations
+    // MARK: - Tab 3: Team / Devices / Invitations / Harnesses
     @Published var devices: [V2Device] = []
+    @Published var harnesses: [V2HarnessItem] = []
+    @Published var mainHarness: String = "vortocode"
+    @Published var isSwitchingMainHarness: Bool = false
     @Published var isRefreshing: Bool = false
     @Published var isPushEnabled: Bool = false
     @Published var isEnablingPush: Bool = false
@@ -137,6 +140,27 @@ final class WorkspaceStore: ObservableObject {
 
     var sharedSpecialists: [V2Agent] {
         conversations.agents.filter { !$0.isPrivateAssistant }
+    }
+
+    var readyHarnesses: [V2HarnessItem] {
+        harnesses.filter(\.ready)
+    }
+
+    func switchMainHarness(to harnessId: String) async {
+        guard let ws = activeWorkspace, let token = activeToken, isOwner else { return }
+        guard harnessId != mainHarness else { return }
+        isSwitchingMainHarness = true
+        bannerError = nil
+        defer { isSwitchingMainHarness = false }
+        do {
+            let resp = try await api.setMainHarness(origin: ws.origin, token: token, harnessId: harnessId)
+            mainHarness = resp.mainHarness
+            if let conv = try? await api.conversations(origin: ws.origin, token: token) {
+                conversations = conv
+            }
+        } catch {
+            bannerError = error.localizedDescription
+        }
     }
 
     var localCacheSizeText: String {
@@ -880,14 +904,25 @@ final class WorkspaceStore: ObservableObject {
             async let notifTask = api.notifications(origin: ws.origin, token: token, filter: "all", limit: 60)
             async let appTask = api.approvals(origin: ws.origin, token: token)
             async let wbTask: V2Workbench? = try? await api.workbench(origin: ws.origin, token: token)
+            async let harnessTask: V2HarnessesResponse? = try? await api.harnesses(origin: ws.origin, token: token)
 
-            let (boot, conv, notifs, apps, wb) = try await (bootTask, convTask, notifTask, appTask, wbTask)
+            let (boot, conv, notifs, apps, wb, harnessResp) = try await (
+                bootTask, convTask, notifTask, appTask, wbTask, harnessTask
+            )
             bootstrap = boot
             conversations = conv
             notifications = notifs.items
             approvals = apps
             if let wb {
                 workbench = wb
+            }
+            if let harnessResp {
+                harnesses = harnessResp.harnesses
+                mainHarness = harnessResp.mainHarness ?? "vortocode"
+            } else if let activeHid = conv.agents.first(where: \.isPrivateAssistant)?.effectiveHarnessId {
+                mainHarness = activeHid
+            } else {
+                mainHarness = "vortocode"
             }
             isOfflineMode = false
             lastSyncedAt = Date()
