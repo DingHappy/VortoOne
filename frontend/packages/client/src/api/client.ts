@@ -273,6 +273,8 @@ import type {
   HarnessesResponse,
   HarnessRunInput,
   HarnessRunResult,
+  RegisteredProject,
+  RegisterProjectInput,
   RemoteAccessStatus,
   RemoteAccessUpdateInput,
   Role,
@@ -984,6 +986,11 @@ export interface ApiClient {
     harnesses(orgId: string): Promise<HarnessesResponse>;
     runHarness(orgId: string, harnessId: string, input: HarnessRunInput): Promise<HarnessRunResult>;
     createHarnessAgent(orgId: string, harnessId: string, input: CreateHarnessAgentInput): Promise<Agent>;
+    registerProject(
+      orgId: string,
+      input: RegisterProjectInput,
+    ): Promise<{ project: RegisteredProject; projects: RegisteredProject[] }>;
+    deleteProject(orgId: string, projectName: string): Promise<{ projects: RegisteredProject[] }>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

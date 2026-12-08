@@ -182,10 +182,17 @@ def create_harness_specialist(
     model: Any = "",
     project: str = "",
 ) -> str:
-    """Bind a ready external AI harness as a team Slime specialist usable in DMs & channels."""
+    """Bind a ready external AI harness as a team Slime specialist usable in DMs & channels.
+
+    Supports 1-to-many specialists per harness (each with its own handle & role).
+    When ``project`` is provided for a project-capable harness (``codex``, ``claude-code``, ``opencode``),
+    creates a sandboxed developer specialist bound to a registered local Git repository copy with
+    automatic delivery branches for owner review.
+    """
     from src.agents.harness_registry import get_harness_spec
     from src.workflow.members.profile_preferences import check_agent_handle
     from src.workflow.staff.owner_confirmation import owner_route
+    from src.workflow.staff.projects import bind as bind_project
     from src.workflow.staff.registry import StaffRegistry
     from src.workflow.staff.roles import HARNESS_SPECIALIST_ENGINES, builtin_roles
     from src.workflow.tasks.tasks import TASK_STATE_LOCK
@@ -194,8 +201,9 @@ def create_harness_specialist(
     spec = get_harness_spec(harness_id)
     if spec is None:
         raise ValueError(f"未知的外部 Harness：{harness_id}")
+    clean_project = str(project or "").strip()
     if spec.id == "codex":
-        return create_personal_codex(root, actor, name=str(name), handle=str(handle), project=project)
+        return create_personal_codex(root, actor, name=str(name), handle=str(handle), project=clean_project)
     if spec.id not in HARNESS_SPECIALIST_ENGINES:
         raise ValueError(f"当前不支持将 {spec.name} 绑定为团队专员")
 
@@ -206,21 +214,45 @@ def create_harness_specialist(
     if not isinstance(handle, str) or not _HANDLE.fullmatch(handle) or handle in _RESERVED:
         raise ValueError("handle 只能是 2～32 个小写字母、数字、- 或 _，且不能是保留的名字")
 
-    reviewer = next(item for item in builtin_roles(legacy=True) if item["id"] == "reviewer")
-    role_id = f"harness-specialist-{spec.id}-{uuid.uuid4().hex[:8]}"
-    brief = clean_instructions or (
-        f"你是基于 {spec.name} ({spec.vendor}) 的团队 AI 专员「{clean_name}」。"
-        "按要求提供准确、直接的协助与代码/技术分析，查不到或不确定时如实说明，不要编造。"
-    )
-    role_data = {
-        "id": role_id,
-        "title": clean_title,
-        "brief": brief,
-        "grants": deepcopy(reviewer["grants"]),
-        "engine": [spec.id],
-        "max_steps": 12,
-        "timeout_seconds": 600,
-    }
+    if clean_project:
+        developer = next(item for item in builtin_roles() if item["id"] == "developer")
+        if spec.id not in developer["engine"]:
+            raise ValueError(
+                f"{spec.name} 目前仅支持只读对话专员；绑定本地 Git 项目写代码请选择 ChatGPT (Codex)、Claude Code 或 OpenCode"
+            )
+        role_id = f"harness-dev-{spec.id}-{uuid.uuid4().hex[:8]}"
+        brief = clean_instructions or (
+            f"你是基于 {spec.name} ({spec.vendor}) 的隔离项目开发专员「{clean_name}」，绑定项目 {clean_project}。"
+            "仅在一次性项目副本里读写代码，改动聚焦需求并交回分支供主人审查。"
+        )
+        role_data: dict[str, Any] = {
+            "id": role_id,
+            "title": clean_title,
+            "brief": brief,
+            "grants": deepcopy(developer["grants"]),
+            "engine": [spec.id],
+            "max_steps": developer["max_steps"],
+            "timeout_seconds": developer["timeout_seconds"],
+            "project": clean_project,
+        }
+        role_data = bind_project(role_data)
+    else:
+        reviewer = next(item for item in builtin_roles(legacy=True) if item["id"] == "reviewer")
+        role_id = f"harness-specialist-{spec.id}-{uuid.uuid4().hex[:8]}"
+        brief = clean_instructions or (
+            f"你是基于 {spec.name} ({spec.vendor}) 的团队 AI 专员「{clean_name}」。"
+            "按要求提供准确、直接的协助与代码/技术分析，查不到或不确定时如实说明，不要编造。"
+        )
+        role_data = {
+            "id": role_id,
+            "title": clean_title,
+            "brief": brief,
+            "grants": deepcopy(reviewer["grants"]),
+            "engine": [spec.id],
+            "max_steps": 12,
+            "timeout_seconds": 600,
+        }
+
     member_data = {
         "id": handle,
         "name": clean_name,

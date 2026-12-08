@@ -428,3 +428,157 @@ def test_harness_permission_ask_bridges_to_unified_and_mobile_approval_inbox(mon
     assert card["kind"] == "read"
     assert card["can_decide"] is True
     assert "Fetch release notes" in card["message"]
+
+
+def test_project_registry_and_multi_specialist_project_binding(monkeypatch, tmp_path):
+    """本地 Git 项目管理 CRUD + 单 Harness 一对多专员 + 项目级隔离写代码专员绑定。"""
+    import subprocess
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_registry as hr
+    from src.web import app_views
+    from src.web.server import app
+    from src.workflow.staff.registry import StaffRegistry
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-proj-token")
+    projects_file = tmp_path / "resident_projects.json"
+    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(projects_file))
+    org_id = app_views.home_id(str(tmp_path))
+
+    # 创建两个真实的本地 Git 仓库 + 一个非 Git 目录
+    repo_web = tmp_path / "repo-web"
+    repo_api = tmp_path / "repo-api"
+    not_git = tmp_path / "plain-dir"
+    for d in (repo_web, repo_api, not_git):
+        d.mkdir()
+    subprocess.run(["git", "init", str(repo_web)], check=True, capture_output=True)
+    subprocess.run(["git", "init", str(repo_api)], check=True, capture_output=True)
+
+    ready_claude = {
+        "id": "claude-code",
+        "name": "Claude Code",
+        "vendor": "Anthropic",
+        "protocol": "cli",
+        "status": "ready",
+        "installed": True,
+        "ready": True,
+        "binaryPath": "/usr/local/bin/claude",
+        "model": None,
+        "capabilities": ["chat", "code", "agent_engine", "confined_sandbox"],
+        "installUrl": "https://docs.anthropic.com/en/docs/claude-code",
+        "authCommand": "claude login",
+        "summaryZh": "Claude Code",
+        "summaryEn": "Claude Code",
+    }
+    ready_gemini = {**ready_claude, "id": "gemini-cli", "name": "Gemini CLI", "vendor": "Google", "protocol": "acp"}
+
+    async def fake_inspect_harness(hid: str):
+        if hid == "claude-code":
+            return dict(ready_claude)
+        if hid == "gemini-cli":
+            return dict(ready_gemini)
+        return None
+
+    async def fake_inspect_all():
+        return {
+            "harnesses": [dict(ready_claude), dict(ready_gemini)],
+            "summary": {"total": 2, "installed": 2, "ready": 2},
+        }
+
+    monkeypatch.setattr(hr, "inspect_harness", fake_inspect_harness)
+    monkeypatch.setattr(hr, "inspect_all_harnesses", fake_inspect_all)
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-proj-token", "Origin": "http://testserver"}
+
+    # 1. 非 Git 目录登记被拒
+    r_bad = client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "BadDir", "repoRoot": str(not_git)},
+    )
+    assert r_bad.status_code == 400
+
+    # 2. 登记两个本地 Git 项目
+    r_p1 = client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "VortoWeb", "repoRoot": str(repo_web), "port": 8081},
+    )
+    assert r_p1.status_code == 200, r_p1.text
+    r_p2 = client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "VortoAPI", "repoRoot": str(repo_api), "port": 8082},
+    )
+    assert r_p2.status_code == 200, r_p2.text
+    assert len(r_p2.json()["projects"]) == 2
+
+    # 重复同名项目被拒
+    r_dup = client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "vortoweb", "repoRoot": str(repo_web)},
+    )
+    assert r_dup.status_code == 400
+
+    # 3. 同一 Harness（Claude Code）绑定 3 个不同专员（2 个项目写代码 + 1 个纯对话）
+    r_a1 = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/claude-code/agents",
+        headers=owner_h,
+        json={"name": "Claude 前端", "handle": "claude-web", "project": "VortoWeb"},
+    )
+    assert r_a1.status_code == 200, r_a1.text
+    assert r_a1.json()["boundProject"] == "VortoWeb"
+    assert r_a1.json()["harnessId"] == "claude-code"
+
+    r_a2 = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/claude-code/agents",
+        headers=owner_h,
+        json={"name": "Claude 后端", "handle": "claude-api", "project": "VortoAPI"},
+    )
+    assert r_a2.status_code == 200, r_a2.text
+    assert r_a2.json()["boundProject"] == "VortoAPI"
+
+    r_a3 = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/claude-code/agents",
+        headers=owner_h,
+        json={"name": "Claude 顾问", "handle": "claude-chat"},
+    )
+    assert r_a3.status_code == 200, r_a3.text
+    assert "boundProject" not in r_a3.json()
+
+    # 只读 Harness（Gemini CLI）尝试绑定项目返回 400
+    r_ro_proj = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/gemini-cli/agents",
+        headers=owner_h,
+        json={"name": "Gemini Dev", "handle": "gemini-dev", "project": "VortoWeb"},
+    )
+    assert r_ro_proj.status_code == 400
+
+    # 4. GET /harnesses 返回 supportsProjectBinding、projects 以及全部 3 个 boundAgents
+    r_list = client.get(f"/api/app/organizations/{org_id}/harnesses", headers=owner_h)
+    assert r_list.status_code == 200
+    body = r_list.json()
+    assert {p["name"] for p in body["projects"]} == {"VortoWeb", "VortoAPI"}
+    claude_row = next(h for h in body["harnesses"] if h["id"] == "claude-code")
+    gemini_row = next(h for h in body["harnesses"] if h["id"] == "gemini-cli")
+    assert claude_row["supportsProjectBinding"] is True
+    assert gemini_row["supportsProjectBinding"] is False
+    bound_map = {a["handle"]: a["project"] for a in claude_row["boundAgents"]}
+    assert bound_map == {"claude-web": "VortoWeb", "claude-api": "VortoAPI", "claude-chat": None}
+
+    # 验证 StaffRegistry 中项目开发专员具有正确的 project_binding 与 developer 权限
+    reg = StaffRegistry(str(tmp_path))
+    dev_member = reg.member("claude-web")
+    dev_role = reg.role(dev_member["role"])
+    assert dev_role["project"] == "VortoWeb"
+    assert dev_role["project_binding"]["repo_root"] == str(repo_web.resolve())
+    assert dev_role["grants"]["project"] is True
+    assert "write" in dev_role["grants"]["operations"]
+
+    # 5. 移除项目
+    r_del = client.delete(f"/api/app/organizations/{org_id}/projects/VortoAPI", headers=owner_h)
+    assert r_del.status_code == 200
+    assert [p["name"] for p in r_del.json()["projects"]] == ["VortoWeb"]

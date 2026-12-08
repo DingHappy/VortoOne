@@ -155,6 +155,7 @@ import type {
   PhoneKeys,
   CreateHarnessAgentInput,
   HarnessRunInput,
+  RegisterProjectInput,
   RemoteAccessStatus,
   RemoteAccessUpdateInput,
   Role,
@@ -2183,6 +2184,28 @@ export function useCreateHarnessAgent(orgId: string) {
       void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
       void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
       void qc.invalidateQueries({ queryKey: keys.team(orgId) });
+    },
+  });
+}
+
+export function useRegisterProject(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RegisterProjectInput) => api.approvals.registerProject(orgId, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
+    },
+  });
+}
+
+export function useDeleteProject(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectName: string) => api.approvals.deleteProject(orgId, projectName),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
     },
   });
 }

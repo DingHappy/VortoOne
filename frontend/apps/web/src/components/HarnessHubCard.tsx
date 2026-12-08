@@ -1,9 +1,12 @@
 import {
   useCreateHarnessAgent,
+  useDeleteProject,
   useHarnesses,
+  useRegisterProject,
   useRunHarness,
   type HarnessInfo,
   type HarnessRunResult,
+  type RegisteredProject,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import {
@@ -18,6 +21,7 @@ import {
   Field,
   Input,
   Segmented,
+  Select,
   Textarea,
 } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -66,8 +70,20 @@ function matchesFilter(harness: HarnessInfo, filter: FilterKind): boolean {
   return harness.installed && !harness.ready;
 }
 
-function suggestedHandle(harness: HarnessInfo): string {
-  const base = harness.id.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+function slugify(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function suggestedHandle(harness: HarnessInfo, project = ""): string {
+  const base = slugify(harness.id).slice(0, 16) || "harness";
+  if (project) {
+    const projSlug = slugify(project).slice(0, 14);
+    if (projSlug) return `${base}-${projSlug}`.slice(0, 32);
+  }
   const count = (harness.boundAgents?.length ?? 0) + 1;
   return count > 1 ? `${base}-${count}` : `${base}-agent`;
 }
@@ -80,17 +96,29 @@ export function HarnessHubCard() {
   const isOwner = !org.deletion && org.role === "owner";
 
   const query = useHarnesses(org.id, isOwner);
+  const removeProject = useDeleteProject(org.id);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
   const [binding, setBinding] = useState<HarnessInfo | null>(null);
+  const [addingProject, setAddingProject] = useState(false);
 
   if (!isOwner) return null;
 
   const harnesses = query.data?.harnesses ?? [];
+  const projects = query.data?.projects ?? [];
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
   const needsSetupCount = harnesses.filter((h) => h.installed && !h.ready).length;
   const missingCount = harnesses.filter((h) => !h.installed).length;
   const visible = harnesses.filter((h) => matchesFilter(h, filter));
+
+  const projectAgentCounts = new Map<string, number>();
+  for (const h of harnesses) {
+    for (const a of h.boundAgents ?? []) {
+      if (a.project) {
+        projectAgentCounts.set(a.project, (projectAgentCounts.get(a.project) ?? 0) + 1);
+      }
+    }
+  }
 
   return (
     <>
@@ -102,8 +130,8 @@ export function HarnessHubCard() {
           subtitle={
             query.data
               ? zh
-                ? `统一接入 ChatGPT (Codex)、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen，并可一键绑定为频道/私聊 AI 专员 · 已就绪 ${summary.ready} / ${summary.total}`
-                : `Unified hub for ChatGPT (Codex), Claude Code, Gemini CLI, Antigravity, OpenCode, DeepSeek, Pi & Qwen — bind any ready harness as a team specialist · ${summary.ready} / ${summary.total} ready`
+                ? `统一接入 8 大外部引擎，支持同一引擎绑定多个不同职责/不同 Git 项目的团队专员 · 已就绪 ${summary.ready} / ${summary.total}`
+                : `Unified hub for 8 external harnesses — bind multiple specialists & local Git projects per harness · ${summary.ready} / ${summary.total} ready`
               : zh
                 ? "正在扫描本机已安装的外部 AI 引擎与登录状态…"
                 : "Scanning locally installed external AI harnesses…"
@@ -144,67 +172,141 @@ export function HarnessHubCard() {
           </div>
         )}
 
-        {visible.map((harness) => (
-          <div key={harness.id} className="settings-row ac-actrow">
-            <div className="settings-row__text ac-actrow__text">
-              <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                <strong>{harness.name}</strong>
-                <Chip tone={statusTone(harness.status)}>{statusLabel(harness.status, zh)}</Chip>
-                <Chip tone="neutral">{harness.vendor}</Chip>
-                <Chip tone="info">{harness.protocol.toUpperCase()}</Chip>
-                {harness.model && <Chip tone="neutral">{harness.model}</Chip>}
-              </div>
-              <p className="small muted">{zh ? harness.summaryZh : harness.summaryEn}</p>
-              {!!harness.boundAgents?.length && (
-                <div className="row small" style={{ gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                  <span className="muted">{zh ? "已绑定专员：" : "Bound specialists:"}</span>
-                  {harness.boundAgents.map((agent) => (
-                    <Link
-                      key={agent.id}
-                      to="/org/$orgId/agents/$agentId"
-                      params={{ orgId: org.id, agentId: agent.id }}
-                      className="ac-link"
-                    >
-                      @{agent.handle} ({agent.name})
-                    </Link>
-                  ))}
+        {visible.map((harness) => {
+          const boundCount = harness.boundAgents?.length ?? 0;
+          return (
+            <div key={harness.id} className="settings-row ac-actrow">
+              <div className="settings-row__text ac-actrow__text">
+                <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>{harness.name}</strong>
+                  <Chip tone={statusTone(harness.status)}>{statusLabel(harness.status, zh)}</Chip>
+                  <Chip tone="neutral">{harness.vendor}</Chip>
+                  <Chip tone="info">{harness.protocol.toUpperCase()}</Chip>
+                  {harness.supportsProjectBinding && (
+                    <Chip tone="done">{zh ? "支持项目副本写代码" : "Git worktree coding"}</Chip>
+                  )}
+                  {harness.model && <Chip tone="neutral">{harness.model}</Chip>}
                 </div>
-              )}
-            </div>
+                <p className="small muted">{zh ? harness.summaryZh : harness.summaryEn}</p>
+                {boundCount > 0 && (
+                  <div className="row small" style={{ gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                    <span className="muted">
+                      {zh ? `已绑定专员 (${boundCount})：` : `Bound specialists (${boundCount}):`}
+                    </span>
+                    {harness.boundAgents?.map((agent) => (
+                      <Link
+                        key={agent.id}
+                        to="/org/$orgId/agents/$agentId"
+                        params={{ orgId: org.id, agentId: agent.id }}
+                        className="ac-link"
+                      >
+                        @{agent.handle} ({agent.name}
+                        {agent.project ? ` · ${agent.project}` : ""})
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              {harness.ready && (
-                <>
-                  <Button size="sm" icon="plus" variant="primary" onClick={() => setBinding(harness)}>
-                    {zh ? "绑定为专员" : "Bind specialist"}
-                  </Button>
-                  <Button size="sm" onClick={() => setTesting(harness)}>
-                    {zh ? "快速试跑" : "Quick test"}
-                  </Button>
-                </>
-              )}
-              {!harness.ready && harness.installed && harness.authCommand && (
-                <CommandBlock command={harness.authCommand} labelled />
-              )}
-              {!harness.ready && (
-                <a
-                  href={harness.installUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ac-btn ac-btn--ghost ac-btn--sm"
-                >
-                  {zh ? "安装 / 文档" : "Docs"}
-                </a>
-              )}
+              <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                {harness.ready && (
+                  <>
+                    <Button size="sm" icon="plus" variant="primary" onClick={() => setBinding(harness)}>
+                      {boundCount > 0
+                        ? zh
+                          ? "新增专员"
+                          : "Add specialist"
+                        : zh
+                          ? "绑定为专员"
+                          : "Bind specialist"}
+                    </Button>
+                    <Button size="sm" onClick={() => setTesting(harness)}>
+                      {zh ? "快速试跑" : "Quick test"}
+                    </Button>
+                  </>
+                )}
+                {!harness.ready && harness.installed && harness.authCommand && (
+                  <CommandBlock command={harness.authCommand} labelled />
+                )}
+                {!harness.ready && (
+                  <a
+                    href={harness.installUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ac-btn ac-btn--ghost ac-btn--sm"
+                  >
+                    {zh ? "安装 / 文档" : "Docs"}
+                  </a>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {query.isSuccess && visible.length === 0 && (
           <p className="small muted" style={{ padding: "8px 0" }}>
             {zh ? "当前筛选条件下没有外部 Harness。" : "No harnesses match this filter."}
           </p>
         )}
+      </Card>
+
+      <Card aria-labelledby="local-projects-title">
+        <CardHeader
+          id="local-projects-title"
+          icon="link"
+          title={zh ? "本地 Git 项目管理" : "Local Git Projects"}
+          subtitle={
+            zh
+              ? "登记本机 Git 仓库根目录后，可将 ChatGPT (Codex)、Claude Code 或 OpenCode 绑定为项目级隔离写代码专员，改动自动交回独立分支供你审查。"
+              : "Register local Git repository roots so ChatGPT (Codex), Claude Code, or OpenCode specialists can edit isolated worktree copies and deliver review branches."
+          }
+          action={
+            <Button size="sm" icon="plus" variant="primary" onClick={() => setAddingProject(true)}>
+              {zh ? "登记 Git 项目" : "Register project"}
+            </Button>
+          }
+        />
+
+        {removeProject.isError && (
+          <Alert tone="danger">{errorText(t, removeProject.error, i18n.language)}</Alert>
+        )}
+
+        {projects.length === 0 && (
+          <p className="small muted" style={{ padding: "8px 0" }}>
+            {zh
+              ? "尚未登记任何本地 Git 项目。点击右上角「登记 Git 项目」填入本地仓库路径即可开始。"
+              : "No local Git projects registered yet. Click Register project to add a local repository root."}
+          </p>
+        )}
+
+        {projects.map((proj) => {
+          const usedBy = projectAgentCounts.get(proj.name) ?? 0;
+          return (
+            <div key={proj.name} className="settings-row ac-actrow">
+              <div className="settings-row__text ac-actrow__text">
+                <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>{proj.name}</strong>
+                  <Chip tone="neutral">{`:${proj.port}`}</Chip>
+                  {usedBy > 0 && (
+                    <Chip tone="done">
+                      {zh ? `${usedBy} 个专员已绑定` : `${usedBy} specialist${usedBy > 1 ? "s" : ""}`}
+                    </Chip>
+                  )}
+                </div>
+                <p className="small muted" style={{ wordBreak: "break-all" }}>
+                  {proj.repoRoot}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                disabled={removeProject.isPending}
+                onClick={() => removeProject.mutate(proj.name)}
+              >
+                {zh ? "移除" : "Remove"}
+              </Button>
+            </div>
+          );
+        })}
       </Card>
 
       {testing && (
@@ -220,8 +322,13 @@ export function HarnessHubCard() {
         <CreateHarnessAgentDialog
           orgId={org.id}
           harness={binding}
+          projects={projects}
           zh={zh}
           onClose={() => setBinding(null)}
+          onOpenRegisterProject={() => {
+            setBinding(null);
+            setAddingProject(true);
+          }}
           onCreated={(agentId) => {
             setBinding(null);
             void navigate({
@@ -231,29 +338,150 @@ export function HarnessHubCard() {
           }}
         />
       )}
+
+      {addingProject && (
+        <RegisterProjectDialog
+          orgId={org.id}
+          zh={zh}
+          onClose={() => setAddingProject(false)}
+        />
+      )}
     </>
+  );
+}
+
+function RegisterProjectDialog({
+  orgId,
+  zh,
+  onClose,
+}: {
+  orgId: string;
+  zh: boolean;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [name, setName] = useState("");
+  const [repoRoot, setRepoRoot] = useState("");
+  const [port, setPort] = useState("8080");
+  const register = useRegisterProject(orgId);
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleanName = name.trim();
+    const cleanRoot = repoRoot.trim();
+    const parsedPort = Number.parseInt(port.trim() || "8080", 10);
+    if (!cleanName || !cleanRoot || register.isPending) return;
+    register.mutate(
+      {
+        name: cleanName,
+        repoRoot: cleanRoot,
+        port: Number.isFinite(parsedPort) ? parsedPort : 8080,
+      },
+      { onSuccess: () => onClose() },
+    );
+  };
+
+  return (
+    <Dialog
+      open
+      title={zh ? "登记本地 Git 项目" : "Register Local Git Project"}
+      description={
+        zh
+          ? "填入本机 Git 仓库根目录的绝对路径。绑定后，AI 专员只会在一次性隔离副本（worktree）里读写代码并交付独立分支，不会直接改脏你的主分支。"
+          : "Enter the absolute path to a local Git repository root. Specialists work in isolated worktree copies and return a review branch."
+      }
+      onOpenChange={(open) => {
+        if (!open && !register.isPending) onClose();
+      }}
+      closeLabel={t("common.close")}
+    >
+      <form onSubmit={onSubmit}>
+        <DialogBody>
+          <Field label={zh ? "项目名称" : "Project name"} id="register-project-name">
+            <Input
+              id="register-project-name"
+              placeholder={zh ? "例如：VortoCode" : "e.g., VortoCode"}
+              value={name}
+              maxLength={100}
+              disabled={register.isPending}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          <Field label={zh ? "Git 仓库根目录绝对路径" : "Git repo root absolute path"} id="register-project-root">
+            <Input
+              id="register-project-root"
+              placeholder="/Users/you/projects/my-repo"
+              value={repoRoot}
+              maxLength={1024}
+              disabled={register.isPending}
+              onChange={(event) => setRepoRoot(event.target.value)}
+            />
+          </Field>
+          <Field label={zh ? "本地服务端口（可选，默认 8080）" : "Local port (optional, default 8080)"} id="register-project-port">
+            <Input
+              id="register-project-port"
+              value={port}
+              maxLength={5}
+              disabled={register.isPending}
+              onChange={(event) => setPort(event.target.value)}
+            />
+          </Field>
+          {register.isError && (
+            <Alert tone="danger">{errorText(t, register.error, i18n.language)}</Alert>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" disabled={register.isPending} onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!name.trim() || !repoRoot.trim() || register.isPending}
+            loading={register.isPending}
+          >
+            {zh ? "保存项目" : "Register project"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
   );
 }
 
 function CreateHarnessAgentDialog({
   orgId,
   harness,
+  projects,
   zh,
   onClose,
+  onOpenRegisterProject,
   onCreated,
 }: {
   orgId: string;
   harness: HarnessInfo;
+  projects: RegisteredProject[];
   zh: boolean;
   onClose: () => void;
+  onOpenRegisterProject: () => void;
   onCreated: (agentId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const [project, setProject] = useState("");
   const [name, setName] = useState(zh ? `${harness.name} 专员` : `${harness.name} Specialist`);
   const [handle, setHandle] = useState(() => suggestedHandle(harness));
   const [title, setTitle] = useState(harness.name);
   const [instructions, setInstructions] = useState("");
   const create = useCreateHarnessAgent(orgId);
+
+  const onProjectChange = (nextProject: string) => {
+    setProject(nextProject);
+    setHandle(suggestedHandle(harness, nextProject));
+    if (nextProject) {
+      setName(zh ? `${harness.name} · ${nextProject}` : `${harness.name} · ${nextProject}`);
+    } else {
+      setName(zh ? `${harness.name} 专员` : `${harness.name} Specialist`);
+    }
+  };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -268,6 +496,7 @@ function CreateHarnessAgentDialog({
           handle: cleanHandle,
           title: title.trim() || undefined,
           instructions: instructions.trim() || undefined,
+          project: project || undefined,
         },
       },
       { onSuccess: (agent) => onCreated(agent.id) },
@@ -280,8 +509,8 @@ function CreateHarnessAgentDialog({
       title={zh ? `将 ${harness.name} 绑定为团队专员` : `Bind ${harness.name} as Team Specialist`}
       description={
         zh
-          ? "创建后该专员将自动同步到桌面端与 iOS 2.0，可直接私聊或在团队频道里 @ 呼叫协同。"
-          : "Once created, this specialist syncs to Desktop and iOS 2.0 for direct messages and @mentions in team channels."
+          ? "同一个外部引擎可创建多个不同职责或不同 Git 项目的专员；创建后自动同步到桌面端与 iOS 2.0。"
+          : "You can bind multiple specialists (different roles or Git projects) to the same harness; they sync automatically to Desktop and iOS 2.0."
       }
       onOpenChange={(open) => {
         if (!open && !create.isPending) onClose();
@@ -290,6 +519,41 @@ function CreateHarnessAgentDialog({
     >
       <form onSubmit={onSubmit}>
         <DialogBody>
+          {harness.supportsProjectBinding && (
+            <Field
+              label={
+                zh
+                  ? "绑定本地 Git 项目（可选 · 开启隔离副本写代码 + 自动交付分支）"
+                  : "Bind local Git project (optional · sandboxed worktree coding + delivery branch)"
+              }
+              id="harness-agent-project"
+            >
+              {projects.length > 0 ? (
+                <Select
+                  id="harness-agent-project"
+                  value={project}
+                  disabled={create.isPending}
+                  onValueChange={onProjectChange}
+                  options={[
+                    { value: "", label: zh ? "仅对话（不绑定项目）" : "Chat only (no project)" },
+                    ...projects.map((p) => ({
+                      value: p.name,
+                      label: `${p.name} (${p.repoRoot})`,
+                    })),
+                  ]}
+                />
+              ) : (
+                <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="small muted">
+                    {zh ? "尚未登记本地 Git 项目（可先创建纯对话专员，或先登记项目）：" : "No local Git projects registered yet:"}
+                  </span>
+                  <Button type="button" size="sm" onClick={onOpenRegisterProject}>
+                    {zh ? "去登记 Git 项目" : "Register project"}
+                  </Button>
+                </div>
+              )}
+            </Field>
+          )}
           <Field label={zh ? "专员名称" : "Specialist name"} id="harness-agent-name">
             <Input
               id="harness-agent-name"
@@ -327,8 +591,8 @@ function CreateHarnessAgentDialog({
               maxLength={4000}
               placeholder={
                 zh
-                  ? "例如：专注架构评审、性能剖析与代码排查，回复保持精炼并附具体建议。"
-                  : "e.g., Focus on architecture review and debugging with concise, actionable suggestions."
+                  ? "例如：专注前端页面与组件开发，每次改动保持精炼并附验证说明。"
+                  : "e.g., Focus on frontend components with concise, well-tested diffs."
               }
               value={instructions}
               disabled={create.isPending}
