@@ -15,7 +15,8 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from src.utils.state_dir import state_dir
 
@@ -286,6 +287,210 @@ async def fetch_deepseek_balance(api_key: str = "") -> Optional[Dict[str, Any]]:
     }
 
 
+def _resolve_api_provider_credentials() -> Dict[str, Tuple[str, str]]:
+    """从环境变量和桌面端已保存模型端点中识别 OpenRouter / Moonshot / SiliconFlow 的官方 Key 与 Host。"""
+    found: Dict[str, Tuple[str, str]] = {}
+
+    def _put(pid: str, key: str, host: str) -> None:
+        clean = (key or "").strip()
+        if clean and clean != "not-required" and pid not in found:
+            found[pid] = (clean, host)
+
+    _put("openrouter", os.getenv("OPENROUTER_API_KEY", ""), "openrouter.ai")
+    _put("moonshot", os.getenv("MOONSHOT_API_KEY", "") or os.getenv("KIMI_API_KEY", ""), "api.moonshot.cn")
+    _put("siliconflow", os.getenv("SILICONFLOW_API_KEY", ""), "api.siliconflow.cn")
+
+    try:
+        from src.llm import desktop_models
+
+        _, models = desktop_models.saved()
+        for m in models:
+            host = urlsplit(m.base_url).netloc.lower()
+            if host == "openrouter.ai" or host.endswith(".openrouter.ai"):
+                _put("openrouter", m.api_key, "openrouter.ai")
+            elif host in ("api.moonshot.cn", "api.moonshot.ai"):
+                _put("moonshot", m.api_key, host)
+            elif host in ("api.siliconflow.cn", "api.siliconflow.com"):
+                _put("siliconflow", m.api_key, host)
+    except Exception:
+        pass
+    return found
+
+
+async def fetch_provider_balance(provider_id: str, api_key: str, host: str) -> Optional[Dict[str, Any]]:
+    """查询 OpenRouter / Moonshot (Kimi) / SiliconFlow 官方实时余额（仅返回脱敏币种与金额）。"""
+    import httpx
+
+    if not api_key:
+        return None
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        if provider_id == "openrouter":
+            resp = await client.get("https://openrouter.ai/api/v1/credits", headers=headers)
+            if resp.status_code != 200:
+                raise RuntimeError(f"OpenRouter 余额接口返回 HTTP {resp.status_code}")
+            body = resp.json()
+            data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+            if not isinstance(data, dict):
+                raise RuntimeError("OpenRouter 余额接口返回格式异常")
+            total_credits = float(data.get("total_credits") or 0.0)
+            total_usage = float(data.get("total_usage") or 0.0)
+            remaining = max(0.0, total_credits - total_usage)
+            return {
+                "isAvailable": remaining > 0,
+                "entries": [
+                    {
+                        "currency": "USD",
+                        "totalBalance": f"{remaining:.2f}",
+                        "grantedBalance": "0.00",
+                        "toppedUpBalance": f"{remaining:.2f}",
+                    }
+                ],
+            }
+
+        if provider_id == "moonshot":
+            base_host = host if host in ("api.moonshot.cn", "api.moonshot.ai") else "api.moonshot.cn"
+            resp = await client.get(f"https://{base_host}/v1/users/me/balance", headers=headers)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Moonshot 余额接口返回 HTTP {resp.status_code}")
+            body = resp.json()
+            data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+            if not isinstance(data, dict):
+                raise RuntimeError("Moonshot 余额接口返回格式异常")
+            avail = float(data.get("available_balance") or 0.0)
+            cash = float(data.get("cash_balance") or 0.0)
+            voucher = float(data.get("voucher_balance") or 0.0)
+            currency = "USD" if base_host.endswith(".ai") else "CNY"
+            return {
+                "isAvailable": avail > 0,
+                "entries": [
+                    {
+                        "currency": currency,
+                        "totalBalance": f"{avail:.2f}",
+                        "grantedBalance": f"{voucher:.2f}",
+                        "toppedUpBalance": f"{cash:.2f}",
+                    }
+                ],
+            }
+
+        if provider_id == "siliconflow":
+            base_host = host if host in ("api.siliconflow.cn", "api.siliconflow.com") else "api.siliconflow.cn"
+            resp = await client.get(f"https://{base_host}/v1/user/info", headers=headers)
+            if resp.status_code != 200:
+                raise RuntimeError(f"SiliconFlow 余额接口返回 HTTP {resp.status_code}")
+            body = resp.json()
+            data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+            if not isinstance(data, dict):
+                raise RuntimeError("SiliconFlow 余额接口返回格式异常")
+            total = float(data.get("totalBalance") or data.get("balance") or 0.0)
+            charge = float(data.get("chargeBalance") or 0.0)
+            gift = max(0.0, float(data.get("balance") or 0.0))
+            currency = "USD" if base_host.endswith(".com") else "CNY"
+            return {
+                "isAvailable": total > 0,
+                "entries": [
+                    {
+                        "currency": currency,
+                        "totalBalance": f"{total:.2f}",
+                        "grantedBalance": f"{gift:.2f}",
+                        "toppedUpBalance": f"{charge:.2f}",
+                    }
+                ],
+            }
+    return None
+
+
+_API_PROVIDER_META: Tuple[Tuple[str, str, str], ...] = (
+    ("openrouter", "OpenRouter", "OpenRouter"),
+    ("moonshot", "Moonshot (Kimi)", "Moonshot AI"),
+    ("siliconflow", "SiliconFlow", "SiliconFlow"),
+)
+
+
+def _format_reset_hint_zh(resets_at: Optional[int], now_ts: float) -> str:
+    if not resets_at:
+        return ""
+    diff = int(resets_at - now_ts)
+    if diff <= 0:
+        return "即将刷新"
+    mins = max(1, (diff + 59) // 60)
+    if mins < 60:
+        return f"约 {mins} 分钟后刷新"
+    hours = mins // 60
+    rem_mins = mins % 60
+    if hours < 24:
+        return f"约 {hours} 小时 {rem_mins} 分后刷新" if rem_mins else f"约 {hours} 小时后刷新"
+    days = hours // 24
+    rem_hours = hours % 24
+    return f"约 {days} 天 {rem_hours} 小时后刷新" if rem_hours else f"约 {days} 天后刷新"
+
+
+def _build_alerts(items: List[Dict[str, Any]], now_ts: float) -> List[Dict[str, Any]]:
+    """根据所有已关联平台的额度窗口与余额，生成面向 Owner 的主动预警列表（仅提醒与等待恢复，不切换模型）。"""
+    alerts: List[Dict[str, Any]] = []
+    for item in items:
+        status = str(item.get("status") or "ok")
+        if status not in ("warning", "rate_limited"):
+            continue
+        name = str(item.get("name") or item.get("harnessId") or "")
+        hid = str(item.get("harnessId") or "")
+        bal = item.get("balance")
+        windows = item.get("windows") or []
+
+        if isinstance(bal, dict) and bal.get("entries"):
+            e0 = bal["entries"][0]
+            sym = "¥" if e0.get("currency") == "CNY" else "$" if e0.get("currency") == "USD" else f"{e0.get('currency')} "
+            total = e0.get("totalBalance", "0")
+            if status == "rate_limited":
+                msg_zh = f"{name} 账户余额已耗尽（{sym}{total}），请充值后继续使用"
+                msg_en = f"{name} balance exhausted ({sym}{total}); top up to resume"
+            else:
+                msg_zh = f"{name} 账户余额偏低（剩余 {sym}{total}），建议留意充值"
+                msg_en = f"{name} balance is low ({sym}{total} remaining)"
+            alerts.append(
+                {
+                    "harnessId": hid,
+                    "name": name,
+                    "severity": status,
+                    "resetsAt": None,
+                    "messageZh": msg_zh,
+                    "messageEn": msg_en,
+                }
+            )
+            continue
+
+        # 找最紧迫的订阅窗口
+        chosen_win: Optional[Dict[str, Any]] = None
+        for w in windows:
+            if isinstance(w.get("remainingPercent"), (int, float)):
+                if chosen_win is None or float(w["remainingPercent"]) < float(chosen_win["remainingPercent"]):
+                    chosen_win = w
+        resets_at = chosen_win.get("resetsAt") if isinstance(chosen_win, dict) else None
+        reset_zh = _format_reset_hint_zh(resets_at if isinstance(resets_at, int) else None, now_ts)
+        win_label = str(chosen_win.get("label") or "订阅窗口") if isinstance(chosen_win, dict) else "订阅窗口"
+        rem = chosen_win.get("remainingPercent") if isinstance(chosen_win, dict) else None
+        if status == "rate_limited":
+            suffix = f"，{reset_zh}" if reset_zh else ""
+            msg_zh = f"{name} 已达额度上限{suffix}（等待额度恢复）"
+            msg_en = f"{name} reached its rate limit; waiting for quota reset"
+        else:
+            pct_text = f"仅剩 {round(float(rem))}%" if isinstance(rem, (int, float)) else "接近上限"
+            suffix = f"，{reset_zh}" if reset_zh else ""
+            msg_zh = f"{name} {win_label}{pct_text}{suffix}"
+            msg_en = f"{name} quota is running low"
+        alerts.append(
+            {
+                "harnessId": hid,
+                "name": name,
+                "severity": status,
+                "resetsAt": resets_at if isinstance(resets_at, int) else None,
+                "messageZh": msg_zh,
+                "messageEn": msg_en,
+            }
+        )
+    return alerts
+
+
 async def collect_owner_harness_quotas(
     workspace_root: str,
     *,
@@ -299,6 +504,7 @@ async def collect_owner_harness_quotas(
     today = _today_utc()
     all_payload = await inspect_all_harnesses()
     deepseek_key = await asyncio.to_thread(_resolve_deepseek_api_key)
+    api_providers = await asyncio.to_thread(_resolve_api_provider_credentials)
     store = _load_store(workspace_root)
     store_dirty = False
     items: List[Dict[str, Any]] = []
@@ -404,10 +610,62 @@ async def collect_owner_harness_quotas(
             }
         )
 
+    # 附加已保存的第三方按量计费 API 平台余额（OpenRouter / Moonshot / SiliconFlow）
+    for pid, display_name, vendor_name in _API_PROVIDER_META:
+        cred = api_providers.get(pid)
+        raw_entry = store.get(pid) if isinstance(store.get(pid), dict) else None
+        if cred is None and raw_entry is None:
+            continue
+        entry = _normalize_entry(raw_entry or {}, today)
+        balance_obj: Optional[Dict[str, Any]] = entry.get("balance") if isinstance(entry.get("balance"), dict) else None
+        probe_error = None
+        if cred is not None:
+            api_key, host = cred
+            last_probe_ts = float(entry.get("liveProbeTs") or 0.0)
+            should_probe = refresh or (now_ts - last_probe_ts > _LIVE_CACHE_TTL_SECONDS) or balance_obj is None
+            if should_probe:
+                try:
+                    live_bal = await fetch_provider_balance(pid, api_key, host)
+                    if live_bal is not None:
+                        balance_obj = live_bal
+                        entry["balance"] = balance_obj
+                        entry["source"] = "official_balance"
+                        entry["liveProbeTs"] = now_ts
+                        entry["quotaFetchedAt"] = _now_iso()
+                        store[pid] = entry
+                        store_dirty = True
+                except Exception as exc:
+                    probe_error = str(exc)[:180]
+        status = _derive_status([], str(entry.get("rateLimitStatus") or "ok"), now_ts, balance=balance_obj)
+        items.append(
+            {
+                "harnessId": pid,
+                "name": display_name,
+                "vendor": vendor_name,
+                "ready": cred is not None,
+                "status": status,
+                "source": "official_balance",
+                "windows": [],
+                "balance": balance_obj,
+                "turnsToday": int(entry.get("turnsToday") or 0),
+                "turnsTotal": int(entry.get("turnsTotal") or 0),
+                "inputTokensToday": int(entry.get("inputTokensToday") or 0),
+                "outputTokensToday": int(entry.get("outputTokensToday") or 0),
+                "costUsdToday": float(entry.get("costUsdToday") or 0.0),
+                "lastUsedAt": entry.get("lastUsedAt"),
+                "lastRateLimitedAt": entry.get("lastRateLimitedAt"),
+                "quotaFetchedAt": entry.get("quotaFetchedAt"),
+                "noteZh": f"已连接 {display_name} 官方账户余额接口（按量计费 · 支持实时刷新）",
+                "noteEn": f"Connected to official {display_name} balance API (pay-as-you-go · live refresh)",
+                "probeError": probe_error,
+            }
+        )
+
     if store_dirty:
         _save_store(workspace_root, store)
 
     return {
         "updatedAt": _now_iso(),
         "items": items,
+        "alerts": _build_alerts(items, now_ts),
     }

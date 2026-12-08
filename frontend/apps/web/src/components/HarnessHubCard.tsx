@@ -203,6 +203,7 @@ export function HarnessHubCard() {
   const readyHarnesses = harnesses.filter((h) => h.ready);
   const readyBuilders = readyHarnesses.filter((h) => h.supportsProjectBinding);
   const quotaItems = quotasQuery.data?.items ?? [];
+  const quotaAlerts = quotasQuery.data?.alerts ?? [];
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
   const needsSetupCount = harnesses.filter((h) => h.installed && !h.ready).length;
   const missingCount = harnesses.filter((h) => !h.installed).length;
@@ -485,6 +486,21 @@ export function HarnessHubCard() {
 
         {refreshQuotas.isError && (
           <Alert tone="danger">{errorText(t, refreshQuotas.error, i18n.language)}</Alert>
+        )}
+
+        {quotaAlerts.length > 0 && (
+          <Alert tone={quotaAlerts.some((a) => a.severity === "rate_limited") ? "danger" : "neutral"}>
+            <div style={{ display: "grid", gap: 4 }}>
+              <strong>
+                {zh ? "额度 / 余额预警（等待额度恢复，不会自动替换原 Agent 模型）" : "Quota & Balance Alerts"}
+              </strong>
+              {quotaAlerts.map((a) => (
+                <div key={`alert-${a.harnessId}`} className="small">
+                  {zh ? a.messageZh : a.messageEn}
+                </div>
+              ))}
+            </div>
+          </Alert>
         )}
 
         {quotaItems.length === 0 && !quotasQuery.isLoading && (

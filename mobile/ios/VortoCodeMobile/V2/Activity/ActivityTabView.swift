@@ -148,6 +148,24 @@ struct ActivityTabView: View {
                 }
                 .padding(.leading, 16)
 
+                if !store.harnessQuotaAlerts.isEmpty {
+                    let hasRateLimit = store.harnessQuotaAlerts.contains { $0.severity == "rate_limited" }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("额度 / 余额预警", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(hasRateLimit ? .red : .orange)
+                        ForEach(store.harnessQuotaAlerts) { alert in
+                            Text(alert.messageZh)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background((hasRateLimit ? Color.red : Color.orange).opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 16)
+                }
+
                 VStack(spacing: 8) {
                     ForEach(store.harnessQuotas) { item in
                         VStack(alignment: .leading, spacing: 8) {
