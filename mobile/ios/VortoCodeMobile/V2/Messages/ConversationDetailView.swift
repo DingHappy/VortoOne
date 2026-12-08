@@ -241,9 +241,27 @@ struct ConversationDetailView: View {
                                         )
                                     }
                                 }
+                                if let sess = store.activeMainHarnessSession, sess.active {
+                                    Divider()
+                                    Button(role: .destructive) {
+                                        Task { await store.resetMainHarnessSession(harnessId: store.mainHarness) }
+                                    } label: {
+                                        Label(
+                                            "重置持久会话（已连续 \(sess.turns) 轮）",
+                                            systemImage: "arrow.counterclockwise"
+                                        )
+                                    }
+                                }
                             } label: {
                                 HStack(spacing: 4) {
-                                    Text(V2HarnessItem.shortName(for: store.mainHarness))
+                                    let activeTurns = store.activeMainHarnessSession?.active == true
+                                        ? (store.activeMainHarnessSession?.turns ?? 0)
+                                        : 0
+                                    Text(
+                                        activeTurns > 0
+                                            ? "\(V2HarnessItem.shortName(for: store.mainHarness)) · \(activeTurns)"
+                                            : V2HarnessItem.shortName(for: store.mainHarness)
+                                    )
                                         .font(.system(size: 12, weight: .semibold))
                                         .lineLimit(1)
                                     Image(systemName: "chevron.down")

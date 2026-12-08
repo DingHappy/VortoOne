@@ -428,6 +428,21 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    public func resetMainHarnessSession(
+        origin: String,
+        token: String,
+        harnessId: String = ""
+    ) async throws -> V2ResetMainHarnessSessionResponse {
+        struct Body: Encodable { let harnessId: String }
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/main-harness/reset",
+            token: token,
+            body: Body(harnessId: harnessId)
+        )
+    }
+
     public func projectBranches(origin: String, token: String, projectName: String) async throws -> V2ProjectBranchesResponse {
         let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
         return try await request(
@@ -498,6 +513,36 @@ public final class MobileV2API: Sendable {
             path: "/api/mobile/v2/projects/\(encoded)/merge",
             token: token,
             body: Body(branch: branch)
+        )
+    }
+
+    public func runDualPipeline(
+        origin: String,
+        token: String,
+        projectName: String,
+        builderHarnessId: String,
+        reviewerHarnessId: String,
+        task: String,
+        focus: String = ""
+    ) async throws -> V2DualPipelineResponse {
+        struct Body: Encodable {
+            let builderHarnessId: String
+            let reviewerHarnessId: String
+            let task: String
+            let focus: String
+        }
+        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/projects/\(encoded)/dual-pipeline",
+            token: token,
+            body: Body(
+                builderHarnessId: builderHarnessId,
+                reviewerHarnessId: reviewerHarnessId,
+                task: task,
+                focus: focus
+            )
         )
     }
 

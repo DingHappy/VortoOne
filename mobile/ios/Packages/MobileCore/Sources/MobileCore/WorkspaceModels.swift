@@ -522,14 +522,45 @@ public struct V2MergeBranchResponse: Codable, Equatable, Sendable {
     public let commitSha: String
 }
 
+public struct V2MainHarnessSessionSummary: Codable, Equatable, Sendable {
+    public let active: Bool
+    public let turns: Int
+    public let updatedAt: String?
+}
+
 public struct V2HarnessesResponse: Codable, Equatable, Sendable {
     public let harnesses: [V2HarnessItem]
     public let mainHarness: String?
+    public let mainHarnessSessions: [String: V2MainHarnessSessionSummary]?
     public let projects: [V2RegisteredProject]?
 }
 
 public struct V2MainHarnessResponse: Codable, Equatable, Sendable {
     public let mainHarness: String
+}
+
+public struct V2ResetMainHarnessSessionResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let reset: [String]
+    public let mainHarnessSessions: [String: V2MainHarnessSessionSummary]
+}
+
+public struct V2DualPipelineResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let project: String?
+    public let branch: String
+    public let baseBranch: String
+    public let builderHarnessId: String
+    public let reviewerHarnessId: String
+    public let buildSummary: String?
+    public let diff: String?
+    public let diffStat: String?
+    public let filesCount: Int?
+    public let truncated: Bool?
+    public let reviewOk: Bool?
+    public let review: String?
+    public let reviewError: String?
+    public let error: String?
 }
 
 public struct V2AgentStatus: Codable, Equatable, Identifiable, Sendable {

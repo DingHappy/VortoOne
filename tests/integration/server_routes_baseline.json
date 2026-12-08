@@ -1596,6 +1596,12 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/main-harness/reset",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/messages",
     "methods": [
       "GET"
@@ -1653,6 +1659,12 @@
     "path": "/api/mobile/v2/projects/{project_name}/diff",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/projects/{project_name}/dual-pipeline",
+    "methods": [
+      "POST"
     ]
   },
   {

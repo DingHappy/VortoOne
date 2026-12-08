@@ -62,6 +62,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var harnesses: [V2HarnessItem] = []
     @Published var registeredProjects: [V2RegisteredProject] = []
     @Published var mainHarness: String = "vortocode"
+    @Published var mainHarnessSessions: [String: V2MainHarnessSessionSummary] = [:]
     @Published var isSwitchingMainHarness: Bool = false
     @Published var isRefreshing: Bool = false
     @Published var isPushEnabled: Bool = false
@@ -147,6 +148,10 @@ final class WorkspaceStore: ObservableObject {
         harnesses.filter(\.ready)
     }
 
+    var activeMainHarnessSession: V2MainHarnessSessionSummary? {
+        mainHarnessSessions[mainHarness]
+    }
+
     func switchMainHarness(to harnessId: String) async {
         guard let ws = activeWorkspace, let token = activeToken, isOwner else { return }
         guard harnessId != mainHarness else { return }
@@ -159,6 +164,19 @@ final class WorkspaceStore: ObservableObject {
             if let conv = try? await api.conversations(origin: ws.origin, token: token) {
                 conversations = conv
             }
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
+    func resetMainHarnessSession(harnessId: String = "") async {
+        guard let ws = activeWorkspace, let token = activeToken, isOwner else { return }
+        isSwitchingMainHarness = true
+        bannerError = nil
+        defer { isSwitchingMainHarness = false }
+        do {
+            let resp = try await api.resetMainHarnessSession(origin: ws.origin, token: token, harnessId: harnessId)
+            mainHarnessSessions = resp.mainHarnessSessions
         } catch {
             bannerError = error.localizedDescription
         }
@@ -204,6 +222,27 @@ final class WorkspaceStore: ObservableObject {
             throw MobileV2APIError.unauthorized("尚未连接到工作区")
         }
         return try await api.mergeProjectBranch(origin: ws.origin, token: token, projectName: projectName, branch: branch)
+    }
+
+    func runDualPipeline(
+        projectName: String,
+        builderHarnessId: String,
+        reviewerHarnessId: String,
+        task: String,
+        focus: String = ""
+    ) async throws -> V2DualPipelineResponse {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作区")
+        }
+        return try await api.runDualPipeline(
+            origin: ws.origin,
+            token: token,
+            projectName: projectName,
+            builderHarnessId: builderHarnessId,
+            reviewerHarnessId: reviewerHarnessId,
+            task: task,
+            focus: focus
+        )
     }
 
     var localCacheSizeText: String {
@@ -963,12 +1002,15 @@ final class WorkspaceStore: ObservableObject {
                 harnesses = harnessResp.harnesses
                 registeredProjects = harnessResp.projects ?? []
                 mainHarness = harnessResp.mainHarness ?? "vortocode"
+                mainHarnessSessions = harnessResp.mainHarnessSessions ?? [:]
             } else if let activeHid = conv.agents.first(where: \.isPrivateAssistant)?.effectiveHarnessId {
                 registeredProjects = []
                 mainHarness = activeHid
+                mainHarnessSessions = [:]
             } else {
                 registeredProjects = []
                 mainHarness = "vortocode"
+                mainHarnessSessions = [:]
             }
             isOfflineMode = false
             lastSyncedAt = Date()
