@@ -177,6 +177,24 @@ struct ActivityTabView: View {
                                     )
                             }
 
+                            if let balance = item.balance, !balance.entries.isEmpty {
+                                ForEach(Array(balance.entries.enumerated()), id: \.offset) { _, b in
+                                    let sym = b.currency == "CNY" ? "¥" : b.currency == "USD" ? "$" : "\(b.currency) "
+                                    HStack(spacing: 6) {
+                                        Text("剩余余额")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(Palette.inkMuted)
+                                        Text("\(sym)\(b.totalBalance)")
+                                            .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(balance.isAvailable ? Palette.ink : .red)
+                                        Spacer()
+                                        Text("充值 \(sym)\(b.toppedUpBalance) · 赠金 \(sym)\(b.grantedBalance)")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Palette.inkMuted)
+                                    }
+                                }
+                            }
+
                             ForEach(Array(item.windows.enumerated()), id: \.offset) { _, w in
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {

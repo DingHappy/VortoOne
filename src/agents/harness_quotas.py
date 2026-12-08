@@ -184,9 +184,36 @@ def record_harness_usage(
     _save_store(workspace_root, store)
 
 
-def _derive_status(windows: List[Dict[str, Any]], recorded_status: str, now_ts: float) -> str:
+def _derive_status(
+    windows: List[Dict[str, Any]],
+    recorded_status: str,
+    now_ts: float,
+    balance: Optional[Dict[str, Any]] = None,
+) -> str:
     if recorded_status == "rate_limited":
         return "rate_limited"
+    if isinstance(balance, dict):
+        if balance.get("isAvailable") is False:
+            return "rate_limited"
+        entries = balance.get("entries") or []
+        if entries:
+            any_healthy = False
+            any_positive = False
+            for item in entries:
+                try:
+                    val = float(item.get("totalBalance") or 0)
+                except (TypeError, ValueError):
+                    val = 0.0
+                if val > 0:
+                    any_positive = True
+                currency = str(item.get("currency") or "").upper()
+                low_threshold = 5.0 if currency == "CNY" else 1.0
+                if val >= low_threshold:
+                    any_healthy = True
+            if not any_positive:
+                return "rate_limited"
+            if not any_healthy:
+                return "warning"
     min_rem: Optional[float] = None
     for w in windows:
         rem = w.get("remainingPercent")
@@ -205,6 +232,60 @@ def _derive_status(windows: List[Dict[str, Any]], recorded_status: str, now_ts: 
     return "ok"
 
 
+def _resolve_deepseek_api_key() -> str:
+    try:
+        from src.agents.backends import deepseek_harness as dsh
+
+        preferred, options = dsh._official_credentials()
+        if preferred is not None and preferred.key:
+            return preferred.key
+        for cred in options:
+            if cred.key:
+                return cred.key
+    except Exception:
+        return ""
+    return ""
+
+
+async def fetch_deepseek_balance(api_key: str = "") -> Optional[Dict[str, Any]]:
+    """调用 DeepSeek 官方 /user/balance 查询账户剩余余额（仅返回脱敏后的币种与金额）。"""
+    import httpx
+
+    key = api_key or await asyncio.to_thread(_resolve_deepseek_api_key)
+    if not key:
+        return None
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        resp = await client.get(
+            "https://api.deepseek.com/user/balance",
+            headers={"Authorization": f"Bearer {key}", "Accept": "application/json"},
+        )
+    if resp.status_code != 200:
+        raise RuntimeError(f"DeepSeek 余额接口返回 HTTP {resp.status_code}")
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise RuntimeError("DeepSeek 余额接口返回格式异常")
+    entries: List[Dict[str, str]] = []
+    for raw in data.get("balance_infos") or []:
+        if not isinstance(raw, dict):
+            continue
+        currency = str(raw.get("currency") or "").strip().upper()
+        total = str(raw.get("total_balance") or "0").strip()
+        if not currency:
+            continue
+        entries.append(
+            {
+                "currency": currency,
+                "totalBalance": total,
+                "grantedBalance": str(raw.get("granted_balance") or "0").strip(),
+                "toppedUpBalance": str(raw.get("topped_up_balance") or "0").strip(),
+            }
+        )
+    return {
+        "isAvailable": bool(data.get("is_available", False)),
+        "entries": entries,
+    }
+
+
 async def collect_owner_harness_quotas(
     workspace_root: str,
     *,
@@ -217,6 +298,7 @@ async def collect_owner_harness_quotas(
     now_ts = time.time()
     today = _today_utc()
     all_payload = await inspect_all_harnesses()
+    deepseek_key = await asyncio.to_thread(_resolve_deepseek_api_key)
     store = _load_store(workspace_root)
     store_dirty = False
     items: List[Dict[str, Any]] = []
@@ -225,12 +307,14 @@ async def collect_owner_harness_quotas(
         hid = str(h.get("id") or "")
         ready = bool(h.get("ready"))
         raw_entry = store.get(hid) if isinstance(store.get(hid), dict) else None
-        # 只展示已关联就绪的引擎，或已有本机调用/限流记录的引擎
-        if not ready and raw_entry is None:
+        has_deepseek_key = hid == "deepseek-harness" and bool(deepseek_key)
+        # 只展示已关联就绪的引擎、已配置官方 API Key 的 DeepSeek，或已有本机调用/限流记录的引擎
+        if not ready and not has_deepseek_key and raw_entry is None:
             continue
 
         entry = _normalize_entry(raw_entry or {}, today)
         windows: List[Dict[str, Any]] = list(entry.get("windows") or [])
+        balance: Optional[Dict[str, Any]] = entry.get("balance") if isinstance(entry.get("balance"), dict) else None
         source = str(entry.get("source") or "local_telemetry")
         probe_error: Optional[str] = None
 
@@ -261,10 +345,31 @@ async def collect_owner_harness_quotas(
                 except Exception:
                     probe_error = "暂时无法读取 Codex 实时额度窗口"
 
-        status = _derive_status(windows, str(entry.get("rateLimitStatus") or "ok"), now_ts)
+        if hid == "deepseek-harness" and has_deepseek_key:
+            last_probe_ts = float(entry.get("liveProbeTs") or 0.0)
+            should_probe = refresh or (now_ts - last_probe_ts > _LIVE_CACHE_TTL_SECONDS) or balance is None
+            if should_probe:
+                try:
+                    live_bal = await fetch_deepseek_balance(deepseek_key)
+                    if live_bal is not None:
+                        balance = live_bal
+                        source = "official_balance"
+                        entry["balance"] = balance
+                        entry["source"] = source
+                        entry["liveProbeTs"] = now_ts
+                        entry["quotaFetchedAt"] = _now_iso()
+                        store[hid] = entry
+                        store_dirty = True
+                except Exception as exc:
+                    probe_error = str(exc)[:180]
+
+        status = _derive_status(windows, str(entry.get("rateLimitStatus") or "ok"), now_ts, balance=balance)
         if source == "official_live":
             note_zh = "已连接 ChatGPT 官方额度窗口（支持实时刷新）"
             note_en = "Connected to official ChatGPT quota windows (live refresh)"
+        elif source == "official_balance":
+            note_zh = "已连接 DeepSeek 官方账户余额接口（按量计费 · 支持实时刷新）"
+            note_en = "Connected to official DeepSeek account balance API (pay-as-you-go · live refresh)"
         elif source == "stream_observed":
             note_zh = "已捕获官方限流窗口与刷新时间（随对话自动更新）"
             note_en = "Captured official rate-limit window & reset time from recent runs"
@@ -280,10 +385,11 @@ async def collect_owner_harness_quotas(
                 "harnessId": hid,
                 "name": str(h.get("name") or hid),
                 "vendor": str(h.get("vendor") or ""),
-                "ready": ready,
+                "ready": ready or has_deepseek_key,
                 "status": status,
                 "source": source,
                 "windows": windows,
+                "balance": balance,
                 "turnsToday": int(entry.get("turnsToday") or 0),
                 "turnsTotal": int(entry.get("turnsTotal") or 0),
                 "inputTokensToday": int(entry.get("inputTokensToday") or 0),

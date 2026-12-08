@@ -8237,14 +8237,27 @@ export interface HarnessQuotaWindow {
   resetsAt: number | null;
 }
 
+export interface HarnessBalanceEntry {
+  currency: string;
+  totalBalance: string;
+  grantedBalance: string;
+  toppedUpBalance: string;
+}
+
+export interface HarnessBalanceInfo {
+  isAvailable: boolean;
+  entries: HarnessBalanceEntry[];
+}
+
 export interface HarnessQuotaItem {
   harnessId: string;
   name: string;
   vendor: string;
   ready: boolean;
   status: "ok" | "warning" | "rate_limited" | string;
-  source: "official_live" | "stream_observed" | "local_telemetry" | string;
+  source: "official_live" | "official_balance" | "stream_observed" | "local_telemetry" | string;
   windows: HarnessQuotaWindow[];
+  balance?: HarnessBalanceInfo | null;
   turnsToday: number;
   turnsTotal: number;
   inputTokensToday: number;

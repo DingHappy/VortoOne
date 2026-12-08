@@ -659,6 +659,18 @@ public struct V2HarnessQuotaWindow: Codable, Equatable, Sendable {
     public let resetsAt: Int?
 }
 
+public struct V2HarnessBalanceEntry: Codable, Equatable, Sendable {
+    public let currency: String
+    public let totalBalance: String
+    public let grantedBalance: String
+    public let toppedUpBalance: String
+}
+
+public struct V2HarnessBalanceInfo: Codable, Equatable, Sendable {
+    public let isAvailable: Bool
+    public let entries: [V2HarnessBalanceEntry]
+}
+
 public struct V2HarnessQuotaItem: Codable, Equatable, Identifiable, Sendable {
     public let harnessId: String
     public let name: String
@@ -667,6 +679,7 @@ public struct V2HarnessQuotaItem: Codable, Equatable, Identifiable, Sendable {
     public let status: String
     public let source: String
     public let windows: [V2HarnessQuotaWindow]
+    public let balance: V2HarnessBalanceInfo?
     public let turnsToday: Int
     public let turnsTotal: Int
     public let inputTokensToday: Int

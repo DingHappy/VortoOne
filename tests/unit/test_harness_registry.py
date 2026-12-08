@@ -1294,12 +1294,25 @@ def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):
             "harnesses": [
                 {"id": "codex", "name": "ChatGPT (Codex)", "vendor": "OpenAI / ChatGPT", "ready": True},
                 {"id": "claude-code", "name": "Claude Code", "vendor": "Anthropic", "ready": True},
+                {"id": "deepseek-harness", "name": "DeepSeek Harness", "vendor": "DeepSeek", "ready": True},
                 {"id": "gemini-cli", "name": "Gemini CLI", "vendor": "Google", "ready": False},
             ]
         }
 
     future_ts = int(time.time()) + 7200
     monkeypatch.setattr(hr, "inspect_all_harnesses", fake_all)
+    monkeypatch.setattr(hq, "_resolve_deepseek_api_key", lambda: "sk-test-deepseek")
+
+    async def fake_ds_balance(api_key: str = ""):
+        assert api_key == "sk-test-deepseek"
+        return {
+            "isAvailable": True,
+            "entries": [
+                {"currency": "CNY", "totalBalance": "42.50", "grantedBalance": "10.00", "toppedUpBalance": "32.50"}
+            ],
+        }
+
+    monkeypatch.setattr(hq, "fetch_deepseek_balance", fake_ds_balance)
     monkeypatch.setattr(
         pcu,
         "personal_codex_usage",
@@ -1329,11 +1342,18 @@ def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):
     monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "member", "user_id": "m1"})
     assert client.get("/api/mobile/v2/harnesses/quotas", headers=owner_h).status_code == 403
 
-    # Owner 读取成功，且只返回已关联/就绪的 codex + claude-code（不返回未就绪且无记录的 gemini-cli）
+    # Owner 读取成功，且只返回已关联/就绪的 codex + claude-code + deepseek-harness（不返回未就绪且无记录的 gemini-cli）
     r = client.get(f"/api/app/organizations/{org_id}/harnesses/quotas?refresh=1", headers=owner_h)
     assert r.status_code == 200, r.text
     items = {item["harnessId"]: item for item in r.json()["items"]}
-    assert set(items.keys()) == {"codex", "claude-code"}
+    assert set(items.keys()) == {"codex", "claude-code", "deepseek-harness"}
+
+    ds = items["deepseek-harness"]
+    assert ds["source"] == "official_balance"
+    assert ds["status"] == "ok"
+    assert ds["balance"]["isAvailable"] is True
+    assert ds["balance"]["entries"][0]["currency"] == "CNY"
+    assert ds["balance"]["entries"][0]["totalBalance"] == "42.50"
 
     codex = items["codex"]
     assert codex["source"] == "official_live"

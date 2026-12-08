@@ -512,6 +512,21 @@ export function HarnessHubCard() {
                   )}
                 </div>
 
+                {item.balance && item.balance.entries.length > 0 && (
+                  <div className="row small" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+                    {item.balance.entries.map((b, idx) => {
+                      const sym = b.currency === "CNY" ? "¥" : b.currency === "USD" ? "$" : `${b.currency} `;
+                      return (
+                        <Chip key={`${item.harnessId}-bal-${idx}`} tone={item.balance?.isAvailable ? "done" : "waiting"}>
+                          {zh
+                            ? `剩余余额 ${sym}${b.totalBalance}（充值 ${sym}${b.toppedUpBalance} · 赠金 ${sym}${b.grantedBalance}）`
+                            : `Balance ${sym}${b.totalBalance} (Top-up ${sym}${b.toppedUpBalance} · Grant ${sym}${b.grantedBalance})`}
+                        </Chip>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {item.windows.length > 0 && (
                   <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
                     {item.windows.map((w, idx) => {
