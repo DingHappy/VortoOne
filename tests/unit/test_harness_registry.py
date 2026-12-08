@@ -1383,6 +1383,29 @@ def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):
     assert alerts["openrouter"]["severity"] == "warning"
     assert "0.40" in alerts["openrouter"]["messageZh"]
 
+    # 模拟 claude-code 触发限流且已过刷新时间 → 自动解除限流并产出 recovered 恢复提醒
+    hq.record_harness_usage(
+        str(tmp_path),
+        "claude-code",
+        ok=False,
+        rate_limited=True,
+        rate_limit_info={"status": "rejected", "rateLimitType": "five_hour", "resetsAt": int(time.time()) + 60},
+    )
+    # 强行把 rateLimitedResetsAt 拨到过去模拟刷新时间到达
+    store_path = tmp_path / ".vortoone" / "harness_quotas.json"
+    import json
+    raw_store = json.loads(store_path.read_text(encoding="utf-8"))
+    raw_store["claude-code"]["rateLimitedResetsAt"] = int(time.time()) - 5
+    raw_store["claude-code"]["windows"][0]["resetsAt"] = int(time.time()) - 5
+    store_path.write_text(json.dumps(raw_store), encoding="utf-8")
+
+    r_rec = client.get(f"/api/app/organizations/{org_id}/harnesses/quotas", headers=owner_h)
+    assert r_rec.status_code == 200, r_rec.text
+    rec_payload = r_rec.json()
+    rec_items = {item["harnessId"]: item for item in rec_payload["items"]}
+    assert rec_items["claude-code"]["status"] == "ok"
+    assert any(ev["harnessId"] == "claude-code" for ev in rec_payload["recovered"])
+
     ds = items["deepseek-harness"]
     assert ds["source"] == "official_balance"
     assert ds["status"] == "ok"

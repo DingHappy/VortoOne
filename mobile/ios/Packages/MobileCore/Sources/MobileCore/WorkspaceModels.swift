@@ -706,10 +706,21 @@ public struct V2HarnessQuotaAlert: Codable, Equatable, Identifiable, Sendable {
     public var id: String { harnessId }
 }
 
+public struct V2HarnessQuotaRecovery: Codable, Equatable, Identifiable, Sendable {
+    public let harnessId: String
+    public let name: String
+    public let recoveredAt: String
+    public let messageZh: String
+    public let messageEn: String
+
+    public var id: String { "\(harnessId)-\(recoveredAt)" }
+}
+
 public struct V2HarnessQuotasResponse: Codable, Equatable, Sendable {
     public let updatedAt: String
     public let items: [V2HarnessQuotaItem]
     public let alerts: [V2HarnessQuotaAlert]?
+    public let recovered: [V2HarnessQuotaRecovery]?
 }
 
 public struct V2AgentStatus: Codable, Equatable, Identifiable, Sendable {

@@ -174,9 +174,20 @@ def record_harness_usage(
         entry["rateLimitStatus"] = "rate_limited"
         entry["lastRateLimitedAt"] = now_iso
         entry["lastError"] = (error or "已达到订阅额度上限")[:240]
+        # 记录本次限流预计刷新时间，便于到期后主动向 Owner 发出恢复提醒
+        resets_candidates = [
+            int(w["resetsAt"])
+            for w in (entry.get("windows") or [])
+            if isinstance(w, dict) and isinstance(w.get("resetsAt"), (int, float)) and w["resetsAt"] > time.time()
+        ]
+        if resets_candidates:
+            entry["rateLimitedResetsAt"] = min(resets_candidates)
+        entry.pop("recoveredAt", None)
     elif ok:
         if entry.get("rateLimitStatus") == "rate_limited":
             entry["rateLimitStatus"] = "ok"
+            entry["recoveredAt"] = now_iso
+            entry.pop("rateLimitedResetsAt", None)
         entry["lastError"] = None
     elif error:
         entry["lastError"] = str(error)[:240]
@@ -508,6 +519,7 @@ async def collect_owner_harness_quotas(
     store = _load_store(workspace_root)
     store_dirty = False
     items: List[Dict[str, Any]] = []
+    recovered: List[Dict[str, Any]] = []
 
     for h in all_payload.get("harnesses", []):
         hid = str(h.get("id") or "")
@@ -569,7 +581,52 @@ async def collect_owner_harness_quotas(
                 except Exception as exc:
                     probe_error = str(exc)[:180]
 
-        status = _derive_status(windows, str(entry.get("rateLimitStatus") or "ok"), now_ts, balance=balance)
+        prev_rl_status = str(entry.get("rateLimitStatus") or "ok")
+        rl_resets_at = entry.get("rateLimitedResetsAt")
+        # 限流窗口到达刷新时间（或实测窗口/余额恢复为正常），自动解除限流并记录恢复事件
+        live_status = _derive_status(windows, "ok", now_ts, balance=balance)
+        if prev_rl_status == "rate_limited" and (
+            (isinstance(rl_resets_at, (int, float)) and rl_resets_at <= now_ts)
+            or (source in ("official_live", "official_balance") and live_status != "rate_limited")
+        ):
+            entry["rateLimitStatus"] = "ok"
+            entry["recoveredAt"] = _now_iso()
+            entry.pop("rateLimitedResetsAt", None)
+            store[hid] = entry
+            store_dirty = True
+            prev_rl_status = "ok"
+
+        status = _derive_status(windows, prev_rl_status, now_ts, balance=balance)
+        if status == "rate_limited" and prev_rl_status != "rate_limited":
+            entry["rateLimitStatus"] = "rate_limited"
+            future_resets = [
+                int(w["resetsAt"])
+                for w in windows
+                if isinstance(w.get("resetsAt"), (int, float)) and w["resetsAt"] > now_ts
+            ]
+            if future_resets:
+                entry["rateLimitedResetsAt"] = min(future_resets)
+            store[hid] = entry
+            store_dirty = True
+
+        rec_at = entry.get("recoveredAt")
+        if isinstance(rec_at, str) and rec_at:
+            try:
+                rec_ts = datetime.fromisoformat(rec_at.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                rec_ts = 0.0
+            # 最近 30 分钟内的恢复事件保留在 recovered 列表里，供桌面端与 iOS 2.0 弹出恢复提醒
+            if now_ts - rec_ts <= 1800:
+                display_h = str(h.get("name") or hid)
+                recovered.append(
+                    {
+                        "harnessId": hid,
+                        "name": display_h,
+                        "recoveredAt": rec_at,
+                        "messageZh": f"{display_h} 订阅额度已恢复，可继续之前的任务",
+                        "messageEn": f"{display_h} quota has recovered — ready to resume",
+                    }
+                )
         if source == "official_live":
             note_zh = "已连接 ChatGPT 官方额度窗口（支持实时刷新）"
             note_en = "Connected to official ChatGPT quota windows (live refresh)"
@@ -668,4 +725,5 @@ async def collect_owner_harness_quotas(
         "updatedAt": _now_iso(),
         "items": items,
         "alerts": _build_alerts(items, now_ts),
+        "recovered": recovered,
     }
