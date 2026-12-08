@@ -202,8 +202,12 @@ import type {
   AssistantTrust,
   MemoryCandidates,
   PhoneKeys,
+  CrossReviewResult,
   HarnessesResponse,
   HarnessRunResult,
+  MergeBranchResult,
+  ProjectBranchesResponse,
+  ProjectDiffResponse,
   RegisteredProject,
   RemoteAccessStatus,
   RoleMailLoss,
@@ -1121,6 +1125,23 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ mainHarness: string }>(`${org(orgId)}/main-harness`, {
           method: "PUT",
           json: { harnessId },
+        }),
+      projectBranches: (orgId, projectName) =>
+        request<ProjectBranchesResponse>(`${org(orgId)}/projects/${enc(projectName)}/branches`),
+      projectDiff: (orgId, projectName, branch, base) => {
+        const qs = new URLSearchParams({ branch });
+        if (base) qs.set("base", base);
+        return request<ProjectDiffResponse>(`${org(orgId)}/projects/${enc(projectName)}/diff?${qs.toString()}`);
+      },
+      crossReviewBranch: (orgId, projectName, input) =>
+        request<CrossReviewResult>(`${org(orgId)}/projects/${enc(projectName)}/cross-review`, {
+          method: "POST",
+          json: input,
+        }),
+      mergeProjectBranch: (orgId, projectName, branch) =>
+        request<MergeBranchResult>(`${org(orgId)}/projects/${enc(projectName)}/merge`, {
+          method: "POST",
+          json: { branch },
         }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>

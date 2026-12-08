@@ -1,12 +1,18 @@
 import {
   useCreateHarnessAgent,
+  useCrossReviewBranch,
   useDeleteProject,
   useHarnesses,
+  useMergeProjectBranch,
+  useProjectBranches,
+  useProjectDiff,
   useRegisterProject,
   useRunHarness,
   useSetMainHarness,
+  type CrossReviewResult,
   type HarnessInfo,
   type HarnessRunResult,
+  type MergeBranchResult,
   type RegisteredProject,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
@@ -139,6 +145,7 @@ export function HarnessHubCard() {
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
   const [binding, setBinding] = useState<HarnessInfo | null>(null);
   const [addingProject, setAddingProject] = useState(false);
+  const [reviewingProject, setReviewingProject] = useState<RegisteredProject | null>(null);
 
   if (!isOwner) return null;
 
@@ -374,13 +381,18 @@ export function HarnessHubCard() {
                   {proj.repoRoot}
                 </p>
               </div>
-              <Button
-                size="sm"
-                disabled={removeProject.isPending}
-                onClick={() => removeProject.mutate(proj.name)}
-              >
-                {zh ? "移除" : "Remove"}
-              </Button>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <Button size="sm" variant="primary" onClick={() => setReviewingProject(proj)}>
+                  {zh ? "分支审查 / 交叉 Review" : "Branches & Review"}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={removeProject.isPending}
+                  onClick={() => removeProject.mutate(proj.name)}
+                >
+                  {zh ? "移除" : "Remove"}
+                </Button>
+              </div>
             </div>
           );
         })}
@@ -423,7 +435,231 @@ export function HarnessHubCard() {
           onClose={() => setAddingProject(false)}
         />
       )}
+
+      {reviewingProject && (
+        <ProjectDeliveryReviewDialog
+          orgId={org.id}
+          project={reviewingProject}
+          readyHarnesses={harnesses.filter((h) => h.ready)}
+          zh={zh}
+          onClose={() => setReviewingProject(null)}
+        />
+      )}
     </>
+  );
+}
+
+function ProjectDeliveryReviewDialog({
+  orgId,
+  project,
+  readyHarnesses,
+  zh,
+  onClose,
+}: {
+  orgId: string;
+  project: RegisteredProject;
+  readyHarnesses: HarnessInfo[];
+  zh: boolean;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const branchesQuery = useProjectBranches(orgId, project.name, true);
+  const branches = branchesQuery.data?.branches ?? [];
+  const currentBranch = branchesQuery.data?.currentBranch || "main";
+  const nonCurrentBranches = branches.filter((b) => !b.isCurrent);
+
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const activeBranch = selectedBranch || nonCurrentBranches[0]?.name || "";
+
+  const diffQuery = useProjectDiff(orgId, project.name, activeBranch, currentBranch, Boolean(activeBranch));
+  const [reviewerId, setReviewerId] = useState(() => readyHarnesses[0]?.id ?? "");
+  const [focus, setFocus] = useState("");
+  const [reviewResult, setReviewResult] = useState<CrossReviewResult | null>(null);
+  const [mergeResult, setMergeResult] = useState<MergeBranchResult | null>(null);
+
+  const crossReview = useCrossReviewBranch(orgId, project.name);
+  const mergeBranch = useMergeProjectBranch(orgId, project.name);
+  const busy = crossReview.isPending || mergeBranch.isPending;
+
+  return (
+    <Dialog
+      open
+      title={zh ? `交付分支审查 · ${project.name}` : `Delivery Review · ${project.name}`}
+      description={
+        zh
+          ? `当前主分支：${currentBranch}。选择一个交付分支查看 Diff，可一键让另一个外部 Harness 交叉 Code Review，确认无误后安全合入。`
+          : `Current branch: ${currentBranch}. Inspect a delivery branch diff, run cross-harness code review, and safely merge when ready.`
+      }
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+      closeLabel={t("common.close")}
+    >
+      <DialogBody>
+        {branchesQuery.isError && (
+          <Alert tone="danger">{errorText(t, branchesQuery.error, i18n.language)}</Alert>
+        )}
+
+        {branchesQuery.isSuccess && nonCurrentBranches.length === 0 && (
+          <Alert tone="neutral">
+            {zh
+              ? `当前仓库只有 ${currentBranch} 分支，暂无待审查的交付分支。`
+              : `Only ${currentBranch} exists right now — no delivery branches to review yet.`}
+          </Alert>
+        )}
+
+        {nonCurrentBranches.length > 0 && (
+          <>
+            <Field label={zh ? "选择待审分支" : "Select branch to review"} id="review-branch-select">
+              <Select
+                id="review-branch-select"
+                value={activeBranch}
+                disabled={busy}
+                onValueChange={(next) => {
+                  setSelectedBranch(next);
+                  setReviewResult(null);
+                  setMergeResult(null);
+                }}
+                options={nonCurrentBranches.map((b) => ({
+                  value: b.name,
+                  label: `${b.isDelivery ? "★ " : ""}${b.name}${b.subject ? ` — ${b.subject}` : ""}`,
+                }))}
+              />
+            </Field>
+
+            {diffQuery.isError && (
+              <Alert tone="danger">{errorText(t, diffQuery.error, i18n.language)}</Alert>
+            )}
+
+            {diffQuery.data && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <div className="row small" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>{zh ? "变更摘要" : "Diff summary"}</strong>
+                  <Chip tone="info">
+                    {zh ? `${diffQuery.data.filesCount} 个文件` : `${diffQuery.data.filesCount} files`}
+                  </Chip>
+                  <span className="muted">{`${diffQuery.data.base}...${diffQuery.data.branch}`}</span>
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: 10,
+                    maxHeight: 200,
+                    overflow: "auto",
+                    fontSize: 12,
+                    borderRadius: 8,
+                    background: "var(--surface-2, rgba(128,128,128,0.08))",
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  {diffQuery.data.diff || (zh ? "（与当前分支无代码差异）" : "(No diff against current branch)")}
+                </pre>
+              </div>
+            )}
+
+            {readyHarnesses.length > 0 && (
+              <div style={{ display: "grid", gap: 8, paddingTop: 4 }}>
+                <Field label={zh ? "选择交叉 Review 的外部 Harness" : "Reviewer Harness"} id="cross-review-harness">
+                  <Select
+                    id="cross-review-harness"
+                    value={reviewerId}
+                    disabled={busy}
+                    onValueChange={setReviewerId}
+                    options={readyHarnesses.map((h) => ({ value: h.id, label: h.name }))}
+                  />
+                </Field>
+                <Field label={zh ? "审查侧重点（可选）" : "Review focus (optional)"} id="cross-review-focus">
+                  <Input
+                    id="cross-review-focus"
+                    placeholder={zh ? "例如：重点检查边界条件、权限校验与回归风险" : "e.g., Check edge cases and security"}
+                    value={focus}
+                    maxLength={400}
+                    disabled={busy}
+                    onChange={(event) => setFocus(event.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
+
+            {crossReview.isError && (
+              <Alert tone="danger">{errorText(t, crossReview.error, i18n.language)}</Alert>
+            )}
+
+            {reviewResult && !reviewResult.ok && (
+              <Alert tone="danger">{reviewResult.error || (zh ? "交叉审查失败" : "Review failed")}</Alert>
+            )}
+
+            {reviewResult && reviewResult.ok && (
+              <Alert tone="neutral">
+                <div style={{ display: "grid", gap: 6 }}>
+                  <strong>
+                    {zh
+                      ? `${reviewResult.reviewerName} 交叉审查报告`
+                      : `${reviewResult.reviewerName} Review Report`}
+                  </strong>
+                  <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "inherit" }}>
+                    {reviewResult.review}
+                  </pre>
+                </div>
+              </Alert>
+            )}
+
+            {mergeBranch.isError && (
+              <Alert tone="danger">{errorText(t, mergeBranch.error, i18n.language)}</Alert>
+            )}
+
+            {mergeResult && mergeResult.ok && (
+              <Alert tone="neutral">
+                {zh
+                  ? `已将 ${mergeResult.mergedBranch} 安全合入 ${mergeResult.intoBranch}（提交 ${mergeResult.commitSha}）。`
+                  : `Merged ${mergeResult.mergedBranch} into ${mergeResult.intoBranch} (${mergeResult.commitSha}).`}
+              </Alert>
+            )}
+          </>
+        )}
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" disabled={busy} onClick={onClose}>
+          {t("common.close")}
+        </Button>
+        {activeBranch && readyHarnesses.length > 0 && (
+          <Button
+            type="button"
+            variant="primary"
+            loading={crossReview.isPending}
+            disabled={!reviewerId || busy}
+            onClick={() => {
+              setReviewResult(null);
+              crossReview.mutate(
+                {
+                  branch: activeBranch,
+                  reviewerHarnessId: reviewerId,
+                  base: currentBranch,
+                  focus: focus.trim() || undefined,
+                },
+                { onSuccess: (data) => setReviewResult(data) },
+              );
+            }}
+          >
+            {zh ? "发起交叉 Review" : "Run Cross-Review"}
+          </Button>
+        )}
+        {activeBranch && (
+          <Button
+            type="button"
+            loading={mergeBranch.isPending}
+            disabled={busy}
+            onClick={() => {
+              setMergeResult(null);
+              mergeBranch.mutate(activeBranch, { onSuccess: (data) => setMergeResult(data) });
+            }}
+          >
+            {zh ? `合入 ${currentBranch}` : `Merge into ${currentBranch}`}
+          </Button>
+        )}
+      </DialogFooter>
+    </Dialog>
   );
 }
 

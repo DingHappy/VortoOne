@@ -688,3 +688,140 @@ def test_main_assistant_harness_switching_api_and_views(monkeypatch, tmp_path):
     assert r_back.json()["mainHarness"] == "vortocode"
     assert harness_override(str(tmp_path)) == ""
     assert "harnessId" not in app_views.agents(str(tmp_path))[0]
+
+
+def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkeypatch, tmp_path):
+    """方向 #2：交付分支列表、Diff 预览、跨 Harness 交叉 Code Review 与安全合入（脏工作区自动拦截）。"""
+    import subprocess
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_registry as hr
+    from src.agents import harness_review as hrev
+    from src.web import app_views
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-review-token")
+    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(tmp_path / "resident_projects.json"))
+    org_id = app_views.home_id(str(tmp_path))
+
+    # 初始化带基线提交和交付分支的真实 Git 仓库
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    git("init", "-b", "main")
+    git("config", "user.email", "test@vortoone.local")
+    git("config", "user.name", "VortoOne Test")
+    (repo / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+    git("add", "app.py")
+    git("commit", "-m", "initial commit")
+
+    # 模拟 Codex 交付分支
+    git("checkout", "-b", "vorto/team-codex-r1")
+    (repo / "app.py").write_text("def greet(name='world'):\n    return f'hello {name}'\n", encoding="utf-8")
+    git("add", "app.py")
+    git("commit", "-m", "feat: add name param to greet")
+    git("checkout", "main")
+
+    ready_claude = {
+        "id": "claude-code",
+        "name": "Claude Code",
+        "vendor": "Anthropic",
+        "protocol": "cli",
+        "status": "ready",
+        "installed": True,
+        "ready": True,
+        "binaryPath": "/usr/local/bin/claude",
+        "model": None,
+        "capabilities": ["chat", "code"],
+        "installUrl": "https://docs.anthropic.com/en/docs/claude-code",
+        "authCommand": "claude login",
+        "summaryZh": "Claude Code",
+        "summaryEn": "Claude Code",
+    }
+
+    async def fake_inspect_harness(hid: str):
+        return dict(ready_claude) if hid == "claude-code" else None
+
+    captured_prompts: list[str] = []
+
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None):
+        captured_prompts.append(prompt)
+        return {
+            "harnessId": hid,
+            "ok": True,
+            "text": "1. 总体结论：推荐合入\n2. 未发现明显 Bug\n3. 建议补充类型标注",
+            "error": None,
+            "model": None,
+        }
+
+    monkeypatch.setattr(hr, "inspect_harness", fake_inspect_harness)
+    monkeypatch.setattr(hrev, "run_harness_turn", fake_run_harness_turn)
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-review-token", "Origin": "http://testserver"}
+
+    # 登记项目
+    assert client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "DemoRepo", "repoRoot": str(repo)},
+    ).status_code == 200
+
+    # 1. 列出分支：vorto/team-codex-r1 置顶为交付分支
+    r_branches = client.get(f"/api/app/organizations/{org_id}/projects/DemoRepo/branches", headers=owner_h)
+    assert r_branches.status_code == 200, r_branches.text
+    b_data = r_branches.json()
+    assert b_data["currentBranch"] == "main"
+    assert b_data["branches"][0]["name"] == "vorto/team-codex-r1"
+    assert b_data["branches"][0]["isDelivery"] is True
+
+    # 2. 查看 Diff
+    r_diff = client.get(
+        f"/api/app/organizations/{org_id}/projects/DemoRepo/diff",
+        headers=owner_h,
+        params={"branch": "vorto/team-codex-r1"},
+    )
+    assert r_diff.status_code == 200, r_diff.text
+    d_data = r_diff.json()
+    assert d_data["filesCount"] == 1
+    assert d_data["files"][0]["path"] == "app.py"
+    assert "+def greet(name='world'):" in d_data["diff"]
+
+    # 3. 发起 Claude Code 交叉 Review
+    r_rev = client.post(
+        f"/api/app/organizations/{org_id}/projects/DemoRepo/cross-review",
+        headers=owner_h,
+        json={
+            "branch": "vorto/team-codex-r1",
+            "reviewerHarnessId": "claude-code",
+            "focus": "检查默认参数兼容性",
+        },
+    )
+    assert r_rev.status_code == 200, r_rev.text
+    rev_data = r_rev.json()
+    assert rev_data["ok"] is True
+    assert rev_data["reviewerName"] == "Claude Code"
+    assert "推荐合入" in rev_data["review"]
+    assert captured_prompts and "检查默认参数兼容性" in captured_prompts[0]
+
+    # 4. 工作区有未提交改动时拒绝合入（409）
+    (repo / "dirty.txt").write_text("uncommitted", encoding="utf-8")
+    r_dirty = client.post(
+        f"/api/app/organizations/{org_id}/projects/DemoRepo/merge",
+        headers=owner_h,
+        json={"branch": "vorto/team-codex-r1"},
+    )
+    assert r_dirty.status_code == 409
+    (repo / "dirty.txt").unlink()
+
+    # 5. 工作区干净后一键安全合入 main
+    r_merge = client.post(
+        f"/api/app/organizations/{org_id}/projects/DemoRepo/merge",
+        headers=owner_h,
+        json={"branch": "vorto/team-codex-r1"},
+    )
+    assert r_merge.status_code == 200, r_merge.text
+    assert r_merge.json()["ok"] is True
+    assert r_merge.json()["intoBranch"] == "main"
+    assert "hello {name}" in (repo / "app.py").read_text(encoding="utf-8")

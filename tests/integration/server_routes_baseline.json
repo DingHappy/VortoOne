@@ -2726,6 +2726,30 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/branches",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/cross-review",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/diff",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/merge",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/people",
     "methods": [
       "GET"

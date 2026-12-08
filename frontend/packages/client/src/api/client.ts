@@ -270,9 +270,14 @@ import type {
   MemoryCandidates,
   PhoneKeys,
   CreateHarnessAgentInput,
+  CrossReviewInput,
+  CrossReviewResult,
   HarnessesResponse,
   HarnessRunInput,
   HarnessRunResult,
+  MergeBranchResult,
+  ProjectBranchesResponse,
+  ProjectDiffResponse,
   RegisteredProject,
   RegisterProjectInput,
   RemoteAccessStatus,
@@ -992,6 +997,10 @@ export interface ApiClient {
     ): Promise<{ project: RegisteredProject; projects: RegisteredProject[] }>;
     deleteProject(orgId: string, projectName: string): Promise<{ projects: RegisteredProject[] }>;
     setMainHarness(orgId: string, harnessId: string): Promise<{ mainHarness: string }>;
+    projectBranches(orgId: string, projectName: string): Promise<ProjectBranchesResponse>;
+    projectDiff(orgId: string, projectName: string, branch: string, base?: string): Promise<ProjectDiffResponse>;
+    crossReviewBranch(orgId: string, projectName: string, input: CrossReviewInput): Promise<CrossReviewResult>;
+    mergeProjectBranch(orgId: string, projectName: string, branch: string): Promise<MergeBranchResult>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

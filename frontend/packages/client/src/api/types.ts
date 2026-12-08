@@ -8090,3 +8090,58 @@ export interface HarnessRunResult {
   error: string | null;
   model: string | null;
 }
+
+export interface ProjectBranchInfo {
+  name: string;
+  sha: string;
+  updatedAt: string;
+  subject: string;
+  isDelivery: boolean;
+  isCurrent: boolean;
+}
+
+export interface ProjectBranchesResponse {
+  currentBranch: string;
+  branches: ProjectBranchInfo[];
+}
+
+export interface ProjectDiffFile {
+  status: string;
+  path: string;
+}
+
+export interface ProjectDiffResponse {
+  branch: string;
+  base: string;
+  files: ProjectDiffFile[];
+  filesCount: number;
+  stat: string;
+  diff: string;
+  truncated: boolean;
+}
+
+export interface CrossReviewInput {
+  branch: string;
+  reviewerHarnessId: string;
+  base?: string;
+  focus?: string;
+}
+
+export interface CrossReviewResult {
+  ok: boolean;
+  reviewerHarnessId: string;
+  reviewerName: string;
+  branch: string;
+  base: string;
+  filesCount: number;
+  stat: string;
+  review: string;
+  error: string | null;
+}
+
+export interface MergeBranchResult {
+  ok: boolean;
+  mergedBranch: string;
+  intoBranch: string;
+  commitSha: string;
+}
