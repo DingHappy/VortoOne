@@ -1021,6 +1021,32 @@ private struct MessageRowView: View {
                 Label("在线程中回复", systemImage: "bubble.left.and.bubble.right")
             }
         }
+        if conversation.kind == .channel {
+            let handoffTargets = store.conversations.agents.filter {
+                !$0.isPrivateAssistant && $0.id != message.author.id && !$0.handle.isEmpty
+            }
+            if !handoffTargets.isEmpty {
+                Menu {
+                    ForEach(handoffTargets) { target in
+                        Button {
+                            let body = "@\(target.handle) 请对上面 \(authorName) 的内容进行独立交叉审查，指出潜在问题与改进建议。"
+                            Task {
+                                await store.sendMessage(
+                                    channelId: conversation.id,
+                                    body: body,
+                                    replyTo: message.id,
+                                    threadId: message.threadId
+                                )
+                            }
+                        } label: {
+                            Label("\(target.name) (@\(target.handle))", systemImage: "arrow.triangle.branch")
+                        }
+                    }
+                } label: {
+                    Label("转交专员审查", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+        }
         Button {
             UIPasteboard.general.string = message.body
             Haptics.light()

@@ -1,10 +1,21 @@
-import { type Message, usePinMessage } from "@vortoone/client";
+import { type Agent, type Message, usePinMessage } from "@vortoone/client";
 import { messagePath } from "@vortoone/client/lib/message-links";
 import { can } from "@vortoone/client/lib/permissions";
 import { voiceOf } from "@vortoone/client/lib/voice";
-import { Button, EmojiPickerPopover, Menu } from "@vortoone/ui";
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogFooter,
+  EmojiPickerPopover,
+  Field,
+  Menu,
+  Segmented,
+  Select,
+  Textarea,
+} from "@vortoone/ui";
 import { chartBlocksOf, chartBlockToWidgetSpec } from "@vortoone/ui/widgets/spec";
-import { useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChannelActions } from "@/components/channel-actions";
 import { MenuEntries } from "@/components/DesktopMenus";
@@ -97,7 +108,8 @@ export function useMessageMenu(
   channelName: string,
   options: { feedback?: boolean; agentName?: string; readOnly?: boolean } = {},
 ) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
   const { org } = useOrg();
   const toast = useToast();
   const actions = useChannelActions();
@@ -106,8 +118,16 @@ export function useMessageMenu(
   const [saving, setSaving] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [handingOff, setHandingOff] = useState(false);
   const labels = useEmojiLabels();
   const pin = usePinMessage(org.id);
+  const handoffTargets = useMemo(
+    () =>
+      (actions?.channelAgents ?? []).filter(
+        (a) => Boolean(a.handle) && (message.author.type !== "agent" || a.id !== message.author.id),
+      ),
+    [actions?.channelAgents, message.author.id, message.author.type],
+  );
   // An agent's chart can go on a board as a widget (ADR 0135): the first one the message has that reads as one.
   const chart = useMemo(
     () =>
@@ -209,6 +229,17 @@ export function useMessageMenu(
       copyLink,
       { kind: "separator" },
       ...task,
+      ...(words && !options.readOnly && can(org, "post") && actions?.handoffToAgent && handoffTargets.length > 0
+        ? ([
+            {
+              kind: "item",
+              id: "handoff-specialist",
+              label: zh ? "转交专员审查 / 续写" : "Hand off to specialist",
+              icon: "reply",
+              run: () => setHandingOff(true),
+            },
+          ] satisfies MenuEntry[])
+        : []),
       ...(pinEntry ? [pinEntry] : []),
       ...(chart
         ? ([
@@ -255,6 +286,20 @@ export function useMessageMenu(
           agentName={options.agentName ?? ""}
         />
       )}
+      {handingOff && actions?.handoffToAgent && handoffTargets.length > 0 && (
+        <HandoffToSpecialistDialog
+          open
+          zh={zh}
+          sourceName={options.agentName || (zh ? "上一条消息" : "previous message")}
+          targets={handoffTargets}
+          onClose={() => setHandingOff(false)}
+          onSubmit={(targetHandle, text) => {
+            actions.handoffToAgent?.(message, targetHandle, text);
+            setHandingOff(false);
+            toast.show(zh ? `已转交给 @${targetHandle}` : `Handed off to @${targetHandle}`);
+          }}
+        />
+      )}
       {picking && (
         <EmojiPickerPopover
           open
@@ -270,4 +315,107 @@ export function useMessageMenu(
     </>
   );
   return { onContextMenu, touch, more, dialog };
+}
+
+type HandoffMode = "review" | "continue";
+
+function HandoffToSpecialistDialog({
+  open,
+  zh,
+  sourceName,
+  targets,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  zh: boolean;
+  sourceName: string;
+  targets: Agent[];
+  onClose: () => void;
+  onSubmit: (targetHandle: string, text: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [targetHandle, setTargetHandle] = useState(() => targets[0]?.handle ?? "");
+  const [mode, setMode] = useState<HandoffMode>("review");
+  const [extraNote, setExtraNote] = useState("");
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!targetHandle) return;
+    const basePrompt =
+      mode === "review"
+        ? zh
+          ? `请对上面 ${sourceName} 的内容进行独立交叉审查，指出潜在问题、遗漏风险与改进建议。`
+          : `Please independently cross-review the above response from ${sourceName}, highlighting issues, edge cases, and concrete improvements.`
+        : zh
+          ? `请基于上面 ${sourceName} 的结论继续推进下一步实现。`
+          : `Please continue building on the above conclusion from ${sourceName} for the next step.`;
+    const note = extraNote.trim();
+    onSubmit(targetHandle, note ? `${basePrompt}\n补充要求：${note}` : basePrompt);
+  };
+
+  return (
+    <Dialog
+      open={open}
+      title={zh ? "转交频道内另一位专员" : "Hand off to another specialist"}
+      description={
+        zh
+          ? "将在当前频道/线程中引用该消息并 @ 目标专员，便于不同厂商 Harness 接力协作或独立互审。"
+          : "Quotes this message and @mentions the selected specialist in the same channel/thread for multi-harness collaboration."
+      }
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      closeLabel={t("common.close")}
+    >
+      <form onSubmit={handleSubmit}>
+        <DialogBody>
+          <Field label={zh ? "目标专员" : "Target specialist"} id="handoff-target-select">
+            <Select
+              id="handoff-target-select"
+              value={targetHandle}
+              onValueChange={setTargetHandle}
+              options={targets.map((a) => ({
+                value: a.handle,
+                label: `${a.name} (@${a.handle})`,
+              }))}
+            />
+          </Field>
+          <Field label={zh ? "协作方式" : "Handoff mode"} id="handoff-mode">
+            <Segmented<HandoffMode>
+              value={mode}
+              onValueChange={setMode}
+              label={zh ? "协作方式" : "Handoff mode"}
+              options={[
+                { value: "review", label: zh ? "独立交叉审查" : "Cross-review" },
+                { value: "continue", label: zh ? "接力继续推进" : "Continue work" },
+              ]}
+            />
+          </Field>
+          <Field label={zh ? "补充要求（可选）" : "Extra instructions (optional)"} id="handoff-note">
+            <Textarea
+              id="handoff-note"
+              rows={3}
+              maxLength={1000}
+              placeholder={
+                zh
+                  ? "例如：重点核对并发安全、边界条件或直接给出修改建议"
+                  : "e.g., Focus on edge cases, concurrency safety, or concrete patch suggestions"
+              }
+              value={extraNote}
+              onChange={(event) => setExtraNote(event.target.value)}
+            />
+          </Field>
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" variant="primary" disabled={!targetHandle}>
+            {zh ? "立即发送接力" : "Send handoff"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+  );
 }

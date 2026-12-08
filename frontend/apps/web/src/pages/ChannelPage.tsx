@@ -2593,6 +2593,14 @@ function ChannelView({
         localMeta(message, dir.authorName(message.author), []),
       );
     },
+    handoffToAgent: (message, targetHandle, text) => {
+      toBottom(true);
+      send(
+        `@${targetHandle} ${text}`,
+        thread ? thread.id : (message.threadId ?? null),
+        localMeta(message, dir.authorName(message.author), []),
+      );
+    },
     jumpTo,
     replyToMission: (missionId, label) => {
       setQuote(null);
@@ -2625,6 +2633,7 @@ function ChannelView({
       openConsultation: (id, group) => now().openConsultation(id, group),
       seeRequest: (id) => now().seeRequest(id),
       requestCorrection: (message, text) => now().requestCorrection(message, text),
+      handoffToAgent: (message, targetHandle, text) => now().handoffToAgent(message, targetHandle, text),
       jumpTo: (messageId) => now().jumpTo(messageId),
       replyToMission: (missionId, label) => now().replyToMission(missionId, label),
     };
