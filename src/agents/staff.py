@@ -672,12 +672,19 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
         )
         return approved
 
+    def _forward_snapshot(snap) -> None:
+        # 仅转发运行中的实时步骤快照，终态由下方统一关闭，避免提前 close 阻断后续审批/完成状态。
+        if getattr(snap, 'state', None) == ExecutionState.RUNNING:
+            execution.publish(snap)
+
     result = await run_harness_turn(
         harness_id,
         full_prompt,
         model=str(member.get('model') or ''),
         timeout=min(timeout_s, 180.0),
         decide=_bridge_permission if approval_service is not None else None,
+        execution_ref=execution.ref,
+        on_snapshot=_forward_snapshot,
     )
     check()
     if approval_service is not None:

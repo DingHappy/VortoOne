@@ -110,7 +110,8 @@ class AcpSession:
     def __init__(self, argv: List[str], *, cwd: str, env: Optional[Dict[str, str]] = None,
                  decide: Decide = _deny, read_root: Optional[str] = None, write_root: Optional[str] = None,
                  execution_ref: ExecutionRef | None = None,
-                 on_snapshot: Callable[[ExecutionSnapshot], None] | None = None):
+                 on_snapshot: Callable[[ExecutionSnapshot], None] | None = None,
+                 on_text_chunk: Callable[[str], None] | None = None):
         if not argv:
             raise ValueError("缺少启动命令")
         self.argv = list(argv)
@@ -132,6 +133,7 @@ class AcpSession:
         if not isinstance(self._ref, ExecutionRef):
             raise ValueError('invalid ACP execution identity')
         self._on_snapshot = on_snapshot
+        self._on_text_chunk = on_text_chunk
         self._execution_report: ExecutionSnapshot | None = None
         self._report_closed = False
 
@@ -384,7 +386,13 @@ class AcpSession:
         if kind == "agent_message_chunk":
             content = update.get("content") or {}
             if content.get("type") == "text" and len(self.result.text) < _MAX_TEXT:
-                self.result.text += str(content.get("text") or "")
+                chunk = str(content.get("text") or "")
+                self.result.text += chunk
+                if chunk and self._on_text_chunk is not None:
+                    try:
+                        self._on_text_chunk(chunk)
+                    except Exception:
+                        pass
         elif kind in ("tool_call", "tool_call_update"):
             cid = str(update.get("toolCallId") or "")
             entry = self._calls.setdefault(cid, {"id": cid, "title": "", "kind": "", "status": ""})

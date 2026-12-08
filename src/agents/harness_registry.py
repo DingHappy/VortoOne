@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import inspect
 import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Callable, Dict, Literal, Optional
 
 from src.agents.backends.acp import (
     COMMANDS as ACP_COMMANDS,
@@ -33,6 +34,7 @@ from src.agents.backends.acp import (
     Decide,
     framework_env,
 )
+from src.agents.backends.execution import ExecutionRef, ExecutionSnapshot
 from src.agents.external_workers import (
     claude_config_dir,
     codex_home,
@@ -361,6 +363,9 @@ async def run_harness_turn(
     model: str = "",
     timeout: float = 120.0,
     decide: Optional[Decide] = None,
+    execution_ref: Optional[ExecutionRef] = None,
+    on_snapshot: Optional[Callable[[ExecutionSnapshot], Any]] = None,
+    on_text_chunk: Optional[Callable[[str], Any]] = None,
 ) -> Dict[str, Any]:
     """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离临时工作目录，fail-closed 拒绝写/命令）。"""
     spec = get_harness_spec(harness_id)
@@ -376,15 +381,21 @@ async def run_harness_turn(
 
         worker_name = "codex" if spec.id == "codex" else "claude"
         with tempfile.TemporaryDirectory(prefix=f"vorto-harness-{worker_name}-") as work_dir:
-            run = await asyncio.to_thread(
-                run_worker,
-                worker_name,
-                clean_prompt,
-                cwd=work_dir,
-                write=False,
-                timeout=int(clamped_timeout),
-                model=model.strip(),
-            )
+            worker_kwargs: Dict[str, Any] = {
+                "cwd": work_dir,
+                "write": False,
+                "timeout": int(clamped_timeout),
+                "model": model.strip(),
+            }
+            if execution_ref is not None:
+                worker_kwargs["execution_ref"] = execution_ref
+            if on_snapshot is not None:
+                worker_kwargs["on_snapshot"] = on_snapshot
+            if inspect.iscoroutinefunction(run_worker):
+                run = await run_worker(worker_name, clean_prompt, **worker_kwargs)
+            else:
+                maybe = await asyncio.to_thread(run_worker, worker_name, clean_prompt, **worker_kwargs)
+                run = await maybe if inspect.isawaitable(maybe) else maybe
         return {
             "harnessId": spec.id,
             "ok": bool(run.ok),
@@ -451,6 +462,12 @@ async def run_harness_turn(
         session_kwargs: Dict[str, Any] = {"cwd": work_dir, "env": framework_env(spec.id)}
         if decide is not None:
             session_kwargs["decide"] = decide
+        if execution_ref is not None:
+            session_kwargs["execution_ref"] = execution_ref
+        if on_snapshot is not None:
+            session_kwargs["on_snapshot"] = on_snapshot
+        if on_text_chunk is not None:
+            session_kwargs["on_text_chunk"] = on_text_chunk
         session = AcpSession(argv, **session_kwargs)
         try:
             res = await session.run(clean_prompt, timeout=clamped_timeout)

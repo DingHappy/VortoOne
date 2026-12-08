@@ -1827,7 +1827,39 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                     status="running",
                     label=f"正在通过 {label} 思考…",
                 ))
-                h_res = await run_harness_turn(active_harness, full_prompt, timeout=180.0)
+                last_phase_label = ""
+
+                def _on_harness_snapshot(snap) -> None:
+                    nonlocal last_phase_label
+                    summary = str(getattr(getattr(snap, "progress", None), "summary", "") or "").strip()
+                    if not summary or summary == last_phase_label:
+                        return
+                    last_phase_label = summary
+                    try:
+                        q.put_nowait(P.make_event(
+                            P.AGENT_PHASE,
+                            id=f"{turn_key}:harness",
+                            phase="thinking",
+                            status="running",
+                            label=f"{label} · {summary[:120]}",
+                        ))
+                    except Exception:
+                        pass
+
+                def _on_harness_chunk(chunk: str) -> None:
+                    if chunk:
+                        try:
+                            agent_stream(chunk)
+                        except Exception:
+                            pass
+
+                h_res = await run_harness_turn(
+                    active_harness,
+                    full_prompt,
+                    timeout=180.0,
+                    on_snapshot=_on_harness_snapshot,
+                    on_text_chunk=_on_harness_chunk,
+                )
                 if not h_res.get("ok"):
                     err_text = str(h_res.get("error") or f"{label} 执行失败")
                     raise RuntimeError(err_text)
