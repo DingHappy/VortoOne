@@ -2027,6 +2027,7 @@ class _MainHarnessUpdateBody(BaseModel):
 async def list_harnesses(org_id: str, request: Request, response: Response):
     """列出所有主流外部 Harness（ChatGPT/Codex、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen）状态。"""
     from src.agents.harness_registry import inspect_all_harnesses
+    from src.agents.harness_sessions import MainHarnessSessions
     from src.memory.assistant_profile import harness_override
 
     root = _pkg()._root(org_id)
@@ -2038,12 +2039,14 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     bound = await asyncio.to_thread(_bound_agents_by_harness, root)
     projects = await asyncio.to_thread(_projects_view)
     active_main = await asyncio.to_thread(harness_override, root)
+    session_summary = await asyncio.to_thread(MainHarnessSessions(root).summary)
     for item in payload.get("harnesses", []):
         hid = str(item.get("id") or "")
         item["boundAgents"] = bound.get(hid, [])
         item["supportsProjectBinding"] = hid in _PROJECT_BINDING_HARNESSES
     payload["projects"] = projects
     payload["mainHarness"] = active_main or "vortocode"
+    payload["mainHarnessSessions"] = session_summary
     return payload
 
 
@@ -2084,6 +2087,34 @@ async def update_main_harness(
     except OSError:
         return _error(503, "unavailable", "暂时无法保存主助理引擎配置")
     return {"mainHarness": saved or "vortocode"}
+
+
+class _MainHarnessResetBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    harnessId: str = Field(default="", max_length=64)
+
+
+@router.post(_ORG + "/main-harness/reset")
+async def reset_main_harness_session(
+    org_id: str,
+    body: _MainHarnessResetBody,
+    request: Request,
+    response: Response,
+):
+    """重置主助理指定外部 Harness（或全部外部 Harness）的原生持久会话，下轮重新开始干净对话。"""
+    from src.agents.harness_sessions import MainHarnessSessions
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能重置主助理外部会话")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能重置主助理外部会话")
+    target = body.harnessId.strip() or None
+    sessions = MainHarnessSessions(root)
+    reset_ids = await asyncio.to_thread(sessions.reset, target)
+    return {"reset": reset_ids, "mainHarnessSessions": await asyncio.to_thread(sessions.summary)}
 
 
 @router.post(_ORG + "/harnesses/{harness_id}/run")

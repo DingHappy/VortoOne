@@ -366,8 +366,14 @@ async def run_harness_turn(
     execution_ref: Optional[ExecutionRef] = None,
     on_snapshot: Optional[Callable[[ExecutionSnapshot], Any]] = None,
     on_text_chunk: Optional[Callable[[str], Any]] = None,
+    session_root: str = "",
+    system: str = "",
 ) -> Dict[str, Any]:
-    """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离临时工作目录，fail-closed 拒绝写/命令）。"""
+    """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离工作目录，fail-closed 拒绝写/命令）。
+
+    当传入 ``session_root`` 且目标为 ``claude-code`` / ``codex`` 时，自动复用工作区级持久原生会话
+    （``--resume`` / ``persist_session``），省去重复拼接历史并显著提升响应速度。
+    """
     spec = get_harness_spec(harness_id)
     if spec is None:
         raise KeyError(f"未知的外部 Harness：{harness_id}")
@@ -377,31 +383,83 @@ async def run_harness_turn(
     clamped_timeout = max(5.0, min(300.0, float(timeout)))
 
     if spec.id in {"codex", "claude-code"}:
-        from src.agents.external_workers import run_worker
+        from src.agents.external_workers import run_personal_codex, run_worker
+        from src.agents.harness_sessions import MainHarnessSessions
 
         worker_name = "codex" if spec.id == "codex" else "claude"
-        with tempfile.TemporaryDirectory(prefix=f"vorto-harness-{worker_name}-") as work_dir:
+
+        async def _call_worker(work_dir: str, *, session_arg: Optional[tuple[str, bool]] = None):
             worker_kwargs: Dict[str, Any] = {
                 "cwd": work_dir,
                 "write": False,
                 "timeout": int(clamped_timeout),
                 "model": model.strip(),
             }
+            if system:
+                worker_kwargs["system"] = system
+            if session_arg is not None:
+                worker_kwargs["session"] = session_arg
             if execution_ref is not None:
                 worker_kwargs["execution_ref"] = execution_ref
             if on_snapshot is not None:
                 worker_kwargs["on_snapshot"] = on_snapshot
             if inspect.iscoroutinefunction(run_worker):
-                run = await run_worker(worker_name, clean_prompt, **worker_kwargs)
+                return await run_worker(worker_name, clean_prompt, **worker_kwargs)
+            maybe = await asyncio.to_thread(run_worker, worker_name, clean_prompt, **worker_kwargs)
+            return await maybe if inspect.isawaitable(maybe) else maybe
+
+        session_reused = False
+        if session_root:
+            sessions = MainHarnessSessions(session_root)
+            info = sessions.get(spec.id)
+            if spec.id == "claude-code":
+                sid = info["sessionId"]
+                resumed = bool(info["resumed"] and sid)
+                run = await _call_worker(info["cwd"], session_arg=(sid, resumed))
+                if (
+                    resumed
+                    and not run.ok
+                    and "no conversation found" in str(run.error or "").lower()
+                ):
+                    sessions.reset("claude-code")
+                    fresh = sessions.get("claude-code")
+                    sid = fresh["sessionId"]
+                    resumed = False
+                    run = await _call_worker(fresh["cwd"], session_arg=(sid, False))
+                session_reused = resumed
+                if run.ok:
+                    sessions.record_turn("claude-code", session_id=run.session_id or sid)
             else:
-                maybe = await asyncio.to_thread(run_worker, worker_name, clean_prompt, **worker_kwargs)
-                run = await maybe if inspect.isawaitable(maybe) else maybe
+                saved_tid = info["sessionId"] if info["resumed"] and info["sessionId"] else None
+                codex_kwargs: Dict[str, Any] = {
+                    "write": False,
+                    "system": system,
+                    "model": model.strip(),
+                    "timeout": int(clamped_timeout),
+                    "persist_session": True,
+                    "resume_session_id": saved_tid,
+                }
+                if execution_ref is not None:
+                    codex_kwargs["execution_ref"] = execution_ref
+                if on_snapshot is not None:
+                    codex_kwargs["on_snapshot"] = on_snapshot
+                run = await run_personal_codex(clean_prompt, info["cwd"], **codex_kwargs)
+                if not run.ok and run.failure_code == "unavailable" and "unsupported" in str(run.error or "").lower():
+                    run = await _call_worker(info["cwd"])
+                else:
+                    session_reused = bool(saved_tid)
+                if run.ok and getattr(run, "session_id", ""):
+                    sessions.record_turn("codex", session_id=str(run.session_id))
+        else:
+            with tempfile.TemporaryDirectory(prefix=f"vorto-harness-{worker_name}-") as work_dir:
+                run = await _call_worker(work_dir)
         return {
             "harnessId": spec.id,
             "ok": bool(run.ok),
             "text": run.final_text or "",
             "error": run.error or None,
             "model": model.strip() or None,
+            "sessionReused": session_reused,
         }
 
     if spec.id == "antigravity":
