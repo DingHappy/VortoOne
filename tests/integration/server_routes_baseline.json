@@ -456,6 +456,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/harness-routing",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/harness-routing",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/harnesses",
     "methods": [
       "GET"
@@ -1572,6 +1584,18 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/harness-routing",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/harness-routing",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/harnesses",
     "methods": [
       "GET"
@@ -1665,6 +1689,12 @@
     "path": "/api/mobile/v2/projects/{project_name}/dual-pipeline",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/projects/{project_name}/dual-pipelines",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -2789,6 +2819,12 @@
     "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipeline",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines",
+    "methods": [
+      "GET"
     ]
   },
   {

@@ -156,6 +156,7 @@ import type {
   CreateHarnessAgentInput,
   CrossReviewInput,
   DualPipelineInput,
+  HarnessRoutingInput,
   HarnessRunInput,
   RegisterProjectInput,
   RemoteAccessStatus,
@@ -2283,6 +2284,28 @@ export function useRunDualPipeline(orgId: string, projectName: string) {
     mutationFn: (input: DualPipelineInput) => api.approvals.runDualPipeline(orgId, projectName, input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
+      void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) });
+    },
+  });
+}
+
+export function useProjectDualPipelines(orgId: string, projectName: string, enabled = true, refetchInterval?: number | false) {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.projectDualPipelines(orgId, projectName),
+    queryFn: () => api.approvals.projectDualPipelines(orgId, projectName),
+    enabled: enabled && Boolean(projectName),
+    refetchInterval,
+  });
+}
+
+export function useUpdateHarnessRouting(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: HarnessRoutingInput) => api.approvals.updateHarnessRouting(orgId, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
     },
   });
 }

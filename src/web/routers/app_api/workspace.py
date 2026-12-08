@@ -1908,9 +1908,17 @@ class _MergeBranchBody(BaseModel):
 class _DualPipelineBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task: str = Field(min_length=1, max_length=4000)
-    builderHarnessId: str = Field(min_length=1, max_length=64)
-    reviewerHarnessId: str = Field(min_length=1, max_length=64)
+    builderHarnessId: str = Field(default="", max_length=64)
+    reviewerHarnessId: str = Field(default="", max_length=64)
     focus: str = Field(default="", max_length=400)
+
+
+class _HarnessRoutingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool | None = None
+    chatHarness: str | None = Field(default=None, max_length=64)
+    buildHarness: str | None = Field(default=None, max_length=64)
+    reviewHarness: str | None = Field(default=None, max_length=64)
 
 
 @router.get(_ORG + "/projects/{project_name}/branches")
@@ -2021,9 +2029,35 @@ async def merge_project_delivery_branch(
 
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
-        return await asyncio.to_thread(merge_branch_into_current, repo_root, body.branch)
+        merged = await asyncio.to_thread(merge_branch_into_current, repo_root, body.branch)
+        from src.agents.harness_routing import mark_branch_merged
+
+        await asyncio.to_thread(
+            mark_branch_merged, root, project_name, body.branch, str(merged.get("commitSha") or "")
+        )
+        return merged
     except ValueError as error:
         return _error(409, "merge_rejected", str(error))
+
+
+@router.get(_ORG + "/projects/{project_name}/dual-pipelines")
+async def list_project_dual_pipelines(
+    org_id: str,
+    project_name: str,
+    request: Request,
+    response: Response,
+    limit: int = 20,
+):
+    """列出指定项目最近的双引擎协作流运行记录（含实时阶段进度与交叉审查摘要）。"""
+    from src.agents.harness_routing import list_pipeline_runs
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看双引擎协作流历史")
+    runs = await asyncio.to_thread(list_pipeline_runs, root, project=project_name, limit=limit)
+    return {"project": project_name, "runs": runs}
 
 
 @router.post(_ORG + "/projects/{project_name}/dual-pipeline")
@@ -2035,8 +2069,9 @@ async def dual_harness_project_pipeline(
     response: Response,
 ):
     """一键双引擎协作流：先由编码 Harness 在隔离副本写代码并落分支，再自动由审查 Harness 做交叉 Code Review。"""
-    from src.agents.harness_registry import inspect_harness
+    from src.agents.harness_registry import inspect_all_harnesses, inspect_harness
     from src.agents.harness_review import run_dual_harness_pipeline
+    from src.agents.harness_routing import resolve_pipeline_harnesses
 
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -2046,31 +2081,93 @@ async def dual_harness_project_pipeline(
     if not member_auth.same_origin(request):
         return _error(403, "forbidden", "跨源请求不能启动双引擎协作流")
 
-    b_info = await inspect_harness(body.builderHarnessId)
+    builder_id = body.builderHarnessId.strip()
+    reviewer_id = body.reviewerHarnessId.strip()
+    if not builder_id or not reviewer_id:
+        all_h = await inspect_all_harnesses()
+        ready_ids = [str(item.get("id") or "") for item in all_h.get("harnesses", []) if item.get("ready")]
+        builder_id, reviewer_id = await asyncio.to_thread(
+            resolve_pipeline_harnesses, root, ready_ids, builder_id, reviewer_id
+        )
+    if not builder_id:
+        return _error(409, "harness_not_ready", "没有可用的编码 Harness，请先登录 Codex / Claude Code / OpenCode")
+    if not reviewer_id:
+        return _error(409, "harness_not_ready", "没有可用的审查 Harness，请先登录至少一个外部引擎")
+
+    b_info = await inspect_harness(builder_id)
     if b_info is None:
         return _error(404, "not_found", "没有这个编码 Harness")
     if not b_info.get("ready"):
-        return _error(409, "harness_not_ready", f"编码引擎 {b_info.get('name', body.builderHarnessId)} 尚未就绪")
+        return _error(409, "harness_not_ready", f"编码引擎 {b_info.get('name', builder_id)} 尚未就绪")
 
-    r_info = await inspect_harness(body.reviewerHarnessId)
+    r_info = await inspect_harness(reviewer_id)
     if r_info is None:
         return _error(404, "not_found", "没有这个审查 Harness")
     if not r_info.get("ready"):
-        return _error(409, "harness_not_ready", f"审查引擎 {r_info.get('name', body.reviewerHarnessId)} 尚未就绪")
+        return _error(409, "harness_not_ready", f"审查引擎 {r_info.get('name', reviewer_id)} 尚未就绪")
 
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
         return await run_dual_harness_pipeline(
             repo_root,
             body.task,
-            body.builderHarnessId,
-            body.reviewerHarnessId,
+            builder_id,
+            reviewer_id,
             focus=body.focus,
+            workspace_root=root,
+            project_name=project_name,
         )
     except ValueError as error:
         return _error(400, "invalid_pipeline_request", str(error))
     except KeyError:
         return _error(404, "not_found", "没有这个外部 Harness")
+
+
+@router.get(_ORG + "/harness-routing")
+async def get_harness_routing(org_id: str, request: Request, response: Response):
+    """读取多模型智能自动路由策略（含基于当前已就绪引擎的自动推荐）。"""
+    from src.agents.harness_registry import inspect_all_harnesses
+    from src.agents.harness_routing import load_routing_policy
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看智能路由策略")
+    all_h = await inspect_all_harnesses()
+    ready_ids = [str(item.get("id") or "") for item in all_h.get("harnesses", []) if item.get("ready")]
+    return await asyncio.to_thread(load_routing_policy, root, ready_ids)
+
+
+@router.put(_ORG + "/harness-routing")
+async def update_harness_routing(
+    org_id: str,
+    body: _HarnessRoutingBody,
+    request: Request,
+    response: Response,
+):
+    """更新多模型智能自动路由策略（日常对话 / 编码构建 / 交叉审查默认分工）。"""
+    from src.agents.harness_registry import inspect_all_harnesses
+    from src.agents.harness_routing import save_routing_policy
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能修改智能路由策略")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能修改智能路由策略")
+    all_h = await inspect_all_harnesses()
+    ready_ids = [str(item.get("id") or "") for item in all_h.get("harnesses", []) if item.get("ready")]
+    return await asyncio.to_thread(
+        save_routing_policy,
+        root,
+        enabled=body.enabled,
+        chat_harness=body.chatHarness,
+        build_harness=body.buildHarness,
+        review_harness=body.reviewHarness,
+        ready_ids=ready_ids,
+    )
 
 
 class _MainHarnessUpdateBody(BaseModel):
@@ -2082,6 +2179,7 @@ class _MainHarnessUpdateBody(BaseModel):
 async def list_harnesses(org_id: str, request: Request, response: Response):
     """列出所有主流外部 Harness（ChatGPT/Codex、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen）状态。"""
     from src.agents.harness_registry import inspect_all_harnesses
+    from src.agents.harness_routing import load_routing_policy
     from src.agents.harness_sessions import MainHarnessSessions
     from src.memory.assistant_profile import harness_override
 
@@ -2095,6 +2193,8 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     projects = await asyncio.to_thread(_projects_view)
     active_main = await asyncio.to_thread(harness_override, root)
     session_summary = await asyncio.to_thread(MainHarnessSessions(root).summary)
+    ready_ids = [str(item.get("id") or "") for item in payload.get("harnesses", []) if item.get("ready")]
+    routing = await asyncio.to_thread(load_routing_policy, root, ready_ids)
     for item in payload.get("harnesses", []):
         hid = str(item.get("id") or "")
         item["boundAgents"] = bound.get(hid, [])
@@ -2102,6 +2202,7 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     payload["projects"] = projects
     payload["mainHarness"] = active_main or "vortocode"
     payload["mainHarnessSessions"] = session_summary
+    payload["routing"] = routing
     return payload
 
 

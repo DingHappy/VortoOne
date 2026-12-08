@@ -63,6 +63,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var registeredProjects: [V2RegisteredProject] = []
     @Published var mainHarness: String = "vortocode"
     @Published var mainHarnessSessions: [String: V2MainHarnessSessionSummary] = [:]
+    @Published var harnessRouting: V2HarnessRoutingPolicy?
     @Published var isSwitchingMainHarness: Bool = false
     @Published var isRefreshing: Bool = false
     @Published var isPushEnabled: Bool = false
@@ -243,6 +244,28 @@ final class WorkspaceStore: ObservableObject {
             task: task,
             focus: focus
         )
+    }
+
+    func fetchProjectDualPipelines(projectName: String) async throws -> [V2DualPipelineRunRecord] {
+        guard let ws = activeWorkspace, let token = activeToken else {
+            throw MobileV2APIError.unauthorized("尚未连接到工作区")
+        }
+        return try await api.projectDualPipelines(origin: ws.origin, token: token, projectName: projectName).runs
+    }
+
+    func updateHarnessRouting(enabled: Bool? = nil, buildHarness: String? = nil, reviewHarness: String? = nil) async {
+        guard let ws = activeWorkspace, let token = activeToken, isOwner else { return }
+        do {
+            harnessRouting = try await api.updateHarnessRouting(
+                origin: ws.origin,
+                token: token,
+                enabled: enabled,
+                buildHarness: buildHarness,
+                reviewHarness: reviewHarness
+            )
+        } catch {
+            bannerError = error.localizedDescription
+        }
     }
 
     var localCacheSizeText: String {
@@ -1003,14 +1026,17 @@ final class WorkspaceStore: ObservableObject {
                 registeredProjects = harnessResp.projects ?? []
                 mainHarness = harnessResp.mainHarness ?? "vortocode"
                 mainHarnessSessions = harnessResp.mainHarnessSessions ?? [:]
+                harnessRouting = harnessResp.routing
             } else if let activeHid = conv.agents.first(where: \.isPrivateAssistant)?.effectiveHarnessId {
                 registeredProjects = []
                 mainHarness = activeHid
                 mainHarnessSessions = [:]
+                harnessRouting = nil
             } else {
                 registeredProjects = []
                 mainHarness = "vortocode"
                 mainHarnessSessions = [:]
+                harnessRouting = nil
             }
             isOfflineMode = false
             lastSyncedAt = Date()

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import subprocess
 from typing import Any, Dict, List
 import uuid
@@ -217,14 +218,16 @@ async def run_dual_harness_pipeline(
     *,
     focus: str = "",
     timeout: float = 240.0,
+    workspace_root: str = "",
+    project_name: str = "",
 ) -> Dict[str, Any]:
     """一键双引擎协作流（Build + Cross-Review）：
     1. 在一次性隔离 worktree 副本中由 ``builder_harness_id``（Codex / Claude Code / OpenCode）编写代码；
     2. 自动收集改动并落到独立本地交付分支 ``vorto/team-<id>-r1``，清理临时 worktree；
     3. 自动调用 ``reviewer_harness_id`` 对交付分支 Diff 进行独立交叉 Code Review；
-    4. 返回构建摘要 + Diff + 审查报告，供主人在界面一键安全合入。
+    4. 实时持久化阶段进度（preparing → building → reviewing → done/failed）与历史记录，供双端随时回看与一键安全合入。
     """
-    from src.agents import team_delivery, team_engines
+    from src.agents import harness_routing, team_delivery, team_engines
 
     clean_task = str(task or "").strip()
     if not clean_task:
@@ -242,13 +245,35 @@ async def run_dual_harness_pipeline(
 
     child_id = f"dual-{uuid.uuid4().hex[:8]}"
     base_branch = await asyncio.to_thread(_current_branch, repo_root)
-    worktree_path = await asyncio.to_thread(
-        team_delivery.prepare,
-        repo_root,
-        child_id,
-        1,
-        run_hooks=False,
-    )
+    run_id = ""
+    if workspace_root:
+        rec = harness_routing.create_pipeline_run(
+            workspace_root,
+            project=project_name or Path(repo_root).name,
+            task=clean_task,
+            focus=focus,
+            builder_harness_id=builder_spec.id,
+            reviewer_harness_id=reviewer_spec.id,
+            base_branch=base_branch,
+        )
+        run_id = str(rec["id"])
+
+    try:
+        worktree_path = await asyncio.to_thread(
+            team_delivery.prepare,
+            repo_root,
+            child_id,
+            1,
+            run_hooks=False,
+        )
+    except Exception as exc:
+        if workspace_root and run_id:
+            harness_routing.update_pipeline_run(workspace_root, run_id, stage="failed", ok=False, error=str(exc))
+        raise
+
+    if workspace_root and run_id:
+        harness_routing.update_pipeline_run(workspace_root, run_id, stage="building")
+
     try:
         build_res = await team_engines.run_developer(
             builder_spec.id,
@@ -269,6 +294,10 @@ async def run_dual_harness_pipeline(
             objective=clean_task,
             verify=False,
         )
+    except Exception as exc:
+        if workspace_root and run_id:
+            harness_routing.update_pipeline_run(workspace_root, run_id, stage="failed", ok=False, error=str(exc))
+        raise
     finally:
         await asyncio.to_thread(team_delivery.cleanup, repo_root, worktree_path, personal=True)
 
@@ -277,42 +306,81 @@ async def run_dual_harness_pipeline(
     branch = str(delivery.get("branch") or "")
 
     if build_error and not branch:
-        return {
+        result = {
             "ok": False,
+            "runId": run_id or None,
+            "stage": "failed",
             "builderHarnessId": builder_spec.id,
             "builderName": builder_spec.name,
             "reviewerHarnessId": reviewer_spec.id,
             "reviewerName": reviewer_spec.name,
             "branch": None,
             "base": base_branch,
+            "baseBranch": base_branch,
             "buildSummary": build_text,
             "filesCount": 0,
             "stat": "",
+            "diffStat": "",
             "diff": "",
             "review": "",
             "reviewOk": False,
             "error": build_error,
         }
+        if workspace_root and run_id:
+            harness_routing.update_pipeline_run(
+                workspace_root, run_id, stage="failed", ok=False, buildSummary=build_text, error=build_error
+            )
+        return result
 
     if not branch:
-        return {
+        summary = build_text or f"{builder_spec.name} 本轮未修改项目文件。"
+        skip_review = "编码阶段未产生文件改动，已跳过交叉 Code Review。"
+        result = {
             "ok": True,
+            "runId": run_id or None,
+            "stage": "done",
             "builderHarnessId": builder_spec.id,
             "builderName": builder_spec.name,
             "reviewerHarnessId": reviewer_spec.id,
             "reviewerName": reviewer_spec.name,
             "branch": None,
             "base": base_branch,
-            "buildSummary": build_text or f"{builder_spec.name} 本轮未修改项目文件。",
+            "baseBranch": base_branch,
+            "buildSummary": summary,
             "filesCount": 0,
             "stat": "",
+            "diffStat": "",
             "diff": "",
-            "review": "编码阶段未产生文件改动，已跳过交叉 Code Review。",
+            "review": skip_review,
             "reviewOk": True,
             "error": None,
         }
+        if workspace_root and run_id:
+            harness_routing.update_pipeline_run(
+                workspace_root,
+                run_id,
+                stage="done",
+                ok=True,
+                buildSummary=summary,
+                review=skip_review,
+                reviewOk=True,
+            )
+        return result
 
     diff_info = await asyncio.to_thread(inspect_branch_diff, repo_root, branch, base=base_branch)
+    if workspace_root and run_id:
+        harness_routing.update_pipeline_run(
+            workspace_root,
+            run_id,
+            stage="reviewing",
+            branch=branch,
+            baseBranch=diff_info["base"],
+            buildSummary=build_text,
+            filesCount=diff_info["filesCount"],
+            diffStat=diff_info["stat"],
+            diff=diff_info["diff"][:16000],
+        )
+
     review_res = await run_cross_harness_review(
         repo_root,
         branch,
@@ -321,19 +389,37 @@ async def run_dual_harness_pipeline(
         focus=focus,
         timeout=min(180.0, max(60.0, float(timeout))),
     )
+    final_error = review_res.get("error") or (build_error or None)
+    review_text = str(review_res.get("review") or "")
+    review_ok = bool(review_res.get("ok"))
+    if workspace_root and run_id:
+        harness_routing.update_pipeline_run(
+            workspace_root,
+            run_id,
+            stage="done",
+            ok=True,
+            review=review_text[:16000],
+            reviewOk=review_ok,
+            reviewError=review_res.get("error"),
+            error=final_error,
+        )
     return {
         "ok": True,
+        "runId": run_id or None,
+        "stage": "done",
         "builderHarnessId": builder_spec.id,
         "builderName": builder_spec.name,
         "reviewerHarnessId": reviewer_spec.id,
         "reviewerName": reviewer_spec.name,
         "branch": branch,
         "base": diff_info["base"],
+        "baseBranch": diff_info["base"],
         "buildSummary": build_text,
         "filesCount": diff_info["filesCount"],
         "stat": diff_info["stat"],
+        "diffStat": diff_info["stat"],
         "diff": diff_info["diff"],
-        "review": str(review_res.get("review") or ""),
-        "reviewOk": bool(review_res.get("ok")),
-        "error": review_res.get("error") or (build_error or None),
+        "review": review_text,
+        "reviewOk": review_ok,
+        "error": final_error,
     }

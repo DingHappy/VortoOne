@@ -274,7 +274,10 @@ import type {
   CrossReviewResult,
   DualPipelineInput,
   DualPipelineResult,
+  DualPipelineRunsResponse,
   HarnessesResponse,
+  HarnessRoutingInput,
+  HarnessRoutingPolicy,
   HarnessRunInput,
   HarnessRunResult,
   MainHarnessSessionSummary,
@@ -1009,6 +1012,8 @@ export interface ApiClient {
     crossReviewBranch(orgId: string, projectName: string, input: CrossReviewInput): Promise<CrossReviewResult>;
     mergeProjectBranch(orgId: string, projectName: string, branch: string): Promise<MergeBranchResult>;
     runDualPipeline(orgId: string, projectName: string, input: DualPipelineInput): Promise<DualPipelineResult>;
+    projectDualPipelines(orgId: string, projectName: string, limit?: number): Promise<DualPipelineRunsResponse>;
+    updateHarnessRouting(orgId: string, input: HarnessRoutingInput): Promise<HarnessRoutingPolicy>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

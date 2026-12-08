@@ -204,7 +204,9 @@ import type {
   PhoneKeys,
   CrossReviewResult,
   DualPipelineResult,
+  DualPipelineRunsResponse,
   HarnessesResponse,
+  HarnessRoutingPolicy,
   HarnessRunResult,
   MainHarnessSessionSummary,
   MergeBranchResult,
@@ -1156,6 +1158,15 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       runDualPipeline: (orgId, projectName, input) =>
         request<DualPipelineResult>(`${org(orgId)}/projects/${enc(projectName)}/dual-pipeline`, {
           method: "POST",
+          json: input,
+        }),
+      projectDualPipelines: (orgId, projectName, limit = 20) =>
+        request<DualPipelineRunsResponse>(
+          `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines?limit=${limit}`,
+        ),
+      updateHarnessRouting: (orgId, input) =>
+        request<HarnessRoutingPolicy>(`${org(orgId)}/harness-routing`, {
+          method: "PUT",
           json: input,
         }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),

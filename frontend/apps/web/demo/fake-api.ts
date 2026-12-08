@@ -3449,6 +3449,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("approvals.runDualPipeline", orgId, projectName, input);
         return {
           ok: true,
+          runId: "pipe-demo-1",
+          stage: "done",
           builderHarnessId: input.builderHarnessId,
           builderName: input.builderHarnessId,
           reviewerHarnessId: input.reviewerHarnessId,
@@ -3462,6 +3464,21 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           review: "1. 总体结论：推荐合入\n2. 未发现明显问题",
           reviewOk: true,
           error: null,
+        };
+      },
+      projectDualPipelines: async (orgId, projectName) => {
+        log("approvals.projectDualPipelines", orgId, projectName);
+        return { project: projectName, runs: [] };
+      },
+      updateHarnessRouting: async (orgId, input) => {
+        log("approvals.updateHarnessRouting", orgId, input);
+        return {
+          enabled: input.enabled ?? true,
+          chatHarness: input.chatHarness ?? "vortocode",
+          buildHarness: input.buildHarness ?? "codex",
+          reviewHarness: input.reviewHarness ?? "claude-code",
+          recommended: { chatHarness: "vortocode", buildHarness: "codex", reviewHarness: "claude-code" },
+          updatedAt: new Date().toISOString(),
         };
       },
       memoryCandidates: async (orgId) => {
