@@ -208,6 +208,8 @@ _STATE_ENTRIES = [
     "teams/",
     "dispatches/",
     "codex/",
+    "harness_scratch/",
+    "main_harness_sessions.json",
     "task_scans/",
     "goals/",
     "undo/",
