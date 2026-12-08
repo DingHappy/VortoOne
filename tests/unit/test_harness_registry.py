@@ -1271,3 +1271,100 @@ def test_smart_harness_routing_and_pipeline_run_history(monkeypatch, tmp_path, i
     assert r_hist2.json()["runs"][0]["merged"] is True
     assert r_hist2.json()["runs"][0]["stage"] == "merged"
     assert r_hist2.json()["runs"][0]["commitSha"] == r_merge.json()["commitSha"]
+
+
+def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):
+    """Owner 专属订阅额度看板：Codex 官方实时窗口 + Claude Code 流事件限流窗口 + 非 Owner 严格拒绝 403。"""
+    import time
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_quotas as hq
+    from src.agents import harness_registry as hr
+    from src.agents import personal_codex_usage as pcu
+    from src.web import app_views
+    from src.web.routers import mobile_v2
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-quota-token")
+    org_id = app_views.home_id(str(tmp_path))
+
+    async def fake_all():
+        return {
+            "harnesses": [
+                {"id": "codex", "name": "ChatGPT (Codex)", "vendor": "OpenAI / ChatGPT", "ready": True},
+                {"id": "claude-code", "name": "Claude Code", "vendor": "Anthropic", "ready": True},
+                {"id": "deepseek-harness", "name": "DeepSeek Harness", "vendor": "DeepSeek", "ready": True},
+                {"id": "gemini-cli", "name": "Gemini CLI", "vendor": "Google", "ready": False},
+            ]
+        }
+
+    future_ts = int(time.time()) + 7200
+    monkeypatch.setattr(hr, "inspect_all_harnesses", fake_all)
+    monkeypatch.setattr(hq, "_resolve_deepseek_api_key", lambda: "sk-test-deepseek")
+
+    async def fake_ds_balance(api_key: str = ""):
+        assert api_key == "sk-test-deepseek"
+        return {
+            "isAvailable": True,
+            "entries": [
+                {"currency": "CNY", "totalBalance": "42.50", "grantedBalance": "10.00", "toppedUpBalance": "32.50"}
+            ],
+        }
+
+    monkeypatch.setattr(hq, "fetch_deepseek_balance", fake_ds_balance)
+    monkeypatch.setattr(
+        pcu,
+        "personal_codex_usage",
+        lambda: {
+            "windows": [
+                {"durationMinutes": 300, "remainingPercent": 78, "resetsAt": future_ts},
+                {"durationMinutes": 10080, "remainingPercent": 64, "resetsAt": future_ts + 86400},
+            ]
+        },
+    )
+
+    # 模拟 Claude Code 记录一次带 rate_limit_info 的真实调用（已用 85% → 剩余 15% warning）
+    hq.record_harness_usage(
+        str(tmp_path),
+        "claude-code",
+        ok=True,
+        usage={"input_tokens": 1200, "output_tokens": 350},
+        cost_usd=0.012,
+        rate_limit_info={"status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.85, "resetsAt": future_ts},
+    )
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-quota-token", "Origin": "http://testserver"}
+
+    # 未认证/非 Owner 拒绝（401/403）
+    assert client.get(f"/api/app/organizations/{org_id}/harnesses/quotas").status_code in (401, 403)
+    monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "member", "user_id": "m1"})
+    assert client.get("/api/mobile/v2/harnesses/quotas", headers=owner_h).status_code == 403
+
+    # Owner 读取成功，且只返回已关联/就绪的 codex + claude-code + deepseek-harness（不返回未就绪且无记录的 gemini-cli）
+    r = client.get(f"/api/app/organizations/{org_id}/harnesses/quotas?refresh=1", headers=owner_h)
+    assert r.status_code == 200, r.text
+    items = {item["harnessId"]: item for item in r.json()["items"]}
+    assert set(items.keys()) == {"codex", "claude-code", "deepseek-harness"}
+
+    ds = items["deepseek-harness"]
+    assert ds["source"] == "official_balance"
+    assert ds["status"] == "ok"
+    assert ds["balance"]["isAvailable"] is True
+    assert ds["balance"]["entries"][0]["currency"] == "CNY"
+    assert ds["balance"]["entries"][0]["totalBalance"] == "42.50"
+
+    codex = items["codex"]
+    assert codex["source"] == "official_live"
+    assert codex["status"] == "ok"
+    assert len(codex["windows"]) == 2
+    assert codex["windows"][0]["remainingPercent"] == 78
+    assert codex["windows"][0]["label"] == "5 小时窗口"
+
+    claude = items["claude-code"]
+    assert claude["source"] == "stream_observed"
+    assert claude["status"] == "warning"
+    assert claude["turnsToday"] == 1
+    assert claude["inputTokensToday"] == 1200
+    assert claude["windows"][0]["remainingPercent"] == 15.0

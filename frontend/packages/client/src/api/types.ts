@@ -8229,3 +8229,49 @@ export interface DualPipelineRunsResponse {
   project: string;
   runs: DualPipelineRunRecord[];
 }
+
+export interface HarnessQuotaWindow {
+  label: string;
+  durationMinutes: number | null;
+  remainingPercent: number | null;
+  resetsAt: number | null;
+}
+
+export interface HarnessBalanceEntry {
+  currency: string;
+  totalBalance: string;
+  grantedBalance: string;
+  toppedUpBalance: string;
+}
+
+export interface HarnessBalanceInfo {
+  isAvailable: boolean;
+  entries: HarnessBalanceEntry[];
+}
+
+export interface HarnessQuotaItem {
+  harnessId: string;
+  name: string;
+  vendor: string;
+  ready: boolean;
+  status: "ok" | "warning" | "rate_limited" | string;
+  source: "official_live" | "official_balance" | "stream_observed" | "local_telemetry" | string;
+  windows: HarnessQuotaWindow[];
+  balance?: HarnessBalanceInfo | null;
+  turnsToday: number;
+  turnsTotal: number;
+  inputTokensToday: number;
+  outputTokensToday: number;
+  costUsdToday: number;
+  lastUsedAt: string | null;
+  lastRateLimitedAt: string | null;
+  quotaFetchedAt: string | null;
+  noteZh: string;
+  noteEn: string;
+  probeError: string | null;
+}
+
+export interface HarnessQuotasResponse {
+  updatedAt: string;
+  items: HarnessQuotaItem[];
+}

@@ -206,6 +206,7 @@ import type {
   DualPipelineResult,
   DualPipelineRunsResponse,
   HarnessesResponse,
+  HarnessQuotasResponse,
   HarnessRoutingPolicy,
   HarnessRunResult,
   MainHarnessSessionSummary,
@@ -1169,6 +1170,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PUT",
           json: input,
         }),
+      harnessQuotas: (orgId, refresh = false) =>
+        request<HarnessQuotasResponse>(
+          `${org(orgId)}/harnesses/quotas${refresh ? "?refresh=1" : ""}`,
+        ),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>
         request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {

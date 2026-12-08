@@ -64,6 +64,8 @@ final class WorkspaceStore: ObservableObject {
     @Published var mainHarness: String = "vortocode"
     @Published var mainHarnessSessions: [String: V2MainHarnessSessionSummary] = [:]
     @Published var harnessRouting: V2HarnessRoutingPolicy?
+    @Published var harnessQuotas: [V2HarnessQuotaItem] = []
+    @Published var isRefreshingQuotas: Bool = false
     @Published var isSwitchingMainHarness: Bool = false
     @Published var isRefreshing: Bool = false
     @Published var isPushEnabled: Bool = false
@@ -265,6 +267,15 @@ final class WorkspaceStore: ObservableObject {
             )
         } catch {
             bannerError = error.localizedDescription
+        }
+    }
+
+    func refreshHarnessQuotas(force: Bool = false) async {
+        guard let ws = activeWorkspace, let token = activeToken, isOwner else { return }
+        isRefreshingQuotas = true
+        defer { isRefreshingQuotas = false }
+        if let resp = try? await api.harnessQuotas(origin: ws.origin, token: token, refresh: force) {
+            harnessQuotas = resp.items
         }
     }
 
@@ -1027,16 +1038,21 @@ final class WorkspaceStore: ObservableObject {
                 mainHarness = harnessResp.mainHarness ?? "vortocode"
                 mainHarnessSessions = harnessResp.mainHarnessSessions ?? [:]
                 harnessRouting = harnessResp.routing
+                if let qResp = try? await api.harnessQuotas(origin: ws.origin, token: token, refresh: false) {
+                    harnessQuotas = qResp.items
+                }
             } else if let activeHid = conv.agents.first(where: \.isPrivateAssistant)?.effectiveHarnessId {
                 registeredProjects = []
                 mainHarness = activeHid
                 mainHarnessSessions = [:]
                 harnessRouting = nil
+                harnessQuotas = []
             } else {
                 registeredProjects = []
                 mainHarness = "vortocode"
                 mainHarnessSessions = [:]
                 harnessRouting = nil
+                harnessQuotas = []
             }
             isOfflineMode = false
             lastSyncedAt = Date()

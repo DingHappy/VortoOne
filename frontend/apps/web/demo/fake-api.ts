@@ -3481,6 +3481,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           updatedAt: new Date().toISOString(),
         };
       },
+      harnessQuotas: async (orgId, refresh = false) => {
+        log("approvals.harnessQuotas", orgId, refresh);
+        return {
+          updatedAt: new Date().toISOString(),
+          items: [],
+        };
+      },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);
         return { candidates: structuredClone(state.memoryCandidates ?? []) };

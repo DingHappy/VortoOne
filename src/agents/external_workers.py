@@ -107,6 +107,7 @@ class WorkerRun:
     exit_code: Optional[int] = None
     used_network: bool = False
     rate_limited: bool = False
+    rate_limit_info: dict = field(default_factory=dict)
     cost_usd: Optional[float] = None
     usage: dict = field(default_factory=dict)
     run_id: str = field(default_factory=new_run_id)
@@ -453,7 +454,9 @@ def parse_claude_event(obj: dict) -> list[WorkerEvent]:
     if kind == "rate_limit_event":
         info = obj.get("rate_limit_info") if isinstance(obj.get("rate_limit_info"), dict) else {}
         if str(info.get("status") or "").lower() == "rejected":
-            return [WorkerEvent("error", "订阅额度已用完（rate limit rejected）", {"rate_limited": True})]
+            return [WorkerEvent("error", "订阅额度已用完（rate limit rejected）", {"rate_limited": True, "rate_limit_info": info})]
+        if info:
+            return [WorkerEvent("rate_limit", "", {"rate_limit_info": info})]
         return []
     if kind == "result":
         data = {"session_id": str(obj.get("session_id") or ""), "subtype": obj.get("subtype"),
@@ -493,6 +496,8 @@ def fold_event(run: WorkerRun, event: WorkerEvent) -> None:
         run.used_network = True
     if event.data.get("rate_limited"):
         run.rate_limited = True
+    if isinstance(event.data.get("rate_limit_info"), dict) and event.data["rate_limit_info"]:
+        run.rate_limit_info = dict(event.data["rate_limit_info"])
 
 
 # ── 运行 ──────────────────────────────────────────────────────────────────

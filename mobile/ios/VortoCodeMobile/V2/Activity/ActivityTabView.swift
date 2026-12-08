@@ -18,6 +18,22 @@ struct ActivityTabView: View {
         store.notifications.filter(\.waiting)
     }
 
+    private static func formatQuotaReset(_ resetsAt: Int?) -> String? {
+        guard let resetsAt else { return nil }
+        let diff = Double(resetsAt) - Date().timeIntervalSince1970
+        if diff <= 0 { return "即将刷新" }
+        let mins = Int(ceil(diff / 60.0))
+        if mins < 60 { return "约 \(mins) 分钟后刷新" }
+        let hours = mins / 60
+        let remMins = mins % 60
+        if hours < 24 {
+            return remMins > 0 ? "约 \(hours) 小时 \(remMins) 分后刷新" : "约 \(hours) 小时后刷新"
+        }
+        let days = hours / 24
+        let remHours = hours % 24
+        return remHours > 0 ? "约 \(days) 天 \(remHours) 小时后刷新" : "约 \(days) 天后刷新"
+    }
+
     private var hasWorkbenchItems: Bool {
         !pendingApprovals.isEmpty
             || !store.workbench.proposals.isEmpty
@@ -27,7 +43,7 @@ struct ActivityTabView: View {
             || !store.workbench.wikiPages.isEmpty
             || !store.workbench.routines.isEmpty
             || !waitingNotifications.isEmpty
-            || (store.isOwner && !store.registeredProjects.isEmpty)
+            || (store.isOwner && (!store.registeredProjects.isEmpty || !store.harnessQuotas.isEmpty))
     }
 
     var body: some View {
@@ -106,6 +122,133 @@ struct ActivityTabView: View {
 
     @ViewBuilder
     private var workbenchBody: some View {
+        // -1. Owner 专属：我的订阅额度与刷新状态
+        if store.isOwner && !store.harnessQuotas.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center) {
+                    VortoSectionHeader(
+                        title: "我的订阅额度",
+                        subtitle: "仅本人可见 · 各平台窗口与刷新倒计时",
+                        count: store.harnessQuotas.count,
+                        tint: Palette.accent
+                    )
+                    Spacer()
+                    Button {
+                        Task { await store.refreshHarnessQuotas(force: true) }
+                    } label: {
+                        if store.isRefreshingQuotas {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("刷新", systemImage: "arrow.clockwise")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(Palette.accent)
+                    .padding(.trailing, 16)
+                }
+                .padding(.leading, 16)
+
+                VStack(spacing: 8) {
+                    ForEach(store.harnessQuotas) { item in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(item.name)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Palette.ink)
+                                Spacer()
+                                Text(item.status == "rate_limited" ? "已限流" : item.status == "warning" ? "接近上限" : "正常")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(
+                                        item.status == "rate_limited"
+                                            ? .red
+                                            : item.status == "warning"
+                                                ? .orange
+                                                : .green
+                                    )
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        (item.status == "rate_limited"
+                                            ? Color.red
+                                            : item.status == "warning"
+                                                ? Color.orange
+                                                : Color.green).opacity(0.12),
+                                        in: Capsule()
+                                    )
+                            }
+
+                            if let balance = item.balance, !balance.entries.isEmpty {
+                                ForEach(Array(balance.entries.enumerated()), id: \.offset) { _, b in
+                                    let sym = b.currency == "CNY" ? "¥" : b.currency == "USD" ? "$" : "\(b.currency) "
+                                    HStack(spacing: 6) {
+                                        Text("剩余余额")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(Palette.inkMuted)
+                                        Text("\(sym)\(b.totalBalance)")
+                                            .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(balance.isAvailable ? Palette.ink : .red)
+                                        Spacer()
+                                        Text("充值 \(sym)\(b.toppedUpBalance) · 赠金 \(sym)\(b.grantedBalance)")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Palette.inkMuted)
+                                    }
+                                }
+                            }
+
+                            ForEach(Array(item.windows.enumerated()), id: \.offset) { _, w in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(w.label)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(Palette.ink)
+                                        if let rem = w.remainingPercent {
+                                            Text("剩余 \(Int(rem.rounded()))%")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(Palette.inkMuted)
+                                        }
+                                        Spacer()
+                                        if let resetText = Self.formatQuotaReset(w.resetsAt) {
+                                            Text(resetText)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(Palette.inkMuted)
+                                        }
+                                    }
+                                    if let rem = w.remainingPercent {
+                                        GeometryReader { geo in
+                                            let clamped = max(0, min(100, rem)) / 100.0
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(Palette.sidebar)
+                                                Capsule()
+                                                    .fill(rem <= 0 ? Color.red : rem <= 20 ? Color.orange : Color.green)
+                                                    .frame(width: geo.size.width * clamped)
+                                            }
+                                        }
+                                        .frame(height: 6)
+                                    }
+                                }
+                            }
+
+                            HStack(spacing: 8) {
+                                Text(item.probeError ?? item.noteZh)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Palette.inkMuted)
+                                    .lineLimit(2)
+                                if item.turnsToday > 0 {
+                                    Spacer()
+                                    Text("今日 \(item.turnsToday) 轮")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(Palette.accent)
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+
         // 0. 本地 Git 交付分支审查与跨 Harness 交叉 Review（Owner）
         if store.isOwner && !store.registeredProjects.isEmpty {
             VStack(alignment: .leading, spacing: 10) {

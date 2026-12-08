@@ -3,10 +3,12 @@ import {
   useCrossReviewBranch,
   useDeleteProject,
   useHarnesses,
+  useHarnessQuotas,
   useMergeProjectBranch,
   useProjectBranches,
   useProjectDiff,
   useProjectDualPipelines,
+  useRefreshHarnessQuotas,
   useRegisterProject,
   useResetMainHarnessSession,
   useRunDualPipeline,
@@ -45,6 +47,38 @@ import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 
 type FilterKind = "all" | "ready" | "needs_setup" | "missing";
+
+function formatResetCountdown(resetsAt: number | null, zh: boolean): string {
+  if (!resetsAt) return "";
+  const diffSec = Math.round(resetsAt - Date.now() / 1000);
+  if (diffSec <= 0) return zh ? "即将刷新 / 已重置" : "Resetting now";
+  const mins = Math.ceil(diffSec / 60);
+  if (mins < 60) return zh ? `约 ${mins} 分钟后刷新` : `Resets in ~${mins}m`;
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hours < 24) {
+    return zh
+      ? `约 ${hours} 小时${remMins > 0 ? ` ${remMins} 分` : ""}后刷新`
+      : `Resets in ~${hours}h${remMins > 0 ? ` ${remMins}m` : ""}`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return zh
+    ? `约 ${days} 天${remHours > 0 ? ` ${remHours} 小时` : ""}后刷新`
+    : `Resets in ~${days}d${remHours > 0 ? ` ${remHours}h` : ""}`;
+}
+
+function quotaStatusTone(status: string): "done" | "waiting" | "neutral" {
+  if (status === "ok") return "done";
+  if (status === "warning" || status === "rate_limited") return "waiting";
+  return "neutral";
+}
+
+function quotaStatusLabel(status: string, zh: boolean): string {
+  if (status === "rate_limited") return zh ? "已触发限流" : "Rate limited";
+  if (status === "warning") return zh ? "接近上限" : "Low quota";
+  return zh ? "额度正常" : "Healthy";
+}
 
 function statusTone(status: string): "done" | "waiting" | "neutral" {
   if (status === "ready") return "done";
@@ -146,6 +180,8 @@ export function HarnessHubCard() {
   const isOwner = !org.deletion && org.role === "owner";
 
   const query = useHarnesses(org.id, isOwner);
+  const quotasQuery = useHarnessQuotas(org.id, isOwner);
+  const refreshQuotas = useRefreshHarnessQuotas(org.id);
   const removeProject = useDeleteProject(org.id);
   const setMainHarness = useSetMainHarness(org.id);
   const resetSession = useResetMainHarnessSession(org.id);
@@ -166,6 +202,7 @@ export function HarnessHubCard() {
   const routing = query.data?.routing;
   const readyHarnesses = harnesses.filter((h) => h.ready);
   const readyBuilders = readyHarnesses.filter((h) => h.supportsProjectBinding);
+  const quotaItems = quotasQuery.data?.items ?? [];
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
   const needsSetupCount = harnesses.filter((h) => h.installed && !h.ready).length;
   const missingCount = harnesses.filter((h) => !h.installed).length;
@@ -419,6 +456,135 @@ export function HarnessHubCard() {
             {zh ? "当前筛选条件下没有外部 Harness。" : "No harnesses match this filter."}
           </p>
         )}
+      </Card>
+
+      <Card aria-labelledby="harness-quotas-title">
+        <CardHeader
+          id="harness-quotas-title"
+          icon="clock"
+          title={zh ? "我的订阅额度与刷新状态" : "My Subscription Quotas & Resets"}
+          subtitle={
+            zh
+              ? "仅对你本人（空间所有者）可见，聚合展示你名下已关联各平台订阅窗口剩余比例、刷新倒计时与今日用量。"
+              : "Visible only to you (workspace owner). Shows remaining quota windows, reset countdowns, and today's usage across your linked platforms."
+          }
+          action={
+            <Button
+              size="sm"
+              loading={refreshQuotas.isPending || quotasQuery.isFetching}
+              onClick={() => refreshQuotas.mutate()}
+            >
+              {zh ? "刷新额度" : "Refresh quotas"}
+            </Button>
+          }
+        />
+
+        {quotasQuery.isError && (
+          <Alert tone="danger">{errorText(t, quotasQuery.error, i18n.language)}</Alert>
+        )}
+
+        {refreshQuotas.isError && (
+          <Alert tone="danger">{errorText(t, refreshQuotas.error, i18n.language)}</Alert>
+        )}
+
+        {quotaItems.length === 0 && !quotasQuery.isLoading && (
+          <p className="small muted" style={{ padding: "8px 0" }}>
+            {zh
+              ? "暂未检测到已登录的外部订阅平台。登录 Codex、Claude Code 等 CLI 后即可在此查看额度与刷新倒计时。"
+              : "No signed-in external subscriptions detected yet. Sign in to Codex, Claude Code, or other CLIs to view quota windows here."}
+          </p>
+        )}
+
+        {quotaItems.map((item) => {
+          const totalTokensToday = item.inputTokensToday + item.outputTokensToday;
+          return (
+            <div key={item.harnessId} className="settings-row ac-actrow" style={{ alignItems: "flex-start" }}>
+              <div className="settings-row__text ac-actrow__text" style={{ width: "100%" }}>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>{item.name}</strong>
+                  <Chip tone={quotaStatusTone(item.status)}>{quotaStatusLabel(item.status, zh)}</Chip>
+                  {item.turnsToday > 0 && (
+                    <Chip tone="info">
+                      {zh
+                        ? `今日 ${item.turnsToday} 轮${totalTokensToday > 0 ? ` · ${totalTokensToday.toLocaleString()} tok` : ""}`
+                        : `${item.turnsToday} turns today${totalTokensToday > 0 ? ` · ${totalTokensToday.toLocaleString()} tok` : ""}`}
+                    </Chip>
+                  )}
+                </div>
+
+                {item.balance && item.balance.entries.length > 0 && (
+                  <div className="row small" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+                    {item.balance.entries.map((b, idx) => {
+                      const sym = b.currency === "CNY" ? "¥" : b.currency === "USD" ? "$" : `${b.currency} `;
+                      return (
+                        <Chip key={`${item.harnessId}-bal-${idx}`} tone={item.balance?.isAvailable ? "done" : "waiting"}>
+                          {zh
+                            ? `剩余余额 ${sym}${b.totalBalance}（充值 ${sym}${b.toppedUpBalance} · 赠金 ${sym}${b.grantedBalance}）`
+                            : `Balance ${sym}${b.totalBalance} (Top-up ${sym}${b.toppedUpBalance} · Grant ${sym}${b.grantedBalance})`}
+                        </Chip>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {item.windows.length > 0 && (
+                  <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                    {item.windows.map((w, idx) => {
+                      const pct = typeof w.remainingPercent === "number" ? Math.max(0, Math.min(100, w.remainingPercent)) : null;
+                      const countdown = formatResetCountdown(w.resetsAt, zh);
+                      const barColor =
+                        pct === null
+                          ? "var(--accent, #2563eb)"
+                          : pct <= 0
+                            ? "#dc2626"
+                            : pct <= 20
+                              ? "#d97706"
+                              : "#16a34a";
+                      return (
+                        <div key={`${item.harnessId}-w-${idx}`} style={{ display: "grid", gap: 4 }}>
+                          <div className="row small" style={{ justifyContent: "space-between", gap: 8 }}>
+                            <span>
+                              <strong>{w.label}</strong>
+                              {pct !== null && (
+                                <span className="muted" style={{ marginLeft: 8 }}>
+                                  {zh ? `剩余 ${Math.round(pct)}%` : `${Math.round(pct)}% remaining`}
+                                </span>
+                              )}
+                            </span>
+                            {countdown && <span className="muted">{countdown}</span>}
+                          </div>
+                          {pct !== null && (
+                            <div
+                              style={{
+                                height: 6,
+                                borderRadius: 999,
+                                background: "var(--surface-2, rgba(128,128,128,0.16))",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: `${pct}%`,
+                                  height: "100%",
+                                  borderRadius: 999,
+                                  background: barColor,
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <p className="small muted" style={{ marginTop: 6 }}>
+                  {item.probeError ? item.probeError : zh ? item.noteZh : item.noteEn}
+                </p>
+              </div>
+            </div>
+          );
+        })}
       </Card>
 
       <Card aria-labelledby="local-projects-title">

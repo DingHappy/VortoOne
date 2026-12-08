@@ -276,6 +276,7 @@ import type {
   DualPipelineResult,
   DualPipelineRunsResponse,
   HarnessesResponse,
+  HarnessQuotasResponse,
   HarnessRoutingInput,
   HarnessRoutingPolicy,
   HarnessRunInput,
@@ -1014,6 +1015,7 @@ export interface ApiClient {
     runDualPipeline(orgId: string, projectName: string, input: DualPipelineInput): Promise<DualPipelineResult>;
     projectDualPipelines(orgId: string, projectName: string, limit?: number): Promise<DualPipelineRunsResponse>;
     updateHarnessRouting(orgId: string, input: HarnessRoutingInput): Promise<HarnessRoutingPolicy>;
+    harnessQuotas(orgId: string, refresh?: boolean): Promise<HarnessQuotasResponse>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

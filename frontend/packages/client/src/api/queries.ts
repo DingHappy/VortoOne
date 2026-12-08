@@ -2310,6 +2310,26 @@ export function useUpdateHarnessRouting(orgId: string) {
   });
 }
 
+export function useHarnessQuotas(orgId: string, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.harnessQuotas(orgId),
+    queryFn: () => api.approvals.harnessQuotas(orgId, false),
+    enabled,
+  });
+}
+
+export function useRefreshHarnessQuotas(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.approvals.harnessQuotas(orgId, true),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.harnessQuotas(orgId), data);
+    },
+  });
+}
+
 /** What my own assistant proposed to remember (the owner's main assistant, or a member's private one). */
 export const useMemoryCandidates = (orgId: string, enabled = true) => {
   const api = useApi();

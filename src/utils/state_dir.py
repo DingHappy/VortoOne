@@ -211,6 +211,7 @@ _STATE_ENTRIES = [
     "harness_scratch/",
     "main_harness_sessions.json",
     "harness_routing.json",
+    "harness_quotas.json",
     "dual_pipeline_runs.json",
     "task_scans/",
     "goals/",

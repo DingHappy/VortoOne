@@ -101,7 +101,7 @@ _GENERAL_HTTP_PATTERNS = (
                r"|messages|messages/(send|reaction)|thread"
                r"|notifications|notifications/read|approvals|approvals/decide"
                r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create"
-               r"|workbench|document|document/file|attachments/upload|harnesses|harness-routing|main-harness|main-harness/reset"
+               r"|workbench|document|document/file|attachments/upload|harnesses|harnesses/quotas|harness-routing|main-harness|main-harness/reset"
                r"|projects/[^/]+/(branches|diff|cross-review|merge|dual-pipeline|dual-pipelines)))"),
     re.compile(r"/api/cron/[^/]+/(enabled|history)"),
 )

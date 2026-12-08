@@ -474,6 +474,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/harnesses/quotas",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/harnesses/{harness_id}/agents",
     "methods": [
       "POST"
@@ -1597,6 +1603,12 @@
   },
   {
     "path": "/api/mobile/v2/harnesses",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/harnesses/quotas",
     "methods": [
       "GET"
     ]
