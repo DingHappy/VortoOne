@@ -6,14 +6,18 @@ import {
   useMergeProjectBranch,
   useProjectBranches,
   useProjectDiff,
+  useProjectDualPipelines,
   useRegisterProject,
   useResetMainHarnessSession,
   useRunDualPipeline,
   useRunHarness,
   useSetMainHarness,
+  useUpdateHarnessRouting,
   type CrossReviewResult,
   type DualPipelineResult,
+  type DualPipelineRunRecord,
   type HarnessInfo,
+  type HarnessRoutingPolicy,
   type HarnessRunResult,
   type MergeBranchResult,
   type RegisteredProject,
@@ -145,6 +149,7 @@ export function HarnessHubCard() {
   const removeProject = useDeleteProject(org.id);
   const setMainHarness = useSetMainHarness(org.id);
   const resetSession = useResetMainHarnessSession(org.id);
+  const updateRouting = useUpdateHarnessRouting(org.id);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
   const [binding, setBinding] = useState<HarnessInfo | null>(null);
@@ -158,6 +163,9 @@ export function HarnessHubCard() {
   const projects = query.data?.projects ?? [];
   const mainHarness = query.data?.mainHarness || "vortocode";
   const activeSession = mainHarness !== "vortocode" ? query.data?.mainHarnessSessions?.[mainHarness] : undefined;
+  const routing = query.data?.routing;
+  const readyHarnesses = harnesses.filter((h) => h.ready);
+  const readyBuilders = readyHarnesses.filter((h) => h.supportsProjectBinding);
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
   const needsSetupCount = harnesses.filter((h) => h.installed && !h.ready).length;
   const missingCount = harnesses.filter((h) => !h.installed).length;
@@ -249,6 +257,58 @@ export function HarnessHubCard() {
                   {zh ? "重置会话" : "Reset session"}
                 </Button>
               )}
+            </div>
+          </div>
+        )}
+
+        {routing && readyHarnesses.length > 0 && (
+          <div className="settings-row ac-actrow">
+            <div className="settings-row__text ac-actrow__text">
+              <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <strong>{zh ? "多模型智能自动路由" : "Smart Harness Routing"}</strong>
+                <Chip tone={routing.enabled ? "done" : "neutral"}>
+                  {routing.enabled ? (zh ? "已开启" : "Enabled") : zh ? "已关闭" : "Disabled"}
+                </Chip>
+              </div>
+              <p className="small muted">
+                {zh
+                  ? "按任务类型自动分配默认编码与交叉审查引擎；双引擎协作流会自动沿用以下偏好，也可在启动时临时覆盖。"
+                  : "Automatically assigns default builder and cross-reviewer harnesses by task type; dual pipelines pre-fill these preferences."}
+              </p>
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {readyBuilders.length > 0 && (
+                <Select
+                  size="sm"
+                  aria-label={zh ? "默认编码引擎" : "Default builder harness"}
+                  value={routing.buildHarness}
+                  disabled={updateRouting.isPending}
+                  onValueChange={(next) => updateRouting.mutate({ buildHarness: next })}
+                  options={readyBuilders.map((h) => ({
+                    value: h.id,
+                    label: zh ? `编码：${h.name}` : `Build: ${h.name}`,
+                  }))}
+                />
+              )}
+              <Select
+                size="sm"
+                aria-label={zh ? "默认审查引擎" : "Default reviewer harness"}
+                value={routing.reviewHarness}
+                disabled={updateRouting.isPending}
+                onValueChange={(next) => updateRouting.mutate({ reviewHarness: next })}
+                options={readyHarnesses.map((h) => ({
+                  value: h.id,
+                  label: zh ? `审查：${h.name}` : `Review: ${h.name}`,
+                }))}
+              />
+              <Button
+                size="sm"
+                loading={updateRouting.isPending}
+                disabled={updateRouting.isPending}
+                onClick={() => updateRouting.mutate({ enabled: !routing.enabled })}
+              >
+                {routing.enabled ? (zh ? "暂停自动路由" : "Disable") : zh ? "开启自动路由" : "Enable"}
+              </Button>
             </div>
           </div>
         )}
@@ -480,7 +540,8 @@ export function HarnessHubCard() {
         <DualHarnessPipelineDialog
           orgId={org.id}
           project={pipelineProject}
-          readyHarnesses={harnesses.filter((h) => h.ready)}
+          readyHarnesses={readyHarnesses}
+          routing={routing}
           zh={zh}
           onClose={() => setPipelineProject(null)}
         />
@@ -489,25 +550,53 @@ export function HarnessHubCard() {
   );
 }
 
+function pipelineStageLabel(stage: string, zh: boolean): string {
+  switch (stage) {
+    case "preparing":
+      return zh ? "准备隔离副本" : "Preparing worktree";
+    case "building":
+      return zh ? "编码中" : "Building";
+    case "reviewing":
+      return zh ? "交叉审查中" : "Cross-reviewing";
+    case "merged":
+      return zh ? "已合入" : "Merged";
+    case "done":
+      return zh ? "待合入" : "Ready to merge";
+    case "failed":
+      return zh ? "失败" : "Failed";
+    default:
+      return stage;
+  }
+}
+
 function DualHarnessPipelineDialog({
   orgId,
   project,
   readyHarnesses,
+  routing,
   zh,
   onClose,
 }: {
   orgId: string;
   project: RegisteredProject;
   readyHarnesses: HarnessInfo[];
+  routing?: HarnessRoutingPolicy;
   zh: boolean;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const builderOptions = readyHarnesses.filter((h) => h.supportsProjectBinding);
-  const [builderId, setBuilderId] = useState(() => builderOptions[0]?.id ?? "");
-  const [reviewerId, setReviewerId] = useState(
-    () => readyHarnesses.find((h) => h.id !== (builderOptions[0]?.id ?? ""))?.id ?? readyHarnesses[0]?.id ?? "",
-  );
+  const defaultBuilder =
+    (routing?.enabled && builderOptions.some((h) => h.id === routing.buildHarness) ? routing.buildHarness : "") ||
+    builderOptions[0]?.id ||
+    "";
+  const defaultReviewer =
+    (routing?.enabled && readyHarnesses.some((h) => h.id === routing.reviewHarness) ? routing.reviewHarness : "") ||
+    readyHarnesses.find((h) => h.id !== defaultBuilder)?.id ||
+    readyHarnesses[0]?.id ||
+    "";
+  const [builderId, setBuilderId] = useState(defaultBuilder);
+  const [reviewerId, setReviewerId] = useState(defaultReviewer);
   const [task, setTask] = useState("");
   const [focus, setFocus] = useState("");
   const [result, setResult] = useState<DualPipelineResult | null>(null);
@@ -515,7 +604,32 @@ function DualHarnessPipelineDialog({
 
   const runPipeline = useRunDualPipeline(orgId, project.name);
   const mergeBranch = useMergeProjectBranch(orgId, project.name);
+  const historyQuery = useProjectDualPipelines(orgId, project.name, true, runPipeline.isPending ? 1500 : false);
+  const historyRuns = historyQuery.data?.runs ?? [];
+  const activeRun = runPipeline.isPending ? historyRuns[0] : undefined;
   const busy = runPipeline.isPending || mergeBranch.isPending;
+
+  const selectHistoricalRun = (run: DualPipelineRunRecord) => {
+    setMergeResult(null);
+    setResult({
+      ok: run.ok !== false,
+      runId: run.id,
+      stage: run.stage,
+      builderHarnessId: run.builderHarnessId,
+      builderName: readyHarnesses.find((h) => h.id === run.builderHarnessId)?.name ?? run.builderHarnessId,
+      reviewerHarnessId: run.reviewerHarnessId,
+      reviewerName: readyHarnesses.find((h) => h.id === run.reviewerHarnessId)?.name ?? run.reviewerHarnessId,
+      branch: run.branch || null,
+      base: run.baseBranch || "main",
+      buildSummary: run.buildSummary || "",
+      filesCount: run.filesCount || 0,
+      stat: run.diffStat || "",
+      diff: run.diff || "",
+      review: run.review || "",
+      reviewOk: Boolean(run.reviewOk),
+      error: run.error ?? null,
+    });
+  };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -604,6 +718,26 @@ function DualHarnessPipelineDialog({
             </>
           )}
 
+          {runPipeline.isPending && (
+            <Alert tone="neutral">
+              <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <strong>{zh ? "实时阶段进度：" : "Live stage:"}</strong>
+                {(["preparing", "building", "reviewing", "done"] as const).map((st) => {
+                  const currentStage = activeRun?.stage ?? "preparing";
+                  const order = ["preparing", "building", "reviewing", "done"];
+                  const curIdx = order.indexOf(currentStage);
+                  const idx = order.indexOf(st);
+                  const tone = idx < curIdx ? "done" : idx === curIdx ? "info" : "neutral";
+                  return (
+                    <Chip key={st} tone={tone}>
+                      {pipelineStageLabel(st, zh)}
+                    </Chip>
+                  );
+                })}
+              </div>
+            </Alert>
+          )}
+
           {runPipeline.isError && (
             <Alert tone="danger">{errorText(t, runPipeline.error, i18n.language)}</Alert>
           )}
@@ -672,6 +806,44 @@ function DualHarnessPipelineDialog({
                 ? `已将 ${mergeResult.mergedBranch} 安全合入 ${mergeResult.intoBranch}（提交 ${mergeResult.commitSha}）。`
                 : `Merged ${mergeResult.mergedBranch} into ${mergeResult.intoBranch} (${mergeResult.commitSha}).`}
             </Alert>
+          )}
+
+          {historyRuns.length > 0 && (
+            <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+              <strong className="small muted">
+                {zh ? `最近协作流记录（${historyRuns.length}）` : `Recent pipeline runs (${historyRuns.length})`}
+              </strong>
+              {historyRuns.slice(0, 5).map((run) => (
+                <div
+                  key={run.id}
+                  className="row"
+                  style={{
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    background: "var(--surface-2, rgba(128,128,128,0.08))",
+                    alignItems: "center",
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      <Chip tone={run.merged || run.stage === "done" ? "done" : run.stage === "failed" ? "waiting" : "info"}>
+                        {pipelineStageLabel(run.stage, zh)}
+                      </Chip>
+                      <span className="muted">{`${run.builderHarnessId} → ${run.reviewerHarnessId}`}</span>
+                      {run.branch && <span className="muted">{run.branch}</span>}
+                    </div>
+                    <p className="small" style={{ margin: "2px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {run.task}
+                    </p>
+                  </div>
+                  <Button type="button" size="sm" disabled={busy} onClick={() => selectHistoricalRun(run)}>
+                    {zh ? "查看" : "View"}
+                  </Button>
+                </div>
+              ))}
+            </div>
           )}
         </DialogBody>
         <DialogFooter>

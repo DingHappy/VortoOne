@@ -546,6 +546,43 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    public func projectDualPipelines(
+        origin: String,
+        token: String,
+        projectName: String,
+        limit: Int = 20
+    ) async throws -> V2DualPipelineRunsResponse {
+        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
+        return try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/projects/\(encoded)/dual-pipelines",
+            query: [URLQueryItem(name: "limit", value: String(limit))],
+            token: token
+        )
+    }
+
+    public func updateHarnessRouting(
+        origin: String,
+        token: String,
+        enabled: Bool? = nil,
+        buildHarness: String? = nil,
+        reviewHarness: String? = nil
+    ) async throws -> V2HarnessRoutingPolicy {
+        struct Body: Encodable {
+            let enabled: Bool?
+            let buildHarness: String?
+            let reviewHarness: String?
+        }
+        return try await request(
+            origin: origin,
+            method: "PUT",
+            path: "/api/mobile/v2/harness-routing",
+            token: token,
+            body: Body(enabled: enabled, buildHarness: buildHarness, reviewHarness: reviewHarness)
+        )
+    }
+
     // MARK: - Messages, Threads & Reactions
 
     public func messages(

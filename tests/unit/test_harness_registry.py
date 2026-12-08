@@ -1160,3 +1160,114 @@ def test_mobile_v2_reset_session_and_dual_pipeline_proxy(monkeypatch, tmp_path):
     assert calls[-1][0] == "POST"
     assert calls[-1][1].endswith("/projects/DualRepo/dual-pipeline")
     assert calls[-1][3] == 300.0
+
+
+def test_smart_harness_routing_and_pipeline_run_history(monkeypatch, tmp_path, isolated_personal_codex_git):
+    """智能路由策略（GET/PUT /harness-routing）+ 省略引擎自动路由 + 双引擎运行历史持久化与合入标记。"""
+    from pathlib import Path
+    import subprocess
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_registry as hr
+    from src.agents import harness_review as hrev
+    from src.agents import team_engines
+    from src.agents.backends.acp import AcpResult
+    from src.web import app_views
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-route-token")
+    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(tmp_path / "resident_projects.json"))
+    org_id = app_views.home_id(str(tmp_path))
+
+    repo = tmp_path / "route-repo"
+    repo.mkdir()
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    git("init", "-b", "main")
+    git("config", "user.email", "test@vortoone.local")
+    git("config", "user.name", "VortoOne Test")
+    (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", "app.py")
+    git("commit", "-m", "init")
+
+    ready_codex = {"id": "codex", "name": "ChatGPT (Codex)", "ready": True, "status": "ready"}
+    ready_claude = {"id": "claude-code", "name": "Claude Code", "ready": True, "status": "ready"}
+
+    async def fake_all():
+        return {"harnesses": [dict(ready_codex), dict(ready_claude)]}
+
+    async def fake_one(hid: str):
+        return {"codex": dict(ready_codex), "claude-code": dict(ready_claude)}.get(hid)
+
+    async def fake_dev(engine, model, prompt, *, timeout, child_id, workdir, check, **_kw):
+        assert engine == "codex"
+        check()
+        (Path(workdir) / "app.py").write_text("x: int = 2\n", encoding="utf-8")
+        return AcpResult(text="updated x")
+
+    async def fake_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, **_kw):
+        assert hid == "claude-code"
+        return {"harnessId": hid, "ok": True, "text": "LGTM", "error": None, "model": None}
+
+    monkeypatch.setattr(hr, "inspect_all_harnesses", fake_all)
+    monkeypatch.setattr(hr, "inspect_harness", fake_one)
+    monkeypatch.setattr(team_engines, "run_developer", fake_dev)
+    monkeypatch.setattr(hrev, "run_harness_turn", fake_turn)
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-route-token", "Origin": "http://testserver"}
+    assert client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "RouteRepo", "repoRoot": str(repo)},
+    ).status_code == 200
+
+    # 读取默认智能路由推荐（codex 编码 + claude-code 审查）
+    r_get = client.get(f"/api/app/organizations/{org_id}/harness-routing", headers=owner_h)
+    assert r_get.status_code == 200, r_get.text
+    assert r_get.json()["buildHarness"] == "codex"
+    assert r_get.json()["reviewHarness"] == "claude-code"
+
+    # 更新路由策略
+    r_put = client.put(
+        f"/api/app/organizations/{org_id}/harness-routing",
+        headers=owner_h,
+        json={"enabled": True, "buildHarness": "codex", "reviewHarness": "claude-code"},
+    )
+    assert r_put.status_code == 200, r_put.text
+    assert r_put.json()["enabled"] is True
+
+    # 省略 builder/reviewer 启动双引擎协作流 → 自动按智能路由分配 codex + claude-code
+    r_pipe = client.post(
+        f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipeline",
+        headers=owner_h,
+        json={"task": "update x to 2"},
+    )
+    assert r_pipe.status_code == 200, r_pipe.text
+    pipe = r_pipe.json()
+    assert pipe["ok"] is True
+    assert pipe["runId"]
+    assert pipe["stage"] == "done"
+    assert pipe["builderHarnessId"] == "codex"
+    assert pipe["reviewerHarnessId"] == "claude-code"
+
+    # 查询历史记录：应持久化且处于 done 状态
+    r_hist = client.get(f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipelines", headers=owner_h)
+    assert r_hist.status_code == 200, r_hist.text
+    runs = r_hist.json()["runs"]
+    assert len(runs) == 1
+    assert runs[0]["id"] == pipe["runId"]
+    assert runs[0]["stage"] == "done"
+    assert runs[0]["merged"] is False
+
+    # 合入后历史记录自动更新为 merged
+    r_merge = client.post(
+        f"/api/app/organizations/{org_id}/projects/RouteRepo/merge",
+        headers=owner_h,
+        json={"branch": pipe["branch"]},
+    )
+    assert r_merge.status_code == 200, r_merge.text
+    r_hist2 = client.get(f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipelines", headers=owner_h)
+    assert r_hist2.json()["runs"][0]["merged"] is True
+    assert r_hist2.json()["runs"][0]["stage"] == "merged"
+    assert r_hist2.json()["runs"][0]["commitSha"] == r_merge.json()["commitSha"]

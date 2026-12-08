@@ -990,6 +990,7 @@ private struct DualPipelineSheet: View {
     @State private var isMerging: Bool = false
     @State private var result: V2DualPipelineResponse?
     @State private var mergeResult: V2MergeBranchResponse?
+    @State private var historyRuns: [V2DualPipelineRunRecord] = []
     @State private var errorMessage: String?
 
     private var builderHarnesses: [V2HarnessItem] {
@@ -1084,7 +1085,7 @@ private struct DualPipelineSheet: View {
                     if let result {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label(result.branch, systemImage: "arrow.triangle.branch")
+                                Label(result.branch ?? "无新分支", systemImage: "arrow.triangle.branch")
                                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(Palette.accent)
                                 Spacer()
@@ -1146,9 +1147,9 @@ private struct DualPipelineSheet: View {
                                 )
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.green)
-                            } else if result.ok && !result.branch.isEmpty {
+                            } else if result.ok, let targetBranch = result.branch, !targetBranch.isEmpty {
                                 Button {
-                                    Task { await mergeBranch(result.branch) }
+                                    Task { await mergeBranch(targetBranch) }
                                 } label: {
                                     HStack {
                                         if isMerging {
@@ -1156,7 +1157,7 @@ private struct DualPipelineSheet: View {
                                         } else {
                                             Image(systemName: "checkmark.circle.fill")
                                         }
-                                        Text(isMerging ? "正在安全合入…" : "一键安全合入 \(result.baseBranch)")
+                                        Text(isMerging ? "正在安全合入…" : "一键安全合入 \(result.baseBranch ?? result.base ?? "主分支")")
                                             .font(.system(size: 14, weight: .semibold))
                                     }
                                     .frame(maxWidth: .infinity)
@@ -1170,6 +1171,58 @@ private struct DualPipelineSheet: View {
                         .padding(14)
                         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+
+                    if !historyRuns.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("最近协作流记录（\(historyRuns.count)）")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.inkMuted)
+                            ForEach(historyRuns.prefix(5)) { run in
+                                Button {
+                                    mergeResult = nil
+                                    result = V2DualPipelineResponse(
+                                        ok: run.ok ?? true,
+                                        runId: run.id,
+                                        stage: run.stage,
+                                        project: run.project,
+                                        branch: run.branch,
+                                        baseBranch: run.baseBranch,
+                                        base: run.baseBranch,
+                                        builderHarnessId: run.builderHarnessId,
+                                        reviewerHarnessId: run.reviewerHarnessId,
+                                        buildSummary: run.buildSummary,
+                                        diff: run.diff,
+                                        diffStat: run.diffStat,
+                                        filesCount: run.filesCount,
+                                        truncated: false,
+                                        reviewOk: run.reviewOk,
+                                        review: run.review,
+                                        reviewError: run.reviewError,
+                                        error: run.error
+                                    )
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(run.task)
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(Palette.ink)
+                                                .lineLimit(1)
+                                            Text("\(V2HarnessItem.shortName(for: run.builderHarnessId)) → \(V2HarnessItem.shortName(for: run.reviewerHarnessId)) · \(run.merged == true ? "已合入" : run.stage)")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(Palette.inkMuted)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(Palette.inkMuted)
+                                    }
+                                    .padding(10)
+                                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
                 .padding(16)
             }
@@ -1182,12 +1235,31 @@ private struct DualPipelineSheet: View {
                 }
             }
             .onAppear {
-                if builderHarnessId.isEmpty, let first = builderHarnesses.first {
-                    builderHarnessId = first.id
+                if builderHarnessId.isEmpty {
+                    if let pref = store.harnessRouting?.buildHarness,
+                       store.harnessRouting?.enabled == true,
+                       builderHarnesses.contains(where: { $0.id == pref })
+                    {
+                        builderHarnessId = pref
+                    } else if let first = builderHarnesses.first {
+                        builderHarnessId = first.id
+                    }
                 }
                 if reviewerHarnessId.isEmpty {
-                    let alt = store.readyHarnesses.first { $0.id != builderHarnessId }
-                    reviewerHarnessId = alt?.id ?? builderHarnessId
+                    if let pref = store.harnessRouting?.reviewHarness,
+                       store.harnessRouting?.enabled == true,
+                       store.readyHarnesses.contains(where: { $0.id == pref })
+                    {
+                        reviewerHarnessId = pref
+                    } else {
+                        let alt = store.readyHarnesses.first { $0.id != builderHarnessId }
+                        reviewerHarnessId = alt?.id ?? builderHarnessId
+                    }
+                }
+                Task {
+                    if let runs = try? await store.fetchProjectDualPipelines(projectName: project.name) {
+                        historyRuns = runs
+                    }
                 }
             }
         }

@@ -528,10 +528,26 @@ public struct V2MainHarnessSessionSummary: Codable, Equatable, Sendable {
     public let updatedAt: String?
 }
 
+public struct V2HarnessRoutingRecommended: Codable, Equatable, Sendable {
+    public let chatHarness: String
+    public let buildHarness: String
+    public let reviewHarness: String
+}
+
+public struct V2HarnessRoutingPolicy: Codable, Equatable, Sendable {
+    public let enabled: Bool
+    public let chatHarness: String
+    public let buildHarness: String
+    public let reviewHarness: String
+    public let recommended: V2HarnessRoutingRecommended?
+    public let updatedAt: String?
+}
+
 public struct V2HarnessesResponse: Codable, Equatable, Sendable {
     public let harnesses: [V2HarnessItem]
     public let mainHarness: String?
     public let mainHarnessSessions: [String: V2MainHarnessSessionSummary]?
+    public let routing: V2HarnessRoutingPolicy?
     public let projects: [V2RegisteredProject]?
 }
 
@@ -547,9 +563,12 @@ public struct V2ResetMainHarnessSessionResponse: Codable, Equatable, Sendable {
 
 public struct V2DualPipelineResponse: Codable, Equatable, Sendable {
     public let ok: Bool
+    public let runId: String?
+    public let stage: String?
     public let project: String?
-    public let branch: String
-    public let baseBranch: String
+    public let branch: String?
+    public let baseBranch: String?
+    public let base: String?
     public let builderHarnessId: String
     public let reviewerHarnessId: String
     public let buildSummary: String?
@@ -561,6 +580,76 @@ public struct V2DualPipelineResponse: Codable, Equatable, Sendable {
     public let review: String?
     public let reviewError: String?
     public let error: String?
+
+    public init(
+        ok: Bool,
+        runId: String? = nil,
+        stage: String? = nil,
+        project: String? = nil,
+        branch: String? = nil,
+        baseBranch: String? = nil,
+        base: String? = nil,
+        builderHarnessId: String,
+        reviewerHarnessId: String,
+        buildSummary: String? = nil,
+        diff: String? = nil,
+        diffStat: String? = nil,
+        filesCount: Int? = nil,
+        truncated: Bool? = nil,
+        reviewOk: Bool? = nil,
+        review: String? = nil,
+        reviewError: String? = nil,
+        error: String? = nil
+    ) {
+        self.ok = ok
+        self.runId = runId
+        self.stage = stage
+        self.project = project
+        self.branch = branch
+        self.baseBranch = baseBranch
+        self.base = base
+        self.builderHarnessId = builderHarnessId
+        self.reviewerHarnessId = reviewerHarnessId
+        self.buildSummary = buildSummary
+        self.diff = diff
+        self.diffStat = diffStat
+        self.filesCount = filesCount
+        self.truncated = truncated
+        self.reviewOk = reviewOk
+        self.review = review
+        self.reviewError = reviewError
+        self.error = error
+    }
+}
+
+public struct V2DualPipelineRunRecord: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let project: String
+    public let task: String
+    public let focus: String?
+    public let builderHarnessId: String
+    public let reviewerHarnessId: String
+    public let stage: String
+    public let ok: Bool?
+    public let branch: String?
+    public let baseBranch: String?
+    public let buildSummary: String?
+    public let diff: String?
+    public let diffStat: String?
+    public let filesCount: Int?
+    public let reviewOk: Bool?
+    public let review: String?
+    public let reviewError: String?
+    public let error: String?
+    public let merged: Bool?
+    public let commitSha: String?
+    public let createdAt: String?
+    public let updatedAt: String?
+}
+
+public struct V2DualPipelineRunsResponse: Codable, Equatable, Sendable {
+    public let project: String
+    public let runs: [V2DualPipelineRunRecord]
 }
 
 public struct V2AgentStatus: Codable, Equatable, Identifiable, Sendable {

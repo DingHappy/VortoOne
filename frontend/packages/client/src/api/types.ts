@@ -8072,6 +8072,26 @@ export interface MainHarnessSessionSummary {
   updatedAt: string | null;
 }
 
+export interface HarnessRoutingPolicy {
+  enabled: boolean;
+  chatHarness: string;
+  buildHarness: string;
+  reviewHarness: string;
+  recommended: {
+    chatHarness: string;
+    buildHarness: string;
+    reviewHarness: string;
+  };
+  updatedAt?: string | null;
+}
+
+export interface HarnessRoutingInput {
+  enabled?: boolean;
+  chatHarness?: string;
+  buildHarness?: string;
+  reviewHarness?: string;
+}
+
 export interface HarnessesResponse {
   harnesses: HarnessInfo[];
   summary: {
@@ -8082,6 +8102,7 @@ export interface HarnessesResponse {
   projects?: RegisteredProject[];
   mainHarness?: string;
   mainHarnessSessions?: Record<string, MainHarnessSessionSummary>;
+  routing?: HarnessRoutingPolicy;
 }
 
 export interface HarnessRunInput {
@@ -8162,6 +8183,8 @@ export interface DualPipelineInput {
 
 export interface DualPipelineResult {
   ok: boolean;
+  runId?: string | null;
+  stage?: string;
   builderHarnessId: string;
   builderName: string;
   reviewerHarnessId: string;
@@ -8175,4 +8198,34 @@ export interface DualPipelineResult {
   review: string;
   reviewOk: boolean;
   error: string | null;
+}
+
+export interface DualPipelineRunRecord {
+  id: string;
+  project: string;
+  task: string;
+  focus: string;
+  builderHarnessId: string;
+  reviewerHarnessId: string;
+  stage: "preparing" | "building" | "reviewing" | "done" | "failed" | "merged" | string;
+  ok: boolean | null;
+  branch: string;
+  baseBranch: string;
+  buildSummary: string;
+  diff: string;
+  diffStat: string;
+  filesCount: number;
+  reviewOk: boolean;
+  review: string;
+  reviewError?: string | null;
+  error?: string | null;
+  merged: boolean;
+  commitSha?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DualPipelineRunsResponse {
+  project: string;
+  runs: DualPipelineRunRecord[];
 }
