@@ -155,6 +155,7 @@ import type {
   PhoneKeys,
   CreateHarnessAgentInput,
   CrossReviewInput,
+  DualPipelineInput,
   HarnessRunInput,
   RegisterProjectInput,
   RemoteAccessStatus,
@@ -2258,6 +2259,28 @@ export function useMergeProjectBranch(orgId: string, projectName: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (branch: string) => api.approvals.mergeProjectBranch(orgId, projectName, branch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
+    },
+  });
+}
+
+export function useResetMainHarnessSession(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (harnessId?: string) => api.approvals.resetMainHarnessSession(orgId, harnessId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
+    },
+  });
+}
+
+export function useRunDualPipeline(orgId: string, projectName: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DualPipelineInput) => api.approvals.runDualPipeline(orgId, projectName, input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
     },

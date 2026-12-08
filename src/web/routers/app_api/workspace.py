@@ -1905,6 +1905,14 @@ class _MergeBranchBody(BaseModel):
     branch: str = Field(min_length=1, max_length=200)
 
 
+class _DualPipelineBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task: str = Field(min_length=1, max_length=4000)
+    builderHarnessId: str = Field(min_length=1, max_length=64)
+    reviewerHarnessId: str = Field(min_length=1, max_length=64)
+    focus: str = Field(default="", max_length=400)
+
+
 @router.get(_ORG + "/projects/{project_name}/branches")
 async def list_project_delivery_branches(
     org_id: str,
@@ -2016,6 +2024,53 @@ async def merge_project_delivery_branch(
         return await asyncio.to_thread(merge_branch_into_current, repo_root, body.branch)
     except ValueError as error:
         return _error(409, "merge_rejected", str(error))
+
+
+@router.post(_ORG + "/projects/{project_name}/dual-pipeline")
+async def dual_harness_project_pipeline(
+    org_id: str,
+    project_name: str,
+    body: _DualPipelineBody,
+    request: Request,
+    response: Response,
+):
+    """一键双引擎协作流：先由编码 Harness 在隔离副本写代码并落分支，再自动由审查 Harness 做交叉 Code Review。"""
+    from src.agents.harness_registry import inspect_harness
+    from src.agents.harness_review import run_dual_harness_pipeline
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能启动双引擎协作流")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能启动双引擎协作流")
+
+    b_info = await inspect_harness(body.builderHarnessId)
+    if b_info is None:
+        return _error(404, "not_found", "没有这个编码 Harness")
+    if not b_info.get("ready"):
+        return _error(409, "harness_not_ready", f"编码引擎 {b_info.get('name', body.builderHarnessId)} 尚未就绪")
+
+    r_info = await inspect_harness(body.reviewerHarnessId)
+    if r_info is None:
+        return _error(404, "not_found", "没有这个审查 Harness")
+    if not r_info.get("ready"):
+        return _error(409, "harness_not_ready", f"审查引擎 {r_info.get('name', body.reviewerHarnessId)} 尚未就绪")
+
+    try:
+        repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        return await run_dual_harness_pipeline(
+            repo_root,
+            body.task,
+            body.builderHarnessId,
+            body.reviewerHarnessId,
+            focus=body.focus,
+        )
+    except ValueError as error:
+        return _error(400, "invalid_pipeline_request", str(error))
+    except KeyError:
+        return _error(404, "not_found", "没有这个外部 Harness")
 
 
 class _MainHarnessUpdateBody(BaseModel):

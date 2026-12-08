@@ -11,11 +11,13 @@ from __future__ import annotations
 import asyncio
 import subprocess
 from typing import Any, Dict, List
+import uuid
 
 from src.agents.harness_registry import get_harness_spec, run_harness_turn
 
 _MAX_DIFF_CHARS = 24_000
 _DELIVERY_PREFIXES = ("vorto/", "codex/", "harness/")
+BUILDER_HARNESSES = frozenset({"codex", "claude-code", "opencode"})
 
 
 def _git(repo_root: str, *args: str, timeout: int = 15) -> subprocess.CompletedProcess[str]:
@@ -204,4 +206,133 @@ def merge_branch_into_current(repo_root: str, branch: str) -> Dict[str, Any]:
         "mergedBranch": target_branch,
         "intoBranch": current,
         "commitSha": sha,
+    }
+
+
+async def run_dual_harness_pipeline(
+    repo_root: str,
+    task: str,
+    builder_harness_id: str,
+    reviewer_harness_id: str,
+    *,
+    focus: str = "",
+    timeout: float = 240.0,
+) -> Dict[str, Any]:
+    """一键双引擎协作流（Build + Cross-Review）：
+    1. 在一次性隔离 worktree 副本中由 ``builder_harness_id``（Codex / Claude Code / OpenCode）编写代码；
+    2. 自动收集改动并落到独立本地交付分支 ``vorto/team-<id>-r1``，清理临时 worktree；
+    3. 自动调用 ``reviewer_harness_id`` 对交付分支 Diff 进行独立交叉 Code Review；
+    4. 返回构建摘要 + Diff + 审查报告，供主人在界面一键安全合入。
+    """
+    from src.agents import team_delivery, team_engines
+
+    clean_task = str(task or "").strip()
+    if not clean_task:
+        raise ValueError("任务描述不能为空")
+    builder_spec = get_harness_spec(builder_harness_id)
+    if builder_spec is None:
+        raise KeyError(builder_harness_id)
+    if builder_spec.id not in BUILDER_HARNESSES:
+        raise ValueError(
+            f"{builder_spec.name} 目前不支持项目副本写代码，编码引擎请选择 ChatGPT (Codex)、Claude Code 或 OpenCode"
+        )
+    reviewer_spec = get_harness_spec(reviewer_harness_id)
+    if reviewer_spec is None:
+        raise KeyError(reviewer_harness_id)
+
+    child_id = f"dual-{uuid.uuid4().hex[:8]}"
+    base_branch = await asyncio.to_thread(_current_branch, repo_root)
+    worktree_path = await asyncio.to_thread(
+        team_delivery.prepare,
+        repo_root,
+        child_id,
+        1,
+        run_hooks=False,
+    )
+    try:
+        build_res = await team_engines.run_developer(
+            builder_spec.id,
+            "",
+            clean_task,
+            timeout=max(30.0, min(600.0, float(timeout))),
+            child_id=child_id,
+            workdir=str(worktree_path),
+            personal_codex=(builder_spec.id == "codex"),
+        )
+        delivery = await asyncio.to_thread(
+            team_delivery.finish_round,
+            repo_root,
+            worktree_path,
+            child_id=child_id,
+            number=1,
+            objective=clean_task,
+            verify=False,
+        )
+    finally:
+        await asyncio.to_thread(team_delivery.cleanup, repo_root, worktree_path, personal=True)
+
+    build_text = str(getattr(build_res, "text", "") or "")
+    build_error = str(getattr(build_res, "error", "") or "") or str(delivery.get("error") or "")
+    branch = str(delivery.get("branch") or "")
+
+    if build_error and not branch:
+        return {
+            "ok": False,
+            "builderHarnessId": builder_spec.id,
+            "builderName": builder_spec.name,
+            "reviewerHarnessId": reviewer_spec.id,
+            "reviewerName": reviewer_spec.name,
+            "branch": None,
+            "base": base_branch,
+            "buildSummary": build_text,
+            "filesCount": 0,
+            "stat": "",
+            "diff": "",
+            "review": "",
+            "reviewOk": False,
+            "error": build_error,
+        }
+
+    if not branch:
+        return {
+            "ok": True,
+            "builderHarnessId": builder_spec.id,
+            "builderName": builder_spec.name,
+            "reviewerHarnessId": reviewer_spec.id,
+            "reviewerName": reviewer_spec.name,
+            "branch": None,
+            "base": base_branch,
+            "buildSummary": build_text or f"{builder_spec.name} 本轮未修改项目文件。",
+            "filesCount": 0,
+            "stat": "",
+            "diff": "",
+            "review": "编码阶段未产生文件改动，已跳过交叉 Code Review。",
+            "reviewOk": True,
+            "error": None,
+        }
+
+    diff_info = await asyncio.to_thread(inspect_branch_diff, repo_root, branch, base=base_branch)
+    review_res = await run_cross_harness_review(
+        repo_root,
+        branch,
+        reviewer_spec.id,
+        base=base_branch,
+        focus=focus,
+        timeout=min(180.0, max(60.0, float(timeout))),
+    )
+    return {
+        "ok": True,
+        "builderHarnessId": builder_spec.id,
+        "builderName": builder_spec.name,
+        "reviewerHarnessId": reviewer_spec.id,
+        "reviewerName": reviewer_spec.name,
+        "branch": branch,
+        "base": diff_info["base"],
+        "buildSummary": build_text,
+        "filesCount": diff_info["filesCount"],
+        "stat": diff_info["stat"],
+        "diff": diff_info["diff"],
+        "review": str(review_res.get("review") or ""),
+        "reviewOk": bool(review_res.get("ok")),
+        "error": review_res.get("error") or (build_error or None),
     }

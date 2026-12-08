@@ -272,9 +272,12 @@ import type {
   CreateHarnessAgentInput,
   CrossReviewInput,
   CrossReviewResult,
+  DualPipelineInput,
+  DualPipelineResult,
   HarnessesResponse,
   HarnessRunInput,
   HarnessRunResult,
+  MainHarnessSessionSummary,
   MergeBranchResult,
   ProjectBranchesResponse,
   ProjectDiffResponse,
@@ -997,10 +1000,15 @@ export interface ApiClient {
     ): Promise<{ project: RegisteredProject; projects: RegisteredProject[] }>;
     deleteProject(orgId: string, projectName: string): Promise<{ projects: RegisteredProject[] }>;
     setMainHarness(orgId: string, harnessId: string): Promise<{ mainHarness: string }>;
+    resetMainHarnessSession(
+      orgId: string,
+      harnessId?: string,
+    ): Promise<{ reset: string[]; mainHarnessSessions: Record<string, MainHarnessSessionSummary> }>;
     projectBranches(orgId: string, projectName: string): Promise<ProjectBranchesResponse>;
     projectDiff(orgId: string, projectName: string, branch: string, base?: string): Promise<ProjectDiffResponse>;
     crossReviewBranch(orgId: string, projectName: string, input: CrossReviewInput): Promise<CrossReviewResult>;
     mergeProjectBranch(orgId: string, projectName: string, branch: string): Promise<MergeBranchResult>;
+    runDualPipeline(orgId: string, projectName: string, input: DualPipelineInput): Promise<DualPipelineResult>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

@@ -978,3 +978,122 @@ def test_main_harness_persistent_sessions_resume_recover_and_reset(monkeypatch, 
     assert r_reset.json()["reset"] == ["codex"]
     assert "codex" not in r_reset.json()["mainHarnessSessions"]
     assert r_reset.json()["mainHarnessSessions"]["claude-code"]["active"] is True
+
+
+def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path):
+    """一键双引擎协作流（Build + Cross-Review）：隔离副本写代码 → 落交付分支 → 自动交叉审查 → 一键安全合入。"""
+    from pathlib import Path
+    import subprocess
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_registry as hr
+    from src.agents import harness_review as hrev
+    from src.agents import team_engines
+    from src.agents.backends.acp import AcpResult
+    from src.web import app_views
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-dual-token")
+    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(tmp_path / "resident_projects.json"))
+    org_id = app_views.home_id(str(tmp_path))
+
+    repo = tmp_path / "dual-repo"
+    repo.mkdir()
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    git("init", "-b", "main")
+    git("config", "user.email", "test@vortoone.local")
+    git("config", "user.name", "VortoOne Test")
+    (repo / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    git("add", "calc.py")
+    git("commit", "-m", "initial")
+
+    ready_codex = {
+        "id": "codex",
+        "name": "ChatGPT (Codex)",
+        "vendor": "OpenAI / ChatGPT",
+        "protocol": "cli",
+        "status": "ready",
+        "installed": True,
+        "ready": True,
+        "binaryPath": "/usr/local/bin/codex",
+        "model": None,
+        "capabilities": ["chat", "code"],
+        "installUrl": "https://developers.openai.com/codex/cli/",
+        "authCommand": "codex login",
+        "summaryZh": "Codex",
+        "summaryEn": "Codex",
+    }
+    ready_claude = {**ready_codex, "id": "claude-code", "name": "Claude Code", "vendor": "Anthropic"}
+    ready_gemini = {**ready_codex, "id": "gemini-cli", "name": "Gemini CLI", "vendor": "Google", "protocol": "acp"}
+
+    async def fake_inspect_harness(hid: str):
+        return {"codex": dict(ready_codex), "claude-code": dict(ready_claude), "gemini-cli": dict(ready_gemini)}.get(hid)
+
+    async def fake_run_developer(engine, model, prompt, *, timeout, child_id, workdir, **_kw):
+        assert engine == "codex"
+        target_file = Path(workdir) / "calc.py"
+        target_file.write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+        return AcpResult(text="已为 add 函数补充类型标注。")
+
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, **_kw):
+        assert hid == "claude-code"
+        assert "+def add(a: int, b: int) -> int:" in prompt
+        return {
+            "harnessId": hid,
+            "ok": True,
+            "text": "1. 总体结论：推荐合入\n2. 类型标注准确无回归",
+            "error": None,
+            "model": None,
+        }
+
+    monkeypatch.setattr(hr, "inspect_harness", fake_inspect_harness)
+    monkeypatch.setattr(team_engines, "run_developer", fake_run_developer)
+    monkeypatch.setattr(hrev, "run_harness_turn", fake_run_harness_turn)
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-dual-token", "Origin": "http://testserver"}
+
+    assert client.post(
+        f"/api/app/organizations/{org_id}/projects",
+        headers=owner_h,
+        json={"name": "DualRepo", "repoRoot": str(repo)},
+    ).status_code == 200
+
+    # 只读引擎作为 builder 被拒绝（400）
+    r_bad_builder = client.post(
+        f"/api/app/organizations/{org_id}/projects/DualRepo/dual-pipeline",
+        headers=owner_h,
+        json={"task": "补充类型标注", "builderHarnessId": "gemini-cli", "reviewerHarnessId": "claude-code"},
+    )
+    assert r_bad_builder.status_code == 400
+
+    # Codex 写代码 → Claude Code 自动交叉 Review
+    r_pipe = client.post(
+        f"/api/app/organizations/{org_id}/projects/DualRepo/dual-pipeline",
+        headers=owner_h,
+        json={
+            "task": "给 calc.py 里的 add 函数补充类型标注",
+            "builderHarnessId": "codex",
+            "reviewerHarnessId": "claude-code",
+            "focus": "检查签名兼容性",
+        },
+    )
+    assert r_pipe.status_code == 200, r_pipe.text
+    data = r_pipe.json()
+    assert data["ok"] is True
+    assert data["branch"].startswith("vorto/team-dual-")
+    assert data["filesCount"] == 1
+    assert data["reviewOk"] is True
+    assert "推荐合入" in data["review"]
+    # 主分支尚未被改动（隔离 worktree 保护）
+    assert "-> int:" not in (repo / "calc.py").read_text(encoding="utf-8")
+
+    # 一键安全合入交付分支
+    r_merge = client.post(
+        f"/api/app/organizations/{org_id}/projects/DualRepo/merge",
+        headers=owner_h,
+        json={"branch": data["branch"]},
+    )
+    assert r_merge.status_code == 200, r_merge.text
+    assert "-> int:" in (repo / "calc.py").read_text(encoding="utf-8")
