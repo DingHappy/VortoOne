@@ -68,6 +68,9 @@ export const keys = {
   phoneKeys: (orgId: string) => ["org", orgId, "phone-keys"] as const,
   remoteAccess: (orgId: string) => ["org", orgId, "remote-access"] as const,
   harnesses: (orgId: string) => ["org", orgId, "harnesses"] as const,
+  projectBranches: (orgId: string, projectName: string) => ["org", orgId, "projects", projectName, "branches"] as const,
+  projectDiff: (orgId: string, projectName: string, branch: string, base = "") =>
+    ["org", orgId, "projects", projectName, "diff", branch, base] as const,
   memoryCandidates: (orgId: string) => ["org", orgId, "memory-candidates"] as const,
   runs: (orgId: string, agentId: string) => ["org", orgId, "agent", agentId, "runs"] as const,
   /** Whether the agent has a run going now (its newest running run, if any). */

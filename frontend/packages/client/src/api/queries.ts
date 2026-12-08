@@ -154,6 +154,7 @@ import type {
   MemoryCandidates,
   PhoneKeys,
   CreateHarnessAgentInput,
+  CrossReviewInput,
   HarnessRunInput,
   RegisterProjectInput,
   RemoteAccessStatus,
@@ -2219,6 +2220,46 @@ export function useSetMainHarness(orgId: string) {
       void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
       void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
       void qc.invalidateQueries({ queryKey: keys.team(orgId) });
+    },
+  });
+}
+
+export const useProjectBranches = (orgId: string, projectName: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.projectBranches(orgId, projectName),
+    queryFn: () => api.approvals.projectBranches(orgId, projectName),
+    enabled: enabled && Boolean(projectName),
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+};
+
+export const useProjectDiff = (orgId: string, projectName: string, branch: string, base = "", enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.projectDiff(orgId, projectName, branch, base),
+    queryFn: () => api.approvals.projectDiff(orgId, projectName, branch, base || undefined),
+    enabled: enabled && Boolean(projectName) && Boolean(branch),
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+};
+
+export function useCrossReviewBranch(orgId: string, projectName: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: (input: CrossReviewInput) => api.approvals.crossReviewBranch(orgId, projectName, input),
+  });
+}
+
+export function useMergeProjectBranch(orgId: string, projectName: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (branch: string) => api.approvals.mergeProjectBranch(orgId, projectName, branch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
     },
   });
 }

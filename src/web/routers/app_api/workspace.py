@@ -1885,6 +1885,139 @@ async def delete_registered_project(
     return {"projects": await asyncio.to_thread(_projects_view)}
 
 
+def _resolve_registered_project_root(project_name: str) -> str:
+    from src.workflow.staff.projects import target as project_target
+
+    row = project_target(project_name)
+    return str(row["repo_root"])
+
+
+class _CrossReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch: str = Field(min_length=1, max_length=200)
+    reviewerHarnessId: str = Field(min_length=1, max_length=64)
+    base: str = Field(default="", max_length=200)
+    focus: str = Field(default="", max_length=400)
+
+
+class _MergeBranchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch: str = Field(min_length=1, max_length=200)
+
+
+@router.get(_ORG + "/projects/{project_name}/branches")
+async def list_project_delivery_branches(
+    org_id: str,
+    project_name: str,
+    request: Request,
+    response: Response,
+):
+    """列出已登记 Git 项目的本地分支（优先置顶 VortoOne / Codex 交付分支）。"""
+    from src.agents.harness_review import list_project_branches
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看项目分支")
+    try:
+        repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        return await asyncio.to_thread(list_project_branches, repo_root)
+    except ValueError as error:
+        return _error(404, "project_not_found", str(error))
+
+
+@router.get(_ORG + "/projects/{project_name}/diff")
+async def get_project_branch_diff(
+    org_id: str,
+    project_name: str,
+    request: Request,
+    response: Response,
+    branch: str = "",
+    base: str = "",
+):
+    """查看交付分支相对基线分支的文件变更与有界 Diff。"""
+    from src.agents.harness_review import inspect_branch_diff
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看分支差异")
+    try:
+        repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        return await asyncio.to_thread(inspect_branch_diff, repo_root, branch, base=base)
+    except ValueError as error:
+        return _error(400, "invalid_diff_request", str(error))
+
+
+@router.post(_ORG + "/projects/{project_name}/cross-review")
+async def cross_review_project_branch(
+    org_id: str,
+    project_name: str,
+    body: _CrossReviewBody,
+    request: Request,
+    response: Response,
+):
+    """调用指定外部 Harness 对本地交付分支进行只读交叉 Code Review。"""
+    from src.agents.harness_registry import inspect_harness
+    from src.agents.harness_review import run_cross_harness_review
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能发起交叉 Code Review")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能发起交叉 Code Review")
+
+    info = await inspect_harness(body.reviewerHarnessId)
+    if info is None:
+        return _error(404, "not_found", "没有这个审查 Harness")
+    if not info.get("ready"):
+        return _error(409, "harness_not_ready", f"{info.get('name', body.reviewerHarnessId)} 尚未就绪，无法审查")
+
+    try:
+        repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        return await run_cross_harness_review(
+            repo_root,
+            body.branch,
+            body.reviewerHarnessId,
+            base=body.base,
+            focus=body.focus,
+        )
+    except ValueError as error:
+        return _error(400, "invalid_review_request", str(error))
+    except KeyError:
+        return _error(404, "not_found", "没有这个审查 Harness")
+
+
+@router.post(_ORG + "/projects/{project_name}/merge")
+async def merge_project_delivery_branch(
+    org_id: str,
+    project_name: str,
+    body: _MergeBranchBody,
+    request: Request,
+    response: Response,
+):
+    """将已审查通过的本地交付分支安全合入项目当前分支（工作区必须干净，冲突自动回滚）。"""
+    from src.agents.harness_review import merge_branch_into_current
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能合入交付分支")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能合入交付分支")
+
+    try:
+        repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
+        return await asyncio.to_thread(merge_branch_into_current, repo_root, body.branch)
+    except ValueError as error:
+        return _error(409, "merge_rejected", str(error))
+
+
 class _MainHarnessUpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     harnessId: str = Field(default="", max_length=64)

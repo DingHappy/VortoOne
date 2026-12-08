@@ -3395,6 +3395,52 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (state.harnesses) state.harnesses.mainHarness = mainHarness;
         return { mainHarness };
       },
+      projectBranches: async (orgId, projectName) => {
+        log("approvals.projectBranches", orgId, projectName);
+        return {
+          currentBranch: "main",
+          branches: [
+            {
+              name: "vorto/team-demo-r1",
+              sha: "abc1234",
+              updatedAt: new Date().toISOString(),
+              subject: "feat: demo delivery branch",
+              isDelivery: true,
+              isCurrent: false,
+            },
+          ],
+        };
+      },
+      projectDiff: async (orgId, projectName, branch, base) => {
+        log("approvals.projectDiff", orgId, projectName, branch, base);
+        return {
+          branch,
+          base: base || "main",
+          files: [{ status: "M", path: "src/app.ts" }],
+          filesCount: 1,
+          stat: " src/app.ts | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)",
+          diff: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new",
+          truncated: false,
+        };
+      },
+      crossReviewBranch: async (orgId, projectName, input) => {
+        log("approvals.crossReviewBranch", orgId, projectName, input);
+        return {
+          ok: true,
+          reviewerHarnessId: input.reviewerHarnessId,
+          reviewerName: input.reviewerHarnessId,
+          branch: input.branch,
+          base: input.base || "main",
+          filesCount: 1,
+          stat: "1 file changed",
+          review: "1. 总体结论：推荐合入\n2. 未发现明显问题",
+          error: null,
+        };
+      },
+      mergeProjectBranch: async (orgId, projectName, branch) => {
+        log("approvals.mergeProjectBranch", orgId, projectName, branch);
+        return { ok: true, mergedBranch: branch, intoBranch: "main", commitSha: "def5678" };
+      },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);
         return { candidates: structuredClone(state.memoryCandidates ?? []) };
