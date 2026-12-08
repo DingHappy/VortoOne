@@ -1262,6 +1262,18 @@ async def list_mobile_harnesses(request: Request):
     return _forward_response(code, data)
 
 
+@router.get("/harnesses/quotas")
+async def get_mobile_harness_quotas(request: Request, refresh: int = 0):
+    """Owner 手机端查看名下已关联各平台 Harness 的订阅额度与刷新倒计时（仅 Owner 可见）。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以查看个人关联平台的订阅额度")
+    org = _home_org_prefix(os.getcwd())
+    params = {"refresh": "1"} if refresh else None
+    code, data = await _proxy_app(request, session, "GET", f"{org}/harnesses/quotas", params=params)
+    return _forward_response(code, data)
+
+
 @router.put("/main-harness")
 async def switch_mobile_main_harness(body: _MobileMainHarnessBody, request: Request):
     """Owner 手机端远程切换主助理运行引擎（VortoOne 原生或任意已就绪外部 Harness）。"""

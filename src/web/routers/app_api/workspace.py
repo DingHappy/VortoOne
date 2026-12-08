@@ -2206,6 +2206,24 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     return payload
 
 
+@router.get(_ORG + "/harnesses/quotas")
+async def get_harness_quotas(
+    org_id: str,
+    request: Request,
+    response: Response,
+    refresh: int = 0,
+):
+    """列出当前空间 Owner 权限下已关联各平台 Harness 的订阅额度窗口与刷新状态（仅 Owner 可见）。"""
+    from src.agents.harness_quotas import collect_owner_harness_quotas
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看个人关联平台的订阅额度")
+    return await collect_owner_harness_quotas(root, refresh=bool(refresh))
+
+
 @router.put(_ORG + "/main-harness")
 async def update_main_harness(
     org_id: str,

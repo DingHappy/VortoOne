@@ -453,6 +453,18 @@ async def run_harness_turn(
         else:
             with tempfile.TemporaryDirectory(prefix=f"vorto-harness-{worker_name}-") as work_dir:
                 run = await _call_worker(work_dir)
+        from src.agents.harness_quotas import record_harness_usage
+
+        record_harness_usage(
+            session_root or os.getcwd(),
+            spec.id,
+            ok=bool(run.ok),
+            usage=getattr(run, "usage", None),
+            cost_usd=getattr(run, "cost_usd", None),
+            rate_limited=bool(getattr(run, "rate_limited", False)),
+            rate_limit_info=getattr(run, "rate_limit_info", None),
+            error=run.error or None,
+        )
         return {
             "harnessId": spec.id,
             "ok": bool(run.ok),
@@ -530,7 +542,17 @@ async def run_harness_turn(
         try:
             res = await session.run(clean_prompt, timeout=clamped_timeout)
         except AcpError as error:
-            return {"harnessId": spec.id, "ok": False, "text": "", "error": str(error), "model": model.strip() or None}
+            from src.agents.harness_quotas import record_harness_usage
+
+            err_s = str(error)
+            rl = any(sig in err_s.lower() for sig in ("rate limit", "rate_limit", "quota", "429"))
+            record_harness_usage(session_root or os.getcwd(), spec.id, ok=False, rate_limited=rl, error=err_s)
+            return {"harnessId": spec.id, "ok": False, "text": "", "error": err_s, "model": model.strip() or None}
+    from src.agents.harness_quotas import record_harness_usage
+
+    err_s = str(res.error or "")
+    rl = bool(err_s) and any(sig in err_s.lower() for sig in ("rate limit", "rate_limit", "quota", "429"))
+    record_harness_usage(session_root or os.getcwd(), spec.id, ok=not res.error, rate_limited=rl, error=err_s or None)
     return {
         "harnessId": spec.id,
         "ok": not res.error,

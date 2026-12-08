@@ -652,6 +652,41 @@ public struct V2DualPipelineRunsResponse: Codable, Equatable, Sendable {
     public let runs: [V2DualPipelineRunRecord]
 }
 
+public struct V2HarnessQuotaWindow: Codable, Equatable, Sendable {
+    public let label: String
+    public let durationMinutes: Int?
+    public let remainingPercent: Double?
+    public let resetsAt: Int?
+}
+
+public struct V2HarnessQuotaItem: Codable, Equatable, Identifiable, Sendable {
+    public let harnessId: String
+    public let name: String
+    public let vendor: String
+    public let ready: Bool
+    public let status: String
+    public let source: String
+    public let windows: [V2HarnessQuotaWindow]
+    public let turnsToday: Int
+    public let turnsTotal: Int
+    public let inputTokensToday: Int
+    public let outputTokensToday: Int
+    public let costUsdToday: Double
+    public let lastUsedAt: String?
+    public let lastRateLimitedAt: String?
+    public let quotaFetchedAt: String?
+    public let noteZh: String
+    public let noteEn: String
+    public let probeError: String?
+
+    public var id: String { harnessId }
+}
+
+public struct V2HarnessQuotasResponse: Codable, Equatable, Sendable {
+    public let updatedAt: String
+    public let items: [V2HarnessQuotaItem]
+}
+
 public struct V2AgentStatus: Codable, Equatable, Identifiable, Sendable {
     public let agentId: String
     public let status: String

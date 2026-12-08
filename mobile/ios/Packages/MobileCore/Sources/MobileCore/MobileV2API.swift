@@ -417,6 +417,20 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    public func harnessQuotas(
+        origin: String,
+        token: String,
+        refresh: Bool = false
+    ) async throws -> V2HarnessQuotasResponse {
+        try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/harnesses/quotas",
+            query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [],
+            token: token
+        )
+    }
+
     public func setMainHarness(origin: String, token: String, harnessId: String) async throws -> V2MainHarnessResponse {
         struct Body: Encodable { let harnessId: String }
         return try await request(
