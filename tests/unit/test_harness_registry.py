@@ -281,7 +281,7 @@ def test_harness_specialist_lifecycle_api_and_execution(monkeypatch, tmp_path):
 
     seen_calls: list[tuple[str, str]] = []
 
-    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None):
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None, **_kw):
         seen_calls.append((hid, prompt))
         return {"harnessId": hid, "ok": True, "text": "架构设计清晰，无明显单点瓶颈。", "error": None, "model": None}
 
@@ -358,7 +358,7 @@ def test_harness_permission_ask_bridges_to_unified_and_mobile_approval_inbox(mon
 
     observed: dict = {}
 
-    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None):
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None, **_kw):
         assert decide is not None
         # 1. 高危写/执行类权限询问立即 fail-closed 拒绝，不进入审批箱
         denied_exec = await decide(PermissionAsk(title="Run rm -rf", kind="execute", raw_input={"cmd": "rm -rf /"}))
@@ -745,7 +745,7 @@ def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkey
 
     captured_prompts: list[str] = []
 
-    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None):
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, decide=None, **_kw):
         captured_prompts.append(prompt)
         return {
             "harnessId": hid,
@@ -825,3 +825,77 @@ def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkey
     assert r_merge.json()["ok"] is True
     assert r_merge.json()["intoBranch"] == "main"
     assert "hello {name}" in (repo / "app.py").read_text(encoding="utf-8")
+
+
+def test_harness_streaming_chunks_async_worker_and_live_snapshots(monkeypatch, tmp_path):
+    """方向 #3：ACP 流式分片回调、async run_worker 正确 await 以及实时快照透传。"""
+    import asyncio
+
+    from src.agents import harness_registry as hr
+    from src.agents.backends.acp import AcpResult, AcpSession
+    from src.agents.backends.execution import (
+        ExecutionProgress,
+        ExecutionRef,
+        ExecutionSnapshot,
+        ExecutionState,
+        new_run_id,
+        process_instance,
+    )
+    from src.agents.external_workers import WorkerRun
+
+    # 1. AcpSession._on_update 实时触发 on_text_chunk
+    chunks: list[str] = []
+    sess = AcpSession(["gemini", "--experimental-acp"], cwd=str(tmp_path), on_text_chunk=chunks.append)
+    sess._on_update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "你好，"}})
+    sess._on_update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "VortoOne！"}})
+    assert chunks == ["你好，", "VortoOne！"]
+    assert sess.result.text == "你好，VortoOne！"
+
+    # 2. run_harness_turn 正确 await async def run_worker 并透传 execution_ref & on_snapshot
+    snaps: list[str] = []
+    ref = ExecutionRef("claude-code", process_instance("test"), new_run_id())
+
+    async def fake_async_run_worker(worker, prompt, *, cwd, write=False, timeout=120, model="", execution_ref=None, on_snapshot=None):
+        assert execution_ref == ref
+        assert on_snapshot is not None
+        on_snapshot(
+            ExecutionSnapshot(
+                ref,
+                ExecutionState.RUNNING,
+                1.0,
+                progress=ExecutionProgress(summary="正在分析代码…"),
+            )
+        )
+        return WorkerRun(worker=worker, final_text="async worker ok", exit_code=0, started=True)
+
+    monkeypatch.setattr("src.agents.external_workers.run_worker", fake_async_run_worker)
+    res_cli = asyncio.run(
+        hr.run_harness_turn(
+            "claude-code",
+            "hello",
+            execution_ref=ref,
+            on_snapshot=lambda s: snaps.append(s.progress.summary),
+        )
+    )
+    assert res_cli["ok"] is True
+    assert res_cli["text"] == "async worker ok"
+    assert snaps == ["正在分析代码…"]
+
+    # 3. ACP harness 透传 on_text_chunk 与 on_snapshot
+    acp_chunks: list[str] = []
+
+    class StreamingFakeAcp:
+        def __init__(self, argv, *, cwd, env, decide=None, execution_ref=None, on_snapshot=None, on_text_chunk=None):
+            self._on_text_chunk = on_text_chunk
+
+        async def run(self, prompt, *, timeout):
+            if self._on_text_chunk is not None:
+                self._on_text_chunk("part-1 ")
+                self._on_text_chunk("part-2")
+            return AcpResult(text="part-1 part-2")
+
+    monkeypatch.setattr(hr, "worker_binary", lambda name: f"/usr/local/bin/{name}")
+    monkeypatch.setattr(hr, "AcpSession", StreamingFakeAcp)
+    res_acp = asyncio.run(hr.run_harness_turn("gemini-cli", "stream please", on_text_chunk=acp_chunks.append))
+    assert res_acp["ok"] is True
+    assert acp_chunks == ["part-1 ", "part-2"]
