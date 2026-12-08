@@ -157,6 +157,7 @@ async def _proxy_app(
     *,
     params: Optional[Dict[str, Any]] = None,
     json_body: Optional[Dict[str, Any]] = None,
+    timeout: float = 20.0,
 ) -> tuple[int, Any]:
     relay_url, asgi_app, secret = _bridge_target(request)
     headers = _bridge_headers(session, secret)
@@ -164,10 +165,10 @@ async def _proxy_app(
     try:
         if asgi_app is not None:
             transport = httpx.ASGITransport(app=asgi_app, client=("127.0.0.1", 0))
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", timeout=20.0) as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", timeout=timeout) as client:
                 resp = await client.request(method, app_path, params=clean_params, json=json_body, headers=headers)
         else:
-            async with httpx.AsyncClient(base_url=str(relay_url), timeout=20.0) as client:
+            async with httpx.AsyncClient(base_url=str(relay_url), timeout=timeout) as client:
                 resp = await client.request(method, app_path, params=clean_params, json=json_body, headers=headers)
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="常驻主服务暂时不可达") from None
@@ -1278,6 +1279,31 @@ async def switch_mobile_main_harness(body: _MobileMainHarnessBody, request: Requ
     return _forward_response(code, data)
 
 
+@router.post("/main-harness/reset")
+async def reset_mobile_main_harness_session(body: _MobileMainHarnessBody, request: Request):
+    """Owner 手机端重置主助理持久原生会话（不传 harnessId 则重置全部）。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以重置主助理会话")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(
+        request,
+        session,
+        "POST",
+        f"{org}/main-harness/reset",
+        json_body={"harnessId": body.harnessId},
+    )
+    return _forward_response(code, data)
+
+
+class _MobileDualPipelineBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    builderHarnessId: str = Field(min_length=1, max_length=64)
+    reviewerHarnessId: str = Field(min_length=1, max_length=64)
+    task: str = Field(min_length=1, max_length=2000)
+    focus: str = Field(default="", max_length=400)
+
+
 class _MobileCrossReviewBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     branch: str = Field(min_length=1, max_length=200)
@@ -1335,6 +1361,7 @@ async def mobile_project_cross_review(project_name: str, body: _MobileCrossRevie
         "POST",
         f"{org}/projects/{quote(project_name, safe='')}/cross-review",
         json_body=body.model_dump(),
+        timeout=180.0,
     )
     return _forward_response(code, data)
 
@@ -1352,6 +1379,26 @@ async def mobile_project_merge(project_name: str, body: _MobileMergeBranchBody, 
         "POST",
         f"{org}/projects/{quote(project_name, safe='')}/merge",
         json_body={"branch": body.branch},
+    )
+    return _forward_response(code, data)
+
+
+@router.post("/projects/{project_name}/dual-pipeline")
+async def mobile_project_dual_pipeline(
+    project_name: str, body: _MobileDualPipelineBody, request: Request
+):
+    """Owner 手机端一键发起双引擎协作流（Build + Cross-Review）。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以发起双引擎协作流")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(
+        request,
+        session,
+        "POST",
+        f"{org}/projects/{quote(project_name, safe='')}/dual-pipeline",
+        json_body=body.model_dump(),
+        timeout=300.0,
     )
     return _forward_response(code, data)
 

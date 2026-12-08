@@ -1099,3 +1099,64 @@ def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path, iso
     )
     assert r_merge.status_code == 200, r_merge.text
     assert "-> int:" in (repo / "calc.py").read_text(encoding="utf-8")
+
+
+def test_mobile_v2_reset_session_and_dual_pipeline_proxy(monkeypatch, tmp_path):
+    """Mobile V2 代理路由：Owner 可重置主助手持久会话并发起双引擎协作流，非 Owner 被拒绝（403）。"""
+    from fastapi.testclient import TestClient
+    from src.web.routers import mobile_v2
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    calls: list[tuple[str, str, dict | None, float]] = []
+
+    async def fake_proxy_app(request, session, method, app_path, *, params=None, json_body=None, timeout=20.0):
+        calls.append((method, app_path, json_body, timeout))
+        if app_path.endswith("/main-harness/reset"):
+            return 200, {"ok": True, "reset": ["claude-code"], "mainHarnessSessions": {}}
+        if app_path.endswith("/dual-pipeline"):
+            return 200, {
+                "ok": True,
+                "project": "DualRepo",
+                "branch": "vorto/team-dual-abc123-r1",
+                "baseBranch": "main",
+                "builderHarnessId": "codex",
+                "reviewerHarnessId": "claude-code",
+                "buildSummary": "done",
+                "diff": "+pass",
+                "diffStat": "1 file changed",
+                "filesCount": 1,
+                "truncated": False,
+                "reviewOk": True,
+                "review": "LGTM",
+                "reviewError": None,
+                "error": None,
+            }
+        return 404, {"error": "not_found"}
+
+    monkeypatch.setattr(mobile_v2, "_proxy_app", fake_proxy_app)
+    client = TestClient(app)
+
+    # 非 Owner 拒绝 403
+    monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "member", "user_id": "m1"})
+    assert client.post("/api/mobile/v2/main-harness/reset", json={"harnessId": "claude-code"}).status_code == 403
+    assert client.post(
+        "/api/mobile/v2/projects/DualRepo/dual-pipeline",
+        json={"builderHarnessId": "codex", "reviewerHarnessId": "claude-code", "task": "test"},
+    ).status_code == 403
+
+    # Owner 放行并正确透传长超时
+    monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "owner", "user_id": "owner"})
+    r_rst = client.post("/api/mobile/v2/main-harness/reset", json={"harnessId": "claude-code"})
+    assert r_rst.status_code == 200, r_rst.text
+    assert r_rst.json()["reset"] == ["claude-code"]
+
+    r_pipe = client.post(
+        "/api/mobile/v2/projects/DualRepo/dual-pipeline",
+        json={"builderHarnessId": "codex", "reviewerHarnessId": "claude-code", "task": "补充类型标注", "focus": "回归"},
+    )
+    assert r_pipe.status_code == 200, r_pipe.text
+    assert r_pipe.json()["branch"] == "vorto/team-dual-abc123-r1"
+    assert calls[-1][0] == "POST"
+    assert calls[-1][1].endswith("/projects/DualRepo/dual-pipeline")
+    assert calls[-1][3] == 300.0

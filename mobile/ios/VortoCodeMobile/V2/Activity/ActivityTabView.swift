@@ -8,6 +8,7 @@ struct ActivityTabView: View {
     @State private var rejectTarget: V2Approval?
     @State private var rejectReason: String = ""
     @State private var reviewProject: V2RegisteredProject?
+    @State private var dualPipelineProject: V2RegisteredProject?
 
     private var pendingApprovals: [V2Approval] {
         store.approvals.filter(\.isPending)
@@ -95,6 +96,9 @@ struct ActivityTabView: View {
             .sheet(item: $reviewProject) { project in
                 DeliveryReviewSheet(store: store, project: project)
             }
+            .sheet(item: $dualPipelineProject) { project in
+                DualPipelineSheet(store: store, project: project)
+            }
         }
     }
 
@@ -114,42 +118,61 @@ struct ActivityTabView: View {
                 .padding(.horizontal, 16)
 
                 VStack(spacing: 8) {
+                    let hasBuilder = store.readyHarnesses.contains { ["codex", "claude-code", "opencode"].contains($0.id) }
                     ForEach(store.registeredProjects) { proj in
-                        Button {
-                            reviewProject = proj
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "arrow.triangle.branch")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(Palette.accent)
-                                    .frame(width: 34, height: 34)
-                                    .background(Palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        HStack(spacing: 12) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Palette.accent)
+                                .frame(width: 34, height: 34)
+                                .background(Palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(proj.name)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(Palette.ink)
-                                        .lineLimit(1)
-                                    Text(proj.repoRoot)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(Palette.inkMuted)
-                                        .lineLimit(1)
-                                }
-
-                                Spacer()
-
-                                Text("审查")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Palette.accent)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 12, weight: .semibold))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(proj.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Palette.ink)
+                                    .lineLimit(1)
+                                Text(proj.repoRoot)
+                                    .font(.system(size: 12))
                                     .foregroundStyle(Palette.inkMuted)
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 12)
-                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                            Spacer()
+
+                            if hasBuilder {
+                                Button {
+                                    dualPipelineProject = proj
+                                } label: {
+                                    Text("协作流")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.accent)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Palette.accent.opacity(0.12), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                reviewProject = proj
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text("审查")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                .foregroundStyle(Palette.ink)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Palette.sidebar, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -946,6 +969,258 @@ private struct DeliveryReviewSheet: View {
         do {
             mergeResult = try await store.mergeProjectBranch(projectName: project.name, branch: selectedBranch)
             await loadBranches()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Dual-Harness Build + Cross-Review Pipeline Sheet
+
+private struct DualPipelineSheet: View {
+    @ObservedObject var store: WorkspaceStore
+    let project: V2RegisteredProject
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var builderHarnessId: String = ""
+    @State private var reviewerHarnessId: String = ""
+    @State private var taskText: String = ""
+    @State private var focusText: String = ""
+    @State private var isRunning: Bool = false
+    @State private var isMerging: Bool = false
+    @State private var result: V2DualPipelineResponse?
+    @State private var mergeResult: V2MergeBranchResponse?
+    @State private var errorMessage: String?
+
+    private var builderHarnesses: [V2HarnessItem] {
+        store.readyHarnesses.filter { ["codex", "claude-code", "opencode"].contains($0.id) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("隔离副本编码 → 自动落交付分支 → 交叉审查 → 一键安全合入")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.inkMuted)
+
+                        if builderHarnesses.isEmpty {
+                            Text("未检测到已就绪的编码引擎（Codex / Claude Code / OpenCode）")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.red)
+                        } else {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("编码引擎")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.inkMuted)
+                                    Picker("编码引擎", selection: $builderHarnessId) {
+                                        ForEach(builderHarnesses) { h in
+                                            Text(h.name).tag(h.id)
+                                        }
+                                    }
+                                    .pickerStyle(.menu)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("审查引擎")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.inkMuted)
+                                    Picker("审查引擎", selection: $reviewerHarnessId) {
+                                        ForEach(store.readyHarnesses) { h in
+                                            Text(h.name).tag(h.id)
+                                        }
+                                    }
+                                    .pickerStyle(.menu)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+
+                        TextField("描述要完成的编码任务（将在隔离 worktree 中执行）", text: $taskText, axis: .vertical)
+                            .lineLimit(3...6)
+                            .textFieldStyle(.roundedBorder)
+
+                        TextField("审查关注点（可选，例如：检查边界条件与回归）", text: $focusText)
+                            .textFieldStyle(.roundedBorder)
+
+                        Button {
+                            Task { await runPipeline() }
+                        } label: {
+                            HStack {
+                                if isRunning {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "bolt.horizontal.fill")
+                                }
+                                Text(isRunning ? "双引擎协作执行中…" : "启动双引擎协作流")
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(
+                            isRunning
+                                || builderHarnessId.isEmpty
+                                || reviewerHarnessId.isEmpty
+                                || taskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
+                    }
+                    .padding(14)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    if let errorMessage, !errorMessage.isEmpty {
+                        Text(errorMessage)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.red)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    if let result {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label(result.branch, systemImage: "arrow.triangle.branch")
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(Palette.accent)
+                                Spacer()
+                                if let files = result.filesCount {
+                                    Text("\(files) 个文件改动")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Palette.inkMuted)
+                                }
+                            }
+
+                            if let summary = result.buildSummary, !summary.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("编码摘要（\(V2HarnessItem.shortName(for: result.builderHarnessId))）")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.inkMuted)
+                                    Text(summary)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Palette.ink)
+                                }
+                            }
+
+                            if let diff = result.diff, !diff.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("交付分支 Diff")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.inkMuted)
+                                    ScrollView(.horizontal, showsIndicators: true) {
+                                        Text(diff)
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(Palette.ink)
+                                            .textSelection(.enabled)
+                                            .padding(10)
+                                    }
+                                    .frame(maxHeight: 200)
+                                    .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 10))
+                                }
+                            }
+
+                            if let review = result.review, !review.isEmpty {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("交叉审查报告（\(V2HarnessItem.shortName(for: result.reviewerHarnessId))）")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.inkMuted)
+                                    Text(review)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Palette.ink)
+                                        .textSelection(.enabled)
+                                }
+                            } else if let revErr = result.reviewError, !revErr.isEmpty {
+                                Text("交叉审查失败：\(revErr)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.orange)
+                            }
+
+                            if let mergeResult, mergeResult.ok {
+                                Label(
+                                    "已安全合入 \(mergeResult.intoBranch)（\(mergeResult.commitSha)）",
+                                    systemImage: "checkmark.seal.fill"
+                                )
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.green)
+                            } else if result.ok && !result.branch.isEmpty {
+                                Button {
+                                    Task { await mergeBranch(result.branch) }
+                                } label: {
+                                    HStack {
+                                        if isMerging {
+                                            ProgressView().controlSize(.small)
+                                        } else {
+                                            Image(systemName: "checkmark.circle.fill")
+                                        }
+                                        Text(isMerging ? "正在安全合入…" : "一键安全合入 \(result.baseBranch)")
+                                            .font(.system(size: 14, weight: .semibold))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.green)
+                                .disabled(isMerging)
+                            }
+                        }
+                        .padding(14)
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+                .padding(16)
+            }
+            .background(Palette.bg.ignoresSafeArea())
+            .navigationTitle("\(project.name) · 双引擎协作流")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .onAppear {
+                if builderHarnessId.isEmpty, let first = builderHarnesses.first {
+                    builderHarnessId = first.id
+                }
+                if reviewerHarnessId.isEmpty {
+                    let alt = store.readyHarnesses.first { $0.id != builderHarnessId }
+                    reviewerHarnessId = alt?.id ?? builderHarnessId
+                }
+            }
+        }
+    }
+
+    private func runPipeline() async {
+        isRunning = true
+        errorMessage = nil
+        result = nil
+        mergeResult = nil
+        defer { isRunning = false }
+        do {
+            result = try await store.runDualPipeline(
+                projectName: project.name,
+                builderHarnessId: builderHarnessId,
+                reviewerHarnessId: reviewerHarnessId,
+                task: taskText.trimmingCharacters(in: .whitespacesAndNewlines),
+                focus: focusText.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            if let err = result?.error, !err.isEmpty {
+                errorMessage = err
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func mergeBranch(_ branch: String) async {
+        isMerging = true
+        errorMessage = nil
+        defer { isMerging = false }
+        do {
+            mergeResult = try await store.mergeProjectBranch(projectName: project.name, branch: branch)
         } catch {
             errorMessage = error.localizedDescription
         }
