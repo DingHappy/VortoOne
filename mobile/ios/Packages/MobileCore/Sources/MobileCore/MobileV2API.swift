@@ -428,6 +428,79 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    public func projectBranches(origin: String, token: String, projectName: String) async throws -> V2ProjectBranchesResponse {
+        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
+        return try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/projects/\(encoded)/branches",
+            token: token
+        )
+    }
+
+    public func projectDiff(
+        origin: String,
+        token: String,
+        projectName: String,
+        branch: String,
+        base: String = ""
+    ) async throws -> V2ProjectDiffResponse {
+        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
+        var query = [URLQueryItem(name: "branch", value: branch)]
+        if !base.isEmpty {
+            query.append(URLQueryItem(name: "base", value: base))
+        }
+        return try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/projects/\(encoded)/diff",
+            query: query,
+            token: token
+        )
+    }
+
+    public func crossReviewBranch(
+        origin: String,
+        token: String,
+        projectName: String,
+        branch: String,
+        reviewerHarnessId: String,
+        base: String = "",
+        focus: String = ""
+    ) async throws -> V2CrossReviewResponse {
+        struct Body: Encodable {
+            let branch: String
+            let reviewerHarnessId: String
+            let base: String
+            let focus: String
+        }
+        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/projects/\(encoded)/cross-review",
+            token: token,
+            body: Body(branch: branch, reviewerHarnessId: reviewerHarnessId, base: base, focus: focus)
+        )
+    }
+
+    public func mergeProjectBranch(
+        origin: String,
+        token: String,
+        projectName: String,
+        branch: String
+    ) async throws -> V2MergeBranchResponse {
+        struct Body: Encodable { let branch: String }
+        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/projects/\(encoded)/merge",
+            token: token,
+            body: Body(branch: branch)
+        )
+    }
+
     // MARK: - Messages, Threads & Reactions
 
     public func messages(

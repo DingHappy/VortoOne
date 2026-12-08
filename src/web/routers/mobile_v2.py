@@ -1278,6 +1278,84 @@ async def switch_mobile_main_harness(body: _MobileMainHarnessBody, request: Requ
     return _forward_response(code, data)
 
 
+class _MobileCrossReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch: str = Field(min_length=1, max_length=200)
+    reviewerHarnessId: str = Field(min_length=1, max_length=64)
+    base: str = Field(default="", max_length=200)
+    focus: str = Field(default="", max_length=400)
+
+
+class _MobileMergeBranchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch: str = Field(min_length=1, max_length=200)
+
+
+@router.get("/projects/{project_name}/branches")
+async def mobile_project_branches(project_name: str, request: Request):
+    """Owner 手机端读取已登记 Git 项目的交付分支列表。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以查看项目交付分支")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(request, session, "GET", f"{org}/projects/{quote(project_name, safe='')}/branches")
+    return _forward_response(code, data)
+
+
+@router.get("/projects/{project_name}/diff")
+async def mobile_project_diff(project_name: str, request: Request, branch: str = "", base: str = ""):
+    """Owner 手机端查看交付分支 Diff 预览。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以查看分支差异")
+    org = _home_org_prefix(os.getcwd())
+    params: Dict[str, str] = {"branch": branch}
+    if base:
+        params["base"] = base
+    code, data = await _proxy_app(
+        request,
+        session,
+        "GET",
+        f"{org}/projects/{quote(project_name, safe='')}/diff",
+        params=params,
+    )
+    return _forward_response(code, data)
+
+
+@router.post("/projects/{project_name}/cross-review")
+async def mobile_project_cross_review(project_name: str, body: _MobileCrossReviewBody, request: Request):
+    """Owner 手机端一键发起跨 Harness 交叉 Code Review。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以发起交叉 Code Review")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(
+        request,
+        session,
+        "POST",
+        f"{org}/projects/{quote(project_name, safe='')}/cross-review",
+        json_body=body.model_dump(),
+    )
+    return _forward_response(code, data)
+
+
+@router.post("/projects/{project_name}/merge")
+async def mobile_project_merge(project_name: str, body: _MobileMergeBranchBody, request: Request):
+    """Owner 手机端一键安全合入已审查通过的交付分支。"""
+    session = _authenticate(request)
+    if session.get("role") != "owner":
+        return _error(403, "forbidden", "只有空间所有者可以合入交付分支")
+    org = _home_org_prefix(os.getcwd())
+    code, data = await _proxy_app(
+        request,
+        session,
+        "POST",
+        f"{org}/projects/{quote(project_name, safe='')}/merge",
+        json_body={"branch": body.branch},
+    )
+    return _forward_response(code, data)
+
+
 # ── 工作台、交付物阅读与附件上传 ──────────────────────────────────────────────
 
 _MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024

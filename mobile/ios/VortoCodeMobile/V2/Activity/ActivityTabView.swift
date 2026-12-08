@@ -7,6 +7,7 @@ struct ActivityTabView: View {
 
     @State private var rejectTarget: V2Approval?
     @State private var rejectReason: String = ""
+    @State private var reviewProject: V2RegisteredProject?
 
     private var pendingApprovals: [V2Approval] {
         store.approvals.filter(\.isPending)
@@ -25,6 +26,7 @@ struct ActivityTabView: View {
             || !store.workbench.wikiPages.isEmpty
             || !store.workbench.routines.isEmpty
             || !waitingNotifications.isEmpty
+            || (store.isOwner && !store.registeredProjects.isEmpty)
     }
 
     var body: some View {
@@ -90,6 +92,9 @@ struct ActivityTabView: View {
                     }
                 )
             }
+            .sheet(item: $reviewProject) { project in
+                DeliveryReviewSheet(store: store, project: project)
+            }
         }
     }
 
@@ -97,6 +102,60 @@ struct ActivityTabView: View {
 
     @ViewBuilder
     private var workbenchBody: some View {
+        // 0. 本地 Git 交付分支审查与跨 Harness 交叉 Review（Owner）
+        if store.isOwner && !store.registeredProjects.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                VortoSectionHeader(
+                    title: "Git 交付审查",
+                    subtitle: "查看分支 Diff · 交叉 Review · 安全合入",
+                    count: store.registeredProjects.count,
+                    tint: Palette.accent
+                )
+                .padding(.horizontal, 16)
+
+                VStack(spacing: 8) {
+                    ForEach(store.registeredProjects) { proj in
+                        Button {
+                            reviewProject = proj
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "arrow.triangle.branch")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Palette.accent)
+                                    .frame(width: 34, height: 34)
+                                    .background(Palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(proj.name)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Palette.ink)
+                                        .lineLimit(1)
+                                    Text(proj.repoRoot)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Palette.inkMuted)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Text("审查")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.accent)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Palette.inkMuted)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+
         // 1. 等你拍板（审批 + 提议）
         if !pendingApprovals.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -603,5 +662,292 @@ private struct NotificationRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - iOS 2.0 Git Delivery Branch Diff, Cross-Harness Review & Safe Merge Sheet
+
+private struct DeliveryReviewSheet: View {
+    @ObservedObject var store: WorkspaceStore
+    let project: V2RegisteredProject
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var currentBranch: String = "main"
+    @State private var branches: [V2ProjectBranch] = []
+    @State private var selectedBranch: String = ""
+    @State private var diffInfo: V2ProjectDiffResponse?
+    @State private var reviewerHarnessId: String = ""
+    @State private var focus: String = ""
+    @State private var reviewResult: V2CrossReviewResponse?
+    @State private var mergeResult: V2MergeBranchResponse?
+
+    @State private var isLoadingBranches: Bool = false
+    @State private var isLoadingDiff: Bool = false
+    @State private var isRunningReview: Bool = false
+    @State private var isMerging: Bool = false
+    @State private var errorMessage: String?
+
+    private var nonCurrentBranches: [V2ProjectBranch] {
+        branches.filter { !$0.isCurrent }
+    }
+
+    private var readyHarnesses: [V2HarnessItem] {
+        store.readyHarnesses
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let err = errorMessage {
+                        Text(err)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Palette.dangerText)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.dangerText.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    if isLoadingBranches {
+                        ProgressView("正在读取分支列表…")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 20)
+                    } else if nonCurrentBranches.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle")
+                                .font(.system(size: 28))
+                                .foregroundStyle(Palette.inkMuted)
+                            Text("当前仓库只有 \(currentBranch) 分支，暂无待审查的交付分支。")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Palette.inkMuted)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28)
+                    } else {
+                        // 1. 分支选择
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("待审查分支（当前主分支：\(currentBranch)）")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.inkMuted)
+                            Picker("分支", selection: $selectedBranch) {
+                                ForEach(nonCurrentBranches) { b in
+                                    Text("\(b.isDelivery ? "★ " : "")\(b.name)")
+                                        .tag(b.name)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+
+                        // 2. Diff 预览
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("代码变更 Diff")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.inkMuted)
+                                Spacer()
+                                if let d = diffInfo {
+                                    SectionTagPill(text: "\(d.filesCount) 个文件", tint: Palette.accent)
+                                }
+                            }
+
+                            if isLoadingDiff {
+                                ProgressView("正在加载 Diff…")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .padding(.vertical, 16)
+                            } else if let d = diffInfo {
+                                ScrollView(.horizontal, showsIndicators: true) {
+                                    Text(d.diff.isEmpty ? "（与 \(currentBranch) 无代码差异）" : d.diff)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(Palette.ink)
+                                        .textSelection(.enabled)
+                                        .padding(10)
+                                }
+                                .frame(maxHeight: 220)
+                                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+
+                        // 3. 跨 Harness 交叉 Review
+                        if !readyHarnesses.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("跨 Harness 交叉 Code Review")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.inkMuted)
+
+                                Picker("审查 Harness", selection: $reviewerHarnessId) {
+                                    ForEach(readyHarnesses) { h in
+                                        Text(h.name).tag(h.id)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+
+                                TextField("审查侧重点（可选，如：安全/边界条件）", text: $focus)
+                                    .font(.system(size: 14))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+
+                                Button {
+                                    Task { await runReview() }
+                                } label: {
+                                    HStack {
+                                        if isRunningReview {
+                                            ProgressView().tint(.white)
+                                        } else {
+                                            Image(systemName: "sparkles")
+                                        }
+                                        Text(isRunningReview ? "正在交叉审查…" : "发起交叉 Review")
+                                            .font(.system(size: 15, weight: .semibold))
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .foregroundStyle(.white)
+                                    .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12))
+                                }
+                                .disabled(isRunningReview || isMerging || selectedBranch.isEmpty || reviewerHarnessId.isEmpty)
+                            }
+                        }
+
+                        if let rev = reviewResult {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(rev.reviewerName) 审查报告")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Palette.ink)
+                                Text(rev.ok ? rev.review : (rev.error ?? "审查失败"))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(rev.ok ? Palette.ink : Palette.dangerText)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+
+                        if let merged = mergeResult, merged.ok {
+                            Text("已将 \(merged.mergedBranch) 安全合入 \(merged.intoBranch)（提交 \(merged.commitSha)）。")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.okText)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Palette.okText.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        }
+
+                        // 4. 一键安全合入
+                        Button {
+                            Task { await performMerge() }
+                        } label: {
+                            HStack {
+                                if isMerging {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "arrow.triangle.merge")
+                                }
+                                Text(isMerging ? "正在安全合入…" : "安全合入 \(currentBranch)")
+                                    .font(.system(size: 15, weight: .semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .foregroundStyle(Palette.ink)
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .disabled(isMerging || isRunningReview || selectedBranch.isEmpty)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Palette.bg.ignoresSafeArea())
+            .navigationTitle(project.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .task {
+                if reviewerHarnessId.isEmpty {
+                    reviewerHarnessId = readyHarnesses.first?.id ?? ""
+                }
+                await loadBranches()
+            }
+            .onChange(of: selectedBranch) { _, next in
+                guard !next.isEmpty else { return }
+                reviewResult = nil
+                mergeResult = nil
+                Task { await loadDiff(branch: next) }
+            }
+        }
+    }
+
+    private func loadBranches() async {
+        isLoadingBranches = true
+        errorMessage = nil
+        defer { isLoadingBranches = false }
+        do {
+            let resp = try await store.fetchProjectBranches(projectName: project.name)
+            currentBranch = resp.currentBranch.isEmpty ? "main" : resp.currentBranch
+            branches = resp.branches
+            if let first = resp.branches.first(where: { !$0.isCurrent }) {
+                selectedBranch = first.name
+                await loadDiff(branch: first.name)
+            } else {
+                selectedBranch = ""
+                diffInfo = nil
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func loadDiff(branch: String) async {
+        isLoadingDiff = true
+        errorMessage = nil
+        defer { isLoadingDiff = false }
+        do {
+            diffInfo = try await store.fetchProjectDiff(projectName: project.name, branch: branch, base: currentBranch)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func runReview() async {
+        guard !selectedBranch.isEmpty, !reviewerHarnessId.isEmpty else { return }
+        isRunningReview = true
+        errorMessage = nil
+        reviewResult = nil
+        defer { isRunningReview = false }
+        do {
+            reviewResult = try await store.runCrossHarnessReview(
+                projectName: project.name,
+                branch: selectedBranch,
+                reviewerHarnessId: reviewerHarnessId,
+                base: currentBranch,
+                focus: focus.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func performMerge() async {
+        guard !selectedBranch.isEmpty else { return }
+        isMerging = true
+        errorMessage = nil
+        mergeResult = nil
+        defer { isMerging = false }
+        do {
+            mergeResult = try await store.mergeProjectBranch(projectName: project.name, branch: selectedBranch)
+            await loadBranches()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

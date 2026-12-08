@@ -462,9 +462,70 @@ public struct V2HarnessItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct V2RegisteredProject: Codable, Equatable, Identifiable, Hashable, Sendable {
+    public let name: String
+    public let repoRoot: String
+    public let port: Int
+
+    public var id: String { name }
+}
+
+public struct V2ProjectBranch: Codable, Equatable, Identifiable, Hashable, Sendable {
+    public let name: String
+    public let sha: String
+    public let updatedAt: String
+    public let subject: String
+    public let isDelivery: Bool
+    public let isCurrent: Bool
+
+    public var id: String { name }
+}
+
+public struct V2ProjectBranchesResponse: Codable, Equatable, Sendable {
+    public let currentBranch: String
+    public let branches: [V2ProjectBranch]
+}
+
+public struct V2ProjectDiffFile: Codable, Equatable, Identifiable, Sendable {
+    public let status: String
+    public let path: String
+
+    public var id: String { "\(status):\(path)" }
+}
+
+public struct V2ProjectDiffResponse: Codable, Equatable, Sendable {
+    public let branch: String
+    public let base: String
+    public let files: [V2ProjectDiffFile]
+    public let filesCount: Int
+    public let stat: String
+    public let diff: String
+    public let truncated: Bool
+}
+
+public struct V2CrossReviewResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let reviewerHarnessId: String
+    public let reviewerName: String
+    public let branch: String
+    public let base: String
+    public let filesCount: Int
+    public let stat: String
+    public let review: String
+    public let error: String?
+}
+
+public struct V2MergeBranchResponse: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let mergedBranch: String
+    public let intoBranch: String
+    public let commitSha: String
+}
+
 public struct V2HarnessesResponse: Codable, Equatable, Sendable {
     public let harnesses: [V2HarnessItem]
     public let mainHarness: String?
+    public let projects: [V2RegisteredProject]?
 }
 
 public struct V2MainHarnessResponse: Codable, Equatable, Sendable {
