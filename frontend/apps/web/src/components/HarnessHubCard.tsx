@@ -4,6 +4,7 @@ import {
   useHarnesses,
   useRegisterProject,
   useRunHarness,
+  useSetMainHarness,
   type HarnessInfo,
   type HarnessRunResult,
   type RegisteredProject,
@@ -88,6 +89,42 @@ function suggestedHandle(harness: HarnessInfo, project = ""): string {
   return count > 1 ? `${base}-${count}` : `${base}-agent`;
 }
 
+export function MainHarnessPicker() {
+  const { org } = useOrg();
+  const { i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
+  const isOwner = !org.deletion && org.role === "owner";
+  const query = useHarnesses(org.id, isOwner);
+  const setMain = useSetMainHarness(org.id);
+
+  if (!isOwner || !query.data) return null;
+
+  const readyHarnesses = query.data.harnesses.filter((h) => h.ready);
+  const current = query.data.mainHarness || "vortocode";
+  if (readyHarnesses.length === 0 && current === "vortocode") return null;
+
+  const options = [
+    { value: "vortocode", label: zh ? "VortoOne 原生" : "VortoOne Native" },
+    ...readyHarnesses.map((h) => ({ value: h.id, label: h.name })),
+  ];
+  if (current !== "vortocode" && !options.some((o) => o.value === current)) {
+    options.push({ value: current, label: current });
+  }
+
+  return (
+    <Select
+      size="sm"
+      aria-label={zh ? "主助理运行引擎" : "Main assistant harness"}
+      value={current}
+      disabled={setMain.isPending}
+      onValueChange={(next) => {
+        if (next !== current) setMain.mutate(next);
+      }}
+      options={options}
+    />
+  );
+}
+
 export function HarnessHubCard() {
   const { org } = useOrg();
   const { t, i18n } = useTranslation();
@@ -97,6 +134,7 @@ export function HarnessHubCard() {
 
   const query = useHarnesses(org.id, isOwner);
   const removeProject = useDeleteProject(org.id);
+  const setMainHarness = useSetMainHarness(org.id);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
   const [binding, setBinding] = useState<HarnessInfo | null>(null);
@@ -106,6 +144,7 @@ export function HarnessHubCard() {
 
   const harnesses = query.data?.harnesses ?? [];
   const projects = query.data?.projects ?? [];
+  const mainHarness = query.data?.mainHarness || "vortocode";
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
   const needsSetupCount = harnesses.filter((h) => h.installed && !h.ready).length;
   const missingCount = harnesses.filter((h) => !h.installed).length;
@@ -153,6 +192,33 @@ export function HarnessHubCard() {
           <Alert tone="danger">{errorText(t, query.error, i18n.language)}</Alert>
         )}
 
+        {setMainHarness.isError && (
+          <Alert tone="danger">{errorText(t, setMainHarness.error, i18n.language)}</Alert>
+        )}
+
+        {query.data && (
+          <div className="settings-row ac-actrow">
+            <div className="settings-row__text ac-actrow__text">
+              <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <strong>{zh ? "主助理当前引擎" : "Main Assistant Engine"}</strong>
+                <Chip tone={mainHarness === "vortocode" ? "neutral" : "done"}>
+                  {mainHarness === "vortocode"
+                    ? zh
+                      ? "VortoOne 原生"
+                      : "VortoOne Native"
+                    : harnesses.find((h) => h.id === mainHarness)?.name ?? mainHarness}
+                </Chip>
+              </div>
+              <p className="small muted">
+                {zh
+                  ? "可随时将主助理切换到任意已就绪的外部 Harness（切换后自动延续主助理人设与近期上下文），也可随时切回 VortoOne 原生引擎。"
+                  : "Switch your Main Assistant to any ready external harness at any time (preserving persona & recent context), or switch back to VortoOne Native."}
+              </p>
+            </div>
+            <MainHarnessPicker />
+          </div>
+        )}
+
         {harnesses.length > 0 && (
           <div style={{ padding: "0 0 12px" }}>
             <Segmented<FilterKind>
@@ -174,12 +240,14 @@ export function HarnessHubCard() {
 
         {visible.map((harness) => {
           const boundCount = harness.boundAgents?.length ?? 0;
+          const isMainActive = mainHarness === harness.id;
           return (
             <div key={harness.id} className="settings-row ac-actrow">
               <div className="settings-row__text ac-actrow__text">
                 <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                   <strong>{harness.name}</strong>
                   <Chip tone={statusTone(harness.status)}>{statusLabel(harness.status, zh)}</Chip>
+                  {isMainActive && <Chip tone="done">{zh ? "当前主助理" : "Active Main"}</Chip>}
                   <Chip tone="neutral">{harness.vendor}</Chip>
                   <Chip tone="info">{harness.protocol.toUpperCase()}</Chip>
                   {harness.supportsProjectBinding && (
@@ -211,6 +279,15 @@ export function HarnessHubCard() {
               <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 {harness.ready && (
                   <>
+                    {!isMainActive && (
+                      <Button
+                        size="sm"
+                        disabled={setMainHarness.isPending}
+                        onClick={() => setMainHarness.mutate(harness.id)}
+                      >
+                        {zh ? "设为主助理" : "Use as Main"}
+                      </Button>
+                    )}
                     <Button size="sm" icon="plus" variant="primary" onClick={() => setBinding(harness)}>
                       {boundCount > 0
                         ? zh

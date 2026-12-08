@@ -3389,6 +3389,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (state.harnesses) state.harnesses.projects = projects;
         return { projects };
       },
+      setMainHarness: async (orgId, harnessId) => {
+        log("approvals.setMainHarness", orgId, harnessId);
+        const mainHarness = harnessId.trim() || "vortocode";
+        if (state.harnesses) state.harnesses.mainHarness = mainHarness;
+        return { mainHarness };
+      },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);
         return { candidates: structuredClone(state.memoryCandidates ?? []) };

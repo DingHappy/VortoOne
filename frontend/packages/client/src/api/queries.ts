@@ -2210,6 +2210,19 @@ export function useDeleteProject(orgId: string) {
   });
 }
 
+export function useSetMainHarness(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (harnessId: string) => api.approvals.setMainHarness(orgId, harnessId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.team(orgId) });
+    },
+  });
+}
+
 /** What my own assistant proposed to remember (the owner's main assistant, or a member's private one). */
 export const useMemoryCandidates = (orgId: string, enabled = true) => {
   const api = useApi();

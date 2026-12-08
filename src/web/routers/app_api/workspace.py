@@ -1885,10 +1885,16 @@ async def delete_registered_project(
     return {"projects": await asyncio.to_thread(_projects_view)}
 
 
+class _MainHarnessUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    harnessId: str = Field(default="", max_length=64)
+
+
 @router.get(_ORG + "/harnesses")
 async def list_harnesses(org_id: str, request: Request, response: Response):
     """列出所有主流外部 Harness（ChatGPT/Codex、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen）状态。"""
     from src.agents.harness_registry import inspect_all_harnesses
+    from src.memory.assistant_profile import harness_override
 
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -1898,12 +1904,53 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     payload = await inspect_all_harnesses()
     bound = await asyncio.to_thread(_bound_agents_by_harness, root)
     projects = await asyncio.to_thread(_projects_view)
+    active_main = await asyncio.to_thread(harness_override, root)
     for item in payload.get("harnesses", []):
         hid = str(item.get("id") or "")
         item["boundAgents"] = bound.get(hid, [])
         item["supportsProjectBinding"] = hid in _PROJECT_BINDING_HARNESSES
     payload["projects"] = projects
+    payload["mainHarness"] = active_main or "vortocode"
     return payload
+
+
+@router.put(_ORG + "/main-harness")
+async def update_main_harness(
+    org_id: str,
+    body: _MainHarnessUpdateBody,
+    request: Request,
+    response: Response,
+):
+    """将主助理切换到任意已就绪的外部 Harness，或切回 VortoOne 原生引擎（vortocode）。"""
+    from src.agents.harness_registry import inspect_harness
+    from src.memory.assistant_profile import save_harness_override
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能切换主助理引擎")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能切换主助理引擎")
+
+    target = body.harnessId.strip()
+    if target not in {"", "vortocode"}:
+        info = await inspect_harness(target)
+        if info is None:
+            return _error(404, "not_found", "没有这个外部 Harness")
+        if not info.get("ready"):
+            return _error(
+                409,
+                "harness_not_ready",
+                f"{info.get('name', target)} 尚未就绪（当前状态：{info.get('status')}），请先安装并完成登录后再设为主助理引擎",
+            )
+    try:
+        saved = await asyncio.to_thread(save_harness_override, root, target)
+    except ValueError as error:
+        return _error(400, "invalid_harness", str(error))
+    except OSError:
+        return _error(503, "unavailable", "暂时无法保存主助理引擎配置")
+    return {"mainHarness": saved or "vortocode"}
 
 
 @router.post(_ORG + "/harnesses/{harness_id}/run")

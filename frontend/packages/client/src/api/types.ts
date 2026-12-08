@@ -8074,6 +8074,7 @@ export interface HarnessesResponse {
     ready: number;
   };
   projects?: RegisteredProject[];
+  mainHarness?: string;
 }
 
 export interface HarnessRunInput {

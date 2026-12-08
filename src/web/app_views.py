@@ -125,19 +125,22 @@ def _staff(root: str) -> Dict[str, Any]:
 def agents(root: str) -> List[Dict[str, Any]]:
     """主助理加未退役的专员。暂停中的专员不能对话。"""
     from src.gateway.main_conversation import main_model_available
-    from src.memory.assistant_profile import appearance, model_override
+    from src.memory.assistant_profile import appearance, harness_override, model_override
     from src.workflow.staff.initiators import member_policy_supported
 
     profile = _profile(root)
     owner = owner_id(root)
     created = _home_created(root)
+    active_harness = harness_override(root)
     rows: List[Dict[str, Any]] = [{
         "id": main_agent_id(root), "name": profile["name"], "handle": MAIN_AGENT_HANDLE, "role": "主助理",
         "instructions": profile.get("soul", ""), "model": model_override(root), "ownerUserId": owner,
         "appearance": appearance(root),
-        "hasCredential": model_connected() or main_model_available(root), "createdAt": created,
+        "hasCredential": model_connected() or main_model_available(root) or bool(active_harness),
+        "createdAt": created,
         "audienceMode": "everyone",
         "canTalk": True, "seesDetails": True, "channelJoinable": True,
+        **({"harnessId": active_harness} if active_harness else {}),
     }]
     staff = _staff(root)
     titles = {str(role.get("id")): str(role.get("title") or role.get("id")) for role in staff.get("roles") or []}

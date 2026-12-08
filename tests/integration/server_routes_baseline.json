@@ -504,6 +504,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/main-harness",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/machines/device/{user_code}/confirm",
     "methods": [
       "POST"

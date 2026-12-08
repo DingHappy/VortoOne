@@ -582,3 +582,109 @@ def test_project_registry_and_multi_specialist_project_binding(monkeypatch, tmp_
     r_del = client.delete(f"/api/app/organizations/{org_id}/projects/VortoAPI", headers=owner_h)
     assert r_del.status_code == 200
     assert [p["name"] for p in r_del.json()["projects"]] == ["VortoWeb"]
+
+
+def test_main_assistant_harness_switching_api_and_views(monkeypatch, tmp_path):
+    """主助理支持切换到任意已就绪外部 Harness，并可随时切回 VortoOne 原生引擎。"""
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_registry as hr
+    from src.memory.assistant_profile import harness_override
+    from src.web import app_views
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-main-h-token")
+    org_id = app_views.home_id(str(tmp_path))
+
+    ready_codex = {
+        "id": "codex",
+        "name": "ChatGPT (Codex)",
+        "vendor": "OpenAI / ChatGPT",
+        "protocol": "cli",
+        "status": "ready",
+        "installed": True,
+        "ready": True,
+        "binaryPath": "/usr/local/bin/codex",
+        "model": None,
+        "capabilities": ["chat", "code"],
+        "installUrl": "https://developers.openai.com/codex/cli/",
+        "authCommand": "codex login",
+        "summaryZh": "Codex",
+        "summaryEn": "Codex",
+    }
+    ready_claude = {**ready_codex, "id": "claude-code", "name": "Claude Code", "vendor": "Anthropic"}
+    missing_qwen = {**ready_codex, "id": "qwen-code", "name": "Qwen Code", "status": "cli_missing", "installed": False, "ready": False}
+
+    async def fake_inspect_harness(hid: str):
+        return {"codex": dict(ready_codex), "claude-code": dict(ready_claude), "qwen-code": dict(missing_qwen)}.get(hid)
+
+    async def fake_inspect_all():
+        return {
+            "harnesses": [dict(ready_codex), dict(ready_claude), dict(missing_qwen)],
+            "summary": {"total": 3, "installed": 2, "ready": 2},
+        }
+
+    monkeypatch.setattr(hr, "inspect_harness", fake_inspect_harness)
+    monkeypatch.setattr(hr, "inspect_all_harnesses", fake_inspect_all)
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-main-h-token", "Origin": "http://testserver"}
+
+    # 默认是 vortocode
+    r0 = client.get(f"/api/app/organizations/{org_id}/harnesses", headers=owner_h)
+    assert r0.status_code == 200
+    assert r0.json()["mainHarness"] == "vortocode"
+    assert harness_override(str(tmp_path)) == ""
+
+    # 跨源、未知、未就绪均被拒绝
+    assert client.put(
+        f"/api/app/organizations/{org_id}/main-harness",
+        headers={"Authorization": "Bearer owner-main-h-token", "Origin": "https://evil.example"},
+        json={"harnessId": "codex"},
+    ).status_code == 403
+    assert client.put(
+        f"/api/app/organizations/{org_id}/main-harness",
+        headers=owner_h,
+        json={"harnessId": "unknown-xyz"},
+    ).status_code == 404
+    assert client.put(
+        f"/api/app/organizations/{org_id}/main-harness",
+        headers=owner_h,
+        json={"harnessId": "qwen-code"},
+    ).status_code == 409
+
+    # 切换主助理到 ChatGPT (Codex)
+    r_codex = client.put(
+        f"/api/app/organizations/{org_id}/main-harness",
+        headers=owner_h,
+        json={"harnessId": "codex"},
+    )
+    assert r_codex.status_code == 200, r_codex.text
+    assert r_codex.json()["mainHarness"] == "codex"
+    assert harness_override(str(tmp_path)) == "codex"
+
+    # 主助理目录项自动暴露 harnessId 与 hasCredential=True
+    main_row = app_views.agents(str(tmp_path))[0]
+    assert main_row["harnessId"] == "codex"
+    assert main_row["hasCredential"] is True
+
+    # 再切换到 Claude Code
+    r_claude = client.put(
+        f"/api/app/organizations/{org_id}/main-harness",
+        headers=owner_h,
+        json={"harnessId": "claude-code"},
+    )
+    assert r_claude.status_code == 200
+    assert r_claude.json()["mainHarness"] == "claude-code"
+
+    # 切回 VortoOne 原生引擎
+    r_back = client.put(
+        f"/api/app/organizations/{org_id}/main-harness",
+        headers=owner_h,
+        json={"harnessId": "vortocode"},
+    )
+    assert r_back.status_code == 200
+    assert r_back.json()["mainHarness"] == "vortocode"
+    assert harness_override(str(tmp_path)) == ""
+    assert "harnessId" not in app_views.agents(str(tmp_path))[0]
