@@ -1314,6 +1314,29 @@ def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):
 
     monkeypatch.setattr(hq, "fetch_deepseek_balance", fake_ds_balance)
     monkeypatch.setattr(
+        hq,
+        "_resolve_api_provider_credentials",
+        lambda: {
+            "openrouter": ("sk-or-test", "openrouter.ai"),
+            "moonshot": ("sk-ms-test", "api.moonshot.cn"),
+        },
+    )
+
+    async def fake_provider_balance(provider_id: str, api_key: str, host: str):
+        if provider_id == "openrouter":
+            return {
+                "isAvailable": True,
+                "entries": [{"currency": "USD", "totalBalance": "0.40", "grantedBalance": "0.00", "toppedUpBalance": "0.40"}],
+            }
+        if provider_id == "moonshot":
+            return {
+                "isAvailable": True,
+                "entries": [{"currency": "CNY", "totalBalance": "88.00", "grantedBalance": "0.00", "toppedUpBalance": "88.00"}],
+            }
+        return None
+
+    monkeypatch.setattr(hq, "fetch_provider_balance", fake_provider_balance)
+    monkeypatch.setattr(
         pcu,
         "personal_codex_usage",
         lambda: {
@@ -1342,11 +1365,23 @@ def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):
     monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "member", "user_id": "m1"})
     assert client.get("/api/mobile/v2/harnesses/quotas", headers=owner_h).status_code == 403
 
-    # Owner 读取成功，且只返回已关联/就绪的 codex + claude-code + deepseek-harness（不返回未就绪且无记录的 gemini-cli）
+    # Owner 读取成功，返回已关联/就绪的 codex + claude-code + deepseek-harness + openrouter + moonshot（不返回未就绪的 gemini-cli）
     r = client.get(f"/api/app/organizations/{org_id}/harnesses/quotas?refresh=1", headers=owner_h)
     assert r.status_code == 200, r.text
-    items = {item["harnessId"]: item for item in r.json()["items"]}
-    assert set(items.keys()) == {"codex", "claude-code", "deepseek-harness"}
+    payload = r.json()
+    items = {item["harnessId"]: item for item in payload["items"]}
+    assert set(items.keys()) == {"codex", "claude-code", "deepseek-harness", "openrouter", "moonshot"}
+
+    assert items["openrouter"]["status"] == "warning"
+    assert items["openrouter"]["balance"]["entries"][0]["totalBalance"] == "0.40"
+    assert items["moonshot"]["status"] == "ok"
+    assert items["moonshot"]["balance"]["entries"][0]["currency"] == "CNY"
+
+    alerts = {a["harnessId"]: a for a in payload["alerts"]}
+    assert set(alerts.keys()) == {"claude-code", "openrouter"}
+    assert alerts["claude-code"]["severity"] == "warning"
+    assert alerts["openrouter"]["severity"] == "warning"
+    assert "0.40" in alerts["openrouter"]["messageZh"]
 
     ds = items["deepseek-harness"]
     assert ds["source"] == "official_balance"
