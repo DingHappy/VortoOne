@@ -8066,6 +8066,12 @@ export interface CreateHarnessAgentInput {
   project?: string;
 }
 
+export interface MainHarnessSessionSummary {
+  active: boolean;
+  turns: number;
+  updatedAt: string | null;
+}
+
 export interface HarnessesResponse {
   harnesses: HarnessInfo[];
   summary: {
@@ -8075,6 +8081,7 @@ export interface HarnessesResponse {
   };
   projects?: RegisteredProject[];
   mainHarness?: string;
+  mainHarnessSessions?: Record<string, MainHarnessSessionSummary>;
 }
 
 export interface HarnessRunInput {
@@ -8144,4 +8151,28 @@ export interface MergeBranchResult {
   mergedBranch: string;
   intoBranch: string;
   commitSha: string;
+}
+
+export interface DualPipelineInput {
+  task: string;
+  builderHarnessId: string;
+  reviewerHarnessId: string;
+  focus?: string;
+}
+
+export interface DualPipelineResult {
+  ok: boolean;
+  builderHarnessId: string;
+  builderName: string;
+  reviewerHarnessId: string;
+  reviewerName: string;
+  branch: string | null;
+  base: string;
+  buildSummary: string;
+  filesCount: number;
+  stat: string;
+  diff: string;
+  review: string;
+  reviewOk: boolean;
+  error: string | null;
 }

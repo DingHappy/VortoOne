@@ -7,9 +7,12 @@ import {
   useProjectBranches,
   useProjectDiff,
   useRegisterProject,
+  useResetMainHarnessSession,
+  useRunDualPipeline,
   useRunHarness,
   useSetMainHarness,
   type CrossReviewResult,
+  type DualPipelineResult,
   type HarnessInfo,
   type HarnessRunResult,
   type MergeBranchResult,
@@ -141,17 +144,20 @@ export function HarnessHubCard() {
   const query = useHarnesses(org.id, isOwner);
   const removeProject = useDeleteProject(org.id);
   const setMainHarness = useSetMainHarness(org.id);
+  const resetSession = useResetMainHarnessSession(org.id);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
   const [binding, setBinding] = useState<HarnessInfo | null>(null);
   const [addingProject, setAddingProject] = useState(false);
   const [reviewingProject, setReviewingProject] = useState<RegisteredProject | null>(null);
+  const [pipelineProject, setPipelineProject] = useState<RegisteredProject | null>(null);
 
   if (!isOwner) return null;
 
   const harnesses = query.data?.harnesses ?? [];
   const projects = query.data?.projects ?? [];
   const mainHarness = query.data?.mainHarness || "vortocode";
+  const activeSession = mainHarness !== "vortocode" ? query.data?.mainHarnessSessions?.[mainHarness] : undefined;
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
   const needsSetupCount = harnesses.filter((h) => h.installed && !h.ready).length;
   const missingCount = harnesses.filter((h) => !h.installed).length;
@@ -203,6 +209,10 @@ export function HarnessHubCard() {
           <Alert tone="danger">{errorText(t, setMainHarness.error, i18n.language)}</Alert>
         )}
 
+        {resetSession.isError && (
+          <Alert tone="danger">{errorText(t, resetSession.error, i18n.language)}</Alert>
+        )}
+
         {query.data && (
           <div className="settings-row ac-actrow">
             <div className="settings-row__text ac-actrow__text">
@@ -215,14 +225,31 @@ export function HarnessHubCard() {
                       : "VortoOne Native"
                     : harnesses.find((h) => h.id === mainHarness)?.name ?? mainHarness}
                 </Chip>
+                {activeSession?.active && (
+                  <Chip tone="info">
+                    {zh ? `持久会话 · ${activeSession.turns} 轮` : `Session · ${activeSession.turns} turns`}
+                  </Chip>
+                )}
               </div>
               <p className="small muted">
                 {zh
-                  ? "可随时将主助理切换到任意已就绪的外部 Harness（切换后自动延续主助理人设与近期上下文），也可随时切回 VortoOne 原生引擎。"
-                  : "Switch your Main Assistant to any ready external harness at any time (preserving persona & recent context), or switch back to VortoOne Native."}
+                  ? "可随时将主助理切换到任意已就绪的外部 Harness（Claude Code / Codex 自动复用原生持久会话），也可随时重置会话或切回 VortoOne 原生引擎。"
+                  : "Switch your Main Assistant to any ready external harness (Claude Code & Codex reuse native persistent sessions), reset session state, or return to VortoOne Native."}
               </p>
             </div>
-            <MainHarnessPicker />
+            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <MainHarnessPicker />
+              {activeSession?.active && (
+                <Button
+                  size="sm"
+                  loading={resetSession.isPending}
+                  disabled={resetSession.isPending}
+                  onClick={() => resetSession.mutate(mainHarness)}
+                >
+                  {zh ? "重置会话" : "Reset session"}
+                </Button>
+              )}
+            </div>
           </div>
         )}
 
@@ -382,7 +409,10 @@ export function HarnessHubCard() {
                 </p>
               </div>
               <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <Button size="sm" variant="primary" onClick={() => setReviewingProject(proj)}>
+                <Button size="sm" variant="primary" onClick={() => setPipelineProject(proj)}>
+                  {zh ? "双引擎协作流" : "Build + Review"}
+                </Button>
+                <Button size="sm" onClick={() => setReviewingProject(proj)}>
                   {zh ? "分支审查 / 交叉 Review" : "Branches & Review"}
                 </Button>
                 <Button
@@ -445,7 +475,235 @@ export function HarnessHubCard() {
           onClose={() => setReviewingProject(null)}
         />
       )}
+
+      {pipelineProject && (
+        <DualHarnessPipelineDialog
+          orgId={org.id}
+          project={pipelineProject}
+          readyHarnesses={harnesses.filter((h) => h.ready)}
+          zh={zh}
+          onClose={() => setPipelineProject(null)}
+        />
+      )}
     </>
+  );
+}
+
+function DualHarnessPipelineDialog({
+  orgId,
+  project,
+  readyHarnesses,
+  zh,
+  onClose,
+}: {
+  orgId: string;
+  project: RegisteredProject;
+  readyHarnesses: HarnessInfo[];
+  zh: boolean;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const builderOptions = readyHarnesses.filter((h) => h.supportsProjectBinding);
+  const [builderId, setBuilderId] = useState(() => builderOptions[0]?.id ?? "");
+  const [reviewerId, setReviewerId] = useState(
+    () => readyHarnesses.find((h) => h.id !== (builderOptions[0]?.id ?? ""))?.id ?? readyHarnesses[0]?.id ?? "",
+  );
+  const [task, setTask] = useState("");
+  const [focus, setFocus] = useState("");
+  const [result, setResult] = useState<DualPipelineResult | null>(null);
+  const [mergeResult, setMergeResult] = useState<MergeBranchResult | null>(null);
+
+  const runPipeline = useRunDualPipeline(orgId, project.name);
+  const mergeBranch = useMergeProjectBranch(orgId, project.name);
+  const busy = runPipeline.isPending || mergeBranch.isPending;
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleanTask = task.trim();
+    if (!cleanTask || !builderId || !reviewerId || busy) return;
+    setResult(null);
+    setMergeResult(null);
+    runPipeline.mutate(
+      {
+        task: cleanTask,
+        builderHarnessId: builderId,
+        reviewerHarnessId: reviewerId,
+        focus: focus.trim() || undefined,
+      },
+      { onSuccess: (data) => setResult(data) },
+    );
+  };
+
+  return (
+    <Dialog
+      open
+      title={zh ? `双引擎协作流 · ${project.name}` : `Dual-Harness Pipeline · ${project.name}`}
+      description={
+        zh
+          ? "选定编码 Harness 在隔离 worktree 写代码并落分支，完成后自动由审查 Harness 交叉 Code Review，结果一目了然并支持一键安全合入。"
+          : "Run a coding harness in an isolated worktree, land a delivery branch, automatically cross-review with a second harness, and safely merge in one place."
+      }
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+      closeLabel={t("common.close")}
+    >
+      <form onSubmit={onSubmit}>
+        <DialogBody>
+          {builderOptions.length === 0 ? (
+            <Alert tone="neutral">
+              {zh
+                ? "请先安装并登录至少一个支持项目副本写代码的引擎（ChatGPT/Codex、Claude Code 或 OpenCode）。"
+                : "Sign in to at least one project-capable harness (ChatGPT/Codex, Claude Code, or OpenCode) first."}
+            </Alert>
+          ) : (
+            <>
+              <Field label={zh ? "1. 编码引擎（隔离副本写代码）" : "1. Builder Harness"} id="dual-builder-select">
+                <Select
+                  id="dual-builder-select"
+                  value={builderId}
+                  disabled={busy}
+                  onValueChange={setBuilderId}
+                  options={builderOptions.map((h) => ({ value: h.id, label: h.name }))}
+                />
+              </Field>
+              <Field label={zh ? "2. 审查引擎（自动交叉 Code Review）" : "2. Reviewer Harness"} id="dual-reviewer-select">
+                <Select
+                  id="dual-reviewer-select"
+                  value={reviewerId}
+                  disabled={busy}
+                  onValueChange={setReviewerId}
+                  options={readyHarnesses.map((h) => ({ value: h.id, label: h.name }))}
+                />
+              </Field>
+              <Field label={zh ? "3. 编码需求描述" : "3. Task description"} id="dual-task-input">
+                <Textarea
+                  id="dual-task-input"
+                  rows={4}
+                  maxLength={4000}
+                  placeholder={
+                    zh
+                      ? "例如：为登录接口补充速率限制与单元测试，保持现有响应结构不变。"
+                      : "e.g., Add rate limiting and unit tests to the login endpoint without changing response shapes."
+                  }
+                  value={task}
+                  disabled={busy}
+                  onChange={(event) => setTask(event.target.value)}
+                />
+              </Field>
+              <Field label={zh ? "审查侧重点（可选）" : "Review focus (optional)"} id="dual-focus-input">
+                <Input
+                  id="dual-focus-input"
+                  placeholder={zh ? "例如：重点检查并发安全与向后兼容" : "e.g., Check concurrency safety and compatibility"}
+                  value={focus}
+                  maxLength={400}
+                  disabled={busy}
+                  onChange={(event) => setFocus(event.target.value)}
+                />
+              </Field>
+            </>
+          )}
+
+          {runPipeline.isError && (
+            <Alert tone="danger">{errorText(t, runPipeline.error, i18n.language)}</Alert>
+          )}
+
+          {result && !result.ok && (
+            <Alert tone="danger">{result.error || (zh ? "双引擎协作流执行失败" : "Pipeline failed")}</Alert>
+          )}
+
+          {result && result.ok && (
+            <div style={{ display: "grid", gap: 10 }}>
+              <Alert tone="neutral">
+                <div style={{ display: "grid", gap: 6 }}>
+                  <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <strong>{zh ? `${result.builderName} 编码完成` : `${result.builderName} build complete`}</strong>
+                    {result.branch && <Chip tone="done">{result.branch}</Chip>}
+                    <Chip tone="info">
+                      {zh ? `${result.filesCount} 个文件` : `${result.filesCount} files`}
+                    </Chip>
+                  </div>
+                  {result.buildSummary && (
+                    <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "inherit" }}>
+                      {result.buildSummary}
+                    </pre>
+                  )}
+                </div>
+              </Alert>
+
+              {result.diff && (
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: 10,
+                    maxHeight: 160,
+                    overflow: "auto",
+                    fontSize: 12,
+                    borderRadius: 8,
+                    background: "var(--surface-2, rgba(128,128,128,0.08))",
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  {result.diff}
+                </pre>
+              )}
+
+              <Alert tone={result.reviewOk ? "neutral" : "danger"}>
+                <div style={{ display: "grid", gap: 6 }}>
+                  <strong>
+                    {zh ? `${result.reviewerName} 交叉审查报告` : `${result.reviewerName} Cross-Review`}
+                  </strong>
+                  <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "inherit" }}>
+                    {result.review || result.error || (zh ? "（无审查输出）" : "(No review output)")}
+                  </pre>
+                </div>
+              </Alert>
+            </div>
+          )}
+
+          {mergeBranch.isError && (
+            <Alert tone="danger">{errorText(t, mergeBranch.error, i18n.language)}</Alert>
+          )}
+
+          {mergeResult && mergeResult.ok && (
+            <Alert tone="neutral">
+              {zh
+                ? `已将 ${mergeResult.mergedBranch} 安全合入 ${mergeResult.intoBranch}（提交 ${mergeResult.commitSha}）。`
+                : `Merged ${mergeResult.mergedBranch} into ${mergeResult.intoBranch} (${mergeResult.commitSha}).`}
+            </Alert>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" disabled={busy} onClick={onClose}>
+            {t("common.close")}
+          </Button>
+          {builderOptions.length > 0 && (
+            <Button
+              type="submit"
+              variant="primary"
+              loading={runPipeline.isPending}
+              disabled={!task.trim() || !builderId || !reviewerId || busy}
+            >
+              {zh ? "启动双引擎协作" : "Run Build + Review"}
+            </Button>
+          )}
+          {result?.ok && result.branch && (
+            <Button
+              type="button"
+              loading={mergeBranch.isPending}
+              disabled={busy}
+              onClick={() => {
+                setMergeResult(null);
+                mergeBranch.mutate(result.branch!, { onSuccess: (data) => setMergeResult(data) });
+              }}
+            >
+              {zh ? `安全合入 ${result.base || "主分支"}` : `Merge into ${result.base || "base"}`}
+            </Button>
+          )}
+        </DialogFooter>
+      </form>
+    </Dialog>
   );
 }
 

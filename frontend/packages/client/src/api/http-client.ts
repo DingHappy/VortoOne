@@ -203,8 +203,10 @@ import type {
   MemoryCandidates,
   PhoneKeys,
   CrossReviewResult,
+  DualPipelineResult,
   HarnessesResponse,
   HarnessRunResult,
+  MainHarnessSessionSummary,
   MergeBranchResult,
   ProjectBranchesResponse,
   ProjectDiffResponse,
@@ -1126,6 +1128,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "PUT",
           json: { harnessId },
         }),
+      resetMainHarnessSession: (orgId, harnessId) =>
+        request<{ reset: string[]; mainHarnessSessions: Record<string, MainHarnessSessionSummary> }>(
+          `${org(orgId)}/main-harness/reset`,
+          {
+            method: "POST",
+            json: { harnessId: harnessId ?? "" },
+          },
+        ),
       projectBranches: (orgId, projectName) =>
         request<ProjectBranchesResponse>(`${org(orgId)}/projects/${enc(projectName)}/branches`),
       projectDiff: (orgId, projectName, branch, base) => {
@@ -1142,6 +1152,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<MergeBranchResult>(`${org(orgId)}/projects/${enc(projectName)}/merge`, {
           method: "POST",
           json: { branch },
+        }),
+      runDualPipeline: (orgId, projectName, input) =>
+        request<DualPipelineResult>(`${org(orgId)}/projects/${enc(projectName)}/dual-pipeline`, {
+          method: "POST",
+          json: input,
         }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>

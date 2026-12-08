@@ -2774,6 +2774,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipeline",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/projects/{project_name}/merge",
     "methods": [
       "POST"

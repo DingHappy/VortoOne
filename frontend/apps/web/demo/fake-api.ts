@@ -3441,6 +3441,29 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("approvals.mergeProjectBranch", orgId, projectName, branch);
         return { ok: true, mergedBranch: branch, intoBranch: "main", commitSha: "def5678" };
       },
+      resetMainHarnessSession: async (orgId, harnessId) => {
+        log("approvals.resetMainHarnessSession", orgId, harnessId);
+        return { reset: harnessId ? [harnessId] : [], mainHarnessSessions: {} };
+      },
+      runDualPipeline: async (orgId, projectName, input) => {
+        log("approvals.runDualPipeline", orgId, projectName, input);
+        return {
+          ok: true,
+          builderHarnessId: input.builderHarnessId,
+          builderName: input.builderHarnessId,
+          reviewerHarnessId: input.reviewerHarnessId,
+          reviewerName: input.reviewerHarnessId,
+          branch: "vorto/team-dual-demo-r1",
+          base: "main",
+          buildSummary: `Completed task: ${input.task}`,
+          filesCount: 1,
+          stat: "1 file changed",
+          diff: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new",
+          review: "1. 总体结论：推荐合入\n2. 未发现明显问题",
+          reviewOk: true,
+          error: null,
+        };
+      },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);
         return { candidates: structuredClone(state.memoryCandidates ?? []) };
