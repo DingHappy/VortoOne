@@ -66,6 +66,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var harnessRouting: V2HarnessRoutingPolicy?
     @Published var harnessQuotas: [V2HarnessQuotaItem] = []
     @Published var harnessQuotaAlerts: [V2HarnessQuotaAlert] = []
+    @Published var harnessQuotaRecoveries: [V2HarnessQuotaRecovery] = []
     @Published var isRefreshingQuotas: Bool = false
     @Published var isSwitchingMainHarness: Bool = false
     @Published var isRefreshing: Bool = false
@@ -278,6 +279,7 @@ final class WorkspaceStore: ObservableObject {
         if let resp = try? await api.harnessQuotas(origin: ws.origin, token: token, refresh: force) {
             harnessQuotas = resp.items
             harnessQuotaAlerts = resp.alerts ?? []
+            harnessQuotaRecoveries = resp.recovered ?? []
         }
     }
 
@@ -1043,6 +1045,7 @@ final class WorkspaceStore: ObservableObject {
                 if let qResp = try? await api.harnessQuotas(origin: ws.origin, token: token, refresh: false) {
                     harnessQuotas = qResp.items
                     harnessQuotaAlerts = qResp.alerts ?? []
+                    harnessQuotaRecoveries = qResp.recovered ?? []
                 }
             } else if let activeHid = conv.agents.first(where: \.isPrivateAssistant)?.effectiveHarnessId {
                 registeredProjects = []
@@ -1051,6 +1054,7 @@ final class WorkspaceStore: ObservableObject {
                 harnessRouting = nil
                 harnessQuotas = []
                 harnessQuotaAlerts = []
+                harnessQuotaRecoveries = []
             } else {
                 registeredProjects = []
                 mainHarness = "vortocode"
@@ -1058,6 +1062,7 @@ final class WorkspaceStore: ObservableObject {
                 harnessRouting = nil
                 harnessQuotas = []
                 harnessQuotaAlerts = []
+                harnessQuotaRecoveries = []
             }
             isOfflineMode = false
             lastSyncedAt = Date()
