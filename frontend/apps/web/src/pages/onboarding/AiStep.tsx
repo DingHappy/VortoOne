@@ -1,11 +1,20 @@
-import { type Agent, type Me, type OrgSummary, useAuthConfig, useComputerSetup } from "@vortoone/client";
+import {
+  type Agent,
+  type Me,
+  type OrgSummary,
+  useAuthConfig,
+  useComputerSetup,
+  useHarnesses,
+  useSetMainHarness,
+} from "@vortoone/client";
+import { errorText } from "@vortoone/client/lib/errors";
 import { computerEdition } from "@vortoone/client/lib/computer";
 import { joinNames } from "@vortoone/client/lib/format";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
 import { type AiChoice, gateDims, PLAN_CHOICES, planLabel, planMark } from "@vortoone/client/lib/no-ai";
 import { can } from "@vortoone/client/lib/permissions";
 import { isRightHand } from "@vortoone/client/lib/right-hand";
-import { Button, Icon, ProviderLogo, SettingNote } from "@vortoone/ui";
+import { Alert, Button, Icon, ProviderLogo, SettingNote } from "@vortoone/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePlanGates } from "@/components/ai/ConnectAiSteps";
@@ -88,10 +97,15 @@ export function AiStep({
   onLater: () => void;
   onEnter: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
   const { org } = useOrg();
   const connect = useConnectAi();
   const authConfig = useAuthConfig();
+  const isOwner = !org.deletion && org.role === "owner";
+  const harnessesQuery = useHarnesses(orgId, isOwner && !done);
+  const setMainHarness = useSetMainHarness(orgId);
+  const readyHarnesses = (harnessesQuery.data?.harnesses ?? []).filter((h) => h.ready);
   const [modelOpen, setModelOpen] = useState(false);
   const ids = agents.map((a) => a.id);
   // A plan's tile dims while it can't sign in (no computer yet, or the Cloud's still being prepared after paying):
@@ -152,6 +166,39 @@ export function AiStep({
   const chooseView = (
     <>
       <div className="onb__answer">
+        {readyHarnesses.length > 0 && (
+          <div className="arrival-opts" aria-label={zh ? "已检测到本机已登录的外部 AI Harness" : "Detected ready local AI harnesses"}>
+            {readyHarnesses.map((harness) => (
+              <button
+                key={harness.id}
+                type="button"
+                className="ac-option"
+                disabled={leaving || setMainHarness.isPending}
+                onClick={() => {
+                  setMainHarness.mutate(harness.id, {
+                    onSuccess: () => onEnter(),
+                  });
+                }}
+              >
+                <span className="arrival-opts__tile" aria-hidden="true"><Icon name="computer" /></span>
+                <span className="ac-option__text">
+                  <span className="ac-option__title">
+                    {zh ? `直接用本机 ${harness.name} 开聊` : `Start with local ${harness.name}`}
+                  </span>
+                  <span className="ac-option__desc">
+                    {zh
+                      ? `已自动检测到本机登录状态（${harness.vendor}）· 无需填写 API Key，一键设为主助理`
+                      : `Detected signed-in ${harness.vendor} harness — no API key needed, use as Main Assistant`}
+                  </span>
+                </span>
+                <span className="arrival-opts__tag">{zh ? "已就绪" : "Ready"}</span>
+              </button>
+            ))}
+            {setMainHarness.isError && (
+              <Alert tone="danger">{errorText(t, setMainHarness.error, i18n.language)}</Alert>
+            )}
+          </div>
+        )}
         {selfHosted && mayAddKey && (
           <div className="arrival-opts">
             <button type="button" className="ac-option" disabled={leaving} onClick={() => setModelOpen(true)}>
