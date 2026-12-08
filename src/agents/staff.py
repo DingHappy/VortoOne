@@ -564,6 +564,7 @@ async def _execute_cli_general(root, task, work, role, member, check, approval_s
 
 async def _execute_harness_specialist(root, task, work, role, member, check, approval_service):
     """通过统一 Harness Hub 执行已绑定的外部 AI 专员（支持私聊与频道 @ 协同，隔离只读执行并实时推送进度）。"""
+    import asyncio
     import time as _time
     from src.agents.backends.execution import ExecutionFailure, ExecutionProgress, ExecutionSnapshot, ExecutionState
     from src.agents.harness_registry import get_harness_spec, run_harness_turn
@@ -608,11 +609,75 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
     )
     check()
     timeout_s = float(role.get('timeout_seconds') or 600)
+
+    # Step 3：将外部 Harness 的 ACP 权限询问（permission_ask）桥接到 VortoOne 统一审批箱
+    # （自动同步到桌面端审批页 + iOS 2.0 推送 / Face ID 审批）。只读专员仅放行只读类询问进入审批，
+    # 任何写/执行/删除类询问默认 fail-closed 直接拒绝。
+    approvable_read_kinds = frozenset({'read', 'search', 'fetch', 'think'})
+
+    async def _bridge_permission(ask) -> bool:
+        if approval_service is None:
+            return False
+        ask_kind = str(getattr(ask, 'kind', '') or '').strip().lower()
+        if ask_kind not in approvable_read_kinds:
+            return False
+        ask_title = str(getattr(ask, 'title', '') or ask_kind).strip()[:240]
+        raw_locations = getattr(ask, 'locations', None) or []
+        locations = [str(loc)[:240] for loc in list(raw_locations)[:8]]
+        raw_input = getattr(ask, 'raw_input', None)
+        if isinstance(raw_input, (str, int, float, bool)) or raw_input is None:
+            bounded_input = str(raw_input)[:400] if raw_input is not None else ''
+        else:
+            try:
+                bounded_input = json.dumps(raw_input, ensure_ascii=False)[:400]
+            except TypeError:
+                bounded_input = str(raw_input)[:400]
+        call = {
+            'tool': f'harness:{harness_id}:{ask_kind}',
+            'kind': 'read',
+            'message': f'{label} 请求权限：{ask_title}',
+            'args': {
+                'harness': label,
+                'kind': ask_kind,
+                'title': ask_title,
+                'locations': locations,
+                'input': bounded_input,
+            },
+        }
+        execution.publish(
+            ExecutionSnapshot(
+                execution.ref,
+                ExecutionState.WAITING_USER,
+                _time.time(),
+                native_state='waiting_user',
+                progress=ExecutionProgress(summary=f'等待主人审批：{label} 请求 {ask_title}'),
+            )
+        )
+        try:
+            approved = bool(await approval_service.confirm_action(task, role, member, call))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            approved = False
+        execution.publish(
+            ExecutionSnapshot(
+                execution.ref,
+                ExecutionState.RUNNING,
+                _time.time(),
+                native_state='running',
+                progress=ExecutionProgress(
+                    summary=f'{label} 权限已{"批准" if approved else "拒绝"}，继续执行…'
+                ),
+            )
+        )
+        return approved
+
     result = await run_harness_turn(
         harness_id,
         full_prompt,
         model=str(member.get('model') or ''),
         timeout=min(timeout_s, 180.0),
+        decide=_bridge_permission if approval_service is not None else None,
     )
     check()
     if approval_service is not None:
