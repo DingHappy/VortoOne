@@ -153,6 +153,7 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  CreateHarnessAgentInput,
   HarnessRunInput,
   RemoteAccessStatus,
   RemoteAccessUpdateInput,
@@ -2169,6 +2170,20 @@ export function useRunHarness(orgId: string) {
   return useMutation({
     mutationFn: ({ harnessId, input }: { harnessId: string; input: HarnessRunInput }) =>
       api.approvals.runHarness(orgId, harnessId, input),
+  });
+}
+
+export function useCreateHarnessAgent(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ harnessId, input }: { harnessId: string; input: CreateHarnessAgentInput }) =>
+      api.approvals.createHarnessAgent(orgId, harnessId, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.team(orgId) });
+    },
   });
 }
 

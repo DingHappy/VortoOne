@@ -1,4 +1,10 @@
-import { useHarnesses, useRunHarness, type HarnessInfo, type HarnessRunResult } from "@vortoone/client";
+import {
+  useCreateHarnessAgent,
+  useHarnesses,
+  useRunHarness,
+  type HarnessInfo,
+  type HarnessRunResult,
+} from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import {
   Alert,
@@ -10,9 +16,11 @@ import {
   DialogBody,
   DialogFooter,
   Field,
+  Input,
   Segmented,
   Textarea,
 } from "@vortoone/ui";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CommandBlock } from "@/components/machine-bits";
@@ -58,15 +66,23 @@ function matchesFilter(harness: HarnessInfo, filter: FilterKind): boolean {
   return harness.installed && !harness.ready;
 }
 
+function suggestedHandle(harness: HarnessInfo): string {
+  const base = harness.id.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  const count = (harness.boundAgents?.length ?? 0) + 1;
+  return count > 1 ? `${base}-${count}` : `${base}-agent`;
+}
+
 export function HarnessHubCard() {
   const { org } = useOrg();
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const zh = i18n.language.toLowerCase().startsWith("zh");
   const isOwner = !org.deletion && org.role === "owner";
 
   const query = useHarnesses(org.id, isOwner);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
+  const [binding, setBinding] = useState<HarnessInfo | null>(null);
 
   if (!isOwner) return null;
 
@@ -86,8 +102,8 @@ export function HarnessHubCard() {
           subtitle={
             query.data
               ? zh
-                ? `统一接入 ChatGPT (Codex)、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen 等外部引擎 · 已就绪 ${summary.ready} / ${summary.total}`
-                : `Unified hub for ChatGPT (Codex), Claude Code, Gemini CLI, Antigravity, OpenCode, DeepSeek, Pi & Qwen · ${summary.ready} / ${summary.total} ready`
+                ? `统一接入 ChatGPT (Codex)、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen，并可一键绑定为频道/私聊 AI 专员 · 已就绪 ${summary.ready} / ${summary.total}`
+                : `Unified hub for ChatGPT (Codex), Claude Code, Gemini CLI, Antigravity, OpenCode, DeepSeek, Pi & Qwen — bind any ready harness as a team specialist · ${summary.ready} / ${summary.total} ready`
               : zh
                 ? "正在扫描本机已安装的外部 AI 引擎与登录状态…"
                 : "Scanning locally installed external AI harnesses…"
@@ -139,13 +155,33 @@ export function HarnessHubCard() {
                 {harness.model && <Chip tone="neutral">{harness.model}</Chip>}
               </div>
               <p className="small muted">{zh ? harness.summaryZh : harness.summaryEn}</p>
+              {!!harness.boundAgents?.length && (
+                <div className="row small" style={{ gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                  <span className="muted">{zh ? "已绑定专员：" : "Bound specialists:"}</span>
+                  {harness.boundAgents.map((agent) => (
+                    <Link
+                      key={agent.id}
+                      to="/org/$orgId/agents/$agentId"
+                      params={{ orgId: org.id, agentId: agent.id }}
+                      className="ac-link"
+                    >
+                      @{agent.handle} ({agent.name})
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {harness.ready && (
-                <Button size="sm" variant="primary" onClick={() => setTesting(harness)}>
-                  {zh ? "快速试跑" : "Quick test"}
-                </Button>
+                <>
+                  <Button size="sm" icon="plus" variant="primary" onClick={() => setBinding(harness)}>
+                    {zh ? "绑定为专员" : "Bind specialist"}
+                  </Button>
+                  <Button size="sm" onClick={() => setTesting(harness)}>
+                    {zh ? "快速试跑" : "Quick test"}
+                  </Button>
+                </>
               )}
               {!harness.ready && harness.installed && harness.authCommand && (
                 <CommandBlock command={harness.authCommand} labelled />
@@ -179,7 +215,145 @@ export function HarnessHubCard() {
           onClose={() => setTesting(null)}
         />
       )}
+
+      {binding && (
+        <CreateHarnessAgentDialog
+          orgId={org.id}
+          harness={binding}
+          zh={zh}
+          onClose={() => setBinding(null)}
+          onCreated={(agentId) => {
+            setBinding(null);
+            void navigate({
+              to: "/org/$orgId/agents/$agentId",
+              params: { orgId: org.id, agentId },
+            });
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function CreateHarnessAgentDialog({
+  orgId,
+  harness,
+  zh,
+  onClose,
+  onCreated,
+}: {
+  orgId: string;
+  harness: HarnessInfo;
+  zh: boolean;
+  onClose: () => void;
+  onCreated: (agentId: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [name, setName] = useState(zh ? `${harness.name} 专员` : `${harness.name} Specialist`);
+  const [handle, setHandle] = useState(() => suggestedHandle(harness));
+  const [title, setTitle] = useState(harness.name);
+  const [instructions, setInstructions] = useState("");
+  const create = useCreateHarnessAgent(orgId);
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleanName = name.trim();
+    const cleanHandle = handle.trim().toLowerCase();
+    if (!cleanName || !cleanHandle || create.isPending) return;
+    create.mutate(
+      {
+        harnessId: harness.id,
+        input: {
+          name: cleanName,
+          handle: cleanHandle,
+          title: title.trim() || undefined,
+          instructions: instructions.trim() || undefined,
+        },
+      },
+      { onSuccess: (agent) => onCreated(agent.id) },
+    );
+  };
+
+  return (
+    <Dialog
+      open
+      title={zh ? `将 ${harness.name} 绑定为团队专员` : `Bind ${harness.name} as Team Specialist`}
+      description={
+        zh
+          ? "创建后该专员将自动同步到桌面端与 iOS 2.0，可直接私聊或在团队频道里 @ 呼叫协同。"
+          : "Once created, this specialist syncs to Desktop and iOS 2.0 for direct messages and @mentions in team channels."
+      }
+      onOpenChange={(open) => {
+        if (!open && !create.isPending) onClose();
+      }}
+      closeLabel={t("common.close")}
+    >
+      <form onSubmit={onSubmit}>
+        <DialogBody>
+          <Field label={zh ? "专员名称" : "Specialist name"} id="harness-agent-name">
+            <Input
+              id="harness-agent-name"
+              value={name}
+              maxLength={80}
+              disabled={create.isPending}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
+          <Field
+            label={zh ? "@Handle（2~32 位小写字母、数字、- 或 _）" : "@Handle (2-32 lowercase letters, digits, - or _)"}
+            id="harness-agent-handle"
+          >
+            <Input
+              id="harness-agent-handle"
+              value={handle}
+              maxLength={32}
+              disabled={create.isPending}
+              onChange={(event) => setHandle(event.target.value)}
+            />
+          </Field>
+          <Field label={zh ? "职责头衔（可选）" : "Role title (optional)"} id="harness-agent-title">
+            <Input
+              id="harness-agent-title"
+              value={title}
+              maxLength={80}
+              disabled={create.isPending}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </Field>
+          <Field label={zh ? "专员指令（可选）" : "Instructions (optional)"} id="harness-agent-instructions">
+            <Textarea
+              id="harness-agent-instructions"
+              rows={3}
+              maxLength={4000}
+              placeholder={
+                zh
+                  ? "例如：专注架构评审、性能剖析与代码排查，回复保持精炼并附具体建议。"
+                  : "e.g., Focus on architecture review and debugging with concise, actionable suggestions."
+              }
+              value={instructions}
+              disabled={create.isPending}
+              onChange={(event) => setInstructions(event.target.value)}
+            />
+          </Field>
+          {create.isError && (
+            <Alert tone="danger">{errorText(t, create.error, i18n.language)}</Alert>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" disabled={create.isPending} onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!name.trim() || !handle.trim() || create.isPending}
+            loading={create.isPending}
+          >
+            {zh ? "创建并打开专员" : "Create specialist"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
   );
 }
 

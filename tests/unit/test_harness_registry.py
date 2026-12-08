@@ -149,8 +149,162 @@ def test_harness_owner_api_and_unified_run_dispatch(tmp_path, monkeypatch):
     r_gemini = client.post(
         f"/api/app/organizations/{org_id}/harnesses/gemini-cli/run",
         headers=owner_h,
-        json={"prompt": "hello gemini"},
+        json={"prompt": "hello gemini", "timeoutSeconds": 60},
     )
     assert r_gemini.status_code == 200, r_gemini.text
     assert r_gemini.json()["ok"] is True
     assert "[acp] ok: hello gemini" in r_gemini.json()["text"]
+
+
+def test_harness_specialist_lifecycle_api_and_execution(monkeypatch, tmp_path):
+    """Step 2：一键将已就绪外部 Harness 绑定为团队专员（Slime），支持 API 创建、目录曝光及频道/私聊执行。"""
+    import asyncio
+    from fastapi.testclient import TestClient
+
+    from src.agents import staff as staff_exec
+    from src.agents import harness_registry as hr
+    from src.web import app_views
+    from src.web.server import app
+    from src.workflow.staff.registry import StaffRegistry
+    from src.workflow.staff.roles import harness_specialist_role
+    from src.workflow.tasks.collaboration import CollaborationService
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-harness-token")
+    org_id = app_views.home_id(str(tmp_path))
+
+    ready_gemini = {
+        "id": "gemini-cli",
+        "name": "Gemini CLI",
+        "vendor": "Google",
+        "protocol": "acp",
+        "status": "ready",
+        "installed": True,
+        "ready": True,
+        "binaryPath": "/usr/local/bin/gemini",
+        "model": None,
+        "capabilities": ["chat", "code", "acp"],
+        "installUrl": "https://github.com/google-gemini/gemini-cli",
+        "authCommand": "gemini",
+        "summaryZh": "Google Gemini CLI",
+        "summaryEn": "Google Gemini CLI",
+    }
+    missing_qwen = {**ready_gemini, "id": "qwen-code", "name": "Qwen Code", "status": "cli_missing", "installed": False, "ready": False}
+
+    async def fake_inspect_harness(hid: str):
+        if hid == "gemini-cli":
+            return dict(ready_gemini)
+        if hid == "qwen-code":
+            return dict(missing_qwen)
+        return None
+
+    async def fake_inspect_all():
+        return {
+            "harnesses": [dict(ready_gemini), dict(missing_qwen)],
+            "summary": {"total": 2, "installed": 1, "ready": 1},
+        }
+
+    monkeypatch.setattr(hr, "inspect_harness", fake_inspect_harness)
+    monkeypatch.setattr(hr, "inspect_all_harnesses", fake_inspect_all)
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-harness-token", "Origin": "http://testserver"}
+
+    # 未就绪 Harness 返回 409
+    r_not_ready = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/qwen-code/agents",
+        headers=owner_h,
+        json={"name": "Qwen 专员", "handle": "qwen-helper"},
+    )
+    assert r_not_ready.status_code == 409
+
+    # 未知 Harness 返回 404
+    r_unknown = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/nope/agents",
+        headers=owner_h,
+        json={"name": "Nope", "handle": "nope-helper"},
+    )
+    assert r_unknown.status_code == 404
+
+    # 跨源被拒
+    r_cross = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/gemini-cli/agents",
+        headers={"Authorization": "Bearer owner-harness-token", "Origin": "https://evil.example"},
+        json={"name": "Gemini 专员", "handle": "gemini-helper"},
+    )
+    assert r_cross.status_code == 403
+
+    # 正常一键绑定 Gemini CLI 团队专员
+    r_create = client.post(
+        f"/api/app/organizations/{org_id}/harnesses/gemini-cli/agents",
+        headers=owner_h,
+        json={
+            "name": "Gemini 架构师",
+            "handle": "gemini-arch",
+            "title": "Gemini CLI 专员",
+            "instructions": "专注架构评审与代码分析",
+        },
+    )
+    assert r_create.status_code == 200, r_create.text
+    created = r_create.json()
+    assert created["handle"] == "gemini-arch"
+    assert created["name"] == "Gemini 架构师"
+    assert created["harnessId"] == "gemini-cli"
+    assert created["hasCredential"] is True
+
+    # GET /harnesses 返回已绑定的 boundAgents
+    r_list = client.get(f"/api/app/organizations/{org_id}/harnesses", headers=owner_h)
+    assert r_list.status_code == 200
+    g_row = next(h for h in r_list.json()["harnesses"] if h["id"] == "gemini-cli")
+    assert len(g_row["boundAgents"]) == 1
+    assert g_row["boundAgents"][0]["handle"] == "gemini-arch"
+
+    # 验证 StaffRegistry & 执行器（含频道 @ 协同与实时进度快照）
+    reg = StaffRegistry(str(tmp_path))
+    member = reg.member("gemini-arch")
+    role = reg.role(member["role"])
+    assert harness_specialist_role(role) is True
+    assert member["engine"] == "gemini-cli"
+
+    work = CollaborationService(str(tmp_path), "owner")
+    task = work.create(
+        "请帮我评审这段架构设计",
+        "gemini-arch",
+        dispatch={
+            "source": "staff",
+            "member": "gemini-arch",
+            "role": role["id"],
+            "channel": {"id": "ch_team", "name": "研发频道"},
+        },
+    )
+    work.start(task.id, 1)
+
+    seen_calls: list[tuple[str, str]] = []
+
+    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0):
+        seen_calls.append((hid, prompt))
+        return {"harnessId": hid, "ok": True, "text": "架构设计清晰，无明显单点瓶颈。", "error": None, "model": None}
+
+    monkeypatch.setattr(hr, "run_harness_turn", fake_run_harness_turn)
+
+    reply = asyncio.run(
+        staff_exec._execute_harness_specialist(
+            str(tmp_path),
+            work.get(task.id),
+            work,
+            role,
+            member,
+            lambda: None,
+            None,
+        )
+    )
+    assert reply == "架构设计清晰，无明显单点瓶颈。"
+    assert seen_calls and seen_calls[0][0] == "gemini-cli"
+    assert "专注架构评审与代码分析" in seen_calls[0][1]
+    assert "请帮我评审这段架构设计" in seen_calls[0][1]
+
+    # 实时执行快照已关闭为 finished
+    final_task = work.get(task.id)
+    exec_rec = final_task.collaboration.get("execution") or {}
+    assert exec_rec.get("closed") is True
+    assert exec_rec.get("snapshot", {}).get("state") == "finished"

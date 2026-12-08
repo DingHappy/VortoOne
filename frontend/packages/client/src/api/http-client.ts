@@ -1102,6 +1102,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "POST",
           json: input,
         }),
+      createHarnessAgent: (orgId, harnessId, input) =>
+        request<Agent>(`${org(orgId)}/harnesses/${enc(harnessId)}/agents`, {
+          method: "POST",
+          json: input,
+        }),
       memoryCandidates: (orgId) => request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates`),
       decideMemoryCandidate: (orgId, candidateId, input) =>
         request<MemoryCandidates>(`${org(orgId)}/me/memory-candidates/${enc(candidateId)}`, {

@@ -12,7 +12,17 @@ from src.workflow.tasks.tasks import TASK_STATE_LOCK
 from src.workflow.staff.roles import builtin_roles, canonical_roles, published_roles, standing_roles
 
 _ID = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}$')
-_ENGINES = {'vortocode', 'opencode', 'deepseek-harness', 'claude-code', 'codex'}
+_ENGINES = {
+    'vortocode',
+    'opencode',
+    'deepseek-harness',
+    'claude-code',
+    'codex',
+    'gemini-cli',
+    'antigravity',
+    'pi',
+    'qwen-code',
+}
 _FIELDS = {'id', 'title', 'brief', 'grants', 'engine', 'max_steps', 'timeout_seconds', 'builtin', 'revision', 'enabled',
            'project', 'project_binding', 'personal_codex_owner'}
 _FORBIDDEN_TOOLS = {'staff_assign', 'staff_propose', 'staff_plan', 'routine_propose', 'task', 'research_parallel',
@@ -338,10 +348,11 @@ class StaffRegistry:
         if item.get('engine') not in assigned['engine']:
             raise ValueError('执行框架不在岗位允许范围内')
         # D10 applies to new staff; S1 only preserves the old team executor choices.
-        from src.workflow.staff.roles import CLI_ENGINES, cli_general_allowed
+        from src.workflow.staff.roles import CLI_ENGINES, cli_general_allowed, harness_specialist_role
         cli_general = item['engine'] in CLI_ENGINES and cli_general_allowed(assigned)
+        harness_specialist = harness_specialist_role(assigned)
         if item['engine'] != 'vortocode' and not (assigned['id'] == 'developer' or assigned.get('project_binding')
-                                                  or cli_general):
+                                                  or cli_general or harness_specialist):
             raise ValueError('D10：新专员只有开发岗允许外部框架；本机 CLI 另可用于只读、不看私人资料的岗位')
         if item['engine'] == 'codex':
             from src.agents.team_engines import CODEX_UNCONFINED

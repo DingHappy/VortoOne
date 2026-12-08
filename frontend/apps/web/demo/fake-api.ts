@@ -3357,6 +3357,22 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           model: input.model ?? null,
         };
       },
+      createHarnessAgent: async (orgId, harnessId, input) => {
+        log("approvals.createHarnessAgent", orgId, harnessId, input);
+        const created: Agent = {
+          id: `agent_${input.handle}`,
+          name: input.name,
+          handle: input.handle,
+          role: input.title || harnessId,
+          instructions: input.instructions || "",
+          model: input.model || "",
+          ownerUserId: state.me?.user.id ?? "owner",
+          hasCredential: true,
+          createdAt: new Date().toISOString(),
+          harnessId,
+        };
+        return created;
+      },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);
         return { candidates: structuredClone(state.memoryCandidates ?? []) };

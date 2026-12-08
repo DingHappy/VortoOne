@@ -170,6 +170,76 @@ def create_personal_codex(root: str, actor: Principal, *, name: str, handle: str
     return handle
 
 
+def create_harness_specialist(
+    root: str,
+    actor: Principal,
+    *,
+    harness_id: str,
+    name: Any,
+    handle: Any,
+    title: Any = "",
+    instructions: Any = "",
+    model: Any = "",
+    project: str = "",
+) -> str:
+    """Bind a ready external AI harness as a team Slime specialist usable in DMs & channels."""
+    from src.agents.harness_registry import get_harness_spec
+    from src.workflow.members.profile_preferences import check_agent_handle
+    from src.workflow.staff.owner_confirmation import owner_route
+    from src.workflow.staff.registry import StaffRegistry
+    from src.workflow.staff.roles import HARNESS_SPECIALIST_ENGINES, builtin_roles
+    from src.workflow.tasks.tasks import TASK_STATE_LOCK
+
+    _owner_only(actor)
+    spec = get_harness_spec(harness_id)
+    if spec is None:
+        raise ValueError(f"未知的外部 Harness：{harness_id}")
+    if spec.id == "codex":
+        return create_personal_codex(root, actor, name=str(name), handle=str(handle), project=project)
+    if spec.id not in HARNESS_SPECIALIST_ENGINES:
+        raise ValueError(f"当前不支持将 {spec.name} 绑定为团队专员")
+
+    clean_name = _text(name, "名字", MAX_NAME, required=True)
+    clean_title = _text(title, "角色", MAX_TITLE) or spec.name
+    clean_instructions = _text(instructions, "说明", MAX_INSTRUCTIONS)
+    clean_model = _model(model)
+    if not isinstance(handle, str) or not _HANDLE.fullmatch(handle) or handle in _RESERVED:
+        raise ValueError("handle 只能是 2～32 个小写字母、数字、- 或 _，且不能是保留的名字")
+
+    reviewer = next(item for item in builtin_roles(legacy=True) if item["id"] == "reviewer")
+    role_id = f"harness-specialist-{spec.id}-{uuid.uuid4().hex[:8]}"
+    brief = clean_instructions or (
+        f"你是基于 {spec.name} ({spec.vendor}) 的团队 AI 专员「{clean_name}」。"
+        "按要求提供准确、直接的协助与代码/技术分析，查不到或不确定时如实说明，不要编造。"
+    )
+    role_data = {
+        "id": role_id,
+        "title": clean_title,
+        "brief": brief,
+        "grants": deepcopy(reviewer["grants"]),
+        "engine": [spec.id],
+        "max_steps": 12,
+        "timeout_seconds": 600,
+    }
+    member_data = {
+        "id": handle,
+        "name": clean_name,
+        "role": role_id,
+        "engine": spec.id,
+        "model": clean_model,
+    }
+
+    registry = StaffRegistry(root)
+    with TASK_STATE_LOCK, owner_route(root):
+        check_agent_handle(root, handle)
+        if handle in registry.reserved_member_handles():
+            raise ValueError("这个 handle 已经有 agent 用了（包括删掉的），换一个")
+        _approve(root, "role", role_data, f"所有者绑定 {spec.name} 团队专员岗位")
+        _approve(root, "member", member_data, f"所有者创建 {spec.name} 团队专员")
+    AgentProfiles(root).create(handle, look={}, setup=None)
+    return handle
+
+
 def update(root: str, actor: Principal, staff_id: str, change: Mapping[str, Any], *,
            personal_codex_model: bool = False) -> None:
     """改名字、角色、说明、模型、外观、受众。改说明和角色是给它的岗位提一个新版本，改名字和模型是给专员提一个新版本，都当场批准。"""
