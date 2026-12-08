@@ -8012,3 +8012,45 @@ export interface RemoteAccessUpdateInput {
   clearCloudflareToken?: boolean;
   startTunnel?: boolean;
 }
+
+export type HarnessProtocol = "cli" | "acp";
+
+export interface HarnessInfo {
+  id: string;
+  name: string;
+  vendor: string;
+  protocol: HarnessProtocol;
+  status: string;
+  installed: boolean;
+  ready: boolean;
+  binaryPath: string | null;
+  model: string | null;
+  capabilities: string[];
+  installUrl: string;
+  authCommand: string | null;
+  summaryZh: string;
+  summaryEn: string;
+}
+
+export interface HarnessesResponse {
+  harnesses: HarnessInfo[];
+  summary: {
+    total: number;
+    installed: number;
+    ready: number;
+  };
+}
+
+export interface HarnessRunInput {
+  prompt: string;
+  model?: string;
+  timeoutSeconds?: number;
+}
+
+export interface HarnessRunResult {
+  harnessId: string;
+  ok: boolean;
+  text: string;
+  error: string | null;
+  model: string | null;
+}

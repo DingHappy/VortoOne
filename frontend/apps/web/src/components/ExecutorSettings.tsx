@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { CommandBlock } from "@/components/machine-bits";
+import { HarnessHubCard } from "@/components/HarnessHubCard";
 import {
   PersonalCodexDialog,
   usePersonalCodexStatus,
@@ -161,6 +162,7 @@ export function ExecutorSettings() {
   );
   return (
     <>
+      <HarnessHubCard />
       <Card aria-labelledby="executors-title">
         <CardHeader
           id="executors-title"

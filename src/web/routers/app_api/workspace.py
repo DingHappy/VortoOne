@@ -1752,3 +1752,53 @@ async def update_remote_access(
         await sync_platform_heartbeat_once(root)
 
     return await asyncio.to_thread(_remote_access_payload, root, probe_tailscale=False)
+
+
+# ── 统一外部 Harness 注册表与试跑入口（Harness Hub）──────────────────────────
+
+
+class _HarnessRunBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(min_length=1, max_length=4000)
+    model: str = Field(default="", max_length=120)
+
+
+@router.get(_ORG + "/harnesses")
+async def list_harnesses(org_id: str, request: Request, response: Response):
+    """列出所有主流外部 Harness（ChatGPT/Codex、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen）状态。"""
+    from src.agents.harness_registry import inspect_all_harnesses
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request):
+        return _error(403, "forbidden", "只有已认证的所有者能查看外部 Harness 状态")
+    return await inspect_all_harnesses()
+
+
+@router.post(_ORG + "/harnesses/{harness_id}/run")
+async def run_harness(
+    org_id: str,
+    harness_id: str,
+    body: _HarnessRunBody,
+    request: Request,
+    response: Response,
+):
+    """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（仅限已认证所有者同源调用）。"""
+    from src.agents.harness_registry import get_harness_spec, run_harness_turn
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能运行外部 Harness")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能运行外部 Harness")
+    if get_harness_spec(harness_id) is None:
+        return _error(404, "not_found", "没有这个外部 Harness")
+    try:
+        return await run_harness_turn(harness_id, body.prompt, model=body.model)
+    except ValueError as error:
+        return _error(400, "invalid_harness_request", str(error))
+    except KeyError:
+        return _error(404, "not_found", "没有这个外部 Harness")

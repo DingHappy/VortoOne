@@ -269,6 +269,9 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  HarnessesResponse,
+  HarnessRunInput,
+  HarnessRunResult,
   RemoteAccessStatus,
   RemoteAccessUpdateInput,
   Role,
@@ -976,6 +979,9 @@ export interface ApiClient {
     /** Owner remote HTTPS access & managed tunnel configuration (P1 #5). */
     remoteAccess(orgId: string): Promise<RemoteAccessStatus>;
     updateRemoteAccess(orgId: string, input: RemoteAccessUpdateInput): Promise<RemoteAccessStatus>;
+    /** Unified external AI harness registry & read-only quick test runner (owner only). */
+    harnesses(orgId: string): Promise<HarnessesResponse>;
+    runHarness(orgId: string, harnessId: string, input: HarnessRunInput): Promise<HarnessRunResult>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

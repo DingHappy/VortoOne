@@ -75,6 +75,7 @@ import type {
   AssistantTrust,
   MemoryCandidate,
   PhoneKeys,
+  HarnessesResponse,
   RemoteAccessStatus,
   Role,
   RoleMailLoss,
@@ -253,6 +254,7 @@ export interface FakeState {
   assistantTrust?: AssistantTrust;
   phoneKeys?: PhoneKeys;
   remoteAccess?: RemoteAccessStatus;
+  harnesses?: HarnessesResponse;
   memoryCandidates?: MemoryCandidate[];
   /** How many of the newest the unfiltered list returns (the server's window); all when unset. */
   approvalsWindow?: number;
@@ -3286,6 +3288,74 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             : Boolean(input.cloudflareToken || prev.hasCloudflareToken),
         };
         return structuredClone(state.remoteAccess);
+      },
+      harnesses: async (orgId) => {
+        log("approvals.harnesses", orgId);
+        return structuredClone(
+          state.harnesses ?? {
+            harnesses: [
+              {
+                id: "codex",
+                name: "ChatGPT (Codex)",
+                vendor: "OpenAI / ChatGPT",
+                protocol: "cli",
+                status: "ready",
+                installed: true,
+                ready: true,
+                binaryPath: "/usr/local/bin/codex",
+                model: null,
+                capabilities: ["chat", "code", "sessions", "subscription_oauth"],
+                installUrl: "https://developers.openai.com/codex/cli/",
+                authCommand: "codex login",
+                summaryZh: "复用 ChatGPT Plus/Pro 订阅或 OpenAI 账号的终端编码与协作引擎",
+                summaryEn: "OpenAI Codex CLI backed by your ChatGPT subscription or API account",
+              },
+              {
+                id: "claude-code",
+                name: "Claude Code",
+                vendor: "Anthropic",
+                protocol: "cli",
+                status: "ready",
+                installed: true,
+                ready: true,
+                binaryPath: "/usr/local/bin/claude",
+                model: null,
+                capabilities: ["chat", "code", "agent_engine", "confined_sandbox"],
+                installUrl: "https://docs.anthropic.com/en/docs/claude-code",
+                authCommand: "claude login",
+                summaryZh: "Anthropic 官方编码与多步推理引擎，支持目录沙箱与团队专员绑定",
+                summaryEn: "Anthropic Claude Code CLI with workspace-confined sandboxing",
+              },
+              {
+                id: "gemini-cli",
+                name: "Gemini CLI",
+                vendor: "Google",
+                protocol: "acp",
+                status: "login_required",
+                installed: true,
+                ready: false,
+                binaryPath: "/usr/local/bin/gemini",
+                model: null,
+                capabilities: ["chat", "code", "acp"],
+                installUrl: "https://github.com/google-gemini/gemini-cli",
+                authCommand: "gemini",
+                summaryZh: "Google 官方 Gemini 终端引擎，经标准 ACP 协议接入",
+                summaryEn: "Google Gemini CLI connected via the Agent Client Protocol (ACP)",
+              },
+            ],
+            summary: { total: 3, installed: 3, ready: 2 },
+          },
+        );
+      },
+      runHarness: async (orgId, harnessId, input) => {
+        log("approvals.runHarness", orgId, harnessId, input);
+        return {
+          harnessId,
+          ok: true,
+          text: `[demo ${harnessId}] ${input.prompt}`,
+          error: null,
+          model: input.model ?? null,
+        };
       },
       memoryCandidates: async (orgId) => {
         log("approvals.memoryCandidates", orgId);

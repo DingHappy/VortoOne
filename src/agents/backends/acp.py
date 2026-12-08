@@ -51,6 +51,8 @@ _CANCEL_GRACE = 5.0
 COMMANDS: Dict[str, List[str]] = {
     "deepseek-harness": ["dsh", "--profile", "acp"],
     "opencode": ["opencode", "acp"],
+    "gemini-cli": ["gemini", "--experimental-acp"],
+    "qwen-code": ["qwen", "--experimental-acp"],
 }
 
 
