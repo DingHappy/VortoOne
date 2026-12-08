@@ -146,6 +146,7 @@ import { AgoraButton } from "./Agora";
 import { ArchivedChannelsDialog } from "./ArchivedChannelsDialog";
 import { ChangeAvatarDialog } from "./AvatarBuilder";
 import { FeedbackMark } from "./arrival/FeedbackDialog";
+import { HarnessQuotaIndicator } from "./HarnessHubCard";
 import { MoveChannelDialog, NewCategoryDialog, RenameCategoryDialog } from "./ChannelCategoryDialogs";
 import { openPalette } from "./CommandMenu";
 import { desktopMetadata } from "@/lib/desktop-metadata";
@@ -940,6 +941,7 @@ export function Sidebar() {
       />
       <SidebarSetupDialog open={customizing} onClose={() => setCustomizing(false)} />
 
+      {!rail && <HarnessQuotaIndicator />}
       {/* Beta: the way to the feedback form, a row of its own at the bottom, where this server takes it. Not beside
           the person's name, which it would leave no room for; the rail has no room for a row's words. */}
       {!rail && <FeedbackMark />}

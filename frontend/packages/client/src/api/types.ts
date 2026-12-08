@@ -8280,8 +8280,17 @@ export interface HarnessQuotaAlert {
   messageEn: string;
 }
 
+export interface HarnessQuotaRecovery {
+  harnessId: string;
+  name: string;
+  recoveredAt: string;
+  messageZh: string;
+  messageEn: string;
+}
+
 export interface HarnessQuotasResponse {
   updatedAt: string;
   items: HarnessQuotaItem[];
   alerts?: HarnessQuotaAlert[];
+  recovered?: HarnessQuotaRecovery[];
 }

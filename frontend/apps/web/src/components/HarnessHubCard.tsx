@@ -41,10 +41,11 @@ import {
   Textarea,
 } from "@vortoone/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
+import { useToast } from "@/lib/toast";
 
 type FilterKind = "all" | "ready" | "needs_setup" | "missing";
 
@@ -169,6 +170,75 @@ export function MainHarnessPicker() {
       }}
       options={options}
     />
+  );
+}
+
+export function HarnessQuotaIndicator() {
+  const { org } = useOrg();
+  const { i18n } = useTranslation();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
+  const isOwner = !org.deletion && org.role === "owner";
+
+  const q = useHarnessQuotas(org.id, isOwner, isOwner ? 60_000 : false);
+  const alerts = q.data?.alerts ?? [];
+  const recovered = q.data?.recovered ?? [];
+
+  useEffect(() => {
+    if (!isOwner || recovered.length === 0) return;
+    for (const ev of recovered) {
+      const key = `vorto.quota.recovered:${org.id}:${ev.harnessId}:${ev.recoveredAt}`;
+      try {
+        if (window.sessionStorage.getItem(key)) continue;
+        window.sessionStorage.setItem(key, "1");
+      } catch {
+        // ignore storage errors
+      }
+      toast.show(zh ? ev.messageZh : ev.messageEn);
+    }
+  }, [isOwner, org.id, recovered, toast, zh]);
+
+  const first = alerts[0];
+  if (!isOwner || !first) return null;
+
+  const hasRateLimit = alerts.some((a) => a.severity === "rate_limited");
+  return (
+    <div style={{ padding: "4px 10px 6px" }}>
+      <button
+        type="button"
+        onClick={() =>
+          void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "executors" } })
+        }
+        title={alerts.map((a) => (zh ? a.messageZh : a.messageEn)).join("\n")}
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+          padding: "6px 10px",
+          borderRadius: 10,
+          border: `1px solid ${hasRateLimit ? "rgba(220,38,38,0.35)" : "rgba(217,119,6,0.35)"}`,
+          background: hasRateLimit ? "rgba(220,38,38,0.10)" : "rgba(217,119,6,0.10)",
+          color: "inherit",
+          fontSize: 12,
+          cursor: "pointer",
+          textAlign: "left",
+        }}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }}>
+          {hasRateLimit
+            ? zh
+              ? `限流等待恢复 · ${first.name}`
+              : `Rate limited · ${first.name}`
+            : zh
+              ? `额度/余额偏低 · ${first.name}`
+              : `Low quota · ${first.name}`}
+        </span>
+        {alerts.length > 1 && <Chip tone="waiting">{alerts.length}</Chip>}
+      </button>
+    </div>
   );
 }
 

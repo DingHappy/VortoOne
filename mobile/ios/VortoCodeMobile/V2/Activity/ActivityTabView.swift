@@ -166,6 +166,23 @@ struct ActivityTabView: View {
                     .padding(.horizontal, 16)
                 }
 
+                if !store.harnessQuotaRecoveries.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("额度已恢复", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.green)
+                        ForEach(store.harnessQuotaRecoveries) { ev in
+                            Text(ev.messageZh)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.green.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 16)
+                }
+
                 VStack(spacing: 8) {
                     ForEach(store.harnessQuotas) { item in
                         VStack(alignment: .leading, spacing: 8) {

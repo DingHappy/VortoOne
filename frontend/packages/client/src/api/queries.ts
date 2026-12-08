@@ -2310,12 +2310,13 @@ export function useUpdateHarnessRouting(orgId: string) {
   });
 }
 
-export function useHarnessQuotas(orgId: string, enabled = true) {
+export function useHarnessQuotas(orgId: string, enabled = true, refetchInterval?: number | false) {
   const api = useApi();
   return useQuery({
     queryKey: keys.harnessQuotas(orgId),
     queryFn: () => api.approvals.harnessQuotas(orgId, false),
     enabled,
+    refetchInterval,
   });
 }
 
