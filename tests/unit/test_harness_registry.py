@@ -899,3 +899,82 @@ def test_harness_streaming_chunks_async_worker_and_live_snapshots(monkeypatch, t
     res_acp = asyncio.run(hr.run_harness_turn("gemini-cli", "stream please", on_text_chunk=acp_chunks.append))
     assert res_acp["ok"] is True
     assert acp_chunks == ["part-1 ", "part-2"]
+
+
+def test_main_harness_persistent_sessions_resume_recover_and_reset(monkeypatch, tmp_path):
+    """主助理外部 Harness 原生持久会话复用（Claude Code --resume + 丢会话自动重建、Codex thread 续聊与重置 API）。"""
+    import asyncio
+    from fastapi.testclient import TestClient
+
+    from src.agents import harness_registry as hr
+    from src.agents.external_workers import WorkerRun
+    from src.agents.harness_sessions import MainHarnessSessions
+    from src.web import app_views
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-sess-token")
+    root = str(tmp_path)
+    org_id = app_views.home_id(root)
+
+    # 1. Claude Code：第 1 轮新建会话，第 2 轮自动 resume，第 3 轮模拟会话丢失自动重建重试
+    claude_calls: list[tuple[str, bool]] = []
+    fail_once = {"flag": False}
+
+    async def fake_run_worker(worker, prompt, *, cwd, write=False, timeout=120, model="", system="", session=None, **_kw):
+        assert session is not None
+        sid, resumed = session
+        claude_calls.append((sid, resumed))
+        if fail_once["flag"] and resumed:
+            fail_once["flag"] = False
+            return WorkerRun(worker=worker, error="No conversation found for session", exit_code=1, started=True)
+        return WorkerRun(worker=worker, final_text=f"claude reply (resumed={resumed})", exit_code=0, started=True, session_id=sid)
+
+    monkeypatch.setattr("src.agents.external_workers.run_worker", fake_run_worker)
+
+    r1 = asyncio.run(hr.run_harness_turn("claude-code", "第一轮", session_root=root, system="你是主助理"))
+    assert r1["ok"] is True and r1["sessionReused"] is False
+    r2 = asyncio.run(hr.run_harness_turn("claude-code", "第二轮", session_root=root, system="你是主助理"))
+    assert r2["ok"] is True and r2["sessionReused"] is True
+    assert claude_calls[0][0] == claude_calls[1][0]
+    assert claude_calls[0][1] is False and claude_calls[1][1] is True
+
+    # 模拟本地会话缓存丢失：自动重置并用新 UUID 重试成功
+    fail_once["flag"] = True
+    r3 = asyncio.run(hr.run_harness_turn("claude-code", "第三轮", session_root=root, system="你是主助理"))
+    assert r3["ok"] is True and r3["sessionReused"] is False
+    assert claude_calls[-1][0] != claude_calls[0][0]
+    assert claude_calls[-1][1] is False
+
+    # 2. Codex：第 1 轮记录返回的 thread_id，第 2 轮自动 resume_session_id
+    codex_resumes: list[str | None] = []
+
+    async def fake_run_personal_codex(prompt, cwd, *, write=False, system="", model="", timeout=120, persist_session=False, resume_session_id=None, **_kw):
+        assert persist_session is True
+        codex_resumes.append(resume_session_id)
+        return WorkerRun(worker="codex", final_text="codex ok", exit_code=0, started=True, session_id="11111111-2222-3333-4444-555555555555")
+
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", fake_run_personal_codex)
+
+    c1 = asyncio.run(hr.run_harness_turn("codex", "hi codex", session_root=root))
+    assert c1["ok"] is True and c1["sessionReused"] is False
+    c2 = asyncio.run(hr.run_harness_turn("codex", "next turn", session_root=root))
+    assert c2["ok"] is True and c2["sessionReused"] is True
+    assert codex_resumes == [None, "11111111-2222-3333-4444-555555555555"]
+
+    # 3. Reset API 清空指定 Harness 会话
+    summary = MainHarnessSessions(root).summary()
+    assert summary["claude-code"]["active"] is True
+    assert summary["codex"]["active"] is True
+
+    client = TestClient(app)
+    owner_h = {"Authorization": "Bearer owner-sess-token", "Origin": "http://testserver"}
+    r_reset = client.post(
+        f"/api/app/organizations/{org_id}/main-harness/reset",
+        headers=owner_h,
+        json={"harnessId": "codex"},
+    )
+    assert r_reset.status_code == 200, r_reset.text
+    assert r_reset.json()["reset"] == ["codex"]
+    assert "codex" not in r_reset.json()["mainHarnessSessions"]
+    assert r_reset.json()["mainHarnessSessions"]["claude-code"]["active"] is True

@@ -1790,13 +1790,13 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
             active_harness = _main_harness_override(active_root)
             if active_harness:
                 from src.agents.harness_registry import get_harness_spec, run_harness_turn
+                from src.agents.harness_sessions import MainHarnessSessions, PERSISTENT_HARNESSES
                 from src.memory.assistant_profile import load_home_context, load_profile
 
                 spec = get_harness_spec(active_harness)
                 label = spec.name if spec is not None else active_harness
                 profile = load_profile(active_root)
                 home_ctx = load_home_context(active_root)
-                parts: List[str] = []
                 persona_bits = [f"你是工作区主助理「{profile['name']}」，当前通过 {label} 引擎回答主人。"]
                 if profile.get("soul"):
                     persona_bits.append(f"【性格与风格】\n{profile['soul']}")
@@ -1804,21 +1804,32 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                     persona_bits.append(f"【关于主人】\n{profile['about_you']}")
                 if home_ctx:
                     persona_bits.append(f"【工作区背景】\n{home_ctx}")
-                parts.append("\n\n".join(persona_bits))
+                persona_prompt = "\n\n".join(persona_bits)
 
-                history_lines: List[str] = []
-                for msg in (getattr(agent, "history", None) or [])[-12:]:
-                    if not isinstance(msg, dict):
-                        continue
-                    role_name = msg.get("role")
-                    content = msg.get("content")
-                    if role_name in {"user", "assistant"} and isinstance(content, str) and content.strip():
-                        speaker = "主人" if role_name == "user" else profile["name"]
-                        history_lines.append(f"{speaker}: {content.strip()[:1200]}")
-                if history_lines:
-                    parts.append("【最近对话上下文】\n" + "\n".join(history_lines))
-                parts.append("【当前消息】\n" + text)
-                full_prompt = "\n\n".join(parts)
+                uses_native_session = active_harness in PERSISTENT_HARNESSES
+                already_resumed = (
+                    uses_native_session
+                    and bool(MainHarnessSessions(active_root).get(active_harness).get("resumed"))
+                )
+                if already_resumed:
+                    full_prompt = text
+                else:
+                    parts: List[str] = []
+                    if not uses_native_session:
+                        parts.append(persona_prompt)
+                    history_lines: List[str] = []
+                    for msg in (getattr(agent, "history", None) or [])[-12:]:
+                        if not isinstance(msg, dict):
+                            continue
+                        role_name = msg.get("role")
+                        content = msg.get("content")
+                        if role_name in {"user", "assistant"} and isinstance(content, str) and content.strip():
+                            speaker = "主人" if role_name == "user" else profile["name"]
+                            history_lines.append(f"{speaker}: {content.strip()[:1200]}")
+                    if history_lines:
+                        parts.append("【最近对话上下文】\n" + "\n".join(history_lines))
+                    parts.append("【当前消息】\n" + text if parts else text)
+                    full_prompt = "\n\n".join(parts)
 
                 q.put_nowait(P.make_event(
                     P.AGENT_PHASE,
@@ -1859,6 +1870,8 @@ async def _run_agent_turn(websocket, text: str, mode: str, images: Optional[list
                     timeout=180.0,
                     on_snapshot=_on_harness_snapshot,
                     on_text_chunk=_on_harness_chunk,
+                    session_root=active_root if uses_native_session else "",
+                    system=persona_prompt if uses_native_session else "",
                 )
                 if not h_res.get("ok"):
                     err_text = str(h_res.get("error") or f"{label} 执行失败")

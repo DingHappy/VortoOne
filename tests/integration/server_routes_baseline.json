@@ -510,6 +510,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/main-harness/reset",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/machines/device/{user_code}/confirm",
     "methods": [
       "POST"
