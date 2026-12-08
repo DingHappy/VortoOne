@@ -1761,6 +1761,32 @@ class _HarnessRunBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=1, max_length=4000)
     model: str = Field(default="", max_length=120)
+    timeoutSeconds: int | None = Field(default=None, ge=5, le=180)
+
+
+class _HarnessAgentCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    handle: str = Field(min_length=2, max_length=32)
+    title: str = Field(default="", max_length=80)
+    instructions: str = Field(default="", max_length=4000)
+    model: str = Field(default="", max_length=120)
+    project: str = Field(default="", max_length=100)
+
+
+def _bound_agents_by_harness(root: str) -> Dict[str, List[Dict[str, str]]]:
+    """统计每个外部 Harness 已绑定的团队 AI 专员（Slime）列表。"""
+    from src.web import app_views
+
+    by_harness: Dict[str, List[Dict[str, str]]] = {}
+    for row in app_views.agents(root):
+        hid = row.get("harnessId") or ("codex" if row.get("personalCodex") else None)
+        if not hid:
+            continue
+        by_harness.setdefault(str(hid), []).append(
+            {"id": str(row["id"]), "name": str(row["name"]), "handle": str(row["handle"])}
+        )
+    return by_harness
 
 
 @router.get(_ORG + "/harnesses")
@@ -1773,7 +1799,11 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     if not who.is_owner or not app_staff.owner_proof(request):
         return _error(403, "forbidden", "只有已认证的所有者能查看外部 Harness 状态")
-    return await inspect_all_harnesses()
+    payload = await inspect_all_harnesses()
+    bound = await asyncio.to_thread(_bound_agents_by_harness, root)
+    for item in payload.get("harnesses", []):
+        item["boundAgents"] = bound.get(str(item.get("id") or ""), [])
+    return payload
 
 
 @router.post(_ORG + "/harnesses/{harness_id}/run")
@@ -1797,8 +1827,65 @@ async def run_harness(
     if get_harness_spec(harness_id) is None:
         return _error(404, "not_found", "没有这个外部 Harness")
     try:
-        return await run_harness_turn(harness_id, body.prompt, model=body.model)
+        return await run_harness_turn(
+            harness_id,
+            body.prompt,
+            model=body.model,
+            timeout=float(body.timeoutSeconds or 120),
+        )
     except ValueError as error:
         return _error(400, "invalid_harness_request", str(error))
     except KeyError:
         return _error(404, "not_found", "没有这个外部 Harness")
+
+
+@router.post(_ORG + "/harnesses/{harness_id}/agents")
+async def create_harness_agent(
+    org_id: str,
+    harness_id: str,
+    body: _HarnessAgentCreateBody,
+    request: Request,
+    response: Response,
+):
+    """将任意已就绪的外部 Harness 一键绑定为团队里的 AI 专员（Slime），支持频道 @ 与私聊协同。"""
+    from src.agents.harness_registry import inspect_harness
+    from src.web.routers.app_api.agents import _agent_view
+    from src.workflow.staff.agent_lifecycle import create_harness_specialist
+
+    root = _pkg()._root(org_id)
+    who = member_auth.principal(request, root)
+    response.headers["Cache-Control"] = "no-store"
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能绑定外部 Harness 专员")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能绑定外部 Harness 专员")
+    info = await inspect_harness(harness_id)
+    if info is None:
+        return _error(404, "not_found", "没有这个外部 Harness")
+    if not info.get("ready"):
+        return _error(
+            409,
+            "harness_not_ready",
+            f"{info.get('name', harness_id)} 尚未就绪（当前状态：{info.get('status')}），请先安装并完成登录后再绑定专员",
+        )
+    try:
+        staff_id = await asyncio.to_thread(
+            create_harness_specialist,
+            root,
+            who,
+            harness_id=harness_id,
+            name=body.name,
+            handle=body.handle,
+            title=body.title,
+            instructions=body.instructions,
+            model=body.model,
+            project=body.project,
+        )
+        created = await asyncio.to_thread(_agent_view, root, staff_id)
+    except ValueError as error:
+        return _error(400, "invalid_harness_agent", str(error))
+    except OSError:
+        return _error(503, "unavailable", "暂时无法保存外部 Harness 专员")
+    if created is None:
+        return _error(500, "agent_not_found", "专员创建成功但读取详情失败")
+    return created

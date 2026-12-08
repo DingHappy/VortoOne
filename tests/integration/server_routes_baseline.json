@@ -462,6 +462,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/harnesses/{harness_id}/agents",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/harnesses/{harness_id}/run",
     "methods": [
       "POST"

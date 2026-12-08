@@ -269,6 +269,7 @@ import type {
   AssistantTrustLevel,
   MemoryCandidates,
   PhoneKeys,
+  CreateHarnessAgentInput,
   HarnessesResponse,
   HarnessRunInput,
   HarnessRunResult,
@@ -982,6 +983,7 @@ export interface ApiClient {
     /** Unified external AI harness registry & read-only quick test runner (owner only). */
     harnesses(orgId: string): Promise<HarnessesResponse>;
     runHarness(orgId: string, harnessId: string, input: HarnessRunInput): Promise<HarnessRunResult>;
+    createHarnessAgent(orgId: string, harnessId: string, input: CreateHarnessAgentInput): Promise<Agent>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;
     decideMemoryCandidate(

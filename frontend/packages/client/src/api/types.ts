@@ -899,6 +899,8 @@ export interface Agent {
   personalCodex?: boolean;
   /** Registered project inherited by the owner's local Codex conversations. */
   personalCodexProject?: string;
+  /** External AI harness ID when this specialist is backed by a Harness Hub engine. */
+  harnessId?: string;
   /** A built-in agent the product ships (ADR 0137): `right_hand`, the team's right hand. Null or absent for the others. */
   builtin?: "right_hand" | null;
   /** Responde a (ADR 0148 addendum): the agent it reports to; null or absent = its owner, else its setor's lead. */
@@ -8015,6 +8017,12 @@ export interface RemoteAccessUpdateInput {
 
 export type HarnessProtocol = "cli" | "acp";
 
+export interface HarnessBoundAgent {
+  id: string;
+  name: string;
+  handle: string;
+}
+
 export interface HarnessInfo {
   id: string;
   name: string;
@@ -8030,6 +8038,16 @@ export interface HarnessInfo {
   authCommand: string | null;
   summaryZh: string;
   summaryEn: string;
+  boundAgents?: HarnessBoundAgent[];
+}
+
+export interface CreateHarnessAgentInput {
+  name: string;
+  handle: string;
+  title?: string;
+  instructions?: string;
+  model?: string;
+  project?: string;
 }
 
 export interface HarnessesResponse {

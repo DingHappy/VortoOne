@@ -3,6 +3,16 @@ from copy import deepcopy
 
 # 用个人订阅登录的本机 CLI（agentes-chat 叫「计划大脑」）。主人 2026-11-16 定：这样的 agent 默认只回应所有者。
 CLI_ENGINES = ('claude-code', 'codex')
+# 可通过 Harness Hub 一键绑定为团队只读 AI 专员的外部引擎（Codex 继续走 personal_codex 专用路径）
+HARNESS_SPECIALIST_ENGINES = (
+    'claude-code',
+    'gemini-cli',
+    'antigravity',
+    'opencode',
+    'deepseek-harness',
+    'pi',
+    'qwen-code',
+)
 
 _READ_FILES = ['read_file', 'list_files', 'glob', 'grep', 'find_definition', 'find_references',
                'document_symbols', 'git_status', 'list_branches', 'show_diff']
@@ -51,6 +61,19 @@ def personal_codex_role(role: dict) -> bool:
     template = 'developer' if role.get('project_binding') else 'reviewer'
     grants = next(item['grants'] for item in _BUILTINS if item['id'] == template)
     return role.get('grants') == grants
+
+
+def harness_specialist_role(role: dict) -> bool:
+    """Read-only team specialist backed by a registered external AI harness (Step 2)."""
+    engines = role.get('engine')
+    if (not str(role.get('id') or '').startswith('harness-specialist-')
+            or role.get('builtin')
+            or not isinstance(engines, list)
+            or len(engines) != 1
+            or engines[0] not in HARNESS_SPECIALIST_ENGINES):
+        return False
+    reviewer_grants = next(item['grants'] for item in _BUILTINS if item['id'] == 'reviewer')
+    return role.get('grants') == reviewer_grants and not role.get('project_binding')
 
 
 def is_full(role: dict) -> bool:
