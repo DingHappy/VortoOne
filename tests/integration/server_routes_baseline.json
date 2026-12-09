@@ -1532,18 +1532,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/harness-routing",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/harness-routing",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/harnesses",
     "methods": [
       "GET"
@@ -3304,6 +3292,24 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/team-cards",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-cards/{kind}/{subject_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-cards/{kind}/{subject_id}",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/team-memories",
     "methods": [
       "GET"
@@ -4465,18 +4471,6 @@
     "path": "/api/mobile/v2/document/file",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/v2/harness-routing",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/v2/harness-routing",
-    "methods": [
-      "PUT"
     ]
   },
   {

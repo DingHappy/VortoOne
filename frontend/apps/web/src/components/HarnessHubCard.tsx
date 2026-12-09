@@ -16,12 +16,10 @@ import {
   useRunDualPipeline,
   useRunHarness,
   useSetMainHarness,
-  useUpdateHarnessRouting,
   type CrossReviewResult,
   type DualPipelineResult,
   type DualPipelineRunRecord,
   type HarnessInfo,
-  type HarnessRoutingPolicy,
   type HarnessRunResult,
   type MergeBranchResult,
   type RegisteredProject,
@@ -259,7 +257,6 @@ export function HarnessHubCard() {
   const removeProject = useDeleteProject(org.id);
   const setMainHarness = useSetMainHarness(org.id);
   const resetSession = useResetMainHarnessSession(org.id);
-  const updateRouting = useUpdateHarnessRouting(org.id);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [testing, setTesting] = useState<HarnessInfo | null>(null);
   const [binding, setBinding] = useState<HarnessInfo | null>(null);
@@ -273,9 +270,7 @@ export function HarnessHubCard() {
   const projects = query.data?.projects ?? [];
   const mainHarness = query.data?.mainHarness || "vortocode";
   const activeSession = mainHarness !== "vortocode" ? query.data?.mainHarnessSessions?.[mainHarness] : undefined;
-  const routing = query.data?.routing;
   const readyHarnesses = harnesses.filter((h) => h.ready);
-  const readyBuilders = readyHarnesses.filter((h) => h.supportsProjectBinding);
   const quotaItems = quotasQuery.data?.items ?? [];
   const quotaAlerts = quotasQuery.data?.alerts ?? [];
   const summary = query.data?.summary ?? { total: 0, installed: 0, ready: 0 };
@@ -369,58 +364,6 @@ export function HarnessHubCard() {
                   {zh ? "重置会话" : "Reset session"}
                 </Button>
               )}
-            </div>
-          </div>
-        )}
-
-        {routing && readyHarnesses.length > 0 && (
-          <div className="settings-row ac-actrow">
-            <div className="settings-row__text ac-actrow__text">
-              <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                <strong>{zh ? "多模型智能自动路由" : "Smart Harness Routing"}</strong>
-                <Chip tone={routing.enabled ? "done" : "neutral"}>
-                  {routing.enabled ? (zh ? "已开启" : "Enabled") : zh ? "已关闭" : "Disabled"}
-                </Chip>
-              </div>
-              <p className="small muted">
-                {zh
-                  ? "按任务类型自动分配默认编码与交叉审查引擎；双引擎协作流会自动沿用以下偏好，也可在启动时临时覆盖。"
-                  : "Automatically assigns default builder and cross-reviewer harnesses by task type; dual pipelines pre-fill these preferences."}
-              </p>
-            </div>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              {readyBuilders.length > 0 && (
-                <Select
-                  size="sm"
-                  aria-label={zh ? "默认编码引擎" : "Default builder harness"}
-                  value={routing.buildHarness}
-                  disabled={updateRouting.isPending}
-                  onValueChange={(next) => updateRouting.mutate({ buildHarness: next })}
-                  options={readyBuilders.map((h) => ({
-                    value: h.id,
-                    label: zh ? `编码：${h.name}` : `Build: ${h.name}`,
-                  }))}
-                />
-              )}
-              <Select
-                size="sm"
-                aria-label={zh ? "默认审查引擎" : "Default reviewer harness"}
-                value={routing.reviewHarness}
-                disabled={updateRouting.isPending}
-                onValueChange={(next) => updateRouting.mutate({ reviewHarness: next })}
-                options={readyHarnesses.map((h) => ({
-                  value: h.id,
-                  label: zh ? `审查：${h.name}` : `Review: ${h.name}`,
-                }))}
-              />
-              <Button
-                size="sm"
-                loading={updateRouting.isPending}
-                disabled={updateRouting.isPending}
-                onClick={() => updateRouting.mutate({ enabled: !routing.enabled })}
-              >
-                {routing.enabled ? (zh ? "暂停自动路由" : "Disable") : zh ? "开启自动路由" : "Enable"}
-              </Button>
             </div>
           </div>
         )}
@@ -797,7 +740,6 @@ export function HarnessHubCard() {
           orgId={org.id}
           project={pipelineProject}
           readyHarnesses={readyHarnesses}
-          routing={routing}
           zh={zh}
           onClose={() => setPipelineProject(null)}
         />
@@ -853,28 +795,20 @@ function DualHarnessPipelineDialog({
   orgId,
   project,
   readyHarnesses,
-  routing,
   zh,
   onClose,
 }: {
   orgId: string;
   project: RegisteredProject;
   readyHarnesses: HarnessInfo[];
-  routing?: HarnessRoutingPolicy;
   zh: boolean;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const builderOptions = readyHarnesses.filter((h) => h.supportsProjectBinding);
-  const defaultBuilder =
-    (routing?.enabled && builderOptions.some((h) => h.id === routing.buildHarness) ? routing.buildHarness : "") ||
-    builderOptions[0]?.id ||
-    "";
-  const defaultReviewer =
-    (routing?.enabled && readyHarnesses.some((h) => h.id === routing.reviewHarness) ? routing.reviewHarness : "") ||
-    readyHarnesses.find((h) => h.id !== defaultBuilder)?.id ||
-    readyHarnesses[0]?.id ||
-    "";
+  // 没有全局分工（ADR-038）：先选第一个能写项目的，审查尽量换一家
+  const defaultBuilder = builderOptions[0]?.id || "";
+  const defaultReviewer = readyHarnesses.find((h) => h.id !== defaultBuilder)?.id || readyHarnesses[0]?.id || "";
   const [builderId, setBuilderId] = useState(defaultBuilder);
   const [reviewerId, setReviewerId] = useState(defaultReviewer);
   const [task, setTask] = useState("");

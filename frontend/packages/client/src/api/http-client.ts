@@ -208,7 +208,6 @@ import type {
   DualPipelineRunsResponse,
   HarnessesResponse,
   HarnessQuotasResponse,
-  HarnessRoutingPolicy,
   HarnessRunResult,
   MainHarnessSessionSummary,
   MergeBranchResult,
@@ -252,6 +251,8 @@ import type {
   TaskOutput,
   TaskSteps,
   Team,
+  TeamCardSaved,
+  TeamCards,
   TeamProposalCard,
   ThreadFilters,
   ThreadFollow,
@@ -760,6 +761,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<AgentMemberPolicy>(`${org(orgId)}/agents/${enc(agentId)}/member-policy`, { method: "PUT", json: change }),
       planUsage: (orgId, agentId) => request<AgentPlanUsage>(`${org(orgId)}/agents/${enc(agentId)}/usage`),
       team: (orgId) => request<Team>(`${org(orgId)}/team`),
+      teamCards: (orgId) => request<TeamCards>(`${org(orgId)}/team-cards`),
+      saveTeamCard: (orgId, kind, id, card) =>
+        request<TeamCardSaved>(`${org(orgId)}/team-cards/${enc(kind)}/${enc(id)}`, { method: "PUT", json: { card } }),
+      resetTeamCard: (orgId, kind, id) =>
+        request<TeamCardSaved>(`${org(orgId)}/team-cards/${enc(kind)}/${enc(id)}`, { method: "DELETE" }),
       setLines: (orgId, changes) =>
         request<{ previous: AgentLineChange[] }>(`${org(orgId)}/agent-lines`, { method: "PUT", json: { changes } }),
       create: (orgId, input) => request<Agent>(`${org(orgId)}/agents`, { json: input }),
@@ -1178,11 +1184,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines/${enc(runId)}/cancel`,
           { method: "POST" },
         ),
-      updateHarnessRouting: (orgId, input) =>
-        request<HarnessRoutingPolicy>(`${org(orgId)}/harness-routing`, {
-          method: "PUT",
-          json: input,
-        }),
       harnessQuotas: (orgId, refresh = false) =>
         request<HarnessQuotasResponse>(
           `${org(orgId)}/harnesses/quotas${refresh ? "?refresh=1" : ""}`,

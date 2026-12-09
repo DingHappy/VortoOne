@@ -34,7 +34,8 @@ VortoOne 是以团队为中心、可以私有化部署的 AI 工作空间：从�
 | Wiki、看板、日历、团队邮箱 | Wiki 可按页开放给 agent 读、Mission 验收存进 Wiki；邮箱只读加草稿，只在所有者发起的事里用 | `workflow/wiki.py`、`web/wiki_agent_tools.py`、`web/app_board.py`、`web/app_calendar.py`、`web/app_mail.py` | ADR-027、ADR-028、ADR-029 |
 | 连接的电脑与浏览器 | 多台电脑接入，目录、浏览器、桌面控制逐项授权；服务器本机浏览器只给所有者发起的事 | `web/routers/computers.py`、`devices/`、`browser/` | ADR-020、ADR-031、[连接的电脑](CONNECTED_COMPUTERS.md) |
 | 用量与花费 | 按登记价格折美元，可给成员设每月上限，另有花费总闸 | `web/app_usage.py`、`llm/` | ADR-024 |
-| 外部 harness 与开发交付 | Harness Hub 登记本机的 Codex、Claude Code、OpenCode 等外部 CLI/ACP 引擎；主助理可切换到外部 harness 并保留原生会话；项目登记、交付分支 diff、跨 harness 交叉审查、双 harness「构建 → 项目校验（失败交回重做）→ 审查」流程（后台运行；引擎额度用完挂起、改动存检查点，恢复后由 `agents/dual_pipeline_jobs.py` 自动接着做，可换引擎或取消，重启后照样接着等）、交付为推送分支并开 PR（没有远端的仓库才本地合入，且不合进默认分支）、按场景的路由偏好、订阅额度看板 | `agents/harness_registry.py`、`harness_sessions.py`、`harness_routing.py`、`harness_review.py`、`harness_quotas.py`、`team_engines.py`；接口在 `web/routers/app_api/workspace.py` 的 `harnesses`、`projects` | H13、ADR-037（P4：研发团队的一类工作，不以它带动路线） |
+| 外部 harness 与开发交付 | Harness Hub 登记本机的 Codex、Claude Code、OpenCode 等外部 CLI/ACP 引擎；主助理可切换到外部 harness 并保留原生会话；项目登记、交付分支 diff、跨 harness 交叉审查、双 harness「构建 → 项目校验（失败交回重做）→ 审查」流程（后台运行；引擎额度用完挂起、改动存检查点，恢复后由 `agents/dual_pipeline_jobs.py` 自动接着做，可换引擎或取消，重启后照样接着等）、交付为推送分支并开 PR（没有远端的仓库才本地合入，且不合进默认分支）、订阅额度看板（全局「编码用谁/审查用谁」路由已按 ADR-038 删除，分工看角色卡） | `agents/harness_registry.py`、`harness_sessions.py`、`harness_routing.py`、`harness_review.py`、`harness_quotas.py`、`team_engines.py`；接口在 `web/routers/app_api/workspace.py` 的 `harnesses`、`projects` | H13、ADR-037（P4：研发团队的一类工作，不以它带动路线） |
+| 分工表（ADR-038 第 1 步） | 每个人、每个 agent 一张角色卡（负责什么、做完交给谁、请谁拍板；内置产品/开发/测试和只给人的所有者），每个频道一张频道卡（侧重、允许做什么）；全家可读、只有已认证的所有者能改；agent 在频道里被 @ 时把本频道的分工作为可信说明读到。只是展示与分工，不是权限 | `workflow/members/team_cards.py`、`web/app_team_cards.py`；接口 `ORG/team-cards`；界面在团队页「分工」 | ADR-038 |
 
 ## 后端结构
 

@@ -1040,6 +1040,49 @@ export interface AgentLineChange {
 }
 
 /** The team screen: agents and the people responsible for them. */
+/** 分工表里的角色（ADR-038）：三个内置角色、所有者（只给人）和自定义。 */
+export type TeamRoleId = "product" | "dev" | "qa" | "owner" | "custom";
+export type TeamCardKind = "person" | "agent" | "channel";
+
+/** 人或 agent 的角色卡：负责什么、做完交给谁、请谁拍板。不是权限。 */
+export interface TeamRoleCard {
+  role: TeamRoleId | "";
+  title: string;
+  duties: string;
+  handoff: TeamRoleId[];
+  decisions: string;
+  /** 没写过、按新建时选的角色或所有者给出的默认卡。 */
+  defaulted?: boolean;
+}
+
+/** 频道卡：这个频道侧重什么、允许做什么。 */
+export interface TeamChannelCard {
+  focus: string;
+  allowed: string;
+  defaulted?: boolean;
+}
+
+export interface TeamBuiltinRole {
+  id: TeamRoleId;
+  title: string;
+  duties: string;
+  handoff: TeamRoleId[];
+  decisions: string;
+}
+
+/** 分工表：键是 `person:<id>`、`agent:<id>`、`channel:<id>`。 */
+export interface TeamCards {
+  roles: TeamBuiltinRole[];
+  cards: Record<string, TeamRoleCard | TeamChannelCard>;
+  editable: boolean;
+}
+
+export interface TeamCardSaved {
+  ok: boolean;
+  subject: string;
+  card: TeamRoleCard | TeamChannelCard | null;
+}
+
 export interface Team {
   agents: TeamAgent[];
   people: { id: string; name: string; image: string | null }[];
@@ -8139,26 +8182,6 @@ export interface MainHarnessSessionSummary {
   updatedAt: string | null;
 }
 
-export interface HarnessRoutingPolicy {
-  enabled: boolean;
-  chatHarness: string;
-  buildHarness: string;
-  reviewHarness: string;
-  recommended: {
-    chatHarness: string;
-    buildHarness: string;
-    reviewHarness: string;
-  };
-  updatedAt?: string | null;
-}
-
-export interface HarnessRoutingInput {
-  enabled?: boolean;
-  chatHarness?: string;
-  buildHarness?: string;
-  reviewHarness?: string;
-}
-
 export interface HarnessesResponse {
   harnesses: HarnessInfo[];
   summary: {
@@ -8169,7 +8192,6 @@ export interface HarnessesResponse {
   projects?: RegisteredProject[];
   mainHarness?: string;
   mainHarnessSessions?: Record<string, MainHarnessSessionSummary>;
-  routing?: HarnessRoutingPolicy;
 }
 
 export interface HarnessRunInput {

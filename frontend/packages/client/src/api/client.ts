@@ -279,8 +279,6 @@ import type {
   ResumeDualPipelineInput,
   HarnessesResponse,
   HarnessQuotasResponse,
-  HarnessRoutingInput,
-  HarnessRoutingPolicy,
   HarnessRunInput,
   HarnessRunResult,
   MainHarnessSessionSummary,
@@ -346,6 +344,11 @@ import type {
   TaskOutput,
   TaskSteps,
   Team,
+  TeamCardKind,
+  TeamCardSaved,
+  TeamCards,
+  TeamChannelCard,
+  TeamRoleCard,
   TeamAgentDraft,
   TeamProposalCard,
   ThreadAction,
@@ -678,6 +681,15 @@ export interface ApiClient {
     planUsage(orgId: string, agentId: string): Promise<AgentPlanUsage>;
     /** The agents as a team: grouped by person, with who consulted whom in the last day. */
     team(orgId: string): Promise<Team>;
+    /** 分工表（ADR-038）：每个人、每个 agent 的角色卡和每个频道的频道卡。 */
+    teamCards(orgId: string): Promise<TeamCards>;
+    saveTeamCard(
+      orgId: string,
+      kind: TeamCardKind,
+      id: string,
+      card: Omit<TeamRoleCard, "defaulted"> | Omit<TeamChannelCard, "defaulted">,
+    ): Promise<TeamCardSaved>;
+    resetTeamCard(orgId: string, kind: TeamCardKind, id: string): Promise<TeamCardSaved>;
     /**
      * Responde a (ADR 0148 addendum): who each agent reports to, in order, all or none. Answers what they reported to
      * before: the same call with it is Desfazer.
@@ -1026,7 +1038,6 @@ export interface ApiClient {
       input: ResumeDualPipelineInput,
     ): Promise<DualPipelineRunAction>;
     cancelDualPipeline(orgId: string, projectName: string, runId: string): Promise<DualPipelineRunAction>;
-    updateHarnessRouting(orgId: string, input: HarnessRoutingInput): Promise<HarnessRoutingPolicy>;
     harnessQuotas(orgId: string, refresh?: boolean): Promise<HarnessQuotasResponse>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;

@@ -1316,42 +1316,6 @@ class _MobileDualPipelineBody(BaseModel):
     focus: str = Field(default="", max_length=400)
 
 
-class _MobileHarnessRoutingBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: Optional[bool] = None
-    chatHarness: Optional[str] = Field(default=None, max_length=64)
-    buildHarness: Optional[str] = Field(default=None, max_length=64)
-    reviewHarness: Optional[str] = Field(default=None, max_length=64)
-
-
-@router.get("/harness-routing")
-async def get_mobile_harness_routing(request: Request):
-    """Owner 手机端读取多模型智能路由策略。"""
-    session = _authenticate(request)
-    if session.get("role") != "owner":
-        return _error(403, "forbidden", "只有空间所有者可以查看智能路由策略")
-    org = _home_org_prefix(os.getcwd())
-    code, data = await _proxy_app(request, session, "GET", f"{org}/harness-routing")
-    return _forward_response(code, data)
-
-
-@router.put("/harness-routing")
-async def update_mobile_harness_routing(body: _MobileHarnessRoutingBody, request: Request):
-    """Owner 手机端更新多模型智能路由策略。"""
-    session = _authenticate(request)
-    if session.get("role") != "owner":
-        return _error(403, "forbidden", "只有空间所有者可以修改智能路由策略")
-    org = _home_org_prefix(os.getcwd())
-    code, data = await _proxy_app(
-        request,
-        session,
-        "PUT",
-        f"{org}/harness-routing",
-        json_body=body.model_dump(exclude_none=True),
-    )
-    return _forward_response(code, data)
-
-
 class _MobileCrossReviewBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     branch: str = Field(min_length=1, max_length=200)

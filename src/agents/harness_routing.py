@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from src.utils.state_dir import state_dir
 
-_ROUTING_FILENAME = "harness_routing.json"
 _RUNS_FILENAME = "dual_pipeline_runs.json"
 _MAX_RUNS = 30
 # 运行记录的读改写串行：后台协作流、等额度的唤醒与界面操作会同时改同一个文件
@@ -57,64 +56,6 @@ def _read_json(path: Path) -> Any:
         return None
 
 
-def recommend_routing(ready_ids: Sequence[str]) -> Dict[str, str]:
-    """根据当前本机已就绪 Harness 列表自动推荐最佳分工。"""
-    ready = list(ready_ids)
-    ready_set = set(ready)
-    build = next((h for h in _BUILDER_PREFERENCE if h in ready_set), "")
-    review = next((h for h in _REVIEWER_PREFERENCE if h in ready_set and h != build), "")
-    if not review:
-        review = next((h for h in _REVIEWER_PREFERENCE if h in ready_set), "") or build
-    chat = "vortocode"
-    return {
-        "chatHarness": chat,
-        "buildHarness": build,
-        "reviewHarness": review,
-    }
-
-
-def load_routing_policy(workspace_root: str, ready_ids: Sequence[str] = ()) -> Dict[str, Any]:
-    """读取工作区智能路由策略，并附带基于当前已就绪引擎的自动推荐值。"""
-    rec = recommend_routing(ready_ids)
-    path = state_dir(workspace_root) / _ROUTING_FILENAME
-    raw = _read_json(path)
-    saved = raw if isinstance(raw, dict) else {}
-    enabled = bool(saved.get("enabled", True))
-    chat_h = str(saved.get("chatHarness") or "").strip() or rec["chatHarness"]
-    build_h = str(saved.get("buildHarness") or "").strip() or rec["buildHarness"]
-    review_h = str(saved.get("reviewHarness") or "").strip() or rec["reviewHarness"]
-    return {
-        "enabled": enabled,
-        "chatHarness": chat_h,
-        "buildHarness": build_h,
-        "reviewHarness": review_h,
-        "recommended": rec,
-        "updatedAt": saved.get("updatedAt"),
-    }
-
-
-def save_routing_policy(
-    workspace_root: str,
-    *,
-    enabled: Optional[bool] = None,
-    chat_harness: Optional[str] = None,
-    build_harness: Optional[str] = None,
-    review_harness: Optional[str] = None,
-    ready_ids: Sequence[str] = (),
-) -> Dict[str, Any]:
-    """持久化工作区智能路由策略。"""
-    current = load_routing_policy(workspace_root, ready_ids=ready_ids)
-    payload = {
-        "enabled": current["enabled"] if enabled is None else bool(enabled),
-        "chatHarness": current["chatHarness"] if chat_harness is None else (chat_harness.strip() or "vortocode"),
-        "buildHarness": current["buildHarness"] if build_harness is None else build_harness.strip(),
-        "reviewHarness": current["reviewHarness"] if review_harness is None else review_harness.strip(),
-        "updatedAt": _now_iso(),
-    }
-    _atomic_write_json(state_dir(workspace_root) / _ROUTING_FILENAME, payload)
-    return load_routing_policy(workspace_root, ready_ids=ready_ids)
-
-
 BUILDER_HARNESSES = _BUILDER_PREFERENCE
 
 
@@ -125,26 +66,19 @@ def suggest_builder(ready_ids: Sequence[str], exclude: Sequence[str] = ()) -> st
 
 
 def resolve_pipeline_harnesses(
-    workspace_root: str,
     ready_ids: Sequence[str],
     builder_id: str = "",
     reviewer_id: str = "",
 ) -> tuple[str, str]:
-    """当调用方省略编码或审查引擎时，按工作区智能路由策略自动补齐。"""
-    policy = load_routing_policy(workspace_root, ready_ids=ready_ids)
+    """调用方省略编码或审查引擎时，从已就绪、额度可用的引擎里补一个能用的（审查尽量换一家）。
+
+    这不是分工策略：谁写、谁审由角色决定（ADR-038），全局「编码用谁、审查用谁」的路由已经删掉。
+    """
     ready_set = set(ready_ids)
-    b = builder_id.strip()
-    if not b:
-        cand = policy["buildHarness"] if policy["enabled"] else policy["recommended"]["buildHarness"]
-        b = cand if cand in ready_set else policy["recommended"]["buildHarness"]
+    b = builder_id.strip() or next((h for h in _BUILDER_PREFERENCE if h in ready_set), "")
     r = reviewer_id.strip()
     if not r:
-        cand = policy["reviewHarness"] if policy["enabled"] else policy["recommended"]["reviewHarness"]
-        r = cand if cand in ready_set else policy["recommended"]["reviewHarness"]
-        if r == b:
-            alt = next((h for h in _REVIEWER_PREFERENCE if h in ready_set and h != b), "")
-            if alt:
-                r = alt
+        r = next((h for h in _REVIEWER_PREFERENCE if h in ready_set and h != b), "") or (b if b in ready_set else "")
     return b, r
 
 
