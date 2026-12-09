@@ -768,7 +768,24 @@ async def wiki_folder_audience(org_id: str, request: Request, folder: str = ""):
 
 @router.put(_WIKI + "/folder-audience")
 async def narrow_wiki_folder_audience(org_id: str, body: Dict[str, Any], request: Request):
-    return await _wiki_call(request, org_id, lambda wiki: wiki.narrow_folder_audience(body))
+    def run(wiki):
+        result = wiki.narrow_folder_audience(body)
+        from src.gateway.audit import append_audit
+        append_audit(
+            wiki.root,
+            {
+                "category": "wiki_permission",
+                "decision": "allowed",
+                "operation": "更新 Wiki 文件夹权限",
+                "folder": result.get("folder", ""),
+                "target": result.get("folder", "") or "(root)",
+                "initiator": wiki.reader.actor.id,
+            },
+            durable=True,
+        )
+        return result
+
+    return await _wiki_call(request, org_id, run)
 
 
 async def _wiki_import_body(request: Request) -> bytearray:
@@ -794,6 +811,98 @@ async def import_wiki_notes(org_id: str, request: Request):
         return wiki.import_notes(data)
 
     return await _wiki_call(request, org_id, import_notes, read_body=_wiki_import_body)
+
+
+class _WikiImportProjectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    projectName: str = Field(min_length=1, max_length=120)
+    folder: Optional[str] = Field(default=None, max_length=200)
+    includeSubdirs: Optional[list[str]] = Field(default=None, max_length=20)
+    onConflict: Literal["skip", "keep_both"] = "skip"
+
+
+@router.post(_WIKI + "/import-project")
+async def import_wiki_project_docs(org_id: str, body: _WikiImportProjectBody, request: Request):
+    from src.gateway.audit import append_audit
+    from src.workflow.wiki_project_import import collect_project_markdown_notes
+
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能导入本地项目文档")
+
+    def run(wiki):
+        if not wiki.reader.actor.is_owner:
+            raise WikiError(403, "forbidden", "本地项目文档导入仅限工作区所有者")
+        try:
+            entry, notes = collect_project_markdown_notes(
+                body.projectName,
+                include_subdirs=body.includeSubdirs,
+            )
+        except LookupError as error:
+            raise WikiError(404, "not_found", str(error))
+        except FileNotFoundError as error:
+            raise WikiError(404, "not_found", str(error))
+        except ValueError as error:
+            raise WikiError(400, "invalid", str(error))
+        target_folder = (body.folder if body.folder is not None else f"Projects/{entry['name']}").strip()
+        if not notes:
+            return {
+                "projectName": entry["name"],
+                "folder": target_folder,
+                "created": [],
+                "skipped": [],
+                "failed": [],
+            }
+        result = wiki.import_notes({
+            "source": {"type": "files", "name": f"project:{entry['name']}"},
+            "notes": notes,
+            "folder": target_folder,
+            "onConflict": body.onConflict,
+        })
+        append_audit(
+            wiki.root,
+            {
+                "category": "wiki_permission",
+                "decision": "allowed",
+                "operation": "从本地项目导入 Wiki 文档",
+                "target": f"{entry['name']} -> {target_folder}",
+                "initiator": wiki.reader.actor.id,
+            },
+            durable=True,
+        )
+        return {"projectName": entry["name"], "folder": target_folder, **result}
+
+    return await _wiki_call(request, org_id, run)
+
+
+@router.get(_ORG + "/team/permissions-matrix")
+async def team_permissions_matrix(org_id: str, request: Request):
+    from src.workflow.team_permissions_matrix import build_team_permissions_matrix
+
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    if not who.is_owner:
+        return _error(403, "forbidden", "团队权限矩阵仅限所有者查看")
+    if not app_staff.owner_proof(request):
+        return _error(403, "owner_proof_required", _NEEDS_OWNER)
+
+    def build():
+        owner_id = views.owner_id(root)
+        me_view = views.me(root)
+        owner_name = str((me_view.get("user") or {}).get("name") or "Owner")
+        agents = views.agents(root)
+        return build_team_permissions_matrix(
+            root,
+            owner_id=owner_id,
+            owner_name=owner_name,
+            agents=agents,
+        )
+
+    try:
+        return _no_store(await asyncio.to_thread(build))
+    except (OSError, ValueError):
+        return _error(409, "unavailable", "暂时无法读取团队权限矩阵")
 
 
 @router.get(_WIKI + "/import/github")
@@ -863,7 +972,24 @@ async def change_wiki_page(org_id: str, slug: str, body: Dict[str, Any], request
 
 @router.put(_WIKI + "/pages/{slug}/audience")
 async def narrow_wiki_audience(org_id: str, slug: str, body: Dict[str, Any], request: Request):
-    return await _wiki_call(request, org_id, lambda wiki: wiki.narrow_audience(slug, body))
+    def run(wiki):
+        result = wiki.narrow_audience(slug, body)
+        from src.gateway.audit import append_audit
+        append_audit(
+            wiki.root,
+            {
+                "category": "wiki_permission",
+                "decision": "allowed",
+                "operation": "更新 Wiki 页面权限",
+                "slug": slug,
+                "target": result.get("title") or slug,
+                "initiator": wiki.reader.actor.id,
+            },
+            durable=True,
+        )
+        return result
+
+    return await _wiki_call(request, org_id, run)
 
 
 @router.get(_WIKI + "/pages/{slug}/history", member=member_auth.ALLOW)
@@ -885,7 +1011,25 @@ async def set_wiki_page_agents(org_id: str, body: Dict[str, Any], request: Reque
             return frozenset(row["id"] for row in app_channels.channel_agents(root).values())   # 派活的 agent 才读得到
         except (OSError, ValueError):
             return frozenset()
-    return await _wiki_call(request, org_id, lambda wiki: wiki.set_agents(body, known_agents=known_agents()))
+
+    def run(wiki):
+        result = wiki.set_agents(body, known_agents=known_agents())
+        if result.get("changed"):
+            from src.gateway.audit import append_audit
+            append_audit(
+                wiki.root,
+                {
+                    "category": "wiki_permission",
+                    "decision": "allowed",
+                    "operation": "更新 Wiki 智能体授权",
+                    "target": f"{result['changed']} pages",
+                    "initiator": wiki.reader.actor.id,
+                },
+                durable=True,
+            )
+        return result
+
+    return await _wiki_call(request, org_id, run)
 
 
 @router.post(_WIKI + "/bulk/delete", member=member_auth.ALLOW)
