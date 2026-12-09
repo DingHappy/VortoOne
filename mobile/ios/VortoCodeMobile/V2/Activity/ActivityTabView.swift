@@ -289,7 +289,7 @@ struct ActivityTabView: View {
             VStack(alignment: .leading, spacing: 10) {
                 VortoSectionHeader(
                     title: "Git 交付审查",
-                    subtitle: "查看分支 Diff · 交叉 Review · 安全合入",
+                    subtitle: "查看分支 Diff · 交叉 Review · 推送并开 PR",
                     count: store.registeredProjects.count,
                     tint: Palette.accent
                 )
@@ -1034,7 +1034,7 @@ private struct DeliveryReviewSheet: View {
                         }
 
                         if let merged = mergeResult, merged.ok {
-                            Text("已将 \(merged.mergedBranch) 安全合入 \(merged.intoBranch)（提交 \(merged.commitSha)）。")
+                            Text(merged.summary)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Palette.okText)
                                 .padding(12)
@@ -1042,7 +1042,7 @@ private struct DeliveryReviewSheet: View {
                                 .background(Palette.okText.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                         }
 
-                        // 4. 一键安全合入
+                        // 4. 推送并开 PR（没有远端的仓库才本地合入）
                         Button {
                             Task { await performMerge() }
                         } label: {
@@ -1052,7 +1052,7 @@ private struct DeliveryReviewSheet: View {
                                 } else {
                                     Image(systemName: "arrow.triangle.merge")
                                 }
-                                Text(isMerging ? "正在安全合入…" : "安全合入 \(currentBranch)")
+                                Text(isMerging ? "正在推送…" : "推送并开 PR")
                                     .font(.system(size: 15, weight: .semibold))
                             }
                             .frame(maxWidth: .infinity)
@@ -1180,7 +1180,7 @@ private struct DualPipelineSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("隔离副本编码 → 自动落交付分支 → 交叉审查 → 一键安全合入")
+                        Text("隔离副本编码 → 项目校验 → 交叉审查 → 推送并开 PR")
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.inkMuted)
 
@@ -1320,7 +1320,7 @@ private struct DualPipelineSheet: View {
 
                             if let mergeResult, mergeResult.ok {
                                 Label(
-                                    "已安全合入 \(mergeResult.intoBranch)（\(mergeResult.commitSha)）",
+                                    mergeResult.summary,
                                     systemImage: "checkmark.seal.fill"
                                 )
                                 .font(.system(size: 13, weight: .semibold))
@@ -1335,7 +1335,7 @@ private struct DualPipelineSheet: View {
                                         } else {
                                             Image(systemName: "checkmark.circle.fill")
                                         }
-                                        Text(isMerging ? "正在安全合入…" : "一键安全合入 \(result.baseBranch ?? result.base ?? "主分支")")
+                                        Text(isMerging ? "正在推送…" : "推送并开 PR")
                                             .font(.system(size: 14, weight: .semibold))
                                     }
                                     .frame(maxWidth: .infinity)

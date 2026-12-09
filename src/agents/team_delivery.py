@@ -179,10 +179,14 @@ def _verify(repo_root: str, path: Any, cmd: List[str], run_tests: Any = None) ->
 
 
 def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = None,
-                  verify: bool = True) -> tuple[str, Dict[str, Any]]:
-    """Collect and verify a patch before publishing its branch."""
+                  verify: bool = True, personal: Optional[bool] = None) -> tuple[str, Dict[str, Any]]:
+    """Collect and verify a patch before publishing its branch.
+
+    ``personal`` 选宿主侧 Git 的口径（不跑仓库钩子与外部助手）；默认沿用旧约定「不验证即个人路径」。
+    双 harness 流程走个人路径但要验证，所以两者要能分开指定。"""
     from src.agents import worktree
-    diff = worktree.collect_diff(path, **({"personal": True} if not verify else {}))
+    personal = (not verify) if personal is None else personal
+    diff = worktree.collect_diff(path, **({"personal": True} if personal else {}))
     if not diff.strip():
         return "", {"round": number, "files": [], **({"error": "成员没有改动任何文件"} if verify else {})}
     files = list(dict.fromkeys(worktree.diff_paths(diff)))

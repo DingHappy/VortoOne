@@ -520,6 +520,17 @@ public struct V2MergeBranchResponse: Codable, Equatable, Sendable {
     public let mergedBranch: String
     public let intoBranch: String
     public let commitSha: String
+    /// "pull_request"：已推送并开 PR；"local_merge"：仓库没有远端，已在本地合入。旧服务端不返回。
+    public let mode: String?
+    public let prUrl: String?
+
+    /// 给用户看的一句话：开了 PR 就说 PR，本地合入就说合入。
+    public var summary: String {
+        if mode == "pull_request" {
+            return prUrl.map { "已推送 \(mergedBranch) 并开了 PR：\($0)" } ?? "已推送 \(mergedBranch)，请在网页上开 PR。"
+        }
+        return "已将 \(mergedBranch) 合入 \(intoBranch)（提交 \(commitSha)）。"
+    }
 }
 
 public struct V2MainHarnessSessionSummary: Codable, Equatable, Sendable {

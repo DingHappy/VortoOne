@@ -815,7 +815,18 @@ def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkey
     assert r_dirty.status_code == 409
     (repo / "dirty.txt").unlink()
 
-    # 5. 工作区干净后一键安全合入 main
+    # 5. 没有远端的仓库也不在本地直接合进默认分支 main
+    r_main = client.post(
+        f"/api/app/organizations/{org_id}/projects/DemoRepo/merge",
+        headers=owner_h,
+        json={"branch": "vorto/team-codex-r1"},
+    )
+    assert r_main.status_code == 409, r_main.text
+    assert "PR" in r_main.json()["error"]["message"]
+    assert "hello {name}" not in (repo / "app.py").read_text(encoding="utf-8")
+
+    # 6. 当前在非默认分支上：没有远端时本地合入
+    git("checkout", "-b", "develop")
     r_merge = client.post(
         f"/api/app/organizations/{org_id}/projects/DemoRepo/merge",
         headers=owner_h,
@@ -823,7 +834,8 @@ def test_project_delivery_branch_diff_cross_harness_review_and_safe_merge(monkey
     )
     assert r_merge.status_code == 200, r_merge.text
     assert r_merge.json()["ok"] is True
-    assert r_merge.json()["intoBranch"] == "main"
+    assert r_merge.json()["mode"] == "local_merge"
+    assert r_merge.json()["intoBranch"] == "develop"
     assert "hello {name}" in (repo / "app.py").read_text(encoding="utf-8")
 
 
@@ -1091,7 +1103,8 @@ def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path, iso
     # 主分支尚未被改动（隔离 worktree 保护）
     assert "-> int:" not in (repo / "calc.py").read_text(encoding="utf-8")
 
-    # 一键安全合入交付分支
+    # 没有远端：切到非默认分支后才能本地合入交付分支
+    git("checkout", "-b", "develop")
     r_merge = client.post(
         f"/api/app/organizations/{org_id}/projects/DualRepo/merge",
         headers=owner_h,
@@ -1260,7 +1273,8 @@ def test_smart_harness_routing_and_pipeline_run_history(monkeypatch, tmp_path, i
     assert runs[0]["stage"] == "done"
     assert runs[0]["merged"] is False
 
-    # 合入后历史记录自动更新为 merged
+    # 合入后历史记录自动更新为 merged（没有远端，在非默认分支上本地合入）
+    git("checkout", "-b", "develop")
     r_merge = client.post(
         f"/api/app/organizations/{org_id}/projects/RouteRepo/merge",
         headers=owner_h,

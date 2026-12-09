@@ -8236,9 +8236,27 @@ export interface CrossReviewResult {
 
 export interface MergeBranchResult {
   ok: boolean;
+  /** pull_request：已推送并开 PR（合并留给代码托管平台）；local_merge：仓库没有远端，已在本地合入。 */
+  mode?: "pull_request" | "local_merge";
+  branch?: string;
+  base?: string;
+  pushed?: boolean;
+  prUrl?: string | null;
+  compareUrl?: string | null;
+  message?: string;
   mergedBranch: string;
   intoBranch: string;
   commitSha: string;
+}
+
+export interface DeliveryVerification {
+  /** true 通过；false 没通过；null 项目没有匹配的校验配置，没跑。 */
+  verified?: boolean | null;
+  verifyCmd?: string;
+  verifyOutput?: string;
+  attempts?: number;
+  preexistingFailures?: number;
+  flaky?: number;
 }
 
 export interface DualPipelineInput {
@@ -8248,7 +8266,7 @@ export interface DualPipelineInput {
   focus?: string;
 }
 
-export interface DualPipelineResult {
+export interface DualPipelineResult extends DeliveryVerification {
   ok: boolean;
   runId?: string | null;
   stage?: string;
@@ -8267,14 +8285,14 @@ export interface DualPipelineResult {
   error: string | null;
 }
 
-export interface DualPipelineRunRecord {
+export interface DualPipelineRunRecord extends DeliveryVerification {
   id: string;
   project: string;
   task: string;
   focus: string;
   builderHarnessId: string;
   reviewerHarnessId: string;
-  stage: "preparing" | "building" | "reviewing" | "done" | "failed" | "merged" | string;
+  stage: "preparing" | "building" | "verifying" | "reviewing" | "done" | "failed" | "merged" | "published" | string;
   ok: boolean | null;
   branch: string;
   baseBranch: string;
@@ -8288,6 +8306,7 @@ export interface DualPipelineRunRecord {
   error?: string | null;
   merged: boolean;
   commitSha?: string | null;
+  prUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
