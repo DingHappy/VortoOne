@@ -208,6 +208,7 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_MAX_RUN_FILES` | 控制台运行记录保留条数（默认 200；0、负数或非法值按默认处理，不会清空）。 | `workflow/workbench/runs.py` |
 | `VORTOONE_AUDIT_RETENTION_MONTHS` | 审计日志按月归档的保留月数（默认 `6`，下限 `1`；超期归档文件在下次轮转时自动清理）。 | `gateway/audit.py` |
 | `VORTOONE_AUDIT_MAX_BYTES` | 活跃 `audit.log` 单文件大小上限（默认 20 MiB，下限 4096 字节；达到后立即归档到 `.vortoone/audit-archive/`）。 | `gateway/audit.py` |
+| `VORTOONE_WIKI_EMBEDDING_API_KEY` | Wiki 可选语义检索在 `provider=openai_compatible`（自定义 `/v1/embeddings` 端点）时使用的 Bearer API Key（本机 Ollama 或复用已存 AI 密钥时无需设置）。 | `workflow/wiki_embeddings.py` |
 
 ## Mobile Gateway v2 与统一登录薄平台（ADR-036）
 
