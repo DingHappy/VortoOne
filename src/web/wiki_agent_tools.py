@@ -16,6 +16,12 @@ def build_wiki_tools(root: str, task, staff_member_id: str):
     from src.workflow import wiki
 
     agent_id = views.member_agent_id(root, staff_member_id)
+    channel_id = (
+        getattr(task, "channel_id", None)
+        or (getattr(task, "channel", None) or {}).get("id")
+        if task is not None
+        else None
+    )
 
     async def search(args):
         try:
@@ -28,7 +34,7 @@ def build_wiki_tools(root: str, task, staff_member_id: str):
 
     async def read(args):
         try:
-            page = wiki.agent_page(root, agent_id, str(args.get("slug") or ""))
+            page = wiki.agent_page(root, agent_id, str(args.get("slug") or ""), channel_id=channel_id)
         except (OSError, ValueError) as error:
             return f"Wiki 暂时读不出来：{error}"
         if page is None:

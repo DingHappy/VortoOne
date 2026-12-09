@@ -172,11 +172,12 @@ def test_root_audience_refuses_unsupported_axes_and_updates_under_lock(home):
     endpoint = wiki + "/folder-audience"
     page = _page(owner, base, title="Shared", folder="Operations")
     body = _access("", first.member_id)
-    for invalid in (body | {"folder": "../"}, {"folder": ""}, _access("", "unknown")):
+    for invalid in (body | {"folder": "../"}, {"folder": ""}, _access("", "unknown"),
+                    body | {"editors": {}},
+                    {"folder": "", "audience": {"roleIds": ["role-id"], "userIds": []}}):
         assert owner.put(endpoint, json=invalid).status_code == 400
-    for unsupported in (body | {"editors": {}}, body | {"agentIds": ["agent"]},
-                        body | {"agentEditorIds": ["agent"]},
-                        {"folder": "", "audience": {"roleIds": ["role-id"], "userIds": []}}):
+    for unsupported in (body | {"agentIds": ["agent"]},
+                        body | {"agentEditorIds": ["agent"]}):
         assert owner.put(endpoint, json=unsupported).status_code == 409
     assert owner.get(endpoint, params={"folder": "Operations"}).json() == {"own": None, "above": None}
 
