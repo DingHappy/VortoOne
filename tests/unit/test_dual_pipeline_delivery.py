@@ -322,6 +322,7 @@ def test_a_rate_limited_builder_is_recorded_and_the_next_start_suggests_another(
     first = client.post(f"{base}/projects/Demo/dual-pipeline", headers=h,
                         json={"task": "修好 add", "builderHarnessId": "codex", "reviewerHarnessId": "claude-code"})
     assert first.status_code == 200 and first.json()["ok"] is False and "额度用完了" in first.json()["error"]
+    assert first.json()["stage"] == "waiting_quota"          # 挂起等额度，不是直接失败
 
     # 主人再点名 Codex：开始前就拦下，说清楚并推荐现在能用的
     again = client.post(f"{base}/projects/Demo/dual-pipeline", headers=h,

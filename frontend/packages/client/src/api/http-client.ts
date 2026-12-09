@@ -204,6 +204,7 @@ import type {
   PhoneKeys,
   CrossReviewResult,
   DualPipelineResult,
+  DualPipelineRunAction,
   DualPipelineRunsResponse,
   HarnessesResponse,
   HarnessQuotasResponse,
@@ -1166,6 +1167,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       projectDualPipelines: (orgId, projectName, limit = 20) =>
         request<DualPipelineRunsResponse>(
           `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines?limit=${limit}`,
+        ),
+      resumeDualPipeline: (orgId, projectName, runId, input) =>
+        request<DualPipelineRunAction>(
+          `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines/${enc(runId)}/resume`,
+          { method: "POST", json: input },
+        ),
+      cancelDualPipeline: (orgId, projectName, runId) =>
+        request<DualPipelineRunAction>(
+          `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines/${enc(runId)}/cancel`,
+          { method: "POST" },
         ),
       updateHarnessRouting: (orgId, input) =>
         request<HarnessRoutingPolicy>(`${org(orgId)}/harness-routing`, {

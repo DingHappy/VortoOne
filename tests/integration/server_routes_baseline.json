@@ -2848,6 +2848,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines/{run_id}/cancel",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines/{run_id}/resume",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/projects/{project_name}/merge",
     "methods": [
       "POST"

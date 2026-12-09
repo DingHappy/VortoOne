@@ -472,6 +472,7 @@ async def run_harness_turn(
             "error": run.error or None,
             "model": model.strip() or None,
             "sessionReused": session_reused,
+            "rateLimited": bool(getattr(run, "rate_limited", False)),
         }
 
     if spec.id == "antigravity":
@@ -547,7 +548,8 @@ async def run_harness_turn(
             err_s = str(error)
             rl = any(sig in err_s.lower() for sig in ("rate limit", "rate_limit", "quota", "429"))
             record_harness_usage(session_root or os.getcwd(), spec.id, ok=False, rate_limited=rl, error=err_s)
-            return {"harnessId": spec.id, "ok": False, "text": "", "error": err_s, "model": model.strip() or None}
+            return {"harnessId": spec.id, "ok": False, "text": "", "error": err_s, "model": model.strip() or None,
+                    "rateLimited": rl}
     from src.agents.harness_quotas import record_harness_usage
 
     err_s = str(res.error or "")
@@ -559,4 +561,5 @@ async def run_harness_turn(
         "text": res.text or "",
         "error": res.error or None,
         "model": model.strip() or None,
+        "rateLimited": rl,
     }
