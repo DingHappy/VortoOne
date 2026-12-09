@@ -183,3 +183,156 @@ def test_github_compare_link_is_built_only_for_github_remotes(tmp_path):
         "https://github.com/example/demo/compare/main...vorto/team-x-r1?expand=1")
     _git(repo, "remote", "set-url", "origin", "https://gitlab.example.com/a/b.git")
     assert hrev._github_compare_url(str(repo), "main", "vorto/team-x-r1") is None
+
+
+# ── 实测（2026-12-09）发现的三个问题 ─────────────────────────────────────────────
+
+
+def test_an_empty_review_is_retried_once_and_never_counted_as_passed(
+        monkeypatch, tmp_path, harnesses, isolated_personal_codex_git):
+    repo = _repo(tmp_path / "repo")
+    _builder(monkeypatch, ["def add(a, b):\n    return a + b\n"])
+    answers = iter(["", "  \n"])
+    calls = []
+
+    async def empty_review(hid, prompt, **_kw):
+        calls.append(hid)
+        return {"harnessId": hid, "ok": True, "text": next(answers), "error": None}
+
+    monkeypatch.setattr(hrev, "run_harness_turn", empty_review)
+    result = asyncio.run(hrev.run_dual_harness_pipeline(str(repo), "修好 add", "codex", "claude-code"))
+
+    assert len(calls) == 2                                # 空审查重试一次
+    assert result["reviewOk"] is False
+    assert "没有交回审查内容" in result["error"] and "没有算作通过" in result["error"]
+
+
+def test_an_empty_first_review_followed_by_a_real_one_passes(monkeypatch, tmp_path, isolated_personal_codex_git):
+    repo = _repo(tmp_path / "repo")
+    _git(repo, "checkout", "-q", "-b", "vorto/team-demo-r1")
+    (repo / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "fix add")
+    answers = iter(["", "推荐合入"])
+
+    async def review(hid, prompt, **_kw):
+        return {"harnessId": hid, "ok": True, "text": next(answers), "error": None}
+
+    monkeypatch.setattr(hrev, "run_harness_turn", review)
+    result = asyncio.run(hrev.run_cross_harness_review(str(repo), "vorto/team-demo-r1", "claude-code", base="main"))
+
+    assert result["ok"] is True and result["review"] == "推荐合入" and result["error"] is None
+
+
+def test_delivery_commit_and_pr_title_come_from_the_task_not_the_internal_id(
+        monkeypatch, tmp_path, harnesses, isolated_personal_codex_git):
+    from src.agents.team_delivery import delivery_commit_message
+
+    assert delivery_commit_message("dual-1", 1, "") == "team(dual-1): 第 1 轮"
+    long_title = "给" * 100
+    assert delivery_commit_message("dual-1", 2, long_title).splitlines()[0] == "给" * 71 + "…"
+
+    repo = _repo(tmp_path / "repo")
+    _builder(monkeypatch, ["def add(a, b):\n    return a + b\n"])
+    task = "\n## 修好 calc.add 的加法\n\n现在返回的是差。"
+    result = asyncio.run(hrev.run_dual_harness_pipeline(str(repo), task, "codex", "claude-code"))
+
+    subject = _git(repo, "log", "-1", "--format=%s", result["branch"]).stdout.strip()
+    body = _git(repo, "log", "-1", "--format=%b", result["branch"]).stdout
+    assert subject == "修好 calc.add 的加法"                # 开 PR 时的标题取的就是这一行
+    assert "现在返回的是差" in body and "VortoOne 开发交付：team(dual-" in body
+
+
+def _set_quota(root, harness_id, **entry):
+    from src.agents import harness_quotas
+
+    store = harness_quotas._load_store(str(root))
+    store[harness_id] = entry
+    harness_quotas._save_store(str(root), store)
+
+
+def test_block_reason_follows_the_recorded_reset_time(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from src.agents.harness_quotas import harness_block_reason
+
+    now = 1_900_000_000.0
+    assert harness_block_reason(str(tmp_path), "codex", now_ts=now) == ""
+    _set_quota(tmp_path, "codex", rateLimitStatus="rate_limited", rateLimitedResetsAt=int(now + 1800))
+    reason = harness_block_reason(str(tmp_path), "codex", name="Codex", now_ts=now)
+    assert reason.startswith("Codex 的订阅额度用完了") and "30 分钟" in reason
+    assert harness_block_reason(str(tmp_path), "codex", now_ts=now + 3600) == ""     # 过了刷新时间就放行
+
+    window = {"remainingPercent": 0, "resetsAt": int(now + 7200), "durationMinutes": 300}
+    _set_quota(tmp_path, "codex", windows=[window])
+    assert "额度用完了" in harness_block_reason(str(tmp_path), "codex", now_ts=now)
+
+    # 没有刷新时间的限流记录只拦一小时，不会把引擎永久挡住
+    recent = datetime.fromtimestamp(now - 600, timezone.utc).isoformat()
+    _set_quota(tmp_path, "codex", rateLimitStatus="rate_limited", lastRateLimitedAt=recent)
+    assert harness_block_reason(str(tmp_path), "codex", now_ts=now)
+    old = (datetime.fromtimestamp(now, timezone.utc) - timedelta(hours=2)).isoformat()
+    _set_quota(tmp_path, "codex", rateLimitStatus="rate_limited", lastRateLimitedAt=old)
+    assert harness_block_reason(str(tmp_path), "codex", now_ts=now) == ""
+
+
+def test_a_rate_limited_builder_is_recorded_and_the_next_start_suggests_another(
+        monkeypatch, tmp_path, isolated_personal_codex_git):
+    from fastapi.testclient import TestClient
+
+    from src.web import app_views
+    from src.web.server import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-quota-token")
+    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(tmp_path / "resident_projects.json"))
+    org_id = app_views.home_id(str(tmp_path))
+    repo = _repo(tmp_path / "repo")
+    names = {"codex": "ChatGPT (Codex)", "claude-code": "Claude Code", "opencode": "OpenCode"}
+
+    def info(hid):
+        return {"id": hid, "name": names[hid], "installed": True, "ready": True, "status": "ready"}
+
+    async def inspect(hid):
+        return info(hid) if hid in names else None
+
+    async def inspect_all():
+        return {"harnesses": [info(h) for h in names]}
+
+    built = []
+
+    async def run_developer(engine, model, prompt, *, workdir, **_kw):
+        built.append(engine)
+        if engine == "codex":
+            return AcpResult(error="ChatGPT (Codex) 的订阅额度用完了，等额度恢复后再交给它", rate_limited=True)
+        (Path(workdir) / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+        return AcpResult(text="改好了")
+
+    async def review(hid, prompt, **_kw):
+        return {"harnessId": hid, "ok": True, "text": "推荐合入", "error": None}
+
+    monkeypatch.setattr(hr, "inspect_harness", inspect)
+    monkeypatch.setattr(hr, "inspect_all_harnesses", inspect_all)
+    monkeypatch.setattr(team_engines, "run_developer", run_developer)
+    monkeypatch.setattr(hrev, "run_harness_turn", review)
+    client = TestClient(app)
+    h = {"Authorization": "Bearer owner-quota-token", "Origin": "http://testserver"}
+    base = f"/api/app/organizations/{org_id}"
+    assert client.post(f"{base}/projects", headers=h, json={"name": "Demo", "repoRoot": str(repo)}).status_code == 200
+
+    first = client.post(f"{base}/projects/Demo/dual-pipeline", headers=h,
+                        json={"task": "修好 add", "builderHarnessId": "codex", "reviewerHarnessId": "claude-code"})
+    assert first.status_code == 200 and first.json()["ok"] is False and "额度用完了" in first.json()["error"]
+
+    # 主人再点名 Codex：开始前就拦下，说清楚并推荐现在能用的
+    again = client.post(f"{base}/projects/Demo/dual-pipeline", headers=h,
+                        json={"task": "修好 add", "builderHarnessId": "codex", "reviewerHarnessId": "claude-code"})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "harness_rate_limited"
+    assert "额度用完了" in again.json()["error"]["message"] and "换 Claude Code" in again.json()["error"]["message"]
+    assert built == ["codex"]
+
+    # 不点名时自动跳过额度用完的引擎
+    auto = client.post(f"{base}/projects/Demo/dual-pipeline", headers=h, json={"task": "修好 add"})
+    assert auto.status_code == 200, auto.text
+    assert auto.json()["ok"] is True and auto.json()["builderHarnessId"] != "codex"
+    assert auto.json()["builderHarnessId"] != auto.json()["reviewerHarnessId"]
+    assert built[-1] != "codex"

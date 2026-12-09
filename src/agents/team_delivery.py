@@ -208,13 +208,25 @@ def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = No
     return diff, delivery
 
 
+def delivery_commit_message(child_id: str, number: int, objective: str) -> str:
+    """交付提交说明：标题用任务第一行（推送开 PR 时也用它当标题），内部编号放到正文末尾。"""
+    marker = f"team({child_id}): 第 {number} 轮"
+    lines = [line.strip() for line in (objective or "").splitlines()]
+    first = next((line for line in lines if line), "")
+    first = first.lstrip("#").strip()
+    if not first:
+        return marker
+    title = first if len(first) <= 72 else first[:71].rstrip() + "…"
+    return f"{title}\n\n{objective.strip()[:500]}\n\nVortoOne 开发交付：{marker}"
+
+
 def land_round(repo_root: str, diff: str, delivery: Dict[str, Any], *, child_id: str, objective: str,
                personal: bool) -> None:
     """Publish the branch and record its outcome even if the caller is waiting on cancellation."""
     from src.agents import worktree
 
     branch = branch_name(child_id, delivery["round"])
-    message = f"team({child_id}): 第 {delivery['round']} 轮\n\n{objective[:500]}"
+    message = delivery_commit_message(child_id, delivery["round"], objective)
     landed = worktree.apply_diff_to_branch(repo_root, branch, diff, message,
                                            **({"run_hooks": False} if personal else {}))
     if not landed.get("ok"):

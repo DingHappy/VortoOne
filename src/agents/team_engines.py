@@ -335,7 +335,8 @@ async def run_cli_developer(engine: str, model: str, prompt: str, *, timeout: fl
         error = f"{ENGINE_LABELS[engine]} 的订阅额度用完了，等额度恢复后再交给它"
     elif error and workers.is_unavailable(run):
         error = f"{ENGINE_LABELS[engine]} 现在不可用（可能没有登录）：{error[:200]}"
-    return AcpResult(text=run.final_text, error=error, networked=run.used_network)
+    return AcpResult(text=run.final_text, error=error, networked=run.used_network,
+                     rate_limited=bool(run.rate_limited))
 
 
 @dataclass

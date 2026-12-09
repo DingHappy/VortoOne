@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 import re
 import shutil
@@ -20,6 +21,8 @@ from typing import Any, Dict, List, Optional
 import uuid
 
 from src.agents.harness_registry import get_harness_spec, run_harness_turn
+
+logger = logging.getLogger(__name__)
 
 _MAX_DIFF_CHARS = 24_000
 _DELIVERY_PREFIXES = ("vorto/", "codex/", "harness/")
@@ -169,9 +172,19 @@ async def run_cross_harness_review(
         f"<git_diff_data>\n{diff_info['diff']}\n</git_diff_data>"
     )
 
-    res = await run_harness_turn(spec.id, prompt, timeout=timeout)
+    # 引擎偶尔「成功」却交回空文本：空审查不能算通过，重试一次，仍然空就如实报错
+    res: Dict[str, Any] = {}
+    for _ in range(2):
+        res = await run_harness_turn(spec.id, prompt, timeout=timeout)
+        if not res.get("ok") or str(res.get("text") or "").strip():
+            break
+    ok = bool(res.get("ok"))
+    error = res.get("error")
+    if ok and not str(res.get("text") or "").strip():
+        ok = False
+        error = f"{spec.name} 两次都没有交回审查内容，没有算作通过；请重新审查或换一个审查引擎"
     return {
-        "ok": bool(res.get("ok")),
+        "ok": ok,
         "reviewerHarnessId": spec.id,
         "reviewerName": spec.name,
         "branch": diff_info["branch"],
@@ -179,7 +192,7 @@ async def run_cross_harness_review(
         "filesCount": diff_info["filesCount"],
         "stat": diff_info["stat"],
         "review": str(res.get("text") or ""),
-        "error": res.get("error"),
+        "error": error,
     }
 
 
@@ -311,6 +324,22 @@ def deliver_branch(repo_root: str, branch: str) -> Dict[str, Any]:
     }
 
 
+def _record_builder_quota(workspace_root: str, harness_id: str, result: Any, failure: str) -> None:
+    """编码引擎这一轮的额度结果记进台账：限流了下次开始前就能先拦下、推荐别的引擎；成功则清掉限流。"""
+    if not workspace_root:
+        return
+    from src.agents.harness_quotas import record_harness_usage
+
+    rate_limited = bool(getattr(result, "rate_limited", False))
+    if not rate_limited and failure:
+        return                              # 其它失败不算额度问题，也不清掉已有的限流记录
+    try:
+        record_harness_usage(workspace_root, harness_id, ok=not rate_limited,
+                             rate_limited=rate_limited, error=failure or None)
+    except OSError:
+        logger.warning("记录编码引擎额度失败", exc_info=True)
+
+
 def _fix_prompt(task: str, delivery: Dict[str, Any]) -> str:
     output = str(delivery.get("verify_output") or "")[-_FIX_OUTPUT_CHARS:]
     return (
@@ -425,6 +454,7 @@ async def run_dual_harness_pipeline(
             )
             texts.append(str(getattr(build_res, "text", "") or ""))
             builder_failure = str(getattr(build_res, "error", "") or "")
+            _record_builder_quota(workspace_root, builder_spec.id, build_res, builder_failure)
             if builder_failure:
                 break                      # 编码引擎本身失败：保留上一轮校验过的改动（若有）
             if workspace_root and run_id:
