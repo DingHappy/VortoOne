@@ -7,8 +7,10 @@ import {
   useMergeProjectBranch,
   useProjectBranches,
   useProjectDiff,
+  useCancelDualPipeline,
   useProjectDualPipelines,
   useRefreshHarnessQuotas,
+  useResumeDualPipeline,
   useRegisterProject,
   useResetMainHarnessSession,
   useRunDualPipeline,
@@ -822,9 +824,29 @@ function pipelineStageLabel(stage: string, zh: boolean): string {
       return zh ? "待交付" : "Ready to deliver";
     case "failed":
       return zh ? "失败" : "Failed";
+    case "waiting_quota":
+      return zh ? "等额度恢复" : "Waiting for quota";
+    case "interrupted":
+      return zh ? "已中断" : "Interrupted";
+    case "cancelled":
+      return zh ? "已取消" : "Cancelled";
     default:
       return stage;
   }
+}
+
+/** 还在跑的阶段：界面每 1.5 秒看一次进度。 */
+const RUNNING_STAGES = new Set(["preparing", "building", "verifying", "reviewing"]);
+/** 挂起着、可以接着做的阶段。 */
+const RESUMABLE_STAGES = new Set(["waiting_quota", "interrupted"]);
+
+function resumeTimeText(epochSeconds: number, zh: boolean, language: string): string {
+  const at = new Date(epochSeconds * 1000);
+  const minutes = Math.max(1, Math.round((at.getTime() - Date.now()) / 60000));
+  const clock = at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+  if (minutes < 60) return zh ? `约 ${minutes} 分钟后（${clock}）` : `in about ${minutes} min (${clock})`;
+  const hours = Math.round(minutes / 6) / 10;
+  return zh ? `约 ${hours} 小时后（${clock}）` : `in about ${hours} h (${clock})`;
 }
 
 function DualHarnessPipelineDialog({
@@ -859,18 +881,39 @@ function DualHarnessPipelineDialog({
   const [focus, setFocus] = useState("");
   const [result, setResult] = useState<DualPipelineResult | null>(null);
   const [mergeResult, setMergeResult] = useState<MergeBranchResult | null>(null);
+  // 后台跑的那次：进度、等额度、结果都从运行记录里读
+  const [trackedRunId, setTrackedRunId] = useState<string | null>(null);
+  const [switchTo, setSwitchTo] = useState("");
 
   const runPipeline = useRunDualPipeline(orgId, project.name);
   const mergeBranch = useMergeProjectBranch(orgId, project.name);
-  const historyQuery = useProjectDualPipelines(orgId, project.name, true, runPipeline.isPending ? 1500 : false);
+  const resumePipeline = useResumeDualPipeline(orgId, project.name);
+  const cancelPipeline = useCancelDualPipeline(orgId, project.name);
+  const [pollMs, setPollMs] = useState<number | false>(false);
+  const historyQuery = useProjectDualPipelines(orgId, project.name, true, pollMs);
   const historyRuns = historyQuery.data?.runs ?? [];
-  const activeRun = runPipeline.isPending ? historyRuns[0] : undefined;
-  const busy = runPipeline.isPending || mergeBranch.isPending;
+  const trackedRun = trackedRunId ? historyRuns.find((run) => run.id === trackedRunId) : undefined;
+  const trackedStage = trackedRun?.stage ?? (trackedRunId ? "preparing" : "");
+  const running = runPipeline.isPending || RUNNING_STAGES.has(trackedStage);
+  const suspended = RESUMABLE_STAGES.has(trackedStage);
+  const busy = runPipeline.isPending || mergeBranch.isPending || resumePipeline.isPending || cancelPipeline.isPending;
+
+  useEffect(() => {
+    setPollMs(running ? 1500 : trackedStage === "waiting_quota" ? 30_000 : false);
+  }, [running, trackedStage]);
 
   const selectHistoricalRun = (run: DualPipelineRunRecord) => {
     setMergeResult(null);
+    if (RUNNING_STAGES.has(run.stage) || RESUMABLE_STAGES.has(run.stage)) {
+      setResult(null);
+      setSwitchTo("");
+      setTrackedRunId(run.id);
+      return;
+    }
+    setTrackedRunId(null);
+    const stopped = run.stage === "failed" || run.stage === "cancelled" || run.stage === "interrupted";
     setResult({
-      ok: run.ok !== false,
+      ok: run.ok !== false && !stopped,
       runId: run.id,
       stage: run.stage,
       builderHarnessId: run.builderHarnessId,
@@ -885,7 +928,40 @@ function DualHarnessPipelineDialog({
       diff: run.diff || "",
       review: run.review || "",
       reviewOk: Boolean(run.reviewOk),
-      error: run.error ?? null,
+      error: run.error ?? (run.stage === "cancelled" ? (zh ? "这次协作流已取消" : "This run was cancelled") : null),
+      verified: run.verified,
+      verifyCmd: run.verifyCmd,
+      verifyOutput: run.verifyOutput,
+      attempts: run.attempts,
+      preexistingFailures: run.preexistingFailures,
+      flaky: run.flaky,
+    });
+  };
+
+  // 后台那次跑完（或失败、取消）就把结果摊开
+  useEffect(() => {
+    if (trackedRun && !RUNNING_STAGES.has(trackedRun.stage) && !RESUMABLE_STAGES.has(trackedRun.stage)) {
+      selectHistoricalRun(trackedRun);
+    }
+    // 只在阶段变化时摊开一次
+  }, [trackedRun?.stage]);
+
+  const waitingPhase = trackedRun?.waiting?.phase ?? trackedRun?.phase ?? "build";
+  const waitingHarness =
+    trackedRun?.waiting?.harnessId ??
+    (waitingPhase === "review" ? trackedRun?.reviewerHarnessId : trackedRun?.builderHarnessId) ??
+    "";
+  const switchOptions = (waitingPhase === "review" ? readyHarnesses : builderOptions).map((h) => ({
+    value: h.id,
+    label: h.id === waitingHarness ? (zh ? `${h.name}（原来的）` : `${h.name} (same)`) : h.name,
+  }));
+  const switchTarget = switchTo || waitingHarness;
+
+  const onResume = () => {
+    if (!trackedRunId) return;
+    resumePipeline.mutate({
+      runId: trackedRunId,
+      ...(waitingPhase === "review" ? { reviewerHarnessId: switchTarget } : { builderHarnessId: switchTarget }),
     });
   };
 
@@ -895,14 +971,25 @@ function DualHarnessPipelineDialog({
     if (!cleanTask || !builderId || !reviewerId || busy) return;
     setResult(null);
     setMergeResult(null);
+    setTrackedRunId(null);
     runPipeline.mutate(
       {
         task: cleanTask,
         builderHarnessId: builderId,
         reviewerHarnessId: reviewerId,
         focus: focus.trim() || undefined,
+        background: true,
       },
-      { onSuccess: (data) => setResult(data) },
+      {
+        onSuccess: (data) => {
+          if (data.accepted && data.runId) {
+            setSwitchTo("");
+            setTrackedRunId(data.runId);
+          } else {
+            setResult(data);
+          }
+        },
+      },
     );
   };
 
@@ -912,8 +999,8 @@ function DualHarnessPipelineDialog({
       title={zh ? `双引擎协作流 · ${project.name}` : `Dual-Harness Pipeline · ${project.name}`}
       description={
         zh
-          ? "选定编码 Harness 在隔离 worktree 写代码，VortoOne 跑项目校验（没通过就交回重做），绿了再由审查 Harness 交叉 Code Review，最后推送分支并开 PR。"
-          : "Run a coding harness in an isolated worktree, run the project checks (sending failures back for a fix), cross-review with a second harness once green, then push the branch and open a PR."
+          ? "选定编码 Harness 在隔离 worktree 写代码，VortoOne 跑项目校验（没通过就交回重做），绿了再由审查 Harness 交叉 Code Review，最后推送分支并开 PR。在后台跑，关掉窗口也不影响；引擎额度用完会挂起，恢复后自动接着做。"
+          : "Run a coding harness in an isolated worktree, run the project checks (sending failures back for a fix), cross-review with a second harness once green, then push the branch and open a PR. Runs in the background; if a harness runs out of quota the run pauses and picks up when it recovers."
       }
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
@@ -976,12 +1063,12 @@ function DualHarnessPipelineDialog({
             </>
           )}
 
-          {runPipeline.isPending && (
+          {running && (
             <Alert tone="neutral">
               <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 <strong>{zh ? "实时阶段进度：" : "Live stage:"}</strong>
                 {(["preparing", "building", "verifying", "reviewing", "done"] as const).map((st) => {
-                  const currentStage = activeRun?.stage ?? "preparing";
+                  const currentStage = trackedStage || "preparing";
                   const order = ["preparing", "building", "verifying", "reviewing", "done"];
                   const curIdx = order.indexOf(currentStage);
                   const idx = order.indexOf(st);
@@ -994,6 +1081,60 @@ function DualHarnessPipelineDialog({
                 })}
               </div>
             </Alert>
+          )}
+
+          {running && trackedRunId && (
+            <Alert tone="neutral">
+              <div className="row small" style={{ gap: 8, justifyContent: "space-between", alignItems: "center" }}>
+                <span>{zh ? "在后台跑，可以关掉这个窗口，回来在记录里看结果。" : "Running in the background; you can close this and check the run later."}</span>
+                <Button type="button" size="sm" disabled={busy} onClick={() => cancelPipeline.mutate(trackedRunId)}>
+                  {zh ? "取消" : "Cancel"}
+                </Button>
+              </div>
+            </Alert>
+          )}
+
+          {suspended && trackedRun && (
+            <Alert tone={trackedStage === "waiting_quota" ? "neutral" : "danger"}>
+              <div style={{ display: "grid", gap: 8 }}>
+                <span>
+                  {trackedStage === "waiting_quota" && trackedRun.waiting
+                    ? zh
+                      ? `${trackedRun.waiting.harnessName ?? trackedRun.waiting.harnessId} 的订阅额度用完了，${waitingPhase === "review" ? "审查" : "编码"}已挂起，预计${resumeTimeText(trackedRun.waiting.resumeAt, zh, i18n.language)}自动接着做。做到一半的改动保留着。`
+                      : `${trackedRun.waiting.harnessName ?? trackedRun.waiting.harnessId} is out of subscription quota. The ${waitingPhase === "review" ? "review" : "build"} is paused and resumes ${resumeTimeText(trackedRun.waiting.resumeAt, zh, i18n.language)}. Work so far is kept.`
+                    : trackedRun.error || (zh ? "这次协作流中断了，可以接着做。" : "This run was interrupted; you can continue it.")}
+                </span>
+                <div className="row small" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <span>{waitingPhase === "review" ? (zh ? "审查引擎" : "Reviewer") : zh ? "编码引擎" : "Builder"}</span>
+                  <Select
+                    id="dual-switch-select"
+                    value={switchTarget}
+                    disabled={busy}
+                    onValueChange={setSwitchTo}
+                    options={switchOptions}
+                  />
+                  <Button type="button" size="sm" variant="primary" loading={resumePipeline.isPending} disabled={busy || !switchTarget} onClick={onResume}>
+                    {switchTarget === waitingHarness
+                      ? zh
+                        ? "现在就接着做"
+                        : "Continue now"
+                      : zh
+                        ? "换它接着做"
+                        : "Continue with this one"}
+                  </Button>
+                  <Button type="button" size="sm" disabled={busy} onClick={() => cancelPipeline.mutate(trackedRun.id)}>
+                    {zh ? "取消" : "Cancel"}
+                  </Button>
+                </div>
+              </div>
+            </Alert>
+          )}
+
+          {resumePipeline.isError && (
+            <Alert tone="danger">{pipelineErrorText(t, resumePipeline.error, i18n.language, zh)}</Alert>
+          )}
+          {cancelPipeline.isError && (
+            <Alert tone="danger">{pipelineErrorText(t, cancelPipeline.error, i18n.language, zh)}</Alert>
           )}
 
           {runPipeline.isError && (
@@ -1097,7 +1238,7 @@ function DualHarnessPipelineDialog({
                 >
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                      <Chip tone={run.merged || run.stage === "done" || run.stage === "published" ? "done" : run.stage === "failed" ? "waiting" : "info"}>
+                      <Chip tone={run.merged || run.stage === "done" || run.stage === "published" ? "done" : run.stage === "failed" || run.stage === "interrupted" || run.stage === "waiting_quota" ? "waiting" : "info"}>
                         {pipelineStageLabel(run.stage, zh)}
                       </Chip>
                       <span className="muted">{`${run.builderHarnessId} → ${run.reviewerHarnessId}`}</span>
@@ -1124,7 +1265,7 @@ function DualHarnessPipelineDialog({
               type="submit"
               variant="primary"
               loading={runPipeline.isPending}
-              disabled={!task.trim() || !builderId || !reviewerId || busy}
+              disabled={!task.trim() || !builderId || !reviewerId || busy || running}
             >
               {zh ? "启动双引擎协作" : "Run Build + Review"}
             </Button>
@@ -1721,13 +1862,16 @@ function HarnessTestDialog({
   );
 }
 
+const PIPELINE_CODES = new Set(["harness_rate_limited", "harness_not_ready", "pipeline_not_resumable", "pipeline_not_cancellable"]);
+
 /** 启动协作流被拒：编码引擎额度用完时，服务端会说清哪个引擎、何时恢复、可以换谁，原话给人看。 */
 function pipelineErrorText(t: Parameters<typeof errorText>[0], error: unknown, language: string, zh: boolean): string {
-  if (error instanceof ApiError && (error.code === "harness_rate_limited" || error.code === "harness_not_ready")) {
+  if (error instanceof ApiError && PIPELINE_CODES.has(error.code)) {
     if (zh && error.message) return error.message;
-    return error.code === "harness_rate_limited"
-      ? "The coding harness is out of subscription quota. Pick another ready harness or wait for it to refresh."
-      : "The selected harness is not ready. Sign in to it first.";
+    if (error.code === "harness_rate_limited")
+      return "The harness is out of subscription quota. Pick another ready harness or wait for it to refresh.";
+    if (error.code === "harness_not_ready") return "The selected harness is not ready. Sign in to it first.";
+    return "This run is no longer waiting or interrupted. Refresh the run list.";
   }
   return errorText(t, error, language);
 }

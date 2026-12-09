@@ -156,6 +156,7 @@ import type {
   CreateHarnessAgentInput,
   CrossReviewInput,
   DualPipelineInput,
+  ResumeDualPipelineInput,
   HarnessRoutingInput,
   HarnessRunInput,
   RegisterProjectInput,
@@ -2287,6 +2288,25 @@ export function useRunDualPipeline(orgId: string, projectName: string) {
       void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
       void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) });
     },
+  });
+}
+
+export function useResumeDualPipeline(orgId: string, projectName: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ runId, ...input }: ResumeDualPipelineInput & { runId: string }) =>
+      api.approvals.resumeDualPipeline(orgId, projectName, runId, input),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) }),
+  });
+}
+
+export function useCancelDualPipeline(orgId: string, projectName: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => api.approvals.cancelDualPipeline(orgId, projectName, runId),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) }),
   });
 }
 

@@ -1911,6 +1911,13 @@ class _DualPipelineBody(BaseModel):
     builderHarnessId: str = Field(default="", max_length=64)
     reviewerHarnessId: str = Field(default="", max_length=64)
     focus: str = Field(default="", max_length=400)
+    background: bool = False
+
+
+class _ResumePipelineBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    builderHarnessId: str = Field(default="", max_length=64)
+    reviewerHarnessId: str = Field(default="", max_length=64)
 
 
 class _HarnessRoutingBody(BaseModel):
@@ -2075,7 +2082,8 @@ async def dual_harness_project_pipeline(
 ):
     """一键双引擎协作流：先由编码 Harness 在隔离副本写代码并落分支，再自动由审查 Harness 做交叉 Code Review。"""
     from src.agents.harness_registry import inspect_all_harnesses, inspect_harness
-    from src.agents.harness_review import run_dual_harness_pipeline
+    from src.agents import dual_pipeline_jobs
+    from src.agents.harness_review import drive_dual_pipeline, start_dual_pipeline
     from src.agents.harness_quotas import harness_block_reason
     from src.agents.harness_routing import resolve_pipeline_harnesses, suggest_builder
 
@@ -2127,7 +2135,7 @@ async def dual_harness_project_pipeline(
 
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
-        return await run_dual_harness_pipeline(
+        run = await start_dual_pipeline(
             repo_root,
             body.task,
             builder_id,
@@ -2140,6 +2148,108 @@ async def dual_harness_project_pipeline(
         return _error(400, "invalid_pipeline_request", str(error))
     except KeyError:
         return _error(404, "not_found", "没有这个外部 Harness")
+    if body.background:
+        # 后台跑：立刻返回运行编号，界面看运行记录里的进度；关掉 Desktop 不影响它
+        dual_pipeline_jobs.spawn(root, run.run_id, drive_dual_pipeline(run))
+        return {
+            "ok": True,
+            "accepted": True,
+            "runId": run.run_id,
+            "stage": "preparing",
+            "builderHarnessId": run.builder.id,
+            "builderName": run.builder.name,
+            "reviewerHarnessId": run.reviewer.id,
+            "reviewerName": run.reviewer.name,
+        }
+    return await drive_dual_pipeline(run)
+
+
+def _pipeline_owner_refusal(request: Request, root: str, action: str):
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", f"只有已认证的所有者能{action}双引擎协作流")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", f"跨源请求不能{action}双引擎协作流")
+    return None
+
+
+def _project_run(root: str, project_name: str, run_id: str):
+    from src.agents.harness_routing import get_pipeline_run
+
+    record = get_pipeline_run(root, run_id)
+    if record is None or record.get("project") != project_name:
+        return None
+    return record
+
+
+@router.post(_ORG + "/projects/{project_name}/dual-pipelines/{run_id}/resume")
+async def resume_project_dual_pipeline(
+    org_id: str,
+    project_name: str,
+    run_id: str,
+    body: _ResumePipelineBody,
+    request: Request,
+    response: Response,
+):
+    """接着做一条等额度或已中断的协作流：现在就试，或换一个编码/审查引擎接着做（在后台跑）。"""
+    from src.agents import dual_pipeline_jobs
+    from src.agents.harness_quotas import harness_block_reason
+    from src.agents.harness_registry import inspect_harness
+
+    root = _pkg()._root(org_id)
+    response.headers["Cache-Control"] = "no-store"
+    refusal = _pipeline_owner_refusal(request, root, "接着做")
+    if refusal is not None:
+        return refusal
+    record = await asyncio.to_thread(_project_run, root, project_name, run_id)
+    if record is None:
+        return _error(404, "not_found", "没有这条协作流记录")
+    phase = "review" if record.get("phase") == "review" and record.get("branch") else "build"
+    builder_id = body.builderHarnessId.strip() or str(record.get("builderHarnessId") or "")
+    reviewer_id = body.reviewerHarnessId.strip() or str(record.get("reviewerHarnessId") or "")
+    target_id = reviewer_id if phase == "review" else builder_id
+    info = await inspect_harness(target_id)
+    if info is None:
+        return _error(404, "not_found", "没有这个外部 Harness")
+    if not info.get("ready"):
+        return _error(409, "harness_not_ready", f"{info.get('name', target_id)} 尚未就绪")
+    reason = await asyncio.to_thread(harness_block_reason, root, target_id, name=str(info.get("name") or target_id))
+    if reason:
+        return _error(409, "harness_rate_limited", reason + "；可以换一个引擎接着做，或等它恢复后自动继续")
+    try:
+        updated = await dual_pipeline_jobs.resume(
+            root, run_id, builder_harness_id=builder_id, reviewer_harness_id=reviewer_id,
+        )
+    except ValueError as error:
+        return _error(409, "pipeline_not_resumable", str(error))
+    except KeyError:
+        return _error(404, "not_found", "没有这个外部 Harness")
+    return {"ok": True, "run": updated}
+
+
+@router.post(_ORG + "/projects/{project_name}/dual-pipelines/{run_id}/cancel")
+async def cancel_project_dual_pipeline(
+    org_id: str,
+    project_name: str,
+    run_id: str,
+    request: Request,
+    response: Response,
+):
+    """取消一条进行中、等额度或已中断的协作流；已落的交付分支不删。"""
+    from src.agents import dual_pipeline_jobs
+
+    root = _pkg()._root(org_id)
+    response.headers["Cache-Control"] = "no-store"
+    refusal = _pipeline_owner_refusal(request, root, "取消")
+    if refusal is not None:
+        return refusal
+    if await asyncio.to_thread(_project_run, root, project_name, run_id) is None:
+        return _error(404, "not_found", "没有这条协作流记录")
+    try:
+        updated = dual_pipeline_jobs.cancel(root, run_id)   # 要在事件循环线程里取消后台任务
+    except ValueError as error:
+        return _error(409, "pipeline_not_cancellable", str(error))
+    return {"ok": True, "run": updated}
 
 
 @router.get(_ORG + "/harness-routing")
