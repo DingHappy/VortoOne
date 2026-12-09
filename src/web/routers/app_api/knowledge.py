@@ -752,8 +752,7 @@ async def wiki_graph(org_id: str, request: Request):
 
 @router.get(_WIKI + "/reads", member=member_auth.ALLOW)
 async def wiki_reads(org_id: str, request: Request):
-    # There is no agent Wiki reader, so no agent usage can contribute to this ranking.
-    return await _wiki_call(request, org_id, lambda _wiki: [])
+    return await _wiki_call(request, org_id, lambda wiki: wiki.top_reads())
 
 
 @router.get(_WIKI + "/search", member=member_auth.ALLOW)

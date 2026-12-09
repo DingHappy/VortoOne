@@ -439,15 +439,33 @@ _MAX_WIKI_IMPORT_BYTES = 24 * 1024 * 1024 + 64 * 1024
 
 
 def _wiki_for(root: str, actor):
-    """这个人眼里的 Wiki（能不能写、能不能管、看得到哪些公开频道的来源）。"""
+    """这个人眼里的 Wiki（能不能写、能不能管、身份组成员映射、看得到哪些公开频道的来源）。"""
     state = MemberRegistry(root).snapshot()
     if actor.is_member and actor.id not in state["members"]:
         raise WikiError(403, "forbidden", _NOT_MEMBER)
     keys = app_members.permission_keys(root, actor)
     owner_id = views.owner_id(root)
     people = frozenset({owner_id, *state["members"]})
-    return Wiki(root, WikiReader(actor, owner_id, people, "edit_wiki" in keys, "configure" in keys,
-                                 TeamChannels.readable_public_names(state, actor)))
+    known_roles = frozenset(gid for gid in state.get("groups", {}) if gid != "everyone")
+    role_map: dict[str, set[str]] = {gid: set() for gid in known_roles}
+    for member_id, record in state.get("members", {}).items():
+        for gid in record.get("groups") or ():
+            if gid in role_map:
+                role_map[gid].add(member_id)
+    role_members = {gid: frozenset(mids) for gid, mids in role_map.items()}
+    return Wiki(
+        root,
+        WikiReader(
+            actor,
+            owner_id,
+            people,
+            "edit_wiki" in keys,
+            "configure" in keys,
+            TeamChannels.readable_public_names(state, actor),
+            known_roles=known_roles,
+            role_members=role_members,
+        ),
+    )
 
 
 # ── 参与者、加入申请、建议（主人 2026-11-23 定）：所有者管人；能看到频道的成员申请加入 ──

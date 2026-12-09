@@ -153,12 +153,12 @@ def test_wiki_audience_validates_axes_and_current_page(home):
     url = f"{base}/wiki/pages/{made['slug']}"
     change = url + "/audience"
     payload = _wiki_audience(member.member_id)
-    for body in ({}, _wiki_audience("unknown"), {"audience": {"userIds": []}}):
+    for body in ({}, _wiki_audience("unknown"), {"audience": {"userIds": []}},
+                 {"audience": {"roleIds": ["unknown-role"], "userIds": []}},
+                 payload | {"editors": {"roleIds": ["unknown-role"], "userIds": []}}):
         assert owner.put(change, json=body).status_code == 400
     for body in (
-        {"audience": {"roleIds": ["admin"], "userIds": []}},
         payload | {"agentIds": ["unknown"]},
-        payload | {"editors": {"roleIds": [], "userIds": []}},
         payload | {"agentEditorIds": ["unknown"]},
     ):
         response = owner.put(change, json=body)
