@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
+import { DeliveryResultNote, deliverLabel } from "@/components/DeliveryResultNote";
 
 const DELIVERY_BRANCH_RE = /\bvorto\/team-[a-zA-Z0-9._-]+\b/;
 
@@ -24,7 +25,7 @@ export function extractDeliveryBranch(body: string): string | null {
 /**
  * 频道消息内嵌「交付分支卡片」（仅 Owner 可见）：
  * 当专员在 `#channel` 交回 `vorto/team-*` 本地交付分支时，消息下方直接展示紧凑交互卡，
- * 支持就地展开 Diff、指定另一台外部 Harness 做交叉 Review，以及一键安全合入主分支。
+ * 支持就地展开 Diff、指定另一台外部 Harness 做交叉 Review，以及推送分支并开 PR（合并经 CI 在代码托管平台完成）。
  */
 export function InlineDeliveryBranchCard({ body }: { body: string }) {
   const branch = useMemo(() => extractDeliveryBranch(body), [body]);
@@ -78,7 +79,11 @@ function InlineDeliveryBranchCardInner({
       "",
       `- **Git 项目**: \`${projectName}\``,
       `- **交付分支**: \`${branch}\``,
-      mergeResult?.ok ? `- **合入状态**: 已安全合入（\`${mergeResult.commitSha}\`）` : `- **合入状态**: 待合入`,
+      mergeResult?.ok
+        ? mergeResult.mode === "pull_request"
+          ? `- **交付状态**: 已推送并开 PR${mergeResult.prUrl ? `（${mergeResult.prUrl}）` : ""}`
+          : `- **交付状态**: 已在本地合入（\`${mergeResult.commitSha}\`）`
+        : `- **交付状态**: 待交付`,
       "",
       "## 频道交付说明",
       "",
@@ -187,7 +192,7 @@ function InlineDeliveryBranchCardInner({
               mergeBranch.mutate(branch, { onSuccess: (data) => setMergeResult(data) });
             }}
           >
-            {mergeResult?.ok ? (zh ? "已安全合入" : "Merged") : zh ? "一键安全合入" : "Safe merge"}
+            {mergeResult?.ok ? (zh ? "已交付" : "Delivered") : deliverLabel(zh)}
           </Button>
           {archivedSlug ? (
             <Link
@@ -253,9 +258,7 @@ function InlineDeliveryBranchCardInner({
 
       {mergeResult?.ok && (
         <Alert tone="neutral">
-          {zh
-            ? `已将 ${mergeResult.mergedBranch} 安全合入 ${mergeResult.intoBranch}（提交 ${mergeResult.commitSha}）。`
-            : `Safely merged ${mergeResult.mergedBranch} into ${mergeResult.intoBranch} (${mergeResult.commitSha}).`}
+          <DeliveryResultNote result={mergeResult} zh={zh} />
         </Alert>
       )}
     </div>

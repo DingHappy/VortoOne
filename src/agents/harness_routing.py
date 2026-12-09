@@ -205,6 +205,22 @@ def update_pipeline_run(workspace_root: str, run_id: str, **fields: Any) -> Opti
     return updated
 
 
+def mark_branch_published(workspace_root: str, project: str, branch: str, pr_url: str | None) -> None:
+    """交付分支已推送（并开了 PR）：记到对应的运行记录上，合并由代码托管平台完成。"""
+    if not workspace_root or not branch:
+        return
+    runs = _load_runs(workspace_root)
+    changed = False
+    for item in runs:
+        if item.get("project") == project and item.get("branch") == branch:
+            item["stage"] = "published"
+            item["prUrl"] = pr_url
+            item["updatedAt"] = _now_iso()
+            changed = True
+    if changed:
+        _save_runs(workspace_root, runs)
+
+
 def mark_branch_merged(workspace_root: str, project: str, branch: str, commit_sha: str) -> None:
     if not workspace_root or not branch:
         return

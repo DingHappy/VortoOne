@@ -2016,26 +2016,31 @@ async def merge_project_delivery_branch(
     request: Request,
     response: Response,
 ):
-    """将已审查通过的本地交付分支安全合入项目当前分支（工作区必须干净，冲突自动回滚）。"""
-    from src.agents.harness_review import merge_branch_into_current
+    """交付已审查的分支：有远端就推送并开 PR（合并留给代码托管平台和 CI）；没有远端才本地合入，且不合进默认分支。"""
+    from src.agents.harness_review import deliver_branch
 
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
     response.headers["Cache-Control"] = "no-store"
     if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
-        return _error(403, "forbidden", "只有已认证的所有者能合入交付分支")
+        return _error(403, "forbidden", "只有已认证的所有者能交付分支")
     if not member_auth.same_origin(request):
         return _error(403, "forbidden", "跨源请求不能合入交付分支")
 
     try:
         repo_root = await asyncio.to_thread(_resolve_registered_project_root, project_name)
-        merged = await asyncio.to_thread(merge_branch_into_current, repo_root, body.branch)
-        from src.agents.harness_routing import mark_branch_merged
+        delivered = await asyncio.to_thread(deliver_branch, repo_root, body.branch)
+        from src.agents.harness_routing import mark_branch_merged, mark_branch_published
 
-        await asyncio.to_thread(
-            mark_branch_merged, root, project_name, body.branch, str(merged.get("commitSha") or "")
-        )
-        return merged
+        if delivered.get("mode") == "pull_request":
+            await asyncio.to_thread(
+                mark_branch_published, root, project_name, body.branch, delivered.get("prUrl")
+            )
+        else:
+            await asyncio.to_thread(
+                mark_branch_merged, root, project_name, body.branch, str(delivered.get("commitSha") or "")
+            )
+        return delivered
     except ValueError as error:
         return _error(409, "merge_rejected", str(error))
 

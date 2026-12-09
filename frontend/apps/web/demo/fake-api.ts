@@ -3439,7 +3439,19 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       mergeProjectBranch: async (orgId, projectName, branch) => {
         log("approvals.mergeProjectBranch", orgId, projectName, branch);
-        return { ok: true, mergedBranch: branch, intoBranch: "main", commitSha: "def5678" };
+        return {
+          ok: true,
+          mode: "pull_request",
+          branch,
+          base: "main",
+          pushed: true,
+          prUrl: "https://github.com/example/demo/pull/42",
+          compareUrl: null,
+          message: "已开 PR",
+          mergedBranch: branch,
+          intoBranch: "main",
+          commitSha: "def5678",
+        };
       },
       resetMainHarnessSession: async (orgId, harnessId) => {
         log("approvals.resetMainHarnessSession", orgId, harnessId);

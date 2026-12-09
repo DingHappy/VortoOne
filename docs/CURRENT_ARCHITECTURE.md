@@ -34,7 +34,7 @@ VortoOne 是以团队为中心、可以私有化部署的 AI 工作空间：从�
 | Wiki、看板、日历、团队邮箱 | Wiki 可按页开放给 agent 读、Mission 验收存进 Wiki；邮箱只读加草稿，只在所有者发起的事里用 | `workflow/wiki.py`、`web/wiki_agent_tools.py`、`web/app_board.py`、`web/app_calendar.py`、`web/app_mail.py` | ADR-027、ADR-028、ADR-029 |
 | 连接的电脑与浏览器 | 多台电脑接入，目录、浏览器、桌面控制逐项授权；服务器本机浏览器只给所有者发起的事 | `web/routers/computers.py`、`devices/`、`browser/` | ADR-020、ADR-031、[连接的电脑](CONNECTED_COMPUTERS.md) |
 | 用量与花费 | 按登记价格折美元，可给成员设每月上限，另有花费总闸 | `web/app_usage.py`、`llm/` | ADR-024 |
-| 外部 harness 与开发交付 | Harness Hub 登记本机的 Codex、Claude Code、OpenCode 等外部 CLI/ACP 引擎；主助理可切换到外部 harness 并保留原生会话；项目登记、交付分支 diff、跨 harness 交叉审查与安全合并、双 harness「构建 + 审查」流程、按场景的路由偏好、订阅额度看板 | `agents/harness_registry.py`、`harness_sessions.py`、`harness_routing.py`、`harness_review.py`、`harness_quotas.py`、`team_engines.py`；接口在 `web/routers/app_api/workspace.py` 的 `harnesses`、`projects` | H13、ADR-037（P4：研发团队的一类工作，不以它带动路线） |
+| 外部 harness 与开发交付 | Harness Hub 登记本机的 Codex、Claude Code、OpenCode 等外部 CLI/ACP 引擎；主助理可切换到外部 harness 并保留原生会话；项目登记、交付分支 diff、跨 harness 交叉审查、双 harness「构建 → 项目校验（失败交回重做）→ 审查」流程、交付为推送分支并开 PR（没有远端的仓库才本地合入，且不合进默认分支）、按场景的路由偏好、订阅额度看板 | `agents/harness_registry.py`、`harness_sessions.py`、`harness_routing.py`、`harness_review.py`、`harness_quotas.py`、`team_engines.py`；接口在 `web/routers/app_api/workspace.py` 的 `harnesses`、`projects` | H13、ADR-037（P4：研发团队的一类工作，不以它带动路线） |
 
 ## 后端结构
 

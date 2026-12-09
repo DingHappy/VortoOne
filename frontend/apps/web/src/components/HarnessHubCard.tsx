@@ -44,6 +44,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CommandBlock } from "@/components/machine-bits";
+import { DeliveryResultNote, deliverLabel, verificationText } from "@/components/DeliveryResultNote";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 
@@ -808,12 +809,16 @@ function pipelineStageLabel(stage: string, zh: boolean): string {
       return zh ? "准备隔离副本" : "Preparing worktree";
     case "building":
       return zh ? "编码中" : "Building";
+    case "verifying":
+      return zh ? "跑项目校验" : "Checking";
     case "reviewing":
       return zh ? "交叉审查中" : "Cross-reviewing";
     case "merged":
       return zh ? "已合入" : "Merged";
+    case "published":
+      return zh ? "已开 PR" : "PR opened";
     case "done":
-      return zh ? "待合入" : "Ready to merge";
+      return zh ? "待交付" : "Ready to deliver";
     case "failed":
       return zh ? "失败" : "Failed";
     default:
@@ -906,8 +911,8 @@ function DualHarnessPipelineDialog({
       title={zh ? `双引擎协作流 · ${project.name}` : `Dual-Harness Pipeline · ${project.name}`}
       description={
         zh
-          ? "选定编码 Harness 在隔离 worktree 写代码并落分支，完成后自动由审查 Harness 交叉 Code Review，结果一目了然并支持一键安全合入。"
-          : "Run a coding harness in an isolated worktree, land a delivery branch, automatically cross-review with a second harness, and safely merge in one place."
+          ? "选定编码 Harness 在隔离 worktree 写代码，VortoOne 跑项目校验（没通过就交回重做），绿了再由审查 Harness 交叉 Code Review，最后推送分支并开 PR。"
+          : "Run a coding harness in an isolated worktree, run the project checks (sending failures back for a fix), cross-review with a second harness once green, then push the branch and open a PR."
       }
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
@@ -974,9 +979,9 @@ function DualHarnessPipelineDialog({
             <Alert tone="neutral">
               <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 <strong>{zh ? "实时阶段进度：" : "Live stage:"}</strong>
-                {(["preparing", "building", "reviewing", "done"] as const).map((st) => {
+                {(["preparing", "building", "verifying", "reviewing", "done"] as const).map((st) => {
                   const currentStage = activeRun?.stage ?? "preparing";
-                  const order = ["preparing", "building", "reviewing", "done"];
+                  const order = ["preparing", "building", "verifying", "reviewing", "done"];
                   const curIdx = order.indexOf(currentStage);
                   const idx = order.indexOf(st);
                   const tone = idx < curIdx ? "done" : idx === curIdx ? "info" : "neutral";
@@ -996,6 +1001,19 @@ function DualHarnessPipelineDialog({
 
           {result && !result.ok && (
             <Alert tone="danger">{result.error || (zh ? "双引擎协作流执行失败" : "Pipeline failed")}</Alert>
+          )}
+
+          {result && verificationText(result, zh) && (
+            <Alert tone={result.verified === false ? "danger" : "neutral"}>
+              <div style={{ display: "grid", gap: 6 }}>
+                <span>{verificationText(result, zh)}</span>
+                {result.verified === false && result.verifyOutput && (
+                  <pre style={{ margin: 0, maxHeight: 160, overflow: "auto", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                    {result.verifyOutput}
+                  </pre>
+                )}
+              </div>
+            </Alert>
           )}
 
           {result && result.ok && (
@@ -1054,9 +1072,7 @@ function DualHarnessPipelineDialog({
 
           {mergeResult && mergeResult.ok && (
             <Alert tone="neutral">
-              {zh
-                ? `已将 ${mergeResult.mergedBranch} 安全合入 ${mergeResult.intoBranch}（提交 ${mergeResult.commitSha}）。`
-                : `Merged ${mergeResult.mergedBranch} into ${mergeResult.intoBranch} (${mergeResult.commitSha}).`}
+              <DeliveryResultNote result={mergeResult} zh={zh} />
             </Alert>
           )}
 
@@ -1080,7 +1096,7 @@ function DualHarnessPipelineDialog({
                 >
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="row small" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                      <Chip tone={run.merged || run.stage === "done" ? "done" : run.stage === "failed" ? "waiting" : "info"}>
+                      <Chip tone={run.merged || run.stage === "done" || run.stage === "published" ? "done" : run.stage === "failed" ? "waiting" : "info"}>
                         {pipelineStageLabel(run.stage, zh)}
                       </Chip>
                       <span className="muted">{`${run.builderHarnessId} → ${run.reviewerHarnessId}`}</span>
@@ -1122,7 +1138,7 @@ function DualHarnessPipelineDialog({
                 mergeBranch.mutate(result.branch!, { onSuccess: (data) => setMergeResult(data) });
               }}
             >
-              {zh ? `安全合入 ${result.base || "主分支"}` : `Merge into ${result.base || "base"}`}
+              {deliverLabel(zh)}
             </Button>
           )}
         </DialogFooter>
@@ -1169,8 +1185,8 @@ function ProjectDeliveryReviewDialog({
       title={zh ? `交付分支审查 · ${project.name}` : `Delivery Review · ${project.name}`}
       description={
         zh
-          ? `当前主分支：${currentBranch}。选择一个交付分支查看 Diff，可一键让另一个外部 Harness 交叉 Code Review，确认无误后安全合入。`
-          : `Current branch: ${currentBranch}. Inspect a delivery branch diff, run cross-harness code review, and safely merge when ready.`
+          ? `当前分支：${currentBranch}。选择一个交付分支查看 Diff，可让另一个外部 Harness 交叉 Code Review，确认无误后推送并开 PR。`
+          : `Current branch: ${currentBranch}. Inspect a delivery branch diff, run cross-harness code review, then push and open a PR.`
       }
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
@@ -1293,9 +1309,7 @@ function ProjectDeliveryReviewDialog({
 
             {mergeResult && mergeResult.ok && (
               <Alert tone="neutral">
-                {zh
-                  ? `已将 ${mergeResult.mergedBranch} 安全合入 ${mergeResult.intoBranch}（提交 ${mergeResult.commitSha}）。`
-                  : `Merged ${mergeResult.mergedBranch} into ${mergeResult.intoBranch} (${mergeResult.commitSha}).`}
+                <DeliveryResultNote result={mergeResult} zh={zh} />
               </Alert>
             )}
           </>
@@ -1337,7 +1351,7 @@ function ProjectDeliveryReviewDialog({
               mergeBranch.mutate(activeBranch, { onSuccess: (data) => setMergeResult(data) });
             }}
           >
-            {zh ? `合入 ${currentBranch}` : `Merge into ${currentBranch}`}
+            {deliverLabel(zh)}
           </Button>
         )}
       </DialogFooter>

@@ -1416,7 +1416,7 @@ async def mobile_project_cross_review(project_name: str, body: _MobileCrossRevie
 
 @router.post("/projects/{project_name}/merge")
 async def mobile_project_merge(project_name: str, body: _MobileMergeBranchBody, request: Request):
-    """Owner 手机端一键安全合入已审查通过的交付分支。"""
+    """Owner 手机端交付已审查的分支：有远端就推送并开 PR，没有远端才本地合入（不合进默认分支）。"""
     session = _authenticate(request)
     if session.get("role") != "owner":
         return _error(403, "forbidden", "只有空间所有者可以合入交付分支")
