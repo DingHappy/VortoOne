@@ -370,7 +370,10 @@ import type {
   WikiPage,
   WikiPageInput,
   WikiPageSummary,
+  WikiProjectImportInput,
+  WikiProjectImportResult,
   WikiTopRead,
+  TeamPermissionsMatrix,
   WikiUpdateInput,
   WikiVersion,
   WorkingRun,
@@ -1610,6 +1613,10 @@ export interface ApiClient {
     reads(orgId: string): Promise<WikiTopRead[]>;
     /** Notes read by the app from a vault, a GitHub link or files (≤ 500 per call; the app batches). */
     import(orgId: string, input: WikiImportInput): Promise<WikiImportResult>;
+    /** Import README and docs Markdown files from a registered local Git project into a Wiki folder (Owner only). */
+    importProject(orgId: string, input: WikiProjectImportInput): Promise<WikiProjectImportResult>;
+    /** Unified team permissions matrix (Roles × Channels × Agents × Wiki Folders + recent audits, Owner only). */
+    permissionsMatrix(orgId: string): Promise<TeamPermissionsMatrix>;
     /** The Markdown notes behind a GitHub link and the files they may embed, as a zip (nothing is saved). */
     githubNotes(orgId: string, url: string): Promise<Blob>;
     /** Appends a block (e.g. a chat message) with a link back to where it came from. */

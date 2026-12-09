@@ -3,11 +3,13 @@ import {
   useHarnesses,
   useMergeProjectBranch,
   useProjectDiff,
+  useWikiAction,
   type CrossReviewResult,
   type MergeBranchResult,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { Alert, Button, Chip, Select } from "@vortoone/ui";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -63,10 +65,57 @@ function InlineDeliveryBranchCardInner({
   const diffQuery = useProjectDiff(orgId, projectName, branch, "", showDiff && Boolean(projectName));
   const crossReview = useCrossReviewBranch(orgId, projectName);
   const mergeBranch = useMergeProjectBranch(orgId, projectName);
+  const wikiAction = useWikiAction(orgId);
+  const [archivedSlug, setArchivedSlug] = useState<string | null>(null);
 
   if (!projectName) return null;
 
-  const busy = crossReview.isPending || mergeBranch.isPending;
+  const busy = crossReview.isPending || mergeBranch.isPending || wikiAction.isPending;
+
+  const archiveToWiki = () => {
+    const lines = [
+      `# ${projectName} · ${branch}`,
+      "",
+      `- **Git 项目**: \`${projectName}\``,
+      `- **交付分支**: \`${branch}\``,
+      mergeResult?.ok ? `- **合入状态**: 已安全合入（\`${mergeResult.commitSha}\`）` : `- **合入状态**: 待合入`,
+      "",
+      "## 频道交付说明",
+      "",
+      body,
+    ];
+    if (diffQuery.data) {
+      lines.push("", "## 改动概览", "", `- 改动文件数：${diffQuery.data.filesCount}`, "", "```", diffQuery.data.stat || "", "```");
+    }
+    if (reviewResult) {
+      lines.push(
+        "",
+        "## 交叉 Review 结论",
+        "",
+        `- **引擎**: ${reviewResult.reviewerName || reviewResult.reviewerHarnessId}`,
+        "",
+        reviewResult.review,
+      );
+    }
+    wikiAction.mutate(
+      {
+        type: "create",
+        input: {
+          title: `交付记录 · ${projectName} · ${branch}`,
+          folder: `Deliveries/${projectName}`,
+          tags: [projectName, "delivery"],
+          body: lines.join("\n"),
+        },
+      },
+      {
+        onSuccess: (created) => {
+          if (created && typeof created === "object" && "slug" in created && typeof created.slug === "string") {
+            setArchivedSlug(created.slug);
+          }
+        },
+      },
+    );
+  };
 
   return (
     <div
@@ -140,6 +189,20 @@ function InlineDeliveryBranchCardInner({
           >
             {mergeResult?.ok ? (zh ? "已安全合入" : "Merged") : zh ? "一键安全合入" : "Safe merge"}
           </Button>
+          {archivedSlug ? (
+            <Link
+              to="/org/$orgId/wiki/$slug"
+              params={{ orgId, slug: archivedSlug }}
+              className="small"
+              style={{ textDecoration: "underline" }}
+            >
+              {zh ? "查看 Wiki 记录" : "Open Wiki note"}
+            </Link>
+          ) : (
+            <Button size="sm" loading={wikiAction.isPending} disabled={busy} onClick={archiveToWiki}>
+              {zh ? "沉淀到 Wiki" : "Save to Wiki"}
+            </Button>
+          )}
         </div>
       </div>
 

@@ -5195,6 +5195,73 @@ export interface WikiImportResult {
   failed: { title: string; reason: "title" | "too_long" }[];
 }
 
+export interface WikiProjectImportInput {
+  projectName: string;
+  folder?: string;
+  includeSubdirs?: string[];
+  onConflict?: "skip" | "keep_both";
+}
+
+export interface WikiProjectImportResult extends WikiImportResult {
+  projectName: string;
+  folder: string;
+}
+
+export interface TeamPermissionsMatrix {
+  roles: {
+    id: string;
+    name: string;
+    memberCount: number;
+    permissions: string[];
+    computer: string;
+    act: string;
+  }[];
+  members: {
+    id: string;
+    name: string;
+    email: string;
+    roleIds: string[];
+    isOwner: boolean;
+  }[];
+  channels: {
+    id: string;
+    name: string;
+    visibility: string;
+    audienceRoleIds: string[];
+    memberCount: number;
+    agentHandles: string[];
+  }[];
+  agents: {
+    id: string;
+    name: string;
+    handle: string;
+    engine: string;
+    audienceMode: string;
+    audienceRoleIds: string[];
+    audienceUserIds: string[];
+  }[];
+  wikiFolders: {
+    folder: string;
+    pageCount: number;
+    audience: WikiAudience | null;
+    editors: WikiAudience | null;
+    restricted: boolean;
+  }[];
+  wikiSummary: {
+    totalPages: number;
+    restrictedPages: number;
+    agentEnabledPages: number;
+  };
+  recentAudits: {
+    at: string;
+    category: string;
+    operation: string;
+    actor: string;
+    target: string;
+    decision: string;
+  }[];
+}
+
 /** Where a page is mentioned: other pages, messages, issues. */
 export type WikiBacklink =
   | { kind: "page"; slug: string; title: string; excerpt?: string }

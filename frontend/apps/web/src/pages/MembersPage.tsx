@@ -60,6 +60,7 @@ import { LoadingList } from "@/components/Loading";
 import { MemberPhonesDialog } from "@/components/MemberPhones";
 import { CreateAgentLink } from "@/components/new-agent/NewAgentDialog";
 import { useOrg } from "@/components/org-context";
+import { TeamPermissionsMatrixCard } from "@/components/TeamPermissionsMatrixCard";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { MailLoss, mailTitle } from "@/components/roles/RolePeople";
 import { RoleChoices } from "@/components/roles/RolesPicker";
@@ -398,6 +399,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
             })}
           </List>
         </section>
+        <TeamPermissionsMatrixCard />
       </div>
     </div>
   );
