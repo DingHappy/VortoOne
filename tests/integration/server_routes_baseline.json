@@ -6,6 +6,54 @@
     ]
   },
   {
+    "path": "/.well-known/oauth-authorization-server",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/.well-known/oauth-authorization-server",
+    "methods": [
+      "OPTIONS"
+    ]
+  },
+  {
+    "path": "/.well-known/oauth-protected-resource",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/.well-known/oauth-protected-resource",
+    "methods": [
+      "OPTIONS"
+    ]
+  },
+  {
+    "path": "/.well-known/oauth-protected-resource/mcp",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/.well-known/oauth-protected-resource/mcp",
+    "methods": [
+      "OPTIONS"
+    ]
+  },
+  {
+    "path": "/.well-known/openid-configuration",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/.well-known/openid-configuration",
+    "methods": [
+      "OPTIONS"
+    ]
+  },
+  {
     "path": "/api/agent/sessions",
     "methods": [
       "GET"
@@ -66,7 +114,97 @@
     ]
   },
   {
+    "path": "/api/app/auth-config",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/authorize-requests",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/authorize/{request_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/authorize/{request_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/connectors/catalog",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/desktop-setup",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/device-accounts",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/device-accounts/sign-out",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/email-undo",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/feedback",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/feedback",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/gif-key",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/gif-key",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/gif-key",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/invitations/{token}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/invitations/{token}/accept",
     "methods": [
       "POST"
     ]
@@ -102,6 +240,12 @@
     ]
   },
   {
+    "path": "/api/app/invitations/{token}/state",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/machines/device/{user_code}",
     "methods": [
       "GET"
@@ -111,6 +255,180 @@
     "path": "/api/app/machines/device/{user_code}/deny",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/me",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/me",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/me/password",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/me/unread",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/me/work-area",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/models",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/active-runs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/admin-asks",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-groups",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-lines",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/ask",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/create",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/deny",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/routine",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-setup",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-setup",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agent-status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/access",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/audience/mail-loss",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/brain",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/browser",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -132,6 +450,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/browser/handoff",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/browser/open",
     "methods": [
       "POST"
@@ -150,10 +474,38 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/channels",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/channels",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/computer",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/computer/target",
     "methods": [
       "PUT"
     ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/desktop",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/desktop/paired-preview/{run_id}",
+    "methods": []
   },
   {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/desktop/picture",
@@ -162,9 +514,21 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/holds",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/holds/{hold_id}",
     "methods": [
       "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/learned-skills",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -180,9 +544,51 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-action-levels",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-action-levels/{member_id}",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-policy",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-policy",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/memories",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/mission-command-approval",
     "methods": [
       "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/repositories",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/scopes",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -195,6 +601,30 @@
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/secrets/{name}",
     "methods": [
       "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/setup/{step}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/skills",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/skills",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/unarchive",
+    "methods": [
+      "POST"
     ]
   },
   {
@@ -246,9 +676,181 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/ai-status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/antigravity/connect",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/antigravity/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approval-covers/{user_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/decide",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/approve",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/browser-preview",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/browser-preview/watch",
+    "methods": []
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/paired-browser",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/refuse",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/apps",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/apps/{grant_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/archived-channels",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts-trash",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts-trash/{artifact_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/files",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/download",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/file",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/files",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/reply",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/restore",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/versions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/versions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/audit",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -324,6 +926,102 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/calendar",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/calendar/events",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/calendar/events/{event_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/calendar/events/{event_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channel-categories",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channel-categories",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channel-categories/{category_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channel-categories/{category_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channel-categories/{category_id}/place",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/active-runs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/board",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/card",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consultations",
     "methods": [
       "GET"
@@ -348,9 +1046,357 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/join",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/leave",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members/agents/{agent_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members/people/{person_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages/{message_id}/task",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages/{message_id}/task",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/mute",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/mute",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/permissions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/permissions",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/pins",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/pins/{message_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/pins/{message_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/place",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/reads",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/recommendation",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/recommendation/confirm",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/roster",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/threads",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/unarchive",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/voice",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/choices/{choices_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/choices/{choices_id}/answer",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/computer-pairings",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/computer-pairings/{pairing_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/computer-setup",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/custom",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/custom",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/custom/{server_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/custom/{server_id}/refresh",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/custom/{server_id}/tools",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/{server_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/connectors/{server_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/decisions-backup",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/decisions-backup",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/endpoint-models",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/platform",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/check",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/make-default",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/models",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/remove-copies",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/rotate",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/dashboards",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/dashboards/home",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/deepseek-harness/credential",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/deepseek-harness/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/devices",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/devices/access-requests/{request_id}/decide",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/devices/computers/{machine_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/devices/computers/{machine_id}",
+    "methods": [
+      "PATCH"
     ]
   },
   {
@@ -456,6 +1502,36 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/dms",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/dms",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/former-agents",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/gifs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/gifs/{gif_id}/media",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/harness-routing",
     "methods": [
       "GET"
@@ -492,6 +1568,48 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/invitations",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/invitations",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/invitations/all",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/invitations/batch",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/invitations/{invitation_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/invitations/{invitation_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/invitations/{invitation_id}/resend",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/invite-links",
     "methods": [
       "GET"
@@ -522,15 +1640,177 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/main-harness",
+    "path": "/api/app/organizations/{org_id}/issue-columns",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-columns",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-columns/{column_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-columns/{column_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-projects",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-projects",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-projects/{project_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issue-projects/{project_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/by-number/{number}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/activity",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/ask-agent",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/audience",
     "methods": [
       "PUT"
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/main-harness/reset",
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/comments",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/conversation",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/criteria/{criterion_id}",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/share",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/join-requests",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/join-requests/mine",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/join-requests/suggest",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/join-requests/{suggestion_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/join-requests/{suggestion_id}/approve",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/join-requests/{suggestion_id}/deny",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/logo",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/logo",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/machines",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -549,6 +1829,24 @@
     "path": "/api/app/organizations/{org_id}/machines/host",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/machines/outages",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/machines/{machine_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/machines/{machine_id}",
+    "methods": [
+      "PATCH"
     ]
   },
   {
@@ -606,6 +1904,10 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/machines/{machine_id}/browser-preview",
+    "methods": []
+  },
+  {
     "path": "/api/app/organizations/{org_id}/machines/{machine_id}/cli-install",
     "methods": [
       "DELETE"
@@ -636,6 +1938,10 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/machines/{machine_id}/desktop-preview",
+    "methods": []
+  },
+  {
     "path": "/api/app/organizations/{org_id}/machines/{machine_id}/move-agents",
     "methods": [
       "POST"
@@ -657,6 +1963,12 @@
     "path": "/api/app/organizations/{org_id}/machines/{machine_id}/resume",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/mail/accounts",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -690,6 +2002,276 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/mail/providers",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/main-harness",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/main-harness/reset",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/activity",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/approval-cover",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/approval-cover",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/assistant-trust",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/assistant-trust",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/avatar",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/avatar",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/chat",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/issues-view",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/issues-view",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/memory-candidates",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/memory-candidates/{candidate_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phone-keys",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phone-keys/trusted/{code}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phone-keys/{device_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones/pairing",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones/pairings/{request_id}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/phones/{device_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar/order",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar/order",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar/tools",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar/tools",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar/view",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/sidebar/view",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/start",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/me/status",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/password-link",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/phones",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/phones/{device_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/removal",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/members/{user_id}/roles",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/memories",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/memories/{memory_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/memories/{memory_id}/team",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/messages/{message_id}/answer-now",
     "methods": [
       "POST"
@@ -702,7 +2284,343 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/messages/{message_id}/card",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/messages/{message_id}/correction",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/messages/{message_id}/reactions",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/messages/{message_id}/reactions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/messages/{message_id}/reactions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/eligible-agents",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/brain",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/close",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/command-approval",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/command-rules/{rule_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands/retry",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands/{command_id}/decide",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/approve-provisional",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/{decision_id}/choose",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/{decision_id}/opinion",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries/{delivery_id}/accept",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries/{delivery_id}/changes",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries/{delivery_id}/checks/{item_id}",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/executor",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/files",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests/{user_id}/{outcome}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/machine",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/messages",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants/{user_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants/{user_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/pause",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/plan",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/resume",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/reviews",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/reviews/{review_id}/{outcome}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/settings",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/start",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/stop",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/suggestions/{message_id}/{outcome}",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/summary",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/worktree/retry",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notification-prefs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notification-prefs",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/count",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/done-all",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/read-all",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/done",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/feedback",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/snooze",
     "methods": [
       "POST"
     ]
@@ -711,6 +2629,234 @@
     "path": "/api/app/organizations/{org_id}/onboarding",
     "methods": [
       "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/overview",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/people",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/people/{person_id}/avatar",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/permissions/{row}",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/attachments",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/model",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/model",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/session",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/usage",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}/messages",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}/messages",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pi/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/polls/{poll_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/polls/{poll_id}/vote",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing/catalog",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/pricing/catalog/sync",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/branches",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/cross-review",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/diff",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipeline",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/projects/{project_name}/merge",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/proposals",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -732,6 +2878,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/questions/{question_id}/answer",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/questions/{question_id}/dismiss",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/refs/{ref_id}",
     "methods": [
       "GET"
@@ -747,6 +2905,120 @@
     "path": "/api/app/organizations/{org_id}/remote-access",
     "methods": [
       "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/right-hand-decisions/{decision_id}/undo",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/roles",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/roles",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/roles/order",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/roles/{role_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/roles/{role_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/roles/{role_id}/members/preview",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/describe-rule",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/parse-rule",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/parse-schedule",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/proposals",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/proposals",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/proposals/review",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/proposals/{proposal_id}/decision",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/duplicate",
+    "methods": [
+      "POST"
     ]
   },
   {
@@ -780,6 +3052,54 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/run",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/runs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/stop",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/take-over",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/take-over",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/runs",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/runs/{run_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/runs/{run_id}/cancel",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/runs/{run_id}/device-wait",
     "methods": [
       "POST"
@@ -804,6 +3124,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/search",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/secret-requests/{request_id}",
     "methods": [
       "GET"
@@ -825,6 +3151,66 @@
     "path": "/api/app/organizations/{org_id}/secret-requests/{request_id}/vault",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/settings",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/settings",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skill-settings",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skill-settings",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skills",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skills",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skills/import",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skills/{skill_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skills/{skill_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/skills/{skill_id}",
+    "methods": [
+      "PATCH"
     ]
   },
   {
@@ -876,6 +3262,66 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/storage",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/task-manager",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/task-manager/{run_id}/steps",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/tasks/{task_id}/output",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-memories",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/agents/{handle}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/create",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/deny",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/undo",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/team-week",
     "methods": [
       "GET"
@@ -888,7 +3334,85 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/team/permissions-matrix",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/archive",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/close",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/follow",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/follow",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/mission",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/threads/{thread_id}/move",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/reopen",
     "methods": [
       "POST"
     ]
@@ -897,6 +3421,48 @@
     "path": "/api/app/organizations/{org_id}/threads/{thread_id}/return",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/tasks",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/unarchive",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/tokens",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/tokens/{grant_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/unread-tasks",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/unread-threads",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/usage",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -954,6 +3520,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/vault",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/vault/connections",
     "methods": [
       "POST"
@@ -973,6 +3545,252 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/vault/connections/{connection_id}/sync",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/vault/import",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/vault/items",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/vault/keys",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/voice/allowed",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/voice/{clip_id}/audio",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/waiting",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/bulk/agents",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/bulk/delete",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/folder-audience",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/folder-audience",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/graph",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/import",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/import-project",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/import/github",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/append",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/audience",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/context",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/history",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/lock",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/move",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/pin",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/rename",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/versions/{version}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/reads",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/search",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/trash/purge",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/trash/restore",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/phone-sign-in",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/sign-in-options",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/speech-key",
+    "methods": [
+      "DELETE"
+    ]
+  },
+  {
+    "path": "/api/app/speech-key",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/speech-key",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/speech-key/test",
     "methods": [
       "POST"
     ]
@@ -1008,141 +3826,75 @@
     ]
   },
   {
-    "path": "/api/auth/login",
+    "path": "/api/assistant/access",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/assistant/app-relay/access",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/auth/logout",
+    "path": "/api/assistant/app-relay/card",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/auth/request-password-reset",
+    "path": "/api/assistant/app-relay/chat",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/auth/status",
+    "path": "/api/assistant/app-relay/staff-action",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/assistant/app-relay/staff-actions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/assistant/app-relay/status",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/assistant/app-relay/turn",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/assistant/goals",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/health",
+    "path": "/api/assistant/goals",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/assistant/main-chat",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/health/quick",
+    "path": "/api/assistant/main-chat",
     "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/hooks",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/routine-hooks/{address}",
-    "methods": [
-      "DELETE",
-      "GET",
-      "PATCH",
-      "POST",
       "PUT"
-    ]
-  },
-  {
-    "path": "/api/im/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/notices",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/task-inbox",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/tasks",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/tasks/{tid}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/artifact/{artifact_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/artifact/{artifact_id}/raw",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/docs",
-    "methods": [
-      "GET",
-      "HEAD"
-    ]
-  },
-  {
-    "path": "/docs/oauth2-redirect",
-    "methods": [
-      "GET",
-      "HEAD"
-    ]
-  },
-  {
-    "path": "/openapi.json",
-    "methods": [
-      "GET",
-      "HEAD"
-    ]
-  },
-  {
-    "path": "/redoc",
-    "methods": [
-      "GET",
-      "HEAD"
-    ]
-  },
-  {
-    "path": "/ws",
-    "methods": []
-  },
-  {
-    "path": "/api/im/notify",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -1170,135 +3922,183 @@
     ]
   },
   {
-    "path": "/api/assistant/main-chat",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/main-chat",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/goals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/assistant/timeline",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/mobile/member/pairing/start",
+    "path": "/api/auth/handover",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/mobile/member/pairing/status",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/member/pairing/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/member/inbox",
+    "path": "/api/auth/handover/{code}",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/mobile/member/inbox/read",
+    "path": "/api/auth/login",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/mobile/member/push",
+    "path": "/api/auth/logout",
     "methods": [
       "POST"
     ]
   },
   {
-    "path": "/api/mobile/member/devices",
+    "path": "/api/auth/owner-claim",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/request-password-reset",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/reset-password",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/sign-in/email",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/sign-in/one-time-token",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/sign-out",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/sign-up/email",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/auth/status",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/mobile/member/logout",
-    "methods": [
-      "POST"
-    ]
+    "path": "/api/computers/browser-preview",
+    "methods": []
   },
   {
-    "path": "/api/assistant/app-relay/turn",
-    "methods": [
-      "POST"
-    ]
+    "path": "/api/computers/desktop-preview",
+    "methods": []
   },
   {
-    "path": "/api/assistant/app-relay/status",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/app-relay/card",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/app-relay/chat",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/voice/mcp",
+    "path": "/api/computers/downloads/{transfer_id}",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/voice/mcp",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/ops/heartbeat",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/ops/heartbeats",
+    "path": "/api/computers/identity",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/ops/notice",
+    "path": "/api/computers/native-pair",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/computers/pair",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/computers/transfer",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/computers/transfer",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/computers/ws",
+    "methods": []
+  },
+  {
+    "path": "/api/desktop/latest",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/desktop/model-settings/probe",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/desktop/model-settings/refresh",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/health",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/health/quick",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/hooks",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/im/notify",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/im/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/instance",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -1380,6 +4180,60 @@
     ]
   },
   {
+    "path": "/api/mobile/member/devices",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/inbox",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/inbox/read",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/logout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/cancel",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/start",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/pairing/status",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/member/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/native/access",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/mobile/native/authorize",
     "methods": [
       "GET"
@@ -1392,31 +4246,13 @@
     ]
   },
   {
-    "path": "/api/mobile/native/exchange",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/logout",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/snapshot",
+    "path": "/api/mobile/native/chat",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/mobile/native/keys",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/push",
+    "path": "/api/mobile/native/chat/card",
     "methods": [
       "POST"
     ]
@@ -1434,15 +4270,45 @@
     ]
   },
   {
-    "path": "/api/mobile/native/chat",
+    "path": "/api/mobile/native/exchange",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/native/keys",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/native/logout",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/native/push",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/native/snapshot",
     "methods": [
       "GET"
     ]
   },
   {
-    "path": "/api/mobile/native/chat/card",
+    "path": "/api/mobile/native/staff/action",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/native/staff/actions",
+    "methods": [
+      "GET"
     ]
   },
   {
@@ -1762,2103 +4628,9 @@
     "methods": []
   },
   {
-    "path": "/api/assistant/access",
+    "path": "/api/notices",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/assistant/app-relay/access",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/access",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/staff/actions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/native/staff/action",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/app-relay/staff-actions",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/assistant/app-relay/staff-action",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/auth-config",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/feedback",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/feedback",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/me",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/me",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/me/password",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/me/unread",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/me/work-area",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/models",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/active-runs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/admin-asks",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-groups",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-lines",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/browser",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/browser/handoff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/desktop",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/desktop/paired-preview/{run_id}",
-    "methods": []
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-action-levels",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-action-levels/{member_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-policy",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/member-policy",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/scopes",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/ai-status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/archived-channels",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channel-categories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channel-categories",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channel-categories/{category_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channel-categories/{category_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channel-categories/{category_id}/place",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/board",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages/{message_id}/task",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages/{message_id}/task",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/card",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/join",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/leave",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members/people/{person_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/permissions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/permissions",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/pins",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/pins/{message_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/pins/{message_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/place",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/read",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/reads",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/mute",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/mute",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/recommendation",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/recommendation/confirm",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/roster",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/threads",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/unarchive",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/messages/{message_id}/card",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/messages/{message_id}/reactions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/messages/{message_id}/reactions",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/messages/{message_id}/reactions",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/archive",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/close",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/follow",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/follow",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/mission",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/read",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/reopen",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/tasks",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/unarchive",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/computer-setup",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/dashboards",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/dashboards/home",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/devices",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/devices/computers/{machine_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/devices/computers/{machine_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/dms",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/dms",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/former-agents",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/machines",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/machines/outages",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar/order",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar/order",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar/tools",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar/tools",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar/view",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/sidebar/view",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/logo",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/logo",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}/removal",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}/roles",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/eligible-agents",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/brain",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/close",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/command-approval",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/command-rules/{rule_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands/retry",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands/{command_id}/decide",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/approve-provisional",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/{decision_id}/choose",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/{decision_id}/opinion",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries/{delivery_id}/accept",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries/{delivery_id}/changes",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/deliveries/{delivery_id}/checks/{item_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/executor",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/files",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests/{user_id}/{outcome}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/machine",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/messages",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants/{user_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants/{user_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/pause",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/plan",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/resume",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/reviews",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/reviews/{review_id}/{outcome}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/settings",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/start",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/stop",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/suggestions/{message_id}/{outcome}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/summary",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/worktree/retry",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notification-prefs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notification-prefs",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/count",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/done-all",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/read-all",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/done",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/feedback",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/read",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/notifications/{notice_id}/snooze",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/overview",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/branches",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/cross-review",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipeline",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/merge",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/people",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/people/{person_id}/avatar",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/avatar",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/avatar",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/status",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/roles",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/roles",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/attachments",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/model",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/model",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/session",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/sessions/{session_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-codex-agent/{agent_id}/usage",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}/messages",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/personal-opencode/sessions/{session_id}/messages",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/permissions/{row}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/roles/order",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/roles/{role_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/roles/{role_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/roles/{role_id}/members/preview",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/proposals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/proposals",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/proposals/review",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/proposals/{proposal_id}/decision",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/runs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/settings",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/settings",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/storage",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/task-manager",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/task-manager/{run_id}/steps",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/tasks/{task_id}/output",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/unread-tasks",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/unread-threads",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/usage",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/waiting",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/bulk/agents",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/bulk/delete",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/folder-audience",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/folder-audience",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/graph",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/import",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/import/github",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/append",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/audience",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/context",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/history",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/lock",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/move",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/pin",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/rename",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/pages/{slug}/versions/{version}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/reads",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/search",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/trash/purge",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/wiki/trash/restore",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/sign-in/email",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/sign-out",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/desktop/latest",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/desktop/model-settings/probe",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/desktop/model-settings/refresh",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/instance",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/ws",
-    "methods": []
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/approve",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/browser-preview",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/browser-preview/watch",
-    "methods": []
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/paired-browser",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/{approval_id}/refuse",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/active-runs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/messages",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/runs/{run_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/runs/{run_id}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/memories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/skills",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/files",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/files",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/versions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/versions",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/download",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/file",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/memories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/proposals",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skill-settings",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skill-settings",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skills",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skills",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-memories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/connectors/catalog",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/access",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/brain",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/computer",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/holds",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/repositories",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar/events",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar/events/{event_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/calendar/events/{event_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/custom",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/custom",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/mail/accounts",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/mail/providers",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/memories/{memory_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/runs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/stop",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/take-over",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/take-over",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skills/{skill_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skills/import",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skills/{skill_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/skills/{skill_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/skills",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations/{invitation_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations/{invitation_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}/password-link",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/handover",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/handover/{code}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/phone-sign-in",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/sign-in/one-time-token",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/owner-claim",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/sign-in-options",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/desktop-setup",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/device-accounts",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/device-accounts/sign-out",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/invitations/{token}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/invitations/{token}/accept",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/invitations/{token}/state",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/auth/reset-password",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/auth/sign-up/email",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/.well-known/oauth-authorization-server",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/.well-known/oauth-authorization-server",
-    "methods": [
-      "OPTIONS"
-    ]
-  },
-  {
-    "path": "/.well-known/oauth-protected-resource",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/.well-known/oauth-protected-resource",
-    "methods": [
-      "OPTIONS"
-    ]
-  },
-  {
-    "path": "/.well-known/oauth-protected-resource/mcp",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/.well-known/oauth-protected-resource/mcp",
-    "methods": [
-      "OPTIONS"
-    ]
-  },
-  {
-    "path": "/.well-known/openid-configuration",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/.well-known/openid-configuration",
-    "methods": [
-      "OPTIONS"
-    ]
-  },
-  {
-    "path": "/api/app/authorize/{request_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/authorize/{request_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/apps",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/apps/{grant_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/tokens",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/tokens/{grant_id}",
-    "methods": [
-      "DELETE"
     ]
   },
   {
@@ -3904,6 +4676,100 @@
     ]
   },
   {
+    "path": "/api/ops/heartbeat",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/ops/heartbeats",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/ops/notice",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/routine-hooks/{address}",
+    "methods": [
+      "DELETE",
+      "GET",
+      "PATCH",
+      "POST",
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/status",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/task-inbox",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/tasks",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/tasks/{tid}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/voice/mcp",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/voice/mcp",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/ws",
+    "methods": []
+  },
+  {
+    "path": "/artifact/{artifact_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/artifact/{artifact_id}/raw",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/docs",
+    "methods": [
+      "GET",
+      "HEAD"
+    ]
+  },
+  {
+    "path": "/docs/oauth2-redirect",
+    "methods": [
+      "GET",
+      "HEAD"
+    ]
+  },
+  {
     "path": "/mcp",
     "methods": [
       "DELETE",
@@ -3942,875 +4808,21 @@
     ]
   },
   {
-    "path": "/api/app/authorize-requests",
+    "path": "/openapi.json",
     "methods": [
-      "GET"
+      "GET",
+      "HEAD"
     ]
   },
   {
-    "path": "/api/app/gif-key",
+    "path": "/redoc",
     "methods": [
-      "DELETE"
+      "GET",
+      "HEAD"
     ]
   },
   {
-    "path": "/api/app/gif-key",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/gif-key",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/ask",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/create",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/deny",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-proposals/{message_id}/routine",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-setup",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agent-setup",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/audience/mail-loss",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/channels",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/channels",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/learned-skills",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/unarchive",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/setup/{step}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approval-covers/{user_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/approvals/decide",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts-trash",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts-trash/{artifact_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/artifacts/{artifact_id}/restore",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/audit",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/members/agents/{agent_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/voice",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/choices/{choices_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/choices/{choices_id}/answer",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/computer-pairings",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/computer-pairings/{pairing_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/custom/{server_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/custom/{server_id}/refresh",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/custom/{server_id}/tools",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/{server_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/connectors/{server_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/endpoint-models",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/decisions-backup",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/decisions-backup",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/platform",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/check",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/make-default",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/models",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/remove-copies",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/credentials/{credential_id}/rotate",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/gifs",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/gifs/{gif_id}/media",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations/all",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations/batch",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/invitations/{invitation_id}/resend",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-columns",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-columns",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-columns/{column_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-columns/{column_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-projects",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-projects",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-projects/{project_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issue-projects/{project_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/by-number/{number}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/activity",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/ask-agent",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/audience",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/comments",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/conversation",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/criteria/{criterion_id}",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/share",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/join-requests",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/join-requests/mine",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/join-requests/suggest",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/join-requests/{suggestion_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/join-requests/{suggestion_id}/approve",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/join-requests/{suggestion_id}/deny",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/machines/{machine_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/machines/{machine_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/machines/{machine_id}/browser-preview",
+    "path": "/ws",
     "methods": []
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/machines/{machine_id}/desktop-preview",
-    "methods": []
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/activity",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/approval-cover",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/approval-cover",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/chat",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/issues-view",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/issues-view",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/assistant-trust",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/assistant-trust",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phones",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phones/pairing",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phones/pairings/{request_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phones/{device_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/memory-candidates",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/memory-candidates/{candidate_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phone-keys",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phone-keys/trusted/{code}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/phone-keys/{device_id}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}/phones",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/members/{user_id}/phones/{device_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/me/start",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/memories/{memory_id}/team",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/polls/{poll_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/polls/{poll_id}/vote",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/questions/{question_id}/answer",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/questions/{question_id}/dismiss",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/right-hand-decisions/{decision_id}/undo",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/describe-rule",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/parse-rule",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/parse-schedule",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/duplicate",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/routines/{routine_id}/run",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/search",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/agents/{handle}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/create",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/deny",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/team-proposals/{message_id}/undo",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/import",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/items",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/items/{item_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/vault/keys",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/voice/allowed",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/voice/{clip_id}/audio",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/speech-key",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/speech-key",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/speech-key",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/computers/browser-preview",
-    "methods": []
-  },
-  {
-    "path": "/api/computers/desktop-preview",
-    "methods": []
-  },
-  {
-    "path": "/api/computers/downloads/{transfer_id}",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/computers/identity",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/computers/native-pair",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/computers/pair",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/computers/transfer",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/computers/transfer",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/computers/ws",
-    "methods": []
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/antigravity/connect",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/antigravity/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/deepseek-harness/credential",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/deepseek-harness/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/pi/status",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/pricing",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/pricing",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/pricing/catalog",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/pricing/catalog/sync",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/speech-key/test",
-    "methods": [
-      "POST"
-    ]
   }
 ]

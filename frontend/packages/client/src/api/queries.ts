@@ -201,6 +201,7 @@ import type {
   WikiBulkTarget,
   WikiPage,
   WikiPageInput,
+  WikiProjectImportInput,
   WikiUpdateInput,
   WorkView,
 } from "./types";
@@ -4946,6 +4947,28 @@ export const useWikiReads = (orgId: string, enabled = true) => {
     queryFn: () => api.wiki.reads(orgId),
     enabled,
     staleTime: 60_000,
+  });
+};
+
+export function useImportProjectWiki(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: (input: WikiProjectImportInput) => api.wiki.importProject(orgId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.wiki(orgId) });
+    },
+  });
+}
+
+export const useTeamPermissionsMatrix = (orgId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["orgs", orgId, "team", "permissions-matrix"] as const,
+    queryFn: () => api.wiki.permissionsMatrix(orgId),
+    enabled,
+    staleTime: 30_000,
   });
 };
 

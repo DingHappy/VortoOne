@@ -10,7 +10,7 @@ import sqlite3
 import unicodedata
 import uuid
 from contextlib import closing, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -59,6 +59,19 @@ CREATE TABLE IF NOT EXISTS folder_audiences (
     folder TEXT PRIMARY KEY,
     people TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS folder_rules (
+    folder TEXT PRIMARY KEY,
+    rule TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_reads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
+    channel_id TEXT,
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_reads_at ON agent_reads(at);
+CREATE INDEX IF NOT EXISTS idx_agent_reads_page ON agent_reads(page_id, at);
 """
 _TRASH_WINDOW = timedelta(days=30)
 _PAGE_LINK = re.compile(r"(?<!!)\[\[([^\[\]\n]+)\]\]")
@@ -84,20 +97,27 @@ class WikiReader:
     can_write: bool
     can_manage: bool
     source_names: dict[str, str]
+    known_roles: frozenset[str] = frozenset()
+    role_members: dict[str, frozenset[str]] = field(default_factory=dict)
 
     @property
     def author(self) -> dict[str, str]:
         return {"type": "person", "id": self.actor.id}
 
-    def sees(self, page: dict, folders: dict[str, frozenset[str]]) -> bool:
-        people = _page_people(page, folders)
+    def sees(self, page: dict, folders: dict[str, Any]) -> bool:
+        people = _page_people(page, folders, self.role_members)
         return self.actor.is_owner or people is None or self.actor.id in people
 
-    def edits(self, page: dict) -> bool:
-        return self.can_write and (not page["locked"] or self.can_manage)
+    def edits(self, page: dict, folders: dict[str, Any] | None = None) -> bool:
+        if self.actor.is_owner:
+            return self.can_write
+        if not self.can_write or (page["locked"] and not self.can_manage):
+            return False
+        editors = _page_editors(page, folders or {}, self.role_members)
+        return editors is None or self.actor.id in editors
 
-    def member_readers(self, page: dict, folders: dict[str, frozenset[str]]) -> frozenset[str] | None:
-        people = _page_people(page, folders)
+    def member_readers(self, page: dict, folders: dict[str, Any]) -> frozenset[str] | None:
+        people = _page_people(page, folders, self.role_members)
         return None if people is None else people - {self.owner_id}
 
 
@@ -150,22 +170,86 @@ def _in_folder(folder: str, target: str) -> bool:
     return not target or folder == target or folder.startswith(target + "/")
 
 
-def _folder_people(folder: str, rules: dict[str, frozenset[str]]) -> frozenset[str] | None:
-    limits = [rules[node] for node in _folder_chain(folder) if node in rules]
-    return limits[0].intersection(*limits[1:]) if limits else None
+def _expand_acl(acl: dict | None, role_members: dict[str, frozenset[str]] | None = None) -> frozenset[str] | None:
+    if acl is None:
+        return None
+    members: set[str] = set(acl.get("userIds") or ())
+    if role_members:
+        for role_id in acl.get("roleIds") or ():
+            members.update(role_members.get(role_id, ()))
+    return frozenset(members)
+
+
+def _rule_audience(rule: Any) -> dict | None:
+    if isinstance(rule, frozenset):
+        return {"roleIds": [], "userIds": sorted(rule)}
+    if isinstance(rule, dict):
+        return rule.get("audience")
+    return None
+
+
+def _rule_editors(rule: Any) -> dict | None:
+    if isinstance(rule, dict):
+        return rule.get("editors")
+    return None
+
+
+def _folder_people(
+    folder: str, rules: dict[str, Any], role_members: dict[str, frozenset[str]] | None = None,
+) -> frozenset[str] | None:
+    limits = []
+    for node in _folder_chain(folder):
+        if node in rules:
+            aud = _rule_audience(rules[node])
+            if aud is not None:
+                limits.append(_expand_acl(aud, role_members))
+    filtered = [item for item in limits if item is not None]
+    return filtered[0].intersection(*filtered[1:]) if filtered else None
+
+
+def _folder_editors(
+    folder: str, rules: dict[str, Any], role_members: dict[str, frozenset[str]] | None = None,
+) -> frozenset[str] | None:
+    limits = []
+    for node in _folder_chain(folder):
+        if node in rules:
+            ed = _rule_editors(rules[node])
+            if ed is not None:
+                limits.append(_expand_acl(ed, role_members))
+    filtered = [item for item in limits if item is not None]
+    return filtered[0].intersection(*filtered[1:]) if filtered else None
 
 
 def _nearest_limited_folder(
-    folder: str, rules: dict[str, frozenset[str]], *, include_self: bool = True,
+    folder: str, rules: dict[str, Any], *, include_self: bool = True,
 ) -> str | None:
-    return next((path for path in _folder_chain(folder) if path in rules and (include_self or path != folder)), None)
+    return next(
+        (path for path in _folder_chain(folder)
+         if path in rules and (include_self or path != folder)
+         and (_rule_audience(rules[path]) is not None or _rule_editors(rules[path]) is not None)),
+        None,
+    )
 
 
-def _page_people(page: dict, rules: dict[str, frozenset[str]]) -> frozenset[str] | None:
-    inherited = _folder_people(page["folder"], rules)
+def _page_people(
+    page: dict, rules: dict[str, Any], role_members: dict[str, frozenset[str]] | None = None,
+) -> frozenset[str] | None:
+    inherited = _folder_people(page["folder"], rules, role_members)
     if page["audience"] is None:
         return inherited
-    direct = frozenset(page["audience"]["userIds"])
+    direct = _expand_acl(page["audience"], role_members)
+    if direct is None:
+        return inherited
+    return direct if inherited is None else direct & inherited
+
+
+def _page_editors(
+    page: dict, rules: dict[str, Any], role_members: dict[str, frozenset[str]] | None = None,
+) -> frozenset[str] | None:
+    inherited = _folder_editors(page["folder"], rules, role_members)
+    direct = _expand_acl(page.get("editors"), role_members)
+    if direct is None:
+        return inherited
     return direct if inherited is None else direct & inherited
 
 
@@ -186,9 +270,9 @@ def _slug(title: str, page_id: str) -> str:
     return slug or f"page-{page_id}"
 
 
-def _page_slug(page: dict, rules: dict[str, frozenset[str]]) -> str:
+def _page_slug(page: dict, rules: dict[str, Any], role_members: dict[str, frozenset[str]] | None = None) -> str:
     slug = _slug(page["title"], page["id"])
-    return slug if _page_people(page, rules) is None else f"{slug}-{page['id'][:8]}"
+    return slug if _page_people(page, rules, role_members) is None else f"{slug}-{page['id'][:8]}"
 
 
 def _recently_deleted(page: dict) -> bool:
@@ -203,6 +287,25 @@ def _ids(value: Any) -> list[str]:
             or any(not isinstance(item, str) or not item for item in value)):
         _fail("invalid", "请选择 1 到 500 个 Wiki 页面")
     return list(dict.fromkeys(value))
+
+
+def _acl_choice(choice: Any, reader: WikiReader, *, label: str, allow_empty: bool = False) -> dict | None:
+    if choice is None:
+        return None
+    if not isinstance(choice, dict) or set(choice) != {"roleIds", "userIds"}:
+        _fail("invalid", f"{label}无效")
+    roles, users = choice["roleIds"], choice["userIds"]
+    if (not isinstance(roles, list) or len(roles) > 100
+            or any(not isinstance(role, str) or role not in reader.known_roles for role in roles)):
+        _fail("invalid", f"{label}包含无效的身份组")
+    if (not isinstance(users, list) or len(users) > 100
+            or any(not isinstance(person, str) or person not in reader.known_people for person in users)):
+        _fail("invalid", f"{label}包含无效的成员")
+    dedup_roles = list(dict.fromkeys(roles))
+    dedup_users = list(dict.fromkeys(users))
+    if not dedup_roles and not dedup_users and not allow_empty:
+        dedup_users = [reader.actor.id]
+    return {"roleIds": dedup_roles, "userIds": dedup_users}
 
 
 def _audience(choice: Any, reader: WikiReader) -> dict | None:
@@ -282,10 +385,35 @@ def agent_pages(root: str, agent_id: str, *, query: str = "", limit: int = 20) -
             if not needle or needle in page["title"].casefold() or needle in page["body"].casefold()][:limit]
 
 
-def agent_page(root: str, agent_id: str, slug: str) -> dict | None:
+def record_agent_read(root: str, page_id: str, agent_id: str, *, channel_id: str | None = None) -> None:
+    """记录 agent 实际读过某页 Wiki（仅记录已授权读取，不记人工浏览）。"""
+    if not page_id or not agent_id:
+        return
+    wiki = Wiki(root, None)  # type: ignore[arg-type]
+    if not wiki.path.exists():
+        return
+    try:
+        with wiki._database(write=True) as conn:
+            exists = conn.execute("SELECT 1 FROM pages WHERE id = ?", (page_id,)).fetchone()
+            if exists is not None:
+                conn.execute(
+                    "INSERT INTO agent_reads(page_id, agent_id, channel_id, at) VALUES (?, ?, ?, ?)",
+                    (page_id, str(agent_id), str(channel_id) if channel_id else None, _now()),
+                )
+    except (OSError, sqlite3.Error):
+        pass
+
+
+def agent_page(
+    root: str, agent_id: str, slug: str, *, record_read: bool = True, channel_id: str | None = None,
+) -> dict | None:
     found = next((page for page in _agent_visible(root, agent_id) if page["slug"] == slug), None)
-    return None if found is None else {"slug": found["slug"], "title": found["title"], "folder": found["folder"],
-                                       "body": found["body"], "updatedAt": found.get("updatedAt")}
+    if found is None:
+        return None
+    if record_read:
+        record_agent_read(root, found["id"], agent_id, channel_id=channel_id)
+    return {"slug": found["slug"], "title": found["title"], "folder": found["folder"],
+            "body": found["body"], "updatedAt": found.get("updatedAt")}
 
 
 def _agent_visible(root: str, agent_id: str) -> list[dict]:
@@ -334,27 +462,49 @@ class Wiki:
             _fail("forbidden", "只有所有者能管理 Wiki 文件夹的可见范围", status=403)
 
     @staticmethod
-    def _folder_rules(conn) -> dict[str, frozenset[str]]:
-        rules = {}
+    def _folder_rules(conn) -> dict[str, dict[str, Any]]:
+        rules: dict[str, dict[str, Any]] = {}
         for row in conn.execute("SELECT folder, people FROM folder_audiences"):
             people = json.loads(row["people"])
             if (not isinstance(people, list)
                     or any(not isinstance(person, str) or not person for person in people)):
                 raise ValueError("Wiki 文件夹权限记录无效")
-            rules[row["folder"]] = frozenset(people)
+            rules[row["folder"]] = {"audience": {"roleIds": [], "userIds": list(people)}, "editors": None}
+        for row in conn.execute("SELECT folder, rule FROM folder_rules"):
+            parsed = json.loads(row["rule"])
+            if not isinstance(parsed, dict):
+                raise ValueError("Wiki 文件夹权限记录无效")
+            rules[row["folder"]] = {"audience": parsed.get("audience"), "editors": parsed.get("editors")}
         return rules
 
-    def _folder_view(self, folder: str, rules: dict[str, frozenset[str]], *, include_self: bool = True) -> dict | None:
+    def _clean_acl(self, acl: dict | None) -> dict | None:
+        if acl is None:
+            return None
+        return {
+            "roleIds": sorted(self.reader.known_roles.intersection(acl.get("roleIds") or ())),
+            "userIds": sorted(self.reader.known_people.intersection(acl.get("userIds") or ())),
+        }
+
+    def _folder_view(self, folder: str, rules: dict[str, dict[str, Any]], *, include_self: bool = True) -> dict | None:
         path = _nearest_limited_folder(folder, rules, include_self=include_self)
         if path is None:
             return None
-        people = _folder_people(path, rules)
-        active = sorted(self.reader.known_people.intersection(people or ()))
-        return {"folder": path, "audience": {"roleIds": [], "userIds": active},
-                "agentIds": [], "editors": None, "agentEditorIds": None}
+        rule = rules[path]
+        raw_aud = _rule_audience(rule)
+        if raw_aud is None:
+            aud_view = None
+        elif raw_aud.get("roleIds"):
+            aud_view = self._clean_acl(raw_aud)
+        else:
+            people = _folder_people(path, rules, self.reader.role_members)
+            active = sorted(self.reader.known_people.intersection(people or ()))
+            aud_view = {"roleIds": [], "userIds": active}
+        ed_view = self._clean_acl(_rule_editors(rule))
+        return {"folder": path, "audience": aud_view,
+                "agentIds": [], "editors": ed_view, "agentEditorIds": None}
 
     @staticmethod
-    def _check_folder(folder: str, rules: dict[str, frozenset[str]], pages: list[dict]) -> None:
+    def _check_folder(folder: str, rules: dict[str, Any], pages: list[dict]) -> None:
         if folder and folder not in rules and not any(
                 not page.get("deletedAt") and _in_folder(page["folder"], folder) for page in pages):
             _fail("not_found", "没有这个 Wiki 文件夹", status=404)
@@ -374,42 +524,47 @@ class Wiki:
         folder = _folder(data.get("folder"))
         if "audience" not in data:
             _fail("invalid", "必须提供 Wiki 文件夹的可见范围")
-        audience = data["audience"]
-        if (data.get("editors") is not None
-                or any(data.get(key) not in (None, []) for key in ("agentIds", "agentEditorIds"))):
-            _fail("wiki_audience_unsupported", "目前只支持按成员收紧文件夹可见范围", status=409)
-        if audience is not None:
-            if not isinstance(audience, dict) or set(audience) != {"roleIds", "userIds"}:
-                _fail("invalid", "Wiki 文件夹可见范围无效")
-            if audience["roleIds"] != []:
-                _fail("wiki_audience_unsupported", "目前只支持按成员收紧文件夹可见范围", status=409)
-            users = audience["userIds"]
-            if users == []:
-                users = [self.reader.actor.id]
-            audience = _audience({"mode": "people", "userIds": users}, self.reader)
+        if any(data.get(key) not in (None, []) for key in ("agentIds", "agentEditorIds")):
+            _fail("wiki_audience_unsupported", "文件夹暂不支持按智能体设置编辑权限", status=409)
+        audience = _acl_choice(data["audience"], self.reader, label="Wiki 文件夹可见范围", allow_empty=False)
+        editors = _acl_choice(data.get("editors"), self.reader, label="Wiki 文件夹编辑范围", allow_empty=True)
 
         with self._database(write=True) as conn:
             rules, pages = self._folder_rules(conn), self._all(conn)
             self._check_folder(folder, rules, pages)
-            people = None if audience is None else frozenset(audience["userIds"])
-            current = _folder_people(folder, rules)
+            people = _expand_acl(audience, self.reader.role_members)
+            current = _folder_people(folder, rules, self.reader.role_members)
             owner = {self.reader.actor.id}
             if current is not None and (people is None or people - owner - current):
                 _fail("wiki_audience_expansion", "此处只能收紧文件夹可见范围", status=409)
-            if people is None or people == rules.get(folder):
+            existing_rule = rules.get(folder)
+            new_rule = {"audience": audience, "editors": editors}
+            if existing_rule == new_rule or (existing_rule is None and audience is None and editors is None):
                 return {"folder": folder, "pages": 0}
-            updated_rules = rules | {folder: people}
+            updated_rules = dict(rules)
+            if audience is None and editors is None:
+                updated_rules.pop(folder, None)
+            else:
+                updated_rules[folder] = new_rule
             changed = sum(
-                self.reader.member_readers(page, rules) != self.reader.member_readers(page, updated_rules)
+                (self.reader.member_readers(page, rules) != self.reader.member_readers(page, updated_rules)
+                 or _page_editors(page, rules, self.reader.role_members)
+                 != _page_editors(page, updated_rules, self.reader.role_members))
                 for page in pages if not page.get("deletedAt") and _in_folder(page["folder"], folder)
             )
-            conn.execute("INSERT INTO folder_audiences(folder, people) VALUES (?, ?) "
-                         "ON CONFLICT(folder) DO UPDATE SET people = excluded.people",
-                         (folder, json.dumps(sorted(people))))
+            conn.execute("DELETE FROM folder_audiences WHERE folder = ?", (folder,))
+            if audience is None and editors is None:
+                conn.execute("DELETE FROM folder_rules WHERE folder = ?", (folder,))
+            else:
+                conn.execute(
+                    "INSERT INTO folder_rules(folder, rule) VALUES (?, ?) "
+                    "ON CONFLICT(folder) DO UPDATE SET rule = excluded.rule",
+                    (folder, json.dumps(new_rule, ensure_ascii=False)),
+                )
             return {"folder": folder, "pages": changed}
 
-    def _require_destination(self, folder: str, rules: dict[str, frozenset[str]]) -> None:
-        people = _folder_people(folder, rules)
+    def _require_destination(self, folder: str, rules: dict[str, Any]) -> None:
+        people = _folder_people(folder, rules, self.reader.role_members)
         if not self.reader.actor.is_owner and people is not None and self.reader.actor.id not in people:
             _fail("not_found", "没有这个 Wiki 文件夹", status=404)
 
@@ -420,9 +575,10 @@ class Wiki:
         if row is None:
             _missing()
         page = json.loads(row["snapshot"])
-        if page.get("deletedAt") or not self.reader.sees(page, self._folder_rules(conn)):
+        rules = self._folder_rules(conn)
+        if page.get("deletedAt") or not self.reader.sees(page, rules):
             _missing()
-        if edit and not self.reader.edits(page):
+        if edit and not self.reader.edits(page, rules):
             _fail("forbidden", "没有编辑这张 Wiki 页面的权限", status=403)
         return page
 
@@ -438,7 +594,7 @@ class Wiki:
                 "agentIds": page_agents(page)}
 
     @staticmethod
-    def _with_folder_path(page: dict, rules: dict[str, frozenset[str]]) -> dict:
+    def _with_folder_path(page: dict, rules: dict[str, Any]) -> dict:
         folder = _nearest_limited_folder(page["folder"], rules)
         return page if folder is None else page | {"audienceFolder": folder}
 
@@ -464,7 +620,10 @@ class Wiki:
         detail = {**self._summary(self._with_folder_path(page, rules)), "body": page["body"],
                   "createdAt": page["createdAt"],
                   "createdBy": page["createdBy"], "authors": [json.loads(author) for author in authors],
-                  "backlinks": backlinks, "canEdit": self.reader.edits(page)}
+                  "backlinks": backlinks, "canEdit": self.reader.edits(page, rules)}
+        page_reads = self._page_reads(conn, page["id"])
+        if page_reads is not None:
+            detail["reads"] = page_reads
         if self.reader.actor.is_owner:
             inherited = self._folder_view(page["folder"], rules)
             if inherited is not None:
@@ -496,6 +655,65 @@ class Wiki:
         conn.execute("INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?)",
                      (page["id"], page["version"], page["body"], page["updatedAt"],
                       json.dumps(self.reader.author), note))
+
+    def _page_reads(self, conn, page_id: str, *, days: int = 7) -> dict | None:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
+            timespec="milliseconds").replace("+00:00", "Z")
+        rows = conn.execute(
+            "SELECT agent_id, channel_id, at FROM agent_reads WHERE page_id = ? AND at >= ? ORDER BY at DESC",
+            (page_id, cutoff),
+        ).fetchall()
+        if not rows:
+            return None
+        counts: dict[str, int] = {}
+        for row in rows:
+            aid = row["agent_id"]
+            counts[aid] = counts.get(aid, 0) + 1
+        latest = rows[0]
+        channel_id = latest["channel_id"] if latest["channel_id"] in self.reader.source_names else None
+        return {
+            "total": len(rows),
+            "agents": [{"agentId": aid, "count": count}
+                       for aid, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))],
+            "last": {
+                "agentId": latest["agent_id"],
+                "channelId": channel_id,
+                "channelName": self.reader.source_names[channel_id] if channel_id else None,
+                "at": latest["at"],
+            },
+        }
+
+    def top_reads(self, *, days: int = 7, limit: int = 20) -> list[dict]:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
+            timespec="milliseconds").replace("+00:00", "Z")
+        with self._database() as conn:
+            visible = {page["id"]: page for page in self._visible_pages(conn)}
+            if not visible:
+                return []
+            rows = conn.execute(
+                "SELECT page_id, agent_id, COUNT(*) AS cnt FROM agent_reads "
+                "WHERE at >= ? GROUP BY page_id, agent_id",
+                (cutoff,),
+            ).fetchall()
+        by_page: dict[str, dict[str, int]] = {}
+        for row in rows:
+            pid = row["page_id"]
+            if pid not in visible:
+                continue
+            by_page.setdefault(pid, {})[row["agent_id"]] = int(row["cnt"])
+        ranked = []
+        for pid, agent_counts in by_page.items():
+            page = visible[pid]
+            total = sum(agent_counts.values())
+            ranked.append({
+                "slug": page["slug"],
+                "title": page["title"],
+                "total": total,
+                "agents": [{"agentId": aid, "count": count}
+                           for aid, count in sorted(agent_counts.items(), key=lambda item: (-item[1], item[0]))],
+            })
+        ranked.sort(key=lambda item: (-item["total"], item["title"]))
+        return ranked[:limit]
 
     def listing(self, *, deleted: bool = False) -> dict:
         with self._database() as conn:
@@ -569,7 +787,7 @@ class Wiki:
     def _insert(
         self, conn, *, title: str, folder: str, tags: list[str], body: str,
         audience: dict | None = None, provenance: dict | None = None,
-        rules: dict[str, frozenset[str]] | None = None, attachments: dict[str, str] | None = None,
+        rules: dict[str, Any] | None = None, attachments: dict[str, str] | None = None,
         aliases: list[str] | None = None,
     ) -> dict:
         page_id = uuid.uuid4().hex
@@ -578,7 +796,7 @@ class Wiki:
                 "version": 0, "createdAt": _now(), "createdBy": self.reader.author, "deletedAt": None}
         rules = self._folder_rules(conn) if rules is None else rules
         self._require_destination(folder, rules)
-        page["slug"] = _page_slug(page, rules)
+        page["slug"] = _page_slug(page, rules, self.reader.role_members)
         if provenance is not None:
             page.update(provenance)
             # The returned URL must not depend on slugs held by hidden or trashed pages.
@@ -737,7 +955,7 @@ class Wiki:
             page["folder"] = folder
         if "title" in data:
             page["title"] = _title(data["title"])
-            page["slug"] = _page_slug(page, rules)
+            page["slug"] = _page_slug(page, rules, self.reader.role_members)
         if "tags" in data:
             page["tags"] = _tags(data["tags"])
         self._save(conn, page, note)
@@ -762,36 +980,40 @@ class Wiki:
         _fields(data, {"audience", "agentIds", "editors", "agentEditorIds"})
         if "audience" not in data:
             _fail("invalid", "必须提供 Wiki 页面的可见范围")
-        if (data.get("editors") is not None
-                or any(data.get(key) not in (None, []) for key in ("agentIds", "agentEditorIds"))):
-            _fail("wiki_audience_unsupported", "目前只支持按成员收紧页面可见范围", status=409)
-        choice = data["audience"]
-        if choice is not None:
-            if not isinstance(choice, dict) or set(choice) != {"roleIds", "userIds"}:
-                _fail("invalid", "Wiki 页面可见范围无效")
-            if choice["roleIds"] != []:
-                _fail("wiki_audience_unsupported", "目前只支持按成员收紧页面可见范围", status=409)
-            people = choice["userIds"]
-            if people == []:
-                people = [self.reader.actor.id]
-            choice = {"mode": "people", "userIds": people}
-        audience = _audience(choice, self.reader)
+        if data.get("agentEditorIds") not in (None, []):
+            _fail("wiki_audience_unsupported", "页面智能体编辑权限暂不支持", status=409)
+        audience = _acl_choice(data["audience"], self.reader, label="Wiki 页面可见范围", allow_empty=False)
+        editors = _acl_choice(data.get("editors"), self.reader, label="Wiki 页面编辑范围", allow_empty=True)
 
         with self._database(write=True) as conn:
             page = self._page(conn, slug)
-            inherited = _folder_people(page["folder"], self._folder_rules(conn))
-            if (inherited is not None and audience is not None
-                    and set(audience["userIds"]) - {self.reader.owner_id} - inherited):
+            req_agents = data.get("agentIds")
+            if req_agents not in (None, []) and req_agents != page_agents(page):
+                _fail("wiki_audience_unsupported", "页面智能体权限请通过智能体授权入口设置", status=409)
+            rules = self._folder_rules(conn)
+            inherited = _folder_people(page["folder"], rules, self.reader.role_members)
+            new_people = _expand_acl(audience, self.reader.role_members)
+            if (inherited is not None and new_people is not None
+                    and new_people - {self.reader.owner_id} - inherited):
                 _fail("wiki_audience_expansion", "页面可见范围不能超出文件夹的可见范围", status=409)
             previous = page["audience"]
-            if previous is not None:
-                if audience is None or set(audience["userIds"]) - {self.reader.actor.id} - set(previous["userIds"]):
+            prev_people = _expand_acl(previous, self.reader.role_members)
+            if prev_people is not None:
+                if new_people is None or new_people - {self.reader.actor.id} - prev_people:
                     _fail("wiki_audience_expansion", "此处只能收紧页面可见范围", status=409)
-                if set(audience["userIds"]) == set(previous["userIds"]):
-                    return self._detail(conn, page)
-            if audience != previous:
+            changed_aud = audience != previous
+            changed_ed = editors != page.get("editors")
+            if not changed_aud and not changed_ed:
+                return self._detail(conn, page)
+            if changed_aud:
                 page["audience"] = audience
-                self._save(conn, page, "收紧页面可见范围")
+            if changed_ed:
+                if editors is None:
+                    page.pop("editors", None)
+                else:
+                    page["editors"] = editors
+            note = "收紧页面可见范围" if changed_aud else "更新页面编辑权限"
+            self._save(conn, page, note)
             return self._detail(conn, page)
 
     def remove(self, slug: str) -> None:
@@ -820,10 +1042,10 @@ class Wiki:
             for page in self._all(conn):
                 if page["id"] not in selected or page.get("deletedAt") or not self.reader.sees(page, rules):
                     continue
-                if not self.reader.edits(page):
+                if not self.reader.edits(page, rules):
                     failed.append({"id": page["id"], "title": page["title"], "code": "forbidden"})
                     continue
-                if chosen != [] and _page_people(page, rules) is not None:
+                if chosen != [] and _page_people(page, rules, self.reader.role_members) is not None:
                     failed.append({"id": page["id"], "title": page["title"], "code": "wiki.agents_need_everyone"})
                     continue
                 if page_agents(page) != chosen:
@@ -847,7 +1069,7 @@ class Wiki:
                      and (page["id"] in ids if ids is not None else _in_folder(page["folder"], folder))]
             changed = 0
             for page in pages:
-                if self.reader.edits(page):
+                if self.reader.edits(page, rules):
                     page["deletedAt"] = _now()
                     self._save(conn, page)
                     changed += 1
@@ -863,7 +1085,7 @@ class Wiki:
             for page in self._all(conn):
                 if page["id"] not in selected or not self.reader.sees(page, rules) or not _recently_deleted(page):
                     continue
-                if not self.reader.edits(page):
+                if not self.reader.edits(page, rules):
                     failed.append({"id": page["id"], "title": page["title"], "code": "forbidden"})
                     continue
                 page["deletedAt"] = None

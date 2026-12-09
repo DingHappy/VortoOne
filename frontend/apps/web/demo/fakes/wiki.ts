@@ -328,6 +328,28 @@ export function createFakeWiki(ctx: MockContext, log: (method: string, ...args: 
       log("wiki.githubNotes", orgId, url);
       return new Blob();
     },
+    importProject: async (orgId, input) => {
+      log("wiki.importProject", orgId, input);
+      return {
+        projectName: input.projectName,
+        folder: input.folder ?? `Projects/${input.projectName}`,
+        created: [],
+        skipped: [],
+        failed: [],
+      };
+    },
+    permissionsMatrix: async (orgId) => {
+      log("wiki.permissionsMatrix", orgId);
+      return {
+        roles: [],
+        members: [],
+        channels: [],
+        agents: [],
+        wikiFolders: [],
+        wikiSummary: { totalPages: 0, restrictedPages: 0, agentEnabledPages: 0 },
+        recentAudits: [],
+      };
+    },
     import: async (orgId, input) => {
       log("wiki.import", orgId, input);
       const list = await store(orgId);

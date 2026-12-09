@@ -36,6 +36,7 @@ import { useOrg } from "@/components/org-context";
 import { WikiGraphView } from "@/components/WikiGraph";
 import { ObsidianMark } from "@/components/wiki/ObsidianMark";
 import { WikiAudienceDialog } from "@/components/wiki/WikiAudience";
+import { WikiProjectImportDialog } from "@/components/wiki/WikiProjectImportDialog";
 import { WikiBulkAgentsDialog, WikiBulkDeleteDialog, WikiTrash } from "@/components/wiki/WikiBulk";
 import { useVaultDrop, VaultDropOverlay, WikiImportDialog } from "@/components/wiki/WikiImport";
 import { AuthorAvatar, PageOutline, WikiReader } from "@/components/wiki/WikiReader";
@@ -605,35 +606,46 @@ function HomeHead({
   /** The empty state below takes over its buttons: one way in, in the middle of the page. */
   empty?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
   const { org } = useOrg();
+  const isOwner = !org.deletion && org.role === "owner";
+  const [projectImportOpen, setProjectImportOpen] = useState(false);
   return (
-    <PageHeader
-      title={t("wiki.homeTitle", { org: org.name })}
-      meta={
-        <>
-          {t("wiki.subtitle")} <HelpLink slug="wiki">{t("wiki.how")}</HelpLink>
-        </>
-      }
-      actions={
-        <>
-          <Button variant="ghost" icon="menu" className="wiki__navbtn" onClick={onNav}>
-            {t("wiki.tree")}
-          </Button>
-          {can(org, "edit_wiki") && !empty && (
-            <>
-              <Button icon="upload" onClick={onImport}>
-                {t("wiki.import.short")}
-              </Button>
-              <Button variant="primary" icon="plus" onClick={onNew}>
-                {t("wiki.new")}
-                <Kbd>N</Kbd>
-              </Button>
-            </>
-          )}
-        </>
-      }
-    />
+    <>
+      <PageHeader
+        title={t("wiki.homeTitle", { org: org.name })}
+        meta={
+          <>
+            {t("wiki.subtitle")} <HelpLink slug="wiki">{t("wiki.how")}</HelpLink>
+          </>
+        }
+        actions={
+          <>
+            <Button variant="ghost" icon="menu" className="wiki__navbtn" onClick={onNav}>
+              {t("wiki.tree")}
+            </Button>
+            {can(org, "edit_wiki") && !empty && (
+              <>
+                {isOwner && (
+                  <Button icon="drive" onClick={() => setProjectImportOpen(true)}>
+                    {zh ? "导入项目文档" : "Import project"}
+                  </Button>
+                )}
+                <Button icon="upload" onClick={onImport}>
+                  {t("wiki.import.short")}
+                </Button>
+                <Button variant="primary" icon="plus" onClick={onNew}>
+                  {t("wiki.new")}
+                  <Kbd>N</Kbd>
+                </Button>
+              </>
+            )}
+          </>
+        }
+      />
+      {projectImportOpen && <WikiProjectImportDialog onClose={() => setProjectImportOpen(false)} />}
+    </>
   );
 }
 
