@@ -1,12 +1,14 @@
 # 当前架构与产品定位
 
-核对日期：2026-12-04，源码基线为 v0.3.22 之后的 main。本文说明现在的产品是什么、代码各管什么、哪些已退役、哪些还待收敛。具体数据和安全规则以各自的合同文档为准，这里不另写一套。上一版（0.2.60 基线，以「个人研发助手 + 执行收敛六步」为主线）的内容在 git 历史里；那六步已全部合并，相关合同仍有效，见文末链接。
+核对日期：2026-12-09，源码基线为 v0.3.28（`ff236e65`）之后的 main；定位按 [ADR-037](TEAM_ENTERPRISE_POSITIONING_ADR.md) 更新。本文说明现在的产品是什么、代码各管什么、哪些已退役、哪些还待收敛。具体数据和安全规则以各自的合同文档为准，这里不另写一套。上一版（0.2.60 基线，以「个人研发助手 + 执行收敛六步」为主线）的内容在 git 历史里；那六步已全部合并，相关合同仍有效，见文末链接。
 
 ## 一句话定位
 
-VortoOne 是本地优先、可以常驻在线的个人与小团队 AI 工作空间。一个人用时，它是记住上下文、替你盯事、跨设备接着聊的私人助理；邀请成员后，它是带身份组权限、频道与 Mission、共享 Wiki、每人一个私人助理的轻量团队工作空间。关键动作由人拍板，数据和模型留在用户自己手里。
+VortoOne 是以团队为中心、可以私有化部署的 AI 工作空间：从小团队起步，能长到企业（[ADR-037](TEAM_ENTERPRISE_POSITIONING_ADR.md)，2026-12-09）。团队里有身份组权限、频道与 Mission、共享 Wiki，每个成员有自己的私人助理；一个人用就是只有一个成员的家。关键动作由人拍板，数据、模型和密钥留在客户自己的机器或内网里——本地优先是部署能力，不再用来描述目标人群。
 
-它不再是「AI 编码 agent 框架」：写代码只是其中一类工作，交给项目登记的开发 agent 在一次性副本里做。
+企业层的做法是「一个企业就是一个家，团队和部门在家里面」，不做多租户。企业登录、几百人规模、多位管理员、审计导出与备份恢复这些底座还没有，按 ADR-037 第 7 节的顺序补；补齐前不对外承诺企业功能。
+
+它不是「AI 编码 agent 框架」：写代码是研发团队的一类工作，交给项目登记的开发 agent 与外部 harness 在一次性副本里做。
 
 ## 谁在用、从哪里进
 
@@ -32,6 +34,7 @@ VortoOne 是本地优先、可以常驻在线的个人与小团队 AI 工作空�
 | Wiki、看板、日历、团队邮箱 | Wiki 可按页开放给 agent 读、Mission 验收存进 Wiki；邮箱只读加草稿，只在所有者发起的事里用 | `workflow/wiki.py`、`web/wiki_agent_tools.py`、`web/app_board.py`、`web/app_calendar.py`、`web/app_mail.py` | ADR-027、ADR-028、ADR-029 |
 | 连接的电脑与浏览器 | 多台电脑接入，目录、浏览器、桌面控制逐项授权；服务器本机浏览器只给所有者发起的事 | `web/routers/computers.py`、`devices/`、`browser/` | ADR-020、ADR-031、[连接的电脑](CONNECTED_COMPUTERS.md) |
 | 用量与花费 | 按登记价格折美元，可给成员设每月上限，另有花费总闸 | `web/app_usage.py`、`llm/` | ADR-024 |
+| 外部 harness 与开发交付 | Harness Hub 登记本机的 Codex、Claude Code、OpenCode 等外部 CLI/ACP 引擎；主助理可切换到外部 harness 并保留原生会话；项目登记、交付分支 diff、跨 harness 交叉审查与安全合并、双 harness「构建 + 审查」流程、按场景的路由偏好、订阅额度看板 | `agents/harness_registry.py`、`harness_sessions.py`、`harness_routing.py`、`harness_review.py`、`harness_quotas.py`、`team_engines.py`；接口在 `web/routers/app_api/workspace.py` 的 `harnesses`、`projects` | H13、ADR-037（P4：研发团队的一类工作，不以它带动路线） |
 
 ## 后端结构
 
@@ -109,7 +112,8 @@ flowchart LR
 
 按价值排序，每一项单独决定、单独做：
 
-1. **手机改用 Desktop 的接口**：iPhone 逐步改走 `/api/app/*`。已定 [ADR-034](IPHONE_APP_API_ADR.md)（2026-12-04）：32 个手机接口只有员工动作一组能直接换，所以先把 Desktop 没有的功能从手机上删掉，只留登录、推送、主要聊天和批准；手机网关保留为公网边界。
+0. **企业底座**：已定 [ADR-037](TEAM_ENTERPRISE_POSITIONING_ADR.md)（2026-12-09）。下一步是按 200 人和 500 人压测（只测不改），再按结论做企业登录、存储迁移、多位管理员（另写 ADR）、审计导出、备份恢复、离职交接与凭据加密。
+1. **手机改用 Desktop 的接口**：iPhone 逐步改走 `/api/app/*`。已定 [ADR-034](IPHONE_APP_API_ADR.md)（2026-12-04）：32 个手机接口只有员工动作一组能直接换，所以先把 Desktop 没有的功能从手机上删掉，只留登录、推送、主要聊天和批准；手机网关保留为公网边界。该方案已被 [ADR-036](MOBILE_PLATFORM_V2_ADR.md)（2026-12-06，统一登录薄平台与移动端 2.0）修订替代：手机经 Mobile Gateway v2 白名单复用 `/api/app/*`，网关仍是不执行的公网边界。
 2. **「一件活」的概念收拢**：任务台账、临时团队、agent 派活、Mission、频道任务、看板、目标、流水线并存。流水线已退役（2026-12-04）；ADR-008 冻结功能里从没用过的模型对比、任务依赖、链式额度与覆盖扫描已删（2026-12-04），手机下发与派活台账（含目标自动推进、自动审核、语音记任务）已删（2026-12-05）；临时团队（ADR-014 任务小组：协调人、小组工具、调度器）同日删，开发 agent 仍用原来的一次性副本与外部框架（`agents/team_delivery.py`、`team_engines.py`）；个人目标保留（记录、单次提醒、Desktop 目标页）。
 3. **Codex 监管**：已定 [ADR-035](DECISIONS.md)（2026-12-05）整体退役。服务端、Desktop 与 iPhone 上的 Codex 动作界面都已删除（#1268、#1269）；个人 Codex agent 和用 Codex 写代码的开发 agent 不受影响。
 4. **小件**：界面文案 14 种语言的维护量。其余小件已于 2026-12-04 清掉（见上文退役表）；常驻主机上只剩两个定时任务的项目服务同日停用，那两个任务改由系统定时器运行，失败照旧推送给主人。
@@ -120,7 +124,7 @@ web 层业务装配的问题不单独搬家：纯移动不算收敛，等拆具�
 
 - [技术决策记录](DECISIONS.md)：ADR-010 起与当前产品相关。
 - [框架研判](FRAMEWORK_REVIEW_2026-11.md)：持续记录的问题与修复顺序。
-- [每人一个私人助理](PER_USER_ASSISTANTS.md)、[成员的手机](MEMBER_PHONE_PUSH.md)、[家的位置与成员权限设计](HOME_AND_MEMBERS_DESIGN.md)
+- [产品定位转向团队，面向企业](TEAM_ENTERPRISE_POSITIONING_ADR.md)、[每人一个私人助理](PER_USER_ASSISTANTS.md)、[成员的手机](MEMBER_PHONE_PUSH.md)、[家的位置与成员权限设计](HOME_AND_MEMBERS_DESIGN.md)
 - [Desktop 架构](DESKTOP_ARCHITECTURE.md)、[设计规范](DESIGN_SYSTEM.md)、[只用 Desktop 上手](GETTING_STARTED_DESKTOP.md)
 - [专员设计](STAFF_DESIGN.md)、[执行合同](EXECUTION_CONTRACT.md)、[Agent 核心控制适配](AGENT_BACKENDS.md)、[工具运行层](TOOL_RUNTIME.md)
 - [记忆系统](MEMORY_SYSTEM.md)、[模型分工](MODEL_ROUTING.md)、[环境变量](ENVIRONMENT.md)、[运维指南](OPS.md)

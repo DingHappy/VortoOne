@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-VortoOne 是本地优先、可常驻在线的个人与小团队 AI 工作空间（不再是「AI 编码 agent 框架」）：一个人用是私人助理，邀请成员后是带身份组权限、频道与 Mission、共享 Wiki、每人一个私人助理的团队工作空间。入口是 Desktop 0.3.x（`frontend/`）、iPhone（`mobile/ios`）、IM 通知与转发和远程 MCP；后端是 Python（`src/`），各入口共用同一个 agent runtime 与安全内核。改代码交给项目登记的开发 agent（OpenCode / Codex，在一次性 worktree 里做、落 `vorto/*` 分支）。仓库注释与文档以中文为主。
+VortoOne 是以团队为中心、可私有化部署的 AI 工作空间，从小团队起步、能长到企业（ADR-037，`docs/TEAM_ENTERPRISE_POSITIONING_ADR.md`；不是「AI 编码 agent 框架」）：团队里有身份组权限、频道与 Mission、共享 Wiki，每个成员一个私人助理，一个人用就是只有一个成员的家。本地优先是部署能力（数据、模型、密钥留在客户自己的机器或内网），企业层是「一个企业一个家」、不做多租户。入口是 Desktop 0.3.x（`frontend/`）、iPhone（`mobile/ios`）、IM 通知与转发和远程 MCP；后端是 Python（`src/`），各入口共用同一个 agent runtime 与安全内核。改代码是研发团队的一类工作，交给项目登记的开发 agent 与外部 harness（Harness Hub：Codex / Claude Code / OpenCode 等，在一次性 worktree 里做、落 `vorto/*` 分支）。仓库注释与文档以中文为主。
 
 ## 常用命令
 
@@ -86,7 +86,7 @@ vc --help                        # 兼容入口的其余子命令：im/doctor/wo
 - **结果配对**：`agents/tool_results.py` 是无执行能力的纯编解码层，遵守下层依赖边界。工具结果按版本、名称、字符长度和调用顺序读取；不要靠正文标题切分，也不要把无法配对的整批内容冒充第一项的结果。折叠与原生协议转换共用此合同，见 `docs/TOOL_RUNTIME.md`。
 
 - **本机工具参数合同**：显式 `Tool.argument_schema` 与 `required_args` 由 ToolRuntime 在授权/Hook/handler 前校验，声明与提示式目录复用同一合同；写文件必须显式提供正文，空字符串可用、省略不可用。它只校验文档规定的本机子集，不要把完整外部 `input_schema` 当作已完成本地 JSON Schema 校验，见 `docs/TOOL_RUNTIME.md`。
-- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口是 Desktop、iPhone（+ IM 通知与转发）。**产品形态**：2026-11 起从个人助理扩展为小团队工作空间（成员与身份组 ADR-019、频道与 Mission ADR-021/022、每人私人助理 ADR-032、成员手机 ADR-033）；Desktop 与 iPhone 同构（ADR-012/017），手机发起的回合受 `owner_device` 档案约束。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及制品查看页 `/artifact/<id>`（流水线审批台 `/review` 已于 2026-12-04 退役）。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30～12-01 按 ADR-015 W2 删完了只有旧 v0.2 Desktop 调用的接口（约 165 条），0.3.x 正式版的界面在 `frontend/`。
+- **开发侧重（2026-10-07 定）：内核通用、产品聚焦。** 新能力只往内核（`agents/` loop·确认门·污点·能力档案、`tools/`、`llm/`、`memory/`）里加，对外入口是 Desktop、iPhone（+ IM 通知与转发）。**产品形态**：2026-11 起从个人助理扩展为小团队工作空间（成员与身份组 ADR-019、频道与 Mission ADR-021/022、每人私人助理 ADR-032、成员手机 ADR-033/036），2026-12-09 定为以团队为中心、面向企业（ADR-037：先国内、先私有化、按 200 人设计并用 500 人压测；企业底座补齐前不对外承诺企业功能）；Desktop 与 iPhone 同构（ADR-012/017），手机发起的回合受 `owner_device` 档案约束。**终端 TUI 与浏览器对话台（`/agent`、PWA、`/artifacts` 画廊）已于 2026-10-17 退役删除**；`src/web/` 保留的是 Desktop 用的 API 与 `/ws`，以及制品查看页 `/artifact/<id>`（流水线审批台 `/review` 已于 2026-12-04 退役）。新增 API 路由前先确认有前端会调用它——2026-10 已删掉一批「没有任何前端调用」的旧接口（61 条）；2026-11-30～12-01 按 ADR-015 W2 删完了只有旧 v0.2 Desktop 调用的接口（约 165 条），0.3.x 正式版的界面在 `frontend/`。
 - **任务协作高级功能已冻结（2026-10-22，ADR-008）**：`workflow/tasks` 下的 `continuations`、`check_reports`、`dashboard` 不加新功能（依赖、链式额度、覆盖扫描与模型对比已于 2026-12-04 删除），只修安全问题和明确的 bug。助理派活（交给开发专员）照常维护；隔离开发流水线已退役（ADR-015 W3）。新需求先看能不能放进常驻助理（Codex 监管已按 ADR-035 退役）。
 - **改 Web/安全/Agent 前后必跑测试**。`tests/integration/` 是**路由契约安全网**：冻结 API 路由集合 + WS + 鉴权/执行闸/路径穿越。新增 API 路由要同步更新 `tests/integration/server_routes_baseline.json` 基线，否则契约测试红。
 - 修 bug 尽量补回归测试（见 `tests/unit/test_bugfix_regressions.py`）。
