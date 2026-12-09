@@ -264,7 +264,10 @@ import type {
   WifiIphones,
   WifiPairing,
   WikiGraph,
+  WikiEmbeddingSettings,
   WikiImportResult,
+  WikiIndexRebuildResult,
+  WikiOllamaProbe,
   WikiPage,
   WikiPageSummary,
   WikiProjectImportResult,
@@ -1814,6 +1817,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       importProject: (orgId, input) =>
         request<WikiProjectImportResult>(`${org(orgId)}/wiki/import-project`, { json: input }),
       permissionsMatrix: (orgId) => request<TeamPermissionsMatrix>(`${org(orgId)}/team/permissions-matrix`),
+      embeddingSettings: (orgId) => request<WikiEmbeddingSettings>(`${org(orgId)}/wiki/embedding-settings`),
+      saveEmbeddingSettings: (orgId, input) =>
+        request<WikiEmbeddingSettings>(`${org(orgId)}/wiki/embedding-settings`, { method: "PUT", json: input }),
+      ollamaModels: (orgId, baseUrl) =>
+        request<WikiOllamaProbe>(`${org(orgId)}/wiki/embedding/ollama-models`, {
+          query: baseUrl ? { baseUrl } : undefined,
+        }),
+      rebuildIndex: (orgId) => request<WikiIndexRebuildResult>(`${org(orgId)}/wiki/index/rebuild`, { method: "POST" }),
       githubNotes: (orgId, url) => files.blob(`${org(orgId)}/wiki/import/github?url=${enc(url)}`),
       append: (orgId, slug, input) =>
         request<WikiPage>(`${org(orgId)}/wiki/pages/${enc(slug)}/append`, { json: input }),

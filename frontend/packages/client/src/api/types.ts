@@ -5207,6 +5207,30 @@ export interface WikiProjectImportResult extends WikiImportResult {
   folder: string;
 }
 
+export interface WikiEmbeddingSettings {
+  enabled: boolean;
+  provider: "ollama" | "openai_compatible" | "credential";
+  baseUrl: string;
+  model: string;
+  credentialId: string | null;
+  autoIndex: boolean;
+}
+
+export interface WikiOllamaProbe {
+  reachable: boolean;
+  baseUrl: string;
+  models: { name: string; size: number; recommended: boolean }[];
+  error: string | null;
+}
+
+export interface WikiIndexRebuildResult {
+  indexed: number;
+  skipped: number;
+  failed: number;
+  totalChunks: number;
+  model: string | null;
+}
+
 export interface TeamPermissionsMatrix {
   roles: {
     id: string;

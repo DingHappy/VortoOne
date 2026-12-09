@@ -18,6 +18,13 @@ from src.agents.principal import Principal
 from src.agents.tools.artifacts import ArtifactStore
 from src.utils.home_maintenance import HomeMaintenanceError, home_maintenance
 from src.utils.state_dir import ensure_state_gitignore, state_dir
+from src.workflow.wiki_index import (
+    INDEX_SCHEMA,
+    _delete_page_chunks,
+    ensure_indexed,
+    hybrid_search_chunks,
+    index_page,
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS pages (
@@ -450,6 +457,7 @@ class Wiki:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             conn.executescript(_SCHEMA)
+            conn.executescript(INDEX_SCHEMA)
             conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield conn
 
@@ -520,8 +528,9 @@ class Wiki:
 
     def narrow_folder_audience(self, data: dict) -> dict:
         self._require_folder_owner()
-        _fields(data, {"folder", "audience", "agentIds", "editors", "agentEditorIds"})
+        _fields(data, {"folder", "audience", "agentIds", "editors", "agentEditorIds", "allowExpand"})
         folder = _folder(data.get("folder"))
+        allow_expand = bool(data.get("allowExpand", False))
         if "audience" not in data:
             _fail("invalid", "必须提供 Wiki 文件夹的可见范围")
         if any(data.get(key) not in (None, []) for key in ("agentIds", "agentEditorIds")):
@@ -535,7 +544,7 @@ class Wiki:
             people = _expand_acl(audience, self.reader.role_members)
             current = _folder_people(folder, rules, self.reader.role_members)
             owner = {self.reader.actor.id}
-            if current is not None and (people is None or people - owner - current):
+            if not allow_expand and current is not None and (people is None or people - owner - current):
                 _fail("wiki_audience_expansion", "此处只能收紧文件夹可见范围", status=409)
             existing_rule = rules.get(folder)
             new_rule = {"audience": audience, "editors": editors}
@@ -655,6 +664,7 @@ class Wiki:
         conn.execute("INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?)",
                      (page["id"], page["version"], page["body"], page["updatedAt"],
                       json.dumps(self.reader.author), note))
+        index_page(conn, page)
 
     def _page_reads(self, conn, page_id: str, *, days: int = 7) -> dict | None:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
@@ -743,6 +753,58 @@ class Wiki:
                 matches.append((2, page))
         matches.sort(key=lambda match: match[0])
         return {"pages": [self._summary(page) for _, page in matches]}
+
+    def search_fulltext(
+        self,
+        query: str,
+        *,
+        query_embedding: list[float] | None = None,
+        embedding_model: str | None = None,
+        limit: int = 12,
+    ) -> dict:
+        """章节级 FTS5 + 可选 Embedding 混合检索（严格在当前用户可见页内预过滤）。"""
+        raw_query = _text(query, 200, "搜索词").strip()
+        if not raw_query:
+            return {"pages": [], "chunks": []}
+        with self._database(write=True) as conn:
+            all_pages = self._all(conn)
+            ensure_indexed(conn, all_pages)
+            visible = self._visible_pages(conn)
+            by_id = {page["id"]: page for page in visible}
+            chunks = hybrid_search_chunks(
+                conn,
+                set(by_id.keys()),
+                raw_query,
+                query_embedding=query_embedding,
+                embedding_model=embedding_model,
+                limit=limit,
+            )
+        seen_pages: list[dict] = []
+        seen_ids: set[str] = set()
+        chunk_views: list[dict] = []
+        for ch in chunks:
+            page = by_id.get(ch["page_id"])
+            if page is None:
+                continue
+            if page["id"] not in seen_ids:
+                seen_ids.add(page["id"])
+                seen_pages.append(self._summary(page))
+            chunk_views.append({
+                "pageId": page["id"],
+                "slug": page["slug"],
+                "title": page["title"],
+                "folder": page["folder"],
+                "section": ch["section"],
+                "anchor": ch["anchor"],
+                "excerpt": " ".join(ch["body"].split())[:260],
+                "score": round(float(ch["score"]), 5),
+                "matchedBy": (
+                    "hybrid"
+                    if ch["fts_rank"] and ch["vec_rank"]
+                    else ("vector" if ch["vec_rank"] else "fts")
+                ),
+            })
+        return {"pages": seen_pages, "chunks": chunk_views}
 
     @staticmethod
     def _links(conn, pages):
@@ -977,7 +1039,8 @@ class Wiki:
     def narrow_audience(self, slug: str, data: dict) -> dict:
         if not self.reader.actor.is_owner:
             _fail("forbidden", "只有所有者能更改 Wiki 页面的可见范围", status=403)
-        _fields(data, {"audience", "agentIds", "editors", "agentEditorIds"})
+        _fields(data, {"audience", "agentIds", "editors", "agentEditorIds", "allowExpand"})
+        allow_expand = bool(data.get("allowExpand", False))
         if "audience" not in data:
             _fail("invalid", "必须提供 Wiki 页面的可见范围")
         if data.get("agentEditorIds") not in (None, []):
@@ -993,12 +1056,12 @@ class Wiki:
             rules = self._folder_rules(conn)
             inherited = _folder_people(page["folder"], rules, self.reader.role_members)
             new_people = _expand_acl(audience, self.reader.role_members)
-            if (inherited is not None and new_people is not None
+            if (not allow_expand and inherited is not None and new_people is not None
                     and new_people - {self.reader.owner_id} - inherited):
                 _fail("wiki_audience_expansion", "页面可见范围不能超出文件夹的可见范围", status=409)
             previous = page["audience"]
             prev_people = _expand_acl(previous, self.reader.role_members)
-            if prev_people is not None:
+            if not allow_expand and prev_people is not None:
                 if new_people is None or new_people - {self.reader.actor.id} - prev_people:
                     _fail("wiki_audience_expansion", "此处只能收紧页面可见范围", status=409)
             changed_aud = audience != previous
@@ -1012,7 +1075,9 @@ class Wiki:
                     page.pop("editors", None)
                 else:
                     page["editors"] = editors
-            note = "收紧页面可见范围" if changed_aud else "更新页面编辑权限"
+            note = "调整页面可见范围" if (changed_aud and allow_expand) else (
+                "收紧页面可见范围" if changed_aud else "更新页面编辑权限"
+            )
             self._save(conn, page, note)
             return self._detail(conn, page)
 
@@ -1101,6 +1166,8 @@ class Wiki:
         with self._database(write=True) as conn:
             targets = [page["id"] for page in self._all(conn) if page.get("deletedAt")
                        and (selected is None or page["id"] in selected)]
+            for page_id in targets:
+                _delete_page_chunks(conn, page_id)
             conn.executemany("DELETE FROM pages WHERE id = ?", [(page_id,) for page_id in targets])
             return {"purged": len(targets), "kept": 0 if selected is None else len(selected) - len(targets)}
 

@@ -3616,6 +3616,24 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/wiki/embedding-settings",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/embedding-settings",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/embedding/ollama-models",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/wiki/folder-audience",
     "methods": [
       "GET"
@@ -3649,6 +3667,12 @@
     "path": "/api/app/organizations/{org_id}/wiki/import/github",
     "methods": [
       "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/wiki/index/rebuild",
+    "methods": [
+      "POST"
     ]
   },
   {

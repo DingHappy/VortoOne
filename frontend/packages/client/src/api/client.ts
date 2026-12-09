@@ -366,7 +366,10 @@ import type {
   WikiFolderAudience,
   WikiGraph,
   WikiImportInput,
+  WikiEmbeddingSettings,
   WikiImportResult,
+  WikiIndexRebuildResult,
+  WikiOllamaProbe,
   WikiPage,
   WikiPageInput,
   WikiPageSummary,
@@ -1617,6 +1620,11 @@ export interface ApiClient {
     importProject(orgId: string, input: WikiProjectImportInput): Promise<WikiProjectImportResult>;
     /** Unified team permissions matrix (Roles × Channels × Agents × Wiki Folders + recent audits, Owner only). */
     permissionsMatrix(orgId: string): Promise<TeamPermissionsMatrix>;
+    /** Owner-scoped Wiki semantic embedding settings (FTS5 + optional Embedding RRF). */
+    embeddingSettings(orgId: string): Promise<WikiEmbeddingSettings>;
+    saveEmbeddingSettings(orgId: string, input: Partial<WikiEmbeddingSettings>): Promise<WikiEmbeddingSettings>;
+    ollamaModels(orgId: string, baseUrl?: string): Promise<WikiOllamaProbe>;
+    rebuildIndex(orgId: string): Promise<WikiIndexRebuildResult>;
     /** The Markdown notes behind a GitHub link and the files they may embed, as a zip (nothing is saved). */
     githubNotes(orgId: string, url: string): Promise<Blob>;
     /** Appends a block (e.g. a chat message) with a link back to where it came from. */
