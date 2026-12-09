@@ -1,4 +1,5 @@
 import type {
+  DualPipelineRunRecord,
   AccountDeletionPlan,
   ActiveRun,
   Agent,
@@ -3291,8 +3292,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       harnesses: async (orgId) => {
         log("approvals.harnesses", orgId);
-        return structuredClone(
-          state.harnesses ?? {
+        // 第一次读就记下来，登记项目等改动才留得住
+        state.harnesses ??= {
             harnesses: [
               {
                 id: "codex",
@@ -3302,6 +3303,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
                 status: "ready",
                 installed: true,
                 ready: true,
+                supportsProjectBinding: true,
                 binaryPath: "/usr/local/bin/codex",
                 model: null,
                 capabilities: ["chat", "code", "sessions", "subscription_oauth"],
@@ -3318,6 +3320,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
                 status: "ready",
                 installed: true,
                 ready: true,
+                supportsProjectBinding: true,
                 binaryPath: "/usr/local/bin/claude",
                 model: null,
                 capabilities: ["chat", "code", "agent_engine", "confined_sandbox"],
@@ -3344,8 +3347,8 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
               },
             ],
             summary: { total: 3, installed: 3, ready: 2 },
-          },
-        );
+          };
+        return structuredClone(state.harnesses);
       },
       runHarness: async (orgId, harnessId, input) => {
         log("approvals.runHarness", orgId, harnessId, input);
@@ -3459,6 +3462,46 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       runDualPipeline: async (orgId, projectName, input) => {
         log("approvals.runDualPipeline", orgId, projectName, input);
+        if (input.background) {
+          // 演示：后台跑起来后编码引擎额度用完，挂起等恢复
+          const run = demoPipelineRun(projectName, "pipe-demo00001", "waiting_quota");
+          demoPipelineRuns = [
+            {
+              ...run,
+              task: input.task,
+              builderHarnessId: input.builderHarnessId,
+              reviewerHarnessId: input.reviewerHarnessId,
+              phase: "build",
+              waiting: {
+                harnessId: input.builderHarnessId,
+                harnessName: input.builderHarnessId,
+                phase: "build",
+                reason: "订阅额度用完了",
+                since: Math.floor(Date.now() / 1000),
+                resumeAt: Math.floor(Date.now() / 1000) + 2 * 3600,
+              },
+            },
+          ];
+          return {
+            ok: true,
+            accepted: true,
+            runId: run.id,
+            stage: "preparing",
+            builderHarnessId: input.builderHarnessId,
+            builderName: input.builderHarnessId,
+            reviewerHarnessId: input.reviewerHarnessId,
+            reviewerName: input.reviewerHarnessId,
+            branch: null,
+            base: "main",
+            buildSummary: "",
+            filesCount: 0,
+            stat: "",
+            diff: "",
+            review: "",
+            reviewOk: false,
+            error: null,
+          };
+        }
         return {
           ok: true,
           runId: "pipe-demo-1",
@@ -3480,7 +3523,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       projectDualPipelines: async (orgId, projectName) => {
         log("approvals.projectDualPipelines", orgId, projectName);
-        return { project: projectName, runs: [] };
+        return { project: projectName, runs: demoPipelineRuns.filter((run) => run.project === projectName) };
+      },
+      resumeDualPipeline: async (orgId, projectName, runId, input) => {
+        log("approvals.resumeDualPipeline", orgId, projectName, runId, input);
+        return { ok: true, run: setDemoPipelineStage(projectName, runId, "building") };
+      },
+      cancelDualPipeline: async (orgId, projectName, runId) => {
+        log("approvals.cancelDualPipeline", orgId, projectName, runId);
+        return { ok: true, run: setDemoPipelineStage(projectName, runId, "cancelled") };
       },
       updateHarnessRouting: async (orgId, input) => {
         log("approvals.updateHarnessRouting", orgId, input);
@@ -4272,3 +4323,35 @@ export function fakeAgentBrain(agentId: string, patch: Partial<AgentBrain> = {})
   return { ...brain, machines: [{ ...computer, options: brain.options }] };
 }
 
+let demoPipelineRuns: DualPipelineRunRecord[] = [];
+
+function setDemoPipelineStage(project: string, id: string, stage: string): DualPipelineRunRecord {
+  const run = { ...(demoPipelineRuns.find((r) => r.id === id) ?? demoPipelineRun(project, id, stage)), stage, waiting: null };
+  demoPipelineRuns = [run, ...demoPipelineRuns.filter((r) => r.id !== id)];
+  return run;
+}
+
+function demoPipelineRun(project: string, id: string, stage: string): DualPipelineRunRecord {
+  const now = new Date().toISOString();
+  return {
+    id,
+    project,
+    task: "Demo task",
+    focus: "",
+    builderHarnessId: "claude-code",
+    reviewerHarnessId: "opencode",
+    stage,
+    ok: null,
+    branch: "",
+    baseBranch: "main",
+    buildSummary: "",
+    diff: "",
+    diffStat: "",
+    filesCount: 0,
+    reviewOk: false,
+    review: "",
+    merged: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}

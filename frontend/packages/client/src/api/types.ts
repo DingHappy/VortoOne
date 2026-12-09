@@ -8264,12 +8264,38 @@ export interface DualPipelineInput {
   builderHarnessId: string;
   reviewerHarnessId: string;
   focus?: string;
+  /** 后台跑：立刻返回运行编号，进度看运行记录。 */
+  background?: boolean;
+}
+
+/** 引擎额度用完、挂起等恢复时的信息；时间是 epoch 秒。 */
+export interface DualPipelineWaiting {
+  harnessId: string;
+  harnessName?: string;
+  phase: "build" | "review" | string;
+  reason?: string;
+  since?: number;
+  resumeAt: number;
+  deadline?: number;
+}
+
+export interface ResumeDualPipelineInput {
+  builderHarnessId?: string;
+  reviewerHarnessId?: string;
+}
+
+export interface DualPipelineRunAction {
+  ok: boolean;
+  run: DualPipelineRunRecord;
 }
 
 export interface DualPipelineResult extends DeliveryVerification {
   ok: boolean;
+  /** 后台启动时为 true，此时只有运行编号与引擎字段。 */
+  accepted?: boolean;
   runId?: string | null;
   stage?: string;
+  waiting?: DualPipelineWaiting | null;
   builderHarnessId: string;
   builderName: string;
   reviewerHarnessId: string;
@@ -8292,7 +8318,21 @@ export interface DualPipelineRunRecord extends DeliveryVerification {
   focus: string;
   builderHarnessId: string;
   reviewerHarnessId: string;
-  stage: "preparing" | "building" | "verifying" | "reviewing" | "done" | "failed" | "merged" | "published" | string;
+  stage:
+    | "preparing"
+    | "building"
+    | "verifying"
+    | "reviewing"
+    | "waiting_quota"
+    | "interrupted"
+    | "cancelled"
+    | "done"
+    | "failed"
+    | "merged"
+    | "published"
+    | string;
+  phase?: "build" | "review" | string;
+  waiting?: DualPipelineWaiting | null;
   ok: boolean | null;
   branch: string;
   baseBranch: string;

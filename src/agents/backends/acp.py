@@ -98,6 +98,7 @@ class AcpResult:
     tool_calls: List[Dict[str, str]] = field(default_factory=list)
     permissions: List[Dict[str, Any]] = field(default_factory=list)
     followed_up: bool = False
+    rate_limited: bool = False       # 订阅额度用完（CLI 包装器识别出的限流），供调用方记账与换引擎
 
 
 def _deny(_ask: PermissionAsk) -> bool:

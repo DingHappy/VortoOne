@@ -418,6 +418,88 @@ _API_PROVIDER_META: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
+_UNKNOWN_RESET_BLOCK_SECONDS = 3600.0
+
+
+def harness_block_reason(
+    workspace_root: str,
+    harness_id: str,
+    *,
+    name: str = "",
+    now_ts: Optional[float] = None,
+) -> str:
+    """按本机记账判断这个引擎眼下是不是额度用完了；用完返回给人看的原因，否则空串。
+
+    只读台账、不联网。记账里有刷新时间就以它为准；没有刷新时间的限流记录只拦一小时，
+    免得一次限流把引擎永久挡住（下一次成功调用也会清掉限流状态）。
+    """
+    if not workspace_root or not harness_id:
+        return ""
+    now = time.time() if now_ts is None else float(now_ts)
+    raw = _load_store(workspace_root).get(harness_id)
+    if not isinstance(raw, dict):
+        return ""
+    entry = _normalize_entry(raw, _today_utc())
+    label = name or harness_id
+    windows = [w for w in (entry.get("windows") or []) if isinstance(w, dict)]
+    exhausted = [
+        w for w in windows
+        if isinstance(w.get("remainingPercent"), (int, float)) and float(w["remainingPercent"]) <= 0
+        and isinstance(w.get("resetsAt"), (int, float)) and float(w["resetsAt"]) > now
+    ]
+    resets_at: Optional[float] = None
+    if exhausted:
+        resets_at = min(float(w["resetsAt"]) for w in exhausted)
+    elif entry.get("rateLimitStatus") == "rate_limited":
+        recorded = entry.get("rateLimitedResetsAt")
+        if isinstance(recorded, (int, float)):
+            if float(recorded) <= now:
+                return ""
+            resets_at = float(recorded)
+        else:
+            try:
+                since = datetime.fromisoformat(str(entry.get("lastRateLimitedAt") or "")).timestamp()
+            except ValueError:
+                return ""
+            if now - since > _UNKNOWN_RESET_BLOCK_SECONDS:
+                return ""
+    else:
+        return ""
+    hint = _format_reset_hint_zh(int(resets_at), now) if resets_at else ""
+    return f"{label} 的订阅额度用完了" + (f"（{hint}）" if hint else "")
+
+
+_DEFAULT_RETRY_SECONDS = 1800.0
+
+
+def estimate_resume_at(workspace_root: str, harness_id: str, *, now_ts: Optional[float] = None) -> float:
+    """额度用完的引擎大约什么时候能再用（epoch 秒）：台账里的刷新时间 > Codex 官方窗口 > 30 分钟后再试。"""
+    now = time.time() if now_ts is None else float(now_ts)
+    candidates: List[float] = []
+    raw = _load_store(workspace_root).get(harness_id) if workspace_root else None
+    if isinstance(raw, dict):
+        recorded = raw.get("rateLimitedResetsAt")
+        if isinstance(recorded, (int, float)) and recorded > now:
+            candidates.append(float(recorded))
+        for w in raw.get("windows") or []:
+            if (isinstance(w, dict) and isinstance(w.get("remainingPercent"), (int, float))
+                    and float(w["remainingPercent"]) <= 0
+                    and isinstance(w.get("resetsAt"), (int, float)) and float(w["resetsAt"]) > now):
+                candidates.append(float(w["resetsAt"]))
+    if not candidates and harness_id == "codex":
+        from src.agents.personal_codex_usage import PersonalCodexUsageUnavailable, personal_codex_usage
+
+        try:
+            for w in personal_codex_usage().get("windows", []):
+                rem, resets = w.get("remainingPercent"), w.get("resetsAt")
+                if isinstance(rem, (int, float)) and rem <= 0 and isinstance(resets, (int, float)) and resets > now:
+                    candidates.append(float(resets))
+        except PersonalCodexUsageUnavailable:
+            pass
+    # 刷新时间点上多等一分钟，免得卡在边界上又被拒一次
+    return min(candidates) + 60.0 if candidates else now + _DEFAULT_RETRY_SECONDS
+
+
 def _format_reset_hint_zh(resets_at: Optional[int], now_ts: float) -> str:
     if not resets_at:
         return ""
