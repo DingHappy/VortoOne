@@ -2076,7 +2076,8 @@ async def dual_harness_project_pipeline(
     """一键双引擎协作流：先由编码 Harness 在隔离副本写代码并落分支，再自动由审查 Harness 做交叉 Code Review。"""
     from src.agents.harness_registry import inspect_all_harnesses, inspect_harness
     from src.agents.harness_review import run_dual_harness_pipeline
-    from src.agents.harness_routing import resolve_pipeline_harnesses
+    from src.agents.harness_quotas import harness_block_reason
+    from src.agents.harness_routing import resolve_pipeline_harnesses, suggest_builder
 
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -2088,13 +2089,26 @@ async def dual_harness_project_pipeline(
 
     builder_id = body.builderHarnessId.strip()
     reviewer_id = body.reviewerHarnessId.strip()
-    if not builder_id or not reviewer_id:
+    exhausted: dict[str, str] = {}
+    if not builder_id or not reviewer_id or harness_block_reason(root, builder_id):
         all_h = await inspect_all_harnesses()
-        ready_ids = [str(item.get("id") or "") for item in all_h.get("harnesses", []) if item.get("ready")]
+        ready = {str(item.get("id") or ""): item for item in all_h.get("harnesses", []) if item.get("ready")}
+        exhausted = {
+            hid: reason for hid, item in ready.items()
+            if (reason := harness_block_reason(root, hid, name=str(item.get("name") or hid)))
+        }
+        usable = [hid for hid in ready if hid not in exhausted]
+        if builder_id in exhausted:
+            # 主人点名的编码引擎额度用完了：不悄悄换人，说清楚并推荐一个现在能用的
+            alt = suggest_builder(usable, exclude=[builder_id])
+            hint = f"；现在可以换 {ready[alt].get('name') or alt} 来写" if alt else "；现在没有别的可用编码引擎"
+            return _error(409, "harness_rate_limited", exhausted[builder_id] + hint)
         builder_id, reviewer_id = await asyncio.to_thread(
-            resolve_pipeline_harnesses, root, ready_ids, builder_id, reviewer_id
+            resolve_pipeline_harnesses, root, usable, builder_id, reviewer_id
         )
     if not builder_id:
+        if exhausted:
+            return _error(409, "harness_rate_limited", "；".join(exhausted.values()) + "，暂时没有可用的编码引擎")
         return _error(409, "harness_not_ready", "没有可用的编码 Harness，请先登录 Codex / Claude Code / OpenCode")
     if not reviewer_id:
         return _error(409, "harness_not_ready", "没有可用的审查 Harness，请先登录至少一个外部引擎")

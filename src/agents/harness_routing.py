@@ -109,6 +109,15 @@ def save_routing_policy(
     return load_routing_policy(workspace_root, ready_ids=ready_ids)
 
 
+BUILDER_HARNESSES = _BUILDER_PREFERENCE
+
+
+def suggest_builder(ready_ids: Sequence[str], exclude: Sequence[str] = ()) -> str:
+    """额度用完或不可用时推荐的替补编码引擎：按默认偏好取第一个已就绪、未排除的。"""
+    ready_set, skip = set(ready_ids), set(exclude)
+    return next((h for h in _BUILDER_PREFERENCE if h in ready_set and h not in skip), "")
+
+
 def resolve_pipeline_harnesses(
     workspace_root: str,
     ready_ids: Sequence[str],

@@ -23,6 +23,7 @@ import {
   type HarnessRunResult,
   type MergeBranchResult,
   type RegisteredProject,
+  ApiError,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import {
@@ -996,7 +997,7 @@ function DualHarnessPipelineDialog({
           )}
 
           {runPipeline.isError && (
-            <Alert tone="danger">{errorText(t, runPipeline.error, i18n.language)}</Alert>
+            <Alert tone="danger">{pipelineErrorText(t, runPipeline.error, i18n.language, zh)}</Alert>
           )}
 
           {result && !result.ok && (
@@ -1718,4 +1719,15 @@ function HarnessTestDialog({
       </form>
     </Dialog>
   );
+}
+
+/** 启动协作流被拒：编码引擎额度用完时，服务端会说清哪个引擎、何时恢复、可以换谁，原话给人看。 */
+function pipelineErrorText(t: Parameters<typeof errorText>[0], error: unknown, language: string, zh: boolean): string {
+  if (error instanceof ApiError && (error.code === "harness_rate_limited" || error.code === "harness_not_ready")) {
+    if (zh && error.message) return error.message;
+    return error.code === "harness_rate_limited"
+      ? "The coding harness is out of subscription quota. Pick another ready harness or wait for it to refresh."
+      : "The selected harness is not ready. Sign in to it first.";
+  }
+  return errorText(t, error, language);
 }
