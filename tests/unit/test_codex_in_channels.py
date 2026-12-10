@@ -135,6 +135,12 @@ async def test_codex_bound_to_a_project_delivers_in_a_topic_and_the_framework_ru
     from types import SimpleNamespace
 
     from tests.unit.test_delivery_cards import git
+    # 个人 Codex 的宿主侧 Git 会去掉所有 GIT_* 环境变量，提交人从全局配置读；CI 机器上没有，给一个临时的
+    profile = project.parent / "git-home"
+    profile.mkdir()
+    (profile / ".gitconfig").write_text("[user]\n\tname = fixture\n\temail = fixture@example.invalid\n")
+    monkeypatch.setenv("HOME", str(profile))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(profile))
     monkeypatch.setattr("src.agents.external_workers.personal_codex_status", lambda: "ready")
     team.owner.headers.update({"Origin": "http://testserver"})
     owner = Principal(OWNER, app_views.owner_id(team.root))
