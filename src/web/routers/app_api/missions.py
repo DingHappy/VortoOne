@@ -342,9 +342,9 @@ async def mission_eligible_agents(org_id: str, request: Request):
                     reason = "no_computer"
                 else:
                     service.executable(role)
-                    agent = joinable.get(staff_id, {})
-                    if not agent.get("joinable") or (actor.is_member and (
-                            agent.get("localSubscription")
+                    entry = joinable.get(staff_id, {})
+                    if not entry.get("joinable") or (actor.is_member and (
+                            entry.get("localSubscription")
                             or app_members.usable_level(root, staff_id, actor) == "none")):
                         reason = "exec_off"
             except ValueError:
