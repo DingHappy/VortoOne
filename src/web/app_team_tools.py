@@ -2,7 +2,7 @@
 
 - 令牌只认一次运行的那个频道、那个话题；读用发起人的视角（成员发起就按成员能看到的），发言以 agent 身份。
 - 发出去之前再核对一次 agent 还在频道里、频道没归档（``post_as_agent`` 在锁里核对）。
-- @ 人照常通知；@ agent 只是提到，这一步不会让它开工（第 4 步和刹车一起上），工具返回值如实说。
+- @ 人照常通知；@ agent 按角色卡放行、过刹车后叫起来（``app_agent_calls``），工具返回值如实说叫没叫起来。
 - 写进频道的文字去掉数据边界标记；读回给 agent 的话题内容包在外部内容标记里。
 """
 from __future__ import annotations
@@ -72,7 +72,7 @@ def _post(grant: TeamGrant, text: str) -> Dict[str, Any]:
                               "operation": "agent 用团队工具在频道话题里发言", "operation_kind": "interact",
                               "agent": grant.staff, "channel": grant.channel_id, "message": message.get("id"),
                               "task": grant.task_id, "initiator": grant.initiator or "owner"})
-    return _ok(f"已发在话题里（消息 {message.get('id')}）。")
+    return {**_ok(f"已发在话题里（消息 {message.get('id')}）。"), "_message": message}
 
 
 def _resolve_targets(grant: TeamGrant, rows: List[Dict[str, Any]], to: str) -> tuple:
@@ -116,7 +116,19 @@ def _decider(grant: TeamGrant, rows: List[Dict[str, Any]]) -> Optional[str]:
 
 async def handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     import asyncio
-    return await asyncio.to_thread(_handle, grant, name, args)
+    result = await asyncio.to_thread(_handle, grant, name, args)
+    message = result.pop("_message", None)
+    if message is not None and name in ("post", "hand_off", "ask_decision"):
+        # 消息里 @ 了 agent：按角色卡放行、过刹车，按最初发起人的身份叫起来（ADR-038 第 4 步）。在事件循环里派活
+        from src.web import app_agent_calls
+        try:
+            outcome = app_agent_calls.relay(grant.root, message, caller=grant.staff, initiator=grant.initiator)
+        except Exception:  # noqa: BLE001
+            log.warning("agent 叫 agent 失败", exc_info=True)
+        else:
+            if note := app_agent_calls.describe(outcome):
+                result["text"] = f"{result['text']}{note}"
+    return result
 
 
 def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -145,7 +157,7 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
             return _post(grant, args["text"])
         if name == "hand_off":
             try:
-                handles, to_agent = _resolve_targets(grant, rows, args["to"])
+                handles, _to_agent = _resolve_targets(grant, rows, args["to"])
             except ValueError as error:
                 return _fail(str(error))
             lines = ["【交接】" + " ".join(f"@{handle}" for handle in handles), _text(args["summary"])]
@@ -153,10 +165,7 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
             if acceptance:
                 lines.append("验收标准：")
                 lines.extend(f"- {item}" for item in acceptance)
-            result = _post(grant, "\n".join(lines))
-            if to_agent and not result["isError"]:
-                result["text"] += "对方是 agent：agent 之间的自动接力还没开启（ADR-038 第 4 步），要频道里的人 @ 它才会开工。"
-            return result
+            return _post(grant, "\n".join(lines))
         if name == "ask_decision":
             who = _decider(grant, rows)
             lines = [("【请拍板】" + (f"@{who} " if who else "")) + _text(args["question"])]

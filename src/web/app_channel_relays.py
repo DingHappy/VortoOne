@@ -183,6 +183,8 @@ async def complete(root, task):
     message = await asyncio.to_thread(app_channel_agents.deliver, root, task)
     if message is not None and await _review_delivery(root, message):
         return                                  # 交付已按角色卡交给测试，不再另做自动接续
+    if message is not None and task.status == "done" and _relay_mentions(root, task, message):
+        return                                  # 回答里 @ 了 agent 并已叫起来，不再另做自动接续
     if not relay_task(task.id):
         if message is not None:
             await consider(root, task)
@@ -201,6 +203,19 @@ async def complete(root, task):
         store.finish(row["source_task"], done=done)
     except (OSError, LookupError, ValueError):
         _LOG.warning("频道自动接续状态暂未保存", exc_info=True)
+
+
+def _relay_mentions(root, task, message) -> bool:
+    """agent 的回答里 @ 了别的 agent：按角色卡放行、过刹车、按最初发起人叫起来（ADR-038 第 4 步）。"""
+    from src.web import app_agent_calls
+    dispatch, _ = _source(task)
+    initiator = (dispatch.get("initiator") or {}).get("id")
+    try:
+        outcome = app_agent_calls.relay(root, message, caller=str(dispatch.get("member") or ""), initiator=initiator)
+    except (OSError, LookupError, ValueError):
+        _LOG.warning("回答里的 @ 没能叫起 agent", exc_info=True)
+        return False
+    return bool(outcome["called"])
 
 
 async def _review_delivery(root, message) -> bool:

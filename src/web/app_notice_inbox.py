@@ -422,7 +422,11 @@ def push_candidates(root, member_id, *, waiting=(), mentions=()):
         if item.get("kind") == "dm":
             name = str((item.get("latest") or {}).get("title") or "").strip()[:40]
             text = f"{name} 给你发了私信" if name else "有人给你发了私信"
-        else:
-            text = "有人在频道里 @了你"
-        out.append({"id": item["id"], "category": "mentions", "urgent": False, "text": text})
+            out.append({"id": item["id"], "category": "mentions", "urgent": False, "text": text})
+            continue
+        source = item.get("source") or {}
+        # 同一话题里接连几次 @他（比如 agent 来回交接）：同一轮巡检里合成一条（ADR-038 第 11 节第 3 条）
+        topic = f"topic:{source.get('channelId')}:{source.get('threadId') or source.get('messageId')}"
+        out.append({"id": item["id"], "category": "mentions", "urgent": False, "text": "有人在频道里 @了你",
+                    "group": topic})
     return out

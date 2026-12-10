@@ -493,7 +493,10 @@ class TeamChannels:
             if staff not in (channel.get("agents") or {}):
                 raise Refused("这个 agent 已不在频道里")
             message = self.history.find(conn, source["id"], source["message"])
-            if message["author"] != self._actor_key(actor) or (message["thread"] or message["id"]) != source["thread"]:
+            # agent 叫 agent（ADR-038 第 4 步）：原消息是那个 agent 发的，权限仍按最初的发起人核对
+            caller = dispatch.get("channel_mention_agent")
+            author = AGENT_AUTHOR + caller if caller else self._actor_key(actor)
+            if message["author"] != author or (message["thread"] or message["id"]) != source["thread"]:
                 raise Refused("频道原消息的发起人或话题已变化")
             return message["sequence"]
 
