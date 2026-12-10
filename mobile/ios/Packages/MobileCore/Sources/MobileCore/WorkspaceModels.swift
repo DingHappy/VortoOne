@@ -866,6 +866,124 @@ public struct V2Message: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var isAgent: Bool {
         author.type == "agent"
     }
+
+    /// 结构化研讨的研讨卡、拍板卡（ADR-038 第 6 步）：`meta.specCard = {kind: "discussion"|"memo", id: "dsc_…"}`。
+    public var discussionCard: V2DiscussionCardRef? {
+        V2DiscussionCardRef(meta: meta)
+    }
+}
+
+// MARK: - Structured discussions (ADR-038 step 6)
+
+public struct V2DiscussionCardRef: Equatable, Hashable, Sendable {
+    public let id: String
+    /// 拍板卡（备忘与选项）；否则是研讨卡（进度）。
+    public let isMemo: Bool
+
+    public init?(meta: [String: AnyJSON]?) {
+        guard let card = meta?["specCard"]?.objectValue,
+              let kind = card["kind"]?.stringValue, kind == "discussion" || kind == "memo",
+              let id = card["id"]?.stringValue, V2DiscussionCardRef.isDiscussionId(id)
+        else { return nil }
+        self.id = id
+        self.isMemo = kind == "memo"
+    }
+
+    static func isDiscussionId(_ id: String) -> Bool {
+        guard id.hasPrefix("dsc_"), id.count == 36 else { return false }
+        return id.dropFirst(4).allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+}
+
+public struct V2DiscussionAuthor: Codable, Equatable, Hashable, Sendable {
+    public let handle: String
+    /// waiting / running / done / failed
+    public let state: String
+    public let error: String?
+
+    public var stateLabel: String {
+        switch state {
+        case "done": return "交了"
+        case "failed": return "没交"
+        default: return "在写"
+        }
+    }
+}
+
+public struct V2DiscussionOption: Codable, Equatable, Hashable, Sendable {
+    public let title: String
+    public let summary: String
+    public let pros: String?
+    public let cons: String?
+    public let sources: [Int]
+}
+
+public struct V2DiscussionMemo: Codable, Equatable, Hashable, Sendable {
+    public let options: [V2DiscussionOption]
+    public let disagreements: String?
+    public let questions: [String]?
+    public let recommend: Int?
+    public let recommendReason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case options, disagreements, questions, recommend
+        case recommendReason = "recommend_reason"
+    }
+}
+
+public struct V2Discussion: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    /// drafting / critiquing / responding / summarizing / deciding / decided / stopped / failed
+    public let state: String
+    public let round: Int
+    public let rounds: Int
+    public let question: String
+    public let initiator: String
+    public let authors: [V2DiscussionAuthor]
+    public let critic: String
+    public let summarizer: String
+    public let calls: Int
+    public let maxCalls: Int
+    public let threadId: String?
+    public let memo: V2DiscussionMemo?
+    public let choice: Int?
+    public let note: String?
+    public let reason: String?
+    public let decidedBy: String?
+    public let decidedAt: String?
+    /// 所有者或发起研讨的成员，研讨还没结束。
+    public let canStop: Bool
+    /// 所有者或发起研讨的成员，备忘在等拍板。
+    public let canDecide: Bool
+
+    public var isOpen: Bool {
+        ["drafting", "critiquing", "responding", "summarizing", "deciding"].contains(state)
+    }
+
+    /// 还在进行时要隔一会儿再取（没有推送事件）；结束了就不再取。
+    public var needsRefresh: Bool { isOpen }
+
+    public var stateLabel: String {
+        let lap = rounds > 1 ? "（第 \(round)/\(rounds) 轮）" : ""
+        switch state {
+        case "drafting": return "作者各自写方案"
+        case "critiquing": return "红队挑刺" + lap
+        case "responding": return "作者回应" + lap
+        case "summarizing": return "汇总决策备忘"
+        case "deciding": return "等拍板"
+        case "decided": return "已拍板"
+        case "stopped": return "已停止"
+        default: return "停下了"
+        }
+    }
+
+    /// 选项出自哪几份方案：「方案 1（@pm）、方案 2」。
+    public func sourcesLabel(_ option: V2DiscussionOption) -> String {
+        option.sources.map { number in
+            let handle = number >= 1 && number <= authors.count ? authors[number - 1].handle : ""
+            return handle.isEmpty ? "方案 \(number)" : "方案 \(number)（@\(handle)）"
+        }.joined(separator: "、")
+    }
 }
 
 public struct V2MessagesResponse: Codable, Equatable, Sendable {

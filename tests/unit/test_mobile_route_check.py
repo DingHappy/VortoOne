@@ -26,6 +26,13 @@ def test_contract_tracks_every_native_route_and_template_exposes_them():
     assert ("POST", "/api/mobile/pairing/start") not in routes
 
 
+def test_template_exposes_every_mobile_gateway_v2_route():
+    """v2 路由不经发布探测（只探 native），但模板白名单漏了，手机在公网上就到不了新接口。"""
+    v2 = [route for route in MOBILE_SELF_AUTHENTICATED if route[1].startswith("/api/mobile/v2/")]
+    assert ("GET", "/api/mobile/v2/discussion") in v2
+    check.check_caddy(ROOT / "deploy/Caddyfile.mobile-proxy", v2)
+
+
 def test_new_native_route_is_automatically_checked_and_missing_ingress_is_detected(tmp_path):
     path = tmp_path / "auth.py"
     path.write_text("MOBILE_SELF_AUTHENTICATED = frozenset({('GET', '/api/mobile/native/future')})")

@@ -4540,6 +4540,30 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/discussion",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/discussions/decide",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/discussions/send-back",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/discussions/stop",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/dms/open",
     "methods": [
       "POST"
