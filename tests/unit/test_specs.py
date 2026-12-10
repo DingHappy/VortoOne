@@ -180,3 +180,92 @@ def test_channel_card_handoff_target_must_be_another_known_channel(team):
     other = _create(vars(team), "dev2").rsplit("/", 1)[1]
     saved = team.owner.put(url, json={"card": {"handoffTo": other}})
     assert saved.status_code == 200 and saved.json()["card"]["handoffTo"] == other
+
+
+async def test_dev_asks_for_a_spec_change_the_owner_routes_it_and_the_next_version_lands_in_the_same_topic(
+        team, monkeypatch):
+    """开发在交接话题里提规格变更 → 所有者转给产品 → 产品改出第 2 版 → 批准后更新发在原交接话题里；
+    再提一次 → 所有者不改，开发按现版继续。"""
+    team.owner.headers.update({"Origin": "http://testserver"})
+    dev_channel = _create(vars(team), "dev", people=[team.member.member_id])
+    dev_channel_id = dev_channel.rsplit("/", 1)[1]
+    _specialist(team, "pm", "product", team.channel)
+    _specialist(team, "coder", "dev", dev_channel)
+    assert team.owner.put(f"{team.base}/team-cards/channel/{team.channel_id}", json={"card": {
+        "handoffTo": dev_channel_id}}).status_code == 200
+    calls = {"pm": [], "coder": []}
+
+    async def fake_claude(harness_id, prompt, *, team_mcp=None, **kwargs):
+        server = json.load(open(team_mcp[0], encoding="utf-8"))["mcpServers"]["vortoone_team"]
+        async with httpx.AsyncClient(headers=server["headers"]) as client:
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            listed = {tool["name"] for tool in (await client.post(server["url"], json=body)).json()["result"]["tools"]}
+        if "draft_spec" in listed:
+            calls["pm"].append((listed, prompt))
+            acceptance = ["能导出 CSV"] + (["能导出 Excel"] if len(calls["pm"]) > 1 else [])
+            drafted = await _call(server, "draft_spec", {"title": "导出", "goal": "导出表格", "scenarios": "月底对账",
+                                                         "acceptance": acceptance})
+            slug = drafted["content"][0]["text"].split("slug ")[1].split("）")[0]
+            await _call(server, "submit_spec", {"slug": slug})
+            return {"ok": True, "text": f"规格第{len(calls['pm'])}次", "harnessId": harness_id}
+        calls["coder"].append((listed, prompt))
+        if len(calls["coder"]) in (1, 2):
+            asked = await _call(server, "request_spec_change", {
+                "reason": "财务要 Excel @pm" if len(calls["coder"]) == 1 else "想换成 JSON", "proposal": "加一条"})
+            assert asked["isError"] is False, asked
+        return {"ok": True, "text": f"开发第{len(calls['coder'])}次", "harnessId": harness_id}
+    monkeypatch.setattr("src.agents.harness_registry.run_harness_turn", fake_claude)
+
+    def review_cards(root_id):
+        return [row for row in _agent_replies(team, team.owner, root_id) if row["body"].startswith("【请批准】")]
+
+    async with _client(team) as owner:
+        posted = await _say(owner, team, "@pm 写导出的规格")
+        await _until(lambda: review_cards(posted["id"]))
+        v1_url = f"{team.channel}/spec-cards/{review_cards(posted['id'])[0]['meta']['specCard']['id']}"
+        approved = (await owner.post(f"{v1_url}/approve", json={})).json()
+        topic = approved["handoffMessageId"]
+        await _until(lambda: calls["coder"])
+        assert "request_spec_change" in calls["coder"][0][0]                     # 交接话题里才有
+        assert "request_spec_change" not in calls["pm"][0][0]                    # 别处没有
+
+        def changes():
+            thread = team.owner.get(f"{dev_channel}/messages", params={"threadId": topic}).json()["messages"]
+            return [row for row in thread if row["body"].startswith("【规格变更请求】")]
+        await _until(changes)
+        first = changes()[0]
+        assert first["meta"]["specCard"]["kind"] == "change" and "@owner" in first["body"]
+        assert "＠pm" in first["body"]                                           # agent 写的 @ 叫不到人
+        change_url = f"{dev_channel}/spec-changes/{first['meta']['specCard']['id']}"
+        card = (await owner.get(change_url)).json()
+        assert card["state"] == "pending" and card["canDecide"] is True and card["version"] == 1
+        async with _client(team, team.member) as member:
+            assert (await member.get(change_url)).json()["canDecide"] is False
+            assert (await member.post(f"{change_url}/forward")).status_code == 403
+        assert (await owner.get(f"{team.channel}/spec-changes/{card['id']}")).status_code == 404   # 转之前产品频道看不到
+        forwarded = await owner.post(f"{change_url}/forward")
+        assert forwarded.status_code == 200 and forwarded.json()["state"] == "forwarded", forwarded.text
+        assert (await owner.post(f"{change_url}/forward")).status_code == 409
+        await _until(lambda: len(review_cards(posted["id"])) == 2)
+        assert "财务要 Excel" in calls["pm"][1][1]                                # 产品看到了开发的问题
+        assert (await owner.get(f"{team.channel}/spec-changes/{card['id']}")).json()["state"] == "forwarded"
+
+        v2_url = f"{team.channel}/spec-cards/{review_cards(posted['id'])[1]['meta']['specCard']['id']}"
+        v2 = (await owner.post(f"{v2_url}/approve", json={})).json()
+        assert v2["version"] == 2 and v2["handoffMessageId"] == topic            # 落在原交接话题，不另开
+        await _until(lambda: len(calls["coder"]) == 2)
+        assert "能导出 Excel" in calls["coder"][1][1]
+        assert (await owner.get(change_url)).json()["state"] == "resolved"
+        assert (await owner.get(v1_url)).json()["updatedToVersion"] == 2
+        roots = [row for row in team.owner.get(f"{dev_channel}/messages").json()["messages"] if not row.get("threadId")
+                 or row["threadId"] == row["id"]]
+        assert len([row for row in roots if row["body"].startswith("【交接】")]) == 1
+
+        await _until(lambda: len(changes()) == 2)
+        second_url = f"{dev_channel}/spec-changes/{changes()[1]['meta']['specCard']['id']}"
+        assert (await owner.post(f"{second_url}/decline", json={"note": ""})).status_code == 422
+        declined = await owner.post(f"{second_url}/decline", json={"note": "先按 CSV 和 Excel 做"})
+        assert declined.status_code == 200 and declined.json()["state"] == "declined"
+        await _until(lambda: len(calls["coder"]) == 3)
+    assert "先按 CSV 和 Excel 做" in calls["coder"][2][1]
+    assert len(calls["pm"]) == 2                                                 # 不改就不叫产品

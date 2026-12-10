@@ -18,6 +18,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from src.workflow.members.registry import Damaged, Missing
 
 CARD_ID_PATTERN = r"spc_[a-f0-9]{32}"
+CHANGE_ID_PATTERN = r"scr_[a-f0-9]{32}"
 STATES = ("pending", "approved", "rejected", "superseded")
 
 _SCHEMA = """
@@ -43,6 +44,26 @@ CREATE TABLE IF NOT EXISTS spec_cards (
     handoff TEXT
 );
 CREATE INDEX IF NOT EXISTS spec_cards_page ON spec_cards(page, state);
+CREATE TABLE IF NOT EXISTS spec_changes (
+    id TEXT PRIMARY KEY,
+    card TEXT NOT NULL,
+    page TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    thread TEXT NOT NULL,
+    message TEXT,
+    staff TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    proposal TEXT,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'forwarded', 'declined', 'resolved')),
+    created TEXT NOT NULL,
+    decided_by TEXT,
+    decided_at TEXT,
+    note TEXT,
+    forwarded TEXT,
+    resolved_version INTEGER
+);
+CREATE INDEX IF NOT EXISTS spec_changes_page ON spec_changes(page, state);
 """
 
 
@@ -127,3 +148,81 @@ class SpecCards:
         with self.database(write=True) as conn:
             assert conn is not None
             conn.execute("UPDATE spec_cards SET handoff = ? WHERE id = ?", (message, card))
+
+    # ── 已批准的版本与交接话题 ──
+    def latest_approved(self, page: str, *, before: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        """这一页最新批准、已经交接出去的那一版（before 给了就只看比它旧的）。"""
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute(
+                "SELECT * FROM spec_cards WHERE page = ? AND state = 'approved' AND handoff IS NOT NULL"
+                " AND (? IS NULL OR version < ?) ORDER BY version DESC LIMIT 1", (page, before, before)).fetchone()
+        return self._card(row) if row is not None else None
+
+    def by_handoff(self, channel: str, thread: str) -> Optional[Dict[str, Any]]:
+        """交接话题（channel 里根消息 thread 开出的话题）当前对应的那一版：同一话题里最新批准的版本。"""
+        if not thread:
+            return None
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute("SELECT * FROM spec_cards WHERE target = ? AND handoff = ? AND state = 'approved'"
+                               " ORDER BY version DESC LIMIT 1", (channel, thread)).fetchone()
+        return self._card(row) if row is not None else None
+
+    # ── 规格变更请求 ──
+    @staticmethod
+    def _change(row) -> Dict[str, Any]:
+        return dict(row)
+
+    def request_change(self, *, card: Dict[str, Any], channel: str, thread: str, staff: str, agent: str,
+                       reason: str, proposal: str) -> Dict[str, Any]:
+        change_id = "scr_" + uuid.uuid4().hex
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("INSERT INTO spec_changes(id, card, page, channel, thread, staff, agent, reason, proposal, state,"
+                         " created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+                         (change_id, card["id"], card["page"], channel, thread, staff, agent, reason,
+                          proposal or None, _now()))
+            return self._change(conn.execute("SELECT * FROM spec_changes WHERE id = ?", (change_id,)).fetchone())
+
+    def attach_change(self, change: str, message: str) -> None:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE spec_changes SET message = ? WHERE id = ?", (message, change))
+
+    def change(self, change: str) -> Dict[str, Any]:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute("SELECT * FROM spec_changes WHERE id = ?", (change,)).fetchone()
+        if row is None:
+            raise Missing("没有这条规格变更请求")
+        return self._change(row)
+
+    def decide_change(self, change: str, *, state: str, person: str, note: str = "") -> Dict[str, Any]:
+        if state not in ("forwarded", "declined"):
+            raise ValueError("只能转给产品或不改")
+        with self.database(write=True) as conn:
+            assert conn is not None
+            changed = conn.execute("UPDATE spec_changes SET state = ?, decided_by = ?, decided_at = ?, note = ?"
+                                   " WHERE id = ? AND state = 'pending'", (state, person, _now(), note or None, change))
+            row = conn.execute("SELECT * FROM spec_changes WHERE id = ?", (change,)).fetchone()
+        if row is None:
+            raise Missing("没有这条规格变更请求")
+        if changed.rowcount != 1:
+            raise ValueError("这条变更请求已经处理过了")
+        return self._change(row)
+
+    def forwarded_to(self, change: str, message: str) -> None:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE spec_changes SET forwarded = ? WHERE id = ?", (message, change))
+
+    def resolve_changes(self, page: str, version: int) -> List[str]:
+        """新的一版批准了：转给产品的变更请求都算有了结果。返回这些请求所在的话题。"""
+        with self.database(write=True) as conn:
+            assert conn is not None
+            rows = conn.execute("SELECT id, thread FROM spec_changes WHERE page = ? AND state = 'forwarded'",
+                                (page,)).fetchall()
+            conn.execute("UPDATE spec_changes SET state = 'resolved', resolved_version = ? WHERE page = ?"
+                         " AND state = 'forwarded'", (version, page))
+        return [row["thread"] for row in rows]

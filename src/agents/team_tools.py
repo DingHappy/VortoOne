@@ -92,6 +92,16 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {"slug": {"type": "string", "maxLength": 200}},
                         "required": ["slug"], "additionalProperties": False},
     },
+    {
+        "name": "request_spec_change", "kind": "post",
+        "description": "（只在交接话题里）发现规格书有问题、做不下去时用它：写清问题和建议怎么改，在话题里贴一张"
+                       "「规格变更请求」卡并通知所有者。所有者决定交给产品改出下一版，还是按现在的规格继续。"
+                       "不要自己改规格，也不要按你猜的意思做下去。",
+        "inputSchema": {"type": "object", "properties": {
+            "reason": {"type": "string", "maxLength": 2000},
+            "proposal": {"type": "string", "maxLength": 2000},
+        }, "required": ["reason"], "additionalProperties": False},
+    },
 ]
 TOOL_NAMES = tuple(tool["name"] for tool in TEAM_TOOLS)
 

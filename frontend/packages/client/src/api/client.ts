@@ -261,6 +261,7 @@ import type {
   PlanServes,
   Poll,
   SpecCard,
+  SpecChange,
   PostMedia,
   Proposal,
   ReactionCount,
@@ -1716,6 +1717,12 @@ export interface ApiClient {
     approveSpec(orgId: string, channelId: string, id: string, targetChannelId: string): Promise<SpecCard>;
     /** 所有者退回：在原话题里说明理由，叫写规格书的 agent 改出下一版。 */
     rejectSpec(orgId: string, channelId: string, id: string, reason: string): Promise<SpecCard>;
+    /** 规格变更请求，在 `channelId` 这个频道里看。 */
+    specChange(orgId: string, channelId: string, id: string): Promise<SpecChange>;
+    /** 所有者把变更请求转给写规格书的 agent，在规格书原来的话题里请它改出下一版。 */
+    forwardSpecChange(orgId: string, channelId: string, id: string): Promise<SpecChange>;
+    /** 所有者不改：在交接话题里写理由，叫开发按现在的版本继续。 */
+    declineSpecChange(orgId: string, channelId: string, id: string, note: string): Promise<SpecChange>;
     /** Replaces the viewer's marks in a vote; empty takes them back. */
     vote(orgId: string, id: string, options: number[]): Promise<Poll>;
     /** A choice card's answer (ADR 0124). */

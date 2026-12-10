@@ -197,6 +197,7 @@ import type {
   PlanServes,
   Poll,
   SpecCard,
+  SpecChange,
   Proposal,
   ReactionCount,
   RemovalPreview,
@@ -1506,6 +1507,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       rejectSpec: (orgId, channelId, id, reason) =>
         request<SpecCard>(`${org(orgId)}/channels/${enc(channelId)}/spec-cards/${enc(id)}/reject`, {
           json: { reason },
+        }),
+      specChange: (orgId, channelId, id) =>
+        request<SpecChange>(`${org(orgId)}/channels/${enc(channelId)}/spec-changes/${enc(id)}`),
+      forwardSpecChange: (orgId, channelId, id) =>
+        request<SpecChange>(`${org(orgId)}/channels/${enc(channelId)}/spec-changes/${enc(id)}/forward`, {
+          method: "POST",
+        }),
+      declineSpecChange: (orgId, channelId, id, note) =>
+        request<SpecChange>(`${org(orgId)}/channels/${enc(channelId)}/spec-changes/${enc(id)}/decline`, {
+          json: { note },
         }),
       vote: (orgId, id, options) =>
         request<Poll>(`${org(orgId)}/polls/${enc(id)}/vote`, { method: "PUT", json: { options } }),

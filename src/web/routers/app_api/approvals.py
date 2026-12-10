@@ -1230,6 +1230,7 @@ async def agent_detail(org_id: str, agent_id: str, request: Request):
 # ── 规格书的批准卡、交接卡（ADR-038 第 3 步）：全家按频道权限看，只有所有者能批准、退回 ──
 
 _SPEC_CARD = re.compile(r"spc_[a-f0-9]{32}")
+_SPEC_CHANGE = re.compile(r"scr_[a-f0-9]{32}")
 
 
 class _SpecApprove(BaseModel):
@@ -1304,4 +1305,44 @@ async def reject_channel_spec_card(org_id: str, channel_id: str, card_id: str, b
     root = _pkg()._root(org_id)
     result = await _spec_call(request, org_id, channel_id, card_id, lambda service, actor: app_specs.reject(
         root, service, actor, channel_id, card_id, body.reason))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+# ── 规格变更请求（ADR-038 第 3 步第二部分）：开发在交接话题里提，所有者转给产品或不改 ──
+
+class _SpecDecline(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=1, max_length=1000)
+
+
+async def _change_call(request: Request, org_id: str, channel_id: str, change_id: str, action):
+    if not _SPEC_CHANGE.fullmatch(change_id):
+        return _error(404, "not_found", "没有这条规格变更请求")
+    return await _spec_call(request, org_id, channel_id, "spc_" + "0" * 32, action)
+
+
+@router.get(_ORG + "/channels/{channel_id}/spec-changes/{change_id}", member=member_auth.ALLOW_SPEC_CHANGE)
+async def channel_spec_change(org_id: str, channel_id: str, change_id: str, request: Request):
+    from src.web import app_specs
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _change_call(request, org_id, channel_id, change_id, lambda service, actor:
+                                          app_specs.view_change(root, service, actor, channel_id, change_id)))
+
+
+@router.post(_ORG + "/channels/{channel_id}/spec-changes/{change_id}/forward")
+async def forward_channel_spec_change(org_id: str, channel_id: str, change_id: str, request: Request):
+    from src.web import app_specs
+    root = _pkg()._root(org_id)
+    result = await _change_call(request, org_id, channel_id, change_id, lambda service, actor:
+                                app_specs.forward_change(root, service, actor, channel_id, change_id))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+@router.post(_ORG + "/channels/{channel_id}/spec-changes/{change_id}/decline")
+async def decline_channel_spec_change(org_id: str, channel_id: str, change_id: str, body: _SpecDecline,
+                                      request: Request):
+    from src.web import app_specs
+    root = _pkg()._root(org_id)
+    result = await _change_call(request, org_id, channel_id, change_id, lambda service, actor:
+                                app_specs.decline_change(root, service, actor, channel_id, change_id, body.note))
     return await _after_spec(request, org_id, channel_id, result)

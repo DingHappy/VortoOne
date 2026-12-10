@@ -1093,6 +1093,32 @@ export interface SpecCard {
   /** 所有者在提交它的频道里看，且还在等批。 */
   canDecide: boolean;
   defaultTargetChannelId?: string | null;
+  /** 这一版之后又批准了更新的版本（发在同一个交接话题里）。 */
+  updatedToVersion?: number;
+}
+
+/** 规格变更请求（ADR-038 第 3 步第二部分）：开发在交接话题里提，所有者转给产品或不改。 */
+export interface SpecChange {
+  id: string;
+  state: "pending" | "forwarded" | "declined" | "resolved";
+  reason: string;
+  proposal: string | null;
+  title: string;
+  version: number;
+  cardId: string;
+  agentId: string;
+  devChannelId: string;
+  devThreadId: string;
+  sourceChannelId: string;
+  sourceThreadId: string;
+  forwardedMessageId: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+  resolvedVersion: number | null;
+  createdAt: string;
+  /** 所有者在交接话题所在的频道里看，且还没处理。 */
+  canDecide: boolean;
 }
 
 export interface TeamBuiltinRole {

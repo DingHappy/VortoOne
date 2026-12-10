@@ -245,6 +245,15 @@ export function createMockArtifacts(
     rejectSpec: async () => {
       throw new MockNotFoundError("spec card");
     },
+    specChange: async () => {
+      throw new MockNotFoundError("spec change");
+    },
+    forwardSpecChange: async () => {
+      throw new MockNotFoundError("spec change");
+    },
+    declineSpecChange: async () => {
+      throw new MockNotFoundError("spec change");
+    },
     vote: async (_orgId, id) => openPoll(id),
     choices: async (_orgId, id) => ({ id, answer: null }),
     answerChoices: async (_orgId, id, picks, _clientId, others) => ({

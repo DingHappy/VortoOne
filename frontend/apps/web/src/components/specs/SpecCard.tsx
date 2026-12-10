@@ -1,5 +1,5 @@
-import type { Message, SpecCard as SpecCardData } from "@vortoone/client";
-import { useChannels, useDecideSpec, useSpecCard } from "@vortoone/client";
+import type { Message, SpecCard as SpecCardData, SpecChange } from "@vortoone/client";
+import { useChannels, useDecideSpec, useDecideSpecChange, useSpecCard, useSpecChange } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime } from "@vortoone/client/lib/format";
 import { Button, Chip, Field, Select, Skeleton, Textarea } from "@vortoone/ui";
@@ -11,12 +11,14 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import "@/components/missions/missions.css";
 
-/** `meta.specCard` on the message: which card and whether it is the approval or the hand-off. */
-export function specCardRef(meta: Message["meta"]): { kind: "review" | "handoff"; id: string } | null {
+type SpecRefKind = "review" | "handoff" | "change";
+
+/** `meta.specCard` on the message: which card, and whether it is the approval, the hand-off or a change request. */
+export function specCardRef(meta: Message["meta"]): { kind: SpecRefKind; id: string } | null {
   const ref = meta?.specCard;
   if (!ref || typeof ref !== "object") return null;
   const { kind, id } = ref as { kind?: unknown; id?: unknown };
-  if ((kind !== "review" && kind !== "handoff") || typeof id !== "string" || !id) return null;
+  if ((kind !== "review" && kind !== "handoff" && kind !== "change") || typeof id !== "string" || !id) return null;
   return { kind, id };
 }
 
@@ -25,6 +27,12 @@ export function specCardRef(meta: Message["meta"]): { kind: "review" | "handoff"
  * 交接卡在目标频道：这一版的验收标准，和回到原话题的链接。
  */
 export function SpecCardView({ message }: { message: Message }) {
+  const ref = specCardRef(message.meta);
+  if (ref?.kind === "change") return <SpecChangeView id={ref.id} channelId={message.channelId} />;
+  return <SpecCardPanel message={message} />;
+}
+
+function SpecCardPanel({ message }: { message: Message }) {
   const ref = specCardRef(message.meta);
   const { org } = useOrg();
   const card = useSpecCard(org.id, message.channelId, ref?.id ?? null);
@@ -91,11 +99,16 @@ function SpecBody({ card, channelId, handoff }: { card: SpecCardData; channelId:
       )}
       {handoff && (
         <p className="small muted">
-          {zh ? `${who} ${when} 批准。规格有问题，到` : `Approved by ${who} ${when}. Questions about the spec go to `}
+          {zh ? `${who} ${when} 批准。` : `Approved by ${who} ${when}. `}
           <Link to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId: card.sourceThreadId }}>
-            {zh ? "原话题" : "the original topic"}
+            {zh ? "规格书原话题" : "The spec's topic"}
           </Link>
-          {zh ? "提出来。" : "."}
+          {zh ? "。规格有问题，agent 会在这个话题里提规格变更请求。" : ". Spec problems come back here as change requests."}
+        </p>
+      )}
+      {card.updatedToVersion && (
+        <p className="small muted">
+          {zh ? `已更新到第 ${card.updatedToVersion} 版。` : `Updated to v${card.updatedToVersion}.`}
         </p>
       )}
       {card.state === "rejected" && card.reason && (
@@ -160,6 +173,126 @@ function SpecBody({ card, channelId, handoff }: { card: SpecCardData; channelId:
               {zh ? "退回" : "Send back"}
             </Button>
             <Button variant="ghost" disabled={decide.isPending} onClick={() => setRejecting(false)}>
+              {zh ? "取消" : "Cancel"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 规格变更请求（ADR-038 第 3 步第二部分）：开发在交接话题里提出；所有者转给产品改出下一版，或者写理由不改。
+ * 转给产品之后，产品频道里的同一张卡只读。
+ */
+function SpecChangeView({ id, channelId }: { id: string; channelId: string }) {
+  const { org } = useOrg();
+  const change = useSpecChange(org.id, channelId, id);
+  if (!change.data) {
+    return change.isPending ? (
+      <div className="mi-card" aria-hidden="true">
+        <Skeleton width="55%" height={18} />
+      </div>
+    ) : null;
+  }
+  return <SpecChangeBody change={change.data} channelId={channelId} />;
+}
+
+function SpecChangeBody({ change, channelId }: { change: SpecChange; channelId: string }) {
+  const { i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const toast = useToast();
+  const decide = useDecideSpecChange(org.id, channelId, change.id);
+  const [declining, setDeclining] = useState(false);
+  const [note, setNote] = useState("");
+  const who = change.decidedBy ? (dir.memberById.get(change.decidedBy)?.name ?? (zh ? "所有者" : "the owner")) : "";
+  const state = {
+    pending: zh ? "等所有者决定" : "Waiting for the owner",
+    forwarded: zh ? "已交给产品" : "Sent to product",
+    declined: zh ? "不改" : "Kept as is",
+    resolved: zh ? `已改到第 ${change.resolvedVersion ?? ""} 版` : `Fixed in v${change.resolvedVersion ?? ""}`,
+  }[change.state];
+  const fail = (error: unknown) => toast.show(errorText(i18n.t, error), "error");
+  return (
+    <div className="mi-card">
+      <div className="mi-tags">
+        <Chip icon={change.state === "pending" ? "clock" : "check"}>{state}</Chip>
+        <Chip icon="document">{zh ? `规格书 第 ${change.version} 版` : `Spec v${change.version}`}</Chip>
+      </div>
+      <div className="mi-q">
+        <h3>{zh ? `规格变更请求：${change.title}` : `Change request: ${change.title}`}</h3>
+      </div>
+      <p className="small" style={{ margin: "6px 0 4px" }}>
+        {change.reason}
+      </p>
+      {change.proposal && (
+        <p className="small muted" style={{ margin: "0 0 8px" }}>
+          {zh ? `建议：${change.proposal}` : `Suggestion: ${change.proposal}`}
+        </p>
+      )}
+      {change.state === "forwarded" && channelId === change.devChannelId && (
+        <p className="small muted">
+          {zh ? `${who} 已交给` : `${who} sent it to `}
+          <Link to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId: change.sourceThreadId }}>
+            {zh ? "写规格书的 agent" : "the spec's author"}
+          </Link>
+          {zh ? "，新版批准后会发在这个话题里。" : "; the next version will be posted in this topic."}
+        </p>
+      )}
+      {change.state === "declined" && change.note && (
+        <p className="small muted">{zh ? `${who} 不改：${change.note}` : `${who} kept it: ${change.note}`}</p>
+      )}
+      {change.canDecide && !declining && (
+        <div className="mi-foot" style={{ gap: 8 }}>
+          <Button
+            variant="primary"
+            icon="check"
+            disabled={decide.isPending}
+            onClick={() =>
+              decide.mutate(
+                { forward: true },
+                { onSuccess: () => toast.show(zh ? "已交给产品" : "Sent to product"), onError: fail },
+              )
+            }
+          >
+            {zh ? "交给产品改" : "Send to product"}
+          </Button>
+          <Button variant="ghost" disabled={decide.isPending} onClick={() => setDeclining(true)}>
+            {zh ? "不改" : "Keep as is"}
+          </Button>
+        </div>
+      )}
+      {change.canDecide && declining && (
+        <div className="mi-foot" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          <Field
+            label={zh ? "为什么不改（会发在话题里，开发按现在的版本继续）" : "Why (posted in the topic)"}
+            id={`spec-change-note-${change.id}`}
+          >
+            <Textarea
+              id={`spec-change-note-${change.id}`}
+              value={note}
+              maxLength={1000}
+              rows={3}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button
+              variant="primary"
+              disabled={!note.trim() || decide.isPending}
+              onClick={() =>
+                decide.mutate(
+                  { forward: false, note: note.trim() },
+                  { onSuccess: () => setDeclining(false), onError: fail },
+                )
+              }
+            >
+              {zh ? "不改" : "Keep as is"}
+            </Button>
+            <Button variant="ghost" disabled={decide.isPending} onClick={() => setDeclining(false)}>
               {zh ? "取消" : "Cancel"}
             </Button>
           </div>
