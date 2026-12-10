@@ -262,6 +262,9 @@ import type {
   Poll,
   SpecCard,
   Verdict,
+  Discussion,
+  DiscussionPlan,
+  DiscussionStart,
   DeliveryCard,
   SpecChange,
   PostMedia,
@@ -1718,6 +1721,16 @@ export interface ApiClient {
     acceptVerdict(orgId: string, channelId: string, id: string): Promise<Verdict>;
     /** 所有者退回开发：列出没过的条目，叫开发接着改。 */
     sendBackVerdict(orgId: string, channelId: string, id: string, note: string): Promise<Verdict>;
+    /** 结构化研讨（ADR-038 第 6 步）：发起对话框用的人选推荐。 */
+    discussionPlan(orgId: string, channelId: string): Promise<DiscussionPlan>;
+    /** 发起研讨：贴研讨卡、叫作者各写一份。 */
+    startDiscussion(orgId: string, channelId: string, body: DiscussionStart): Promise<Discussion>;
+    discussion(orgId: string, channelId: string, id: string): Promise<Discussion>;
+    stopDiscussion(orgId: string, channelId: string, id: string): Promise<Discussion>;
+    /** 拍板：选一个选项（从 1 起），再请产品 agent 写规格书。 */
+    decideDiscussion(orgId: string, channelId: string, id: string, option: number, note: string): Promise<Discussion>;
+    /** 退回备忘：请汇总人按理由重写。 */
+    sendBackDiscussion(orgId: string, channelId: string, id: string, note: string): Promise<Discussion>;
     /** 规格变更请求，在 `channelId` 这个频道里看。 */
     specChange(orgId: string, channelId: string, id: string): Promise<SpecChange>;
     /** 所有者把变更请求转给写规格书的 agent，在规格书原来的话题里请它改出下一版。 */

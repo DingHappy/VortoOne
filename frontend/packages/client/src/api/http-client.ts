@@ -198,6 +198,8 @@ import type {
   Poll,
   SpecCard,
   Verdict,
+  Discussion,
+  DiscussionPlan,
   DeliveryCard,
   SpecChange,
   Proposal,
@@ -1502,6 +1504,22 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<Verdict>(`${org(orgId)}/channels/${enc(channelId)}/verdicts/${enc(id)}/accept`, { method: "POST" }),
       sendBackVerdict: (orgId, channelId, id, note) =>
         request<Verdict>(`${org(orgId)}/channels/${enc(channelId)}/verdicts/${enc(id)}/send-back`, {
+          json: { note },
+        }),
+      discussionPlan: (orgId, channelId) =>
+        request<DiscussionPlan>(`${org(orgId)}/channels/${enc(channelId)}/discussion-plan`),
+      startDiscussion: (orgId, channelId, body) =>
+        request<Discussion>(`${org(orgId)}/channels/${enc(channelId)}/discussions`, { json: body }),
+      discussion: (orgId, channelId, id) =>
+        request<Discussion>(`${org(orgId)}/channels/${enc(channelId)}/discussions/${enc(id)}`),
+      stopDiscussion: (orgId, channelId, id) =>
+        request<Discussion>(`${org(orgId)}/channels/${enc(channelId)}/discussions/${enc(id)}/stop`, { method: "POST" }),
+      decideDiscussion: (orgId, channelId, id, option, note) =>
+        request<Discussion>(`${org(orgId)}/channels/${enc(channelId)}/discussions/${enc(id)}/decide`, {
+          json: { option, note },
+        }),
+      sendBackDiscussion: (orgId, channelId, id, note) =>
+        request<Discussion>(`${org(orgId)}/channels/${enc(channelId)}/discussions/${enc(id)}/send-back`, {
           json: { note },
         }),
       specChange: (orgId, channelId, id) =>

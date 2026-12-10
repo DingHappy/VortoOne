@@ -205,6 +205,8 @@ import type {
   WikiProjectImportInput,
   WikiUpdateInput,
   WorkView,
+  Discussion,
+  DiscussionStart,
 } from "./types";
 
 /**
@@ -3875,6 +3877,56 @@ export function useDecideVerdict(orgId: string, channelId: string, id: string) {
         ? api.artifacts.acceptVerdict(orgId, channelId, id)
         : api.artifacts.sendBackVerdict(orgId, channelId, id, decision.note),
     onSuccess: (verdict) => qc.setQueryData(keys.verdict(orgId, channelId, id), verdict),
+  });
+}
+
+/** 结构化研讨：发起对话框打开时取一次推荐（不缓存太久：额度和频道成员会变）。 */
+export const useDiscussionPlan = (orgId: string, channelId: string, enabled: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.discussionPlan(orgId, channelId),
+    queryFn: () => api.artifacts.discussionPlan(orgId, channelId),
+    enabled: enabled && Boolean(channelId),
+    staleTime: 0,
+  });
+};
+
+export function useStartDiscussion(orgId: string, channelId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DiscussionStart) => api.artifacts.startDiscussion(orgId, channelId, body),
+    onSuccess: (discussion) => qc.setQueryData(keys.discussion(orgId, channelId, discussion.id), discussion),
+  });
+}
+
+/** 研讨卡、拍板卡：没有推送事件；还在进行时常取，结束了就不再取。 */
+export const useDiscussion = (orgId: string, channelId: string, id: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.discussion(orgId, channelId, id ?? ""),
+    queryFn: () => api.artifacts.discussion(orgId, channelId, id ?? ""),
+    enabled: Boolean(id && channelId),
+    refetchInterval: (query) => {
+      const state = (query.state.data as Discussion | undefined)?.state;
+      return state === "decided" || state === "stopped" || state === "failed" ? false : 8_000;
+    },
+  });
+};
+
+export function useDiscussionAction(orgId: string, channelId: string, id: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      action: { kind: "stop" } | { kind: "decide"; option: number; note: string } | { kind: "sendBack"; note: string },
+    ) =>
+      action.kind === "stop"
+        ? api.artifacts.stopDiscussion(orgId, channelId, id)
+        : action.kind === "decide"
+          ? api.artifacts.decideDiscussion(orgId, channelId, id, action.option, action.note)
+          : api.artifacts.sendBackDiscussion(orgId, channelId, id, action.note),
+    onSuccess: (discussion) => qc.setQueryData(keys.discussion(orgId, channelId, id), discussion),
   });
 }
 

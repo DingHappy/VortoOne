@@ -9286,6 +9286,10 @@ export const en = {
       expand: "Open full screen",
       close: "Close the thread",
     },
+    discussion: {
+      start: "Start a structured discussion",
+      startHint: "Authors draft independently, a red team critiques, you decide",
+    },
     view: {
       in: "thread in #{{channel}}",
       dmWith: "DM with {{name}}",

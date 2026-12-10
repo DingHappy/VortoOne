@@ -13,6 +13,7 @@ import { ActorAvatar } from "@/components/AgentAvatar";
 import { useActors } from "@/components/actors";
 import { NavToggle } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
+import { StartDiscussionDialog } from "@/components/specs/StartDiscussionDialog";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import { ThreadStatusChip, useThreadControls, useThreadFlows } from "./ThreadBits";
@@ -159,6 +160,7 @@ export function ThreadHeader({
   const archived = thread.state === "archived";
   const people = thread.participants.flatMap((p) => (p.id ? [{ type: p.type, id: p.id }] : []));
   const more = t("threads.view.more");
+  const [discussing, setDiscussing] = useState(false);
   return (
     <header className={onClose ? "channel__header thread-head thread-head--panel" : "channel__header thread-head"}>
       {!onClose && (
@@ -233,6 +235,15 @@ export function ThreadHeader({
         >
           {t("channel.copyLink")}
         </MenuItem>
+        {org.teamChannels === true && thread.channelKind === "channel" && thread.channelId.startsWith("ch_") && !archived && (
+          <MenuItem
+            icon="thread"
+            description={t("threads.discussion.startHint")}
+            onSelect={() => setDiscussing(true)}
+          >
+            {t("threads.discussion.start")}
+          </MenuItem>
+        )}
         {thread.canManage && thread.context && !archived && (
           <MenuItem icon="edit" onSelect={() => flows.adjust(thread)}>
             {t("threads.context.adjust")}
@@ -293,6 +304,14 @@ export function ThreadHeader({
         </>
       )}
       {controls.dialog}
+      {discussing && (
+        <StartDiscussionDialog
+          channelId={thread.channelId}
+          threadId={thread.id}
+          defaultQuestion={thread.title ?? thread.rootText}
+          onClose={() => setDiscussing(false)}
+        />
+      )}
     </header>
   );
 }

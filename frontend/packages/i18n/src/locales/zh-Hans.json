@@ -8772,6 +8772,10 @@
       "blockedText_other": "{{names}} 不在 #{{channel}} 中。上下文只能放在所有阅读话题的人本来就能看到的地方。",
       "someone": "某人",
       "someAgent": "一个智能体"
+    },
+    "discussion": {
+      "start": "发起结构化研讨",
+      "startHint": "作者各自写、红队挑刺、你来拍板"
     }
   },
   "filters": {
