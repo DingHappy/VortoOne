@@ -911,6 +911,43 @@ def _personal_codex_isolated(binary: str, cwd: Path, config: list[str], write: b
         return False
 
 
+_TEAM_MCP_URL = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/")
+_TEAM_MCP_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
+_TEAM_MCP_TOKEN_ENV = "VORTO_TEAM_MCP_TOKEN"
+
+
+def _personal_codex_team_server(team_mcp) -> str:
+    """团队工具 MCP 的 Codex 配置（ADR-038，主人 2026-12-10 定）：只此一个本机服务，令牌从环境变量读（不进命令行），
+    按角色只放行这次能用的工具，免审批（审批在 VortoOne 这边：工具只在这个话题里说话，有条数上限）。
+    不合规的一律抛 ValueError，调用方据此拒绝运行。"""
+    from src.agents.team_tools import SERVER_NAME, TOOL_NAMES
+    url, token, tools = team_mcp
+    if (not isinstance(url, str) or not _TEAM_MCP_URL.fullmatch(url) or int(_TEAM_MCP_URL.fullmatch(url).group(1)) > 65535
+            or not isinstance(token, str) or not _TEAM_MCP_TOKEN.fullmatch(token)
+            or not isinstance(tools, (tuple, list, frozenset)) or not tools
+            or any(not isinstance(name, str) or name not in TOOL_NAMES for name in tools)):
+        raise ValueError("团队工具的 MCP 配置不对")
+    enabled = ",".join(json.dumps(name) for name in sorted(set(tools)))
+    return (f'mcp_servers.{SERVER_NAME}={{url={json.dumps(url)},bearer_token_env_var="{_TEAM_MCP_TOKEN_ENV}",'
+            f'default_tools_approval_mode="approve",enabled_tools=[{enabled}]}}')
+
+
+def _personal_codex_port_closed(binary: str, cwd: Path, config: list[str], url: str) -> bool:
+    """配上团队工具 MCP 以后，Codex 沙箱里的命令仍然连不上这个端口（连 MCP 的只该是 Codex 主进程）。
+    没法核对（没有 curl、超时）按没通过算。"""
+    check = ('[ -x /usr/bin/curl ] || exit 5; '
+             'if /usr/bin/curl -s -m 3 -o /dev/null -X POST "$1"; then exit 6; fi; exit 0')
+    try:
+        with tempfile.TemporaryDirectory(prefix="vortoone-codex-private-") as outside:
+            result = _personal_codex_check(
+                [binary, "sandbox", "--permission-profile", _PERSONAL_CODEX_PROFILE, "-C", str(cwd), *config,
+                 "--", "/bin/sh", "-c", check, "vortoone", url],
+                cwd, _personal_codex_env(Path(outside).resolve()))
+            return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _personal_codex_error(text: str) -> WorkerEvent:
     # Auth error and command output are not part of this agent's result or logs.
     message = text.lower()
@@ -927,8 +964,12 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
                              on_snapshot: Optional[Callable[[ExecutionSnapshot], Any]] = None,
                              on_event: Optional[Callable[[WorkerEvent], Any]] = None,
                              persist_session: bool = False,
-                             resume_session_id: str | None = None) -> WorkerRun:
+                             resume_session_id: str | None = None,
+                             team_mcp: tuple | None = None) -> WorkerRun:
     """Run official Codex in a caller-authorized checkout or empty chat directory.
+
+    team_mcp：(地址, 令牌, 放行的团队工具)，团队频道里给这一话题的团队工具（ADR-038）。只接
+    ``http://127.0.0.1:<端口>/``；运行前先核对沙箱里的命令连不上这个端口，没通过就不跑。
 
     Persistent sessions are opt-in. The caller must authorize the previous
     CLI-generated UUID and provide the original chat directory. Resume never starts a fresh chat.
@@ -968,7 +1009,18 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         if selected is not None and reasoning_effort not in selected["efforts"]:
             return refused("本机 Codex 的所选模型不支持该推理强度", "invalid_request")
     config = _personal_codex_permissions(workdir, home, write)
+    team_server = ""
+    if team_mcp is not None:
+        if persist_session or resume_session_id is not None:
+            return refused("团队工具只给团队频道里不保存会话的运行", "invalid_request")
+        try:
+            team_server = _personal_codex_team_server(team_mcp)
+        except ValueError as error:
+            return refused(str(error), "invalid_request")
     if not await asyncio.to_thread(_personal_codex_isolated, binary, workdir, config, write):
+        return refused("unsupported")
+    if team_server and not await asyncio.to_thread(_personal_codex_port_closed, binary, workdir,
+                                                   [*config, "-c", team_server], team_mcp[0]):
         return refused("unsupported")
     status = await asyncio.to_thread(_personal_codex_login, binary, Path("/"), home)
     if status != "ready":
@@ -976,7 +1028,8 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
     settings = (
         'model_provider="openai"', 'forced_login_method="chatgpt"', 'cli_auth_credentials_store="auto"',
         'approval_policy="never"', 'allow_login_shell=false', 'shell_environment_policy.inherit="none"',
-        'web_search="disabled"', 'mcp_servers={}', 'agents.enabled=false', 'project_doc_max_bytes=0',
+        'web_search="disabled"', *(() if team_server else ('mcp_servers={}',)), 'agents.enabled=false',
+        'project_doc_max_bytes=0',
         'features.hooks=false', 'features.plugins=false', 'features.apps=false', 'features.memories=false',
         'features.shell_snapshot=false', 'features.shell_snapshot_v2=false', 'features.skip_host_skill_discovery=true',
         'check_for_update_on_startup=false', 'analytics.enabled=false', 'features.system_proxy_fallback=false',
@@ -986,6 +1039,8 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
             "--skip-git-repo-check", "-C", str(workdir), *config, *model_flags]
     for setting in settings:
         argv.extend(("-c", setting))
+    if team_server:
+        argv.extend(("-c", team_server))
     if reasoning_effort:
         argv.extend(("-c", f'model_reasoning_effort="{reasoning_effort}"'))
     if not persist_session:
@@ -1000,7 +1055,10 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         argv.extend(("resume", resume_session_id))
     argv.append("-")
     try:
-        return await _run_worker_process(run, argv, _personal_codex_env(home), prompt, str(workdir),
+        env = _personal_codex_env(home)
+        if team_server:
+            env[_TEAM_MCP_TOKEN_ENV] = team_mcp[1]      # Codex 的 shell 不继承（shell_environment_policy.inherit="none"）
+        return await _run_worker_process(run, argv, env, prompt, str(workdir),
                                          system=system, publish=publish, timeout=timeout, on_event=on_event,
                                          private_diagnostics=True,
                                          durable_codex_session=(resume_session_id or "") if persist_session else None)
