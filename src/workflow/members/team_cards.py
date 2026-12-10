@@ -78,21 +78,30 @@ def check_subject(subject: Any) -> str:
     return subject
 
 
+def check_subject_id(ident: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_.:@-]{1,128}", ident))
+
+
 def check_card(subject: str, value: Any) -> Dict[str, Any]:
     """界面送来的卡 → 存下的卡；不认识的字段或取值报错，不悄悄丢掉。"""
     kind = check_subject(subject).split(":", 1)[0]
     if not isinstance(value, Mapping):
         raise ValueError("卡片格式不对")
     if kind == "channel":
-        if set(value) - {"focus", "allowed", "lead"}:
-            raise ValueError("频道卡只有侧重、允许做什么、牵头人三项")
+        if set(value) - {"focus", "allowed", "lead", "handoffTo"}:
+            raise ValueError("频道卡只有侧重、允许做什么、牵头人、交接到四项")
         lead = value.get("lead") or ""
         if lead and (not isinstance(lead, str) or not _MEMBER.fullmatch(lead)):
             raise ValueError("牵头人只能是家里的一个人或一个 agent")
+        handoff_to = value.get("handoffTo") or ""
+        if handoff_to and (not isinstance(handoff_to, str) or not check_subject_id(handoff_to)):
+            raise ValueError("交接到只能是家里的一个频道")
+        if handoff_to and handoff_to == str(subject).partition(":")[2]:
+            raise ValueError("不能交接到自己这个频道")
         card = {"focus": _clean(value.get("focus"), "侧重", MAX_DUTIES),
                 "allowed": _clean(value.get("allowed"), "允许做什么", MAX_DECISIONS),
-                "lead": lead}
-        if not card["focus"] and not card["allowed"] and not card["lead"]:
+                "lead": lead, "handoffTo": handoff_to}
+        if not any(card.values()):
             raise ValueError("频道卡至少写一项")
         return card
     if set(value) - {"role", "title", "duties", "handoff", "decisions"}:

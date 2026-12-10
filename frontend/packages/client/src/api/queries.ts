@@ -3845,6 +3845,29 @@ export const useArtifact = (orgId: string, id: string | null, version?: number) 
   });
 };
 
+/** 规格书的批准卡、交接卡（ADR-038 第 3 步）：没有推送事件，开着的时候隔一会儿再取一次。 */
+export const useSpecCard = (orgId: string, channelId: string, id: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.specCard(orgId, channelId, id ?? ""),
+    queryFn: () => api.artifacts.specCard(orgId, channelId, id ?? ""),
+    enabled: Boolean(id && channelId),
+    refetchInterval: 30_000,
+  });
+};
+
+export function useDecideSpec(orgId: string, channelId: string, id: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (decision: { approve: true; targetChannelId: string } | { approve: false; reason: string }) =>
+      decision.approve
+        ? api.artifacts.approveSpec(orgId, channelId, id, decision.targetChannelId)
+        : api.artifacts.rejectSpec(orgId, channelId, id, decision.reason),
+    onSuccess: (card) => qc.setQueryData(keys.specCard(orgId, channelId, id), card),
+  });
+}
+
 /** A vote: the answers come in over the socket (`poll.updated`). */
 export const usePoll = (orgId: string, id: string | null) => {
   const api = useApi();

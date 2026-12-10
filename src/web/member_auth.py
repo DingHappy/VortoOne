@@ -79,6 +79,7 @@ ALLOW_CATEGORY = allow_if(category_id=CHANNEL_CATEGORY_ID_PATTERN)
 ALLOW_ARTIFACT_CARD = allow_if(artifact_id=CARD_BLOCK_ID_PATTERN)
 ALLOW_POLL_CARD = allow_if(poll_id=CARD_BLOCK_ID_PATTERN)
 ALLOW_CHOICES_CARD = allow_if(choices_id=CARD_BLOCK_ID_PATTERN)
+ALLOW_SPEC_CARD = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN, card_id=r"spc_[a-f0-9]{32}")
 ALLOW_GIF_ID = allow_if(gif_id=r"[A-Za-z0-9]+")
 ALLOW_VOICE_CLIP_ID = allow_if(clip_id=r"[A-Za-z0-9_-]+")
 

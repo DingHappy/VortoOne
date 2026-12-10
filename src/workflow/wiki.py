@@ -428,6 +428,67 @@ def _agent_visible(root: str, agent_id: str) -> list[dict]:
     return sorted(pages, key=lambda page: str(page.get("updatedAt") or ""), reverse=True)
 
 
+@dataclass(frozen=True)
+class _AgentAuthor(WikiReader):
+    """agent 写页面时的身份：按所有者的权限落库，版本作者记成这个 agent。"""
+    agent_id: str = ""
+
+    @property
+    def author(self) -> dict[str, str]:
+        return {"type": "agent", "id": self.agent_id}
+
+
+def agent_write_page(root: str, *, owner_id: str, agent_id: str, folder: str, title: str, body: str,
+                     note: str | None = None) -> dict:
+    """agent 写一页（ADR-038 规格书）：只写对全体成员公开的文件夹；同名页只新增版本，不删、不搬、不改可见范围。
+
+    锁定的页、单独限定了可见范围或编辑人的页不碰。新页对所有 agent 开放阅读。内容没变不新增版本。"""
+    from src.agents.principal import OWNER
+    if not agent_id or not owner_id:
+        _fail("invalid", "缺少 agent 或所有者")
+    folder, title = _folder(folder), _title(title)
+    body = _text(body, MAX_BODY, "正文", required=True)
+    clean_note = _text(note, 500, "版本说明") if note else None
+    wiki = Wiki(root, _AgentAuthor(Principal(OWNER, owner_id), owner_id, frozenset(), True, False, {},
+                                   agent_id=agent_id))
+    with wiki._database(write=True) as conn:
+        rules = Wiki._folder_rules(conn)
+        if _folder_people(folder, rules) is not None or _folder_editors(folder, rules) is not None:
+            _fail("forbidden", "这个文件夹限定了可见范围或编辑人，agent 不能往里写", status=403)
+        same = [page for page in Wiki._all(conn)
+                if not page.get("deletedAt") and page["folder"] == folder and page["title"] == title]
+        if same:
+            page = same[0]
+            if page.get("locked") or _page_people(page, rules) is not None or _page_editors(page, rules) is not None:
+                _fail("forbidden", "这一页锁定了或限定了范围，agent 不能改", status=403)
+            if page["body"] != body:
+                page["body"] = body
+                wiki._save(conn, page, clean_note)
+        else:
+            page = wiki._insert(conn, title=title, folder=folder, tags=[], body=body)
+            page["agents"] = None
+            conn.execute("UPDATE pages SET snapshot = ? WHERE id = ?", (json.dumps(page), page["id"]))
+        return {"id": page["id"], "slug": page["slug"], "title": page["title"], "version": page["version"]}
+
+
+def agent_page_version(root: str, agent_id: str, *, folder: str, slug: str, version: int | None = None) -> dict | None:
+    """agent 读某个文件夹里的一页的某一版（默认最新）。看不到（不公开、没开放给它、不在这个文件夹）就是 None。"""
+    found = next((page for page in _agent_visible(root, agent_id)
+                  if page["slug"] == slug and page["folder"] == folder), None)
+    if found is None:
+        return None
+    wanted = found["version"] if version is None else version
+    if type(wanted) is not int or not 1 <= wanted <= found["version"]:
+        return None
+    with Wiki(root, None)._database() as conn:  # type: ignore[arg-type]
+        row = conn.execute("SELECT body FROM revisions WHERE page_id = ? AND version = ?",
+                           (found["id"], wanted)).fetchone()
+    if row is None:
+        return None
+    return {"id": found["id"], "slug": found["slug"], "title": found["title"], "version": wanted,
+            "latest": found["version"], "body": row["body"]}
+
+
 class Wiki:
     def __init__(self, root: str, reader: WikiReader):
         self.root = root

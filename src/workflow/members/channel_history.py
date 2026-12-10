@@ -363,7 +363,10 @@ class ChannelHistory:
             else:
                 meta["media"] = media
         card = row["mission_card"] if "mission_card" in row.keys() else None
-        if card:                                    # Mission 的决定卡、交付卡：界面按 id 去取内容
+        if card and card.startswith("spec:"):       # 规格书的批准卡、交接卡（ADR-038）：界面按 id 去取内容
+            _, kind, card_id = card.split(":", 2)
+            meta["specCard"] = {"kind": kind, "id": card_id}
+        elif card:                                  # Mission 的决定卡、交付卡：界面按 id 去取内容
             kind, mission_id, card_id = card.split(":", 2)
             meta["missionDecision" if kind == "decision" else "missionDelivery"] = {"missionId": mission_id, "id": card_id}
         if row["thread"] and (suggestion := self._suggestion(conn, row["id"])) is not None:

@@ -371,6 +371,7 @@ import {
   MissionSuggestionBar,
   TaskNoticeLine,
 } from "@/components/missions/MissionCards";
+import { SpecCardView, specCardRef } from "@/components/specs/SpecCard";
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
@@ -5207,6 +5208,7 @@ export const TimelineMessage = memo(function TimelineMessage({
             {question && <QuestionCard question={question} />}
             {secretRequest && <SecretCard request={secretRequest} runId={m.agentRunId} />}
             {browserHandoff && <BrowserHandoffCard handoff={browserHandoff} />}
+            {specCardRef(m.meta) && !m.local && <SpecCardView message={m} />}
             {missionDecision && <MissionDecisionCard message={missionDecision} />}
             {missionDelivery && <MissionDeliveryCard message={missionDelivery} />}
             {missionCommand && <MissionCommandCard command={missionCommand} />}

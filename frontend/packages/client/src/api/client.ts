@@ -260,6 +260,7 @@ import type {
   PhoneSignIn,
   PlanServes,
   Poll,
+  SpecCard,
   PostMedia,
   Proposal,
   ReactionCount,
@@ -1709,6 +1710,12 @@ export interface ApiClient {
     /** One artifact at `version` (default: latest), with content. */
     get(orgId: string, id: string, version?: number): Promise<ArtifactDetail>;
     poll(orgId: string, id: string): Promise<Poll>;
+    /** 规格书的批准卡或交接卡，在 `channelId` 这个频道里看（ADR-038 第 3 步）。 */
+    specCard(orgId: string, channelId: string, id: string): Promise<SpecCard>;
+    /** 所有者批准：在目标频道开话题、贴交接卡、叫开发开工。`targetChannelId` 空串用频道卡里写的。 */
+    approveSpec(orgId: string, channelId: string, id: string, targetChannelId: string): Promise<SpecCard>;
+    /** 所有者退回：在原话题里说明理由，叫写规格书的 agent 改出下一版。 */
+    rejectSpec(orgId: string, channelId: string, id: string, reason: string): Promise<SpecCard>;
     /** Replaces the viewer's marks in a vote; empty takes them back. */
     vote(orgId: string, id: string, options: number[]): Promise<Poll>;
     /** A choice card's answer (ADR 0124). */

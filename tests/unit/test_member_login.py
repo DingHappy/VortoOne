@@ -390,6 +390,7 @@ def _fill(path, *, team_channel=False):
         path = path.replace("{channel_id}", "ch_" + "0" * 32)
         for name in ("{artifact_id}", "{poll_id}", "{choices_id}"):      # 频道里的投票、选择卡（成员只认这种 id）
             path = path.replace(name, "blk_" + "0" * 32)
+        path = path.replace("{card_id}", "spc_" + "0" * 32)               # 规格书的批准卡、交接卡（ADR-038）
     path = path.replace("{category_id}", "cat_" + "0" * 32)
     return re.sub(r"\{[^}]+\}", "x", path)
 

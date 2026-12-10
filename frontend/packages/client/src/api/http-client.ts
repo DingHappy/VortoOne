@@ -196,6 +196,7 @@ import type {
   PhoneSignIn,
   PlanServes,
   Poll,
+  SpecCard,
   Proposal,
   ReactionCount,
   RemovalPreview,
@@ -1496,6 +1497,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       get: (orgId, id, version) =>
         request<ArtifactDetail>(`${org(orgId)}/artifacts/${enc(id)}`, { query: { version } }),
       poll: (orgId, id) => request<Poll>(`${org(orgId)}/polls/${enc(id)}`),
+      specCard: (orgId, channelId, id) =>
+        request<SpecCard>(`${org(orgId)}/channels/${enc(channelId)}/spec-cards/${enc(id)}`),
+      approveSpec: (orgId, channelId, id, targetChannelId) =>
+        request<SpecCard>(`${org(orgId)}/channels/${enc(channelId)}/spec-cards/${enc(id)}/approve`, {
+          json: { targetChannelId },
+        }),
+      rejectSpec: (orgId, channelId, id, reason) =>
+        request<SpecCard>(`${org(orgId)}/channels/${enc(channelId)}/spec-cards/${enc(id)}/reject`, {
+          json: { reason },
+        }),
       vote: (orgId, id, options) =>
         request<Poll>(`${org(orgId)}/polls/${enc(id)}/vote`, { method: "PUT", json: { options } }),
       choices: (orgId, id) => request<Choices>(`${org(orgId)}/choices/${enc(id)}`),

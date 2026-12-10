@@ -825,19 +825,20 @@ class TeamChannels:
             return self.history.messages(channel_id, self._actor_key(actor), before=before, thread=thread, after=after,
                                          limit=min(max(limit, 1), 200))
 
-    def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None):
+    def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None,
+             card=None):
         message, _created = self.post_with_receipt(actor, channel_id, text, client_id=client_id, thread=thread,
-                                                   reply_to=reply_to, opened=opened, media=media)
+                                                   reply_to=reply_to, opened=opened, media=media, card=card)
         return message
 
     def post_with_receipt(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None,
-                          opened=False, media=None):
+                          opened=False, media=None, card=None):
         with self.registry._locked_state() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
             author_key = self._actor_key(actor)
             with self.history.database(write=True) as conn:
                 message, created = self.history.append_in(
-                    conn, channel_id, author_key, text, client_id, thread, reply_to, opened, media)
+                    conn, channel_id, author_key, text, client_id, thread, reply_to, opened, media, card)
         if created:
             self._notify_post_mentions(channel, author_key, text)
         return message, created
