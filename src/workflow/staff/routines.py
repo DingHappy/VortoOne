@@ -210,12 +210,12 @@ class Routines:
         if member_id is None:
             return
         from src.workflow.members.registry import MemberRegistry, Missing
-        from src.workflow.staff.roles import CLI_ENGINES
+        from src.workflow.staff.roles import local_subscription
         member = member if member is not None else self.registry.member(item['member'])
         try:
             level = MemberRegistry(self.root).member_act_level_on(
                 member['id'], member_id, required_permission='roles.manage_routines',
-                requires_shared_plan=member.get('engine') in CLI_ENGINES)
+                requires_shared_plan=local_subscription(member))
         except Missing as error:
             raise RoutineCreatorUnavailable('creator_left', '例行工作的创建者已离开，等待接手') from error
         except (OSError, ValueError) as error:

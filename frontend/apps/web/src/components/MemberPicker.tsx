@@ -47,7 +47,8 @@ export function useMemberRows(
         if (peopleOnly || (!listsAgent(org, a) && !keep?.has(`agent:${a.id}`))) return false;
         if (!channel) return true;
         return org.teamChannels
-          ? org.role === "owner" && (isMainChannelAgent(a) || (a.supportsMemberPolicy === true && a.canTalk === true))
+          ? org.role === "owner" &&
+              (isMainChannelAgent(a) || (a.joinsTeamChannels ?? (a.supportsMemberPolicy === true && a.canTalk === true)))
           : joinsChannels(a);
       })
       .map((a) => ({

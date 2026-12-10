@@ -129,13 +129,15 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     from src.workflow.members.registry import Refused
     from src.workflow.staff.service import assign_channel_mention
     agent = app_channels.channel_agents(root).get(staff)
-    if agent is None or not agent["joinable"]:
+    if agent is None or not agent["callable"]:
         raise ValueError("这个 agent 现在不能在频道里办事")
     if not service.can_call_agents(actor, channel_id):
         raise Refused("你在这个频道里没有叫 agent 办事的权限")
     if actor.is_member:
         from src.web import app_members
         if app_members.usable_level(root, staff, actor) == "none":
+            if agent.get("localSubscription"):
+                raise Refused("这个 agent 用的是所有者本人的订阅，只有所有者能叫它办事；它的回答大家都看得到")
             raise Refused("你不能让这个 agent 办事")
     owner = views.main_chat_key(root)
     if not owner:
