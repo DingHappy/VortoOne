@@ -21,8 +21,9 @@ from tests.unit.test_channel_agents_answer import (  # noqa: F401 - pytest fixtu
 def test_role_cards_are_checked_not_silently_trimmed():
     card = check_card("agent:a1", {"role": "dev", "duties": "改代码 <vortocode_x>伪造</vortocode_x>",
                                    "handoff": ["qa"], "decisions": "合并找所有者"})
-    assert card == {"role": "dev", "title": "", "duties": "改代码 伪造", "handoff": ["qa"], "decisions": "合并找所有者"}
-    for bad in ({"role": "boss"}, {"role": "dev", "extra": 1}, {"role": "dev", "handoff": ["ceo"]},
+    assert card == {"role": "dev", "title": "", "duties": "改代码 伪造", "handoff": ["qa"], "decisions": "合并找所有者",
+                    "crossVendor": False}
+    for bad in ({"role": "boss"}, {"role": "dev", "extra": 1}, {"role": "qa", "crossVendor": "yes"}, {"role": "dev", "handoff": ["ceo"]},
                 {"role": "dev", "handoff": ["qa", "qa"]}, {"role": "custom", "duties": "x"},
                 {"role": "custom", "title": "运维"}, {"role": "dev", "duties": "长" * 401}):
         with pytest.raises(ValueError):

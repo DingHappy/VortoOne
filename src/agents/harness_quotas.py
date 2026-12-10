@@ -469,6 +469,25 @@ def harness_block_reason(
     return f"{label} 的订阅额度用完了" + (f"（{hint}）" if hint else "")
 
 
+def seat_quota(workspace_root: str, harness_id: str, *, now_ts: Optional[float] = None) -> Dict[str, Any]:
+    """排班用（ADR-038 第 5 节第 9 条）：这个引擎眼下能不能用、最先刷新的那个还有剩余的窗口。
+
+    返回 ``{"blocked": 原因或空串, "resetsAt": epoch 秒或 None, "remaining": 百分比或 None}``。只读本机台账。"""
+    now = time.time() if now_ts is None else float(now_ts)
+    blocked = harness_block_reason(workspace_root, harness_id, now_ts=now)
+    raw = _load_store(workspace_root).get(harness_id) if workspace_root else None
+    windows = raw.get("windows") if isinstance(raw, dict) else None
+    open_windows = [
+        w for w in (windows if isinstance(windows, list) else [])
+        if isinstance(w, dict) and isinstance(w.get("remainingPercent"), (int, float)) and float(w["remainingPercent"]) > 0
+        and isinstance(w.get("resetsAt"), (int, float)) and float(w["resetsAt"]) > now
+    ]
+    if not open_windows:
+        return {"blocked": blocked, "resetsAt": None, "remaining": None}
+    soonest = min(open_windows, key=lambda w: float(w["resetsAt"]))
+    return {"blocked": blocked, "resetsAt": float(soonest["resetsAt"]), "remaining": float(soonest["remainingPercent"])}
+
+
 _DEFAULT_RETRY_SECONDS = 1800.0
 
 

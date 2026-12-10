@@ -221,9 +221,10 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
         card = store.decide(card_id, state="approved", person=actor.id, target=target)
     elif not (card["state"] == "approved" and not card.get("handoff") and card.get("target") == target):
         raise ValueError("这一版已经处理过了")
+    from src.web import app_seats
     rows = _in_channel(root, service, actor, target)
-    devs = [row for row in rows if row.get("handle") and _role(
-        root, f"{'agent' if row.get('type') == 'agent' else 'person'}:{row.get('id')}") == DEV]
+    # 交给开发角色：按额度挑一个席位（ADR-038 第 5 节第 9 条）；批准的是所有者，发起人就是所有者
+    devs, seat_notes = app_seats.pick(root, target, DEV, rows, initiator=None)
     source_name = service.card(actor, channel_id).get("name") or "产品"
     # 同一页之前已经交接到这个频道：新版本发在原来的交接话题里，不另开话题
     earlier = store.latest_approved(card["page"], before=card["version"])
@@ -236,7 +237,9 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
         lines = [f"【交接】规格书「{card['title']}」第 {card['version']} 版，所有者已批准（来自 #{source_name}）。"]
         mention = " 请按这份规格开工；做完交给测试，规格有问题用规格变更请求提出来，不要自己改规格。"
     if devs:
-        lines.append(" ".join(f"@{row['handle']}" for row in devs) + mention)
+        lines.append(" ".join(f"@{handle}" for handle in devs) + mention + app_seats.note_text(seat_notes))
+    elif seat_notes:
+        lines.append(app_seats.note_text(seat_notes))
     else:
         lines.append("这个频道里还没有角色是「开发」的成员：请把开发 agent 拉进来再 @ 它。")
     lines.append("验收标准：")
@@ -251,7 +254,8 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
                         "operation": "所有者批准规格书并交接", "operation_kind": "interact",
                         "card": card_id, "page": card["slug"], "version": card["version"],
                         "channel": channel_id, "target": target, "message": message["id"]}, durable=True)
-    agents = [str(row["handle"]) for row in devs if row.get("type") == "agent"]
+    agent_handles = {str(row.get("handle")) for row in rows if row.get("type") == "agent"}
+    agents = [handle for handle in devs if handle in agent_handles]
     return view(root, service, actor, channel_id, card_id), message, agents
 
 

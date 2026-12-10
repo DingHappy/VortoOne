@@ -104,8 +104,11 @@ def check_card(subject: str, value: Any) -> Dict[str, Any]:
         if not any(card.values()):
             raise ValueError("频道卡至少写一项")
         return card
-    if set(value) - {"role", "title", "duties", "handoff", "decisions"}:
-        raise ValueError("角色卡只有角色、名称、职责、交给谁、请谁拍板五项")
+    if set(value) - {"role", "title", "duties", "handoff", "decisions", "crossVendor"}:
+        raise ValueError("角色卡只有角色、名称、职责、交给谁、请谁拍板、换一家六项")
+    cross_vendor = value.get("crossVendor", False)
+    if not isinstance(cross_vendor, bool):
+        raise ValueError("换一家只能是开或关")
     role = value.get("role") or "custom"
     if role not in _ROLE_IDS:
         raise ValueError("角色不认识")
@@ -121,6 +124,8 @@ def check_card(subject: str, value: Any) -> Dict[str, Any]:
         "duties": _clean(value.get("duties"), "职责", MAX_DUTIES),
         "handoff": list(handoff),
         "decisions": _clean(value.get("decisions"), "请谁拍板", MAX_DECISIONS),
+        # 换一家（ADR-038 第 5 节第 10 条）：排班时不挑和交付方同一家的席位
+        "crossVendor": cross_vendor,
     }
     if role == "custom" and not card["title"]:
         raise ValueError("自定义角色要写名称")
@@ -132,7 +137,7 @@ def check_card(subject: str, value: Any) -> Dict[str, Any]:
 def default_card(role: str) -> Dict[str, Any]:
     base = BUILTIN_ROLES[role]
     return {"role": role, "title": "", "duties": base["duties"], "handoff": list(base["handoff"]),
-            "decisions": base["decisions"]}
+            "decisions": base["decisions"], "crossVendor": False}
 
 
 def role_title(card: Mapping[str, Any]) -> str:
