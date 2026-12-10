@@ -52,10 +52,39 @@ def is_personal_codex_retry(task) -> bool:
         for item in state.get('messages', []))
 
 
+PERSONAL_CODEX_CHANNEL = '个人 Codex 只接所有者在私聊或团队频道里发来的任务'
+
+
+def is_personal_codex_channel_task(task) -> bool:
+    """团队频道话题里叫到个人 Codex 的事（不是私聊、不是频道草稿）。"""
+    dispatch = (getattr(task, 'collaboration', None) or {}).get('dispatch') or {}
+    where = dispatch.get('channel')
+    return isinstance(where, dict) and bool(where.get('id')) and not where.get('privateDraft')
+
+
+def require_personal_codex_channel(root, task, staff_member, role):
+    """个人 Codex 进团队频道（ADR-038，主人 2026-12-10 定）：只接所有者发起的事——用的是所有者本人的
+    ChatGPT 订阅；成员发起、或成员发起再经 agent 转手的都拒绝。所有者或执行账号变了也拒绝。
+    不带私聊会话、附件、部门笔记，不接例行工作、Mission、外部来的事。"""
+    from src.utils.ids import workspace_owner_id
+
+    dispatch = task.collaboration.get('dispatch') or {}
+    if (staff_member.get('engine') != 'codex' or dispatch.get('source') != 'staff'
+            or dispatch.get('member') != staff_member['id'] or not is_personal_codex_channel_task(task)
+            or not dispatch.get('channel_mention_by') or dispatch.get('channel_mention_by') != workspace_owner_id(root)
+            or any(key in dispatch for key in ('initiator', 'via', 'routine', 'mission', 'notes', 'materials',
+                                               'personal_codex_owner', 'codex_session', 'codex_attachments'))):
+        raise MemberAccessChanged(PERSONAL_CODEX_CHANNEL)
+    require_personal_codex_owner(root, role)
+
+
 def require_personal_codex_dispatch(root, task, staff_member, role):
     """The private-chat admission must still be valid when queued work starts."""
     if staff_member.get('engine') != 'codex':
         return None
+    if is_personal_codex_channel_task(task):
+        require_personal_codex_channel(root, task, staff_member, role)
+        return None                                  # 频道里不用私聊会话：每次重新开始，只从话题拿上下文
     from src.gateway.main_conversation import main_chat_key
     from src.workflow.staff.personal_codex_sessions import PersonalCodexSessions, task_codex_session
 
