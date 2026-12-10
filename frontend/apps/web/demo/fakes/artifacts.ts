@@ -251,6 +251,15 @@ export function createMockArtifacts(
     publishDelivery: async () => {
       throw new MockNotFoundError("delivery card");
     },
+    verdict: async () => {
+      throw new MockNotFoundError("verdict");
+    },
+    acceptVerdict: async () => {
+      throw new MockNotFoundError("verdict");
+    },
+    sendBackVerdict: async () => {
+      throw new MockNotFoundError("verdict");
+    },
     specChange: async () => {
       throw new MockNotFoundError("spec change");
     },

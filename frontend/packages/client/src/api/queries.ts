@@ -3888,6 +3888,29 @@ export function usePublishDelivery(orgId: string, channelId: string, id: string)
   });
 }
 
+/** 测试结论：没有推送事件，隔一会儿再取。 */
+export const useVerdict = (orgId: string, channelId: string, id: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.verdict(orgId, channelId, id ?? ""),
+    queryFn: () => api.artifacts.verdict(orgId, channelId, id ?? ""),
+    enabled: Boolean(id && channelId),
+    refetchInterval: 30_000,
+  });
+};
+
+export function useDecideVerdict(orgId: string, channelId: string, id: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (decision: { accept: true } | { accept: false; note: string }) =>
+      decision.accept
+        ? api.artifacts.acceptVerdict(orgId, channelId, id)
+        : api.artifacts.sendBackVerdict(orgId, channelId, id, decision.note),
+    onSuccess: (verdict) => qc.setQueryData(keys.verdict(orgId, channelId, id), verdict),
+  });
+}
+
 /** 规格变更请求：同样没有推送事件，隔一会儿再取。 */
 export const useSpecChange = (orgId: string, channelId: string, id: string | null) => {
   const api = useApi();

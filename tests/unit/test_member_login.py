@@ -393,6 +393,7 @@ def _fill(path, *, team_channel=False):
         card = "dlv_" if "/delivery-cards/" in path else "spc_"              # 交付卡 / 规格书的批准卡、交接卡（ADR-038）
         path = path.replace("{card_id}", card + "0" * 32)
         path = path.replace("{change_id}", "scr_" + "0" * 32)             # 规格变更请求
+        path = path.replace("{verdict_id}", "vdt_" + "0" * 32)            # 测试结论
     path = path.replace("{category_id}", "cat_" + "0" * 32)
     return re.sub(r"\{[^}]+\}", "x", path)
 

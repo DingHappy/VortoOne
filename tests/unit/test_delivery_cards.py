@@ -1,6 +1,8 @@
 """话题里的交付卡（ADR-038 第 3 步第三部分）：开发 agent 在一次性副本里改、框架跑测试落分支，交付卡发进话题；
 同一话题的下一轮接着这个分支改；只有所有者能推送并开 PR。"""
 import json
+
+import httpx
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,3 +144,101 @@ async def test_a_member_cannot_call_a_code_writing_agent_in_a_channel(team, proj
         await _until(lambda: _agent_replies(team, team.owner, posted["id"]))
     [reply] = _agent_replies(team, team.owner, posted["id"])
     assert "只有所有者能叫" in reply["body"] and not calls
+
+
+async def test_spec_to_delivery_to_verdict_to_acceptance(team, project, monkeypatch):
+    """规格书 → 批准交接 → 开发交付（框架测试）→ 框架请测试 → 逐条结论（不过）→ 所有者退回 → 开发接着改 →
+    测试再判（通过）→ 所有者验收 → 规格书原话题收到「已交付」。"""
+    from tests.unit.test_specs import _call, _specialist
+    from tests.unit.test_team_channels import _create
+    team.owner.headers.update({"Origin": "http://testserver"})
+    dev_channel = _create(vars(team), "dev")
+    dev_channel_id = dev_channel.rsplit("/", 1)[1]
+    _specialist(team, "pm", "product", team.channel)
+    _specialist(team, "tester", "qa", dev_channel)
+    owner = Principal(OWNER, app_views.owner_id(team.root))
+    create_harness_specialist(team.root, owner, harness_id="claude-code", name="coder", handle="coder",
+                              instructions="dev", project="Example")
+    coder_id = app_views.member_agent_id(team.root, "coder")
+    assert team.owner.put(f"{team.base}/team-cards/agent/{coder_id}", json={"card": {
+        "role": "dev", "duties": "dev", "handoff": [], "decisions": ""}}).status_code == 200
+    assert team.owner.post(f"{dev_channel}/members", json={"agentId": coder_id}).status_code == 204
+    assert team.owner.put(f"{team.base}/team-cards/channel/{team.channel_id}", json={"card": {
+        "handoffTo": dev_channel_id}}).status_code == 200
+    monkeypatch.setattr("src.agents.team_delivery._verify_command", lambda repo_root, files: ["pytest", "-q"])
+    monkeypatch.setattr("src.agents.team_delivery._verify", lambda repo_root, path, cmd, run_tests=None:
+                        {"ok": True, "cmd": "pytest -q", "output": "2 passed in 0.1s"})
+    calls = {"pm": 0, "coder": [], "tester": []}
+
+    async def developer(engine, model, prompt, *, workdir, **kwargs):
+        calls["coder"].append(prompt)
+        path = Path(workdir)
+        (path / "app.txt").write_text(path.joinpath("app.txt").read_text() + f"round {len(calls['coder'])}\n")
+        return SimpleNamespace(text="改好了", networked=False, error="")
+
+    async def harness(harness_id, prompt, *, team_mcp=None, **kwargs):
+        server = json.load(open(team_mcp[0], encoding="utf-8"))["mcpServers"]["vortoone_team"]
+        async with httpx.AsyncClient(headers=server["headers"]) as client:
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            listed = {tool["name"] for tool in (await client.post(server["url"], json=body)).json()["result"]["tools"]}
+        if "draft_spec" in listed:
+            calls["pm"] += 1
+            drafted = await _call(server, "draft_spec", {"title": "导出", "goal": "导出表格", "scenarios": "对账",
+                                                         "acceptance": ["能导出 CSV", "表头是中文"]})
+            slug = drafted["content"][0]["text"].split("slug ")[1].split("）")[0]
+            await _call(server, "submit_spec", {"slug": slug})
+            return {"ok": True, "text": "规格写好了", "harnessId": harness_id}
+        read = await _call(server, "read_delivery", {})
+        assert read["isError"] is False and "app.txt" in read["content"][0]["text"], read
+        assert "pytest -q" in read["content"][0]["text"]
+        first = not calls["tester"]
+        calls["tester"].append((listed, prompt))
+        bad = await _call(server, "report_verdict", {"items": [{"index": 1, "pass": True}]})
+        assert bad["isError"] is True                                         # 每条都要有
+        verdict = await _call(server, "report_verdict", {"items": [
+            {"index": 1, "pass": True, "note": "有导出按钮"},
+            {"index": 2, "pass": not first, "note": "表头还是英文 @coder" if first else "表头已是中文"}]})
+        assert verdict["isError"] is False, verdict
+        return {"ok": True, "text": "查完了", "harnessId": harness_id}
+    monkeypatch.setattr("src.agents.team_engines.run_developer", developer)
+    monkeypatch.setattr("src.agents.harness_registry.run_harness_turn", harness)
+
+    def cards(kind, channel=dev_channel):
+        rows = team.owner.get(f"{channel}/messages").json()["messages"]
+        out = []
+        for root_row in rows:
+            thread = team.owner.get(f"{channel}/messages", params={"threadId": root_row["id"]}).json()["messages"]
+            out += [row for row in thread if ((row.get("meta") or {}).get("specCard") or {}).get("kind") == kind]
+        return out
+
+    async with _client(team) as client:
+        posted = await _say(client, team, "@pm 写导出的规格")
+        await _until(lambda: [row for row in _agent_replies(team, team.owner, posted["id"])
+                              if row["body"].startswith("【请批准】")])
+        review = next(row for row in _agent_replies(team, team.owner, posted["id"]) if row["body"].startswith("【请批准】"))
+        spec_url = f"{team.channel}/spec-cards/{review['meta']['specCard']['id']}"
+        assert (await client.post(f"{spec_url}/approve", json={})).status_code == 200
+        await _until(lambda: len(cards("verdict")) == 1, timeout=20)
+        [listed, prompt] = calls["tester"][0]
+        assert "report_verdict" in listed and "draft_spec" not in listed
+        first = cards("verdict")[0]
+        assert "通过 1/2 条" in first["body"] and "＠coder" in first["body"]
+        verdict_url = f"{dev_channel}/verdicts/{first['meta']['specCard']['id']}"
+        shown = (await client.get(verdict_url)).json()
+        assert shown["passed"] is False and shown["verified"] is True and shown["canAccept"] is False
+        assert [item["criterion"] for item in shown["items"]] == ["能导出 CSV", "表头是中文"]
+        assert (await client.post(f"{verdict_url}/accept")).status_code == 409           # 没全过不能验收
+        sent = await client.post(f"{verdict_url}/send-back", json={"note": "表头按设计稿"})
+        assert sent.status_code == 200 and sent.json()["state"] == "sent_back", sent.text
+        await _until(lambda: len(cards("verdict")) == 2, timeout=20)
+        assert "表头还是英文" in calls["coder"][1] and "上一件交回的改动" in calls["coder"][1]
+        assert (await client.get(verdict_url)).json()["stale"] is True                 # 旧结论过时
+        second_url = f"{dev_channel}/verdicts/{cards('verdict')[1]['meta']['specCard']['id']}"
+        good = (await client.get(second_url)).json()
+        assert good["passed"] is True and good["canAccept"] is True
+        accepted = await client.post(f"{second_url}/accept")
+        assert accepted.status_code == 200 and accepted.json()["state"] == "accepted", accepted.text
+        assert (await client.post(f"{second_url}/accept")).status_code == 409
+    source = team.owner.get(f"{team.channel}/messages", params={"threadId": posted["id"]}).json()["messages"]
+    assert any(row["body"].startswith("【已交付】规格书「导出」第 1 版已交付") for row in source)
+    assert len(calls["tester"]) == 2 and len(calls["coder"]) == 2

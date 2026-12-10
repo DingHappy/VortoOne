@@ -197,6 +197,7 @@ import type {
   PlanServes,
   Poll,
   SpecCard,
+  Verdict,
   DeliveryCard,
   SpecChange,
   Proposal,
@@ -1514,6 +1515,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       publishDelivery: (orgId, channelId, id) =>
         request<DeliveryCard>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/publish`, {
           method: "POST",
+        }),
+      verdict: (orgId, channelId, id) =>
+        request<Verdict>(`${org(orgId)}/channels/${enc(channelId)}/verdicts/${enc(id)}`),
+      acceptVerdict: (orgId, channelId, id) =>
+        request<Verdict>(`${org(orgId)}/channels/${enc(channelId)}/verdicts/${enc(id)}/accept`, { method: "POST" }),
+      sendBackVerdict: (orgId, channelId, id, note) =>
+        request<Verdict>(`${org(orgId)}/channels/${enc(channelId)}/verdicts/${enc(id)}/send-back`, {
+          json: { note },
         }),
       specChange: (orgId, channelId, id) =>
         request<SpecChange>(`${org(orgId)}/channels/${enc(channelId)}/spec-changes/${enc(id)}`),
