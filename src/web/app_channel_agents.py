@@ -133,6 +133,8 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
         raise ValueError("这个 agent 现在不能在频道里办事")
     if not service.can_call_agents(actor, channel_id):
         raise Refused("你在这个频道里没有叫 agent 办事的权限")
+    if agent.get("writesCode") and not actor.is_owner:
+        raise Refused("这个 agent 会在所有者电脑上的项目里改代码，频道里只有所有者能叫它")
     if actor.is_member:
         from src.web import app_members
         if app_members.usable_level(root, staff, actor) == "none":
@@ -278,12 +280,12 @@ def call(root: str, service, actor, channel_id: str, message: Dict[str, Any], *,
 
 
 def _say(root: str, channel_id: str, staff: str, thread: str, text: str, client: str, *, cards_of=None,
-         reply_to=None, authorize=None):
+         reply_to=None, authorize=None, card=None):
     from src.workflow.members.registry import Damaged, Missing, Refused
     try:
         return app_channels.channels(root).post_as_agent(channel_id, staff, views.member_agent_id(root, staff),
                                                          text[:20000], thread=thread, client=client, cards_of=cards_of,
-                                                         reply_to=reply_to, authorize=authorize)
+                                                         reply_to=reply_to, authorize=authorize, mission_card=card)
     except (Missing, Damaged, Refused, OSError, ValueError):
         log.info("频道里的 agent 回答没有发出", exc_info=True)
         return None
@@ -310,9 +312,20 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     else:
         text = "没能完成：" + (" ".join(str(task.error or "执行中断").split())[:300])
     round_number = (task.collaboration or {}).get("round") or 1
+    # 开发 agent 交回了分支：回答带上交付卡（ADR-038 第 3 步）。记卡失败不挡回答本身
+    delivery = None
+    try:
+        from src.web import app_deliveries
+        delivery = app_deliveries.card_for(root, task)
+    except Exception:  # noqa: BLE001
+        log.warning("记交付卡失败", exc_info=True)
     # 做完了：这件事发的投票、选择卡跟着回答一起出现；没做完的不发卡片
-    return _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
-                cards_of=task.id if task.status == "done" else None, reply_to=reply_to, authorize=authorize)
+    message = _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
+                   cards_of=task.id if task.status == "done" else None, reply_to=reply_to, authorize=authorize,
+                   card=f"spec:delivery:{delivery['id']}" if delivery else None)
+    if delivery and message:
+        app_deliveries.attach(root, delivery["id"], message["id"])
+    return message
 
 
 def on_update(root: str, task: Any) -> None:

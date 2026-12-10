@@ -1231,6 +1231,7 @@ async def agent_detail(org_id: str, agent_id: str, request: Request):
 
 _SPEC_CARD = re.compile(r"spc_[a-f0-9]{32}")
 _SPEC_CHANGE = re.compile(r"scr_[a-f0-9]{32}")
+_DELIVERY = re.compile(r"dlv_[a-f0-9]{32}")
 
 
 class _SpecApprove(BaseModel):
@@ -1345,4 +1346,29 @@ async def decline_channel_spec_change(org_id: str, channel_id: str, change_id: s
     root = _pkg()._root(org_id)
     result = await _change_call(request, org_id, channel_id, change_id, lambda service, actor:
                                 app_specs.decline_change(root, service, actor, channel_id, change_id, body.note))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+# ── 话题里的交付卡（ADR-038 第 3 步第三部分）：大家看，所有者推送并开 PR ──
+
+async def _delivery_call(request: Request, org_id: str, channel_id: str, card_id: str, action):
+    if not _DELIVERY.fullmatch(card_id):
+        return _error(404, "not_found", "没有这张交付卡")
+    return await _spec_call(request, org_id, channel_id, "spc_" + "0" * 32, action)
+
+
+@router.get(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}", member=member_auth.ALLOW_DELIVERY_CARD)
+async def channel_delivery_card(org_id: str, channel_id: str, card_id: str, request: Request):
+    from src.web import app_deliveries
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _delivery_call(request, org_id, channel_id, card_id, lambda service, actor:
+                                            app_deliveries.view(root, service, actor, channel_id, card_id)))
+
+
+@router.post(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/publish")
+async def publish_channel_delivery_card(org_id: str, channel_id: str, card_id: str, request: Request):
+    from src.web import app_deliveries
+    root = _pkg()._root(org_id)
+    result = await _delivery_call(request, org_id, channel_id, card_id, lambda service, actor:
+                                  app_deliveries.publish(root, service, actor, channel_id, card_id))
     return await _after_spec(request, org_id, channel_id, result)

@@ -162,6 +162,9 @@ def agents(root: str) -> List[Dict[str, Any]]:
         role = roles_by_id.get(member.get("role"))
         supports_member_policy = role is not None and member_policy_supported(role, member)
         harness = role is not None and harness_specialist_role(role)
+        # 固定项目的开发 agent（ADR-038 第 3 步）：能进频道，在所有者电脑上的项目副本里改代码，只有所有者能叫
+        writes_code = (role is not None and bool(role.get("project_binding"))
+                       and member.get("engine") != "codex")
         row = {
             "id": member_agent_id(root, member_id), "name": str(member.get("name") or member_id),
             "handle": member_id, "role": titles.get(str(member.get("role")), str(member.get("role") or "")),
@@ -177,7 +180,9 @@ def agents(root: str) -> List[Dict[str, Any]]:
             "localSubscription": local_subscription(member, role),
             **({"harnessSpecialist": True} if harness else {}),
             # 能不能被所有者拉进团队频道：原有能进的，加上外部 harness 专员（界面的频道成员选择器读它）
-            "joinsTeamChannels": member.get("status", "active") == "active" and (supports_member_policy or harness),
+            "joinsTeamChannels": member.get("status", "active") == "active" and (
+                supports_member_policy or harness or writes_code),
+            **({"writesCode": True} if writes_code else {}),
         }
         if member.get("engine") == "codex":
             private = {"mode": "owner", "userIds": [], "roleIds": []}

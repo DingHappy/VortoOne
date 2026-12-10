@@ -261,6 +261,7 @@ import type {
   PlanServes,
   Poll,
   SpecCard,
+  DeliveryCard,
   SpecChange,
   PostMedia,
   Proposal,
@@ -1717,6 +1718,10 @@ export interface ApiClient {
     approveSpec(orgId: string, channelId: string, id: string, targetChannelId: string): Promise<SpecCard>;
     /** 所有者退回：在原话题里说明理由，叫写规格书的 agent 改出下一版。 */
     rejectSpec(orgId: string, channelId: string, id: string, reason: string): Promise<SpecCard>;
+    /** 话题里的交付卡。 */
+    deliveryCard(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
+    /** 所有者推送交付分支并开 PR（没有远端的仓库在本地合入）。 */
+    publishDelivery(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
     /** 规格变更请求，在 `channelId` 这个频道里看。 */
     specChange(orgId: string, channelId: string, id: string): Promise<SpecChange>;
     /** 所有者把变更请求转给写规格书的 agent，在规格书原来的话题里请它改出下一版。 */

@@ -236,8 +236,9 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
 
         check = check_initiator
         check()
-    elif task.collaboration['dispatch'].get('channel'):
-        # 频道里的回答所有人都看得到（主人 2026-11-22 定）：所有者叫的也只用团队安全工具，不读私人来源
+    elif task.collaboration['dispatch'].get('channel') and not role.get('project_binding'):
+        # 频道里的回答所有人都看得到（主人 2026-11-22 定）：所有者叫的也只用团队安全工具，不读私人来源。
+        # 固定项目的开发 agent 不走工具清单：它只在一次性项目副本里改，不执行命令、不联网（开发者合同，ADR-038 第 3 步）
         from src.workflow.staff.registry import StaffRegistry
         turn_role = role_for_member(StaffRegistry(root), turn_role, 'execute')
     if task.collaboration['dispatch'].get('channel'):
@@ -273,6 +274,9 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
                 lead = earlier_conversation(root, member['id'], viewer, task.id, **scope)
                 continue_from = continued_branch(root, str(project.get('repo_root') or ''), member['id'], viewer, task.id,
                                                  **scope)
+            elif (where := task.collaboration['dispatch'].get('channel') or {}).get('id'):
+                # 频道话题里（ADR-038 第 3 步）：接着这个话题最新一次交付的分支改，审查意见、测试结论都在话题里
+                continue_from = _topic_branch(root, str(project.get('repo_root') or ''), where)
             supplied = ""
             if codex_session is not None:
                 supplied = await _personal_codex_inputs(root, task, member, check)
@@ -443,6 +447,22 @@ async def _execute_channel_draft(task, role, member, check, service):
         return text
     finally:
         await client.close()
+
+
+def _topic_branch(root, repo_root, where):
+    """频道话题里最新一次交付的分支，还能接着改（没删、没合进项目）就返回它。"""
+    from src.agents import team_delivery
+    from src.workflow.members.delivery_cards import DeliveryCards
+    from src.workflow.members.registry import Damaged, MemberRegistry
+    if not repo_root:
+        return ''
+    try:
+        card = DeliveryCards(MemberRegistry(root).directory).latest(str(where['id']), str(where.get('thread') or ''))
+    except (Damaged, ValueError, OSError):
+        return ''
+    if card is None or not team_delivery.continuable(repo_root, card['branch']):
+        return ''
+    return str(card['branch'])
 
 
 def _continues_conversation(task):

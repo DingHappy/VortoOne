@@ -1097,6 +1097,34 @@ export interface SpecCard {
   updatedToVersion?: number;
 }
 
+/** 话题里的交付卡（ADR-038 第 3 步第三部分）：开发 agent 交回的分支，加上框架跑的测试结果。 */
+export interface DeliveryCard {
+  id: string;
+  state: "open" | "publishing" | "published" | "superseded";
+  project: string;
+  branch: string;
+  head: string;
+  continues: string | null;
+  files: string[];
+  /** 框架跑的项目测试：true 通过、false 没通过、null 没跑（项目没有匹配的验证配置）。 */
+  verified: boolean | null;
+  verifyCommand: string;
+  verifyOutput: string;
+  preexistingFailures: number;
+  flakyTests: number;
+  agentId: string;
+  threadId: string;
+  createdAt: string;
+  publishedBy: string | null;
+  publishedAt: string | null;
+  mode: "pull_request" | "local_merge" | null;
+  base: string | null;
+  prUrl: string | null;
+  compareUrl: string | null;
+  /** 所有者，且这一版还没推送、没被更新的交付取代。 */
+  canPublish: boolean;
+}
+
 /** 规格变更请求（ADR-038 第 3 步第二部分）：开发在交接话题里提，所有者转给产品或不改。 */
 export interface SpecChange {
   id: string;

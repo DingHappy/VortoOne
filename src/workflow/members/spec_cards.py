@@ -71,14 +71,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-class SpecCards:
+class CardFile:
+    """一个只给某类卡片用的 sqlite 文件（0600、不跟符号链接）。子类给文件名、表结构和出错时的叫法。"""
+    FILE = "spec-cards.sqlite3"
+    SCHEMA = _SCHEMA
+    LABEL = "规格书卡片记录"
+
     def __init__(self, directory: Path):
-        self.path = Path(directory) / "spec-cards.sqlite3"
+        self.path = Path(directory) / self.FILE
 
     @contextmanager
     def database(self, *, write: bool = False) -> Iterator[Optional[sqlite3.Connection]]:
         if self.path.is_symlink():
-            raise Damaged("规格书卡片记录不能是符号链接")
+            raise Damaged(f"{self.LABEL}不能是符号链接")
         if not write and not self.path.exists():
             yield None
             return
@@ -91,10 +96,13 @@ class SpecCards:
             with closing(sqlite3.connect(self.path.resolve().as_uri() + f"?mode={mode}", uri=True)) as conn, conn:
                 conn.row_factory = sqlite3.Row
                 if write:
-                    conn.executescript("BEGIN;" + _SCHEMA + "COMMIT;")
+                    conn.executescript("BEGIN;" + self.SCHEMA + "COMMIT;")
                 yield conn
         except sqlite3.Error as error:
-            raise Damaged("规格书卡片记录不可用") from error
+            raise Damaged(f"{self.LABEL}不可用") from error
+
+
+class SpecCards(CardFile):
 
     @staticmethod
     def _card(row) -> Dict[str, Any]:

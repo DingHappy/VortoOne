@@ -3868,6 +3868,26 @@ export function useDecideSpec(orgId: string, channelId: string, id: string) {
   });
 }
 
+/** 话题里的交付卡：没有推送事件，开着的时候隔一会儿再取。 */
+export const useDeliveryCard = (orgId: string, channelId: string, id: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.deliveryCard(orgId, channelId, id ?? ""),
+    queryFn: () => api.artifacts.deliveryCard(orgId, channelId, id ?? ""),
+    enabled: Boolean(id && channelId),
+    refetchInterval: 30_000,
+  });
+};
+
+export function usePublishDelivery(orgId: string, channelId: string, id: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.artifacts.publishDelivery(orgId, channelId, id),
+    onSuccess: (card) => qc.setQueryData(keys.deliveryCard(orgId, channelId, id), card),
+  });
+}
+
 /** 规格变更请求：同样没有推送事件，隔一会儿再取。 */
 export const useSpecChange = (orgId: string, channelId: string, id: string | null) => {
   const api = useApi();

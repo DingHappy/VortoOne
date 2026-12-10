@@ -1,0 +1,150 @@
+"""话题里的交付卡（ADR-038 第 3 步第三部分）。
+
+固定项目的开发 agent 在频道话题里被叫到：它在一次性副本里改，框架跑项目测试、落 `vorto/*` 本地分支，
+这一轮的交付记成一张卡贴在它的回答上。同一话题里新的交付出来，旧卡作废（不能再推送）。
+所有者点「推送并开 PR」：先核对分支还停在测过的那个提交上，才推送。
+单独一个文件：旧版本不认识它，回滚不影响频道消息。谁能看、能推由调用方按频道权限与所有者身份判定。
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any, Dict, List, Optional
+
+from src.workflow.members.registry import Missing
+from src.workflow.members.spec_cards import CardFile, _now
+
+DELIVERY_ID_PATTERN = r"dlv_[a-f0-9]{32}"
+STATES = ("open", "publishing", "published", "superseded")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS deliveries (
+    id TEXT PRIMARY KEY,
+    task TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    thread TEXT NOT NULL,
+    message TEXT,
+    staff TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    project TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    head TEXT NOT NULL,
+    continues TEXT,
+    files TEXT NOT NULL,
+    verified INTEGER,
+    verify_cmd TEXT NOT NULL,
+    verify_output TEXT NOT NULL,
+    preexisting INTEGER NOT NULL DEFAULT 0,
+    flaky INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL CHECK(state IN ('open', 'publishing', 'published', 'superseded')),
+    created TEXT NOT NULL,
+    published_by TEXT,
+    published_at TEXT,
+    mode TEXT,
+    base TEXT,
+    pr_url TEXT,
+    compare_url TEXT,
+    UNIQUE(task, round)
+);
+CREATE INDEX IF NOT EXISTS deliveries_topic ON deliveries(channel, thread, created);
+"""
+
+_OUTPUT_LIMIT = 4000
+
+
+class DeliveryCards(CardFile):
+    FILE = "delivery-cards.sqlite3"
+    SCHEMA = _SCHEMA
+    LABEL = "交付卡记录"
+
+    @staticmethod
+    def _card(row) -> Dict[str, Any]:
+        card = dict(row)
+        card["files"] = json.loads(card["files"])
+        card["verified"] = None if card["verified"] is None else bool(card["verified"])
+        return card
+
+    def record(self, *, task: str, round_number: int, channel: str, thread: str, staff: str, agent: str,
+               project: str, delivery: Dict[str, Any]) -> Dict[str, Any]:
+        """记下这一轮的交付（同一件事的同一轮只记一次，重发拿到同一张卡）；同一话题里更早的未推送交付作废。"""
+        verified = delivery.get("verified")
+        with self.database(write=True) as conn:
+            assert conn is not None
+            card_id = "dlv_" + uuid.uuid4().hex
+            added = conn.execute(
+                "INSERT OR IGNORE INTO deliveries(id, task, round, channel, thread, staff, agent, project, branch, head, continues,"
+                " files, verified, verify_cmd, verify_output, preexisting, flaky, state, created)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+                (card_id, task, round_number, channel, thread, staff, agent, project, str(delivery["branch"]),
+                 str(delivery.get("head") or ""), delivery.get("continues") or None,
+                 json.dumps([str(name) for name in delivery.get("files") or []][:500], ensure_ascii=False),
+                 None if verified is None else int(bool(verified)), str(delivery.get("verify_cmd") or ""),
+                 str(delivery.get("verify_output") or "")[-_OUTPUT_LIMIT:], int(delivery.get("preexisting_failures") or 0),
+                 int(delivery.get("flaky") or 0), _now()))
+            if added.rowcount == 1:                       # 新的一轮：同一话题里更早的未推送交付作废
+                conn.execute("UPDATE deliveries SET state = 'superseded' WHERE channel = ? AND thread = ?"
+                             " AND state = 'open' AND id != ?", (channel, thread, card_id))
+            return self._card(conn.execute("SELECT * FROM deliveries WHERE task = ? AND round = ?",
+                                           (task, round_number)).fetchone())
+
+    def attach(self, card_id: str, message: str) -> None:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE deliveries SET message = COALESCE(message, ?) WHERE id = ?", (message, card_id))
+
+    def get(self, card_id: str) -> Dict[str, Any]:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute("SELECT * FROM deliveries WHERE id = ?", (card_id,)).fetchone()
+        if row is None:
+            raise Missing("没有这张交付卡")
+        return self._card(row)
+
+    def latest(self, channel: str, thread: str) -> Optional[Dict[str, Any]]:
+        """这个话题里最新的一次交付（没作废的）：下一轮在它的分支上接着改。"""
+        if not thread:
+            return None
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute("SELECT * FROM deliveries WHERE channel = ? AND thread = ? AND state != 'superseded'"
+                               " AND message IS NOT NULL ORDER BY created DESC, rowid DESC LIMIT 1",
+                               (channel, thread)).fetchone()
+        return self._card(row) if row is not None else None
+
+    def claim(self, card_id: str) -> Dict[str, Any]:
+        """开始推送：只有未推送、没作废的能推，两次点击只有一次生效。"""
+        with self.database(write=True) as conn:
+            assert conn is not None
+            changed = conn.execute("UPDATE deliveries SET state = 'publishing' WHERE id = ? AND state = 'open'",
+                                   (card_id,))
+            row = conn.execute("SELECT * FROM deliveries WHERE id = ?", (card_id,)).fetchone()
+        if row is None:
+            raise Missing("没有这张交付卡")
+        if changed.rowcount != 1:
+            state = row["state"]
+            raise ValueError({"publishing": "正在推送", "published": "已经推送过了",
+                              "superseded": "这个话题里有更新的交付，这一版不能再推送"}.get(state, "不能推送"))
+        return self._card(row)
+
+    def release(self, card_id: str) -> None:
+        """推送没成：放回未推送，可以再点。"""
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE deliveries SET state = 'open' WHERE id = ? AND state = 'publishing'", (card_id,))
+
+    def published(self, card_id: str, *, person: str, outcome: Dict[str, Any]) -> Dict[str, Any]:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE deliveries SET state = 'published', published_by = ?, published_at = ?, mode = ?,"
+                         " base = ?, pr_url = ?, compare_url = ? WHERE id = ? AND state = 'publishing'",
+                         (person, _now(), outcome.get("mode"), outcome.get("base"), outcome.get("prUrl"),
+                          outcome.get("compareUrl"), card_id))
+            return self._card(conn.execute("SELECT * FROM deliveries WHERE id = ?", (card_id,)).fetchone())
+
+    def in_topic(self, channel: str, thread: str) -> List[Dict[str, Any]]:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            rows = conn.execute("SELECT * FROM deliveries WHERE channel = ? AND thread = ? ORDER BY created, rowid",
+                                (channel, thread)).fetchall()
+        return [self._card(row) for row in rows]
