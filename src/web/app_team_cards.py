@@ -48,20 +48,45 @@ def _member_ids(root: str) -> set:
 
 
 def channel_block(root: str, service, actor, channel_id: str, agent_id: str) -> str:
-    """频道里叫 agent 办事时交给它的分工说明：频道卡、它自己的卡、频道里其他成员的卡。"""
-    from src.web import app_channels
+    """频道里叫 agent 办事时交给它的分工说明：频道卡与牵头人、它自己的卡和汇报线、频道里其他成员的卡。"""
+    from src.web import app_channels, app_members
     view = effective_cards(root)["cards"]
     agents = app_channels.channel_agents(root, include_main=True)
     roster = service.roster(actor, channel_id, agents=agents)
     name = service.card(actor, channel_id)["name"]
+    channel_card = view.get(f"channel:{channel_id}") or {}
+    lead_subject = str(channel_card.get("lead") or "")
     me: Dict[str, Any] = {"name": "", "kind": "agent", "handle": "", "card": view.get(f"agent:{agent_id}")}
     others: List[Dict[str, Any]] = []
+    lead: Optional[Dict[str, Any]] = None
     for row in roster:
         kind = "agent" if row.get("type") == "agent" else "person"
+        subject = f"{kind}:{row.get('id')}"
         entry = {"name": row.get("name"), "kind": kind, "handle": row.get("handle") or "",
-                 "card": view.get(f"{kind}:{row.get('id')}")}
+                 "card": view.get(subject), "lead": subject == lead_subject}
         if kind == "agent" and row.get("id") == agent_id:
-            me = entry
+            me = {**entry, "lead": False}
         else:
             others.append(entry)
-    return team_block(channel_name=str(name), channel_card=view.get(f"channel:{channel_id}"), me=me, others=others)
+            if entry["lead"]:
+                lead = {"name": entry["name"], "handle": entry["handle"]}
+    every_agent = {row["id"]: row for row in _agents(root)}
+    people = {row["userId"]: row.get("name") or "" for row in app_members.members(root)}
+    if lead_subject == f"agent:{agent_id}":
+        lead = {"me": True}
+    elif lead_subject and lead is None:
+        kind, _, ident = lead_subject.partition(":")
+        known = (every_agent.get(ident) or {}).get("name") if kind == "agent" else people.get(ident)
+        if known:
+            lead = {"name": known, "absent": True}
+    lines = app_members.reporting_lines(root)
+    supervisor = lines.get(agent_id)
+    if supervisor and supervisor in every_agent:
+        reports_to = f"{every_agent[supervisor].get('name') or ''}（agent）"
+    else:
+        responsible = str((every_agent.get(agent_id) or {}).get("ownerUserId") or "")
+        reports_to = f"{people[responsible]}（负责你的人）" if people.get(responsible) else ""
+    reports = [str(every_agent[other].get("name") or "") for other, boss in lines.items()
+               if boss == agent_id and other in every_agent]
+    return team_block(channel_name=str(name), channel_card=channel_card or None, me=me, others=others,
+                      lead=lead, reports_to=reports_to, reports=reports)

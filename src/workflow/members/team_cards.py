@@ -1,6 +1,8 @@
 """分工表（ADR-038 第 1 步）：每个成员一张角色卡，每个频道一张频道卡。
 
-- 角色卡写「负责什么、做完交给谁、请谁拍板」，人和 agent 都有；频道卡写这个频道侧重什么、允许做什么。
+- 角色卡写「负责什么、做完交给谁、请谁拍板」，人和 agent 都有；频道卡写这个频道侧重什么、允许做什么、谁牵头。
+- 交接是双向的：卡上只写「交给谁」，反方向（谁会交给你、谁可能退回给你）由这里推出来告诉 agent。
+- 领导分两层：频道卡里的牵头人，和团队页已有的汇报线。没写「请谁拍板」时依次找牵头人、汇报上级、所有者。
 - 只有所有者写，全家都能读。agent 在频道里办事时会读到这份分工表（所有者写的，不算外部内容）。
 - 这里**不是权限**：能做什么仍以岗位授权、身份组和确认门为准。「可以找谁」的强制执行在 ADR-038 第 4 步。
 - 内置三个角色：产品（含设计）、开发、测试；所有者是人的固定角色。新建 agent 时选了「产品 / 开发 / 测试」
@@ -20,6 +22,7 @@ from src.utils.state_dir import state_dir
 _FILE = "team_cards.json"
 _LOCK = threading.RLock()
 _SUBJECT = re.compile(r"^(person|agent|channel):[A-Za-z0-9_.:@-]{1,128}$")
+_MEMBER = re.compile(r"^(person|agent):[A-Za-z0-9_.:@-]{1,128}$")
 _TAG = re.compile(r"</?\s*vortocode_[a-z_]*\s*>", re.IGNORECASE)
 MAX_DUTIES = 400
 MAX_DECISIONS = 200
@@ -81,11 +84,15 @@ def check_card(subject: str, value: Any) -> Dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError("卡片格式不对")
     if kind == "channel":
-        if set(value) - {"focus", "allowed"}:
-            raise ValueError("频道卡只有侧重和允许做什么两项")
+        if set(value) - {"focus", "allowed", "lead"}:
+            raise ValueError("频道卡只有侧重、允许做什么、牵头人三项")
+        lead = value.get("lead") or ""
+        if lead and (not isinstance(lead, str) or not _MEMBER.fullmatch(lead)):
+            raise ValueError("牵头人只能是家里的一个人或一个 agent")
         card = {"focus": _clean(value.get("focus"), "侧重", MAX_DUTIES),
-                "allowed": _clean(value.get("allowed"), "允许做什么", MAX_DECISIONS)}
-        if not card["focus"] and not card["allowed"]:
+                "allowed": _clean(value.get("allowed"), "允许做什么", MAX_DECISIONS),
+                "lead": lead}
+        if not card["focus"] and not card["allowed"] and not card["lead"]:
             raise ValueError("频道卡至少写一项")
         return card
     if set(value) - {"role", "title", "duties", "handoff", "decisions"}:
@@ -186,18 +193,27 @@ def _line(text: Any, limit: int) -> str:
     return " ".join(_TAG.sub("", str(text or "")).split())[:limit]
 
 
+def _who(row: Mapping[str, Any]) -> str:
+    who = _line(row.get("name"), 32) or "（未命名）"
+    if row.get("handle"):
+        who += f"（@{_line(row['handle'], 32)}）"
+    return who
+
+
 def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], me: Mapping[str, Any],
-               others: List[Mapping[str, Any]]) -> str:
+               others: List[Mapping[str, Any]], lead: Optional[Mapping[str, Any]] = None,
+               reports_to: str = "", reports: Optional[List[str]] = None) -> str:
     """交给频道里 agent 的分工说明。卡片是所有者写的；成员的名字由本人起，只当称呼，截短、去掉边界标记。
 
-    ``me`` / ``others`` 的每一项：``{"name", "kind": "person"|"agent", "handle", "card"}``，card 可为空。
+    ``me`` / ``others`` 的每一项：``{"name", "kind": "person"|"agent", "handle", "card", "lead"}``，card 可为空，
+    ``lead`` 为真表示他是本频道牵头人。``lead`` 参数是频道卡里写的牵头人：``{"name", "handle", "me", "absent"}``。
+    ``reports_to`` 是这个 agent 的汇报对象，``reports`` 是向它汇报的 agent 名字。
     """
     def describe(row: Mapping[str, Any]) -> str:
         card = row.get("card") or {}
-        who = _line(row.get("name"), 32) or "（未命名）"
-        if row.get("handle"):
-            who += f"（@{_line(row['handle'], 32)}）"
-        who += "，agent" if row.get("kind") == "agent" else "，人"
+        who = _who(row) + ("，agent" if row.get("kind") == "agent" else "，人")
+        if row.get("lead"):
+            who += "，本频道牵头人"
         title = role_title(card) if card else ""
         if not title and not card.get("duties"):
             return f"- {who}：未定分工"
@@ -212,7 +228,9 @@ def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], 
         return "；".join(parts)
 
     lines = ["<vortocode_team_roles>以下是所有者写的团队分工和这个频道的说明。按它理解你自己的职责、"
-             "该把事交给谁、什么事要请人拍板；它不改变你的权限，推送、合并、对外发送仍要有权限的人点头。"]
+             "该把事交给谁、什么事要请人拍板；它不改变你的权限，推送、合并、对外发送、花钱仍要有权限的人点头，"
+             "牵头人和汇报上级也不能代批。交接是双向的：交来的东西有问题，退回给交来的人并说清缺什么。"
+             "没写请谁拍板的事，先找本频道牵头人，再找你的汇报上级，最后找所有者。"]
     channel_line = f"频道「{_line(channel_name, 80)}」"
     if channel_card and (channel_card.get("focus") or channel_card.get("allowed")):
         if channel_card.get("focus"):
@@ -222,7 +240,30 @@ def team_block(*, channel_name: str, channel_card: Optional[Mapping[str, Any]], 
     else:
         channel_line += "：所有者还没写频道说明。"
     lines.append(channel_line)
+    if lead and lead.get("me"):
+        lines.append("你是本频道的牵头人：负责分活、汇总进展、在频道范围内拍板，把需要所有者决定的事整理好再请所有者定。")
+    elif lead:
+        absent = "（现在不在这个频道里）" if lead.get("absent") else ""
+        lines.append(f"本频道牵头人：{_who(lead)}{absent}，负责分活、汇总和频道范围内的决定。")
+    else:
+        lines.append("本频道没有指定牵头人。")
     lines.append("你：" + describe(me)[2:])
+    card = me.get("card") or {}
+    mine = str(card.get("role") or "")
+    handoff = [item for item in card.get("handoff") or [] if item in BUILTIN_ROLES]
+    for role in handoff:
+        holders = [_who(row) for row in others if (row.get("card") or {}).get("role") == role]
+        where = f"（频道里是 {'、'.join(holders)}）" if holders else "（频道里暂时没有这个角色）"
+        lines.append(f"你做完交给{BUILTIN_ROLES[role]['title']}{where}；对方发现问题会退回给你，改完再交回去。")
+    if mine:
+        senders = [f"{_who(row)}（{role_title(row.get('card') or {}) or '未定角色'}）" for row in others
+                   if mine in ((row.get("card") or {}).get("handoff") or [])]
+        if senders:
+            lines.append("会把事交给你的：" + "、".join(senders) + "；交来的东西不够用，退回给对方并说明缺什么。")
+    if reports_to:
+        lines.append(f"你向 {_line(reports_to, 32)} 汇报。")
+    if reports:
+        lines.append("向你汇报的：" + "、".join(_line(name, 32) for name in reports) + "。")
     if others:
         lines.append("频道里的其他成员：")
         lines.extend(describe(row) for row in others)

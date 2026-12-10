@@ -61,8 +61,29 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
   if (query.isError || !query.data)
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   const { roles, cards, editable } = query.data;
-  const handoffText = (card: TeamRoleCard) =>
-    card.handoff.map((id) => roles.find((r) => r.id === id)?.title ?? id).join(zh ? "、" : ", ");
+  const sep = zh ? "、" : ", ";
+  const titleOf = (id: TeamRoleId) => roles.find((r) => r.id === id)?.title ?? id;
+  const handoffText = (card: TeamRoleCard) => card.handoff.map(titleOf).join(sep);
+  // 交接是双向的（ADR-038）：谁的卡上写了「交给」这个角色，这个角色就会从谁那里接活，也能退回去
+  const fromText = (card: TeamRoleCard) => {
+    if (!card.role || card.role === "custom") return "";
+    const from = new Set<string>();
+    for (const other of Object.values(cards)) {
+      if (isRoleCard(other) && other !== card && other.handoff.includes(card.role as TeamRoleId)) {
+        const title = roleTitle(other, roles, zh);
+        if (title) from.add(title);
+      }
+    }
+    return [...from].join(sep);
+  };
+  // 牵头人显示的名字：人从名册里找，agent 从团队里找
+  const nameOf = (subject: string) => {
+    const [kind, id] = [subject.slice(0, subject.indexOf(":")), subject.slice(subject.indexOf(":") + 1)];
+    if (kind === "agent") return agents.find((a) => a.id === id)?.name ?? "";
+    return dir.members.find((m) => m.userId === id)?.name ?? "";
+  };
+  const people = dir.members.map((m) => ({ subject: `person:${m.userId}`, name: m.name }));
+  const agentChoices = agents.map((a) => ({ subject: `agent:${a.id}`, name: a.name }));
 
   const roleRow = (subject: Subject, face: React.ReactNode) => {
     const card = cards[`${subject.kind}:${subject.id}`];
@@ -82,6 +103,13 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
             <span className="small muted">
               {zh ? "做完交给：" : "Hands off to: "}
               {handoffText(role)}
+              {zh ? "（有问题会退回来）" : " (who can send it back)"}
+            </span>
+          )}
+          {role && fromText(role) && (
+            <span className="small muted">
+              {zh ? "从这些角色接活，可以退回：" : "Receives from (and can send back to): "}
+              {fromText(role)}
             </span>
           )}
           {role?.decisions && (
@@ -139,11 +167,13 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
             <div key={c.id} className="ac-mediarow ac-mediarow--row team-duties__row">
               <span className="ac-mediarow__head">
                 <b># {c.name}</b>
-                {channel?.focus ? (
-                  <span className="small">
-                    {zh ? "侧重：" : "Focus: "}
-                    {channel.focus}
-                  </span>
+                {channel?.focus || channel?.lead ? (
+                  channel.focus && (
+                    <span className="small">
+                      {zh ? "侧重：" : "Focus: "}
+                      {channel.focus}
+                    </span>
+                  )
                 ) : (
                   <span className="small muted">{zh ? "还没写频道说明" : "No channel card yet"}</span>
                 )}
@@ -151,6 +181,12 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
                   <span className="small muted">
                     {zh ? "允许做什么：" : "Allowed: "}
                     {channel.allowed}
+                  </span>
+                )}
+                {channel?.lead && (
+                  <span className="small muted">
+                    {zh ? "牵头：" : "Lead: "}
+                    {nameOf(channel.lead) || (zh ? "已不在家里" : "No longer here")}
                   </span>
                 )}
               </span>
@@ -175,6 +211,7 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
           subject={editing}
           roles={roles}
           current={cards[`${editing.kind}:${editing.id}`]}
+          leadChoices={[...people, ...agentChoices]}
           zh={zh}
           onClose={() => setEditing(null)}
           closeLabel={t("common.close")}
@@ -189,6 +226,7 @@ function CardDialog({
   subject,
   roles,
   current,
+  leadChoices,
   zh,
   onClose,
   closeLabel,
@@ -197,6 +235,7 @@ function CardDialog({
   subject: Subject;
   roles: TeamBuiltinRole[];
   current: TeamRoleCard | TeamChannelCard | undefined;
+  leadChoices: { subject: string; name: string }[];
   zh: boolean;
   onClose: () => void;
   closeLabel: string;
@@ -216,6 +255,7 @@ function CardDialog({
   const [decisions, setDecisions] = useState(role?.decisions ?? "");
   const [focus, setFocus] = useState(chan?.focus ?? "");
   const [allowed, setAllowed] = useState(chan?.allowed ?? "");
+  const [lead, setLead] = useState(chan?.lead ?? "");
   const choices = roles.filter((r) => r.id !== "owner" || subject.kind === "person");
   const handoffChoices = roles.filter((r) => r.id !== roleId);
   const pickRole = (next: TeamRoleId) => {
@@ -233,7 +273,7 @@ function CardDialog({
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     const card = channel
-      ? { focus, allowed }
+      ? { focus, allowed, lead }
       : { role: roleId, title: roleId === "custom" ? title : "", duties, handoff, decisions };
     save.mutate({ kind: subject.kind, id: subject.id, card }, { onSuccess: onClose });
   };
@@ -268,6 +308,20 @@ function CardDialog({
                   maxLength={200}
                   placeholder={zh ? "例如：只读，可以查公开资料" : "e.g. read-only, may search the web"}
                   onChange={(e) => setAllowed(e.target.value)}
+                />
+              </Field>
+              <Field
+                label={zh ? "牵头人：分活、汇总、在频道范围内拍板" : "Lead: assigns, sums up, decides within the channel"}
+                id="team-card-lead"
+              >
+                <Select
+                  id="team-card-lead"
+                  value={lead || "none"}
+                  onValueChange={(v) => setLead(v === "none" ? "" : v)}
+                  options={[
+                    { value: "none", label: zh ? "不指定" : "None" },
+                    ...leadChoices.map((c) => ({ value: c.subject, label: c.name })),
+                  ]}
                 />
               </Field>
             </>
