@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from functools import partial
 
+from src.agents import checkpoints
 from src.agents.tool import Tool, PreparedToolCall, SourcedToolText
 from src.agents.trust import READ, OWN_DATA, DRAFT, WRITE, EXECUTE, INTERACT, DELIVER, IRREVERSIBLE
+
+
+logger = logging.getLogger(__name__)
 
 
 def operation(role):
@@ -277,6 +282,15 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
             elif (where := task.collaboration['dispatch'].get('channel') or {}).get('id'):
                 # 频道话题里（ADR-038 第 3 步）：接着这个话题最新一次交付的分支改，审查意见、测试结论都在话题里
                 continue_from = _topic_branch(root, str(project.get('repo_root') or ''), where)
+            topic = task.collaboration['dispatch'].get('channel') or {}
+            spot = checkpoints.topic_key(str(topic['id']), str(topic.get('thread') or '')) if topic.get('id') else ''
+            from src.agents.team_engines import ENGINE_LABELS
+
+            def keep_partial(diff):
+                # 额度用完：做到一半的改动按话题存下，下一位（同一席位或同角色另一个席位）接着做
+                checkpoints.save(root, spot, diff)
+                _note_quota(root, work, task, member['engine'], ENGINE_LABELS.get(member['engine'], member['engine']),
+                            record=True)
             supplied = ""
             if codex_session is not None:
                 supplied = await _personal_codex_inputs(root, task, member, check)
@@ -289,7 +303,10 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),
                 continue_from=continue_from, lead=lead + supplied,
+                **({'checkpoint': checkpoints.load(root, spot), 'on_quota': keep_partial} if spot else {}),
                 **({'codex_session': codex_session} if codex_session is not None else {}))
+            if spot and getattr(done, 'status', '') == 'done':
+                checkpoints.clear(root, spot)             # 交付了：半成品已经在交付分支里
         from src.workflow.staff.conversation_context import record_external
         record_external(work, task, bool(supplied) or bool(getattr(done, 'collaboration', {}).get('tainted', True)))
         return done
@@ -447,6 +464,20 @@ async def _execute_channel_draft(task, role, member, check, service):
         return text
     finally:
         await client.close()
+
+
+def _note_quota(root, work, task, engine, label, *, record=False):
+    """频道里的 agent 额度用完了：记在任务上，框架据此换同角色的席位或挂起等额度（ADR-038 第 5 步）。
+    record：这条路自己没记额度台账（本机 CLI 开发 agent），在这里补记一次限流。"""
+    from src.agents.harness_quotas import estimate_resume_at, record_harness_usage
+    if record:
+        try:
+            record_harness_usage(root, engine, ok=False, rate_limited=True, error=f'{label} 的订阅额度用完了')
+        except OSError:
+            logger.warning('记录额度用完失败', exc_info=True)
+    resume = int(estimate_resume_at(root, engine))
+    work.update_staff_action(task.id, task.collaboration['round'], lambda current: current.collaboration.update(
+        quota={'engine': engine, 'name': label, 'resumeAt': resume}))
 
 
 def _topic_branch(root, repo_root, where):
@@ -725,6 +756,10 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
 
     if not result.get('ok'):
         err = str(result.get('error') or f'{label} 执行失败')
+        if result.get('rateLimited') and where.get('id'):
+            _note_quota(root, work, task, harness_id, label)   # 频道里：换同角色的席位或挂起等额度
+            err = f'{label} 的订阅额度用完了'
+
         execution.publish(
             ExecutionSnapshot(
                 execution.ref,

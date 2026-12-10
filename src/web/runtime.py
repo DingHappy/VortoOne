@@ -112,7 +112,7 @@ async def runtime_lifespan():
             )
         )
         # 常驻 agent 的调度（只在通用工作区装配）
-        general, continuations = current_workspace_scope() == GENERAL, None
+        general, continuations, seat_waits = current_workspace_scope() == GENERAL, None, None
         if general:
             from src.scheduling.task_notices import notify_transition
             root = os.getcwd()
@@ -129,6 +129,9 @@ async def runtime_lifespan():
             except Exception:  # noqa: BLE001 —— 补发失败不挡服务启动
                 logging.getLogger(__name__).warning("频道回答补发失败", exc_info=True)
             continuations = asyncio.create_task(app_channel_relays.sweep(root))
+            # 频道里额度用完的事：启动补一次换席位，之后到点叫醒挂起的（ADR-038 第 5 步）
+            from src.web import app_seat_handover
+            seat_waits = asyncio.create_task(app_seat_handover.run_loop(root, stop))
             try:
                 await app_missions.sweep(root)                 # Mission 重启前结束、还没处理的一步
             except Exception:  # noqa: BLE001
@@ -152,7 +155,7 @@ async def runtime_lifespan():
             stop.set()
             from src.gateway.remote_access import stop_all_tunnels
             stop_all_tunnels()
-            for task in (watch, deletions, continuations, platform_hb, pipelines):
+            for task in (watch, deletions, continuations, platform_hb, pipelines, seat_waits):
                 if task is not None:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):

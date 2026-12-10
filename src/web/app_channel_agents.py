@@ -299,6 +299,9 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     where = dispatch.get("channel")
     if not where or is_private_channel_draft(task) or task.status not in _TERMINAL:
         return
+    from src.web.app_seat_handover import quota_of
+    if quota_of(task) is not None:
+        return                                  # 额度用完：换席位或挂起，说明由 app_seat_handover 发
     reply_to = authorize = None
     if dispatch.get("channel_mention_by"):
         reply_to = where.get("message")                 # 回答挂在叫它的那条消息下面

@@ -619,6 +619,35 @@ class StaffService:
         if not queued:
             raise ValueError('任务未能排入执行池')
 
+    def resume_after_quota(self, task_id):
+        """频道里额度用完挂起的那件事，额度恢复后原席位接着做（ADR-038 第 5 步）：同一条记录开新一轮，
+        照旧重新核对发起人在频道里的权限、岗位与 agent 没变、频道每周上限。"""
+        with TASK_STATE_LOCK:
+            task = TaskLedger(self.root).load(task_id, strict_io=True)
+            if task is None:
+                raise ValueError('原任务不在了')
+            dispatch = (task.collaboration or {}).get('dispatch') or {}
+            if task.status != 'failed' or not task.collaboration.get('quota') or not dispatch.get('channel'):
+                raise ValueError('这件事不在等额度')
+            if self.runner.is_active(task.id):
+                raise ValueError('上一轮正在结束，稍后再试')
+            member, role = self.assignment({'member': dispatch['member'], 'prompt': task.prompt})
+            if role['revision'] != dispatch['role_revision'] or member['revision'] != dispatch['member_revision']:
+                raise ValueError('原岗位或 agent 已变化，不能接着做')
+            from src.workflow.usage_month import check_channel
+            check_channel(self.root, dispatch['channel']['id'])
+            self.check(member, role, task=task)
+            work = self.collaboration(task.owner_session)
+            queued = work.retry(task.id, task.collaboration['round'])
+            queued = work.update_staff_action(queued.id, queued.collaboration['round'],
+                                              lambda current: current.collaboration.pop('quota', None))
+            try:
+                self.schedule(queued, member, role)
+            except Exception:
+                work.abort(task.id, queued.collaboration['round'], error='额度恢复后没能排入执行池')
+                raise
+            return queued
+
     def followup(self, owner, task_id, number, message):
         with TASK_STATE_LOCK:
             work = self.collaboration(owner)

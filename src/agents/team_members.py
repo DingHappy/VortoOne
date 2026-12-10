@@ -7,7 +7,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
 
 
 def member_prompt(task: Any) -> str:
@@ -85,11 +88,13 @@ def _previous_branch(child: Any) -> str:
 async def execute_development(work, child, dispatch, engine, project, tainted, *, record_delivery,
                               check=None, run_external=None, run_tests=None, execution_ref=None, on_snapshot=None,
                               execute_backend=None, continue_from: str = "", lead: str = "",
-                              codex_session=None):
+                              codex_session=None, checkpoint: str = "", on_quota=None):
     """Shared isolated-copy execution; no coordinator or second task is required.
 
     continue_from：私聊里接着上一件交回的分支改（第一轮才用；返工轮用本任务自己的上一轮分支）。
-    lead：放在要求前面的开头（之前的对话）。"""
+    lead：放在要求前面的开头（之前的对话）。
+    checkpoint：上一位额度用完时做到一半的改动（diff），先放到新副本上再接着改（ADR-038 第 5 步）。
+    on_quota：引擎额度用完时，副本清掉之前拿到副本里已有的改动（diff），由调用方存成检查点。"""
     from src.agents import team_delivery, team_engines
     from src.utils.async_ops import await_thread
 
@@ -117,6 +122,13 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
             prompt = lead
             if continuing:
                 prompt += f"【副本里已经放上你上一件交回的改动（分支 {continue_from}），在它的基础上接着改】\n"
+            if checkpoint.strip():
+                from src.agents.worktree import _apply_diff
+                applied, why = await await_thread(_apply_diff, path, checkpoint, personal=personal)
+                if applied:
+                    prompt += "【副本里已经放上这件事之前做到一半的改动（上一位的额度用完了），在它的基础上接着做，不要从头重写】\n"
+                else:
+                    logger.info("检查点没能放到新副本上，从头做：%s", str(why)[:200])
             prompt += member_prompt(child)
             options = {'check': check} if check is not None else {}
             if execution_ref is not None:
@@ -128,6 +140,14 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 result = await runner(engine, "developer", dispatch.get("model", ""), prompt,
                     timeout=dispatch["timeout_seconds"], child_id=child.id, workdir=str(path), **options)
             tainted = tainted or result.networked
+            if getattr(result, "rate_limited", False) and on_quota is not None:
+                from src.agents.worktree import collect_diff
+                try:
+                    partial = await await_thread(collect_diff, path, personal=personal)
+                except Exception:  # noqa: BLE001 —— 存不下半成品不挡后面的换席位
+                    logger.warning("额度用完时没能取出副本里的改动", exc_info=True)
+                    partial = ""
+                await await_thread(on_quota, partial)
             if check is not None:
                 check()
             if not result.error:
