@@ -34,7 +34,8 @@ def test_role_cards_are_checked_not_silently_trimmed():
         check_card("channel:c1", {})                              # 频道卡至少写一项
     with pytest.raises(ValueError):
         check_card("robot:x", {"role": "dev"})
-    assert check_card("channel:c1", {"lead": "agent:a1"}) == {"focus": "", "allowed": "", "lead": "agent:a1"}
+    assert check_card("channel:c1", {"lead": "agent:a1"}) == {"focus": "", "allowed": "", "lead": "agent:a1",
+                                                                 "handoffTo": ""}
     for bad_lead in ("channel:c2", "a1", 3):
         with pytest.raises(ValueError):
             check_card("channel:c1", {"focus": "x", "lead": bad_lead})  # 牵头人只能是人或 agent
@@ -90,7 +91,8 @@ def test_handoffs_run_both_ways_and_leads_and_reporting_lines_are_named():
 
 def test_cards_survive_a_restart(tmp_path):
     TeamCards(str(tmp_path)).set("channel:c1", {"focus": "产品研判"})
-    assert TeamCards(str(tmp_path)).get("channel:c1") == {"focus": "产品研判", "allowed": "", "lead": ""}
+    assert TeamCards(str(tmp_path)).get("channel:c1") == {"focus": "产品研判", "allowed": "", "lead": "",
+                                                       "handoffTo": ""}
     TeamCards(str(tmp_path)).remove("channel:c1")
     assert TeamCards(str(tmp_path)).get("channel:c1") is None
 

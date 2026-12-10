@@ -1225,3 +1225,83 @@ async def agent_detail(org_id: str, agent_id: str, request: Request):
     if agent is None:
         return _error(404, "not_found", "没有这个角色")
     return views.agent_detail(root, agent)
+
+
+# ── 规格书的批准卡、交接卡（ADR-038 第 3 步）：全家按频道权限看，只有所有者能批准、退回 ──
+
+_SPEC_CARD = re.compile(r"spc_[a-f0-9]{32}")
+
+
+class _SpecApprove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    targetChannelId: str = Field(default="", max_length=64)
+
+
+class _SpecReject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+async def _spec_call(request: Request, org_id: str, channel_id: str, card_id: str, action):
+    if not _SPEC_CARD.fullmatch(card_id):
+        return _error(404, "not_found", "没有这张规格书卡片")
+
+    def guarded(service, actor):
+        try:
+            return action(service, actor)
+        except ValueError as error:
+            return _error(409, "spec.conflict", str(error))
+    result = await _team_call(request, org_id, guarded, channel_id=channel_id)
+    if result is None:
+        return _error(404, "not_found", "没有这张规格书卡片")
+    return result
+
+
+def _spec_shown(result):
+    return JSONResponse(result, headers={"Cache-Control": "no-store"}) if isinstance(result, dict) else result
+
+
+@router.get(_ORG + "/channels/{channel_id}/spec-cards/{card_id}", member=member_auth.ALLOW_SPEC_CARD)
+async def channel_spec_card(org_id: str, channel_id: str, card_id: str, request: Request):
+    from src.web import app_specs
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _spec_call(request, org_id, channel_id, card_id,
+                                        lambda service, actor: app_specs.view(root, service, actor, channel_id, card_id)))
+
+
+async def _after_spec(request: Request, org_id: str, channel_id: str, result):
+    """批准、退回之后：在事件循环线程里叫该开工的 agent（派活要登记进执行池），失败不影响卡片本身。"""
+    if not isinstance(result, tuple):
+        return result
+    shown, message, handles = result
+    if message is not None and handles:
+        from src.web import app_channels
+        root = _pkg()._root(org_id)
+        try:
+            actor = _who(request, root)
+            await _pkg()._dispatch_ready(root)
+            app_channel_agents.call(root, app_channels.channels(root), actor, message["channelId"], message,
+                                    handles=handles)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).warning("规格书交接后叫 agent 失败", exc_info=True)
+    return JSONResponse(shown, headers={"Cache-Control": "no-store"})
+
+
+@router.post(_ORG + "/channels/{channel_id}/spec-cards/{card_id}/approve")
+async def approve_channel_spec_card(org_id: str, channel_id: str, card_id: str, body: _SpecApprove,
+                                    request: Request):
+    from src.web import app_specs
+    root = _pkg()._root(org_id)
+    result = await _spec_call(request, org_id, channel_id, card_id, lambda service, actor: app_specs.approve(
+        root, service, actor, channel_id, card_id, body.targetChannelId.strip()))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+@router.post(_ORG + "/channels/{channel_id}/spec-cards/{card_id}/reject")
+async def reject_channel_spec_card(org_id: str, channel_id: str, card_id: str, body: _SpecReject,
+                                   request: Request):
+    from src.web import app_specs
+    root = _pkg()._root(org_id)
+    result = await _spec_call(request, org_id, channel_id, card_id, lambda service, actor: app_specs.reject(
+        root, service, actor, channel_id, card_id, body.reason))
+    return await _after_spec(request, org_id, channel_id, result)

@@ -53,6 +53,7 @@ async def test_the_run_mcp_needs_its_token_and_dies_with_the_run(monkeypatch):
         calls.append((name, args))
         return {"text": "ok", "isError": False}
     monkeypatch.setattr(team_tools, "_HANDLER", handler)
+    monkeypatch.setattr(team_tools, "_TOOLS_FOR", None)                       # 不按角色筛：全部工具
     grant = TeamGrant(root="/tmp", channel_id="c1", thread="t1", staff="claude", agent_id="", task_id="task-1")
     async with TeamMcp(grant) as mcp:
         url, token = mcp.url, mcp.token
@@ -69,7 +70,8 @@ async def test_the_run_mcp_needs_its_token_and_dies_with_the_run(monkeypatch):
             assert (await client.post(url, json={"jsonrpc": "2.0", "method": "notifications/initialized"},
                                       headers=auth)).status_code == 202
             listed = (await client.post(url, json=_rpc("tools/list"), headers=auth)).json()["result"]["tools"]
-            assert {tool["name"] for tool in listed} == {"team_roles", "read_topic", "post", "hand_off", "ask_decision"}
+            assert {tool["name"] for tool in listed} == {"team_roles", "read_topic", "post", "hand_off", "ask_decision",
+                                                         "read_spec", "draft_spec", "submit_spec"}
             for index in range(MAX_POSTS + 1):
                 reply = (await client.post(url, json=_rpc("tools/call", {"name": "post", "arguments": {"text": f"第{index}条"}},
                                                           id_=index), headers=auth)).json()["result"]

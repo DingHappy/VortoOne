@@ -1068,7 +1068,31 @@ export interface TeamChannelCard {
   allowed: string;
   /** 牵头人：`person:<id>` 或 `agent:<id>`，空串表示没指定。分活、汇总、在频道范围内拍板；不是权限。 */
   lead: string;
+  /** 这个频道里批准的规格书交接到哪个频道（频道 id），空串表示批准时再选（ADR-038 第 3 步）。 */
+  handoffTo?: string;
   defaulted?: boolean;
+}
+
+/** 规格书的批准卡、交接卡（ADR-038 第 3 步）：`meta.specCard` 指向它，按所在频道去取。 */
+export interface SpecCard {
+  id: string;
+  state: "pending" | "approved" | "rejected" | "superseded";
+  title: string;
+  slug: string;
+  version: number;
+  acceptance: string[];
+  agentId: string;
+  sourceChannelId: string;
+  sourceThreadId: string;
+  targetChannelId: string | null;
+  handoffMessageId: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  reason: string | null;
+  createdAt: string;
+  /** 所有者在提交它的频道里看，且还在等批。 */
+  canDecide: boolean;
+  defaultTargetChannelId?: string | null;
 }
 
 export interface TeamBuiltinRole {

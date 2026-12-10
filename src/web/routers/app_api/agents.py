@@ -974,9 +974,13 @@ async def put_team_card(org_id: str, kind: str, subject_id: str, body: _TeamCard
         check_subject(subject)
         if not await asyncio.to_thread(subject_known, root, subject):
             return _error(404, "not_found", "家里没有这个人、agent 或频道")
-        lead = check_card(subject, body.card).get("lead")
+        checked = check_card(subject, body.card)
+        lead = checked.get("lead")
         if lead and not await asyncio.to_thread(subject_known, root, lead):
             return _error(422, "invalid_card", "牵头人不在这个家里")
+        target = checked.get("handoffTo")
+        if target and not await asyncio.to_thread(subject_known, root, f"channel:{target}"):
+            return _error(422, "invalid_card", "交接到的频道不在这个家里")
         await asyncio.to_thread(TeamCards(root).set, subject, body.card)
     except ValueError as error:
         return _error(422, "invalid_card", str(error))

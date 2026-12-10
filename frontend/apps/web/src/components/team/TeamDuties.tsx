@@ -189,6 +189,12 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
                     {nameOf(channel.lead) || (zh ? "已不在家里" : "No longer here")}
                   </span>
                 )}
+                {channel?.handoffTo && (
+                  <span className="small muted">
+                    {zh ? "批准的规格书交接到：# " : "Approved specs go to: # "}
+                    {channels.find((x) => x.id === channel.handoffTo)?.name ?? (zh ? "已删除的频道" : "a deleted channel")}
+                  </span>
+                )}
               </span>
               {editable && (
                 <span className="ac-mediarow__end">
@@ -212,6 +218,9 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
           roles={roles}
           current={cards[`${editing.kind}:${editing.id}`]}
           leadChoices={[...people, ...agentChoices]}
+          channelChoices={channels
+            .filter((c) => c.id !== editing.id)
+            .map((c) => ({ id: c.id, name: `# ${c.name}` }))}
           zh={zh}
           onClose={() => setEditing(null)}
           closeLabel={t("common.close")}
@@ -227,6 +236,7 @@ function CardDialog({
   roles,
   current,
   leadChoices,
+  channelChoices,
   zh,
   onClose,
   closeLabel,
@@ -236,6 +246,7 @@ function CardDialog({
   roles: TeamBuiltinRole[];
   current: TeamRoleCard | TeamChannelCard | undefined;
   leadChoices: { subject: string; name: string }[];
+  channelChoices: { id: string; name: string }[];
   zh: boolean;
   onClose: () => void;
   closeLabel: string;
@@ -256,6 +267,7 @@ function CardDialog({
   const [focus, setFocus] = useState(chan?.focus ?? "");
   const [allowed, setAllowed] = useState(chan?.allowed ?? "");
   const [lead, setLead] = useState(chan?.lead ?? "");
+  const [handoffTo, setHandoffTo] = useState(chan?.handoffTo ?? "");
   const choices = roles.filter((r) => r.id !== "owner" || subject.kind === "person");
   const handoffChoices = roles.filter((r) => r.id !== roleId);
   const pickRole = (next: TeamRoleId) => {
@@ -273,7 +285,7 @@ function CardDialog({
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     const card = channel
-      ? { focus, allowed, lead }
+      ? { focus, allowed, lead, handoffTo }
       : { role: roleId, title: roleId === "custom" ? title : "", duties, handoff, decisions };
     save.mutate({ kind: subject.kind, id: subject.id, card }, { onSuccess: onClose });
   };
@@ -321,6 +333,20 @@ function CardDialog({
                   options={[
                     { value: "none", label: zh ? "不指定" : "None" },
                     ...leadChoices.map((c) => ({ value: c.subject, label: c.name })),
+                  ]}
+                />
+              </Field>
+              <Field
+                label={zh ? "交接到：这里批准的规格书交给哪个频道去做" : "Hand off to: where approved specs go"}
+                id="team-card-handoff-to"
+              >
+                <Select
+                  id="team-card-handoff-to"
+                  value={handoffTo || "none"}
+                  onValueChange={(v) => setHandoffTo(v === "none" ? "" : v)}
+                  options={[
+                    { value: "none", label: zh ? "不指定（批准时再选）" : "None (choose when approving)" },
+                    ...channelChoices.map((c) => ({ value: c.id, label: c.name })),
                   ]}
                 />
               </Field>

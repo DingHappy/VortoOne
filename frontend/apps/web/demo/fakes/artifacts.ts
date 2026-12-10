@@ -236,6 +236,15 @@ export function createMockArtifacts(
     },
     get: async (orgId, id, version) => detail(orgId, await find(orgId, id), version),
     poll: async (_orgId, id) => openPoll(id),
+    specCard: async () => {
+      throw new MockNotFoundError("spec card");
+    },
+    approveSpec: async () => {
+      throw new MockNotFoundError("spec card");
+    },
+    rejectSpec: async () => {
+      throw new MockNotFoundError("spec card");
+    },
     vote: async (_orgId, id) => openPoll(id),
     choices: async (_orgId, id) => ({ id, answer: null }),
     answerChoices: async (_orgId, id, picks, _clientId, others) => ({
