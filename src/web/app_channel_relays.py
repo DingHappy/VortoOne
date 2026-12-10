@@ -181,6 +181,8 @@ def _stop(store, row):
 
 async def complete(root, task):
     message = await asyncio.to_thread(app_channel_agents.deliver, root, task)
+    if message is not None and await _review_delivery(root, message):
+        return                                  # 交付已按角色卡交给测试，不再另做自动接续
     if not relay_task(task.id):
         if message is not None:
             await consider(root, task)
@@ -199,6 +201,21 @@ async def complete(root, task):
         store.finish(row["source_task"], done=done)
     except (OSError, LookupError, ValueError):
         _LOG.warning("频道自动接续状态暂未保存", exc_info=True)
+
+
+async def _review_delivery(root, message) -> bool:
+    """规格书交接话题里的交付：以所有者身份请测试 agent 检查（ADR-038 第 3 步，每次交付只请一次）。"""
+    from src.web import app_verdicts
+    try:
+        request, testers = await asyncio.to_thread(app_verdicts.review_request, root, message)
+    except (OSError, LookupError, ValueError):
+        _LOG.warning("交付后请测试失败", exc_info=True)
+        return False
+    if request is None:
+        return False
+    owner = Principal(OWNER, views.owner_id(root), root)
+    app_channel_agents.call(root, app_channels.channels(root), owner, request["channelId"], request, handles=testers)
+    return True
 
 
 async def sweep(root):

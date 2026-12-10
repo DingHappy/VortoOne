@@ -1232,6 +1232,7 @@ async def agent_detail(org_id: str, agent_id: str, request: Request):
 _SPEC_CARD = re.compile(r"spc_[a-f0-9]{32}")
 _SPEC_CHANGE = re.compile(r"scr_[a-f0-9]{32}")
 _DELIVERY = re.compile(r"dlv_[a-f0-9]{32}")
+_VERDICT = re.compile(r"vdt_[a-f0-9]{32}")
 
 
 class _SpecApprove(BaseModel):
@@ -1371,4 +1372,44 @@ async def publish_channel_delivery_card(org_id: str, channel_id: str, card_id: s
     root = _pkg()._root(org_id)
     result = await _delivery_call(request, org_id, channel_id, card_id, lambda service, actor:
                                   app_deliveries.publish(root, service, actor, channel_id, card_id))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+# ── 测试结论（ADR-038 第 3 步第三部分）：大家看，所有者验收或退回开发 ──
+
+class _VerdictSendBack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(default="", max_length=1000)
+
+
+async def _verdict_call(request: Request, org_id: str, channel_id: str, verdict_id: str, action):
+    if not _VERDICT.fullmatch(verdict_id):
+        return _error(404, "not_found", "没有这份测试结论")
+    return await _spec_call(request, org_id, channel_id, "spc_" + "0" * 32, action)
+
+
+@router.get(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}", member=member_auth.ALLOW_VERDICT)
+async def channel_verdict(org_id: str, channel_id: str, verdict_id: str, request: Request):
+    from src.web import app_verdicts
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _verdict_call(request, org_id, channel_id, verdict_id, lambda service, actor:
+                                           app_verdicts.view(root, service, actor, channel_id, verdict_id)))
+
+
+@router.post(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}/accept")
+async def accept_channel_verdict(org_id: str, channel_id: str, verdict_id: str, request: Request):
+    from src.web import app_verdicts
+    root = _pkg()._root(org_id)
+    result = await _verdict_call(request, org_id, channel_id, verdict_id, lambda service, actor:
+                                 app_verdicts.accept(root, service, actor, channel_id, verdict_id))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+@router.post(_ORG + "/channels/{channel_id}/verdicts/{verdict_id}/send-back")
+async def send_back_channel_verdict(org_id: str, channel_id: str, verdict_id: str, body: _VerdictSendBack,
+                                    request: Request):
+    from src.web import app_verdicts
+    root = _pkg()._root(org_id)
+    result = await _verdict_call(request, org_id, channel_id, verdict_id, lambda service, actor:
+                                 app_verdicts.send_back(root, service, actor, channel_id, verdict_id, body.note))
     return await _after_spec(request, org_id, channel_id, result)

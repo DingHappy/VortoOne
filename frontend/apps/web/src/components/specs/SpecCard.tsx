@@ -1,12 +1,14 @@
-import type { DeliveryCard, Message, SpecCard as SpecCardData, SpecChange } from "@vortoone/client";
+import type { DeliveryCard, Message, SpecCard as SpecCardData, SpecChange, Verdict } from "@vortoone/client";
 import {
   useChannels,
   useDecideSpec,
   useDecideSpecChange,
+  useDecideVerdict,
   useDeliveryCard,
   usePublishDelivery,
   useSpecCard,
   useSpecChange,
+  useVerdict,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime } from "@vortoone/client/lib/format";
@@ -19,14 +21,14 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import "@/components/missions/missions.css";
 
-type SpecRefKind = "review" | "handoff" | "change" | "delivery";
+type SpecRefKind = "review" | "handoff" | "change" | "delivery" | "verdict";
 
 /** `meta.specCard` on the message: which card — spec approval, hand-off, change request, or a code delivery. */
 export function specCardRef(meta: Message["meta"]): { kind: SpecRefKind; id: string } | null {
   const ref = meta?.specCard;
   if (!ref || typeof ref !== "object") return null;
   const { kind, id } = ref as { kind?: unknown; id?: unknown };
-  const kinds: unknown[] = ["review", "handoff", "change", "delivery"];
+  const kinds: unknown[] = ["review", "handoff", "change", "delivery", "verdict"];
   if (!kinds.includes(kind) || typeof id !== "string" || !id) return null;
   return { kind: kind as SpecRefKind, id };
 }
@@ -39,6 +41,7 @@ export function SpecCardView({ message }: { message: Message }) {
   const ref = specCardRef(message.meta);
   if (ref?.kind === "change") return <SpecChangeView id={ref.id} channelId={message.channelId} />;
   if (ref?.kind === "delivery") return <DeliveryView id={ref.id} channelId={message.channelId} />;
+  if (ref?.kind === "verdict") return <VerdictView id={ref.id} channelId={message.channelId} />;
   return <SpecCardPanel message={message} />;
 }
 
@@ -446,6 +449,162 @@ function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: stri
           >
             {zh ? "推送并开 PR" : "Push and open PR"}
           </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 测试结论（ADR-038 第 3 步第三部分）：逐条验收标准的结论，加框架跑的项目测试结果。
+ * 所有者只在全部通过时能验收；不通过可以写说明退回开发。判的那次交付被更新的取代后，结论只读。
+ */
+function VerdictView({ id, channelId }: { id: string; channelId: string }) {
+  const { org } = useOrg();
+  const verdict = useVerdict(org.id, channelId, id);
+  if (!verdict.data) {
+    return verdict.isPending ? (
+      <div className="mi-card" aria-hidden="true">
+        <Skeleton width="55%" height={18} />
+      </div>
+    ) : null;
+  }
+  return <VerdictBody verdict={verdict.data} channelId={channelId} />;
+}
+
+function VerdictBody({ verdict, channelId }: { verdict: Verdict; channelId: string }) {
+  const { i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const toast = useToast();
+  const decide = useDecideVerdict(org.id, channelId, verdict.id);
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState("");
+  const who = verdict.decidedBy ? (dir.memberById.get(verdict.decidedBy)?.name ?? (zh ? "所有者" : "the owner")) : "";
+  const passedCount = verdict.items.filter((item) => item.pass).length;
+  const state = verdict.stale
+    ? zh ? "已有更新的交付" : "Replaced by a newer delivery"
+    : {
+        pending: verdict.passed ? (zh ? "等所有者验收" : "Waiting for acceptance") : zh ? "没有通过" : "Not passed",
+        accepted: zh ? "已验收" : "Accepted",
+        sent_back: zh ? "已退回开发" : "Sent back",
+        superseded: zh ? "已有更新的结论" : "Replaced by a newer verdict",
+      }[verdict.state];
+  const tests =
+    verdict.verified === true
+      ? zh ? "框架测试通过" : "Tests passed"
+      : verdict.verified === false
+        ? zh ? "框架测试没通过" : "Tests failed"
+        : zh ? "框架没跑测试" : "No tests run";
+  const fail = (error: unknown) => toast.show(errorText(i18n.t, error), "error");
+  return (
+    <div className="mi-card">
+      <div className="mi-tags">
+        <Chip icon={verdict.state === "accepted" ? "check" : verdict.state === "pending" ? "clock" : "document"}>
+          {state}
+        </Chip>
+        <Chip icon={verdict.verified === true ? "check" : verdict.verified === false ? "close" : "document"}>{tests}</Chip>
+      </div>
+      <div className="mi-q">
+        <h3>
+          {zh
+            ? `测试结论：${verdict.specTitle} 第 ${verdict.specVersion} 版（${passedCount}/${verdict.items.length}）`
+            : `Verdict: ${verdict.specTitle} v${verdict.specVersion} (${passedCount}/${verdict.items.length})`}
+        </h3>
+      </div>
+      <ul className="small" style={{ margin: "6px 0 8px", paddingInlineStart: 4, listStyle: "none" }}>
+        {verdict.items.map((item) => (
+          <li key={item.index}>
+            {item.pass ? "✓" : "✗"} {item.index}. {item.criterion}
+            {item.note && <span className="muted">——{item.note}</span>}
+          </li>
+        ))}
+      </ul>
+      {verdict.summary && <p className="small muted">{verdict.summary}</p>}
+      <p className="small muted" style={{ margin: "0 0 4px" }}>
+        <code>{verdict.branch}</code> · {verdict.head.slice(0, 10)}
+        {verdict.verifyCommand && (
+          <>
+            {" · "}
+            <code>{verdict.verifyCommand}</code>
+          </>
+        )}
+      </p>
+      {verdict.state === "accepted" && (
+        <p className="small muted">
+          {zh ? `${who} 已验收，` : `Accepted by ${who}; `}
+          <Link to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId: verdict.sourceThreadId }}>
+            {zh ? "规格书原话题" : "the spec's topic"}
+          </Link>
+          {zh ? "已收到「已交付」。推送在交付卡上。" : " was told it shipped. Push from the delivery card."}
+        </p>
+      )}
+      {verdict.state === "sent_back" && (
+        <p className="small muted">
+          {zh ? `${who} 退回开发` : `Sent back by ${who}`}
+          {verdict.note ? `：${verdict.note}` : ""}
+        </p>
+      )}
+      {(verdict.canAccept || verdict.canSendBack) && !sending && (
+        <div className="mi-foot" style={{ gap: 8 }}>
+          {verdict.canAccept && (
+            <Button
+              variant="primary"
+              icon="check"
+              disabled={decide.isPending}
+              onClick={() =>
+                decide.mutate(
+                  { accept: true },
+                  { onSuccess: () => toast.show(zh ? "已验收" : "Accepted"), onError: fail },
+                )
+              }
+            >
+              {zh ? "验收" : "Accept"}
+            </Button>
+          )}
+          {verdict.canSendBack && (
+            <Button
+              variant={verdict.canAccept ? "ghost" : "primary"}
+              disabled={decide.isPending}
+              onClick={() => setSending(true)}
+            >
+              {zh ? "退回开发" : "Send back to dev"}
+            </Button>
+          )}
+        </div>
+      )}
+      {verdict.canSendBack && sending && (
+        <div className="mi-foot" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          <Field
+            label={zh ? "补充说明（可不填；没过的条目会自动列出）" : "Note (optional; failed items are listed)"}
+            id={`verdict-note-${verdict.id}`}
+          >
+            <Textarea
+              id={`verdict-note-${verdict.id}`}
+              value={note}
+              maxLength={1000}
+              rows={3}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button
+              variant="primary"
+              disabled={decide.isPending}
+              onClick={() =>
+                decide.mutate(
+                  { accept: false, note: note.trim() },
+                  { onSuccess: () => setSending(false), onError: fail },
+                )
+              }
+            >
+              {zh ? "退回开发" : "Send back"}
+            </Button>
+            <Button variant="ghost" disabled={decide.isPending} onClick={() => setSending(false)}>
+              {zh ? "取消" : "Cancel"}
+            </Button>
+          </div>
         </div>
       )}
     </div>

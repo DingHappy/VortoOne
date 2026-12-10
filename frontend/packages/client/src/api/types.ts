@@ -1125,6 +1125,34 @@ export interface DeliveryCard {
   canPublish: boolean;
 }
 
+/** 测试结论（ADR-038 第 3 步第三部分）：测试 agent 按验收标准逐条判，附框架跑的测试结果。 */
+export interface Verdict {
+  id: string;
+  state: "pending" | "accepted" | "sent_back" | "superseded";
+  /** 代码算的：每条都过，且框架跑的测试不是「没通过」。 */
+  passed: boolean;
+  items: { index: number; criterion: string; pass: boolean; note: string }[];
+  summary: string | null;
+  agentId: string;
+  createdAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  note: string | null;
+  deliveryId: string;
+  branch: string;
+  head: string;
+  verified: boolean | null;
+  verifyCommand: string;
+  specTitle: string;
+  specVersion: number;
+  sourceChannelId: string;
+  sourceThreadId: string;
+  /** 它判的那次交付之后又有新交付。 */
+  stale: boolean;
+  canAccept: boolean;
+  canSendBack: boolean;
+}
+
 /** 规格变更请求（ADR-038 第 3 步第二部分）：开发在交接话题里提，所有者转给产品或不改。 */
 export interface SpecChange {
   id: string;

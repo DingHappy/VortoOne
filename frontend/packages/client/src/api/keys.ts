@@ -222,6 +222,7 @@ export const keys = {
   specCard: (orgId: string, channelId: string, id: string) => ["org", orgId, "spec-cards", channelId, id] as const,
   deliveryCard: (orgId: string, channelId: string, id: string) =>
     ["org", orgId, "delivery-cards", channelId, id] as const,
+  verdict: (orgId: string, channelId: string, id: string) => ["org", orgId, "verdicts", channelId, id] as const,
   specChange: (orgId: string, channelId: string, id: string) =>
     ["org", orgId, "spec-changes", channelId, id] as const,
   choices: (orgId: string, id: string) => ["org", orgId, "choices", id] as const,

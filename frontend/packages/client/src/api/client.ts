@@ -261,6 +261,7 @@ import type {
   PlanServes,
   Poll,
   SpecCard,
+  Verdict,
   DeliveryCard,
   SpecChange,
   PostMedia,
@@ -1722,6 +1723,12 @@ export interface ApiClient {
     deliveryCard(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
     /** 所有者推送交付分支并开 PR（没有远端的仓库在本地合入）。 */
     publishDelivery(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
+    /** 测试结论。 */
+    verdict(orgId: string, channelId: string, id: string): Promise<Verdict>;
+    /** 所有者验收（只在通过时）：规格书原话题收到「已交付」。 */
+    acceptVerdict(orgId: string, channelId: string, id: string): Promise<Verdict>;
+    /** 所有者退回开发：列出没过的条目，叫开发接着改。 */
+    sendBackVerdict(orgId: string, channelId: string, id: string, note: string): Promise<Verdict>;
     /** 规格变更请求，在 `channelId` 这个频道里看。 */
     specChange(orgId: string, channelId: string, id: string): Promise<SpecChange>;
     /** 所有者把变更请求转给写规格书的 agent，在规格书原来的话题里请它改出下一版。 */

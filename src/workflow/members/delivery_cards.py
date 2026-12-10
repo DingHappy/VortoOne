@@ -15,6 +15,7 @@ from src.workflow.members.registry import Missing
 from src.workflow.members.spec_cards import CardFile, _now
 
 DELIVERY_ID_PATTERN = r"dlv_[a-f0-9]{32}"
+VERDICT_ID_PATTERN = r"vdt_[a-f0-9]{32}"
 STATES = ("open", "publishing", "published", "superseded")
 
 _SCHEMA = """
@@ -48,6 +49,25 @@ CREATE TABLE IF NOT EXISTS deliveries (
     UNIQUE(task, round)
 );
 CREATE INDEX IF NOT EXISTS deliveries_topic ON deliveries(channel, thread, created);
+CREATE TABLE IF NOT EXISTS verdicts (
+    id TEXT PRIMARY KEY,
+    delivery TEXT NOT NULL,
+    spec TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    thread TEXT NOT NULL,
+    message TEXT,
+    staff TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    items TEXT NOT NULL,
+    summary TEXT,
+    passed INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'accepted', 'sent_back', 'superseded')),
+    created TEXT NOT NULL,
+    decided_by TEXT,
+    decided_at TEXT,
+    note TEXT
+);
+CREATE INDEX IF NOT EXISTS verdicts_topic ON verdicts(channel, thread, state);
 """
 
 _OUTPUT_LIMIT = 4000
@@ -148,3 +168,61 @@ class DeliveryCards(CardFile):
             rows = conn.execute("SELECT * FROM deliveries WHERE channel = ? AND thread = ? ORDER BY created, rowid",
                                 (channel, thread)).fetchall()
         return [self._card(row) for row in rows]
+
+    # ── 测试结论（ADR-038 第 3 步第三部分）：测试按验收标准逐条判，所有者验收或退回开发 ──
+    @staticmethod
+    def _verdict(row) -> Dict[str, Any]:
+        verdict = dict(row)
+        verdict["items"] = json.loads(verdict["items"])
+        verdict["passed"] = bool(verdict["passed"])
+        return verdict
+
+    def report(self, *, delivery: Dict[str, Any], spec: str, staff: str, agent: str, items: List[Dict[str, Any]],
+               summary: str) -> Dict[str, Any]:
+        """记一份结论。通过与否由代码算：每条都过、且框架跑的测试不是「没通过」。同一话题里更早的待验收结论作废。"""
+        passed = all(item["pass"] for item in items) and delivery["verified"] is not False
+        verdict_id = "vdt_" + uuid.uuid4().hex
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE verdicts SET state = 'superseded' WHERE channel = ? AND thread = ? AND state = 'pending'",
+                         (delivery["channel"], delivery["thread"]))
+            conn.execute("INSERT INTO verdicts(id, delivery, spec, channel, thread, staff, agent, items, summary, passed,"
+                         " state, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+                         (verdict_id, delivery["id"], spec, delivery["channel"], delivery["thread"], staff, agent,
+                          json.dumps(items, ensure_ascii=False), summary or None, int(passed), _now()))
+            return self._verdict(conn.execute("SELECT * FROM verdicts WHERE id = ?", (verdict_id,)).fetchone())
+
+    def attach_verdict(self, verdict_id: str, message: str) -> None:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            conn.execute("UPDATE verdicts SET message = COALESCE(message, ?) WHERE id = ?", (message, verdict_id))
+
+    def verdict(self, verdict_id: str) -> Dict[str, Any]:
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute("SELECT * FROM verdicts WHERE id = ?", (verdict_id,)).fetchone()
+        if row is None:
+            raise Missing("没有这份测试结论")
+        return self._verdict(row)
+
+    def decide_verdict(self, verdict_id: str, *, state: str, person: str, note: str = "") -> Dict[str, Any]:
+        """验收或退回：只从「待验收」走一次。验收还要求结论通过、它判的那次交付没被更新的取代。"""
+        if state not in ("accepted", "sent_back"):
+            raise ValueError("只能验收或退回")
+        with self.database(write=True) as conn:
+            assert conn is not None
+            row = conn.execute("SELECT v.*, d.state AS delivery_state FROM verdicts v JOIN deliveries d"
+                               " ON d.id = v.delivery WHERE v.id = ?", (verdict_id,)).fetchone()
+            if row is None:
+                raise Missing("没有这份测试结论")
+            if row["state"] != "pending":
+                raise ValueError("这份结论已经处理过了")
+            if row["delivery_state"] == "superseded":
+                raise ValueError("这次交付之后又有新的交付，这份结论已经过时")
+            if state == "accepted" and not row["passed"]:
+                raise ValueError("测试没有全部通过，不能验收；可以退回开发")
+            changed = conn.execute("UPDATE verdicts SET state = ?, decided_by = ?, decided_at = ?, note = ?"
+                                   " WHERE id = ? AND state = 'pending'", (state, person, _now(), note or None, verdict_id))
+            if changed.rowcount != 1:
+                raise ValueError("这份结论已经处理过了")
+            return self._verdict(conn.execute("SELECT * FROM verdicts WHERE id = ?", (verdict_id,)).fetchone())
