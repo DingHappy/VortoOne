@@ -104,7 +104,11 @@ async def _start(client, team, **extra):
 
 
 async def _state(team, discussion_id, want, timeout=8.0):
-    await _until(lambda: team.owner.get(f"{team.channel}/discussions/{discussion_id}").json()["state"] == want, timeout)
+    """等研讨到某一段。到「等拍板」时还要等拍板卡贴出来：状态先改、卡片后贴，机器忙时测试会抢在卡片前读话题。"""
+    def reached():
+        shown = team.owner.get(f"{team.channel}/discussions/{discussion_id}").json()
+        return shown["state"] == want and (want != "deciding" or bool(shown["memoMessageId"]))
+    await _until(reached, timeout)
 
 
 def test_the_plan_recommends_authors_from_different_vendors_and_a_reviewer_as_red_team(team):
