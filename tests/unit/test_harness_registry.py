@@ -1175,8 +1175,8 @@ def test_mobile_v2_reset_session_and_dual_pipeline_proxy(monkeypatch, tmp_path):
     assert calls[-1][3] == 300.0
 
 
-def test_smart_harness_routing_and_pipeline_run_history(monkeypatch, tmp_path, isolated_personal_codex_git):
-    """智能路由策略（GET/PUT /harness-routing）+ 省略引擎自动路由 + 双引擎运行历史持久化与合入标记。"""
+def test_pipeline_fills_missing_harnesses_and_keeps_run_history(monkeypatch, tmp_path, isolated_personal_codex_git):
+    """全局路由已删（ADR-038）：省略引擎时从可用引擎里补齐（审查换一家）；双引擎运行历史持久化与合入标记。"""
     from pathlib import Path
     import subprocess
     from fastapi.testclient import TestClient
@@ -1235,22 +1235,12 @@ def test_smart_harness_routing_and_pipeline_run_history(monkeypatch, tmp_path, i
         json={"name": "RouteRepo", "repoRoot": str(repo)},
     ).status_code == 200
 
-    # 读取默认智能路由推荐（codex 编码 + claude-code 审查）
-    r_get = client.get(f"/api/app/organizations/{org_id}/harness-routing", headers=owner_h)
-    assert r_get.status_code == 200, r_get.text
-    assert r_get.json()["buildHarness"] == "codex"
-    assert r_get.json()["reviewHarness"] == "claude-code"
+    # 全局路由接口已经删掉
+    assert client.get(f"/api/app/organizations/{org_id}/harness-routing", headers=owner_h).status_code in {404, 405}
+    harnesses = client.get(f"/api/app/organizations/{org_id}/harnesses", headers=owner_h)
+    assert harnesses.status_code == 200 and "routing" not in harnesses.json()
 
-    # 更新路由策略
-    r_put = client.put(
-        f"/api/app/organizations/{org_id}/harness-routing",
-        headers=owner_h,
-        json={"enabled": True, "buildHarness": "codex", "reviewHarness": "claude-code"},
-    )
-    assert r_put.status_code == 200, r_put.text
-    assert r_put.json()["enabled"] is True
-
-    # 省略 builder/reviewer 启动双引擎协作流 → 自动按智能路由分配 codex + claude-code
+    # 省略 builder/reviewer 启动双引擎协作流 → 从可用引擎里补齐 codex 编码、换一家 claude-code 审查
     r_pipe = client.post(
         f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipeline",
         headers=owner_h,

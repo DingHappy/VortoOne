@@ -1,5 +1,8 @@
 import type {
   DualPipelineRunRecord,
+  TeamBuiltinRole,
+  TeamChannelCard,
+  TeamRoleCard,
   AccountDeletionPlan,
   ActiveRun,
   Agent,
@@ -2178,6 +2181,34 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         });
         return { previous };
       },
+      teamCards: async (orgId) => {
+        state.calls.push({ method: "agents.teamCards", args: [orgId] });
+        const cards: Record<string, TeamRoleCard | TeamChannelCard> = { ...demoTeamCards };
+        const owner = state.members.find((m) => m.role === "owner") ?? state.members[0];
+        if (owner && !cards[`person:${owner.userId}`]) cards[`person:${owner.userId}`] = demoDefaultCard("owner");
+        for (const agent of listed()) {
+          if (!cards[`agent:${agent.id}`])
+            cards[`agent:${agent.id}`] = {
+              role: "",
+              title: "",
+              duties: agent.instructions ?? "",
+              handoff: [],
+              decisions: "",
+              defaulted: true,
+            };
+        }
+        return { roles: DEMO_TEAM_ROLES, cards, editable: true };
+      },
+      saveTeamCard: async (orgId, kind, id, card) => {
+        state.calls.push({ method: "agents.saveTeamCard", args: [orgId, kind, id, card] });
+        demoTeamCards[`${kind}:${id}`] = { ...card, defaulted: false } as TeamRoleCard | TeamChannelCard;
+        return { ok: true, subject: `${kind}:${id}`, card: demoTeamCards[`${kind}:${id}`] ?? null };
+      },
+      resetTeamCard: async (orgId, kind, id) => {
+        state.calls.push({ method: "agents.resetTeamCard", args: [orgId, kind, id] });
+        delete demoTeamCards[`${kind}:${id}`];
+        return { ok: true, subject: `${kind}:${id}`, card: null };
+      },
       team: async () => ({
         agents: listed().map((a) => ({
           id: a.id,
@@ -3533,17 +3564,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("approvals.cancelDualPipeline", orgId, projectName, runId);
         return { ok: true, run: setDemoPipelineStage(projectName, runId, "cancelled") };
       },
-      updateHarnessRouting: async (orgId, input) => {
-        log("approvals.updateHarnessRouting", orgId, input);
-        return {
-          enabled: input.enabled ?? true,
-          chatHarness: input.chatHarness ?? "vortocode",
-          buildHarness: input.buildHarness ?? "codex",
-          reviewHarness: input.reviewHarness ?? "claude-code",
-          recommended: { chatHarness: "vortocode", buildHarness: "codex", reviewHarness: "claude-code" },
-          updatedAt: new Date().toISOString(),
-        };
-      },
       harnessQuotas: async (orgId, refresh = false) => {
         log("approvals.harnessQuotas", orgId, refresh);
         return {
@@ -4321,6 +4341,43 @@ export function fakeAgentBrain(agentId: string, patch: Partial<AgentBrain> = {})
   if (patch.machines) return brain;
   const computer = brain.computer ?? { machineId: "machine_1", name: "MacBook", online: true };
   return { ...brain, machines: [{ ...computer, options: brain.options }] };
+}
+
+const DEMO_TEAM_ROLES: TeamBuiltinRole[] = [
+  {
+    id: "product",
+    title: "产品",
+    duties: "想清楚做什么、为什么做；写规格书和验收标准。",
+    handoff: ["owner", "dev"],
+    decisions: "方向和范围找所有者。",
+  },
+  {
+    id: "dev",
+    title: "开发",
+    duties: "按规格书在一次性项目副本里改代码，跑项目测试。",
+    handoff: ["qa"],
+    decisions: "规格不清楚时退回产品。",
+  },
+  {
+    id: "qa",
+    title: "测试",
+    duties: "按验收标准逐条检查交付，兼做代码审查。",
+    handoff: ["owner"],
+    decisions: "通过后请所有者验收和合并。",
+  },
+  { id: "owner", title: "所有者", duties: "定方向、批准规格书、验收交付、决定推送和合并。", handoff: [], decisions: "" },
+];
+const demoTeamCards: Record<string, TeamRoleCard | TeamChannelCard> = {};
+function demoDefaultCard(id: TeamBuiltinRole["id"]): TeamRoleCard {
+  const role = DEMO_TEAM_ROLES.find((r) => r.id === id);
+  return {
+    role: id,
+    title: "",
+    duties: role?.duties ?? "",
+    handoff: [...(role?.handoff ?? [])],
+    decisions: role?.decisions ?? "",
+    defaulted: true,
+  };
 }
 
 let demoPipelineRuns: DualPipelineRunRecord[] = [];

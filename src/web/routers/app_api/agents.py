@@ -915,3 +915,90 @@ async def agent_scopes(org_id: str, agent_id: str):
     if not _known_agent(org_id, agent_id):
         return _error(404, "not_found", "没有这个角色")
     return {"scopes": []}
+
+
+# ── 分工表（ADR-038 第 1 步）：全家能读，只有所有者能改 ─────────────────────────────────────────────
+
+class _TeamCardBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    card: Dict[str, Any]
+
+
+def _team_cards_view(root: str, who) -> Dict[str, Any]:
+    from src.web import app_channels
+    from src.web.app_team_cards import effective_cards
+    view = effective_cards(root)
+    if who.is_owner:
+        return {**view, "editable": True}
+    seen_agents = {row["id"] for row in app_members.directory_agents(root, who)}
+    seen_channels = {row["id"] for row in app_channels.channels(root).list(who)}
+    cards = {key: card for key, card in view["cards"].items()
+             if key.startswith("person:")
+             or (key.startswith("agent:") and key[6:] in seen_agents)
+             or (key.startswith("channel:") and key[8:] in seen_channels)}
+    return {**view, "cards": cards, "editable": False}
+
+
+@router.get(_ORG + "/team-cards", member=member_auth.ALLOW)
+async def get_team_cards(org_id: str, request: Request, response: Response):
+    """分工表：每个人、每个 agent 的角色卡和每个频道的频道卡（成员只看到自己看得到的 agent 与频道）。"""
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    response.headers["Cache-Control"] = "no-store"
+    return await _members_call(lambda: _team_cards_view(root, who))
+
+
+def _team_card_refusal(request: Request, root: str):
+    who = member_auth.principal(request, root)
+    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
+        return _error(403, "forbidden", "只有已认证的所有者能改分工表")
+    if not member_auth.same_origin(request):
+        return _error(403, "forbidden", "跨源请求不能改分工表")
+    return None
+
+
+@router.put(_ORG + "/team-cards/{kind}/{subject_id}")
+async def put_team_card(org_id: str, kind: str, subject_id: str, body: _TeamCardBody, request: Request,
+                        response: Response):
+    from src.web.app_team_cards import effective_cards, subject_known
+    from src.workflow.members.team_cards import TeamCards, check_card, check_subject
+    root = _pkg()._root(org_id)
+    response.headers["Cache-Control"] = "no-store"
+    refusal = _team_card_refusal(request, root)
+    if refusal is not None:
+        return refusal
+    subject = f"{kind}:{subject_id}"
+    try:
+        check_subject(subject)
+        if not await asyncio.to_thread(subject_known, root, subject):
+            return _error(404, "not_found", "家里没有这个人、agent 或频道")
+        lead = check_card(subject, body.card).get("lead")
+        if lead and not await asyncio.to_thread(subject_known, root, lead):
+            return _error(422, "invalid_card", "牵头人不在这个家里")
+        await asyncio.to_thread(TeamCards(root).set, subject, body.card)
+    except ValueError as error:
+        return _error(422, "invalid_card", str(error))
+    view = await asyncio.to_thread(effective_cards, root)
+    return {"ok": True, "subject": subject, "card": view["cards"].get(subject)}
+
+
+@router.delete(_ORG + "/team-cards/{kind}/{subject_id}")
+async def delete_team_card(org_id: str, kind: str, subject_id: str, request: Request, response: Response):
+    """删掉写过的卡：agent 回到按新建角色给的默认卡，所有者回到默认卡，其他人和频道回到「未定」。"""
+    from src.web.app_team_cards import effective_cards
+    from src.workflow.members.team_cards import TeamCards, check_subject
+    root = _pkg()._root(org_id)
+    response.headers["Cache-Control"] = "no-store"
+    refusal = _team_card_refusal(request, root)
+    if refusal is not None:
+        return refusal
+    subject = f"{kind}:{subject_id}"
+    try:
+        check_subject(subject)
+    except ValueError as error:
+        return _error(422, "invalid_card", str(error))
+    await asyncio.to_thread(TeamCards(root).remove, subject)
+    view = await asyncio.to_thread(effective_cards, root)
+    return {"ok": True, "subject": subject, "card": view["cards"].get(subject)}

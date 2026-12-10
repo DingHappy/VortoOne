@@ -1920,14 +1920,6 @@ class _ResumePipelineBody(BaseModel):
     reviewerHarnessId: str = Field(default="", max_length=64)
 
 
-class _HarnessRoutingBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool | None = None
-    chatHarness: str | None = Field(default=None, max_length=64)
-    buildHarness: str | None = Field(default=None, max_length=64)
-    reviewHarness: str | None = Field(default=None, max_length=64)
-
-
 @router.get(_ORG + "/projects/{project_name}/branches")
 async def list_project_delivery_branches(
     org_id: str,
@@ -2111,9 +2103,7 @@ async def dual_harness_project_pipeline(
             alt = suggest_builder(usable, exclude=[builder_id])
             hint = f"；现在可以换 {ready[alt].get('name') or alt} 来写" if alt else "；现在没有别的可用编码引擎"
             return _error(409, "harness_rate_limited", exhausted[builder_id] + hint)
-        builder_id, reviewer_id = await asyncio.to_thread(
-            resolve_pipeline_harnesses, root, usable, builder_id, reviewer_id
-        )
+        builder_id, reviewer_id = resolve_pipeline_harnesses(usable, builder_id, reviewer_id)
     if not builder_id:
         if exhausted:
             return _error(409, "harness_rate_limited", "；".join(exhausted.values()) + "，暂时没有可用的编码引擎")
@@ -2252,53 +2242,6 @@ async def cancel_project_dual_pipeline(
     return {"ok": True, "run": updated}
 
 
-@router.get(_ORG + "/harness-routing")
-async def get_harness_routing(org_id: str, request: Request, response: Response):
-    """读取多模型智能自动路由策略（含基于当前已就绪引擎的自动推荐）。"""
-    from src.agents.harness_registry import inspect_all_harnesses
-    from src.agents.harness_routing import load_routing_policy
-
-    root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
-    response.headers["Cache-Control"] = "no-store"
-    if not who.is_owner or not app_staff.owner_proof(request):
-        return _error(403, "forbidden", "只有已认证的所有者能查看智能路由策略")
-    all_h = await inspect_all_harnesses()
-    ready_ids = [str(item.get("id") or "") for item in all_h.get("harnesses", []) if item.get("ready")]
-    return await asyncio.to_thread(load_routing_policy, root, ready_ids)
-
-
-@router.put(_ORG + "/harness-routing")
-async def update_harness_routing(
-    org_id: str,
-    body: _HarnessRoutingBody,
-    request: Request,
-    response: Response,
-):
-    """更新多模型智能自动路由策略（日常对话 / 编码构建 / 交叉审查默认分工）。"""
-    from src.agents.harness_registry import inspect_all_harnesses
-    from src.agents.harness_routing import save_routing_policy
-
-    root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
-    response.headers["Cache-Control"] = "no-store"
-    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
-        return _error(403, "forbidden", "只有已认证的所有者能修改智能路由策略")
-    if not member_auth.same_origin(request):
-        return _error(403, "forbidden", "跨源请求不能修改智能路由策略")
-    all_h = await inspect_all_harnesses()
-    ready_ids = [str(item.get("id") or "") for item in all_h.get("harnesses", []) if item.get("ready")]
-    return await asyncio.to_thread(
-        save_routing_policy,
-        root,
-        enabled=body.enabled,
-        chat_harness=body.chatHarness,
-        build_harness=body.buildHarness,
-        review_harness=body.reviewHarness,
-        ready_ids=ready_ids,
-    )
-
-
 class _MainHarnessUpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     harnessId: str = Field(default="", max_length=64)
@@ -2308,7 +2251,6 @@ class _MainHarnessUpdateBody(BaseModel):
 async def list_harnesses(org_id: str, request: Request, response: Response):
     """列出所有主流外部 Harness（ChatGPT/Codex、Claude Code、Gemini CLI、Antigravity、OpenCode、DeepSeek、Pi、Qwen）状态。"""
     from src.agents.harness_registry import inspect_all_harnesses
-    from src.agents.harness_routing import load_routing_policy
     from src.agents.harness_sessions import MainHarnessSessions
     from src.memory.assistant_profile import harness_override
 
@@ -2322,8 +2264,6 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     projects = await asyncio.to_thread(_projects_view)
     active_main = await asyncio.to_thread(harness_override, root)
     session_summary = await asyncio.to_thread(MainHarnessSessions(root).summary)
-    ready_ids = [str(item.get("id") or "") for item in payload.get("harnesses", []) if item.get("ready")]
-    routing = await asyncio.to_thread(load_routing_policy, root, ready_ids)
     for item in payload.get("harnesses", []):
         hid = str(item.get("id") or "")
         item["boundAgents"] = bound.get(hid, [])
@@ -2331,7 +2271,6 @@ async def list_harnesses(org_id: str, request: Request, response: Response):
     payload["projects"] = projects
     payload["mainHarness"] = active_main or "vortocode"
     payload["mainHarnessSessions"] = session_summary
-    payload["routing"] = routing
     return payload
 
 

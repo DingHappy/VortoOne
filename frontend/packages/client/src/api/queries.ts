@@ -157,7 +157,6 @@ import type {
   CrossReviewInput,
   DualPipelineInput,
   ResumeDualPipelineInput,
-  HarnessRoutingInput,
   HarnessRunInput,
   RegisterProjectInput,
   RemoteAccessStatus,
@@ -193,6 +192,9 @@ import type {
   ThreadCreateInput,
   ThreadFilters,
   ThreadInfo,
+  TeamCardKind,
+  TeamChannelCard,
+  TeamRoleCard,
   ThreadPage,
   ThreadPatch,
   ToolDecision,
@@ -706,6 +708,38 @@ export const useTeam = (orgId: string) => {
     refetchOnWindowFocus: true,
   });
 };
+
+/** 分工表（ADR-038）：全家能读，只有所有者能改。 */
+export const useTeamCards = (orgId: string) => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.teamCards(orgId), queryFn: () => api.agents.teamCards(orgId), staleTime: 30_000 });
+};
+
+export function useSaveTeamCard(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      kind,
+      id,
+      card,
+    }: {
+      kind: TeamCardKind;
+      id: string;
+      card: Omit<TeamRoleCard, "defaulted"> | Omit<TeamChannelCard, "defaulted">;
+    }) => api.agents.saveTeamCard(orgId, kind, id, card),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.teamCards(orgId) }),
+  });
+}
+
+export function useResetTeamCard(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id }: { kind: TeamCardKind; id: string }) => api.agents.resetTeamCard(orgId, kind, id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.teamCards(orgId) }),
+  });
+}
 
 export const useModels = (refreshOnMount = false) => {
   const api = useApi();
@@ -2317,17 +2351,6 @@ export function useProjectDualPipelines(orgId: string, projectName: string, enab
     queryFn: () => api.approvals.projectDualPipelines(orgId, projectName),
     enabled: enabled && Boolean(projectName),
     refetchInterval,
-  });
-}
-
-export function useUpdateHarnessRouting(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: HarnessRoutingInput) => api.approvals.updateHarnessRouting(orgId, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
-    },
   });
 }
 
