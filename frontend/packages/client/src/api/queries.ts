@@ -155,8 +155,6 @@ import type {
   PhoneKeys,
   CreateHarnessAgentInput,
   CrossReviewInput,
-  DualPipelineInput,
-  ResumeDualPipelineInput,
   HarnessRunInput,
   RegisterProjectInput,
   RemoteAccessStatus,
@@ -2310,47 +2308,6 @@ export function useResetMainHarnessSession(orgId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.harnesses(orgId) });
     },
-  });
-}
-
-export function useRunDualPipeline(orgId: string, projectName: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: DualPipelineInput) => api.approvals.runDualPipeline(orgId, projectName, input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.projectBranches(orgId, projectName) });
-      void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) });
-    },
-  });
-}
-
-export function useResumeDualPipeline(orgId: string, projectName: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ runId, ...input }: ResumeDualPipelineInput & { runId: string }) =>
-      api.approvals.resumeDualPipeline(orgId, projectName, runId, input),
-    onSettled: () => void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) }),
-  });
-}
-
-export function useCancelDualPipeline(orgId: string, projectName: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (runId: string) => api.approvals.cancelDualPipeline(orgId, projectName, runId),
-    onSettled: () => void qc.invalidateQueries({ queryKey: keys.projectDualPipelines(orgId, projectName) }),
-  });
-}
-
-export function useProjectDualPipelines(orgId: string, projectName: string, enabled = true, refetchInterval?: number | false) {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.projectDualPipelines(orgId, projectName),
-    queryFn: () => api.approvals.projectDualPipelines(orgId, projectName),
-    enabled: enabled && Boolean(projectName),
-    refetchInterval,
   });
 }
 

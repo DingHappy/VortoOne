@@ -530,52 +530,6 @@ public final class MobileV2API: Sendable {
         )
     }
 
-    public func runDualPipeline(
-        origin: String,
-        token: String,
-        projectName: String,
-        builderHarnessId: String,
-        reviewerHarnessId: String,
-        task: String,
-        focus: String = ""
-    ) async throws -> V2DualPipelineResponse {
-        struct Body: Encodable {
-            let builderHarnessId: String
-            let reviewerHarnessId: String
-            let task: String
-            let focus: String
-        }
-        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
-        return try await request(
-            origin: origin,
-            method: "POST",
-            path: "/api/mobile/v2/projects/\(encoded)/dual-pipeline",
-            token: token,
-            body: Body(
-                builderHarnessId: builderHarnessId,
-                reviewerHarnessId: reviewerHarnessId,
-                task: task,
-                focus: focus
-            )
-        )
-    }
-
-    public func projectDualPipelines(
-        origin: String,
-        token: String,
-        projectName: String,
-        limit: Int = 20
-    ) async throws -> V2DualPipelineRunsResponse {
-        let encoded = projectName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? projectName
-        return try await request(
-            origin: origin,
-            method: "GET",
-            path: "/api/mobile/v2/projects/\(encoded)/dual-pipelines",
-            query: [URLQueryItem(name: "limit", value: String(limit))],
-            token: token
-        )
-    }
-
     public func updateHarnessRouting(
         origin: String,
         token: String,

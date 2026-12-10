@@ -229,34 +229,6 @@ final class WorkspaceStore: ObservableObject {
         return try await api.mergeProjectBranch(origin: ws.origin, token: token, projectName: projectName, branch: branch)
     }
 
-    func runDualPipeline(
-        projectName: String,
-        builderHarnessId: String,
-        reviewerHarnessId: String,
-        task: String,
-        focus: String = ""
-    ) async throws -> V2DualPipelineResponse {
-        guard let ws = activeWorkspace, let token = activeToken else {
-            throw MobileV2APIError.unauthorized("尚未连接到工作区")
-        }
-        return try await api.runDualPipeline(
-            origin: ws.origin,
-            token: token,
-            projectName: projectName,
-            builderHarnessId: builderHarnessId,
-            reviewerHarnessId: reviewerHarnessId,
-            task: task,
-            focus: focus
-        )
-    }
-
-    func fetchProjectDualPipelines(projectName: String) async throws -> [V2DualPipelineRunRecord] {
-        guard let ws = activeWorkspace, let token = activeToken else {
-            throw MobileV2APIError.unauthorized("尚未连接到工作区")
-        }
-        return try await api.projectDualPipelines(origin: ws.origin, token: token, projectName: projectName).runs
-    }
-
     func updateHarnessRouting(enabled: Bool? = nil, buildHarness: String? = nil, reviewHarness: String? = nil) async {
         guard let ws = activeWorkspace, let token = activeToken, isOwner else { return }
         do {

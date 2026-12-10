@@ -992,130 +992,8 @@ def test_main_harness_persistent_sessions_resume_recover_and_reset(monkeypatch, 
     assert r_reset.json()["mainHarnessSessions"]["claude-code"]["active"] is True
 
 
-def test_dual_harness_build_and_cross_review_pipeline(monkeypatch, tmp_path, isolated_personal_codex_git):
-    """一键双引擎协作流（Build + Cross-Review）：隔离副本写代码 → 落交付分支 → 自动交叉审查 → 一键安全合入。"""
-    from pathlib import Path
-    import subprocess
-    from fastapi.testclient import TestClient
-
-    from src.agents import harness_registry as hr
-    from src.agents import harness_review as hrev
-    from src.agents import team_engines
-    from src.agents.backends.acp import AcpResult
-    from src.web import app_views
-    from src.web.server import app
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-dual-token")
-    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(tmp_path / "resident_projects.json"))
-    org_id = app_views.home_id(str(tmp_path))
-
-    repo = tmp_path / "dual-repo"
-    repo.mkdir()
-    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
-    git("init", "-b", "main")
-    git("config", "user.email", "test@vortoone.local")
-    git("config", "user.name", "VortoOne Test")
-    (repo / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
-    git("add", "calc.py")
-    git("commit", "-m", "initial")
-
-    ready_codex = {
-        "id": "codex",
-        "name": "ChatGPT (Codex)",
-        "vendor": "OpenAI / ChatGPT",
-        "protocol": "cli",
-        "status": "ready",
-        "installed": True,
-        "ready": True,
-        "binaryPath": "/usr/local/bin/codex",
-        "model": None,
-        "capabilities": ["chat", "code"],
-        "installUrl": "https://developers.openai.com/codex/cli/",
-        "authCommand": "codex login",
-        "summaryZh": "Codex",
-        "summaryEn": "Codex",
-    }
-    ready_claude = {**ready_codex, "id": "claude-code", "name": "Claude Code", "vendor": "Anthropic"}
-    ready_gemini = {**ready_codex, "id": "gemini-cli", "name": "Gemini CLI", "vendor": "Google", "protocol": "acp"}
-
-    async def fake_inspect_harness(hid: str):
-        return {"codex": dict(ready_codex), "claude-code": dict(ready_claude), "gemini-cli": dict(ready_gemini)}.get(hid)
-
-    async def fake_run_developer(engine, model, prompt, *, timeout, child_id, workdir, check, **_kw):
-        assert engine == "codex"
-        assert callable(check)
-        check()
-        target_file = Path(workdir) / "calc.py"
-        target_file.write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
-        return AcpResult(text="已为 add 函数补充类型标注。")
-
-    async def fake_run_harness_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, **_kw):
-        assert hid == "claude-code"
-        assert "+def add(a: int, b: int) -> int:" in prompt
-        return {
-            "harnessId": hid,
-            "ok": True,
-            "text": "1. 总体结论：推荐合入\n2. 类型标注准确无回归",
-            "error": None,
-            "model": None,
-        }
-
-    monkeypatch.setattr(hr, "inspect_harness", fake_inspect_harness)
-    monkeypatch.setattr(team_engines, "run_developer", fake_run_developer)
-    monkeypatch.setattr(hrev, "run_harness_turn", fake_run_harness_turn)
-
-    client = TestClient(app)
-    owner_h = {"Authorization": "Bearer owner-dual-token", "Origin": "http://testserver"}
-
-    assert client.post(
-        f"/api/app/organizations/{org_id}/projects",
-        headers=owner_h,
-        json={"name": "DualRepo", "repoRoot": str(repo)},
-    ).status_code == 200
-
-    # 只读引擎作为 builder 被拒绝（400）
-    r_bad_builder = client.post(
-        f"/api/app/organizations/{org_id}/projects/DualRepo/dual-pipeline",
-        headers=owner_h,
-        json={"task": "补充类型标注", "builderHarnessId": "gemini-cli", "reviewerHarnessId": "claude-code"},
-    )
-    assert r_bad_builder.status_code == 400
-
-    # Codex 写代码 → Claude Code 自动交叉 Review
-    r_pipe = client.post(
-        f"/api/app/organizations/{org_id}/projects/DualRepo/dual-pipeline",
-        headers=owner_h,
-        json={
-            "task": "给 calc.py 里的 add 函数补充类型标注",
-            "builderHarnessId": "codex",
-            "reviewerHarnessId": "claude-code",
-            "focus": "检查签名兼容性",
-        },
-    )
-    assert r_pipe.status_code == 200, r_pipe.text
-    data = r_pipe.json()
-    assert data["ok"] is True
-    assert data["branch"].startswith("vorto/team-dual-")
-    assert data["filesCount"] == 1
-    assert data["reviewOk"] is True
-    assert "推荐合入" in data["review"]
-    # 主分支尚未被改动（隔离 worktree 保护）
-    assert "-> int:" not in (repo / "calc.py").read_text(encoding="utf-8")
-
-    # 没有远端：切到非默认分支后才能本地合入交付分支
-    git("checkout", "-b", "develop")
-    r_merge = client.post(
-        f"/api/app/organizations/{org_id}/projects/DualRepo/merge",
-        headers=owner_h,
-        json={"branch": data["branch"]},
-    )
-    assert r_merge.status_code == 200, r_merge.text
-    assert "-> int:" in (repo / "calc.py").read_text(encoding="utf-8")
-
-
-def test_mobile_v2_reset_session_and_dual_pipeline_proxy(monkeypatch, tmp_path):
-    """Mobile V2 代理路由：Owner 可重置主助手持久会话并发起双引擎协作流，非 Owner 被拒绝（403）。"""
+def test_mobile_v2_reset_session_proxy(monkeypatch, tmp_path):
+    """Mobile V2 代理路由：Owner 可重置主助手持久会话，非 Owner 被拒绝（403）；双引擎协作流的手机接口已删除。"""
     from fastapi.testclient import TestClient
     from src.web.routers import mobile_v2
     from src.web.server import app
@@ -1127,24 +1005,6 @@ def test_mobile_v2_reset_session_and_dual_pipeline_proxy(monkeypatch, tmp_path):
         calls.append((method, app_path, json_body, timeout))
         if app_path.endswith("/main-harness/reset"):
             return 200, {"ok": True, "reset": ["claude-code"], "mainHarnessSessions": {}}
-        if app_path.endswith("/dual-pipeline"):
-            return 200, {
-                "ok": True,
-                "project": "DualRepo",
-                "branch": "vorto/team-dual-abc123-r1",
-                "baseBranch": "main",
-                "builderHarnessId": "codex",
-                "reviewerHarnessId": "claude-code",
-                "buildSummary": "done",
-                "diff": "+pass",
-                "diffStat": "1 file changed",
-                "filesCount": 1,
-                "truncated": False,
-                "reviewOk": True,
-                "review": "LGTM",
-                "reviewError": None,
-                "error": None,
-            }
         return 404, {"error": "not_found"}
 
     monkeypatch.setattr(mobile_v2, "_proxy_app", fake_proxy_app)
@@ -1153,128 +1013,18 @@ def test_mobile_v2_reset_session_and_dual_pipeline_proxy(monkeypatch, tmp_path):
     # 非 Owner 拒绝 403
     monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "member", "user_id": "m1"})
     assert client.post("/api/mobile/v2/main-harness/reset", json={"harnessId": "claude-code"}).status_code == 403
-    assert client.post(
-        "/api/mobile/v2/projects/DualRepo/dual-pipeline",
-        json={"builderHarnessId": "codex", "reviewerHarnessId": "claude-code", "task": "test"},
-    ).status_code == 403
 
-    # Owner 放行并正确透传长超时
+    # Owner 放行
     monkeypatch.setattr(mobile_v2, "_authenticate", lambda _req: {"role": "owner", "user_id": "owner"})
     r_rst = client.post("/api/mobile/v2/main-harness/reset", json={"harnessId": "claude-code"})
     assert r_rst.status_code == 200, r_rst.text
     assert r_rst.json()["reset"] == ["claude-code"]
 
-    r_pipe = client.post(
+    gone = client.post(
         "/api/mobile/v2/projects/DualRepo/dual-pipeline",
-        json={"builderHarnessId": "codex", "reviewerHarnessId": "claude-code", "task": "补充类型标注", "focus": "回归"},
+        json={"builderHarnessId": "codex", "reviewerHarnessId": "claude-code", "task": "补充类型标注"},
     )
-    assert r_pipe.status_code == 200, r_pipe.text
-    assert r_pipe.json()["branch"] == "vorto/team-dual-abc123-r1"
-    assert calls[-1][0] == "POST"
-    assert calls[-1][1].endswith("/projects/DualRepo/dual-pipeline")
-    assert calls[-1][3] == 300.0
-
-
-def test_pipeline_fills_missing_harnesses_and_keeps_run_history(monkeypatch, tmp_path, isolated_personal_codex_git):
-    """全局路由已删（ADR-038）：省略引擎时从可用引擎里补齐（审查换一家）；双引擎运行历史持久化与合入标记。"""
-    from pathlib import Path
-    import subprocess
-    from fastapi.testclient import TestClient
-
-    from src.agents import harness_registry as hr
-    from src.agents import harness_review as hrev
-    from src.agents import team_engines
-    from src.agents.backends.acp import AcpResult
-    from src.web import app_views
-    from src.web.server import app
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("VORTOONE_API_TOKEN", "owner-route-token")
-    monkeypatch.setenv("VORTOONE_RESIDENT_PROJECTS", str(tmp_path / "resident_projects.json"))
-    org_id = app_views.home_id(str(tmp_path))
-
-    repo = tmp_path / "route-repo"
-    repo.mkdir()
-    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
-    git("init", "-b", "main")
-    git("config", "user.email", "test@vortoone.local")
-    git("config", "user.name", "VortoOne Test")
-    (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
-    git("add", "app.py")
-    git("commit", "-m", "init")
-
-    ready_codex = {"id": "codex", "name": "ChatGPT (Codex)", "ready": True, "status": "ready"}
-    ready_claude = {"id": "claude-code", "name": "Claude Code", "ready": True, "status": "ready"}
-
-    async def fake_all():
-        return {"harnesses": [dict(ready_codex), dict(ready_claude)]}
-
-    async def fake_one(hid: str):
-        return {"codex": dict(ready_codex), "claude-code": dict(ready_claude)}.get(hid)
-
-    async def fake_dev(engine, model, prompt, *, timeout, child_id, workdir, check, **_kw):
-        assert engine == "codex"
-        check()
-        (Path(workdir) / "app.py").write_text("x: int = 2\n", encoding="utf-8")
-        return AcpResult(text="updated x")
-
-    async def fake_turn(hid: str, prompt: str, *, model: str = "", timeout: float = 120.0, **_kw):
-        assert hid == "claude-code"
-        return {"harnessId": hid, "ok": True, "text": "LGTM", "error": None, "model": None}
-
-    monkeypatch.setattr(hr, "inspect_all_harnesses", fake_all)
-    monkeypatch.setattr(hr, "inspect_harness", fake_one)
-    monkeypatch.setattr(team_engines, "run_developer", fake_dev)
-    monkeypatch.setattr(hrev, "run_harness_turn", fake_turn)
-
-    client = TestClient(app)
-    owner_h = {"Authorization": "Bearer owner-route-token", "Origin": "http://testserver"}
-    assert client.post(
-        f"/api/app/organizations/{org_id}/projects",
-        headers=owner_h,
-        json={"name": "RouteRepo", "repoRoot": str(repo)},
-    ).status_code == 200
-
-    # 全局路由接口已经删掉
-    assert client.get(f"/api/app/organizations/{org_id}/harness-routing", headers=owner_h).status_code in {404, 405}
-    harnesses = client.get(f"/api/app/organizations/{org_id}/harnesses", headers=owner_h)
-    assert harnesses.status_code == 200 and "routing" not in harnesses.json()
-
-    # 省略 builder/reviewer 启动双引擎协作流 → 从可用引擎里补齐 codex 编码、换一家 claude-code 审查
-    r_pipe = client.post(
-        f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipeline",
-        headers=owner_h,
-        json={"task": "update x to 2"},
-    )
-    assert r_pipe.status_code == 200, r_pipe.text
-    pipe = r_pipe.json()
-    assert pipe["ok"] is True
-    assert pipe["runId"]
-    assert pipe["stage"] == "done"
-    assert pipe["builderHarnessId"] == "codex"
-    assert pipe["reviewerHarnessId"] == "claude-code"
-
-    # 查询历史记录：应持久化且处于 done 状态
-    r_hist = client.get(f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipelines", headers=owner_h)
-    assert r_hist.status_code == 200, r_hist.text
-    runs = r_hist.json()["runs"]
-    assert len(runs) == 1
-    assert runs[0]["id"] == pipe["runId"]
-    assert runs[0]["stage"] == "done"
-    assert runs[0]["merged"] is False
-
-    # 合入后历史记录自动更新为 merged（没有远端，在非默认分支上本地合入）
-    git("checkout", "-b", "develop")
-    r_merge = client.post(
-        f"/api/app/organizations/{org_id}/projects/RouteRepo/merge",
-        headers=owner_h,
-        json={"branch": pipe["branch"]},
-    )
-    assert r_merge.status_code == 200, r_merge.text
-    r_hist2 = client.get(f"/api/app/organizations/{org_id}/projects/RouteRepo/dual-pipelines", headers=owner_h)
-    assert r_hist2.json()["runs"][0]["merged"] is True
-    assert r_hist2.json()["runs"][0]["stage"] == "merged"
-    assert r_hist2.json()["runs"][0]["commitSha"] == r_merge.json()["commitSha"]
+    assert gone.status_code in {404, 405}
 
 
 def test_owner_harness_quotas_and_permission_isolation(monkeypatch, tmp_path):

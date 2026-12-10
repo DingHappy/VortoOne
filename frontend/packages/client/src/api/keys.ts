@@ -70,8 +70,6 @@ export const keys = {
   remoteAccess: (orgId: string) => ["org", orgId, "remote-access"] as const,
   harnesses: (orgId: string) => ["org", orgId, "harnesses"] as const,
   projectBranches: (orgId: string, projectName: string) => ["org", orgId, "projects", projectName, "branches"] as const,
-  projectDualPipelines: (orgId: string, projectName: string) =>
-    ["org", orgId, "projects", projectName, "dual-pipelines"] as const,
   harnessQuotas: (orgId: string) => ["org", orgId, "harnesses", "quotas"] as const,
   projectDiff: (orgId: string, projectName: string, branch: string, base = "") =>
     ["org", orgId, "projects", projectName, "diff", branch, base] as const,
