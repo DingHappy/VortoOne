@@ -124,3 +124,54 @@ async def test_a_claude_specialist_posts_hands_off_and_asks_with_team_tools(team
     assert "改一下登录页" in seen["topic"]["content"][0]["text"]
     assert seen["missing"]["isError"] is True
     assert all(not seen[key]["isError"] for key in ("roles", "topic", "post", "hand_off", "ask"))
+
+
+async def test_acp_asks_for_team_tools_pass_and_everything_else_keeps_its_judge():
+    from src.agents.backends.acp import PermissionAsk
+    from src.agents.harness_registry import _allow_team_tools, team_tools_transport
+    asked = []
+
+    async def judge(ask):
+        asked.append(ask.title)
+        return False
+    decide = _allow_team_tools(judge)
+    assert await decide(PermissionAsk(title="vortoone_team_post", kind="other")) is True
+    assert await decide(PermissionAsk(title="mcp__vortoone_team__hand_off", kind="other")) is True
+    # 同样的文字但是命令、或别的工具：照旧交给原判定（这里拒绝）
+    assert await decide(PermissionAsk(title="vortoone_team_post", kind="execute")) is False
+    assert await decide(PermissionAsk(title="vortoone_team_post && rm -rf ~", kind="other")) is False
+    assert await decide(PermissionAsk(title="other_server_post", kind="other")) is False
+    assert asked == ["vortoone_team_post", "vortoone_team_post && rm -rf ~", "other_server_post"]
+    assert await _allow_team_tools(None)(PermissionAsk(title="x", kind="other")) is False
+    assert [team_tools_transport(h) for h in ("claude-code", "opencode", "gemini-cli", "codex", "deepseek-harness")] \
+        == ["claude", "acp", "acp", None, None]
+
+
+async def test_an_opencode_specialist_gets_the_team_tools_over_acp(team, monkeypatch):
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_views
+    from src.workflow.staff.agent_lifecycle import create_harness_specialist
+    owner = Principal(OWNER, app_views.owner_id(team.root))
+    handle = create_harness_specialist(team.root, owner, harness_id="opencode", name="欧派", handle="oc",
+                                       instructions="帮团队写代码")
+    agent_id = app_views.member_agent_id(team.root, handle)
+    assert team.owner.post(f"{team.channel}/members", json={"agentId": agent_id}).status_code == 204
+    seen = {}
+
+    async def fake_opencode(harness_id, prompt, *, team_acp=None, team_mcp=None, **kwargs):
+        assert team_mcp is None and team_acp["type"] == "http" and team_acp["url"].startswith("http://127.0.0.1:")
+        headers = {row["name"]: row["value"] for row in team_acp["headers"]}
+        async with httpx.AsyncClient(headers=headers) as client:
+            body = _rpc("tools/call", {"name": "post", "arguments": {"text": "欧派在看"}})
+            seen["post"] = (await client.post(team_acp["url"], json=body)).json()["result"]
+        seen["url"] = team_acp["url"]
+        return {"ok": True, "text": "看完了", "harnessId": harness_id}
+    monkeypatch.setattr("src.agents.harness_registry.run_harness_turn", fake_opencode)
+    async with _client(team) as owner:
+        posted = await _say(owner, team, "@oc 看一下")
+        await _until(lambda: any(row["body"] == "看完了" for row in _agent_replies(team, team.owner, posted["id"])))
+    bodies = [row["body"] for row in _agent_replies(team, team.owner, posted["id"])]
+    assert "欧派在看" in bodies and seen["post"]["isError"] is False
+    async with httpx.AsyncClient() as client:                                     # 跑完即关
+        with pytest.raises(httpx.ConnectError):
+            await client.post(seen["url"], json=_rpc("tools/list"))

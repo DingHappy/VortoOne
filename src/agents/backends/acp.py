@@ -95,6 +95,7 @@ class AcpResult:
     stop_reason: str = ""
     error: str = ""
     networked: bool = False
+    mcp_skipped: bool = False                     # 给了 MCP 但框架不支持 HTTP，没交出去
     tool_calls: List[Dict[str, str]] = field(default_factory=list)
     permissions: List[Dict[str, Any]] = field(default_factory=list)
     followed_up: bool = False
@@ -112,7 +113,8 @@ class AcpSession:
                  decide: Decide = _deny, read_root: Optional[str] = None, write_root: Optional[str] = None,
                  execution_ref: ExecutionRef | None = None,
                  on_snapshot: Callable[[ExecutionSnapshot], None] | None = None,
-                 on_text_chunk: Callable[[str], None] | None = None):
+                 on_text_chunk: Callable[[str], None] | None = None,
+                 mcp_servers: Optional[List[Dict[str, Any]]] = None):
         if not argv:
             raise ValueError("缺少启动命令")
         self.argv = list(argv)
@@ -122,6 +124,11 @@ class AcpSession:
         self.read_root = str(Path(read_root).resolve()) if read_root else None
         self.write_root = str(Path(write_root).resolve()) if write_root else None
         self.result = AcpResult()
+        for server in mcp_servers or []:
+            if server.get("type") != "http" or not str(server.get("url") or "").startswith("http://127.0.0.1:"):
+                raise ValueError("只接本机的 HTTP MCP")
+        self.mcp_servers = list(mcp_servers or [])
+        self._init_reply: Any = None
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._pending: Dict[int, asyncio.Future] = {}
         self._next_id = 0
@@ -372,9 +379,20 @@ class AcpSession:
             raise AcpError(f"框架的 ACP 版本是 {version}，这里只支持 {PROTOCOL_VERSION}")
         return init
 
+    def _mcp_servers(self, init: Any) -> List[Dict[str, Any]]:
+        """只把调用方给的 HTTP MCP 交给框架，且框架要声明支持 HTTP；不支持就不给（团队工具缺席，不降级成别的传法）。"""
+        if not self.mcp_servers:
+            return []
+        caps = ((init or {}).get("agentCapabilities") or {}).get("mcpCapabilities") or {} if isinstance(init, dict) else {}
+        if caps.get("http") is not True:
+            self.result.mcp_skipped = True
+            return []
+        return [dict(server) for server in self.mcp_servers]
+
     async def _handshake(self) -> None:
-        await self._initialize()
-        session = await self._request("session/new", {"cwd": self.cwd, "mcpServers": []})
+        self._init_reply = await self._initialize()
+        init = self._init_reply
+        session = await self._request("session/new", {"cwd": self.cwd, "mcpServers": self._mcp_servers(init)})
         self._session_id = str((session or {}).get("sessionId") or "")
         if not self._session_id:
             raise AcpError("框架没有返回会话 ID")

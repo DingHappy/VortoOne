@@ -66,6 +66,17 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
 TOOL_NAMES = tuple(tool["name"] for tool in TEAM_TOOLS)
 
 
+def acp_permission_titles() -> frozenset:
+    """ACP 框架为团队工具请求权限时的标题（kind 为 other）。只认这些确切写法，别的照常走审批。
+
+    opencode 实测（1.x）根本不为 MCP 工具问权限，标题是 ``vortoone_team_post``；另两种是常见写法。
+    shell 命令的标题可以被模型写成任何文字，但它的 kind 是 execute，不是 other。"""
+    titles = set()
+    for name in TOOL_NAMES:
+        titles.update({f"{SERVER_NAME}_{name}", f"mcp__{SERVER_NAME}__{name}", f"{SERVER_NAME}/{name}"})
+    return frozenset(titles)
+
+
 def claude_tool_rules() -> List[str]:
     """Claude Code 的 --allowedTools 写法：mcp__<服务名>__<工具名>。"""
     return [f"mcp__{SERVER_NAME}__{name}" for name in TOOL_NAMES]
@@ -220,6 +231,11 @@ class TeamMcp:
         """Claude Code --mcp-config 的内容。"""
         return {"mcpServers": {SERVER_NAME: {"type": "http", "url": self.url,
                                              "headers": {"Authorization": f"Bearer {self.token}"}}}}
+
+    def acp_server(self) -> Dict[str, Any]:
+        """ACP session/new 的 mcpServers 一项（HTTP 传法，头是名值对列表）。"""
+        return {"type": "http", "name": SERVER_NAME, "url": self.url,
+                "headers": [{"name": "Authorization", "value": f"Bearer {self.token}"}]}
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:

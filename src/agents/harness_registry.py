@@ -356,6 +356,32 @@ async def inspect_all_harnesses() -> Dict[str, Any]:
     }
 
 
+def team_tools_transport(harness_id: str) -> Optional[str]:
+    """这个 harness 怎么拿团队工具：claude（--mcp-config）、acp（session/new 的 mcpServers），或拿不到。"""
+    if harness_id == "claude-code":
+        return "claude"
+    if harness_id in ACP_COMMANDS and harness_id != "deepseek-harness":   # dsh 走自己的包装器
+        return "acp"
+    return None
+
+
+def _allow_team_tools(decide: Optional[Decide]) -> Decide:
+    """框架为团队工具要权限时直接放行（工具本身只在这个话题里说话，有条数上限）；别的询问照旧交给原判定。"""
+    from src.agents.team_tools import acp_permission_titles
+
+    titles = acp_permission_titles()
+
+    async def judge(ask: Any) -> bool:
+        if str(getattr(ask, "kind", "")) == "other" and str(getattr(ask, "title", "")).strip() in titles:
+            return True
+        if decide is None:
+            return False
+        verdict = decide(ask)
+        return (await verdict if inspect.isawaitable(verdict) else verdict) is True
+
+    return judge
+
+
 async def run_harness_turn(
     harness_id: str,
     prompt: str,
@@ -369,6 +395,7 @@ async def run_harness_turn(
     session_root: str = "",
     system: str = "",
     team_mcp: Optional[tuple] = None,
+    team_acp: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离工作目录，fail-closed 拒绝写/命令）。
 
@@ -536,6 +563,9 @@ async def run_harness_turn(
         session_kwargs: Dict[str, Any] = {"cwd": work_dir, "env": framework_env(spec.id)}
         if decide is not None:
             session_kwargs["decide"] = decide
+        if team_acp is not None:                  # 团队工具（ADR-038 第 2 步）：本机 HTTP MCP，框架不支持就不给
+            session_kwargs["mcp_servers"] = [team_acp]
+            session_kwargs["decide"] = _allow_team_tools(session_kwargs.get("decide"))
         if execution_ref is not None:
             session_kwargs["execution_ref"] = execution_ref
         if on_snapshot is not None:

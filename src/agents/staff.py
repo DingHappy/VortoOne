@@ -690,9 +690,11 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
     )
     where = dispatch.get('channel') or {}
     from src.agents.team_tools import team_tools_available
-    if harness_id == 'claude-code' and where.get('id') and team_tools_available():
+    from src.agents.harness_registry import team_tools_transport
+    transport = team_tools_transport(harness_id)
+    if transport and where.get('id') and team_tools_available():
         # 频道里被叫到：给它这一话题的团队工具（ADR-038 第 2 步）。临时 MCP 随这次运行开关，令牌只认这一话题
-        result = await _with_team_tools(root, task, member, where, turn)
+        result = await _with_team_tools(root, task, member, where, turn, transport)
     else:
         result = await turn()
     check()
@@ -729,8 +731,9 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
 
 
 
-async def _with_team_tools(root, task, member, where, turn):
-    """开一个只为这次运行服务的团队工具 MCP，配置写进 0600 的临时文件交给 Claude Code，跑完即关。"""
+async def _with_team_tools(root, task, member, where, turn, transport):
+    """开一个只为这次运行服务的团队工具 MCP，跑完即关。Claude Code 的配置写进 0600 的临时文件；
+    ACP 框架在开会话时拿到地址和令牌。"""
     import os
     import tempfile
     from src.agents.team_tools import TeamGrant, TeamMcp, claude_tool_rules
@@ -740,6 +743,8 @@ async def _with_team_tools(root, task, member, where, turn):
                       staff=str(member['id']), agent_id='', task_id=task.id,
                       initiator=initiator.id if initiator is not None else None)
     async with TeamMcp(grant) as mcp:
+        if transport == 'acp':
+            return await turn(team_acp=mcp.acp_server())
         with tempfile.TemporaryDirectory(prefix='vorto-team-mcp-') as folder:
             path = os.path.join(folder, 'mcp.json')
             descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
