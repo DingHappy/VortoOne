@@ -133,6 +133,11 @@ async def runtime_lifespan():
                 await app_missions.sweep(root)                 # Mission 重启前结束、还没处理的一步
             except Exception:  # noqa: BLE001
                 logging.getLogger(__name__).warning("Mission 补收尾失败", exc_info=True)
+            try:
+                from src.web import app_discussions
+                await app_discussions.sweep(root)              # 研讨重启前结束、还没处理的一步（ADR-038 第 6 步）
+            except Exception:  # noqa: BLE001
+                logging.getLogger(__name__).warning("研讨补收尾失败", exc_info=True)
             # 完整能力的 agent 用主助理那一套工具（装配在会话层，下层不反向导入）
             from src.agents.staff import set_full_toolset
             from src.web.agent_toolset import main_assistant_toolset

@@ -123,11 +123,9 @@ def _prompt(
             "不要写出私人资料；做不了的如实说明。")
 
 
-def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
-           *, replayed: bool = False) -> None:
-    from src.gateway.audit import append_audit
+def check_can_call(root: str, service, actor, channel_id: str, staff: str) -> Dict[str, Any]:
+    """actor 能不能在这个频道里叫 staff 办事；能就返回 agent 信息，不能抛 ValueError / Refused。"""
     from src.workflow.members.registry import Refused
-    from src.workflow.staff.service import assign_channel_mention
     agent = app_channels.channel_agents(root).get(staff)
     if agent is None or not agent["callable"]:
         raise ValueError("这个 agent 现在不能在频道里办事")
@@ -141,6 +139,14 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
             if agent.get("localSubscription"):
                 raise Refused("这个 agent 用的是所有者本人的订阅，只有所有者能叫它办事；它的回答大家都看得到")
             raise Refused("你不能让这个 agent 办事")
+    return agent
+
+
+def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
+           *, replayed: bool = False) -> None:
+    from src.gateway.audit import append_audit
+    from src.workflow.staff.service import assign_channel_mention
+    agent = check_can_call(root, service, actor, channel_id, staff)
     owner = views.main_chat_key(root)
     if not owner:
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
@@ -380,6 +386,9 @@ def sweep(root: str) -> None:
         dispatch = (task.collaboration or {}).get("dispatch") or {}
         if (dispatch.get("source") == "staff" and dispatch.get("member") and dispatch.get("channel")
                 and not dispatch.get("mission") and not relay_task(task.id)):
+            from src.web import app_discussions
+            if app_discussions.owns(root, task.id):
+                continue                        # 研讨里的一步由 app_discussions.sweep 接着处理
             deliver(root, task)
 
 

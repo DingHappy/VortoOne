@@ -1413,3 +1413,115 @@ async def send_back_channel_verdict(org_id: str, channel_id: str, verdict_id: st
     result = await _verdict_call(request, org_id, channel_id, verdict_id, lambda service, actor:
                                  app_verdicts.send_back(root, service, actor, channel_id, verdict_id, body.note))
     return await _after_spec(request, org_id, channel_id, result)
+
+
+# ── 结构化研讨（ADR-038 第 6 步）：所有者和成员都能发起；所有者和发起的成员能停止、拍板、退回 ──
+
+_DISCUSSION = re.compile(r"dsc_[a-f0-9]{32}")
+
+
+class _DiscussionStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    threadId: str = Field(default="", max_length=64)
+    question: str = Field(min_length=1, max_length=1000)
+    authors: List[str] = Field(min_length=2, max_length=3)
+    critic: str = Field(min_length=1, max_length=64)
+    summarizer: str = Field(min_length=1, max_length=64)
+    rounds: int = Field(default=1, ge=1, le=2)
+
+
+class _DiscussionDecide(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    option: int = Field(ge=1, le=5)
+    note: str = Field(default="", max_length=1000)
+
+
+class _DiscussionSendBack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=1, max_length=1000)
+
+
+async def _discussion_call(request: Request, org_id: str, channel_id: str, discussion_id: str, action):
+    if discussion_id and not _DISCUSSION.fullmatch(discussion_id):
+        return _error(404, "not_found", "没有这次研讨")
+
+    def guarded(service, actor):
+        try:
+            return action(service, actor)
+        except ValueError as error:
+            return _error(409, "discussion.conflict", str(error))
+    result = await _team_call(request, org_id, guarded, channel_id=channel_id)
+    if result is None:
+        return _error(404, "not_found", "没有这次研讨")
+    return result
+
+
+@router.get(_ORG + "/channels/{channel_id}/discussion-plan", member=member_auth.ALLOW_TEAM_CHANNEL)
+async def channel_discussion_plan(org_id: str, channel_id: str, request: Request):
+    from src.web import app_discussions
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _discussion_call(request, org_id, channel_id, "", lambda service, actor:
+                                              app_discussions.plan(root, service, actor, channel_id)))
+
+
+@router.post(_ORG + "/channels/{channel_id}/discussions", status_code=201, member=member_auth.ALLOW_TEAM_CHANNEL)
+async def start_channel_discussion(org_id: str, channel_id: str, body: _DiscussionStart, request: Request):
+    from src.web import app_discussions
+    root = _pkg()._root(org_id)
+    result = await _discussion_call(request, org_id, channel_id, "", lambda service, actor: app_discussions.start(
+        root, service, actor, channel_id, thread=body.threadId.strip(), question=body.question,
+        authors=body.authors, critic=body.critic, summarizer=body.summarizer, rounds=body.rounds))
+    if not isinstance(result, dict):
+        return result
+    try:
+        await _pkg()._dispatch_ready(root)
+        await app_discussions.begin(root, result["id"])
+    except Exception:  # noqa: BLE001 —— 研讨卡已经贴出；叫作者失败在卡片和话题里说明
+        logging.getLogger(__name__).warning("研讨发起后叫作者失败", exc_info=True)
+    return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@router.get(_ORG + "/channels/{channel_id}/discussions/{discussion_id}", member=member_auth.ALLOW_DISCUSSION)
+async def channel_discussion(org_id: str, channel_id: str, discussion_id: str, request: Request):
+    from src.web import app_discussions
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _discussion_call(request, org_id, channel_id, discussion_id, lambda service, actor:
+                                              app_discussions.view(root, service, actor, channel_id, discussion_id)))
+
+
+@router.post(_ORG + "/channels/{channel_id}/discussions/{discussion_id}/stop", member=member_auth.ALLOW_DISCUSSION)
+async def stop_channel_discussion(org_id: str, channel_id: str, discussion_id: str, request: Request):
+    from src.web import app_discussions
+    root = _pkg()._root(org_id)
+    return _spec_shown(await _discussion_call(request, org_id, channel_id, discussion_id, lambda service, actor:
+                                              app_discussions.stop(root, service, actor, channel_id, discussion_id)))
+
+
+@router.post(_ORG + "/channels/{channel_id}/discussions/{discussion_id}/decide", member=member_auth.ALLOW_DISCUSSION)
+async def decide_channel_discussion(org_id: str, channel_id: str, discussion_id: str, body: _DiscussionDecide,
+                                    request: Request):
+    from src.web import app_discussions
+    root = _pkg()._root(org_id)
+    result = await _discussion_call(request, org_id, channel_id, discussion_id, lambda service, actor:
+                                    app_discussions.decide(root, service, actor, channel_id, discussion_id,
+                                                           body.option, body.note))
+    return await _after_spec(request, org_id, channel_id, result)
+
+
+@router.post(_ORG + "/channels/{channel_id}/discussions/{discussion_id}/send-back",
+             member=member_auth.ALLOW_DISCUSSION)
+async def send_back_channel_discussion(org_id: str, channel_id: str, discussion_id: str, body: _DiscussionSendBack,
+                                       request: Request):
+    from src.web import app_discussions
+    root = _pkg()._root(org_id)
+    result = await _discussion_call(request, org_id, channel_id, discussion_id, lambda service, actor:
+                                    app_discussions.send_back(root, service, actor, channel_id, discussion_id,
+                                                              body.note))
+    if not isinstance(result, dict):
+        return result
+    try:
+        await _pkg()._dispatch_ready(root)
+        await app_discussions.redo_memo(root, discussion_id)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).warning("退回备忘后请汇总人重写失败", exc_info=True)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
