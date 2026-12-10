@@ -2890,30 +2890,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipeline",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines/{run_id}/cancel",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/projects/{project_name}/dual-pipelines/{run_id}/resume",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/projects/{project_name}/merge",
     "methods": [
       "POST"
@@ -4637,18 +4613,6 @@
   },
   {
     "path": "/api/mobile/v2/projects/{project_name}/diff",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/mobile/v2/projects/{project_name}/dual-pipeline",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/mobile/v2/projects/{project_name}/dual-pipelines",
     "methods": [
       "GET"
     ]

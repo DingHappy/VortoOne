@@ -207,9 +207,6 @@ import type {
   MemoryCandidates,
   PhoneKeys,
   CrossReviewResult,
-  DualPipelineResult,
-  DualPipelineRunAction,
-  DualPipelineRunsResponse,
   HarnessesResponse,
   HarnessQuotasResponse,
   HarnessRunResult,
@@ -1171,25 +1168,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           method: "POST",
           json: { branch },
         }),
-      runDualPipeline: (orgId, projectName, input) =>
-        request<DualPipelineResult>(`${org(orgId)}/projects/${enc(projectName)}/dual-pipeline`, {
-          method: "POST",
-          json: input,
-        }),
-      projectDualPipelines: (orgId, projectName, limit = 20) =>
-        request<DualPipelineRunsResponse>(
-          `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines?limit=${limit}`,
-        ),
-      resumeDualPipeline: (orgId, projectName, runId, input) =>
-        request<DualPipelineRunAction>(
-          `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines/${enc(runId)}/resume`,
-          { method: "POST", json: input },
-        ),
-      cancelDualPipeline: (orgId, projectName, runId) =>
-        request<DualPipelineRunAction>(
-          `${org(orgId)}/projects/${enc(projectName)}/dual-pipelines/${enc(runId)}/cancel`,
-          { method: "POST" },
-        ),
       harnessQuotas: (orgId, refresh = false) =>
         request<HarnessQuotasResponse>(
           `${org(orgId)}/harnesses/quotas${refresh ? "?refresh=1" : ""}`,

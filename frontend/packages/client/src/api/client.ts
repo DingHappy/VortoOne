@@ -276,11 +276,6 @@ import type {
   CreateHarnessAgentInput,
   CrossReviewInput,
   CrossReviewResult,
-  DualPipelineInput,
-  DualPipelineResult,
-  DualPipelineRunAction,
-  DualPipelineRunsResponse,
-  ResumeDualPipelineInput,
   HarnessesResponse,
   HarnessQuotasResponse,
   HarnessRunInput,
@@ -1036,15 +1031,6 @@ export interface ApiClient {
     projectDiff(orgId: string, projectName: string, branch: string, base?: string): Promise<ProjectDiffResponse>;
     crossReviewBranch(orgId: string, projectName: string, input: CrossReviewInput): Promise<CrossReviewResult>;
     mergeProjectBranch(orgId: string, projectName: string, branch: string): Promise<MergeBranchResult>;
-    runDualPipeline(orgId: string, projectName: string, input: DualPipelineInput): Promise<DualPipelineResult>;
-    projectDualPipelines(orgId: string, projectName: string, limit?: number): Promise<DualPipelineRunsResponse>;
-    resumeDualPipeline(
-      orgId: string,
-      projectName: string,
-      runId: string,
-      input: ResumeDualPipelineInput,
-    ): Promise<DualPipelineRunAction>;
-    cancelDualPipeline(orgId: string, projectName: string, runId: string): Promise<DualPipelineRunAction>;
     harnessQuotas(orgId: string, refresh?: boolean): Promise<HarnessQuotasResponse>;
     /** What my own assistant proposed to remember. */
     memoryCandidates(orgId: string): Promise<MemoryCandidates>;

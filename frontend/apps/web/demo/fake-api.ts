@@ -1,5 +1,4 @@
 import type {
-  DualPipelineRunRecord,
   TeamBuiltinRole,
   TeamChannelCard,
   TeamRoleCard,
@@ -3514,79 +3513,6 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("approvals.resetMainHarnessSession", orgId, harnessId);
         return { reset: harnessId ? [harnessId] : [], mainHarnessSessions: {} };
       },
-      runDualPipeline: async (orgId, projectName, input) => {
-        log("approvals.runDualPipeline", orgId, projectName, input);
-        if (input.background) {
-          // 演示：后台跑起来后编码引擎额度用完，挂起等恢复
-          const run = demoPipelineRun(projectName, "pipe-demo00001", "waiting_quota");
-          demoPipelineRuns = [
-            {
-              ...run,
-              task: input.task,
-              builderHarnessId: input.builderHarnessId,
-              reviewerHarnessId: input.reviewerHarnessId,
-              phase: "build",
-              waiting: {
-                harnessId: input.builderHarnessId,
-                harnessName: input.builderHarnessId,
-                phase: "build",
-                reason: "订阅额度用完了",
-                since: Math.floor(Date.now() / 1000),
-                resumeAt: Math.floor(Date.now() / 1000) + 2 * 3600,
-              },
-            },
-          ];
-          return {
-            ok: true,
-            accepted: true,
-            runId: run.id,
-            stage: "preparing",
-            builderHarnessId: input.builderHarnessId,
-            builderName: input.builderHarnessId,
-            reviewerHarnessId: input.reviewerHarnessId,
-            reviewerName: input.reviewerHarnessId,
-            branch: null,
-            base: "main",
-            buildSummary: "",
-            filesCount: 0,
-            stat: "",
-            diff: "",
-            review: "",
-            reviewOk: false,
-            error: null,
-          };
-        }
-        return {
-          ok: true,
-          runId: "pipe-demo-1",
-          stage: "done",
-          builderHarnessId: input.builderHarnessId,
-          builderName: input.builderHarnessId,
-          reviewerHarnessId: input.reviewerHarnessId,
-          reviewerName: input.reviewerHarnessId,
-          branch: "vorto/team-dual-demo-r1",
-          base: "main",
-          buildSummary: `Completed task: ${input.task}`,
-          filesCount: 1,
-          stat: "1 file changed",
-          diff: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new",
-          review: "1. 总体结论：推荐合入\n2. 未发现明显问题",
-          reviewOk: true,
-          error: null,
-        };
-      },
-      projectDualPipelines: async (orgId, projectName) => {
-        log("approvals.projectDualPipelines", orgId, projectName);
-        return { project: projectName, runs: demoPipelineRuns.filter((run) => run.project === projectName) };
-      },
-      resumeDualPipeline: async (orgId, projectName, runId, input) => {
-        log("approvals.resumeDualPipeline", orgId, projectName, runId, input);
-        return { ok: true, run: setDemoPipelineStage(projectName, runId, "building") };
-      },
-      cancelDualPipeline: async (orgId, projectName, runId) => {
-        log("approvals.cancelDualPipeline", orgId, projectName, runId);
-        return { ok: true, run: setDemoPipelineStage(projectName, runId, "cancelled") };
-      },
       harnessQuotas: async (orgId, refresh = false) => {
         log("approvals.harnessQuotas", orgId, refresh);
         return {
@@ -4403,35 +4329,3 @@ function demoDefaultCard(id: TeamBuiltinRole["id"]): TeamRoleCard {
   };
 }
 
-let demoPipelineRuns: DualPipelineRunRecord[] = [];
-
-function setDemoPipelineStage(project: string, id: string, stage: string): DualPipelineRunRecord {
-  const run = { ...(demoPipelineRuns.find((r) => r.id === id) ?? demoPipelineRun(project, id, stage)), stage, waiting: null };
-  demoPipelineRuns = [run, ...demoPipelineRuns.filter((r) => r.id !== id)];
-  return run;
-}
-
-function demoPipelineRun(project: string, id: string, stage: string): DualPipelineRunRecord {
-  const now = new Date().toISOString();
-  return {
-    id,
-    project,
-    task: "Demo task",
-    focus: "",
-    builderHarnessId: "claude-code",
-    reviewerHarnessId: "opencode",
-    stage,
-    ok: null,
-    branch: "",
-    baseBranch: "main",
-    buildSummary: "",
-    diff: "",
-    diffStat: "",
-    filesCount: 0,
-    reviewOk: false,
-    review: "",
-    merged: false,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
