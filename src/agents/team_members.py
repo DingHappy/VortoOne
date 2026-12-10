@@ -88,13 +88,14 @@ def _previous_branch(child: Any) -> str:
 async def execute_development(work, child, dispatch, engine, project, tainted, *, record_delivery,
                               check=None, run_external=None, run_tests=None, execution_ref=None, on_snapshot=None,
                               execute_backend=None, continue_from: str = "", lead: str = "",
-                              codex_session=None, checkpoint: str = "", on_quota=None):
+                              codex_session=None, checkpoint: str = "", on_quota=None, verify=None):
     """Shared isolated-copy execution; no coordinator or second task is required.
 
     continue_from：私聊里接着上一件交回的分支改（第一轮才用；返工轮用本任务自己的上一轮分支）。
     lead：放在要求前面的开头（之前的对话）。
     checkpoint：上一位额度用完时做到一半的改动（diff），先放到新副本上再接着改（ADR-038 第 5 步）。
-    on_quota：引擎额度用完时，副本清掉之前拿到副本里已有的改动（diff），由调用方存成检查点。"""
+    on_quota：引擎额度用完时，副本清掉之前拿到副本里已有的改动（diff），由调用方存成检查点。
+    verify：要不要跑项目测试。默认个人 Codex 不跑（私聊里由主人自己检查）；频道话题里一律跑，交付卡和测试结论靠它。"""
     from src.agents import team_delivery, team_engines
     from src.utils.async_ops import await_thread
 
@@ -152,7 +153,9 @@ async def execute_development(work, child, dispatch, engine, project, tainted, *
                 check()
             if not result.error:
                 diff, delivery = await await_thread(team_delivery.collect_round, repo_root, path, number=number,
-                                                    run_tests=run_tests, verify=not personal)
+                                                    run_tests=run_tests,
+                                                    verify=(not personal) if verify is None else bool(verify),
+                                                    personal=personal)
                 if diff and codex_session is not None and codex_session.delivered(diff):
                     diff, delivery = "", {"round": number, "files": []}
                 if diff:

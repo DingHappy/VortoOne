@@ -460,7 +460,18 @@ class StaffService:
             codex_owner = None
             codex_attachments = None
             session = None
-            if member['engine'] == 'codex':
+            codex_in_channel = (member['engine'] == 'codex' and isinstance(channel, dict) and bool(channel.get('id'))
+                                and not channel.get('privateDraft') and channel_mention_by is not None)
+            if codex_in_channel:
+                # 个人 Codex 在团队频道里（ADR-038，主人 2026-12-10 定）：只接所有者发起的事，不用私聊会话和附件
+                from src.utils.ids import workspace_owner_id
+                from src.workflow.staff.initiators import PERSONAL_CODEX_CHANNEL, require_personal_codex_owner
+                if (any(value is not None for value in (routine, initiator, via, mission)) or owner_chat
+                        or channel_mention_by != workspace_owner_id(self.root)
+                        or codex_session is not None or codex_attachment_ids is not None):
+                    raise ValueError(PERSONAL_CODEX_CHANNEL)
+                require_personal_codex_owner(self.root, role)
+            elif member['engine'] == 'codex':
                 from src.gateway.main_conversation import main_chat_key
                 from src.workflow.staff.initiators import PERSONAL_CODEX_PRIVATE, require_personal_codex_owner
                 from src.workflow.staff.owner_confirmation import require_owner_route

@@ -127,7 +127,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
     from src.gateway.main_conversation import main_model_available
     from src.memory.assistant_profile import appearance, harness_override, model_override
     from src.workflow.staff.initiators import member_policy_supported
-    from src.workflow.staff.roles import harness_specialist_role, local_subscription
+    from src.workflow.staff.roles import harness_specialist_role, local_subscription, personal_codex_role
 
     profile = _profile(root)
     owner = owner_id(root)
@@ -163,8 +163,9 @@ def agents(root: str) -> List[Dict[str, Any]]:
         supports_member_policy = role is not None and member_policy_supported(role, member)
         harness = role is not None and harness_specialist_role(role)
         # 固定项目的开发 agent（ADR-038 第 3 步）：能进频道，在所有者电脑上的项目副本里改代码，只有所有者能叫
+        personal_codex = role is not None and member.get("engine") == "codex" and personal_codex_role(role)
         writes_code = (role is not None and bool(role.get("project_binding"))
-                       and member.get("engine") != "codex")
+                       and (member.get("engine") != "codex" or personal_codex))
         row = {
             "id": member_agent_id(root, member_id), "name": str(member.get("name") or member_id),
             "handle": member_id, "role": titles.get(str(member.get("role")), str(member.get("role") or "")),
@@ -180,8 +181,9 @@ def agents(root: str) -> List[Dict[str, Any]]:
             "localSubscription": local_subscription(member, role),
             **({"harnessSpecialist": True} if harness else {}),
             # 能不能被所有者拉进团队频道：原有能进的，加上外部 harness 专员（界面的频道成员选择器读它）
+            # 个人 Codex 也能进（ADR-038，主人 2026-12-10 定）：只有所有者能叫，读写由它的权限配置限在临时目录或项目副本
             "joinsTeamChannels": member.get("status", "active") == "active" and (
-                supports_member_policy or harness or writes_code),
+                supports_member_policy or harness or writes_code or personal_codex),
             **({"writesCode": True} if writes_code else {}),
         }
         if member.get("engine") == "codex":
