@@ -41,10 +41,12 @@ FAKE = textwrap.dedent(r'''
             if SCENARIO == "crash":
                 sys.stderr.write("boom: missing login\n"); sys.stderr.flush(); sys.exit(3)
             send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": VERSION,
-                  "agentCapabilities": {}, "echo": params}})
+                  "agentCapabilities": json.loads(os.environ.get("FAKE_CAPS", "{}")), "echo": params}})
             with open(os.environ["FAKE_LOG"], "a") as log:
                 log.write(json.dumps({"initialize": params}) + "\n")
         elif method == "session/new":
+            with open(os.environ["FAKE_LOG"], "a") as log:
+                log.write(json.dumps({"session_new": params}) + "\n")
             send({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "s1"}})
         elif method == "session/cancel":
             with open(os.environ["FAKE_LOG"], "a") as log:
@@ -102,9 +104,9 @@ def fake(tmp_path, monkeypatch):
     log = tmp_path / "log.jsonl"
     log.write_text("")
 
-    def make(scenario, *, decide=None, version=1, **kwargs):
+    def make(scenario, *, decide=None, version=1, caps=None, **kwargs):
         env = {**os.environ, "FAKE_SCENARIO": scenario, "FAKE_VERSION": str(version),
-               "FAKE_LOG": str(log), "FAKE_ROOT": str(root)}
+               "FAKE_LOG": str(log), "FAKE_ROOT": str(root), "FAKE_CAPS": json.dumps(caps or {})}
         extra = {"decide": decide} if decide is not None else {}
         return AcpSession([sys.executable, str(script)], cwd=str(root), env=env, **extra, **kwargs)
 
@@ -325,3 +327,28 @@ async def test_a_silent_turn_gets_one_followup_in_the_same_session(fake):
     assert plain.text == "" and plain.followed_up is False
     answered = await fake("plain").run("你好", timeout=20, followup="不该发")
     assert answered.followed_up is False and answered.text == "收到：你好。"
+
+
+_TEAM = {"type": "http", "name": "vortoone_team", "url": "http://127.0.0.1:5555/",
+         "headers": [{"name": "Authorization", "value": "Bearer t"}]}
+
+
+async def test_team_mcp_goes_only_to_frameworks_that_speak_http(fake):
+    """ADR-038 第 2 步：团队工具的 MCP 只交给声明支持 HTTP 的框架；不支持就不给，也不改用别的传法。"""
+    result = await fake("plain", caps={"mcpCapabilities": {"http": True}}, mcp_servers=[_TEAM]).run("你好", timeout=20)
+    assert result.error == "" and result.mcp_skipped is False
+    assert [row["session_new"]["mcpServers"] for row in _log(fake) if "session_new" in row] == [[_TEAM]]
+    fake.log.write_text("")
+    result = await fake("plain", caps={"mcpCapabilities": {"sse": True}}, mcp_servers=[_TEAM]).run("你好", timeout=20)
+    assert result.error == "" and result.mcp_skipped is True
+    assert [row["session_new"]["mcpServers"] for row in _log(fake) if "session_new" in row] == [[]]
+    fake.log.write_text("")
+    await fake("plain").run("你好", timeout=20)
+    assert [row["session_new"]["mcpServers"] for row in _log(fake) if "session_new" in row] == [[]]
+
+
+def test_only_a_loopback_http_mcp_is_accepted(fake):
+    for bad in ({**_TEAM, "url": "http://10.0.0.1:5555/"}, {**_TEAM, "type": "stdio"},
+                {**_TEAM, "url": "http://127.0.0.1.evil.com:80/"}):
+        with pytest.raises(ValueError):
+            fake("plain", mcp_servers=[bad])
