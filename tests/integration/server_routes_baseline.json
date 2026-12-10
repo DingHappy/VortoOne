@@ -3604,6 +3604,12 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/usage/weekly",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/vault",
     "methods": [
       "GET"

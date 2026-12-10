@@ -8007,6 +8007,33 @@ export interface PersonLimits {
   people: Record<string, number | null>;
   onLimit: "block" | "notify";
   warn: boolean;
+  /** 频道每周美元上限（ADR-038 第 5 节第 12 条），默认不设；到了上限这个频道里不再派新的 agent 活。 */
+  channels?: Record<string, number>;
+}
+
+/** 每周用量报告的一行（频道、角色或引擎）。token 含订阅席位，美元只算填了价格的按量付费。 */
+export interface WeeklyUsageRow {
+  id: string;
+  name: string;
+  calls: number;
+  tokens: number;
+  costUsd: number;
+  /** 只有频道行有：每周上限（没设为 null）和占本周全部 token 的百分比。 */
+  limitUsd?: number | null;
+  sharePercent?: number;
+}
+
+/** 每周用量报告（ADR-038 第 5 节第 13 条），周一起、UTC。 */
+export interface WeeklyUsage {
+  weekStart: string;
+  weekEnd: string;
+  totalTokens: number;
+  totalUsd: number;
+  channels: WeeklyUsageRow[];
+  roles: WeeklyUsageRow[];
+  engines: WeeklyUsageRow[];
+  /** 到点作废时还有剩余的订阅额度窗口。 */
+  expired: { engine: string; name: string; label: string; remainingPercent: number; resetAt: string }[];
 }
 
 /** `meta.actionCard` of the card an agent posts when the person behind its run is at their limit (ADR 0141). */

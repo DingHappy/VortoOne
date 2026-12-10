@@ -11,6 +11,7 @@ import {
   keys,
   useApi,
   usePeopleUsage,
+  useChannels,
   usePersonLimits,
   usePersonUsage,
   useRaisePersonLimit,
@@ -837,6 +838,7 @@ function LimitPick({
   has,
   allowDefault,
   onChange,
+  amountLabel,
 }: {
   id: string;
   label: string;
@@ -844,6 +846,8 @@ function LimitPick({
   has: boolean;
   allowDefault: boolean;
   onChange: (next: { has: boolean; value: number | null }) => void;
+  /** 「金额」那一项的叫法，默认是每月上限（频道上限是每周）。 */
+  amountLabel?: string;
 }) {
   const { t, i18n } = useTranslation();
   const choice = choiceOf(value, has, allowDefault);
@@ -884,7 +888,7 @@ function LimitPick({
         options={[
           ...(allowDefault ? [{ value: "default" as const, label: t("peopleUsage.limits.useDefault") }] : []),
           { value: "none", label: t("peopleUsage.limits.none") },
-          { value: "amount", label: t("peopleUsage.limits.amount") },
+          { value: "amount", label: amountLabel ?? t("peopleUsage.limits.amount") },
         ]}
       />
     </span>
@@ -893,12 +897,14 @@ function LimitPick({
 
 /** Limites: the default, per role, per person, what happens at the limit and the 80% notice. */
 function LimitsView({ switcher }: { switcher: ReactNode }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const roles = useRoles(org.id);
   const limits = usePersonLimits(org.id);
   const save = useSetPersonLimits(org.id);
+  const channels = useChannels(org.id);
+  const zh = i18n.language.toLowerCase().startsWith("zh");
   const toast = useToast();
   const editable = can(org, "configure");
   const [draft, setDraft] = useState<PersonLimits | null>(null);
@@ -918,6 +924,17 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
     ? allRoles.filter((r) => r.kind === "custom")
     : [];
   const people = dir.members.filter((m) => m.userId in draft.people);
+  // 频道每周上限（ADR-038 第 5 节第 12 条）：默认不设，设了的列出来，其余可以加
+  const caps = draft.channels ?? {};
+  const teamChannels = channels.data ?? [];
+  const capped = teamChannels.filter((c) => c.id in caps);
+  const uncapped = teamChannels.filter((c) => !(c.id in caps));
+  const setCap = (id: string, next: { has: boolean; value: number | null }) => {
+    const copy = { ...caps };
+    if (next.has && next.value !== null) copy[id] = next.value;
+    else delete copy[id];
+    set({ channels: copy });
+  };
   const others = dir.members.filter((m) => !(m.userId in draft.people) && m.role !== "owner");
   const set = (patch: Partial<PersonLimits>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const setIn = (field: "roles" | "people", id: string, next: { has: boolean; value: number | null }) => {
@@ -1033,6 +1050,49 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                 }
               />
             )}
+            {teamChannels.length > 0 && (
+              <GroupHeading
+                level={4}
+                title={zh ? "频道每周上限" : "Weekly limit per channel"}
+                aside={
+                  uncapped.length > 0 && (
+                    <Select
+                      size="sm"
+                      className="pu-pick__select"
+                      aria-label={zh ? "给频道设上限" : "Limit a channel"}
+                      placeholder={zh ? "给频道设上限" : "Limit a channel"}
+                      value={undefined}
+                      align="end"
+                      onValueChange={(id) => setCap(id, { has: true, value: 20 })}
+                      options={uncapped.map((c) => ({ value: c.id, label: `#${c.name}` }))}
+                    />
+                  )
+                }
+              />
+            )}
+            {teamChannels.length > 0 && capped.length === 0 && (
+              <span className="small muted">
+                {zh
+                  ? "默认不设：每周用量报告里能看到各频道占多少，觉得哪个频道用多了再给它设。到了上限，这个频道里不再派新的 agent 活，下周一恢复；只算填了价格的按量付费。"
+                  : "None by default: the weekly report shows each channel's share. At the limit, agents stop taking new work in that channel until Monday. Only priced pay-as-you-go use counts."}
+              </span>
+            )}
+            {capped.map((c) => (
+              <Fragment key={c.id}>
+                {row(
+                  <span className="settings-row__label">#{c.name}</span>,
+                  <LimitPick
+                    id={`pu-channel-${c.id}`}
+                    label={`#${c.name}`}
+                    value={caps[c.id]}
+                    has
+                    allowDefault={false}
+                    onChange={(n) => setCap(c.id, n)}
+                    amountLabel={zh ? "每周上限" : "Weekly limit"}
+                  />,
+                )}
+              </Fragment>
+            ))}
             {people.map((m) => (
               <Fragment key={m.userId}>
                 {row(

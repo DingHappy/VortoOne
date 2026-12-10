@@ -161,6 +161,7 @@ def record_harness_usage(
     if rate_limit_info:
         windows = _parse_claude_rate_limit_windows(rate_limit_info)
         if windows:
+            _note_expired(entry, time.time())
             entry["windows"] = windows
             entry["source"] = "stream_observed"
             entry["quotaFetchedAt"] = now_iso
@@ -194,6 +195,54 @@ def record_harness_usage(
 
     store[harness_id] = entry
     _save_store(workspace_root, store)
+    _record_in_ledger(harness_id, usage)
+
+
+def _record_in_ledger(harness_id: str, usage: Optional[Dict[str, Any]]) -> None:
+    """频道里 agent 的外部 harness 回合也记进每日用量台账（来源是那件事的 ``staff:…``），这样按频道、按角色
+    能看到它用了多少（ADR-038 第 5 节第 13 条）。模型名 ``harness:<引擎>`` 不在价格表里：订阅只记 token，不算钱。
+    别的场合（主助理换成外部 harness 等）不记，免得改变主要聊天的用量口径。"""
+    from src.llm.usage_ledger import current_source, record
+    if not current_source().startswith("staff:"):
+        return
+    usage = usage if isinstance(usage, dict) else {}
+    record(int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0),
+           int(usage.get("output_tokens") or usage.get("completion_tokens") or 0),
+           model=f"harness:{harness_id}")
+
+
+MAX_EXPIRED = 60
+
+
+def _note_expired(entry: Dict[str, Any], now: float) -> None:
+    """换新窗口之前：旧窗口已经过了刷新时间还剩多少，就是到点作废的那部分（每周用量报告里显示）。"""
+    expired = [item for item in (entry.get("expired") or []) if isinstance(item, dict)]
+    seen = {(item.get("label"), item.get("resetsAt")) for item in expired}
+    for window in entry.get("windows") or []:
+        if not isinstance(window, dict):
+            continue
+        left, resets = window.get("remainingPercent"), window.get("resetsAt")
+        if (isinstance(left, (int, float)) and left > 0 and isinstance(resets, (int, float)) and resets <= now
+                and (window.get("label"), resets) not in seen):
+            expired.append({"label": str(window.get("label") or ""), "resetsAt": float(resets),
+                            "remainingPercent": float(left)})
+    if expired:
+        entry["expired"] = expired[-MAX_EXPIRED:]
+
+
+def expired_windows(workspace_root: str, since_ts: float) -> Dict[str, List[Dict[str, Any]]]:
+    """引擎 → since_ts 之后到点作废的窗口（还剩多少百分比）。只读本机台账。"""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for harness_id, raw in _load_store(workspace_root).items():
+        if not isinstance(raw, dict):
+            continue
+        probe = {"expired": list(raw.get("expired") or []), "windows": raw.get("windows") or []}
+        _note_expired(probe, time.time())           # 还没被新窗口替换、但已经过了刷新时间的也算
+        hits = [item for item in probe.get("expired") or []
+                if isinstance(item, dict) and isinstance(item.get("resetsAt"), (int, float)) and item["resetsAt"] >= since_ts]
+        if hits:
+            out[harness_id] = hits
+    return out
 
 
 def _derive_status(

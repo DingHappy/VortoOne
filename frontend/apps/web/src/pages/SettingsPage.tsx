@@ -92,6 +92,7 @@ import { NoticePrefsSection } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { ExecutorSettings } from "@/components/ExecutorSettings";
 import { UsageTabs } from "@/components/PeopleUsage";
+import { WeeklyUsageCard } from "@/components/WeeklyUsage";
 import { ApiCard, PlanUsageCards } from "@/components/PlanUsage";
 import { MyFace, OrgLogoDialog, OrgMark } from "@/components/ProfilePhoto";
 import { KeyMismatch, KeyRefused, KeySite, ProviderKeySelect } from "@/components/ProviderKey";
@@ -1120,6 +1121,7 @@ function UsageSection({ openConnections }: { openConnections: () => void }) {
         </Card>
       )}
       <PlanUsageCards />
+      {can(org, "view_usage") && <WeeklyUsageCard />}
       <KeysSection />
       <ModelPricing />
       {org.role === "owner" && <DecisionsBackupCard key={org.id} orgId={org.id} />}

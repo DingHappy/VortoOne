@@ -42,6 +42,15 @@ app_member_briefs.register()      # 成员早晚报的整理函数登记给调�
 app_member_push.register()        # 成员手机推送的候选读法登记给调度层（ADR-033）
 
 
+def _register_weekly_usage() -> None:
+    from src.scheduling.weekly_usage import set_weekly_usage_composer
+    from src.web.app_usage import weekly_text
+    set_weekly_usage_composer(weekly_text)   # 每周用量报告的摘要登记给调度层（ADR-038 第 5 节第 13 条）
+
+
+_register_weekly_usage()
+
+
 # 决策模型可以用所有者在「AI 密钥」里存的 OpenAI Decisions 密钥（llm 层不反向导入 Web）
 def _saved_decisions_key(root: str):
     from src.web import app_credentials

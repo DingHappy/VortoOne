@@ -231,3 +231,105 @@ def usage_queue(root: str, agent_id: str) -> Optional[Dict[str, Any]]:
                      "state": "queued", "title": None, "mayStop": True})
     return {"agentId": agent_id, "reason": "budget" if rows else None, "plan": None, "resetsAt": None,
             "checkedAt": None, "sharedWith": [], "rows": rows, "hidden": 0, "mayStopAll": True, "closed": []}
+
+
+# ── 每周用量报告（ADR-038 第 5 节第 13 条）───────────────────────────────
+
+def _bucket(table: Dict[str, Dict[str, Any]], key: str, label: str, entry) -> None:
+    row = table.setdefault(key, {"id": key, "name": label, "calls": 0, "tokens": 0, "costUsd": 0.0})
+    row["calls"] += entry.calls
+    row["tokens"] += entry.prompt + entry.completion
+    row["costUsd"] += entry.cost
+
+
+def weekly(root: str, week: Optional[str]) -> Dict[str, Any]:
+    """GET …/usage/weekly：一周（周一起，UTC）各频道、各角色、各家引擎用了多少，频道上限，到点作废的订阅额度。
+
+    token 含订阅席位（外部 harness）；美元只算填了价格的按量付费，和成员上限同一套折价。"""
+    from src.agents.harness_quotas import expired_windows
+    from src.agents.harness_registry import get_harness_spec
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_channels
+    from src.web.app_team_cards import effective_cards
+    from src.workflow.members.team_cards import role_title
+    today = datetime.now(timezone.utc).date()
+    start = usage.week_start(_since(week) if week else today)
+    end = start + timedelta(days=6)
+    rows = usage.entries(root, start, min(end, today)) if start <= today else []
+    owner = Principal(OWNER, views.owner_id(root), root)
+    service = app_channels.channels(root)
+    channel_names = {row["id"]: row.get("name") or row["id"]
+                     for row in [*service.list(owner), *service.list(owner, archived=True)]}
+    cards = effective_cards(root)["cards"]
+    ids = _agent_ids(root)
+    agent_rows = {agent["id"]: agent for agent in views.agents(root)}
+    channels: Dict[str, Dict[str, Any]] = {}
+    roles: Dict[str, Dict[str, Any]] = {}
+    engines: Dict[str, Dict[str, Any]] = {}
+    for entry in rows:
+        if entry.channel:
+            _bucket(channels, entry.channel, channel_names.get(entry.channel, "已删除的频道"), entry)
+        else:
+            _bucket(channels, "", "频道外（私聊、主助理、例行工作）", entry)
+        agent_id = ids.get(entry.agent)
+        agent = agent_rows.get(agent_id or "") or {}
+        card = cards.get(f"agent:{agent_id}") or {}
+        if entry.agent == usage.MAIN:
+            _bucket(roles, "main", "主助理", entry)
+        elif card.get("role"):
+            _bucket(roles, str(card["role"]), role_title(card) or str(card["role"]), entry)
+        else:
+            _bucket(roles, "", "未定分工", entry)
+        engine = "codex" if agent.get("personalCodex") else str(agent.get("harnessId") or "")
+        spec = get_harness_spec(engine) if engine else None
+        _bucket(engines, engine or "native", spec.name if spec else "原生 agent（按量付费）", entry)
+    from src.workflow.members.registry import MemberRegistry
+    limits = usage.limits(MemberRegistry(root)).get("channels") or {}
+    for channel_id in limits:
+        channels.setdefault(channel_id, {"id": channel_id, "name": channel_names.get(channel_id, "已删除的频道"),
+                                         "calls": 0, "tokens": 0, "costUsd": 0.0})
+    total_tokens = sum(row["tokens"] for row in channels.values())
+    for row in channels.values():
+        row["limitUsd"] = limits.get(row["id"]) if row["id"] else None
+        row["sharePercent"] = round(row["tokens"] / total_tokens * 100) if total_tokens else 0
+    for row in [*channels.values(), *roles.values(), *engines.values()]:
+        row["costUsd"] = round(row["costUsd"], 6)
+    start_ts = datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp()
+    end_ts = start_ts + 7 * 86400
+    expired = []
+    for engine, hits in expired_windows(root, start_ts).items():
+        spec = get_harness_spec(engine)
+        for item in hits:
+            if item["resetsAt"] < end_ts:
+                expired.append({"engine": engine, "name": spec.name if spec else engine, "label": item.get("label", ""),
+                                "remainingPercent": item["remainingPercent"],
+                                "resetAt": datetime.fromtimestamp(item["resetsAt"], timezone.utc).isoformat()})
+    order = lambda table: sorted(table.values(), key=lambda row: (-row["tokens"], row["name"]))  # noqa: E731
+    return {"weekStart": _iso_day(start), "weekEnd": _iso_day(end), "totalTokens": total_tokens,
+            "totalUsd": round(sum(entry.cost for entry in rows), 6),
+            "channels": order(channels), "roles": order(roles), "engines": order(engines),
+            "expired": sorted(expired, key=lambda item: item["resetAt"])}
+
+
+def _tokens_text(count: int) -> str:
+    return f"{count / 10000:.1f} 万" if count >= 10000 else str(count)
+
+
+def weekly_text(root: str) -> str:
+    """上周的一句话摘要（给所有者推送）。上周没人用返回空串。"""
+    last = datetime.now(timezone.utc).date() - timedelta(days=7)
+    data = weekly(root, last.isoformat())
+    if not data["totalTokens"]:
+        return ""
+    parts = [f"上周（{data['weekStart'][5:]}～{data['weekEnd'][5:]}）用了 {_tokens_text(data['totalTokens'])} token"
+             + (f"，按量付费约 ${data['totalUsd']:.2f}" if data["totalUsd"] else "")]
+    top = [row for row in data["channels"] if row["tokens"]][:3]
+    if top:
+        parts.append("用得最多：" + "、".join(f"{'#' if row['id'] else ''}{row['name']} {row['sharePercent']}%"
+                                         for row in top))
+    over = [row for row in data["channels"] if row.get("limitUsd") is not None and row["costUsd"] >= row["limitUsd"]]
+    if over:
+        parts.append("到了每周上限：" + "、".join(f"#{row['name']}" for row in over))
+    if data["expired"]:
+        parts.append(f"有 {len(data['expired'])} 个订阅额度窗口到点作废时还有剩余")
+    return "；".join(parts) + "。详情在「设置 › 用量」。"

@@ -2017,6 +2017,29 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const page = rows.slice(from, from + limit);
         return { rows: page, next: from + limit < rows.length ? (page.at(-1)?.id ?? null) : null };
       },
+      weeklyUsage: async () => ({
+        weekStart: "2026-12-07",
+        weekEnd: "2026-12-13",
+        totalTokens: 2_480_000,
+        totalUsd: 6.4,
+        channels: [
+          { id: "ch-eng", name: "eng", calls: 120, tokens: 1_610_000, costUsd: 4.1, limitUsd: 10, sharePercent: 65 },
+          { id: "ch-general", name: "general", calls: 40, tokens: 520_000, costUsd: 1.9, limitUsd: null, sharePercent: 21 },
+          { id: "", name: "频道外（私聊、主助理、例行工作）", calls: 30, tokens: 350_000, costUsd: 0.4, limitUsd: null, sharePercent: 14 },
+        ],
+        roles: [
+          { id: "dev", name: "开发", calls: 90, tokens: 1_300_000, costUsd: 2.2 },
+          { id: "qa", name: "测试", calls: 50, tokens: 700_000, costUsd: 3.1 },
+          { id: "main", name: "主助理", calls: 50, tokens: 480_000, costUsd: 1.1 },
+        ],
+        engines: [
+          { id: "claude-code", name: "Claude Code", calls: 70, tokens: 1_200_000, costUsd: 0 },
+          { id: "native", name: "原生 agent（按量付费）", calls: 120, tokens: 1_280_000, costUsd: 6.4 },
+        ],
+        expired: [
+          { engine: "claude-code", name: "Claude Code", label: "5h", remainingPercent: 40, resetAt: minutesAgo(60 * 30) },
+        ],
+      }),
       usageReport: async () => ({
         since: minutesAgo(60 * 24 * 14),
         defaultAgentBudgetUsd: state.defaultAgentBudgetUsd ?? 50,
