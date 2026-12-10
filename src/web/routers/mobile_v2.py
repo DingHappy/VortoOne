@@ -1196,6 +1196,112 @@ async def stop_discussion(body: _DiscussionRef, request: Request):
     return _forward_response(status, data)
 
 
+# ── 话题目标（ADR-038 第 7 步）：手机上看进度、开始 / 暂停 / 继续 / 停止、拍板、验收 ─────────
+# 设目标在 Desktop。拍板人（所有者、设目标的人、被点名的「决定」成员）由主服务核对；这些动作只让
+# agent 在话题里接着推进或收尾，和在 Desktop 上点一样，不要求批准钥匙签名。
+
+_GOAL_ID = r"^[A-Za-z0-9_-]{1,80}$"
+_THREAD_ID = r"^[A-Za-z0-9_.:-]{1,128}$"
+
+
+def _goal_path(org: str, mission_id: str, action: str = "") -> str:
+    path = f"{org}/missions/{quote(mission_id, safe='')}"
+    return f"{path}/{action}" if action else path
+
+
+async def _goal_view(request: Request, session: Dict[str, Any], org: str, mission_id: str) -> JSONResponse:
+    """话题目标连同拍板卡、交付卡一起取：手机一次拿全，卡片和话题头共用。"""
+    (m_s, m_d), (c_s, c_d), (d_s, d_d) = await asyncio.gather(
+        _proxy_app(request, session, "GET", _goal_path(org, mission_id)),
+        _proxy_app(request, session, "GET", _goal_path(org, mission_id, "decisions")),
+        _proxy_app(request, session, "GET", _goal_path(org, mission_id, "deliveries")),
+    )
+    if m_s >= 400 or not isinstance(m_d, dict):
+        return _forward_response(m_s, m_d)
+    decisions = (c_d or {}).get("decisions", []) if c_s == 200 and isinstance(c_d, dict) else []
+    deliveries = (d_d or {}).get("deliveries", []) if d_s == 200 and isinstance(d_d, dict) else []
+    return _reply({"mission": m_d, "decisions": decisions, "deliveries": deliveries})
+
+
+@router.get("/goal")
+async def get_goal(
+    request: Request,
+    id: Optional[str] = Query(default=None, pattern=_GOAL_ID),  # noqa: A002
+    threadId: Optional[str] = Query(default=None, pattern=_THREAD_ID),  # noqa: N803
+):
+    """按目标编号或话题取；话题还没设目标时返回 `{"mission": null}`。"""
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    if (id is None) == (threadId is None):
+        return _error(400, "goal.ref_required", "给目标编号或话题编号其中一个")
+    mission_id = id
+    if threadId is not None:
+        status, data = await _proxy_app(request, session, "GET", f"{org}/threads/{quote(threadId, safe='')}/mission")
+        if status == 404:
+            return _reply({"mission": None, "decisions": [], "deliveries": []})
+        if status >= 400 or not isinstance(data, dict) or not isinstance(data.get("id"), str):
+            return _forward_response(status, data)
+        mission_id = data["id"]
+    return await _goal_view(request, session, org, str(mission_id))
+
+
+class _GoalRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=_GOAL_ID)
+
+
+class _GoalControlBody(_GoalRef):
+    action: Literal["start", "pause", "resume", "stop", "approve-provisional"]
+
+
+class _GoalDecideBody(_GoalRef):
+    decisionId: str = Field(pattern=_GOAL_ID)
+    option: str = Field(min_length=1, max_length=120)
+
+
+class _GoalDeliveryBody(_GoalRef):
+    deliveryId: str = Field(pattern=_GOAL_ID)
+    action: Literal["accept", "changes"]
+    note: str = Field(default="", max_length=2000)
+
+
+async def _goal_act(request: Request, session: Dict[str, Any], org: str, mission_id: str, path: str,
+                    body: Optional[Dict[str, Any]] = None) -> JSONResponse:
+    status, data = await _proxy_app(request, session, "POST", path, json_body=body, timeout=60.0)
+    if status >= 300:
+        return _forward_response(status, data)
+    return await _goal_view(request, session, org, mission_id)
+
+
+@router.post("/goals/control")
+async def control_goal(body: _GoalControlBody, request: Request):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    action = "decisions/approve-provisional" if body.action == "approve-provisional" else body.action
+    return await _goal_act(request, session, org, body.id, _goal_path(org, body.id, action))
+
+
+@router.post("/goals/decide")
+async def decide_goal(body: _GoalDecideBody, request: Request):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    path = _goal_path(org, body.id, f"decisions/{quote(body.decisionId, safe='')}/choose")
+    return await _goal_act(request, session, org, body.id, path, {"option": body.option})
+
+
+@router.post("/goals/deliveries")
+async def conclude_goal_delivery(body: _GoalDeliveryBody, request: Request):
+    """验收通过（话题目标完成）或提出修改（agent 带着意见接着做）。"""
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    note = body.note.strip()
+    if body.action == "changes" and not note:
+        return _error(400, "goal.delivery_note_required", "请写下要改什么")
+    path = _goal_path(org, body.id, f"deliveries/{quote(body.deliveryId, safe='')}/{body.action}")
+    payload: Dict[str, Any] = {"note": note} if body.action == "changes" else ({"note": note} if note else {})
+    return await _goal_act(request, session, org, body.id, path, payload)
+
+
 # ── 设备钥匙、推送、偏好与邀请 ────────────────────────────────────────────────
 
 
@@ -1547,7 +1653,7 @@ async def get_document(
     kind: Literal["artifact", "wiki", "mission"] = Query(...),
     id: str = Query(min_length=1, max_length=200),
 ):
-    """移动原生阅读器统一读取接口：支持 AI 交付物/上传文件、团队 Wiki 与 Mission 详情。"""
+    """移动原生阅读器统一读取接口：支持 AI 交付物/上传文件、团队 Wiki 与话题目标详情。"""
     session = _authenticate(request)
     org = _home_org_prefix(os.getcwd())
     clean_id = id.strip()
@@ -1603,7 +1709,7 @@ async def get_document(
             {
                 "id": str(m_d.get("id") or clean_id),
                 "kind": "mission",
-                "title": str(m_d.get("title") or "Mission"),
+                "title": str(m_d.get("title") or "话题目标"),
                 "subtitle": str(m_d.get("status") or "active"),
                 "mimeType": "text/markdown",
                 "markdown": "\n".join(lines).strip(),

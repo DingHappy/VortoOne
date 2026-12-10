@@ -405,4 +405,88 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertEqual(body["channelId"] as? String, "ch_product")
         XCTAssertEqual(body["note"] as? String, "先试试")
     }
+
+    // MARK: - Topic goals (ADR-038 step 7)
+
+    private static let goalId = "mission-" + String(repeating: "a", count: 32)
+
+    private static let goalJSON = """
+    {"mission":{"id":"\(goalId)","threadId":"msg_1","channelId":"ch_1","agentId":"ag_1","ownerId":"u_owner",
+                "executor":"agent","title":"整理差评","goal":"把上周的差评分好类","findings":[],"openQuestion":null,
+                "status":"active","repoDir":"","resumeTasks":true,"commandApproval":"always",
+                "plan":{"version":2,"done":1,"total":3,"waiting":1,"doing":1,
+                        "items":[{"id":"p1","title":"拉数据","status":"done"},{"id":"p2","title":"分类","status":"doing"}]},
+                "pending":{"decisions":1,"provisional":1,"reviews":0,"commands":0,"deliveries":1},
+                "runningTasks":1,"machine":null,"needsComputer":false,"role":"decide","canAct":true,"canManage":false,
+                "canClose":true,"setBy":true,"createdAt":"2026-12-10T09:00:00Z","startedAt":"2026-12-10T09:01:00Z",
+                "pausedAt":null,"closedAt":null,"closeReason":null,"wikiPageId":null},
+     "decisions":[{"id":"decision-1","missionId":"\(goalId)","taskId":"t1","messageId":"msg_2","question":"按渠道还是按问题分？",
+                   "options":["按渠道","按问题"],"recommendation":"按问题","why":"更好行动","impact":null,"blocking":true,
+                   "status":"pending","chosen":null,"chosenBy":null,"chosenAt":null,"opinions":[],"createdAt":"2026-12-10T09:02:00Z"}],
+     "deliveries":[{"id":"delivery-1","missionId":"\(goalId)","taskId":"t2","messageId":"msg_3","auto":false,
+                    "summary":"分好了 5 类","artifactIds":[],"paths":[],
+                    "checklist":[{"id":"c1","text":"每类有例子","checkedBy":["u_owner"]}],
+                    "status":"pending","note":null,"saveToWiki":false,"decidedBy":null,"decidedAt":null,
+                    "createdAt":"2026-12-10T09:03:00Z"}]}
+    """
+
+    func testGoalCardRefReadsDecisionAndDeliveryCardsAndRejectsUnsafeIds() {
+        let decision = V2GoalCardRef(meta: ["missionDecision": .object(["missionId": .string(Self.goalId), "id": .string("decision-1")])])
+        XCTAssertEqual(decision?.missionId, Self.goalId)
+        XCTAssertEqual(decision?.isDelivery, false)
+        let delivery = V2GoalCardRef(meta: ["missionDelivery": .object(["missionId": .string(Self.goalId), "id": .string("delivery-1")])])
+        XCTAssertEqual(delivery?.isDelivery, true)
+        XCTAssertNil(V2GoalCardRef(meta: ["missionDecision": .object(["missionId": .string("../x"), "id": .string("d")])]))
+        XCTAssertNil(V2GoalCardRef(meta: ["missionDelivery": .object(["missionId": .string(Self.goalId), "id": .string("a/b")])]))
+        XCTAssertNil(V2GoalCardRef(meta: ["missionSuggestion": .object(["missionId": .string(Self.goalId), "id": .string("d")])]))
+        XCTAssertNil(V2GoalCardRef(meta: nil))
+    }
+
+    func testGoalViewDecodesTheDesktopMissionShapeAndCountsWhatWaitsForDeciders() throws {
+        let view = try JSONDecoder().decode(V2GoalView.self, from: Data(Self.goalJSON.utf8))
+        let goal = try XCTUnwrap(view.mission)
+        XCTAssertEqual(goal.statusLabel, "正在推进")
+        XCTAssertTrue(goal.mayAct && goal.isOpen && goal.needsRefresh)
+        XCTAssertEqual(goal.waitingCount, 3)
+        XCTAssertEqual(goal.progressFraction, 1.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(view.decision("decision-1")?.options, ["按渠道", "按问题"])
+        XCTAssertEqual(view.delivery("delivery-1")?.checklist.first?.checkedBy, ["u_owner"])
+
+        let none = try JSONDecoder().decode(V2GoalView.self, from: Data(#"{"mission":null,"decisions":[],"deliveries":[]}"#.utf8))
+        XCTAssertNil(none.mission)
+    }
+
+    func testGoalActionsPostToTheGatewayRoutes() async throws {
+        let transport = StubTransport()
+        transport.responseData = Data(Self.goalJSON.utf8)
+        let api = MobileV2API(transport: transport)
+        let origin = "https://home.example.com"
+        let token = "v2m_test_token_12345678901234567890123456"
+
+        _ = try await api.goal(origin: origin, token: token, threadId: "msg_1")
+        var req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/goal")
+        XCTAssertEqual(req.url?.query, "threadId=msg_1")
+
+        _ = try await api.decideGoal(origin: origin, token: token, id: Self.goalId, decisionId: "decision-1", option: "按问题")
+        req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/goals/decide")
+        var body = try XCTUnwrap(JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["option"] as? String, "按问题")
+        XCTAssertEqual(body["decisionId"] as? String, "decision-1")
+
+        _ = try await api.concludeGoalDelivery(origin: origin, token: token, id: Self.goalId, deliveryId: "delivery-1",
+                                               action: "changes", note: "再补两条")
+        req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/goals/deliveries")
+        body = try XCTUnwrap(JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["action"] as? String, "changes")
+        XCTAssertEqual(body["note"] as? String, "再补两条")
+
+        _ = try await api.controlGoal(origin: origin, token: token, id: Self.goalId, action: "pause")
+        req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/goals/control")
+        body = try XCTUnwrap(JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["action"] as? String, "pause")
+    }
 }

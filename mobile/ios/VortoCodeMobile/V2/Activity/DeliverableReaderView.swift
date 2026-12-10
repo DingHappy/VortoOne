@@ -18,7 +18,7 @@ struct DeliverableReaderView: View {
     private var kindBadgeText: String {
         switch request.kind {
         case .wiki: return "团队知识"
-        case .mission: return "Mission 任务"
+        case .mission: return "话题目标"
         case .artifact:
             switch detail?.artifactKind?.lowercased() {
             case "table": return "结构化表格"

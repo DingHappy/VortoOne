@@ -45,6 +45,7 @@
 		E93746F818C72585711F409A /* PendingLogoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 704EF6472F7F4D23B05FBC47 /* PendingLogoutView.swift */; };
 		F547232163E02F127BB9B4E7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2149DC03112E2DF03E1EDD0D /* Assets.xcassets */; };
 		FBFD5208D28F31AD02A64674 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F2356A177E9813E75F6270F /* MarkdownMessageView.swift */; };
+		FC3EA656557FEB9FD1A8B181 /* GoalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E91345EDD06B7A6392742F /* GoalViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -119,6 +120,7 @@
 		860971DA176685FDD059F03E /* PlatformOAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformOAuthTests.swift; sourceTree = "<group>"; };
 		86E13383437AA7AB2AB96B12 /* DeliverableReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliverableReaderView.swift; sourceTree = "<group>"; };
 		A04599D989EBC708BC83BEBB /* MeTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeTabView.swift; sourceTree = "<group>"; };
+		A5E91345EDD06B7A6392742F /* GoalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalViews.swift; sourceTree = "<group>"; };
 		B412F3F554FC472C1EDED98F /* NativeFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFlowUITests.swift; sourceTree = "<group>"; };
 		B473695B15D574C0915F7FC7 /* OwnerSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerSession.swift; sourceTree = "<group>"; };
 		C39DC27C671D75102B31BCED /* ActivityTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityTabView.swift; sourceTree = "<group>"; };
@@ -289,6 +291,7 @@
 			children = (
 				0FFF3FDD42B32450A945788A /* ConversationDetailView.swift */,
 				300175286D2BA1BD2002B9D5 /* DiscussionCardView.swift */,
+				A5E91345EDD06B7A6392742F /* GoalViews.swift */,
 				4CE2540688D5CB3740E6A3AB /* MessagesTabView.swift */,
 				130C0FD2B6F35A21269CC94E /* NewConversationSheet.swift */,
 				85A47BF74EF2BC5F21C9BED3 /* SpeechInputController.swift */,
@@ -472,6 +475,7 @@
 				CD8F57F366E8D6DC7E795CA5 /* DeviceKeys.swift in Sources */,
 				77770224E8753FEAB78DC0B2 /* DiscussionCardView.swift in Sources */,
 				E3264189BCA4A4673CFDED02 /* EntryPolicy.swift in Sources */,
+				FC3EA656557FEB9FD1A8B181 /* GoalViews.swift in Sources */,
 				43A52D33DA758DA64FEED9FF /* HomeView.swift in Sources */,
 				FBFD5208D28F31AD02A64674 /* MarkdownMessageView.swift in Sources */,
 				8DF2203D4C0CDF6B8A73CB99 /* MeTabView.swift in Sources */,

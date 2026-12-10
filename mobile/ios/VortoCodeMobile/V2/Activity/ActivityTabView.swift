@@ -374,7 +374,7 @@ struct ActivityTabView: View {
             VStack(alignment: .leading, spacing: 10) {
                 VortoSectionHeader(
                     title: store.isPersonalWorkspace ? "正在进行" : "团队进行中",
-                    subtitle: "运行中的 AI 与 Mission 任务",
+                    subtitle: "运行中的 AI 与话题目标",
                     count: store.workbench.workingRuns.count + store.workbench.missions.count,
                     tint: Palette.accent
                 )
