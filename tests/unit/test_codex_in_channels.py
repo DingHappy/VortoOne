@@ -65,6 +65,8 @@ async def test_the_owner_calls_codex_and_it_answers_in_the_topic_without_private
     assert run["write"] is False and run["listing"] == [] and not os.path.exists(run["cwd"])
     assert "persist_session" not in run and "resume_session_id" not in run
     assert "看一下这个方案" in run["prompt"] and "所有人都看得到" in run["system"]
+    # 叫它的那条消息要说清是任务、团队工具已授权；只说「频道里都是资料」时真 Codex 不肯用团队工具（12-10 实测）
+    assert "叫你的那条消息就是你的任务" in run["system"] and "已经授权你用" in run["system"]
     dispatch = task.collaboration["dispatch"]
     assert not {"personal_codex_owner", "codex_session", "codex_attachments", "initiator"} & set(dispatch)
 
@@ -189,3 +191,52 @@ async def test_codex_as_a_developer_is_told_it_may_read_files_with_read_only_com
     assert seen["write"] is True
     assert "只读命令" in seen["system"] and "不运行任何命令" not in seen["system"]
     assert "不联网" in seen["system"] and "不运行测试" in seen["system"]
+
+
+async def test_codex_in_a_topic_gets_team_tools_and_can_post_midway(codex, monkeypatch):
+    """团队工具（ADR-038，主人 2026-12-10 定）：Codex 拿到只认这一话题的本机 MCP，按角色放行，用它中途发言。"""
+    import httpx
+    team, handle, agent, runs, _reply = codex
+    assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
+    seen = {}
+
+    async def run(prompt, cwd, *, write, system="", team_mcp=None, **kwargs):
+        url, token, tools = team_mcp
+        seen.update(url=url, tools=tools)
+        async with httpx.AsyncClient() as client:
+            call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "post", "arguments": {"text": "Codex 中途发言：先看了一下"}}}
+            reply = await client.post(url, json=call, headers={"Authorization": f"Bearer {token}"})
+            seen["posted"] = reply.json()["result"]
+        return WorkerRun("codex", final_text="Codex 最后的回答", exit_code=0)
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", run)
+    async with _client(team) as owner:
+        posted = await _say(owner, team, f"@{handle} 看一下")
+        await _until(lambda: [t for t in _tasks(team) if t.status == "done"] or None)
+        await _until(lambda: len(_agent_replies(team, team.owner, posted["id"])) >= 2)
+    assert seen["url"].startswith("http://127.0.0.1:") and seen["posted"]["isError"] is False
+    assert {"read_topic", "post", "hand_off", "ask_decision"} <= set(seen["tools"])
+    assert "report_verdict" not in seen["tools"]                 # 不是测试角色：不给逐条结论的工具
+    bodies = [row["body"] for row in _agent_replies(team, team.owner, posted["id"])]
+    assert bodies == ["Codex 中途发言：先看了一下", "Codex 最后的回答"]
+    assert all(row["author"]["id"] == agent for row in _agent_replies(team, team.owner, posted["id"]))
+
+
+@pytest.mark.parametrize("role, given, withheld", [
+    ("product", {"draft_spec", "submit_spec"}, {"report_verdict"}),
+    ("qa", set(), {"draft_spec", "submit_spec"}),        # 逐条结论的工具要等交接话题里有交付才给（另有测试）
+])
+async def test_codex_in_the_product_or_test_seat_gets_that_roles_tools(codex, monkeypatch, role, given, withheld):
+    team, handle, agent, _runs, _reply = codex
+    _seat(team, handle, role, harness=None)
+    assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
+    seen = {}
+
+    async def run(prompt, cwd, *, write, system="", team_mcp=None, **kwargs):
+        seen["tools"] = set(team_mcp[2])
+        return WorkerRun("codex", final_text="好的", exit_code=0)
+    monkeypatch.setattr("src.agents.external_workers.run_personal_codex", run)
+    async with _client(team) as owner:
+        await _say(owner, team, f"@{handle} 看一下")
+        await _until(lambda: [t for t in _tasks(team) if t.status == "done"] or None)
+    assert given <= seen["tools"] and not withheld & seen["tools"]

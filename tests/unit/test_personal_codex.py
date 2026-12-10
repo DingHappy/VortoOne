@@ -51,6 +51,7 @@ elif argv == ["debug", "models", "--bundled"]:
 elif argv[0] == "exec":
     (runtime / "launch").write_text(json.dumps({
         "argv": argv, "stdin": sys.stdin.read(), "cwd": os.getcwd(), "home": os.environ["CODEX_HOME"],
+        "team_token": os.environ.get("VORTO_TEAM_MCP_TOKEN"),
     }))
     if (runtime / "missing-rollout").exists():
         session = argv[argv.index("resume") + 1]
@@ -321,3 +322,56 @@ async def test_concurrent_resume_of_same_uuid_is_rejected_and_releases_after_exi
         release.set()
         assert (await running).ok
     assert (await resume()).ok
+
+
+_TEAM_TOKEN = "t" * 43
+_TEAM_URL = "http://127.0.0.1:43123/"
+
+
+async def test_team_tools_add_one_local_server_with_the_token_in_the_environment(fixture, monkeypatch):
+    """团队频道里给个人 Codex 团队工具（ADR-038）：只此一个本机服务、按角色放行、免审批；令牌不进命令行。"""
+    probes = []
+    monkeypatch.setattr(workers, "_personal_codex_port_closed",
+                        lambda binary, cwd, config, url: probes.append((config, url)) or True)
+    run = await workers.run_personal_codex("fixture only", str(fixture.project), write=False,
+                                          team_mcp=(_TEAM_URL, _TEAM_TOKEN, ("read_topic", "post")))
+    assert run.ok
+    launch = json.loads((fixture.root / "launch").read_text())
+    flags = launch["argv"]
+    config = [value for flag, value in zip(flags, flags[1:]) if flag == "-c"]
+    [server] = [value for value in config if value.startswith("mcp_servers")]
+    assert server == ('mcp_servers.vortoone_team={url="http://127.0.0.1:43123/",'
+                      'bearer_token_env_var="VORTO_TEAM_MCP_TOKEN",default_tools_approval_mode="approve",'
+                      'enabled_tools=["post","read_topic"]}')
+    assert _TEAM_TOKEN not in " ".join(flags) and launch["team_token"] == _TEAM_TOKEN
+    [(probed, url)] = probes                      # 运行前实测：带着这份配置，沙箱里的命令连不上这个端口
+    assert url == _TEAM_URL and server in probed and 'network={enabled=false}' in " ".join(probed)
+
+
+async def test_without_team_tools_codex_gets_no_server_and_no_token(fixture):
+    run = await workers.run_personal_codex("fixture only", str(fixture.project), write=False)
+    launch = json.loads((fixture.root / "launch").read_text())
+    assert run.ok and launch["team_token"] is None and "mcp_servers={}" in launch["argv"]
+
+
+async def test_team_tools_never_run_when_the_sandbox_can_reach_the_port(fixture, monkeypatch):
+    monkeypatch.setattr(workers, "_personal_codex_port_closed", lambda *args: False)
+    run = await workers.run_personal_codex("fixture only", str(fixture.project), write=False,
+                                          team_mcp=(_TEAM_URL, _TEAM_TOKEN, ("post",)))
+    assert not run.started and run.failure_code == "unavailable" and not (fixture.root / "launch").exists()
+
+
+@pytest.mark.parametrize("team_mcp, extra", [
+    (("http://192.0.2.1:43123/", _TEAM_TOKEN, ("post",)), {}),
+    (("http://127.0.0.1:43123/x", _TEAM_TOKEN, ("post",)), {}),
+    (("http://127.0.0.1:99999/", _TEAM_TOKEN, ("post",)), {}),
+    ((_TEAM_URL, "short", ("post",)), {}),
+    ((_TEAM_URL, _TEAM_TOKEN, ("post", "shell")), {}),
+    ((_TEAM_URL, _TEAM_TOKEN, ()), {}),
+    ((_TEAM_URL, _TEAM_TOKEN, ("post",)), {"persist_session": True}),
+])
+async def test_malformed_team_tools_are_refused_before_launch(fixture, monkeypatch, team_mcp, extra):
+    monkeypatch.setattr(workers, "_personal_codex_port_closed", lambda *args: True)
+    run = await workers.run_personal_codex("fixture only", str(fixture.project), write=False, team_mcp=team_mcp,
+                                          **extra)
+    assert not run.started and run.failure_code == "invalid_request" and not (fixture.root / "launch").exists()
