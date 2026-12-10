@@ -32,6 +32,7 @@ export const keys = {
   /** An agent's proposal of a new agent, by its card's message (ADR 0081). */
   agentProposal: (orgId: string, messageId: string) => ["org", orgId, "agent-proposal", messageId] as const,
   team: (orgId: string) => ["org", orgId, "team"] as const,
+  teamCards: (orgId: string) => ["org", orgId, "team-cards"] as const,
   credentials: (orgId: string) => ["org", orgId, "credentials"] as const,
   /** Under `credentials`: a key added, rotated or removed refreshes it too. */
   aiStatus: (orgId: string) => ["org", orgId, "credentials", "ai-status"] as const,

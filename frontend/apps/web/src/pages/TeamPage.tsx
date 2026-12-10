@@ -19,6 +19,7 @@ import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { TeamChart } from "@/components/team/TeamChart";
+import { TeamDuties } from "@/components/team/TeamDuties";
 import { TeamList } from "@/components/team/TeamList";
 import { TeamMap } from "@/components/team/TeamMap";
 import { TeamSectors } from "@/components/team/TeamSectors";
@@ -30,7 +31,7 @@ import { useToast } from "@/lib/toast";
 import "./team.css";
 import { CreateAgentButton } from "@/components/new-agent/NewAgentDialog";
 
-const VIEWS = ["list", "chart", "map", "sectors", "usage"] as const;
+const VIEWS = ["list", "duties", "chart", "map", "sectors", "usage"] as const;
 type TeamView = (typeof VIEWS)[number];
 const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView);
 
@@ -40,7 +41,8 @@ const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView
  * this browser.
  */
 export function TeamPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
   const { org } = useOrg();
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
@@ -99,7 +101,11 @@ export function TeamPage() {
           value={view}
           onValueChange={pick}
           label={t("team.viewLabel")}
-          options={VIEWS.map((v) => ({ value: v, label: t(`team.view.${v}`) }))}
+          options={VIEWS.map((v) => ({
+            value: v,
+            // 分工（ADR-038）还没进翻译表：中文和其它语言各写一份
+            label: v === "duties" ? (zh ? "分工" : "Roles") : t(`team.view.${v}`),
+          }))}
         />
       </PageHeader>
       {view !== "usage" &&
@@ -123,6 +129,7 @@ export function TeamPage() {
         </EmptyState>
       )}
       {shown && view === "list" && <TeamList team={shown} groups={groups} />}
+      {shown && view === "duties" && <TeamDuties agents={agents} channels={channels.data ?? []} />}
       {shown && view === "chart" && <TeamChart team={shown} groups={groups} />}
       {shown && view === "map" && <TeamMap team={shown} />}
       {shown && view === "sectors" && <TeamSectors team={shown} groups={groups} />}
