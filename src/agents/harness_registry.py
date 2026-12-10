@@ -396,6 +396,7 @@ async def run_harness_turn(
     system: str = "",
     team_mcp: Optional[tuple] = None,
     team_acp: Optional[Dict[str, Any]] = None,
+    usage_root: str = "",
 ) -> Dict[str, Any]:
     """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离工作目录，fail-closed 拒绝写/命令）。
 
@@ -486,7 +487,7 @@ async def run_harness_turn(
         from src.agents.harness_quotas import record_harness_usage
 
         record_harness_usage(
-            session_root or os.getcwd(),
+            usage_root or session_root or os.getcwd(),
             spec.id,
             ok=bool(run.ok),
             usage=getattr(run, "usage", None),
@@ -580,14 +581,14 @@ async def run_harness_turn(
 
             err_s = str(error)
             rl = any(sig in err_s.lower() for sig in ("rate limit", "rate_limit", "quota", "429"))
-            record_harness_usage(session_root or os.getcwd(), spec.id, ok=False, rate_limited=rl, error=err_s)
+            record_harness_usage(usage_root or session_root or os.getcwd(), spec.id, ok=False, rate_limited=rl, error=err_s)
             return {"harnessId": spec.id, "ok": False, "text": "", "error": err_s, "model": model.strip() or None,
                     "rateLimited": rl}
     from src.agents.harness_quotas import record_harness_usage
 
     err_s = str(res.error or "")
     rl = bool(err_s) and any(sig in err_s.lower() for sig in ("rate limit", "rate_limit", "quota", "429"))
-    record_harness_usage(session_root or os.getcwd(), spec.id, ok=not res.error, rate_limited=rl, error=err_s or None)
+    record_harness_usage(usage_root or session_root or os.getcwd(), spec.id, ok=not res.error, rate_limited=rl, error=err_s or None)
     return {
         "harnessId": spec.id,
         "ok": not res.error,

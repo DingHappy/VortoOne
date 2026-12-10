@@ -76,26 +76,24 @@ def _post(grant: TeamGrant, text: str) -> Dict[str, Any]:
 
 
 def _resolve_targets(grant: TeamGrant, rows: List[Dict[str, Any]], to: str) -> tuple:
-    """交接对象 → (要 @ 的 handle, 其中是不是有 agent)。可以写 handle，也可以写角色。"""
-    from src.web.app_team_cards import effective_cards
+    """交接对象 → (要 @ 的 handle, 排班说明)。可以写 handle（点名，不经排班），也可以写角色（按额度挑一个席位，
+    ADR-038 第 5 节第 9 条）。"""
+    from src.web import app_seats
     from src.workflow.members.team_cards import BUILTIN_ROLES
     wanted = to.strip()
     if wanted in BUILTIN_ROLES:
-        cards = effective_cards(grant.root)["cards"]
-        hits = []
-        for row in rows:
-            kind = "agent" if row.get("type") == "agent" else "person"
-            card = cards.get(f"{kind}:{row.get('id')}") or {}
-            if card.get("role") == wanted and row.get("handle") and row.get("handle") != grant.staff:
-                hits.append(row)
-        if not hits:
+        handles, notes = app_seats.pick(grant.root, grant.channel_id, wanted, rows, initiator=grant.initiator,
+                                        exclude=(grant.staff,), after=grant.staff)
+        if not handles and not notes:
             raise ValueError(f"频道里没有「{BUILTIN_ROLES[wanted]['title']}」这个角色的成员")
-    else:
-        match = _HANDLE.fullmatch(wanted)
-        hits = [row for row in rows if match and row.get("handle") == match.group(1)]
-        if not hits:
-            raise ValueError(f"频道里没有 {wanted}：写频道成员的 @handle，或 product / dev / qa / owner")
-    return [str(row["handle"]) for row in hits], any(row.get("type") == "agent" for row in hits)
+        if not handles:
+            raise ValueError("；".join(notes))
+        return handles, notes
+    match = _HANDLE.fullmatch(wanted)
+    hits = [row for row in rows if match and row.get("handle") == match.group(1)]
+    if not hits:
+        raise ValueError(f"频道里没有 {wanted}：写频道成员的 @handle，或 product / dev / qa / owner")
+    return [str(row["handle"]) for row in hits], []
 
 
 def _decider(grant: TeamGrant, rows: List[Dict[str, Any]]) -> Optional[str]:
@@ -157,10 +155,12 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
             return _post(grant, args["text"])
         if name == "hand_off":
             try:
-                handles, _to_agent = _resolve_targets(grant, rows, args["to"])
+                handles, notes = _resolve_targets(grant, rows, args["to"])
             except ValueError as error:
                 return _fail(str(error))
-            lines = ["【交接】" + " ".join(f"@{handle}" for handle in handles), _text(args["summary"])]
+            from src.web.app_seats import note_text
+            lines = ["【交接】" + " ".join(f"@{handle}" for handle in handles) + note_text(notes),
+                     _text(args["summary"])]
             acceptance = [_text(item) for item in args.get("acceptance") or [] if _text(item)]
             if acceptance:
                 lines.append("验收标准：")

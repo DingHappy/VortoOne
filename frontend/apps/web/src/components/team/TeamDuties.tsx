@@ -13,6 +13,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   Chip,
   Dialog,
   DialogBody,
@@ -116,6 +117,11 @@ export function TeamDuties({ agents, channels }: { agents: TeamAgent[]; channels
             <span className="small muted">
               {zh ? "请谁拍板：" : "Decisions: "}
               {role.decisions}
+            </span>
+          )}
+          {role?.crossVendor && (
+            <span className="small muted">
+              {zh ? "换一家：不接同一家模型交付的活" : "Cross-vendor: skips work delivered by the same vendor"}
             </span>
           )}
         </span>
@@ -264,6 +270,7 @@ function CardDialog({
   const [duties, setDuties] = useState(role?.duties ?? "");
   const [handoff, setHandoff] = useState<TeamRoleId[]>(role?.handoff ?? []);
   const [decisions, setDecisions] = useState(role?.decisions ?? "");
+  const [crossVendor, setCrossVendor] = useState(role?.crossVendor ?? false);
   const [focus, setFocus] = useState(chan?.focus ?? "");
   const [allowed, setAllowed] = useState(chan?.allowed ?? "");
   const [lead, setLead] = useState(chan?.lead ?? "");
@@ -286,7 +293,7 @@ function CardDialog({
     event.preventDefault();
     const card = channel
       ? { focus, allowed, lead, handoffTo }
-      : { role: roleId, title: roleId === "custom" ? title : "", duties, handoff, decisions };
+      : { role: roleId, title: roleId === "custom" ? title : "", duties, handoff, decisions, crossVendor };
     save.mutate({ kind: subject.kind, id: subject.id, card }, { onSuccess: onClose });
   };
   const error = save.error ?? reset.error;
@@ -402,6 +409,20 @@ function CardDialog({
                   onChange={(e) => setDecisions(e.target.value)}
                 />
               </Field>
+              {subject.kind === "agent" && (
+                <label htmlFor="team-card-cross-vendor" className="scope-row">
+                  <Checkbox
+                    id="team-card-cross-vendor"
+                    checked={crossVendor}
+                    onCheckedChange={setCrossVendor}
+                  />
+                  <span className="scope-row__text small">
+                    {zh
+                      ? "换一家：交给这个角色时，不挑和交付方同一家模型的席位（适合审查、测试）"
+                      : "Cross-vendor: when work goes to this role, skip seats from the same vendor as whoever delivered it (good for review and testing)"}
+                  </span>
+                </label>
+              )}
             </>
           )}
           {error && <Alert tone="danger">{errorText(t, error, language)}</Alert>}

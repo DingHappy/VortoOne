@@ -63,10 +63,21 @@ def review_request(root: str, message: Dict[str, Any]) -> Tuple[Optional[Dict[st
         return None, []
     service = app_channels.channels(root)
     owner = _owner(root)
-    testers = [row["handle"] for row in _roster(root, service, owner, card["channel"])
-               if row.get("type") == "agent" and row.get("handle") and row["handle"] != card["staff"]
-               and _role(root, f"agent:{row.get('id')}") == QA]
+    from src.web import app_seats
+    rows = _roster(root, service, owner, card["channel"])
+    agent_handles = {str(row.get("handle")) for row in rows if row.get("type") == "agent"}
+    # 交给测试角色：按额度挑一个席位，角色卡要求换一家时避开交付方那一家（ADR-038 第 5 节第 9、10 条）
+    picked, seat_notes = app_seats.pick(root, card["channel"], QA, rows, initiator=None, exclude=(card["staff"],),
+                                        after=card["staff"])
+    testers = [handle for handle in picked if handle in agent_handles]
     if not testers:
+        if seat_notes:                              # 有测试席位但都不能用：说明为什么没人来检查
+            from src.web import app_agent_calls
+            note, created = service.post_with_receipt(
+                owner, card["channel"], "这次交付暂时没请测试" + app_seats.note_text(seat_notes),
+                client_id=f"delivery-review-seats:{card['id']}", thread=card["thread"])
+            if created:
+                app_agent_calls._store(root).mark_framework(note["id"])
         return None, []
     from src.web import app_agent_calls
     # 交付后请测试也算 agent 之间的一轮（开发交付引出测试），过同一个刹车（ADR-038 第 4 步）
@@ -74,7 +85,8 @@ def review_request(root: str, message: Dict[str, Any]) -> Tuple[Optional[Dict[st
         return None, []
     text = (" ".join(f"@{handle}" for handle in testers)
             + f" 请按规格书「{spec['title']}」第 {spec['version']} 版的验收标准，逐条检查这次交付（分支 {card['branch']}，"
-            f"框架测试：{_status(card['verified'])}）。先用 read_delivery 看改动，再用 report_verdict 给结论。")
+            f"框架测试：{_status(card['verified'])}）。先用 read_delivery 看改动，再用 report_verdict 给结论。"
+            + app_seats.note_text(seat_notes))
     posted, created = service.post_with_receipt(owner, card["channel"], text, client_id=f"delivery-review:{card['id']}",
                                                 thread=card["thread"])
     if not created:

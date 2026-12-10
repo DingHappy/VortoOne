@@ -1058,6 +1058,8 @@ export interface TeamRoleCard {
   duties: string;
   handoff: TeamRoleId[];
   decisions: string;
+  /** 换一家（ADR-038 第 5 节第 10 条）：排班时不挑和交付方同一家的席位。旧卡没有这一项，按关算。 */
+  crossVendor?: boolean;
   /** 没写过、按新建时选的角色或所有者给出的默认卡。 */
   defaulted?: boolean;
 }

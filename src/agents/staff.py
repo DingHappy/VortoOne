@@ -707,6 +707,7 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
         decide=_bridge_permission if approval_service is not None else None,
         execution_ref=execution.ref,
         on_snapshot=_forward_snapshot,
+        usage_root=root,            # 额度记在工作区里，排班按它挑席位（ADR-038 第 5 节第 9 条）
     )
     where = dispatch.get('channel') or {}
     from src.agents.team_tools import team_tools_available
