@@ -3868,6 +3868,29 @@ export function useDecideSpec(orgId: string, channelId: string, id: string) {
   });
 }
 
+/** 规格变更请求：同样没有推送事件，隔一会儿再取。 */
+export const useSpecChange = (orgId: string, channelId: string, id: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.specChange(orgId, channelId, id ?? ""),
+    queryFn: () => api.artifacts.specChange(orgId, channelId, id ?? ""),
+    enabled: Boolean(id && channelId),
+    refetchInterval: 30_000,
+  });
+};
+
+export function useDecideSpecChange(orgId: string, channelId: string, id: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (decision: { forward: true } | { forward: false; note: string }) =>
+      decision.forward
+        ? api.artifacts.forwardSpecChange(orgId, channelId, id)
+        : api.artifacts.declineSpecChange(orgId, channelId, id, decision.note),
+    onSuccess: (change) => qc.setQueryData(keys.specChange(orgId, channelId, id), change),
+  });
+}
+
 /** A vote: the answers come in over the socket (`poll.updated`). */
 export const usePoll = (orgId: string, id: string | null) => {
   const api = useApi();

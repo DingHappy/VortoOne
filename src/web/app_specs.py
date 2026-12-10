@@ -43,11 +43,20 @@ def _untrusted(text: str) -> str:
 # ── 团队工具 ─────────────────────────────────────────────────────────────
 
 def tools_for(grant: TeamGrant) -> frozenset:
+    """写规格书只给产品角色；规格变更请求只在交接话题里给。"""
     from src.agents.team_tools import TOOL_NAMES
+    tools = set(TOOL_NAMES)
     agent_id = views.member_agent_id(grant.root, grant.staff)
-    if _role(grant.root, f"agent:{agent_id}") == PRODUCT:
-        return frozenset(TOOL_NAMES)
-    return frozenset(TOOL_NAMES) - {"draft_spec", "submit_spec"}
+    if _role(grant.root, f"agent:{agent_id}") != PRODUCT:
+        tools -= {"draft_spec", "submit_spec"}
+    if _store(grant.root).by_handoff(grant.channel_id, grant.thread) is None:
+        tools.discard("request_spec_change")
+    return frozenset(tools)
+
+
+def _quiet(text: str) -> str:
+    """agent 写的字转贴出去时把 @ 换成全角：只通知、只叫框架选出来的人和 agent。"""
+    return " ".join(str(text or "").split()).replace("@", "＠")
 
 
 def team_tool(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -75,6 +84,8 @@ def team_tool(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, An
                         "要请所有者批准，用 submit_spec。", "isError": False}
     if name == "submit_spec":
         return submit(grant, args["slug"])
+    if name == "request_spec_change":
+        return request_change(grant, args["reason"], args.get("proposal", ""))
     return {"text": f"没有这个工具：{name}", "isError": True}
 
 
@@ -108,6 +119,34 @@ def submit(grant: TeamGrant, slug: str) -> Dict[str, Any]:
     _audit(root, "agent 提交规格书请所有者批准", grant, page=page["slug"], version=page["version"], card=card["id"])
     return {"text": f"已请所有者批准第 {page['version']} 版。批准后会交给开发；退回会带着理由回到这个话题。"
                     "在那之前不要自己往下做。", "isError": False}
+
+
+def request_change(grant: TeamGrant, reason: str, proposal: str) -> Dict[str, Any]:
+    from src.web import app_channels
+    from src.workflow.members.registry import Damaged, Missing, Refused
+    root = grant.root
+    store = _store(root)
+    card = store.by_handoff(grant.channel_id, grant.thread)
+    if card is None:
+        return {"text": "这里不是规格书的交接话题，不能提规格变更请求", "isError": True}
+    agent_id = views.member_agent_id(root, grant.staff)
+    change = store.request_change(card=card, channel=grant.channel_id, thread=grant.thread, staff=grant.staff,
+                                  agent=agent_id, reason=_quiet(reason), proposal=_quiet(proposal))
+    owner_handle = _handle_of(root, views.owner_id(root)) or "owner"
+    lines = [f"【规格变更请求】规格书「{card['title']}」第 {card['version']} 版：{change['reason']}"]
+    if change["proposal"]:
+        lines.append(f"建议：{change['proposal']}")
+    lines.append(f"@{owner_handle} 请决定：交给产品改出下一版，还是按现在的规格继续。")
+    try:
+        message = app_channels.channels(root).post_as_agent(
+            grant.channel_id, grant.staff, agent_id, "\n".join(lines), thread=grant.thread,
+            client=f"spec-change:{change['id']}", mission_card=f"spec:change:{change['id']}")
+    except (Missing, Damaged, Refused, OSError, ValueError) as error:
+        return {"text": f"没有发出去：{error}", "isError": True}
+    store.attach_change(change["id"], message["id"])
+    _audit(root, "agent 提出规格变更请求", grant, page=card["slug"], version=card["version"], change=change["id"])
+    return {"text": "已请所有者决定。决定之前，规格不受影响的部分可以接着做；受影响的部分先停下，不要按你猜的意思做。",
+            "isError": False}
 
 
 def _audit(root: str, operation: str, grant: TeamGrant, **fields: Any) -> None:
@@ -146,6 +185,10 @@ def view(root: str, service, actor: Principal, channel_id: str, card_id: str) ->
              "canDecide": actor.is_owner and card["state"] == "pending" and channel_id == card["channel"]}
     if shown["canDecide"]:
         shown["defaultTargetChannelId"] = default_target(root, card["channel"]) or None
+    if card["state"] == "approved":
+        latest = _store(root).latest_approved(card["page"])
+        if latest is not None and latest["version"] > card["version"]:
+            shown["updatedToVersion"] = latest["version"]
     return shown
 
 
@@ -182,18 +225,27 @@ def approve(root: str, service, actor: Principal, channel_id: str, card_id: str,
     devs = [row for row in rows if row.get("handle") and _role(
         root, f"{'agent' if row.get('type') == 'agent' else 'person'}:{row.get('id')}") == DEV]
     source_name = service.card(actor, channel_id).get("name") or "产品"
-    lines = [f"【交接】规格书「{card['title']}」第 {card['version']} 版，所有者已批准（来自 #{source_name}）。"]
+    # 同一页之前已经交接到这个频道：新版本发在原来的交接话题里，不另开话题
+    earlier = store.latest_approved(card["page"], before=card["version"])
+    topic = earlier["handoff"] if earlier is not None and earlier.get("target") == target else None
+    if topic:
+        lines = [f"【规格更新】规格书「{card['title']}」已更新到第 {card['version']} 版（所有者已批准），"
+                 f"上一版是第 {earlier['version']} 版。"]
+        mention = " 请按新版继续；已经做的部分对照新的验收标准检查一遍。"
+    else:
+        lines = [f"【交接】规格书「{card['title']}」第 {card['version']} 版，所有者已批准（来自 #{source_name}）。"]
+        mention = " 请按这份规格开工；做完交给测试，规格有问题用规格变更请求提出来，不要自己改规格。"
     if devs:
-        lines.append(" ".join(f"@{row['handle']}" for row in devs) + " 请按这份规格开工；做完交给测试，"
-                     "规格有问题在原话题提出来，不要自己改规格。")
+        lines.append(" ".join(f"@{row['handle']}" for row in devs) + mention)
     else:
         lines.append("这个频道里还没有角色是「开发」的成员：请把开发 agent 拉进来再 @ 它。")
     lines.append("验收标准：")
     lines += [f"{index}. {item}" for index, item in enumerate(card["acceptance"], 1)]
     lines += ["", "──── 规格书全文 ────", card["body"].replace("@", "＠")]
     message = service.post(actor, target, "\n".join(lines)[:20000], client_id=f"spec-handoff:{card_id}",
-                           card=f"spec:handoff:{card_id}")
-    store.handed_off(card_id, message["id"])
+                           thread=topic, card=f"spec:handoff:{card_id}")
+    store.handed_off(card_id, topic or message["id"])
+    store.resolve_changes(card["page"], card["version"])
     from src.gateway.audit import append_audit
     append_audit(root, {"category": "decision", "decision": "allowed", "decision_source": "user",
                         "operation": "所有者批准规格书并交接", "operation_kind": "interact",
@@ -223,3 +275,70 @@ def reject(root: str, service, actor: Principal, channel_id: str, card_id: str,
     message = service.post(actor, channel_id, text, client_id=f"spec-reject:{card_id}",
                            thread=card["thread"] or card["message"])
     return view(root, service, actor, channel_id, card_id), message, [card["staff"]]
+
+
+# ── 规格变更请求：看、转给产品、不改 ─────────────────────────────────────
+
+def view_change(root: str, service, actor: Principal, channel_id: str, change_id: str) -> Dict[str, Any]:
+    """在交接话题所在频道看；转给产品之后，产品频道里也看得到。"""
+    from src.workflow.members.registry import Missing
+    store = _store(root)
+    change = store.change(change_id)
+    card = store.get(change["card"])
+    service.card(actor, channel_id)
+    seen_in = {change["channel"]} | ({card["channel"]} if change.get("forwarded") else set())
+    if channel_id not in seen_in or change["message"] is None:
+        raise Missing("没有这条规格变更请求")
+    return {"id": change["id"], "state": change["state"], "reason": change["reason"], "proposal": change["proposal"],
+            "title": card["title"], "version": card["version"], "cardId": card["id"], "agentId": change["agent"],
+            "devChannelId": change["channel"], "devThreadId": change["thread"],
+            "sourceChannelId": card["channel"], "sourceThreadId": card["thread"] or card["message"],
+            "forwardedMessageId": change.get("forwarded"), "decidedBy": change.get("decided_by"),
+            "decidedAt": change.get("decided_at"), "note": change.get("note"),
+            "resolvedVersion": change.get("resolved_version"), "createdAt": change["created"],
+            "canDecide": actor.is_owner and change["state"] == "pending" and channel_id == change["channel"]}
+
+
+def _pending_change(root: str, service, actor: Principal, channel_id: str, change_id: str):
+    from src.workflow.members.registry import Missing, Refused
+    if not actor.is_owner:
+        raise Refused("只有所有者能处理规格变更请求")
+    store = _store(root)
+    change = store.change(change_id)
+    if change["channel"] != channel_id or change["message"] is None:
+        raise Missing("没有这条规格变更请求")
+    service.card(actor, channel_id)
+    return store, change, store.get(change["card"])
+
+
+def forward_change(root: str, service, actor: Principal, channel_id: str,
+                   change_id: str) -> Tuple[Dict[str, Any], Dict[str, Any], List[str]]:
+    """交给产品改：由所有者把请求转到规格书原来的话题，叫写规格书的 agent 改出下一版。"""
+    from src.workflow.members.registry import Refused
+    store, change, card = _pending_change(root, service, actor, channel_id, change_id)
+    if not service.card(actor, card["channel"])["can"]["post"]:
+        raise Refused("你在规格书所在的频道里不能发消息：先加入那个频道")
+    store.decide_change(change_id, state="forwarded", person=actor.id)
+    dev_name = service.card(actor, channel_id).get("name") or "开发"
+    lines = [f"【规格变更请求】来自 #{dev_name}，针对规格书「{card['title']}」第 {card['version']} 版：{change['reason']}"]
+    if change["proposal"]:
+        lines.append(f"建议：{change['proposal']}")
+    lines.append(f"@{card['staff']} 请据此改出下一版，再提交批准。")
+    message = service.post(actor, card["channel"], "\n".join(lines), client_id=f"spec-change-forward:{change_id}",
+                           thread=card["thread"] or card["message"], card=f"spec:change:{change_id}")
+    store.forwarded_to(change_id, message["id"])
+    return view_change(root, service, actor, channel_id, change_id), message, [card["staff"]]
+
+
+def decline_change(root: str, service, actor: Principal, channel_id: str, change_id: str,
+                   note: str) -> Tuple[Dict[str, Any], Dict[str, Any], List[str]]:
+    """不改：所有者在交接话题里说明为什么，叫提请求的 agent 按现在的规格继续。"""
+    note = " ".join(str(note or "").split())
+    if not note or len(note) > 1000:
+        raise ValueError("不改也要写理由，最多 1000 字")
+    store, change, card = _pending_change(root, service, actor, channel_id, change_id)
+    store.decide_change(change_id, state="declined", person=actor.id, note=note)
+    text = f"规格不改：{note}\n@{change['staff']} 请按规格书第 {card['version']} 版继续。"
+    message = service.post(actor, channel_id, text, client_id=f"spec-change-decline:{change_id}",
+                           thread=change["thread"])
+    return view_change(root, service, actor, channel_id, change_id), message, [change["staff"]]
