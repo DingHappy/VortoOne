@@ -157,7 +157,6 @@ import type {
   MissionDelivery,
   MissionEligibleAgent,
   MissionFiles,
-  MissionJoinRequest,
   MissionList,
   MissionParticipants,
   MissionPlan,
@@ -1668,14 +1667,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           request<TaskOutput>(`${org(orgId)}/tasks/${enc(taskId)}/output`, {
             query: { tail: tail === undefined ? undefined : String(tail) },
           }),
-        joinRequests: async (orgId, missionId) =>
-          (await request<{ requests: MissionJoinRequest[] }>(`${one(orgId, missionId)}/join-requests`)).requests,
-        requestJoin: (orgId, missionId) =>
-          request<MissionJoinRequest>(`${one(orgId, missionId)}/join-requests`, { json: {} }),
-        decideJoin: (orgId, missionId, userId, outcome, role) =>
-          request<MissionJoinRequest>(`${one(orgId, missionId)}/join-requests/${enc(userId)}/${outcome}`, {
-            json: outcome === "accept" ? { role: role ?? "comment" } : {},
-          }),
         create: (orgId, input) => request<Mission>(`${org(orgId)}/missions`, { json: input }),
         get: (orgId, missionId) => request<Mission>(one(orgId, missionId)),
         ofThread: (orgId, threadId) => request<Mission>(`${org(orgId)}/threads/${enc(threadId)}/mission`),
@@ -1750,10 +1741,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           request<MissionDecision>(`${one(orgId, missionId)}/decisions/${enc(decisionId)}/choose`, {
             json: { option },
           }),
-        opinion: (orgId, missionId, decisionId, option) =>
-          request<MissionDecision>(`${one(orgId, missionId)}/decisions/${enc(decisionId)}/opinion`, {
-            json: { option },
-          }),
         approveProvisional: async (orgId, missionId) =>
           (
             await request<{ decisions: MissionDecision[] }>(`${one(orgId, missionId)}/decisions/approve-provisional`, {
@@ -1766,11 +1753,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           request<MissionReview>(`${one(orgId, missionId)}/reviews/${enc(reviewId)}/${outcome}`, {
             json: note ? { note } : {},
           }),
-        suggestion: (orgId, missionId, messageId, outcome) =>
-          request<{ messageId: string; status: "accepted" | "declined" }>(
-            `${one(orgId, missionId)}/suggestions/${enc(messageId)}/${outcome}`,
-            { json: {} },
-          ),
         files: (orgId, missionId) => request<MissionFiles>(`${one(orgId, missionId)}/files`),
         summary: (orgId, missionId) => request<MissionSummary>(`${one(orgId, missionId)}/summary`),
         plan: (orgId, missionId) => request<MissionPlan>(`${one(orgId, missionId)}/plan`),

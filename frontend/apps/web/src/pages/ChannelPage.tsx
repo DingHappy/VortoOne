@@ -165,13 +165,10 @@ import { serverBody } from "@vortoone/client/lib/message-body";
 import { gatewayMessageLength, joinDrafts, MAX_MESSAGE_LENGTH } from "@vortoone/client/lib/message-length";
 import {
   isOpenMission,
-  missionCommandOf,
   missionLinkOf,
   missionPlanChangeOf,
   missionPlanOf,
   missionReportOf,
-  missionSetupOf,
-  missionSuggestionOf,
   parseMissionCommand,
   taskNoticeOf,
 } from "@vortoone/client/lib/missions";
@@ -365,14 +362,10 @@ import {
   MissionPlanCard,
   MissionPlanChangeLine,
   MissionReportExtras,
-  MissionReviewCard,
-  MissionSetupCard,
   MissionStartLink,
-  MissionSuggestionBar,
   TaskNoticeLine,
 } from "@/components/missions/MissionCards";
 import { SpecCardView, specCardRef } from "@/components/specs/SpecCard";
-import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
 import { ChannelAccessChoice } from "@/components/NewChannelDialog";
@@ -1979,7 +1972,9 @@ function ChannelView({
   // Mission commands (English, like the server's): `/mission` anywhere with an agent; the rest in a mission's thread.
   const threadMission = useThreadMission(org.id, thread?.id);
   const homeMission = threadMission.data && isOpenMission(threadMission.data) ? threadMission.data : null;
-  if (commandAgent && !homeMission) {
+  // 话题目标只在团队频道里设（ADR-038 第 7 步）
+  const goalsHere = org.teamChannels === true && channel.id.startsWith("ch_") && !chrome?.dmAgentId;
+  if (commandAgent && !homeMission && goalsHere) {
     commands.push({
       key: "mission",
       label: "/mission",
@@ -2019,22 +2014,23 @@ function ChannelView({
     if (cmd.command === "mission") {
       const named = mentioned(cmd.arg).find((id) => talkable.some((agent) => agent.id === id));
       const agentId = named ?? dmAgent?.id ?? (talkable.length === 1 ? talkable[0]?.id : undefined);
-      if (!agentId) {
+      // 在话题里、说清了谁、写了目标：直接给这个话题设目标并开始；否则打开对话框补齐
+      if (!agentId || !thread || !cmd.arg.trim()) {
         setMissionDraft(cmd.arg);
         return true;
       }
       createMission.mutate(
-        { agentId, goal: cmd.arg, ...(thread ? { threadId: thread.id } : { channelId: channel.id }) },
+        { agentId, goal: cmd.arg, threadId: thread.id },
         {
-          onSuccess: (mission) => {
-            toast.show(t("missions.new.created", { name: dir.agentById.get(agentId)?.name ?? "" }));
-            if (mission.threadId !== thread?.id) {
-              void navigateTo({
-                to: "/org/$orgId/threads/$threadId",
-                params: { orgId: org.id, threadId: mission.threadId },
-              });
-            }
-          },
+          onSuccess: (mission) =>
+            missionControl.mutate(
+              { missionId: mission.id, action: "start" },
+              {
+                onSuccess: () =>
+                  toast.show(t("missions.new.created", { name: dir.agentById.get(agentId)?.name ?? "" })),
+                onError: (error) => toast.show(errorText(t, error), "error"),
+              },
+            ),
           onError: (error) => toast.show(errorText(t, error), "error"),
         },
       );
@@ -3222,6 +3218,7 @@ function ChannelView({
                       initialGoal={missionDraft}
                       initialChannelId={chrome?.dmAgentId ? undefined : channel.id}
                       initialAgentId={suggestedAgent?.id}
+                      threadId={thread?.id}
                     />
                   )}
                 </div>
@@ -4732,20 +4729,12 @@ export const TimelineMessage = memo(function TimelineMessage({
   // A mission's cards (ADR 0029): the plan, a decision, a review; a report says where it ran.
   const missionPlan = m.author.type === "agent" ? missionPlanOf(meta) : null;
   const missionDecision = m.author.type === "agent" && meta.missionDecision ? m : null;
-  const missionReview = m.author.type === "agent" && meta.missionReview ? m : null;
   // The mission's end: what was delivered, what to check, Concluir missão / Pedir ajustes.
   const missionDelivery = m.author.type === "agent" && meta.missionDelivery ? m : null;
-  // The executor asks to run a command off its allow list: the command card (Aprovar / Recusar / Aprovar sempre).
-  const missionCommand = m.author.type === "agent" ? missionCommandOf(meta) : null;
   const missionReport = m.author.type === "agent" ? missionReportOf(meta) : null;
-  const missionSuggestion = m.author.type === "person" ? missionSuggestionOf(meta) : null;
   // A mission proposed from here whose thread lives elsewhere: its link card under the reply.
   const missionLink = m.author.type === "agent" ? missionLinkOf(meta) : null;
-  // Preparing the mission's copy of the project failed (ADR 0044): the card with "Tentar de novo".
-  const missionSetup = missionSetupOf(meta);
-  const missionCard = Boolean(
-    missionPlan || missionDecision || missionReview || missionDelivery || missionCommand || missionSetup,
-  );
+  const missionCard = Boolean(missionPlan || missionDecision || missionDelivery);
   // The root of a mission in the channel: its work lives in its thread.
   const missionStart = !m.threadId && Boolean(meta.missionStart) && actions?.openThread !== undefined;
   // It asked other agents before answering: one row right before the reply, its run's questions (on the run's last
@@ -5146,8 +5135,6 @@ export const TimelineMessage = memo(function TimelineMessage({
               />
             )}
             {missionPlan && <MissionPlanCard plan={missionPlan} />}
-            {missionReview && <MissionReviewCard message={missionReview} />}
-            {missionSetup && <MissionSetupCard setup={missionSetup} threadId={m.threadId ?? null} />}
             {missionReport && <MissionReportExtras report={missionReport} message={m} />}
             {missionStart && <MissionStartLink message={m} />}
             {missionLink && <MissionLinkCard link={missionLink} />}
@@ -5211,8 +5198,6 @@ export const TimelineMessage = memo(function TimelineMessage({
             {specCardRef(m.meta) && !m.local && <SpecCardView message={m} />}
             {missionDecision && <MissionDecisionCard message={missionDecision} />}
             {missionDelivery && <MissionDeliveryCard message={missionDelivery} />}
-            {missionCommand && <MissionCommandCard command={missionCommand} />}
-            {missionSuggestion && <MissionSuggestionBar message={m} suggestion={missionSuggestion} />}
             {m.author.type === "agent" && !m.local && !readOnly && <InlineDeliveryBranchCard body={m.body} />}
             {/* Everyone's reactions (👍/👎 on an agent's reply are its feedback, in the same pills). */}
             {!m.local && !readOnly && <MessageReactions messageId={m.id} initial={m.reactions} feedback={feedback} />}

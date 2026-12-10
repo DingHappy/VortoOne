@@ -383,9 +383,9 @@
       "short": "查看所有智能体"
     },
     "assign_work": {
-      "title": "给智能体分配专项任务",
+      "title": "给智能体分配话题目标",
       "desc": "交代能自己持续推进的长期工作。",
-      "short": "分配专项任务"
+      "short": "分配话题目标"
     },
     "manage_routines": {
       "title": "创建例行工作",
@@ -1087,7 +1087,7 @@
     "agent_reply": "智能体回复了",
     "agent_question": "有个问题要问你",
     "approval": "有一项审批在等你处理",
-    "mission_stopped": "一项专项任务已停止",
+    "mission_stopped": "一个话题目标已停止",
     "routine_failed": "一项例行工作没有完成",
     "run_failed": "一个智能体未能完成",
     "routine_paused": "一项例行工作已暂停",
@@ -1427,7 +1427,7 @@
         "help": "分配给你的任务、评论，以及任务阶段变化时"
       },
       "routines": {
-        "title": "例行工作和专项任务",
+        "title": "例行工作和话题目标",
         "help": "它们停止、失败或等待电脑时"
       },
       "computers": {
@@ -1457,7 +1457,7 @@
       "waiting": "所有等你答复的事",
       "approvals": "智能体请求你允许的事",
       "proposals": "智能体提议更改的内容",
-      "threads": "分支出去的对话和专项任务",
+      "threads": "分支出去的对话和话题目标",
       "issues": "团队的工作，成员和智能体都有",
       "wiki": "团队知道的事，写给所有人看",
       "drive": "文件、报告和表格",
@@ -1468,7 +1468,7 @@
       "taskManager": "每个智能体现在在做什么，并停止需要停止的任务",
       "approvalsPersonal": "你的智能体请求你允许的事",
       "proposalsPersonal": "你的智能体提议更改的内容",
-      "threadsPersonal": "另开的对话和专项任务",
+      "threadsPersonal": "另开的对话和话题目标",
       "issuesPersonal": "你和你的智能体的任务",
       "wikiPersonal": "你的智能体能读的笔记",
       "calendarPersonal": "你的约会和截止日期",
@@ -1574,7 +1574,7 @@
     "approvals": "审批",
     "proposals": "改进建议",
     "issues": "任务",
-    "missionsWaiting_other": "{{count}} 个专项任务在等你",
+    "missionsWaiting_other": "{{count}} 个话题目标在等你",
     "threads": "话题",
     "routines": "例行工作",
     "team": "团队",
@@ -3356,7 +3356,7 @@
     "agent": {
       "task": "正在处理：{{subject}}",
       "routine": "例行工作：{{subject}}",
-      "mission": "专项任务：{{subject}}",
+      "mission": "话题目标：{{subject}}",
       "channel": "正在 #{{subject}} 回复",
       "browsing": "正在浏览网页",
       "coding": "正在写代码",
@@ -4150,7 +4150,7 @@
       "none": "目前没有智能体在工作。",
       "dm": "在你的对话中",
       "in": "#{{channel}}",
-      "mission": "专项任务 · {{done}} / {{total}}"
+      "mission": "话题目标 · {{done}} / {{total}}"
     },
     "done": {
       "title": "自你上次来过之后"
@@ -4158,7 +4158,7 @@
     "routines": {
       "title": "即将进行"
     },
-    "mission": "<b>{{name}}</b> 在一项专项任务中需要你",
+    "mission": "<b>{{name}}</b> 在一个话题目标中需要你",
     "seeAll": "查看全部",
     "action": {
       "review": "审核",
@@ -4278,8 +4278,8 @@
       "issueStatus": "<b>{{name}}</b> 移动了你关注的任务",
       "issueDone": "<b>{{name}}</b> 完成了你关注的任务",
       "approval": "<b>{{name}}</b> 请求审批",
-      "missionFinished": "<b>{{name}}</b> 完成了一个专项任务",
-      "missionStopped": "<b>{{name}}</b> 停止了一个专项任务",
+      "missionFinished": "<b>{{name}}</b> 完成了一个话题目标",
+      "missionStopped": "<b>{{name}}</b> 停止了一个话题目标",
       "routineFinished": "<b>{{name}}</b> 完成了一个例行工作",
       "routineFailed": "<b>{{name}}</b> 无法运行一个例行工作",
       "runFailed": "<b>{{name}}</b> 没能完成",
@@ -4345,7 +4345,7 @@
       "threadOnly": "话题",
       "dm": "私信",
       "issue": "任务 #{{number}}",
-      "mission": "专项任务",
+      "mission": "话题目标",
       "routine": "例行工作",
       "approval": "审批",
       "machine": "电脑",
@@ -4573,7 +4573,7 @@
     },
     "missions": {
       "commands": "待批准的命令",
-      "waiting": "专项任务中等你处理的事项",
+      "waiting": "话题目标中等你处理的事项",
       "decision": "决定",
       "provisional": "临时决定",
       "review": "审核",
@@ -7965,28 +7965,28 @@
     "detailsHidden": "只有创建者、智能体的负责人、管理员和对话中的成员能看到这些。"
   },
   "missions": {
-    "chip": "专项任务 · {{done}}/{{count}}",
+    "chip": "话题目标 · {{done}}/{{count}}",
     "join": {
       "ask": "申请加入",
       "sent": "已发送申请",
-      "sentToast": "申请已发送：专项任务的负责人会回复你。",
+      "sentToast": "申请已发送：话题目标的负责人会回复你。",
       "pendingCount_other": "{{count}} 个加入申请",
       "title_other": "加入申请 · {{count}}",
       "roleOf": "{{name}} 的角色",
       "accept": "接受",
       "decline": "拒绝",
-      "accepted": "{{name}} 现在参与这个专项任务。",
+      "accepted": "{{name}} 现在参与这个话题目标。",
       "declined": "已拒绝 {{name}} 的申请。"
     },
-    "title": "专项任务",
-    "subtitle": "智能体在自己电脑上进行的长期工作，在一个话题中展开。",
-    "search": "搜索专项任务",
+    "title": "话题目标",
+    "subtitle": "设了目标、由 agent 一步步推进的话题。",
+    "search": "搜索话题目标",
     "online": "在线",
     "offline": "离线",
     "computerOffline": "电脑处于离线状态",
     "noComputer": "没有电脑",
     "someone": "某人",
-    "openThread": "专项任务 · 打开话题",
+    "openThread": "话题目标 · 打开话题",
     "via": "通过 {{computer}} 上的 {{executor}}",
     "viaNoComputer": "通过 {{executor}}",
     "executorOn": "{{computer}} 上的 {{executor}}",
@@ -8040,23 +8040,23 @@
       "stop": "停止",
       "stopHint": "停止正在运行的任务并暂停",
       "share": "分享",
-      "close": "结束专项任务…"
+      "close": "结束话题目标…"
     },
     "toast": {
-      "start": "计划已开始",
-      "pause": "专项任务已暂停：在你恢复之前，不会开始新的工作。",
-      "resume": "专项任务已恢复",
-      "stopped_other": "已停止：取消了 {{count}} 个任务。专项任务已暂停。",
-      "computer": "专项任务现在在 {{name}} 上运行。"
+      "start": "已开始",
+      "pause": "话题目标已暂停：有人点继续之前不会开始新的一步。",
+      "resume": "话题目标已恢复",
+      "stopped_other": "已停止：取消了 {{count}} 个任务。话题目标已暂停。",
+      "computer": "话题目标现在在 {{name}} 上运行。"
     },
     "commands": {
-      "mission": "开始专项任务：智能体在自己的电脑上规划",
-      "summary": "专项任务的进展（只有你能看到）",
+      "mission": "给这个话题设目标：agent 一步步推进",
+      "summary": "话题目标的进展（只有你能看到）",
       "plan": "当前计划（只有你能看到）",
-      "pause": "暂停专项任务：不会开始新的工作",
-      "resume": "恢复专项任务",
-      "stop": "停止正在运行的任务并暂停",
-      "noMission": "这个对话没有专项任务。"
+      "pause": "暂停话题目标：不再开始新的一步",
+      "resume": "恢复话题目标",
+      "stop": "停下正在做的一步并暂停",
+      "noMission": "这个对话没有话题目标。"
     },
     "reply": {
       "pill": "正在回复：{{label}}",
@@ -8065,7 +8065,7 @@
       "queued": "已发送：智能体一能接收就会送达。"
     },
     "findings": {
-      "proposed": "已提出专项任务 · 已完成调查",
+      "proposed": "已提出话题目标 · 已完成调查",
       "label": "{{name}} 的发现",
       "read": "已读",
       "data": "数据",
@@ -8097,8 +8097,8 @@
       "after": {
         "active": "计划已开始",
         "paused": "计划已开始 · 目前已暂停",
-        "done": "专项任务已完成",
-        "canceled": "专项任务已取消",
+        "done": "话题目标已完成",
+        "canceled": "话题目标已取消",
         "proposed": "计划已提出",
         "awaiting_close": "全部完成 · 等待结束"
       },
@@ -8107,8 +8107,8 @@
       "base": "基于 {{base}}"
     },
     "header": {
-      "label": "专项任务 {{title}}",
-      "meta": "专项任务 · {{where}}",
+      "label": "话题目标 {{title}}",
+      "meta": "话题目标 · {{where}}",
       "base": "基于 {{base}}"
     },
     "setup": {
@@ -8119,46 +8119,46 @@
       "errorLabel": "错误的最后部分",
       "retry": "重试",
       "retrying": "正在重新准备项目",
-      "ready": "项目已就绪：专项任务继续进行",
-      "waiting": "参与专项任务的人可以重试。",
-      "lostTitle": "这台电脑上的专项任务工作已丢失",
+      "ready": "项目已就绪：话题目标继续进行",
+      "waiting": "参与话题目标的人可以重试。",
+      "lostTitle": "这台电脑上的话题目标工作已丢失",
       "lostText": "分支 {{branch}} 已不存在。重新开始会从基础分支创建一份新副本。",
       "restart": "重新开始"
     },
     "delivery": {
-      "label": "专项任务交付",
+      "label": "话题目标交付",
       "title": "{{title}}：等你检查",
       "allDone": "全部完成",
-      "allDoneText": "计划中的每一项都已完成，没有正在运行的内容。检查后结束专项任务，或者要求修改。",
+      "allDoneText": "计划中的每一项都已完成，没有正在运行的内容。检查后结束话题目标，或者要求修改。",
       "check": "需要检查的内容",
       "checked": "{{done}}/{{total}}",
-      "accept": "结束专项任务",
+      "accept": "结束话题目标",
       "askChanges": "要求修改",
       "sendChanges": "发送修改意见",
       "noteLabel": "要修改的内容",
       "notePlaceholder": "说明还缺什么或要改什么",
       "saveToWiki": "把决定和经验保存到 Wiki",
-      "readOnly": "由专项任务的负责人结束任务或要求修改。",
-      "accepted": "专项任务已结束",
+      "readOnly": "由所有者、设目标的人或拍板人验收或要求修改。",
+      "accepted": "话题目标已结束",
       "changesAsked": "已要求修改",
       "acceptedStamp": "已结束",
       "sentStamp": "修改意见已发送",
       "superseded": "这次交付已被更新的交付取代。"
     },
     "pinned": {
-      "label": "专项任务 {{title}}",
-      "lab": "专项任务",
+      "label": "话题目标 {{title}}",
+      "lab": "话题目标",
       "files": "文件",
-      "more": "更多专项任务操作",
-      "people_other": "专项任务中有 {{count}} 人",
+      "more": "更多话题目标操作",
+      "people_other": "话题目标中有 {{count}} 人",
       "running_other": "{{count}} 个运行中",
       "idle": "没有运行中的内容",
       "interrupted_other": "{{count}} 个已中断",
       "waiting_other": "{{count}} 项等你处理",
       "nothingWaiting": "没有等你处理的事",
       "since": "{{span}}前",
-      "pickComputer": "专项任务没有电脑：请选择一台你的电脑以继续。",
-      "waitsComputer": "专项任务正在等待负责人选择电脑。",
+      "pickComputer": "话题目标没有电脑：请选择一台你的电脑以继续。",
+      "waitsComputer": "话题目标正在等待负责人选择电脑。",
       "chooseComputer": "选择电脑",
       "noComputers": "你没有已连接的电脑"
     },
@@ -8198,7 +8198,7 @@
       "setupTitle": "准备项目",
       "readOnly": "只读",
       "readOnlyText": "只读取了项目，没有做任何改动。",
-      "eyebrow": "专项任务 · {{title}}",
+      "eyebrow": "话题目标 · {{title}}",
       "filterLabel": "显示会话",
       "filter": {
         "all": "全部",
@@ -8213,13 +8213,13 @@
       "cap": "{{executor}} 想要运行",
       "allow": "批准",
       "deny": "拒绝",
-      "always": "在此专项任务中始终批准",
-      "alwaysHint": "“始终批准”会在专项任务结束前允许 {{rules}}。",
-      "waiting": "正在等待此专项任务的决策者。",
+      "always": "在此话题目标中始终批准",
+      "alwaysHint": "“始终批准”会在话题目标结束前允许 {{rules}}。",
+      "waiting": "正在等待此话题目标的决策者。",
       "expired": "没有人及时回应：命令未运行。",
       "allowedBy": "由 {{name}} 批准 · {{time}}",
       "deniedBy": "由 {{name}} 拒绝 · {{time}}",
-      "alwaysBy": "由 {{name}} 在此专项任务中允许 · {{time}}：{{rules}}",
+      "alwaysBy": "由 {{name}} 在此话题目标中允许 · {{time}}：{{rules}}",
       "alwaysAgent": "对此智能体始终批准",
       "alwaysAgentHint": "“对此智能体始终批准”会在每个任务和对话中允许 {{kind}}，参数不限。如需撤销：智能体页面的“工具和权限”。",
       "alwaysAgentBy": "{{name}} 已为此智能体允许 · {{time}}：{{kind}}",
@@ -8242,9 +8242,9 @@
       "releasing": "正在允许…",
       "releasedResuming_other": "已允许 {{count}} 条命令 · 正在恢复会话",
       "releasedQueued_other": "已允许 {{count}} 条命令。会话会在可以时继续。",
-      "releasePaused": "专项任务已暂停：恢复后会话才会继续。",
-      "releaseClosed": "专项任务已关闭：会话不会继续。",
-      "onlyDeciders": "只有此专项任务的决策者可以允许命令。",
+      "releasePaused": "话题目标已暂停：恢复后会话才会继续。",
+      "releaseClosed": "话题目标已关闭：会话不会继续。",
+      "onlyDeciders": "只有此话题目标的决策者可以允许命令。",
       "pick": "允许 {{command}}"
     },
     "decision": {
@@ -8260,13 +8260,13 @@
       "decide": "决定：{{option}}",
       "opine": "发表意见：{{option}}",
       "decided": "已决定",
-      "decidedToast": "已决定：会写入 decisions.md，会话将据此继续。",
+      "decidedToast": "已拍板：agent 按这个接着做。",
       "opinionToast": "已记录意见：{{option}}",
       "yourOpinion": "你的意见：{{option}}",
-      "readOnly": "由专项任务的参与者决定。",
+      "readOnly": "由拍板人来选。",
       "goesTo": "记录到",
       "taken": "{{question}} → {{option}}",
-      "takenBy": "由 {{name}} 决定 · {{time}} · 记录于",
+      "takenBy": "由 {{name}} 拍板 · {{time}}",
       "seeFile": "在文件中查看"
     },
     "review": {
@@ -8282,7 +8282,7 @@
       "by": "由 {{name}} · {{time}}",
       "approvedStamp": "已批准",
       "sentStamp": "已发送",
-      "readOnly": "由专项任务的参与者批准。"
+      "readOnly": "由话题目标的参与者批准。"
     },
     "planChange": {
       "title": "计划已更新",
@@ -8311,7 +8311,7 @@
       "access_command": "电脑上没有应用？在它的终端中运行："
     },
     "suggestion": {
-      "pending": "专项任务建议",
+      "pending": "话题目标建议",
       "accept": "接受",
       "decline": "拒绝",
       "waits": "由决策者接受或拒绝",
@@ -8321,8 +8321,8 @@
       "declinedToast": "建议已拒绝"
     },
     "ephemeral": {
-      "summary": "专项任务摘要",
-      "plan": "专项任务计划",
+      "summary": "话题目标摘要",
+      "plan": "话题目标计划",
       "onlyYou": "只有你能看到。",
       "planLine": "{{done}}/{{total}} 项 · 版本 {{version}}"
     },
@@ -8336,7 +8336,7 @@
       "waiting_other": "{{count}} 项在等人处理"
     },
     "files": {
-      "title": "专项任务文件",
+      "title": "话题目标文件",
       "folder": "文件夹",
       "tabs": "文件",
       "missionSub": "计划和规则 · 由 VortoOne 更新",
@@ -8370,7 +8370,7 @@
       "dropped": "已移出计划"
     },
     "link": {
-      "label": "专项任务 {{title}}",
+      "label": "话题目标 {{title}}",
       "status": {
         "planning": "规划中",
         "ready": "等你开始",
@@ -8382,7 +8382,7 @@
       "waitingYouCount_other": "{{count}} 项等你处理",
       "active": "进行中",
       "ended": "已结束",
-      "card": "专项任务 {{title}}",
+      "card": "话题目标 {{title}}",
       "more": "{{title}} 的更多操作",
       "dmWith": "与 {{name}} 的私信",
       "started": "{{date}}开始",
@@ -8393,26 +8393,26 @@
     },
     "empty": {
       "title": "设定目标，跟进智能体的工作",
-      "viewer": "能给智能体分配工作的成员开启专项任务后，它们会显示在这里。"
+      "viewer": "你看得到的频道里设了目标的话题会显示在这里。"
     },
     "new": {
-      "noEligibleTitle": "还没有智能体能为你运行专项任务",
-      "noEligibleText": "为智能体连接一台电脑即可创建专项任务。工作在那台电脑上用 Claude Code 进行。",
+      "noEligibleTitle": "还没有能替你推进目标的 agent",
+      "noEligibleText": "能推进目标的是你在频道里叫得动的原生 agent 或 Harness Hub 接入的团队 agent；写代码的、用所有者个人订阅的不行。",
       "connectComputer": "为 {{name}} 连接一台电脑",
       "connect": "连接电脑",
-      "blockedLabel": "暂时无法运行专项任务的智能体",
+      "blockedLabel": "暂时无法运行话题目标的智能体",
       "reason": {
-        "no_computer": "没有已连接的电脑",
-        "exec_off": "{{computer}} 上的命令已关闭",
+        "no_computer": "写代码或个人订阅的 agent，不推进目标",
+        "exec_off": "你现在叫不动它办事",
         "runner_outdated": "{{computer}} 上的程序太旧：请更新",
         "not_in_audience": "不回复你"
       },
       "agentOn": "在 {{computer}} 上 · {{state}}",
-      "open": "新建专项任务",
-      "title": "新建专项任务",
-      "text": "交给智能体的长期项目。它会提出计划，在自己的电脑上工作，并在话题中请你做决定和审核。",
+      "open": "设目标",
+      "title": "给话题设目标",
+      "text": "agent 在话题里按这个目标一步步推进。",
       "goal": "目标",
-      "goalPlaceholder": "例如：基于现有的网页版，用 Expo 开发 VortoOne 移动应用。",
+      "goalPlaceholder": "例如：把上周的用户反馈分好类，列出最要紧的三个问题。",
       "agent": "智能体",
       "computer": "电脑",
       "noMachine": "没有已连接的电脑",
@@ -8421,15 +8421,16 @@
       "dm": "私信",
       "pickChannel": "选择频道",
       "dmWith": "与 {{name}} 的私信",
-      "homeHint": "专项任务会有一个话题：{{name}} 在那里沟通、请你做决定并展示他的工作。",
-      "homeHint_female": "专项任务会有一个话题：{{name}} 在那里沟通、请你做决定并展示她的工作。",
+      "homeHint": "会在那里用这个目标开一个新话题。",
+      "homeHint_female": "话题目标会有一个话题：{{name}} 在那里沟通、请你做决定并展示她的工作。",
       "offline": "{{name}} 处于离线状态。它恢复在线后计划就会开始。",
       "commandHint": "你也可以在任意对话的输入框中输入以下命令来开始：",
       "approvals": "默认情况下，合并、部署和回滚需要审批",
-      "start": "开始专项任务",
-      "created": "专项任务已创建：{{name}} 正在制定计划。",
+      "start": "设目标并开始",
+      "created": "目标已设好：{{name}} 开始推进了。",
       "who": "由谁编程",
-      "codexOld": "{{computer}} 上的 Codex 版本太旧，无法运行专项任务：请在那台电脑上更新。"
+      "codexOld": "{{computer}} 上的 Codex 版本太旧，无法运行话题目标：请在那台电脑上更新。",
+      "stops": "碰到要拍板、交付、额度用完或做满 10 步就停下，由拍板人决定和验收。"
     },
     "commandApproval": {
       "label": "自主程度",
@@ -8443,53 +8444,55 @@
       "changed": "自主程度：{{value}}"
     },
     "menu": {
-      "label": "专项任务操作",
+      "label": "话题目标操作",
       "pause": "暂停",
-      "pauseHint": "不会开始新的工作。正在运行的会完成。",
+      "pauseHint": "不再开始新的一步，正在做的会做完。",
       "resume": "继续",
-      "resumeHint": "排队中的任务会重新开始。",
+      "resumeHint": "agent 接着做下一步。",
       "stop": "立即停止",
-      "stopHint": "中断正在运行的任务并暂停专项任务。",
-      "share": "分享…",
-      "shareHint": "请别人来查看或做决定。",
-      "close": "结束专项任务",
-      "closeHint": "结束专项任务。不再运行任何内容。",
-      "settings": "专项任务设置…"
+      "stopHint": "停下正在做的一步，并暂停话题目标。",
+      "share": "拍板人",
+      "shareHint": "谁能开始、暂停、拍板和验收",
+      "close": "结束话题目标",
+      "closeHint": "结束话题目标，不再做任何一步。",
+      "settings": "话题目标设置…",
+      "start": "开始",
+      "startHint": "agent 开始按目标推进"
     },
     "settings": {
-      "eyebrow": "专项任务",
+      "eyebrow": "话题目标",
       "title": "设置",
       "done": "完成",
-      "footer": "更改会立即应用到此专项任务",
+      "footer": "更改会立即应用到此话题目标",
       "savedNow": "刚刚已保存",
       "saved": "已保存",
       "undo": "撤销",
-      "readOnly": "只有负责此专项任务的人可以更改这些设置。",
+      "readOnly": "只有负责此话题目标的人可以更改这些设置。",
       "autonomy": {
-        "sub": "专项任务何时停下来问你。",
+        "sub": "话题目标何时停下来问你。",
         "ex_always": "例如：安装软件或运行测试都会等你。",
-        "ex_low_risk_auto": "例如：运行测试会自动进行，但删除专项任务文件夹以外的文件会问你。",
+        "ex_low_risk_auto": "例如：运行测试会自动进行，但删除话题目标文件夹以外的文件会问你。",
         "ex_never": "例如：安装、删除和整理都不会停下，但发布仍会问你。",
         "alwaysAsks": "发布和改动主版本始终会问你。",
-        "stats": "在此专项任务中：{{auto}} 项自动允许 · {{asked}} 项询问过 · {{blocked}} 项被拦截"
+        "stats": "在此话题目标中：{{auto}} 项自动允许 · {{asked}} 项询问过 · {{blocked}} 项被拦截"
       },
       "rules": {
         "title": "已允许",
-        "sub": "标记为“始终批准”。在此专项任务中不再询问。",
+        "sub": "标记为“始终批准”。在此话题目标中不再询问。",
         "emptyTitle": "还没有允许任何内容",
         "emptyText": "当你在请求上点击“始终批准”后，它会显示在这里。",
         "remove": "移除 {{command}}",
         "removed": "“{{command}}”恢复为每次都检查"
       },
       "defaults": {
-        "title": "{{name}} 之后的专项任务",
+        "title": "{{name}} 之后的话题目标",
         "startWith": "以“{{value}}”开始",
         "isDefault": "这已经是 {{name}} 的默认设置。",
-        "today": "目前以“{{value}}”开始。现有的专项任务不受影响。",
+        "today": "目前以“{{value}}”开始。现有的话题目标不受影响。",
         "use": "设为默认",
         "chip": "默认",
         "updated": "已更新 {{name}} 的默认设置",
-        "updatedDetail": "之后的专项任务：{{value}}",
+        "updatedDetail": "之后的话题目标：{{value}}",
         "cannot": "只有 {{name}} 的负责人或管理员可以更改默认设置。"
       },
       "more": {
@@ -8504,19 +8507,19 @@
         "codexText": "在电脑上执行。",
         "agentText": "{{name}} 用自己的工具来做。",
         "agentText_female": "{{name}} 用自己的工具来做。",
-        "locked": "专项任务开始后无法更改。",
-        "open": "专项任务开始前可以更改。",
+        "locked": "话题目标开始后无法更改。",
+        "open": "话题目标开始前可以更改。",
         "saved": "由谁来做：{{name}}",
         "noComputer": "没有电脑",
         "online": "在线",
         "offline": "离线"
       },
       "recovery": {
-        "title": "如果电脑没有响应",
-        "label": "电脑恢复后自动继续",
-        "hint": "关闭时：由你在聊天中决定。",
-        "on": "电脑恢复后自动继续",
-        "off": "电脑恢复后，由你在聊天中决定"
+        "title": "服务重启时",
+        "label": "自动重做被打断的那一步",
+        "hint": "关闭时：话题目标先暂停，由拍板人点继续。",
+        "on": "重启后会自动重做被打断的那一步",
+        "off": "重启后话题目标先暂停，等人点继续"
       }
     },
     "auto": {
@@ -8525,64 +8528,66 @@
       "low_risk": "低风险",
       "never": "无需询问",
       "revoke": "撤回",
-      "revokeHint": "在此专项任务中重新要求每条命令都需批准",
+      "revokeHint": "在此话题目标中重新要求每条命令都需批准",
       "revoked": "已撤回：命令重新需要审批",
       "show": "显示命令",
       "hide": "隐藏"
     },
     "close": {
-      "title": "结束专项任务",
+      "title": "结束话题目标",
       "text": "{{title}} · {{done}}/{{total}} 项。以什么结果结束？",
       "outcome": "结果",
       "done": "已完成",
-      "doneText": "目标已达成。话题会关闭，专项任务进入历史记录。",
+      "doneText": "目标已达成。话题会关闭，话题目标进入历史记录。",
       "canceled": "已取消",
-      "canceledText": "到此为止。已完成的工作会保留在分支和话题中。",
+      "canceledText": "到此为止，做过的都留在话题里。",
       "wiki": "把决定和经验保存到 Wiki",
       "wikiText": "{{name}} 会在 Wiki 中写一篇“{{title}}”，记录决定、有效的做法和无效的做法。",
       "running_other": "结束后，{{computer}} 上正在运行的 {{count}} 个任务会停止。分支会保留。",
-      "runningNoComputer_other": "结束后，正在运行的 {{count}} 个任务会停止。分支会保留。",
+      "runningNoComputer_other": "结束后，正在做的 {{count}} 步会停下。",
       "confirmDone": "标记为已完成",
-      "confirmCanceled": "取消专项任务",
-      "cancelDraft": "取消专项任务草案",
+      "confirmCanceled": "取消话题目标",
+      "cancelDraft": "取消话题目标草案",
       "draftText": "原话题及其中的消息都会保留。",
-      "draftCanceled": "专项任务草案已取消",
-      "branch": "如何处理专项任务的分支",
+      "draftCanceled": "话题目标草案已取消",
+      "branch": "如何处理话题目标的分支",
       "keepBranch": "保留分支",
       "keepBranchText": "{{branch}} 保留已完成的工作，之后有人可以接手。",
       "deleteBranch": "全部删除",
-      "deleteBranchText": "删除 {{branch}} 和专项任务的项目副本。此操作无法撤销。",
+      "deleteBranchText": "删除 {{branch}} 和话题目标的项目副本。此操作无法撤销。",
       "toast": {
-        "done": "专项任务已完成",
-        "canceled": "专项任务已取消"
+        "done": "话题目标已完成",
+        "canceled": "话题目标已取消"
       },
       "toastWiki": {
-        "done": "专项任务已完成。{{name}} 正在 Wiki 中撰写“{{title}}”。",
-        "canceled": "专项任务已取消。{{name}} 正在 Wiki 中撰写“{{title}}”。"
+        "done": "话题目标已完成。{{name}} 正在 Wiki 中撰写“{{title}}”。",
+        "canceled": "话题目标已取消。{{name}} 正在 Wiki 中撰写“{{title}}”。"
       }
     },
     "share": {
-      "title": "分享专项任务",
-      "text": "能看到对话的人都能看到这个专项任务。你可以在这里选择谁能做决定或评论。",
+      "title": "拍板人",
+      "text": "看得到频道的人都能在话题里说话，agent 会当资料读到；拍板人能开始、暂停、拍板和验收。",
       "search": "搜索成员",
       "newRole": "新加入者的角色",
-      "decide": "可以决定",
+      "decide": "拍板",
       "comment": "可以评论",
       "add": "添加",
-      "added": "{{name}} 已加入专项任务",
+      "added": "{{name}} 现在能拍板了",
       "noMatch": "没有叫这个名字的人。",
-      "who": "参与者",
+      "who": "拍板人",
       "owner": "所有者",
       "you": "你",
       "roleOf": "{{name}} 的角色",
       "more": "{{name}} 的更多操作",
-      "remove": "从专项任务中移除",
-      "removed": "{{name}} 已离开专项任务",
-      "onlyOwner": "目前只有所有者在此专项任务中操作。",
-      "seeing": "可以决定：做决定、批准审核、安排工作、暂停和停止。可以评论：评论并对决定发表意见。",
-      "done": "完成"
+      "remove": "不再拍板",
+      "removed": "{{name}} 不再拍板",
+      "onlyOwner": "目前只有所有者在此话题目标中操作。",
+      "seeing": "只有所有者能加减拍板人；所有者和设目标的人能收尾。",
+      "done": "完成",
+      "setter": "设目标的人"
     },
-    "waitingCloud": "{{computer}} 准备就绪后，专项任务就会开始。"
+    "waitingCloud": "{{computer}} 准备就绪后，话题目标就会开始。",
+    "memberNote": "你在这里说的话 agent 会当资料读到；开始、暂停和拍板由拍板人来做。"
   },
   "threads": {
     "title": "话题",
@@ -8591,7 +8596,7 @@
     "tabs": {
       "all": "全部",
       "working": "有工作进行中",
-      "missions": "专项任务",
+      "missions": "话题目标",
       "closed": "已关闭",
       "archived": "已归档"
     },
@@ -8649,8 +8654,8 @@
       "closed": "已关闭的话题在有人回复时会自动重新打开。"
     },
     "empty": {
-      "missionsTitle": "还没有专项任务",
-      "missions": "专项任务是一个带有计划、决定以及智能体在其电脑上所做工作的话题。",
+      "missionsTitle": "还没有话题目标",
+      "missions": "话题目标是 agent 一步步推进的话题，有计划、拍板和交付。",
       "allTitle": "每个主题都有自己的对话",
       "all": "回复一条消息即可开启话题，频道保持清爽。",
       "workingTitle": "目前没有智能体在工作",
@@ -8772,6 +8777,10 @@
       "blockedText_other": "{{names}} 不在 #{{channel}} 中。上下文只能放在所有阅读话题的人本来就能看到的地方。",
       "someone": "某人",
       "someAgent": "一个智能体"
+    },
+    "goal": {
+      "set": "设目标",
+      "setHint": "让 agent 按目标一步步推进这个话题"
     },
     "discussion": {
       "start": "发起结构化研讨",
@@ -12541,8 +12550,8 @@
       "steer_work": "调整工作方向",
       "stop_work": "停止工作",
       "propose_agent": "提议智能体",
-      "propose_mission": "提议专项任务",
-      "complete_mission": "完成专项任务",
+      "propose_mission": "提议话题目标",
+      "complete_mission": "完成话题目标",
       "vault_save": "保存密码",
       "vault_list": "列出密码",
       "vault_delete": "删除密码",
@@ -13100,7 +13109,7 @@
       "alreadyAsked": "已有人为此人提出申请。",
       "mailboxConnected": "这个邮箱已连接。",
       "sendNeedsRecipients": "不询问直接发送需要一份允许的收件人名单。",
-      "missionLive": "这个专项任务还有正在运行或等待电脑的项目。请先停止它们。",
+      "missionLive": "这个话题目标还有正在运行或等待电脑的项目。请先停止它们。",
       "createRefused": "你现在无法创建工作区。",
       "noAgentToRemind": "这个对话中没有能提醒你的智能体。",
       "agentCantRead": "请先在智能体的访问设置中允许它读取这项内容。",
@@ -13222,20 +13231,20 @@
     "humanCheck": "我们无法确认你是真人，请重试。",
     "humanCheckBlocked": "验证没有加载出来，请换个浏览器或网络试试。",
     "mission": {
-      "notFound": "找不到专项任务。",
-      "notOwner": "只有专项任务的负责人可以执行此操作。",
-      "notAllowed": "在这个专项任务中，只有负责人或有决定权的人可以执行此操作。",
-      "notParticipant": "只有参与专项任务的成员可以发表意见。",
+      "notFound": "找不到话题目标。",
+      "notOwner": "只有话题目标的负责人可以执行此操作。",
+      "notAllowed": "在这个话题目标中，只有负责人或有决定权的人可以执行此操作。",
+      "notParticipant": "只有参与话题目标的成员可以发表意见。",
       "agentUnavailable": "这个智能体不在此对话中，或者不回复你。",
-      "noComputer": "这个智能体还没有用于专项任务的电脑。",
+      "noComputer": "这个智能体还没有用于话题目标的电脑。",
       "computerOffline": "智能体的电脑已离线。",
       "execDisabled": "那台电脑上的命令已关闭。",
-      "runnerOutdated": "电脑上的程序版本过旧，无法运行专项任务：请在那台电脑上更新 VortoOne 应用，或重新运行它的安装命令。",
-      "exists": "这个话题已经有一个专项任务。",
-      "closed": "这个专项任务已关闭。",
-      "wrongStatus": "专项任务当前的状态不允许此操作。",
-      "paused": "专项任务已暂停。",
-      "invalid": "请为专项任务设定一个目标。",
+      "runnerOutdated": "电脑上的程序版本过旧，无法运行话题目标：请在那台电脑上更新 VortoOne 应用，或重新运行它的安装命令。",
+      "exists": "这个话题已经有一个话题目标。",
+      "closed": "这个话题目标已关闭。",
+      "wrongStatus": "话题目标当前的状态不允许此操作。",
+      "paused": "话题目标已暂停。",
+      "invalid": "请为话题目标设定一个目标。",
       "badFolder": "文件夹必须位于智能体的文件夹内。",
       "badOption": "请从选项中选择一个。",
       "decisionTaken": "这个决定已经做出了。",
@@ -13244,17 +13253,17 @@
       "reviewNoteRequired": "请说明需要修改什么。",
       "suggestionNotFound": "这条建议已经有人回复了。",
       "isOwner": "此人已经是负责人。",
-      "cannotSee": "此人无法看到这个专项任务的对话。",
+      "cannotSee": "此人无法看到这个话题目标的对话。",
       "notYourComputer": "请选择一台你连接的电脑。",
-      "needsComputer": "专项任务需要一台电脑才能继续。",
-      "unavailable": "这台服务器不支持专项任务。",
-      "machineChanged": "专项任务的电脑已更换，请重试。",
-      "executorUnavailable": "专项任务的电脑上没有安装这种编程方式。",
+      "needsComputer": "话题目标需要一台电脑才能继续。",
+      "unavailable": "这台服务器不支持话题目标。",
+      "machineChanged": "话题目标的电脑已更换，请重试。",
+      "executorUnavailable": "话题目标的电脑上没有安装这种编程方式。",
       "executorOutdated": "那台电脑上的 Codex 版本过旧，请在那里更新。",
-      "codexWindows": "Codex 暂时还不能在 Windows 上为专项任务编程：请选择 Claude Code、智能体本身或另一台电脑。",
+      "codexWindows": "Codex 暂时还不能在 Windows 上为话题目标编程：请选择 Claude Code、智能体本身或另一台电脑。",
       "invalidExecutor": "请选择由谁编程：Claude Code、Codex 或智能体。",
-      "rateLimited": "专项任务在过去一小时内操作过多，请稍等后重试。",
-      "pausedStuck": "专项任务已暂停，因为它停止了进展。"
+      "rateLimited": "话题目标在过去一小时内操作过多，请稍等后重试。",
+      "pausedStuck": "话题目标已暂停，因为它停止了进展。"
     },
     "thread": {
       "contextNotVisible": "这段对话中并非所有人都能看到这些消息的来源。",
@@ -14735,7 +14744,7 @@
       "area": {
         "routine": "一项例行工作",
         "wiki": "一个 Wiki 页面",
-        "mission": "一项专项任务",
+        "mission": "一个话题目标",
         "thread": "一个话题",
         "channel": "一个频道",
         "artifact": "一个 Drive 文件",
@@ -15719,8 +15728,8 @@
         "runningSkillScript": "运行了技能 {{app}} 的脚本",
         "runningSkillScriptAny": "运行了技能脚本",
         "fetchingFile": "获取了文件",
-        "proposingMission": "提议了专项任务",
-        "messagingMission": "给专项任务发送了备注",
+        "proposingMission": "提议了话题目标",
+        "messagingMission": "给话题目标发送了备注",
         "updatingPlan": "更新了计划",
         "reportingProgress": "汇报了进展",
         "askingDecision": "请求了决定",
@@ -15762,7 +15771,7 @@
         "openingPullRequest": "创建了拉取请求",
         "handingOff": "交付了报告",
         "recordingFindings": "记录了发现",
-        "deliveringMission": "交付了专项任务",
+        "deliveringMission": "交付了话题目标",
         "requestingAccess": "申请了权限",
         "requestingSecret": "请求了机密信息",
         "queryingDatabase": "查询了数据库",
@@ -15839,8 +15848,8 @@
       "runningSkillScript": "运行技能 {{app}} 的脚本",
       "runningSkillScriptAny": "运行技能脚本",
       "fetchingFile": "获取文件",
-      "proposingMission": "提议专项任务",
-      "messagingMission": "给专项任务发送备注",
+      "proposingMission": "提议话题目标",
+      "messagingMission": "给话题目标发送备注",
       "updatingPlan": "更新计划",
       "reportingProgress": "汇报进展",
       "askingDecision": "请求决定",
@@ -15882,7 +15891,7 @@
       "openingPullRequest": "创建拉取请求",
       "handingOff": "交付报告",
       "recordingFindings": "记录发现",
-      "deliveringMission": "交付专项任务",
+      "deliveringMission": "交付话题目标",
       "requestingAccess": "申请权限",
       "requestingSecret": "请求机密信息",
       "queryingDatabase": "查询数据库",
@@ -15970,8 +15979,8 @@
       "mission_review": "可以查看了：{{title}}",
       "mission_plan_changed": "计划已更新",
       "mission_inbox": "已转交给智能体",
-      "mission_stuck_failure": "我暂停了这项专项任务：“{{title}}”连续失败了 {{count}} 次。我该怎么做？恢复后我会继续。",
-      "mission_stuck_idle": "我暂停了这项专项任务：我被唤醒了 {{count}} 次，但计划没有进展。我该怎么做？恢复后我会继续。",
+      "mission_stuck_failure": "我暂停了这个话题目标：“{{title}}”连续失败了 {{count}} 次。我该怎么做？恢复后我会继续。",
+      "mission_stuck_idle": "我暂停了这个话题目标：我被唤醒了 {{count}} 次，但计划没有进展。我该怎么做？恢复后我会继续。",
       "machine_task_done": "“{{title}}”已在 {{computer}} 上完成。",
       "machine_task_failed": "“{{title}}”在 {{computer}} 上失败了。",
       "machine_task_canceled": "“{{title}}”已在 {{computer}} 上停止。",

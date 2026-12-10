@@ -11,7 +11,6 @@ import type {
   MissionPlanMeta,
   MissionReportMeta,
   MissionSetupMeta,
-  MissionSuggestionMeta,
   MissionSummary,
   PlanItem,
 } from "../api/types";
@@ -104,14 +103,13 @@ export const isOpenMission = (m: Pick<Mission, "status">) =>
   m.status === "proposed" || m.status === "active" || m.status === "paused" || m.status === "awaiting_close";
 
 /** What waits for people, in the order the cards show it ("2 decisões, 1 revisão"). */
-export type WaitingKey = "decisions" | "provisional" | "reviews" | "suggestions" | "commands" | "deliveries";
+export type WaitingKey = "decisions" | "provisional" | "reviews" | "commands" | "deliveries";
 export function waitingParts(m: Pick<Mission, "pending" | "canAct">): { key: WaitingKey; count: number }[] {
   if (!m.canAct) return [];
   const parts: { key: WaitingKey; count: number }[] = [
     { key: "decisions", count: m.pending.decisions },
     { key: "provisional", count: m.pending.provisional },
     { key: "reviews", count: m.pending.reviews },
-    { key: "suggestions", count: m.pending.suggestions },
     { key: "commands", count: m.pending.commands },
     { key: "deliveries", count: m.pending.deliveries ?? 0 },
   ];
@@ -284,18 +282,6 @@ export function missionPlanChangeOf(meta: Message["meta"]): MissionPlanChangeMet
     added: list(p.added),
     removed: list(p.removed),
     changed: list(p.changed) as MissionPlanChangeMeta["changed"],
-  };
-}
-
-export function missionSuggestionOf(meta: Message["meta"]): MissionSuggestionMeta | null {
-  const p = obj(meta?.missionSuggestion);
-  const status = str(p?.status);
-  if (!p || !str(p.missionId) || !["pending", "accepted", "declined"].includes(status)) return null;
-  return {
-    status: status as MissionSuggestionMeta["status"],
-    missionId: str(p.missionId),
-    ...(str(p.by) ? { by: str(p.by) } : {}),
-    ...(str(p.at) ? { at: str(p.at) } : {}),
   };
 }
 

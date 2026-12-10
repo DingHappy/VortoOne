@@ -84,7 +84,8 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
     });
   const missions = tab === "missions";
   // The server's rule. With none yet, the empty state holds the button (the same two lists it reads, unfiltered).
-  const opensMissions = can(org, "post") && can(org, "assign_work");
+  // 团队频道里能发言的人都能设目标；能不能叫动所选的 agent 由服务端按频道权限判（ADR-038 第 7 步）
+  const opensMissions = org.teamChannels === true && can(org, "post");
   const openMissions = useMissionList(org.id, { status: "open" }, missions);
   const closedMissions = useMissionList(org.id, { status: "closed" }, missions);
   const noMissions = missions && openMissions.data?.missions.length === 0 && closedMissions.data?.missions.length === 0;
