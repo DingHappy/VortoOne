@@ -165,7 +165,10 @@ async def test_codex_bound_to_a_project_delivers_in_a_topic_and_the_framework_ru
 
     async with _client(team) as client:
         posted = await _say(client, team, f"@{handle} 在 app.txt 末尾加一行")
-        await _until(lambda: deliveries(posted["id"]))
+        try:
+            await _until(lambda: deliveries(posted["id"]), timeout=30)
+        except AssertionError:
+            raise AssertionError([(t.status, t.error, (t.result or "")[:300]) for t in _tasks(team)]) from None
         [card_row] = deliveries(posted["id"])
         card = (await client.get(f"{team.channel}/delivery-cards/{card_row['meta']['specCard']['id']}")).json()
     [call] = calls
