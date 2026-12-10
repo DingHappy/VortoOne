@@ -1048,7 +1048,7 @@ export interface AgentLineChange {
 
 /** The team screen: agents and the people responsible for them. */
 /** 分工表里的角色（ADR-038）：三个内置角色、所有者（只给人）和自定义。 */
-export type TeamRoleId = "product" | "dev" | "qa" | "owner" | "custom";
+export type TeamRoleId = "product" | "dev" | "qa" | "reviewer" | "owner" | "custom";
 export type TeamCardKind = "person" | "agent" | "channel";
 
 /** 人或 agent 的角色卡：负责什么、做完交给谁、请谁拍板。不是权限。 */
@@ -1125,6 +1125,102 @@ export interface DeliveryCard {
   compareUrl: string | null;
   /** 所有者，且这一版还没推送、没被更新的交付取代。 */
   canPublish: boolean;
+}
+
+/** 结构化研讨（ADR-038 第 6 步）：发起对话框里频道的 agent 和推荐的人选。 */
+export interface DiscussionPlanAgent {
+  handle: string;
+  id: string;
+  name: string;
+  vendor: string;
+  role: string;
+  /** 拿得到团队工具（外部 harness、所有者发起时的个人 Codex）：只有这样的 agent 能当红队和汇总人。 */
+  teamTools: boolean;
+  blocked: string;
+  /** 不能参加的原因（叫不动、额度用完、在项目里写代码）；空串表示能参加。 */
+  reason: string;
+}
+
+export interface DiscussionPlan {
+  agents: DiscussionPlanAgent[];
+  authors: string[];
+  critic: string | null;
+  summarizer: string | null;
+  notes: string[];
+  rounds: number;
+  maxRounds: number;
+  maxCalls: number;
+  canStart: boolean;
+}
+
+export interface DiscussionStart {
+  /** 在已有话题里发起；空串时研讨卡自己开一个话题。 */
+  threadId: string;
+  question: string;
+  authors: string[];
+  critic: string;
+  summarizer: string;
+  rounds: 1 | 2;
+}
+
+export interface DiscussionMemoOption {
+  title: string;
+  summary: string;
+  pros?: string;
+  cons?: string;
+  /** 出自哪几份方案（方案编号，从 1 起）。 */
+  sources: number[];
+}
+
+export interface DiscussionMemo {
+  options: DiscussionMemoOption[];
+  disagreements?: string;
+  questions?: string[];
+  /** 汇总人建议的选项编号（只是建议）。 */
+  recommend?: number;
+  recommend_reason?: string;
+}
+
+export type DiscussionState =
+  | "drafting"
+  | "critiquing"
+  | "responding"
+  | "summarizing"
+  | "deciding"
+  | "decided"
+  | "stopped"
+  | "failed";
+
+/** 一次研讨：研讨卡（`specCard.kind = "discussion"`）和拍板卡（`"memo"`）都指向它。 */
+export interface Discussion {
+  id: string;
+  state: DiscussionState;
+  round: number;
+  rounds: number;
+  question: string;
+  initiator: string;
+  initiatorKind: "owner" | "member";
+  authors: { handle: string; state: "waiting" | "running" | "done" | "failed"; error: string | null }[];
+  critic: string;
+  summarizer: string;
+  calls: number;
+  maxCalls: number;
+  threadId: string;
+  cardMessageId: string;
+  memo: DiscussionMemo | null;
+  memoPage: string | null;
+  memoMessageId: string | null;
+  choice: number | null;
+  note: string | null;
+  reason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  running: { handle: string; stage: "draft" | "critique" | "response" | "memo" }[];
+  /** 所有者或发起研讨的成员，研讨还没结束。 */
+  canStop: boolean;
+  /** 所有者或发起研讨的成员，备忘在等拍板。 */
+  canDecide: boolean;
 }
 
 /** 测试结论（ADR-038 第 3 步第三部分）：测试 agent 按验收标准逐条判，附框架跑的测试结果。 */

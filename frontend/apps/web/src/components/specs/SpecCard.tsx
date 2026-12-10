@@ -17,18 +17,19 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
+import { DiscussionCardView } from "@/components/specs/DiscussionCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import "@/components/missions/missions.css";
 
-type SpecRefKind = "review" | "handoff" | "change" | "delivery" | "verdict";
+type SpecRefKind = "review" | "handoff" | "change" | "delivery" | "verdict" | "discussion" | "memo";
 
 /** `meta.specCard` on the message: which card — spec approval, hand-off, change request, or a code delivery. */
 export function specCardRef(meta: Message["meta"]): { kind: SpecRefKind; id: string } | null {
   const ref = meta?.specCard;
   if (!ref || typeof ref !== "object") return null;
   const { kind, id } = ref as { kind?: unknown; id?: unknown };
-  const kinds: unknown[] = ["review", "handoff", "change", "delivery", "verdict"];
+  const kinds: unknown[] = ["review", "handoff", "change", "delivery", "verdict", "discussion", "memo"];
   if (!kinds.includes(kind) || typeof id !== "string" || !id) return null;
   return { kind: kind as SpecRefKind, id };
 }
@@ -42,6 +43,8 @@ export function SpecCardView({ message }: { message: Message }) {
   if (ref?.kind === "change") return <SpecChangeView id={ref.id} channelId={message.channelId} />;
   if (ref?.kind === "delivery") return <DeliveryView id={ref.id} channelId={message.channelId} />;
   if (ref?.kind === "verdict") return <VerdictView id={ref.id} channelId={message.channelId} />;
+  if (ref?.kind === "discussion" || ref?.kind === "memo")
+    return <DiscussionCardView id={ref.id} channelId={message.channelId} memo={ref.kind === "memo"} />;
   return <SpecCardPanel message={message} />;
 }
 

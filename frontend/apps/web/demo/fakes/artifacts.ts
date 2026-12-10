@@ -12,6 +12,8 @@
 import type {
   ApiClient,
   Artifact,
+  Discussion,
+  DiscussionPlan,
   ArtifactAudience,
   ArtifactAuthor,
   ArtifactContent,
@@ -260,6 +262,45 @@ export function createMockArtifacts(
     sendBackVerdict: async () => {
       throw new MockNotFoundError("verdict");
     },
+    // 结构化研讨（ADR-038 第 6 步）：#eng 里有一次在等拍板的研讨，发起对话框给一份推荐
+    discussionPlan: async () => clone(DEMO_DISCUSSION_PLAN),
+    startDiscussion: async (_orgId, _channelId, body) => ({
+      ...clone(demoDiscussion),
+      id: mockId("dsc"),
+      state: "drafting",
+      question: body.question,
+      authors: body.authors.map((handle) => ({ handle, state: "waiting" as const, error: null })),
+      critic: body.critic,
+      summarizer: body.summarizer,
+      rounds: body.rounds,
+      memo: null,
+      calls: body.authors.length,
+    }),
+    discussion: async (_orgId, _channelId, id) => {
+      if (id !== DEMO_DISCUSSION_ID) throw new MockNotFoundError("discussion");
+      return clone(demoDiscussion);
+    },
+    stopDiscussion: async () => {
+      demoDiscussion = { ...demoDiscussion, state: "stopped", canStop: false, canDecide: false, reason: "发起人停止了研讨" };
+      return clone(demoDiscussion);
+    },
+    decideDiscussion: async (_orgId, _channelId, _id, option, note) => {
+      demoDiscussion = {
+        ...demoDiscussion,
+        state: "decided",
+        choice: option,
+        note: note || null,
+        decidedBy: "u-walter",
+        decidedAt: new Date().toISOString(),
+        canStop: false,
+        canDecide: false,
+      };
+      return clone(demoDiscussion);
+    },
+    sendBackDiscussion: async (_orgId, _channelId, _id, note) => {
+      demoDiscussion = { ...demoDiscussion, state: "summarizing", note, canDecide: false };
+      return clone(demoDiscussion);
+    },
     specChange: async () => {
       throw new MockNotFoundError("spec change");
     },
@@ -504,3 +545,66 @@ function seeds(): {
     },
   ];
 }
+
+export const DEMO_DISCUSSION_ID = "dsc_" + "d".repeat(32);
+
+const DEMO_DISCUSSION: Discussion = {
+  id: DEMO_DISCUSSION_ID,
+  state: "deciding",
+  round: 1,
+  rounds: 1,
+  question: "导出功能要不要支持 Excel？",
+  initiator: "u-walter",
+  initiatorKind: "owner",
+  authors: [
+    { handle: "ada", state: "done", error: null },
+    { handle: "atlas", state: "done", error: null },
+    { handle: "gemma", state: "failed", error: "额度用完了" },
+  ],
+  critic: "critico",
+  summarizer: "atlas",
+  calls: 5,
+  maxCalls: 12,
+  threadId: "msg-discussion",
+  cardMessageId: "msg-discussion",
+  memo: {
+    options: [
+      { title: "先只做 CSV", summary: "导出 CSV，Excel 能直接打开；两周内上线。", pros: "快，没有新依赖", cons: "格式和公式会丢", sources: [1] },
+      { title: "直接做 xlsx", summary: "用 openpyxl 生成带格式的表格。", pros: "用户体验好", cons: "多一个依赖，大文件慢", sources: [2] },
+    ],
+    disagreements: "文件大小上限没谈拢：方案 1 认为 5 万行够用，红队认为要支持 50 万行。",
+    questions: ["要不要限制导出行数？"],
+    recommend: 1,
+    recommend_reason: "先上线拿反馈，xlsx 作为第二步。",
+  },
+  memoPage: "export-excel",
+  memoMessageId: "msg-memo",
+  choice: null,
+  note: null,
+  reason: null,
+  decidedBy: null,
+  decidedAt: null,
+  createdAt: new Date(Date.now() - 40 * 60_000).toISOString(),
+  running: [],
+  canStop: true,
+  canDecide: true,
+};
+let demoDiscussion: Discussion = clone(DEMO_DISCUSSION);
+
+const DEMO_DISCUSSION_PLAN: DiscussionPlan = {
+  agents: [
+    { handle: "ada", id: "agent-ada", name: "Ada", vendor: "Anthropic", role: "dev", teamTools: true, blocked: "", reason: "" },
+    { handle: "atlas", id: "agent-atlas", name: "Atlas", vendor: "OpenAI / ChatGPT", role: "product", teamTools: true, blocked: "", reason: "" },
+    { handle: "nativo", id: "agent-nativo", name: "Nativo", vendor: "VortoOne", role: "", teamTools: false, blocked: "", reason: "" },
+    { handle: "critico", id: "agent-critico", name: "Crítico", vendor: "Google", role: "reviewer", teamTools: true, blocked: "", reason: "" },
+    { handle: "gemma", id: "agent-gemma", name: "Gemma", vendor: "Google", role: "", teamTools: true, blocked: "额度用完了", reason: "额度用完了" },
+  ],
+  authors: ["ada", "atlas", "nativo"],
+  critic: "critico",
+  summarizer: "atlas",
+  notes: [],
+  rounds: 1,
+  maxRounds: 2,
+  maxCalls: 12,
+  canStart: true,
+};
