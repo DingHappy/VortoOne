@@ -150,6 +150,9 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
         if name in ("read_delivery", "report_verdict"):
             from src.web import app_verdicts
             return app_verdicts.team_tool(grant, name, args)
+        if name in ("read_discussion", "report_critique", "submit_memo"):
+            from src.web import app_discussions
+            return app_discussions.team_tool(grant, name, args)
         rows = _roster(grant.root, service, actor, grant.channel_id)
         if name == "post":
             return _post(grant, args["text"])
@@ -186,10 +189,10 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
 async def tools_for(grant: TeamGrant) -> frozenset:
     import asyncio
 
-    from src.web import app_specs, app_verdicts
+    from src.web import app_discussions, app_specs, app_verdicts
 
     def pick() -> frozenset:
-        return frozenset(app_verdicts.tools_for(grant, set(app_specs.tools_for(grant))))
+        return frozenset(app_discussions.tools_for(grant, set(app_verdicts.tools_for(grant, set(app_specs.tools_for(grant))))))
     return await asyncio.to_thread(pick)
 
 

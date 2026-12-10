@@ -83,6 +83,7 @@ ALLOW_SPEC_CARD = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN, card_id=r"spc_[a-
 ALLOW_SPEC_CHANGE = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN, change_id=r"scr_[a-f0-9]{32}")
 ALLOW_DELIVERY_CARD = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN, card_id=r"dlv_[a-f0-9]{32}")
 ALLOW_VERDICT = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN, verdict_id=r"vdt_[a-f0-9]{32}")
+ALLOW_DISCUSSION = allow_if(channel_id=TEAM_CHANNEL_ID_PATTERN, discussion_id=r"dsc_[a-f0-9]{32}")
 ALLOW_GIF_ID = allow_if(gif_id=r"[A-Za-z0-9]+")
 ALLOW_VOICE_CLIP_ID = allow_if(clip_id=r"[A-Za-z0-9_-]+")
 

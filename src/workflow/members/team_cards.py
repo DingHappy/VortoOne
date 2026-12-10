@@ -49,6 +49,12 @@ BUILTIN_ROLES: Dict[str, Dict[str, Any]] = {
         "handoff": ["owner"],
         "decisions": "不通过退回开发；通过后请所有者验收和合并。",
     },
+    "reviewer": {
+        "title": "评审",
+        "duties": "研讨里当红队：逐条挑方案的问题，每条写明针对哪份方案、哪一处，给出理由或证据；不写自己的方案。",
+        "handoff": ["owner"],
+        "decisions": "问题由汇总人写进决策备忘，由拍板人决定。",
+    },
     "owner": {
         "title": "所有者",
         "duties": "定方向、批准规格书、验收交付、决定推送和合并。",

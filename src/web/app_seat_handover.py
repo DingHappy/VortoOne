@@ -186,6 +186,9 @@ def take_over(root: str, task: Any) -> bool:
     quota = quota_of(task)
     if quota is None:
         return False
+    from src.web import app_discussions
+    if app_discussions.owns(root, task.id):
+        return False                            # 研讨里的一步：额度用完由研讨自己换人或停下
     store = _store(root)
     if store.known(task.id, handled_key(task.id, task.collaboration.get("round"))):
         return True
