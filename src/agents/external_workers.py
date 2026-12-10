@@ -344,7 +344,8 @@ def _session_args(session: Optional[tuple[str, bool]]) -> list[str]:
 def build_argv(worker: str, *, cwd: str, write: bool, system: str = "",
                binary: str = "", extra: tuple[str, ...] | list[str] = (), commands: bool = True,
                only_tools: Optional[tuple[str, ...]] = None,
-               session: Optional[tuple[str, bool]] = None) -> list[str]:
+               session: Optional[tuple[str, bool]] = None,
+               mcp: Optional[tuple[str, tuple[str, ...]]] = None) -> list[str]:
     """拼一次无头运行的 argv。权限只由这里的显式参数决定，不继承用户级放宽。
 
     提示词一律走 stdin（见 `stdin_text`）：审查提示词带整份 diff，放进 argv 会撞 ARG_MAX。
@@ -353,7 +354,16 @@ def build_argv(worker: str, *, cwd: str, write: bool, system: str = "",
     给了它，write / commands 就不再起作用。Codex 没有关掉命令的开关，它的命令
     只在它自己的沙箱里跑：写只限 cwd，网络显式关掉。
     session（只对 Claude）：(会话 id, 是否接着上次)。不给就一轮一清（--no-session-persistence）。
+    mcp（只对 Claude，ADR-038 团队工具）：(--mcp-config 文件路径, 放行的 mcp__… 工具名)。仍带 --strict-mcp-config，
+    只加载这一个；放行名单只收 ``mcp__vortoone_team__`` 开头的名字。
     """
+    if mcp is not None:
+        path, rules = mcp
+        if worker != "claude" or only_tools is not None:
+            raise ValueError("团队工具目前只接 Claude Code 的一般运行")
+        if not path or path.startswith("-") or not rules or any(
+                not re.fullmatch(r"mcp__vortoone_team__[a-z_]{1,40}", rule) for rule in rules):
+            raise ValueError("团队工具的 MCP 配置不对")
     if worker == "codex" and session is not None:
         raise ValueError("Codex 不接着会话跑")
     if worker == "codex":
@@ -381,7 +391,9 @@ def build_argv(worker: str, *, cwd: str, write: bool, system: str = "",
                 *extra]
         if system.strip():
             argv += ["--append-system-prompt", system.strip()]
-        return argv + ["--allowedTools", *(_claude_rule(tool) for tool in tools)]
+        if mcp is not None:
+            argv += ["--mcp-config", mcp[0]]
+        return argv + ["--allowedTools", *(_claude_rule(tool) for tool in tools), *(mcp[1] if mcp else ())]
     raise ValueError(f"未知外部执行者 {worker!r}")
 
 
@@ -539,7 +551,8 @@ async def run_worker(worker: str, prompt: str, cwd: str, *, write: bool, system:
                      commands: bool = True, model: str = "",
                      only_tools: Optional[tuple[str, ...]] = None,
                      session: Optional[tuple[str, bool]] = None,
-                     context_tokens: Optional[int] = None) -> WorkerRun:
+                     context_tokens: Optional[int] = None,
+                     mcp: Optional[tuple[str, tuple[str, ...]]] = None) -> WorkerRun:
     """跑一次外部 CLI，逐行解析 JSONL 事件。失败如实写进 `WorkerRun.error`，不抛。
 
     model 给了就覆盖个人配置里的模型（登记在 agent 上的那个）；commands、session 见 `build_argv`。
@@ -561,7 +574,7 @@ async def run_worker(worker: str, prompt: str, cwd: str, *, write: bool, system:
         return run
     try:
         argv = build_argv(worker, cwd=cwd, write=write, system=system, binary=binary, extra=[*extra, *chosen],
-                          commands=commands, only_tools=only_tools, session=session)
+                          commands=commands, only_tools=only_tools, session=session, mcp=mcp)
         if context_tokens is not None:
             if worker != "claude" or not isinstance(context_tokens, int) or not 50_000 <= context_tokens <= 10_000_000:
                 raise ValueError("上下文上限只给 Claude，且要在 5 万到 1000 万 token 之间")
