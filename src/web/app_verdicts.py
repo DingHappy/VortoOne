@@ -68,12 +68,21 @@ def review_request(root: str, message: Dict[str, Any]) -> Tuple[Optional[Dict[st
                and _role(root, f"agent:{row.get('id')}") == QA]
     if not testers:
         return None, []
+    from src.web import app_agent_calls
+    # 交付后请测试也算 agent 之间的一轮（开发交付引出测试），过同一个刹车（ADR-038 第 4 步）
+    if not app_agent_calls.check_brake(root, service, card["channel"], card["thread"], card["staff"], None):
+        return None, []
     text = (" ".join(f"@{handle}" for handle in testers)
             + f" 请按规格书「{spec['title']}」第 {spec['version']} 版的验收标准，逐条检查这次交付（分支 {card['branch']}，"
             f"框架测试：{_status(card['verified'])}）。先用 read_delivery 看改动，再用 report_verdict 给结论。")
     posted, created = service.post_with_receipt(owner, card["channel"], text, client_id=f"delivery-review:{card['id']}",
                                                 thread=card["thread"])
-    return (posted, testers) if created else (None, [])
+    if not created:
+        return None, []
+    relays = app_agent_calls._store(root)
+    relays.mark_framework(posted["id"])                 # 框架代发的，不算有人说话
+    relays.record(card["channel"], card["thread"], card["staff"], testers, posted["id"], None)
+    return posted, testers
 
 
 # ── 团队工具 ─────────────────────────────────────────────────────────────

@@ -146,6 +146,8 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
     prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"])
     source = {"id": channel_id, "thread": thread, "message": message["id"]}
+    author = message.get("author") or {}
+    caller_agent = str(author.get("id") or "") if author.get("type") == "agent" else None
 
     def audit() -> bool:
         return append_audit(root, {"category": "decision", "decision": "allowed",
@@ -157,7 +159,7 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     assign_channel_mention(
         root, owner, {"member": staff, "prompt": prompt, "acceptance": [], "delivery": "notify"},
         initiator=actor.id if actor.is_member else None, requester=actor.id, channel=source, replayed=replayed,
-        audit=audit)
+        audit=audit, **({"caller_agent": caller_agent} if caller_agent else {}))
 
 
 def start_recommendation(root: str, service, actor, channel_id: str, *, agent_id: str,

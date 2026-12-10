@@ -22,10 +22,11 @@ def channel_mention_task_id(channel_id, message_id, staff):
     return 'task-channel-' + hashlib.sha256(identity.encode()).hexdigest()[:32]
 
 
-def assign_channel_mention(root, owner, args, *, initiator, requester, channel, replayed, audit):
+def assign_channel_mention(root, owner, args, *, initiator, requester, channel, replayed, audit, caller_agent=None):
     """Deduplicate a channel mention and keep each specialist's channel work serial.
 
-    requester：发这条消息的人（所有者或成员的 id）。记在任务上，重启后据此重新核对频道权限再恢复排队。"""
+    requester：这件事最初的发起人（所有者或成员的 id）。记在任务上，重启后据此重新核对频道权限再恢复排队。
+    caller_agent：原消息是 agent 发的（ADR-038 第 4 步 agent 叫 agent）时，那个 agent 的 id；权限仍按 requester。"""
     from src.scheduling.staff_runner import get_staff_service
 
     staff = args['member']
@@ -54,7 +55,7 @@ def assign_channel_mention(root, owner, args, *, initiator, requester, channel, 
         if not audit():
             raise OSError('审计未能保存，没有派出')
         get_staff_service(root).assign(owner, args, initiator=initiator, channel=channel, task_id=task_id,
-                                       channel_mention_by=requester)
+                                       channel_mention_by=requester, channel_mention_agent=caller_agent)
 
 
 class _ActiveBudget:
@@ -396,7 +397,8 @@ class StaffService:
 
     def assign(self, owner, args, *, expected=None, task_id=None, routine=None, after=None, initiator=None,
                via=None, channel=None, mission=None, owner_chat=False, codex_attachment_ids=None,
-               codex_attachment_only=False, codex_session=None, channel_mention_by=None):
+               codex_attachment_only=False, codex_session=None, channel_mention_by=None,
+               channel_mention_agent=None):
         """initiator：发起这件事的成员 id（例行工作沿用登记的发起人）。执行时据此收窄权限。
 
         via：这件事经哪个 AI 应用发来（``{"kind": "ai_app", "grant", "name"}``，只由 web 层的 /mcp 填）。
@@ -426,6 +428,9 @@ class StaffService:
                 or channel is None or private_draft or mission is not None
                 or (initiator is not None and initiator != channel_mention_by)):
             raise ValueError('频道呼叫必须绑定原消息和任务')
+        if channel_mention_agent is not None and (channel_mention_by is None or not isinstance(channel_mention_agent, str)
+                                                  or not channel_mention_agent):
+            raise ValueError('agent 发起的频道呼叫必须绑定原消息和最初的发起人')
         # mission：频道话题里一个 Mission 的一步（web 层填 Mission id）。一定在频道里，沿用频道的收窄。
         if mission is not None and (channel is None or not isinstance(mission, str)
                                     or not mission.startswith('mission-') or len(mission) > 80):
@@ -494,6 +499,8 @@ class StaffService:
                           **({'via': dict(via)} if via is not None else {}),
                           **({'channel': dict(channel)} if channel is not None else {}),
                           **({'channel_mention_by': channel_mention_by} if channel_mention_by is not None else {}),
+                          **({'channel_mention_agent': channel_mention_agent}
+                             if channel_mention_agent is not None else {}),
                           **({'mission': mission} if mission is not None else {}),
                           **({'personal_codex_owner': codex_owner, 'codex_session': session.id} if session else {}),
                           **({'codex_attachments': codex_attachments, 'codex_attachment_only': codex_attachment_only}

@@ -6,7 +6,8 @@
 - 必须提醒的（等他批准、他发起的任务卡住或失败）立即推，不看类别开关，也不看安静时段；
 - 其余的看他自己的类别开关，关着的不推；
 - 安静时段里先攒着，结束后合成一条「安静时段里有 N 条新消息」；
-- 一轮里普通消息超过 3 条，合成一条「有 N 条新消息」。
+- 一轮里普通消息超过 3 条，合成一条「有 N 条新消息」；
+- 同一话题里的几次 @（候选带同一个 ``group``）先合成一条。
 
 他的手机第一次出现在这里时只记下现状，不把旧账推一遍；在 Desktop 上已经读过的不在候选里，所以不会再推。
 推之前再核对一次他还在册。
@@ -50,7 +51,22 @@ def plan(candidates: List[Dict[str, Any]], seen: List[str], held: int, *, catego
     known = set(seen)
     fresh = [item for item in candidates if item["id"] not in known]
     urgent = [item["text"] for item in fresh if item["urgent"]]
-    normal = [item["text"] for item in fresh if not item["urgent"] and categories.get(item["category"], False)]
+    normal: List[str] = []
+    topics: Dict[str, List[int]] = {}              # 话题 → [在 normal 里的位置, 这一轮几次]
+    for item in fresh:
+        if item["urgent"] or not categories.get(item["category"], False):
+            continue
+        group = item.get("group")
+        if group in topics:
+            # 同一话题短时间内多次 @ 同一人只推一条（ADR-038 第 11 节第 3 条）
+            topics[group][1] += 1
+            continue
+        if group is not None:
+            topics[group] = [len(normal), 1]
+        normal.append(item["text"])
+    for index, count in topics.values():
+        if count > 1:
+            normal[index] = f"有人在频道的同一个话题里 @了你 {count} 次"
     send = urgent[:MAX_URGENT]
     if len(urgent) > MAX_URGENT:
         send.append(f"还有 {len(urgent) - MAX_URGENT} 件事在等你处理，打开 VortoOne 查看")

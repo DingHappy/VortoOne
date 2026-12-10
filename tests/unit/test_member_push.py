@@ -44,6 +44,14 @@ def test_many_ordinary_items_collapse_into_one_push():
     assert decided["send"] == ["有 5 条新消息，打开 VortoOne 查看"]
 
 
+def test_several_mentions_in_one_topic_become_one_push():
+    """同一话题短时间内多次 @ 同一人只推一条（ADR-038 第 11 节第 3 条）；别的话题照常各一条。"""
+    items = [{**_item(f"m{i}", category="mentions", text="有人在频道里 @了你"), "group": "topic:a"} for i in range(3)]
+    items.append({**_item("m9", category="mentions", text="有人在频道里 @了你"), "group": "topic:b"})
+    decided = member_push.plan(items, [], 0, categories=ON, quiet=False)
+    assert decided["send"] == ["有人在频道的同一个话题里 @了你 3 次", "有人在频道里 @了你"]
+
+
 def test_items_already_seen_are_not_pushed_again():
     decided = member_push.plan([_item("a")], ["a"], 0, categories=ON, quiet=False)
     assert decided["send"] == []

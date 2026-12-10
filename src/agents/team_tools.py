@@ -6,7 +6,8 @@
 - 具体办事（读频道、以 agent 身份发言）在 web 层，由它启动时 ``set_team_tool_handler`` 注册进来：这一层
   不导入 ``src.web``。
 - 令牌绑定一次运行：哪个频道、哪个话题、哪个 agent、谁发起的。只能在那个话题里说话，拿不到别处。
-- 这一步 agent @ agent 不会让对方开工（第 4 步和刹车一起上）；@ 人照常通知。
+- agent @ agent：按角色卡的交接关系放行、按最初发起人封顶、话题里连续 6 轮没人参与就暂停（第 4 步，
+  执行在 web 层 ``app_agent_calls``）；@ 人照常通知。
 - 一次运行最多发 ``MAX_POSTS`` 条；推送、合并、对外发送、花钱不在这里。
 """
 from __future__ import annotations
@@ -40,6 +41,7 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "post", "kind": "post",
         "description": "在当前话题里发一条消息，频道里所有人都看得到。可以用 @handle 提到人，被提到的人会收到通知。"
+                       "@ 一个 agent 时，按角色卡你们之间有交接关系它才会接着做；话题里 agent 之间连续 6 轮没人参与会暂停等人。"
                        "不要写出私人资料。最终答复照常作为你这次的回答交回，不必再用它发一遍。",
         "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "maxLength": MAX_TEXT}},
                         "required": ["text"], "additionalProperties": False},
@@ -47,7 +49,7 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "hand_off", "kind": "post",
         "description": "把做完的事正式交给下一位：写清交给谁（频道里的 @handle，或角色 product / dev / qa / owner）、"
-                       "交了什么、验收标准。会在话题里发一张交接卡并通知对方。",
+                       "交了什么、验收标准。会在话题里发一张交接卡并通知对方；对方是 agent 且按角色卡可以交给它时，它会接着做。",
         "inputSchema": {"type": "object", "properties": {
             "to": {"type": "string", "maxLength": 64},
             "summary": {"type": "string", "maxLength": MAX_TEXT},
