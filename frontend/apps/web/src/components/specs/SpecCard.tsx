@@ -1,5 +1,13 @@
-import type { Message, SpecCard as SpecCardData, SpecChange } from "@vortoone/client";
-import { useChannels, useDecideSpec, useDecideSpecChange, useSpecCard, useSpecChange } from "@vortoone/client";
+import type { DeliveryCard, Message, SpecCard as SpecCardData, SpecChange } from "@vortoone/client";
+import {
+  useChannels,
+  useDecideSpec,
+  useDecideSpecChange,
+  useDeliveryCard,
+  usePublishDelivery,
+  useSpecCard,
+  useSpecChange,
+} from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime } from "@vortoone/client/lib/format";
 import { Button, Chip, Field, Select, Skeleton, Textarea } from "@vortoone/ui";
@@ -11,15 +19,16 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import "@/components/missions/missions.css";
 
-type SpecRefKind = "review" | "handoff" | "change";
+type SpecRefKind = "review" | "handoff" | "change" | "delivery";
 
-/** `meta.specCard` on the message: which card, and whether it is the approval, the hand-off or a change request. */
+/** `meta.specCard` on the message: which card — spec approval, hand-off, change request, or a code delivery. */
 export function specCardRef(meta: Message["meta"]): { kind: SpecRefKind; id: string } | null {
   const ref = meta?.specCard;
   if (!ref || typeof ref !== "object") return null;
   const { kind, id } = ref as { kind?: unknown; id?: unknown };
-  if ((kind !== "review" && kind !== "handoff" && kind !== "change") || typeof id !== "string" || !id) return null;
-  return { kind, id };
+  const kinds: unknown[] = ["review", "handoff", "change", "delivery"];
+  if (!kinds.includes(kind) || typeof id !== "string" || !id) return null;
+  return { kind: kind as SpecRefKind, id };
 }
 
 /**
@@ -29,6 +38,7 @@ export function specCardRef(meta: Message["meta"]): { kind: SpecRefKind; id: str
 export function SpecCardView({ message }: { message: Message }) {
   const ref = specCardRef(message.meta);
   if (ref?.kind === "change") return <SpecChangeView id={ref.id} channelId={message.channelId} />;
+  if (ref?.kind === "delivery") return <DeliveryView id={ref.id} channelId={message.channelId} />;
   return <SpecCardPanel message={message} />;
 }
 
@@ -296,6 +306,146 @@ function SpecChangeBody({ change, channelId }: { change: SpecChange; channelId: 
               {zh ? "取消" : "Cancel"}
             </Button>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 话题里的交付卡（ADR-038 第 3 步第三部分）：开发 agent 交回的分支、改动文件，和框架跑的项目测试结果
+ * （不取 agent 自己说的）。只有所有者能推送并开 PR；同一话题里有更新的交付后，旧卡不能再推。
+ */
+function DeliveryView({ id, channelId }: { id: string; channelId: string }) {
+  const { org } = useOrg();
+  const card = useDeliveryCard(org.id, channelId, id);
+  if (!card.data) {
+    return card.isPending ? (
+      <div className="mi-card" aria-hidden="true">
+        <Skeleton width="55%" height={18} />
+      </div>
+    ) : null;
+  }
+  return <DeliveryBody card={card.data} channelId={channelId} />;
+}
+
+const SHOWN_FILES = 8;
+
+function DeliveryBody({ card, channelId }: { card: DeliveryCard; channelId: string }) {
+  const { i18n } = useTranslation();
+  const zh = i18n.language.toLowerCase().startsWith("zh");
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const toast = useToast();
+  const publish = usePublishDelivery(org.id, channelId, card.id);
+  const [showOutput, setShowOutput] = useState(false);
+  const who = card.publishedBy ? (dir.memberById.get(card.publishedBy)?.name ?? (zh ? "所有者" : "the owner")) : "";
+  const tests =
+    card.verified === true
+      ? zh ? "测试通过" : "Tests passed"
+      : card.verified === false
+        ? zh ? "测试没通过" : "Tests failed"
+        : zh ? "没跑测试" : "No tests run";
+  const state = {
+    open: zh ? "等所有者推送" : "Waiting for the owner",
+    publishing: zh ? "正在推送" : "Pushing",
+    published: card.mode === "local_merge" ? (zh ? "已在本地合入" : "Merged locally") : zh ? "已推送" : "Pushed",
+    superseded: zh ? "已有更新的交付" : "Replaced by a newer delivery",
+  }[card.state];
+  const extra = [
+    card.preexistingFailures
+      ? zh
+        ? `另有 ${card.preexistingFailures} 个测试在改动前就失败，不算这次的`
+        : `${card.preexistingFailures} tests already failed before this change`
+      : "",
+    card.flakyTests
+      ? zh
+        ? `${card.flakyTests} 个测试第一次失败、重跑通过（不稳定）`
+        : `${card.flakyTests} flaky tests passed on retry`
+      : "",
+  ].filter(Boolean);
+  return (
+    <div className="mi-card">
+      <div className="mi-tags">
+        <Chip icon={card.state === "published" ? "check" : card.state === "open" ? "clock" : "document"}>{state}</Chip>
+        <Chip icon={card.verified === true ? "check" : card.verified === false ? "close" : "document"}>{tests}</Chip>
+      </div>
+      <div className="mi-q">
+        <h3>
+          <code>{card.branch}</code>
+        </h3>
+      </div>
+      <p className="small muted" style={{ margin: "4px 0" }}>
+        {zh
+          ? `${card.project} · 提交 ${card.head.slice(0, 10)} · 改了 ${card.files.length} 个文件`
+          : `${card.project} · commit ${card.head.slice(0, 10)} · ${card.files.length} files changed`}
+      </p>
+      <ul className="small" style={{ margin: "0 0 8px", paddingInlineStart: 20 }}>
+        {card.files.slice(0, SHOWN_FILES).map((file) => (
+          <li key={file}>
+            <code>{file}</code>
+          </li>
+        ))}
+        {card.files.length > SHOWN_FILES && (
+          <li className="muted">{zh ? `还有 ${card.files.length - SHOWN_FILES} 个` : `and ${card.files.length - SHOWN_FILES} more`}</li>
+        )}
+      </ul>
+      {card.verifyCommand && (
+        <p className="small muted" style={{ margin: "0 0 4px" }}>
+          {zh ? "框架跑的：" : "Run by VortoOne: "}
+          <code>{card.verifyCommand}</code>
+          {extra.length > 0 && `（${extra.join("；")}）`}
+        </p>
+      )}
+      {card.verifyOutput && (
+        <>
+          <Button variant="ghost" size="sm" onClick={() => setShowOutput((v) => !v)}>
+            {showOutput ? (zh ? "收起测试输出" : "Hide test output") : zh ? "看测试输出" : "Show test output"}
+          </Button>
+          {showOutput && (
+            <pre className="small" style={{ maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" }}>
+              {card.verifyOutput}
+            </pre>
+          )}
+        </>
+      )}
+      {card.state === "published" && (
+        <p className="small muted">
+          {card.prUrl ? (
+            <>
+              {zh ? `${who} 已推送并开 PR：` : `${who} pushed and opened `}
+              <a href={card.prUrl} target="_blank" rel="noreferrer">
+                {card.prUrl}
+              </a>
+            </>
+          ) : card.mode === "local_merge" ? (
+            zh ? `${who} 已在本地合入 ${card.base ?? ""}` : `${who} merged it into ${card.base ?? ""} locally`
+          ) : card.compareUrl ? (
+            <a href={card.compareUrl} target="_blank" rel="noreferrer">
+              {zh ? "已推送，PR 没能自动开：手动开 PR" : "Pushed; open the PR by hand"}
+            </a>
+          ) : zh ? (
+            `${who} 已推送`
+          ) : (
+            `Pushed by ${who}`
+          )}
+        </p>
+      )}
+      {card.canPublish && (
+        <div className="mi-foot" style={{ gap: 8 }}>
+          <Button
+            variant="primary"
+            icon="check"
+            disabled={publish.isPending}
+            onClick={() =>
+              publish.mutate(undefined, {
+                onSuccess: () => toast.show(zh ? "已推送" : "Pushed"),
+                onError: (error) => toast.show(errorText(i18n.t, error), "error"),
+              })
+            }
+          >
+            {zh ? "推送并开 PR" : "Push and open PR"}
+          </Button>
         </div>
       )}
     </div>

@@ -220,6 +220,8 @@ export const keys = {
   artifactVersions: (orgId: string, id: string) => ["org", orgId, "artifacts", "versions", id] as const,
   poll: (orgId: string, id: string) => ["org", orgId, "polls", id] as const,
   specCard: (orgId: string, channelId: string, id: string) => ["org", orgId, "spec-cards", channelId, id] as const,
+  deliveryCard: (orgId: string, channelId: string, id: string) =>
+    ["org", orgId, "delivery-cards", channelId, id] as const,
   specChange: (orgId: string, channelId: string, id: string) =>
     ["org", orgId, "spec-changes", channelId, id] as const,
   choices: (orgId: string, id: string) => ["org", orgId, "choices", id] as const,

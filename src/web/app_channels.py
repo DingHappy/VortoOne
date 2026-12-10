@@ -53,7 +53,8 @@ def channel_agents(root: str, *, include_main: bool = False) -> dict:
                                  # 能进频道、被 @：原有能进的，加上外部 harness 专员（ADR-038 第 2 步）。
                                  # 外部 harness 用所有者的个人订阅，成员叫它时由办事级别挡住（plans_shared）
                                  "callable": joinable or bool(row.get("joinsTeamChannels")),
-                                 "localSubscription": bool(row.get("localSubscription"))}
+                                 "localSubscription": bool(row.get("localSubscription")),
+                                 "writesCode": bool(row.get("writesCode"))}
     return agents
 
 
