@@ -48,6 +48,8 @@ _BRIDGE_ALLOWLIST = tuple(
         rf"{_ORG}/approvals",
         rf"{_ORG}/approvals/[A-Za-z0-9_.:~-]+",
         rf"{_ORG}/approvals/[A-Za-z0-9_.:~-]+/(approve|refuse)",
+        rf"{_ORG}/channels/[A-Za-z0-9_.:-]+/discussions/dsc_[a-f0-9]{{32}}",
+        rf"{_ORG}/channels/[A-Za-z0-9_.:-]+/discussions/dsc_[a-f0-9]{{32}}/(stop|decide|send-back)",
         rf"{_ORG}/notification-prefs",
         rf"{_ORG}/invitations",
         rf"{_ORG}/active-runs",

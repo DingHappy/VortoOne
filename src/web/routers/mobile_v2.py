@@ -1126,6 +1126,76 @@ async def decide_approval(request: Request):
     return _forward_response(code, data)
 
 
+# ── 结构化研讨（ADR-038 第 6 步）：手机上看研讨卡、拍板卡并拍板 ─────────────────────
+# 只读一次研讨和拍板 / 退回 / 停止；发起在 Desktop。拍板人（所有者、发起的成员）由主服务核对，
+# 不要求批准钥匙签名：拍板只决定请产品 agent 写哪个选项的规格书，规格书仍要所有者批准。
+
+_DISCUSSION_ID = r"^dsc_[a-f0-9]{32}$"
+_CHANNEL_ID = r"^[A-Za-z0-9_.:-]{1,128}$"
+
+
+def _discussion_path(org: str, channel_id: str, discussion_id: str, action: str = "") -> str:
+    path = f"{org}/channels/{quote(channel_id, safe='')}/discussions/{quote(discussion_id, safe='')}"
+    return f"{path}/{action}" if action else path
+
+
+@router.get("/discussion")
+async def get_discussion(
+    request: Request,
+    channelId: str = Query(pattern=_CHANNEL_ID),  # noqa: N803
+    id: str = Query(pattern=_DISCUSSION_ID),  # noqa: A002
+):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    status, data = await _proxy_app(request, session, "GET", _discussion_path(org, channelId, id))
+    return _forward_response(status, data)
+
+
+class _DiscussionRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channelId: str = Field(pattern=_CHANNEL_ID)
+    id: str = Field(pattern=_DISCUSSION_ID)
+
+
+class _DiscussionDecideBody(_DiscussionRef):
+    option: int = Field(ge=1, le=5)
+    note: str = Field(default="", max_length=1000)
+
+
+class _DiscussionSendBackBody(_DiscussionRef):
+    note: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/discussions/decide")
+async def decide_discussion(body: _DiscussionDecideBody, request: Request):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    status, data = await _proxy_app(
+        request, session, "POST", _discussion_path(org, body.channelId, body.id, "decide"),
+        json_body={"option": body.option, "note": body.note}, timeout=60.0,
+    )
+    return _forward_response(status, data)
+
+
+@router.post("/discussions/send-back")
+async def send_back_discussion(body: _DiscussionSendBackBody, request: Request):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    status, data = await _proxy_app(
+        request, session, "POST", _discussion_path(org, body.channelId, body.id, "send-back"),
+        json_body={"note": body.note}, timeout=60.0,
+    )
+    return _forward_response(status, data)
+
+
+@router.post("/discussions/stop")
+async def stop_discussion(body: _DiscussionRef, request: Request):
+    session = _authenticate(request)
+    org = _home_org_prefix(os.getcwd())
+    status, data = await _proxy_app(request, session, "POST", _discussion_path(org, body.channelId, body.id, "stop"))
+    return _forward_response(status, data)
+
+
 # ── 设备钥匙、推送、偏好与邀请 ────────────────────────────────────────────────
 
 

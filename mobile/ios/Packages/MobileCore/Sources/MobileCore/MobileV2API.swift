@@ -736,6 +736,66 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    // MARK: - Structured discussions (ADR-038 step 6)
+
+    public func discussion(origin: String, token: String, channelId: String, id: String) async throws -> V2Discussion {
+        try await request(
+            origin: origin,
+            method: "GET",
+            path: "/api/mobile/v2/discussion",
+            query: [URLQueryItem(name: "channelId", value: channelId), URLQueryItem(name: "id", value: id)],
+            token: token
+        )
+    }
+
+    /// 拍板：选一个选项（从 1 起），可附一句话；主服务核对拍板人，再请产品 agent 写规格书。
+    public func decideDiscussion(
+        origin: String,
+        token: String,
+        channelId: String,
+        id: String,
+        option: Int,
+        note: String = ""
+    ) async throws -> V2Discussion {
+        struct Body: Encodable { let channelId: String; let id: String; let option: Int; let note: String }
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/discussions/decide",
+            token: token,
+            body: Body(channelId: channelId, id: id, option: option, note: note)
+        )
+    }
+
+    /// 退回备忘：请汇总人按理由重写。
+    public func sendBackDiscussion(
+        origin: String,
+        token: String,
+        channelId: String,
+        id: String,
+        note: String
+    ) async throws -> V2Discussion {
+        struct Body: Encodable { let channelId: String; let id: String; let note: String }
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/discussions/send-back",
+            token: token,
+            body: Body(channelId: channelId, id: id, note: note)
+        )
+    }
+
+    public func stopDiscussion(origin: String, token: String, channelId: String, id: String) async throws -> V2Discussion {
+        struct Body: Encodable { let channelId: String; let id: String }
+        return try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/discussions/stop",
+            token: token,
+            body: Body(channelId: channelId, id: id)
+        )
+    }
+
     // MARK: - Keys, Push, Devices & Invitations
 
     public func bindKeys(

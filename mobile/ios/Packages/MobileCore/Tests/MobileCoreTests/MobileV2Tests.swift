@@ -345,4 +345,64 @@ final class MobileV2Tests: XCTestCase {
         let uploadBody = String(data: transport.lastRequest?.httpBody ?? Data(), encoding: .utf8) ?? ""
         XCTAssertTrue(uploadBody.contains("ch_design"))
     }
+
+    // MARK: - Structured discussions (ADR-038 step 6)
+
+    private static let discussionId = "dsc_" + String(repeating: "a", count: 32)
+
+    private static let discussionJSON = """
+    {"id":"\(discussionId)","state":"deciding","round":1,"rounds":2,"question":"导出要不要支持 Excel？",
+     "initiator":"m_alice","initiatorKind":"member",
+     "authors":[{"handle":"pm","state":"done","error":null},{"handle":"gem","state":"failed","error":"额度用完了"}],
+     "critic":"critic","summarizer":"pm","calls":5,"maxCalls":12,"threadId":"msg_1","cardMessageId":"msg_1",
+     "memo":{"options":[{"title":"只做 CSV","summary":"先做 CSV","pros":"快","sources":[1]},
+                        {"title":"直接做 Excel","summary":"上 xlsx","sources":[1,2]}],
+             "questions":["要不要限制 5 万行？"],"recommend":1,"recommend_reason":"先快速上线"},
+     "memoPage":"export","memoMessageId":"msg_2","choice":null,"note":null,"reason":null,
+     "decidedBy":null,"decidedAt":null,"createdAt":"2026-12-10T09:00:00Z",
+     "running":[],"canStop":true,"canDecide":true}
+    """
+
+    func testDiscussionCardRefOnlyAcceptsDiscussionKindsAndRealIds() {
+        let memo = V2DiscussionCardRef(meta: ["specCard": .object(["kind": .string("memo"), "id": .string(Self.discussionId)])])
+        XCTAssertEqual(memo?.id, Self.discussionId)
+        XCTAssertEqual(memo?.isMemo, true)
+        let card = V2DiscussionCardRef(meta: ["specCard": .object(["kind": .string("discussion"), "id": .string(Self.discussionId)])])
+        XCTAssertEqual(card?.isMemo, false)
+        XCTAssertNil(V2DiscussionCardRef(meta: ["specCard": .object(["kind": .string("review"), "id": .string(Self.discussionId)])]))
+        XCTAssertNil(V2DiscussionCardRef(meta: ["specCard": .object(["kind": .string("memo"), "id": .string("dsc_../plan")])]))
+        XCTAssertNil(V2DiscussionCardRef(meta: nil))
+    }
+
+    func testDiscussionDecodesTheMemoAndNamesWhereEachOptionCameFrom() throws {
+        let discussion = try JSONDecoder().decode(V2Discussion.self, from: Data(Self.discussionJSON.utf8))
+        XCTAssertEqual(discussion.stateLabel, "等拍板")
+        XCTAssertTrue(discussion.canDecide && discussion.isOpen && discussion.needsRefresh)
+        XCTAssertEqual(discussion.memo?.recommendReason, "先快速上线")
+        XCTAssertEqual(discussion.authors[1].stateLabel, "没交")
+        let second = try XCTUnwrap(discussion.memo?.options[1])
+        XCTAssertEqual(discussion.sourcesLabel(second), "方案 1（@pm）、方案 2（@gem）")
+    }
+
+    func testDecidingADiscussionPostsTheChosenOptionToTheGateway() async throws {
+        let transport = StubTransport()
+        transport.responseData = Data(Self.discussionJSON.replacingOccurrences(of: "\"deciding\"", with: "\"decided\"").utf8)
+        let api = MobileV2API(transport: transport)
+        let decided = try await api.decideDiscussion(
+            origin: "https://home.example.com",
+            token: "v2m_test_token_12345678901234567890123456",
+            channelId: "ch_product",
+            id: Self.discussionId,
+            option: 2,
+            note: "先试试"
+        )
+        XCTAssertEqual(decided.state, "decided")
+        XCTAssertFalse(decided.needsRefresh)
+        let req = try XCTUnwrap(transport.lastRequest)
+        XCTAssertEqual(req.url?.path, "/api/mobile/v2/discussions/decide")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["option"] as? Int, 2)
+        XCTAssertEqual(body["channelId"] as? String, "ch_product")
+        XCTAssertEqual(body["note"] as? String, "先试试")
+    }
 }

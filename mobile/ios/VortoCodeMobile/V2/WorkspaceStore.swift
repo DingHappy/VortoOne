@@ -49,6 +49,9 @@ final class WorkspaceStore: ObservableObject {
     @Published var notifications: [V2Notification] = []
     @Published var approvals: [V2Approval] = []
     @Published var decidingApprovalIds: Set<String> = []
+    /// 结构化研讨（ADR-038 第 6 步）：消息里的研讨卡、拍板卡按研讨编号取一次存这里。
+    @Published var discussions: [String: V2Discussion] = [:]
+    @Published var actingDiscussionIds: Set<String> = []
     @Published var activeDocumentRequest: V2DocumentRequest?
 
     // MARK: - Offline Resilience & Outbox Queue (Block 3)
@@ -1513,6 +1516,47 @@ final class WorkspaceStore: ObservableObject {
         } catch {
             bannerError = error.localizedDescription
             Haptics.error()
+        }
+    }
+
+    enum DiscussionAction {
+        case decide(option: Int, note: String)
+        case sendBack(note: String)
+        case stop
+    }
+
+    /// 取一次研讨（研讨卡、拍板卡共用）；取不到就保持原样，卡片显示正在加载。
+    func loadDiscussion(channelId: String, id: String) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        if let shown = try? await api.discussion(origin: ws.origin, token: token, channelId: channelId, id: id) {
+            discussions[id] = shown
+        }
+    }
+
+    /// 拍板、退回或停止：拍板人（所有者、发起研讨的成员）由主服务核对；成功返回 true。
+    func actOnDiscussion(channelId: String, id: String, _ action: DiscussionAction) async -> Bool {
+        guard let ws = activeWorkspace, let token = activeToken else { return false }
+        actingDiscussionIds.insert(id)
+        defer { actingDiscussionIds.remove(id) }
+        do {
+            let result: V2Discussion
+            switch action {
+            case .decide(let option, let note):
+                result = try await api.decideDiscussion(
+                    origin: ws.origin, token: token, channelId: channelId, id: id, option: option, note: note
+                )
+            case .sendBack(let note):
+                result = try await api.sendBackDiscussion(origin: ws.origin, token: token, channelId: channelId, id: id, note: note)
+            case .stop:
+                result = try await api.stopDiscussion(origin: ws.origin, token: token, channelId: channelId, id: id)
+            }
+            discussions[id] = result
+            Haptics.success()
+            return true
+        } catch {
+            bannerError = error.localizedDescription
+            Haptics.error()
+            return false
         }
     }
 

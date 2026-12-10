@@ -904,6 +904,10 @@ private struct MessageRowView: View {
                     attachmentsStack(attachments, alignment: .leading)
                 }
 
+                if let card = message.discussionCard {
+                    DiscussionCardView(store: store, channelId: message.channelId, card: card)
+                }
+
                 reactionsRow(alignment: .leading)
 
                 if !inThread && conversation.kind == .channel && message.threadReplyCount > 0 {
