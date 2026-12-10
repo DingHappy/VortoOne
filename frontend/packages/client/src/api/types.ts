@@ -882,6 +882,13 @@ export interface Agent {
   canManageMemberPolicy?: boolean;
   /** The agent's execution mode is supported in a team channel. */
   supportsMemberPolicy?: boolean;
+  /**
+   * Whether the owner can add it to a team channel (ADR-038: also external harness specialists, which only the
+   * owner can call because they run on the owner's personal subscription). Absent = older server.
+   */
+  joinsTeamChannels?: boolean;
+  /** Runs on the owner's personal subscription on this computer: only the owner can call it. */
+  localSubscription?: boolean;
   /** This workspace's main assistant can join team channels by explicit enrollment. */
   channelJoinable?: boolean;
   /** Whether I can talk to it (absent = yes). */

@@ -42,12 +42,18 @@ def channel_agents(root: str, *, include_main: bool = False) -> dict:
         if row["id"] == main_id:
             if include_main:
                 agents[MAIN_CHANNEL_AGENT] = {"id": main_id, "name": row["name"], "handle": views.MAIN_AGENT_HANDLE,
-                                              "duties": "", "joinable": True}
+                                              "duties": "", "joinable": True, "callable": True,
+                                              "localSubscription": False}
             continue
+        joinable = bool(row.get("supportsMemberPolicy")) and bool(row.get("canTalk"))
         agents[row["handle"]] = {"id": row["id"], "name": row["name"], "handle": row["handle"],
                                  "role": row.get("role") or "",
                                  "duties": row.get("instructions") or row.get("role") or "",
-                                 "joinable": bool(row.get("supportsMemberPolicy")) and bool(row.get("canTalk"))}
+                                 "joinable": joinable,
+                                 # 能进频道、被 @：原有能进的，加上外部 harness 专员（ADR-038 第 2 步）。
+                                 # 外部 harness 用所有者的个人订阅，成员叫它时由办事级别挡住（plans_shared）
+                                 "callable": joinable or bool(row.get("joinsTeamChannels")),
+                                 "localSubscription": bool(row.get("localSubscription"))}
     return agents
 
 

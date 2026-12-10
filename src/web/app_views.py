@@ -127,6 +127,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
     from src.gateway.main_conversation import main_model_available
     from src.memory.assistant_profile import appearance, harness_override, model_override
     from src.workflow.staff.initiators import member_policy_supported
+    from src.workflow.staff.roles import harness_specialist_role, local_subscription
 
     profile = _profile(root)
     owner = owner_id(root)
@@ -160,6 +161,7 @@ def agents(root: str) -> List[Dict[str, Any]]:
         audience = audiences.get(member_id) or {"mode": "everyone", "userIds": [], "roleIds": []}
         role = roles_by_id.get(member.get("role"))
         supports_member_policy = role is not None and member_policy_supported(role, member)
+        harness = role is not None and harness_specialist_role(role)
         row = {
             "id": member_agent_id(root, member_id), "name": str(member.get("name") or member_id),
             "handle": member_id, "role": titles.get(str(member.get("role")), str(member.get("role") or "")),
@@ -171,6 +173,11 @@ def agents(root: str) -> List[Dict[str, Any]]:
             "canManageMemberActionLevels": can_manage_levels,
             "supportsMemberPolicy": supports_member_policy, "canManageMemberPolicy": can_manage_levels and supports_member_policy,
             "canTalk": member.get("status", "active") == "active", "seesDetails": True,
+            # 本机外部引擎跑在所有者的个人订阅上（ADR-038）：所有者能在频道里叫它，成员不能
+            "localSubscription": local_subscription(member, role),
+            **({"harnessSpecialist": True} if harness else {}),
+            # 能不能被所有者拉进团队频道：原有能进的，加上外部 harness 专员（界面的频道成员选择器读它）
+            "joinsTeamChannels": member.get("status", "active") == "active" and (supports_member_policy or harness),
         }
         if member.get("engine") == "codex":
             private = {"mode": "owner", "userIds": [], "roleIds": []}

@@ -98,11 +98,11 @@ def level_on(root, staff_member_id: str, principal: Principal) -> str:
 
 
 def plan_allows(root, staff_member: dict) -> bool:
-    """Personal CLI subscriptions are shared only when the owner opted in."""
-    from src.workflow.staff.roles import CLI_ENGINES
+    """本机外部引擎都是所有者的个人订阅（ADR-038），成员只有在所有者明确标成共享后才能用。"""
+    from src.workflow.staff.roles import local_subscription
     if staff_member.get('engine') == 'codex':
         return False
-    if staff_member.get('engine') not in CLI_ENGINES:
+    if not local_subscription(staff_member):
         return True
     from src.workflow.members.registry import MemberRegistry
     try:
@@ -117,13 +117,14 @@ def role_version(role: dict) -> str:
 
 def member_authority(root, role, staff_member, principal, *, scheduled=False):
     from src.workflow.members.registry import MemberRegistry
-    from src.workflow.staff.roles import CLI_ENGINES
+    from src.workflow.staff.roles import CLI_ENGINES, local_subscription
 
     if staff_member.get('engine') == 'codex':
         return 'none', False, frozenset()
     try:
         level, delegated, auto_approve = MemberRegistry(root).member_execution_policy(
-            staff_member['id'], principal, role_version(role), requires_shared_plan=staff_member['engine'] in CLI_ENGINES)
+            staff_member['id'], principal, role_version(role),
+            requires_shared_plan=local_subscription(staff_member, role))
     except (ValueError, OSError):
         return 'none', False, frozenset()
     if scheduled or staff_member['engine'] in CLI_ENGINES:

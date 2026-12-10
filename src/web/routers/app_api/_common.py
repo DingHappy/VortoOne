@@ -405,7 +405,7 @@ def _channel_agent(root: str, agent_id: str, *, agents_by_id=None, include_main:
     row = agents_by_id.get(agent_id)
     if row is None:
         return None, _error(404, "not_found", "没有这个 agent")
-    if not row["joinable"]:
+    if not row["callable"]:
         return None, _error(409, "agent_channels.unsupported", _AGENT_NOT_IN_CHANNELS)
     return row["handle"], None
 

@@ -86,7 +86,7 @@ def candidates_in_channel(root: str, service, actor, channel_id: str, draft: str
         candidate = {key: member[key] for key in ("id", "type", "name")}
         if member["type"] == "agent":
             handle = member["handle"]
-            if not agents[handle]["joinable"] or (actor.is_member and app_members.usable_level(root, handle, actor) == "none"):
+            if not agents[handle]["callable"] or (actor.is_member and app_members.usable_level(root, handle, actor) == "none"):
                 continue
             candidate["duties"] = agents[handle].get("duties", "")
         candidates.append(candidate)

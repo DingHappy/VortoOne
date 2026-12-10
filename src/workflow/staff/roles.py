@@ -13,6 +13,18 @@ HARNESS_SPECIALIST_ENGINES = (
     'pi',
     'qwen-code',
 )
+# 跑在所有者本机、用本机登录的外部引擎，一律当作所有者的个人订阅（主人 2026-12-09 定，ADR-038 第 10 条）：
+# 频道里大家看得到它的回答，但只有所有者能叫它办事；成员要用，须所有者明确把这个 agent 标成共享的团队订阅
+# （registry 的 plans_shared，默认不共享）。
+# 判断看「这个 agent 怎么跑」而不只看引擎名：同叫 opencode 的固定项目开发 agent 走中转站的团队 API，不算个人订阅。
+
+
+def local_subscription(member: dict, role: dict | None = None) -> bool:
+    """这个 agent 是否跑在所有者的个人订阅上：本机 CLI（Claude Code、Codex），或用 Harness Hub 绑定的专员。"""
+    if member.get('engine') in CLI_ENGINES:
+        return True
+    role_id = str((role or {}).get('id') or member.get('role') or '')
+    return role_id.startswith('harness-specialist-')
 
 _READ_FILES = ['read_file', 'list_files', 'glob', 'grep', 'find_definition', 'find_references',
                'document_symbols', 'git_status', 'list_branches', 'show_diff']
