@@ -849,6 +849,18 @@ def directory_agents(root: str, actor: Principal) -> List[Dict[str, Any]]:
     return agents
 
 
+def reporting_lines(root: str) -> Dict[str, str]:
+    """团队图上的汇报线：agent id → 它向哪个 agent 汇报（ADR-038 分工说明用）。设置损坏时当作没有。"""
+    agents = views.agents(root)
+    keys = _agent_line_keys(root, agents)
+    try:
+        lines = app_prefs.agent_lines(root)
+    except (ValueError, OSError):
+        return {}
+    visible = {key: agent_id for agent_id, key in keys.items()}
+    return {agent_id: visible[lines[key]] for agent_id, key in keys.items() if lines.get(key) in visible}
+
+
 def set_agent_lines(root: str, changes: List[Dict[str, Any]]) -> Dict[str, Any]:
     keys = _agent_line_keys(root, views.agents(root))
     lines = {}

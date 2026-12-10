@@ -1055,10 +1055,12 @@ export interface TeamRoleCard {
   defaulted?: boolean;
 }
 
-/** 频道卡：这个频道侧重什么、允许做什么。 */
+/** 频道卡：这个频道侧重什么、允许做什么、谁牵头。 */
 export interface TeamChannelCard {
   focus: string;
   allowed: string;
+  /** 牵头人：`person:<id>` 或 `agent:<id>`，空串表示没指定。分活、汇总、在频道范围内拍板；不是权限。 */
+  lead: string;
   defaulted?: boolean;
 }
 

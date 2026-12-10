@@ -963,7 +963,7 @@ def _team_card_refusal(request: Request, root: str):
 async def put_team_card(org_id: str, kind: str, subject_id: str, body: _TeamCardBody, request: Request,
                         response: Response):
     from src.web.app_team_cards import effective_cards, subject_known
-    from src.workflow.members.team_cards import TeamCards, check_subject
+    from src.workflow.members.team_cards import TeamCards, check_card, check_subject
     root = _pkg()._root(org_id)
     response.headers["Cache-Control"] = "no-store"
     refusal = _team_card_refusal(request, root)
@@ -974,6 +974,9 @@ async def put_team_card(org_id: str, kind: str, subject_id: str, body: _TeamCard
         check_subject(subject)
         if not await asyncio.to_thread(subject_known, root, subject):
             return _error(404, "not_found", "家里没有这个人、agent 或频道")
+        lead = check_card(subject, body.card).get("lead")
+        if lead and not await asyncio.to_thread(subject_known, root, lead):
+            return _error(422, "invalid_card", "牵头人不在这个家里")
         await asyncio.to_thread(TeamCards(root).set, subject, body.card)
     except ValueError as error:
         return _error(422, "invalid_card", str(error))
