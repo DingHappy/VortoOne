@@ -35,7 +35,7 @@ from ._common import (
     _member_channel,
     _members_call,
     _no_store,
-    _note_mission_suggestion,
+    _note_goal_message,
     _open_codex_dm,
     _person_dm_call,
     _person_dm_empty,
@@ -922,10 +922,11 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         if not isinstance(receipt, tuple):
             return receipt
         posted, created = receipt
-        if created and posted.get("threadId"):
-            await _note_mission_suggestion(request, org_id, posted)
+        driving = None
+        if posted.get("threadId"):
+            driving = await _note_goal_message(request, org_id, posted, wake=created)
         if "@" in text:
-            await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created)
+            await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created, skip=driving)
         return posted
     if body.threadId:
         return _error(400, "threads_unsupported", "这里还不支持在话题里回复")

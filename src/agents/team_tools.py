@@ -26,7 +26,8 @@ MAX_TEXT = 2000
 MAX_BODY = 64 * 1024
 MAX_HEADER = 16 * 1024
 
-# 类别：read 只读；post 在本话题里发言（团队内部沟通，不经确认门）；write 写规格书（只给产品角色，只新增版本）
+# 类别：read 只读；post 在本话题里发言（团队内部沟通，不经确认门）；write 写规格书（只给产品角色，只新增版本）；
+# goal 记进话题目标的台账（卡片跟着这一步的回答发出，每步卡数由台账限制），不占发言次数
 TEAM_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "team_roles", "kind": "read",
@@ -169,6 +170,45 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
         }, "required": ["options"], "additionalProperties": False},
     },
 ]
+# 话题目标的一步专用（ADR-038 第 7 步）：和原生 agent 的同名工具一样记进目标自己的台账，卡片跟着这一步的回答发出
+TEAM_TOOLS.extend([
+    {
+        "name": "goal_plan", "kind": "goal",
+        "description": "这个话题设了目标、由你推进时：交回整份更新过的计划（替换上一版）。每项写清要做什么和状态："
+                       "todo 还没做、doing 正在做、waiting_you 等人处理、done 做完、dropped 不做了。全部 done 或 dropped 就交给人收尾。",
+        "inputSchema": {"type": "object", "properties": {
+            "items": {"type": "array", "maxItems": 40, "items": {"type": "object", "properties": {
+                "title": {"type": "string", "maxLength": 200},
+                "status": {"type": "string", "maxLength": 20},
+                "note": {"type": "string", "maxLength": 300},
+            }, "required": ["title", "status"], "additionalProperties": False}},
+        }, "required": ["items"], "additionalProperties": False},
+    },
+    {
+        "name": "goal_decision", "kind": "goal",
+        "description": "这个话题设了目标、由你推进时：请拍板人决定一个问题（2～6 个选项）。blocking 默认 true：这一步后停下等人选；"
+                       "不急的设 false 并给出 recommendation，你就先按建议做。卡片跟着这一步的回答发出，一步最多 3 张。",
+        "inputSchema": {"type": "object", "properties": {
+            "question": {"type": "string", "maxLength": 300},
+            "options": {"type": "array", "items": {"type": "string", "maxLength": 120}, "maxItems": 6},
+            "recommendation": {"type": "string", "maxLength": 120},
+            "why": {"type": "string", "maxLength": 600},
+            "impact": {"type": "string", "maxLength": 600},
+            "blocking": {"type": "boolean"},
+        }, "required": ["question", "options"], "additionalProperties": False},
+    },
+    {
+        "name": "goal_deliver", "kind": "goal",
+        "description": "这个话题设了目标、由你推进时：做完了，交给拍板人验收。写清交付了什么，可以列几条让人逐条核对的检查项。"
+                       "这一步后等验收：完成就收尾，提出修改就带着意见接着做。",
+        "inputSchema": {"type": "object", "properties": {
+            "summary": {"type": "string", "maxLength": 4000},
+            "checklist": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 20},
+        }, "required": ["summary"], "additionalProperties": False},
+    },
+])
+GOAL_TOOLS = frozenset({"goal_plan", "goal_decision", "goal_deliver"})
+
 TOOL_NAMES = tuple(tool["name"] for tool in TEAM_TOOLS)
 
 

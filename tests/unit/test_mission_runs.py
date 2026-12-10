@@ -1,7 +1,7 @@
 """Mission 开始以后（主人 2026-11-23 定）：自动一步接一步做，碰到失败、打断、没计划、做满 10 步就停，
 计划做完等所有者收尾。
 
-走真实的派发、执行池、执行装配和频道记录，只有模型换成假的；假模型真的调用 mission_plan。
+走真实的派发、执行池、执行装配和频道记录，只有模型换成假的；假模型真的调用 goal_plan。
 """
 import asyncio
 import sqlite3
@@ -73,8 +73,8 @@ async def _settled(case, status):
 
 async def test_start_runs_steps_until_the_plan_is_done_then_waits_for_the_owner(mission):
     mission.script.extend([
-        ([("mission_plan", {"items": PLAN_A})], "先收集了资料"),
-        ([("mission_plan", {"items": PLAN_DONE})], "总结写好了"),
+        ([("goal_plan", {"items": PLAN_A})], "先收集了资料"),
+        ([("goal_plan", {"items": PLAN_DONE})], "总结写好了"),
     ])
     async with _client(mission) as owner:
         started = await owner.post(mission.route + "/start", json={})
@@ -89,7 +89,7 @@ async def test_start_runs_steps_until_the_plan_is_done_then_waits_for_the_owner(
         assert task.collaboration["dispatch"]["channel"]["thread"] == mission.thread
     assert mission.seen.full == 0
     agent = mission.seen.agents[0]
-    assert "mission_plan" in agent.tools and "web_fetch" not in agent.tools and "channel_poll" not in agent.tools
+    assert "goal_plan" in agent.tools and "web_fetch" not in agent.tools and "channel_poll" not in agent.tools
     replies = await _until(lambda: (rows := [row["body"] for row in _agent_replies(mission, mission.member, mission.thread)])
                            and len(rows) == 3 and rows)
     assert replies[:2] == ["先收集了资料", "总结写好了"] and "收尾" in replies[-1]    # 频道里的人都看得到
@@ -115,23 +115,23 @@ async def test_a_step_without_a_plan_pauses_and_says_why(mission):
 
 
 async def test_the_step_limit_pauses_and_resume_counts_again(mission):
-    mission.script.extend([([("mission_plan", {"items": PLAN_A})], f"第 {n} 步") for n in range(1, MAX_STEPS + 3)])
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], f"第 {n} 步") for n in range(1, MAX_STEPS + 3)])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _settled(mission, "paused")
         assert len(_steps(mission)) == MAX_STEPS
         assert await _note(mission, "10 步")
         mission.script.clear()
-        mission.script.append(([("mission_plan", {"items": PLAN_DONE})], "收尾了"))
+        mission.script.append(([("goal_plan", {"items": PLAN_DONE})], "收尾了"))
         resumed = await owner.post(mission.route + "/resume", json={})
         assert resumed.status_code == 200, resumed.text
         await _settled(mission, "awaiting_close")
     assert len(_steps(mission)) == MAX_STEPS + 1
-    assert "Mission 刚继续" in mission.seen.prompts[-1]
+    assert "目标刚继续" in mission.seen.prompts[-1]
 
 
 async def test_a_failed_step_pauses(mission):
-    mission.script.append(([("mission_plan", {"items": PLAN_A})], RuntimeError("模型挂了")))
+    mission.script.append(([("goal_plan", {"items": PLAN_A})], RuntimeError("模型挂了")))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _settled(mission, "paused")
@@ -140,7 +140,7 @@ async def test_a_failed_step_pauses(mission):
 
 async def test_pause_lets_the_current_step_finish_and_stop_cancels_it(mission):
     mission.seen.release = asyncio.Event()
-    mission.script.extend([([("mission_plan", {"items": PLAN_A})], "第一步")] * 3)
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], "第一步")] * 3)
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _until(lambda: _get(mission)["runningTasks"] == 1)
@@ -165,7 +165,7 @@ async def test_pause_lets_the_current_step_finish_and_stop_cancels_it(mission):
 
 async def test_owner_message_reaches_the_agent_in_the_next_step(mission):
     mission.seen.release = asyncio.Event()
-    mission.script.extend([([("mission_plan", {"items": PLAN_A})], "做着")] * 2)
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 2)
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _until(lambda: _get(mission)["runningTasks"] == 1)
@@ -212,7 +212,7 @@ async def test_start_refuses_without_side_effects(mission):
 
 async def test_interrupted_step_follows_the_recovery_setting(mission):
     mission.seen.release = asyncio.Event()
-    mission.script.extend([([("mission_plan", {"items": PLAN_A})], "做着")] * 3)
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 3)
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         patched = await owner.patch(mission.route, json={"resumeTasks": True})
@@ -227,7 +227,7 @@ async def test_interrupted_step_follows_the_recovery_setting(mission):
     mission.seen.release.set()
     await _until(lambda: len(_steps(mission)) == 2)
     assert store.by_task(first.id)["outcome"] == "interrupted"
-    assert mission.seen.prompts and "Mission 刚继续" in (await _until(lambda: len(mission.seen.prompts) >= 2
+    assert mission.seen.prompts and "目标刚继续" in (await _until(lambda: len(mission.seen.prompts) >= 2
                                                                        and mission.seen.prompts))[1]
 
 
@@ -239,8 +239,8 @@ async def test_restart_launches_the_claimed_next_step_exactly_once(mission, monk
         raise RestartBeforeDispatch
 
     mission.script.extend([
-        ([("mission_plan", {"items": PLAN_A})], "完成第一步"),
-        ([("mission_plan", {"items": PLAN_DONE})], "完成下一步"),
+        ([("goal_plan", {"items": PLAN_A})], "完成第一步"),
+        ([("goal_plan", {"items": PLAN_DONE})], "完成下一步"),
     ])
     async with _client(mission) as owner:
         with monkeypatch.context() as fault:
@@ -294,7 +294,7 @@ async def test_restart_pauses_an_old_idle_mission_and_respects_a_user_pause(miss
 
 async def test_recovery_off_pauses_an_interrupted_step(mission):
     mission.seen.release = asyncio.Event()
-    mission.script.append(([("mission_plan", {"items": PLAN_A})], "做着"))
+    mission.script.append(([("goal_plan", {"items": PLAN_A})], "做着"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         [first] = await _until(lambda: [t for t in _steps(mission) if t.status == "running"] or None)
@@ -307,9 +307,9 @@ async def test_recovery_off_pauses_an_interrupted_step(mission):
 
 
 async def test_plan_tool_refuses_bad_plans_and_finished_steps(mission):
-    mission.script.append(([("mission_plan", {"items": []}),
-                            ("mission_plan", {"items": [{"title": "x", "status": "maybe"}]}),
-                            ("mission_plan", {"items": [{"title": "x", "status": "todo", "owner": "me"}]})], "交了"))
+    mission.script.append(([("goal_plan", {"items": []}),
+                            ("goal_plan", {"items": [{"title": "x", "status": "maybe"}]}),
+                            ("goal_plan", {"items": [{"title": "x", "status": "todo", "owner": "me"}]})], "交了"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _settled(mission, "paused")
@@ -351,7 +351,9 @@ async def test_eligible_agents_marks_who_can_run_a_mission(mission):
     [helper] = [row for row in rows if row["agentId"] == mission.agent]
     assert helper["eligible"] is True and helper["executors"] == ["agent"] and helper["machine"] is None
     assert all(row["agentId"] != mission.agent or row["reason"] is None for row in rows)
-    assert mission.member.get(mission.base + "/missions/eligible-agents").status_code == 403
+    # 成员也能设目标（ADR-038 第 7 步）：看得到能选的 agent，按他自己能不能用来标
+    member_rows = mission.member.get(mission.base + "/missions/eligible-agents")
+    assert member_rows.status_code == 200, member_rows.text
 
 
 def test_old_code_reads_a_started_mission_as_its_original_draft(mission, monkeypatch):
@@ -368,7 +370,7 @@ def test_old_code_reads_a_started_mission_as_its_original_draft(mission, monkeyp
 async def test_a_cancel_nobody_asked_for_is_an_interruption(mission):
     """服务关闭时执行池会取消正在跑的任务：没人要停它，按「被打断」处理，不说「被停止了」。"""
     mission.seen.release = asyncio.Event()
-    mission.script.append(([("mission_plan", {"items": PLAN_A})], "做着"))
+    mission.script.append(([("goal_plan", {"items": PLAN_A})], "做着"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         [first] = await _until(lambda: [t for t in _steps(mission) if t.status == "running"] or None)
@@ -384,7 +386,7 @@ async def test_a_cancel_nobody_asked_for_is_an_interruption(mission):
 
 async def test_stopping_a_step_from_the_channel_runs_pauses_the_mission(mission):
     mission.seen.release = asyncio.Event()
-    mission.script.extend([([("mission_plan", {"items": PLAN_A})], "做着")] * 2)
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 2)
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         [first] = await _until(lambda: [t for t in _steps(mission) if t.status == "running"] or None)
@@ -402,8 +404,8 @@ async def test_stopping_a_step_from_the_channel_runs_pauses_the_mission(mission)
 
 async def test_resume_right_after_stop_continues_once_the_stopped_step_ends(mission):
     mission.seen.release = asyncio.Event()
-    mission.script.extend([([("mission_plan", {"items": PLAN_A})], "做着"),
-                           ([("mission_plan", {"items": PLAN_DONE})], "做完了")])
+    mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着"),
+                           ([("goal_plan", {"items": PLAN_DONE})], "做完了")])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _until(lambda: _get(mission)["runningTasks"] == 1)
@@ -434,7 +436,7 @@ def test_stop_marks_the_step_so_a_late_cancel_after_resume_continues(mission):
 async def test_nothing_happens_while_the_service_is_closing(mission, monkeypatch):
     """关闭时执行池取消正在跑的一步：这时不交回、不暂停、不派下一步，留给重启后的 sweep。"""
     mission.seen.release = asyncio.Event()
-    mission.script.append(([("mission_plan", {"items": PLAN_A})], "做着"))
+    mission.script.append(([("goal_plan", {"items": PLAN_A})], "做着"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         [first] = await _until(lambda: [t for t in _steps(mission) if t.status == "running"] or None)

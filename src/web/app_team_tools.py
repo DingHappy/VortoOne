@@ -153,6 +153,8 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
         if name in ("read_discussion", "report_critique", "submit_memo"):
             from src.web import app_discussions
             return app_discussions.team_tool(grant, name, args)
+        if name in ("goal_plan", "goal_decision", "goal_deliver"):
+            return _goal_tool(grant, name, args)
         rows = _roster(grant.root, service, actor, grant.channel_id)
         if name == "post":
             return _post(grant, args["text"])
@@ -186,13 +188,44 @@ def _handle(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]
     return _fail(f"没有这个团队工具：{name}")
 
 
+def _goal_tool(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """话题目标的计划、拍板、交付：记进目标自己的台账（只认这一步自己的任务），卡片跟着这一步的回答发出。"""
+    from src.workflow.members.mission_runs import cards_for, runs_for
+    if not grant.task_id or runs_for(grant.root).by_task(grant.task_id) is None:
+        return _fail("这个话题没有设目标，或者这不是推进目标的一步")
+    try:
+        if name == "goal_plan":
+            version = runs_for(grant.root).set_plan(grant.task_id, args["items"])
+            return _ok(f"计划已更新为第 {version} 版，话题里的人都看得到。")
+        if name == "goal_decision":
+            status = cards_for(grant.root).propose_decision(grant.task_id, args)
+            if status == "provisional":
+                return _ok("已记下，会跟着这一步的回答发在话题里。你可以先按建议接着做；有人改选时下一步会告诉你。")
+            return _ok("已记下，会跟着这一步的回答发在话题里。这一步结束后会停下，等拍板人选好再接着做。")
+        cards_for(grant.root).propose_delivery(grant.task_id, args)
+        return _ok("已记下，会跟着这一步的回答发在话题里。这一步结束后等拍板人验收：完成，或者提出修改再接着做。")
+    except ValueError as error:
+        return _fail(f"没有记下：{error}")
+
+
+def _goal_tools(grant: TeamGrant, tools: set) -> set:
+    """话题目标的一步：给 goal_* 工具，不给 ask_decision（拍板走目标自己的拍板卡，才会停下等人）。
+    不是目标的一步：没有 goal_* 工具。"""
+    from src.agents.team_tools import GOAL_TOOLS
+    from src.workflow.members.mission_runs import runs_for
+    if grant.task_id and runs_for(grant.root).by_task(grant.task_id) is not None:
+        return (set(tools) - {"ask_decision"}) | GOAL_TOOLS
+    return set(tools) - GOAL_TOOLS
+
+
 async def tools_for(grant: TeamGrant) -> frozenset:
     import asyncio
 
     from src.web import app_discussions, app_specs, app_verdicts
 
     def pick() -> frozenset:
-        return frozenset(app_discussions.tools_for(grant, set(app_verdicts.tools_for(grant, set(app_specs.tools_for(grant))))))
+        shown = app_discussions.tools_for(grant, set(app_verdicts.tools_for(grant, set(app_specs.tools_for(grant)))))
+        return frozenset(_goal_tools(grant, shown))
     return await asyncio.to_thread(pick)
 
 

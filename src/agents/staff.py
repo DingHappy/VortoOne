@@ -254,9 +254,10 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
         # 频道里的话谁都能写：抓网页的网址（GET 的查询串）就是外传通道，只留搜索（主人 2026-11-22 定）。成员叫的也一样
         turn_role = {**turn_role, 'grants': {**turn_role['grants'],
                                              'tools': [name for name in turn_role['grants']['tools'] if name != 'web_fetch']}}
-    if task.collaboration['dispatch'].get('mission') and (role.get('project_binding') or member['engine'] != 'vortocode'):
-        # 写代码的 Mission 要在某台电脑的项目副本里做，等连接电脑那条线（主人 2026-11-23 定）
-        raise ValueError('这个 agent 的岗位要写代码，Mission 暂时只支持不写代码的原生 agent')
+    if task.collaboration['dispatch'].get('mission'):
+        # 话题目标的一步（ADR-038 第 7 步）：原生 agent 或 Harness Hub 的团队 agent；写代码的、个人 Codex 不自动推进
+        from src.workflow.members.mission_drafts import check_goal_agent
+        check_goal_agent(member, role)
     if role.get('project_binding'):
         from functools import partial
         from contextlib import nullcontext
@@ -349,7 +350,7 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
         options['extra_tools'] = (build_question_tool(work, task),)
     elif dispatch.get('mission'):
         from src.agents.tools.mission import build_mission_tools
-        options['extra_tools'] = tuple(build_mission_tools(root, task))           # Mission 的一步：更新计划
+        options['extra_tools'] = tuple(build_mission_tools(root, task))           # 话题目标的一步：计划、拍板、交付
     elif dispatch.get('channel'):
         from src.agents.tools.channel_cards import build_channel_card_tools
         from src.workflow.members.channel_relays import relay_task

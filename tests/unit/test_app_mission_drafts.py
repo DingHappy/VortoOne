@@ -206,7 +206,8 @@ def test_missions_require_owner_proof_even_for_a_channel_admin(home, monkeypatch
     thread_id, _ = _thread(owner, channel)
     draft = _draft(home, thread_id)
     route = f"{base}/missions/{draft['id']}"
-    # 能读这个频道的成员看得到 Mission（内容本来就在话题里，主人 2026-11-23 定）；模型配置、新建仍只给所有者
+    # 能读这个频道的成员看得到 Mission（内容本来就在话题里，主人 2026-11-23 定）；模型配置只给所有者。
+    # 成员也能设目标（ADR-038 第 7 步），但这个话题已经有目标了
     reads = [base + "/missions", route, route + "/plan", route + "/summary", route + "/participants",
              f"{base}/threads/{thread_id}/mission"]
     assert member.get(f"{base}/threads/{thread_id}").status_code == 200
@@ -214,7 +215,8 @@ def test_missions_require_owner_proof_even_for_a_channel_admin(home, monkeypatch
         assert member.get(path).status_code == 200, path
     assert member.get(route).json()["role"] == "none" and member.get(route).json()["canAct"] is False
     assert member.get(route + "/brain").status_code == 403
-    assert member.post(base + "/missions", json=_input(home, thread_id)).status_code == 403
+    taken = member.post(base + "/missions", json=_input(home, thread_id))
+    assert taken.status_code == 409 and taken.json()["error"]["code"] == "mission.thread_in_use"
     assert TestClient(home["app"]).get(route).status_code == 401
     assert owner.get(f"/api/app/organizations/another-home/missions/{draft['id']}").status_code == 404
 
@@ -273,7 +275,7 @@ def test_archived_drafts_still_read_and_replay_only_with_source_access(home):
     assert _draft(home, thread_id) == draft
     conflict = owner.post(path, json=_input(home, thread_id, goal="其他目标"))
     assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "mission.thread_in_use"
-    assert member.post(path, json=_input(home, thread_id)).status_code == 403
+    assert member.post(path, json=_input(home, thread_id)).json()["error"]["code"] == "mission.thread_in_use"
     assert owner.post(channel + "/leave", json={}).status_code == 204
     missing_source = owner.post(path, json=_input(home, thread_id))
     missing_thread = owner.post(path, json=_input(home, "unknown-thread"))
