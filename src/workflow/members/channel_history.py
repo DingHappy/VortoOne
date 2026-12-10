@@ -195,6 +195,15 @@ CREATE TABLE IF NOT EXISTS mission_suggestions (
     decided_at TEXT,
     created TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS mission_setters (
+    mission_id TEXT PRIMARY KEY NOT NULL REFERENCES mission_drafts(id) ON DELETE CASCADE,
+    person TEXT NOT NULL CHECK(person != 'owner'),
+    created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mission_merges (
+    version INTEGER PRIMARY KEY NOT NULL,
+    done TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mission_reply_receipts (
     message_id TEXT PRIMARY KEY NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     task_id TEXT,

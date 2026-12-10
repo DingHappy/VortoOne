@@ -147,7 +147,6 @@ def relay(root: str, message: Dict[str, Any], *, caller: str, initiator: Optiona
     cards = _cards(root)
     allowed = [handle for handle in targets if may_call(root, channel_id, caller, handle, cards)]
     outcome["refused"] = [handle for handle in targets if handle not in allowed]
-    print("DBG", caller, targets, allowed, {k: v for k, v in cards.items() if k.startswith("agent:")})
     if not allowed:
         return outcome
     if not check_brake(root, service, channel_id, thread, caller, initiator):

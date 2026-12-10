@@ -262,7 +262,7 @@ def _member_dm(request: Request, org_id: str, channel_id: str):
 
 
 async def _call_channel_agents(request: Request, org_id: str, channel_id: str, message: Dict[str, Any], *,
-                               replayed: bool = False) -> None:
+                               replayed: bool = False, skip: Optional[str] = None) -> None:
     """消息已经发出：叫到的 agent 接活。出了什么问题都不影响这条消息本身（agent 会在话题里说明）。
     留在事件循环线程：派活要把任务登记进执行池。"""
     root = _pkg()._root(org_id)
@@ -274,7 +274,8 @@ async def _call_channel_agents(request: Request, org_id: str, channel_id: str, m
         handles = app_channel_agents.mentioned(root, service, actor, channel_id, message.get("body") or "")
         if MAIN_CHANNEL_AGENT in handles:
             app_channel_agents.call(root, service, actor, channel_id, message, handles=[MAIN_CHANNEL_AGENT])
-        staff = [handle for handle in handles if handle != MAIN_CHANNEL_AGENT]
+        # skip：话题目标正在推进时负责的 agent（它下一步会读到这条，不另派一件）
+        staff = [handle for handle in handles if handle not in (MAIN_CHANNEL_AGENT, skip)]
         if staff:
             await _pkg()._dispatch_ready(root)
             app_channel_agents.call(root, service, actor, channel_id, message, handles=staff, replayed=replayed)
@@ -477,37 +478,60 @@ def _wiki_for(root: str, actor):
     )
 
 
-# ── 参与者、加入申请、建议（主人 2026-11-23 定）：所有者管人；能看到频道的成员申请加入 ──
+# ── 话题目标的拍板人（主人 2026-11-23 定，2026-12-10 并进话题时只留拍板人）──
 
 def _mission_people(drafts):
     from src.workflow.members.mission_runs import MissionPeople, MissionRuns
     return MissionPeople(MissionRuns(drafts))
 
 
-async def _note_mission_suggestion(request: Request, org_id: str, message: Dict[str, Any]) -> None:
-    """有人在 Mission 的话题里发了一条：没有拍板权的记成建议（采纳前不进 agent 的提示）。"""
+async def _note_goal_message(request: Request, org_id: str, message: Dict[str, Any], *,
+                             wake: bool = True) -> Optional[str]:
+    """有人在设了目标的话题里发了一条（ADR-038 第 7 步）。目标正在推进时：
+    - 拍板人（成员要还能叫这个 agent）说的、而且 agent 正闲着、没在等拍板或验收：马上请它接着做下一步；
+    - 不管谁说的，都不再另派一件去叫负责的 agent（它下一步会读到这条），返回它的 handle 让调用方跳过。
+    其他时候（还没开始、暂停、等收尾）照常：@ 它就是普通的叫 agent。wake=False（同一条消息重发）只判断要不要跳过。"""
     thread = message.get("threadId")
     if not thread:
-        return
+        return None
     root = _pkg()._root(org_id)
     actor = member_auth.principal(request, root)
 
-    def note():
+    def look():
+        from src.web import app_members
         from src.workflow.members.mission_drafts import MissionDrafts
+        from src.workflow.members.mission_runs import MissionRuns
         from src.workflow.members.registry import Missing
         drafts = MissionDrafts(app_channels.channels(root))
         try:
             row = drafts.get(actor, thread, by_thread=True)
         except Missing:
-            return False
-        if _mission_people(drafts).note_message(actor, row["id"], message["id"]):
-            message.setdefault("meta", {})["missionSuggestion"] = {"status": "pending", "missionId": row["id"]}
-        return True
+            return None, None
+        if row["current_status"] != "active":
+            return None, None
+        wakes = wake and _mission_people(drafts).wakes(actor, row["id"])
+        if wakes and actor.is_member and (
+                not drafts.channels.can_call_agents(actor, row["channel_id"])
+                or app_members.usable_level(root, row["staff_id"], actor) == "none"):
+            wakes = False
+        claimed = MissionRuns(drafts).claim_next(row["id"], "message") if wakes else None
+        return row, claimed
 
     try:
-        await asyncio.to_thread(note)
-    except Exception:  # noqa: BLE001 —— 消息已经发出，记建议失败不能让发消息报错
-        logging.getLogger(__name__).warning("Mission 建议没有记下", exc_info=True)
+        row, claimed = await asyncio.to_thread(look)
+    except Exception:  # noqa: BLE001 —— 消息已经发出，接不上目标不能让发消息报错
+        logging.getLogger(__name__).warning("话题目标没能接上这条消息", exc_info=True)
+        return None
+    if row is None:
+        return None
+    if claimed:
+        from src.web import app_missions
+        try:
+            await _pkg()._dispatch_ready(root)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).info("主要聊天没能登记", exc_info=True)
+        await app_missions.dispatch(root, row["id"], claimed, "message")
+    return row["staff_id"]
 
 
 def _no_store(value: Any) -> JSONResponse:

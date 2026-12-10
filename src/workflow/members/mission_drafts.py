@@ -1,4 +1,10 @@
-"""Owner's mission drafts bound to roots in the team channel history."""
+"""话题目标（原 Mission）的草案，挂在团队频道话题的第一条消息上。
+
+ADR-038 第 7 步（主人 2026-12-10 定）：Mission 并进话题。所有者和成员都能给话题设目标；
+成员设的记在 ``mission_setters`` 里，之后每一步都按他的身份办事（办事级别与每月用量封顶）。
+负责的 agent 可以是原生 agent，也可以是 Harness Hub 接入的团队 agent；个人 Codex 和写代码的 agent 暂不行。
+台账表沿用 ``mission_*`` 的名字。
+"""
 from __future__ import annotations
 
 import uuid
@@ -29,11 +35,29 @@ class AgentUnavailable(ValueError):
     """The selected staff member is no longer available for a new draft."""
 
 
+def check_goal_agent(member, role):
+    """负责推进话题目标的 agent：原生 agent，或 Harness Hub 接入的团队 agent（它们有团队工具）。
+    个人 Codex 只接所有者在频道里直接叫的事；写代码的 agent 交付走开发流程，都不自动推进。不行抛 ValueError。"""
+    from src.workflow.staff.roles import harness_specialist_role
+    if role.get("project_binding"):
+        raise ValueError("这个 agent 的岗位要写代码，写代码的事请在话题里直接交给它，不能设成自动推进的目标")
+    if member["engine"] != "vortocode" and not harness_specialist_role(role):
+        raise ValueError("这个 agent 不能负责推进话题目标：请选原生 agent，或从 Harness Hub 接入的团队 agent")
+
+
 def _has_table(conn, name):
     # Older homes can open their existing history read-only before its first migration.
     return conn is not None and conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,),
     ).fetchone() is not None
+
+
+def setter_of(conn, mission_id):
+    """设这个目标的成员 id；所有者设的（或旧的 Mission）返回 None。"""
+    if not _has_table(conn, "mission_setters"):
+        return None
+    row = conn.execute("SELECT person FROM mission_setters WHERE mission_id = ?", (mission_id,)).fetchone()
+    return row["person"] if row else None
 
 
 def _draft_rows(conn):
@@ -72,6 +96,12 @@ class MissionDrafts:
         if not actor.is_owner or actor.id != self.channels.owner_id:
             raise Refused("只有所有者可以访问这家的任务草案")
 
+    def _setter_or_owner(self, conn, actor, mission_id):
+        if actor.is_owner and actor.id == self.channels.owner_id:
+            return
+        if not actor.is_member or setter_of(conn, mission_id) != actor.id:
+            raise Refused("只有所有者和设这个目标的人能这样做")
+
     def _can_read(self, state, actor, channel_id):
         try:
             self.channels._find(state, actor, channel_id, archived=False, joined=True)
@@ -88,10 +118,13 @@ class MissionDrafts:
         ).fetchone()
 
     def create(self, actor, thread_id, staff_id, title, goal):
-        """Commit a draft while the current channel ACL and staff revisions are stable."""
+        """Commit a draft while the current channel ACL and staff revisions are stable.
+
+        所有者和成员都能设目标；成员能不能叫这个 agent 由 web 层按频道权限和办事级别先核对。"""
         from src.scheduling.staff_runner import get_staff_service
 
-        self._owner(actor)
+        if not (actor.is_owner and actor.id == self.channels.owner_id) and not actor.is_member:
+            raise Refused("只有所有者和成员能给话题设目标")
         registry = self.channels.registry
         history = self.channels.history
         with TASK_STATE_LOCK, registry._locked_state() as state:
@@ -102,8 +135,9 @@ class MissionDrafts:
                     raise Missing("没有可用的团队频道线程")
                 previous = self._load(conn, thread_id, by_thread=True)
                 if previous is not None:
-                    if (previous["staff_id"], previous["title"], previous["goal"]) != (staff_id, title, goal):
-                        raise DraftConflict("这个线程已经有另一份任务草案")
+                    if ((previous["staff_id"], previous["title"], previous["goal"]) != (staff_id, title, goal)
+                            or setter_of(conn, previous["id"]) != (actor.id if actor.is_member else None)):
+                        raise DraftConflict("这个话题已经设了另一个目标")
                     return dict(previous)
                 # Thread archive and draft insertion share the outer registry lock.
                 channel_threads.read(conn, thread_id).allow_reply()
@@ -111,8 +145,7 @@ class MissionDrafts:
             try:
                 service = get_staff_service(registry.root)
                 staff, role = service.assignment({"member": staff_id, "prompt": goal})
-                if staff["engine"] != "vortocode":
-                    raise ValueError("当前草案仅支持 VortoOne 原生专员")
+                check_goal_agent(staff, role)
                 service.executable(role)
             except ValueError as error:
                 raise AgentUnavailable(str(error)) from error
@@ -127,6 +160,12 @@ class MissionDrafts:
                     (draft_id, thread_id, OWNER_KEY, staff["id"], staff["revision"], role["id"],
                      role["revision"], title, goal, _stamp(datetime.now(timezone.utc))),
                 )
+                if actor.is_member:
+                    conn.execute("INSERT INTO mission_setters (mission_id, person, created) VALUES (?, ?, ?)",
+                                 (draft_id, actor.id, _stamp(datetime.now(timezone.utc))))
+                # 新代码设的目标都在合并之后（服务启动时先做一次性迁移，见 mission_runs.merge_into_topics）
+                conn.execute("INSERT OR IGNORE INTO mission_merges (version, done) VALUES (1, ?)",
+                             (_stamp(datetime.now(timezone.utc)),))
                 return dict(self._load(conn, draft_id))
 
     def _get_visible(self, conn, state, actor, identifier, *, by_thread=False):
@@ -141,12 +180,12 @@ class MissionDrafts:
             return dict(self._get_visible(conn, state, actor, identifier, by_thread=by_thread))
 
     def cancel(self, actor, identifier, note):
-        """Cancel a draft once while the source access remains stable."""
-        self._owner(actor)
+        """Cancel a draft once while the source access remains stable（所有者或设目标的人）。"""
         history = self.channels.history
         with self.channels.registry._locked_state() as state:
             with history.database() as conn:
                 draft = self._get_visible(conn, state, actor, identifier)
+                self._setter_or_owner(conn, actor, identifier)
                 if draft["started_at"] is not None:
                     raise DraftClosed("这个任务已经开始，不再是草案")
                 if draft["closed_at"] is not None:
@@ -173,8 +212,8 @@ class MissionDrafts:
                 role = registry.role(draft["role_id"])
             except ValueError as error:
                 raise AgentUnavailable("草案绑定的专员或岗位登记不可用") from error
-            if (staff.get("revision"), staff.get("role"), staff.get("engine"), staff.get("status")) != (
-                    draft["staff_revision"], draft["role_id"], "vortocode", "active"):
+            if (staff.get("revision"), staff.get("role"), staff.get("status")) != (
+                    draft["staff_revision"], draft["role_id"], "active"):
                 raise AgentUnavailable("草案绑定的专员已变更，无法读取原配置")
             if not role["enabled"] or role["revision"] != draft["role_revision"]:
                 raise AgentUnavailable("草案绑定的岗位已变更，无法读取原配置")

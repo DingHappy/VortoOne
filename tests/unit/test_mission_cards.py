@@ -9,11 +9,11 @@ from tests.unit.test_channel_agents_answer import _agent_replies, _client, _unti
 from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fixture
 from tests.unit.test_mission_runs import PLAN_A, PLAN_DONE, _get, _note, _settled, _steps, mission  # noqa: F401
 
-ASK = ("mission_decision", {"question": "先做哪个渠道", "options": ["客服", "问卷"], "recommendation": "客服",
+ASK = ("goal_decision", {"question": "先做哪个渠道", "options": ["客服", "问卷"], "recommendation": "客服",
                             "why": "量大", "blocking": True})
-SOFT = ("mission_decision", {"question": "报告用中文还是英文", "options": ["中文", "英文"], "recommendation": "中文",
+SOFT = ("goal_decision", {"question": "报告用中文还是英文", "options": ["中文", "英文"], "recommendation": "中文",
                              "blocking": False})
-DELIVER = ("mission_deliver", {"summary": "反馈整理好了，放在话题里", "checklist": ["看一下分类", "确认数字"]})
+DELIVER = ("goal_deliver", {"summary": "反馈整理好了，放在话题里", "checklist": ["看一下分类", "确认数字"]})
 
 
 def _card_messages(case, key):
@@ -23,8 +23,8 @@ def _card_messages(case, key):
 
 async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
     mission.script.extend([
-        ([("mission_plan", {"items": PLAN_A}), ASK], "要先问一下"),
-        ([("mission_plan", {"items": PLAN_DONE}), DELIVER], "做完了"),
+        ([("goal_plan", {"items": PLAN_A}), ASK], "要先问一下"),
+        ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "做完了"),
     ])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
@@ -42,7 +42,7 @@ async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
         bad = await owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "电话"})
         assert bad.status_code == 400 and bad.json()["error"]["code"] == "mission.invalid_option"
         opinion = await owner.post(f"{mission.route}/decisions/{decision['id']}/opinion", json={"option": "问卷"})
-        assert opinion.status_code == 200 and opinion.json()["opinions"][0]["option"] == "问卷"
+        assert opinion.status_code == 410                     # 表态随「评论」身份一起去掉（ADR-038 第 7 步）
         chosen = await owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})
         assert chosen.status_code == 200, chosen.text
         assert chosen.json()["status"] == "taken" and chosen.json()["chosen"] == "问卷"
@@ -59,8 +59,8 @@ async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
 
 async def test_delivery_accept_finishes_and_changes_send_the_agent_back(mission):
     mission.script.extend([
-        ([("mission_plan", {"items": PLAN_DONE}), DELIVER], "交付了"),
-        ([("mission_plan", {"items": PLAN_DONE}), DELIVER], "改好了"),
+        ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "交付了"),
+        ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "改好了"),
     ])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
@@ -106,8 +106,8 @@ async def test_delivery_accept_finishes_and_changes_send_the_agent_back(mission)
 
 async def test_provisional_decisions_keep_going_and_can_be_approved_together(mission):
     mission.script.extend([
-        ([("mission_plan", {"items": PLAN_A}), SOFT], "先按中文写"),
-        ([("mission_plan", {"items": PLAN_DONE})], "写完了"),
+        ([("goal_plan", {"items": PLAN_A}), SOFT], "先按中文写"),
+        ([("goal_plan", {"items": PLAN_DONE})], "写完了"),
     ])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
@@ -122,7 +122,7 @@ async def test_provisional_decisions_keep_going_and_can_be_approved_together(mis
 
 
 async def test_cards_from_an_unfinished_step_never_show_up(mission):
-    mission.script.append(([("mission_plan", {"items": PLAN_A}), ASK, DELIVER], RuntimeError("模型挂了")))
+    mission.script.append(([("goal_plan", {"items": PLAN_A}), ASK, DELIVER], RuntimeError("模型挂了")))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _settled(mission, "paused")
@@ -133,9 +133,9 @@ async def test_cards_from_an_unfinished_step_never_show_up(mission):
 
 async def test_bad_cards_are_refused_and_limited_per_step(mission):
     mission.script.append(([
-        ("mission_decision", {"question": "q", "options": ["a", "a"]}),
-        ("mission_decision", {"question": "q", "options": ["a", "b"], "recommendation": "c"}),
-        ("mission_plan", {"items": PLAN_A}), SOFT, SOFT, SOFT, SOFT,
+        ("goal_decision", {"question": "q", "options": ["a", "a"]}),
+        ("goal_decision", {"question": "q", "options": ["a", "b"], "recommendation": "c"}),
+        ("goal_plan", {"items": PLAN_A}), SOFT, SOFT, SOFT, SOFT,
     ], "提了好几张"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
@@ -147,18 +147,17 @@ async def test_bad_cards_are_refused_and_limited_per_step(mission):
 
 
 async def test_members_and_strangers_cannot_decide_or_see(mission):
-    mission.script.append(([("mission_plan", {"items": PLAN_A}), ASK], "问一下"))
+    mission.script.append(([("goal_plan", {"items": PLAN_A}), ASK], "问一下"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _note(mission, "拍板")
     [decision] = mission.owner.get(mission.route + "/decisions").json()["decisions"]
     member = mission.member
-    # 频道里的成员（还没加入 Mission）看得到决定，但不能拍板、表态
+    # 频道里的成员（不是拍板人）看得到决定，但不能拍板
     assert member.get(mission.route + "/decisions").status_code == 200
     assert member.get(mission.route + "/deliveries").status_code == 200
     for method, path, body in ((
                                "post", f"/decisions/{decision['id']}/choose", {"option": "客服"}),
-                               ("post", f"/decisions/{decision['id']}/opinion", {"option": "客服"}),
                                ("post", "/decisions/approve-provisional", {})):
         response = getattr(member, method)(mission.route + path, **({"json": body} if body is not None else {}))
         assert response.status_code == 403, path
@@ -169,8 +168,8 @@ async def test_members_and_strangers_cannot_decide_or_see(mission):
 
 
 async def test_resume_after_a_delivery_supersedes_it(mission):
-    mission.script.extend([([("mission_plan", {"items": PLAN_A}), DELIVER], "交付了"),
-                           ([("mission_plan", {"items": PLAN_DONE})], "又做了一点")])
+    mission.script.extend([([("goal_plan", {"items": PLAN_A}), DELIVER], "交付了"),
+                           ([("goal_plan", {"items": PLAN_DONE})], "又做了一点")])
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _settled(mission, "awaiting_close")
@@ -181,7 +180,7 @@ async def test_resume_after_a_delivery_supersedes_it(mission):
 
 
 async def test_approving_provisional_leaves_questions_that_wait_for_a_person(mission):
-    mission.script.append(([("mission_plan", {"items": PLAN_A}), SOFT, ASK], "两个问题"))
+    mission.script.append(([("goal_plan", {"items": PLAN_A}), SOFT, ASK], "两个问题"))
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _note(mission, "拍板")

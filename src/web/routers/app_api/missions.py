@@ -12,6 +12,7 @@ from src.web import app_issue_chat
 from src.web import app_views as views
 from src.web import app_board, app_channels, app_prefs, app_staff, member_auth
 from src.workflow.members.channel_threads import ThreadArchived
+from src.workflow.members.mission_runs import ACT  # 拍板人三类（ADR-038 第 7 步）
 from ._common import (
     _NOT_MEMBER,
     _ORG,
@@ -171,11 +172,13 @@ def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owne
                     "joinRequests": pending.get("joinRequests", 0), "commands": 0,
                     "deliveries": pending.get("deliveries", 0)},
         "joinRequested": asked, "runningTasks": running, "machine": None, "needsComputer": False,
-        # 所有者和「决定」成员能开始、暂停、拍板、验收；收尾和管人只有所有者（主人 2026-11-23 定）
-        "role": role, "canAct": role in ("owner", "decide") and status not in ("done", "canceled"),
-        "canManage": role == "owner" and started,
+        # 拍板人（所有者、设目标的成员、「决定」成员）能开始、暂停、拍板、验收；收尾和取消是所有者和设目标的人，
+        # 管拍板人只有所有者（主人 2026-11-23 定，2026-12-10 并进话题）。旧版界面不认识 setter：role 照旧给 decide
+        "role": "decide" if role == "setter" else role, "setBy": role == "setter" or None,
+        "canAct": role in ("owner", "setter", "decide") and status not in ("done", "canceled"),
+        "canManage": role == "owner" and started, "canClose": role in ("owner", "setter") and started,
         "createdAt": row["created"],
-        "canCancelDraft": role == "owner" and status == "proposed",
+        "canCancelDraft": role in ("owner", "setter") and status == "proposed",
         "startedAt": row["started_at"], "pausedAt": row["paused_at"] if status == "paused" else None,
         "closedAt": row["closed_at"], "closeReason": row["note"],
         "wikiPageId": wiki_page,
@@ -200,7 +203,7 @@ def _mission_full(drafts, actor, mission_id):
 async def _mission_request(org_id, request, action, *, status=200, members=False):
     """members：成员会话也能进（处理函数里按他在这个 Mission 里的身份核对）。所有者照旧要所有者证明。"""
     from src.workflow.members.mission_drafts import AgentUnavailable, DraftClosed, DraftConflict, MissionDrafts
-    from src.workflow.members.mission_runs import BadOption, WrongStatus
+    from src.workflow.members.mission_runs import BadOption, Gone, WrongStatus
     from src.workflow.members.registry import Damaged, Missing, Refused
 
     root = _pkg()._root(org_id)
@@ -213,8 +216,10 @@ async def _mission_request(org_id, request, action, *, status=200, members=False
         value = await asyncio.to_thread(lambda: action(MissionDrafts(app_channels.channels(root)), actor))
     except (Missing, LookupError):
         return _error(404, "mission.not_found", "没有这个任务草案或团队频道线程")
-    except Refused:
-        return _error(403, "forbidden", "没有访问任务草案的权限")
+    except Refused as error:
+        return _error(403, "forbidden", str(error) or "没有访问任务草案的权限")
+    except Gone as error:
+        return _error(410, "mission.gone", str(error))
     except DraftConflict as error:
         return _error(409, "mission.thread_in_use", str(error))
     except DraftClosed as error:
@@ -267,8 +272,9 @@ async def list_mission_drafts(
     return await _mission_request(org_id, request, members=True, action=read)
 
 
-@router.post(_ORG + "/missions", status_code=201)
+@router.post(_ORG + "/missions", status_code=201, member=member_auth.ALLOW)
 async def create_mission_draft(org_id: str, body: _NewMissionDraft, request: Request):
+    """给话题设目标（ADR-038 第 7 步：所有者和成员都能设；成员要在这个频道里能叫这个 agent）。"""
     def create(drafts, actor):
         root = drafts.channels.registry.root
         if body.threadId is None:
@@ -287,17 +293,38 @@ async def create_mission_draft(org_id: str, body: _NewMissionDraft, request: Req
         staff_id = _staff_of(root, body.agentId)
         if staff_id is None:
             return _error(404, "mission.agent_not_found", "没有这个专员")
-        return _mission_view(drafts, drafts.create(actor, body.threadId, staff_id, title, goal))
+        if actor.is_member:
+            _member_may_set(drafts, actor, body.threadId, staff_id)
+        return _mission_view(drafts, drafts.create(actor, body.threadId, staff_id, title, goal),
+                             role="setter" if actor.is_member else "owner")
 
-    return await _mission_request(org_id, request, create, status=201)
+    return await _mission_request(org_id, request, create, status=201, members=True)
+
+
+def _member_may_set(drafts, actor, thread_id, staff_id):
+    """成员设目标：话题所在频道里他能叫这个 agent 办事（频道权限、办事级别；所有者个人订阅、写代码的叫不动）。"""
+    from src.web import app_channel_agents
+    from src.workflow.members.registry import Missing
+    with drafts.channels.history.database() as conn:
+        root_message = drafts.channels.history.find_by_id(conn, thread_id) if conn is not None else None
+    if root_message is None or root_message["thread"] is not None:
+        raise Missing("没有这个话题")
+    try:
+        app_channel_agents.check_can_call(drafts.channels.registry.root, drafts.channels, actor,
+                                          root_message["channel"], staff_id)
+    except ValueError as error:
+        from src.workflow.members.mission_drafts import AgentUnavailable
+        raise AgentUnavailable(str(error)) from error
 
 
 @router.get(_ORG + "/missions/eligible-agents", member=member_auth.ALLOW)
 async def mission_eligible_agents(org_id: str, request: Request):
-    """新建 Mission 能选的 agent：原生、能在频道里办事、岗位不写代码（主人 2026-11-23 定）。
-    写代码或用本机 CLI 的标为要连电脑；暂停、停用的标为不能办事。"""
+    """能负责推进话题目标的 agent：原生 agent 或 Harness Hub 的团队 agent，能在频道里办事、岗位不写代码
+    （ADR-038 第 7 步）。写代码的、个人 Codex 标为 no_computer；暂停、停用的，以及成员用不了的标为 exec_off。"""
     def read(drafts, actor):
         from src.scheduling.staff_runner import get_staff_service
+        from src.web import app_members
+        from src.workflow.members.mission_drafts import check_goal_agent
         root = drafts.channels.registry.root
         joinable = app_channels.channel_agents(root)            # 按专员 id（也就是 handle）
         service = get_staff_service(root)
@@ -309,11 +336,16 @@ async def mission_eligible_agents(org_id: str, request: Request):
             reason = None
             try:
                 member, role = service.assignment({"member": staff_id, "prompt": "x"})
-                if member["engine"] != "vortocode" or role.get("project_binding"):
+                try:
+                    check_goal_agent(member, role)
+                except ValueError:
                     reason = "no_computer"
                 else:
                     service.executable(role)
-                    if not joinable.get(staff_id, {}).get("joinable"):
+                    entry = joinable.get(staff_id, {})
+                    if not entry.get("joinable") or (actor.is_member and (
+                            entry.get("localSubscription")
+                            or app_members.usable_level(root, staff_id, actor) == "none")):
                         reason = "exec_off"
             except ValueError:
                 reason = "exec_off"
@@ -324,7 +356,7 @@ async def mission_eligible_agents(org_id: str, request: Request):
                          "commandApproval": "always"})
         return {"agents": rows}
 
-    return await _mission_request(org_id, request, read)
+    return await _mission_request(org_id, request, read, members=True)
 
 
 @router.get(_ORG + "/missions/{mission_id}", member=member_auth.ALLOW)
@@ -332,7 +364,7 @@ async def get_mission_draft(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(drafts, actor, mission_id))
 
 
-@router.post(_ORG + "/missions/{mission_id}/close")
+@router.post(_ORG + "/missions/{mission_id}/close", member=member_auth.ALLOW)
 async def close_mission_draft(org_id: str, mission_id: str, body: _CloseMissionDraft, request: Request):
     """草案只能取消；开始以后可以标为完成或取消，正在做的那一步一起停下。不生成 Wiki 总结、不删分支。"""
     stop: Dict[str, Any] = {}
@@ -349,7 +381,7 @@ async def close_mission_draft(org_id: str, mission_id: str, body: _CloseMissionD
         _, stop["task"] = MissionRuns(drafts).close(actor, mission_id, body.outcome, note)
         return _mission_full(drafts, actor, mission_id)
 
-    response = await _mission_request(org_id, request, close)
+    response = await _mission_request(org_id, request, close, members=True)
     if stop.get("task"):
         await _stop_mission_step(_pkg()._root(org_id), stop["task"])
     return response
@@ -403,11 +435,11 @@ async def start_mission(org_id: str, mission_id: str, request: Request):
         from src.web import app_missions
         from src.workflow.members.mission_runs import MissionRuns
         row = drafts.get(actor, mission_id)
-        if _mission_people(drafts).visible(actor, mission_id)[1] not in ("owner", "decide"):
-            return _error(403, "forbidden", "你在这个 Mission 里没有这样做的权限")
+        if _mission_people(drafts).visible(actor, mission_id)[1] not in ACT:
+            return _error(403, "forbidden", "你没有推进这个话题目标的权限")
         _may_drive(drafts, actor, row)
         try:
-            app_missions.check_startable(drafts.channels.registry.root, row)
+            app_missions.check_startable(drafts.channels.registry.root, row, MissionRuns(drafts).setter(mission_id))
         except ValueError as error:
             return _error(409, "mission.agent_unavailable", str(error))
         _, task_id = MissionRuns(drafts).start(actor, mission_id)
@@ -437,11 +469,11 @@ async def resume_mission(org_id: str, mission_id: str, request: Request):
         from src.web import app_missions
         from src.workflow.members.mission_runs import MissionRuns
         row = drafts.get(actor, mission_id)
-        if _mission_people(drafts).visible(actor, mission_id)[1] not in ("owner", "decide"):
-            return _error(403, "forbidden", "你在这个 Mission 里没有这样做的权限")
+        if _mission_people(drafts).visible(actor, mission_id)[1] not in ACT:
+            return _error(403, "forbidden", "你没有推进这个话题目标的权限")
         _may_drive(drafts, actor, row)
         try:
-            app_missions.check_startable(drafts.channels.registry.root, row)
+            app_missions.check_startable(drafts.channels.registry.root, row, MissionRuns(drafts).setter(mission_id))
         except ValueError as error:
             return _error(409, "mission.agent_unavailable", str(error))
         _, task_id = MissionRuns(drafts).resume(actor, mission_id)
@@ -477,7 +509,7 @@ class _MissionPatch(BaseModel):
     resumeTasks: bool
 
 
-@router.patch(_ORG + "/missions/{mission_id}")
+@router.patch(_ORG + "/missions/{mission_id}", member=member_auth.ALLOW)
 async def patch_mission(org_id: str, mission_id: str, body: _MissionPatch, request: Request):
     """「恢复后自动接着做」：服务重启打断了一步时，开着就重新做这一步，关着就暂停等所有者。"""
     def patch(drafts, actor):
@@ -485,7 +517,7 @@ async def patch_mission(org_id: str, mission_id: str, body: _MissionPatch, reque
         MissionRuns(drafts).set_resume_tasks(actor, mission_id, body.resumeTasks)
         return _mission_full(drafts, actor, mission_id)
 
-    return await _mission_request(org_id, request, patch)
+    return await _mission_request(org_id, request, patch, members=True)
 
 
 class _MissionMessage(BaseModel):
@@ -494,9 +526,9 @@ class _MissionMessage(BaseModel):
     clientId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,120}$")
 
 
-@router.post(_ORG + "/missions/{mission_id}/messages")
+@router.post(_ORG + "/missions/{mission_id}/messages", member=member_auth.ALLOW)
 async def mission_message(org_id: str, mission_id: str, body: _MissionMessage, request: Request):
-    """所有者在 Mission 话题里说一句。进行中、没有正在做的一步时，agent 马上读到并接着做（delivered）；
+    """拍板人在目标话题里说一句（成员要能叫这个 agent）。进行中、没有正在做的一步时，agent 马上读到并接着做（delivered）；
     否则下一步开始时读到。"""
     claimed: Dict[str, Any] = {}
     text = body.text.strip()
@@ -506,12 +538,13 @@ async def mission_message(org_id: str, mission_id: str, body: _MissionMessage, r
     def send(drafts, actor):
         from src.workflow.members.mission_runs import MissionRuns
         runs = MissionRuns(drafts)
+        _may_drive(drafts, actor, drafts.get(actor, mission_id))
         message_id, task_id, delivered = runs.post_reply(actor, mission_id, text, body.clientId)
         if task_id:
             claimed.update(task=task_id, message=message_id, runs=runs)
         return {"delivered": delivered is not None, **({"taskId": delivered} if delivered else {})}
 
-    response = await _mission_request(org_id, request, send)
+    response = await _mission_request(org_id, request, send, members=True)
     if response.status_code >= 300 or not claimed:
         return response
     from src.web import app_missions
@@ -708,7 +741,7 @@ def _grantable(drafts, mission_id, user_id, role):
     except (Missing, Refused, Damaged, ValueError):
         allowed = False
     if not allowed:
-        return _error(409, "mission.cannot_decide", "这个人不能让这个 agent 办事，只能给「评论」身份")
+        return _error(409, "mission.cannot_decide", "这个人不能让这个 agent 办事，不能给他拍板权")
     return None
 
 

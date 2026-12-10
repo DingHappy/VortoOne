@@ -1,6 +1,8 @@
-"""Mission 开始以后：状态、每一步、计划版本（主人 2026-11-23 定）。
+"""话题目标（原 Mission）开始以后：状态、每一步、计划版本（主人 2026-11-23 定，ADR-038 第 7 步并进话题）。
 
-- 只有原生 agent 的 Mission，在频道话题里一步接一步自动推进；结果整个频道都看得到。
+- 负责的 agent（原生，或 Harness Hub 接入的团队 agent）在话题里一步接一步自动推进；结果整个频道都看得到。
+- 拍板人（主人 2026-12-10 定）：所有者、设目标的成员、被点名的「决定」成员。没有加入申请和「评论」身份，
+  没有拍板权的人说的话照常作为外部资料交给 agent。
 - 停下来的时候：这一步失败、被打断（「恢复后自动接着做」没开）、agent 没列计划、一次开始累计做满
   ``MAX_STEPS`` 步；计划全部做完就等所有者收尾（awaiting_close）。
 - 同一时刻一个 Mission 只有一步在做：先在这里登记一步（同一把登记锁内核对），再派活、再把任务 id 记回来。
@@ -14,12 +16,18 @@ import uuid
 from datetime import datetime, timezone
 
 from src.workflow.members.channel_history import _stamp
-from src.workflow.members.mission_drafts import MissionDrafts, _has_table
+from src.workflow.members.mission_drafts import MissionDrafts, _has_table, setter_of
 from src.workflow.members.registry import Missing, Refused
 
 MAX_STEPS = 10
-ACT = ("owner", "decide")
-TAKE_PART = ("owner", "decide", "comment")
+# setter：设这个目标的成员，能做「决定」成员能做的，还能收尾、取消和改设置；管拍板人只有所有者
+ACT = ("owner", "setter", "decide")
+CLOSE = ("owner", "setter")
+MERGE_VERSION = 1
+
+
+class Gone(ValueError):
+    """并进话题后不再有的功能（加入申请、建议、表态）：接口如实拒绝，7d 删掉。"""
 MAX_PLAN_ITEMS = 40
 PLAN_STATUSES = ("todo", "doing", "waiting_you", "done", "dropped")
 FINISHED_ITEMS = ("done", "dropped")
@@ -138,17 +146,24 @@ class MissionRuns:
                 "SELECT DISTINCT step.mission_id FROM mission_steps AS step"
                 " WHERE step.finished IS NULL")]
 
-    # ── 谁能做什么（主人 2026-11-23 定）──
-    # owner：所有者，什么都能做。decide：被批准的「决定」成员，能开始、暂停、停止、拍板、验收。
-    # comment：只能表态、勾检查项。none：能看到这个频道的人，只能看和申请加入。
+    # ── 谁能做什么（主人 2026-11-23 定，2026-12-10 并进话题时收成拍板人三类）──
+    # owner：所有者，什么都能做。setter：设目标的成员。decide：被点名的「决定」成员，能开始、暂停、停止、拍板、验收。
+    # none：能看到这个频道的人，参与讨论（说的话是给 agent 的资料）。
     def role_of(self, conn, actor, row):
         if actor.is_owner:
             return "owner" if actor.id == self.channels.owner_id else "none"
+        if setter_of(conn, row["id"]) == actor.id:
+            return "setter"
         if not _has_table(conn, "mission_participants"):
             return "none"
-        found = conn.execute("SELECT role FROM mission_participants WHERE mission_id = ? AND person = ?",
-                             (row["id"], actor.id)).fetchone()
-        return found["role"] if found else "none"
+        found = conn.execute("SELECT role FROM mission_participants WHERE mission_id = ? AND person = ?"
+                             " AND role = 'decide'", (row["id"], actor.id)).fetchone()
+        return "decide" if found else "none"
+
+    def setter(self, mission_id):
+        """设目标的成员 id（所有者设的返回 None）：每一步按他的身份办事。"""
+        with self.history.database() as conn:
+            return setter_of(conn, mission_id)
 
     def _need(self, conn, actor, row, roles):
         if self.role_of(conn, actor, row) not in roles:
@@ -233,7 +248,7 @@ class MissionRuns:
         client = ("mission-reply-" + hashlib.sha256(f"{mission_id}\0{client_id}".encode()).hexdigest()
                   if client_id else None)
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            row = self._row(conn, state, actor, mission_id)
+            row = self._row(conn, state, actor, mission_id, ACT)
             channel, thread = row["channel_id"], row["thread_id"]
             channel_row, _ = self.channels._find(state, actor, channel, archived=False, joined=True, permission="post")
             author = self.channels._actor_key(actor)
@@ -261,15 +276,15 @@ class MissionRuns:
             conn.execute("UPDATE mission_reply_receipts SET delivered = 1 WHERE message_id = ? AND task_id = ?",
                          (message_id, task_id))
 
-    def abandon(self, task_id, reason):
-        """这一步没派出去：记成没开始并暂停，等人处理。"""
+    def abandon(self, task_id, reason, outcome="not_started"):
+        """这一步没派出去（或额度用完没做成，outcome="quota"）：记下并暂停，等人处理。"""
         with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
             step = conn.execute("SELECT * FROM mission_steps WHERE task_id = ? AND finished IS NULL",
                                 (task_id,)).fetchone()
             if step is None:
                 return
-            conn.execute("UPDATE mission_steps SET finished = ?, outcome = 'not_started', launch_ready = 0"
-                         " WHERE task_id = ?", (_now(), task_id))
+            conn.execute("UPDATE mission_steps SET finished = ?, outcome = ?, launch_ready = 0"
+                         " WHERE task_id = ?", (_now(), outcome, task_id))
             row = self.drafts._load(conn, step["mission_id"])
             if row is not None and row["current_status"] == "active":
                 self._pause(conn, step["mission_id"], reason)
@@ -422,7 +437,7 @@ class MissionRuns:
     def close(self, actor, mission_id, outcome, note):
         """已开始的任务收尾：标为完成或取消。返回 (草案行, 正在做的那一步的任务 id)。同样的请求重复发不报错。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            row = self._row(conn, state, actor, mission_id)
+            row = self._row(conn, state, actor, mission_id, CLOSE)
             if row["started_at"] is None:
                 raise WrongStatus("还没开始的草案请直接取消")
             if row["current_status"] in ("done", "canceled"):
@@ -436,13 +451,32 @@ class MissionRuns:
 
     def set_resume_tasks(self, actor, mission_id, on):
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            row = self._row(conn, state, actor, mission_id)
+            row = self._row(conn, state, actor, mission_id, CLOSE)
             if row["started_at"] is None:
                 raise WrongStatus("开始以后才能设置")
             if row["current_status"] in ("done", "canceled"):
                 raise WrongStatus("这个任务已经收尾")
             conn.execute("UPDATE mission_runs SET resume_tasks = ? WHERE mission_id = ?", (int(bool(on)), mission_id))
             return dict(self.drafts._load(conn, mission_id))
+
+
+    def merge_into_topics(self):
+        """一次性迁移（ADR-038 第 7 步，主人 2026-12-10 定）：旧 Mission 就是设了目标的话题，记录照留；
+        进行中的先停成暂停（reason merged），要人点继续；「评论」身份、加入申请、建议、表态这些不再有的删掉。
+        做过一次就记下，不再做。返回停下的 Mission id。"""
+        if not self.history.path.is_file():
+            return []
+        with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
+            if conn.execute("SELECT 1 FROM mission_merges WHERE version = ?", (MERGE_VERSION,)).fetchone():
+                return []
+            paused = [row[0] for row in conn.execute("SELECT mission_id FROM mission_runs WHERE status = 'active'")]
+            for mission_id in paused:
+                self._pause(conn, mission_id, "merged")
+            conn.execute("DELETE FROM mission_participants WHERE role = 'comment'")
+            for table in ("mission_join_requests", "mission_suggestions", "mission_decision_opinions"):
+                conn.execute(f"DELETE FROM {table}")
+            conn.execute("INSERT INTO mission_merges (version, done) VALUES (?, ?)", (MERGE_VERSION, _now()))
+            return paused
 
 
 def runs_for(root):
@@ -669,17 +703,8 @@ class MissionCards:
             return self._decision_view(conn, fresh), proceed
 
     def opinion(self, actor, mission_id, decision_id, option):
-        """表态：只记下谁倾向哪个，不拍板。再表一次是替换。"""
-        with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            row, decision = self._decision(conn, state, actor, mission_id, decision_id, TAKE_PART)
-            if option not in json.loads(decision["options"]):
-                raise BadOption("不是这个决定的选项")
-            if decision["status"] == "taken" or row["current_status"] in ("done", "canceled"):
-                raise WrongStatus("这个决定已经拍板了")
-            conn.execute("INSERT INTO mission_decision_opinions (decision_id, person, option, created) VALUES (?, ?, ?, ?)"
-                         " ON CONFLICT(decision_id, person) DO UPDATE SET option = excluded.option, created = excluded.created",
-                         (decision_id, self.channels._actor_key(actor), option, _now()))
-            return self._decision_view(conn, decision)
+        """表态已随「评论」身份一起去掉（主人 2026-12-10 定）。"""
+        raise Gone("话题目标里不再有表态：有拍板权的人直接拍板，其他人在话题里说")
 
     def approve_provisional(self, actor, mission_id):
         """agent 按建议先做了的决定：一次全部确认。返回确认了的。"""
@@ -711,7 +736,7 @@ class MissionCards:
     def check(self, actor, mission_id, delivery_id, item_id, checked):
         """勾掉（或取消）一条检查项：每个人各勾各的。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            _, delivery = self._delivery(conn, state, actor, mission_id, delivery_id, TAKE_PART)
+            _, delivery = self._delivery(conn, state, actor, mission_id, delivery_id, ACT)
             if item_id not in {item["id"] for item in json.loads(delivery["checklist"])}:
                 raise Missing("没有这条检查项")
             if delivery["status"] != "pending":
@@ -824,8 +849,8 @@ class MissionPeople:
 
     def set_participant(self, actor, mission_id, person, role, *, create):
         """所有者加人或改身份。person 是成员 id；他要在这个频道里。create：只加新的（已在就报错）。"""
-        if role not in ("decide", "comment"):
-            raise BadOption("身份只能是 decide 或 comment")
+        if role != "decide":
+            raise BadOption("话题目标只有拍板人：身份只能是 decide")
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
             row = self.runs._row(conn, state, actor, mission_id)
             if row["current_status"] in ("done", "canceled"):
@@ -863,120 +888,38 @@ class MissionPeople:
                 "decidedAt": row["decided_at"], "createdAt": row["created"]}
 
     def join_requests(self, actor, mission_id):
-        """所有者看到全部待处理的；成员只看到自己的。"""
+        """不再有加入申请（主人 2026-12-10 定）：看得到频道就能参与讨论。"""
         with self.channels.registry._locked_state() as state, self.history.database() as conn:
             self.drafts._get_visible(conn, state, actor, mission_id)
-            if not _has_table(conn, "mission_join_requests"):
-                return []
-            if self.runs.role_of(conn, actor, {"id": mission_id}) == "owner":
-                rows = conn.execute("SELECT * FROM mission_join_requests WHERE mission_id = ? AND status = 'pending'"
-                                    " ORDER BY created", (mission_id,))
-            else:
-                rows = conn.execute("SELECT * FROM mission_join_requests WHERE mission_id = ? AND person = ?",
-                                    (mission_id, actor.id))
-            return [self._request_view(state, r) for r in rows]
+        return []
 
     def request_join(self, actor, mission_id):
-        """能看到这个频道、还不在这个 Mission 里的成员申请加入。再申请一次不报错；被谢绝后可以再申请。"""
-        if actor.is_owner:
-            raise WrongStatus("所有者不用申请")
-        with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            row = self.drafts._get_visible(conn, state, actor, mission_id)
-            if row["current_status"] in ("done", "canceled"):
-                raise WrongStatus("这个任务已经收尾")
-            if self.runs.role_of(conn, actor, row) != "none":
-                raise WrongStatus("你已经在这个 Mission 里了")
-            conn.execute("INSERT INTO mission_join_requests (mission_id, person, status, created) VALUES (?, ?, 'pending', ?)"
-                         " ON CONFLICT(mission_id, person) DO UPDATE SET status = 'pending', role = NULL,"
-                         " decided_by = NULL, decided_at = NULL, created = excluded.created"
-                         " WHERE mission_join_requests.status != 'pending'", (mission_id, actor.id, _now()))
-            found = conn.execute("SELECT * FROM mission_join_requests WHERE mission_id = ? AND person = ?",
-                                 (mission_id, actor.id)).fetchone()
-            return self._request_view(state, found)
+        raise Gone("话题目标不用申请加入：看得到这个频道就能在话题里说话；要拍板权请所有者点名")
 
     def decide_join(self, actor, mission_id, person, outcome, role):
-        """所有者答复加入申请：accept 时给身份（默认评论），decline 谢绝。"""
-        with self.channels.registry._locked_state() as state, self.history.database() as conn:
-            self.runs._row(conn, state, actor, mission_id)
-            found = conn.execute("SELECT * FROM mission_join_requests WHERE mission_id = ? AND person = ?",
-                                 (mission_id, person)).fetchone() if _has_table(conn, "mission_join_requests") else None
-            if found is None:
-                raise Missing("没有这份加入申请")
-        if outcome == "accept":
-            if found["status"] == "declined":
-                raise WrongStatus("这份申请已经谢绝了")
-            self.set_participant(actor, mission_id, person, role or "comment",
-                                 create=not self._is_participant(mission_id, person))
-        else:
-            with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-                self.runs._row(conn, state, actor, mission_id)
-                current = conn.execute("SELECT status FROM mission_join_requests WHERE mission_id = ? AND person = ?",
-                                       (mission_id, person)).fetchone()
-                if current["status"] == "accepted":
-                    raise WrongStatus("这份申请已经同意了")
-                conn.execute("UPDATE mission_join_requests SET status = 'declined', decided_by = ?, decided_at = ?"
-                             " WHERE mission_id = ? AND person = ? AND status = 'pending'",
-                             (self.channels._actor_key(actor), _now(), mission_id, person))
-        with self.channels.registry._locked_state() as state, self.history.database() as conn:
-            found = conn.execute("SELECT * FROM mission_join_requests WHERE mission_id = ? AND person = ?",
-                                 (mission_id, person)).fetchone()
-            return self._request_view(state, found)
+        raise Gone("话题目标不再有加入申请")
 
     def _is_participant(self, mission_id, person):
         with self.history.database() as conn:
             return bool(_has_table(conn, "mission_participants") and conn.execute(
                 "SELECT 1 FROM mission_participants WHERE mission_id = ? AND person = ?", (mission_id, person)).fetchone())
 
-    # ── 建议 ──
-    def note_message(self, actor, mission_id, message_id):
-        """有人在 Mission 话题里说了一句：没有拍板权的记成待采纳的建议。返回 True 表示记成了建议。"""
-        with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
+    # ── 话题里的消息（主人 2026-12-10 定：不再有「建议」）──
+    def wakes(self, actor, mission_id):
+        """有人在设了目标的话题里说了一句：是拍板人、目标在进行、没有正在做的一步、没在等拍板或验收时，
+        返回 True（调用方登记并派下一步）。其他人的话只作为下一步的资料。"""
+        with self.channels.registry._locked_state(), self.history.database() as conn:
             row = self.drafts._load(conn, mission_id)
-            if row is None or row["current_status"] in ("done", "canceled"):
+            if row is None or row["current_status"] != "active" or self.runs.role_of(conn, actor, row) not in ACT:
                 return False
-            if self.runs.role_of(conn, actor, row) in ACT:
-                return False
-            conn.execute("INSERT OR IGNORE INTO mission_suggestions (message_id, mission_id, status, created)"
-                         " VALUES (?, ?, 'pending', ?)", (message_id, mission_id, _now()))
-            return True
+            return self.runs._open_step(conn, mission_id) is None and not any(_open_cards(conn, mission_id))
 
     def decide_suggestion(self, actor, mission_id, message_id, outcome):
-        """有拍板权的人采纳或谢绝。返回 (结果, 要不要接着派下一步)。同样的答复重复发不报错。"""
-        status = {"accept": "accepted", "decline": "declined"}[outcome]
-        with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            row = self.runs._row(conn, state, actor, mission_id, ACT)
-            found = conn.execute("SELECT * FROM mission_suggestions WHERE message_id = ? AND mission_id = ?",
-                                 (message_id, mission_id)).fetchone() if _has_table(conn, "mission_suggestions") else None
-            if found is None:
-                raise Missing("没有这条建议")
-            if found["status"] != "pending":
-                if found["status"] != status:
-                    raise WrongStatus("这条建议已经答复过了")
-                return {"messageId": message_id, "status": status}, False
-            conn.execute("UPDATE mission_suggestions SET status = ?, decided_by = ?, decided_at = ? WHERE message_id = ?",
-                         (status, self.channels._actor_key(actor), _now(), message_id))
-            proceed = (status == "accepted" and row["current_status"] == "active"
-                       and self.runs._open_step(conn, mission_id) is None and not any(_open_cards(conn, mission_id)))
-            return {"messageId": message_id, "status": status}, proceed
-
-    def hidden_messages(self, mission_id):
-        """还没被采纳的建议（不进 agent 的提示）。"""
-        with self.history.database() as conn:
-            if not _has_table(conn, "mission_suggestions"):
-                return set()
-            return {r[0] for r in conn.execute("SELECT message_id FROM mission_suggestions WHERE mission_id = ?"
-                                               " AND status != 'accepted'", (mission_id,))}
+        raise Gone("话题目标不再有「建议」：话题里谁说的话都会作为资料交给 agent")
 
     def counts(self, actor, mission_id):
-        """给界面的：待采纳的建议、待处理的加入申请（所有者才看得到后者）。"""
-        with self.history.database() as conn:
-            if not _has_table(conn, "mission_suggestions"):
-                return {"suggestions": 0, "joinRequests": 0}
-            suggestions = conn.execute("SELECT count(*) FROM mission_suggestions WHERE mission_id = ? AND status = 'pending'",
-                                       (mission_id,)).fetchone()[0]
-            joins = conn.execute("SELECT count(*) FROM mission_join_requests WHERE mission_id = ? AND status = 'pending'",
-                                 (mission_id,)).fetchone()[0] if actor.is_owner else 0
-            return {"suggestions": suggestions, "joinRequests": joins}
+        """旧界面还读这两个数：建议和加入申请都没有了，恒为 0（7d 删掉）。"""
+        return {"suggestions": 0, "joinRequests": 0}
 
 
 def people_for(root):

@@ -73,7 +73,8 @@ async def test_the_run_mcp_needs_its_token_and_dies_with_the_run(monkeypatch):
             assert {tool["name"] for tool in listed} == {"team_roles", "read_topic", "post", "hand_off", "ask_decision",
                                                          "read_spec", "draft_spec", "submit_spec",
                                                          "request_spec_change", "read_delivery", "report_verdict",
-                                                             "read_discussion", "report_critique", "submit_memo"}
+                                                         "read_discussion", "report_critique", "submit_memo",
+                                                         "goal_plan", "goal_decision", "goal_deliver"}
             for index in range(MAX_POSTS + 1):
                 reply = (await client.post(url, json=_rpc("tools/call", {"name": "post", "arguments": {"text": f"第{index}条"}},
                                                           id_=index), headers=auth)).json()["result"]
