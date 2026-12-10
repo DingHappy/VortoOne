@@ -353,6 +353,7 @@ import type {
   TeamCards,
   TeamChannelCard,
   TeamRoleCard,
+  WeeklyUsage,
   TeamAgentDraft,
   TeamProposalCard,
   ThreadAction,
@@ -627,6 +628,8 @@ export interface ApiClient {
       change: { roleIds?: string[]; channelIds?: string[]; agentIds?: string[] },
     ): Promise<{ roleIds: string[]; channelIds: string[]; agentIds: string[] }>;
     usageReport(orgId: string, since?: string): Promise<UsageReport>;
+    /** 每周用量报告：week 是那一周里的任意一天（YYYY-MM-DD），不传是本周。 */
+    weeklyUsage(orgId: string, week?: string): Promise<WeeklyUsage>;
     /** Every plan account by computer and the API per agent, this month (ADR 0063). */
     planUsage(orgId: string): Promise<OrgPlanUsage>;
     /** Uso › Pessoas (ADR 0141): each person's use, their limit and what they do now (`view_usage`). */

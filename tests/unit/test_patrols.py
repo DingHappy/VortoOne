@@ -157,7 +157,7 @@ async def test_overview_lists_visible_patrols_with_last_run_and_failures(tmp_pat
 async def test_assistant_watch_runs_its_patrols_and_keeps_going_when_one_breaks(tmp_path, monkeypatch):
     root = str(tmp_path)
     assert [patrol.name for patrol in watch.PATROLS] == ["ops", "goals", "usage", "phone_keys", "plugins",
-                                                         "member_briefs", "member_push"]
+                                                         "member_briefs", "weekly_usage", "member_push"]
 
     async def broken(_ctx):
         raise ValueError("bad ops file")

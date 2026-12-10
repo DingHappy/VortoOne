@@ -467,6 +467,13 @@ async def usage_report(org_id: str, request: Request, since: str = Query("", max
     return await _usage_call(org_id, request, lambda root, who: app_usage.report(root, since))
 
 
+@router.get(_ORG + "/usage/weekly")
+async def usage_weekly(org_id: str, request: Request, week: str = Query("", max_length=10)):
+    """每周用量报告（ADR-038 第 5 节第 13 条）：各频道、各角色、各家引擎，频道上限，到点作废的订阅额度。"""
+    from src.web import app_usage
+    return await _usage_call(org_id, request, lambda root, who: app_usage.weekly(root, week))
+
+
 @router.get(_ORG + "/usage/plans")
 async def usage_plans(org_id: str, request: Request):
     from src.web import app_usage
@@ -502,7 +509,7 @@ async def usage_limits(org_id: str, request: Request):
         current = usage_month.limits(MemberRegistry(root))
         return {"defaultUsd": current.get("defaultUsd"), "roles": dict(current.get("roles") or {}),
                 "people": dict(current.get("people") or {}), "onLimit": current.get("onLimit", "block"),
-                "warn": bool(current.get("warn", True))}
+                "warn": bool(current.get("warn", True)), "channels": dict(current.get("channels") or {})}
 
     return await _usage_call(org_id, request, read)
 
@@ -516,7 +523,7 @@ async def set_usage_limits(org_id: str, body: Dict[str, Any], request: Request):
         current = usage_month.set_limits(MemberRegistry(root), who, body)
         return {"defaultUsd": current.get("defaultUsd"), "roles": dict(current.get("roles") or {}),
                 "people": dict(current.get("people") or {}), "onLimit": current.get("onLimit", "block"),
-                "warn": bool(current.get("warn", True))}
+                "warn": bool(current.get("warn", True)), "channels": dict(current.get("channels") or {})}
 
     return await _usage_call(org_id, request, write)
 

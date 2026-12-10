@@ -444,6 +444,10 @@ class StaffService:
             # 成员这个月的用量到了所有者设的上限（且是「拒绝」）：不再替他派活（主人 2026-11-23 定）
             from src.workflow.usage_month import check_member
             check_member(self.root, initiator)
+        if isinstance(channel, dict) and channel.get('id') and not routine:
+            # 频道本周用量到了所有者设的上限：这个频道里不再派新活（ADR-038 第 5 节第 12 条）
+            from src.workflow.usage_month import check_channel
+            check_channel(self.root, channel['id'])
         with TASK_STATE_LOCK:
             member, role = self.assignment(args)
             self.executable(role)

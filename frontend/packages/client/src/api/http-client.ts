@@ -266,6 +266,7 @@ import type {
   UnreadTask,
   UsageQueue,
   UsageReport,
+  WeeklyUsage,
   WaitingList,
   WifiIphones,
   WifiPairing,
@@ -692,6 +693,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           },
         ),
       usageReport: (orgId, since) => request<UsageReport>(`${org(orgId)}/usage/report`, { query: { since } }),
+      weeklyUsage: (orgId, week) => request<WeeklyUsage>(`${org(orgId)}/usage/weekly`, { query: { week } }),
       planUsage: (orgId) => request<OrgPlanUsage>(`${org(orgId)}/usage/plans`),
       peopleUsage: (orgId, period = {}) => request<PeopleUsage>(`${org(orgId)}/usage/people`, { query: period }),
       peopleUsageCsvUrl: (orgId, period = {}) => {

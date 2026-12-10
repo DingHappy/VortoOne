@@ -6,6 +6,9 @@
   那个成员名下，其余记在所有者名下；主要聊天、定时、巡视、摘要都记在所有者和主助理名下。
 - 成员上限（usage_limits）：所有者可给默认、身份组、个人设每月美元上限；到了上限时 block 拒绝这个成员
   再让 agent 干活，notify 只提醒。成员可以申请加额度，所有者调高或拒绝。
+- 频道上限（ADR-038 第 5 节第 12 条，主人 2026-12-10 定用每周美元）：所有者可给频道设每周（周一起，UTC）
+  美元上限，默认不设；到了上限这个频道里不再派新的 agent 活。和成员上限同一套折价：只有填了价格的按量
+  付费算钱，订阅席位（外部 harness）只记 token。
 """
 from __future__ import annotations
 
@@ -31,11 +34,17 @@ class Entry:
     cost: float         # 有价格的部分折成的美元
     unpriced: int       # 没有价格的 token
     unpriced_calls: int = 0
+    channel: Optional[str] = None   # 频道里的 agent 活：所在频道 id
 
 
 def month_start(today: Optional[date] = None) -> date:
     today = today or datetime.now(timezone.utc).date()
     return today.replace(day=1)
+
+
+def week_start(today: Optional[date] = None) -> date:
+    today = today or datetime.now(timezone.utc).date()
+    return today - timedelta(days=today.weekday())
 
 
 def next_month(start: date) -> date:
@@ -58,27 +67,35 @@ def entries(root: str, since: date, until: Optional[date] = None) -> List[Entry]
     until = until or datetime.now(timezone.utc).date()
     prices = price_table(root)
     ledger = TaskLedger(root)
-    who: Dict[str, str] = {}
+    who: Dict[str, tuple] = {}           # 任务 → (记在谁名下, 所在频道)
     rows: List[Entry] = []
     for day in _days(since, until):
         for source, bucket in day_usage(day).items():
             parts = str(source).split(":")
-            agent, person, task = MAIN, OWNER, None
+            agent, person, task, channel = MAIN, OWNER, None, None
             if parts[0] == "staff" and len(parts) == 5:
                 agent, task = parts[3], parts[4]
                 if task not in who:
                     found = ledger.load(task)
-                    initiator = ((found.collaboration or {}).get("dispatch") or {}).get("initiator") if found else None
-                    who[task] = initiator["id"] if isinstance(initiator, dict) and initiator.get("kind") == "member" \
-                        and isinstance(initiator.get("id"), str) else OWNER
-                person = who[task]
+                    dispatch = ((found.collaboration or {}).get("dispatch") or {}) if found else {}
+                    initiator = dispatch.get("initiator")
+                    where = dispatch.get("channel")
+                    who[task] = (initiator["id"] if isinstance(initiator, dict) and initiator.get("kind") == "member"
+                                 and isinstance(initiator.get("id"), str) else OWNER,
+                                 where["id"] if isinstance(where, dict) and isinstance(where.get("id"), str) else None)
+                person, channel = who[task]
             elif parts[0] == "personal" and len(parts) == 2 and is_member_id(parts[1]):
                 agent, person = "personal", parts[1]      # 成员自己的私人助理（ADR-032）：记在他名下
             spent, unpriced, unpriced_calls = bucket_cost(bucket, prices)
             rows.append(Entry(day, agent, person, "summary" if source in SUMMARY_SOURCES else "agent", task,
                               int(bucket.get("calls", 0) or 0), int(bucket.get("prompt", 0) or 0),
-                              int(bucket.get("completion", 0) or 0), spent, unpriced, unpriced_calls))
+                              int(bucket.get("completion", 0) or 0), spent, unpriced, unpriced_calls, channel))
     return rows
+
+
+def channel_week_cost(root: str, channel_id: str, today: Optional[date] = None) -> float:
+    start = week_start(today)
+    return sum(entry.cost for entry in entries(root, start, today) if entry.channel == channel_id)
 
 
 def person_month_cost(root: str, person: str, today: Optional[date] = None) -> float:
@@ -92,6 +109,7 @@ def _limits(state) -> Dict[str, Any]:
     value = state.get("usage_limits")
     if not isinstance(value, dict):
         value = {"defaultUsd": None, "roles": {}, "people": {}, "raised": [], "onLimit": "block", "warn": True}
+    value.setdefault("channels", {})
     return value
 
 
@@ -109,8 +127,8 @@ def _usd(value: Any, what: str) -> Optional[float]:
 
 
 def set_limits(registry, actor, body: Dict[str, Any]) -> Dict[str, Any]:
-    if not isinstance(body, dict) or set(body) - {"defaultUsd", "roles", "people", "onLimit", "warn"}:
-        raise ValueError("上限只接受 defaultUsd、roles、people、onLimit、warn")
+    if not isinstance(body, dict) or set(body) - {"defaultUsd", "roles", "people", "onLimit", "warn", "channels"}:
+        raise ValueError("上限只接受 defaultUsd、roles、people、onLimit、warn、channels")
     with registry._change() as state:
         owner, _ = registry._actor(state, actor)
         if not owner:
@@ -127,6 +145,13 @@ def set_limits(registry, actor, body: Dict[str, Any]) -> Dict[str, Any]:
                 current[key] = {name: _usd(usd, "上限") for name, usd in value.items()}
                 if key == "people":
                     current["raised"] = [name for name in current.get("raised", []) if name in value]
+        if "channels" in body:
+            value = body["channels"]
+            if not isinstance(value, dict) or any(name not in (state.get("channels") or {}) for name in value):
+                raise ValueError("有不认识的频道")
+            # 只存设了数的频道；None 表示去掉这个频道的上限（默认就是不设）
+            current["channels"] = {name: usd for name, raw in value.items()
+                                   if (usd := _usd(raw, "频道每周上限")) is not None}
         if "onLimit" in body:
             if body["onLimit"] not in ("block", "notify"):
                 raise ValueError("到了上限只能 block（拒绝）或 notify（提醒）")
@@ -184,6 +209,22 @@ def check_member(root: str, member_id: str) -> None:
         return
     if person_month_cost(root, member_id) >= limit:
         raise ValueError("你这个月的用量到上限了：可以在用量页申请加额度，等所有者调高")
+
+
+def channel_limit(state, channel_id: str) -> Optional[float]:
+    return (_limits(state).get("channels") or {}).get(channel_id)
+
+
+def check_channel(root: str, channel_id: str) -> None:
+    """频道里派 agent 活之前：这个频道设了每周上限且本周到了，就拒绝（ValueError，原样给到界面和话题）。
+    不看 onLimit：频道上限只有「停下」一种。"""
+    from src.workflow.members.registry import MemberRegistry
+    limit = channel_limit(MemberRegistry(root).snapshot(), channel_id)
+    if limit is None:
+        return
+    spent = channel_week_cost(root, channel_id)
+    if spent >= limit:
+        raise ValueError(f"这个频道本周的用量到上限了（≈${spent:.2f} / ${limit:.2f}）：下周一自动恢复，或请所有者在用量页调高")
 
 
 def ask_more(registry, actor) -> str:

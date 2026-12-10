@@ -2981,6 +2981,16 @@ export function useDenyJoinRequest(orgId: string) {
   });
 }
 
+/** 每周用量报告（ADR-038 第 5 节第 13 条）：week 为空是本周。 */
+export const useWeeklyUsage = (orgId: string, week = "", enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.weeklyUsage(orgId, week),
+    queryFn: () => api.orgs.weeklyUsage(orgId, week || undefined),
+    enabled,
+  });
+};
+
 export const useUsageReport = (orgId: string, enabled = true) => {
   const api = useApi();
   return useQuery({ queryKey: keys.usageReport(orgId), queryFn: () => api.orgs.usageReport(orgId), enabled });
