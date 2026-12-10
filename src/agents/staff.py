@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import partial
 
 from src.agents.tool import Tool, PreparedToolCall, SourcedToolText
 from src.agents.trust import READ, OWN_DATA, DRAFT, WRITE, EXECUTE, INTERACT, DELIVER, IRREVERSIBLE
@@ -677,7 +678,8 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
         if getattr(snap, 'state', None) == ExecutionState.RUNNING:
             execution.publish(snap)
 
-    result = await run_harness_turn(
+    turn = partial(
+        run_harness_turn,
         harness_id,
         full_prompt,
         model=str(member.get('model') or ''),
@@ -686,6 +688,13 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
         execution_ref=execution.ref,
         on_snapshot=_forward_snapshot,
     )
+    where = dispatch.get('channel') or {}
+    from src.agents.team_tools import team_tools_available
+    if harness_id == 'claude-code' and where.get('id') and team_tools_available():
+        # 频道里被叫到：给它这一话题的团队工具（ADR-038 第 2 步）。临时 MCP 随这次运行开关，令牌只认这一话题
+        result = await _with_team_tools(root, task, member, where, turn)
+    else:
+        result = await turn()
     check()
     if approval_service is not None:
         approval_service.record_usage(task, {'total_tokens': 0, 'calls': 0}, complete=False)
@@ -718,6 +727,25 @@ async def _execute_harness_specialist(root, task, work, role, member, check, app
     return text
 
 
+
+
+async def _with_team_tools(root, task, member, where, turn):
+    """开一个只为这次运行服务的团队工具 MCP，配置写进 0600 的临时文件交给 Claude Code，跑完即关。"""
+    import os
+    import tempfile
+    from src.agents.team_tools import TeamGrant, TeamMcp, claude_tool_rules
+    from src.workflow.staff.initiators import initiator_of
+    initiator = initiator_of(task)
+    grant = TeamGrant(root=root, channel_id=str(where['id']), thread=str(where.get('thread') or ''),
+                      staff=str(member['id']), agent_id='', task_id=task.id,
+                      initiator=initiator.id if initiator is not None else None)
+    async with TeamMcp(grant) as mcp:
+        with tempfile.TemporaryDirectory(prefix='vorto-team-mcp-') as folder:
+            path = os.path.join(folder, 'mcp.json')
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
+                json.dump(mcp.config(), handle)
+            return await turn(team_mcp=(path, tuple(claude_tool_rules())))
 
 
 def build_staff_tools(root, *, confirm, owner, capabilities=None, service=None, with_routines=True):

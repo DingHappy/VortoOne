@@ -368,6 +368,7 @@ async def run_harness_turn(
     on_text_chunk: Optional[Callable[[str], Any]] = None,
     session_root: str = "",
     system: str = "",
+    team_mcp: Optional[tuple] = None,
 ) -> Dict[str, Any]:
     """通过统一契约向指定外部 Harness 发送一次安全只读文本试跑（隔离工作目录，fail-closed 拒绝写/命令）。
 
@@ -397,6 +398,8 @@ async def run_harness_turn(
             }
             if system:
                 worker_kwargs["system"] = system
+            if team_mcp is not None and spec.id == "claude-code":
+                worker_kwargs["mcp"] = team_mcp          # (配置文件, 放行的团队工具)：ADR-038 第 2 步
             if session_arg is not None:
                 worker_kwargs["session"] = session_arg
             if execution_ref is not None:

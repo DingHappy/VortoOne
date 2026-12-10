@@ -121,3 +121,8 @@ async def scheduler_loop(stop_event):
 task_events.set_task_snapshot_provider(_task_snapshot)
 # 调用时再查 task_events.broadcast_notice（而非注册时绑定函数对象），替换/打桩都能生效。
 set_notice_broadcaster(lambda text: task_events.broadcast_notice(text))
+
+# 团队工具（ADR-038 第 2 步）：外部 harness 经临时 MCP 调用时，由 web 层读频道、以 agent 身份发言
+from src.web import app_team_tools  # noqa: E402
+
+app_team_tools.register()
