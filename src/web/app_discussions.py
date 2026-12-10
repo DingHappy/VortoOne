@@ -784,8 +784,9 @@ def decide(root: str, service, actor, channel_id: str, discussion_id: str, optio
     """拍板：选一个选项 → 以拍板人身份在话题里说结果，并请产品 agent 照选定的选项写规格书（返回要叫的 agent）。"""
     from src.web import app_seats
     from src.web.app_team_tools import _roster
+    from datetime import datetime, timezone
+
     from src.workflow.members.registry import Missing, Refused
-    from src.workflow.members.spec_cards import _now
     store = _store(root)
     row = store.get(discussion_id)
     service.card(actor, channel_id)
@@ -800,7 +801,8 @@ def decide(root: str, service, actor, channel_id: str, discussion_id: str, optio
         raise ValueError(f"选项要是 1～{len(options)}")
     note = str(note or "").strip()[:1000]
     if not store.move(discussion_id, expect="deciding", state="decided", choice=option, note=note or None,
-                      decided_by=actor.id, decided_at=_now()):
+                      decided_by=actor.id,
+                      decided_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")):
         raise ValueError("这次研讨已经拍过板了")
     chosen = options[option - 1]
     rows = _roster(root, service, actor, channel_id)
