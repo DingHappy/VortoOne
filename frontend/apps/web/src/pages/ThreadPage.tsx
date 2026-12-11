@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState } from "@/components/Loading";
 import { Main } from "@/components/Main";
-import { MissionJoinNote, MissionThreadHeader } from "@/components/missions/MissionHeader";
+import { MissionMemberNote, MissionThreadHeader } from "@/components/missions/MissionHeader";
 import { useOrg } from "@/components/org-context";
 import { TaskConversationHeader } from "@/components/TaskConversationHeader";
 import { ArchivedNote, ContextBlock, ThreadHeader, ThreadOrigin } from "@/components/threads/ThreadView";
@@ -107,9 +107,7 @@ export function ThreadPage({
           </>
         ),
         composerNote:
-          mission && isOpenMission(mission) && mission.role === "none" ? (
-            <MissionJoinNote mission={mission} />
-          ) : undefined,
+          mission && isOpenMission(mission) && mission.role === "none" ? <MissionMemberNote /> : undefined,
         composerLabel: task ? t("issues.commentPlaceholder") : t("threads.view.composer"),
         composerReplacement: archived ? <ArchivedNote thread={thread} /> : undefined,
         panel: Boolean(onClose),

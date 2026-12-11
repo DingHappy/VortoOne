@@ -5770,7 +5770,7 @@ export interface ThreadStartMeta {
 
 /** `awaiting_close`: every plan item is done and nothing runs; the owner (or a decider) concludes it. */
 export type MissionStatus = "proposed" | "active" | "paused" | "awaiting_close" | "done" | "canceled";
-export type MissionRole = "owner" | "decide" | "comment" | "none";
+export type MissionRole = "owner" | "decide" | "none";
 export type PlanItemStatus = "todo" | "doing" | "waiting_you" | "done" | "dropped";
 
 export interface PlanItem {
@@ -5829,16 +5829,11 @@ export interface Mission {
     decisions: number;
     provisional: number;
     reviews: number;
-    suggestions: number;
-    /** Requests to join (0 unless you can answer them). */
-    joinRequests: number;
     /** Command cards waiting for an answer (0 unless you can answer them). */
     commands: number;
     /** Delivery cards waiting for you to conclude (0 unless you can answer them). */
     deliveries?: number;
   };
-  /** You asked to join and nobody answered yet. */
-  joinRequested: boolean;
   runningTasks: number;
   machine: {
     id: string;
@@ -5856,8 +5851,12 @@ export interface Mission {
   role: MissionRole;
   /** You may start work, decide, review, pause and stop. */
   canAct: boolean;
-  /** You may close it and change who takes part. */
+  /** You may change who decides (the owner only). */
   canManage: boolean;
+  /** You may close it: the owner and whoever set the goal (ADR-038 step 7). */
+  canClose?: boolean;
+  /** You set this goal (a member): you act and close like its owner. */
+  setBy?: boolean | null;
   /** You may cancel a local, unstarted draft while retaining its thread. */
   canCancelDraft?: boolean;
   createdAt: string;
@@ -5914,19 +5913,6 @@ export interface MissionCounts {
 export interface MissionList {
   missions: Mission[];
   counts: MissionCounts;
-}
-
-/** "Pedir para participar": answered by the owner and those who decide. */
-export interface MissionJoinRequest {
-  id: string;
-  missionId: string;
-  userId: string;
-  name: string;
-  status: "pending" | "accepted" | "declined";
-  role: MissionParticipantRole | null;
-  decidedBy: string | null;
-  decidedAt: string | null;
-  createdAt: string;
 }
 
 /** Why an agent can't run a mission for you. */
@@ -6426,10 +6412,13 @@ export interface MissionReview {
   createdAt: string;
 }
 
-export type MissionParticipantRole = "decide" | "comment";
+/** 话题目标只有拍板人（ADR-038 第 7 步）：所有者点名的成员都是「决定」。 */
+export type MissionParticipantRole = "decide";
 
 export interface MissionParticipants {
   owner: { userId: string; name: string } | null;
+  /** 设目标的成员（所有者设的为 null）：和所有者一样能开始、拍板、收尾。 */
+  setter?: { userId: string; name: string } | null;
   participants: {
     userId: string;
     name: string;
@@ -6559,14 +6548,6 @@ export interface MissionPlanChangeMeta {
   added: { id: string; title: string }[];
   removed: { id: string; title: string }[];
   changed: { id: string; title: string; from: PlanItemStatus; to: PlanItemStatus; renamedFrom?: string }[];
-}
-
-/** `meta.missionSuggestion`: a person without the right to ask for work addressed the agent. */
-export interface MissionSuggestionMeta {
-  status: "pending" | "accepted" | "declined";
-  missionId: string;
-  by?: string;
-  at?: string;
 }
 
 /** `meta.machineTask`: the notice when a background task ended. */

@@ -841,7 +841,11 @@ class MissionPeople:
             row = self.drafts._get_visible(conn, state, actor, mission_id)
             rows = conn.execute("SELECT * FROM mission_participants WHERE mission_id = ? ORDER BY created",
                                 (mission_id,)) if _has_table(conn, "mission_participants") else []
+            setter = setter_of(conn, mission_id)
             return {"owner": {"userId": self.history.person_id(row["owner"]), "name": self.channels.owner_name},
+                    # 设目标的成员（所有者设的为 None）：和所有者一样能开始、拍板、收尾，不在下面的拍板人名单里
+                    "setter": {"userId": self.history.person_id(setter), "name": self._name(state, setter)}
+                    if setter else None,
                     "participants": [{"userId": self.history.person_id(p["person"]), "name": self._name(state, p["person"]),
                                       "role": p["role"],
                                       "addedBy": self.history.person_id(p["added_by"]) if p["added_by"] else None,

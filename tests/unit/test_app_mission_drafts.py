@@ -113,7 +113,7 @@ def test_owner_creates_and_reads_real_draft_without_dispatch_or_channel_post(hom
                        "plan": {"done": 0, "total": 0, "doing": 0, "waiting": 0}, "running": 0,
                        "pendingDecisions": 0, "provisionalDecisions": 0, "pendingReviews": 0}
     assert owner.get(route + "/participants").json() == {
-        "owner": {"userId": me["id"], "name": me["name"]}, "participants": []}
+        "owner": {"userId": me["id"], "name": me["name"]}, "setter": None, "participants": []}
     refused = owner.post(route + "/start", json={})              # agent 不在这个频道里：不开始、不派活
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "mission.agent_unavailable"
     assert home["pool"].jobs == {} and ledger.list() == []

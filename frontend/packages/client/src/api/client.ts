@@ -210,7 +210,6 @@ import type {
   MissionEligibleAgent,
   MissionExecutor,
   MissionFiles,
-  MissionJoinRequest,
   MissionList,
   MissionListQuery,
   MissionParticipantRole,
@@ -1411,18 +1410,6 @@ export interface ApiClient {
     eligibleAgents(orgId: string): Promise<MissionEligibleAgent[]>;
     /** "Ver saída": the last lines of a background task. */
     taskOutput(orgId: string, taskId: string, tail?: number): Promise<TaskOutput>;
-    /** Pending requests to join (all for whoever answers them; else your own). */
-    joinRequests(orgId: string, missionId: string): Promise<MissionJoinRequest[]>;
-    /** "Pedir para participar". */
-    requestJoin(orgId: string, missionId: string): Promise<MissionJoinRequest>;
-    /** Aceitar (with a role) or Recusar. */
-    decideJoin(
-      orgId: string,
-      missionId: string,
-      userId: string,
-      outcome: "accept" | "decline",
-      role?: MissionParticipantRole,
-    ): Promise<MissionJoinRequest>;
     /** `/mission <goal>` and "Nova missão": the executor plans it; a plan card follows. */
     create(orgId: string, input: MissionCreateInput): Promise<Mission>;
     get(orgId: string, missionId: string): Promise<Mission>;
@@ -1510,7 +1497,6 @@ export interface ApiClient {
     /** "Pedir ajustes": the note goes to the mission's main session; the mission is active again. */
     requestDeliveryChanges(orgId: string, missionId: string, deliveryId: string, note: string): Promise<Mission>;
     choose(orgId: string, missionId: string, decisionId: string, option: string): Promise<MissionDecision>;
-    opinion(orgId: string, missionId: string, decisionId: string, option: string): Promise<MissionDecision>;
     approveProvisional(orgId: string, missionId: string): Promise<MissionDecision[]>;
     reviews(orgId: string, missionId: string): Promise<MissionReview[]>;
     review(
@@ -1520,12 +1506,6 @@ export interface ApiClient {
       outcome: "approve" | "changes",
       note?: string,
     ): Promise<MissionReview>;
-    suggestion(
-      orgId: string,
-      missionId: string,
-      messageId: string,
-      outcome: "accept" | "decline",
-    ): Promise<{ messageId: string; status: "accepted" | "declined" }>;
     files(orgId: string, missionId: string): Promise<MissionFiles>;
     summary(orgId: string, missionId: string): Promise<MissionSummary>;
     plan(orgId: string, missionId: string): Promise<MissionPlan>;

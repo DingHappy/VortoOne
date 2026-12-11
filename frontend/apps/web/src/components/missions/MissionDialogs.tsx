@@ -1,21 +1,15 @@
-import type { CommandApproval, Mission, MissionExecutor, MissionParticipantRole } from "@vortoone/client";
+import type { Mission } from "@vortoone/client";
 import {
   keys,
   refreshMission,
   useChannels,
   useCloseMission,
   useCreateMission,
-  useDecideJoin,
   useEligibleAgents,
-  useMissionJoinRequests,
+  useMissionControl,
   useMissionParticipants,
 } from "@vortoone/client";
-import { canTalk } from "@vortoone/client/lib/audience";
-import { computerNameOf } from "@vortoone/client/lib/computer";
 import { errorText } from "@vortoone/client/lib/errors";
-import { agentGrammar } from "@vortoone/client/lib/grammar";
-import { can } from "@vortoone/client/lib/permissions";
-import { isPersonal, modeKey } from "@vortoone/client/lib/workspace-mode";
 import {
   Button,
   Dialog,
@@ -23,7 +17,6 @@ import {
   DialogFooter,
   GroupHeading,
   Icon,
-  InfoHint,
   Locked,
   Menu,
   MenuItem,
@@ -31,39 +24,30 @@ import {
   RadioCard,
   RadioGroup,
   SearchField,
-  Segmented,
   Select,
   Switch,
   Textarea,
-  Toolbar,
 } from "@vortoone/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
-import { MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import { ThisMacButton } from "@/components/ThisMac";
-import { useComputerEdition, useNamesComputers } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { useToast } from "@/lib/toast";
-import { CommandApprovalSelect, executorOptions } from "./MissionBits";
 import "./missions.css";
 
 /**
- * The mission dialogs: "Nova missão" (objective, agent, where
- * it lives, the computer it runs on where the workspace has more than one), closing it (Concluída / Cancelada,
- * "Salvar decisões e lições na wiki"), and "Compartilhar" (who can decide or
- * comment, handing it over; the computer never moves by itself).
+ * 话题目标的对话框（ADR-038 第 7 步：Mission 并进话题）：给话题设目标、收尾、管拍板人。
+ * 设目标：所有者和成员都能设；负责的 agent 是能推进目标的原生 agent 或 Harness Hub 的团队 agent（服务端标出谁不行、为什么）。
+ * 从话题里设就用这个话题；从别处设，先在选的团队频道里用目标开一个话题。设好就开始推进。
+ * 拍板人：所有者、设目标的人和所有者点名的「决定」成员；没有加入申请、评论身份。
  */
 
-/** The composer command (English, like the server's). */
-const MISSION_COMMAND = "/mission";
-
-// ── Nova missão ───────────────────────────────────────────────────────────────
+// ── 设目标 ───────────────────────────────────────────────────────────────────
 
 export function NewMissionDialog({
   open,
@@ -71,111 +55,73 @@ export function NewMissionDialog({
   initialGoal = "",
   initialAgentId,
   initialChannelId,
+  threadId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialGoal?: string;
   initialAgentId?: string;
   initialChannelId?: string;
+  /** 给这个话题设目标；没有就在选的频道里开一个新话题。 */
+  threadId?: string;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  // On the Cloud every agent works on the workspace's own computer: missions wait for it, nobody connects one.
-  const cloud = useComputerEdition(org.id) === "cloud";
-  const waitWords = t("missions.waitingCloud", {
-    computer: t(modeKey(org, "computerSetup.titleInSentence"), { org: org.name }),
-  });
-  // Its computer by name only where there are two to tell apart; else only one that is offline says so.
-  const names = useNamesComputers(org.id);
   const api = useApi();
   const dir = useDirectory(org.id);
   const toast = useToast();
   const navigate = useNavigate();
   const channels = useChannels(org.id);
   const create = useCreateMission(org.id);
-  // Every agent I can talk to; the ones that can't run a mission say why (the server checks audience and runner).
+  const control = useMissionControl(org.id);
   const eligible = useEligibleAgents(org.id, open);
   const choices = (eligible.data ?? []).flatMap((e) => {
     const a = dir.agentById.get(e.agentId);
-    if (!a || e.reason === "not_in_audience") return [];
-    return [
-      {
-        ...a,
-        eligible: e.eligible !== false && Boolean(e.machine),
-        reason: e.reason ?? null,
-        canManage: e.canManage === true,
-        machine: e.machine,
-        executors: e.executors ?? [],
-        defaultExecutor: e.defaultExecutor,
-        codexTooOld: e.codexTooOld,
-        commandApproval: e.commandApproval,
-      },
-    ];
+    return a ? [{ ...a, eligible: e.eligible !== false, reason: e.reason ?? null }] : [];
   });
   const agents = choices.filter((a) => a.eligible);
   const blocked = choices.filter((a) => !a.eligible);
   const [goal, setGoal] = useState(initialGoal);
   const goalLimit = useTextLimit(2000);
   const [agentId, setAgentId] = useState(initialAgentId ?? "");
-  const memberChannels = (channels.data ?? []).filter((c) => c.isMember);
-  const [home, setHome] = useState<"channel" | "dm">(initialChannelId || memberChannels.length ? "channel" : "dm");
-  const [channelId, setChannelId] = useState(initialChannelId ?? memberChannels[0]?.id ?? "");
+  // 只有团队频道里能设目标（私信、个人频道不行）
+  const teamChannels = (channels.data ?? []).filter((c) => c.isMember && c.id.startsWith("ch_"));
+  const [channelId, setChannelId] = useState(
+    initialChannelId && teamChannels.some((c) => c.id === initialChannelId) ? initialChannelId : "",
+  );
+  const where = channelId || teamChannels[0]?.id || "";
   const [error, setError] = useState<string | null>(null);
-  // Autonomia: the agent's default for new missions until the person picks one.
-  const [pickedApproval, setApproval] = useState<CommandApproval | null>(null);
-  // The one asked for when it can run a mission, else the first that can.
+  const [busy, setBusy] = useState(false);
   const agent = agents.find((a) => a.id === agentId) ?? agents[0];
-  const machine = agent?.machine ?? null;
-  const approval: CommandApproval = pickedApproval ?? agent?.commandApproval ?? "low_risk_auto";
-  // "Quem programa": only who can work on that computer; default Claude Code when it's there, else the agent.
-  const [picked, setPicked] = useState<MissionExecutor | null>(null);
-  const executor: MissionExecutor | undefined =
-    agent && picked && agent.executors.includes(picked) ? picked : (agent?.defaultExecutor ?? undefined);
-  // Nobody can run one yet: where to connect a computer (an agent I can talk to, mine first).
-  const setupAgent =
-    dir.agentById.get(blocked.find((a) => a.canManage)?.id ?? "") ?? dir.agents.find((a) => canTalk(a));
   const none = eligible.isSuccess && agents.length === 0;
   const goalId = useId();
   const submit = async () => {
-    if (!agent || !goal.trim() || overLimit(goal, goalLimit)) return;
+    const text = goal.trim();
+    if (!agent || !text || overLimit(goal, goalLimit)) return;
     setError(null);
-    let where = channelId;
-    if (home === "dm") {
+    setBusy(true);
+    try {
+      // 不在话题里设：先用目标在频道里开一个话题
+      const topic = threadId ?? (await api.chat.post(org.id, where, { body: text })).id;
+      const mission = await create.mutateAsync({ agentId: agent.id, goal: text, threadId: topic });
       try {
-        where = (await api.dms.open(org.id, { agentId: agent.id })).channelId;
+        await control.mutateAsync({ missionId: mission.id, action: "start" });
+        toast.show(t("missions.new.created", { name: agent.name }));
       } catch (e) {
-        setError(errorText(t, e));
-        return;
+        // 目标已经设好了，只是没能开始：话题头上可以再点开始
+        toast.show(errorText(t, e), "error");
       }
+      onOpenChange(false);
+      setGoal("");
+      if (topic !== threadId) {
+        void navigate({ to: "/org/$orgId/threads/$threadId", params: { orgId: org.id, threadId: topic } });
+      }
+    } catch (e) {
+      setError(errorText(t, e));
+    } finally {
+      setBusy(false);
     }
-    create.mutate(
-      {
-        agentId: agent.id,
-        goal: goal.trim(),
-        channelId: where,
-        ...(pickedApproval ? { commandApproval: pickedApproval } : {}),
-        ...(executor ? { executor } : {}),
-      },
-      {
-        onSuccess: (mission) => {
-          onOpenChange(false);
-          setGoal("");
-          toast.show(t("missions.new.created", { name: agent.name }));
-          void navigate({
-            to: "/org/$orgId/threads/$threadId",
-            params: { orgId: org.id, threadId: mission.threadId },
-          });
-        },
-        onError: (e) => setError(errorText(t, e)),
-      },
-    );
   };
-  const approvalsNote = (
-    <span className="ac-iconline">
-      <Icon name="shield" size={14} />
-      <span>{t("missions.new.approvals")}</span>
-    </span>
-  );
   return (
     <Dialog
       open={open}
@@ -184,7 +130,7 @@ export function NewMissionDialog({
       description={t("missions.new.text")}
       closeLabel={t("common.close")}
     >
-      <Locked when={create.isPending}>
+      <Locked when={busy}>
         <DialogBody>
           <div className="ac-field">
             <label className="ac-field__label" htmlFor={goalId}>
@@ -202,175 +148,45 @@ export function NewMissionDialog({
           {none ? (
             <div className="mi-notes mi-agent-empty" role="status">
               <span className="ac-iconline">
-                <Icon name="computer" size={14} />
+                <Icon name="info" size={14} />
                 <b>{t("missions.new.noEligibleTitle")}</b>
               </span>
-              <span>{cloud ? waitWords : t("missions.new.noEligibleText")}</span>
-              {/* VortoOne for Mac: this Mac first, then the agent points at it (ADR 0036). */}
-              {!cloud && <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} folders={false} />}
-              {setupAgent && !cloud && (
-                <Link
-                  className="ac-link mi-lnk"
-                  to="/org/$orgId/agents/$agentId"
-                  params={{ orgId: org.id, agentId: setupAgent.id }}
-                  search={{ tab: "settings", sec: "computer" }}
-                  onClick={() => onOpenChange(false)}
-                >
-                  <Icon name="settings" size={14} />
-                  {t("missions.new.connectComputer", agentGrammar(setupAgent.name))}
-                </Link>
-              )}
+              <span>{t("missions.new.noEligibleText")}</span>
             </div>
           ) : (
-            <div className={names ? "mi-grid2" : undefined}>
-              <div className="ac-field">
-                <span className="ac-field__label">{t("missions.new.agent")}</span>
-                <Select
-                  aria-label={t("missions.new.agent")}
-                  value={agent?.id}
-                  onValueChange={setAgentId}
-                  placeholder={eligible.isPending ? "…" : undefined}
-                  options={[...agents, ...blocked].map((a) => ({
-                    value: a.id,
-                    label: a.name,
-                    disabled: !a.eligible,
-                    description:
-                      a.eligible && a.machine
-                        ? names
-                          ? t("missions.new.agentOn", {
-                              computer: computerNameOf(t, org.name, a.machine.name, isPersonal(org)),
-                              state: a.machine.online ? t("missions.online") : t("missions.offline"),
-                            })
-                          : a.machine.online
-                            ? undefined
-                            : t("missions.computerOffline")
-                        : cloud && (a.reason ?? "no_computer") === "no_computer"
-                          ? waitWords
-                          : t(`missions.new.reason.${a.reason ?? "no_computer"}`, {
-                              computer: computerNameOf(t, org.name, a.machine?.name ?? "", isPersonal(org)),
-                            }),
-                    leading: <AgentAvatar agentId={a.id} name={a.name} size="sm" />,
-                  }))}
-                />
-              </div>
-              {names && (
-                <div className="ac-field">
-                  <span className="ac-field__label">{t("missions.new.computer")}</span>
-                  <span className="mi-pill mi-pill--field">
-                    <MachineIcon machineId={machine?.id} />
-                    {machine ? machine.name : eligible.isPending ? "…" : t("missions.new.noMachine")}
-                    {machine && <small>{machine.online ? t("missions.online") : t("missions.offline")}</small>}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-          {!none && blocked.some((a) => a.canManage) && (
-            <ul className="mi-blocked" aria-label={t("missions.new.blockedLabel")}>
-              {blocked
-                .filter((a) => a.canManage)
-                .map((a) => (
-                  <li key={a.id} className="mi-blocked__row ac-mediarow ac-mediarow--row">
-                    <span className="ac-mediarow__face">
-                      <AgentAvatar agentId={a.id} name={a.name} size="sm" />
-                    </span>
-                    <span className="ac-mediarow__head">
-                      <b>{a.name}</b>
-                    </span>
-                    <span className="ac-mediarow__body mi-blocked__text">
-                      {cloud && (a.reason ?? "no_computer") === "no_computer"
-                        ? waitWords
-                        : t(`missions.new.reason.${a.reason ?? "no_computer"}`, {
-                            computer: computerNameOf(t, org.name, a.machine?.name ?? "", isPersonal(org)),
-                          })}
-                    </span>
-                    {!cloud && (
-                      <span className="ac-mediarow__end">
-                        <Link
-                          className="ac-link mi-lnk"
-                          to="/org/$orgId/agents/$agentId"
-                          params={{ orgId: org.id, agentId: a.id }}
-                          search={{ tab: "settings", sec: "computer" }}
-                          onClick={() => onOpenChange(false)}
-                        >
-                          {t("missions.new.connect")}
-                        </Link>
-                      </span>
-                    )}
-                  </li>
-                ))}
-            </ul>
-          )}
-          {agent && agent.executors.length > 0 && (
             <div className="ac-field">
-              <span className="ac-field__label">{t("missions.new.who")}</span>
+              <span className="ac-field__label">{t("missions.new.agent")}</span>
               <Select
-                aria-label={t("missions.new.who")}
-                value={executor}
-                onValueChange={(v) => setPicked(v as MissionExecutor)}
-                options={executorOptions(t, agent.executors, agent.name, agent.id)}
+                aria-label={t("missions.new.agent")}
+                value={agent?.id}
+                onValueChange={setAgentId}
+                placeholder={eligible.isPending ? "…" : undefined}
+                options={[...agents, ...blocked].map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  disabled: !a.eligible,
+                  description: a.eligible ? undefined : t(`missions.new.reason.${a.reason ?? "exec_off"}`),
+                  leading: <AgentAvatar agentId={a.id} name={a.name} size="sm" />,
+                }))}
               />
-              {agent.codexTooOld && (
-                <span className="mi-hint ac-iconline">
-                  <Icon name="info" size={14} />
-                  {t("missions.new.codexOld", {
-                    computer: computerNameOf(t, org.name, agent.machine?.name ?? "", isPersonal(org)),
-                  })}
-                </span>
-              )}
             </div>
           )}
-          {!none && (
+          {!threadId && (
             <div className="ac-field">
-              <span className="ac-field__label">{t("missions.commandApproval.label")}</span>
-              <CommandApprovalSelect value={approval} onChange={setApproval} />
-            </div>
-          )}
-          <div className="ac-field">
-            <span className="ac-hintline">
-              <span className="ac-field__label">{t("missions.new.home")}</span>
-              <InfoHint name={t("common.about", { label: t("missions.new.home") })}>
-                {t("missions.new.homeHint", agentGrammar(agent?.name ?? ""))}
-              </InfoHint>
-            </span>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <Segmented
-                size="sm"
-                label={t("missions.new.home")}
-                value={home}
-                onValueChange={setHome}
-                options={[
-                  { value: "channel", label: t("missions.new.channel") },
-                  { value: "dm", label: t("missions.new.dm") },
-                ]}
+              <span className="ac-field__label">{t("missions.new.channel")}</span>
+              <Select
+                aria-label={t("missions.new.channel")}
+                value={where || undefined}
+                onValueChange={setChannelId}
+                placeholder={t("missions.new.pickChannel")}
+                options={teamChannels.map((c) => ({ value: c.id, label: `#${c.name}` }))}
               />
-              {home === "channel" ? (
-                <div style={{ flex: 1, minWidth: 160 }}>
-                  <Select
-                    size="sm"
-                    aria-label={t("missions.new.channel")}
-                    value={channelId || undefined}
-                    onValueChange={setChannelId}
-                    placeholder={t("missions.new.pickChannel")}
-                    options={memberChannels.map((c) => ({ value: c.id, label: `#${c.name}` }))}
-                  />
-                </div>
-              ) : (
-                <span className="mi-hint">{t("missions.new.dmWith", { name: agent?.name ?? "" })}</span>
-              )}
-            </div>
-          </div>
-          {machine && !machine.online && (
-            <div className="mi-notes ac-iconline">
-              <MachineIcon machineId={machine.id} />
-              <span>{t("missions.new.offline", { name: machine.name })}</span>
+              <span className="mi-hint">{t("missions.new.homeHint")}</span>
             </div>
           )}
           <div className="mi-notes ac-iconline">
-            <Icon name="bolt" size={14} />
-            <span>
-              {t("missions.new.commandHint")} <code className="mi-mono">{MISSION_COMMAND}</code>
-            </span>
+            <Icon name="flag" size={14} />
+            <span>{t("missions.new.stops")}</span>
           </div>
           {error && (
             <p className="ac-field__error" role="alert">
@@ -379,12 +195,12 @@ export function NewMissionDialog({
           )}
         </DialogBody>
       </Locked>
-      <DialogFooter note={approvalsNote}>
+      <DialogFooter>
         <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
         <Button
           variant="primary"
-          disabled={!goal.trim() || overLimit(goal, goalLimit) || !agent || (home === "channel" && !channelId)}
-          loading={create.isPending}
+          disabled={!goal.trim() || overLimit(goal, goalLimit) || !agent || (!threadId && !where)}
+          loading={busy}
           onClick={() => void submit()}
         >
           {t("missions.new.start")}
@@ -394,7 +210,7 @@ export function NewMissionDialog({
   );
 }
 
-// ── Fechar a missão ───────────────────────────────────────────────────────────
+// ── 收尾 ─────────────────────────────────────────────────────────────────────
 
 export function CloseMissionDialog({
   mission,
@@ -407,17 +223,13 @@ export function CloseMissionDialog({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const names = useNamesComputers(org.id);
   const dir = useDirectory(org.id);
   const toast = useToast();
   const close = useCloseMission(org.id);
   const [outcome, setOutcome] = useState<"done" | "canceled">("done");
   const [wiki, setWiki] = useState(true);
-  // Canceling: keep the mission's branch (default) or delete it with the copy of the project (ADR 0044).
-  const [branch, setBranch] = useState<"keep" | "delete">("keep");
   const wikiId = useId();
   const agent = dir.agentById.get(mission.agentId)?.name ?? "";
-  const hasBranch = Boolean(mission.branch);
   const draft = mission.canCancelDraft === true;
   const submittedOutcome = draft ? "canceled" : outcome;
   const saveToWiki = !draft && wiki;
@@ -427,7 +239,6 @@ export function CloseMissionDialog({
         missionId: mission.id,
         outcome: submittedOutcome,
         saveToWiki,
-        ...(!draft && outcome === "canceled" && hasBranch ? { deleteBranch: branch === "delete" } : {}),
       },
       {
         onSuccess: () => {
@@ -497,29 +308,6 @@ export function CloseMissionDialog({
               description={t("missions.close.canceledText")}
             />
           </RadioGroup>
-          {outcome === "canceled" && hasBranch && (
-            <RadioGroup
-              value={branch}
-              onValueChange={setBranch}
-              aria-label={t("missions.close.branch")}
-              style={{ display: "grid", gap: 8 }}
-            >
-              <RadioCard
-                value="keep"
-                id="mission-close-keep"
-                checked={branch === "keep"}
-                title={t("missions.close.keepBranch")}
-                description={t("missions.close.keepBranchText", { branch: mission.branch })}
-              />
-              <RadioCard
-                value="delete"
-                id="mission-close-delete"
-                checked={branch === "delete"}
-                title={t("missions.close.deleteBranch")}
-                description={t("missions.close.deleteBranchText", { branch: mission.branch })}
-              />
-            </RadioGroup>
-          )}
           <div className="mi-optrow">
             <div>
               <label htmlFor={wikiId}>{t("missions.close.wiki")}</label>
@@ -530,14 +318,7 @@ export function CloseMissionDialog({
           {mission.runningTasks > 0 && (
             <div className="mi-notes ac-iconline">
               <Icon name="stop" size={14} />
-              <span>
-                {names
-                  ? t("missions.close.running", {
-                      count: mission.runningTasks,
-                      computer: computerNameOf(t, org.name, mission.machine?.name ?? "", isPersonal(org)),
-                    })
-                  : t("missions.close.runningNoComputer", { count: mission.runningTasks })}
-              </span>
+              <span>{t("missions.close.runningNoComputer", { count: mission.runningTasks })}</span>
             </div>
           )}
         </DialogBody>
@@ -552,8 +333,9 @@ export function CloseMissionDialog({
   );
 }
 
-// ── Compartilhar ──────────────────────────────────────────────────────────────
+// ── 拍板人 ───────────────────────────────────────────────────────────────────
 
+/** 谁能拍板：所有者、设目标的人，加上所有者点名的「决定」成员（只有所有者能加、能移除）。 */
 export function ShareMissionDialog({
   mission,
   open,
@@ -571,10 +353,11 @@ export function ShareMissionDialog({
   const toast = useToast();
   const people = useMissionParticipants(org.id, mission.id, open);
   const [q, setQ] = useState("");
-  const [role, setRole] = useState<MissionParticipantRole>("decide");
   const [busy, setBusy] = useState(false);
   const list = people.data;
-  const taken = new Set([list?.owner?.userId, ...(list?.participants ?? []).map((p) => p.userId)].filter(Boolean));
+  const taken = new Set(
+    [list?.owner?.userId, list?.setter?.userId, ...(list?.participants ?? []).map((p) => p.userId)].filter(Boolean),
+  );
   const query = q.trim().toLowerCase();
   const matches = useMemo(
     () =>
@@ -602,218 +385,126 @@ export function ShareMissionDialog({
       setBusy(false);
     }
   };
-  const roleOptions = [
-    { value: "decide" as const, label: t("missions.share.decide") },
-    { value: "comment" as const, label: t("missions.share.comment") },
-  ];
+  const you = (userId: string) => (userId === me.user.id ? <small> · {t("missions.share.you")}</small> : null);
   return (
-    <>
-      <Dialog
-        open={open}
-        onOpenChange={onOpenChange}
-        title={t("missions.share.title")}
-        description={t("missions.share.text")}
-        closeLabel={t("common.close")}
-        width={520}
-      >
-        <Locked when={busy}>
-          <DialogBody>
-            {manage && (
-              <>
-                <Toolbar
-                  size="sm"
-                  search={
-                    <SearchField
-                      size="sm"
-                      value={q}
-                      onChange={(e) => setQ(e.target.value)}
-                      placeholder={t("missions.share.search")}
-                      aria-label={t("missions.share.search")}
-                      onClear={() => setQ("")}
-                      clearLabel={t("filters.clearSearch")}
-                    />
-                  }
-                >
-                  <Segmented
-                    size="sm"
-                    label={t("missions.share.newRole")}
-                    value={role}
-                    onValueChange={setRole}
-                    options={roleOptions}
-                  />
-                </Toolbar>
-                {matches.length > 0 && (
-                  <ul className="mi-people" style={{ marginTop: 8 }}>
-                    {matches.map((m) => (
-                      <li key={m.userId} className="mi-person">
-                        <ActorAvatar actor={{ type: "person", id: m.userId }} name={m.name} size="sm" />
-                        <span className="mi-person__name">{m.name}</span>
-                        <Button
-                          size="sm"
-                          icon="plus"
-                          onClick={() =>
-                            void run(
-                              () => api.missions.setParticipant(org.id, mission.id, m.userId, role),
-                              t("missions.share.added", { name: m.name }),
-                            ).then(() => setQ(""))
-                          }
-                        >
-                          {t("missions.share.add")}
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {query && matches.length === 0 && <p className="mi-hint">{t("missions.share.noMatch")}</p>}
-              </>
-            )}
-            {mission.canAct && <JoinRequests mission={mission} enabled={open} />}
-            <GroupHeading level={3} title={t("missions.share.who")} />
-            <ul className="mi-people">
-              {list?.owner && (
-                <li className="mi-person">
-                  <ActorAvatar actor={{ type: "person", id: list.owner.userId }} name={list.owner.name} size="sm" />
-                  <span className="mi-person__name">
-                    {list.owner.name}
-                    {list.owner.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
-                  </span>
-                  <span className="mi-hint">{t("missions.share.owner")}</span>
-                </li>
-              )}
-              {(list?.participants ?? []).map((p) => (
-                <li key={p.userId} className="mi-person">
-                  <ActorAvatar actor={{ type: "person", id: p.userId }} name={p.name} size="sm" />
-                  <span className="mi-person__name">
-                    {p.name}
-                    {p.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
-                  </span>
-                  {manage ? (
-                    <>
-                      <div style={{ width: 150 }}>
-                        <Select
-                          size="sm"
-                          aria-label={t("missions.share.roleOf", { name: p.name })}
-                          value={p.role}
-                          onValueChange={(v) =>
-                            void run(() => api.missions.setParticipant(org.id, mission.id, p.userId, v, true))
-                          }
-                          options={roleOptions}
-                        />
-                      </div>
-                      <Menu
-                        align="end"
-                        label={t("missions.share.more", { name: p.name })}
-                        trigger={
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            iconOnly
-                            icon="more"
-                            aria-label={t("missions.share.more", { name: p.name })}
-                          />
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("missions.share.title")}
+      description={t("missions.share.text")}
+      closeLabel={t("common.close")}
+      width={520}
+    >
+      <Locked when={busy}>
+        <DialogBody>
+          {manage && (
+            <>
+              <SearchField
+                size="sm"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={t("missions.share.search")}
+                aria-label={t("missions.share.search")}
+                onClear={() => setQ("")}
+                clearLabel={t("filters.clearSearch")}
+              />
+              {matches.length > 0 && (
+                <ul className="mi-people" style={{ marginTop: 8 }}>
+                  {matches.map((m) => (
+                    <li key={m.userId} className="mi-person">
+                      <ActorAvatar actor={{ type: "person", id: m.userId }} name={m.name} size="sm" />
+                      <span className="mi-person__name">{m.name}</span>
+                      <Button
+                        size="sm"
+                        icon="plus"
+                        onClick={() =>
+                          void run(
+                            () => api.missions.setParticipant(org.id, mission.id, m.userId, "decide"),
+                            t("missions.share.added", { name: m.name }),
+                          ).then(() => setQ(""))
                         }
                       >
-                        <MenuItem
-                          icon="trash"
-                          onSelect={() =>
-                            void run(
-                              () => api.missions.removeParticipant(org.id, mission.id, p.userId),
-                              t("missions.share.removed", { name: p.name }),
-                            )
-                          }
-                        >
-                          {t("missions.share.remove")}
-                        </MenuItem>
-                      </Menu>
-                    </>
-                  ) : (
-                    <span className="mi-hint">{t(`missions.share.${p.role}`)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {list && list.participants.length === 0 && <p className="mi-hint">{t("missions.share.onlyOwner")}</p>}
-            <div className="mi-notes ac-iconline">
-              <Icon name="lock" size={14} />
-              <span>{t("missions.share.seeing")}</span>
-            </div>
-          </DialogBody>
-        </Locked>
-        <DialogFooter>
-          <Button variant="primary" onClick={() => onOpenChange(false)}>
-            {t("missions.share.done")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
-    </>
-  );
-}
-
-/** Requests to join, for the owner and those who decide: Aceitar (with a role) or Recusar. */
-function JoinRequests({ mission, enabled }: { mission: Mission; enabled: boolean }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const requests = useMissionJoinRequests(org.id, mission.id, enabled && mission.pending.joinRequests > 0);
-  const decide = useDecideJoin(org.id, mission.id);
-  const [roles, setRoles] = useState<Record<string, MissionParticipantRole>>({});
-  const list = (requests.data ?? []).filter((r) => r.status === "pending");
-  if (list.length === 0) return null;
-  const roleOptions = [
-    { value: "decide" as const, label: t("missions.share.decide") },
-    { value: "comment" as const, label: t("missions.share.comment") },
-  ];
-  const answer = (userId: string, name: string, outcome: "accept" | "decline") =>
-    decide.mutate(
-      { userId, outcome, role: roles[userId] ?? "comment" },
-      {
-        onSuccess: () =>
-          toast.show(
-            outcome === "accept" ? t("missions.join.accepted", { name }) : t("missions.join.declined", { name }),
-          ),
-        onError: (error) => toast.show(errorText(t, error), "error"),
-      },
-    );
-  return (
-    <>
-      <GroupHeading level={3} title={t("missions.join.title", { count: list.length })} />
-      <ul className="mi-people">
-        {list.map((r) => (
-          <li key={r.id} className="mi-person">
-            <ActorAvatar actor={{ type: "person", id: r.userId }} name={r.name} size="sm" />
-            <span className="mi-person__name">{r.name}</span>
-            <span className="mi-person__actions">
-              <div style={{ width: 150 }}>
-                <Locked when={decide.isPending}>
-                  <Select
-                    size="sm"
-                    aria-label={t("missions.join.roleOf", { name: r.name })}
-                    value={roles[r.userId] ?? "comment"}
-                    onValueChange={(v) => setRoles((prev) => ({ ...prev, [r.userId]: v }))}
-                    options={roleOptions}
-                  />
-                </Locked>
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={decide.isPending}
-                onClick={() => answer(r.userId, r.name, "accept")}
-              >
-                {t("missions.join.accept")}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={decide.isPending}
-                onClick={() => answer(r.userId, r.name, "decline")}
-              >
-                {t("missions.join.decline")}
-              </Button>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
+                        {t("missions.share.add")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {query && matches.length === 0 && <p className="mi-hint">{t("missions.share.noMatch")}</p>}
+            </>
+          )}
+          <GroupHeading level={3} title={t("missions.share.who")} />
+          <ul className="mi-people">
+            {list?.owner && (
+              <li className="mi-person">
+                <ActorAvatar actor={{ type: "person", id: list.owner.userId }} name={list.owner.name} size="sm" />
+                <span className="mi-person__name">
+                  {list.owner.name}
+                  {you(list.owner.userId)}
+                </span>
+                <span className="mi-hint">{t("missions.share.owner")}</span>
+              </li>
+            )}
+            {list?.setter && (
+              <li className="mi-person">
+                <ActorAvatar actor={{ type: "person", id: list.setter.userId }} name={list.setter.name} size="sm" />
+                <span className="mi-person__name">
+                  {list.setter.name}
+                  {you(list.setter.userId)}
+                </span>
+                <span className="mi-hint">{t("missions.share.setter")}</span>
+              </li>
+            )}
+            {(list?.participants ?? []).map((p) => (
+              <li key={p.userId} className="mi-person">
+                <ActorAvatar actor={{ type: "person", id: p.userId }} name={p.name} size="sm" />
+                <span className="mi-person__name">
+                  {p.name}
+                  {you(p.userId)}
+                </span>
+                {manage ? (
+                  <Menu
+                    align="end"
+                    label={t("missions.share.more", { name: p.name })}
+                    trigger={
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        iconOnly
+                        icon="more"
+                        aria-label={t("missions.share.more", { name: p.name })}
+                      />
+                    }
+                  >
+                    <MenuItem
+                      icon="trash"
+                      onSelect={() =>
+                        void run(
+                          () => api.missions.removeParticipant(org.id, mission.id, p.userId),
+                          t("missions.share.removed", { name: p.name }),
+                        )
+                      }
+                    >
+                      {t("missions.share.remove")}
+                    </MenuItem>
+                  </Menu>
+                ) : (
+                  <span className="mi-hint">{t("missions.share.decide")}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="mi-notes ac-iconline">
+            <Icon name="lock" size={14} />
+            <span>{t("missions.share.seeing")}</span>
+          </div>
+        </DialogBody>
+      </Locked>
+      <DialogFooter>
+        <Button variant="primary" onClick={() => onOpenChange(false)}>
+          {t("missions.share.done")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
   );
 }

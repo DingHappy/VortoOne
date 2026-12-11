@@ -1,5 +1,5 @@
 import type { ThreadInfo } from "@vortoone/client";
-import { useChannels, useDms, useThreadMutation, useThreadRange } from "@vortoone/client";
+import { useChannels, useDms, useThreadMission, useThreadMutation, useThreadRange } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime, joinNames, relativeTime } from "@vortoone/client/lib/format";
 import { textOrMedia } from "@vortoone/client/lib/media";
@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { useActors } from "@/components/actors";
 import { NavToggle } from "@/components/NavDrawer";
+import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { useOrg } from "@/components/org-context";
 import { StartDiscussionDialog } from "@/components/specs/StartDiscussionDialog";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -161,6 +162,11 @@ export function ThreadHeader({
   const people = thread.participants.flatMap((p) => (p.id ? [{ type: p.type, id: p.id }] : []));
   const more = t("threads.view.more");
   const [discussing, setDiscussing] = useState(false);
+  const [settingGoal, setSettingGoal] = useState(false);
+  // 团队频道的话题都能设目标（ADR-038 第 7 步）；已经有目标的不再显示
+  const teamTopic = org.teamChannels === true && thread.channelKind === "channel" && thread.channelId.startsWith("ch_");
+  const goal = useThreadMission(org.id, thread.id, teamTopic);
+  const canSetGoal = teamTopic && !archived && goal.isSuccess && goal.data === null;
   return (
     <header className={onClose ? "channel__header thread-head thread-head--panel" : "channel__header thread-head"}>
       {!onClose && (
@@ -235,7 +241,12 @@ export function ThreadHeader({
         >
           {t("channel.copyLink")}
         </MenuItem>
-        {org.teamChannels === true && thread.channelKind === "channel" && thread.channelId.startsWith("ch_") && !archived && (
+        {canSetGoal && (
+          <MenuItem icon="flag" description={t("threads.goal.setHint")} onSelect={() => setSettingGoal(true)}>
+            {t("threads.goal.set")}
+          </MenuItem>
+        )}
+        {teamTopic && !archived && (
           <MenuItem
             icon="thread"
             description={t("threads.discussion.startHint")}
@@ -310,6 +321,14 @@ export function ThreadHeader({
           threadId={thread.id}
           defaultQuestion={thread.title ?? thread.rootText}
           onClose={() => setDiscussing(false)}
+        />
+      )}
+      {settingGoal && (
+        <NewMissionDialog
+          open
+          onOpenChange={(o) => !o && setSettingGoal(false)}
+          threadId={thread.id}
+          initialGoal={thread.title ?? thread.rootText}
         />
       )}
     </header>

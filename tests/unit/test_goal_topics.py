@@ -43,6 +43,8 @@ async def test_a_member_sets_a_goal_and_every_step_runs_as_that_member(mission):
     goal = made.json()
     assert goal["role"] == "decide" and goal["setBy"] is True and goal["canCancelDraft"] is True
     route = f"{mission.base}/missions/{goal['id']}"
+    people = mission.owner.get(route + "/participants").json()      # 话题头的拍板人里列出设目标的人
+    assert people["setter"]["userId"] == mission.member.member_id and people["participants"] == []
     async with _client(mission, mission.member) as member:
         started = await member.post(route + "/start", json={})
         assert started.status_code == 200, started.text

@@ -7,8 +7,6 @@ import type {
   MissionLinkMeta,
   MissionPlanMeta,
   MissionReportMeta,
-  MissionSetupMeta,
-  MissionSuggestionMeta,
 } from "@vortoone/client";
 import {
   keys,
@@ -20,11 +18,8 @@ import {
   useMissionDecisions,
   useMissionDeliveries,
   useMissionPlan,
-  useMissionReviews,
-  useRetryMissionWorktree,
   useSetCommandApproval,
   useSetMissionExecutor,
-  useThreadMission,
   useThreadTasks,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
@@ -36,7 +31,6 @@ import {
   findingRefUrl,
   findingsRepo,
   formatSpan,
-  lastLines,
   machineTaskOf,
   missionAutoApprovedOf,
   missionCardRef,
@@ -584,18 +578,14 @@ export function MissionDecisionCard({ message }: { message: Message }) {
 
 function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; mission: Mission }) {
   const { t, i18n } = useTranslation();
-  const { org, me } = useOrg();
-  const names = useNamesComputers(org.id);
+  const { org } = useOrg();
   const api = useApi();
   const dir = useDirectory(org.id);
   const toast = useToast();
-  const panel = useMissionPanel();
   const stamp = useStamp();
   const [pick, setPick] = useState<string | null>(d.status === "provisional" ? d.chosen : null);
   const choose = useMissionAct(org.id, m.id, (option: string) => api.missions.choose(org.id, m.id, d.id, option));
-  const opine = useMissionAct(org.id, m.id, (option: string) => api.missions.opinion(org.id, m.id, d.id, option));
   const name = (id: string | null) => (id ? (dir.memberById.get(id)?.name ?? t("missions.someone")) : "");
-  const agentName = dir.agentById.get(m.agentId)?.name ?? "";
   if (d.status === "taken") {
     return (
       <div className="mi-card">
@@ -609,45 +599,24 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
               {t("missions.decision.takenBy", {
                 name: name(d.chosenBy),
                 time: d.chosenAt ? formatTime(i18n.language, d.chosenAt) : "",
-              })}{" "}
-              <code className="mi-mono">{DECISIONS_FILE}</code>
+              })}
             </small>
           </span>
-          {panel && (
-            <Button size="sm" icon="document" onClick={() => panel.openFiles(m.id, "decisions.md")}>
-              {t("missions.decision.seeFile")}
-            </Button>
-          )}
         </div>
       </div>
     );
   }
+  // 拍板人（所有者、设目标的人、「决定」成员）选；别人只看
   const canDecide = m.canAct;
-  const canOpine = !m.canAct && m.role === "comment";
-  const interactive = canDecide || canOpine;
-  const mine = d.opinions.find((o) => o.userId === me.user.id);
   const submit = () => {
-    if (!pick) return;
-    if (canDecide) {
-      choose.mutate(pick, {
-        onSuccess: () => {
-          stamp.show(t("missions.decision.decided"));
-          toast.show(
-            t("missions.decision.decidedToast"),
-            "info",
-            panel
-              ? { label: t("missions.decision.seeFile"), run: () => panel.openFiles(m.id, "decisions.md") }
-              : undefined,
-          );
-        },
-        onError: (error) => toast.show(errorText(t, error), "error"),
-      });
-    } else if (canOpine) {
-      opine.mutate(pick, {
-        onSuccess: () => toast.show(t("missions.decision.opinionToast", { option: pick })),
-        onError: (error) => toast.show(errorText(t, error), "error"),
-      });
-    }
+    if (!pick || !canDecide) return;
+    choose.mutate(pick, {
+      onSuccess: () => {
+        stamp.show(t("missions.decision.decided"));
+        toast.show(t("missions.decision.decidedToast"));
+      },
+      onError: (error) => toast.show(errorText(t, error), "error"),
+    });
   };
   return (
     <div className="mi-card">
@@ -657,15 +626,11 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
         ) : (
           <Chip icon="clock">{t("missions.decision.provisional", { option: d.chosen ?? "" })}</Chip>
         )}
-        <span className="mi-pill mi-exec">
-          <ExecutorMark executor={m.executor} agentId={m.agentId} agentName={agentName} />
-          {viaText(t, m.executor, agentName, names ? m.machine?.name : null)}
-        </span>
       </div>
       <div className="mi-q">
         <h3>{inlineWords(d.question, "dq")}</h3>
       </div>
-      <Locked when={choose.isPending || opine.isPending}>
+      <Locked when={choose.isPending}>
         <RadioGroup className="mi-opts" value={pick ?? ""} onValueChange={(v) => setPick(v)} aria-label={d.question}>
           {d.options.map((o, i) => (
             <RadioCard
@@ -673,13 +638,8 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
               value={o}
               id={`decision-${d.id}-${i}`}
               checked={pick === o}
-              disabled={!interactive}
+              disabled={!canDecide}
               title={o}
-              description={
-                opinionsFor(d, o).length > 0
-                  ? t("missions.decision.prefers", { names: opinionsFor(d, o).map(name).join(", ") })
-                  : undefined
-              }
               aside={d.recommendation === o ? <Chip icon="bolt">{t("missions.decision.recommended")}</Chip> : undefined}
             />
           ))}
@@ -705,7 +665,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
         </div>
       )}
       <div className="mi-foot">
-        <Locked when={choose.isPending || opine.isPending}>
+        <Locked when={choose.isPending}>
           {canDecide && (
             <Button
               variant="primary"
@@ -718,172 +678,9 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
               {pick ? t("missions.decision.decide", { option: pick }) : t("missions.decision.pick")}
             </Button>
           )}
-          {canOpine && (
-            <Button size="sm" icon="message" disabled={!pick} loading={opine.isPending} onClick={submit}>
-              {pick ? t("missions.decision.opine", { option: pick }) : t("missions.decision.pick")}
-            </Button>
-          )}
         </Locked>
-        {!interactive && <span className="mi-hint">{t("missions.decision.readOnly")}</span>}
-        {mine && canOpine && (
-          <span className="mi-hint">{t("missions.decision.yourOpinion", { option: mine.option })}</span>
-        )}
-        <span className="mi-foot__grow" />
-        <span className="mi-hint ac-iconline">
-          <Icon name="document" size={14} />
-          {t("missions.decision.goesTo")} <code>{DECISIONS_FILE}</code>
-        </span>
+        {!canDecide && <span className="mi-hint">{t("missions.decision.readOnly")}</span>}
       </div>
-      {stamp.node}
-    </div>
-  );
-}
-
-const DECISIONS_FILE = ".vortoone/decisions.md";
-const opinionsFor = (d: MissionDecision, option: string) =>
-  d.opinions.filter((o) => o.option === option).map((o) => o.userId);
-
-// ── Review card ───────────────────────────────────────────────────────────────
-
-export function MissionReviewCard({ message }: { message: Message }) {
-  const ref = missionCardRef(message.meta, "missionReview");
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const dir = useDirectory(org.id);
-  const toast = useToast();
-  const reviews = useMissionReviews(org.id, ref?.missionId);
-  const mission = useMission(org.id, ref?.missionId);
-  const stamp = useStamp();
-  const [asking, setAsking] = useState(false);
-  const [note, setNote] = useState("");
-  const missionId = ref?.missionId ?? "";
-  const review = useMissionAct(
-    org.id,
-    missionId,
-    ({ outcome, note: n }: { outcome: "approve" | "changes"; note?: string }) =>
-      api.missions.review(org.id, missionId, ref?.id ?? "", outcome, n),
-  );
-  const r = reviews.data?.find((x) => x.id === ref?.id);
-  const m = mission.data;
-  if (!ref) return null;
-  if (!r || !m) {
-    return reviews.isPending ? (
-      <div className="mi-card" aria-hidden="true">
-        <Skeleton width="55%" height={18} />
-      </div>
-    ) : null;
-  }
-  const who = r.decidedBy ? (dir.memberById.get(r.decidedBy)?.name ?? t("missions.someone")) : "";
-  if (r.status !== "pending") {
-    return (
-      <div className="mi-card">
-        <div className="mi-decided">
-          <span className="mi-ok">
-            <Icon name={r.status === "approved" ? "check" : "edit"} size={16} />
-          </span>
-          <span className="mi-decided__t">
-            <b>
-              {r.status === "approved"
-                ? t("missions.review.approved", { title: r.title })
-                : t("missions.review.changesAsked", { title: r.title })}
-            </b>
-            <small>
-              {t("missions.review.by", { name: who, time: r.decidedAt ? formatTime(i18n.language, r.decidedAt) : "" })}
-              {r.note ? ` · ${r.note}` : ""}
-            </small>
-          </span>
-        </div>
-      </div>
-    );
-  }
-  const send = (outcome: "approve" | "changes") =>
-    review.mutate(
-      { outcome, ...(outcome === "changes" ? { note: note.trim() } : {}) },
-      {
-        onSuccess: () => {
-          stamp.show(outcome === "approve" ? t("missions.review.approvedStamp") : t("missions.review.sentStamp"));
-          setAsking(false);
-          setNote("");
-        },
-        onError: (error) => toast.show(errorText(t, error), "error"),
-      },
-    );
-  return (
-    <div className="mi-card">
-      <div className="mi-q">
-        <h3>{t("missions.review.ready", { title: r.title })}</h3>
-        {r.summary && <FoldedBody body={r.summary} />}
-      </div>
-      {r.artifactIds.length > 0 && (
-        <div className="artifact-cards">
-          {r.artifactIds.map((id) => (
-            <ArtifactCard key={id} artifact={{ id }} />
-          ))}
-        </div>
-      )}
-      {r.prUrl && (
-        <div className="mi-pills" style={{ marginTop: 10 }}>
-          <a className="mi-pr" href={r.prUrl} target="_blank" rel="noreferrer">
-            <Icon name="pullRequest" size={14} />
-            {t("missions.review.openPr")}
-          </a>
-        </div>
-      )}
-      <Locked when={review.isPending}>
-        {asking && (
-          <div className="mi-note">
-            <Textarea
-              value={note}
-              rows={3}
-              autoFocus
-              aria-label={t("missions.review.noteLabel")}
-              placeholder={t("missions.review.notePlaceholder")}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-        )}
-        {m.canAct ? (
-          <div className="mi-foot">
-            {asking ? (
-              <>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon="send"
-                  disabled={!note.trim()}
-                  loading={review.isPending}
-                  onClick={() => send("changes")}
-                >
-                  {t("missions.review.sendChanges")}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
-                  {t("common.cancel")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon="check"
-                  loading={review.isPending}
-                  onClick={() => send("approve")}
-                >
-                  {t("missions.review.approve")}
-                </Button>
-                <Button size="sm" icon="edit" onClick={() => setAsking(true)}>
-                  {t("missions.review.askChanges")}
-                </Button>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="mi-foot">
-            <span className="mi-hint">{t("missions.review.readOnly")}</span>
-          </div>
-        )}
-      </Locked>
       {stamp.node}
     </div>
   );
@@ -1240,55 +1037,6 @@ export function MissionReportExtras({ report, message }: { report: MissionReport
   );
 }
 
-/** A person's message that became a suggestion: Aceitar / Recusar for whoever can act. */
-export function MissionSuggestionBar({ message, suggestion }: { message: Message; suggestion: MissionSuggestionMeta }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const toast = useToast();
-  const mission = useMission(org.id, suggestion.missionId);
-  const act = useMissionAct(org.id, suggestion.missionId, (outcome: "accept" | "decline") =>
-    api.missions.suggestion(org.id, suggestion.missionId, message.id, outcome),
-  );
-  const [answered, setAnswered] = useState<"accepted" | "declined" | null>(null);
-  const status = answered ?? suggestion.status;
-  const m = mission.data;
-  if (status !== "pending") {
-    return (
-      <div className="mi-suggest">
-        <Chip icon={status === "accepted" ? "check" : "close"}>{t(`missions.suggestion.${status}`)}</Chip>
-      </div>
-    );
-  }
-  const answer = (outcome: "accept" | "decline") =>
-    act.mutate(outcome, {
-      onSuccess: (out) => {
-        setAnswered(out.status);
-        toast.show(t(`missions.suggestion.${out.status}Toast`));
-      },
-      onError: (error) => toast.show(errorText(t, error), "error"),
-    });
-  return (
-    <div className="mi-suggest">
-      <Chip icon="waiting" tone="waiting">
-        {t("missions.suggestion.pending")}
-      </Chip>
-      {m?.canAct ? (
-        <Locked when={act.isPending}>
-          <Button size="sm" icon="check" loading={act.isPending} onClick={() => answer("accept")}>
-            {t("missions.suggestion.accept")}
-          </Button>
-          <Button size="sm" variant="ghost" icon="close" onClick={() => answer("decline")}>
-            {t("missions.suggestion.decline")}
-          </Button>
-        </Locked>
-      ) : (
-        <span>{t("missions.suggestion.waits")}</span>
-      )}
-    </div>
-  );
-}
-
 /** In the channel: the root of a mission links to its thread (its work lives there). */
 export function MissionStartLink({ message }: { message: Message }) {
   const { t } = useTranslation();
@@ -1459,74 +1207,6 @@ export function MissionEphemeral({
         <Skeleton width="60%" />
       )}
       <p className="mi-ephemeral__foot">{t("missions.ephemeral.onlyYou")}</p>
-    </section>
-  );
-}
-
-/**
- * `meta.missionSetup` (ADR 0044): preparing the mission's copy of the project
- * failed. The end of the error in a code block and "Tentar de novo" for whoever
- * can act on the mission; once retried, the card says where it stands now.
- */
-export function MissionSetupCard({ setup, threadId }: { setup: MissionSetupMeta; threadId: string | null }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const byId = useMission(org.id, setup.missionId);
-  const ofThread = useThreadMission(org.id, threadId, !setup.missionId);
-  const m = setup.missionId ? byId.data : ofThread.data;
-  const retry = useRetryMissionWorktree(org.id, m?.id ?? "");
-  const lost = setup.reason === "branch_missing";
-  const tail = lost ? "" : lastLines(setup.error);
-  const state = m?.worktreeState;
-  const title = t(lost ? "missions.setup.lostTitle" : "missions.setup.failedTitle");
-  const open = m ? m.status !== "done" && m.status !== "canceled" : false;
-  return (
-    <section className="mi-card mi-setup" aria-label={title}>
-      <div className="mi-tags">
-        <Chip icon="alert" tone={m?.canAct && state === "failed" && open ? "waiting" : "neutral"}>
-          {t("missions.setup.cap")}
-        </Chip>
-      </div>
-      <h3 className="mi-setup__title">{title}</h3>
-      {lost && <p className="mi-hint">{t("missions.setup.lostText", { branch: setup.branch ?? m?.branch ?? "" })}</p>}
-      {tail && (
-        <pre className="mi-cmd__line mi-setup__error" role="log" aria-label={t("missions.setup.errorLabel")}>
-          <code>{tail}</code>
-        </pre>
-      )}
-      {state === "preparing" ? (
-        <p className="mi-hint mi-setup__now ac-iconline">
-          <AgentSpinner agentId={m?.agentId} />
-          {t("missions.setup.preparing")}
-        </p>
-      ) : state === "ready" ? (
-        <p className="mi-hint mi-setup__now ac-iconline">
-          <Icon name="check" size={14} />
-          {t("missions.setup.ready")}
-        </p>
-      ) : m && open && state === "failed" ? (
-        m.canAct ? (
-          <div className="mi-foot">
-            <Button
-              variant="primary"
-              size="sm"
-              icon="refresh"
-              loading={retry.isPending}
-              onClick={() =>
-                retry.mutate(undefined, {
-                  onSuccess: () => toast.show(t("missions.setup.retrying")),
-                  onError: (error) => toast.show(errorText(t, error), "error"),
-                })
-              }
-            >
-              {t(lost ? "missions.setup.restart" : "missions.setup.retry")}
-            </Button>
-          </div>
-        ) : (
-          <p className="mi-hint mi-setup__now">{t("missions.setup.waiting")}</p>
-        )
-      ) : null}
     </section>
   );
 }

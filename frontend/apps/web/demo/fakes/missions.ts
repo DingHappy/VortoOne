@@ -15,7 +15,6 @@ import type {
   MissionCommand,
   MissionDecision,
   MissionDelivery,
-  MissionJoinRequest,
   MissionParticipants,
   MissionPlanVersion,
   MissionReview,
@@ -32,7 +31,6 @@ interface Store {
   plans: Map<string, MissionPlanVersion[]>;
   people: Map<string, MissionParticipants["participants"]>;
   files: Map<string, Record<string, string>>;
-  joins: MissionJoinRequest[];
   /** What "Ver saída" answers, per task. */
   outputs: Map<string, string[]>;
   commands: MissionCommand[];
@@ -59,7 +57,6 @@ export function createFakeMissions(
       plans: new Map(),
       people: new Map(),
       files: new Map(),
-      joins: [],
       outputs: new Map(),
       commands: [],
       rules: new Map(),
@@ -91,8 +88,6 @@ export function createFakeMissions(
           m.pending.decisions +
           m.pending.provisional +
           m.pending.reviews +
-          m.pending.suggestions +
-          m.pending.joinRequests +
           m.pending.commands >
           0;
       const q = query.q?.trim().toLowerCase();
@@ -147,56 +142,6 @@ export function createFakeMissions(
       const lines = s.outputs.get(taskId) ?? (task.lastLine ? [task.lastLine] : []);
       return { taskId, status: task.status, source: "computer" as const, lines: clone(lines), truncated: false };
     },
-    joinRequests: async (orgId, missionId) =>
-      clone((await store(orgId)).joins.filter((j) => j.missionId === missionId && j.status === "pending")),
-    requestJoin: async (orgId, missionId) => {
-      log("missions.requestJoin", orgId, missionId);
-      const m = await find(orgId, missionId);
-      const me = await ctx.lookup.me();
-      const s = await store(orgId);
-      const userId = me?.user.id ?? "";
-      const existing = s.joins.find((j) => j.missionId === missionId && j.userId === userId && j.status === "pending");
-      if (existing) return clone(existing);
-      const row: MissionJoinRequest = {
-        id: mockId("join"),
-        missionId,
-        userId,
-        name: me?.user.name ?? "",
-        status: "pending",
-        role: null,
-        decidedBy: null,
-        decidedAt: null,
-        createdAt: ctx.now().toISOString(),
-      };
-      s.joins.push(row);
-      touch(m, { joinRequested: true });
-      return clone(row);
-    },
-    decideJoin: async (orgId, missionId, userId, outcome, role) => {
-      log("missions.decideJoin", orgId, missionId, userId, outcome, role);
-      const m = await find(orgId, missionId);
-      const s = await store(orgId);
-      const row = s.joins.find((j) => j.missionId === missionId && j.userId === userId && j.status === "pending");
-      if (!row) throw new ApiError(404, "mission.join_not_found", "No request to join from this person");
-      Object.assign(row, {
-        status: outcome === "accept" ? "accepted" : "declined",
-        role: outcome === "accept" ? (role ?? "comment") : null,
-        decidedAt: ctx.now().toISOString(),
-      });
-      if (outcome === "accept") {
-        const list = s.people.get(m.id) ?? [];
-        list.push({
-          userId,
-          name: row.name,
-          role: role ?? "comment",
-          addedBy: null,
-          createdAt: ctx.now().toISOString(),
-        });
-        s.people.set(m.id, list);
-      }
-      touch(m, { pending: { ...m.pending, joinRequests: Math.max(0, m.pending.joinRequests - 1) } });
-      return clone(row);
-    },
     create: async (orgId, input) => {
       log("missions.create", orgId, input);
       const me = await ctx.lookup.me();
@@ -218,8 +163,7 @@ export function createFakeMissions(
         commandApproval:
           input.commandApproval ?? (await store(orgId)).agentDefaults.get(input.agentId) ?? "low_risk_auto",
         plan: { version: 0, done: 0, total: 0, waiting: 0, doing: 0, items: [] },
-        pending: { decisions: 0, provisional: 0, reviews: 0, suggestions: 0, joinRequests: 0, commands: 0 },
-        joinRequested: false,
+        pending: { decisions: 0, provisional: 0, reviews: 0, commands: 0 },
         runningTasks: 1,
         machine: {
           id: "machine_1",
@@ -487,17 +431,6 @@ export function createFakeMissions(
       });
       return clone(d);
     },
-    opinion: async (orgId, missionId, decisionId, option) => {
-      log("missions.opinion", orgId, missionId, decisionId, option);
-      const d = (await store(orgId)).decisions.find((x) => x.id === decisionId);
-      if (!d) throw new ApiError(404, "mission.decision_not_found", "Decision not found");
-      const me = await ctx.lookup.me();
-      d.opinions = [
-        ...d.opinions.filter((o) => o.userId !== me?.user.id),
-        { userId: me?.user.id ?? "", option, at: ctx.now().toISOString() },
-      ];
-      return clone(d);
-    },
     approveProvisional: async (orgId, missionId) => {
       log("missions.approveProvisional", orgId, missionId);
       const list = (await store(orgId)).decisions.filter(
@@ -517,10 +450,6 @@ export function createFakeMissions(
         decidedAt: ctx.now().toISOString(),
       });
       return clone(r);
-    },
-    suggestion: async (orgId, missionId, messageId, outcome) => {
-      log("missions.suggestion", orgId, missionId, messageId, outcome);
-      return { messageId, status: outcome === "accept" ? "accepted" : "declined" };
     },
     files: async (orgId, missionId) => {
       const f = (await store(orgId)).files.get(missionId) ?? {};

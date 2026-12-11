@@ -61,7 +61,7 @@ export function MissionsTab({
           {t("threads.empty.noResultsText")}
         </EmptyState>
       );
-    const opens = can(org, "post") && can(org, "assign_work");
+    const opens = org.teamChannels === true && can(org, "post");
     return (
       <EmptyState
         size="page"
