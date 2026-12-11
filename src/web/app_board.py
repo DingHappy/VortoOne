@@ -117,7 +117,7 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True)
             if dispatch is not None:
                 if job["follow_dispatch"] and dispatch["state"] == "in_review" and can_edit(board.root, who):
-                    from src.workflow.board.channel_tasks import require_review_basis
+                    from src.workflow.board.channel_tasks import require_review_basis, review_actor
                     from src.workflow.board.store import WorkChanged
                     from src.workflow.tasks.tasks import TaskLedger
 
@@ -126,12 +126,19 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
                         basis = require_review_basis(board.root, who, task)
                     except WorkChanged:
                         dispatch["basisChanged"] = True
+                        if dispatch.get("managedCodex"):
+                            dispatch["canRequestChanges"] = who.is_owner and who.id == review_actor(job)
                     else:
                         if basis:
                             dispatch["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source")
                                                         if key in basis}
                         dispatch["canAccept"] = who.is_owner
-                        dispatch["canRequestChanges"] = who.id == job["actor_id"]
+                        dispatch["canRequestChanges"] = who.id == review_actor(job)
+                        if dispatch.get("managedCodex"):
+                            dispatch["canPeerReview"] = who.is_owner and who.id == review_actor(job)
+                            dispatch["authorAgentId"] = views.member_agent_id(
+                                board.root, task.collaboration["dispatch"]["member"],
+                            )
                 row["channelDispatch"] = dispatch
     return row
 

@@ -53,6 +53,13 @@ def is_private_channel_draft(task) -> bool:
     return isinstance(channel, dict) and channel.get("privateDraft") is True
 
 
+def is_private_managed_codex(task) -> bool:
+    collaboration = task.get("collaboration") if isinstance(task, dict) else getattr(task, "collaboration", None)
+    dispatch = collaboration.get("dispatch") if isinstance(collaboration, dict) else None
+    return bool(isinstance(dispatch, dict) and dispatch.get("personal_codex_owner") and
+                ("codex_control_epoch" in dispatch or dispatch.get("codex_direct") is True))
+
+
 class TaskBlocked(Exception):
     """An injected worker has cleaned up and durably staged its input request."""
 
@@ -243,7 +250,13 @@ class TaskLedger:
                 index = _active_channel_index(p.parent.absolute())
                 if index.stamp is not None and index.stamp != _optional_directory_stamp(p.parent):
                     index.stamp = None
-                tmp.write_text(encoded, encoding="utf-8")
+                if is_private_managed_codex(task):
+                    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+                    with os.fdopen(os.open(tmp, flags, 0o600), "w", encoding="utf-8") as handle:
+                        os.fchmod(handle.fileno(), 0o600)
+                        handle.write(encoded)
+                else:
+                    tmp.write_text(encoded, encoding="utf-8")
                 tmp.replace(p)
                 if index.stamp is not None:
                     channel = _active_staff_channel(record["status"], record["collaboration"])
@@ -473,7 +486,7 @@ class TaskRunner:
         return lambda: self._subs.discard(cb)
 
     def _notify(self, task: BackgroundTask) -> None:
-        if is_private_channel_draft(task):
+        if is_private_channel_draft(task) or is_private_managed_codex(task):
             return
         for cb in list(self._subs):
             try:
@@ -493,6 +506,13 @@ class TaskRunner:
                 loop.call_soon_threadsafe(self._notify, task)
             return
         self._notify(task)
+
+    async def reserve_direct_slot(self):
+        """Use the shared host limit without holding a session behind pool waiters."""
+        if self._closing or self._sem.locked():
+            raise ValueError("工作区当前没有可用的执行名额")
+        await self._sem.acquire()
+        return self._sem.release
 
     # -------- 生命周期
     async def shutdown(self):

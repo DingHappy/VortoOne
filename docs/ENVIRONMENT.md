@@ -106,6 +106,8 @@ VortoOne 读取的全部 `VORTOONE_*` 环境变量。常用项的示例与注释
 | `VORTOONE_BG_TASKS` | `2` | 后台任务池的并发上限。 | `workflow/tasks/tasks.py` |
 | `VORTOONE_EXTERNAL_WORKER_TIMEOUT` | `1800` | 外部执行者单次运行的超时（秒）。 | `agents/external_workers.py` |
 | `VORTOONE_CODEX_BIN` / `VORTOONE_CLAUDE_BIN` | 走 `PATH` | 外部 CLI 的路径。 | `agents/external_workers.py` |
+| `VORTOONE_CODEX_SESSION_CONTROL` | 关 | 设 `1` 后允许通过本机所有者认证启用受管 Codex 会话及实时操作。关闭后保留已登记的历史和回执。 | `workflow/staff/codex_session_state.py` |
+| `VORTOONE_CODEX_SESSION_PROJECTS` | 关 | 与 `VORTOONE_CODEX_SESSION_CONTROL=1` 同时开启时，允许受管会话写入明确授权的项目副本。 | `workflow/staff/codex_managed.py` |
 | `VORTOONE_WORKER_HOME` | — | 常驻模式下外部 CLI 登录用的专用 HOME 目录；开发 agent 的外部框架（OpenCode、DeepSeek Harness）的 HOME 在 `<它>/<框架>`，可执行文件优先找 `<它>/bin`，临时工作目录在 `<它>/runs`。 | `agents/external_workers.py`、`agents/team_engines.py`、`cli.py` |
 | `VORTOONE_RELAY_BASE` / `VORTOONE_RELAY_KEY` | — | 不由主人设置：VortoOne 起 OpenCode 时写进子进程环境，取自默认模型配置的端点与令牌；注入给 OpenCode 的配置只以 `{env:…}` 引用它们。 | `agents/team_engines.py` |
 

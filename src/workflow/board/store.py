@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
     submitted INTEGER NOT NULL DEFAULT 0,
     follow_dispatch INTEGER NOT NULL DEFAULT 1,
     revision INTEGER NOT NULL DEFAULT 1,
+    review_actor_id TEXT,
     PRIMARY KEY (actor_id, client_id)
 );
 """
@@ -187,8 +188,15 @@ class Board:
                 conn.row_factory = sqlite3.Row
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.executescript("BEGIN;" + _SCHEMA + "COMMIT;")
-                if "revision" not in {col["name"] for col in conn.execute("PRAGMA table_info(channel_message_tasks)")}:
-                    conn.execute("ALTER TABLE channel_message_tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+                task_columns = {col["name"] for col in conn.execute("PRAGMA table_info(channel_message_tasks)")}
+                if not {"revision", "review_actor_id"} <= task_columns:
+                    conn.execute("BEGIN IMMEDIATE")
+                    task_columns = {col["name"] for col in conn.execute("PRAGMA table_info(channel_message_tasks)")}
+                    if "revision" not in task_columns:
+                        conn.execute("ALTER TABLE channel_message_tasks ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+                    if "review_actor_id" not in task_columns:
+                        conn.execute("ALTER TABLE channel_message_tasks ADD COLUMN review_actor_id TEXT")
+                    conn.commit()
                 if write:
                     conn.execute("BEGIN IMMEDIATE")
                 if conn.execute("SELECT count(*) FROM columns").fetchone()[0] == 0:
@@ -417,16 +425,40 @@ class Board:
             if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
                                 " AND name = 'channel_message_tasks'").fetchone():
                 return []
-            revision = ("j.revision" if any(column["name"] == "revision" for column in
-                                          conn.execute("PRAGMA table_info(channel_message_tasks)")) else "1")
-            sql = ("SELECT i.*, j.actor_id, j.task_id, j.follow_dispatch,"
+            task_columns = {column["name"] for column in conn.execute("PRAGMA table_info(channel_message_tasks)")}
+            revision = "j.revision" if "revision" in task_columns else "1"
+            review_actor = "COALESCE(j.review_actor_id, j.actor_id)" if "review_actor_id" in task_columns else "j.actor_id"
+            sql = (f"SELECT i.*, j.actor_id, j.task_id, j.follow_dispatch, {review_actor} AS review_actor_id,"
                    f" {revision} AS dispatch_revision FROM channel_message_tasks j JOIN issues i ON i.id = j.issue_id"
                    " WHERE j.follow_dispatch = 1 AND j.state = 'in_review' AND j.task_id IS NOT NULL")
             if actor_id is not None:
-                sql += " AND j.actor_id = ?"
+                sql += f" AND {review_actor} = ?"
             return [(self._row(row), {"actor_id": row["actor_id"], "task_id": row["task_id"],
+                     "review_actor_id": row["review_actor_id"],
                      "revision": row["dispatch_revision"], "follow_dispatch": row["follow_dispatch"]})
                     for row in conn.execute(sql, () if actor_id is None else (actor_id,))]
+
+    @contextmanager
+    def message_task_write(self, issue_id):
+        """Keep the issue and its current review pointer stable through a ledger update."""
+        with self._db(write=True) as conn:
+            issue = self._issue(conn, issue_id)
+            row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
+            yield conn, issue, dict(row) if row is not None else None
+
+    def attach_managed_review(self, conn, issue, task_id, revision, actor_id):
+        """Attach an owner-confirmed public revision without altering who created the issue."""
+        issue_id = issue["id"]
+        conn.execute(
+            "INSERT INTO channel_message_tasks(actor_id, client_id, fingerprint, issue_id, task_id, state, "
+            "submitted, follow_dispatch, revision, review_actor_id) VALUES (?, ?, ?, ?, ?, 'in_review', 1, 1, ?, ?) "
+            "ON CONFLICT(issue_id) DO UPDATE SET task_id = excluded.task_id, state = 'in_review', submitted = 1, "
+            "follow_dispatch = 1, revision = excluded.revision, review_actor_id = excluded.review_actor_id",
+            (actor_id, f"managed-review:{issue_id}", task_id, issue_id, task_id, revision, actor_id),
+        )
+        criteria = [{**item, "done": False, "doneBy": None} for item in issue["criteria"]]
+        conn.execute("UPDATE issues SET criteria = ?, status = 'in_review', column_id = ?, updated = ? WHERE id = ?",
+                     (json.dumps(criteria), self._column_for(conn, "in_review"), _now(), issue_id))
 
     def message_task_progress(self, issue_id, task_id, state, *, revision=1):
         """Record the real run without resetting a later explicit board move or reassignment."""
@@ -621,10 +653,21 @@ class Board:
                     events.append(("status_changed", f"moved it to {stage}", {"from": current["status"], "to": stage}))
             if not changes:
                 return current
+            reassigning = "assignee" in patch and patch["assignee"] != current["assignee"]
+            detaching = stage is not None or reassigning
+            if detaching:
+                managed_review = conn.execute(
+                    "SELECT review_actor_id FROM channel_message_tasks WHERE issue_id = ? "
+                    "AND follow_dispatch = 1 AND review_actor_id IS NOT NULL AND state != 'done'", (issue_id,),
+                ).fetchone()
+                if managed_review:
+                    detaching = reassigning or (stage is not None and stage != current["status"])
+                    if detaching and author["id"] != managed_review["review_actor_id"]:
+                        raise BoardError("只有确认交付的所有者能移交待验收的工作")
             changes["updated"] = _now()
             assignments = ", ".join(f"{key} = ?" for key in changes)
             conn.execute(f"UPDATE issues SET {assignments} WHERE id = ?", (*changes.values(), issue_id))
-            if stage is not None or ("assignee" in patch and patch["assignee"] != current["assignee"]):
+            if detaching:
                 conn.execute("UPDATE channel_message_tasks SET follow_dispatch = 0 WHERE issue_id = ?", (issue_id,))
             for event, text, params in events:
                 self._event(conn, issue_id, author, event, text,

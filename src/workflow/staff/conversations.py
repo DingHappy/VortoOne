@@ -171,7 +171,7 @@ class StaffConversations:
             raise OSError('主人操作审计未能保存，未放行')
 
     def submit(self, member_id, body, *, via=None, owner_chat=False, codex_attachment_ids=None,
-               codex_attachment_only=False, codex_session=None):
+               codex_attachment_only=False, codex_session=None, codex_epoch=None):
         require_owner_route(self.root)
         self._instance(body['instance'])
         self._request(body['request_id'])
@@ -191,6 +191,8 @@ class StaffConversations:
                 raise ValueError('这个智能体没有个人 Codex 会话')
             elif codex_attachment_ids is not None:
                 raise ValueError('这个私聊暂不支持发送附件')
+            if codex_epoch is not None and (session is None or not session.managed()):
+                raise ValueError('这条消息没有匹配的实时 Codex 会话')
             if (member['revision'] != body['member_revision']
                     or role['revision'] != body['role_revision']
                     or body['identity_digest'] != digest({'member': member, 'role': role})):
@@ -208,6 +210,7 @@ class StaffConversations:
                         or dispatch.get('delivery') != args['delivery']
                         or [item['id'] for item in dispatch.get('codex_attachments', [])] != (codex_attachment_ids or [])
                         or dispatch.get('codex_attachment_only', False) != codex_attachment_only
+                        or (codex_epoch is not None and dispatch.get('codex_control_epoch') != codex_epoch)
                         or dispatch.get('member_revision') != member['revision']
                         or dispatch.get('role_revision') != role['revision']):
                     raise ValueError('该请求标识已有其它内容，未重复派发')
@@ -217,6 +220,8 @@ class StaffConversations:
                 options = {'codex_attachment_ids': codex_attachment_ids, 'codex_attachment_only': codex_attachment_only}
             if session is not None:
                 options['codex_session'] = session.id
+            if codex_epoch is not None:
+                options['codex_epoch'] = codex_epoch
             self._audit('主人交给角色处理任务', task_id, digest({**args, **options}))
             task = service.assign(owner, args, expected=(member, role), task_id=task_id, via=via, owner_chat=owner_chat,
                                   **options)

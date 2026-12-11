@@ -11,19 +11,23 @@ export const Route = createFileRoute("/org/$orgId/dm/agent/$agentId")({
   // is the one in its panel, `?agent=` the agent's page there instead.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { m?: string; paid?: true; sessionId?: string } & ReturnType<typeof threadSearch> & ReturnType<typeof agentPanelSearch> => ({
+  ): { m?: string; paid?: true; sessionId?: string; agentInbox?: true; workId?: string } & ReturnType<typeof threadSearch> & ReturnType<typeof agentPanelSearch> => ({
     ...threadSearch(search),
     ...agentPanelSearch(search),
     ...codexSessionSearch(search.sessionId),
+    ...(search.sessionId === undefined && search.agentInbox === true && {
+      agentInbox: true as const, ...((typeof search.workId === "string" && search.workId.length <= 100) && { workId: search.workId }),
+    }),
     ...(typeof search.m === "string" && search.m ? { m: search.m } : {}),
     ...(isPaidReturn(search) ? { paid: true as const } : {}),
   }),
   component: function AgentDm() {
     const { agentId } = Route.useParams();
-    const { m, sessionId } = Route.useSearch();
+    const { m, sessionId, agentInbox, workId } = Route.useSearch();
     return (
-      <DmPage key={JSON.stringify([agentId, sessionId])} target={{ agentId, ...(sessionId !== undefined ? { sessionId } : {}) }}
-        focusMessageId={m} />
+      <DmPage key={JSON.stringify([agentId, sessionId, agentInbox, workId])}
+        target={{ agentId, ...(sessionId !== undefined ? { sessionId } : {}), ...(agentInbox && { agentInbox }) }}
+        focusMessageId={m} workId={workId} />
     );
   },
 });

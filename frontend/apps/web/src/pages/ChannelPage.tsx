@@ -13,6 +13,7 @@ import type {
   MemoryUpdate,
   MessageMedia,
   Message as MessageType,
+  PersonalCodexSessionSummary,
   ReplyRef,
   RunConsultation,
   ScreenKind,
@@ -363,6 +364,7 @@ import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/NewAgentDialog";
 import { piTaskDraft } from "@/components/DesktopAiSetup";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { CodexSessionPanel } from "@/components/new-agent/CodexSessionPanel";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { AuthorStatus } from "@/components/Presence";
@@ -489,6 +491,7 @@ export interface ChannelChrome {
   /** A DM with this agent: it answers every message (optimistic "pensando…" is allowed). */
   dmAgentId?: string;
   codexSessionId?: string;
+  codexControl?: { agent: Agent; session: PersonalCodexSessionSummary };
   /** A DM with this person: their face on my latest message once they read it. */
   dmPersonId?: string;
   /** The agent won't answer me: the composer is off and says why ("O Theo só responde a Walter."). */
@@ -647,7 +650,7 @@ export function ChannelPage({
   fallback?: Channel;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const router = useRouter();
   const channels = useChannels(org.id);
   const channel = channels.data?.find((c) => c.id === channelId) ?? fallback;
@@ -656,6 +659,11 @@ export function ChannelPage({
   const dm = channel ? undefined : dms.data?.find((d) => d.channelId === channelId);
   // "#loja · Acme": the window's name in the app (Window menu, Mission Control), the tab's in a browser.
   useDocumentTitle(channel && !fallback && !thread ? `#${channel.name} · ${org.name}` : undefined);
+
+  if (!thread && chrome?.codexSessionId && chrome.codexControl && isLocalCodexOwner(org.role)) {
+    return <CodexSessionPanel key={`${me.user.id}:${org.id}:${chrome.codexControl.session.id}`}
+      channelId={channelId} {...chrome.codexControl} />;
+  }
 
   if (channels.isPending && !fallback) return <ChannelSkeleton />;
   if (dm) {

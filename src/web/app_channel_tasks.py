@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 
 from src.web import app_board, app_channels, app_members
-from src.workflow.board.channel_tasks import launch_message_task
+from src.workflow.board.channel_tasks import is_managed_delivery, launch_message_task, review_actor
 from src.workflow.board.store import Board, MAX_DESCRIPTION
 from src.workflow.members.registry import Damaged, Missing, Refused
 
@@ -126,7 +126,7 @@ def review(root, actor, issue_id, decision, *, owner_proof):
     def audit(task):
         return append_audit(root, {"category": "decision", "decision": "allowed",
             "decision_source": "user" if actor.is_owner else "member",
-            "operation_kind": "write" if action == "accept" else "execute",
+            "operation_kind": "write" if action == "accept" or (action == "rework" and is_managed_delivery(task)) else "execute",
             "operation": {"peer": "邀请复核", "accept": "验收频道工作", "rework": "退回修改"}[action],
             "channel": channel_id, "task": task.id, "round": version, "initiator": actor.id,
             "agent": handles.get(decision.agentId) if action == "peer" else task.collaboration["dispatch"]["member"]},
@@ -170,6 +170,9 @@ def waiting_reviews(root, actor):
         try:
             require_review_basis(root, actor, task)
         except (WorkChanged, Refused):
+            if is_managed_delivery(task) and actor.is_owner and actor.id == review_actor(job):
+                if revision < MAX_ROUNDS and not peer_in_progress(peer_for(root, task, revision)):
+                    yield (issue, task, source, ["rework"])
             continue
         agent = task.collaboration["dispatch"]["member"]
         peer = peer_for(root, task, revision)
@@ -179,7 +182,13 @@ def waiting_reviews(root, actor):
                 actions.append("check")
             elif not peer_in_progress(peer):
                 actions.append("accept")
-        if actor.id == job["actor_id"] and handles.get((issue["assignee"] or {}).get("id")) == agent:
+        if is_managed_delivery(task):
+            if actor.is_owner and actor.id == review_actor(job):
+                if peer is None and set(handles.values()) - {agent}:
+                    actions.append("peer")
+                if revision < MAX_ROUNDS and not peer_in_progress(peer):
+                    actions.append("rework")
+        elif actor.id == review_actor(job) and handles.get((issue["assignee"] or {}).get("id")) == agent:
             staff_service = get_staff_service(root)
             try:
                 member, role = staff_service.execution_identity(task)

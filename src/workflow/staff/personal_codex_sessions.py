@@ -14,6 +14,9 @@ from typing import Iterator
 from src.utils.state_dir import state_dir
 
 DEFAULT_CODEX_SESSION = "default"
+_MANAGED_THREAD_FENCE = "vortoone-managed-app-server"
+_LEGACY_METADATA = "session.json"
+_MANAGED_METADATA = "managed-session.json"
 
 
 def codex_session_id(value: object = None) -> str:
@@ -59,6 +62,7 @@ class PersonalCodexSessions:
 
     def session(self, session_id: str | None = DEFAULT_CODEX_SESSION, *, writable: bool = False) -> PersonalCodexSession:
         session = self._session(codex_session_id(session_id))
+        session.seal_managed_metadata()
         if session._metadata()["archived"] and writable:
             raise ValueError("该 Codex 会话已归档，请先取消归档")
         return session
@@ -72,8 +76,8 @@ class PersonalCodexSessions:
                     sid = codex_session_id(entry.name)
                 except ValueError:
                     continue
-                if sid != DEFAULT_CODEX_SESSION and (entry / "session.json").is_file():
-                    sessions.append(self._session(sid).view())
+                if sid != DEFAULT_CODEX_SESSION and any((entry / name).is_file() for name in (_LEGACY_METADATA, _MANAGED_METADATA)):
+                    sessions.append(self.session(sid).view())
         return sorted(sessions, key=lambda item: (item["archived"], item["createdAt"] or "", item["id"]))
 
     def create(self, title: str) -> dict:
@@ -90,7 +94,7 @@ class PersonalCodexSessions:
         session._update_metadata(title=_title(title))
         return session.view()
 
-    def archive(self, session_id: str, archived: bool) -> dict:
+    def archive(self, session_id: str, archived: bool, *, preflight=None) -> dict:
         from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger
 
         session = self.session(session_id)
@@ -106,6 +110,11 @@ class PersonalCodexSessions:
                                 and task_codex_session(dispatch) == session.id):
                             raise ValueError("该 Codex 会话还有任务在执行，请等待任务结束")
                 with session._lease():
+                    if archived and session.managed():
+                        from src.workflow.staff.codex_session_control import check_archivable
+                        check_archivable(session)
+                        if preflight is not None:
+                            preflight()
                     session._update_metadata(archived=archived)
         return session.view()
 
@@ -131,8 +140,16 @@ class PersonalCodexSession:
         self.directory = root_dir if self.id == DEFAULT_CODEX_SESSION else root_dir / "sessions" / self.id
 
     def _metadata(self) -> dict:
+        managed_path = self.directory / _MANAGED_METADATA
+        path = managed_path if managed_path.is_file() and self.managed() else self.directory / _LEGACY_METADATA
         try:
-            value = json.loads((self.directory / "session.json").read_text(encoding="utf-8"))
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                # A metadata rename can happen between selecting and opening the legacy path.
+                if path.name != _LEGACY_METADATA or not self.managed():
+                    raise
+                value = json.loads(managed_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             if self.id != DEFAULT_CODEX_SESSION:
                 raise ValueError("没有这个个人 Codex 会话") from None
@@ -153,7 +170,12 @@ class PersonalCodexSession:
 
     def view(self) -> dict:
         meta = self._metadata()
-        running = self.running()
+        managed = self.managed()
+        if managed:
+            from src.workflow.staff.codex_session_control import summary
+            status = summary(self)
+        else:
+            status = {"running": self.running()}
         updated = meta["updatedAt"]
         try:
             started = _stamp((self.directory / "lock").stat().st_mtime)
@@ -161,29 +183,54 @@ class PersonalCodexSession:
         except FileNotFoundError:
             pass
         return {"id": self.id, "title": meta["title"], "archived": meta["archived"], "createdAt": meta["createdAt"],
-                "updatedAt": updated, "threadId": self.thread_id(), "running": running}
+                "updatedAt": updated, "threadId": None if managed else self.thread_id(), **status,
+                **({"managed": True} if managed else {})}
 
     def archived(self) -> bool:
         return self._metadata()["archived"]
 
     def _save_metadata(self, value: dict) -> None:
-        self._write("session.json", json.dumps(value, ensure_ascii=False))
+        filename = _MANAGED_METADATA if self.managed() else _LEGACY_METADATA
+        self._write(filename, json.dumps(value, ensure_ascii=False))
 
-    def _update_metadata(self, **fields) -> None:
+    @contextmanager
+    def _metadata_lock(self) -> Iterator[None]:
         import fcntl
 
         self.directory.mkdir(parents=True, mode=0o700, exist_ok=True)
         with (self.directory / "metadata.lock").open("ab") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def _update_metadata(self, **fields) -> None:
+        with self._metadata_lock():
             value = self._metadata()
             if any(value[key] != v for key, v in fields.items()):
                 now = _stamp()
                 value.update(fields, createdAt=value["createdAt"] or now, updatedAt=now)
                 self._save_metadata(value)
 
+    def seal_managed_metadata(self) -> None:
+        """Legacy releases enumerate only the original metadata filename."""
+        legacy = self.directory / _LEGACY_METADATA
+        managed = self.directory / _MANAGED_METADATA
+        if self.id == DEFAULT_CODEX_SESSION or not legacy.is_file() or not self.managed():
+            return
+        with self._metadata_lock():
+            if not legacy.is_file():
+                return
+            if managed.exists():
+                # A newer rename/archive can already have saved authoritative metadata.
+                self._metadata()
+                legacy.unlink()
+            else:
+                legacy.replace(managed)
+
     def thread_id(self) -> str | None:
         try:
             value = (self.directory / "thread").read_text(encoding="ascii").strip()
+            if value == _MANAGED_THREAD_FENCE:
+                value = (self.directory / "managed-thread").read_text(encoding="ascii").strip()
             if str(uuid.UUID(value)) == value:
                 return value
         except FileNotFoundError:
@@ -191,6 +238,22 @@ class PersonalCodexSession:
         except (UnicodeError, ValueError):
             pass
         raise ValueError("个人 Codex 的会话记录无效，未创建替代会话")
+
+    def managed(self) -> bool:
+        try:
+            return (self.directory / "thread").read_bytes() == (_MANAGED_THREAD_FENCE + "\n").encode("ascii")
+        except FileNotFoundError:
+            return False
+
+    def fence_legacy_executor(self) -> None:
+        """Called under the session lease before an App Server can create a native thread."""
+        if self.managed():
+            self.seal_managed_metadata()
+            return
+        if self.thread_id() is not None:
+            raise ValueError("旧版 Codex 线程仍属于原执行器，需要在原端继续")
+        self._write("thread", _MANAGED_THREAD_FENCE)
+        self.seal_managed_metadata()
 
     @contextmanager
     def _lease(self) -> Iterator[None]:
@@ -240,7 +303,7 @@ class PersonalCodexSession:
             return
         if previous is not None:
             raise ValueError("Codex 没有接回原会话，未替换现有记录")
-        self._write("thread", thread_id)
+        self._write("managed-thread" if self.managed() else "thread", thread_id)
 
     def delivery(self) -> dict:
         try:

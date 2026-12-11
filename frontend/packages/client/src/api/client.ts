@@ -246,6 +246,19 @@ import type {
   PersonalCodexModelChoice,
   PersonalCodexSession,
   PersonalCodexSessionSummary,
+  CodexCommand,
+  CodexAgentOverview,
+  CodexCommandReceipt,
+  CodexEventBatch,
+  CodexRuntime,
+  CodexSessionDirectory,
+  CodexSessionHistory,
+  CodexSessionScope,
+  CodexShareProgress,
+  CodexWorkSubmissionInput,
+  CodexWorkSubmissionPreview,
+  CodexWorkSubmissionReceipt,
+  NewCodexSessionOptions,
   PersonalCodexStatus,
   PersonalOpenCodeSession,
   PersonalOpenCodeStatus,
@@ -703,11 +716,29 @@ export interface ApiClient {
     createPersonalCodex(orgId: string, input: PersonalCodexAgentInput): Promise<Agent>;
     personalCodexSession(orgId: string, agentId: string, sessionId?: string): Promise<PersonalCodexSession>;
     personalCodexSessions(orgId: string, agentId: string): Promise<PersonalCodexSessionSummary[]>;
-    createPersonalCodexSession(orgId: string, agentId: string, title: string): Promise<PersonalCodexSessionSummary>;
+    personalCodexSessionDirectory(orgId: string, agentId: string): Promise<CodexSessionDirectory>;
+    createPersonalCodexSession(
+      orgId: string, agentId: string, title: string, options?: NewCodexSessionOptions,
+    ): Promise<PersonalCodexSessionSummary>;
     updatePersonalCodexSession(
       orgId: string, agentId: string, sessionId: string,
-      change: { title: string } | { archived: boolean },
+      change: { title: string } | { archived: boolean } | { managed: true },
     ): Promise<PersonalCodexSessionSummary>;
+    codexRuntime(scope: CodexSessionScope): Promise<CodexRuntime>;
+    personalCodexAgentOverview(
+      orgId: string, agentId: string, question?: { q: string; clientId: string },
+    ): Promise<CodexAgentOverview>;
+    codexEvents(scope: CodexSessionScope, after: number): Promise<CodexEventBatch>;
+    streamCodexEvents(
+      scope: CodexSessionScope, after: number, receive: (batch: CodexEventBatch) => void, signal: AbortSignal,
+    ): Promise<void>;
+    codexHistory(scope: CodexSessionScope, cursor?: string | number): Promise<CodexSessionHistory>;
+    codexCommand(scope: CodexSessionScope, command: CodexCommand): Promise<CodexCommandReceipt>;
+    codexCommandReceipt(scope: CodexSessionScope, commandId: string): Promise<CodexCommandReceipt>;
+    shareCodexProgress(scope: CodexSessionScope, progress: CodexShareProgress): Promise<unknown>;
+    codexWorkSubmission(scope: CodexSessionScope): Promise<CodexWorkSubmissionPreview>;
+    submitCodexWork(scope: CodexSessionScope, submission: CodexWorkSubmissionInput): Promise<CodexWorkSubmissionReceipt>;
+    dismissCodexWorkRequest(scope: CodexSessionScope, requestId: string, workVersion: string): Promise<void>;
     personalCodexModel(orgId: string, agentId: string): Promise<PersonalCodexModel>;
     setPersonalCodexModel(orgId: string, agentId: string, choice: PersonalCodexModelChoice): Promise<PersonalCodexModel>;
     personalCodexUsage(orgId: string, agentId: string): Promise<PersonalCodexUsage>;
@@ -960,6 +991,8 @@ export interface ApiClient {
         body: string;
         threadId?: string | null;
         clientId?: string;
+        /** An explicit dispatch to an agent's managed Session must still belong to the observed owner epoch. */
+        expectedControlEpoch?: number;
         /** Quote reply: the message this one answers (the server stores `meta.replyTo`). */
         replyTo?: string;
         personRequests?: PersonRequestIntent[];

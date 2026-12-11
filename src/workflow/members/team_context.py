@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import nullcontext
 from hashlib import sha256
 
@@ -10,6 +11,17 @@ from src.memory import assistant_profile, team_memory
 from src.utils.ids import workspace_owner_id
 from src.workflow.members import channel_threads
 from src.workflow.members.registry import Missing, Refused
+
+
+_STATUS_ASK = re.compile(
+    r"(?:(?:#(\d+)\s*)?(?:进展|进度)(?:如何|怎么样)?|(?:status|progress)(?:\s+(?:of|on)\s+#(\d+))?)[?？。]?$", re.I,
+)
+
+
+def work_status_question(body: str) -> tuple[bool, str | None]:
+    query = re.sub(r"(?<![\w.@-])@[a-zA-Z0-9_\-]+", "", body).strip(" \t:：,，")
+    match = _STATUS_ASK.fullmatch(query)
+    return (True, match[1] or match[2]) if match else (False, None)
 
 
 def shared_background(root, *, include_versions=False):
@@ -65,9 +77,15 @@ def work_facts(board, issue, source, where=None):
     job = board.read_message_task(issue["id"])
     if job and job["follow_dispatch"] and job["task_id"]:
         run = dispatch_view(board, issue, submission=job, include_result=True, include_binding=True)
-        bound_spec = run.get("specId") if run else None
+        # Managed submissions freeze their spec for explicit review. Opening fresh
+        # work still reads the current spec, even while an old revision is pending.
+        bound_spec = run.get("specId") if run and not run.get("managedCodex") else None
         if run and (revision := run.get("revision")) == job["revision"]:
             result["submission"] = {"taskId": run["taskId"], "revision": revision, "state": run["state"]}
+            if run.get("managedCodex") is True:
+                result["submission"]["managedCodex"] = True
+                if changes := run.get("requestedChanges"):
+                    result["submission"]["requestedChanges"] = changes
             if text := run.get("result"):
                 result["submission"]["result"] = text[:2000]
             if peer := run.get("peer"):

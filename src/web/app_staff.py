@@ -56,16 +56,16 @@ def _conversations(root: str):
 
 
 def send(root: str, member_id: str, body: str, client_id: Optional[str], *, local_owner: bool = False,
-         codex_files: object = None, codex_session: str | None = None) -> Dict[str, Any]:
+         codex_files: object = None, codex_session: str | None = None, codex_epoch: int | None = None) -> Dict[str, Any]:
     """调用方已核对过主人证明。岗位、实例或额度不符时 StaffConversations 抛 ValueError，原样交给路由。"""
     task = send_task(root, member_id, body, owner_chat=local_owner, codex_files=codex_files,
-                     codex_session=codex_session, client_id=client_id)
+                     codex_session=codex_session, client_id=client_id, codex_epoch=codex_epoch)
     return views.member_owner_message(root, member_id, task, client_id)
 
 
 def send_task(root: str, member_id: str, body: str, via: Optional[Dict[str, Any]] = None, *,
               owner_chat: bool = False, codex_files: object = None, client_id: str | None = None,
-              codex_session: str | None = None) -> Dict[str, Any]:
+              codex_session: str | None = None, codex_epoch: int | None = None) -> Dict[str, Any]:
     """所有者交给专员一件事，返回任务。via：经哪个 AI 应用发来（/mcp 认出所有者的连接时）。岗位、实例或额度不符时 StaffConversations 抛 ValueError，原样交给路由。"""
     from src.workflow.staff.owner_confirmation import owner_route
     conversations = _conversations(root)
@@ -95,7 +95,7 @@ def send_task(root: str, member_id: str, body: str, via: Optional[Dict[str, Any]
             "request_id": request_id, "prompt": body, "acceptance": [], "delivery": "notify",
             "member_revision": current["member"]["revision"], "role_revision": current["role"]["revision"],
             "instance": current["instance"], "identity_digest": current["identity_digest"]},
-            via=via, owner_chat=owner_chat, codex_session=codex_session, **options)
+            via=via, owner_chat=owner_chat, codex_session=codex_session, codex_epoch=codex_epoch, **options)
     return result["task"]
 
 

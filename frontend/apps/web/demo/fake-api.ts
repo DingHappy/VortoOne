@@ -2104,6 +2104,36 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       send: async () => { throw new ApiError(404, "not_found", "OpenCode needs a local workspace"); },
     },
     agents: {
+      personalCodexSessionDirectory: async () => ({ sessions: [], managedAvailable: false }),
+      personalCodexAgentOverview: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexRuntime: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexEvents: async () => ({ events: [], lastSeq: 0, reset: false }),
+      streamCodexEvents: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexHistory: async () => ({ items: [], nextCursor: null, incomplete: false }),
+      codexCommand: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexCommandReceipt: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      shareCodexProgress: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      codexWorkSubmission: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      submitCodexWork: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
+      dismissCodexWorkRequest: async () => {
+        throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+      },
       personalCodexStatus: async () => {
         throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
       },

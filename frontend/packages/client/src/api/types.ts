@@ -1376,6 +1376,199 @@ export interface PersonalCodexSessionSummary extends PersonalCodexSession {
   archived: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  managed?: boolean;
+  canEnableManaged?: boolean;
+  runtimeStatus?: CodexRuntimeStatus;
+}
+
+export type CodexRuntimeStatus = "idle" | "running" | "waiting" | "stopping" | "reconciling" | "offline";
+export type CodexCommandStatus = "queued" | "sending" | "accepted" | "unknown" | "completed" | "failed" | "removed" | "fenced";
+export type CodexCommandAction = "takeover" | "release" | "send" | "enqueue" | "edit" | "move" | "remove" |
+  "pause" | "resumeQueue" | "steer" | "interrupt" | "answer";
+export type CodexTextInput = { type: "text"; text: string };
+
+export interface CodexCommand {
+  action: CodexCommandAction;
+  commandId: string;
+  expectedControlEpoch: number;
+  expectedTurnId?: string;
+  expectedQueueVersion?: number;
+  input?: CodexTextInput[];
+  attachmentIds?: string[];
+  model?: string;
+  effort?: string;
+  targetCommandId?: string;
+  position?: number;
+  requestId?: string;
+  answers?: Record<string, { answers: string[] }>;
+  continueCommandIds?: string[];
+}
+
+export interface CodexCommandReceipt {
+  action: CodexCommandAction;
+  commandId: string;
+  status: CodexCommandStatus;
+  turnId?: string;
+  code?: string;
+  message?: string;
+}
+
+export interface CodexQueuedInput {
+  commandId: string;
+  input?: CodexTextInput[];
+  attachmentIds?: string[];
+  model?: string;
+  effort?: string;
+  status: CodexCommandStatus;
+  source?: string;
+}
+
+export interface CodexUserInputRequest {
+  requestId: string;
+  turnId: string;
+  itemId?: string;
+  kind: "userInput";
+  questions: {
+    id: string;
+    header?: string;
+    question: string;
+    isOther?: boolean;
+    isSecret?: boolean;
+    options?: { label: string; description?: string }[] | null;
+  }[];
+}
+
+export interface CodexRuntime {
+  managed: boolean;
+  status: CodexRuntimeStatus;
+  controller: "agent" | "human";
+  hold: "manual" | "turn" | null;
+  controlEpoch: number;
+  instanceId?: string | null;
+  turnId?: string | null;
+  currentTurnId?: string | null;
+  queueVersion: number;
+  queue: CodexQueuedInput[];
+  queuePaused?: boolean;
+  requests: CodexUserInputRequest[];
+  lastSeq: number;
+  lastSyncAt?: string | null;
+  pendingRelease?: boolean;
+  capabilities?: Record<string, boolean> | string[];
+  reason?: string | null;
+  project?: string | null;
+  work?: {
+    label?: string;
+    title?: string;
+    version?: string;
+    status?: string;
+    channelId?: string;
+    threadId?: string | null;
+    changed?: boolean;
+    unavailable?: boolean;
+    requests?: {
+      id: string;
+      text: string;
+      createdAt?: string;
+      channelId?: string;
+      threadId?: string | null;
+      messageId?: string;
+    }[];
+  } | null;
+  model?: string | null;
+  effort?: string | null;
+  checkpoint?: string | null;
+  delivery?: { branch: string; head: string; digest?: string; files?: string[] | number; verified: boolean } | null;
+}
+
+export interface CodexSessionEvent {
+  seq: number;
+  type: string;
+  turnId?: string;
+  itemId?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface CodexEventBatch {
+  events: CodexSessionEvent[];
+  lastSeq: number;
+  reset: boolean;
+}
+
+export interface CodexSessionHistory {
+  items: CodexSessionEvent[];
+  nextCursor: string | number | null;
+  incomplete: boolean;
+}
+
+export interface CodexSessionDirectory {
+  sessions: PersonalCodexSessionSummary[];
+  managedAvailable?: boolean;
+  projectManagedAvailable?: boolean;
+}
+
+export interface NewCodexSessionOptions {
+  managed?: true;
+  controller?: "agent" | "human";
+  work?: { channelId: string; issueId: string; threadId?: string; messageId?: string };
+}
+
+export interface CodexOverviewWork {
+  id: string;
+  number?: number | string;
+  title: string;
+  status: string;
+  channelId: string;
+  threadId?: string | null;
+  messageId?: string | null;
+}
+
+export interface CodexAgentOverview {
+  agent: { id: string; name: string };
+  sessions: (PersonalCodexSessionSummary & { work?: CodexOverviewWork })[];
+  works: CodexOverviewWork[];
+  answer?: string;
+  conversation?: { id: string; question: string; answer: string }[];
+  project?: string | null;
+  managedAvailable?: boolean;
+  projectManagedAvailable?: boolean;
+}
+
+export interface CodexSessionScope {
+  orgId: string;
+  agentId: string;
+  sessionId: string;
+}
+
+export interface CodexShareProgress {
+  commandId: string;
+  workVersion: string;
+  text: string;
+}
+
+export interface CodexWorkSubmissionPreview {
+  work: { id: string; number: number; title: string; version: string };
+  current: { taskId: string; revision: number; state: string; requestedChanges?: string } | null;
+  delivery: { id: string; branch?: string | null; head?: string | null; digest?: string | null; files?: string[]; verified?: boolean | null } | null;
+  canSubmit: boolean;
+  reason?: string;
+}
+
+export interface CodexWorkSubmissionInput {
+  commandId: string;
+  workVersion: string;
+  expectedTaskId: string | null;
+  expectedRevision: number | null;
+  deliveryId: string;
+  summary: string;
+}
+
+export interface CodexWorkSubmissionReceipt {
+  issueId: string;
+  issueNumber: number;
+  taskId: string;
+  revision: number;
+  state: ChannelMessageTaskDispatch["state"];
 }
 
 export interface PersonalCodexModelChoice {
@@ -3272,6 +3465,12 @@ export interface ChannelMessageTaskDispatch {
   revision?: number;
   canAccept?: boolean;
   canRequestChanges?: boolean;
+  canPeerReview?: boolean;
+  managedCodex?: boolean;
+  authorAgentId?: string;
+  requestedChanges?: string;
+  reviewState?: "pending" | "rework_requested" | "accepted";
+  artifact?: ChannelWorkArtifact | null;
   basisChanged?: boolean;
   approvedSpec?: { id: string; title: string; version: number; source?: MentionEvidenceSource };
   peer?: { handle: string; state: ChannelBoardItem["state"]; result?: string };
@@ -3279,10 +3478,20 @@ export interface ChannelMessageTaskDispatch {
     revision: number;
     result: string;
     requestedChanges: string;
+    artifact?: ChannelWorkArtifact | null;
     peer?: { handle: string; result: string };
   }[];
   errorCode?: "dispatch_failed";
   result?: string;
+}
+
+export interface ChannelWorkArtifact {
+  project: string;
+  head: string;
+  base: string;
+  digest: string;
+  files?: string[];
+  verified: boolean | null;
 }
 
 export type ChannelWorkDecision = { taskId: string; revision: number } & (
@@ -3711,12 +3920,13 @@ export interface MemoryUpdate {
 }
 
 /** Who a direct message is with. */
-export type DmTarget = { agentId: string; sessionId?: string } | { userId: string };
+export type DmTarget = { agentId: string; sessionId?: string; agentInbox?: true } | { userId: string };
 
 export interface OpenedDm {
   channelId: string;
   dm?: DirectMessage;
   codexSession?: PersonalCodexSessionSummary;
+  agentInbox?: boolean;
 }
 
 /** A direct conversation (`GET …/dms`). */

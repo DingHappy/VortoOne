@@ -1,4 +1,5 @@
 import {
+  type ChannelWorkArtifact,
   type ChannelMessageTaskDispatch,
   type ChannelWorkDecision,
   type Issue,
@@ -53,6 +54,7 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
     onSuccess: (next) => {
       qc.setQueryData(keys.issue(org.id, issue.number), next);
       setForm(null);
+      setNote("");
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.issues(org.id) });
@@ -67,6 +69,7 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
   const spec = run.approvedSpec;
   const remaining = issue.criteria.filter((item) => !item.done).length;
   const busy = decision.isPending;
+  const canPeerReview = run.canPeerReview ?? (!run.managedCodex && run.canRequestChanges);
   return (
     <div className="issue-channel-review">
       <p className="small muted">
@@ -81,13 +84,18 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
         </Link>
       ) : <p className="small muted">{t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}</p>)}
       {run.result && <p className="issue-channel-result">{run.result}</p>}
+      {run.artifact && <ReviewArtifact artifact={run.artifact} />}
+      {run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">
+        <strong>{t("personalCodex.submission.requestedChanges")}</strong>
+        <p className="issue-channel-result">{run.requestedChanges}</p>
+      </div>}
       {peer && (
         <div className="issue-channel-review__peer">
           <p className="small muted">{t("channelMessageTask.feedback", { name: peer.handle })} · {t(`channelBoard.status.${peer.state}`)}</p>
           {peer.result && <p className="issue-channel-result">{peer.result}</p>}
         </div>
       )}
-      {target && !reviewing && (run.canAccept || run.canRequestChanges) && (
+      {target && !reviewing && (run.canAccept || run.canRequestChanges || canPeerReview) && (
         <>
           {run.canAccept && remaining > 0 && <p className="small muted">{t("channelMessageTask.unchecked", { remaining })}</p>}
           <div className="issue-channel-review__actions">
@@ -97,7 +105,7 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
                 {t("channelMessageTask.accept", { revision })}
               </Button>
             )}
-            {!form && !peer && run.canRequestChanges && (
+            {!form && !peer && canPeerReview && (
               <Button size="sm" disabled={busy} onClick={() => setForm("peer")}>{t("channelMessageTask.peer")}</Button>
             )}
             {!form && run.canRequestChanges && revision && revision < 3 && (
@@ -108,19 +116,19 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
           {form === "peer" && issue.source.type === "message" && (
             <>
               <p className="small muted">{t("channelMessageTask.peerScope")}</p>
-              <InvitePeer source={issue.source} author={issue.assignee?.id} busy={busy}
+              <InvitePeer source={issue.source} author={run.authorAgentId ?? issue.assignee?.id} busy={busy}
                 invite={(agentId) => decision.mutate({ ...target, action: "peer", agentId })} />
             </>
           )}
           {form === "rework" && (
             <>
-              <Field label={t("channelMessageTask.changeNote")}>
+              <Field label={t(run.managedCodex ? "personalCodex.submission.changeNote" : "channelMessageTask.changeNote")}>
                 <Textarea rows={3} value={note} maxLength={2000} disabled={busy} onChange={(e) => setNote(e.target.value)} />
               </Field>
               <div className="issue-channel-review__actions">
                 <Button size="sm" variant="primary" disabled={busy || !note.trim()}
                   onClick={() => decision.mutate({ ...target, action: "rework", note: note.trim() })}>
-                  {t("channelMessageTask.sendBack")}
+                  {t(run.managedCodex ? "personalCodex.submission.sendBack" : "channelMessageTask.sendBack")}
                 </Button>
               </div>
             </>
@@ -132,6 +140,7 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
         <details key={previous.revision}>
           <summary>{t("channelMessageTask.previous", { revision: previous.revision })}</summary>
           <p className="issue-channel-result">{previous.result}</p>
+          {previous.artifact && <ReviewArtifact artifact={previous.artifact} />}
           {previous.peer && (
             <div className="issue-channel-review__peer">
               <p className="small muted">{t("channelMessageTask.feedback", { name: previous.peer.handle })}</p>
@@ -144,4 +153,15 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
       ))}
     </div>
   );
+}
+
+function ReviewArtifact({ artifact }: { artifact: ChannelWorkArtifact }) {
+  const { t } = useTranslation();
+  return <details className="issue-channel-review__peer">
+    <summary>{t("personalCodex.submission.artifact", { project: artifact.project })} · <code>{artifact.head.slice(0, 8)}</code></summary>
+    <p className="issue-channel-result"><code>{artifact.head}</code></p>
+    {artifact.files?.length ? <ul>{artifact.files.map((file) => <li key={file}><code>{file}</code></li>)}</ul> : null}
+    <p className="small muted">{t(artifact.verified === true ? "personalCodex.submission.verified" :
+      "personalCodex.submission.awaitingCheck")}</p>
+  </details>;
 }

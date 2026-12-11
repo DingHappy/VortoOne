@@ -248,6 +248,11 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
         if is_personal_codex_channel_task(task) and not role.get('project_binding'):
             # 团队频道里回答（ADR-038，主人 2026-12-10 定）；绑了项目的走下面的开发路径
             return await _execute_codex_in_channel(root, task, work, role, member, check, approval_service, shared=shared)
+        if codex_session is not None and codex_session.managed():
+            from src.workflow.staff.codex_managed import run_managed_staff
+
+            return await run_managed_staff(root, task, work, role, member, codex_session, check,
+                                           supplied=await _personal_codex_inputs(root, task, member, check))
     # 完整能力的 agent 担任例行工作：降为无人值守档（主人 2026-11-22 定）。和谁登记的、批过什么档位都无关
     downgraded = is_full(role) and bool(task.collaboration['dispatch'].get('routine'))
     turn_role = unattended_role(role) if downgraded else role          # 审批、额度仍按登记的岗位核对；只有装配工具和回合模式用收窄后的

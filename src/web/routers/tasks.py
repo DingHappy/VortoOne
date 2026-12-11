@@ -7,6 +7,7 @@ import os
 
 from src.web.deps import *  # noqa: F401,F403
 from src.web import task_events
+from src.workflow.tasks.tasks import is_private_managed_codex
 
 router = APIRouter()
 
@@ -33,7 +34,7 @@ def _task_snapshot() -> list[dict]:
     from src.workflow.tasks.worktree_sessions import list_worktree_sessions
 
     worktrees = list_worktree_sessions(os.getcwd())
-    return [_task_view(task, worktrees=worktrees) for task in get_runner().list()]
+    return [_task_view(task, worktrees=worktrees) for task in get_runner().list() if not is_private_managed_codex(task)]
 
 
 @router.get("/api/tasks")
@@ -45,7 +46,7 @@ async def list_tasks_bg():
 @router.get("/api/tasks/{tid}")
 async def get_task_bg(tid: str):
     t = get_runner().get(tid)
-    if t is None:
+    if t is None or is_private_managed_codex(t):
         raise HTTPException(status_code=404, detail=f"无此任务 {tid}")
     return _task_view(t)
 

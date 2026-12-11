@@ -15,7 +15,7 @@ import type {
   VaultOverview,
 } from "../vault/types";
 import type { HttpApi, OpenedWorkspace } from "./client";
-import { ApiError, createFileRequester, createRequester, enc, type TransportOptions } from "./http";
+import { ApiError, createEventRequester, createFileRequester, createRequester, enc, type TransportOptions } from "./http";
 import type {
   AccountDeletionPlan,
   AccountLoginStart,
@@ -181,7 +181,17 @@ import type {
   Person,
   PersonalCodexModel,
   PersonalCodexSession,
+  OpenedDm,
   PersonalCodexSessionSummary,
+  CodexCommandReceipt,
+  CodexAgentOverview,
+  CodexEventBatch,
+  CodexRuntime,
+  CodexSessionDirectory,
+  CodexSessionHistory,
+  CodexSessionScope,
+  CodexWorkSubmissionPreview,
+  CodexWorkSubmissionReceipt,
   PersonalCodexStatus,
   PersonalOpenCodeSession,
   PersonalOpenCodeStatus,
@@ -292,6 +302,8 @@ const openCode = (orgId: string) => `${org(orgId)}/personal-opencode`;
 const openCodeSession = (orgId: string, sessionId: string) => `${openCode(orgId)}/sessions/${enc(sessionId)}`;
 const codexAgent = (orgId: string, agentId: string) => `${org(orgId)}/personal-codex-agent/${enc(agentId)}`;
 const codexSessionQuery = (sessionId?: string) => sessionId === undefined ? "" : `?sessionId=${enc(sessionId)}`;
+const codexSession = ({ orgId, agentId, sessionId }: CodexSessionScope) =>
+  `${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`;
 /** The most agents one `POST …/agent-setup` takes (the server's `SETUP_AGENTS_MAX`). */
 const SETUP_AGENTS_PER_CALL = 200;
 
@@ -336,6 +348,7 @@ const artifactQuery = (f: ArtifactFilters) => ({
 export function createHttpApi(options: TransportOptions = {}): HttpApi {
   const request = createRequester(options);
   const files = createFileRequester(options);
+  const stream = createEventRequester(options);
   // VortoOne itself, for its public answers (the desktop app's newest build): another origin, no cookie.
   const cloud = createRequester({ baseUrl: CLOUD_SERVER, ...(options.fetch ? { fetch: options.fetch } : {}) });
   /** Prefix for URLs the platform opens itself (file links); "" on the web. */
@@ -776,13 +789,31 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       personalCodexSession: (orgId, agentId, sessionId) =>
         request<PersonalCodexSession>(`${codexAgent(orgId, agentId)}/session${codexSessionQuery(sessionId)}`),
       personalCodexSessions: async (orgId, agentId) =>
-        (await request<{ sessions: PersonalCodexSessionSummary[] }>(`${codexAgent(orgId, agentId)}/sessions`)).sessions,
-      createPersonalCodexSession: (orgId, agentId, title) =>
-        request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions`, { json: { title } }),
+        (await request<CodexSessionDirectory>(`${codexAgent(orgId, agentId)}/sessions`)).sessions,
+      personalCodexSessionDirectory: (orgId, agentId) =>
+        request<CodexSessionDirectory>(`${codexAgent(orgId, agentId)}/sessions`),
+      createPersonalCodexSession: (orgId, agentId, title, options) =>
+        request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions`, { json: { title, ...options } }),
       updatePersonalCodexSession: (orgId, agentId, sessionId, change) =>
         request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`, {
           method: "PATCH", json: change,
         }),
+      codexRuntime: (scope) => request<CodexRuntime>(`${codexSession(scope)}/runtime`),
+      personalCodexAgentOverview: (orgId, agentId, question) =>
+        request<CodexAgentOverview>(`${codexAgent(orgId, agentId)}/overview`, question ? { json: question } : {}),
+      codexEvents: (scope, after) => request<CodexEventBatch>(`${codexSession(scope)}/events`, { query: { after } }),
+      streamCodexEvents: (scope, after, receive, signal) =>
+        stream(`${codexSession(scope)}/events?after=${enc(after)}`, receive, signal),
+      codexHistory: (scope, cursor) => request<CodexSessionHistory>(`${codexSession(scope)}/history`, { query: { cursor } }),
+      codexCommand: (scope, command) => request<CodexCommandReceipt>(`${codexSession(scope)}/commands`, { json: command }),
+      codexCommandReceipt: (scope, commandId) =>
+        request<CodexCommandReceipt>(`${codexSession(scope)}/commands/${enc(commandId)}`),
+      shareCodexProgress: (scope, progress) => request(`${codexSession(scope)}/share`, { json: progress }),
+      codexWorkSubmission: (scope) => request<CodexWorkSubmissionPreview>(`${codexSession(scope)}/work-submission`),
+      submitCodexWork: (scope, submission) =>
+        request<CodexWorkSubmissionReceipt>(`${codexSession(scope)}/work-submission`, { json: submission }),
+      dismissCodexWorkRequest: (scope, requestId, workVersion) =>
+        request<void>(`${codexSession(scope)}/work-requests/${enc(requestId)}/dismiss`, { json: { workVersion } }),
       personalCodexModel: (orgId, agentId) =>
         request<PersonalCodexModel>(`${org(orgId)}/personal-codex-agent/${enc(agentId)}/model`),
       setPersonalCodexModel: (orgId, agentId, choice) =>
@@ -1234,7 +1265,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
     dms: {
       list: async (orgId) => (await request<{ dms: DirectMessage[] }>(`${org(orgId)}/dms`)).dms,
       open: (orgId, target) =>
-        request<{ channelId: string; dm?: DirectMessage }>(`${org(orgId)}/dms`, { json: target }),
+        request<OpenedDm>(`${org(orgId)}/dms`, { json: target }),
       markRead: (orgId, channelId) => request<void>(`${org(orgId)}/channels/${enc(channelId)}/read`, { json: {} }),
       reads: async (orgId, channelId) =>
         (await request<{ reads: DmRead[] }>(`${org(orgId)}/channels/${enc(channelId)}/reads`)).reads,
