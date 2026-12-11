@@ -16,7 +16,7 @@ from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, TASK_STATE_LOCK
 from src.utils.ids import typed_id
 
 _LOCK = TASK_STATE_LOCK
-_MAX_ROUNDS = 3
+MAX_ROUNDS = 3
 _MAX_MESSAGES = 32
 logger = logging.getLogger(__name__)
 
@@ -211,7 +211,7 @@ class CollaborationService:
                 from src.workflow.tasks.model_evidence import observation
                 records = task.collaboration.setdefault("model_observations", [])
                 records.append(observation(task, model_observation))
-                task.collaboration["model_observations"] = records[-_MAX_ROUNDS:]
+                task.collaboration["model_observations"] = records[-MAX_ROUNDS:]
             self._message(task, "submitted" if task.status == "done" else task.status,
                           task.collaboration["assignee"], task.error or task.result)
             return self._save(task)
@@ -249,7 +249,7 @@ class CollaborationService:
             records = task.collaboration.setdefault("model_observations", [])
             if task.status != "blocked" or any(item["round"] == expected_round for item in records):
                 raise CollaborationConflict("只能记录当前等待回答轮次的一次用量")
-            task.collaboration["model_observations"] = (records + [observation(task, metrics)])[-_MAX_ROUNDS:]
+            task.collaboration["model_observations"] = (records + [observation(task, metrics)])[-MAX_ROUNDS:]
             return self._save(task)
 
     def ask_question(self, task_id: str, expected_round: int, question: str,
@@ -312,7 +312,7 @@ class CollaborationService:
         number = task.collaboration["round"]
         if task.collaboration["review"] == "accepted":
             raise CollaborationConflict("任务已验收；新的工作请创建新任务")
-        if number >= _MAX_ROUNDS:
+        if number >= MAX_ROUNDS:
             raise CollaborationConflict("已达到 3 轮执行上限，请交由用户决策")
         task.collaboration["round"] = number + 1
         task.collaboration["review"] = "not_submitted"

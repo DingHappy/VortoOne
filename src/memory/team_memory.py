@@ -117,20 +117,24 @@ def set_archived(root: str, item_id: str, archived: bool) -> Dict[str, Any]:
     return _change(root, item_id, lambda item: item.update(archived=bool(archived)))
 
 
-def shared_lines(root: str) -> List[str]:
-    """The same bounded set of active, explicitly shared facts for people and agents."""
+def shared_entries(root: str) -> List[Dict[str, str]]:
+    """The same bounded active facts, with versions of those shared records."""
     try:
-        active = [item["text"] for item in items(root) if not item.get("archived")]
+        active = [item for item in items(root) if not item.get("archived")]
     except TeamMemoryError:
         return []
-    lines, used = [], 0
-    for text in active:
-        line = " ".join(text.split())
+    entries, used = [], 0
+    for item in active:
+        line = " ".join(item["text"].split())
         if used + len(line) + 2 > MAX_PROMPT:
             break
-        lines.append(line)
+        entries.append({"id": item["id"], "revision": item["updatedAt"], "text": line})
         used += len(line) + 2
-    return lines
+    return entries
+
+
+def shared_lines(root: str) -> List[str]:
+    return [entry["text"] for entry in shared_entries(root)]
 
 
 def prompt_part(root: str) -> List[str]:

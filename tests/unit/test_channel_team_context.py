@@ -1,9 +1,11 @@
 """Background is shared once per workspace. Approved scope stays local to its own topic."""
+import asyncio
+
 from src.agents.principal import OWNER, Principal
 from src.memory import assistant_profile, team_memory
-from src.web import app_channels, app_views
+from src.web import app_channel_agents, app_channels, app_views
 from src.workflow.members.team_context import channel_context, shared_background
-from tests.unit.test_channel_agents_answer import _agent_replies, _client, _say, _until, home, team  # noqa: F401
+from tests.unit.test_channel_agents_answer import _agent_replies, _client, _say, _tasks, _until, home, team  # noqa: F401
 
 
 def test_personal_and_legacy_context_are_never_published_by_switching_modes(team):
@@ -57,3 +59,33 @@ async def test_another_member_and_agent_resume_only_the_latest_approved_topic_sc
         assert text not in prompt
     assert team.owner.patch(settings, json={"shareChannelContext": False}).status_code == 200
     assert "支持离线使用" not in channel_context(team.root, where)
+
+
+async def test_member_run_cannot_return_content_after_shared_evidence_is_withdrawn(team):
+    fact = team_memory.share(team.root, "refund", "内部退款规则", "owner")
+    team.seen.release = asyncio.Event()
+    team.seen.reply = "包含内部退款规则的回复"
+    async with _client(team, team.member) as member:
+        posted = await _say(member, team, "@helper 介绍退款规则")
+        try:
+            await _until(lambda: team.seen.prompts)
+            assert "内部退款规则" in team.seen.prompts[0]
+            team_memory.set_archived(team.root, fact["id"], True)
+        finally:
+            team.seen.release.set()
+        [task] = await _until(lambda: [row for row in _tasks(team) if row.status == "failed"])
+        assert "共享依据已更新" in task.error and not task.result
+        replies = await _until(lambda: _agent_replies(team, team.owner, posted["id"]))
+    assert all("内部退款规则" not in row["body"] for row in replies)
+
+
+async def test_finished_run_is_not_published_after_its_evidence_changes(team):
+    fact = team_memory.share(team.root, "refund", "旧的内部退款规则", "owner")
+    team.service.on_update = None
+    async with _client(team, team.member) as member:
+        posted = await _say(member, team, "@helper 按规则处理")
+        [task] = await _until(lambda: [row for row in _tasks(team) if row.status == "done"])
+        team_memory.set_archived(team.root, fact["id"], True)
+        assert await asyncio.to_thread(app_channel_agents.deliver, team.root, task) is None
+    [notice] = _agent_replies(team, team.owner, posted["id"])
+    assert "共享依据已更新" in notice["body"] and team.seen.reply not in notice["body"]

@@ -10,15 +10,16 @@
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import hashlib
 import uuid
 from datetime import datetime, timezone
 
 from src.agents import identity_groups as rules
-from src.workflow.members import person_mentions
+from src.workflow.members import channel_threads, person_mentions
 from src.workflow.members.channel_history import _stamp
-from src.workflow.members.mission_drafts import MissionDrafts, _has_table, setter_of
+from src.workflow.members.mission_drafts import MissionDrafts, _draft_rows, _has_table, setter_of
 from src.workflow.members.registry import MemberRegistry, Missing, Refused
 
 MAX_STEPS = 10
@@ -162,6 +163,17 @@ class MissionRuns:
         """设目标的成员 id（所有者设的返回 None）：每一步按他的身份办事。"""
         with self.history.database() as conn:
             return setter_of(conn, mission_id)
+
+    def inbox_candidate_ids(self, mission_id):
+        """The identities to wake. Reading the inbox still checks current access."""
+        with self.history.database() as conn:
+            ids = {self.channels.owner_id, setter_of(conn, mission_id)}
+            if _has_table(conn, "mission_participants"):
+                ids.update(row[0] for row in conn.execute(
+                    "SELECT person FROM mission_participants WHERE mission_id = ? AND role = 'decide'",
+                    (mission_id,),
+                ))
+            return ids - {None}
 
     def _need(self, conn, actor, row, roles):
         if self.role_of(conn, actor, row) not in roles:
@@ -329,7 +341,7 @@ class MissionRuns:
                 mission_id, task_id = row["mission_id"], row["task_id"]
                 if any(_open_cards(conn, mission_id)):
                     continue
-                self._pause(conn, mission_id, "interrupted")
+                self._pause(conn, mission_id, "continuation_interrupted")
                 if task_id:
                     paused.append((mission_id, task_id))
             return paused
@@ -347,15 +359,15 @@ class MissionRuns:
             conn.execute("UPDATE mission_steps SET finished = ?, outcome = ?, launch_ready = 0 WHERE task_id = ?",
                          (_now(), outcome, task_id))
             row = self.drafts._load(conn, mission_id)
-            what = self._after_finish(conn, row, mission_id, outcome)
+            what = self._after_finish(conn, row, mission_id, task_id, outcome)
             next_id = None
-            if what in ("continue", "resume"):
+            if what in ("continue", "resume", "decision", "changes"):
                 next_id = self._claim_next(conn, row, mission_id, what, launch_ready=True)
                 if next_id is None and self.drafts._load(conn, mission_id)["pause_reason"] == "step_limit":
                     what = "step_limit"
             return mission_id, what, next_id
 
-    def _after_finish(self, conn, row, mission_id, outcome):
+    def _after_finish(self, conn, row, mission_id, task_id, outcome):
         if row["current_status"] in ("done", "canceled"):
             return "closed"
         if row["current_status"] != "active":
@@ -375,6 +387,13 @@ class MissionRuns:
             return "delivered"
         if blocking:
             return "waiting"
+        # A person can act after a card is published and before this step settles.
+        if conn.execute("SELECT 1 FROM mission_deliveries WHERE task_id = ? AND status = 'changes_requested'",
+                        (task_id,)).fetchone():
+            return "changes"
+        if conn.execute("SELECT 1 FROM mission_decisions WHERE task_id = ? AND status = 'taken' AND blocking = 1",
+                        (task_id,)).fetchone():
+            return "decision"
         plans = self._plans(conn, mission_id)
         if not plans:
             self._pause(conn, mission_id, "no_plan")
@@ -605,6 +624,70 @@ class MissionCards:
         with self.channels.registry._locked_state(), self.history.database(write=True) as conn:
             conn.execute(f"UPDATE {table} SET message_id = ? WHERE id = ? AND message_id IS NULL", (message_id, card_id))
 
+    def _source_visible(self, conn, mission, message_id):
+        if not message_id or channel_threads.read(conn, mission["thread_id"]).archived_at:
+            return False
+        try:
+            root = self.history.find(conn, mission["channel_id"], mission["thread_id"])
+            message = self.history.find(conn, mission["channel_id"], message_id)
+        except Missing:
+            return False
+        return root["thread"] is None and message["thread"] == root["id"]
+
+    def waiting(self, actor, *, state=None):
+        """Pending cards for a current decider, with source visibility evaluated in the same read."""
+        authorization = self.channels.registry.while_actor_current(actor) if state is None else nullcontext(state)
+        with authorization as current, self.history.database() as conn:
+            if not _has_table(conn, "mission_runs"):
+                return []
+            clauses, params = [], []
+            if actor.is_member:
+                for table in ("mission_setters", "mission_participants"):
+                    if _has_table(conn, table):
+                        role = " AND role = 'decide'" if table == "mission_participants" else ""
+                        clauses.append(f"id IN (SELECT mission_id FROM {table} WHERE person = ?{role})")
+                        params.append(actor.id)
+                if not clauses:
+                    return []
+            elif not actor.is_owner or actor.id != self.channels.owner_id:
+                return []
+            roles = " AND (" + " OR ".join(clauses) + ")" if clauses else ""
+            candidates = conn.execute(_draft_rows(conn) + "SELECT * FROM drafts WHERE"
+                                      " current_status IN ('active', 'paused', 'awaiting_close')" + roles, params)
+            result = []
+            has_decisions = _has_table(conn, "mission_decisions")
+            has_deliveries = _has_table(conn, "mission_deliveries")
+            for row in candidates:
+                channel = row["channel_id"]
+                if not self.drafts._can_read(current, actor, channel):
+                    continue
+                role = self.runs.role_of(conn, actor, row)
+                if role not in ACT or channel_threads.read(conn, row["thread_id"]).archived_at:
+                    continue
+                cards = []
+                if has_decisions:
+                    cards.extend(("mission_decision", dict(card), "question") for card in conn.execute(
+                        "SELECT * FROM mission_decisions WHERE mission_id = ? AND status = 'pending' AND blocking = 1",
+                        (row["id"],)))
+                if has_deliveries:
+                    cards.extend(("mission_delivery", dict(card), "summary") for card in conn.execute(
+                        "SELECT * FROM mission_deliveries WHERE mission_id = ? AND status = 'pending'", (row["id"],)))
+                missing = []
+                for kind, card, summary in cards:
+                    if self._source_visible(conn, row, card["message_id"]):
+                        result.append((kind, dict(row), card, card[summary]))
+                    elif card["message_id"]:
+                        missing.append(card)
+                if missing and role in CLOSE:
+                    try:
+                        self.history.find(conn, channel, row["thread_id"])
+                    except Missing:
+                        continue
+                    card = min(missing, key=lambda entry: entry["created"])
+                    result.append(("mission_blocked", dict(row), {"id": row["id"], "created": card["created"],
+                                   "message_id": row["thread_id"]}, "需要检查阻塞来源"))
+            return result
+
     # ── 读 ──
     def _decision_view(self, conn, row):
         return {"id": row["id"], "missionId": row["mission_id"], "taskId": row["task_id"], "messageId": row["message_id"],
@@ -629,21 +712,21 @@ class MissionCards:
 
     def decisions(self, actor, mission_id):
         with self.channels.registry._locked_state() as state, self.history.database() as conn:
-            self.drafts._get_visible(conn, state, actor, mission_id)
+            mission = self.drafts._get_visible(conn, state, actor, mission_id)
             if not _has_table(conn, "mission_decisions"):
                 return []
             return [self._decision_view(conn, row) for row in conn.execute(
                 "SELECT * FROM mission_decisions WHERE mission_id = ? AND message_id IS NOT NULL ORDER BY created",
-                (mission_id,))]
+                (mission_id,)) if self._source_visible(conn, mission, row["message_id"])]
 
     def deliveries(self, actor, mission_id):
         with self.channels.registry._locked_state() as state, self.history.database() as conn:
-            self.drafts._get_visible(conn, state, actor, mission_id)
+            mission = self.drafts._get_visible(conn, state, actor, mission_id)
             if not _has_table(conn, "mission_deliveries"):
                 return []
             return [self._delivery_view(conn, row) for row in conn.execute(
                 "SELECT * FROM mission_deliveries WHERE mission_id = ? AND message_id IS NOT NULL ORDER BY created",
-                (mission_id,))]
+                (mission_id,)) if self._source_visible(conn, mission, row["message_id"])]
 
     def counts(self, mission_id):
         """{decisions, provisional, deliveries}：还在等人的（已经发到话题里的）。"""
@@ -657,17 +740,19 @@ class MissionCards:
             return {"decisions": pending.get("pending", 0), "provisional": pending.get("provisional", 0),
                     "deliveries": delivery}
 
-    def taken_since(self, mission_id, limit=10):
-        """写进下一步提示的：人拍过板的决定（最近几条）和最近一次提出修改的交付。"""
+    def undecided(self, mission_id, limit=10):
+        """Recent visible questions to distinguish unresolved options from shared facts."""
         with self.history.database() as conn:
             if not _has_table(conn, "mission_decisions"):
-                return [], None
-            taken = [dict(row) for row in conn.execute(
-                "SELECT question, chosen, status, recommendation FROM mission_decisions WHERE mission_id = ?"
-                " AND message_id IS NOT NULL ORDER BY created DESC LIMIT ?", (mission_id, limit))]
-            change = conn.execute("SELECT summary, note FROM mission_deliveries WHERE mission_id = ?"
-                                  " AND status = 'changes_requested' ORDER BY decided_at DESC LIMIT 1", (mission_id,)).fetchone()
-            return list(reversed(taken)), (dict(change) if change else None)
+                return []
+            mission = self.drafts._load(conn, mission_id)
+            if mission is None:
+                return []
+            pending = [dict(row) for row in conn.execute(
+                "SELECT question, status, recommendation, message_id FROM mission_decisions WHERE mission_id = ?"
+                " AND status != 'taken' AND message_id IS NOT NULL ORDER BY created DESC LIMIT ?", (mission_id, limit))
+                       if self._source_visible(conn, mission, row["message_id"])]
+            return list(reversed(pending))
 
     # ── 人拍板 ──
     def _decision(self, conn, state, actor, mission_id, decision_id, roles):
@@ -675,29 +760,31 @@ class MissionCards:
         self.runs._need(conn, actor, row, roles)
         decision = conn.execute("SELECT * FROM mission_decisions WHERE id = ? AND mission_id = ? AND message_id IS NOT NULL",
                                 (decision_id, mission_id)).fetchone() if _has_table(conn, "mission_decisions") else None
-        if decision is None:
+        if decision is None or not self._source_visible(conn, row, decision["message_id"]):
             raise Missing("没有这个决定")
         return row, decision
 
-    def choose(self, actor, mission_id, decision_id, option):
-        """拍板。返回 (决定视图, 要不要接着派下一步)。同一选项重复点不报错。"""
+    def choose(self, actor, mission_id, decision_id, option, *, authorize=None):
+        """拍板，并在同一个事务登记可继续的一步。返回 (决定视图, 待派发的任务 id)。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
             row, decision = self._decision(conn, state, actor, mission_id, decision_id, ACT)
+            if authorize is not None:
+                authorize(row)
             if option not in json.loads(decision["options"]):
                 raise BadOption("不是这个决定的选项")
             if decision["status"] == "taken":
                 if decision["chosen"] != option:
                     raise WrongStatus("这个决定已经拍板了")
-                return self._decision_view(conn, decision), False
+                return self._decision_view(conn, decision), None
             if row["current_status"] in ("done", "canceled"):
                 raise WrongStatus("这个任务已经收尾")
             conn.execute("UPDATE mission_decisions SET status = 'taken', chosen = ?, chosen_by = ?, chosen_at = ?"
                          " WHERE id = ?", (option, self.channels._actor_key(actor), _now(), decision_id))
-            blocking, delivery = _open_cards(conn, mission_id)
-            proceed = (bool(decision["blocking"]) and row["current_status"] == "active" and not blocking
-                       and not delivery and self.runs._open_step(conn, mission_id) is None)
+            task_id = None
+            if decision["blocking"]:
+                task_id = self.runs._claim_next(conn, row, mission_id, "decision", launch_ready=True)
             fresh = conn.execute("SELECT * FROM mission_decisions WHERE id = ?", (decision_id,)).fetchone()
-            return self._decision_view(conn, fresh), proceed
+            return self._decision_view(conn, fresh), task_id
 
     def approve_provisional(self, actor, mission_id):
         """agent 按建议先做了的决定：一次全部确认。返回确认了的。"""
@@ -708,8 +795,9 @@ class MissionCards:
                 raise WrongStatus("这个任务已经收尾")
             if not _has_table(conn, "mission_decisions"):
                 return []
-            ids = [r[0] for r in conn.execute("SELECT id FROM mission_decisions WHERE mission_id = ? AND status = 'provisional'"
-                                              " AND message_id IS NOT NULL", (mission_id,))]
+            ids = [r["id"] for r in conn.execute("SELECT id, message_id FROM mission_decisions"
+                   " WHERE mission_id = ? AND status = 'provisional' AND message_id IS NOT NULL", (mission_id,))
+                   if self._source_visible(conn, row, r["message_id"])]
             key, now = self.channels._actor_key(actor), _now()
             for decision_id in ids:
                 conn.execute("UPDATE mission_decisions SET status = 'taken', chosen = recommendation, chosen_by = ?,"
@@ -722,17 +810,17 @@ class MissionCards:
         self.runs._need(conn, actor, row, roles)
         delivery = conn.execute("SELECT * FROM mission_deliveries WHERE id = ? AND mission_id = ? AND message_id IS NOT NULL",
                                 (delivery_id, mission_id)).fetchone() if _has_table(conn, "mission_deliveries") else None
-        if delivery is None:
+        if delivery is None or not self._source_visible(conn, row, delivery["message_id"]):
             raise Missing("没有这份交付")
         return row, delivery
 
     def check(self, actor, mission_id, delivery_id, item_id, checked):
         """勾掉（或取消）一条检查项：每个人各勾各的。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
-            _, delivery = self._delivery(conn, state, actor, mission_id, delivery_id, ACT)
+            mission, delivery = self._delivery(conn, state, actor, mission_id, delivery_id, ACT)
             if item_id not in {item["id"] for item in json.loads(delivery["checklist"])}:
                 raise Missing("没有这条检查项")
-            if delivery["status"] != "pending":
+            if delivery["status"] != "pending" or mission["current_status"] in ("done", "canceled"):
                 raise WrongStatus("这份交付已经有结论了")
             key = self.channels._actor_key(actor)
             if checked:
@@ -743,21 +831,23 @@ class MissionCards:
                              (delivery_id, item_id, key))
             return self._delivery_view(conn, delivery)
 
-    def conclude(self, actor, mission_id, delivery_id, outcome, note):
+    def conclude(self, actor, mission_id, delivery_id, outcome, note, *, authorize=None):
         """验收：accepted（Mission 完成）或 changes_requested（Mission 回到进行中，接着做）。
-        返回 (交付视图, 要不要接着派下一步, 要停下的那一步的任务 id)。同样的结论重复发不报错。"""
+        返回 (交付视图, 待派发的任务 id, 待停止的任务 id)。同样的结论重复发不报错。"""
         with self.channels.registry._locked_state() as state, self.history.database(write=True) as conn:
             row, delivery = self._delivery(conn, state, actor, mission_id, delivery_id, ACT)
+            if authorize is not None:
+                authorize(row)
             if delivery["status"] != "pending":
                 if (delivery["status"], delivery["note"]) != (outcome, note):
                     raise WrongStatus("这份交付已经有结论了")
-                return self._delivery_view(conn, delivery), False, None
+                return self._delivery_view(conn, delivery), None, None
             if row["current_status"] in ("done", "canceled"):
                 raise WrongStatus("这个任务已经收尾")
             now = _now()
             conn.execute("UPDATE mission_deliveries SET status = ?, note = ?, decided_by = ?, decided_at = ? WHERE id = ?",
                          (outcome, note, self.channels._actor_key(actor), now, delivery_id))
-            proceed = False
+            next_id = None
             if outcome == "accepted":
                 step = self.runs._mark_stop(conn, mission_id)
                 conn.execute("UPDATE mission_runs SET status = 'done', closed_at = ?, close_note = ? WHERE mission_id = ?",
@@ -766,11 +856,11 @@ class MissionCards:
             else:
                 conn.execute("UPDATE mission_runs SET status = 'active', paused_at = NULL, pause_reason = NULL, steps = 0"
                              " WHERE mission_id = ?", (mission_id,))
-                blocking, _ = _open_cards(conn, mission_id)
-                proceed = not blocking and self.runs._open_step(conn, mission_id) is None
+                active = self.drafts._load(conn, mission_id)
+                next_id = self.runs._claim_next(conn, active, mission_id, "changes", launch_ready=True)
                 stop = None
             fresh = conn.execute("SELECT * FROM mission_deliveries WHERE id = ?", (delivery_id,)).fetchone()
-            return self._delivery_view(conn, fresh), proceed, stop
+            return self._delivery_view(conn, fresh), next_id, stop
 
 
     def mark_saved(self, delivery_id, page_id):

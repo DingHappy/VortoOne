@@ -1,6 +1,12 @@
 import MobileCore
 import SwiftUI
 
+struct ConversationNoticeDestination: Hashable {
+    let conversation: ConversationItem
+    let threadId: String?
+    let messageId: String?
+}
+
 /// Tab 1：协作消息主屏（团队优先关系模型：私人助理 / 团队频道 / 团队同事 / 共享 AI 专员；单人空间自动折叠空团队区块）。
 struct MessagesTabView: View {
     @ObservedObject var store: WorkspaceStore
@@ -191,6 +197,12 @@ struct MessagesTabView: View {
             }
             .navigationDestination(for: ConversationItem.self) { item in
                 ConversationDetailView(store: store, conversation: item)
+            }
+            .navigationDestination(for: ConversationNoticeDestination.self) { target in
+                ConversationDetailView(
+                    store: store, conversation: target.conversation,
+                    threadId: target.threadId, focusMessageId: target.messageId
+                )
             }
             .sheet(isPresented: $showWorkspaceSwitcher) {
                 WorkspaceSwitcherSheet(

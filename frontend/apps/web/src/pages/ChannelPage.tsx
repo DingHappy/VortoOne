@@ -231,7 +231,7 @@ import {
   skeletonOnScreen,
   type VoiceNotice,
 } from "@vortoone/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Children,
@@ -1382,6 +1382,19 @@ function ChannelView({
   const [olderState, setOlderState] = useState<"idle" | "loading" | "done">(() =>
     qc.getQueryData<OlderPages>(olderKey)?.done ? "done" : "idle",
   );
+  const [focusTarget, setFocusTarget] = useState(focusMessageId);
+  const [focusDone, setFocusDone] = useState(!focusMessageId);
+  // A work card can stay pending long after the thread's normal history window has moved on.
+  const needsAnchor = Boolean(teamChannel && readable && serverRead && focusTarget &&
+    !messages.data?.some((m) => m.id === focusTarget) && !older.some((m) => m.id === focusTarget));
+  const anchorRead = useQuery({
+    queryKey: [...keys.messages(org.id, channel.id), "anchor", thread?.id, focusTarget, me.user.id],
+    queryFn: ({ signal }) => api.chat.messages(org.id, channel.id, { threadId: thread?.id, anchor: focusTarget, signal }),
+    enabled: needsAnchor,
+    gcTime: 0,
+    retry: false,
+  });
+  const focused = needsAnchor ? anchorRead.data : undefined;
   const anchor = useRef<{ height: number; top: number } | null>(null);
   const loadOlder = (limit = OLDER_PAGE) => {
     // A thread view loads its whole conversation at once.
@@ -1430,12 +1443,12 @@ function ChannelView({
   // The channel's messages: only what was said in the channel (agents asked there answer there).
   const channelList = useMemo(() => {
     if (thread) return null;
-    const top = [...older, ...(channelMessages.data ?? [])];
+    const top = mergeTimeline([...older, ...(channelMessages.data ?? [])], [focused]);
     const hidden = hiddenByThreads(threadList, top);
     // My replies from the panel wait in the channel's page until sent: they belong to the thread.
     const visible = top.filter((m) => !m.threadId && !hidden(m));
     return { visible, lines: threadLines };
-  }, [thread, older, channelMessages.data, threadList, threadLines]);
+  }, [thread, older, channelMessages.data, focused, threadList, threadLines]);
   // The channel's threads as the timeline draws them (none in a thread view). Every row reads this context, so it
   // must not change with the messages: a new message or an older page would draw every row again.
   const threadsView = useMemo<ChannelThreadsView | null>(() => {
@@ -1458,7 +1471,7 @@ function ChannelView({
       // moved messages (written before the root; the context block lists them).
       const mine = (channelMessages.data ?? []).filter((m) => m.local && m.threadId === thread.id);
       // A task's conversation: not its root, which stands for the task beside it (ADR 0145).
-      const list = mergeTimeline(threadMessages.data ?? [], [mine]).filter(
+      const list = mergeTimeline(threadMessages.data ?? [], [focused, mine]).filter(
         (m) =>
           !taskConversationOf(m.meta) &&
           (!thread.context || m.local || (m.id !== thread.id && m.createdAt > thread.createdAt)),
@@ -1483,7 +1496,7 @@ function ChannelView({
       threadsView?.byId.get(m.id)?.state === "closed" ||
       Boolean(channelList?.lines.has(m.id));
     return ungroupAfter(items, special);
-  }, [thread, channelList, channelMessages.data, threadMessages.data, threadsView]);
+  }, [thread, channelList, channelMessages.data, threadMessages.data, focused, threadsView]);
 
   // The agents' blocks (one per run, from "pensando" to its final message: `chat/run-slots.ts`), at the end. They
   // change when runs start or end, never on another of a run's events.
@@ -2069,10 +2082,7 @@ function ChannelView({
     if (stick.current && Date.now() >= autoScrollUntil.current) follow();
   }, [messages.dataUpdatedAt, timeline.length]);
 
-  // `?m=` (or a quote clicked): find the message (paging back up to FOCUS_MAX_PAGES), scroll to it,
-  // highlight it once.
-  const [focusTarget, setFocusTarget] = useState(focusMessageId);
-  const [focusDone, setFocusDone] = useState(!focusMessageId);
+  // `?m=` (or a quote clicked): find the message, scroll to it and highlight it once.
   const focusPages = useRef(0);
   const jumping = useRef(false);
   const found = focusTarget ? timeline.some((i) => i.kind === "message" && i.message.id === focusTarget) : false;
@@ -2088,6 +2098,7 @@ function ChannelView({
       highlightMessage(scroller.current, focusTarget);
       return;
     }
+    if (needsAnchor && anchorRead.isPending) return;
     // A thread view holds all it can show: nothing to page in.
     if (thread || olderState === "done" || focusPages.current >= FOCUS_MAX_PAGES) {
       // A cached page refreshing may still bring it.
@@ -2111,7 +2122,7 @@ function ChannelView({
       focusPages.current += 1;
       loadOlder(FOCUS_PAGE);
     }
-  }, [found, focusDone, focusTarget, serverRead, olderState, older.length, messages.isFetching]);
+  }, [found, focusDone, focusTarget, serverRead, olderState, older.length, messages.isFetching, needsAnchor, anchorRead.isPending]);
   /** A quote was clicked: the original on screen, or paged in like `?m=`. */
   const jumpTo = (messageId: string) => {
     if (highlightMessage(scroller.current, messageId)) {

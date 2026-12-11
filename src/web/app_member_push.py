@@ -13,8 +13,23 @@ from src.agents.principal import MEMBER, OWNER, Principal
 from src.utils.ids import workspace_owner_id
 
 
+def work_alert_allowed(root, actor, now):
+    """Desktop background alerts follow the existing non-urgent replies preferences."""
+    from src.gateway.mobile_devices import MobileDevices, MobileStoreError
+    from src.scheduling.notices import in_quiet_hours
+    from src.workflow.members import phone_push_prefs
+
+    try:
+        if actor.is_owner:
+            return MobileDevices(root).push_preferences().get("replies", False) and not in_quiet_hours(now)
+        prefs = phone_push_prefs.view(root, actor.id)
+        return prefs["categories"].get("replies", False) and not phone_push_prefs.in_quiet(prefs["quiet"], now)
+    except (MobileStoreError, OSError, ValueError):
+        return False
+
+
 async def candidates(root: str, member_id: Optional[str], now: datetime) -> Optional[List[Dict[str, Any]]]:
-    from src.web import app_mentions, app_notice_inbox, app_waiting
+    from src.web import app_mentions, app_notice_inbox, app_waiting, app_work_inbox
     from src.workflow.members.registry import Damaged, MemberRegistry, Refused
     actor = Principal(MEMBER, member_id, root) if member_id is not None else Principal(OWNER, workspace_owner_id(root), root)
     try:
@@ -24,10 +39,9 @@ async def candidates(root: str, member_id: Optional[str], now: datetime) -> Opti
 
     def read():
         mentions = app_mentions.items(root, actor)
-        if member_id is None:
-            return app_notice_inbox.push_candidates(root, None, mentions=mentions, now=now)
-        with MemberRegistry(root).while_member_active(actor):
-            return app_notice_inbox.push_candidates(root, member_id, waiting=waiting, mentions=mentions, now=now)
+        work = app_work_inbox.items(root, actor)
+        with MemberRegistry(root).while_actor_current(actor):
+            return app_notice_inbox.push_candidates(root, member_id, waiting=waiting, mentions=mentions, work=work, now=now)
     try:
         return await asyncio.to_thread(read)
     except (Refused, Damaged, app_notice_inbox.InboxUnavailable, app_mentions.MentionsUnavailable, OSError, ValueError):

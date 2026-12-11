@@ -3272,6 +3272,8 @@ export interface ChannelMessageTaskDispatch {
   revision?: number;
   canAccept?: boolean;
   canRequestChanges?: boolean;
+  basisChanged?: boolean;
+  approvedSpec?: { id: string; title: string; version: number; source?: MentionEvidenceSource };
   peer?: { handle: string; state: ChannelBoardItem["state"]; result?: string };
   history?: {
     revision: number;
@@ -5869,12 +5871,23 @@ export interface Mission {
     deliveries: number;
   };
   runningTasks: number;
+  latestStep?: {
+    taskId: string;
+    trigger: string;
+    status: string;
+    createdAt: string;
+    finishedAt: string | null;
+  } | null;
+  pendingNote?: string | null;
   /** Your role in it. */
   role: MissionRole;
   /** You may start work, decide, review, pause and stop. */
   canAct: boolean;
   /** You may change who decides (the owner only). */
   canManage: boolean;
+  canDrive?: boolean;
+  canSaveWiki?: boolean;
+  basis?: SharedWorkBasis;
   /** You may close it: the owner and whoever set the goal (ADR-038 step 7). */
   canClose?: boolean;
   /** You set this goal (a member): you act and close like its owner. */
@@ -6441,6 +6454,10 @@ export type NotificationKind =
   | "issue_comment"
   | "issue_status"
   | "approval"
+  | "mission_decision"
+  | "mission_delivery"
+  | "mission_blocked"
+  | "work_review"
   | "mission_finished"
   | "mission_stopped"
   /** ADR 0053: the agent told people what a routine found. Opens its message (`source.channelId`, `messageId`). */
@@ -6714,6 +6731,10 @@ export interface NotificationSource {
   approvalId?: string;
   questionId?: string;
   missionId?: string;
+  decisionId?: string;
+  deliveryId?: string;
+  taskId?: string;
+  revision?: number;
   routineId?: string;
   /** `skill_update`: the skill. */
   skillId?: string;
@@ -6841,19 +6862,57 @@ export interface MentionRequest {
 export type MentionRequestMessage = Pick<Message, "id" | "body" | "author" | "createdAt" | "threadId">;
 export type MentionEvidenceSource = Omit<MentionRequestSource, "workRef">;
 
+export interface ConfirmedAgreement {
+  scope: "channel" | "topic";
+  text: string;
+  revision: number;
+  source: MentionEvidenceSource;
+  createdAt: string;
+}
+
+interface SharedWorkDecision {
+  question: string;
+  chosen: string;
+  source: MentionEvidenceSource;
+  revision: number | string;
+  summary?: string;
+  note?: string;
+}
+
+export interface SharedWorkBasis {
+  version?: string;
+  facts: {
+    agreements?: ConfirmedAgreement[];
+    background?: string;
+    backgroundRevision?: string;
+    memories?: string[];
+    memoryVersions?: { id: string; revision: string }[];
+    decisions?: SharedWorkDecision[];
+    discussionDecisions?: SharedWorkDecision[];
+    deliveryChanges?: { note: string; summary: string; source: MentionEvidenceSource; revision: string };
+    approvedHandoff?: {
+      id: string;
+      version: number;
+      title: string;
+      source: MentionEvidenceSource;
+      goal?: string;
+      outOfScope?: string;
+      acceptance?: string[];
+      body?: string;
+    };
+  };
+  missing?: unknown[];
+  conflicts?: unknown[];
+}
+
 export interface MentionRequestDetail {
   request: MentionRequest;
   message: MentionRequestMessage;
   references: MentionRequestMessage[];
   canDraft?: boolean;
   workUnavailable?: boolean;
-  agreements?: {
-    scope: "channel" | "topic";
-    text: string;
-    revision: number;
-    source: MentionEvidenceSource;
-    createdAt: string;
-  }[];
+  agreements?: ConfirmedAgreement[];
+  basis?: SharedWorkBasis;
   work?: {
     id: string;
     number: number;
@@ -6862,6 +6921,13 @@ export interface MentionRequestDetail {
     assignee?: ChannelMember;
     updatedAt: string;
     source: MentionEvidenceSource;
+    submission?: {
+      taskId: string;
+      revision: number;
+      state: ChannelBoardItem["state"];
+      result?: string;
+      peer?: { state: ChannelBoardItem["state"]; result?: string };
+    };
   };
 }
 
@@ -6888,6 +6954,8 @@ export interface AppNotification {
   feedbackable?: boolean;
   feedback?: NotificationFeedback | null;
   request?: MentionRequest;
+  /** Informational only. The source card checks every action again. */
+  allowedActions?: string[];
 }
 
 /** "Don't notify me about this kind" / "Should have told me sooner". */

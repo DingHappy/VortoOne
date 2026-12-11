@@ -16,6 +16,8 @@ from src.agents.principal import Principal
 from src.web import app_views as views
 from src.workflow.board.channel_tasks import dispatch_view, message_channel
 from src.workflow.board.store import Board, BoardError, NotFound
+from src.utils.ids import workspace_owner_id
+from src.workflow.members import inbox_events
 
 MAX_HANDOFF = 4000
 
@@ -115,8 +117,21 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True)
             if dispatch is not None:
                 if job["follow_dispatch"] and dispatch["state"] == "in_review" and can_edit(board.root, who):
-                    dispatch["canAccept"] = who.is_owner
-                    dispatch["canRequestChanges"] = who.id == job["actor_id"]
+                    from src.workflow.board.channel_tasks import require_review_basis
+                    from src.workflow.board.store import WorkChanged
+                    from src.workflow.tasks.tasks import TaskLedger
+
+                    task = TaskLedger(board.root).load(dispatch["taskId"], strict_io=True)
+                    try:
+                        basis = require_review_basis(board.root, who, task)
+                    except WorkChanged:
+                        dispatch["basisChanged"] = True
+                    else:
+                        if basis:
+                            dispatch["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source")
+                                                        if key in basis}
+                        dispatch["canAccept"] = who.is_owner
+                        dispatch["canRequestChanges"] = who.id == job["actor_id"]
                 row["channelDispatch"] = dispatch
     return row
 
@@ -170,6 +185,8 @@ def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> D
     if "assignee" in patch:
         _check_actor(root, patch["assignee"])
     updated = board.update(issue_id, _actor_of(who), patch)
+    if message_channel(updated):
+        inbox_events.notify_members(root, (workspace_owner_id(root), updated["createdBy"]["id"]))
     return _view(board, updated, who, detail=True)
 
 
@@ -180,6 +197,8 @@ def delete(root: str, who: Principal, issue_id: str) -> None:
     if not who.is_owner and (issue.get("createdBy") or {}).get("id") != who.id:
         raise Refused("只有建卡的人和所有者能删这张卡")
     board.delete(issue_id)
+    if message_channel(issue):
+        inbox_events.notify_members(root, (workspace_owner_id(root), issue["createdBy"]["id"]))
 
 
 def set_audience(root: str, who: Principal, issue_id: str, choice: Any) -> Dict[str, Any]:
@@ -197,6 +216,8 @@ def set_criterion(root: str, who: Principal, issue_id: str, criterion_id: str, d
     board = Board(root)
     _visible(root, who, board.issue(issue_id))
     issue = board.set_criterion(issue_id, criterion_id, done, _actor_of(who), expected_text=expected_text)
+    if message_channel(issue):
+        inbox_events.notify_members(root, (workspace_owner_id(root), issue["createdBy"]["id"]))
     return _view(board, issue, who, detail=True)
 
 

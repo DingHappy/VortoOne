@@ -1832,6 +1832,8 @@
     "sendPeer": "发起复核",
     "feedback": "@{{name}} 的复核意见",
     "rework": "退回修改",
+    "basisChanged": "本次提交的来源消息或批准规格已变化，请重新确认工作依据。",
+    "approvedSpec": "批准规格 · {{title}} v{{version}}",
     "unchecked": "还有 {{remaining}} 条验收项需要核对。",
     "changeNote": "需要修改什么？已有的复核意见会一并交回。",
     "sendBack": "交回原负责人",
@@ -1919,6 +1921,16 @@
     "openItem": "{{action}}，{{title}}"
   },
   "channel": {
+    "workBasis": {
+      "title": "已确认的工作依据",
+      "approvedSpec": "已批准规格 · {{title}} · v{{version}}",
+      "revision": "修订 {{revision}}",
+      "decided": "本话题已拍板",
+      "outOfScope": "不在范围内 · {{text}}",
+      "missing": "部分工作依据暂不可用，请核对原始来源再处理。",
+      "conflict": "部分要求存在冲突，请核对原始来源再处理。",
+      "submission": "交付版本 v{{revision}}"
+    },
     "recommendation": {
       "dispatch": {
         "confirm": "确认派发",
@@ -4274,6 +4286,16 @@
   },
   "notifications": {
     "title": "通知",
+    "work": {
+      "decision": "等你决定 · {{title}}",
+      "delivery": "等你验收 · {{title}}",
+      "blocked": "需要检查阻塞来源 · {{title}}",
+      "review": "等你复核 · {{title}}",
+      "unavailable": "这项待办已处理，或你已没有查看权限。",
+      "checkFailed": "暂时无法核对这项待办，请重试。",
+      "pushDecision": "有一项工作待决定。",
+      "pushReview": "有一项工作待验收或复核。"
+    },
     "planLent": {
       "takeBack": "收回",
       "takeBackAll": "从所有智能体收回",

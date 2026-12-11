@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { QueryClient } from "@tanstack/react-query";
 import { createHttpApi } from "../packages/client/src/api/http-client";
+import { keys } from "../packages/client/src/api/keys";
+import { applyNotificationEvent } from "../packages/client/src/api/queries";
+import type { AppNotification } from "../packages/client/src/api/types";
+import { allItems, openTarget, replyTarget, type NotificationPages } from "../packages/client/src/lib/notifications";
 
 test("channel boards return the shared background without exposing owner settings", async () => {
   const shared = { background: "Small teams", memories: ["Offline first"] };
@@ -61,4 +66,38 @@ test("channel review uses the displayed task revision and never resends agent ou
     { taskId: "task-1", revision: 1, action: "rework", note: "Recheck sample size" },
     { taskId: "task-1", revision: 2, action: "accept" },
   ]);
+});
+
+test("a live delivery replaces a decision with the same badge count only in its recipient's inbox", () => {
+  const qc = new QueryClient();
+  const org = "workspace";
+  const stamp = "2026-12-11T12:00:00Z";
+  const decision: AppNotification = {
+    id: "decision", kind: "mission_decision", waiting: true, actors: [], count: 1,
+    source: { channelId: "refunds", threadId: "goal", messageId: "original-decision" }, latest: {},
+    createdAt: stamp, updatedAt: stamp, readAt: stamp, doneAt: null, snoozedUntil: null,
+  };
+  const delivery: AppNotification = {
+    ...decision, id: "delivery", kind: "mission_delivery",
+    source: { ...decision.source, messageId: "original-delivery" },
+  };
+  const alex = keys.notificationList(org, "waiting", "alex");
+  const mia = keys.notificationList(org, "waiting", "mia");
+  const page = { items: [decision], counts: { all: 1, mentions: 0, waiting: 1, unread: 0, reactions: 0 }, nextCursor: null };
+  qc.setQueryData(keys.me, { user: { id: "alex" } });
+  qc.setQueryData(alex, { pages: [page], pageParams: [""] });
+  qc.setQueryData(mia, { pages: [page], pageParams: [""] });
+  qc.setQueryData(keys.notificationCount(org, "alex"), { unread: 0, waiting: 1 });
+
+  applyNotificationEvent(qc, org, { type: "notification.upserted", notification: delivery, alert: false });
+  applyNotificationEvent(qc, org, { type: "notification.removed", id: decision.id });
+
+  assert.deepEqual(allItems(qc.getQueryData<NotificationPages>(alex)), [delivery]);
+  assert.deepEqual(allItems(qc.getQueryData<NotificationPages>(mia)), [decision]);
+  assert.deepEqual(qc.getQueryData(keys.notificationCount(org, "alex")), { unread: 0, waiting: 1 });
+  assert.deepEqual(openTarget(delivery), {
+    to: "/org/$orgId/threads/$threadId", params: { threadId: "goal" }, search: { m: "original-delivery" },
+  });
+  assert.equal(replyTarget(delivery), null);
+  qc.clear();
 });

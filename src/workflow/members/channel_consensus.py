@@ -23,34 +23,26 @@ def _exists(conn):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_consensus'").fetchone()
 
 
-def _active(conn, channel, thread=None):
+def _active(conn, channel, thread=None, *, all_topics=False):
     if not _exists(conn):
         return []
     return conn.execute(
-        "SELECT c.*, m.created AS source_created, m.thread AS source_thread FROM channel_consensus c"
+        "SELECT c.*, m.created AS source_created FROM channel_consensus c"
         " JOIN messages m ON m.id=c.message AND m.channel=c.channel"
         " JOIN messages root ON root.id=c.thread AND root.channel=c.channel"
         " WHERE c.channel=? AND c.scope IN ('channel','topic') AND m.removed=0 AND root.removed=0"
         " AND root.thread IS NULL AND COALESCE(m.thread,m.id)=c.thread"
-        " AND (? IS NULL OR c.scope='channel' OR c.thread=?) ORDER BY c.rowid DESC",
-        (channel, thread, thread)).fetchall()
-
-
-def confirmed(conn, channel, thread):
-    rows = _active(conn, channel, thread)
-    return [{"scope": r["scope"], "text": r["body"], "source": r["message"], "revision": r["revision"]}
-            for r in reversed(rows)]
+        " AND (c.scope='channel' OR c.thread=? OR ?) ORDER BY c.rowid DESC",
+        (channel, thread, all_topics)).fetchall()
 
 
 def evidence(conn, channel, thread):
     """Visible, confirmed agreements with links to their supporting messages."""
     result = []
     for row in reversed(_active(conn, channel, thread)):
-        if row["thread"] != thread or channel_threads.read(conn, thread).archived_at:
+        if channel_threads.read(conn, row["thread"]).archived_at:
             continue
-        source = {"channelId": channel, "messageId": row["message"]}
-        if row["source_thread"]:
-            source["threadId"] = row["source_thread"]
+        source = {"channelId": channel, "threadId": row["thread"], "messageId": row["message"]}
         result.append({"scope": row["scope"], "text": row["body"], "revision": row["revision"],
                        "source": source, "createdAt": row["source_created"]})
     return result
@@ -61,7 +53,7 @@ def board(history, actor, channel):
         if conn is None:
             return {}
         entries = [{"messageId": r["message"], "threadId": r["thread"], "scope": r["scope"],
-                    "text": r["body"], "revision": r["revision"]} for r in _active(conn, channel)]
+                    "text": r["body"], "revision": r["revision"]} for r in _active(conn, channel, all_topics=True)]
         if actor.is_owner:
             seen = (" AND NOT EXISTS (SELECT 1 FROM channel_consensus c WHERE c.message=m.id)"
                     if _exists(conn) else "")

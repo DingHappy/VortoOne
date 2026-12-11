@@ -559,7 +559,8 @@ public final class MobileV2API: Sendable {
         channelId: String,
         before: String = "",
         limit: Int = 60,
-        threadId: String = ""
+        threadId: String = "",
+        anchor: String? = nil
     ) async throws -> [V2Message] {
         var query = [
             URLQueryItem(name: "channelId", value: channelId),
@@ -567,6 +568,7 @@ public final class MobileV2API: Sendable {
         ]
         if !before.isEmpty { query.append(URLQueryItem(name: "before", value: before)) }
         if !threadId.isEmpty { query.append(URLQueryItem(name: "threadId", value: threadId)) }
+        if let anchor { query.append(URLQueryItem(name: "anchor", value: anchor)) }
         let resp: V2MessagesResponse = try await request(
             origin: origin,
             method: "GET",
@@ -677,6 +679,16 @@ public final class MobileV2API: Sendable {
             path: "/api/mobile/v2/notifications/read",
             token: token,
             body: Body(noticeId: noticeId, read: true, readAll: readAll, filter: filter)
+        )
+    }
+
+    public func openNotification(origin: String, token: String, id: String) async throws -> V2Notification {
+        try await request(
+            origin: origin,
+            method: "POST",
+            path: "/api/mobile/v2/notifications/read",
+            token: token,
+            body: ["noticeId": id]
         )
     }
 

@@ -568,7 +568,7 @@ struct ActivityTabView: View {
 
         // 6. 需要关注的 @提及 与待办通知
         if !waitingNotifications.isEmpty {
-            notificationsSection(title: "@你与待关注", items: waitingNotifications)
+            notificationsSection(title: "等你处理", items: waitingNotifications, waiting: true)
         }
 
         if !hasWorkbenchItems {
@@ -726,9 +726,9 @@ struct ActivityTabView: View {
         .contentShape(Rectangle())
     }
 
-    private func notificationsSection(title: String, items: [V2Notification]) -> some View {
+    private func notificationsSection(title: String, items: [V2Notification], waiting: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            VortoSectionHeader(title: title, count: items.count)
+            VortoSectionHeader(title: title, count: waiting ? store.waitingNotificationsCount : items.count)
                 .padding(.horizontal, 16)
 
             VortoEditorialCard(padding: 0) {
@@ -748,6 +748,13 @@ struct ActivityTabView: View {
                 }
             }
             .padding(.horizontal, 16)
+            if store.notificationCursor != nil && (!waiting || items.count < store.waitingNotificationsCount) {
+                Button("加载更多") {
+                    Task { await store.loadMoreNotifications() }
+                }
+                .disabled(store.isLoadingMoreNotifications)
+                .padding(.horizontal, 16)
+            }
         }
     }
 
@@ -761,6 +768,10 @@ struct ActivityTabView: View {
 
     private func openNotificationTarget(_ notice: V2Notification) {
         Task {
+            if notice.isWorkWaiting {
+                await store.openWorkNotification(notice)
+                return
+            }
             await store.markNotificationRead(notice)
             if let cid = notice.targetChannelId, let target = store.conversationItem(for: cid) {
                 jumpToConversation(target)
@@ -795,6 +806,8 @@ private struct NotificationRow: View {
         case "mention": return ("at", Palette.accent)
         case "dm": return ("bubble.left.fill", Palette.accent)
         case "approval": return ("checkmark.shield.fill", Palette.warnText)
+        case "mission_decision", "mission_delivery", "mission_blocked", "work_review":
+            return ("checklist", Palette.warnText)
         case "task_failed", "task_stuck": return ("exclamationmark.triangle.fill", Palette.dangerText)
         default: return ("sparkles", Palette.accent)
         }

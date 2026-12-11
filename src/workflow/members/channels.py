@@ -375,7 +375,10 @@ class TeamChannels:
             channel.update(title=title, channel=metadata)
             access = self._access(state, actor, channel)
             # Someone can restrict a channel enough to lose their own access. Return only a receipt.
-            return self._describe(channel, access, self._position(state, actor, channel)) if access.visible else None
+            result = self._describe(channel, access, self._position(state, actor, channel)) if access.visible else None
+        if "visibility" in change or "audienceRoleIds" in change:
+            inbox_events.notify_workspace(self.registry.root)
+        return result
 
     def card(self, actor, channel_id, *, agents=None):
         """agents：调用方认得、还在团队里的 agent（专员 id → 界面资料），已删掉的不算。"""
@@ -719,8 +722,7 @@ class TeamChannels:
                 self._add_person(state, channel, person, _stamp(datetime.now(timezone.utc)))
             elif access.joined:
                 channel["joined"].pop(person)
-        if not joining:
-            inbox_events.notify_member(self.registry.root, actor.id)
+        inbox_events.notify_member(self.registry.root, actor.id)
 
     def set_person(self, actor, channel_id, person, joined):
         with self.registry._change() as state:
@@ -730,8 +732,7 @@ class TeamChannels:
                 self._add_person(state, channel, person, _stamp(datetime.now(timezone.utc)))
             else:
                 channel["joined"].pop(person, None)
-        if not joined:
-            inbox_events.notify_member(self.registry.root, self.history.person_id(person))
+        inbox_events.notify_member(self.registry.root, self.history.person_id(person))
 
     def roster(self, actor, channel_id, *, agents=None):
         state = self.registry.snapshot()
@@ -780,14 +781,21 @@ class TeamChannels:
             changed = (set(old["allow"]) ^ allowed) | (set(old["deny"]) ^ denied)
             if not changed <= access.permissions:
                 raise Refused("只能修改自己在这个频道持有的权限")
-            if not (allowed or denied):
+            if allowed or denied:
+                if len(rest) >= MAX_OVERRIDES:
+                    raise ValueError("频道权限例外已到上限")
+                rule = {"target": target, "allow": sorted(allowed), "deny": sorted(denied)}
+                channel["overrides"] = rest + [rule]
+                result = self._describe_override(rule)
+            else:
                 channel["overrides"] = rest
-                return None
-            if len(rest) >= MAX_OVERRIDES:
-                raise ValueError("频道权限例外已到上限")
-            result = {"target": target, "allow": sorted(allowed), "deny": sorted(denied)}
-            channel["overrides"] = rest + [result]
-            return self._describe_override(result)
+                result = None
+        if changed:
+            if target["type"] == "person":
+                inbox_events.notify_member(self.registry.root, self.history.person_id(target["id"]))
+            else:
+                inbox_events.notify_workspace(self.registry.root)
+        return result
 
     def search(self, actor, needle, *, channel_ids=None, after="", before="", oldest=False, limit=20,
                legacy_mentions=False):
@@ -869,6 +877,11 @@ class TeamChannels:
             self._find(state, actor, channel_id, archived=False, joined=True)
             return self.history.messages(channel_id, self._actor_key(actor), before=before, thread=thread, after=after,
                                          limit=min(max(limit, 1), 200))
+
+    def anchored_message(self, actor, channel_id, message_id, *, thread=None):
+        with self.registry._locked_state() as state:
+            self._find(state, actor, channel_id, archived=False, joined=True)
+            return self.history.anchored_message(channel_id, self._actor_key(actor), message_id, thread=thread)
 
     def reply_context(self, actor, channel_id, message_id, *, limit):
         """Only follow visible, older replies within this channel. Never fill gaps from ambient chat."""

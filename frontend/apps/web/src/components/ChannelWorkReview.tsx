@@ -8,6 +8,7 @@ import {
 import { errorText } from "@vortoone/client/lib/errors";
 import { Alert, Button, Field, Select, Textarea } from "@vortoone/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
@@ -63,6 +64,7 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
   const { revision, taskId, peer } = run;
   const target = taskId && revision && run.state === "in_review" ? { taskId, revision } : null;
   const reviewing = peer && !["done", "canceled", "failed"].includes(peer.state);
+  const spec = run.approvedSpec;
   const remaining = issue.criteria.filter((item) => !item.done).length;
   const busy = decision.isPending;
   return (
@@ -71,6 +73,13 @@ export function ChannelWorkReview({ issue, run }: { issue: Issue; run: ChannelMe
         {revision && <>v{revision} · </>}
         {t(`channelMessageTask.dispatch.${run.state}`)}
       </p>
+      {run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
+      {spec && (spec.source?.threadId ? (
+        <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
+          params={{ orgId: org.id, threadId: spec.source.threadId }} search={{ m: spec.source.messageId }}>
+          {t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}
+        </Link>
+      ) : <p className="small muted">{t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}</p>)}
       {run.result && <p className="issue-channel-result">{run.result}</p>}
       {peer && (
         <div className="issue-channel-review__peer">

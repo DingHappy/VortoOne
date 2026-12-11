@@ -1,6 +1,7 @@
 """Role-only tool assembly and main-Agent adapters for registered specialists."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -208,11 +209,10 @@ def build_staff_member(root, role, member, *, check, llm=None, agent_factory=Non
 
 
 async def execute_staff(root, task, work, role, member, check, *, approval_service=None):
-    from src.agents.taint import merge_nested_taint
-    from src.agents.team_members import member_prompt
-    check()
-    from src.workflow.members.team_context import channel_context
     from src.workflow.tasks.tasks import is_private_channel_draft
+    from src.workflow.staff.channel_context import load_context, require_current_context
+
+    check()
     where = task.collaboration['dispatch'].get('channel')
     shared = ''
     if where:
@@ -220,7 +220,20 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
         from src.agents.team_tools import team_tools_available
         can_fetch = (not role.get('project_binding') and not is_private_channel_draft(task)
                      and team_tools_available() and (member['engine'] == 'codex' or team_tools_transport(member['engine'])))
-        shared = channel_context(root, where, full_spec=not can_fetch)
+        task, shared = await asyncio.to_thread(load_context, root, task, work, full_spec=not can_fetch)
+    result = await _execute_staff(root, task, work, role, member, check, shared=shared,
+                                  approval_service=approval_service)
+    if where:
+        await asyncio.to_thread(require_current_context, root, task)
+    return result
+
+
+async def _execute_staff(root, task, work, role, member, check, *, shared, approval_service=None):
+    from src.agents.taint import merge_nested_taint
+    from src.agents.team_members import member_prompt
+    from src.workflow.tasks.tasks import is_private_channel_draft
+
+    where = task.collaboration['dispatch'].get('channel')
     if is_private_channel_draft(task):
         return await _execute_channel_draft(root, task, role, member, check, approval_service, shared=shared)
     from src.workflow.staff.initiators import initiator_of, member_authority, plan_allows, require_member_operations, role_for_member
@@ -274,15 +287,11 @@ async def execute_staff(root, task, work, role, member, check, *, approval_servi
         from contextlib import nullcontext
         from src.agents.team_members import execute_development
         from src.agents.team_engines import run_developer
+        from src.workflow.staff.channel_context import require_current_context
         from src.workflow.staff.projects import check as check_project
         def record(delivery):
             check()
-            if where and where.get('specId'):
-                from src.workflow.members.spec_cards import SpecCards
-                from src.workflow.members.registry import MemberRegistry
-                latest = SpecCards(MemberRegistry(root).directory).by_handoff(where['id'], where['thread'])
-                if not latest or latest['id'] != where['specId']:
-                    raise ValueError('开发期间规格已更新，请根据最新版重新检查后交付')
+            require_current_context(root, task)
             work.update_staff_action(task.id, task.collaboration['round'],
                 lambda current: current.collaboration.update(delivery=delivery))
         from src.workflow.staff.executions import StaffExecution
@@ -489,6 +498,8 @@ async def _execute_channel_draft(root, task, role, member, check, service, *, sh
             }, ensure_ascii=False)},
         ], max_tokens=1800)
         check()
+        if draft_context(root, task) != extra:
+            raise ValueError('本次复核或修改的交付版本已变化，请重新读取当前提交')
         text = reply.get('content')
         if reply.get('tool_calls') or not isinstance(text, str) or not text.strip():
             raise ValueError('智能体没有交回可核对的内容')

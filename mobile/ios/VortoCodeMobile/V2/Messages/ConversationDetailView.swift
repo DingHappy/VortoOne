@@ -9,6 +9,7 @@ struct ConversationDetailView: View {
     let conversation: ConversationItem
     var threadId: String? = nil
     var rootMessage: V2Message? = nil
+    var focusMessageId: String? = nil
 
     @State private var draft: String = ""
     @State private var replyTarget: V2Message?
@@ -36,6 +37,11 @@ struct ConversationDetailView: View {
 
     private var messages: [V2Message] {
         store.messagesByChannel[messageKey] ?? []
+    }
+
+    private var hasFocusedMessage: Bool {
+        guard let focusMessageId else { return false }
+        return messages.contains { $0.id == focusMessageId }
     }
 
     private var channelApprovals: [V2Approval] {
@@ -148,6 +154,7 @@ struct ConversationDetailView: View {
                                     }
                                 }
                             )
+                            .background(msg.id == focusMessageId ? Palette.accent.opacity(0.08) : .clear)
                             .id(msg.id)
                         }
 
@@ -190,12 +197,16 @@ struct ConversationDetailView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .background(Palette.bg)
                 .onChange(of: messages.count) { _, _ in
+                    guard focusMessageId == nil else { return }
                     withAnimation(.easeOut(duration: 0.2)) {
                         proxy.scrollTo("bottom-anchor", anchor: .bottom)
                     }
                 }
                 .onAppear {
-                    proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    if focusMessageId == nil { proxy.scrollTo("bottom-anchor", anchor: .bottom) }
+                }
+                .onChange(of: hasFocusedMessage, initial: true) { _, visible in
+                    if visible, let focusMessageId { proxy.scrollTo(focusMessageId, anchor: .center) }
                 }
             }
 
@@ -299,8 +310,8 @@ struct ConversationDetailView: View {
                 }
             }
         }
-        .task(id: messageKey) {
-            await store.loadMessages(channelId: conversation.id, threadId: threadId ?? "")
+        .task(id: "\(messageKey)#\(focusMessageId ?? "")") {
+            await store.loadMessages(channelId: conversation.id, threadId: threadId ?? "", focusMessageId: focusMessageId)
         }
         .onDisappear {
             speech.stop()

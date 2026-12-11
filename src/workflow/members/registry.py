@@ -488,6 +488,9 @@ class MemberRegistry:
             if look is not None:
                 record["look"] = _look({**(record.get("look") or {}), **look})
             record.update(items=sorted(changed.items), computer=changed.computer, act=changed.act)
+        if changed.items != posts[group_id].items or changed.act != posts[group_id].act:
+            from src.workflow.members import inbox_events
+            inbox_events.notify_workspace(self.root)
 
     def set_permission_row(self, actor: Principal, item: str | None, everyone: int,
                            levels: Mapping[str, int]) -> Dict[str, Any]:
@@ -521,7 +524,10 @@ class MemberRegistry:
                                                     items=items, computer=computer, act=None)
                 if changed != current:
                     state["groups"][group_id].update(items=sorted(changed.items), computer=changed.computer)
-            return state
+        if item is not None:
+            from src.workflow.members import inbox_events
+            inbox_events.notify_workspace(self.root)
+        return state
 
     def delete_group(self, actor: Principal, group_id: str) -> None:
         """删除身份组。持有它的成员随之失去它；带着它的邀请在接受时自动跳过它。"""
@@ -545,6 +551,8 @@ class MemberRegistry:
                                         if item["target"] != {"type": "role", "id": group_id}]
             for member_id in state["members"]:
                 self._prune_department_membership(state, member_id)
+        from src.workflow.members import inbox_events
+        inbox_events.notify_workspace(self.root)
 
     def reorder_groups(self, actor: Principal, order: Iterable[str]) -> None:
         with self._change() as state:
@@ -567,7 +575,10 @@ class MemberRegistry:
             self._check_member_group_changes(owner, held, posts, state["order"], current, wanted)
             member["groups"] = wanted
             self._prune_department_membership(state, str(member_id))
-            return wanted
+        if set(current) != set(wanted):
+            from src.workflow.members import inbox_events
+            inbox_events.notify_member(self.root, member_id)
+        return wanted
 
     @staticmethod
     def _check_member_group_changes(owner, held, posts, order, current, wanted) -> None:
@@ -1157,3 +1168,5 @@ class MemberRegistry:
                 state["agent_levels"][agent] = levels
             else:
                 state["agent_levels"].pop(agent, None)
+        from src.workflow.members import inbox_events
+        inbox_events.notify_member(self.root, member_id)

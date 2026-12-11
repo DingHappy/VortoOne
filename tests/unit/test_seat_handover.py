@@ -6,10 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from src.agents import checkpoints
+from src.agents.principal import OWNER, Principal
+from src.memory import team_memory
 from src.utils.state_dir import state_dir
-from src.web import app_seat_handover
+from src.web import app_channels, app_seat_handover, app_views
 from src.workflow.members.registry import MemberRegistry
 from src.workflow.members.seat_waits import SeatWaits
+from src.workflow.members.spec_cards import SpecCards
+from src.workflow.specs import render
 from tests.unit.test_channel_agents_answer import (  # noqa: F401 - pytest fixtures
     _client,
     _say,
@@ -39,11 +43,15 @@ async def test_another_seat_of_the_same_role_takes_over_when_quota_runs_out(team
     _seat(team, "dev-claude", "dev", "claude-code")
     _seat(team, "dev-gemini", "dev", "gemini-cli")
     _quotas(team, **{"claude-code": (50, 1), "gemini-cli": (50, 5)})
+    fact = team_memory.share(team.root, "refund", "旧规则仅写草稿", "owner")
     calls = []
+    prompts = []
 
     async def harness(harness_id, prompt, **kwargs):
         calls.append(harness_id)
+        prompts.append(prompt)
         if harness_id == "claude-code":
+            team_memory.edit(team.root, fact["id"], "新规则先核对原支付路径", "owner")
             return {"ok": False, "rateLimited": True, "error": "usage limit reached", "harnessId": harness_id}
         return {"ok": True, "text": "接手做完了", "harnessId": harness_id}
     monkeypatch.setattr("src.agents.harness_registry.run_harness_turn", harness)
@@ -53,9 +61,46 @@ async def test_another_seat_of_the_same_role_takes_over_when_quota_runs_out(team
         await asyncio.sleep(0.3)
     bodies = _thread(team, posted["id"])
     assert calls == ["claude-code", "gemini-cli"]
+    assert "旧规则仅写草稿" in prompts[0]
+    assert "新规则先核对原支付路径" in prompts[1] and "旧规则仅写草稿" not in prompts[1]
     assert any("dev-claude 的额度用完了，dev-gemini 接手接着做" in body for body in bodies), bodies
     assert not any("没能完成" in body for body in bodies)
     assert _waits(team).next_at() is None
+
+
+async def test_a_new_seat_does_not_silently_rebind_to_a_replaced_spec(team, monkeypatch):
+    _seat(team, "dev-claude", "dev", "claude-code")
+    _seat(team, "dev-gemini", "dev", "gemini-cli")
+    _quotas(team, **{"claude-code": (50, 1), "gemini-cli": (50, 5)})
+    channels = app_channels.channels(team.root)
+    specs = SpecCards(channels.registry.directory)
+    owner = Principal(OWNER, app_views.owner_id(team.root))
+
+    def approve(version, criterion, thread=None):
+        card = specs.submit(channel="source", thread="source", staff="pm", agent=team.agent, page="page",
+                            slug="refund", title="退款", version=version, acceptance=[criterion],
+                            body=render(goal="交付退款", scenarios="退款", acceptance=[criterion]))
+        specs.decide(card["id"], state="approved", person=owner.id, target=team.channel_id)
+        message = channels.post(owner, team.channel_id, "已批准退款规格", thread=thread,
+                                card="spec:handoff:" + card["id"])
+        topic = thread or message["id"]
+        specs.handed_off(card["id"], topic)
+        return topic
+
+    topic = approve(1, "核对原支付路径")
+    called = []
+
+    async def harness(harness_id, prompt, **_kwargs):
+        called.append(harness_id)
+        assert "核对原支付路径" in prompt
+        approve(2, "新增余额退款", topic)
+        return {"ok": False, "rateLimited": True, "error": "usage limit reached", "harnessId": harness_id}
+
+    monkeypatch.setattr("src.agents.harness_registry.run_harness_turn", harness)
+    async with _client(team) as browser:
+        await _say(browser, team, "@dev-claude 开始", threadId=topic)
+        await _until(lambda: any("无法按原授权和绑定版本接手" in body for body in _thread(team, topic)))
+    assert called == ["claude-code"] and _waits(team).next_at() is None
 
 
 async def test_with_no_other_seat_it_waits_then_the_same_seat_carries_on(team, monkeypatch):

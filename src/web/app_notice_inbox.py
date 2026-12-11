@@ -187,17 +187,18 @@ def _waiting_item(approval):
             "createdAt": stamp, "updatedAt": stamp}
 
 
-def _with_waiting(items, waiting, mentions=()):
+def _with_waiting(items, waiting, mentions=(), work=()):
     """等你处理的排在前面，其余按时间新的在前（与界面的排序一致）。「@我」（``app_mentions``）也并进来。"""
     from src.web.app_mentions import public
     merged = {**{item["id"]: item for item in map(_waiting_item, waiting or ())},
-              **{item["id"]: public(item) for item in mentions or ()}, **items}
+              **{item["id"]: public(item) for item in mentions or ()},
+              **{item["id"]: item for item in work}, **items}
     ordered = sorted(merged.items(), key=lambda entry: entry[1]["createdAt"], reverse=True)
     def priority(entry):
         item = entry[1]
         request = item.get("request") or {}
         if item["waiting"]:
-            return 0 if item["kind"] == "approval" or request.get("kind") == "decision" else 1
+            return 0 if item["kind"] in {"approval", "mission_decision"} or request.get("kind") == "decision" else 1
         return 2 if request.get("state") == "answered" else 3
 
     return dict(sorted(ordered, key=priority))
@@ -236,8 +237,8 @@ def _items(root, member_id):
 
 
 def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int | None, *, member_id: str | None = None,
-         waiting=(), mentions=()):
-    items = _with_waiting(_items(root, member_id), waiting, mentions)
+         waiting=(), mentions=(), work=()):
+    items = _with_waiting(_items(root, member_id), waiting, mentions, work)
     now = datetime.now(timezone.utc)
     shown = _select(items.values(), filter_name, now)
     end = len(shown) if limit is None else cursor + limit
@@ -245,8 +246,8 @@ def page(root: str, filter_name: NoticeFilter, cursor: int, limit: int | None, *
             "nextCursor": str(end) if end < len(shown) else None}
 
 
-def count(root: str, *, member_id: str | None = None, waiting=(), mentions=()):
-    items = _with_waiting(_items(root, member_id), waiting, mentions)
+def count(root: str, *, member_id: str | None = None, waiting=(), mentions=(), work=()):
+    items = _with_waiting(_items(root, member_id), waiting, mentions, work)
     counts = _counts(items.values(), datetime.now(timezone.utc))
     return {key: counts[key] for key in ("unread", "waiting")}
 
@@ -322,7 +323,12 @@ def _apply(item, field, value, now: str):
 
 
 def set_status(root: str, notice_id: str, field: Literal["read", "done", "snooze"], value: bool | str | None, *,
-               member_id: str | None = None, waiting=(), mentions=(), save_mentions=None):
+               member_id: str | None = None, waiting=(), mentions=(), work=(), save_mentions=None):
+    projected = next((item for item in work if item["id"] == notice_id), None)
+    if projected is not None:
+        if field == "read":
+            return projected
+        raise ValueError("请在原工作中处理这项待办")
     pending = {item["id"]: item for item in map(_waiting_item, waiting or ())}
     if notice_id in pending:
         if field == "read":
@@ -412,13 +418,20 @@ def _member_row_push(row):
     return "replies", urgent, str(row["text"])
 
 
-def push_candidates(root, member_id, *, waiting=(), mentions=(), now=None):
+def push_candidates(root, member_id, *, waiting=(), mentions=(), work=(), now=None):
     """Read mobile candidates from the same filtered mention projection as the inbox."""
     stamp = _format_date(now or datetime.now(timezone.utc))
     out = []
     for approval in waiting or ():
         out.append({"id": _id("waiting-approval", approval["id"]), "category": "waiting", "urgent": True,
                     "text": "有一件事在等你批准，打开 VortoOne 查看"})
+    for item in work:
+        label = {"mission_decision": "待决定", "mission_delivery": "待验收", "work_review": "待复核"}.get(item["kind"])
+        if label:
+            source = item["source"]
+            out.append({"id": item["id"], "category": "replies", "urgent": False,
+                        "priority": True, "text": f"有一项工作{label}，打开 VortoOne 查看",
+                        "group": f"work:{source['channelId']}:{source['threadId'] or source['messageId']}"})
     for row in _member_rows(root, member_id) if member_id is not None else ():
         if row["readAt"] is not None or not _visible(row, stamp):
             continue

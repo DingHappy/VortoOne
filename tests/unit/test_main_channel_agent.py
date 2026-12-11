@@ -130,6 +130,33 @@ async def test_removed_main_does_not_post_an_in_flight_reply(home, monkeypatch):
     assert _replies(owner, channel, sent["id"]) == []
 
 
+async def test_main_channel_discards_a_reply_after_its_shared_sources_change(home, monkeypatch):
+    from src.memory import team_memory
+
+    fact = team_memory.share(home["root"], "context", "暂时共享的事实", "owner")
+    owner, main = home["owner"], home["main"]["id"]
+    channel = _create(home, "stale-main")
+    assert owner.post(f"{channel}/members", json={"agentId": main}).status_code == 204
+    arrived, finish = asyncio.Event(), asyncio.Event()
+
+    async def reply(_root, text):
+        assert "暂时共享的事实" in text
+        arrived.set()
+        await finish.wait()
+        return "含过期共享事实的回复"
+
+    monkeypatch.setattr(app_main_channel_agent, "_reply", reply)
+    async with _client(home, owner) as api:
+        sent = await _send(api, channel, "@assistant 请回复")
+        try:
+            await asyncio.wait_for(arrived.wait(), timeout=5)
+            team_memory.set_archived(home["root"], fact["id"], True)
+        finally:
+            finish.set()
+        await _until(lambda: not app_main_channel_agent._PENDING)
+    assert _replies(owner, channel, sent["id"]) == []
+
+
 def test_main_alias_respects_existing_specialist_handles(home):
     from types import SimpleNamespace
 

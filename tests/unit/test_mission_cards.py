@@ -54,8 +54,8 @@ async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
         view = await _settled(mission, "awaiting_close")
     assert len(_steps(mission)) == 2 and view["pending"]["deliveries"] == 1 and view["pending"]["decisions"] == 0
     second = mission.seen.prompts[1]
-    assert "先做哪个渠道 → 已拍板：问卷" in second and "有人拍板了" in second
-    assert second.index("已拍板：问卷") < second.rindex("</vortocode_untrusted_memory>")      # 选项文字是 agent 写的：资料
+    assert '"question": "先做哪个渠道", "chosen": "问卷"' in second and "有人拍板了" in second
+    assert second.index('"chosen": "问卷"') < second.rindex("</vortocode_untrusted_memory>")      # 选项文字是 agent 写的：资料
     again = mission.owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})
     assert again.status_code == 200                                         # 同一选项重复点不报错
     other = mission.owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "客服"})
@@ -107,6 +107,34 @@ async def test_delivery_accept_finishes_and_changes_send_the_agent_back(mission)
     assert detail["audience"] is not None and _get(mission)["ownerId"] in detail["audience"]["userIds"]
     late = mission.owner.post(f"{mission.route}/deliveries/{rows[0]['id']}/accept", json={})
     assert late.status_code == 409
+
+
+async def test_retrying_a_wiki_save_after_acceptance_reuses_the_existing_page(mission, monkeypatch):
+    from src.workflow.members.mission_runs import MissionCards
+
+    mission.script.append(([("goal_plan", {"items": PLAN_DONE}), DELIVER], "交付了"))
+    async with _client(mission) as owner:
+        assert (await owner.post(mission.route + "/start", json={})).status_code == 200
+        await _settled(mission, "awaiting_close")
+        [delivery] = (await owner.get(mission.route + "/deliveries")).json()
+        url = f"{mission.route}/deliveries/{delivery['id']}/accept"
+        note = {"saveToWiki": True, "note": "核对通过"}
+        mark = MissionCards.mark_saved
+
+        def fail_after_save(_self, _delivery_id, _page_id):
+            raise OSError("模拟保存回执中断")
+
+        monkeypatch.setattr(MissionCards, "mark_saved", fail_after_save)
+        rejected = await owner.post(url, json=note)
+        assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "mission.wiki_failed"
+        assert _get(mission)["status"] == "done"
+        pages_url = mission.base + "/wiki/pages"
+        [page] = (await owner.get(pages_url)).json()["pages"]
+        monkeypatch.setattr(MissionCards, "mark_saved", mark)
+        saved = await owner.post(url, json=note)
+        assert saved.status_code == 200 and saved.json()["wikiPageId"] == page["id"]
+        assert [row["id"] for row in (await owner.get(pages_url)).json()["pages"]] == [page["id"]]
+    assert len(_steps(mission)) == 1
 
 
 async def test_provisional_decisions_keep_going_and_can_be_approved_together(mission):

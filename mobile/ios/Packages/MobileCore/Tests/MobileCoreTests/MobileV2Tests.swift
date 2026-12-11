@@ -173,6 +173,24 @@ final class MobileV2Tests: XCTestCase {
         XCTAssertTrue(notice.isUnread)
     }
 
+    func testWorkNoticeKeepsItsOriginalTopicAndPaginatesIndependentlyOfUnread() throws {
+        let page = """
+        {"items":[{"id":"n1","kind":"mission_decision","waiting":true,"actors":[],"count":1,
+         "source":{"channelId":"ch1","threadId":"t1","messageId":"m1"},"latest":{"title":"退款"},
+         "readAt":"2026-12-06T09:00:00Z","createdAt":"2026-12-06T09:00:00Z","updatedAt":"2026-12-06T09:00:00Z"}],
+         "counts":{"waiting":61,"unread":0},"nextCursor":"60"}
+        """
+        let response = try JSONDecoder().decode(V2NotificationsResponse.self, from: Data(page.utf8))
+        let notice = try XCTUnwrap(response.items.first)
+        XCTAssertEqual(response.nextCursor, 60)
+        XCTAssertEqual(response.counts?["waiting"], 61)
+        XCTAssertTrue(notice.isWorkWaiting)
+        XCTAssertFalse(notice.isUnread)
+        XCTAssertEqual(notice.headline, "等你决定 · 退款")
+        XCTAssertEqual(notice.source.threadId, "t1")
+        XCTAssertEqual(notice.source.messageId, "m1")
+    }
+
     func testDecideApprovalAttachesHardwareSignatureHeaders() async throws {
         let transport = StubTransport()
         transport.responseData = Data("""

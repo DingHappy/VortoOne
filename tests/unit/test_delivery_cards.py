@@ -46,6 +46,8 @@ def test_separate_work_in_one_topic_keeps_its_branch_checkpoint_and_verdict(tmp_
 
     a = submit("work-a", "a")
     a_report = report(a)
+    assert store.attach_verdict(a_report["id"], "first-verdict")
+    report(a)
     grant = TeamGrant(str(tmp_path), "one", "topic", "qa", "q", "task-check")
     assert app_verdicts._target(grant)["id"] == a["id"]
     current = {"id": "spec-a"}
@@ -62,7 +64,11 @@ def test_separate_work_in_one_topic_keeps_its_branch_checkpoint_and_verdict(tmp_
     assert store.latest("one", "topic", card_id=b["id"], project="other") is None
     assert app_verdicts._target(grant)["id"] == a["id"]
     assert store.get(a["id"])["state"] == "open" and store.verdict(a_report["id"])["state"] == "pending"
-    c = submit("work-c", "c", previous="a")
+    c = store.record(task="work-c", round_number=1, channel="one", thread="topic", staff="dev", agent="a",
+                     project="demo", delivery={"branch": "c", "head": "c" * 40, "continues": "a"})
+    assert app_verdicts._target(grant)["id"] == a["id"]
+    assert store.verdict(a_report["id"])["state"] == "pending"
+    store.attach(c["id"], "message-c")
     assert app_verdicts._target(grant) is None
     assert store.get(a["id"])["state"] == "superseded" and store.verdict(a_report["id"])["state"] == "superseded"
     with pytest.raises(ValueError):

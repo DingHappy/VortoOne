@@ -5508,13 +5508,15 @@ type QC = ReturnType<typeof useQueryClient>;
 /** One filter's list (pages of 50), with the counts of every filter on the first page. */
 export function useNotifications(orgId: string, filter: NotificationFilter) {
   const api = useApi();
+  const viewer = useMe().data?.user.id;
   return useInfiniteQuery({
-    queryKey: keys.notificationList(orgId, filter),
+    queryKey: keys.notificationList(orgId, filter, viewer),
     queryFn: ({ pageParam }) =>
       api.notifications.list(orgId, { filter, limit: 50, ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: "",
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, query) => query?.queryKey[1] === orgId && query.queryKey[5] === viewer ? prev : undefined,
+    enabled: Boolean(viewer),
     staleTime: 30_000,
   });
 }
@@ -5522,9 +5524,11 @@ export function useNotifications(orgId: string, filter: NotificationFilter) {
 /** The badge on the bell: unread (and how many wait on me). Live via `notification.counts`. */
 export const useNotificationCount = (orgId: string) => {
   const api = useApi();
+  const viewer = useMe().data?.user.id;
   return useQuery({
-    queryKey: keys.notificationCount(orgId),
+    queryKey: keys.notificationCount(orgId, viewer),
     queryFn: () => api.notifications.count(orgId),
+    enabled: Boolean(viewer),
     staleTime: 60_000,
     meta: { quiet: true },
   });
@@ -5537,6 +5541,8 @@ export function useMentionRequest(orgId: string, viewerId: string, id: string, e
     queryFn: ({ signal }) => api.notifications.mentionRequest(orgId, id, signal),
     enabled,
     gcTime: 0,
+    // Another person's edit may change shared evidence without changing this personal request's revision.
+    refetchInterval: enabled ? 15_000 : false,
     retry: false,
   });
 }
@@ -5557,9 +5563,11 @@ export function useMentionRequestAction(orgId: string) {
  */
 export const useWaitingOnMe = (orgId: string) => {
   const api = useApi();
+  const viewer = useMe().data?.user.id;
   return useQuery({
-    queryKey: keys.waiting(orgId),
+    queryKey: keys.waiting(orgId, viewer),
     queryFn: () => api.notifications.waiting(orgId),
+    enabled: Boolean(viewer),
     staleTime: 60_000,
     meta: { quiet: true },
   });
@@ -5880,8 +5888,13 @@ export function useSetSidebarToolOrder(orgId: string, personal = false) {
   });
 }
 
-const listCaches = (qc: QC, orgId: string) =>
-  qc.getQueriesData<NotificationPages>({ queryKey: [...keys.notifications(orgId), "list"] });
+const notificationViewer = (qc: QC) => qc.getQueryData<Me | null>(keys.me)?.user.id;
+
+const listCaches = (qc: QC, orgId: string, viewer = notificationViewer(qc)) => viewer
+  ? qc.getQueriesData<NotificationPages>({
+      queryKey: [...keys.notifications(orgId), "list"], predicate: (q) => q.queryKey[5] === viewer,
+    })
+  : [];
 
 const knownNotification = (qc: QC, orgId: string, id: string) => {
   for (const [, data] of listCaches(qc, orgId)) {
@@ -5893,9 +5906,11 @@ const knownNotification = (qc: QC, orgId: string, id: string) => {
 
 /** The badge follows one item's change (read, done, snoozed, new) until the server's numbers arrive. */
 function moveCount(qc: QC, orgId: string, before: AppNotification | undefined, after: AppNotification | undefined) {
+  const viewer = notificationViewer(qc);
+  if (!viewer) return;
   const delta = (f: "unread" | "waiting") =>
     (after && matchesFilter(after, f) ? 1 : 0) - (before && matchesFilter(before, f) ? 1 : 0);
-  qc.setQueryData<NotificationCount>(keys.notificationCount(orgId), (c) =>
+  qc.setQueryData<NotificationCount>(keys.notificationCount(orgId, viewer), (c) =>
     c ? { unread: Math.max(0, c.unread + delta("unread")), waiting: Math.max(0, c.waiting + delta("waiting")) } : c,
   );
 }
@@ -5935,21 +5950,23 @@ export function dropNotification(qc: QC, orgId: string, id: string, keepDone = f
 
 /** `notification.upserted` / `removed` / `counts` (user scope). */
 export function applyNotificationEvent(qc: QC, orgId: string, event: NotificationEvent) {
+  const viewer = notificationViewer(qc);
+  if (!viewer) return;
   if (event.type === "notification.upserted" && event.notification.kind === "join_request")
     void qc.invalidateQueries({ queryKey: keys.joinRequests(orgId) });
   // What waits on me changes with a waiting row coming or any row leaving (a count alone says nothing new).
   // `cancelRefetch: false`: "Concluir todas" sends one event per row, all after its single update, so the fetch already
   // under way serves the whole burst.
   if (event.type === "notification.removed" || (event.type === "notification.upserted" && event.notification.waiting))
-    void qc.invalidateQueries({ queryKey: keys.waiting(orgId) }, { cancelRefetch: false });
+    void qc.invalidateQueries({ queryKey: keys.waiting(orgId, viewer) }, { cancelRefetch: false });
   if (event.type === "notification.upserted") cacheNotification(qc, orgId, event.notification);
   else if (event.type === "notification.removed") {
     dropNotification(qc, orgId, event.id, true);
     // Marked done on another device: "Concluídas" gains it (one auto-resolved changes nothing there).
-    void qc.invalidateQueries({ queryKey: keys.notificationList(orgId, "done") }, { cancelRefetch: false });
+    void qc.invalidateQueries({ queryKey: keys.notificationList(orgId, "done", viewer) }, { cancelRefetch: false });
   } else {
     const count = { unread: event.unread, waiting: event.waiting };
-    qc.setQueryData<NotificationCount>(keys.notificationCount(orgId), count);
+    qc.setQueryData<NotificationCount>(keys.notificationCount(orgId, viewer), count);
     for (const [key, data] of listCaches(qc, orgId))
       if (data) qc.setQueryData<NotificationPages>(key, withServerCounts(data, count.unread, count.waiting));
   }
@@ -5987,7 +6004,7 @@ function optimistic(qc: QC, orgId: string, action: NotificationAction, now: stri
     case "snooze":
       return [{ ...action.item, snoozedUntil: action.until }];
     case "readAll": {
-      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter)));
+      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter, notificationViewer(qc))));
       return loaded.filter((n) => n.readAt === null).map((n) => ({ ...n, readAt: now }));
     }
     case "unreadMany":
@@ -5996,7 +6013,7 @@ function optimistic(qc: QC, orgId: string, action: NotificationAction, now: stri
         return known ? [{ ...known, readAt: null }] : [];
       });
     case "doneAll": {
-      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter)));
+      const loaded = allItems(qc.getQueryData<NotificationPages>(keys.notificationList(orgId, action.filter, notificationViewer(qc))));
       return loaded.filter((n) => !n.waiting && n.doneAt === null).map((n) => ({ ...n, doneAt: now }));
     }
     case "undoneMany":
@@ -6064,18 +6081,21 @@ export function useNotificationAction(orgId: string) {
       }
     },
     onMutate: async (action) => {
+      const viewer = notificationViewer(qc);
       await qc.cancelQueries({ queryKey: keys.notifications(orgId) });
+      if (!viewer || viewer !== notificationViewer(qc)) return;
       const lists = listCaches(qc, orgId);
-      const count = qc.getQueryData<NotificationCount>(keys.notificationCount(orgId));
+      const count = qc.getQueryData<NotificationCount>(keys.notificationCount(orgId, viewer));
       for (const item of optimistic(qc, orgId, action, new Date().toISOString())) cacheNotification(qc, orgId, item);
-      return { lists, count };
+      return { lists, count, viewer };
     },
     onError: (_error, _action, ctx) => {
-      if (!ctx) return;
+      if (!ctx || ctx.viewer !== notificationViewer(qc)) return;
       for (const [key, data] of ctx.lists) qc.setQueryData(key, data);
-      qc.setQueryData(keys.notificationCount(orgId), ctx.count);
+      qc.setQueryData(keys.notificationCount(orgId, ctx.viewer), ctx.count);
     },
-    onSuccess: (result) => {
+    onSuccess: (result, _action, ctx) => {
+      if (!ctx || ctx.viewer !== notificationViewer(qc)) return;
       for (const item of result.items) cacheNotification(qc, orgId, item);
     },
     onSettled: (_r, _e, action) => {

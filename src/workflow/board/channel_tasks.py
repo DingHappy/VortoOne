@@ -9,6 +9,7 @@ from src.workflow.tasks.tasks import TASK_STATE_LOCK, TaskLedger, is_private_cha
 
 _STATES = {"queued": "todo", "running": "in_progress", "blocked": "paused", "paused": "paused",
            "done": "in_review", "failed": "failed", "interrupted": "failed", "cancelled": "canceled"}
+_PEER_SETTLED = {"done", "failed", "cancelled", "interrupted"}
 
 
 def work_state(task):
@@ -45,7 +46,12 @@ def draft_context(root, task):
                 or peer_id(primary.id, primary.collaboration["round"]) != task.id
                 or primary.collaboration["dispatch"]["member"] == task.collaboration["dispatch"]["member"]):
             raise ValueError("待复核的版本已变化")
-        return {"submission": primary.result, "version": primary.collaboration["round"]}
+        revision = primary.collaboration["round"]
+        result = {"submission": primary.result, "version": revision}
+        if note := next((message["body"] for message in reversed(primary.collaboration["messages"])
+                         if message["round"] == revision and message["kind"] == "followup"), ""):
+            result["requestedChanges"] = note
+        return result
     revision = task.collaboration["round"]
     if revision == 1:
         return {}
@@ -89,7 +95,7 @@ def _past_submissions(root, task):
         yield row
 
 
-def dispatch_view(board, issue, *, submission=None, include_result=False, include_history=False):
+def dispatch_view(board, issue, *, submission=None, include_result=False, include_history=False, include_binding=False):
     issue_id = issue["id"]
     job = submission if submission is not None else board.message_task(issue_id)
     if not job or not job["task_id"]:
@@ -101,6 +107,8 @@ def dispatch_view(board, issue, *, submission=None, include_result=False, includ
               and where.get("actorId") == job["actor_id"] and isinstance(task.status, str))
     state = (work_state(task) or job["state"]) if linked else job["state"]
     result = {"taskId": task_id, "state": state}
+    if linked and include_binding and where.get("specId"):
+        result["specId"] = where["specId"]
     if state == "failed":
         result["errorCode"] = "dispatch_failed"
     if linked and include_history and task.collaboration["round"] > 1:
@@ -142,7 +150,8 @@ def launch_message_task(board, issue, task_id, start):
 
 def sync_message_task(root, task):
     """Project the latest durable lifecycle state instead of a potentially stale callback."""
-    issue_id = task_origin(task).get("issueId")
+    where = task_origin(task)
+    issue_id = where.get("issueId")
     if not issue_id:
         return
     with TASK_STATE_LOCK:
@@ -151,6 +160,52 @@ def sync_message_task(root, task):
             state := work_state(latest)
         ) is not None:
             Board(root).message_task_progress(issue_id, task.id, state, revision=latest.collaboration["round"])
+    from src.utils.ids import workspace_owner_id
+    from src.workflow.members import inbox_events
+    inbox_events.notify_members(root, (workspace_owner_id(root), where.get("actorId")))
+
+
+def submitted_task(root, issue_id, channel_id, job, task_id, revision):
+    """Resolve the same task/revision for review actions and for their inbox projection."""
+    from src.workflow.board.store import WorkChanged
+
+    if not job or not job["follow_dispatch"] or job["task_id"] != task_id:
+        raise WorkChanged("工作已移交或发生了变化，请刷新")
+    task = TaskLedger(root).load(task_id, strict_io=True)
+    where = task_origin(task)
+    if (where.get("issueId") != issue_id or where.get("id") != channel_id
+            or where.get("actorId") != job["actor_id"] or task.status != "done"
+            or task.collaboration["round"] != revision):
+        raise WorkChanged("交付版本已变化，请刷新")
+    return task
+
+
+def peer_in_progress(peer):
+    return bool(peer and peer.status not in _PEER_SETTLED)
+
+
+def require_review_basis(root, actor, task):
+    """A linked review stays on the approved handoff recorded for its submission."""
+    from src.workflow.board.store import WorkChanged
+    from src.workflow.members.registry import Damaged, Missing
+    from src.workflow.members.team_context import read_context
+
+    where = task_origin(task)
+    if not (where.get("specId") or where.get("message")):
+        return None
+    try:
+        binding = {**where, "workTaskId": task.id, "workRevision": task.collaboration["round"]}
+        context = read_context(root, actor, binding, full_spec=False)
+        if not where.get("specId"):
+            return None
+        basis = context["facts"].get("approvedHandoff")
+        if not isinstance(basis, dict) or basis.get("id") != where["specId"]:
+            raise ValueError("规格版本已变化")
+        return basis
+    except Damaged:
+        raise
+    except (Missing, ValueError) as error:
+        raise WorkChanged("本次提交的来源或批准规格已变化，请重新确认工作依据。") from error
 
 
 def review_message_task(board, actor, issue_id, channel_id, handles, decision, staff_service, record_audit):
@@ -163,14 +218,8 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
     with TASK_STATE_LOCK:
         job = board.message_task(issue_id)
         issue = board.issue(issue_id)
-        if not job or not job["follow_dispatch"] or job["task_id"] != decision.taskId:
-            raise WorkChanged("工作已移交或发生了变化，请刷新")
-        task = TaskLedger(root).load(job["task_id"], strict_io=True)
+        task = submitted_task(root, issue_id, channel_id, job, decision.taskId, version)
         where = task_origin(task)
-        if (where.get("issueId") != issue_id or where.get("id") != channel_id
-                or where.get("actorId") != job["actor_id"] or task.status != "done"
-                or task.collaboration["round"] != version):
-            raise WorkChanged("交付版本已变化，请刷新")
         if action == "accept":
             if not actor.is_owner:
                 raise Refused("只有所有者可以验收")
@@ -184,7 +233,7 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
             member, role = staff_service.execution_identity(task)
             staff_service.check(member, role, task=task)
         peer = peer_for(root, task, version)
-        if action != "peer" and peer and peer.status not in {"done", "failed", "cancelled", "interrupted"}:
+        if action != "peer" and peer_in_progress(peer):
             raise ValueError("复核还在进行中")
 
         def audit():
@@ -193,9 +242,12 @@ def review_message_task(board, actor, issue_id, channel_id, handles, decision, s
         if task.collaboration["review"] == "accepted":
             if action != "accept":
                 raise WorkChanged("本次交付已经验收")
-        elif task.collaboration["review"] != "pending":
+            sync_message_task(root, task)
+            return
+        if task.collaboration["review"] != "pending":
             raise WorkChanged("这份交付已不再等待验收")
-        elif action == "peer":
+        require_review_basis(root, actor, task)
+        if action == "peer":
             handle = handles.get(decision.agentId)
             if not handle or handle == task.collaboration["dispatch"]["member"]:
                 raise Refused("请另选一位当前频道中可用的智能体")

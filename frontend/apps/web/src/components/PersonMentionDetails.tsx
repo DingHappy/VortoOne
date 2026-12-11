@@ -14,6 +14,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { ErrorState } from "./Loading";
 import { useOrg } from "./org-context";
 import { PersonMentionDraft } from "./PersonMentionDraft";
+import { SharedWorkBasis } from "./SharedWorkBasis";
 
 export function PersonMentionDetails({
   notice,
@@ -90,22 +91,16 @@ export function PersonMentionDetails({
               <p>{reference.body}</p>
             </blockquote>
           ))}
-          {detail.data.agreements?.map((agreement) => (
-            <blockquote key={`${agreement.source.messageId}:${agreement.scope}`}>
-              {messageLink(agreement.source.messageId, t(`mentions.request.agreement.${agreement.scope}`),
-                agreement.source.threadId, agreement.source.channelId)}
-              <time className="small muted" dateTime={agreement.createdAt}>
-                {formatFullDate(i18n.language, agreement.createdAt)}
-              </time>
-              <p>{agreement.text}</p>
-            </blockquote>
-          ))}
+          <SharedWorkBasis basis={detail.data.basis} agreements={detail.data.agreements} />
           {relatedWork && (
             <div className="nt-mention-request__work">
               <Link className="ac-link" to="/org/$orgId/issues/$number"
                 params={{ orgId: org.id, number: String(relatedWork.number) }}>{relatedWork.title}</Link>
               <p>{t(`channelBoard.status.${relatedWork.status}`)}</p>
               {relatedWork.assignee && <p>{t("channelBoard.assignee", { name: directory.authorName(relatedWork.assignee) })}</p>}
+              {relatedWork.submission && <p className="small muted">
+                {t("channel.workBasis.submission", { revision: relatedWork.submission.revision })}
+              </p>}
               <p className="small muted">
                 {messageLink(relatedWork.source.messageId, t("mentions.request.workSource"),
                   relatedWork.source.threadId, relatedWork.source.channelId)}

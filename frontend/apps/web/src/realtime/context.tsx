@@ -7,6 +7,7 @@ import type {
   Channel,
   ChannelEvent,
   IssueColumn,
+  Me,
   MemoryUpdate,
   Message,
   SecretRequest,
@@ -63,6 +64,7 @@ import {
   isActiveStatus,
   isNotificationEvent,
   keys,
+  useMe,
   markStopping,
   nextPointer,
   type OpenConsult,
@@ -440,6 +442,7 @@ export function RealtimeProvider({
   const fromContext = useContext(SocketFactoryContext);
   const createSocket = explicit ?? fromContext;
   const qc = useQueryClient();
+  const viewer = useMe().data?.user.id;
   const toast = useToast();
   const { t, i18n } = useTranslation();
   const streams = useMemo(() => createStreamsStore(), []);
@@ -452,6 +455,7 @@ export function RealtimeProvider({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: one socket per org; toast and language are read live
   useEffect(() => {
+    if (!viewer) return;
     const conn = new RealtimeConnection({ url: realtimeUrl(window.location, orgId), createSocket });
     // Catch up over HTTP after a reconnect: events sent while offline are gone.
     const offReconnect = conn.onReconnect(() => {
@@ -473,9 +477,11 @@ export function RealtimeProvider({
       void qc.invalidateQueries({ queryKey: keys.limits(orgId) });
       void qc.invalidateQueries({ queryKey: keys.me });
       void qc.invalidateQueries({ queryKey: keys.computerSetup(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
     });
     // Approvals I can decide arrive here even when I'm not in that channel (sidebar badge, Aprovações).
     const offUser = conn.onUserEvent((event) => {
+      if (qc.getQueryData<Me | null>(keys.me)?.user.id !== viewer) return;
       if ((event.type === "approval.created" || event.type === "approval.decided") && "approval" in event) {
         cacheApproval(qc, orgId, event.approval);
         void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
@@ -534,6 +540,8 @@ export function RealtimeProvider({
       if (event.type === "channel.permissions" && "channelId" in event && typeof event.channelId === "string") {
         void qc.invalidateQueries({ queryKey: keys.channels(orgId) });
         void qc.invalidateQueries({ queryKey: keys.channelPermissions(orgId, event.channelId) });
+        void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
+        void qc.invalidateQueries({ queryKey: keys.missions(orgId) });
       }
       // The Vault changed (ADR 0144, org broadcast): what this person may see of it refetches. Never a value.
       if (event.type === "vault.changed") void qc.invalidateQueries({ queryKey: keys.vault(orgId) });
@@ -570,7 +578,11 @@ export function RealtimeProvider({
     });
     // Taken out of the workspace: `me` without it shows "Você não faz mais parte" (routes/org.$orgId.tsx) at once.
     const offError = conn.onError((code) => {
-      if (code === "membership_revoked") void qc.invalidateQueries({ queryKey: keys.me });
+      if (code === "membership_revoked") {
+        qc.removeQueries({ queryKey: keys.notifications(orgId) });
+        qc.removeQueries({ queryKey: keys.missions(orgId) });
+        void qc.invalidateQueries({ queryKey: keys.me });
+      }
     });
     conn.start();
     setConnection(conn);
@@ -592,7 +604,7 @@ export function RealtimeProvider({
       conn.stop();
       setConnection(null);
     };
-  }, [orgId, createSocket, qc]);
+  }, [orgId, viewer, createSocket, qc]);
 
   // Resync what the server never confirmed instead of spinning forever.
   useEffect(() => {
@@ -783,6 +795,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
           (query.queryKey[3] === "channel" && query.queryKey[4] === channelId),
       });
       void qc.invalidateQueries({ queryKey: keys.channels(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.notifications(orgId) });
+      void qc.invalidateQueries({ queryKey: keys.missions(orgId) });
     });
     // Back to the tab after a while: read it again at once. The socket may have died in the meantime (its check takes
     // seconds), or stayed up while events never reached it (a sleeping tab, the server's pub/sub reconnecting).

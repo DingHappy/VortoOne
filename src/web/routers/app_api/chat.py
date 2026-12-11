@@ -718,7 +718,12 @@ async def _own_assistant_call(action):
 
 @router.get(_ORG + "/channels/{channel_id}/messages", member=member_auth.ALLOW)
 async def channel_messages(org_id: str, channel_id: str, request: Request, before: str = "", limit: int = 100,
-                           threadId: str = ""):  # noqa: N803 —— 界面的查询参数名
+                           threadId: str = "",  # noqa: N803 —— 界面的查询参数名
+                           anchor: str = Query(default="", max_length=128)):
+    if anchor:
+        team = await _team_call(request, org_id, lambda service, actor: _no_store({"messages": [
+            service.anchored_message(actor, channel_id, anchor, thread=threadId or None)]}), channel_id=channel_id)
+        return team if team is not None else _error(404, "not_found", "没有这条消息")
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
         return codex

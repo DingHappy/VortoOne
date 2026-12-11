@@ -6,7 +6,7 @@ from src.agents.team_tools import TeamGrant
 from src.web import app_channel_agents, app_channels, app_specs, app_views
 from src.workflow import wiki
 from src.workflow.members.spec_cards import SpecCards
-from src.workflow.members.team_context import channel_context
+from src.workflow.members.team_context import channel_context, read_context
 from src.workflow.specs import SPEC_FOLDER, render
 from tests.unit.test_channel_agents_answer import _agent_replies, _client, _say, _until, home, team  # noqa: F401
 
@@ -116,6 +116,12 @@ def test_long_handoff_uses_exact_approved_snapshot_and_tool_reads_ignore_new_wik
     compact = channel_context(team.root, where, full_spec=False)
     assert "不得导出客户手机号" in compact and "read_spec" in compact and "最后一个用户场景" not in compact
     assert "最后一个用户场景" in channel_context(team.root, where)
+    display = read_context(team.root, owner, where, full_spec=False)
+    execute = read_context(team.root, owner, where)
+    assert display["evidenceVersion"] == execute["evidenceVersion"]
+    snapshot = display["facts"]["approvedHandoff"]
+    assert snapshot["id"] == first and snapshot["version"] == 1
+    assert snapshot["source"] == {"channelId": team.channel_id, "threadId": thread, "messageId": thread}
     next_body = render(goal="新版未发布", scenarios="新方案", acceptance=["能导出"])
     wiki.agent_write_page(team.root, owner_id=owner.id, agent_id=team.agent, folder=SPEC_FOLDER, title="导出", body=next_body)
     args = team.root, service, owner, team.channel_id, team.agent, "导出"
@@ -129,3 +135,8 @@ def test_long_handoff_uses_exact_approved_snapshot_and_tool_reads_ignore_new_wik
     with pytest.raises(ValueError, match="规格已更新"):
         channel_context(team.root, where)
     assert "新方案" in channel_context(team.root, {**where, "specId": second})
+    current = read_context(team.root, owner, {**where, "specId": second})["facts"]["approvedHandoff"]
+    with service.history.database(write=True) as conn:
+        conn.execute("UPDATE messages SET removed = 1 WHERE id = ?", (current["source"]["messageId"],))
+    with pytest.raises(ValueError, match="规格已更新或交接不可见"):
+        read_context(team.root, owner, {**where, "specId": second})

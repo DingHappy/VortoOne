@@ -926,6 +926,7 @@ async def list_messages(
     before: str = Query(default="", max_length=128),
     limit: int = Query(default=60, ge=1, le=100),
     threadId: str = Query(default="", max_length=128),  # noqa: N803
+    anchor: str = Query(default="", max_length=128),
 ):
     session = _authenticate(request)
     org = _home_org_prefix(os.getcwd())
@@ -935,7 +936,7 @@ async def list_messages(
         session,
         "GET",
         f"{org}/channels/{cid}/messages",
-        params={"before": before, "limit": limit, "threadId": threadId},
+        params={"before": before, "limit": limit, "threadId": threadId, "anchor": anchor},
     )
     return _forward_response(status, data)
 

@@ -55,6 +55,7 @@ import {
   WIDGET_NOTICES,
   widgetNoticeOf,
   workspaceHeadline,
+  isWorkWaitingKind,
 } from "@vortoone/client/lib/notifications";
 import { usageLimitLine } from "@vortoone/client/lib/person-usage";
 import { routineNotificationWords } from "@vortoone/client/lib/routine-view";
@@ -582,7 +583,7 @@ interface RowState {
  */
 function clickRow(e: MouseEvent<HTMLElement>, n: AppNotification, h: RowHandlers, open = h.onSelect) {
   const target = e.target as Element;
-  if (!e.currentTarget.contains(target) || target.closest("button, a, textarea, input, .nt-cmp")) return;
+  if (!e.currentTarget.contains(target) || target.closest("button, a, textarea, input, summary, .nt-cmp")) return;
   if (window.getSelection()?.type === "Range") return;
   if (e.button === 1 || (e.button === 0 && (e.metaKey || e.ctrlKey))) {
     e.preventDefault();
@@ -617,7 +618,7 @@ function RowActions({ n, h, busy }: { n: AppNotification; h: RowHandlers; busy: 
         act("reply", "reply", t("notifications.reply"), t("notifications.replyTip"), t("notifications.reply"), () =>
           h.onReply(n),
         )}
-      {n.waiting && n.request ? null : n.doneAt
+      {isWorkWaitingKind(n.kind) || (n.waiting && n.request) ? null : n.doneAt
         ? act(
             "done",
             "undo",
@@ -629,7 +630,7 @@ function RowActions({ n, h, busy }: { n: AppNotification; h: RowHandlers; busy: 
         : act("done", "check", t("notifications.done"), t("notifications.doneTip"), t("notifications.done"), () =>
             h.onDone(n),
           )}
-      {!n.doneAt && (
+      {!n.doneAt && !isWorkWaitingKind(n.kind) && (
         <SnoozeMenu
           onPick={(c) => h.onSnooze(n, c)}
           trigger={act(
@@ -1039,7 +1040,7 @@ function WaitCard({
   const asked = n.kind === "join_request" ? askersOf(n) : null;
   const waitedMs = Date.now() - new Date(n.createdAt).getTime();
   const agent = first?.type === "agent" ? dir.anyAgent(first.id) : undefined;
-  const tail = (
+  const tail = isWorkWaitingKind(n.kind) ? null : (
     <span className="nt-tail ac-acts">
       <SnoozeMenu
         onPick={(c) => h.onSnooze(n, c)}
@@ -1333,7 +1334,7 @@ function WaitRow({
           ? usageLimitLine(t, n)
           : deviceNoticeOf(n)
             ? deviceNoticeLine(t, n)
-            : n.request
+            : n.request || isWorkWaitingKind(n.kind)
               ? n.latest.text
               : (widgetNoticeLine(t, n, dir) ?? n.latest.title ?? n.latest.text);
   const source = sourceOf(t, n, channelName);
@@ -1591,7 +1592,7 @@ export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnl
   const bulk = useNotificationBulkPending(org.id);
 
   const done = (n: AppNotification) => {
-    if (bulk) return;
+    if (bulk || isWorkWaitingKind(n.kind)) return;
     if (n.request && n.waiting) return;
     if (n.doneAt) {
       leave(n, () => action.mutate({ type: "done", item: n, done: false }));
@@ -1627,7 +1628,7 @@ export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnl
   };
 
   const snooze = (n: AppNotification, choice: SnoozeChoice) => {
-    if (bulk) return;
+    if (bulk || isWorkWaitingKind(n.kind)) return;
     const until = snoozeTimes()[choice].toISOString();
     leave(n, () => action.mutate({ type: "snooze", item: n, until }));
     const title =
@@ -1834,6 +1835,7 @@ export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnl
     }
     const n = all.find((x) => x.id === at?.dataset.n);
     if (!n) return false;
+    if (isWorkWaitingKind(n.kind) && (key === "e" || key === "r")) return false;
     if (key === "e") h.onDone(n);
     else if (key === "r") h.onReply(n);
     else if (key === "enter") {
@@ -1897,6 +1899,7 @@ export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnl
   const calmLook = lookOf(dir.agents[0]) ?? true;
   // What the keys act on: Atalhos' rows other than moving wait for one.
   const onCur = cur !== null && items.some((x) => x.id === cur);
+  const onWork = items.some((n) => n.id === cur && isWorkWaitingKind(n.kind));
 
   return (
     <div className="page page--list nt">
@@ -1926,10 +1929,10 @@ export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnl
               <MenuItem hint="J · K" disabled={items.length === 0} onSelect={() => menuPress("j")}>
                 {t("notifications.keys.move")}
               </MenuItem>
-              <MenuItem hint="E" disabled={!onCur} onSelect={() => menuPress("e")}>
+              <MenuItem hint="E" disabled={!onCur || onWork} onSelect={() => menuPress("e")}>
                 {t("notifications.keys.done")}
               </MenuItem>
-              <MenuItem hint="R" disabled={!onCur} onSelect={() => menuPress("r")}>
+              <MenuItem hint="R" disabled={!onCur || onWork} onSelect={() => menuPress("r")}>
                 {t("notifications.keys.reply")}
               </MenuItem>
               <MenuItem hint="↵" disabled={!onCur} onSelect={() => menuPress("enter")}>

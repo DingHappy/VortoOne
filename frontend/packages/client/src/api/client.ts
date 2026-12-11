@@ -951,7 +951,7 @@ export interface ApiClient {
     messages(
       orgId: string,
       channelId: string,
-      options?: { threadId?: string; before?: string; limit?: number },
+      options?: { threadId?: string; before?: string; limit?: number; anchor?: string; signal?: AbortSignal },
     ): Promise<Message[]>;
     post(
       orgId: string,

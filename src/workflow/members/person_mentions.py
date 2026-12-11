@@ -8,10 +8,10 @@ from datetime import datetime, timezone
 
 from src.agents.principal import MEMBER, OWNER, Principal
 from src.utils.state_dir import state_dir
-from src.workflow.board.channel_tasks import message_channel
 from src.workflow.members import channel_threads
 from src.workflow.members.profile_preferences import PREFERENCES_LOCK, profile_preferences
 from src.workflow.members.registry import MemberRegistry, Missing, Refused
+from src.workflow.members.team_context import work_source
 
 EVERYONE_WORDS = ("everyone", "todos", "tous", "alle", "tutti", "iedereen", "全員", "모두", "所有人", "semua",
                   "herkes", "wszyscy", "все")
@@ -125,25 +125,6 @@ def relocate_sources(conn, channel):
 
 def intent_json(request: dict | None) -> str:
     return json.dumps(request, sort_keys=True, separators=(",", ":")) if request else ""
-
-
-def work_source(history, conn, issue, channel_id, thread_id=None):
-    """Require the canonical channel audience and an extant source in the specified scope."""
-    if (not issue or message_channel(issue) != channel_id or issue.get("channelId") != channel_id
-            or issue.get("audience") != {"mode": "people", "userIds": [], "channelId": channel_id}):
-        return None
-    try:
-        source = history.find(conn, channel_id, issue["source"]["messageId"])
-        topic = source["thread"] or source["id"]
-        if thread_id and topic != thread_id:
-            return None
-        if source["thread"] and history.find(conn, channel_id, topic)["thread"] is not None:
-            return None
-        if channel_threads.read(conn, topic).archived_at:
-            return None
-        return source
-    except (KeyError, Missing):
-        return None
 
 
 def _actions(row):
@@ -283,9 +264,11 @@ class PersonMentions:
 
     def detail(self, actor, request_id):
         from src.workflow.board.store import Board, BoardError
-        from src.workflow.members import channel_consensus
+        from src.workflow.members.team_context import resolved_context, work_facts
 
         with self.registry._locked_state() as state, self.history.database() as conn:
+            if conn is not None:
+                conn.execute("BEGIN")
             row, message, _, access = self.load(conn, state, actor, request_id)
             references = []
             parent = message
@@ -309,27 +292,34 @@ class PersonMentions:
             topic = row["thread"]
             if topic is None and self.history.has_thread_replies(conn, row["channel"], row["message"]):
                 topic = row["message"]
-            agreements = channel_consensus.evidence(conn, row["channel"], topic) if topic is not None else []
             can_draft = ("post" in access.permissions and
                          not (state_dir(self.registry.root) / "person-mention-drafts.disabled").exists())
             detail = {"request": request, "message": self._source(message), "references": references[::-1],
-                      "agreements": agreements, "canDraft": can_draft}
+                      "canDraft": can_draft}
+            work = bound_spec = None
             if row["work_ref"]:
+                board = Board(self.registry.root)
                 try:
-                    issue = Board(self.registry.root).read_issue(row["work_ref"])
+                    issue = board.read_issue(row["work_ref"])
+                    source = work_source(self.history, conn, issue, row["channel"], topic)
+                    if source is not None:
+                        work, bound_spec = work_facts(board, issue, source)
                 except (BoardError, OSError, json.JSONDecodeError):
-                    detail["workUnavailable"] = True
-                    issue = None
-                source = work_source(self.history, conn, issue, row["channel"], row["thread"])
-                if source is None:
+                    pass
+                if work is None:
                     request["source"].pop("workRef", None)
+                    detail["workUnavailable"] = True
                 else:
-                    detail["work"] = {
-                        **{field: issue[field] for field in ("id", "number", "title", "status", "updatedAt")},
-                        **({"assignee": issue["assignee"]} if issue["assignee"] else {}),
-                        "source": {"channelId": row["channel"], "messageId": source["id"],
-                                   **({"threadId": source["thread"]} if source["thread"] else {})},
-                    }
+                    topic = source["thread"] or source["id"]
+                    detail["work"] = work
+            basis = resolved_context(self.registry.root, self.history, conn, row["channel"], topic,
+                                     work=work, bound_spec=bound_spec, full_spec=False, require_spec=False)
+            detail["agreements"] = basis["facts"].get("agreements", [])
+            detail["basis"] = {"version": basis["version"],
+                               "facts": {key: value for key, value in basis["facts"].items()
+                                         if key not in ("agreements", "work")}}
+            if basis.get("missing"):
+                detail["basis"]["missing"] = basis["missing"]
             return detail
 
     def _source(self, row):

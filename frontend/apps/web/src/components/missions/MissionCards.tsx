@@ -40,6 +40,7 @@ import { FoldedBody } from "@/chat/FoldedBody";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
 import { useOrg } from "@/components/org-context";
+import { SharedWorkBasis } from "@/components/SharedWorkBasis";
 import { useDirectory } from "@/hooks/useDirectory";
 import { inlineWords } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
@@ -86,17 +87,21 @@ export function MissionDecisionCard({ message }: { message: Message }) {
   const mission = useMission(org.id, ref?.missionId);
   const d = decisions.data?.find((x) => x.id === ref?.id);
   if (!ref) return null;
-  if (!d || !mission.data) {
+  if (!d || !mission.data || mission.isError) {
     return decisions.isPending || mission.isPending ? (
       <div className="mi-card" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
   }
-  return <DecisionBody decision={d} mission={mission.data} />;
+  return <DecisionBody decision={d} mission={mission.data} onReadBasis={() => void mission.refetch()} />;
 }
 
-function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; mission: Mission }) {
+function DecisionBody({ decision: d, mission: m, onReadBasis }: {
+  decision: MissionDecision;
+  mission: Mission;
+  onReadBasis: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
@@ -127,7 +132,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
     );
   }
   // 拍板人（所有者、设目标的人、「决定」成员）选；别人只看
-  const canDecide = m.canAct;
+  const canDecide = m.canAct && m.canDrive !== false;
   const submit = () => {
     if (!pick || !canDecide) return;
     choose.mutate(pick, {
@@ -150,6 +155,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
       <div className="mi-q">
         <h3>{inlineWords(d.question, "dq")}</h3>
       </div>
+      <SharedWorkBasis basis={m.basis} onRead={onReadBasis} />
       <Locked when={choose.isPending}>
         <RadioGroup className="mi-opts" value={pick ?? ""} onValueChange={(v) => setPick(v)} aria-label={d.question}>
           {d.options.map((o, i) => (
@@ -231,8 +237,8 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   const [wiki, setWiki] = useState(true);
   const missionId = ref?.missionId ?? "";
   const deliveryId = ref?.id ?? "";
-  const accept = useMissionAct(org.id, missionId, (saveToWiki: boolean) =>
-    api.missions.acceptDelivery(org.id, missionId, deliveryId, { saveToWiki }),
+  const accept = useMissionAct(org.id, missionId, (input: { saveToWiki: boolean; note?: string }) =>
+    api.missions.acceptDelivery(org.id, missionId, deliveryId, input),
   );
   const changes = useMissionAct(org.id, missionId, (text: string) =>
     api.missions.requestDeliveryChanges(org.id, missionId, deliveryId, text),
@@ -243,7 +249,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   const d = deliveries.data?.find((x) => x.id === ref?.id);
   const m = mission.data;
   if (!ref) return null;
-  if (!d || !m) {
+  if (!d || !m || mission.isError) {
     return deliveries.isPending ? (
       <div className="mi-card" aria-hidden="true">
         <Skeleton width="55%" height={18} />
@@ -276,12 +282,22 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
             </small>
           </span>
         </div>
+        {d.status === "accepted" && !d.saveToWiki && m.canSaveWiki === true && (
+          <Button size="sm" variant="ghost" loading={accept.isPending}
+            onClick={() => accept.mutate({ saveToWiki: true, note: d.note ?? undefined }, {
+              onError: (error) => toast.show(errorText(t, error), "error"),
+            })}>
+            {t("missions.delivery.saveToWiki")}
+          </Button>
+        )}
       </section>
     );
   }
   const decide = m.canAct && m.status !== "done" && m.status !== "canceled";
+  const canAsk = decide && m.canDrive !== false;
+  const canSaveWiki = m.canSaveWiki !== false;
   const finish = () =>
-    accept.mutate(wiki, {
+    accept.mutate({ saveToWiki: wiki && canSaveWiki }, {
       onSuccess: () => stamp.show(t("missions.delivery.acceptedStamp")),
       onError: (error) => toast.show(errorText(t, error), "error"),
     });
@@ -309,6 +325,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
         <h3>{d.auto ? t("missions.delivery.allDone") : t("missions.delivery.title", { title: m.title })}</h3>
         {d.auto ? <p>{t("missions.delivery.allDoneText")}</p> : d.summary && <FoldedBody body={d.summary} />}
       </div>
+      <SharedWorkBasis basis={m.basis} onRead={() => void mission.refetch()} />
       {d.artifactIds.length > 0 && (
         <div className="artifact-cards">
           {d.artifactIds.map((id) => (
@@ -354,7 +371,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
         </section>
       )}
       <Locked when={changes.isPending || accept.isPending}>
-        {asking && (
+        {asking && canAsk && (
           <div className="mi-note">
             <Textarea
               value={note}
@@ -368,7 +385,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
         )}
         {decide ? (
           <div className="mi-foot">
-            {asking ? (
+            {asking && canAsk ? (
               <>
                 <Button
                   variant="primary"
@@ -389,13 +406,13 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                 <Button variant="primary" size="sm" icon="check" loading={accept.isPending} onClick={finish}>
                   {t("missions.delivery.accept")}
                 </Button>
-                <Button size="sm" icon="edit" onClick={() => setAsking(true)}>
+                {canAsk && <Button size="sm" icon="edit" onClick={() => setAsking(true)}>
                   {t("missions.delivery.askChanges")}
-                </Button>
-                <span className="mi-delivery__wiki">
+                </Button>}
+                {canSaveWiki && <span className="mi-delivery__wiki">
                   <Switch id={`dl-wiki-${d.id}`} checked={wiki} onCheckedChange={setWiki} />
                   <label htmlFor={`dl-wiki-${d.id}`}>{t("missions.delivery.saveToWiki")}</label>
-                </span>
+                </span>}
               </>
             )}
           </div>

@@ -125,8 +125,7 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
     """收件箱按调用人分流（ADR-032）：所有者读原台账，成员只读写他自己的那一份。
 
     ``action(root, member_id, extra)``：所有者时 member_id 是 None。成员在登记处被移出后立即读不到。
-    ``extra`` 里是现算的两样：``waiting`` 此刻等这个人决定的审批（与审批页同一份，``app_waiting``，在事件循环里算）；
-    ``mentions`` 团队频道里 @ 他的消息（``app_mentions``），连同存它们已读/完成状态的 ``save_mentions``。"""
+    ``extra`` 带审批、提及及其状态写入口，以及由原卡实时算出的工作待办。"""
     from src.utils.home_maintenance import HomeMaintenanceError
     from src.web.app_mentions import MentionsUnavailable
 
@@ -139,11 +138,12 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
     waiting = await _waiting_for(root, who)
 
     def run():
-        from src.web import app_mentions
+        from src.web import app_mentions, app_work_inbox
         mentions = app_mentions.items(root, who)
+        work = app_work_inbox.items(root, who)
 
         def call(member, state=None):
-            return action(root, member, {"waiting": waiting, "mentions": mentions,
+            return action(root, member, {"waiting": waiting, "mentions": mentions, "work": work,
                                         "save_mentions": lambda changed, field: app_mentions.save(
                                             root, who, changed, field, state=state)})
 
@@ -153,7 +153,8 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
             return call(who.id, state)
 
     try:
-        return await asyncio.to_thread(run)
+        result = await asyncio.to_thread(run)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
     except Refused:
         return _error(403, "forbidden", "只有在册成员能查看自己的收件箱")
     except Damaged:
@@ -266,13 +267,13 @@ async def notifications(
 ):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.page(
         root, filter_name or "all", cursor, max(1, min(limit, 100)), member_id=member, waiting=extra["waiting"],
-        mentions=extra["mentions"]))
+        mentions=extra["mentions"], work=extra["work"]))
 
 
 @router.get(_INBOX + "/count", member=member_auth.ALLOW)
 async def notifications_count(org_id: str, request: Request):
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.count(
-        root, member_id=member, waiting=extra["waiting"], mentions=extra["mentions"]))
+        root, member_id=member, waiting=extra["waiting"], mentions=extra["mentions"], work=extra["work"]))
 
 
 @router.post(_INBOX + "/{notice_id}/read", member=member_auth.ALLOW)

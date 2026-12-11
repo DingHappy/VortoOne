@@ -22,6 +22,26 @@ def _action(client, url, action):
     return response.json()
 
 
+def test_an_old_thread_message_opens_only_in_its_current_channel_and_topic(home):
+    owner, member = home["owner"], _join(home)
+    outsider = _join(home, "outsider-anchor@example.com", "频道外成员")
+    channel = _create(home, "message-anchor", visibility="private", people=[member.member_id])
+    _, root, reply = _thread(home, member, channel)
+    _, wrong_root, _ = _thread(home, owner, channel)
+    messages = f"{channel}/messages"
+    assert owner.post(messages, json={"body": "较新的回复", "threadId": root["id"]}).status_code == 200
+    recent = member.get(messages, params={"threadId": root["id"], "limit": 1}).json()["messages"]
+    assert reply["id"] not in {m["id"] for m in recent}
+
+    params = {"threadId": root["id"], "anchor": reply["id"]}
+    response = member.get(messages, params=params)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json()["messages"] == [reply]
+    assert member.get(messages, params={**params, "threadId": wrong_root["id"]}).status_code == 404
+    assert member.get(messages, params={"anchor": reply["id"]}).status_code == 404
+    assert outsider.get(messages, params=params).status_code in (403, 404)
+
+
 def test_title_tabs_and_archive_preserve_existing_history(home):
     owner, member = home["owner"], _join(home)
     channel = _create(home, "thread-lifecycle", people=[member.member_id])

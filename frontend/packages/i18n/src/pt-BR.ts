@@ -1895,6 +1895,8 @@ export const ptBR = {
     working_other: "{{count}} agentes trabalhando",
   },
   channelMessageTask: {
+    basisChanged: "A mensagem de origem ou a especificação aprovada mudou. Confirme os requisitos atuais antes de continuar.",
+    approvedSpec: "Especificação aprovada · {{title}} v{{version}}",
     action: "Criar tarefa a partir da mensagem",
     source: "Mensagem original",
     noSourceText: "Esta mensagem não contém texto",
@@ -1953,6 +1955,16 @@ export const ptBR = {
     openItem: "{{action}} para {{title}}",
   },
   channel: {
+    workBasis: {
+      title: "Contexto de trabalho confirmado",
+      approvedSpec: "Especificação aprovada · {{title}} · v{{version}}",
+      revision: "Revisão {{revision}}",
+      decided: "Decidido neste tópico",
+      outOfScope: "Fora do escopo · {{text}}",
+      missing: "Parte do contexto está indisponível. Confira as fontes originais antes de agir.",
+      conflict: "Alguns requisitos estão em conflito. Confira as fontes originais antes de agir.",
+      submission: "Entrega v{{revision}}",
+    },
     recommendation: {
       dispatch: {
         confirm: "Confirmar encaminhamento",
@@ -4549,6 +4561,16 @@ export const ptBR = {
   },
   notifications: {
     title: "Notificações",
+    work: {
+      decision: "Decisão pendente · {{title}}",
+      delivery: "Entrega para avaliar · {{title}}",
+      blocked: "Verificar o bloqueio · {{title}}",
+      review: "Trabalho para revisar · {{title}}",
+      unavailable: "Este item foi resolvido ou você não tem mais acesso.",
+      checkFailed: "Não foi possível verificar este item. Tente novamente.",
+      pushDecision: "Um trabalho aguarda uma decisão.",
+      pushReview: "Um trabalho aguarda uma avaliação.",
+    },
     /** "Tirar de volta" on `plan_lent`: the person's plan leaves the agent someone else gave it to, or all of them. */
     planLent: {
       takeBack: "Tirar de volta",

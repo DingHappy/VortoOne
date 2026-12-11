@@ -217,20 +217,27 @@ class Board:
         with self._db() as conn:
             return self._issue(conn, issue_id)
 
-    def read_issue(self, issue_id: str) -> Dict[str, Any] | None:
-        """Look up an exact issue without initializing a missing board."""
+    @contextmanager
+    def _readonly(self):
         if self.path.is_symlink():
             raise BoardError("看板记录不能是符号链接")
         if not self.path.is_file():
-            return None
+            yield None
+            return
         try:
             with _LOCK, closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
                 conn.row_factory = sqlite3.Row
-                return self._issue(conn, issue_id)
-        except NotFound:
-            return None
+                yield conn
         except sqlite3.Error as error:
             raise BoardError("看板记录暂时不可用") from error
+
+    def read_issue(self, issue_id: str) -> Dict[str, Any] | None:
+        """Look up an exact issue without initializing a missing board."""
+        try:
+            with self._readonly() as conn:
+                return self._issue(conn, issue_id) if conn is not None else None
+        except NotFound:
+            return None
 
     def _issue(self, conn: sqlite3.Connection, issue_id: str) -> Dict[str, Any]:
         row = conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone()
@@ -389,6 +396,37 @@ class Board:
         with self._db() as conn:
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
         return dict(row) if row is not None else None
+
+    def read_message_task(self, issue_id):
+        """Look up the dispatch receipt without migrating a legacy board."""
+        with self._readonly() as conn:
+            if conn is None or not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                                               " AND name = 'channel_message_tasks'").fetchone():
+                return None
+            row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
+            return {"revision": 1, **dict(row)} if row is not None else None
+
+    def waiting_message_tasks(self, *, actor_id=None):
+        """Read all current submissions for the owner or the original initiator."""
+        if self.path.is_symlink():
+            raise BoardError("看板记录不能是符号链接")
+        if not self.path.is_file():
+            return []
+        with _LOCK, closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                                " AND name = 'channel_message_tasks'").fetchone():
+                return []
+            revision = ("j.revision" if any(column["name"] == "revision" for column in
+                                          conn.execute("PRAGMA table_info(channel_message_tasks)")) else "1")
+            sql = ("SELECT i.*, j.actor_id, j.task_id, j.follow_dispatch,"
+                   f" {revision} AS dispatch_revision FROM channel_message_tasks j JOIN issues i ON i.id = j.issue_id"
+                   " WHERE j.follow_dispatch = 1 AND j.state = 'in_review' AND j.task_id IS NOT NULL")
+            if actor_id is not None:
+                sql += " AND j.actor_id = ?"
+            return [(self._row(row), {"actor_id": row["actor_id"], "task_id": row["task_id"],
+                     "revision": row["dispatch_revision"], "follow_dispatch": row["follow_dispatch"]})
+                    for row in conn.execute(sql, () if actor_id is None else (actor_id,))]
 
     def message_task_progress(self, issue_id, task_id, state, *, revision=1):
         """Record the real run without resetting a later explicit board move or reassignment."""

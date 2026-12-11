@@ -319,10 +319,11 @@ def _visible_sql(conn):
     return " AND m.removed = 0" if _has_ranges(conn) else ""
 
 
-def _approved_snapshot(card, *, full_spec):
+def _approved_snapshot(card, source, *, full_spec):
     from src.workflow.specs import parse
 
-    snapshot = {"id": card["id"], "version": card["version"], "title": card["title"], "slug": card["slug"]}
+    snapshot = {"id": card["id"], "version": card["version"], "title": card["title"], "slug": card["slug"],
+                "source": source}
     if full_spec or len(card["body"]) <= 3000:
         return {**snapshot, "body": card["body"]}
     sections = parse(card["body"])["sections"]
@@ -430,66 +431,80 @@ class ChannelHistory:
             raise Missing("没有这条消息")
         return row
 
-    def confirmed_context(self, channel, thread, *, full_spec=True):
-        """Only facts already shared in this exact topic. Never import draft suggestions or other topics."""
-        from src.workflow.members.channel_consensus import confirmed
+    def confirmed_facts(self, conn, channel, thread, *, full_spec=True, legacy_handoff=False,
+                        exclude_decision_task_id=None):
+        """Read channel facts on the caller's authorized history snapshot."""
+        from src.workflow.members.channel_consensus import evidence
         from src.workflow.members.discussions import Discussions
         from src.workflow.members.spec_cards import SpecCards
 
-        if not thread:
+        if thread:
+            anchor = self.find(conn, channel, thread)
+            if anchor["thread"] is not None or channel_threads.read(conn, thread).archived_at:
+                raise Missing("话题已归档或不可见")
+        if conn is None:
             return {}
-        with self.database() as conn:
-            if conn is None:
-                return {}
-            try:
-                anchor = self.find(conn, channel, thread)
-            except Missing:
-                return {}
-            if anchor["thread"] is not None:
-                return {}
-            result = {}
-            if agreements := confirmed(conn, channel, thread):
-                result["agreements"] = agreements
-            for row in Discussions(self.path.parent).decided_in(channel, thread):
-                # A decision can be recorded before posting fails. Require a visible receipt as well.
-                receipt = conn.execute(
-                    "SELECT 1 FROM messages m WHERE m.channel = ? AND m.thread = ? AND m.client = ?"
-                    " AND m.author IN (?, ?)" + _visible_sql(conn),
-                    (channel, thread, f"discussion:{row['id']}:decided", OWNER_KEY, row["decided_by"])).fetchone()
-                if not receipt:
-                    continue
-                chosen = row["memo"]["options"][row["choice"] - 1]
-                result.setdefault("discussionDecisions", []).append({
-                    "question": row["question"][:240], "chosen": chosen["title"][:120],
-                    "summary": chosen["summary"][:300], "note": (row["note"] or "")[:500],
-                })
-            if "mission_card" in anchor.keys():
-                handoff = conn.execute(
-                    "SELECT m.* FROM messages m WHERE m.channel = ? AND (m.id = ? OR m.thread = ?)"
-                    " AND m.mission_card LIKE 'spec:handoff:%' ORDER BY m.sequence DESC LIMIT 1",
-                    (channel, thread, thread)).fetchone()
-                if _visible(handoff):
-                    body = handoff["body"]
-                    # Keep the approved scope, not the one-off @ assignments from the original handoff.
-                    intro, separator, approved = body.partition("\n验收标准：\n")
-                    if separator:
-                        body = intro.split("\n", 1)[0] + separator + approved
-                    # The post may be clipped at 20k. Never substitute a newer, unapproved Wiki revision.
-                    card = SpecCards(self.path.parent).by_handoff(channel, thread)
-                    if card and handoff["mission_card"] == "spec:handoff:" + card["id"]:
-                        result["approvedHandoff"] = _approved_snapshot(card, full_spec=full_spec)
-                    elif not card:
-                        result["approvedHandoff"] = body
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mission_decisions'").fetchone():
-                decisions = conn.execute(
-                    "SELECT d.question, d.chosen FROM mission_decisions d JOIN mission_drafts g ON d.mission_id = g.id"
-                    " JOIN messages m ON m.id = d.message_id WHERE g.thread_id = ? AND m.channel = ? AND m.thread = ?"
-                    " AND d.status = 'taken' AND d.chosen IS NOT NULL" + _visible_sql(conn)
-                    + " ORDER BY d.chosen_at DESC, m.sequence DESC LIMIT 5", (thread, channel, thread)).fetchall()
-                if decisions:
-                    result["decisions"] = [{"question": row["question"][:240], "chosen": row["chosen"][:240]}
-                                           for row in reversed(decisions)]
+        result = {}
+        if agreements := evidence(conn, channel, thread):
+            result["agreements"] = agreements
+        if not thread:
             return result
+
+        def source(message_id):
+            return {"channelId": channel, "threadId": thread, "messageId": message_id}
+
+        for row in Discussions(self.path.parent).decided_in(channel, thread):
+            receipt = conn.execute(
+                "SELECT m.id FROM messages m WHERE m.channel = ? AND m.thread = ? AND m.client = ?"
+                " AND m.author IN (?, ?)" + _visible_sql(conn),
+                (channel, thread, f"discussion:{row['id']}:decided", OWNER_KEY, row["decided_by"])).fetchone()
+            if not receipt:
+                continue
+            chosen = row["memo"]["options"][row["choice"] - 1]
+            result.setdefault("discussionDecisions", []).append({
+                "question": row["question"][:240], "chosen": chosen["title"][:120],
+                "summary": chosen["summary"][:300], "note": (row["note"] or "")[:500],
+                "source": source(receipt["id"]), "revision": row["decided_at"],
+            })
+        if "mission_card" in anchor.keys():
+            handoff = conn.execute(
+                "SELECT m.* FROM messages m WHERE m.channel = ? AND (m.id = ? OR m.thread = ?)"
+                " AND m.mission_card LIKE 'spec:handoff:%' ORDER BY m.sequence DESC LIMIT 1",
+                (channel, thread, thread)).fetchone()
+            if _visible(handoff):
+                specs = SpecCards(self.path.parent)
+                card = specs.by_handoff(channel, thread)
+                if card and handoff["mission_card"] == "spec:handoff:" + card["id"]:
+                    result["approvedHandoff"] = _approved_snapshot(card, source(handoff["id"]), full_spec=full_spec)
+                elif legacy_handoff and not specs.path.exists():
+                    body = handoff["body"]
+                    intro, separator, approved = body.partition("\n验收标准：\n")
+                    result["legacyHandoff"] = intro.split("\n", 1)[0] + separator + approved if separator else body
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mission_decisions'").fetchone():
+            decisions = conn.execute(
+                "SELECT d.question, d.chosen, d.chosen_at, d.message_id FROM mission_decisions d"
+                " JOIN mission_drafts g ON d.mission_id = g.id JOIN messages m ON m.id = d.message_id"
+                " WHERE g.thread_id = ? AND m.channel = ? AND m.thread = ?"
+                " AND (? IS NULL OR d.task_id IS NULL OR d.task_id != ?)"
+                " AND d.status = 'taken' AND d.chosen IS NOT NULL" + _visible_sql(conn)
+                + " ORDER BY d.chosen_at DESC, m.sequence DESC LIMIT 5",
+                (thread, channel, thread, exclude_decision_task_id, exclude_decision_task_id)).fetchall()
+            if decisions:
+                result["decisions"] = [{"question": row["question"][:240], "chosen": row["chosen"][:240],
+                                        "source": source(row["message_id"]), "revision": row["chosen_at"]}
+                                       for row in reversed(decisions)]
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mission_deliveries'").fetchone():
+            change = conn.execute(
+                "SELECT d.summary, d.note, d.decided_at, d.message_id FROM mission_deliveries d"
+                " JOIN mission_drafts g ON d.mission_id = g.id JOIN messages m ON m.id = d.message_id"
+                " WHERE g.thread_id = ? AND m.channel = ? AND m.thread = ? AND d.status = 'changes_requested'"
+                " AND (? IS NULL OR d.task_id != ?)" + _visible_sql(conn)
+                + " ORDER BY d.decided_at DESC, m.sequence DESC LIMIT 1",
+                (thread, channel, thread, exclude_decision_task_id, exclude_decision_task_id)).fetchone()
+            if change:
+                result["deliveryChanges"] = {"note": change["note"], "summary": change["summary"],
+                                              "source": source(change["message_id"]), "revision": change["decided_at"]}
+        return result
 
     def work_sources(self, channel, message_ids):
         """Read only visible source messages in this channel, including old histories without tombstones."""
@@ -682,6 +697,18 @@ class ChannelHistory:
                     rows.insert(0, root)
             reactions = self.reactions(conn, [row["id"] for row in rows])
             return [self.message(row, viewer, reactions=reactions.get(row["id"]), conn=conn) for row in rows]
+
+    def anchored_message(self, channel, viewer, message_id, *, thread=None):
+        with self.database() as conn:
+            row = self.find(conn, channel, message_id)
+            if thread:
+                root = self.find(conn, channel, thread)
+                if root["thread"] is not None or (row["id"] != thread and row["thread"] != thread):
+                    raise Missing("没有这条话题消息")
+            elif row["thread"] is not None:
+                raise Missing("没有这条频道消息")
+            reactions = self.reactions(conn, [message_id]).get(message_id)
+            return self.message(row, viewer, reactions=reactions, conn=conn)
 
     @staticmethod
     def search(conn, channels, needle, *, after="", before="", oldest=False, limit=20, legacy_mentions=False):

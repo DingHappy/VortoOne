@@ -1193,14 +1193,24 @@ public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
     public var isUnread: Bool { readAt == nil }
     public var parsedDate: Date? { V2DateParser.parse(updatedAt) ?? V2DateParser.parse(createdAt) }
     public var targetChannelId: String? { source.channelId ?? source.dmId }
+    public var isWorkWaiting: Bool {
+        ["mission_decision", "mission_delivery", "mission_blocked", "work_review"].contains(kind)
+    }
 
     public var headline: String {
         let requestLabel: String?
-        switch (request?.state, request?.kind) {
+        switch kind {
+        case "mission_decision": requestLabel = "等你决定"
+        case "mission_delivery": requestLabel = "等你验收"
+        case "mission_blocked": requestLabel = "需要检查阻塞来源"
+        case "work_review": requestLabel = "等你复核"
+        default:
+            switch (request?.state, request?.kind) {
         case ("answered", _): requestLabel = "我的助理已代答"
         case ("pending", "decision"): requestLabel = "需要我决定"
         case ("pending", _), ("accepted", _): requestLabel = "有人在等我"
         default: requestLabel = nil
+            }
         }
         if let requestLabel {
             if let title = latest.title, !title.isEmpty { return "\(requestLabel) · \(title)" }
@@ -1233,6 +1243,20 @@ public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
 public struct V2NotificationsResponse: Codable, Equatable, Sendable {
     public let items: [V2Notification]
     public let nextCursor: Int?
+    public let counts: [String: Int]?
+
+    private enum CodingKeys: String, CodingKey { case items, nextCursor, counts }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try values.decode([V2Notification].self, forKey: .items)
+        counts = try values.decodeIfPresent([String: Int].self, forKey: .counts)
+        if let text = try? values.decode(String.self, forKey: .nextCursor) {
+            nextCursor = Int(text)
+        } else {
+            nextCursor = try values.decodeIfPresent(Int.self, forKey: .nextCursor)
+        }
+    }
 }
 
 public struct V2Approval: Codable, Equatable, Identifiable, Sendable {

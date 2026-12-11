@@ -168,7 +168,7 @@ def check_can_call(root: str, service, actor, channel_id: str, staff: str) -> Di
 
 
 def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str, staff: str,
-           *, replayed: bool = False) -> None:
+           *, replayed: bool = False, bindings: Dict[str, Any] | None = None) -> None:
     from src.gateway.audit import append_audit
     from src.workflow.staff.service import assign_channel_mention
     agent = check_can_call(root, service, actor, channel_id, staff)
@@ -189,6 +189,8 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
         delivery_id = app_deliveries._store(root).for_message(channel_id, thread, reply_to)
         if delivery_id:
             source["deliveryId"] = delivery_id
+    if bindings and any(source.get(key) != value for key, value in bindings.items()):
+        raise ValueError("原任务绑定的规格或交付已变化，请重新派发")
     author = message.get("author") or {}
     caller_agent = str(author.get("id") or "") if author.get("type") == "agent" else None
 
@@ -345,15 +347,30 @@ def deliver(root: str, task: Any) -> Dict[str, Any] | None:
     from src.web.app_seat_handover import quota_of
     if quota_of(task) is not None:
         return                                  # 额度用完：换席位或挂起，说明由 app_seat_handover 发
+    from src.workflow.members.registry import Damaged, Missing, Refused
+    from src.workflow.staff.channel_context import ChannelEvidenceChanged, require_current_context
+
     reply_to = authorize = None
     if dispatch.get("channel_mention_by"):
         reply_to = where.get("message")                 # 回答挂在叫它的那条消息下面
-        if task.status == "done":
-            service = app_channels.channels(root)
-
-            def authorize(state):                       # 发起人这期间被收回了权限：结果不发进频道
-                service.check_task_mention(task, state=state)
     if task.status == "done":
+        service = app_channels.channels(root)
+
+        def authorize(state):
+            if dispatch.get("channel_mention_by"):
+                service.check_task_mention(task, state=state)
+            require_current_context(root, task, state=state)
+
+        try:
+            if dispatch.get("channel_mention_by"):
+                service.check_task_mention(task)
+            require_current_context(root, task)
+        except ChannelEvidenceChanged as error:
+            _say(root, where["id"], str(dispatch["member"]), where["thread"], str(error),
+                 f"{task.id}:{task.collaboration.get('round', 1)}:stale-evidence", reply_to=reply_to)
+            return
+        except (Damaged, Missing, Refused, OSError, ValueError):
+            return
         text = str(task.result or "").strip() or "（没有交回内容）"
     elif task.status == "cancelled":
         text = "这件事被停止了。"

@@ -1,5 +1,5 @@
 import type { NotificationKind } from "@vortoone/client";
-import { type OpenTarget, ROUTINE_TROUBLE, WIDGET_NOTICES } from "@vortoone/client/lib/notifications";
+import { isWorkWaitingKind, type OpenTarget, ROUTINE_TROUBLE, WIDGET_NOTICES } from "@vortoone/client/lib/notifications";
 
 /**
  * A notification's own address, `/org/<orgId>/notifications?open=<id>`, lands where a click on the same
@@ -23,6 +23,7 @@ export interface PushOpenData {
   widgetId?: string;
   /** Whose notification it is: a browser signed in with several accounts opens it as theirs (ADR 0183). */
   user?: string;
+  work?: boolean;
 }
 
 /** An id that can go in a path as it is: what the server makes (UUIDs), never a slash, a dot or a query. */
@@ -33,9 +34,10 @@ const isId = (value: unknown): value is string => typeof value === "string" && I
 const PUSH_OPEN_PARAM = "open";
 
 /** The `open` search value of the inbox's route (`validateSearch`): an id, or nothing. */
-export function notificationsSearch(search: Record<string, unknown>): { open?: string; request?: string } {
+export function notificationsSearch(search: Record<string, unknown>): { open?: string; request?: string; work?: boolean } {
   const value = search[PUSH_OPEN_PARAM];
-  return isId(value) ? { open: value } : isId(search.request) ? { request: search.request } : {};
+  if (isId(value)) return { open: value, ...(search.work === true && { work: true }) };
+  return isId(search.request) ? { request: search.request } : {};
 }
 
 /**
@@ -44,6 +46,7 @@ export function notificationsSearch(search: Record<string, unknown>): { open?: s
  */
 export function fallbackTarget(data: PushOpenData): OpenTarget | null {
   const kind = data.kind;
+  if (data.work || isWorkWaitingKind(kind)) return null;
   if (kind === "approval")
     return { to: "/org/$orgId/approvals", ...(data.approvalId ? { search: { open: data.approvalId } } : {}) };
   // A request is answered in People › Convites (ADR 0184). Someone who joined by an invitation (ADR 0090) opens a

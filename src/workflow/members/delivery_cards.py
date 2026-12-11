@@ -92,7 +92,7 @@ class DeliveryCards(CardFile):
         with self.database(write=True) as conn:
             assert conn is not None
             card_id = "dlv_" + uuid.uuid4().hex
-            added = conn.execute(
+            conn.execute(
                 "INSERT OR IGNORE INTO deliveries(id, task, round, channel, thread, staff, agent, project, branch, head, continues,"
                 " files, verified, verify_cmd, verify_output, preexisting, flaky, state, created)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
@@ -102,30 +102,33 @@ class DeliveryCards(CardFile):
                  None if verified is None else int(bool(verified)), str(delivery.get("verify_cmd") or ""),
                  str(delivery.get("verify_output") or "")[-_OUTPUT_LIMIT:], int(delivery.get("preexisting_failures") or 0),
                  int(delivery.get("flaky") or 0), _now()))
-            if added.rowcount == 1:
-                newer = conn.execute(
-                    "SELECT 1 FROM deliveries WHERE channel = ? AND thread = ? AND project = ? AND id != ?"
-                    " AND ((task = ? AND round > ?) OR continues = ?)",
-                    (channel, thread, project, card_id, task, round_number, delivery["branch"])).fetchone()
-                if newer:
-                    conn.execute("UPDATE deliveries SET state = 'superseded' WHERE id = ?", (card_id,))
-                else:
-                    replaced = conn.execute(
-                        "SELECT id FROM deliveries WHERE channel = ? AND thread = ? AND project = ? AND id != ?"
-                        " AND ((task = ? AND round < ?) OR branch = ?)",
-                        (channel, thread, project, card_id, task, round_number, delivery.get("continues") or None))
-                    for old in replaced.fetchall():
-                        conn.execute("UPDATE deliveries SET state = 'superseded' WHERE id = ? AND state = 'open'",
-                                     (old["id"],))
-                        conn.execute("UPDATE verdicts SET state = 'superseded' WHERE delivery = ? AND state = 'pending'",
-                                     (old["id"],))
             return self._card(conn.execute("SELECT * FROM deliveries WHERE task = ? AND round = ?",
                                            (task, round_number)).fetchone())
 
     def attach(self, card_id: str, message: str) -> None:
+        """Only a published replacement retires the preceding submission and its verdict."""
         with self.database(write=True) as conn:
             assert conn is not None
-            conn.execute("UPDATE deliveries SET message = COALESCE(message, ?) WHERE id = ?", (message, card_id))
+            updated = conn.execute("UPDATE deliveries SET message = ? WHERE id = ? AND message IS NULL",
+                                   (message, card_id))
+            if not updated.rowcount:
+                return
+            row = conn.execute("SELECT * FROM deliveries WHERE id = ?", (card_id,)).fetchone()
+            scope = (row["channel"], row["thread"], row["project"], card_id, row["task"], row["round"])
+            newer = conn.execute(
+                "SELECT 1 FROM deliveries WHERE channel = ? AND thread = ? AND project = ? AND id != ?"
+                " AND message IS NOT NULL AND ((task = ? AND round > ?) OR continues = ?)",
+                (*scope, row["branch"])).fetchone()
+            if newer:
+                conn.execute("UPDATE deliveries SET state = 'superseded' WHERE id = ?", (card_id,))
+                return
+            replaced = conn.execute(
+                "SELECT id FROM deliveries WHERE channel = ? AND thread = ? AND project = ? AND id != ?"
+                " AND message IS NOT NULL AND ((task = ? AND round < ?) OR branch = ?)",
+                (*scope, row["continues"]))
+            for old in replaced.fetchall():
+                conn.execute("UPDATE deliveries SET state = 'superseded' WHERE id = ? AND state = 'open'", (old["id"],))
+                conn.execute("UPDATE verdicts SET state = 'superseded' WHERE delivery = ? AND state = 'pending'", (old["id"],))
 
     def get(self, card_id: str) -> Dict[str, Any]:
         with self.database(write=True) as conn:
@@ -155,7 +158,8 @@ class DeliveryCards(CardFile):
                 "SELECT d.* FROM deliveries d WHERE channel = ? AND thread = ? AND state != 'superseded'"
                 " AND message IS NOT NULL AND (? IS NULL OR id = ?) AND (? IS NULL OR project = ?)"
                 " AND NOT EXISTS (SELECT 1 FROM deliveries n WHERE n.channel = d.channel AND n.thread = d.thread"
-                " AND n.project = d.project AND (n.continues = d.branch OR (n.task = d.task AND n.round > d.round)))"
+                " AND n.project = d.project AND n.message IS NOT NULL"
+                " AND (n.continues = d.branch OR (n.task = d.task AND n.round > d.round)))"
                 " LIMIT 2", (channel, thread, card_id, card_id, project, project)).fetchall()
         return self._card(rows[0]) if len(rows) == 1 else None
 
@@ -216,18 +220,27 @@ class DeliveryCards(CardFile):
             if (not current or current["state"] == "superseded" or not current["message"]
                     or any(current[k] != delivery[k] for k in ("channel", "thread", "head", "branch"))):
                 raise ValueError("交付已更新，请重新读取并检查")
-            conn.execute("UPDATE verdicts SET state = 'superseded' WHERE delivery = ? AND state = 'pending'",
-                         (delivery["id"],))
             conn.execute("INSERT INTO verdicts(id, delivery, spec, channel, thread, staff, agent, items, summary, passed,"
                          " state, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
                          (verdict_id, delivery["id"], spec, delivery["channel"], delivery["thread"], staff, agent,
                           json.dumps(items, ensure_ascii=False), summary or None, int(passed), _now()))
             return self._verdict(conn.execute("SELECT * FROM verdicts WHERE id = ?", (verdict_id,)).fetchone())
 
-    def attach_verdict(self, verdict_id: str, message: str) -> None:
+    def attach_verdict(self, verdict_id: str, message: str) -> bool:
+        """A withdrawn or unpublished replacement cannot retire an existing published verdict."""
         with self.database(write=True) as conn:
             assert conn is not None
-            conn.execute("UPDATE verdicts SET message = COALESCE(message, ?) WHERE id = ?", (message, verdict_id))
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT v.*, d.state AS delivery_state FROM verdicts v JOIN deliveries d"
+                               " ON d.id = v.delivery WHERE v.id = ?", (verdict_id,)).fetchone()
+            if row is None or row["state"] != "pending" or row["delivery_state"] == "superseded":
+                return False
+            if row["message"] is not None:
+                return row["message"] == message
+            conn.execute("UPDATE verdicts SET message = ? WHERE id = ?", (message, verdict_id))
+            conn.execute("UPDATE verdicts SET state = 'superseded' WHERE delivery = ? AND state = 'pending'"
+                         " AND id != ? AND message IS NOT NULL", (row["delivery"], verdict_id))
+            return True
 
     def verdict(self, verdict_id: str) -> Dict[str, Any]:
         with self.database(write=True) as conn:

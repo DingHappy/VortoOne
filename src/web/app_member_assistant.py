@@ -91,10 +91,18 @@ async def draft_mention_reply(root: str, actor: Principal, detail: dict) -> str:
 
         facts = {"kind": detail["request"]["kind"], "message": detail["message"]["body"][:3000],
                  "references": [row["body"][:1200] for row in detail["references"]],
-                 "agreements": [row["text"][:400] for row in detail["agreements"][:24]]}
+                 "agreements": [{"scope": row["scope"], "text": row["text"][:400], "revision": row["revision"],
+                                 "source": row["source"]} for row in detail["agreements"][:24]]}
+        basis = detail.get("basis") or {}
+        if shared := basis.get("facts"):
+            facts["shared"] = shared
+        if missing := basis.get("missing"):
+            facts["missing"] = missing
         if work := detail.get("work"):
             facts["work"] = {field: work[field] for field in ("title", "status", "updatedAt")}
             facts["work"]["assignedToRecipient"] = work.get("assignee") == {"type": "person", "id": actor.id}
+            if submission := work.get("submission"):
+                facts["work"]["submission"] = submission
         elif detail.get("workUnavailable"):
             facts["workUnavailable"] = True
         data = json.dumps(facts, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")

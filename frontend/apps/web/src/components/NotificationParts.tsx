@@ -7,6 +7,7 @@ import { agentGrammar } from "@vortoone/client/lib/grammar";
 import {
   askersOf,
   channelOf,
+  isWorkWaitingKind,
   runFailedGroupOf,
   widgetNoticeOf,
   workspaceHeadline,
@@ -89,6 +90,8 @@ export function SystemFace({ n, className = "nt-av24" }: { n: AppNotification; c
   if (widget?.agentId) return <AgentAvatar agentId={widget.agentId} name="" size="md" className={className} />;
   if (deviceNoticeOf(n)) return <DeviceFace n={n} className={className} />;
   if (n.kind === "join_request") return <Avatar name={askersOf(n).names[0] ?? ""} size="sm" className={className} />;
+  if (isWorkWaitingKind(n.kind))
+    return <span className={cx("nt-sys", className)} aria-hidden="true"><Icon name="check" size={16} /></span>;
   if (n.kind === "computer_ready")
     return (
       <span className={cx("nt-sys", className)} aria-hidden="true">
@@ -256,6 +259,14 @@ export function Headline({
   // What the right hand found (ADR 0177 §1): the problem itself. Who found it is the row's face and its top line.
   if (n.kind === "team_watch") return <>{teamWatchLine(t, n)}</>;
   switch (n.kind) {
+    case "mission_decision":
+      return t("notifications.work.decision", { title: n.latest.title ?? label ?? "" });
+    case "mission_delivery":
+      return t("notifications.work.delivery", { title: n.latest.title ?? label ?? "" });
+    case "mission_blocked":
+      return t("notifications.work.blocked", { title: n.latest.title ?? label ?? "" });
+    case "work_review":
+      return t("notifications.work.review", { title: n.latest.title ?? label ?? "" });
     case "mention":
       if (n.request?.kind === "help") return t("mentions.request.fromHelp", { name });
       if (n.request?.kind === "decision") return t("mentions.request.fromDecision", { name });
@@ -405,5 +416,7 @@ export function Headline({
             : "approvalCover",
         { name },
       );
+    default:
+      return n.latest.title ?? n.latest.text ?? label ?? t("notifications.title");
   }
 }

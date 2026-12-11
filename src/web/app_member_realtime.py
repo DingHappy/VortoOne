@@ -13,6 +13,7 @@ import asyncio
 import logging
 import json
 from contextlib import suppress
+from datetime import datetime, timezone
 from typing import Callable, Optional, Tuple
 
 from fastapi import WebSocketDisconnect
@@ -30,7 +31,7 @@ INBOX_POLL_SECONDS = 60.0       # 低频兜底对账间隔（正常变更由 inb
 
 async def _inbox_page(root: str, actor) -> Optional[dict]:
     """他此刻的收件箱（与 GET …/notifications 同一份）。读不出来返回 None，这一轮不推。"""
-    from src.web import app_mentions, app_notice_inbox, app_waiting
+    from src.web import app_mentions, app_notice_inbox, app_waiting, app_work_inbox
     try:
         waiting = app_waiting.live_approvals(root, actor)      # 读会话侧的内存记录：留在事件循环线程
         if actor.is_owner:
@@ -41,10 +42,10 @@ async def _inbox_page(root: str, actor) -> Optional[dict]:
     def read():
         mentions = app_mentions.items(root, actor)
         # The realtime diff needs every visible request so pagination cannot look like removal.
-        if actor.is_owner:
-            return app_notice_inbox.page(root, "all", 0, None, waiting=waiting, mentions=mentions)
-        with MemberRegistry(root).while_member_active(actor):
-            return app_notice_inbox.page(root, "all", 0, None, member_id=actor.id, waiting=waiting, mentions=mentions)
+        work = app_work_inbox.items(root, actor)
+        with MemberRegistry(root).while_actor_current(actor):
+            return app_notice_inbox.page(root, "all", 0, None, member_id=actor.id if actor.is_member else None,
+                                         waiting=waiting, mentions=mentions, work=work)
     try:
         return await asyncio.to_thread(read)
     except (Refused, Damaged, app_notice_inbox.InboxUnavailable, app_mentions.MentionsUnavailable, OSError, ValueError):
@@ -64,6 +65,12 @@ def _request_visible(root: str, actor: Principal, request: dict) -> bool:
 async def watch_inbox(socket, root: str, actor: Principal, session_valid: Callable[[], bool],
                       subscription: inbox_events.InboxSubscription) -> None:
     """Send changes from the authenticated person's current inbox projection."""
+    from src.web.app_member_push import work_alert_allowed
+    from src.web.app_work_inbox import KINDS
+
+    def projected(item):
+        return item.get("request") is not None or item["kind"] in KINDS
+
     previous = counts = None
     while session_valid():
         subscription.clear()
@@ -73,14 +80,25 @@ async def watch_inbox(socket, root: str, actor: Principal, session_valid: Callab
             logging.getLogger(__name__).warning("收件箱提醒这一轮没读出来", exc_info=True)
             page = None
         if page is not None and session_valid():
-            current = {item["id"]: item for item in page["items"] if not actor.is_owner or item.get("request")}
+            current = {item["id"]: item for item in page["items"] if not actor.is_owner or projected(item)}
             if previous is not None:
+                work_alert = False
+                if any(item["kind"] in KINDS and previous.get(item_id) != item
+                       for item_id, item in current.items()):
+                    work_alert = await asyncio.to_thread(work_alert_allowed, root, actor, datetime.now(timezone.utc))
+                    checked = await _inbox_page(root, actor)
+                    if checked is None:
+                        await subscription.wait(timeout=INBOX_POLL_SECONDS)
+                        continue
+                    page = checked
+                    current = {item["id"]: item for item in page["items"] if not actor.is_owner or projected(item)}
                 for item_id, item in current.items():
                     before = previous.get(item_id)
                     request = item.get("request")
                     new = before is None and item["doneAt"] is None
-                    alert = new and item["readAt"] is None
-                    if not alert and not (request and item != before):
+                    alert = new and (item["readAt"] is None or work_alert and item["kind"] in KINDS
+                                     and item["kind"] != "mission_blocked")
+                    if not alert and not (projected(item) and item != before):
                         continue
                     if request and not await asyncio.to_thread(_request_visible, root, actor, request):
                         continue
@@ -89,7 +107,7 @@ async def watch_inbox(socket, root: str, actor: Principal, session_valid: Callab
                     await socket.send_json(F.make_app_frame(F.EVENT, scope="user", event=F.user_event(
                         "notification.upserted", notification=item, alert=alert)))
                 for item_id in previous.keys() - current.keys():
-                    if not previous[item_id].get("request"):
+                    if not projected(previous[item_id]):
                         continue
                     if not session_valid():
                         return

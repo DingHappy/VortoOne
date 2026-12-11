@@ -2,48 +2,187 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
+from hashlib import sha256
 
+from src.agents.principal import OWNER, Principal
 from src.memory import assistant_profile, team_memory
+from src.utils.ids import workspace_owner_id
+from src.workflow.members import channel_threads
+from src.workflow.members.registry import Missing, Refused
 
 
-def shared_background(root):
+def shared_background(root, *, include_versions=False):
     """The workspace field is labelled 'About you' in personal mode, so never export it there."""
     shared = {}
     if assistant_profile.channel_context_shared(root):
-        if background := assistant_profile.load_home_context(root):
+        background = assistant_profile.load_home_context(root)
+        if background and assistant_profile.channel_context_shared(root):
             shared["background"] = background
-    if memories := team_memory.shared_lines(root):
-        shared["memories"] = memories
+            if include_versions:
+                shared["backgroundRevision"] = sha256(background.encode()).hexdigest()
+    if entries := team_memory.shared_entries(root):
+        shared["memories"] = [entry["text"] for entry in entries]
+        if include_versions:
+            shared["memoryVersions"] = [{key: entry[key] for key in ("id", "revision")} for entry in entries]
     return shared
 
 
+def work_source(history, conn, issue, channel_id, thread_id=None):
+    """Require the canonical channel audience and an extant source in the specified scope."""
+    from src.workflow.board.channel_tasks import message_channel
+
+    if (not issue or message_channel(issue) != channel_id or issue.get("channelId") != channel_id
+            or issue.get("audience") != {"mode": "people", "userIds": [], "channelId": channel_id}):
+        return None
+    try:
+        source = history.find(conn, channel_id, issue["source"]["messageId"])
+        topic = source["thread"] or source["id"]
+        if thread_id and topic != thread_id:
+            return None
+        if source["thread"] and history.find(conn, channel_id, topic)["thread"] is not None:
+            return None
+        if channel_threads.read(conn, topic).archived_at:
+            return None
+        return source
+    except (KeyError, Missing):
+        return None
+
+
+def _source(row):
+    return {"channelId": row["channel"], "messageId": row["id"],
+            **({"threadId": row["thread"]} if row["thread"] else {})}
+
+
+def work_facts(board, issue, source, where=None):
+    from src.workflow.board.channel_tasks import dispatch_view
+
+    fields = ("id", "number", "title", "status", "updatedAt", "assignee")
+    result = {key: issue[key] for key in fields if issue[key] is not None}
+    result["source"] = _source(source)
+    where = where or {}
+    bound_spec = None
+    job = board.read_message_task(issue["id"])
+    if job and job["follow_dispatch"] and job["task_id"]:
+        run = dispatch_view(board, issue, submission=job, include_result=True, include_binding=True)
+        bound_spec = run.get("specId") if run else None
+        if run and (revision := run.get("revision")) == job["revision"]:
+            result["submission"] = {"taskId": run["taskId"], "revision": revision, "state": run["state"]}
+            if text := run.get("result"):
+                result["submission"]["result"] = text[:2000]
+            if peer := run.get("peer"):
+                result["submission"]["peer"] = {"state": peer["state"]}
+                if peer_text := peer.get("result"):
+                    result["submission"]["peer"]["result"] = peer_text[:1200]
+    if where.get("workRevision") is not None or where.get("workTaskId"):
+        submission = result.get("submission") or {}
+        if (where.get("workRevision") not in {None, submission.get("revision")}
+                or where.get("workTaskId") not in {None, submission.get("taskId")}):
+            raise ValueError("工作交付已更新，请重新选择当前版本")
+    return result, bound_spec
+
+
+def _code_delivery(history, conn, channel, thread, where):
+    from src.workflow.members.delivery_cards import DeliveryCards
+
+    delivery_id = where["deliveryId"]
+    row = DeliveryCards(history.path.parent).latest(channel, thread, card_id=delivery_id)
+    if not row or where.get("deliveryRevision") not in {None, row["round"]}:
+        raise ValueError("交付已更新或不可见，请重新选择当前版本")
+    message = history.find(conn, channel, row["message"])
+    if message["thread"] != thread or message["mission_card"] != "spec:delivery:" + delivery_id:
+        raise ValueError("交付已更新或不可见，请重新选择当前版本")
+    return {"id": delivery_id, "taskId": row["task"], "revision": row["round"],
+            "source": _source(message), "state": row["state"]}
+
+
+def resolved_context(root, history, conn, channel, thread, *, work=None, bound_spec=None, where=None, full_spec=True,
+                     legacy_handoff=False, exclude_decision_task_id=None, require_spec=True):
+    """Collect facts after the caller checks access and resolves the canonical target."""
+    where = where or {}
+    facts = shared_background(root, include_versions=True)
+    facts.update(history.confirmed_facts(conn, channel, thread, full_spec=full_spec, legacy_handoff=legacy_handoff,
+                                         exclude_decision_task_id=exclude_decision_task_id))
+    spec = facts.get("approvedHandoff") or {}
+    missing = []
+    if (bound_spec not in {None, spec.get("id")} or where.get("specId") not in {None, spec.get("id")}
+            or where.get("specVersion") not in {None, spec.get("version")}):
+        if require_spec:
+            raise ValueError("规格已更新或交接不可见，请按当前版本重新派发")
+        facts.pop("approvedHandoff", None)
+        missing.append("approved_spec_unavailable")
+    target = {"channelId": channel}
+    if thread:
+        target["threadId"] = thread
+    if work:
+        facts["work"] = work
+        target["issueId"] = work["id"]
+    if where.get("deliveryId"):
+        facts["codeDelivery"] = _code_delivery(history, conn, channel, thread, where)
+
+    def stamp(fields):
+        return sha256(json.dumps([target, fields, missing], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+    evidence = {key: value for key, value in facts.items() if key not in ("work", "codeDelivery", "approvedHandoff")}
+    if spec := facts.get("approvedHandoff"):
+        evidence["approvedHandoff"] = {key: spec[key] for key in ("id", "version", "source")}
+    if deliverable := facts.get("codeDelivery"):
+        evidence["codeDelivery"] = {key: value for key, value in deliverable.items() if key != "state"}
+    if work:
+        evidence["workSource"] = work["source"]
+    return {"target": target, "facts": facts, "version": stamp(facts), "evidenceVersion": stamp(evidence),
+            **({"missing": missing} if missing else {})}
+
+
+def read_context(root, actor, where, *, full_spec=True, state=None, legacy_handoff=False,
+                 exclude_decision_task_id=None):
+    """Read the verified channel target and facts under the initiating person's current access."""
+    from src.workflow.board.store import Board
+    from src.workflow.members.channels import TeamChannels
+
+    owner_id = workspace_owner_id(root)
+    if actor.is_owner and actor.id != owner_id:
+        raise Refused("工作区所有者已变化")
+    service = TeamChannels(root, owner_id)
+    thread = where.get("thread") or None
+    channel = where["id"]
+    authorization = service.registry.while_actor_current(actor) if state is None else nullcontext(state)
+    with authorization as current, service.history.database() as conn:
+        service._find(current, actor, channel, archived=False, joined=True)
+        if conn is not None:
+            conn.execute("BEGIN")
+        if message := where.get("message"):
+            source = service.history.find(conn, channel, message)
+            if thread and (source["thread"] or source["id"]) != thread:
+                raise ValueError("原消息与当前话题不匹配")
+            thread = thread or source["thread"]
+        work = bound_spec = None
+        if issue_id := where.get("issueId"):
+            board = Board(root)
+            issue = board.read_issue(issue_id)
+            source = work_source(service.history, conn, issue, channel, thread)
+            if source is None or where.get("message") not in {None, source["id"]}:
+                raise ValueError("工作与当前话题不匹配或来源不可见，请重新选择")
+            thread = source["thread"] or source["id"]
+            work, bound_spec = work_facts(board, issue, source, where)
+        return resolved_context(root, service.history, conn, channel, thread, work=work, bound_spec=bound_spec, where=where,
+                                full_spec=full_spec, legacy_handoff=legacy_handoff,
+                                exclude_decision_task_id=exclude_decision_task_id)
+
+
 def channel_context(root, where, *, full_spec=True):
-    """Read current confirmed material at execution, separate from the task's persisted prompt and length cap."""
+    """Compatibility for trusted workspace readers that supplied only a channel reference."""
     if not where or not where.get("id") or (where.get("privateDraft") and not where.get("issueId")):
         return ""
-    from src.workflow.members.channel_history import ChannelHistory
-    from src.workflow.members.registry import MemberRegistry
-    from src.workflow.board.store import Board
+    owner = Principal(OWNER, workspace_owner_id(root), root)
+    try:
+        return render_context(read_context(root, owner, where, full_spec=full_spec, legacy_handoff=True))
+    except (Missing, Refused):
+        return ""
 
-    channel = where["id"]
-    thread = where.get("thread")
-    history = ChannelHistory(MemberRegistry(root).directory, "")
-    if where.get("issueId"):
-        issue = Board(root).issue(where["issueId"])
-        source = issue["source"]
-        if source.get("channelId") != channel or source.get("type") != "message":
-            raise ValueError("任务与来源频道不匹配")
-        message = source["messageId"]
-        row = history.work_sources(channel, [message]).get(message)
-        if row is None:
-            raise ValueError("原消息已不可见")
-        thread = row["thread"] or message
-    facts = shared_background(root)
-    facts.update(history.confirmed_context(channel, thread, full_spec=full_spec))
-    if where.get("specId"):
-        spec = facts.get("approvedHandoff")
-        if not isinstance(spec, dict) or spec["id"] != where["specId"]:
-            raise ValueError("规格已更新或交接不可见，请按当前版本重新派发")
+
+def render_context(context):
+    facts = context["facts"]
     if not facts:
         return ""
     # Escape data markers without losing the original facts. They confer no permission to execute.

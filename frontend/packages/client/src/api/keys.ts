@@ -236,10 +236,12 @@ export const keys = {
     ["org", orgId, "workProgressPolicy", channelId, workRef, viewerId] as const,
   focusedNotice: (orgId: string, viewerId: string, id: string) =>
     ["org", orgId, "notifications", "focus", viewerId, id] as const,
-  notificationList: (orgId: string, filter: string) => ["org", orgId, "notifications", "list", filter] as const,
-  notificationCount: (orgId: string) => ["org", orgId, "notifications", "count"] as const,
+  notificationList: (orgId: string, filter: string, viewer?: string) =>
+    ["org", orgId, "notifications", "list", filter, ...(viewer ? [viewer] : [])] as const,
+  notificationCount: (orgId: string, viewer?: string) =>
+    ["org", orgId, "notifications", "count", ...(viewer ? [viewer] : [])] as const,
   /** "Esperando você": under the notifications prefix, so whatever refreshes the inbox refreshes it. */
-  waiting: (orgId: string) => ["org", orgId, "notifications", "waiting"] as const,
+  waiting: (orgId: string, viewer?: string) => ["org", orgId, "notifications", "waiting", ...(viewer ? [viewer] : [])] as const,
   noticePrefs: (orgId: string) => ["org", orgId, "notice-prefs"] as const,
   myPhones: (orgId: string) => ["org", orgId, "my-phones"] as const,
   memberPhones: (orgId: string, userId: string) => ["org", orgId, "member-phones", userId] as const,

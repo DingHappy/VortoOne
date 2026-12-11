@@ -1981,6 +1981,8 @@ export const en = {
     sendPeer: "Request review",
     feedback: "Review by @{{name}}",
     rework: "Request changes",
+    basisChanged: "The source message or approved spec for this submission changed. Confirm the current requirements before continuing.",
+    approvedSpec: "Approved spec · {{title}} v{{version}}",
     unchecked: "Check the remaining acceptance criteria first ({{remaining}}).",
     changeNote: "What should change? Any review feedback will be included.",
     sendBack: "Send back to the assignee",
@@ -2064,6 +2066,16 @@ export const en = {
     openItem: "{{action}} for {{title}}",
   },
   channel: {
+    workBasis: {
+      title: "Confirmed work context",
+      approvedSpec: "Approved specification · {{title}} · v{{version}}",
+      revision: "Revision {{revision}}",
+      decided: "Decided in this topic",
+      outOfScope: "Out of scope · {{text}}",
+      missing: "Some work context is unavailable. Check the original sources before acting.",
+      conflict: "Some requirements conflict. Check the original sources before acting.",
+      submission: "Submission v{{revision}}",
+    },
     recommendation: {
       dispatch: {
         confirm: "Confirm dispatch",
@@ -4671,6 +4683,16 @@ export const en = {
   },
   notifications: {
     title: "Notifications",
+    work: {
+      decision: "Decision needed · {{title}}",
+      delivery: "Delivery to review · {{title}}",
+      blocked: "Check what is blocking · {{title}}",
+      review: "Work to review · {{title}}",
+      unavailable: "This item was handled or you no longer have access.",
+      checkFailed: "Couldn't check this item. Try again.",
+      pushDecision: "A work item is waiting for a decision.",
+      pushReview: "A work item is waiting for review.",
+    },
     /** "Tirar de volta" on `plan_lent`: the person's plan leaves the agent someone else gave it to, or all of them. */
     planLent: {
       takeBack: "Take it back",

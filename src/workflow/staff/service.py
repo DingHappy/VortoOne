@@ -418,7 +418,7 @@ class StaffService:
         # 普通频道任务绑定消息/话题；确认的草稿只绑定频道，交付给自己的确认记录。
         private_draft = isinstance(channel, dict) and channel.get('privateDraft') is True
         channel_fields = {'id', 'actorId', 'privateDraft'} if private_draft else {'id', 'thread', 'message'}
-        if isinstance(channel, dict) and not private_draft and 'specId' in channel:
+        if isinstance(channel, dict) and (not private_draft or 'issueId' in channel) and 'specId' in channel:
             import re
             from src.workflow.members.spec_cards import CARD_ID_PATTERN
             if not re.fullmatch(CARD_ID_PATTERN, str(channel['specId'])):
@@ -435,6 +435,8 @@ class StaffService:
             if not isinstance(value, str) or len(value) != 32 or any(char not in '0123456789abcdef' for char in value):
                 raise ValueError('频道任务卡标识无效')
             channel_fields.add('issueId')
+            if 'thread' in channel or 'message' in channel:
+                channel_fields.update(('thread', 'message'))
         if private_draft and initiator is None:
             channel_fields.add('ownerIdentity')
         if channel is not None and (not isinstance(channel, dict) or set(channel) != channel_fields

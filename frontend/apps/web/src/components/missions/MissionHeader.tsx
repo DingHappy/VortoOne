@@ -189,7 +189,7 @@ export function MissionThreadHeader({ thread, mission: m }: { thread: ThreadInfo
       </div>
       <div className="mh__strip">
         {strip}
-        {running > 0 && (
+        {running > 0 && m.latestStep?.status !== "queued" && (
           <span className="mi-pill">
             <AgentSpinner agentId={m.agentId} />
             {t("missions.pinned.running", { count: running })}
