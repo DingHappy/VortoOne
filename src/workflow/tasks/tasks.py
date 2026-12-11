@@ -20,7 +20,7 @@ import stat
 import time
 import threading
 import uuid
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -577,6 +577,7 @@ class TaskRunner:
     def enqueue_existing(self, tid: str, execute: Callable[[], Awaitable[None]], *,
                          on_cancel: Callable[[], None], on_failure: Callable[[Exception], None],
                          preserve_on_shutdown: bool = False,
+                         serial: asyncio.Lock | None = None,
                          admission: AbstractAsyncContextManager | Callable[[], AbstractAsyncContextManager] | None = None) -> bool:
         """Use the shared pool for durable work whose lifecycle is owned by another service.
 
@@ -596,8 +597,11 @@ class TaskRunner:
             capacity = _ExecutionCapacity(self._sem, admission)
             token = _CURRENT_CAPACITY.set((self, tid, capacity))
             try:
-                await capacity.acquire()
-                await execute()
+                # Keep ordering across an approval wait, even when waiting_for_owner lends
+                # the member and pool slots to unrelated work. A queued task holds neither.
+                async with serial if serial is not None else nullcontext():
+                    await capacity.acquire()
+                    await execute()
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001

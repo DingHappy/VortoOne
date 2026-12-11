@@ -4,7 +4,7 @@
 - 频道里谁都能写：整段对话按外部内容交给 agent（包在数据边界里，执行时污点态，免确认一律失效）。
 - 回答所有人都看得到：不接私聊历史，所有者叫的也只用团队安全工具（见 agents/staff.execute_staff）。
 - 不给抓网页（网址的查询串就是外传通道），只留搜索。
-- 同一个 agent 在同一个频道里同时只做一件；发回答前再核对 agent 还在、频道没归档。
+- 同一频道内同一个 agent 串行处理不同话题的人类请求。开工和交回前都重查权限。
 """
 from __future__ import annotations
 
@@ -63,6 +63,14 @@ def context_lines(root: str, service, actor, channel_id: str, thread: str | None
     else:
         rows = service.messages(actor, channel_id, thread=thread, before=source["createdAt"] if source else "",
                                 limit=CONTEXT_MESSAGES - 1 if source else CONTEXT_MESSAGES)
+        if source is not None and not thread:
+            # A fresh top-level request keeps intervening discussion, without inheriting
+            # instructions from another request. Explicit quotes use the chain above.
+            here = {handle for handle, agent in agents.items() if agent["id"] in names}
+            for index in range(len(rows) - 1, -1, -1):
+                if any(handle in here for handle in _MENTION.findall(rows[index].get("body") or "")):
+                    rows = rows[index + 1:]
+                    break
     # Runs receive the latest approved version separately. An older handoff is not ambient chat.
     rows = [row for row in rows if not is_handoff(row)]
     if source is not None:

@@ -158,7 +158,9 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
     <li className="channel-task-board__row" data-state={state}>
       <div className="channel-task-board__row-head">
         <h4>{title}</h4>
-        <Chip icon={status.icon} tone={status.tone}>{t(`channelBoard.status.${state}`)}</Chip>
+        <Chip icon={status.icon} tone={status.tone}>
+          {item.kind === "run" && state === "todo" ? t("channelBoard.queued") : t(`channelBoard.status.${state}`)}
+        </Chip>
       </div>
       <div className="channel-task-board__row-meta">
         <span className="channel-task-board__row-actor">

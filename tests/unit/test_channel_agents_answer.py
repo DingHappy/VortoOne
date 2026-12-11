@@ -187,13 +187,14 @@ async def test_one_thing_at_a_time_and_stop_works_from_the_task_list(team):
         await _until(lambda: team.seen.prompts)
         runs = (await owner.get(f"{team.channel}/active-runs")).json()["runs"]
         assert [(r["agentId"], r["threadId"], r["triggerMessageId"]) for r in runs] == [(team.agent, first["id"], first["id"])]
-        second = await _say(owner, team, "@helper 第二件")
-        [busy] = await _until(lambda: _agent_replies(team, team.owner, second["id"]) or None)
+        await _say(owner, team, "@helper 同一话题再叫一次", threadId=first["id"])
+        [busy] = await _until(lambda: _agent_replies(team, team.owner, first["id"]) or None)
         assert "上一件" in busy["body"] and len(_tasks(team)) == 1
         [task] = _tasks(team)
         assert (await owner.post(f"{team.base}/runs/{task.id}/cancel", json={})).status_code == 204
         await _until(lambda: TaskLedger(team.root).load(task.id).status == "cancelled")
-        [stopped] = await _until(lambda: _agent_replies(team, team.owner, first["id"]) or None)
+        [stopped] = await _until(lambda: [row for row in _agent_replies(team, team.owner, first["id"])
+                                        if row["id"] != busy["id"]] or None)
         assert "停止" in stopped["body"]
         team.seen.release.set()
 
@@ -237,28 +238,123 @@ async def test_resending_a_completed_channel_message_does_not_dispatch_again(tea
         assert len(team.seen.prompts) == len(_agent_replies(team, team.owner, first["id"])) == 1
 
 
-async def test_retry_keeps_the_original_mention_and_earlier_context(team):
+async def test_queued_mention_keeps_original_context_and_deduplicates_retries(team):
     team.seen.release = asyncio.Event()
     source = "@helper 记录第二项的原始目标"
     async with _client(team) as owner:
         first = await _say(owner, team, "@helper 等待当前任务")
         await _until(lambda: team.seen.prompts)
         await _say(owner, team, "第二项的背景资料")
-        rejected = await _say(owner, team, source, clientId="retry-original-context")
-        [busy] = await _until(lambda: _agent_replies(team, team.owner, rejected["id"]) or None)
-        assert "上一件" in busy["body"] and len(_tasks(team)) == 1
+        queued = await _say(owner, team, source, clientId="retry-original-context")
+        await _until(lambda: len(_tasks(team)) == 2)
+        assert (await _say(owner, team, source, clientId="retry-original-context"))["id"] == queued["id"]
+        assert len(team.seen.prompts) == 1 and not _agent_replies(team, team.owner, queued["id"])
         for number in range(app_channel_agents.CONTEXT_MESSAGES + 1):
             await _say(owner, team, f"其他流程进展 {number}")
         team.seen.release.set()
         await _until(lambda: _agent_replies(team, team.owner, first["id"]))
-        retry = await _say(owner, team, source, clientId="retry-original-context")
-        assert retry["id"] == rejected["id"]
-        await _until(lambda: len(team.seen.prompts) == 2)
-        await _until(lambda: len(_agent_replies(team, team.owner, rejected["id"])) == 2)
+        await _until(lambda: _agent_replies(team, team.owner, queued["id"]))
+        assert len(team.seen.prompts) == len(_tasks(team)) == 2
+        assert len(_agent_replies(team, team.owner, queued["id"])) == 1
     prompt = team.seen.prompts[-1]
     assert f"：{source}\n</vortocode_untrusted_memory>" in prompt
     assert "第二项的背景资料" in prompt
+    assert "等待当前任务" not in prompt
     assert "其他流程进展" not in prompt
+
+
+async def test_another_members_topic_waits_then_uses_its_current_decisions_once(team):
+    team.seen.release = asyncio.Event()
+    async with _client(team) as owner, _client(team, team.member) as member:
+        a = await _say(owner, team, "退款规则")
+        b = await _say(member, team, "导出数据")
+        for root, text in ((a, "按原路退款"), (b, "首版支持 Excel")):
+            decision = {"messageId": root["id"], "threadId": root["id"], "text": text, "scope": "topic", "revision": 0}
+            assert (await owner.post(team.channel + "/consensus", json=decision)).is_success
+        first = await _say(owner, team, "@helper 核对退款", threadId=a["id"])
+        await _until(lambda: team.seen.prompts)
+        try:
+            second = await _say(member, team, "@helper 按定好的范围继续", threadId=b["id"])
+            await _until(lambda: len(_tasks(team)) == 2)
+            runs = (await member.get(team.channel + "/active-runs")).json()["runs"]
+            assert {row["triggerMessageId"]: row["status"] for row in runs} == {
+                first["id"]: "running", second["id"]: "queued"}
+            board = (await member.get(team.channel + "/board")).json()["items"]
+            assert {row["threadId"]: row["state"] for row in board} == {a["id"]: "in_progress", b["id"]: "todo"}
+            assert len(team.seen.prompts) == 1
+            update = {**decision, "revision": 1, "text": "只导出 CSV，不上传"}
+            assert (await owner.post(team.channel + "/consensus", json=update)).is_success
+        finally:
+            team.seen.release.set()
+        [answer] = await _until(lambda: _agent_replies(team, team.member, b["id"]))
+        assert answer["meta"]["replyTo"] == second["id"]
+        one, two = team.seen.prompts
+        assert "按原路退款" in one and "导出数据" not in one
+        assert "只导出 CSV，不上传" in two and "退款" not in two and "Excel" not in two
+
+
+@pytest.mark.parametrize("stop", ["revoke", "cancel", "budget"])
+async def test_waiting_topic_can_be_stopped_without_another_model_call(team, monkeypatch, stop):
+    team.seen.release = asyncio.Event()
+    async with _client(team) as owner, _client(team, team.member) as member:
+        first = await _say(owner, team, "@helper 正在处理")
+        await _until(lambda: team.seen.prompts)
+        try:
+            await _say(member, team, "@helper 另一项工作")
+            [queued] = await _until(lambda: [task for task in _tasks(team) if task.status == "queued"])
+            if stop == "cancel":
+                assert (await owner.post(f"{team.base}/runs/{queued.id}/cancel", json={})).status_code == 204
+            elif stop == "budget":
+                def exhausted(_root, person):
+                    assert person == team.member.member_id
+                    raise ValueError("本月额度已用完")
+                monkeypatch.setattr("src.workflow.usage_month.check_member", exhausted)
+            else:
+                assert _override(team.owner, team.channel, "person", team.member.member_id,
+                                 deny=["talk_to_agents"]).is_success
+        finally:
+            team.seen.release.set()
+        await _until(lambda: _agent_replies(team, team.owner, first["id"]))
+        await asyncio.wait_for(team.service.runner.join(queued.id), timeout=5)
+        ended = TaskLedger(team.root).load(queued.id)
+        assert ended.status == ("cancelled" if stop == "cancel" else "failed")
+        if stop == "budget":
+            assert "本月额度已用完" in ended.error
+        assert len(team.seen.prompts) == 1
+
+
+async def test_waiting_for_approval_keeps_topic_order_but_lends_the_worker_to_another_agent(team):
+    other = team.owner.post(f"{team.base}/agents", json={"name": "复核", "handle": "reader"}).json()["id"]
+    assert team.owner.post(f"{team.channel}/members", json={"agentId": other}).is_success
+    # Even parallel-capable staff must not start another topic while this one waits for a decision.
+    registry = team.service.registry
+    registry.register_member({**registry.member("helper"), "limits": {"parallel": 2, "daily_tokens": 0}})
+    waiting, allow = asyncio.Event(), asyncio.Event()
+    order = []
+    team.service.runner = TaskRunner(team.root, None, max_concurrent=1)
+
+    async def execute(task, work, role, member, check):
+        check()
+        order.append(member["id"])
+        if len(order) == 1:
+            async with team.service.runner.waiting_for_owner(task.id):
+                waiting.set()
+                await allow.wait()
+        return "核对完成"
+
+    team.service.execute = execute
+    async with _client(team) as owner:
+        try:
+            await _say(owner, team, "@helper 等我确认")
+            await asyncio.wait_for(waiting.wait(), timeout=5)
+            next_task = await _say(owner, team, "@helper 稍后处理")
+            independent = await _say(owner, team, "@reader 先独立复核")
+            await _until(lambda: _agent_replies(team, team.owner, independent["id"]))
+            assert order == ["helper", "reader"]
+        finally:
+            allow.set()
+        await _until(lambda: _agent_replies(team, team.owner, next_task["id"]))
+        assert order == ["helper", "reader", "helper"]
 
 
 async def test_one_message_calls_at_most_three_agents(team):
@@ -294,6 +390,25 @@ async def _persist_queued_member_mention(team, monkeypatch):
     assert task.status == "queued" and task.collaboration["tainted"] is True
     assert dispatch["channel"]["message"] == posted["id"] and dispatch["channel_mention_by"] == team.member.member_id
     return posted, task
+
+
+async def test_restart_requeues_separate_topics_by_source_order_and_only_once(team, monkeypatch):
+    with monkeypatch.context() as offline:
+        offline.setattr(team.service, "schedule", lambda *args, **kwargs: None)
+        async with _client(team) as owner:
+            messages = [await _say(owner, team, f"@helper 任务编号 {i}") for i in range(3)]
+        await _until(lambda: len(_tasks(team)) == 3)
+    service = _restart_staff(team, monkeypatch)
+    try:
+        service.recover()
+        service.recover()
+        await _until(lambda: all(_agent_replies(team, team.owner, row["id"]) for row in messages))
+        assert len(team.seen.prompts) == 3
+        for i, prompt in enumerate(team.seen.prompts):
+            assert prompt.count("任务编号") == 1 and f"任务编号 {i}" in prompt
+            assert len(_agent_replies(team, team.owner, messages[i]["id"])) == 1
+    finally:
+        await service.runner.shutdown()
 
 
 async def test_a_restart_recovers_a_queued_mention_once_in_its_thread(team, monkeypatch):

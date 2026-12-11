@@ -8,6 +8,7 @@ from datetime import datetime, time, timedelta
 from contextlib import asynccontextmanager, AsyncExitStack
 from contextvars import ContextVar
 from copy import deepcopy
+from weakref import WeakValueDictionary
 
 from src.workflow.staff.registry import StaffRegistry
 from src.workflow.tasks.collaboration import CollaborationService
@@ -49,9 +50,16 @@ def assign_channel_mention(root, owner, args, *, initiator, requester, channel, 
         ):
             # Older runtimes assigned random task IDs to this same message.
             return
-        if any(task.collaboration['dispatch']['member'] == staff
-               for task in ledger.active_channel_records(channel['id'])):
-            raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
+        for task in ledger.active_channel_records(channel['id']):
+            running = task.collaboration['dispatch']
+            if running['member'] != staff:
+                continue
+            # Only independent human requests can wait their turn. Never start a second
+            # run in the same topic, or silently queue a relay behind another assignment.
+            other_thread = running['channel'].get('thread')
+            if (caller_agent or running.get('channel_mention_agent') or not running.get('channel_mention_by')
+                    or not other_thread or other_thread == channel['thread']):
+                raise ValueError('我还在做这个频道里的上一件事，做完再叫我')
         if not audit():
             raise OSError('审计未能保存，没有派出')
         get_staff_service(root).assign(owner, args, initiator=initiator, channel=channel, task_id=task_id,
@@ -91,6 +99,7 @@ class StaffService:
         self.on_update = on_update
         self.registry = StaffRegistry(root)
         self._slots = {}
+        self._channel_turns = WeakValueDictionary()
         self._department_slots = {}
         self._budget_changed = asyncio.Event()
         self._loop = None
@@ -562,7 +571,13 @@ class StaffService:
         private_draft = is_private_channel_draft(task)
         # A slot is local scheduling state; durable work remains the existing task record.
         condition, running = self._slots.setdefault(member['id'], (asyncio.Condition(), [0]))
-        mention = bool(task.collaboration['dispatch'].get('channel_mention_by'))
+        dispatch = task.collaboration['dispatch']
+        mention = bool(dispatch.get('channel_mention_by'))
+        serial = None
+        if mention:
+            # Recovered mentions enter this same FIFO in original message order.
+            key = (dispatch['channel']['id'], member['id'])
+            serial = self._channel_turns.setdefault(key, asyncio.Lock())
         def check_assignment():
             reread = member['engine'] == 'codex' or mention
             self.check(member, role, task=work.get(task.id) if reread else task)
@@ -571,6 +586,12 @@ class StaffService:
             current = work.get(task.id)
             if current.collaboration['round'] != number:
                 raise ValueError('任务轮次已变化')
+            if mention:
+                # Prior work may have exhausted the caller's or channel's allowance while queued.
+                from src.workflow.usage_month import check_channel, check_member
+                check_channel(self.root, dispatch['channel']['id'])
+                if dispatch.get('initiator'):
+                    check_member(self.root, dispatch['initiator']['id'])
             work.start(task.id, number)
             legacy = ((current.collaboration['dispatch'].get('routine') or {}).get('legacy') or {})
             budget = _ActiveBudget(task.id, min(role['timeout_seconds'], legacy.get('timeout', role['timeout_seconds'])))
@@ -638,7 +659,7 @@ class StaffService:
         queued = self.runner.enqueue_existing(task.id, execute, admission=admission,
             on_cancel=lambda: stopped(cancelled=True), on_failure=failed,
             # 关机时还在排队的频道呼叫留在原记录里，下次启动核对后恢复；不当成「被停止」。
-            preserve_on_shutdown=mention)
+            preserve_on_shutdown=mention, serial=serial)
         if not queued:
             raise ValueError('任务未能排入执行池')
 

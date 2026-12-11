@@ -1888,6 +1888,7 @@
     "review": "核对"
   },
   "channelBoard": {
+    "queued": "已排队",
     "sharedContext": "团队共享背景",
     "contextHint": "频道里的智能体会参考这些共识。接手时，只需补充本次工作有什么变化。",
     "title": "频道看板",

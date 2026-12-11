@@ -2037,6 +2037,7 @@ export const en = {
     review: "Review"
   },
   channelBoard: {
+    queued: "Queued",
     sharedContext: "Shared team context",
     contextHint: "Channel agents use these shared facts. When picking up a task, add only what has changed.",
     title: "Channel board",
