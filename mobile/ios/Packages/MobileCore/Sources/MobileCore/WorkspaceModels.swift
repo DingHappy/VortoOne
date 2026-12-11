@@ -871,6 +871,136 @@ public struct V2Message: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var discussionCard: V2DiscussionCardRef? {
         V2DiscussionCardRef(meta: meta)
     }
+
+    /// 话题目标的拍板卡、交付卡（ADR-038 第 7 步）：`meta.missionDecision|missionDelivery = {missionId, id}`。
+    public var goalCard: V2GoalCardRef? {
+        V2GoalCardRef(meta: meta)
+    }
+}
+
+// MARK: - Topic goals (ADR-038 step 7)
+
+public struct V2GoalCardRef: Equatable, Hashable, Sendable {
+    public let missionId: String
+    public let id: String
+    /// 交付卡；否则是拍板卡。
+    public let isDelivery: Bool
+
+    public init?(meta: [String: AnyJSON]?) {
+        let delivery = meta?["missionDelivery"]?.objectValue
+        guard let card = delivery ?? meta?["missionDecision"]?.objectValue,
+              let missionId = card["missionId"]?.stringValue, V2GoalCardRef.isSafeId(missionId),
+              let id = card["id"]?.stringValue, V2GoalCardRef.isSafeId(id)
+        else { return nil }
+        self.missionId = missionId
+        self.id = id
+        self.isDelivery = delivery != nil
+    }
+
+    /// 和网关同一个口径：字母、数字、下划线、连字符，最长 80。
+    public static func isSafeId(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 80 && id.unicodeScalars.allSatisfy {
+            CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "_" || $0 == "-"
+        }
+    }
+}
+
+public struct V2GoalPending: Codable, Equatable, Sendable {
+    public let decisions: Int?
+    public let provisional: Int?
+    public let deliveries: Int?
+}
+
+public struct V2Goal: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let threadId: String?
+    public let channelId: String?
+    public let agentId: String?
+    public let title: String
+    public let goal: String?
+    /// proposed / active / paused / awaiting_close / done / canceled
+    public let status: String
+    public let plan: V2MissionPlan?
+    public let pending: V2GoalPending?
+    public let runningTasks: Int?
+    public let openQuestion: String?
+    public let closeReason: String?
+    /// 拍板人（所有者、设目标的人、被点名的「决定」成员）：能开始、暂停、拍板和验收。
+    public let canAct: Bool?
+
+    public var mayAct: Bool { canAct == true }
+    public var isOpen: Bool { ["proposed", "active", "paused", "awaiting_close"].contains(status) }
+
+    /// agent 还在做这一步时要隔一会儿再取（没有推送事件）；停着、收尾了就不再取。
+    public var needsRefresh: Bool { status == "active" }
+
+    public var statusLabel: String {
+        switch status {
+        case "proposed": return "还没开始"
+        case "active": return (runningTasks ?? 0) > 0 ? "正在推进" : "推进中"
+        case "paused": return "已暂停"
+        case "awaiting_close": return "等收尾"
+        case "done": return "已完成"
+        case "canceled": return "已取消"
+        default: return status
+        }
+    }
+
+    public var progressFraction: Double {
+        guard let plan, plan.total > 0 else { return 0 }
+        return min(1.0, max(0.0, Double(plan.done) / Double(plan.total)))
+    }
+
+    /// 在等拍板人的事：拍板、确认 agent 先做了的决定、验收。
+    public var waitingCount: Int {
+        (pending?.decisions ?? 0) + (pending?.provisional ?? 0) + (pending?.deliveries ?? 0)
+    }
+}
+
+public struct V2GoalDecision: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let question: String
+    public let options: [String]
+    public let recommendation: String?
+    public let why: String?
+    public let impact: String?
+    public let blocking: Bool
+    /// pending / provisional / taken
+    public let status: String
+    public let chosen: String?
+    public let chosenBy: String?
+}
+
+public struct V2GoalCheckItem: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let text: String
+    public let checkedBy: [String]
+}
+
+public struct V2GoalDelivery: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let summary: String
+    public let checklist: [V2GoalCheckItem]
+    /// pending / accepted / changes_requested / superseded
+    public let status: String
+    public let note: String?
+    public let decidedBy: String?
+}
+
+/// `GET /api/mobile/v2/goal`：话题目标连同拍板卡、交付卡；话题还没设目标时 `mission` 为空。
+public struct V2GoalView: Codable, Equatable, Sendable {
+    public let mission: V2Goal?
+    public let decisions: [V2GoalDecision]
+    public let deliveries: [V2GoalDelivery]
+
+    public init(mission: V2Goal?, decisions: [V2GoalDecision] = [], deliveries: [V2GoalDelivery] = []) {
+        self.mission = mission
+        self.decisions = decisions
+        self.deliveries = deliveries
+    }
+
+    public func decision(_ id: String) -> V2GoalDecision? { decisions.first { $0.id == id } }
+    public func delivery(_ id: String) -> V2GoalDelivery? { deliveries.first { $0.id == id } }
 }
 
 // MARK: - Structured discussions (ADR-038 step 6)

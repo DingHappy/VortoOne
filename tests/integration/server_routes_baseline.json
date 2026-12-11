@@ -4582,6 +4582,30 @@
     ]
   },
   {
+    "path": "/api/mobile/v2/goal",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/goals/control",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/goals/decide",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/mobile/v2/goals/deliveries",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/mobile/v2/harnesses",
     "methods": [
       "GET"

@@ -102,6 +102,10 @@ struct ConversationDetailView: View {
                             threadRootBanner(root)
                         }
 
+                        if let tid = threadId, !tid.isEmpty, conversation.kind == .channel {
+                            GoalPanelView(store: store, threadId: tid)
+                        }
+
                         if messages.isEmpty && !store.loadingChannelIds.contains(messageKey) {
                             emptyConversationView
                         }
@@ -906,6 +910,10 @@ private struct MessageRowView: View {
 
                 if let card = message.discussionCard {
                     DiscussionCardView(store: store, channelId: message.channelId, card: card)
+                }
+
+                if let goalCard = message.goalCard {
+                    GoalCardView(store: store, card: goalCard)
                 }
 
                 reactionsRow(alignment: .leading)

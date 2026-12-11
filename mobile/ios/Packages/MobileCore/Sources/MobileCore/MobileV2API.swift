@@ -796,6 +796,45 @@ public final class MobileV2API: Sendable {
         )
     }
 
+    // MARK: - Topic goals (ADR-038 step 7)
+
+    /// 按话题取（还没设目标时 `mission` 为空），或按目标编号取。
+    public func goal(origin: String, token: String, threadId: String? = nil, id: String? = nil) async throws -> V2GoalView {
+        var query: [URLQueryItem] = []
+        if let threadId { query.append(URLQueryItem(name: "threadId", value: threadId)) }
+        if let id { query.append(URLQueryItem(name: "id", value: id)) }
+        return try await request(origin: origin, method: "GET", path: "/api/mobile/v2/goal", query: query, token: token)
+    }
+
+    /// 开始 / 暂停 / 继续 / 停止，或确认 agent 先做了的决定（`approve-provisional`）。
+    public func controlGoal(origin: String, token: String, id: String, action: String) async throws -> V2GoalView {
+        struct Body: Encodable { let id: String; let action: String }
+        return try await request(
+            origin: origin, method: "POST", path: "/api/mobile/v2/goals/control", token: token,
+            body: Body(id: id, action: action)
+        )
+    }
+
+    /// 拍板：选一个选项（原文）；主服务核对拍板人，阻塞的问题都有答案了 agent 就接着做。
+    public func decideGoal(origin: String, token: String, id: String, decisionId: String, option: String) async throws -> V2GoalView {
+        struct Body: Encodable { let id: String; let decisionId: String; let option: String }
+        return try await request(
+            origin: origin, method: "POST", path: "/api/mobile/v2/goals/decide", token: token,
+            body: Body(id: id, decisionId: decisionId, option: option)
+        )
+    }
+
+    /// 验收交付：`accept` 通过（目标完成），`changes` 提出修改（note 必填，agent 带着意见接着做）。
+    public func concludeGoalDelivery(
+        origin: String, token: String, id: String, deliveryId: String, action: String, note: String = ""
+    ) async throws -> V2GoalView {
+        struct Body: Encodable { let id: String; let deliveryId: String; let action: String; let note: String }
+        return try await request(
+            origin: origin, method: "POST", path: "/api/mobile/v2/goals/deliveries", token: token,
+            body: Body(id: id, deliveryId: deliveryId, action: action, note: note)
+        )
+    }
+
     // MARK: - Keys, Push, Devices & Invitations
 
     public func bindKeys(

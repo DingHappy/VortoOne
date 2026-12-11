@@ -102,6 +102,8 @@ _GENERAL_HTTP_PATTERNS = (
                r"|notifications|notifications/read|approvals|approvals/decide"
                # 结构化研讨（ADR-038 第 6 步）：读研讨、拍板、退回、停止，不碰项目文件/Shell/Git
                r"|discussion|discussions/(decide|send-back|stop)"
+               # 话题目标（ADR-038 第 7 步）：读目标、开始暂停继续停止、拍板、验收
+               r"|goal|goals/(control|decide|deliveries)"
                r"|keys|push|devices|devices/revoke|notification-prefs|invitations/create"
                r"|workbench|document|document/file|attachments/upload|harnesses|harnesses/quotas|harness-routing|main-harness|main-harness/reset"
                r"|projects/[^/]+/(branches|diff|cross-review|merge)))"),

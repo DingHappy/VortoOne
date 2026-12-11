@@ -56,6 +56,12 @@ _BRIDGE_ALLOWLIST = tuple(
         rf"{_ORG}/missions",
         rf"{_ORG}/missions/[A-Za-z0-9_.:-]+",
         rf"{_ORG}/missions/[A-Za-z0-9_.:-]+/deliveries",
+        # 话题目标（ADR-038 第 7 步）：手机上开始 / 暂停 / 继续 / 停止、拍板、验收；设目标与拍板人管理不经手机
+        rf"{_ORG}/threads/[A-Za-z0-9_.:-]+/mission",
+        rf"{_ORG}/missions/[A-Za-z0-9_-]+/(start|pause|resume|stop|decisions)",
+        rf"{_ORG}/missions/[A-Za-z0-9_-]+/decisions/approve-provisional",
+        rf"{_ORG}/missions/[A-Za-z0-9_-]+/decisions/[A-Za-z0-9_-]+/choose",
+        rf"{_ORG}/missions/[A-Za-z0-9_-]+/deliveries/[A-Za-z0-9_-]+/(accept|changes)",
         rf"{_ORG}/proposals",
         rf"{_ORG}/routines",
         rf"{_ORG}/artifacts",

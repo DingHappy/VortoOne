@@ -52,6 +52,10 @@ final class WorkspaceStore: ObservableObject {
     /// 结构化研讨（ADR-038 第 6 步）：消息里的研讨卡、拍板卡按研讨编号取一次存这里。
     @Published var discussions: [String: V2Discussion] = [:]
     @Published var actingDiscussionIds: Set<String> = []
+    /// 话题目标（ADR-038 第 7 步）：按目标编号存；`goalIdByThread` 记话题对应哪个目标（空串 = 还没设目标）。
+    @Published var goals: [String: V2GoalView] = [:]
+    @Published var goalIdByThread: [String: String] = [:]
+    @Published var actingGoalIds: Set<String> = []
     @Published var activeDocumentRequest: V2DocumentRequest?
 
     // MARK: - Offline Resilience & Outbox Queue (Block 3)
@@ -1551,6 +1555,67 @@ final class WorkspaceStore: ObservableObject {
                 result = try await api.stopDiscussion(origin: ws.origin, token: token, channelId: channelId, id: id)
             }
             discussions[id] = result
+            Haptics.success()
+            return true
+        } catch {
+            bannerError = error.localizedDescription
+            Haptics.error()
+            return false
+        }
+    }
+
+    enum GoalAction {
+        case control(String)
+        case decide(decisionId: String, option: String)
+        case accept(deliveryId: String)
+        case changes(deliveryId: String, note: String)
+    }
+
+    private func remember(_ view: V2GoalView, threadId: String? = nil) {
+        if let goal = view.mission {
+            goals[goal.id] = view
+            if let thread = threadId ?? goal.threadId { goalIdByThread[thread] = goal.id }
+        } else if let threadId {
+            goalIdByThread[threadId] = ""
+        }
+    }
+
+    /// 话题的目标（话题头用）；取不到就保持原样。
+    func loadGoal(threadId: String) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        if let shown = try? await api.goal(origin: ws.origin, token: token, threadId: threadId) {
+            remember(shown, threadId: threadId)
+        }
+    }
+
+    /// 按目标编号取（话题里的拍板卡、交付卡用）。
+    func loadGoal(id: String) async {
+        guard let ws = activeWorkspace, let token = activeToken else { return }
+        if let shown = try? await api.goal(origin: ws.origin, token: token, id: id) {
+            remember(shown)
+        }
+    }
+
+    /// 开始 / 暂停 / 继续 / 停止、拍板、验收：拍板人由主服务核对；成功返回 true。
+    func actOnGoal(id: String, _ action: GoalAction) async -> Bool {
+        guard let ws = activeWorkspace, let token = activeToken else { return false }
+        actingGoalIds.insert(id)
+        defer { actingGoalIds.remove(id) }
+        do {
+            let result: V2GoalView
+            switch action {
+            case .control(let verb):
+                result = try await api.controlGoal(origin: ws.origin, token: token, id: id, action: verb)
+            case .decide(let decisionId, let option):
+                result = try await api.decideGoal(origin: ws.origin, token: token, id: id, decisionId: decisionId, option: option)
+            case .accept(let deliveryId):
+                result = try await api.concludeGoalDelivery(origin: ws.origin, token: token, id: id, deliveryId: deliveryId, action: "accept")
+            case .changes(let deliveryId, let note):
+                result = try await api.concludeGoalDelivery(
+                    origin: ws.origin, token: token, id: id, deliveryId: deliveryId, action: "changes", note: note
+                )
+            }
+            remember(result)
             Haptics.success()
             return true
         } catch {
