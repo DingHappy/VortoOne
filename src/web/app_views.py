@@ -372,9 +372,10 @@ def _home_switches(root: str) -> Dict[str, Any]:
 def settings(root: str) -> Dict[str, Any]:
     from src.web import app_gifs, app_voice
     switches = _home_switches(root)
-    from src.memory.assistant_profile import load_home_context
+    from src.memory.assistant_profile import channel_context_shared, load_home_context
     name, mode = workspace_identity(root)
     return {"name": name, "context": load_home_context(root), "defaultCredentialId": None,
+            "shareChannelContext": channel_context_shared(root),
             "routerModel": None,
             "summaryModel": None, "timezone": _timezone(root), "actionCheck": True,
             "actionCheckEditable": False, "autoModels": {},

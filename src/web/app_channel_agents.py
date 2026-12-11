@@ -47,20 +47,32 @@ def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str
     return found[:MAX_CALLS]
 
 
+def is_handoff(row):
+    return ((row.get("meta") or {}).get("specCard") or {}).get("kind") == "handoff"
+
+
 def context_lines(root: str, service, actor, channel_id: str, thread: str | None, *,
                   skip=(), source: Dict[str, Any] | None = None) -> List[str]:
     """频道（或话题）最近几条。指定来源时只取它及之前的上下文，重试仍回应原消息。
     skip：不交给 agent 的消息 id（比如 Mission 里还没被采纳的建议）。"""
     agents = app_channels.channel_agents(root)
     names = {row["id"]: row["name"] for row in service.roster(actor, channel_id, agents=agents)}
-    rows = service.messages(actor, channel_id, thread=thread, before=source["createdAt"] if source else "",
-                            limit=CONTEXT_MESSAGES - 1 if source else CONTEXT_MESSAGES)
+    quoted = source and (source.get("meta") or {}).get("replyTo")
+    if quoted:
+        rows = service.reply_context(actor, channel_id, source["id"], limit=CONTEXT_MESSAGES - 1)
+    else:
+        rows = service.messages(actor, channel_id, thread=thread, before=source["createdAt"] if source else "",
+                                limit=CONTEXT_MESSAGES - 1 if source else CONTEXT_MESSAGES)
+    # Runs receive the latest approved version separately. An older handoff is not ambient chat.
+    rows = [row for row in rows if not is_handoff(row)]
     if source is not None:
         rows.append(source)
+    rows = [row for row in rows if row.get("body") and row["id"] not in skip]
     lines = [f"{_clean(names.get(row['author']['id'], '某人'), 40)}：{_clean(row['body'], EACH_CHARS)}"
-             for row in rows if row.get("body") and row["id"] not in skip]
+             for row in rows]
+    keep_root = bool(rows and (quoted or rows[0]["id"] == thread))
     while lines and sum(len(line) for line in lines) > CONTEXT_CHARS:
-        lines.pop(0)
+        lines.pop(1 if keep_root else 0)
     return lines
 
 
@@ -70,6 +82,7 @@ def clean(text: Any, limit: int) -> str:
 
 def _wiki_recall_for_channel(
     root: str, service, actor, channel_id: str, agent_id: str, query: str,
+    *, approved_page: str | None = None,
 ) -> str:
     """按双重权限交集召回相关 Wiki：公开频道仅召回全员可见页，私密/部门频道须对频道内所有人可见。"""
     from src.workflow.wiki_recall import format_wiki_recall_block, recall_wiki_for_agent
@@ -88,6 +101,7 @@ def _wiki_recall_for_channel(
             owner_id=views.owner_id(root),
             channel_member_ids=channel_members,
             channel_id=channel_id,
+            exclude_page=approved_page,
             max_pages=3,
             max_chars=2400,
             record_read=True,
@@ -99,13 +113,14 @@ def _wiki_recall_for_channel(
 
 def _prompt(
     root: str, service, actor, channel_id: str, message: Dict[str, Any], thread: str,
-    *, agent_id: str | None = None,
+    *, agent_id: str | None = None, approved_page: str | None = None,
 ) -> str:
     lines = context_lines(root, service, actor, channel_id, thread if message["threadId"] else None,
                           source=message)
     title = _clean(service.card(actor, channel_id)["name"], 80)
     wiki_block = (
-        _wiki_recall_for_channel(root, service, actor, channel_id, agent_id, str(message.get("body") or ""))
+        _wiki_recall_for_channel(root, service, actor, channel_id, agent_id, str(message.get("body") or ""),
+                                 approved_page=approved_page)
         if agent_id
         else ""
     )
@@ -150,8 +165,20 @@ def _start(root: str, service, actor, channel_id: str, message: Dict[str, Any], 
     owner = views.main_chat_key(root)
     if not owner:
         raise ValueError("所有者还没有打开主要聊天，agent 现在不能接活")
-    prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"])
     source = {"id": channel_id, "thread": thread, "message": message["id"]}
+    from src.workflow.members.spec_cards import SpecCards
+    spec = SpecCards(service.registry.directory).by_handoff(channel_id, thread)
+    if spec:
+        if is_handoff(message) and message["meta"]["specCard"]["id"] != spec["id"]:
+            raise ValueError("这份交接已过时，请按最新批准的规格继续")
+        source["specId"] = spec["id"]
+    prompt = _prompt(root, service, actor, channel_id, message, thread, agent_id=agent["id"],
+                     approved_page=spec["page"] if spec else None)
+    if reply_to := (message.get("meta") or {}).get("replyTo"):
+        from src.web import app_deliveries
+        delivery_id = app_deliveries._store(root).for_message(channel_id, thread, reply_to)
+        if delivery_id:
+            source["deliveryId"] = delivery_id
     author = message.get("author") or {}
     caller_agent = str(author.get("id") or "") if author.get("type") == "agent" else None
 

@@ -2689,6 +2689,9 @@ export interface ProposalSettingLine {
 
 export interface Proposal {
   id: string;
+  /** Members can track their request without reading private workspace snapshots. */
+  contentHidden?: boolean;
+  channelSource?: { channelId: string; threadId: string; messageId: string };
   /** The agent it changes; empty for the org context. */
   agentId: string;
   /** The agent that proposed it (older servers leave it out: `agentId`). */
@@ -2752,6 +2755,8 @@ export interface OrgSettings {
   name: string;
   /** Shared with every agent of the organization (start of every prompt). */
   context: string;
+  /** Owner opt-in for the channel board and channel agents, including connected harnesses. */
+  shareChannelContext?: boolean;
   /** Key that pays for router and summaries. */
   defaultCredentialId: string | null;
   routerModel: string | null;
@@ -3201,11 +3206,27 @@ export interface ChannelBoardItem {
   issueId?: string;
   issueNumber?: number;
   resultPreview?: string;
+  reviewer?: string;
+  reviewState?: ChannelMessageTaskDispatch["state"];
 }
+
+export interface ChannelAgreement {
+  messageId: string;
+  threadId: string;
+  scope: "topic" | "channel" | "suggestion";
+  text: string;
+  revision: number;
+}
+
+export type ChannelAgreementDecision = Omit<ChannelAgreement, "scope"> & {
+  scope: "topic" | "channel" | "workspace" | "dismissed";
+};
 
 export interface ChannelBoard {
   items: ChannelBoardItem[];
   hasMore: boolean;
+  context?: { background?: string; memories?: string[] };
+  agreements?: ChannelAgreement[];
 }
 
 export interface ChannelMessageTaskCandidate {
@@ -3224,10 +3245,26 @@ export interface ChannelMessageTaskInput {
 
 export interface ChannelMessageTaskDispatch {
   taskId?: string;
-  state: "todo" | "in_progress" | "done" | "failed" | "canceled";
+  state: ChannelBoardItem["state"];
+  revision?: number;
+  canAccept?: boolean;
+  canRequestChanges?: boolean;
+  peer?: { handle: string; state: ChannelBoardItem["state"]; result?: string };
+  history?: {
+    revision: number;
+    result: string;
+    requestedChanges: string;
+    peer?: { handle: string; result: string };
+  }[];
   errorCode?: "dispatch_failed";
   result?: string;
 }
+
+export type ChannelWorkDecision = { taskId: string; revision: number } & (
+  | { action: "peer"; agentId: string }
+  | { action: "rework"; note: string }
+  | { action: "accept" }
+);
 
 export interface ChannelMessageTaskResult {
   issue: Issue;

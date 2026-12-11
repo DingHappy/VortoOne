@@ -242,6 +242,8 @@ class TeamGrant:
     writes: int = 0
     tools: Optional[frozenset] = None
     log: List[str] = field(default_factory=list)
+    delivery_id: Optional[str] = None
+    spec_id: Optional[str] = None
 
 
 Handler = Callable[[TeamGrant, str, Dict[str, Any]], Awaitable[Dict[str, Any]]]

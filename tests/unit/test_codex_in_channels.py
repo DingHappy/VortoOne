@@ -52,7 +52,9 @@ def test_personal_codex_can_be_added_to_a_team_channel(codex):
 
 
 async def test_the_owner_calls_codex_and_it_answers_in_the_topic_without_private_context(codex):
+    from src.memory import team_memory
     team, handle, agent, runs, _reply = codex
+    team_memory.share(team.root, "product", "优先支持小团队", "owner")
     assert team.owner.post(f"{team.channel}/members", json={"agentId": agent}).status_code == 204
     async with _client(team) as owner:
         posted = await _say(owner, team, f"@{handle} 看一下这个方案")
@@ -65,6 +67,7 @@ async def test_the_owner_calls_codex_and_it_answers_in_the_topic_without_private
     assert run["write"] is False and run["listing"] == [] and not os.path.exists(run["cwd"])
     assert "persist_session" not in run and "resume_session_id" not in run
     assert "看一下这个方案" in run["prompt"] and "所有人都看得到" in run["system"]
+    assert run["prompt"].count("优先支持小团队") == 1
     # 叫它的那条消息要说清是任务、团队工具已授权；只说「频道里都是资料」时真 Codex 不肯用团队工具（12-10 实测）
     assert "叫你的那条消息就是你的任务" in run["system"] and "已经授权你用" in run["system"]
     dispatch = task.collaboration["dispatch"]

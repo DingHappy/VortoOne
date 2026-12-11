@@ -3686,6 +3686,9 @@ export function useCardProposals(orgId: string, ids: string[]) {
  * (profile card, hero, team), and the apps (the Access tab and the matrix).
  */
 function refreshAccepted(qc: QueryClient, orgId: string, decided: Proposal[]) {
+  if (decided.some((p) => p.status === "accepted" && p.target.type === "org_context")) {
+    void qc.invalidateQueries({ queryKey: keys.settings(orgId) });
+  }
   const accepted = decided.filter((p) => p.status === "accepted" && p.target.type !== "org_context");
   if (accepted.length === 0) return;
   void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
@@ -4072,7 +4075,9 @@ export const useIssue = (orgId: string, number: number, enabled = true) => {
     refetchInterval: ({ state: { data, status } }) => {
       if (status === "error") return false;
       const dispatch = data?.channelDispatch?.state;
-      return dispatch === "todo" || dispatch === "in_progress" || (data?.work && data.work.state !== "stalled")
+      const peer = data?.channelDispatch?.peer?.state;
+      return dispatch === "todo" || dispatch === "in_progress" || peer === "todo" || peer === "in_progress"
+        || (data?.work && data.work.state !== "stalled")
         ? 10_000
         : false;
     },

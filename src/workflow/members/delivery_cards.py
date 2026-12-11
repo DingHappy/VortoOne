@@ -1,7 +1,7 @@
 """话题里的交付卡（ADR-038 第 3 步第三部分）。
 
 固定项目的开发 agent 在频道话题里被叫到：它在一次性副本里改，框架跑项目测试、落 `vorto/*` 本地分支，
-这一轮的交付记成一张卡贴在它的回答上。同一话题里新的交付出来，旧卡作废（不能再推送）。
+这一轮的交付记成一张卡贴在它的回答上。只有同一任务的新版或明确接续的分支会替代旧卡。
 所有者点「推送并开 PR」：先核对分支还停在测过的那个提交上，才推送。
 单独一个文件：旧版本不认识它，回滚不影响频道消息。谁能看、能推由调用方按频道权限与所有者身份判定。
 """
@@ -87,7 +87,7 @@ class DeliveryCards(CardFile):
 
     def record(self, *, task: str, round_number: int, channel: str, thread: str, staff: str, agent: str,
                project: str, delivery: Dict[str, Any]) -> Dict[str, Any]:
-        """记下这一轮的交付（同一件事的同一轮只记一次，重发拿到同一张卡）；同一话题里更早的未推送交付作废。"""
+        """Keep independent work in one thread separate. A replay cannot displace a later revision."""
         verified = delivery.get("verified")
         with self.database(write=True) as conn:
             assert conn is not None
@@ -102,9 +102,23 @@ class DeliveryCards(CardFile):
                  None if verified is None else int(bool(verified)), str(delivery.get("verify_cmd") or ""),
                  str(delivery.get("verify_output") or "")[-_OUTPUT_LIMIT:], int(delivery.get("preexisting_failures") or 0),
                  int(delivery.get("flaky") or 0), _now()))
-            if added.rowcount == 1:                       # 新的一轮：同一话题里更早的未推送交付作废
-                conn.execute("UPDATE deliveries SET state = 'superseded' WHERE channel = ? AND thread = ?"
-                             " AND state = 'open' AND id != ?", (channel, thread, card_id))
+            if added.rowcount == 1:
+                newer = conn.execute(
+                    "SELECT 1 FROM deliveries WHERE channel = ? AND thread = ? AND project = ? AND id != ?"
+                    " AND ((task = ? AND round > ?) OR continues = ?)",
+                    (channel, thread, project, card_id, task, round_number, delivery["branch"])).fetchone()
+                if newer:
+                    conn.execute("UPDATE deliveries SET state = 'superseded' WHERE id = ?", (card_id,))
+                else:
+                    replaced = conn.execute(
+                        "SELECT id FROM deliveries WHERE channel = ? AND thread = ? AND project = ? AND id != ?"
+                        " AND ((task = ? AND round < ?) OR branch = ?)",
+                        (channel, thread, project, card_id, task, round_number, delivery.get("continues") or None))
+                    for old in replaced.fetchall():
+                        conn.execute("UPDATE deliveries SET state = 'superseded' WHERE id = ? AND state = 'open'",
+                                     (old["id"],))
+                        conn.execute("UPDATE verdicts SET state = 'superseded' WHERE delivery = ? AND state = 'pending'",
+                                     (old["id"],))
             return self._card(conn.execute("SELECT * FROM deliveries WHERE task = ? AND round = ?",
                                            (task, round_number)).fetchone())
 
@@ -121,16 +135,29 @@ class DeliveryCards(CardFile):
             raise Missing("没有这张交付卡")
         return self._card(row)
 
-    def latest(self, channel: str, thread: str) -> Optional[Dict[str, Any]]:
-        """这个话题里最新的一次交付（没作废的）：下一轮在它的分支上接着改。"""
+    def for_message(self, channel: str, thread: str, message: str) -> Optional[str]:
+        """Resolve the actual delivery reply, never an ID mentioned in free text."""
+        with self.database() as conn:
+            if conn is None:
+                return None
+            row = conn.execute("SELECT id FROM deliveries WHERE channel = ? AND thread = ? AND message = ?",
+                               (channel, thread, message)).fetchone()
+            return row["id"] if row else None
+
+    def latest(self, channel: str, thread: str, *, card_id=None, project=None) -> Optional[Dict[str, Any]]:
+        """Resolve an explicit submission or the only unambiguous head in the topic."""
         if not thread:
             return None
-        with self.database(write=True) as conn:
-            assert conn is not None
-            row = conn.execute("SELECT * FROM deliveries WHERE channel = ? AND thread = ? AND state != 'superseded'"
-                               " AND message IS NOT NULL ORDER BY created DESC, rowid DESC LIMIT 1",
-                               (channel, thread)).fetchone()
-        return self._card(row) if row is not None else None
+        with self.database() as conn:
+            if conn is None:
+                return None
+            rows = conn.execute(
+                "SELECT d.* FROM deliveries d WHERE channel = ? AND thread = ? AND state != 'superseded'"
+                " AND message IS NOT NULL AND (? IS NULL OR id = ?) AND (? IS NULL OR project = ?)"
+                " AND NOT EXISTS (SELECT 1 FROM deliveries n WHERE n.channel = d.channel AND n.thread = d.thread"
+                " AND n.project = d.project AND (n.continues = d.branch OR (n.task = d.task AND n.round > d.round)))"
+                " LIMIT 2", (channel, thread, card_id, card_id, project, project)).fetchall()
+        return self._card(rows[0]) if len(rows) == 1 else None
 
     def claim(self, card_id: str) -> Dict[str, Any]:
         """开始推送：只有未推送、没作废的能推，两次点击只有一次生效。"""
@@ -144,7 +171,7 @@ class DeliveryCards(CardFile):
         if changed.rowcount != 1:
             state = row["state"]
             raise ValueError({"publishing": "正在推送", "published": "已经推送过了",
-                              "superseded": "这个话题里有更新的交付，这一版不能再推送"}.get(state, "不能推送"))
+                              "superseded": "这项工作有更新的交付，这一版不能再推送"}.get(state, "不能推送"))
         return self._card(row)
 
     def release(self, card_id: str) -> None:
@@ -179,13 +206,18 @@ class DeliveryCards(CardFile):
 
     def report(self, *, delivery: Dict[str, Any], spec: str, staff: str, agent: str, items: List[Dict[str, Any]],
                summary: str) -> Dict[str, Any]:
-        """记一份结论。通过与否由代码算：每条都过、且框架跑的测试不是「没通过」。同一话题里更早的待验收结论作废。"""
+        """A verdict belongs to the exact revision that was read, including during concurrent reviews."""
         passed = all(item["pass"] for item in items) and delivery["verified"] is not False
         verdict_id = "vdt_" + uuid.uuid4().hex
         with self.database(write=True) as conn:
             assert conn is not None
-            conn.execute("UPDATE verdicts SET state = 'superseded' WHERE channel = ? AND thread = ? AND state = 'pending'",
-                         (delivery["channel"], delivery["thread"]))
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute("SELECT * FROM deliveries WHERE id = ?", (delivery["id"],)).fetchone()
+            if (not current or current["state"] == "superseded" or not current["message"]
+                    or any(current[k] != delivery[k] for k in ("channel", "thread", "head", "branch"))):
+                raise ValueError("交付已更新，请重新读取并检查")
+            conn.execute("UPDATE verdicts SET state = 'superseded' WHERE delivery = ? AND state = 'pending'",
+                         (delivery["id"],))
             conn.execute("INSERT INTO verdicts(id, delivery, spec, channel, thread, staff, agent, items, summary, passed,"
                          " state, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
                          (verdict_id, delivery["id"], spec, delivery["channel"], delivery["thread"], staff, agent,

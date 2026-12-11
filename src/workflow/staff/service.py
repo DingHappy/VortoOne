@@ -409,6 +409,18 @@ class StaffService:
         # 普通频道任务绑定消息/话题；确认的草稿只绑定频道，交付给自己的确认记录。
         private_draft = isinstance(channel, dict) and channel.get('privateDraft') is True
         channel_fields = {'id', 'actorId', 'privateDraft'} if private_draft else {'id', 'thread', 'message'}
+        if isinstance(channel, dict) and not private_draft and 'specId' in channel:
+            import re
+            from src.workflow.members.spec_cards import CARD_ID_PATTERN
+            if not re.fullmatch(CARD_ID_PATTERN, str(channel['specId'])):
+                raise ValueError('规格版本标识无效')
+            channel_fields.add('specId')
+        if isinstance(channel, dict) and not private_draft and 'deliveryId' in channel:
+            import re
+            from src.workflow.members.delivery_cards import DELIVERY_ID_PATTERN
+            if not re.fullmatch(DELIVERY_ID_PATTERN, str(channel['deliveryId'])):
+                raise ValueError('交付版本标识无效')
+            channel_fields.add('deliveryId')
         if private_draft and 'issueId' in channel:
             value = channel['issueId']
             if not isinstance(value, str) or len(value) != 32 or any(char not in '0123456789abcdef' for char in value):

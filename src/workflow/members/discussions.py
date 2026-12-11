@@ -123,6 +123,16 @@ class Discussions(CardFile):
                                " rowid DESC LIMIT 1", (channel, thread)).fetchone() if conn else None
         return self._row(row) if row is not None else None
 
+    def decided_in(self, channel: str, thread: str) -> List[Dict[str, Any]]:
+        """Return only human choices. A draft or recommendation never counts as a decision."""
+        with self.database() as conn:
+            if conn is None:
+                return []
+            rows = conn.execute(
+                "SELECT * FROM discussions WHERE channel = ? AND thread = ? AND state = 'decided'"
+                " ORDER BY decided_at DESC, rowid DESC LIMIT 3", (channel, thread)).fetchall()
+        return [self._row(row) for row in reversed(rows)]
+
     def active(self) -> List[Dict[str, Any]]:
         with self.database() as conn:
             rows = conn.execute("SELECT * FROM discussions WHERE state IN (?, ?, ?, ?)", ACTIVE).fetchall() if conn else []

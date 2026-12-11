@@ -1049,6 +1049,21 @@ html:not([data-pointer]) .issues-dest:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.issue-channel-review {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.issue-channel-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.issue-channel-review__peer {
+  border-inline-start: 2px solid var(--muted);
+  padding-inline-start: 12px;
+}
 .issue-criterion {
   display: flex;
   align-items: flex-start;

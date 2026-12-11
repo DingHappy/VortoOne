@@ -127,8 +127,10 @@ async def test_a_code_writing_agent_carries_on_from_its_checkpoint(team, project
     async with _client(team) as owner:
         posted = await _say(owner, team, "@coder 在 app.txt 末尾加两行")
         await _until(lambda: any("在等额度" in body for body in _thread(team, posted["id"])) or None)
-        spot = checkpoints.topic_key(team.channel_id, posted["id"])
-        assert "+partial" in checkpoints.load(team.root, spot)   # 半成品按话题存下了
+        spot = checkpoints.work_key(team.channel_id, "Example", posted["id"])
+        assert "+partial" in checkpoints.load(team.root, spot)
+        newer = checkpoints.work_key(team.channel_id, "Example", posted["id"], spec="other-handoff")
+        assert not checkpoints.load(team.root, newer)
         _recovered(team)
         app_seat_handover.wake(team.root, now=time.time() + 4000)
         await _until(lambda: any("【交付】" in body for body in _thread(team, posted["id"])) or None)

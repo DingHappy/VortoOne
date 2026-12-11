@@ -828,6 +828,27 @@ class TeamChannels:
             return self.history.messages(channel_id, self._actor_key(actor), before=before, thread=thread, after=after,
                                          limit=min(max(limit, 1), 200))
 
+    def reply_context(self, actor, channel_id, message_id, *, limit):
+        """Only follow visible, older replies within this channel. Never fill gaps from ambient chat."""
+        with self.registry._locked_state() as state, self.history.database() as conn:
+            self._find(state, actor, channel_id, archived=False, joined=True)
+            row = self.history.find(conn, channel_id, message_id)
+            parents = []
+            for _ in range(limit):
+                parent_id = row["reply_to"] or row["thread"]
+                if not parent_id:
+                    break
+                try:
+                    parent = self.history.find(conn, channel_id, parent_id)
+                except Missing:
+                    break
+                if parent["sequence"] >= row["sequence"]:
+                    break
+                parents.append({"id": parent["id"], "author": self.history.author(parent["author"]),
+                                "body": parent["body"]})
+                row = parent
+            return parents[::-1]
+
     def post(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None, opened=False, media=None,
              card=None):
         message, _created = self.post_with_receipt(actor, channel_id, text, client_id=client_id, thread=thread,

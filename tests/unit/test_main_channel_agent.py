@@ -34,6 +34,9 @@ def _replies(browser, channel, thread):
 
 async def test_owner_wakes_only_enrolled_main_in_original_thread_without_using_private_chat(home, monkeypatch):
     from src.llm.client import LLMClient
+    from src.memory import team_memory
+
+    team_memory.share(home["root"], "product", "优先支持小团队", "owner")
 
     owner, member = home["owner"], _join(home)
     channel = _create(home, "main-qa", people=[member.member_id])
@@ -97,6 +100,7 @@ async def test_owner_wakes_only_enrolled_main_in_original_thread_without_using_p
     assert options == {"max_tokens": 1024}
     assert [row["role"] for row in messages] == ["system", "user"]
     prompt = messages[1]["content"]
+    assert prompt.count("优先支持小团队") == 1
     assert "目标话题的起点" in prompt and "目标话题里的资料" in prompt and prompt.endswith("@VoRtOoNe 请总结本话题")
     assert all(phrase not in prompt for phrase in ("sibling-thread-fixture", "other-channel-fixture", "later-thread-fixture",
                                                    "owner-only-identity-fixture", "成员没有调用权限"))

@@ -59,6 +59,7 @@ import { IssueWorkBlock } from "@/components/BackgroundWork";
 import { EditInPlace, useFocusAtEnd, useSavedFlash, useSent } from "@/components/EditInPlace";
 import { GitHubMark } from "@/components/GitHubMark";
 import { IssueFiles, useIssueFileEntries } from "@/components/IssueFiles";
+import { ChannelWorkReview } from "@/components/ChannelWorkReview";
 import { useOrg } from "@/components/org-context";
 import { SidePanel } from "@/components/SidePanel";
 import { TaskConversationButton, TaskConversationPanel, TaskConversationSummary } from "@/components/TaskConversation";
@@ -329,8 +330,7 @@ export function IssueDetails({
           {!i.audience?.channelId && i.assignee?.type !== "agent" && isOpen(i) && <AskAgent issue={i} />}
           {i.channelDispatch && (
             <DetailsSection title={t("channelMessageTask.agentProgress")}>
-              <p className="small muted">{t(`channelBoard.status.${i.channelDispatch.state}`)}</p>
-              {i.channelDispatch.result && <p className="issue-channel-result">{i.channelDispatch.result}</p>}
+              <ChannelWorkReview key={`${i.id}-${i.channelDispatch.revision}`} issue={i} run={i.channelDispatch} />
             </DetailsSection>
           )}
           <DetailsSection title={t("issues.description")}>

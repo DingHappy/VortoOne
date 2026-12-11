@@ -91,9 +91,12 @@ import type {
   CalendarRange,
   Channel,
   ChannelBoard,
+  ChannelAgreement,
+  ChannelAgreementDecision,
   ChannelMessageTaskCandidate,
   ChannelMessageTaskInput,
   ChannelMessageTaskResult,
+  ChannelWorkDecision,
   ChannelCard,
   ChannelCategory,
   ChannelInput,
@@ -864,6 +867,10 @@ export interface ApiClient {
     channels(orgId: string): Promise<Channel[]>;
     /** Recent work associated with this channel and visible to the current viewer. */
     board(orgId: string, channelId: string, signal?: AbortSignal): Promise<ChannelBoard>;
+    messageAgreement(orgId: string, channelId: string, messageId: string): Promise<ChannelAgreement>;
+    decideAgreement(orgId: string, channelId: string, input: ChannelAgreementDecision): Promise<{
+      revision?: number; proposalId?: string;
+    }>;
     messageTaskCandidates(
       orgId: string,
       channelId: string,
@@ -1350,6 +1357,7 @@ export interface ApiClient {
     comment(orgId: string, id: string, text: string, attachmentIds?: string[]): Promise<IssueActivity>;
     /** "Pedir à Ada para implementar": assigns the agent and starts its work in the task's conversation. */
     askAgent(orgId: string, id: string, agentId: string): Promise<Issue>;
+    reviewChannelWork(orgId: string, id: string, decision: ChannelWorkDecision): Promise<Issue>;
     /** The task's conversation (made on first use): the thread the chat's routes read and post to (ADR 0145). */
     conversation(orgId: string, id: string): Promise<IssueConversationRef>;
     /** The board's columns, board order: by stage, then position. */

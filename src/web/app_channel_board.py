@@ -8,6 +8,7 @@ from src.workflow.board.channel_tasks import dispatch_view
 from src.workflow.board.store import Board, STAGES
 from src.workflow.members.mission_drafts import MissionDrafts
 from src.workflow.members.registry import Missing
+from src.workflow.members.team_context import shared_background
 from src.workflow.staff.registry import StaffRegistry
 from src.workflow.tasks.tasks import TaskLedger, is_private_channel_draft
 
@@ -110,6 +111,7 @@ def read(root, service, actor, channel_id, *, limit):
             run = dispatch_view(board, issue, submission=job, include_result=True) if job else None
             state = run["state"] if run and job["follow_dispatch"] else issue["status"]
             preview = run.get("result", "")[:500] if run else ""
+            peer = run.get("peer") if run and job["follow_dispatch"] and state == "in_review" else None
             links = _links(sources, source.get("threadId"), source.get("messageId"))
             if source.get("type") == "message":
                 original = sources.get(source.get("messageId"))
@@ -117,10 +119,15 @@ def read(root, service, actor, channel_id, *, limit):
             items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
                                assignee=people.get((assignee.get("type"), assignee.get("id"))),
                                issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,
+                               reviewer=peer["handle"] if peer else None, reviewState=peer["state"] if peer else None,
                                **links))
 
+    from src.workflow.members import channel_consensus
+    agreements = channel_consensus.board(service.history, actor, channel_id)
     # Access might have changed while reading the independent stores.
     if not service.can_read(actor, channel_id):
         raise Missing("没有这个频道")
     items.sort(key=lambda item: (item["state"] in _OPEN_STATES, item["updatedAt"], item["id"]), reverse=True)
-    return {"items": items[:limit], "hasMore": len(items) > limit}
+    shared = shared_background(root)
+    return {"items": items[:limit], "hasMore": len(items) > limit, **agreements,
+            **({"context": shared} if shared else {})}

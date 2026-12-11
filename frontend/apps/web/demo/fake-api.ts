@@ -2898,6 +2898,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return { items: [], hasMore: false };
       },
       messageTaskCandidates: async () => ({ candidates: [] }),
+      messageAgreement: async () => {
+        throw new ApiError(501, "unavailable", "Shared decisions are unavailable in this preview");
+      },
+      decideAgreement: async () => {
+        throw new ApiError(501, "unavailable", "Shared decisions are unavailable in this preview");
+      },
       createTaskFromMessage: async () => {
         throw new ApiError(501, "unavailable", "Message conversion is unavailable in this preview");
       },

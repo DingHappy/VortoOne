@@ -64,6 +64,7 @@ import type {
   CalendarEvent,
   CalendarRange,
   Channel,
+  ChannelAgreement,
   ChannelBoard,
   ChannelMessageTaskCandidate,
   ChannelMessageTaskResult,
@@ -1032,6 +1033,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         (await request<{ members: RosterMember[] }>(`${org(orgId)}/channels/${enc(channelId)}/roster`)).members,
       board: (orgId, channelId, signal) =>
         request<ChannelBoard>(`${org(orgId)}/channels/${enc(channelId)}/board`, { signal }),
+      messageAgreement: (orgId, channelId, messageId) =>
+        request<ChannelAgreement>(`${org(orgId)}/channels/${enc(channelId)}/consensus?messageId=${enc(messageId)}`),
+      decideAgreement: (orgId, channelId, input) =>
+        request<{ revision?: number; proposalId?: string }>(`${org(orgId)}/channels/${enc(channelId)}/consensus`, {
+          method: "POST", json: input,
+        }),
       messageTaskCandidates: (orgId, channelId, messageId, signal) =>
         request<{ candidates: ChannelMessageTaskCandidate[] }>(
           `${org(orgId)}/channels/${enc(channelId)}/messages/${enc(messageId)}/task`, { signal },
@@ -1601,6 +1608,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       askAgent: (orgId, id, agentId) =>
         request<Issue>(`${org(orgId)}/issues/${enc(id)}/ask-agent`, { json: { agentId } }),
+      reviewChannelWork: (orgId, id, decision) =>
+        request<Issue>(`${org(orgId)}/issues/${enc(id)}/review`, { json: decision }),
       conversation: (orgId, id) =>
         request<IssueConversationRef>(`${org(orgId)}/issues/${enc(id)}/conversation`, { method: "POST" }),
       columns: async (orgId) => (await request<{ columns: IssueColumn[] }>(`${org(orgId)}/issue-columns`)).columns,

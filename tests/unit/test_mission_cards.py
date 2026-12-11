@@ -22,6 +22,8 @@ def _card_messages(case, key):
 
 
 async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
+    from src.workflow.members.team_context import channel_context
+    where = {"id": mission.channel_id, "thread": mission.thread}
     mission.script.extend([
         ([("goal_plan", {"items": PLAN_A}), ASK], "要先问一下"),
         ([("goal_plan", {"items": PLAN_DONE}), DELIVER], "做完了"),
@@ -43,9 +45,12 @@ async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
         assert bad.status_code == 400 and bad.json()["error"]["code"] == "mission.invalid_option"
         opinion = await owner.post(f"{mission.route}/decisions/{decision['id']}/opinion", json={"option": "问卷"})
         assert opinion.status_code == 404                     # 表态随「评论」身份一起去掉，接口 7d 删了
+        assert not channel_context(mission.root, where)
         chosen = await owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})
         assert chosen.status_code == 200, chosen.text
         assert chosen.json()["status"] == "taken" and chosen.json()["chosen"] == "问卷"
+        shared = channel_context(mission.root, where)
+        assert "先做哪个渠道" in shared and "问卷" in shared and "客服" not in shared
         view = await _settled(mission, "awaiting_close")
     assert len(_steps(mission)) == 2 and view["pending"]["deliveries"] == 1 and view["pending"]["decisions"] == 0
     second = mission.seen.prompts[1]

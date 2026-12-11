@@ -811,7 +811,7 @@ def _issue_card(root, who, issue):
 
 async def _board(org_id: str, request: Request, action, *, edit: bool = False, dispatch: bool = False,
                  card: bool = False):
-    from src.workflow.board.store import BoardError, CriterionChanged, NotFound
+    from src.workflow.board.store import BoardError, CriterionChanged, NotFound, WorkChanged
     from src.workflow.members.registry import Damaged, Refused
     root = _pkg()._root(org_id)
     who = _who(request, root)
@@ -844,6 +844,8 @@ async def _board(org_id: str, request: Request, action, *, edit: bool = False, d
         return _error(404, "not_found", str(error))
     except (Refused, PermissionError) as error:
         return _error(403, "forbidden", str(error))
+    except WorkChanged as error:
+        return _error(409, "issue.work_changed", str(error))
     except CriterionChanged as error:
         return _error(409, "issue.criterion_changed", str(error))
     except (Damaged, OSError):
@@ -880,6 +882,22 @@ async def create_issue(org_id: str, body: Dict[str, Any], request: Request):
 async def update_issue(org_id: str, issue_id: str, body: Dict[str, Any], request: Request):
     return await _board(org_id, request, lambda root, who: app_board.update(root, who, issue_id, body),
                         edit=True, card=True)
+
+
+class _ChannelWorkDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    taskId: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=1)
+    action: Literal["peer", "rework", "accept"]
+    agentId: str = Field(default="", max_length=128)
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post(_ORG + "/issues/{issue_id}/review", member=member_auth.ALLOW)
+async def review_channel_issue(org_id: str, issue_id: str, body: _ChannelWorkDecision, request: Request):
+    from src.web import app_channel_tasks
+    return await _board(org_id, request, lambda root, who: app_channel_tasks.review(
+        root, who, issue_id, body, owner_proof=app_staff.owner_proof(request)), edit=True, dispatch=True, card=True)
 
 
 @router.delete(_ORG + "/issues/{issue_id}", status_code=204, member=member_auth.ALLOW)

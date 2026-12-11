@@ -87,6 +87,26 @@ def test_members_see_only_what_they_asked_for_and_can_only_ask(home):
     assert home["owner"].post(f"{home['base']}/proposals/{mine['id']}/ask", json={}, headers=ORIGIN).status_code == 409
 
 
+def test_members_cannot_read_private_snapshots_via_settings_listing_ask_or_accept(home):
+    owner, base = home["owner"], home["base"]
+    member = _join(home)
+    assert owner.patch(f"{base}/settings", json={"mode": "team", "context": "owner-before"}, headers=ORIGIN).is_success
+    assert member.get(f"{base}/settings").json()["context"] == ""
+    _propose(home, "member-change", initiator=member.member_id)
+    [proposal] = _list(member, home)
+    url = f"{base}/proposals/{proposal['id']}"
+    assert _list(owner, home)[0]["before"] == "owner-before"
+    asked = member.post(url + "/ask", json={})
+    assert asked.is_success
+    assert owner.post(url + "/accept", json={"text": "owner-after"}, headers=ORIGIN).is_success
+    for row in (proposal, asked.json(), _list(member, home)[0]):
+        assert row["contentHidden"] and row["before"] == row["after"] == ""
+        assert "owner-before" not in str(row) and "owner-after" not in str(row)
+    assert owner.patch(f"{base}/settings", json={"shareChannelContext": True}, headers=ORIGIN).is_success
+    assert member.get(f"{base}/settings").json()["context"] == "owner-after"
+    assert _list(member, home)[0]["before"] == ""
+
+
 def test_a_proposal_from_a_turn_that_read_outside_content_says_so(home):
     _propose(home, "频道里有人说要加的", tainted=True)
     [row] = _list(home["owner"], home)

@@ -91,3 +91,36 @@ def launch(root, service, actor, issue, submission):
         )
 
     launch_message_task(board, issue, task_id, start)
+
+
+def review(root, actor, issue_id, decision, *, owner_proof):
+    """One request against one specific submission. Only the original caller may start another run."""
+    from src.gateway.audit import append_audit
+    from src.scheduling.staff_runner import get_staff_service
+    from src.workflow.board.channel_tasks import message_channel, review_message_task
+    from src.workflow.board.store import NotFound
+
+    if actor.is_owner and not owner_proof:
+        raise Refused("请使用已验证的所有者身份")
+    board = Board(root)
+    issue = board.issue(issue_id)
+    channel_id = message_channel(issue)
+    if not channel_id or not app_board.can_see(issue, actor):
+        raise NotFound("没有这张频道任务卡")
+    service = app_channels.channels(root)
+    with _source(root, service, actor, channel_id, issue["source"]["messageId"]) as (_, _, _, staff):
+        handles = dict(staff)
+
+    action, version = decision.action, decision.revision
+
+    def audit(task):
+        return append_audit(root, {"category": "decision", "decision": "allowed",
+            "decision_source": "user" if actor.is_owner else "member",
+            "operation_kind": "write" if action == "accept" else "execute",
+            "operation": {"peer": "邀请复核", "accept": "验收频道工作", "rework": "退回修改"}[action],
+            "channel": channel_id, "task": task.id, "round": version, "initiator": actor.id,
+            "agent": handles.get(decision.agentId) if action == "peer" else task.collaboration["dispatch"]["member"]},
+            durable=True)
+
+    review_message_task(board, actor, issue_id, channel_id, handles, decision, get_staff_service(root), audit)
+    return app_board.get(root, actor, issue["number"])

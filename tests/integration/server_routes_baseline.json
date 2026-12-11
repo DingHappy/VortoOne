@@ -1010,6 +1010,18 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consensus",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/consensus",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/channels/{channel_id}/card",
     "methods": [
       "GET"
@@ -1835,6 +1847,12 @@
     "path": "/api/app/organizations/{org_id}/issues/{issue_id}/criteria/{criterion_id}",
     "methods": [
       "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/issues/{issue_id}/review",
+    "methods": [
+      "POST"
     ]
   },
   {

@@ -26,6 +26,63 @@ def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def test_separate_work_in_one_topic_keeps_its_branch_checkpoint_and_verdict(tmp_path, monkeypatch):
+    from src.agents import checkpoints
+    from src.agents.team_tools import TeamGrant
+    from src.web import app_verdicts
+    from src.workflow.members.delivery_cards import DeliveryCards
+
+    store = DeliveryCards(tmp_path)
+    monkeypatch.setattr(app_verdicts, "_deliveries", lambda _: store)
+
+    def submit(task, branch, *, previous=None, number=1, project="demo"):
+        card = store.record(task=task, round_number=number, channel="one", thread="topic", staff="dev", agent="a",
+                            project=project, delivery={"branch": branch, "head": branch * 40, "continues": previous})
+        store.attach(card["id"], f"message-{branch}")
+        return store.get(card["id"])
+
+    def report(card):
+        return store.report(delivery=card, spec="spec", staff="qa", agent="q", items=[{"pass": True}], summary="ok")
+
+    a = submit("work-a", "a")
+    a_report = report(a)
+    grant = TeamGrant(str(tmp_path), "one", "topic", "qa", "q", "task-check")
+    assert app_verdicts._target(grant)["id"] == a["id"]
+    current = {"id": "spec-a"}
+    monkeypatch.setattr(app_verdicts, "_specs", lambda _: SimpleNamespace(by_handoff=lambda *_: current))
+    assert app_verdicts._review_spec(grant)["id"] == "spec-a"
+    current["id"] = "spec-b"
+    assert app_verdicts.report_verdict(grant, [], "")["isError"]
+    assert store.verdict(a_report["id"])["state"] == "pending"
+    b = submit("work-b", "b")
+    b_report = report(b)
+    assert store.latest("one", "topic") is None
+    assert store.for_message("one", "topic", "message-b") == b["id"]
+    assert store.for_message("other", "topic", "message-b") is None
+    assert store.latest("one", "topic", card_id=b["id"], project="other") is None
+    assert app_verdicts._target(grant)["id"] == a["id"]
+    assert store.get(a["id"])["state"] == "open" and store.verdict(a_report["id"])["state"] == "pending"
+    c = submit("work-c", "c", previous="a")
+    assert app_verdicts._target(grant) is None
+    assert store.get(a["id"])["state"] == "superseded" and store.verdict(a_report["id"])["state"] == "superseded"
+    with pytest.raises(ValueError):
+        report(a)
+    assert store.get(b["id"])["state"] == "open" and store.verdict(b_report["id"])["state"] == "pending"
+    assert store.latest("one", "topic", card_id=c["id"])["branch"] == "c"
+    d = submit("work-d", "d", number=2)
+    late = submit("work-d", "e", number=1)
+    assert late["state"] == "superseded" and store.get(d["id"])["state"] == "open"
+    root = str(tmp_path)
+    key_a = checkpoints.work_key("one", "demo", "request-a")
+    key_b = checkpoints.work_key("one", "demo", "request-b")
+    checkpoints.save(root, key_a, "partial A")
+    checkpoints.save(root, key_b, "partial B")
+    checkpoints.clear(root, key_b)
+    assert checkpoints.load(root, key_a) == "partial A"
+    assert checkpoints.load(root, checkpoints.work_key("one", "other", "request-a")) == ""
+    assert checkpoints.load(root, checkpoints.work_key("one", "demo", "request-a", "v2")) == ""
+
+
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     repo = tmp_path / "project"
@@ -151,6 +208,8 @@ async def test_spec_to_delivery_to_verdict_to_acceptance(team, project, monkeypa
     测试再判（通过）→ 所有者验收 → 规格书原话题收到「已交付」。"""
     from tests.unit.test_specs import _call, _specialist
     from tests.unit.test_team_channels import _create
+    from src.memory import team_memory
+    team_memory.share(team.root, "product", "优先支持小团队", "owner")
     team.owner.headers.update({"Origin": "http://testserver"})
     dev_channel = _create(vars(team), "dev")
     dev_channel_id = dev_channel.rsplit("/", 1)[1]
@@ -220,6 +279,9 @@ async def test_spec_to_delivery_to_verdict_to_acceptance(team, project, monkeypa
         assert (await client.post(f"{spec_url}/approve", json={})).status_code == 200
         await _until(lambda: len(cards("verdict")) == 1, timeout=20)
         [listed, prompt] = calls["tester"][0]
+        for received in (calls["coder"][0], prompt):
+            assert received.count("优先支持小团队") == 1
+            assert "approvedHandoff" in received and "能导出 CSV" in received
         assert "report_verdict" in listed and "draft_spec" not in listed
         first = cards("verdict")[0]
         assert "通过 1/2 条" in first["body"] and "＠coder" in first["body"]
@@ -236,6 +298,12 @@ async def test_spec_to_delivery_to_verdict_to_acceptance(team, project, monkeypa
         second_url = f"{dev_channel}/verdicts/{cards('verdict')[1]['meta']['specCard']['id']}"
         good = (await client.get(second_url)).json()
         assert good["passed"] is True and good["canAccept"] is True
+        from src.workflow.members.spec_cards import SpecCards
+        with monkeypatch.context() as changed:
+            changed.setattr(SpecCards, "by_handoff", lambda *_: {"id": "updated-spec"})
+            stale = (await client.get(second_url)).json()
+            assert stale["stale"] and not stale["canAccept"] and not stale["canSendBack"]
+            assert (await client.post(f"{second_url}/accept")).status_code == 409
         accepted = await client.post(f"{second_url}/accept")
         assert accepted.status_code == 200 and accepted.json()["state"] == "accepted", accepted.text
         assert (await client.post(f"{second_url}/accept")).status_code == 409

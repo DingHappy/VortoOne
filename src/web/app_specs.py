@@ -64,9 +64,17 @@ def team_tool(grant: TeamGrant, name: str, args: Dict[str, Any]) -> Dict[str, An
     from src.workflow import wiki
     agent_id = views.member_agent_id(grant.root, grant.staff)
     if name == "read_spec":
+        spec = _store(grant.root).by_handoff(grant.channel_id, grant.thread)
+        if grant.spec_id and (not spec or grant.spec_id != spec["id"]):
+            return {"text": "交接已变更，请按本话题当前批准的规格版本重新检查", "isError": True}
+        if spec and spec["slug"] == args["slug"]:
+            if args.get("version", spec["version"]) != spec["version"]:
+                return {"text": "请按本话题当前批准的规格版本重新检查", "isError": True}
+            grant.spec_id = spec["id"]
+            args = {**args, "version": spec["version"]}
         page = wiki.agent_page_version(grant.root, agent_id, folder=SPEC_FOLDER, slug=args["slug"],
                                        version=args.get("version"))
-        if page is None:
+        if page is None or (spec and spec["slug"] == args["slug"] and page["id"] != spec["page"]):
             return {"text": "没有这份规格书，或者它没有开放给你读", "isError": True}
         wiki.record_agent_read(grant.root, page["id"], agent_id, channel_id=grant.channel_id)
         head = f"规格书「{page['title']}」第 {page['version']} 版（最新第 {page['latest']} 版，slug {page['slug']}）"

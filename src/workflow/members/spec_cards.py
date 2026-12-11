@@ -171,8 +171,9 @@ class SpecCards(CardFile):
         """交接话题（channel 里根消息 thread 开出的话题）当前对应的那一版：同一话题里最新批准的版本。"""
         if not thread:
             return None
-        with self.database(write=True) as conn:
-            assert conn is not None
+        with self.database() as conn:
+            if conn is None:
+                return None
             row = conn.execute("SELECT * FROM spec_cards WHERE target = ? AND handoff = ? AND state = 'approved'"
                                " ORDER BY version DESC LIMIT 1", (channel, thread)).fetchone()
         return self._card(row) if row is not None else None

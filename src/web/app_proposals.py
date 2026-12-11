@@ -23,8 +23,11 @@ def _row(root: str, item: Dict[str, Any], current: str, names: Dict[str, str], a
     owner_id = views.owner_id(root)
     asker = item["initiator"] or owner_id
     agent = views.member_agent_id(root, item["by"]) if item["by"] else ""
+    source = item.get("source") if actor.is_owner else None
     evidence = [{"where": "agent", "what": item["why"] or item["title"], "type": "agent"}]
-    if item["tainted"]:
+    if source:
+        evidence = [{"where": "human", "what": item["title"], "type": "human"}]
+    elif item["tainted"]:
         evidence.append({"where": "external", "type": "agent",
                          "what": "提这条时，这一轮读过外部内容（频道里的消息、网页或别处发来的东西）：请看清每一句再决定。"})
     decided = item["decidedBy"]
@@ -32,7 +35,11 @@ def _row(root: str, item: Dict[str, Any], current: str, names: Dict[str, str], a
             "access": None, "settings": None,
             "requestedBy": {"userId": asker, "name": names.get(asker, asker)},
             "askedAt": item["askedAt"], "undoActionId": None, "title": item["title"], "why": item["why"],
-            "whyCode": "asked", "evidence": evidence, "before": item["before"], "after": item["after"],
+            # A member can track their own request. Both snapshots may contain owner-only text,
+            # including earlier versions and the owner's edits after accepting it.
+            **({"channelSource": source} if source else {}),
+            "whyCode": None if source else "asked", "evidence": evidence, "before": item["before"] if actor.is_owner else "",
+            "after": item["after"] if actor.is_owner else "", "contentHidden": not actor.is_owner,
             "status": item["status"], "stale": ContextProposals.stale(item, current),
             "canDecide": actor.is_owner and item["status"] == "pending", "decider": {"type": "account_owner"},
             "createdAt": item["createdAt"],

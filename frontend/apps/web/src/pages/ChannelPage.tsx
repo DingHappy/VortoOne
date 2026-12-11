@@ -817,6 +817,9 @@ function ChannelBoardPanel({
     <ChannelTaskBoard
       {...panelProps}
       items={data?.items}
+      channelId={channelId}
+      agreements={data?.agreements}
+      context={data?.context}
       hasMore={data?.hasMore}
       loading={board.isPending}
       refreshing={board.isFetching}

@@ -111,8 +111,12 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             source_message = app_channels.channels(board.root).history.work_sources(channel_id, [message_id]).get(message_id)
             if source_message is not None:
                 row["source"] = {**source, "threadId": source_message["thread"]}
-            dispatch = dispatch_view(board, issue, include_result=True)
+            job = board.message_task(issue["id"])
+            dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True)
             if dispatch is not None:
+                if job["follow_dispatch"] and dispatch["state"] == "in_review" and can_edit(board.root, who):
+                    dispatch["canAccept"] = who.is_owner
+                    dispatch["canRequestChanges"] = who.id == job["actor_id"]
                 row["channelDispatch"] = dispatch
     return row
 
@@ -165,7 +169,8 @@ def update(root: str, who: Principal, issue_id: str, patch: Dict[str, Any]) -> D
     _visible(root, who, board.issue(issue_id))
     if "assignee" in patch:
         _check_actor(root, patch["assignee"])
-    return _view(board, board.update(issue_id, _actor_of(who), patch), who, detail=True)
+    updated = board.update(issue_id, _actor_of(who), patch)
+    return _view(board, updated, who, detail=True)
 
 
 def delete(root: str, who: Principal, issue_id: str) -> None:

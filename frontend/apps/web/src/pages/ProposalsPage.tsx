@@ -3,6 +3,7 @@ import { ApiError, useDecideProposal, useDecideProposals, useProposals } from "@
 import { errorText } from "@vortoone/client/lib/errors";
 import { relativeTime, whenAt } from "@vortoone/client/lib/format";
 import { agentGrammar } from "@vortoone/client/lib/grammar";
+import { messagePath } from "@vortoone/client/lib/message-links";
 import {
   isOpen,
   proposalTarget,
@@ -30,7 +31,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { ApprovalsTabs } from "@/components/ApprovalsTabs";
 import { isText, SettingChange } from "@/components/ChatCards";
 import { useOrg } from "@/components/org-context";
@@ -114,7 +115,14 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
   const accepted = (p: Proposal) => p.status === "accepted" && !p.stale;
   // Its row's mark takes the requests' own state class (a decided request's `is-<phase>`).
   const stateClass = (p: Proposal) => (accepted(p) ? "is-done" : undefined);
-  const proposer = current ? agentName(proposerOf(current)) : "";
+  const proposerName = (p: Proposal) =>
+    p.channelSource && p.requestedBy ? p.requestedBy.name : agentName(proposerOf(p));
+  const proposerFace = (p: Proposal, size: "sm" | "md") =>
+    p.channelSource && p.requestedBy
+      ? <PersonAvatar id={p.requestedBy.userId} name={p.requestedBy.name} size={size} />
+      : <AgentAvatar agentId={proposerOf(p)} size={size} name={proposerName(p)} state={open(p) ? "waiting" : "idle"} />;
+  const proposer = current ? proposerName(current) : "";
+  const source = current?.channelSource;
 
   return (
     <div className="page page--list ap">
@@ -152,12 +160,7 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
                     onClick={() => setSelected(p.id)}
                   >
                     <span className="ac-mediarow__face">
-                      <AgentAvatar
-                        agentId={proposerOf(p)}
-                        size="sm"
-                        name={agentName(proposerOf(p))}
-                        state={open(p) ? "waiting" : "idle"}
-                      />
+                      {proposerFace(p, "sm")}
                     </span>
                     <span className="ac-mediarow__head">
                       <span className="ap-li__line">
@@ -178,7 +181,7 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
                     </span>
                     <span className="ac-mediarow__body">
                       <span className="ap-li__meta">
-                        <span className="ap-li__where">{agentName(proposerOf(p))}</span>
+                        <span className="ap-li__where">{proposerName(p)}</span>
                         <span className="ap-li__when">
                           {p.stale || p.status === "pending"
                             ? `${statusText(p)} · ${relativeTime(t, i18n.language, p.createdAt)}`
@@ -194,12 +197,7 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
             <article className="ap-review" data-scroll-restoration-id="proposals-detail" aria-labelledby="prop-title">
               <header className="ap-review__head ac-mediarow">
                 <span className="ac-mediarow__face">
-                  <AgentAvatar
-                    agentId={proposerOf(current)}
-                    size="md"
-                    name={proposer}
-                    state={open(current) ? "waiting" : "idle"}
-                  />
+                  {proposerFace(current, "md")}
                 </span>
                 <p className="ap-review__by ac-mediarow__head">
                   <b>{proposer}</b>
@@ -232,6 +230,12 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
                 <Card as="section" className="ap-review__card" aria-label={t("proposals.why")}>
                   <CardHeader icon="message" title={t("proposals.why")} />
                   <p className="ap-review__why">{proposalWhy(t, current)}</p>
+                  {source && (
+                    <a href={messagePath(org.id, {
+                      id: source.messageId, channelId: source.channelId,
+                      threadId: source.messageId === source.threadId ? null : source.threadId,
+                    })}>{t("channelBoard.openMessage")}</a>
+                  )}
                   {current.evidence.length > 0 && (
                     <ul className="evidence">
                       {current.evidence.map((e) => (
@@ -248,7 +252,9 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
 
                 <Card as="section" className="ap-review__card" aria-label={t("proposals.changeLabel")}>
                   <CardHeader icon="edit" title={t("proposals.change", { target: targetLabel(current) })} />
-                  {!isText(current) && current.target.type !== "skill" ? (
+                  {current.contentHidden ? (
+                    <p className="small muted">{t("proposals.hiddenContext")}</p>
+                  ) : !isText(current) && current.target.type !== "skill" ? (
                     <SettingChange p={current} />
                   ) : editing && current.status === "pending" ? (
                     <Field
@@ -278,7 +284,8 @@ export function ProposalsPage({ agentId }: { agentId?: string }) {
                 (current.canDecide ? (
                   // The requests' decision bar: what refusing does on its line; editing first, refusing and accepting at its end.
                   <div className="ap-bar ap-bar--float">
-                    <p className="ap-bar__text">{t("proposals.refuseNote", agentGrammar(proposer))}</p>
+                    <p className="ap-bar__text">{source ? t("consensus.workspace") :
+                      t("proposals.refuseNote", agentGrammar(proposer))}</p>
                     <div className="ap-bar__acts">
                       {isText(current) && (
                         <Button

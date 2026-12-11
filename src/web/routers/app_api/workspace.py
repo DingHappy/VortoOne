@@ -554,8 +554,16 @@ async def overview(org_id: str, request: Request):
 
 
 @router.get(_ORG + "/settings", member=member_auth.ALLOW)
-async def settings(org_id: str):
-    return views.settings(_pkg()._root(org_id))
+async def settings(org_id: str, request: Request, response: Response):
+    root = _pkg()._root(org_id)
+    who = _who(request, root)
+    if who is None:
+        return _error(403, "forbidden", _NOT_MEMBER)
+    settings = views.settings(root)
+    if not who.is_owner and not settings["shareChannelContext"]:
+        settings["context"] = ""
+    response.headers["Cache-Control"] = "no-store"
+    return settings
 
 
 _STORAGE = _ORG + "/storage"
@@ -585,7 +593,7 @@ async def storage_status(org_id: str, request: Request):
 # 背景信息（进所有 agent 的系统提示，下一个会话起生效）、
 # GIF 开关和分级（团队频道里的 GIF）、语音消息开关。其余开关（团队巡视……）没有对应能力，改了也不会生效，
 # 所以拒绝而不是假装存下。
-_SETTINGS_WRITABLE = {"name", "mode", "timezone", "context"}
+_SETTINGS_WRITABLE = {"name", "mode", "timezone", "context", "shareChannelContext"}
 
 
 _HOME_SWITCHES = {"gifs", "gifRating", "voiceMessages"}
@@ -606,6 +614,11 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
     if "mode" in body and mode not in ("personal", "team"):
         raise ValueError("请选择个人或团队工作区")
     changed_mode = mode if mode != current["mode"] else None
+    share = body.get("shareChannelContext")
+    if "shareChannelContext" in body and type(share) is not bool:
+        raise ValueError("请选择是否向频道共享背景")
+    if share and (mode or current["mode"]) != "team":
+        raise ValueError("只有团队工作区可以向频道共享背景")
     if changed_mode is not None:
         setup = desktop_setup.read(root)
         if setup is not None and setup["step"] != "done":
@@ -627,12 +640,16 @@ def _write_settings(root: str, body: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError("时区不能为空")
         registry = Routines(root)
         registry.configure_timezone(zone, registry.read()["revision"])     # 时区名不对由登记处拒绝
+    if changed_mode == "personal" or share is False:
+        assistant_profile.save_agent_settings(root, share_channel_context=False)
     if name is not None or changed_mode is not None:
         saved = desktop_setup.update_workspace_identity(root, name=name, mode=changed_mode)
         if not saved and name is not None:
             assistant_profile.save_profile(root, name=name)
     if "context" in body and body["context"] != current["context"]:
         assistant_profile.save_home_context(root, body["context"])
+    if share:
+        assistant_profile.save_agent_settings(root, share_channel_context=True)
     if switches:
         app_prefs.set_home_settings(root, switches)
     return views.settings(root)

@@ -85,8 +85,21 @@ class ContextProposals:
 
     # ── agent 提 ──────────────────────────────────────────────────────────────
 
+    def propose_addition(self, *, text: str, channel: str, thread: str, message: str) -> Dict[str, Any]:
+        from src.memory.assistant_profile import channel_context_shared, load_home_context
+
+        if not channel_context_shared(self.root):
+            raise ProposalError("proposal.private", "请先在工作区设置中开启背景共享")
+        before = load_home_context(self.root)
+        if text in before.splitlines():
+            raise ProposalError("proposal.duplicate", "团队背景已包含这条共识")
+        return self.propose(by="", initiator=None, task=message, title="将频道共识加入团队背景",
+                            why="采纳后，这条内容会提供给整个工作区，包括其他频道的成员和智能体。",
+                            after=(before + "\n" + text).strip(), tainted=True,
+                            source={"channelId": channel, "threadId": thread, "messageId": message}, base=before)
+
     def propose(self, *, by: str, initiator: Optional[str], task: str, title: Any, why: Any, after: Any,
-                tainted: bool) -> Dict[str, Any]:
+                tainted: bool, source=None, base=None) -> Dict[str, Any]:
         from src.memory.assistant_profile import MAX_CONTEXT, load_home_context
 
         if not isinstance(after, str) or not after.strip() or len(after.strip()) > MAX_CONTEXT:
@@ -96,12 +109,15 @@ class ContextProposals:
         if why is not None and (not isinstance(why, str) or len(why) > MAX_WHY):
             raise ValueError(f"理由最多 {MAX_WHY} 字")
         before = load_home_context(self.root)
+        if source and base != before:
+            raise ProposalError("proposal.stale", "工作区背景已更新，请重试")
         text = after.replace("\0", "").strip()
         if text == before.strip():
             raise ValueError("和现在的团队背景一样，不用提")
         with self._change() as state:
             pending = [item for item in state["proposals"] if item["status"] == "pending"]
-            same = next((item for item in pending if item["after"] == text and item["before"] == before), None)
+            same = next((item for item in pending if item["after"] == text and item["before"] == before
+                         and item["initiator"] == initiator and item.get("source") == source), None)
             if same is not None:
                 return dict(same)
             if len(pending) >= MAX_PENDING:
@@ -110,6 +126,8 @@ class ContextProposals:
                     "initiator": initiator, "task": str(task), "title": title.strip(), "why": (why or "").strip(),
                     "before": before, "after": text, "tainted": bool(tainted), "status": "pending",
                     "askedAt": None, "createdAt": _now(), "decidedBy": None, "decidedAt": None}
+            if source:
+                item["source"] = source
             state["proposals"] = [*state["proposals"], item][-KEEP:]
             return dict(item)
 
@@ -136,6 +154,15 @@ class ContextProposals:
             raise ProposalError("invalid", f"团队背景要 1～{MAX_CONTEXT} 字", 400)
         with self._change() as state:
             item = self._pending(state, proposal_id)
+            if source := item.get("source"):
+                from src.memory.assistant_profile import channel_context_shared
+                from src.workflow.members.channel_history import ChannelHistory
+                history = ChannelHistory(self.directory, "")
+                message, thread = source["messageId"], source["threadId"]
+                rows = history.work_sources(source["channelId"], [message, thread])
+                if (not channel_context_shared(self.root) or message not in rows or thread not in rows
+                        or (rows[message]["thread"] or message) != thread):
+                    raise ProposalError("proposal.stale", "共享已关闭或来源已变化，请重新核对")
             if self.stale(item, load_home_context(self.root)):
                 raise ProposalError("proposal.stale", "团队背景在这条提议之后改过了，不能再采纳")
             text = (final_text if final_text is not None else item["after"]).replace("\0", "").strip()
