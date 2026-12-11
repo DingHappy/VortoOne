@@ -15,13 +15,13 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import type { MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
-import { ExecutorChip, MachineChip, MissionHead, MissionStatusChip, MissionStrip } from "./MissionBits";
+import { MissionHead, MissionStatusChip, MissionStrip } from "./MissionBits";
 import { CloseMissionDialog } from "./MissionDialogs";
 
 /**
  * The Missões tab: one card per mission with its agent, the
  * home thread, the plan as the pixel strip ("4 de 12 itens"), what waits for
- * you, what runs on the computer (online or offline), when it started, and
+ * you, what is running now, when it started, and
  * Abrir thread. Active first, then the ones that ended.
  */
 export function MissionsTab({
@@ -123,7 +123,6 @@ function MissionCard({ mission: m }: { mission: Mission }) {
   const where = channel
     ? `#${channel.name}`
     : t("missions.list.dmWith", { name: agent?.name ?? t("channel.unknownAgent") });
-  const offline = Boolean(m.machine && !m.machine.online);
   const waiting = waitingText(t, m);
   const open = isOpenMission(m);
   const threadLink = { to: "/org/$orgId/threads/$threadId" as const, params: { orgId: org.id, threadId: m.threadId } };
@@ -158,7 +157,7 @@ function MissionCard({ mission: m }: { mission: Mission }) {
       <MissionHead
         agentId={m.agentId}
         agentName={agent?.name ?? ""}
-        running={m.runningTasks > 0 && !offline}
+        running={m.runningTasks > 0}
         title={<Link {...threadLink}>{m.title}</Link>}
         meta={[
           agent?.name ?? t("channel.unknownAgent"),
@@ -188,7 +187,7 @@ function MissionCard({ mission: m }: { mission: Mission }) {
             : t("missions.list.noItems")}
         </b>
         <MissionStrip
-          cells={missionCells(m, { offline })}
+          cells={missionCells(m, { offline: false })}
           titles={missionCellTitles(m)}
           agentId={m.agentId}
           label={t("missions.itemsLabel", { done: m.plan.done, count: m.plan.total })}
@@ -208,7 +207,6 @@ function MissionCard({ mission: m }: { mission: Mission }) {
               {t("missions.list.running", { count: m.runningTasks })}
             </span>
           )}
-          {m.machine ? <ExecutorChip mission={m} agentName={agent?.name ?? ""} /> : <MachineChip machine={m.machine} />}
           {m.status === "paused" && m.pausedAt && (
             <span className="mi-pill">
               <Icon name="clock" size={14} />

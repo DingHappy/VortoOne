@@ -98,8 +98,8 @@ async def test_start_runs_steps_until_the_plan_is_done_then_waits_for_the_owner(
     assert "收集资料" in second and second.index("收集资料") < second.rindex("</vortocode_untrusted_memory>")
     plan = mission.owner.get(mission.route + "/plan").json()
     assert plan["current"]["version"] == 2 and [h["version"] for h in plan["history"]] == [1]
-    tasks = mission.owner.get(f"{mission.base}/threads/{mission.thread}/tasks").json()["tasks"]
-    assert [t["title"] for t in tasks] == ["第 2 步", "第 1 步"] and all(t["status"] == "done" for t in tasks)
+    steps = _steps(mission)
+    assert len(steps) == 2 and all(t.status == "done" for t in steps)
     closed = mission.owner.post(mission.route + "/close", json={"outcome": "done", "note": "很好"})
     assert closed.status_code == 200 and closed.json()["status"] == "done" and closed.json()["closeReason"] == "很好"
     listed = mission.owner.get(mission.base + "/missions", params={"status": "closed"}).json()
@@ -319,31 +319,6 @@ async def test_plan_tool_refuses_bad_plans_and_finished_steps(mission):
     [step] = _steps(mission)
     with pytest.raises(ValueError):
         app_missions.runs(mission.root).set_plan(step.id, PLAN_A)       # 这一步已经结束
-
-
-async def test_honest_answers_for_computer_only_settings(mission):
-    owner, route = mission.owner, mission.route
-    expect = [
-        ("put", "/machine", {"machineId": "m1"}, 409, "mission.no_computer"),
-        ("put", "/executor", {"executor": "codex"}, 409, "mission.no_computer"),
-        ("post", "/worktree/retry", {}, 409, "mission.no_worktree"),
-        ("put", "/command-approval", {"commandApproval": "low_risk_auto"}, 409, "mission.approval_fixed"),
-        ("delete", "/command-rules/r1", None, 404, "mission.rule_not_found"),
-        ("post", "/commands/retry", {}, 409, "mission.no_commands"),
-        ("post", "/commands/c1/decide", {"decision": "allow"}, 404, "mission.command_not_found"),
-        ("post", "/reviews/r1/approve", {}, 404, "mission.review_not_found"),
-    ]
-    for method, path, body, status, code in expect:
-        response = getattr(owner, method)(route + path, **({"json": body} if body is not None else {}))
-        assert (response.status_code, response.json()["error"]["code"]) == (status, code), path
-    assert owner.put(route + "/executor", json={"executor": "agent"}).json()["executor"] == "agent"
-    assert owner.put(route + "/command-approval", json={"commandApproval": "always"}).json() == {
-        "commandApproval": "always"}
-    assert owner.get(route + "/commands").json() == {"commands": [], "rules": []}
-    assert owner.get(route + "/reviews").json() == {"reviews": []}
-    for path in ("/commands", "/reviews"):
-        assert mission.member.get(route + path).status_code == 403
-    assert _steps(mission) == []
 
 
 async def test_eligible_agents_marks_who_can_run_a_mission(mission):

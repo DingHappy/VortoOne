@@ -161,6 +161,7 @@ def test_old_missions_are_merged_once(mission):
         conn.execute("UPDATE mission_steps SET finished = '2026-12-01T00:00:00Z', outcome = 'done'")
         conn.execute("INSERT INTO mission_participants (mission_id, person, role, created) VALUES (?, ?, 'comment', 'x')",
                      (mission_id, mission.member.member_id))
+        conn.execute("CREATE TABLE mission_join_requests (mission_id TEXT, person TEXT, status TEXT, created TEXT)")
         conn.execute("INSERT INTO mission_join_requests (mission_id, person, status, created) VALUES (?, 'p2', 'pending', 'x')",
                      (mission_id,))
     assert isinstance(store, MissionRuns)
@@ -169,7 +170,9 @@ def test_old_missions_are_merged_once(mission):
     view = mission.owner.get(mission.route).json()
     assert view["status"] == "paused" and mission.owner.get(mission.route + "/participants").json()["participants"] == []
     with closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("SELECT count(*) FROM mission_join_requests").fetchone()[0] == 0
+        # 加入申请、建议、表态三张表在旧库里迁移时删掉（7d）
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name IN ('mission_join_requests', 'mission_suggestions',"
+                            " 'mission_decision_opinions')").fetchone() is None
         assert conn.execute("SELECT pause_reason FROM mission_runs").fetchone()[0] == "merged"
 
 

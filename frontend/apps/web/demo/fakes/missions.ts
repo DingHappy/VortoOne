@@ -9,36 +9,23 @@ import type {
   BrainKind,
   BrainOption,
   CommandApproval,
-  MachineTask,
   Mission,
   MissionBrain,
-  MissionCommand,
   MissionDecision,
   MissionDelivery,
   MissionParticipants,
   MissionPlanVersion,
-  MissionReview,
-  MissionSettings,
 } from "@vortoone/client";
 import { ApiError } from "@vortoone/client";
 import { clone, type MockContext, mockId, perOrg } from "./context";
 
 interface Store {
   missions: Mission[];
-  tasks: MachineTask[];
   decisions: MissionDecision[];
-  reviews: MissionReview[];
   plans: Map<string, MissionPlanVersion[]>;
   people: Map<string, MissionParticipants["participants"]>;
-  files: Map<string, Record<string, string>>;
-  /** What "Ver saída" answers, per task. */
-  outputs: Map<string, string[]>;
-  commands: MissionCommand[];
-  rules: Map<string, string[]>;
   deliveries: MissionDelivery[];
-  /** "Nesta missão: …" per mission (zeros unless a test sets them). */
-  stats: Map<string, MissionSettings["stats"]>;
-  /** "Usar como padrão" per agent. */
+  /** The agent's default autonomy (read by "Nova missão"). */
   agentDefaults: Map<string, CommandApproval>;
   /** "Quem faz o trabalho": the brain override and its model, per mission. */
   brains: Map<string, { brain: BrainKind | null; model: string | null }>;
@@ -51,17 +38,10 @@ export function createFakeMissions(
   const store = perOrg(
     async (): Promise<Store> => ({
       missions: [],
-      tasks: [],
       decisions: [],
-      reviews: [],
       plans: new Map(),
       people: new Map(),
-      files: new Map(),
-      outputs: new Map(),
-      commands: [],
-      rules: new Map(),
       deliveries: [],
-      stats: new Map(),
       agentDefaults: new Map(),
       brains: new Map(),
     }),
@@ -87,8 +67,7 @@ export function createFakeMissions(
         m.plan.waiting +
           m.pending.decisions +
           m.pending.provisional +
-          m.pending.reviews +
-          m.pending.commands >
+          m.pending.deliveries >
           0;
       const q = query.q?.trim().toLowerCase();
       const scope = (await store(orgId)).missions.filter(
@@ -135,13 +114,6 @@ export function createFakeMissions(
         commandApproval: defaults.get(a.id) ?? ("low_risk_auto" as const),
       }));
     },
-    taskOutput: async (orgId, taskId) => {
-      const s = await store(orgId);
-      const task = s.tasks.find((x) => x.id === taskId);
-      if (!task) throw new ApiError(404, "task.not_found", "Task not found");
-      const lines = s.outputs.get(taskId) ?? (task.lastLine ? [task.lastLine] : []);
-      return { taskId, status: task.status, source: "computer" as const, lines: clone(lines), truncated: false };
-    },
     create: async (orgId, input) => {
       log("missions.create", orgId, input);
       const me = await ctx.lookup.me();
@@ -152,28 +124,14 @@ export function createFakeMissions(
         channelId: input.channelId ?? (await ctx.lookup.channels(orgId))[0]?.id ?? "",
         agentId: input.agentId,
         ownerId: me?.user.id ?? null,
-        executor: input.executor ?? "claude",
         title: input.title ?? input.goal.slice(0, 60),
         goal: input.goal,
-        findings: [],
         openQuestion: null,
         status: "proposed",
-        repoDir: input.folder ?? "",
         resumeTasks: true,
-        commandApproval:
-          input.commandApproval ?? (await store(orgId)).agentDefaults.get(input.agentId) ?? "low_risk_auto",
         plan: { version: 0, done: 0, total: 0, waiting: 0, doing: 0, items: [] },
-        pending: { decisions: 0, provisional: 0, reviews: 0, commands: 0 },
+        pending: { decisions: 0, provisional: 0, deliveries: 0 },
         runningTasks: 1,
-        machine: {
-          id: "machine_1",
-          name: "MacBook",
-          online: true,
-          lentBy: null,
-          executors: ["claude", "codex", "agent"],
-          codexTooOld: false,
-        },
-        needsComputer: false,
         role: "owner",
         canAct: true,
         canManage: true,
@@ -193,7 +151,6 @@ export function createFakeMissions(
       if (!m) throw new ApiError(404, "mission.not_found", "This thread has no mission");
       return clone(m);
     },
-    threadTasks: async (orgId, threadId) => clone((await store(orgId)).tasks.filter((x) => x.threadId === threadId)),
     control: async (orgId, missionId, action) => {
       log("missions.control", orgId, missionId, action);
       const m = await find(orgId, missionId);
@@ -215,12 +172,6 @@ export function createFakeMissions(
       log("missions.close", orgId, missionId, input);
       const m = await find(orgId, missionId);
       touch(m, { status: input.outcome, closedAt: ctx.now().toISOString(), runningTasks: 0 });
-      return clone(m);
-    },
-    retryWorktree: async (orgId, missionId) => {
-      log("missions.retryWorktree", orgId, missionId);
-      const m = await find(orgId, missionId);
-      touch(m, { worktreeState: "preparing", worktreeError: null });
       return clone(m);
     },
     message: async (orgId, missionId, text) => {
@@ -250,83 +201,7 @@ export function createFakeMissions(
         (s.people.get(missionId) ?? []).filter((p) => p.userId !== userId),
       );
     },
-    setExecutor: async (orgId, missionId, executor) => {
-      log("missions.setExecutor", orgId, missionId, executor);
-      const m = await find(orgId, missionId);
-      if (m.status !== "proposed")
-        throw new ApiError(409, "mission.wrong_status", "Who programs is chosen before Start");
-      touch(m, { executor });
-      const brains = (await store(orgId)).brains;
-      const b = brains.get(missionId);
-      if (b) brains.set(missionId, { ...b, model: null });
-      return clone(m);
-    },
-    setCommandApproval: async (orgId, missionId, commandApproval) => {
-      log("missions.setCommandApproval", orgId, missionId, commandApproval);
-      const m = await find(orgId, missionId);
-      if (!m.canAct) throw new ApiError(403, "mission.not_allowed", "Only the owner or a decider");
-      touch(m, { commandApproval });
-      return { commandApproval };
-    },
-    setMachine: async (orgId, missionId, machineId) => {
-      log("missions.setMachine", orgId, missionId, machineId);
-      const m = await find(orgId, missionId);
-      touch(m, {
-        machine: {
-          id: machineId,
-          name: "Computer",
-          online: true,
-          lentBy: null,
-          executors: ["claude", "agent"],
-          codexTooOld: false,
-        },
-        needsComputer: false,
-      });
-      return clone(m);
-    },
-    settings: async (orgId, missionId) => {
-      const m = await find(orgId, missionId);
-      const s = await store(orgId);
-      const me = await ctx.lookup.me();
-      return clone({
-        missionId,
-        rules: (s.rules.get(missionId) ?? []).map((rule) => ({
-          id: `rule:${rule}`,
-          rule,
-          by: me?.user.id ?? null,
-          createdAt: ctx.now().toISOString(),
-        })),
-        stats: s.stats.get(missionId) ?? { auto: 0, asked: 0, blocked: 0 },
-        agentDefault: {
-          commandApproval: s.agentDefaults.get(m.agentId) ?? "low_risk_auto",
-          canSet: true,
-          ownerId: me?.user.id ?? null,
-        },
-      });
-    },
     brain: async (orgId, missionId) => brainView(await find(orgId, missionId), await store(orgId)),
-    removeCommandRule: async (orgId, missionId, ruleId) => {
-      log("missions.removeCommandRule", orgId, missionId, ruleId);
-      const m = await find(orgId, missionId);
-      if (!m.canAct) throw new ApiError(403, "mission.not_allowed", "Only the owner or a decider");
-      const s = await store(orgId);
-      const list = s.rules.get(missionId) ?? [];
-      const rule = ruleId.replace(/^rule:/, "");
-      if (!list.includes(rule)) throw new ApiError(404, "mission.rule_not_found", "Not allowed in this mission");
-      s.rules.set(
-        missionId,
-        list.filter((r) => r !== rule),
-      );
-      const me = await ctx.lookup.me();
-      return clone({
-        rules: (s.rules.get(missionId) ?? []).map((r) => ({
-          id: `rule:${r}`,
-          rule: r,
-          by: me?.user.id ?? null,
-          createdAt: ctx.now().toISOString(),
-        })),
-      });
-    },
     setResumeTasks: async (orgId, missionId, resumeTasks) => {
       log("missions.setResumeTasks", orgId, missionId, resumeTasks);
       const m = await find(orgId, missionId);
@@ -334,47 +209,8 @@ export function createFakeMissions(
       touch(m, { resumeTasks });
       return clone(m);
     },
-    setAgentDefault: async (orgId, agentId, commandApproval) => {
-      log("missions.setAgentDefault", orgId, agentId, commandApproval);
-      (await store(orgId)).agentDefaults.set(agentId, commandApproval);
-      return { commandApproval };
-    },
     decisions: async (orgId, missionId) =>
       clone((await store(orgId)).decisions.filter((d) => d.missionId === missionId)),
-    commands: async (orgId, missionId) => {
-      const s = await store(orgId);
-      return clone({
-        commands: s.commands.filter((c) => c.missionId === missionId),
-        rules: s.rules.get(missionId) ?? [],
-      });
-    },
-    decideCommand: async (orgId, missionId, commandId, decision) => {
-      log("missions.decideCommand", orgId, missionId, commandId, decision);
-      const s = await store(orgId);
-      const c = s.commands.find((x) => x.id === commandId && x.missionId === missionId);
-      if (!c) throw new ApiError(404, "mission.command_not_found", "Command not found");
-      if (c.state !== "pending") throw new ApiError(409, "mission.command_decided", "Already answered");
-      const me = await ctx.lookup.me();
-      Object.assign(c, {
-        state: decision === "deny" ? "denied" : "allowed",
-        always: decision === "always",
-        decidedBy: me?.user.id ?? null,
-        decidedAt: ctx.now().toISOString(),
-      });
-      if (decision === "always") s.rules.set(missionId, [...(s.rules.get(missionId) ?? []), ...c.rules]);
-      return clone(c);
-    },
-    retryCommand: async (orgId, missionId, input) => {
-      log("missions.retryCommand", orgId, missionId, input);
-      const m = await find(orgId, missionId);
-      if (m.status === "paused") throw new ApiError(409, "mission.paused", "The mission is paused");
-      if (m.status === "done" || m.status === "canceled") throw new ApiError(409, "mission.closed", "Closed");
-      const list = input.commands ?? (input.command ? [input.command] : []);
-      const rules = [...new Set(list.map((c) => `Bash(${c.split(" ")[0] ?? ""} *)`))];
-      const s = await store(orgId);
-      s.rules.set(missionId, [...(s.rules.get(missionId) ?? []), ...rules]);
-      return { rules, delivered: true };
-    },
     deliveries: async (orgId, missionId) =>
       clone((await store(orgId)).deliveries.filter((d) => d.missionId === missionId).reverse()),
     checkDelivery: async (orgId, missionId, deliveryId, itemId, checked) => {
@@ -439,31 +275,6 @@ export function createFakeMissions(
       for (const d of list) d.status = "taken";
       return clone(list);
     },
-    reviews: async (orgId, missionId) => clone((await store(orgId)).reviews.filter((r) => r.missionId === missionId)),
-    review: async (orgId, missionId, reviewId, outcome, note) => {
-      log("missions.review", orgId, missionId, reviewId, outcome, note);
-      const r = (await store(orgId)).reviews.find((x) => x.id === reviewId);
-      if (!r) throw new ApiError(404, "mission.review_not_found", "Review not found");
-      Object.assign(r, {
-        status: outcome === "approve" ? "approved" : "changes_requested",
-        note: note ?? null,
-        decidedAt: ctx.now().toISOString(),
-      });
-      return clone(r);
-    },
-    files: async (orgId, missionId) => {
-      const f = (await store(orgId)).files.get(missionId) ?? {};
-      return {
-        files: ["mission.md", "decisions.md", "notes.md"].map((name) => ({
-          name,
-          content: f[name] ?? null,
-          source: "server",
-          writtenAt: null,
-          updatedAt: null,
-        })),
-        editedOnMachine: [],
-      };
-    },
     summary: async (orgId, missionId) => {
       const m = await find(orgId, missionId);
       return {
@@ -473,7 +284,6 @@ export function createFakeMissions(
         running: m.runningTasks,
         pendingDecisions: m.pending.decisions,
         provisionalDecisions: m.pending.provisional,
-        pendingReviews: m.pending.reviews,
       };
     },
     plan: async (orgId, missionId) => {
@@ -510,8 +320,7 @@ const FAKE_BRAIN_OPTIONS: BrainOption[] = [
 
 function brainView(m: Mission, s: Store): MissionBrain {
   const cur = s.brains.get(m.id) ?? { brain: null, model: null };
-  const effectiveBrain: BrainKind =
-    cur.brain ?? (m.executor === "codex" ? "codex" : m.executor === "agent" ? "model" : "claude_code");
+  const effectiveBrain: BrainKind = cur.brain ?? "model";
   const option = FAKE_BRAIN_OPTIONS.find((o) => o.kind === effectiveBrain);
   return clone({
     missionId: m.id,

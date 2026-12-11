@@ -1135,23 +1135,6 @@ async def set_team_week(org_id: str, body: Dict[str, Any], request: Request):
     return _no_store(current)
 
 
-class _AgentCommandApproval(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    commandApproval: Literal["always", "low_risk_auto", "never"]
-
-
-@router.put(_ORG + "/agents/{agent_id}/mission-command-approval")
-async def set_agent_mission_command_approval(org_id: str, agent_id: str, body: _AgentCommandApproval,
-                                             request: Request):
-    """agent 以后的 Mission 默认怎么审批命令：只有「每次都问」，和 Mission 自己的设置一致。"""
-    refused = _owner_gate(request, org_id)
-    if refused:
-        return refused
-    if body.commandApproval != "always":
-        return _error(409, "mission.approval_fixed", "Mission 里需要确认的操作每次都问，不提供自动放行")
-    return _no_store({"commandApproval": "always"})
-
-
 @router.delete(_ORG + "/agents/{agent_id}/holds/{hold_id}")
 async def stop_agent_hold(org_id: str, agent_id: str, hold_id: str, request: Request):
     """agent 在连接的电脑上开着的程序：这里没有（等连接电脑线）。"""

@@ -165,12 +165,7 @@ import { serverBody } from "@vortoone/client/lib/message-body";
 import { gatewayMessageLength, joinDrafts, MAX_MESSAGE_LENGTH } from "@vortoone/client/lib/message-length";
 import {
   isOpenMission,
-  missionLinkOf,
-  missionPlanChangeOf,
-  missionPlanOf,
-  missionReportOf,
   parseMissionCommand,
-  taskNoticeOf,
 } from "@vortoone/client/lib/missions";
 import { aiStateOf, noAiCardOf } from "@vortoone/client/lib/no-ai";
 import { isTalkerReply, noticeOf, routineReportText, talkerWaited } from "@vortoone/client/lib/notices";
@@ -351,19 +346,11 @@ import { MessageFeedback } from "@/components/MessageFeedback";
 import { MessageMoreMenu, PersonMessageActions, ReplyButton, useMessageMenu } from "@/components/MessageMore";
 import { MessageReceipts, SeenMark } from "@/components/MessageReceipts";
 import { MembersColumn, MembersSheet } from "@/components/members/MembersColumn";
-import { MissionPanelProvider } from "@/components/missions/MissionBits";
 import {
-  AutoApprovedLine,
-  groupAutoApproved,
   MissionDecisionCard,
   MissionDeliveryCard,
   MissionEphemeral,
   MissionLinkCard,
-  MissionPlanCard,
-  MissionPlanChangeLine,
-  MissionReportExtras,
-  MissionStartLink,
-  TaskNoticeLine,
 } from "@/components/missions/MissionCards";
 import { SpecCardView, specCardRef } from "@/components/specs/SpecCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
@@ -702,19 +689,16 @@ export function ChannelPage({
     );
   }
   return (
-    // "Arquivos", "Ver plano", "Ver no arquivo": any mission card here opens the same files panel.
-    <MissionPanelProvider>
-      {/* A routine or a task an agent names here opens in its dialog over the conversation; leaving it closes it. */}
-      <InPlaceProvider key={`${channel.id}:${thread?.id ?? ""}:${adjustThreadId ?? ""}`}>
-        <ChannelView
-          channel={channel}
-          chrome={chrome}
-          focusMessageId={focusMessageId}
-          adjustThreadId={adjustThreadId}
-          thread={thread}
-        />
-      </InPlaceProvider>
-    </MissionPanelProvider>
+    // A routine or a task an agent names here opens in its dialog over the conversation; leaving it closes it.
+    <InPlaceProvider key={`${channel.id}:${thread?.id ?? ""}:${adjustThreadId ?? ""}`}>
+      <ChannelView
+        channel={channel}
+        chrome={chrome}
+        focusMessageId={focusMessageId}
+        adjustThreadId={adjustThreadId}
+        thread={thread}
+      />
+    </InPlaceProvider>
   );
 }
 
@@ -3507,22 +3491,6 @@ const Timeline = memo(function Timeline({
   // A block slides in once, when it first shows (not the ones already working when the page opened).
   const blockEnters = useRef(new Map<string, boolean>());
   const threadsView = useChannelThreadsView();
-  // Threads a mission link card already points to (the agent's reply): their start marker stays out.
-  const linked = useMemo(
-    () =>
-      new Set(
-        items.flatMap((i) => {
-          const link = i.kind === "message" ? missionLinkOf(i.message.meta) : null;
-          return link ? [link.threadId] : [];
-        }),
-      ),
-    [items],
-  );
-  // Commands allowed without a card, a minute apart: one line for the run of them.
-  const autoApproved = useMemo(
-    () => groupAutoApproved(items.flatMap((i) => (i.kind === "message" ? [i.message] : []))),
-    [items],
-  );
   /** A closed thread is one line; the root of a thread made from a range is its marker (or stub). */
   const threadRow = (key: string, m: MessageType) => {
     // What reached an agent's conversation (a routine's report nobody answered yet, another agent's
@@ -3535,19 +3503,12 @@ const Timeline = memo(function Timeline({
       if (fold?.fold === "line") return <ConsultAnswerLine key={key} message={m} fold={fold} />;
       return <NoticeLine key={key} message={m} />;
     }
-    // A mission's automatic lines (the plan changed, the computer went offline, a task ended): not a voice.
-    if (missionPlanChangeOf(m.meta)) return <MissionPlanChangeLine key={key} message={m} />;
-    if (taskNoticeOf(m.meta)) return <TaskNoticeLine key={key} message={m} />;
     // An agent took an issue made from this conversation: one quiet line with its link.
     if (issueTakenOf(m.meta)) return <IssueTakenLine key={key} message={m} />;
-    if (autoApproved.hidden.has(m.id)) return <Fragment key={key} />;
-    const autoGroup = autoApproved.groups.get(m.id);
-    if (autoGroup) return <AutoApprovedLine key={key} messages={autoGroup} />;
     if (!threadsView) return null;
     const info = threadsView.byId.get(m.id);
     if (info?.state === "closed") return <ClosedThreadLine key={key} thread={info} />;
     const start = threadStartOf(m.meta);
-    if (start && !start.moved && linked.has(m.id)) return <Fragment key={key} />;
     // A thread that has a mission (also ones proposed before the link card existed): the same mission card.
     if (start && info?.mission) {
       return (
@@ -4726,17 +4687,11 @@ export const TimelineMessage = memo(function TimelineMessage({
   const replyRun = mediaAfter ? null : m.agentRunId;
   // "Responder": the message this one quotes.
   const quoted = useMemo(() => replyOf(m.meta) ?? replyContext ?? null, [m.meta, replyContext]);
-  // A mission's cards (ADR 0029): the plan, a decision, a review; a report says where it ran.
-  const missionPlan = m.author.type === "agent" ? missionPlanOf(meta) : null;
+  // A topic goal's cards (ADR-038 step 7): a decision to make, a delivery to accept.
   const missionDecision = m.author.type === "agent" && meta.missionDecision ? m : null;
   // The mission's end: what was delivered, what to check, Concluir missão / Pedir ajustes.
   const missionDelivery = m.author.type === "agent" && meta.missionDelivery ? m : null;
-  const missionReport = m.author.type === "agent" ? missionReportOf(meta) : null;
-  // A mission proposed from here whose thread lives elsewhere: its link card under the reply.
-  const missionLink = m.author.type === "agent" ? missionLinkOf(meta) : null;
-  const missionCard = Boolean(missionPlan || missionDecision || missionDelivery);
-  // The root of a mission in the channel: its work lives in its thread.
-  const missionStart = !m.threadId && Boolean(meta.missionStart) && actions?.openThread !== undefined;
+  const missionCard = Boolean(missionDecision || missionDelivery);
   // It asked other agents before answering: one row right before the reply, its run's questions (on the run's last
   // message here; a run at work shows them on none until its reply comes, the working line says them) and the ones
   // its `meta.consulted` names.
@@ -5134,10 +5089,6 @@ export const TimelineMessage = memo(function TimelineMessage({
                 enabled={Date.now() - Date.parse(m.createdAt) < HELD_RECENT_MS}
               />
             )}
-            {missionPlan && <MissionPlanCard plan={missionPlan} />}
-            {missionReport && <MissionReportExtras report={missionReport} message={m} />}
-            {missionStart && <MissionStartLink message={m} />}
-            {missionLink && <MissionLinkCard link={missionLink} />}
             {issueWork && (
               <IssueWorkCard work={issueWork} authorId={m.author.type === "person" ? (m.author.id ?? null) : null} />
             )}

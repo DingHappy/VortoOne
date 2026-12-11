@@ -6,7 +6,6 @@ from tests.unit.test_member_agents import _join, home  # noqa: F401 - pytest fix
 
 
 @pytest.mark.parametrize(("method", "path", "body", "status", "code"), [
-    ("put", "/agents/{agent}/mission-command-approval", {"commandApproval": "low_risk_auto"}, 409, "mission.approval_fixed"),
     ("delete", "/agents/{agent}/holds/h1", None, 404, "hold.not_found"),
 ])
 def test_missing_features_say_so_and_members_cannot_reach_them(home, method, path, body, status, code):
@@ -20,8 +19,9 @@ def test_missing_features_say_so_and_members_cannot_reach_them(home, method, pat
 def test_reads_are_honest(home, monkeypatch):
     owner, base = home["owner"], home["base"]
     agent = home["agent"]["id"]
-    assert owner.put(f"{base}/agents/{agent}/mission-command-approval", json={"commandApproval": "always"}).json() == {
-        "commandApproval": "always"}
+    # 话题目标没有命令审批（ADR-038 第 7 步 7d 删了 agent 的默认设置）
+    assert owner.put(f"{base}/agents/{agent}/mission-command-approval",
+                     json={"commandApproval": "always"}).status_code in (404, 405)
     monkeypatch.setenv("VORTOONE_ASSISTANT_REPORT_TIMES", "08:00,22:00")
     monkeypatch.delenv("VORTOONE_IM", raising=False)
     monkeypatch.delenv("VORTOONE_NOTIFY_URL", raising=False)

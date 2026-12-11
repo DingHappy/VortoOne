@@ -574,12 +574,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/agents/{agent_id}/mission-command-approval",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/agents/{agent_id}/repositories",
     "methods": [
       "GET"
@@ -2446,36 +2440,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/command-approval",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/command-rules/{rule_id}",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands/retry",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/commands/{command_id}/decide",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions",
     "methods": [
       "GET"
@@ -2489,12 +2453,6 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/{decision_id}/choose",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/decisions/{decision_id}/opinion",
     "methods": [
       "POST"
     ]
@@ -2524,42 +2482,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/executor",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/files",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/join-requests/{user_id}/{outcome}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/machine",
-    "methods": [
-      "PUT"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/messages",
     "methods": [
       "POST"
@@ -2584,12 +2506,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/participants/{user_id}",
-    "methods": [
-      "PATCH"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/pause",
     "methods": [
       "POST"
@@ -2608,24 +2524,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/reviews",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/reviews/{review_id}/{outcome}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/settings",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/start",
     "methods": [
       "POST"
@@ -2638,21 +2536,9 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/suggestions/{message_id}/{outcome}",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/missions/{mission_id}/summary",
     "methods": [
       "GET"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/missions/{mission_id}/worktree/retry",
-    "methods": [
-      "POST"
     ]
   },
   {
@@ -3358,12 +3244,6 @@
     ]
   },
   {
-    "path": "/api/app/organizations/{org_id}/tasks/{task_id}/output",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
     "path": "/api/app/organizations/{org_id}/team",
     "methods": [
       "GET"
@@ -3517,12 +3397,6 @@
     "path": "/api/app/organizations/{org_id}/threads/{thread_id}/return",
     "methods": [
       "POST"
-    ]
-  },
-  {
-    "path": "/api/app/organizations/{org_id}/threads/{thread_id}/tasks",
-    "methods": [
-      "GET"
     ]
   },
   {
