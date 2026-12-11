@@ -95,7 +95,10 @@ def test_owner_creates_and_reads_real_draft_without_dispatch_or_channel_post(hom
         channel.rsplit("/", 1)[-1], thread_id, home["agent"]["id"], me["id"])
     assert (draft["title"], draft["goal"], draft["role"], draft["status"]) == (
         "测试草案", "核对测试\n结果", "owner", "proposed")
-    assert draft["commandApproval"] == "always" and draft["executor"] == "agent" and draft["machine"] is None
+    # 写代码 Mission、加入申请、建议这些并进话题后没有的字段不再出现（ADR-038 第 7 步 7d）
+    assert not {"commandApproval", "executor", "machine", "needsComputer", "findings", "repoDir",
+                "joinRequested"} & draft.keys()
+    assert draft["pending"] == {"decisions": 0, "provisional": 0, "deliveries": 0}
     assert draft["canAct"] is True                              # 所有者可以点「开始」
     assert not (draft["canManage"] or draft["resumeTasks"] or draft["runningTasks"])
     assert draft["canCancelDraft"] is True
@@ -111,7 +114,7 @@ def test_owner_creates_and_reads_real_draft_without_dispatch_or_channel_post(hom
     summary = owner.get(route + "/summary").json()
     assert summary == {"missionId": draft["id"], "text": draft["goal"],
                        "plan": {"done": 0, "total": 0, "doing": 0, "waiting": 0}, "running": 0,
-                       "pendingDecisions": 0, "provisionalDecisions": 0, "pendingReviews": 0}
+                       "pendingDecisions": 0, "provisionalDecisions": 0}
     assert owner.get(route + "/participants").json() == {
         "owner": {"userId": me["id"], "name": me["name"]}, "setter": None, "participants": []}
     refused = owner.post(route + "/start", json={})              # agent 不在这个频道里：不开始、不派活
@@ -350,8 +353,6 @@ def test_cancel_migrates_old_draft_without_taking_down_original_thread(home, mon
     assert owner.get(f"{base}/threads/{thread_id}/mission").json() == canceled
     assert owner.get(f"{base}/threads/{thread_id}").json()["state"] == "open"
     assert owner.get(channel + "/messages", params={"threadId": thread_id}).json() == messages
-    assert owner.get(route + "/files").json() == {"files": [], "editedOnMachine": []}
-    assert owner.get(f"{base}/threads/{thread_id}/tasks").json() == {"tasks": []}
     assert not home["pool"].jobs and TaskLedger(home["root"]).list() == []
     assert _draft(home, thread_id, title="旧草案") == canceled
 
@@ -383,10 +384,11 @@ def test_draft_close_respects_owner_source_access_and_rejects_unsupported_option
     assert member.post(route, json=body).status_code == 403
     assert TestClient(home["app"]).post(route, json=body).status_code == 401
     assert browser.post(route, json=body, headers={"Origin": "https://elsewhere.example"}).status_code == 403
-    for options in ({"outcome": "done"}, {"saveToWiki": True}, {"deleteBranch": True}):
+    for options in ({"outcome": "done"}, {"saveToWiki": True}):
         response = owner.post(route, json=body | options)
         assert response.status_code == 409 and response.json()["error"]["code"] == "mission.unsupported"
-    for options in ({"outcome": "stop"}, {"saveToWiki": "false"}, {"note": "x" * 2001}, {"userId": member.member_id}):
+    for options in ({"outcome": "stop"}, {"saveToWiki": "false"}, {"note": "x" * 2001}, {"userId": member.member_id},
+                    {"deleteBranch": True}):                    # 话题目标没有自己的分支（7d 删了这一项）
         assert owner.post(route, json=body | options).status_code == 422
     assert owner.get(route.removesuffix("/close")).json() == draft
     assert owner.post(f"{base}/missions/unknown/close", json=body).status_code == 404
@@ -488,54 +490,29 @@ def test_old_history_reads_and_concurrent_draft_retries(home):
     assert owner.get(f"{home['base']}/threads/{first}").json()["rootText"] == "频道讨论"
 
 
-def test_draft_inspection_has_no_executions_or_files_and_cannot_change_approval(home):
+def test_routes_removed_with_the_merge_into_topics_are_gone(home):
+    """ADR-038 第 7 步 7d：加入申请、建议、表态、写代码 Mission 的设置与命令审批、文件和话题任务列表的接口都删了。"""
     owner, base = home["owner"], home["base"]
     channel = _create(home, "draft-inspection")
     thread_id, _ = _thread(owner, channel)
-    other_thread, _ = _thread(owner, channel)
-
-    assert owner.get(f"{base}/threads/{thread_id}/tasks").status_code == 404
     draft = _draft(home, thread_id)
     mission_path = f"{base}/missions/{draft['id']}"
-    paths = {
-        mission_path + "/files": {"files": [], "editedOnMachine": []},
-        mission_path + "/settings": {
-            "missionId": draft["id"],
-            "rules": [],
-            "stats": {"auto": 0, "asked": 0, "blocked": 0},
-            "agentDefault": {"commandApproval": "always", "canSet": False, "ownerId": draft["ownerId"]},
-        },
-        f"{base}/threads/{thread_id}/tasks": {"tasks": []},
-    }
-
-    outsider = TestClient(home["app"])
-    member = _join(home)
-    assert member.post(channel + "/join").status_code == 204
-    assert member.get(f"{base}/threads/{thread_id}").status_code == 200
-    browser = TestClient(home["app"], headers=ORIGIN)
-    assert browser.post("/api/auth/login", json={"token": TOKEN}).status_code == 200
-    for path, data in paths.items():
-        result = owner.get(path)
-        assert result.status_code == 200 and result.json() == data
-        assert result.headers["cache-control"] == "no-store"
-        assert outsider.get(path).status_code == 401
-        # 话题里的任务列表频道成员也看得到；文件和设置仍只给所有者
-        assert member.get(path).status_code == (200 if path.endswith("/tasks") else 403)
-        assert browser.get(path).json() == data
-        assert browser.get(path, headers={"Origin": "https://elsewhere.example"}).status_code == 403
-        assert owner.get(path.replace(base, "/api/app/organizations/another-home")).status_code == 404
-
-    for path in (f"{base}/missions/missing/files", f"{base}/missions/missing/settings",
-                 f"{base}/threads/{other_thread}/tasks"):
-        result = owner.get(path)
-        assert result.status_code == 404 and result.json()["error"]["code"] == "mission.not_found"
-    fixed = owner.put(mission_path + "/command-approval", json={"commandApproval": "never"})   # 不新增免确认
-    assert fixed.status_code == 409 and fixed.json()["error"]["code"] == "mission.approval_fixed"
+    gone = [
+        ("get", mission_path + "/files", None), ("get", mission_path + "/settings", None),
+        ("get", mission_path + "/commands", None), ("get", mission_path + "/reviews", None),
+        ("get", mission_path + "/join-requests", None), ("get", f"{base}/threads/{thread_id}/tasks", None),
+        ("get", f"{base}/tasks/task-1/output", None),
+        ("put", mission_path + "/command-approval", {"commandApproval": "never"}),
+        ("put", mission_path + "/machine", {"machineId": "m"}), ("put", mission_path + "/executor", {"executor": "codex"}),
+        ("post", mission_path + "/worktree/retry", {}), ("post", mission_path + "/commands/retry", {"taskId": "t"}),
+        ("post", mission_path + "/join-requests", {}),
+        ("post", mission_path + "/suggestions/message-1/accept", {}),
+        ("post", mission_path + "/decisions/decision-1/opinion", {"option": "A"}),
+        ("patch", mission_path + "/participants/someone", {"role": "decide"}),
+    ]
+    for method, path, body in gone:
+        response = getattr(owner, method)(path, **({} if body is None else {"json": body}))
+        assert response.status_code in (404, 405), (method, path, response.status_code)
     assert owner.get(mission_path).json() == draft
     assert not home["pool"].jobs
     assert TaskLedger(home["root"]).list() == []
-
-    assert owner.delete(channel).status_code == 204
-    for path in paths:
-        response = owner.get(path)
-        assert response.status_code == 404 and response.json()["error"]["code"] == "mission.not_found"

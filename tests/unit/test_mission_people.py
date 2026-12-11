@@ -28,17 +28,18 @@ def test_a_channel_member_takes_part_without_asking_and_the_owner_names_deciders
     member, owner = mission.member, mission.owner
     view = _view(mission, member)
     assert view["role"] == "none" and view["canAct"] is False and view["canManage"] is False
-    assert view["canClose"] is False and view["pending"]["joinRequests"] == 0
+    assert view["canClose"] is False and "joinRequests" not in view["pending"]
     assert member.post(mission.route + "/start", json={}).status_code == 403          # 不是拍板人：不能开始
-    # 加入申请没有了：看得到频道就能在话题里说话
-    gone = member.post(mission.route + "/join-requests", json={})
-    assert gone.status_code == 410 and gone.json()["error"]["code"] == "mission.gone"
-    assert member.get(mission.route + "/join-requests").json() == {"requests": []}
+    # 加入申请没有了（接口 7d 删了）：看得到频道就能在话题里说话
+    assert member.post(mission.route + "/join-requests", json={}).status_code == 403   # 成员白名单里没有它
+    assert owner.post(mission.route + "/join-requests", json={}).status_code == 404
     # 只有所有者点名拍板人；身份只有「决定」
     assert member.post(mission.route + "/participants", json={"userId": member.member_id, "role": "decide"}).status_code == 403
     comment = owner.post(mission.route + "/participants", json={"userId": member.member_id, "role": "comment"})
-    assert comment.status_code == 400 and comment.json()["error"]["code"] == "mission.invalid_option"
+    assert comment.status_code == 422
     _name_decider(mission)
+    again = owner.post(mission.route + "/participants", json={"userId": member.member_id, "role": "decide"})
+    assert again.status_code == 409                                                   # 已经是拍板人
     people = owner.get(mission.route + "/participants").json()["participants"]
     assert [(p["userId"], p["role"], p["addedBy"]) for p in people] == [(member.member_id, "decide", _get(mission)["ownerId"])]
     assert _view(mission, member)["role"] == "decide" and _view(mission, member)["canAct"] is True
@@ -59,9 +60,10 @@ async def test_comments_and_opinions_are_gone(mission):
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _note(mission, "拍板")
     [decision] = mission.member.get(mission.route + "/decisions").json()["decisions"]
-    for browser in (mission.member, mission.owner):
+    for browser, status in ((mission.member, 403), (mission.owner, 404)):   # 表态的接口 7d 删了
         said = browser.post(f"{mission.route}/decisions/{decision['id']}/opinion", json={"option": "问卷"})
-        assert said.status_code == 410
+        assert said.status_code == status
+    assert "opinions" not in decision
     # 不是拍板人：拍不了板、停不了
     for path, body in ((f"/decisions/{decision['id']}/choose", {"option": "问卷"}),
                        ("/decisions/approve-provisional", {}), ("/pause", {}), ("/stop", {}), ("/resume", {})):
@@ -107,7 +109,7 @@ async def test_decide_needs_the_right_to_call_the_agent(mission):
 
 
 async def test_what_anyone_says_in_the_topic_reaches_the_agent_as_material(mission):
-    """不再有待采纳的建议：不是拍板人说的话也照常进下一步的资料（在数据边界里），建议的接口如实拒绝。"""
+    """不再有待采纳的建议：不是拍板人说的话也照常进下一步的资料（在数据边界里），建议的接口删了。"""
     mission.seen.release = asyncio.Event()
     mission.script.extend([([("goal_plan", {"items": PLAN_A})], "第一步")] * 3)
     async with _client(mission) as owner:
@@ -119,14 +121,14 @@ async def test_what_anyone_says_in_the_topic_reaches_the_agent_as_material(missi
             assert said.status_code == 200, said.text
         assert "missionSuggestion" not in (said.json().get("meta") or {})
         gone = await owner.post(f"{mission.route}/suggestions/{said.json()['id']}/accept", json={})
-        assert gone.status_code == 410
+        assert gone.status_code == 404
         mission.seen.release.set()
         await _until(lambda: len(mission.seen.prompts) >= 2)
         assert (await owner.post(mission.route + "/pause", json={})).status_code == 200
         await _settled(mission, "paused")
     prompt = mission.seen.prompts[1]
     assert "应用商店" in prompt and prompt.index("应用商店") < prompt.rindex("</vortocode_untrusted_memory>")
-    assert _get(mission)["pending"]["suggestions"] == 0
+    assert "suggestions" not in _get(mission)["pending"]
 
 
 async def test_mentioning_the_driving_agent_feeds_the_goal_instead_of_a_second_job(mission):
@@ -170,7 +172,7 @@ def test_owner_only_actions_are_refused_below_the_routes_too(mission):
     import pytest
     from src.agents.principal import MEMBER, Principal
     from src.web import app_missions
-    from src.workflow.members.mission_runs import Gone, MissionPeople
+    from src.workflow.members.mission_runs import MissionPeople
     from src.workflow.members.registry import Refused
     member = _name_decider(mission)
     who = Principal(MEMBER, member.member_id, mission.root)
@@ -180,12 +182,10 @@ def test_owner_only_actions_are_refused_below_the_routes_too(mission):
     store.start(app_missions._owner(mission.root), mission_id)
     for action in (lambda: store.close(who, mission_id, "canceled", None),
                    lambda: store.set_resume_tasks(who, mission_id, True),
-                   lambda: people.set_participant(who, mission_id, member.member_id, "decide", create=False),
+                   lambda: people.set_participant(who, mission_id, member.member_id, "decide"),
                    lambda: people.remove_participant(who, mission_id, member.member_id)):
         with pytest.raises(Refused):
             action()
-    with pytest.raises(Gone):
-        people.decide_join(who, mission_id, member.member_id, "decline", None)
     assert store.pause(who, mission_id)["current_status"] == "paused"           # 「决定」能暂停
 
 

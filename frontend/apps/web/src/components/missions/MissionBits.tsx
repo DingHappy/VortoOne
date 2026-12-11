@@ -1,123 +1,21 @@
 import type {
-  CommandApproval,
   Mission,
-  MissionExecutor,
-  MissionFileName,
   ThreadMissionSummary,
 } from "@vortoone/client";
-import { engineOfExecutor } from "@vortoone/client/lib/brain";
-import { agentGrammar } from "@vortoone/client/lib/grammar";
-import { executorOnText, type PlanCell, tickFor } from "@vortoone/client/lib/missions";
-import { Chip, type IconName, PlanStrip, ProviderLogo, Select } from "@vortoone/ui";
-import type { TFunction } from "i18next";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { type PlanCell, tickFor } from "@vortoone/client/lib/missions";
+import { Chip, type IconName, PlanStrip } from "@vortoone/ui";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
-import { MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
-import { useNamesComputers } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
-import { MissionFilesPanel } from "./MissionFiles";
 import "./missions.css";
 
 /**
- * Pieces every mission screen shares: the plan strip in the agent's tones,
- * the state chip (an icon and a word, never a dot), the computer chip, a
- * ticking clock, and the files panel any card can open.
+ * Pieces every topic-goal screen shares: the plan strip in the agent's tones,
+ * the state chip (an icon and a word, never a dot) and a ticking clock.
  */
-
-/**
- * Who programs, as a mark: Claude Code's and Codex's makers' marks, or the
- * agent's small pixel avatar when it does the work itself.
- */
-export function ExecutorMark({
-  executor,
-  agentId,
-  agentName,
-}: {
-  executor: string;
-  agentId?: string;
-  agentName?: string;
-}) {
-  const engine = engineOfExecutor(executor);
-  if (engine !== "agent") return <ProviderLogo id={engine} size="xs" />;
-  return <AgentAvatar agentId={agentId} name={agentName ?? ""} size="xs" />;
-}
-
-/**
- * "[mark] Claude Code no mac": who programs and where, one quiet chip (offline says so). The computer only where
- * the workspace has more than one (`useNamesComputers`): else "[mark] Claude Code".
- */
-export function ExecutorChip({
-  mission,
-  agentName,
-}: {
-  mission: Pick<Mission, "executor" | "agentId" | "machine">;
-  agentName: string;
-}) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const names = useNamesComputers(org.id);
-  return (
-    <span className="mi-pill mi-exec">
-      <ExecutorMark executor={mission.executor} agentId={mission.agentId} agentName={agentName} />
-      {executorOnText(t, mission.executor, agentName, names ? mission.machine?.name : null)}
-      {mission.machine && !mission.machine.online && <small>{t("missions.offline")}</small>}
-    </span>
-  );
-}
-
-/**
- * "Quem programa": Claude Code, Codex or the agent itself,
- * only those its computer can run, each with one line on what it means and
- * its mark (`leading`).
- */
-export function executorOptions(t: TFunction, executors: MissionExecutor[], agentName: string, agentId?: string) {
-  const g = agentGrammar(agentName);
-  return executors.map((e) => ({
-    value: e,
-    label: t(`missions.executor.${e}` as const, g),
-    description: t(`missions.executor.${e}Text` as const, g),
-    leading: <ExecutorMark executor={e} agentId={agentId} agentName={agentName} />,
-  }));
-}
-
-/** Autonomia, from asking the most to asking nothing; the middle one is recommended. */
-export const COMMAND_APPROVALS: readonly CommandApproval[] = ["always", "low_risk_auto", "never"];
-
-export function commandApprovalOptions(t: TFunction) {
-  return COMMAND_APPROVALS.map((v) => ({
-    value: v,
-    label: t(`missions.commandApproval.${v}` as const),
-    description: t(`missions.commandApproval.${v}Text` as const),
-  }));
-}
-
-/** The same choice in Nova missão and on the plan card: a select with one line on each option. */
-export function CommandApprovalSelect({
-  value,
-  onChange,
-  disabled,
-  size,
-}: {
-  value: CommandApproval;
-  onChange: (value: CommandApproval) => void;
-  disabled?: boolean;
-  size?: "sm";
-}) {
-  const { t } = useTranslation();
-  return (
-    <Select
-      {...(size ? { size } : {})}
-      aria-label={t("missions.commandApproval.label")}
-      value={value}
-      disabled={disabled}
-      onValueChange={(v) => onChange(v as CommandApproval)}
-      options={commandApprovalOptions(t)}
-    />
-  );
-}
 
 /** Re-renders every `ms` while `active` (live durations). */
 export function useNow(active: boolean, ms = 1000) {
@@ -186,7 +84,7 @@ export function missionStatusKey(m: Pick<Mission, "status" | "runningTasks" | "p
   }
   // Everything done, nothing runs: on whoever concludes it (the others read "Pronta para concluir").
   if (m.status === "awaiting_close") return m.canAct ? "awaitingClose" : "readyToClose";
-  const waiting = m.canAct && m.pending.decisions + m.pending.reviews + m.pending.provisional + m.pending.commands > 0;
+  const waiting = m.canAct && m.pending.decisions + m.pending.provisional + m.pending.deliveries > 0;
   if (waiting) return "needsYou";
   return m.runningTasks > 0 ? "working" : "active";
 }
@@ -291,46 +189,3 @@ export function MissionHead({
   );
 }
 
-/** "MacBook do Walter · online": neutral (no green), the word says it. */
-export function MachineChip({ machine }: { machine: Mission["machine"] }) {
-  const { t } = useTranslation();
-  return (
-    <span className="mi-pill">
-      <MachineIcon machineId={machine?.id} />
-      {machine ? machine.name : t("missions.noComputer")}
-      {machine && <small>{machine.online ? t("missions.online") : t("missions.offline")}</small>}
-    </span>
-  );
-}
-
-// ── The files panel, from any card ────────────────────────────────────────────
-
-interface PanelApi {
-  openFiles: (missionId: string, tab?: MissionFileName, options?: { diff?: boolean }) => void;
-}
-const PanelContext = createContext<PanelApi | null>(null);
-
-/** Wraps a conversation: "Arquivos", "Ver plano", "Ver no arquivo" open the same panel. */
-export function MissionPanelProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState<{ missionId: string; tab: MissionFileName; diff: boolean } | null>(null);
-  const api: PanelApi = {
-    openFiles: (missionId, tab = "mission.md", options = {}) =>
-      setOpen({ missionId, tab, diff: Boolean(options.diff) }),
-  };
-  return (
-    <PanelContext.Provider value={api}>
-      {children}
-      {open && (
-        <MissionFilesPanel
-          missionId={open.missionId}
-          tab={open.tab}
-          diff={open.diff}
-          onTab={(tab) => setOpen((o) => (o ? { ...o, tab, diff: false } : o))}
-          onClose={() => setOpen(null)}
-        />
-      )}
-    </PanelContext.Provider>
-  );
-}
-
-export const useMissionPanel = () => useContext(PanelContext);

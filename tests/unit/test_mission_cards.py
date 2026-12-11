@@ -42,7 +42,7 @@ async def test_a_blocking_decision_waits_until_the_owner_chooses(mission):
         bad = await owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "电话"})
         assert bad.status_code == 400 and bad.json()["error"]["code"] == "mission.invalid_option"
         opinion = await owner.post(f"{mission.route}/decisions/{decision['id']}/opinion", json={"option": "问卷"})
-        assert opinion.status_code == 410                     # 表态随「评论」身份一起去掉（ADR-038 第 7 步）
+        assert opinion.status_code == 404                     # 表态随「评论」身份一起去掉，接口 7d 删了
         chosen = await owner.post(f"{mission.route}/decisions/{decision['id']}/choose", json={"option": "问卷"})
         assert chosen.status_code == 200, chosen.text
         assert chosen.json()["status"] == "taken" and chosen.json()["chosen"] == "问卷"

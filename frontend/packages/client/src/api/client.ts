@@ -104,7 +104,6 @@ import type {
   Choices,
   CliInstall,
   CodeSent,
-  CommandApproval,
   ComputerDevice,
   ComputerDeviceInput,
   ComputerQueue,
@@ -182,7 +181,6 @@ import type {
   MachineAccountKind,
   MachineOutages,
   MachinePause,
-  MachineTask,
   MachineTool,
   MailAccount,
   MailAccountUpdate,
@@ -200,23 +198,16 @@ import type {
   MessagePin,
   Mission,
   MissionBrain,
-  MissionCommand,
-  MissionCommandDecision,
-  MissionCommandRule,
   MissionControl,
   MissionCreateInput,
   MissionDecision,
   MissionDelivery,
   MissionEligibleAgent,
-  MissionExecutor,
-  MissionFiles,
   MissionList,
   MissionListQuery,
   MissionParticipantRole,
   MissionParticipants,
   MissionPlan,
-  MissionReview,
-  MissionSettings,
   MissionSummary,
   Model,
   ModelTier,
@@ -342,7 +333,6 @@ import type {
   StorageConfig,
   SuggestedAi,
   TaskManagerView,
-  TaskOutput,
   TaskSteps,
   Team,
   TeamCardKind,
@@ -1408,24 +1398,18 @@ export interface ApiClient {
     list(orgId: string, query?: MissionListQuery): Promise<MissionList>;
     /** "Nova missão": agents that can run a mission for you. */
     eligibleAgents(orgId: string): Promise<MissionEligibleAgent[]>;
-    /** "Ver saída": the last lines of a background task. */
-    taskOutput(orgId: string, taskId: string, tail?: number): Promise<TaskOutput>;
     /** `/mission <goal>` and "Nova missão": the executor plans it; a plan card follows. */
     create(orgId: string, input: MissionCreateInput): Promise<Mission>;
     get(orgId: string, missionId: string): Promise<Mission>;
     /** The mission of a thread (`mission.not_found` when it has none). */
     ofThread(orgId: string, threadId: string): Promise<Mission>;
-    /** The background tasks of a thread, newest first (`machine.task` keeps them live). */
-    threadTasks(orgId: string, threadId: string): Promise<MachineTask[]>;
     /** Começar (owner only), `/pause`, resume, `/stop` (cancels its running tasks and pauses). */
     control(orgId: string, missionId: string, action: MissionControl): Promise<Mission & { canceledTasks?: number }>;
     close(
       orgId: string,
       missionId: string,
-      input: { outcome: "done" | "canceled"; saveToWiki?: boolean; note?: string; deleteBranch?: boolean },
+      input: { outcome: "done" | "canceled"; saveToWiki?: boolean; note?: string },
     ): Promise<Mission>;
-    /** "Tentar de novo" after preparing the mission's copy of the project failed. */
-    retryWorktree(orgId: string, missionId: string): Promise<Mission>;
     /** "Mudar algo": to the executor's main session (queued when it can't hear now). */
     message(orgId: string, missionId: string, text: string, clientId?: string): Promise<{ delivered: boolean; taskId?: string }>;
     participants(orgId: string, missionId: string): Promise<MissionParticipants>;
@@ -1434,49 +1418,13 @@ export interface ApiClient {
       missionId: string,
       userId: string,
       role: MissionParticipantRole,
-      existing?: boolean,
     ): Promise<MissionParticipants>;
     removeParticipant(orgId: string, missionId: string, userId: string): Promise<void>;
-    /** Its owner points it at a computer they paired (new sessions start from the mission files). */
-    setMachine(orgId: string, missionId: string, machineId: string, repoDir?: string): Promise<Mission>;
-    /** Before Start, its owner switches who programs (the planning starts again). */
-    setExecutor(orgId: string, missionId: string, executor: MissionExecutor): Promise<Mission>;
-    /** Autonomia (owner or deciders; Revogar sets always). */
-    setCommandApproval(
-      orgId: string,
-      missionId: string,
-      commandApproval: CommandApproval,
-    ): Promise<{ commandApproval: CommandApproval }>;
-    /** "Configurações da missão": the allowed rules, the command stats, the agent's default. */
-    settings(orgId: string, missionId: string): Promise<MissionSettings>;
     /** "Quem faz o trabalho": the brain and its model (read-only: the agent's own). */
     brain(orgId: string, missionId: string): Promise<MissionBrain>;
-    /** The × in "O que já foi liberado" (owner or deciders). */
-    removeCommandRule(orgId: string, missionId: string, ruleId: string): Promise<{ rules: MissionCommandRule[] }>;
     /** "Retomar sozinho quando ele voltar" (owner or deciders). */
     setResumeTasks(orgId: string, missionId: string, resumeTasks: boolean): Promise<Mission>;
-    /** "Usar como padrão": the autonomy the agent's next missions start with (its owner or an admin). */
-    setAgentDefault(
-      orgId: string,
-      agentId: string,
-      commandApproval: CommandApproval,
-    ): Promise<{ commandApproval: CommandApproval }>;
     decisions(orgId: string, missionId: string): Promise<MissionDecision[]>;
-    /** Commands the executor asked to run (its permission prompts), and the ones allowed for the whole mission. */
-    commands(orgId: string, missionId: string): Promise<{ commands: MissionCommand[]; rules: string[] }>;
-    /** Aprovar / Recusar / Aprovar sempre nesta missão. */
-    decideCommand(
-      orgId: string,
-      missionId: string,
-      commandId: string,
-      decision: MissionCommandDecision,
-    ): Promise<MissionCommand>;
-    /** "Liberar e continuar": allow the commands a task was refused (one or several) and resume it once. */
-    retryCommand(
-      orgId: string,
-      missionId: string,
-      input: { taskId: string; command?: string; commands?: string[] },
-    ): Promise<{ rules: string[]; delivered: boolean }>;
     /** Delivery cards, newest first. */
     deliveries(orgId: string, missionId: string): Promise<MissionDelivery[]>;
     /** "O que conferir": my own check of one item. */
@@ -1498,15 +1446,6 @@ export interface ApiClient {
     requestDeliveryChanges(orgId: string, missionId: string, deliveryId: string, note: string): Promise<Mission>;
     choose(orgId: string, missionId: string, decisionId: string, option: string): Promise<MissionDecision>;
     approveProvisional(orgId: string, missionId: string): Promise<MissionDecision[]>;
-    reviews(orgId: string, missionId: string): Promise<MissionReview[]>;
-    review(
-      orgId: string,
-      missionId: string,
-      reviewId: string,
-      outcome: "approve" | "changes",
-      note?: string,
-    ): Promise<MissionReview>;
-    files(orgId: string, missionId: string): Promise<MissionFiles>;
     summary(orgId: string, missionId: string): Promise<MissionSummary>;
     plan(orgId: string, missionId: string): Promise<MissionPlan>;
   };

@@ -104,13 +104,7 @@ import { ConnectorIcon } from "@/components/ConnectorCatalog";
 import { EmailLetter } from "@/components/EmailLetter";
 import { HelpLink } from "@/components/HelpLink";
 import { ErrorState, LoadingCards } from "@/components/Loading";
-import {
-  MissionCommandsPending,
-  MissionsWaitingList,
-  missionsWaiting,
-  pendingCommandCount,
-  useMissionsWaitingYou,
-} from "@/components/missions/MissionWaiting";
+import { MissionsWaitingList, missionsWaiting, useMissionsWaitingYou } from "@/components/missions/MissionWaiting";
 import { useOrg } from "@/components/org-context";
 import { colorOf, prepareBurst } from "@/components/Sky";
 import { TaskStepsBlock, useCallLogo } from "@/components/ToolCalls";
@@ -292,12 +286,11 @@ export function ApprovalsPage() {
       setOpenId(nextUp);
     }
   }, [selected, nextUp, setOpenId]);
-  // Missions you own or decide in: the executor's commands and what waits on you (decisions, reviews).
+  // Topic goals you own, set or decide in: the decisions and deliveries that wait on you.
   const { missions } = useMissionsWaitingYou();
-  const commands = pendingCommandCount(missions);
   const missionWaiting = missionsWaiting(missions).length > 0;
-  const missionsBelow = filter === "pending" && (commands > 0 || missionWaiting);
-  const waitingYou = mine.length + commands;
+  const missionsBelow = filter === "pending" && missionWaiting;
+  const waitingYou = mine.length;
 
   // J/K (and ↑/↓ inside the list) walk the requests, A approves the open one (high risk: focuses the hold), R
   // refuses it, / searches, Escape backs out of refusing. A dialog over the page keeps its own keys.
@@ -337,7 +330,7 @@ export function ApprovalsPage() {
   }, [order, selected, selectedId, refusing, setOpenId]);
 
   const countOf = (f: Filter) =>
-    f === "all" ? all.length : all.filter((a) => bucketOf(phaseOf(a)) === f).length + (f === "pending" ? commands : 0);
+    f === "all" ? all.length : all.filter((a) => bucketOf(phaseOf(a)) === f).length;
   const waiters = [...new Set(mine.map((a) => a.agentId))];
 
   return (
@@ -418,7 +411,6 @@ export function ApprovalsPage() {
             filter === "pending" &&
             shownOpen.length === 0 &&
             !query &&
-            commands === 0 &&
             !missionWaiting &&
             shownDecided.length === 0 && (
               <EmptyState size="page" agent={look} mood="deal" title={t("approvals.emptyTitle")}>
@@ -566,7 +558,6 @@ export function ApprovalsPage() {
 
           {filter === "pending" && (
             <div className="ac-groups">
-              <MissionCommandsPending missions={missions} query={query} />
               <MissionsWaitingList missions={missions} query={query} />
             </div>
           )}

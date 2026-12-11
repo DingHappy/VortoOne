@@ -2,58 +2,31 @@ import type {
   Message,
   Mission,
   MissionDecision,
-  MissionExecutor,
-  MissionFinding,
   MissionLinkMeta,
-  MissionPlanMeta,
-  MissionReportMeta,
 } from "@vortoone/client";
 import {
   keys,
-  useAgentRepos,
-  useMachines,
   useMission,
   useMissionAct,
-  useMissionControl,
   useMissionDecisions,
   useMissionDeliveries,
   useMissionPlan,
-  useSetCommandApproval,
-  useSetMissionExecutor,
-  useThreadTasks,
 } from "@vortoone/client";
 import { errorText } from "@vortoone/client/lib/errors";
 import { formatTime } from "@vortoone/client/lib/format";
-import { agentGrammar } from "@vortoone/client/lib/grammar";
-import { folderName } from "@vortoone/client/lib/machines";
 import {
-  executorName,
-  findingRefUrl,
-  findingsRepo,
-  formatSpan,
-  machineTaskOf,
-  missionAutoApprovedOf,
   missionCardRef,
-  missionPlanChangeOf,
-  planChangeParts,
   planCounts,
   summaryParts,
-  taskNoticeOf,
-  viaText,
 } from "@vortoone/client/lib/missions";
 import {
   Button,
   Checkbox,
   Chip,
-  EventPill,
-  EventPillAction,
-  EventPillMore,
   Icon,
-  type IconName,
   Locked,
   RadioCard,
   RadioGroup,
-  Select,
   Skeleton,
   Switch,
   Textarea,
@@ -64,40 +37,21 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { FoldedBody } from "@/chat/FoldedBody";
-import { ActorAvatar, AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
-import { useChannelActions } from "@/components/channel-actions";
-import { CommandBlock, MachineIcon } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import { ShowRequestsButton, useIsThisMac } from "@/components/ThisMac";
-import { useNamesComputers } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
 import { inlineWords } from "@/lib/markdown";
 import { useToast } from "@/lib/toast";
-import { useStreams } from "@/realtime/context";
 import {
-  CommandApprovalSelect,
-  ExecutorMark,
-  executorOptions,
   MissionHead,
   MissionStatusChip,
-  useMissionPanel,
 } from "./MissionBits";
-import { BlockedCommands } from "./MissionCommandCard";
-import { SessionRows } from "./MissionSessions";
 
 /**
- * The mission's cards and lines inside the thread: the plan card (Começar / Mudar algo), the decision card,
- * the review card ("Pronto para você ver"), the plan-change line, the
- * computer and task lines, a report's "via Claude Code no …", the
- * suggestion bar on a person's message, and the `/summary` and `/plan`
- * cards only the person who typed them sees.
+ * A topic goal's cards inside the topic (ADR-038 step 7): the decision card, the delivery card, the link card on a
+ * topic's root, and the `/summary` and `/plan` cards only the person who typed them sees.
  */
-
-const firstSentence = (text: string) => {
-  const m = /^(.+?[.!?])(\s|$)/.exec(text.trim());
-  return (m?.[1] ?? text).trim();
-};
 
 /** "Começou" over a card for a moment after a click (reduced motion: none). */
 function useStamp() {
@@ -122,440 +76,6 @@ function useStamp() {
 }
 
 // ── Plan card ─────────────────────────────────────────────────────────────────
-
-/** A title cut from the goal ("criar um arquivo… com 3 d…"): the goal under it would repeat it. */
-const sameAsTitle = (title: string, goal: string) => {
-  const head = title.replace(/…$/, "").trim().toLowerCase();
-  return head.length > 0 && goal.trim().toLowerCase().startsWith(head);
-};
-
-const PLAN_SHOWN = 5;
-
-export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const toast = useToast();
-  const panel = useMissionPanel();
-  const actions = useChannelActions();
-  const mission = useMission(org.id, meta.missionId);
-  const plan = useMissionPlan(org.id, meta.missionId);
-  const control = useMissionControl(org.id);
-  const switchExecutor = useSetMissionExecutor(org.id);
-  const stamp = useStamp();
-  const m = mission.data;
-  const agentName = dir.agentById.get(m?.agentId ?? "")?.name ?? "";
-  const current = m?.executor ?? meta.executor;
-  const executor = executorName(current, agentName);
-  // "do Claude Code", "da Ada": its words in Portuguese.
-  const xg = agentGrammar(executor);
-  // Before Start the owner may switch who programs, among those the computer can run.
-  const choices = m?.role === "owner" && m.status === "proposed" ? (m.machine?.executors ?? []) : [];
-  const items = (plan.data?.current?.items ?? []).filter((i) => i.status !== "dropped");
-  const computer = m?.machine?.name ?? meta.computer;
-  // The computer by its name only where the workspace has more than one; else its state only when it's offline.
-  const names = useNamesComputers(org.id);
-  const offline = Boolean(m?.machine && !m.machine.online);
-  // The main session is still drafting the plan (its run is live in the mission's thread).
-  const drafting = useStreams((st) =>
-    Object.values(st.runs).some((r) => r.agentId === m?.agentId && r.threadId === m?.threadId),
-  );
-  const waitPlan = drafting && items.length === 0;
-  const seePlan = () => panel?.openFiles(meta.missionId, "mission.md");
-  if (m && m.status !== "proposed") {
-    return (
-      <div className="mi-created">
-        <span className="mi-ok">
-          <Icon name={m.status === "canceled" ? "close" : "check"} size={16} />
-        </span>
-        <span className="mi-decided__t">
-          <b>{t(`missions.plan.after.${m.status}`)}</b>
-          <small>
-            {names
-              ? t("missions.plan.afterLine", { count: m.plan.total, computer })
-              : t("missions.plan.afterLineNoComputer", { count: m.plan.total })}
-          </small>
-        </span>
-        {panel && (
-          <Button size="sm" icon="document" onClick={seePlan}>
-            {t("missions.plan.see")}
-          </Button>
-        )}
-      </div>
-    );
-  }
-  const start = () =>
-    control.mutate(
-      { missionId: meta.missionId, action: "start" },
-      {
-        onSuccess: () => {
-          stamp.show(t("missions.plan.started"));
-          toast.show(
-            t("missions.plan.startedToast"),
-            "info",
-            panel ? { label: t("missions.plan.see"), run: seePlan } : undefined,
-          );
-        },
-        onError: (error) => toast.show(errorText(t, error), "error"),
-      },
-    );
-  const owner = m?.ownerId ? dir.memberById.get(m.ownerId)?.name : undefined;
-  // Proposed already investigated (ADR 0037 round 2): what it read, the numbers, the one decision left.
-  const findings = m?.findings ?? [];
-  const investigated = findings.length > 0;
-  const adjust =
-    m?.canAct && actions?.replyToMission
-      ? () => actions.replyToMission?.(meta.missionId, t("missions.plan.label"))
-      : null;
-  return (
-    <div className={investigated ? "mi-card mi-plan mi-plan--investigated" : "mi-card mi-plan"}>
-      <div className="mi-plan__head">
-        <span className="mi-cap">
-          <ExecutorMark executor={current} agentId={m?.agentId} agentName={agentName} />
-          {investigated ? t("missions.findings.proposed") : t("missions.plan.cap", { executor, context: xg.context })}
-        </span>
-        <h3>{meta.title}</h3>
-        {!investigated && !sameAsTitle(meta.title, meta.goal) && <p>{firstSentence(meta.goal)}</p>}
-      </div>
-      {m && investigated && <MissionFindings mission={m} agentName={agentName} />}
-      {investigated && items.length > 0 && (
-        <p className="mi-plan__label mi-findings__plan">{t("missions.findings.plan", { count: items.length })}</p>
-      )}
-      {plan.isPending ? (
-        <div className="mi-plan__list" aria-hidden="true">
-          <Skeleton width="60%" />
-          <Skeleton width="45%" />
-        </div>
-      ) : items.length > 0 ? (
-        <ul className="mi-plan__list">
-          {items.slice(0, PLAN_SHOWN).map((i) => (
-            <li key={i.id}>
-              <span className={i.status === "done" ? "mi-box mi-box--on" : "mi-box"} aria-hidden="true">
-                {i.status === "done" && <Icon name="check" size={14} />}
-              </span>
-              {i.title}
-            </li>
-          ))}
-        </ul>
-      ) : waitPlan ? (
-        <div className="mi-plan__drafting" role="status">
-          <p>
-            <AgentSpinner agentId={m?.agentId} />
-            {names
-              ? t("missions.plan.drafting", { executor, computer, context: xg.context })
-              : t("missions.plan.draftingNoComputer", { executor, context: xg.context })}
-          </p>
-          <ul className="mi-plan__list mi-plan__list--ghost" aria-hidden="true">
-            {["58%", "44%", "51%"].map((w) => (
-              <li key={w}>
-                <span className="mi-box" />
-                <Skeleton width={w} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <p className="mi-plan__note mi-plan__note--empty">{t("missions.plan.empty", { executor })}</p>
-      )}
-      {items.length > 0 && (
-        <p className="mi-plan__note">
-          {items.length > PLAN_SHOWN ? `${t("missions.plan.more", { count: items.length - PLAN_SHOWN })} · ` : ""}
-          {t("missions.plan.adjusts", { executor, context: xg.context })}
-        </p>
-      )}
-      <div className="mi-plan__metas">
-        {(names || offline) && (
-          <div className="mi-plan__meta">
-            <span className="mi-plan__label mi-plan__label--wide">
-              <MachineIcon machineId={m?.machine?.id} />
-              {names
-                ? t("missions.plan.on", { computer, state: offline ? t("missions.offline") : t("missions.online") })
-                : t("missions.computerOffline")}
-            </span>
-          </div>
-        )}
-        {m?.baseBranch && (
-          <div className="mi-plan__meta">
-            <span className="mi-plan__label mi-plan__label--wide">
-              <Icon name="pullRequest" size={14} />
-              {t("missions.plan.base", { base: m.baseBranch })}
-            </span>
-          </div>
-        )}
-        {m && choices.length > 1 && (
-          <div className="mi-plan__meta">
-            <span className="mi-plan__label">
-              <Icon name="code" size={14} />
-              {t("missions.new.who")}
-            </span>
-            <Select
-              size="sm"
-              className="mi-plan__who"
-              aria-label={t("missions.new.who")}
-              value={current}
-              disabled={switchExecutor.isPending}
-              onValueChange={(v) =>
-                switchExecutor.mutate(
-                  { missionId: m.id, executor: v as MissionExecutor },
-                  {
-                    onSuccess: () => toast.show(t("missions.plan.switched", { executor: executorName(v, agentName) })),
-                    onError: (error) => toast.show(errorText(t, error), "error"),
-                  },
-                )
-              }
-              options={executorOptions(t, choices, agentName, m.agentId)}
-            />
-          </div>
-        )}
-        {m?.canAct && (
-          <div className="mi-plan__meta">
-            <span className="mi-plan__label">
-              <Icon name="shield" size={14} />
-              {t("missions.commandApproval.label")}
-            </span>
-            <PlanApprovalSelect mission={m} />
-          </div>
-        )}
-      </div>
-      <Locked when={control.isPending}>
-        {investigated ? (
-          <>
-            {/* Start first, then Adjust: the plan's own card (below) and every request card lead with the main action. */}
-            <div className="mi-plan__foot mi-findings__foot">
-              {m?.role === "owner" && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon="check"
-                  loading={control.isPending}
-                  disabled={waitPlan}
-                  onClick={start}
-                >
-                  {t("missions.findings.start")}
-                </Button>
-              )}
-              {adjust && (
-                <Button size="sm" icon="edit" onClick={adjust}>
-                  {t("missions.findings.adjust")}
-                </Button>
-              )}
-              {m && m.role !== "owner" && owner && (
-                <span className="mi-hint">{t("missions.plan.ownerStarts", { name: owner })}</span>
-              )}
-            </div>
-            <p className="mi-findings__note">{t("missions.findings.note")}</p>
-          </>
-        ) : (
-          <div className="mi-plan__foot">
-            {m?.role === "owner" && (
-              <Button
-                variant="primary"
-                size="sm"
-                icon="check"
-                loading={control.isPending}
-                disabled={waitPlan}
-                onClick={start}
-              >
-                {t("missions.plan.start")}
-              </Button>
-            )}
-            {m?.canAct && actions?.replyToMission && (
-              <Button
-                size="sm"
-                icon="edit"
-                onClick={() => actions.replyToMission?.(meta.missionId, t("missions.plan.label"))}
-              >
-                {t("missions.plan.change")}
-              </Button>
-            )}
-            {m?.role === "owner" && waitPlan && <span className="mi-hint">{t("missions.plan.waitPlan")}</span>}
-            {m && m.role !== "owner" && owner && (
-              <span className="mi-hint">{t("missions.plan.ownerStarts", { name: owner })}</span>
-            )}
-          </div>
-        )}
-      </Locked>
-      {stamp.node}
-    </div>
-  );
-}
-
-const FINDING_ICONS: Record<MissionFinding["kind"], IconName> = { read: "search", data: "chart", decision: "question" };
-
-/**
- * What the agent found before proposing: what it read (files and lines), what the numbers say, and
- * the one decision left, highlighted. Refs are code chips; a file opens in
- * the repository when the agent's repository is known.
- */
-export function MissionFindings({ mission, agentName }: { mission: Mission; agentName: string }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const repos = useAgentRepos(org.id, mission.agentId);
-  const repo = findingsRepo(repos.data, mission.repoDir);
-  const list = [...mission.findings].sort((a, b) => Number(a.kind === "decision") - Number(b.kind === "decision"));
-  if (mission.openQuestion && !list.some((f) => f.kind === "decision"))
-    list.push({ kind: "decision", text: mission.openQuestion });
-  // The sentence around the decision's own words, which keep their code and bold.
-  const decided = t("missions.findings.decisionText", { text: "\u0000" }).split("\u0000");
-  return (
-    <ul className="mi-findings" aria-label={t("missions.findings.label", { name: agentName })}>
-      {list.map((f, i) => (
-        <li
-          // biome-ignore lint/suspicious/noArrayIndexKey: findings have no id and never reorder
-          key={i}
-          className={f.kind === "decision" ? "mi-finding mi-finding--decision ac-iconline" : "mi-finding ac-iconline"}
-          data-kind={f.kind}
-        >
-          <Icon name={FINDING_ICONS[f.kind]} size={16} label={t(`missions.findings.${f.kind}`)} />
-          <span className="mi-finding__tx">
-            {f.kind === "decision" && decided[0]}
-            {inlineWords(f.text, `f${i}`)}
-            {f.kind === "decision" && decided[1]}
-            {f.refs?.map((ref) => {
-              const url = findingRefUrl(ref, repo);
-              return url ? (
-                <a
-                  key={ref}
-                  className="mi-ref"
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={t("missions.findings.openRef", { ref })}
-                >
-                  <code>{ref}</code>
-                </a>
-              ) : (
-                <code key={ref} className="mi-ref">
-                  {ref}
-                </code>
-              );
-            })}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Autonomia on the plan card (the same choice as Nova missão and Configurações da missão). */
-function PlanApprovalSelect({ mission }: { mission: Mission }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const set = useSetCommandApproval(org.id, mission.id);
-  return (
-    <span className="mi-plan__who">
-      <CommandApprovalSelect
-        size="sm"
-        value={mission.commandApproval}
-        disabled={set.isPending}
-        onChange={(v) =>
-          set.mutate(v, {
-            onSuccess: () =>
-              toast.show(t("missions.commandApproval.changed", { value: t(`missions.commandApproval.${v}`) })),
-            onError: (error) => toast.show(errorText(t, error), "error"),
-          })
-        }
-      />
-    </span>
-  );
-}
-
-/**
- * Commands allowed without a card (`meta.missionAutoApproved`): one quiet
- * line, or one line for several within a minute ("3 comandos", Ver
- * comandos), with Revogar for whoever decides (back to asking for every one).
- */
-export function AutoApprovedLine({ messages }: { messages: Message[] }) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const [revoked, setRevoked] = useState(false);
-  const items = messages.flatMap((m) => {
-    const a = missionAutoApprovedOf(m.meta);
-    return a ? [{ id: m.id, at: m.createdAt, ...a }] : [];
-  });
-  const first = items[0];
-  const missionId = first?.missionId ?? "";
-  const mission = useMission(org.id, missionId || undefined);
-  const set = useSetCommandApproval(org.id, missionId);
-  if (!first) return null;
-  const m = mission.data;
-  const reason = t(`missions.auto.${first.reason}` as const);
-  const canRevoke = Boolean(m?.canAct && m.commandApproval !== "always" && !revoked);
-  const revoke = () =>
-    set.mutate("always", {
-      onSuccess: () => {
-        setRevoked(true);
-        toast.show(t("missions.auto.revoked"));
-      },
-      onError: (error) => toast.show(errorText(t, error), "error"),
-    });
-  return (
-    <EventPill
-      className="mi-evt mi-evt--auto"
-      data-message-id={first.id}
-      mark={<Icon name="check" size={14} />}
-      time={formatTime(i18n.language, first.at)}
-      actions={
-        items.length > 1 || canRevoke ? (
-          <>
-            {canRevoke && (
-              <EventPillAction title={t("missions.auto.revokeHint")} disabled={set.isPending} onClick={revoke}>
-                {t("missions.auto.revoke")}
-              </EventPillAction>
-            )}
-            {items.length > 1 && (
-              <EventPillMore open={open} onClick={() => setOpen((o) => !o)}>
-                {open ? t("missions.auto.hide") : t("missions.auto.show")}
-              </EventPillMore>
-            )}
-          </>
-        ) : undefined
-      }
-      below={
-        open && items.length > 1 ? (
-          <ul className="mi-evt__list">
-            {items.map((i) => (
-              <li key={i.id}>
-                <code>{i.command}</code>
-              </li>
-            ))}
-          </ul>
-        ) : undefined
-      }
-    >
-      {t("missions.auto.label")}:{" "}
-      {items.length === 1 ? <code>{first.command}</code> : t("missions.auto.many", { count: items.length })} · {reason}
-    </EventPill>
-  );
-}
-
-/** Auto approvals in a row, a minute apart at most from the first: one line (first id → the group; the rest hidden). */
-export function groupAutoApproved(list: Message[]) {
-  const groups = new Map<string, Message[]>();
-  const hidden = new Set<string>();
-  let current: Message[] | null = null;
-  for (const m of list) {
-    const a = missionAutoApprovedOf(m.meta);
-    const head = current?.[0];
-    if (
-      a &&
-      current &&
-      head &&
-      missionAutoApprovedOf(head.meta)?.missionId === a.missionId &&
-      Date.parse(m.createdAt) - Date.parse(head.createdAt) <= 60_000
-    ) {
-      current.push(m);
-      hidden.add(m.id);
-      continue;
-    }
-    current = a ? [m] : null;
-    if (current) groups.set(m.id, current);
-  }
-  return { groups, hidden };
-}
 
 // ── Decision card ─────────────────────────────────────────────────────────────
 
@@ -892,167 +412,6 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
 
 // ── Lines in the thread ───────────────────────────────────────────────────────
 
-/** A long change shows this many parts, then "+N itens editados" (the whole list is in the plan). */
-export const PLAN_CHANGE_SHOWN = 3;
-
-/** "Plano atualizado: + Notificações · − Drawer lateral · Ver plano" (the icon on the text's first line). */
-export function MissionPlanChangeLine({ message }: { message: Message }) {
-  const { t } = useTranslation();
-  const panel = useMissionPanel();
-  const change = missionPlanChangeOf(message.meta);
-  if (!change) return null;
-  const p = planChangeParts(change);
-  const parts = [
-    ...p.added.map((x) => `+ ${x}`),
-    ...p.removed.map((x) => `− ${x}`),
-    ...p.done.map((x) => t("missions.planChange.done", { title: x })),
-    // Only the wording changed: the new title, marked edited (the old one in the tooltip).
-    ...p.renamed.map((x) => t("missions.planChange.renamed", { to: x.to })),
-  ];
-  const before = p.renamed.map((x) => `${x.from} → ${x.to}`).join("\n");
-  const long = parts.length > PLAN_CHANGE_SHOWN;
-  const shown = long ? parts.slice(0, PLAN_CHANGE_SHOWN - 1) : parts;
-  const rest = parts.length - shown.length;
-  return (
-    <EventPill
-      className="mi-evt"
-      data-message-id={message.id}
-      mark={<Icon name="edit" size={14} />}
-      actions={
-        panel ? (
-          <EventPillAction onClick={() => panel.openFiles(change.missionId, "mission.md")}>
-            {t("missions.plan.see")}
-          </EventPillAction>
-        ) : undefined
-      }
-    >
-      <span className="mi-evt__text" title={before || (long ? parts.join("\n") : undefined)}>
-        <b>{t("missions.planChange.title")}</b>
-        {shown.length > 0 ? `: ${shown.join(" · ")}` : ""}
-        {long ? ` · ${t("missions.planChange.more", { count: rest })}` : ""}
-      </span>
-    </EventPill>
-  );
-}
-
-const NOTICE_ICON: Record<string, IconName> = {
-  machine_offline: "computer",
-  machine_task_resumed: "refresh",
-  machine_task_resume_waits: "waiting",
-  machine_task_restarted: "refresh",
-  machine_task_done: "check",
-  machine_task_failed: "alert",
-  machine_task_canceled: "stop",
-  machine_task_interrupted: "pause",
-  machine_access_requested: "waiting",
-  machine_access_granted: "check",
-  machine_access_denied: "close",
-  machine_access_expired: "dash",
-};
-
-/**
- * The computer went offline, came back, a task ended: one event pill (what can be done about it under it). A task's end names its computer only where the
- * workspace has more than one (`useNamesComputers`).
- */
-export function TaskNoticeLine({ message }: { message: Message }) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const names = useNamesComputers(org.id);
-  const dir = useDirectory(org.id);
-  const notice = taskNoticeOf(message.meta);
-  // A folder request to this very Mac (VortoOne for Mac): answered in the menu bar, one click away (ADR 0036).
-  const asked = (message.meta as { machineAccess?: { machineId?: unknown } } | null)?.machineAccess?.machineId;
-  const here = useIsThisMac(org.id, typeof asked === "string" ? asked : "");
-  // A note from before the workspace's own computer stopped taking requests: nobody can run its command there.
-  const managed = useMachines(org.id).data?.some((m) => m.id === asked && m.kind === "managed");
-  if (!notice) return null;
-  // A folder request (ADR 0036 §8): the server sends `path` and `computer`; the agent is the note's author.
-  const author =
-    message.author.type === "agent" && message.author.id ? (dir.agentById.get(message.author.id)?.name ?? "") : "";
-  const p = notice.code.startsWith("machine_access_")
-    ? { agent: author, folder: notice.params.path ? folderName(notice.params.path) : "", ...notice.params }
-    : notice.params;
-  const seconds = Number(p.seconds ?? 0);
-  // Commands it was refused: one line, the list in a dialog.
-  const task = machineTaskOf(message.meta);
-  const blocked = task?.blocked ?? [];
-  const key = `missions.notice.${notice.code}`;
-  return (
-    <EventPill
-      className="mi-evt"
-      data-message-id={message.id}
-      mark={<Icon name={NOTICE_ICON[notice.code] ?? "computer"} size={14} />}
-      time={formatTime(i18n.language, message.createdAt)}
-      below={
-        <>
-          {blocked.length > 0 && task?.missionId && (
-            <BlockedCommands missionId={task.missionId} taskId={task.id} blocked={blocked} />
-          )}
-          {notice.code === "machine_access_requested" && here && (
-            <span className="mi-evt__act">
-              <ShowRequestsButton />
-            </span>
-          )}
-          {notice.code === "machine_access_requested" && p.command && !here && !managed && (
-            <span className="mi-evt__command">
-              <span className="small muted">{t("missions.notice.access_command")}</span>
-              <CommandBlock command={p.command} />
-            </span>
-          )}
-        </>
-      }
-    >
-      {/* i18next takes the first key that exists: a notice with no `…NoComputer` words keeps its own. */}
-      {t(names ? key : [`${key}NoComputer`, key], {
-        ...p,
-        count: Number(p.count ?? 1),
-        span: Number.isFinite(seconds) ? formatSpan(t, seconds) : "",
-        defaultValue: message.body,
-      })}
-    </EventPill>
-  );
-}
-
-/**
- * Under an executor's report: "via Claude Code no MacBook do Walter" (the computer only where the workspace has more
- * than one) and its session row.
- */
-export function MissionReportExtras({ report, message }: { report: MissionReportMeta; message: Message }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const names = useNamesComputers(org.id);
-  const tasks = useThreadTasks(org.id, message.threadId);
-  const task = report.main ? undefined : tasks.data?.find((x) => x.id === report.taskId);
-  const dir = useDirectory(org.id);
-  const agentName =
-    message.author.type === "agent" && message.author.id ? (dir.agentById.get(message.author.id)?.name ?? "") : "";
-  return (
-    <>
-      <span className="mi-tag mi-exec">
-        <ExecutorMark executor={report.executor} agentId={message.author.id ?? undefined} agentName={agentName} />
-        {viaText(t, report.executor, agentName, names ? report.computer : null)}
-      </span>
-      {task && <SessionRows tasks={[task]} defaultOpen />}
-    </>
-  );
-}
-
-/** In the channel: the root of a mission links to its thread (its work lives there). */
-export function MissionStartLink({ message }: { message: Message }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  return (
-    <Link
-      to="/org/$orgId/threads/$threadId"
-      params={{ orgId: org.id, threadId: message.id }}
-      className="ac-link mi-tag mi-lnk"
-    >
-      <Icon name="flag" size={14} />
-      {t("missions.openThread")}
-    </Link>
-  );
-}
-
 // ── The mission's link card, where it was asked ───────────────────────────────
 
 /**
@@ -1064,10 +423,8 @@ export function MissionStartLink({ message }: { message: Message }) {
 export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const names = useNamesComputers(org.id);
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
-  const panel = useMissionPanel();
   const mission = useMission(org.id, link.missionId);
   const m = mission.data;
   const threadLink = {
@@ -1082,7 +439,6 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
     ) : null;
   }
   const agentName = dir.agentById.get(m.agentId)?.name ?? "";
-  const offline = Boolean(m.machine && !m.machine.online);
   // Before Start: still planning, or the plan is there and waits for the person who asked.
   const proposed = m.status === "proposed" ? (m.plan.total > 0 ? "ready" : "planning") : null;
   return (
@@ -1090,14 +446,9 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
       <MissionHead
         agentId={m.agentId}
         agentName={agentName}
-        running={m.runningTasks > 0 && !offline}
+        running={m.runningTasks > 0}
         title={<Link {...threadLink}>{m.title}</Link>}
-        meta={[
-          <span key="via" className="mi-exec">
-            <ExecutorMark executor={m.executor} agentId={m.agentId} agentName={agentName} />
-            {viaText(t, m.executor, agentName, names ? m.machine?.name : null)}
-          </span>,
-        ]}
+        meta={[agentName]}
         right={
           proposed ? (
             <Chip
@@ -1119,13 +470,6 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
         <Button size="sm" variant="primary" icon="thread" onClick={() => void navigate(threadLink)}>
           {t("missions.list.openThread")}
         </Button>
-        <Button
-          size="sm"
-          icon="document"
-          onClick={() => (panel ? panel.openFiles(m.id, "mission.md") : void navigate(threadLink))}
-        >
-          {t("missions.plan.see")}
-        </Button>
       </div>
     </section>
   );
@@ -1145,7 +489,6 @@ export function MissionEphemeral({
   const { t } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
-  const panel = useMissionPanel();
   const summary = useQuery({
     queryKey: keys.missionPart(org.id, missionId, "summary"),
     queryFn: () => api.missions.summary(org.id, missionId),
@@ -1193,14 +536,6 @@ export function MissionEphemeral({
               total: counts.total,
               version: plan.data.current?.version ?? 0,
             })}
-            {panel && (
-              <>
-                {" · "}
-                <button type="button" className="mi-link" onClick={() => panel.openFiles(missionId, "mission.md")}>
-                  {t("missions.files.open")}
-                </button>
-              </>
-            )}
           </p>
         </>
       ) : (

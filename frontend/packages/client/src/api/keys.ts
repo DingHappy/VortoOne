@@ -203,7 +203,6 @@ export const keys = {
   missionPart: (orgId: string, missionId: string, part: string) =>
     ["org", orgId, "missions", "part", missionId, part] as const,
   threadMission: (orgId: string, threadId: string) => ["org", orgId, "missions", "thread", threadId] as const,
-  threadTasks: (orgId: string, threadId: string) => ["org", orgId, "missions", "tasks", threadId] as const,
   routines: (orgId: string) => ["org", orgId, "routines"] as const,
   memberRoutineProposals: (orgId: string, userId: string) => ["org", orgId, "routines", "proposals", userId] as const,
   routineProposalReviews: (orgId: string, userId: string) => ["org", orgId, "routine-proposal-reviews", userId] as const,

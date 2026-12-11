@@ -90,33 +90,6 @@ async def ask_about_proposal(org_id: str, proposal_id: str, request: Request):
 
 # ── 后台任务已保存的输出 ──────────────────────────────────────────────────────
 
-_TASK_OUTPUT_STATUS = {
-    "queued": "queued", "running": "running", "done": "done", "failed": "failed",
-    "cancelled": "canceled", "interrupted": "interrupted",
-    # 暂停和阻塞都没有继续执行；界面的输出合同没有这两个更细的状态。
-    "paused": "interrupted", "blocked": "interrupted",
-}
-
-
-@router.get(_ORG + "/tasks/{task_id}/output")
-async def saved_task_output(org_id: str, task_id: str, request: Request, tail: int = Query(100, ge=1, le=200)):
-    """主人可以读任务台账保留的进度尾部；成员私聊只显示交付结果。"""
-    from src.workflow.tasks.tasks import MAX_SCAN_RECORD_BYTES, TaskLedger
-
-    root = _pkg()._root(org_id)
-    if not member_auth.principal(request, root).is_owner or not app_staff.owner_proof(request):
-        return _error(403, "owner_proof_required", "查看后台任务输出需要已认证的所有者")
-    task = await asyncio.to_thread(TaskLedger(root).load, task_id, max_bytes=MAX_SCAN_RECORD_BYTES)
-    if task is None:
-        return _error(404, "task.not_found", "没有这个任务的已保存输出")
-    status = _TASK_OUTPUT_STATUS.get(task.status) if isinstance(task.status, str) else None
-    if status is None or not isinstance(task.log, list) or not all(isinstance(entry, str) for entry in task.log):
-        return _error(409, "task.output_unavailable", "无法读取任务的已保存输出")
-    lines = [line for entry in task.log for line in entry.splitlines()]
-    return JSONResponse({"taskId": task.id, "status": status, "source": "saved",
-                         "lines": lines[-tail:], "truncated": len(lines) > tail},
-                        headers={"Cache-Control": "no-store"})
-
 
 # ── 所有者的任务草案 ────────────────────────────────────────────────────────
 
@@ -141,7 +114,6 @@ class _CloseMissionDraft(BaseModel):
     outcome: Literal["done", "canceled"]
     saveToWiki: bool = False
     note: str | None = Field(None, max_length=2000)
-    deleteBranch: bool = False
 
 
 def _mission_progress(items=()):
@@ -150,7 +122,7 @@ def _mission_progress(items=()):
             "doing": statuses.count("doing"), "waiting": statuses.count("waiting_you")}
 
 
-def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owner", asked=False, wiki_page=None):
+def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owner", wiki_page=None):
     """plan：最新一版计划（{"version", "items"}，没有就 None）；running：正在做的步数；
     pending：还在等人的决定和交付（{decisions, provisional, deliveries}）。"""
     pending = pending or {}
@@ -163,15 +135,12 @@ def _mission_view(drafts, row, *, plan=None, running=0, pending=None, role="owne
         "agentId": views.member_agent_id(channels.registry.root, row["staff_id"]),
         "ownerId": channels.history.person_id(row["owner"]),
         "title": row["title"], "goal": row["goal"], "status": status,
-        "executor": "agent", "findings": [], "openQuestion": None,
-        "repoDir": "", "resumeTasks": bool(row["resume_tasks"]), "commandApproval": "always",
+        "openQuestion": None, "resumeTasks": bool(row["resume_tasks"]),
         "plan": {"version": plan["version"] if plan else 0, **_mission_progress(items),
                  "items": [{"id": item["id"], "title": item["title"], "status": item["status"]} for item in items]},
         "pending": {"decisions": pending.get("decisions", 0), "provisional": pending.get("provisional", 0),
-                    "reviews": 0, "suggestions": pending.get("suggestions", 0),
-                    "joinRequests": pending.get("joinRequests", 0), "commands": 0,
                     "deliveries": pending.get("deliveries", 0)},
-        "joinRequested": asked, "runningTasks": running, "machine": None, "needsComputer": False,
+        "runningTasks": running,
         # 拍板人（所有者、设目标的成员、「决定」成员）能开始、暂停、拍板、验收；收尾和取消是所有者和设目标的人，
         # 管拍板人只有所有者（主人 2026-11-23 定，2026-12-10 并进话题）。旧版界面不认识 setter：role 照旧给 decide
         "role": "decide" if role == "setter" else role, "setBy": role == "setter" or None,
@@ -192,18 +161,18 @@ def _mission_full(drafts, actor, mission_id):
     from src.workflow.members.mission_runs import MissionCards, MissionPeople
     runs = MissionRuns(drafts)
     people = MissionPeople(runs)
-    _, role, asked = people.visible(actor, mission_id)
+    _, role = people.visible(actor, mission_id)
     row, plans, steps = runs.details(actor, mission_id)
     return _mission_view(drafts, row, plan=plans[0] if plans else None,
                          running=app_missions.running(drafts.channels.registry.root, mission_id, steps),
-                         pending={**MissionCards(runs).counts(mission_id), **people.counts(actor, mission_id)},
-                         role=role, asked=asked, wiki_page=MissionCards(runs).wiki_page_of(mission_id))
+                         pending=MissionCards(runs).counts(mission_id),
+                         role=role, wiki_page=MissionCards(runs).wiki_page_of(mission_id))
 
 
 async def _mission_request(org_id, request, action, *, status=200, members=False):
     """members：成员会话也能进（处理函数里按他在这个 Mission 里的身份核对）。所有者照旧要所有者证明。"""
     from src.workflow.members.mission_drafts import AgentUnavailable, DraftClosed, DraftConflict, MissionDrafts
-    from src.workflow.members.mission_runs import BadOption, Gone, WrongStatus
+    from src.workflow.members.mission_runs import BadOption, WrongStatus
     from src.workflow.members.registry import Damaged, Missing, Refused
 
     root = _pkg()._root(org_id)
@@ -218,8 +187,6 @@ async def _mission_request(org_id, request, action, *, status=200, members=False
         return _error(404, "mission.not_found", "没有这个任务草案或团队频道线程")
     except Refused as error:
         return _error(403, "forbidden", str(error) or "没有访问任务草案的权限")
-    except Gone as error:
-        return _error(410, "mission.gone", str(error))
     except DraftConflict as error:
         return _error(409, "mission.thread_in_use", str(error))
     except DraftClosed as error:
@@ -262,11 +229,10 @@ async def list_mission_drafts(
         root = drafts.channels.registry.root
         shown = []
         for row in rows:
-            _, role, asked = people.visible(actor, row["id"])
+            _, role = people.visible(actor, row["id"])
             shown.append(_mission_view(drafts, row, plan=extra[row["id"]]["plan"],
                                        running=app_missions.running(root, row["id"], extra[row["id"]]["steps"]),
-                                       pending={**cards.counts(row["id"]), **people.counts(actor, row["id"])},
-                                       role=role, asked=asked))
+                                       pending=cards.counts(row["id"]), role=role))
         return {"missions": shown, "counts": counts}
 
     return await _mission_request(org_id, request, members=True, action=read)
@@ -281,6 +247,7 @@ async def create_mission_draft(org_id: str, body: _NewMissionDraft, request: Req
             return _error(400, "mission.thread_required", "请在已有团队频道线程里新建任务草案")
         if body.channelId is not None:
             return _error(400, "mission.invalid_location", "有线程时由服务端确定所属频道")
+        # 现行 Desktop 不再发这三项；旧版装好的 Desktop 还会带 executor=agent、commandApproval=always，照收
         if (body.folder is not None or body.executor not in (None, "agent")
                 or body.commandApproval not in (None, "always")):
             return _error(400, "mission.unsupported", "任务草案仅记录原生专员，不配置工作目录或自动批准")
@@ -366,13 +333,13 @@ async def get_mission_draft(org_id: str, mission_id: str, request: Request):
 
 @router.post(_ORG + "/missions/{mission_id}/close", member=member_auth.ALLOW)
 async def close_mission_draft(org_id: str, mission_id: str, body: _CloseMissionDraft, request: Request):
-    """草案只能取消；开始以后可以标为完成或取消，正在做的那一步一起停下。不生成 Wiki 总结、不删分支。"""
+    """草案只能取消；开始以后可以标为完成或取消，正在做的那一步一起停下。不生成 Wiki 总结。"""
     stop: Dict[str, Any] = {}
 
     def close(drafts, actor):
         from src.workflow.members.mission_runs import MissionRuns
-        if body.saveToWiki or body.deleteBranch:
-            return _error(409, "mission.unsupported", "收尾时暂不生成 Wiki 总结；Mission 没有自己的分支")
+        if body.saveToWiki:
+            return _error(409, "mission.unsupported", "收尾时暂不生成 Wiki 总结")
         note = (body.note or "").strip() or None
         if drafts.get(actor, mission_id)["started_at"] is None:
             if body.outcome != "canceled":
@@ -613,14 +580,6 @@ async def choose_mission_decision(org_id: str, mission_id: str, decision_id: str
     return response
 
 
-@router.post(_ORG + "/missions/{mission_id}/decisions/{decision_id}/opinion", member=member_auth.ALLOW)
-async def mission_decision_opinion(org_id: str, mission_id: str, decision_id: str, body: _MissionOption,
-                                   request: Request):
-    """表态：只记下倾向，不拍板。"""
-    return await _mission_request(org_id, request, members=True, action=lambda drafts, actor:
-                                  _mission_cards(drafts).opinion(actor, mission_id, decision_id, body.option))
-
-
 @router.get(_ORG + "/missions/{mission_id}/deliveries", member=member_auth.ALLOW)
 async def mission_deliveries(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor:
@@ -753,31 +712,16 @@ def drafts_owner(drafts):
 class _MissionParticipant(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     userId: str = Field(min_length=1, max_length=128)
-    role: Literal["decide", "comment"]
-
-
-class _MissionParticipantRole(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    role: Literal["decide", "comment"]
+    role: Literal["decide"]
 
 
 @router.post(_ORG + "/missions/{mission_id}/participants")
 async def add_mission_participant(org_id: str, mission_id: str, body: _MissionParticipant, request: Request):
     def add(drafts, actor):
         refused = _grantable(drafts, mission_id, body.userId, body.role)
-        return refused or _mission_people(drafts).set_participant(actor, mission_id, body.userId, body.role, create=True)
+        return refused or _mission_people(drafts).set_participant(actor, mission_id, body.userId, body.role)
 
     return await _mission_request(org_id, request, add)
-
-
-@router.patch(_ORG + "/missions/{mission_id}/participants/{user_id}")
-async def set_mission_participant(org_id: str, mission_id: str, user_id: str, body: _MissionParticipantRole,
-                                  request: Request):
-    def change(drafts, actor):
-        refused = _grantable(drafts, mission_id, user_id, body.role)
-        return refused or _mission_people(drafts).set_participant(actor, mission_id, user_id, body.role, create=False)
-
-    return await _mission_request(org_id, request, change)
 
 
 @router.delete(_ORG + "/missions/{mission_id}/participants/{user_id}", status_code=204)
@@ -789,189 +733,10 @@ async def remove_mission_participant(org_id: str, mission_id: str, user_id: str,
     return await _mission_request(org_id, request, remove)
 
 
-@router.get(_ORG + "/missions/{mission_id}/join-requests", member=member_auth.ALLOW)
-async def mission_join_requests(org_id: str, mission_id: str, request: Request):
-    """所有者看到全部待处理的；成员只看到自己的。"""
-    return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: {
-        "requests": _mission_people(drafts).join_requests(actor, mission_id)})
-
-
-@router.post(_ORG + "/missions/{mission_id}/join-requests", member=member_auth.ALLOW)
-async def request_mission_join(org_id: str, mission_id: str, request: Request):
-    return await _mission_request(org_id, request, members=True,
-                                  action=lambda drafts, actor: _mission_people(drafts).request_join(actor, mission_id))
-
-
-class _MissionJoinDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    role: Literal["decide", "comment"] | None = None
-
-
-@router.post(_ORG + "/missions/{mission_id}/join-requests/{user_id}/{outcome}")
-async def decide_mission_join(org_id: str, mission_id: str, user_id: str, outcome: Literal["accept", "decline"],
-                              body: _MissionJoinDecision, request: Request):
-    def decide(drafts, actor):
-        role = body.role or "comment"
-        refused = _grantable(drafts, mission_id, user_id, role) if outcome == "accept" else None
-        return refused or _mission_people(drafts).decide_join(actor, mission_id, user_id, outcome, role)
-
-    return await _mission_request(org_id, request, decide)
-
-
-@router.post(_ORG + "/missions/{mission_id}/suggestions/{message_id}/{outcome}", member=member_auth.ALLOW)
-async def decide_mission_suggestion(org_id: str, mission_id: str, message_id: str,
-                                    outcome: Literal["accept", "decline"], request: Request):
-    """有拍板权的人采纳或谢绝一条建议。采纳的交给 agent；进行中、没有在做的一步时马上接着做。"""
-    proceed: Dict[str, Any] = {}
-
-    def decide(drafts, actor):
-        if outcome == "accept":
-            _may_drive(drafts, actor, drafts.get(actor, mission_id))
-        answer, go = _mission_people(drafts).decide_suggestion(actor, mission_id, message_id, outcome)
-        if go:
-            proceed["trigger"] = "suggestion"
-        return answer
-
-    response = await _mission_request(org_id, request, members=True, action=decide)
-    await _mission_proceed(org_id, mission_id, proceed.get("trigger"))
-    return response
-
-
-# ── 写代码的 Mission 要用的设置：等连接电脑那条线（主人 2026-11-23 定），如实拒绝或回空 ──
-
-def _no_computer():
-    return _error(409, "mission.no_computer", "Mission 暂时只在这个家的服务上由原生 agent 做，不连电脑、不写代码")
-
-
-class _MissionMachine(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    machineId: str = Field(min_length=1, max_length=128)
-    repoDir: str | None = Field(None, max_length=1024)
-
-
-@router.put(_ORG + "/missions/{mission_id}/machine")
-async def set_mission_machine(org_id: str, mission_id: str, body: _MissionMachine, request: Request):
-    return await _mission_request(org_id, request, lambda drafts, actor: (drafts.get(actor, mission_id), _no_computer())[1])
-
-
-class _MissionExecutor(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    executor: Literal["claude", "codex", "agent"]
-
-
-@router.put(_ORG + "/missions/{mission_id}/executor")
-async def set_mission_executor(org_id: str, mission_id: str, body: _MissionExecutor, request: Request):
-    """只有原生 agent 自己做（executor 固定是 agent）；选 Claude 或 Codex 要连电脑。"""
-    def choose(drafts, actor):
-        view = _mission_full(drafts, actor, mission_id)
-        return view if body.executor == "agent" else _no_computer()
-
-    return await _mission_request(org_id, request, choose)
-
-
-@router.post(_ORG + "/missions/{mission_id}/worktree/retry")
-async def retry_mission_worktree(org_id: str, mission_id: str, request: Request):
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), _error(409, "mission.no_worktree", "Mission 没有项目副本，不需要重新准备"))[1])
-
-
-class _MissionCommandApproval(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    commandApproval: Literal["always", "low_risk_auto", "never"]
-
-
-@router.put(_ORG + "/missions/{mission_id}/command-approval")
-async def set_mission_command_approval(org_id: str, mission_id: str, body: _MissionCommandApproval, request: Request):
-    """只有「每次都问」：Mission 里不新增免确认（确认门由内核决定）。"""
-    def choose(drafts, actor):
-        drafts.get(actor, mission_id)
-        if body.commandApproval != "always":
-            return _error(409, "mission.approval_fixed", "Mission 里需要确认的操作每次都问，不提供自动放行")
-        return {"commandApproval": "always"}
-
-    return await _mission_request(org_id, request, choose)
-
-
-@router.delete(_ORG + "/missions/{mission_id}/command-rules/{rule_id}")
-async def remove_mission_command_rule(org_id: str, mission_id: str, rule_id: str, request: Request):
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), _error(404, "mission.rule_not_found", "Mission 没有自动放行规则"))[1])
-
-
-@router.get(_ORG + "/missions/{mission_id}/commands")
-async def mission_commands(org_id: str, mission_id: str, request: Request):
-    """原生 agent 在 Mission 里只用团队安全工具，不跑命令：没有命令卡，也没有放行规则。"""
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), {"commands": [], "rules": []})[1])
-
-
-class _MissionCommandRetry(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-
-@router.post(_ORG + "/missions/{mission_id}/commands/retry")
-async def retry_mission_command(org_id: str, mission_id: str, body: _MissionCommandRetry, request: Request):
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), _error(409, "mission.no_commands", "Mission 里不跑命令，没有可以重试的"))[1])
-
-
-class _MissionCommandDecision(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-
-@router.post(_ORG + "/missions/{mission_id}/commands/{command_id}/decide")
-async def decide_mission_command(org_id: str, mission_id: str, command_id: str, body: _MissionCommandDecision,
-                                 request: Request):
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), _error(404, "mission.command_not_found", "没有这张命令卡"))[1])
-
-
-@router.get(_ORG + "/missions/{mission_id}/reviews")
-async def mission_reviews(org_id: str, mission_id: str, request: Request):
-    """代码审查（PR）只来自写代码的 Mission：现在没有。"""
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), {"reviews": []})[1])
-
-
-class _MissionReviewDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    note: str | None = Field(None, max_length=2000)
-
-
-@router.post(_ORG + "/missions/{mission_id}/reviews/{review_id}/{outcome}")
-async def decide_mission_review(org_id: str, mission_id: str, review_id: str, outcome: str,
-                                body: _MissionReviewDecision, request: Request):
-    return await _mission_request(org_id, request, lambda drafts, actor: (
-        drafts.get(actor, mission_id), _error(404, "mission.review_not_found", "没有这项审查"))[1])
-
-
 @router.get(_ORG + "/threads/{thread_id}/mission", member=member_auth.ALLOW)
 async def thread_mission_draft(org_id: str, thread_id: str, request: Request):
     return await _mission_request(org_id, request, members=True, action=lambda drafts, actor: _mission_full(
         drafts, actor, drafts.get(actor, thread_id, by_thread=True)["id"]))
-
-
-@router.get(_ORG + "/threads/{thread_id}/tasks", member=member_auth.ALLOW)
-async def mission_draft_thread_tasks(org_id: str, thread_id: str, request: Request):
-    def read(drafts, actor):
-        from src.web import app_missions
-        from src.workflow.members.mission_runs import MissionRuns
-        mission_id = drafts.get(actor, thread_id, by_thread=True)["id"]
-        row, _, steps = MissionRuns(drafts).details(actor, mission_id)
-        # 这个 Mission 派过的每一步；话题里别的事（比如被 @ 的回答）不在这里
-        return {"tasks": app_missions.thread_tasks(drafts.channels.registry.root, row, steps)}
-
-    return await _mission_request(org_id, request, members=True, action=read)
-
-
-@router.get(_ORG + "/missions/{mission_id}/files")
-async def mission_draft_files(org_id: str, mission_id: str, request: Request):
-    def read(drafts, actor):
-        drafts.get(actor, mission_id)
-        # 草案存于频道数据库，尚未创建隔离目录或任何 Mission 文件。
-        return {"files": [], "editedOnMachine": []}
-
-    return await _mission_request(org_id, request, read)
 
 
 @router.get(_ORG + "/missions/{mission_id}/plan", member=member_auth.ALLOW)
@@ -1000,8 +765,7 @@ async def mission_draft_summary(org_id: str, mission_id: str, request: Request):
         return {"missionId": row["id"], "text": text + ("\n\n" + note if note else ""),
                 "plan": _mission_progress(plans[0]["items"] if plans else ()),
                 "running": app_missions.running(drafts.channels.registry.root, mission_id, steps),
-                "pendingDecisions": pending["decisions"], "provisionalDecisions": pending["provisional"],
-                "pendingReviews": 0}
+                "pendingDecisions": pending["decisions"], "provisionalDecisions": pending["provisional"]}
 
     return await _mission_request(org_id, request, members=True, action=read)
 
@@ -1038,24 +802,6 @@ async def mission_draft_brain(org_id: str, mission_id: str, request: Request):
 async def mission_draft_participants(org_id: str, mission_id: str, request: Request):
     return await _mission_request(org_id, request, members=True,
                                   action=lambda drafts, actor: _mission_people(drafts).participants(actor, mission_id))
-
-
-@router.get(_ORG + "/missions/{mission_id}/settings")
-async def mission_draft_settings(org_id: str, mission_id: str, request: Request):
-    def read(drafts, actor):
-        row = drafts.get(actor, mission_id)
-        return {
-            "missionId": row["id"],
-            "rules": [],
-            "stats": {"auto": 0, "asked": 0, "blocked": 0},
-            "agentDefault": {
-                "commandApproval": "always",
-                "canSet": False,
-                "ownerId": drafts.channels.history.person_id(row["owner"]),
-            },
-        }
-
-    return await _mission_request(org_id, request, read)
 
 
 def _issue_card(root, who, issue):

@@ -274,30 +274,6 @@ def running(root: str, mission_id: str, steps) -> int:
                and task.status in views.ACTIVE_TASK)
 
 
-def thread_tasks(root: str, row: Dict[str, Any], steps) -> list:
-    """话题里这个 Mission 派过的每一步（新到旧），给界面的任务列表。都在这个家的服务上跑，不在连接的电脑上。"""
-    from src.workflow.tasks.tasks import TaskLedger
-    ledger = TaskLedger(root)
-    shown = {"queued": "queued", "running": "running", "blocked": "running", "done": "done",
-             "cancelled": "canceled", "interrupted": "interrupted"}
-    rows = []
-    for step in reversed(steps):
-        task = ledger.load(step["task_id"]) if step["task_id"] else None
-        if task is None:
-            continue
-        ended = task.status not in views.ACTIVE_TASK
-        rows.append({"id": task.id, "agentId": views.member_agent_id(root, row["staff_id"]), "machineId": "",
-                     "channelId": row["channel_id"], "threadId": row["thread_id"], "missionId": row["id"],
-                     "title": f"第 {step['number']} 步", "executor": "agent",
-                     "status": "interrupted" if step["outcome"] == "interrupted" else shown.get(task.status, "failed"),
-                     "exitCode": None, "seconds": None,
-                     "lastLine": None, "files": [], "prUrl": None, "branch": None, "cwd": None,
-                     "resumedFromId": None, "resumedTaskId": None,
-                     "startedAt": None if task.status == "queued" else views._iso(task.created),
-                     "endedAt": views._iso(task.updated) if ended and getattr(task, "updated", None) else None,
-                     "lastEventAt": None, "createdAt": views._iso(task.created), "mode": "read"})
-    return rows
-
 
 def pending_note(row: Dict[str, Any]) -> Optional[str]:
     return _PAUSE_NOTES.get(row.get("pause_reason") or "")

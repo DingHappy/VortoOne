@@ -2372,8 +2372,6 @@ export type ChannelEvent =
       runId: string;
       update: MemoryUpdate;
     }
-  /** A background task on a connected computer changed (`task` is its whole view: replace). */
-  | { type: "machine.task"; channelId: string; threadId: string | null; task: MachineTask }
   /** A mission changed (ADR 0029): `change` says what; refetch the mission for the rest. */
   | {
       type: "mission.updated";
@@ -2383,10 +2381,8 @@ export type ChannelEvent =
       status: MissionStatus;
       change: string;
       decision?: MissionDecision;
-      review?: MissionReview;
       messageId?: string;
       planVersion?: number;
-      file?: string;
     };
 
 /**
@@ -5783,18 +5779,6 @@ export interface PlanItem {
 /** Who programs a mission: Claude Code, Codex or the agent itself with its own tools. */
 export type MissionExecutor = "claude" | "codex" | "agent";
 
-/**
- * What the agent found before proposing a mission (ADR 0037 round 2), shown on the plan card:
- * `read` = code or files it read (icon: search), `data` = numbers from analytics, logs or errors
- * (icon: chart), `decision` = the one open question left for the person (icon: help; at most one).
- * `refs`: files with lines (`ReviewPrompt.swift:41`), links or ids it cites.
- */
-export interface MissionFinding {
-  kind: "read" | "data" | "decision";
-  text: string;
-  refs?: string[];
-}
-
 export interface Mission {
   id: string;
   /** The home thread (root message id). */
@@ -5802,19 +5786,12 @@ export interface Mission {
   channelId: string;
   agentId: string;
   ownerId: string | null;
-  /** "claude" | "codex" | "agent". */
-  executor: string;
   title: string;
   goal: string;
-  /** What the agent found before proposing it (read only); empty when a person started it and planning found nothing yet. */
-  findings: MissionFinding[];
   /** The `decision` finding's text: the one question left for the person (null: none). */
   openQuestion: string | null;
   status: MissionStatus;
-  repoDir: string;
   resumeTasks: boolean;
-  /** Autonomia: when the mission stops to ask a person before a command. */
-  commandApproval: CommandApproval;
   plan: {
     version: number;
     done: number;
@@ -5828,25 +5805,10 @@ export interface Mission {
   pending: {
     decisions: number;
     provisional: number;
-    reviews: number;
-    /** Command cards waiting for an answer (0 unless you can answer them). */
-    commands: number;
     /** Delivery cards waiting for you to conclude (0 unless you can answer them). */
-    deliveries?: number;
+    deliveries: number;
   };
   runningTasks: number;
-  machine: {
-    id: string;
-    name: string;
-    online: boolean;
-    lentBy: string | null;
-    /** Who can program on that computer (the plan card switches before Start). */
-    executors: MissionExecutor[];
-    /** Codex is installed but too old for missions. */
-    codexTooOld: boolean;
-  } | null;
-  /** Handed over without a computer: the owner sets one. */
-  needsComputer: boolean;
   /** Your role in it. */
   role: MissionRole;
   /** You may start work, decide, review, pause and stop. */
@@ -5865,30 +5827,6 @@ export interface Mission {
   closedAt: string | null;
   closeReason: string | null;
   wikiPageId: string | null;
-  /** ADR 0044: the mission's own branch in its copy of the project (null until it is prepared). */
-  branch?: string | null;
-  /** The branch it started from ("a partir de main"). */
-  baseBranch?: string | null;
-  baseSha?: string | null;
-  /** Its copy of the project: being prepared, ready, failed (`worktreeError`), or removed at close. */
-  worktreeState?: MissionWorktreeState;
-  /** Why preparing failed (the last lines of the output). */
-  worktreeError?: string | null;
-  /** Why it is `failed` (`branch_missing`: the branch is gone, trying again starts over); null otherwise. */
-  worktreeFailReason?: MissionSetupMeta["reason"] | null;
-}
-
-export type MissionWorktreeState = "none" | "preparing" | "ready" | "failed" | "removed";
-
-/** `meta.missionSetup`: preparing the mission's copy of the project failed ("Tentar de novo"). */
-export interface MissionSetupMeta {
-  state: "failed";
-  /** `branch_missing`: the mission's branch is gone from the computer; trying again starts over from the base. */
-  reason: "setup" | "ensure" | "branch_missing";
-  error: string;
-  branch?: string;
-  /** The thread's mission is used when absent. */
-  missionId?: string;
 }
 
 export type MissionListStatus = "open" | "closed" | "waiting_you" | MissionStatus;
@@ -5936,26 +5874,6 @@ export interface MissionEligibleAgent {
   codexTooOld: boolean;
   /** The autonomy its new missions start with ("Usar como padrão"); absent on older servers. */
   commandApproval?: CommandApproval;
-}
-
-/** A command allowed for the whole mission ("Aprovar sempre"), in "O que já foi liberado". */
-export interface MissionCommandRule {
-  id: string;
-  /** `Bash(swift build *)`. */
-  rule: string;
-  /** Who allowed it (user id). */
-  by: string | null;
-  createdAt: string;
-}
-
-/** "Configurações da missão": what the dialog reads besides the mission itself. */
-export interface MissionSettings {
-  missionId: string;
-  rules: MissionCommandRule[];
-  /** "Nesta missão: N liberados automaticamente · N perguntados · N bloqueados". */
-  stats: { auto: number; asked: number; blocked: number };
-  /** "Próximas missões do <agente>". */
-  agentDefault: { commandApproval: CommandApproval; canSet: boolean; ownerId: string | null };
 }
 
 /** "Quem pensa" (ADR 0032): the API, or Claude Code / Codex on the agent's computer with a person's plan. */
@@ -6340,26 +6258,8 @@ export interface MissionBrain {
   canSetModel: boolean;
 }
 
-/** "Ver saída": the last lines of a task, from the computer or what the server kept. */
-export interface TaskOutput {
-  taskId: string;
-  status: MachineTaskStatus;
-  source: "computer" | "saved";
-  lines: string[];
-  truncated: boolean;
-}
-
 /** Autonomia ("Pergunta sempre", "Só o que é arriscado", "Não pergunta"): every command, only the risky ones (low-risk ones allowed automatically), or never (but the blocked ones). */
 export type CommandApproval = "always" | "low_risk_auto" | "never";
-
-/** `meta.missionAutoApproved`: a command allowed without a card (one quiet line, Revogar). */
-export interface MissionAutoApprovedMeta {
-  missionId: string;
-  taskId: string;
-  tool: string;
-  command: string;
-  reason: "low_risk" | "never";
-}
 
 export interface MissionCreateInput {
   agentId: string;
@@ -6369,12 +6269,6 @@ export interface MissionCreateInput {
   channelId?: string;
   /** Or the thread that becomes its home. */
   threadId?: string;
-  /** The repository on the computer, relative to the agent's folder. */
-  folder?: string;
-  /** Default: Claude Code when the computer has it, else the agent itself. */
-  executor?: MissionExecutor;
-  /** Default: low_risk_auto. */
-  commandApproval?: CommandApproval;
 }
 
 export interface MissionDecision {
@@ -6392,23 +6286,6 @@ export interface MissionDecision {
   chosen: string | null;
   chosenBy: string | null;
   chosenAt: string | null;
-  opinions: { userId: string; option: string; at: string }[];
-  createdAt: string;
-}
-
-export interface MissionReview {
-  id: string;
-  missionId: string;
-  taskId: string | null;
-  messageId: string | null;
-  title: string;
-  summary: string;
-  prUrl: string | null;
-  artifactIds: string[];
-  status: "pending" | "approved" | "changes_requested";
-  note: string | null;
-  decidedBy: string | null;
-  decidedAt: string | null;
   createdAt: string;
 }
 
@@ -6428,66 +6305,6 @@ export interface MissionParticipants {
   }[];
 }
 
-export type MachineTaskStatus = "queued" | "running" | "interrupted" | "done" | "failed" | "canceled";
-
-/** A background task on a connected computer (one session of a mission's executor). */
-export interface MachineTask {
-  id: string;
-  agentId: string;
-  machineId: string;
-  channelId: string;
-  threadId: string | null;
-  missionId: string | null;
-  title: string;
-  executor: string;
-  status: MachineTaskStatus;
-  exitCode: number | null;
-  seconds: number | null;
-  lastLine: string | null;
-  files: string[];
-  /** A pull request it opened (detected by the server). */
-  prUrl?: string | null;
-  branch: string | null;
-  cwd: string | null;
-  resumedFromId: string | null;
-  resumedTaskId: string | null;
-  startedAt: string | null;
-  endedAt: string | null;
-  lastEventAt: string | null;
-  createdAt: string;
-  /** ADR 0044 (missions): writes in the mission's copy, only reads, or prepares the copy. */
-  mode?: "write" | "read" | "setup" | null;
-  /** The commits it started from and ended at ("O que mudou" per session). */
-  startSha?: string | null;
-  endSha?: string | null;
-}
-
-export type MissionFileName = "mission.md" | "decisions.md" | "notes.md";
-
-export interface MissionFile {
-  name: MissionFileName | string;
-  content: string | null;
-  source: string | null;
-  writtenAt: string | null;
-  updatedAt: string | null;
-}
-
-/** A `.vortoone/` file edited on the machine: we kept the approved version. */
-export interface MissionFileEdit {
-  id?: string;
-  name?: string;
-  approved?: string;
-  edited?: string;
-  diff?: string;
-  at?: string;
-  [key: string]: unknown;
-}
-
-export interface MissionFiles {
-  files: MissionFile[];
-  editedOnMachine: MissionFileEdit[];
-}
-
 /** `/summary`: where it stands, from the database. */
 export interface MissionSummary {
   missionId: string;
@@ -6496,7 +6313,6 @@ export interface MissionSummary {
   running: number;
   pendingDecisions: number;
   provisionalDecisions: number;
-  pendingReviews: number;
 }
 
 export interface MissionPlanVersion {
@@ -6521,51 +6337,6 @@ export type MissionControl = "start" | "pause" | "resume" | "stop";
 export interface MissionLinkMeta {
   missionId: string;
   threadId: string;
-}
-
-export interface MissionPlanMeta {
-  missionId: string;
-  title: string;
-  goal: string;
-  computer: string;
-  executor: string;
-}
-
-/** `meta.missionReport`: a report the executor wrote in the thread. */
-export interface MissionReportMeta {
-  missionId: string;
-  taskId: string;
-  status: string;
-  executor: string;
-  computer: string | null;
-  main: boolean;
-}
-
-/** `meta.missionPlanChange`: one line per plan change. */
-export interface MissionPlanChangeMeta {
-  missionId: string;
-  version: number;
-  added: { id: string; title: string }[];
-  removed: { id: string; title: string }[];
-  changed: { id: string; title: string; from: PlanItemStatus; to: PlanItemStatus; renamedFrom?: string }[];
-}
-
-/** `meta.machineTask`: the notice when a background task ended. */
-export interface MachineTaskMeta {
-  id: string;
-  title: string;
-  status: MachineTaskStatus;
-  exitCode: number | null;
-  seconds: number;
-  computer: string;
-  executor: string;
-  branch?: string;
-  lastLine?: string;
-  files?: string[];
-  result?: string;
-  missionId?: string;
-  /** Commands it was refused with nobody to ask ("Bloqueado", "Liberar e repetir"). */
-  blocked?: { tool: string; command: string }[];
 }
 
 /** `meta.missionCommand`: the executor asks to run a command off its allow list (the command card). */
@@ -6597,38 +6368,6 @@ export interface MissionDeliveryMeta {
   missionId: string;
   id: string;
 }
-
-export interface MissionCommandMeta {
-  id: string;
-  missionId: string;
-  taskId: string;
-  tool: string;
-  command: string;
-}
-
-/** A command the executor asked to run, and what became of it. */
-export interface MissionCommand {
-  id: string;
-  missionId: string;
-  taskId: string;
-  tool: string;
-  command: string;
-  state: "pending" | "allowed" | "denied" | "expired";
-  /** "Aprovar sempre": the rules it adds (`Bash(swift *)`). */
-  rules: string[];
-  decidedBy: string | null;
-  decidedAt: string | null;
-  always: boolean;
-  /** "Aprovar sempre para o agente" is offered: the kind of command it keeps (`gh issue create`). Older servers leave it out. */
-  agentKind?: string | null;
-  /** The person chose it. */
-  forAgent?: boolean;
-  createdAt: string;
-  expiresAt: string;
-}
-
-/** A mission command card's answer: `always` for the rest of the mission, `agent` that kind for the agent for good. */
-export type MissionCommandDecision = "allow" | "deny" | "always" | "agent";
 
 // ── Notifications (contract: one inbox per person per organization) ─────────────
 

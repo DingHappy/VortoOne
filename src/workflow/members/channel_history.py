@@ -148,13 +148,6 @@ CREATE TABLE IF NOT EXISTS mission_decisions (
     created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS mission_decisions_of ON mission_decisions(mission_id, created);
-CREATE TABLE IF NOT EXISTS mission_decision_opinions (
-    decision_id TEXT NOT NULL REFERENCES mission_decisions(id) ON DELETE CASCADE,
-    person TEXT NOT NULL,
-    option TEXT NOT NULL,
-    created TEXT NOT NULL,
-    PRIMARY KEY (decision_id, person)
-);
 CREATE TABLE IF NOT EXISTS mission_deliveries (
     id TEXT PRIMARY KEY NOT NULL,
     mission_id TEXT NOT NULL REFERENCES mission_drafts(id) ON DELETE CASCADE,
@@ -176,24 +169,6 @@ CREATE TABLE IF NOT EXISTS mission_participants (
     added_by TEXT,
     created TEXT NOT NULL,
     PRIMARY KEY (mission_id, person)
-);
-CREATE TABLE IF NOT EXISTS mission_join_requests (
-    mission_id TEXT NOT NULL REFERENCES mission_drafts(id) ON DELETE CASCADE,
-    person TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('pending', 'accepted', 'declined')),
-    role TEXT CHECK(role IS NULL OR role IN ('decide', 'comment')),
-    decided_by TEXT,
-    decided_at TEXT,
-    created TEXT NOT NULL,
-    PRIMARY KEY (mission_id, person)
-);
-CREATE TABLE IF NOT EXISTS mission_suggestions (
-    message_id TEXT PRIMARY KEY NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-    mission_id TEXT NOT NULL REFERENCES mission_drafts(id) ON DELETE CASCADE,
-    status TEXT NOT NULL CHECK(status IN ('pending', 'accepted', 'declined')),
-    decided_by TEXT,
-    decided_at TEXT,
-    created TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mission_setters (
     mission_id TEXT PRIMARY KEY NOT NULL REFERENCES mission_drafts(id) ON DELETE CASCADE,
@@ -306,6 +281,9 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE mission_deliveries ADD COLUMN wiki_page TEXT")      # 验收时存成的那页 Wiki
     conn.execute("CREATE INDEX IF NOT EXISTS live_thread_ranges ON messages(channel, sequence) "
                  "WHERE thread_range IS NOT NULL AND removed = 0")
+    # 话题目标没有表态、加入申请和建议了（ADR-038 第 7 步）：旧库里的这三张表删掉
+    for table in ("mission_decision_opinions", "mission_join_requests", "mission_suggestions"):
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def _has_ranges(conn):
@@ -329,18 +307,6 @@ class ChannelHistory:
         self.path = directory / "channel-messages.sqlite3"
         self.owner_id = owner_id
         self.cards = None           # TeamChannels 接上：agent 发的投票、选择卡跟着消息显示
-
-    def _suggestion(self, conn, message_id):
-        if conn is None or not conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mission_suggestions'").fetchone():
-            return None
-        found = conn.execute("SELECT * FROM mission_suggestions WHERE message_id = ?", (message_id,)).fetchone()
-        if found is None:
-            return None
-        if found["status"] == "pending":
-            return {"status": "pending", "missionId": found["mission_id"]}
-        return {"status": found["status"], "missionId": found["mission_id"], "by": self.person_id(found["decided_by"]),
-                "at": found["decided_at"]}
 
     def person_id(self, key: str) -> str:
         return self.owner_id if key == OWNER_KEY else key
@@ -378,8 +344,6 @@ class ChannelHistory:
         elif card:                                  # Mission 的决定卡、交付卡：界面按 id 去取内容
             kind, mission_id, card_id = card.split(":", 2)
             meta["missionDecision" if kind == "decision" else "missionDelivery"] = {"missionId": mission_id, "id": card_id}
-        if row["thread"] and (suggestion := self._suggestion(conn, row["id"])) is not None:
-            meta["missionSuggestion"] = suggestion  # 没有拍板权的人在 Mission 话题里说的话：等人采纳
         if self.cards is not None and row["author"].startswith(AGENT_AUTHOR):
             cards = self.cards.by_message([row["id"]]).get(row["id"])
             if cards:

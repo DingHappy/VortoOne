@@ -7,7 +7,6 @@ import type {
   Channel,
   ChannelEvent,
   IssueColumn,
-  MachineTask,
   MemoryUpdate,
   Message,
   SecretRequest,
@@ -48,7 +47,6 @@ import {
   cacheMessageWork,
   cachePinned,
   cacheReceipts,
-  cacheTask,
   cacheTeamCard,
   catchUpChannel,
   consultSeeds,
@@ -722,33 +720,17 @@ export function applyMissionEvent(
   event: Extract<ChannelEvent, { type: "mission.updated" }>,
 ) {
   const parts: Record<string, string[]> = {
-    decision: ["decisions", "files"],
-    review: ["reviews"],
-    plan: ["plan", "files"],
-    file_edited: ["files"],
-    files: ["files"],
-    participants: ["participants", "joinRequests"],
+    decision: ["decisions"],
+    plan: ["plan"],
+    participants: ["participants"],
     owner: ["participants"],
-    join_requests: ["joinRequests"],
-    suggestion: [],
-    task: [],
-    command: ["commands"],
     delivery: ["deliveries"],
     status: ["deliveries"],
   };
   refreshMission(qc, orgId, event.missionId, parts[event.change] ?? undefined);
   void qc.invalidateQueries({ queryKey: keys.threadMission(orgId, event.threadId) });
-  if (event.change === "suggestion" || event.change === "closed" || event.change === "done") {
+  if (event.change === "closed" || event.change === "done") {
     void qc.invalidateQueries({ queryKey: keys.thread(orgId, event.channelId, event.threadId) });
-  }
-}
-
-/** `machine.task`: the thread's session rows; a mission's counts (running tasks) follow. */
-export function applyTaskEvent(qc: ReturnType<typeof useQueryClient>, orgId: string, task: MachineTask) {
-  cacheTask(qc, orgId, task);
-  if (task.missionId) {
-    void qc.invalidateQueries({ queryKey: keys.mission(orgId, task.missionId) });
-    if (task.threadId) void qc.invalidateQueries({ queryKey: keys.threadMission(orgId, task.threadId) });
   }
 }
 
@@ -845,9 +827,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       // An agent's browser request changed (ADR 0040): its card, the live view, the agent's open request.
       if (event.type === "browser.handoff.updated")
         applyBrowserHandoff(qc, orgId, event.handoff, { channelId: event.channelId, threadId: event.threadId });
-      // Missions (ADR 0029): the pinned card, the cards in the thread, the lists; a task's row.
+      // Topic goals (ADR-038 step 7): the pinned card, the cards in the thread, the lists.
       if (event.type === "mission.updated") applyMissionEvent(qc, orgId, event);
-      if (event.type === "machine.task") applyTaskEvent(qc, orgId, event.task);
       // An agent's proposal of a new agent was created or denied (by anyone): its card.
       if (event.type === "agent.proposal.updated") cacheAgentProposal(qc, orgId, event, event);
       // The right hand's team card changed (created, failed, adjusted, dismissed, undone): the whole card.

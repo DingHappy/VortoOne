@@ -1,6 +1,7 @@
 # 新版 Desktop 后端接口：剩余清单
 
 核对日期 2026-11-22，基于 main（已含 #971–#978）。
+2026-12-10（ADR-038 第 7 步 7d）：话题目标并进话题后，加入申请、建议、表态、写代码 Mission 的设置与命令审批、文件、话题任务列表这 21 个接口连同客户端方法一起删了，下表已去掉；上面的总数仍是 11-22 的口径。
 客户端合同里一共 631 个不重复接口，后端已接 618 个，剩 **13** 个：
 - **要做：0**
 - **连接电脑线：0**（2026-11-25 接过来：连接链接真做，其余如实回答；真正在那台电脑上执行的等 C5）
@@ -67,7 +68,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 
 ## 清单
 
-### org/missions（40 个，要做 0）
+### org/missions（22 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
@@ -78,41 +79,23 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/missions/{x}/brain` | `missions.brain` | 仅所有者读取草案绑定专员的模型。专员或岗位的登记版本变化、岗位停用时返回 409。只读，不探测模型或启动执行。 |
 | — | PUT | `ORG/missions/{x}/brain` | `missions.setBrain` | 不做：Mission 用 agent 登记的模型，去 agent 设置里改。路由、客户端方法已于 2026-12-06 删除，Mission 设置里的模型一行改为只读 |
 | ☑ | POST | `ORG/missions/{x}/close` | `missions.close` | 仅所有者。草案只能取消；开始以后可标为完成或取消，正在做的一步一起停下。生成 Wiki 总结、删分支返回 409。 |
-| ☑ | PUT | `ORG/missions/{x}/command-approval` | `missions.setCommandApproval` | 只接受 `always`；其它 409 `mission.approval_fixed`，Mission 里不新增免确认。 |
-| ☑ | DELETE | `ORG/missions/{x}/command-rules/{x}` | `missions.removeCommandRule` | 没有自动放行规则，404。 |
-| ☑ | GET | `ORG/missions/{x}/commands` | `missions.commands` | 原生 agent 只用团队安全工具、不跑命令，回空。写代码的 Mission 等连接电脑线。 |
-| ☑ | POST | `ORG/missions/{x}/commands/retry` | `missions.retryCommand` | 如实 409 `mission.no_commands`。 |
-| ☑ | POST | `ORG/missions/{x}/commands/{x}/decide` | `missions.decideCommand` | 没有命令卡，404。 |
 | ☑ | GET | `ORG/missions/{x}/decisions` | `missions.decisions` | 仅所有者。agent 在一步里用 `mission_decision` 提出，跟着回答发在话题里（消息带 `meta.missionDecision`）；没做完的一步提的不算。 |
 | ☑ | POST | `ORG/missions/{x}/decisions/approve-provisional` | `missions.approveProvisional` | 仅所有者，只确认 agent 按建议先做了的（provisional），等人选的不动。 |
 | ☑ | POST | `ORG/missions/{x}/decisions/{x}/choose` | `missions.choose` | 仅所有者。阻塞的问题都有答案、没有在做的一步时，agent 接着做，结果写进下一步提示（数据边界内）。已拍板的不能改选。 |
-| ☑ | POST | `ORG/missions/{x}/decisions/{x}/opinion` | `missions.opinion` | 仅所有者（参与者在后续 PR），只记倾向、不拍板。 |
 | ☑ | GET | `ORG/missions/{x}/deliveries` | `missions.deliveries` | 仅所有者。agent 用 `mission_deliver` 交付，这一步后 Mission 等验收（消息带 `meta.missionDelivery`）。 |
 | ☑ | POST | `ORG/missions/{x}/deliveries/{x}/accept` | `missions.acceptDelivery` | 所有者和「决定」成员，Mission 完成。`saveToWiki: true` 把目标、交付、核对清单和验收意见写成「Mission」文件夹里的一页（要有编辑 Wiki 的权限，不然 403、不收尾）；私有频道里的只给频道里的人看。 |
 | ☑ | POST | `ORG/missions/{x}/deliveries/{x}/changes` | `missions.requestDeliveryChanges` | 仅所有者，要写意见。Mission 回到进行中，agent 带着意见接着做、重新交付。 |
 | ☑ | PUT | `ORG/missions/{x}/deliveries/{x}/checks/{x}` | `missions.checkDelivery` | 仅所有者，每人各勾各的；有结论后不能再勾。 |
-| ☑ | PUT | `ORG/missions/{x}/executor` | `missions.setExecutor` | 只有 `agent`（原生 agent 自己做）；Claude、Codex 要连电脑，409 `mission.no_computer`。 |
-| ☑ | GET | `ORG/missions/{x}/files` | `missions.files` | 所有者可查看已有草案的空文件列表。草案尚无隔离目录或文件。 |
-| ☑ | GET | `ORG/missions/{x}/join-requests` | `missions.joinRequests` | 所有者看全部待处理的，成员只看自己的。 |
-| ☑ | POST | `ORG/missions/{x}/join-requests` | `missions.requestJoin` | 能读这个频道、还不在 Mission 里的成员申请；被谢绝后可以再申请。 |
-| ☑ | POST | `ORG/missions/{x}/join-requests/{x}/{x}` | `missions.decideJoin` | 仅所有者，accept 时给「决定」或「评论」（默认评论）。「决定」要这个人能在频道里叫这个 agent 办事，否则 409。 |
-| ☑ | PUT | `ORG/missions/{x}/machine` | `missions.setMachine` | 如实 409 `mission.no_computer`：Mission 在这个家的服务上跑。 |
 | ☑ | POST | `ORG/missions/{x}/messages` | `missions.message` | 仅所有者，在 Mission 话题里发一条。进行中且没有正在做的一步时马上派下一步（`delivered: true`），否则下一步读到。 |
 | ☑ | GET | `ORG/missions/{x}/participants` | `missions.participants` |  |
 | ☑ | POST | `ORG/missions/{x}/participants` | `missions.json` | 仅所有者直接加人，这个人要在频道里；「决定」的条件同上。 |
 | ☑ | DELETE | `ORG/missions/{x}/participants/{x}` | `missions.removeParticipant` | 仅所有者，移出后身份立刻失效。 |
-| ☑ | PATCH | `ORG/missions/{x}/participants/{x}` | `missions.setParticipant` | 仅所有者改身份；「决定」的条件同上。 |
 | ☑ | GET | `ORG/missions/{x}/plan` | `missions.plan` |  |
-| ☑ | GET | `ORG/missions/{x}/reviews` | `missions.reviews` | 代码审查只来自写代码的 Mission，回空。 |
-| ☑ | POST | `ORG/missions/{x}/reviews/{x}/{x}` | `missions.review` | 没有审查，404。 |
-| ☑ | GET | `ORG/missions/{x}/settings` | `missions.settings` | 仅所有者读取已有草案；审批策略固定，草案没有规则或执行统计。 |
-| ☑ | POST | `ORG/missions/{x}/suggestions/{x}/{x}` | `missions.suggestion` | 没有拍板权的人在 Mission 话题里说的话记成建议（`meta.missionSuggestion`），采纳前不进 agent 提示。所有者或「决定」成员采纳或谢绝，采纳后交给 agent。 |
 | ☑ | GET | `ORG/missions/{x}/summary` | `missions.summary` |  |
 | — | POST | `ORG/missions/{x}/transfer` | `missions.transfer` | 不做：每一步以所有者的身份派活，Mission 只能归所有者，可以把对方加成「决定」成员。路由、客户端方法与「转交」菜单项已于 2026-12-06 删除 |
-| ☑ | POST | `ORG/missions/{x}/worktree/retry` | `missions.retryWorktree` | 没有项目副本，409 `mission.no_worktree`。 |
 | ☑ | POST | `ORG/missions/{x}/{x}` | `missions.control` | 仅所有者，`start/pause/resume/stop`。绑定的 agent 在话题里一步接一步做，只用团队安全工具、按外部内容处理话题；失败、被打断、没列计划、一次累计 10 步时暂停并说明，计划做完等收尾。agent 要先加进频道。 |
 
-### org/agents（35 个，要做 0）
+### org/agents（34 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
@@ -142,7 +125,6 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | PUT | `ORG/agents/{x}/mail/{x}` | `mail.setAgent` | read：搜索、读信、看文件夹；read_write 另外能放草稿（每次都要人确认）。规则里的文件夹、发件人、最近几天在工具里执行。发信的规则（收件人、不问就发）422 `mail.send_unavailable`，删信 422 `mail.delete_unavailable`。只在所有者自己发起的事里给 agent 这些工具（主人 2026-11-24 定）。 |
 | — | GET | `ORG/agents/{x}/merge-repositories` | `repositories.merge` | 不做：合并一律要人确认；路由、客户端方法与 agent 页「免审批合并」一行已于 2026-12-05 删除 |
 | — | PUT | `ORG/agents/{x}/merge-repositories` | `repositories.setMerge` | 同上，已于 2026-12-05 删除 |
-| ☑ | PUT | `ORG/agents/{x}/mission-command-approval` | `missions.setAgentDefault` | 只接受 `always`，和 Mission 自己的设置一致；其它 409。 |
 | — | PUT | `ORG/agents/{x}/repositories` | `repositories.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
 | — | PUT | `ORG/agents/{x}/scopes` | `scopes.set` | 不做：改它等于改岗位授权，岗位改动要走提议核对，新界面没有核对页；界面代码里没调用；Desktop 里改它的界面与客户端方法已于 2026-12-05 删除，权限页只读、提示找助理提变更 |
 | ☑ | GET | `ORG/agents/{x}/secrets` | `secrets.list` | 如实是空的：agent 没有电脑，没有交到电脑上的密钥。 |
@@ -301,7 +283,7 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | GET | `ORG/artifacts/{x}/versions` | `artifacts.versions` | 仅已认证所有者。倒序列出可打开的版本。私有文档、表格和文本版本显示已保存的备注，旧网页不推断逐版作者或备注。 |
 | ☑ | POST | `ORG/artifacts/{x}/versions` | `artifacts.update` | 经认证的所有者可给私有文档和表格添加版本及备注。对照原版本编号，过时返回 409。旧版本可查看、下载；资料不共享到频道。 |
 
-### org/threads（10 个，要做 0）
+### org/threads（9 个，要做 0）
 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
@@ -313,7 +295,6 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | ☑ | PUT | `ORG/threads/{x}/follow` | `threadFollows.follow` | 关注自己能读的团队频道话题并计入个人未读。归档话题始终不计未读。当前界面未接入口。 |
 | ☑ | GET | `ORG/threads/{x}/mission` | `missions.ofThread` |  |
 | ☑ | POST | `ORG/threads/{x}/read` | `reads.markThreadRead` | Desktop 打开话题时调用。已接团队频道话题的个人已读位置及频道、工作区两处列表的未读状态。侧栏只计有权限、已关注且未归档的话题。 |
-| ☑ | GET | `ORG/threads/{x}/tasks` | `missions.threadTasks` | 所有者读取已绑定草案的空执行列表。草案不创建执行会话。 |
 | ☑ | POST | `ORG/threads/{x}/{x}` | `threads.act` | 关闭、重新打开、归档、解除归档；选段话题可「拿出频道」（原消息改挂到话题下，频道主时间线里看不到）和「放回频道」（只放回那几条，后来的回复不动）。拿出期间不能调整选段或撤销，归档的先解除归档（接 Codex 半成品）。 |
 
 ### org/channels（10 个，要做 0）
@@ -964,12 +945,6 @@ wiki → 任务 missions → 频道 / 话题 / 消息 / 通知 / 加入申请 / 
 | | 方法 | 路径 | 客户端方法 | 备注 |
 |---|---|---|---|---|
 | ☑ | GET | `/api/desktop/latest` | `machines.desktopLatest` | General 和默认工作区均可公开读取 Apple Silicon 正式 DMG、SHA-256 和发布时间。未发布平台与发布源暂不可用均返回 404，错误码各自区分。下载页仍需准确标注 Apple Silicon，并纠正无法可靠识别架构时的回退行为。 |
-
-### org/tasks（1 个，要做 0）
-
-| | 方法 | 路径 | 客户端方法 | 备注 |
-|---|---|---|---|---|
-| ☑ | GET | `ORG/tasks/{x}/output` | `missions.taskOutput` | 已接入现有任务台账保存的输出，仅所有者可读 |
 
 ### org/admin-asks（1 个，要做 0）
 

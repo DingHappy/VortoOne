@@ -76,7 +76,6 @@ import type {
   Choices,
   CliInstall,
   CodeSent,
-  CommandApproval,
   ComputerDevice,
   ComputerQueue,
   ComputerSetup,
@@ -137,7 +136,6 @@ import type {
   MachineAccount,
   MachineOutages,
   MachinePause,
-  MachineTask,
   MailAccount,
   MailFolder,
   MailProviders,
@@ -151,17 +149,12 @@ import type {
   MessagePin,
   Mission,
   MissionBrain,
-  MissionCommand,
-  MissionCommandRule,
   MissionDecision,
   MissionDelivery,
   MissionEligibleAgent,
-  MissionFiles,
   MissionList,
   MissionParticipants,
   MissionPlan,
-  MissionReview,
-  MissionSettings,
   MissionSummary,
   Model,
   MoveAgentsResult,
@@ -250,7 +243,6 @@ import type {
   StorageConfig,
   SuggestedAi,
   TaskManagerView,
-  TaskOutput,
   TaskSteps,
   Team,
   TeamCardSaved,
@@ -1663,70 +1655,26 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           }),
         eligibleAgents: async (orgId) =>
           (await request<{ agents: MissionEligibleAgent[] }>(`${org(orgId)}/missions/eligible-agents`)).agents,
-        taskOutput: (orgId, taskId, tail) =>
-          request<TaskOutput>(`${org(orgId)}/tasks/${enc(taskId)}/output`, {
-            query: { tail: tail === undefined ? undefined : String(tail) },
-          }),
         create: (orgId, input) => request<Mission>(`${org(orgId)}/missions`, { json: input }),
         get: (orgId, missionId) => request<Mission>(one(orgId, missionId)),
         ofThread: (orgId, threadId) => request<Mission>(`${org(orgId)}/threads/${enc(threadId)}/mission`),
-        threadTasks: async (orgId, threadId) =>
-          (await request<{ tasks: MachineTask[] }>(`${org(orgId)}/threads/${enc(threadId)}/tasks`)).tasks,
         control: (orgId, missionId, action) =>
           request<Mission & { canceledTasks?: number }>(`${one(orgId, missionId)}/${action}`, { json: {} }),
         close: (orgId, missionId, input) => request<Mission>(`${one(orgId, missionId)}/close`, { json: input }),
-        retryWorktree: (orgId, missionId) => request<Mission>(`${one(orgId, missionId)}/worktree/retry`, { json: {} }),
         message: (orgId, missionId, text, clientId) =>
           request<{ delivered: boolean; taskId?: string }>(`${one(orgId, missionId)}/messages`, {
             json: { text, ...(clientId && { clientId }) },
           }),
         participants: (orgId, missionId) => request<MissionParticipants>(`${one(orgId, missionId)}/participants`),
-        setParticipant: (orgId, missionId, userId, role, existing) =>
-          existing
-            ? request<MissionParticipants>(`${one(orgId, missionId)}/participants/${enc(userId)}`, {
-                method: "PATCH",
-                json: { role },
-              })
-            : request<MissionParticipants>(`${one(orgId, missionId)}/participants`, { json: { userId, role } }),
+        setParticipant: (orgId, missionId, userId, role) =>
+          request<MissionParticipants>(`${one(orgId, missionId)}/participants`, { json: { userId, role } }),
         removeParticipant: (orgId, missionId, userId) =>
           request<void>(`${one(orgId, missionId)}/participants/${enc(userId)}`, { method: "DELETE" }),
-        setMachine: (orgId, missionId, machineId, repoDir) =>
-          request<Mission>(`${one(orgId, missionId)}/machine`, {
-            method: "PUT",
-            json: { machineId, ...(repoDir ? { repoDir } : {}) },
-          }),
-        setExecutor: (orgId, missionId, executor) =>
-          request<Mission>(`${one(orgId, missionId)}/executor`, { method: "PUT", json: { executor } }),
-        setCommandApproval: (orgId, missionId, commandApproval) =>
-          request<{ commandApproval: CommandApproval }>(`${one(orgId, missionId)}/command-approval`, {
-            method: "PUT",
-            json: { commandApproval },
-          }),
-        settings: (orgId, missionId) => request<MissionSettings>(`${one(orgId, missionId)}/settings`),
         brain: (orgId, missionId) => request<MissionBrain>(`${one(orgId, missionId)}/brain`),
-        removeCommandRule: (orgId, missionId, ruleId) =>
-          request<{ rules: MissionCommandRule[] }>(`${one(orgId, missionId)}/command-rules/${enc(ruleId)}`, {
-            method: "DELETE",
-          }),
         setResumeTasks: (orgId, missionId, resumeTasks) =>
           request<Mission>(one(orgId, missionId), { method: "PATCH", json: { resumeTasks } }),
-        setAgentDefault: (orgId, agentId, commandApproval) =>
-          request<{ commandApproval: CommandApproval }>(
-            `${org(orgId)}/agents/${enc(agentId)}/mission-command-approval`,
-            { method: "PUT", json: { commandApproval } },
-          ),
         decisions: async (orgId, missionId) =>
           (await request<{ decisions: MissionDecision[] }>(`${one(orgId, missionId)}/decisions`)).decisions,
-        commands: (orgId, missionId) =>
-          request<{ commands: MissionCommand[]; rules: string[] }>(`${one(orgId, missionId)}/commands`),
-        decideCommand: (orgId, missionId, commandId, decision) =>
-          request<MissionCommand>(`${one(orgId, missionId)}/commands/${enc(commandId)}/decide`, {
-            json: { decision },
-          }),
-        retryCommand: (orgId, missionId, input) =>
-          request<{ rules: string[]; delivered: boolean }>(`${one(orgId, missionId)}/commands/retry`, {
-            json: input,
-          }),
         deliveries: (orgId, missionId) => request<MissionDelivery[]>(`${one(orgId, missionId)}/deliveries`),
         checkDelivery: (orgId, missionId, deliveryId, itemId, checked) =>
           request<MissionDelivery>(`${one(orgId, missionId)}/deliveries/${enc(deliveryId)}/checks/${enc(itemId)}`, {
@@ -1747,13 +1695,6 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
               json: {},
             })
           ).decisions,
-        reviews: async (orgId, missionId) =>
-          (await request<{ reviews: MissionReview[] }>(`${one(orgId, missionId)}/reviews`)).reviews,
-        review: (orgId, missionId, reviewId, outcome, note) =>
-          request<MissionReview>(`${one(orgId, missionId)}/reviews/${enc(reviewId)}/${outcome}`, {
-            json: note ? { note } : {},
-          }),
-        files: (orgId, missionId) => request<MissionFiles>(`${one(orgId, missionId)}/files`),
         summary: (orgId, missionId) => request<MissionSummary>(`${one(orgId, missionId)}/summary`),
         plan: (orgId, missionId) => request<MissionPlan>(`${one(orgId, missionId)}/plan`),
       };
