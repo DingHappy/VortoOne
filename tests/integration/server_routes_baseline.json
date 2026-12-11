@@ -1310,6 +1310,24 @@
     ]
   },
   {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/work/{work_ref}/progress-policy",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/work/{work_ref}/progress-policy",
+    "methods": [
+      "PUT"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/channels/{channel_id}/work/{work_ref}/progress-query",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
     "path": "/api/app/organizations/{org_id}/choices/{choices_id}",
     "methods": [
       "GET"
@@ -2369,6 +2387,24 @@
   },
   {
     "path": "/api/app/organizations/{org_id}/memories/{memory_id}/team",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/mention-requests/{request_id}",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/mention-requests/{request_id}/actions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "path": "/api/app/organizations/{org_id}/mention-requests/{request_id}/draft",
     "methods": [
       "POST"
     ]

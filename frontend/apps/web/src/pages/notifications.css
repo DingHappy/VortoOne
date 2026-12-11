@@ -819,3 +819,42 @@ html:not([data-pointer]) .nt-fails .nt-rep:focus-visible {
   min-width: 0;
   cursor: auto;
 }
+.nt-mention-request {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.nt-mention-request__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.nt-mention-request__detail {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nt-mention-request__detail p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.nt-mention-request__detail blockquote {
+  margin: 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--line);
+}
+
+.nt-mention-request__detail blockquote > time {
+  display: block;
+}
+
+.nt-mention-request__draft {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}

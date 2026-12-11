@@ -16,7 +16,12 @@ function sameRecord(current: ComposerDraft | undefined, expected: ComposerDraft)
     current.text === expected.text &&
     current.missionReply?.missionId === expected.missionReply?.missionId &&
     current.missionReply?.label === expected.missionReply?.label &&
-    current.missionSendId === expected.missionSendId;
+    current.missionSendId === expected.missionSendId &&
+    current.personRequest?.personId === expected.personRequest?.personId &&
+    current.personRequest?.kind === expected.personRequest?.kind &&
+    current.personRequest?.handle === expected.personRequest?.handle &&
+    current.personRequest?.label === expected.personRequest?.label &&
+    current.personRequest?.workRef === expected.personRequest?.workRef;
 }
 
 /** The text this person left unsent in a conversation, from this browser's storage. */
@@ -30,7 +35,7 @@ export function writeComposerDraft(userId: string, key: string, value: string | 
   const now = Date.now();
   const draft = typeof value === "string" ? { text: value } : value;
   const next = withDraft(readDraftBook(storage.get(name), now), key, draft.text, now, draft.missionReply,
-    draft.missionSendId);
+    draft.missionSendId, draft.personRequest);
   if (Object.keys(next).length === 0) storage.remove(name);
   else storage.set(name, JSON.stringify(next));
   return next[key];
@@ -69,7 +74,7 @@ export function useComposerDraft(userId: string, key: string, handed?: string) {
     const value: ComposerDraftValue = saved?.missionReply
       ? { text: saved.text, missionReply: saved.missionReply,
           ...(saved.missionSendId && { missionSendId: saved.missionSendId }) }
-      : { text: handed ?? saved?.text ?? "" };
+      : { text: handed ?? saved?.text ?? "", ...(saved?.personRequest && { personRequest: saved.personRequest }) };
     return { saved, value };
   });
   const [value, setValue] = useState(initial.value);
@@ -109,7 +114,11 @@ export function useComposerDraft(userId: string, key: string, handed?: string) {
       update((previous) => {
         const text = typeof next === "function" ? next(previous.text) : next;
         if (text === previous.text) return previous;
-        return { text, ...(previous.missionReply && { missionReply: previous.missionReply }) };
+        return {
+          text,
+          ...(previous.missionReply && { missionReply: previous.missionReply }),
+          ...(previous.personRequest && { personRequest: previous.personRequest }),
+        };
       });
     },
     [update],

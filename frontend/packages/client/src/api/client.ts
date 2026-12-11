@@ -64,6 +64,12 @@ import type {
   AppConsentDecision,
   AppNotification,
   NotificationFeedback,
+  MentionRequest,
+  MentionRequestDetail,
+  MentionRequestMutation,
+  PersonRequestIntent,
+  WorkProgressPolicy,
+  WorkProgressResult,
   Approval,
   ApprovalCoverInput,
   ApprovalCovers,
@@ -867,6 +873,15 @@ export interface ApiClient {
     channels(orgId: string): Promise<Channel[]>;
     /** Recent work associated with this channel and visible to the current viewer. */
     board(orgId: string, channelId: string, signal?: AbortSignal): Promise<ChannelBoard>;
+    askWorkProgress(
+      orgId: string, channelId: string, workRef: string,
+      input: { personId: string; clientId: string }, expectedAuthorId: string,
+    ): Promise<WorkProgressResult>;
+    workProgressPolicy(orgId: string, channelId: string, workRef: string): Promise<WorkProgressPolicy>;
+    setWorkProgressPolicy(
+      orgId: string, channelId: string, workRef: string,
+      input: { enabled: boolean; expectedRevision: number; days?: number }, expectedAuthorId: string,
+    ): Promise<WorkProgressPolicy>;
     messageAgreement(orgId: string, channelId: string, messageId: string): Promise<ChannelAgreement>;
     decideAgreement(orgId: string, channelId: string, input: ChannelAgreementDecision): Promise<{
       revision?: number; proposalId?: string;
@@ -947,6 +962,7 @@ export interface ApiClient {
         clientId?: string;
         /** Quote reply: the message this one answers (the server stores `meta.replyTo`). */
         replyTo?: string;
+        personRequests?: PersonRequestIntent[];
         /** Uploaded files (artifact ids): the server stores `meta.artifacts`. */
         attachments?: string[];
         /** Sent from the thread panel ("Responder"), with `threadId`: the thread gets `openedByReplyAt`. */
@@ -1581,6 +1597,13 @@ export interface ApiClient {
     ): Promise<NotificationPage>;
     /** The sidebar badge. */
     count(orgId: string): Promise<NotificationCount>;
+    mentionRequest(orgId: string, id: string, signal?: AbortSignal): Promise<MentionRequestDetail>;
+    prepareMentionReply(orgId: string, id: string, signal?: AbortSignal): Promise<{ draft: string }>;
+    actOnMentionRequest(
+      orgId: string,
+      id: string,
+      input: { action: MentionRequestMutation; expectedRevision: number; clientId: string },
+    ): Promise<MentionRequest>;
     /** "Esperando você": what waits on me, oldest first; `channelId` for one conversation's. */
     waiting(orgId: string, channelId?: string): Promise<WaitingList>;
     read(orgId: string, id: string, read: boolean): Promise<AppNotification>;

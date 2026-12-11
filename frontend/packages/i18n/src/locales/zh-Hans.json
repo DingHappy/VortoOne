@@ -3481,7 +3481,67 @@
     "offer": "{{name}} 不在这个频道中，看不到这次提及。",
     "add": "添加到频道",
     "dismiss": "暂不",
-    "added": "{{name}} 已加入频道。"
+    "added": "{{name}} 已加入频道。",
+    "intent": {
+      "help": "请协助",
+      "decision": "请本人决定",
+      "selected": { "help": "请 {{name}} 协助", "decision": "请 {{name}} 本人决定" },
+      "remove": "取消请求",
+      "work": "共享工作",
+      "noWork": "不关联工作",
+      "linkedWork": "已关联工作",
+      "restoreTarget": "请恢复 @{{handle}}，或取消此请求。",
+      "invalid": "请重新选择收件人或共享工作，再发送请求。",
+      "disabled": "此工作区已暂停创建提及请求。",
+      "conflict": "此请求已更新。请查看当前状态后重试。"
+    },
+    "request": {
+      "fromHelp": "{{name}} 请你协助",
+      "fromDecision": "{{name}} 请你本人决定",
+      "fromProgress": "{{name}} 想了解工作进度",
+      "desktop": "打开 VortoOne 查看提及。",
+      "details": "查看请求",
+      "original": "打开原消息",
+      "humanReply": "打开你的回复",
+      "proxyReply": "打开助理的代答",
+      "workSource": "工作来源",
+      "workUnavailable": "暂时无法读取关联工作。",
+      "agreement": { "channel": "频道已确认", "topic": "话题已确认" },
+      "state": {
+        "pending": "等你处理", "accepted": "已接受", "declined": "已拒绝",
+        "resolved": "已处理", "answered": "你的助理已代答"
+      },
+      "action": {
+        "follow_up": "设为待跟进", "accept": "接受", "decline": "拒绝",
+        "resolve": "标记为已处理", "reopen": "重新打开"
+      }
+    },
+    "draft": {
+      "prepare": "帮我准备回复",
+      "private": "私人草稿",
+      "use": "编辑并回复",
+      "discard": "放弃",
+      "unavailable": "助理未能生成草稿。你仍可查看依据并手写回复。",
+      "changed": "准备草稿期间请求发生变化。请查看来源后重试。"
+    },
+    "progress": {
+      "ask": "向 {{name}} 查进度",
+      "askAny": "查进度",
+      "sent": "进度查询已发送。",
+      "permission": "我的助理代答",
+      "scope": "授权个人助理在此频道代答这项共享工作的进度查询，有效期为七天。",
+      "expires": "到期时间 {{date}}",
+      "revoke": "撤销授权",
+      "allow": "授权七天",
+      "paused": "此工作区已暂停个人助理公开代答。",
+      "proxyName": "{{name}} 的个人助理",
+      "proxyNameAny": "个人助理",
+      "proxyLabel": "代理回复",
+      "correct": "纠正代答",
+      "answered": "我的助理已代答",
+      "decisions": "需要我决定",
+      "peopleWaiting": "有人在等我"
+    }
   },
   "adminAsk": {
     "ask": "请管理员处理",

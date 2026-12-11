@@ -33,9 +33,9 @@ const isId = (value: unknown): value is string => typeof value === "string" && I
 const PUSH_OPEN_PARAM = "open";
 
 /** The `open` search value of the inbox's route (`validateSearch`): an id, or nothing. */
-export function notificationsSearch(search: Record<string, unknown>): { open?: string } {
+export function notificationsSearch(search: Record<string, unknown>): { open?: string; request?: string } {
   const value = search[PUSH_OPEN_PARAM];
-  return isId(value) ? { open: value } : {};
+  return isId(value) ? { open: value } : isId(search.request) ? { request: search.request } : {};
 }
 
 /**

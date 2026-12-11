@@ -2,6 +2,7 @@ import type { Agent, Member, Message } from "@vortoone/client";
 import { useAgents, useFormerAgents, useMembers, useRoles } from "@vortoone/client";
 import { agentsByAnyHandle, formerById } from "@vortoone/client/lib/directory";
 import { memberRoleColor } from "@vortoone/client/lib/member-groups";
+import { proxyPersonId } from "@vortoone/client/lib/personal-proxy";
 import { type AgentColor, agentGradient } from "@vortoone/ui";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,10 +30,16 @@ export function useDirectory(orgId: string) {
     const memberByHandle = new Map<string, Member>(
       (members.data ?? []).filter((m) => m.handle).map((m) => [m.handle.toLowerCase(), m]),
     );
-    const authorName = (author: Message["author"]) =>
-      author.type === "agent"
+    const authorName = (author: Message["author"]) => {
+      const proxy = proxyPersonId(author);
+      if (proxy) {
+        const name = memberById.get(proxy)?.name;
+        return name ? t("mentions.progress.proxyName", { name }) : t("mentions.progress.proxyNameAny");
+      }
+      return author.type === "agent"
         ? (anyAgent(author.id ?? "")?.name ?? t("channel.unknownAgent"))
         : (memberById.get(author.id ?? "")?.name ?? t("channel.unknownPerson"));
+    };
     // Agents sharing a first letter get two (Ada "A", Atlas "At").
     const initials = new Map<string, string>();
     const used = new Set<string>();

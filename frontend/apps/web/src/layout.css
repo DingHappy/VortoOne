@@ -7099,6 +7099,14 @@ html:not([data-pointer]) .composer-reply__close:focus-visible {
   font-weight: 600;
   color: var(--ink2);
 }
+.composer-mention-intent {
+  flex-wrap: wrap;
+}
+.composer-mention-intent label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--icon-gap-sm);
+}
 /* The line above a reply (`.ac-msg__reply`): face, @name and one line of what it answers; opens the original. */
 .msg-quote {
   display: flex;

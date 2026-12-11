@@ -20,6 +20,7 @@ from src.web import app_member_briefs
 from src.web import app_member_push
 from src.llm import decisions as _decisions
 from src.web import app_channels, app_members, app_org_logo, app_staff, app_voice, member_auth
+from src.workflow.members.person_mentions import MentionConflict, MentionsDisabled
 from src.workflow.members.channel_threads import ThreadArchived, ThreadInUse, ThreadRangeUnavailable
 from src.workflow.members.channels import (
     MAIN_CHANNEL_AGENT,
@@ -345,6 +346,10 @@ async def _team_call(request, org_id, action, *, channel_id=None, empty_listing=
         return _error(409, "channel.name_taken", str(error))
     except ChannelCategoryNameConflict as error:
         return _error(409, "channel_category.name_taken", str(error))
+    except MentionConflict as error:
+        return _error(409, "person_mentions.conflict", str(error))
+    except MentionsDisabled as error:
+        return _error(409, "person_mentions.disabled", str(error))
     except ThreadArchived as error:
         return _error(409, "thread.archived", str(error))
     except ThreadInUse as error:

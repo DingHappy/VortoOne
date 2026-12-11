@@ -23,7 +23,7 @@ MAX_CALLS = 3
 CONTEXT_MESSAGES = 12
 CONTEXT_CHARS = 3000
 EACH_CHARS = 500
-_MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9_-]{1,31})(?![\w-])")
+_MENTION = re.compile(r"(?<![\w.@\-])@([A-Za-z0-9][A-Za-z0-9_-]{1,31})(?![\w\-]|\.[\w.\-])")
 _BOUNDARY = re.compile(r"</?\s*vortocode_[a-z_]*\s*>", re.IGNORECASE)
 TERMINAL = _TERMINAL = {"done", "failed", "interrupted", "cancelled"}
 log = logging.getLogger(__name__)
@@ -35,6 +35,8 @@ def _clean(text: Any, limit: int) -> str:
 
 
 def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str]:
+    from src.workflow.members.profile_preferences import reserved_person_handle
+
     here = service.agents_here(actor, channel_id)
     main = MAIN_CHANNEL_AGENT in here and actor.is_owner and actor.id == views.owner_id(root)
     found: List[str] = []
@@ -42,7 +44,7 @@ def mentioned(root: str, service, actor, channel_id: str, body: str) -> List[str
         if main and handle not in here:
             if handle == views.MAIN_AGENT_HANDLE or (handle.lower() == "vortoone" and "vortoone" not in here):
                 handle = MAIN_CHANNEL_AGENT
-        if handle in here and handle not in found:
+        if handle in here and handle not in found and not reserved_person_handle(root, handle):
             found.append(handle)
     return found[:MAX_CALLS]
 

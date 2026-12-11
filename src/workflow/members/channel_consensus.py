@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from src.workflow.members import channel_threads
 from src.workflow.members.channel_history import AGENT_AUTHOR, _visible_sql
 from src.workflow.members.registry import Missing, Refused
 
@@ -26,7 +27,8 @@ def _active(conn, channel, thread=None):
     if not _exists(conn):
         return []
     return conn.execute(
-        "SELECT c.* FROM channel_consensus c JOIN messages m ON m.id=c.message AND m.channel=c.channel"
+        "SELECT c.*, m.created AS source_created, m.thread AS source_thread FROM channel_consensus c"
+        " JOIN messages m ON m.id=c.message AND m.channel=c.channel"
         " JOIN messages root ON root.id=c.thread AND root.channel=c.channel"
         " WHERE c.channel=? AND c.scope IN ('channel','topic') AND m.removed=0 AND root.removed=0"
         " AND root.thread IS NULL AND COALESCE(m.thread,m.id)=c.thread"
@@ -38,6 +40,20 @@ def confirmed(conn, channel, thread):
     rows = _active(conn, channel, thread)
     return [{"scope": r["scope"], "text": r["body"], "source": r["message"], "revision": r["revision"]}
             for r in reversed(rows)]
+
+
+def evidence(conn, channel, thread):
+    """Visible, confirmed agreements with links to their supporting messages."""
+    result = []
+    for row in reversed(_active(conn, channel, thread)):
+        if row["thread"] != thread or channel_threads.read(conn, thread).archived_at:
+            continue
+        source = {"channelId": channel, "messageId": row["message"]}
+        if row["source_thread"]:
+            source["threadId"] = row["source_thread"]
+        result.append({"scope": row["scope"], "text": row["body"], "revision": row["revision"],
+                       "source": source, "createdAt": row["source_created"]})
+    return result
 
 
 def board(history, actor, channel):

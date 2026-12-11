@@ -10,7 +10,7 @@ export type BodyToken =
   | { type: "mention"; handle: string };
 
 /** Same rule as the backend (`parseMentionHandles`): emails are not mentions. */
-const MENTION = /(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g;
+const MENTION = /(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-]|\.[a-zA-Z0-9])/g;
 
 function inline(text: string, out: BodyToken[]) {
   const parts = text.split(/(`[^`\n]+`)/g);

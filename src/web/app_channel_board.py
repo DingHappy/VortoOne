@@ -7,6 +7,7 @@ from src.web import app_board, app_channel_agents, app_views as views
 from src.workflow.board.channel_tasks import dispatch_view
 from src.workflow.board.store import Board, STAGES
 from src.workflow.members.mission_drafts import MissionDrafts
+from src.workflow.members.person_mention_proxy import shared_recipient
 from src.workflow.members.registry import Missing
 from src.workflow.members.team_context import shared_background
 from src.workflow.staff.registry import StaffRegistry
@@ -119,6 +120,8 @@ def read(root, service, actor, channel_id, *, limit):
             items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
                                assignee=people.get((assignee.get("type"), assignee.get("id"))),
                                issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,
+                               progressRecipientId=(shared_recipient(issue, channel_id) if links.get("messageId")
+                                                    and (assignee.get("type"), assignee.get("id")) in people else None),
                                reviewer=peer["handle"] if peer else None, reviewState=peer["state"] if peer else None,
                                **links))
 

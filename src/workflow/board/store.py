@@ -217,6 +217,21 @@ class Board:
         with self._db() as conn:
             return self._issue(conn, issue_id)
 
+    def read_issue(self, issue_id: str) -> Dict[str, Any] | None:
+        """Look up an exact issue without initializing a missing board."""
+        if self.path.is_symlink():
+            raise BoardError("看板记录不能是符号链接")
+        if not self.path.is_file():
+            return None
+        try:
+            with _LOCK, closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
+                conn.row_factory = sqlite3.Row
+                return self._issue(conn, issue_id)
+        except NotFound:
+            return None
+        except sqlite3.Error as error:
+            raise BoardError("看板记录暂时不可用") from error
+
     def _issue(self, conn: sqlite3.Connection, issue_id: str) -> Dict[str, Any]:
         row = conn.execute("SELECT * FROM issues WHERE id = ?", (issue_id,)).fetchone()
         if row is None:

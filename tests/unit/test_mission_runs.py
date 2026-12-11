@@ -166,11 +166,16 @@ async def test_pause_lets_the_current_step_finish_and_stop_cancels_it(mission):
 async def test_owner_message_reaches_the_agent_in_the_next_step(mission):
     mission.seen.release = asyncio.Event()
     mission.script.extend([([("goal_plan", {"items": PLAN_A})], "做着")] * 2)
+    assert mission.member.patch(mission.base + "/me", json={"handle": "mission-listener"}).status_code == 200
+    text = "@mission-listener 记得看一下客服那边的反馈"
     async with _client(mission) as owner:
         assert (await owner.post(mission.route + "/start", json={})).status_code == 200
         await _until(lambda: _get(mission)["runningTasks"] == 1)
-        sent = await owner.post(mission.route + "/messages", json={"text": "记得看一下客服那边的反馈"})
+        body = {"text": text, "clientId": "owner-feedback"}
+        sent = await owner.post(mission.route + "/messages", json=body)
         assert sent.status_code == 200 and sent.json() == {"delivered": False}     # 正在做：下一步读到
+        retried = await owner.post(mission.route + "/messages", json=body)
+        assert retried.status_code == 200 and retried.json() == sent.json()
         assert (await owner.post(mission.route + "/pause", json={})).status_code == 200
         mission.seen.release.set()
         await _settled(mission, "paused")
@@ -181,7 +186,11 @@ async def test_owner_message_reaches_the_agent_in_the_next_step(mission):
     assert late.status_code == 409 and late.json()["error"]["code"] == "mission.wrong_status"
     texts = [row["body"] for row in mission.owner.get(mission.channel + "/messages",
                                                       params={"threadId": mission.thread}).json()["messages"]]
-    assert "记得看一下客服那边的反馈" in texts and "还在吗" not in texts
+    assert texts.count(text) == 1 and "还在吗" not in texts
+    inbox = mission.member.get(mission.base + "/notifications", params={"filter": "mentions"})
+    assert inbox.status_code == 200, inbox.text
+    [mention] = [item for item in inbox.json()["items"] if item["source"].get("threadId") == mission.thread]
+    assert mention["latest"]["text"] == text and mention["request"]["state"] == "info"
 
 
 async def test_a_forged_boundary_in_the_thread_stays_inside_the_data_marker(mission):

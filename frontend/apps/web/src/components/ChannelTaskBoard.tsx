@@ -6,6 +6,7 @@ import { useEscClose } from "@/hooks/useEscClose";
 import { ErrorState, LoadingList } from "./Loading";
 import { SidePanel } from "./SidePanel";
 import { ChannelAgreements } from "./ChannelAgreements";
+import { WorkProgressActions } from "./WorkProgressActions";
 import "./channel-task-board.css";
 import "./threads/threads.css";
 
@@ -124,7 +125,7 @@ export function ChannelTaskBoard({
                 <section className="channel-task-board__group" key={group}>
                   <h3>{t(`channelBoard.group.${group}`)}</h3>
                   <ul className="channel-task-board__list" role="list">
-                    {grouped[group].map((item) => <ChannelTaskRow key={item.id} item={item} {...openSource} />)}
+                    {grouped[group].map((item) => <ChannelTaskRow key={item.id} item={item} channelId={channelId} {...openSource} />)}
                   </ul>
                 </section>
               ))
@@ -137,7 +138,9 @@ export function ChannelTaskBoard({
   );
 }
 
-function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { item: ChannelBoardItem } & OpenSource) {
+function ChannelTaskRow({
+  item, channelId, onOpenThread, onOpenTask, onOpenMessage,
+}: { item: ChannelBoardItem; channelId: string } & OpenSource) {
   const { t, i18n } = useTranslation();
   const { state, title, assigneeName, updatedAt, issueNumber, threadId, messageId, resultPreview } = item;
   const task = issueNumber != null ? {
@@ -195,6 +198,9 @@ function ChannelTaskRow({ item, onOpenThread, onOpenTask, onOpenMessage }: { ite
             </Button>
           ))}
         </div>
+      )}
+      {item.progressRecipientId && (
+        <WorkProgressActions channelId={channelId} item={item} onOpenMessage={onOpenMessage} />
       )}
     </li>
   );

@@ -108,6 +108,8 @@ export interface AuthConfig {
   messageMaxLength?: number;
   /** Owner chat accepts a stable client ID and an expected authenticated sender when replaying a request. */
   chatRequestIdempotency?: boolean;
+  personMentions?: boolean;
+  personMentionProxy?: boolean;
   /** No account yet, and the first one only through the owner link (`/owner#claim=…`; absent: false). */
   ownerClaim?: boolean;
   /** "Esqueci a senha" can send its e-mail. */
@@ -1781,6 +1783,12 @@ export type PreviewMeta = Record<string, unknown>;
 
 export type AuthorType = "person" | "agent";
 
+export interface PersonRequestIntent {
+  personId: string;
+  kind: "help" | "decision";
+  workRef?: string;
+}
+
 export interface ChannelMember {
   type: AuthorType;
   id: string;
@@ -1810,6 +1818,8 @@ export interface Message {
   longWork?: WorkView;
   /** Client only: an optimistic message waiting for the server, or one that failed to send. */
   local?: "pending" | "failed";
+  /** Client only: the opt-in request payload reserved with an unsent post. */
+  personRequests?: PersonRequestIntent[];
   /** Client only, on a `failed` one the server refused: why (`sendFailureText`). */
   sendFailure?: { status: number; code: string; message: string; params?: Record<string, unknown> };
   createdAt: string;
@@ -3208,6 +3218,19 @@ export interface ChannelBoardItem {
   resultPreview?: string;
   reviewer?: string;
   reviewState?: ChannelMessageTaskDispatch["state"];
+  progressRecipientId?: string;
+}
+
+export interface WorkProgressPolicy {
+  enabled: boolean;
+  granted?: boolean;
+  revision: number;
+  expiresAt?: string | null;
+}
+
+export interface WorkProgressResult {
+  message: Message;
+  reply?: Message | null;
 }
 
 export interface ChannelAgreement {
@@ -6795,6 +6818,53 @@ export interface RunFailure {
   label?: string;
 }
 
+export type MentionRequestMutation = "follow_up" | "accept" | "decline" | "resolve" | "reopen";
+
+export interface MentionRequestSource {
+  channelId: string;
+  messageId: string;
+  threadId?: string | null;
+  workRef?: string;
+}
+
+export interface MentionRequest {
+  id: string;
+  kind: "mention" | "help" | "decision" | "progress";
+  state: "info" | "pending" | "accepted" | "declined" | "resolved" | "answered";
+  revision: number;
+  allowedActions: (MentionRequestMutation | "reply")[];
+  source: MentionRequestSource;
+  humanReplyId?: string;
+  proxyReplyId?: string;
+}
+
+export type MentionRequestMessage = Pick<Message, "id" | "body" | "author" | "createdAt" | "threadId">;
+export type MentionEvidenceSource = Omit<MentionRequestSource, "workRef">;
+
+export interface MentionRequestDetail {
+  request: MentionRequest;
+  message: MentionRequestMessage;
+  references: MentionRequestMessage[];
+  canDraft?: boolean;
+  workUnavailable?: boolean;
+  agreements?: {
+    scope: "channel" | "topic";
+    text: string;
+    revision: number;
+    source: MentionEvidenceSource;
+    createdAt: string;
+  }[];
+  work?: {
+    id: string;
+    number: number;
+    title: string;
+    status: ChannelBoardItem["state"];
+    assignee?: ChannelMember;
+    updatedAt: string;
+    source: MentionEvidenceSource;
+  };
+}
+
 export interface AppNotification {
   id: string;
   kind: NotificationKind;
@@ -6817,6 +6887,7 @@ export interface AppNotification {
    */
   feedbackable?: boolean;
   feedback?: NotificationFeedback | null;
+  request?: MentionRequest;
 }
 
 /** "Don't notify me about this kind" / "Should have told me sooner". */

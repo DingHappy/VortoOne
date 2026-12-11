@@ -124,13 +124,10 @@ async def _inbox_call(member_id: str, action):
     root, who = os.getcwd(), _actor(member_id)
 
     def run():
-        try:
-            mentions = app_mentions.items(root, who)
-        except app_mentions.MentionsUnavailable:
-            mentions = []
-        extra = {"waiting": (), "mentions": mentions,
-                 "save_mentions": lambda changed: app_mentions.save(root, who, changed)}
-        with MemberRegistry(root).while_member_active(who):
+        mentions = app_mentions.items(root, who)
+        with MemberRegistry(root).while_actor_current(who) as state:
+            extra = {"waiting": (), "mentions": mentions,
+                     "save_mentions": lambda changed, field: app_mentions.save(root, who, changed, field, state=state)}
             return action(root, extra)
     try:
         return await asyncio.to_thread(run)
@@ -138,7 +135,7 @@ async def _inbox_call(member_id: str, action):
         raise _refuse(401, "设备授权无效或已到期") from None
     except app_notice_inbox.NoticeMissing:
         raise _refuse(404, "没有这条通知") from None
-    except (Damaged, app_notice_inbox.InboxUnavailable, OSError):
+    except (Damaged, app_notice_inbox.InboxUnavailable, app_mentions.MentionsUnavailable, OSError):
         raise _refuse(503, "收件箱暂时读不出来") from None
     except ValueError as error:
         raise _refuse(400, str(error)) from None

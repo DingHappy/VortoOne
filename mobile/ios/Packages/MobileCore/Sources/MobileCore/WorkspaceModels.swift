@@ -876,6 +876,27 @@ public struct V2Message: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var goalCard: V2GoalCardRef? {
         V2GoalCardRef(meta: meta)
     }
+
+    public var personalProxy: V2PersonalProxyReply? {
+        guard author.type == "agent", let fields = meta?["personalProxy"]?.objectValue,
+              let userId = fields["onBehalfOfUserId"]?.stringValue, !userId.isEmpty,
+              author.id == "personal-proxy:\(userId)",
+              let source = fields["source"]?.objectValue,
+              source["channelId"]?.stringValue == channelId,
+              let messageId = source["messageId"]?.stringValue, !messageId.isEmpty
+        else { return nil }
+        return V2PersonalProxyReply(
+            onBehalfOfUserId: userId,
+            onBehalfOfName: fields["onBehalfOfName"]?.stringValue,
+            sourceMessageId: messageId
+        )
+    }
+}
+
+public struct V2PersonalProxyReply: Equatable, Sendable {
+    public let onBehalfOfUserId: String
+    public let onBehalfOfName: String?
+    public let sourceMessageId: String
 }
 
 // MARK: - Topic goals (ADR-038 step 7)
@@ -1150,6 +1171,11 @@ public struct V2NotificationLatest: Codable, Equatable, Sendable {
     public let detail: String?
 }
 
+public struct V2NotificationRequest: Codable, Equatable, Sendable {
+    public let kind: String
+    public let state: String
+}
+
 public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let kind: String
@@ -1158,6 +1184,7 @@ public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
     public let count: Int
     public let source: V2NotificationSource
     public let latest: V2NotificationLatest
+    public let request: V2NotificationRequest?
     public var readAt: String?
     public let doneAt: String?
     public let createdAt: String
@@ -1168,6 +1195,17 @@ public struct V2Notification: Codable, Equatable, Identifiable, Sendable {
     public var targetChannelId: String? { source.channelId ?? source.dmId }
 
     public var headline: String {
+        let requestLabel: String?
+        switch (request?.state, request?.kind) {
+        case ("answered", _): requestLabel = "我的助理已代答"
+        case ("pending", "decision"): requestLabel = "需要我决定"
+        case ("pending", _), ("accepted", _): requestLabel = "有人在等我"
+        default: requestLabel = nil
+        }
+        if let requestLabel {
+            if let title = latest.title, !title.isEmpty { return "\(requestLabel) · \(title)" }
+            return requestLabel
+        }
         if let title = latest.title, !title.isEmpty { return title }
         if let label = source.label, !label.isEmpty {
             switch kind {
@@ -1779,6 +1817,7 @@ public enum V2RealtimeFrame: Equatable, Sendable {
     case approvalCreated(channelId: String, approval: V2Approval)
     case approvalDecided(channelId: String, approval: V2Approval)
     case notificationUpserted(notification: V2Notification)
+    case notificationRemoved(id: String)
     case notificationCounts(unread: Int, waiting: Int)
     case error(code: String, channelId: String?)
     case unknown
@@ -1861,6 +1900,10 @@ public enum V2RealtimeFrame: Equatable, Sendable {
                    let nData = try? JSONSerialization.data(withJSONObject: obj),
                    let notice = try? decoder.decode(V2Notification.self, from: nData) {
                     return .notificationUpserted(notification: notice)
+                }
+            case "notification.removed":
+                if let id = event["id"] as? String {
+                    return .notificationRemoved(id: id)
                 }
             case "notification.counts":
                 return .notificationCounts(

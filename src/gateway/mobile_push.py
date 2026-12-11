@@ -191,6 +191,53 @@ async def _push_via_platform(
         return False
 
 
+def _member_subject(root: str, member_id: str, issuer: str) -> str | None:
+    from src.workflow.members.accounts import Damaged, MemberAccounts
+
+    try:
+        accounts = MemberAccounts(root)
+        account_id = accounts.account_of(member_id)
+        account = accounts.get(account_id) if account_id else None
+    except (Damaged, OSError, ValueError):
+        return None
+    external = (account or {}).get("external_identity")
+    if isinstance(external, dict) and str(external.get("issuer") or "").strip().rstrip("/") == issuer:
+        return str(external.get("subject") or "").strip() or None
+    return None
+
+
+async def has_push_targets(root: str, member_id: str | None) -> bool | None:
+    """Check the same direct and relay registrations used by push_member and push_owner.
+
+    Return None for unavailable registration data so patrol does not reset its baseline.
+    """
+    from src.gateway.member_devices import MemberDevices
+    from src.gateway.mobile_devices import MobileDevices, MobileStoreError
+    from src.gateway.platform_client import PlatformClientError, owner_external_subject, platform_client_from_root
+    from src.workflow.home_identity import ensure_home_identity
+
+    direct_unavailable = False
+    if configured():
+        try:
+            store = MobileDevices(root) if member_id is None else MemberDevices(root, member_id)
+            if store.push_targets():
+                return True
+        except (MobileStoreError, OSError, ValueError):
+            direct_unavailable = True
+    client = platform_client_from_root(root)
+    if client is not None:
+        subject = (owner_external_subject(root, client.base_url) if member_id is None
+                   else _member_subject(root, member_id, client.base_url))
+        if subject:
+            try:
+                home_id = str(ensure_home_identity(root)["home_instance_id"])
+                if await client.fetch_push_targets(home_id, subject=subject):
+                    return True
+            except PlatformClientError:
+                return None
+    return None if direct_unavailable else False
+
+
 async def push_owner(
     root: str,
     text: str,
@@ -247,7 +294,6 @@ async def push_member(
     """推给这个成员自己登记的手机（支持本地直推 APNs 与瘦登录平台密文中继），绝不碰所有者的。"""
     from src.gateway.member_devices import MemberDevices
     from src.gateway.platform_client import platform_client_from_root
-    from src.workflow.members.accounts import Damaged, MemberAccounts
 
     delivered = False
     if configured():
@@ -269,21 +315,11 @@ async def push_member(
 
     plat_client = platform_client_from_root(root)
     if plat_client is not None:
-        try:
-            accounts = MemberAccounts(root)
-            acct_id = accounts.account_of(member_id)
-            acct = accounts.get(acct_id) if acct_id else None
-        except (Damaged, OSError, ValueError):
-            acct = None
-        ext = (acct or {}).get("external_identity")
-        if (
-            isinstance(ext, dict)
-            and str(ext.get("issuer") or "").strip().rstrip("/") == plat_client.base_url
-            and str(ext.get("subject") or "").strip()
-        ):
+        subject = _member_subject(root, member_id, plat_client.base_url)
+        if subject:
             relay_ok = await _push_via_platform(
                 root,
-                subject=str(ext["subject"]).strip(),
+                subject=subject,
                 text=text,
                 route_hint=route_hint or {"kind": "message"},
             )

@@ -133,10 +133,12 @@ export function desktopNotice(
     title: oneLine(t(`desktopNotice.${kind}`), NOTICE_TITLE_MAX),
     // The snippet, an approval's action, or the word for a GIF, a sticker or a voice message (ADR 0091, 0100).
     body: oneLine(
-      noticeLine(n, (media) => mediaWord(t, media)),
+      n.request ? t("mentions.request.desktop") : noticeLine(n, (media) => mediaWord(t, media)),
       NOTICE_BODY_MAX,
     ),
-    path: target ? targetPath(orgId, target) : `/org/${encodeURIComponent(orgId)}/notifications`,
+    path: n.request
+      ? `/org/${encodeURIComponent(orgId)}/notifications?open=${encodeURIComponent(n.id)}`
+      : target ? targetPath(orgId, target) : `/org/${encodeURIComponent(orgId)}/notifications`,
   };
 }
 

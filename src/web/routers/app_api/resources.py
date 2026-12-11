@@ -128,6 +128,7 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
     ``extra`` 里是现算的两样：``waiting`` 此刻等这个人决定的审批（与审批页同一份，``app_waiting``，在事件循环里算）；
     ``mentions`` 团队频道里 @ 他的消息（``app_mentions``），连同存它们已读/完成状态的 ``save_mentions``。"""
     from src.utils.home_maintenance import HomeMaintenanceError
+    from src.web.app_mentions import MentionsUnavailable
 
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -139,16 +140,17 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
 
     def run():
         from src.web import app_mentions
-        try:
-            mentions = app_mentions.items(root, who)
-        except app_mentions.MentionsUnavailable:
-            mentions = []                     # 频道读不出来时收件箱其余部分照常；「@我」这次是空的
-        extra = {"waiting": waiting, "mentions": mentions,
-                 "save_mentions": lambda changed: app_mentions.save(root, who, changed)}
+        mentions = app_mentions.items(root, who)
+
+        def call(member, state=None):
+            return action(root, member, {"waiting": waiting, "mentions": mentions,
+                                        "save_mentions": lambda changed, field: app_mentions.save(
+                                            root, who, changed, field, state=state)})
+
         if who.is_owner:
-            return action(root, None, extra)
-        with MemberRegistry(root).while_member_active(who):
-            return action(root, who.id, extra)
+            return call(None)
+        with MemberRegistry(root).while_actor_current(who) as state:
+            return call(who.id, state)
 
     try:
         return await asyncio.to_thread(run)
@@ -158,7 +160,7 @@ async def _notifications_call(request: Request, org_id: str, action, *, write=Fa
         return _error(409, "unavailable", "成员登记暂时读不出来")
     except app_notice_inbox.NoticeMissing as error:
         return _error(404, "not_found", str(error))
-    except (app_notice_inbox.InboxUnavailable, HomeMaintenanceError, OSError):
+    except (app_notice_inbox.InboxUnavailable, MentionsUnavailable, HomeMaintenanceError, OSError):
         return _error(409, "unavailable", "无法读取或保存通知状态")
     except ValueError as error:
         return _error(400, "invalid", str(error))
@@ -290,6 +292,123 @@ async def snooze_notice(org_id: str, notice_id: str, body: _SnoozeNotice, reques
     return await _notifications_call(request, org_id, lambda root, member, extra: app_notice_inbox.set_status(
         root, notice_id, "snooze", app_notice_inbox.snooze_time(body.until), member_id=member, **extra),
         write=True)
+
+
+class _MentionAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["follow_up", "accept", "decline", "resolve", "reopen"]
+    expectedRevision: int = Field(ge=1)
+    clientId: str = Field(min_length=1, max_length=120)
+
+
+_MENTION_REQUEST = _ORG + "/mention-requests/{request_id}"
+
+
+def _mention_response(result):
+    response = result if isinstance(result, Response) else JSONResponse(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get(_MENTION_REQUEST, member=member_auth.ALLOW)
+async def mention_request(org_id: str, request_id: str, request: Request):
+    result = await _team_call(request, org_id, lambda service, actor: service.person_mentions.detail(actor, request_id))
+    return _mention_response(result)
+
+
+@router.post(_MENTION_REQUEST + "/actions", member=member_auth.ALLOW)
+async def mention_request_action(org_id: str, request_id: str, body: _MentionAction, request: Request):
+    result = await _team_call(request, org_id, lambda service, actor: service.person_mentions.action(
+        actor, request_id, body.action, body.expectedRevision, body.clientId))
+    return _mention_response(result)
+
+
+@router.post(_MENTION_REQUEST + "/draft", member=member_auth.ALLOW)
+async def mention_request_draft(org_id: str, request_id: str, request: Request):
+    from src.web import app_member_assistant
+
+    async def current():
+        return await _team_call(request, org_id, lambda service, actor: (
+            actor, service.person_mentions.detail(actor, request_id)))
+
+    before = await current()
+    if isinstance(before, Response):
+        return _mention_response(before)
+    actor, detail = before
+    if not detail["canDraft"]:
+        return _mention_response(_error(503, "mention.draft_unavailable", "暂时无法准备草稿，你仍可以查看依据"))
+    try:
+        draft = await app_member_assistant.draft_mention_reply(_pkg()._root(org_id), actor, detail)
+    except app_member_assistant.Unavailable as error:
+        return _mention_response(_error(503, "mention.draft_unavailable", str(error)))
+    after = await current()
+    if isinstance(after, Response):
+        return _mention_response(after)
+    if before != after:
+        return _mention_response(_error(409, "mention.draft_changed", "请求或依据已更新，请刷新后重试"))
+    return _mention_response({"draft": draft})
+
+
+_PROGRESS_WORK = _ORG + "/channels/{channel_id}/work/{work_ref}"
+
+
+class _ProgressPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+    expectedRevision: int = Field(ge=0)
+    days: int = Field(default=7, ge=1, le=30)
+
+
+class _ProgressQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    personId: str = Field(min_length=1, max_length=120)
+    clientId: str = Field(min_length=1, max_length=120)
+
+
+def _check_progress_actor(request, actor):
+    from src.workflow.members.person_mentions import MentionConflict
+
+    if request.headers.get("x-vortoone-expected-author-id", actor.id) != actor.id:
+        raise MentionConflict("登录账号已经更换，请切回原账号")
+
+
+@router.get(_PROGRESS_WORK + "/progress-policy", member=member_auth.ALLOW)
+async def progress_policy(org_id: str, channel_id: str, work_ref: str, request: Request):
+    from src.workflow.members.person_mention_proxy import ProgressProxy
+
+    result = await _team_call(request, org_id, lambda service, actor: ProgressProxy(service).policy(
+        actor, channel_id, work_ref), channel_id=channel_id)
+    return _mention_response(result if result is not None else _error(404, "not_found", "没有这个频道"))
+
+
+@router.put(_PROGRESS_WORK + "/progress-policy", member=member_auth.ALLOW)
+async def set_progress_policy(org_id: str, channel_id: str, work_ref: str, body: _ProgressPolicy, request: Request):
+    from src.workflow.members.person_mention_proxy import ProgressProxy
+
+    def change(service, actor):
+        _check_progress_actor(request, actor)
+        return ProgressProxy(service).policy(actor, channel_id, work_ref, allow=body.enabled,
+                                             expected=body.expectedRevision, days=body.days)
+
+    result = await _team_call(request, org_id, change, channel_id=channel_id)
+    return _mention_response(result if result is not None else _error(404, "not_found", "没有这个频道"))
+
+
+@router.post(_PROGRESS_WORK + "/progress-query", member=member_auth.ALLOW)
+async def query_work_progress(org_id: str, channel_id: str, work_ref: str, body: _ProgressQuery, request: Request):
+    from src.workflow.members.person_mention_proxy import ProgressProxy
+
+    def post(service, actor):
+        _check_progress_actor(request, actor)
+        return ProgressProxy(service).request(actor, channel_id, work_ref, body.personId, body.clientId)
+
+    posted = await _team_call(request, org_id, post, channel_id=channel_id)
+    if not isinstance(posted, tuple):
+        return _mention_response(posted if posted is not None else _error(404, "not_found", "没有这个频道"))
+    message, request_id = posted
+    reply = await _team_call(request, org_id, lambda service, actor: ProgressProxy(service).publish(
+        actor, channel_id, request_id), channel_id=channel_id) if request_id else None
+    return _mention_response({"message": message, **({"reply": reply} if isinstance(reply, dict) else {})})
 
 
 class _NoticeFeedback(BaseModel):

@@ -4,15 +4,17 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from src.agents import identity_groups as rules
 from src.agents.principal import MEMBER, Principal
 from src.gateway.session_store import ChannelNameConflict, channel_metadata, normalize_channel
-from src.workflow.members import channel_threads, inbox_events
-from src.workflow.members.channel_history import AGENT_AUTHOR, OWNER_KEY, ChannelHistory, _before, _stamp
+from src.workflow.members import channel_threads, inbox_events, person_mentions
+from src.workflow.members.channel_history import (
+    AGENT_AUTHOR, OWNER_KEY, PERSONAL_PROXY_AUTHOR, ChannelHistory, _before, _stamp,
+)
 from src.workflow.members.registry import (
     ADMIN_ASK_COOLDOWN, ADMIN_ASK_TTL, MAX_CHANNEL_AGENT_ASKS, Damaged, MemberRegistry, Missing, Refused,
     _iso, _member_act_level,
@@ -74,6 +76,7 @@ class TeamChannels:
         self.history.cards = self.cards
         self.owner_id = owner_id
         self.owner_name = owner_name
+        self.person_mentions = person_mentions.PersonMentions(self)
 
     @staticmethod
     def _actor_key(actor):
@@ -166,6 +169,11 @@ class TeamChannels:
                                               "authorId": self.history.person_id(latest["author"]),
                                               "authorName": self.owner_name if latest["author"] == OWNER_KEY else person.get("name"),
                                               "preview": " ".join(latest["body"].split())[:140], "createdAt": latest["created"]}
+                        if latest["author"].startswith(PERSONAL_PROXY_AUTHOR):
+                            public = self.history.message(latest, person_key)
+                            proxy = public.get("meta", {}).get("personalProxy") or {}
+                            row["lastMessage"].update(authorType="agent", authorId=public["author"]["id"],
+                                                      authorName=f"{proxy.get('onBehalfOfName', '')} 的个人助理")
                 result.append(row)
             return result
 
@@ -505,23 +513,24 @@ class TeamChannels:
         """agent 交回的话。发之前再核对一次：频道还在、没归档、agent 还在里面；不满足就不发（抛 Missing）。
         client 让同一件事的回答只发一次（重试、重启后补发都落到同一条）。
         authorize(state)：在同一把锁里再做的核对（比如频道呼叫的发起人权限），不通过就抛错不发。"""
-        recipients: list[str] = []
         with self.registry._locked_state() as state:
             channel = state["channels"].get(channel_id)
             if channel is None or channel["archived"] or staff_id not in (channel.get("agents") or {}):
                 raise Missing("agent 已不在这个频道里，没有发出回答")
             if authorize is not None:
                 authorize(state)
-            message = self.history.append(channel_id, AGENT_AUTHOR + agent_id, text, client, thread, reply_to, False,
-                                          mission_card=mission_card)
+            author = AGENT_AUTHOR + agent_id
+            if author.startswith(PERSONAL_PROXY_AUTHOR):
+                raise Refused("频道专员不能使用个人代答身份")
+            with self.history.database(write=True) as conn:
+                message, created = self.history.append_in(conn, channel_id, author, text, client, thread, reply_to,
+                                                          False, mission_card=mission_card)
+                recipients = self.person_mentions.record(conn, state, channel, author, message, created)
             if cards_of is not None:                # 这件事发的投票、选择卡：和回答同时出现，不留空档
                 self.cards.attach(cards_of, message["id"])
                 message = self.history.messages(channel_id, None, thread=thread, after=message["sequence"] - 1,
                                                 limit=1)[0]
-            if "@" in str(text or ""):
-                recipients = [person for person in channel["joined"] if person != OWNER_KEY]
-        if recipients:
-            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel_id)
+        self._notify_post_mentions(channel, author, text, recipients, human=False)
         return message
 
     # ── agent 在频道里发的投票和选择卡 ──
@@ -568,8 +577,16 @@ class TeamChannels:
             _, access = self._find(state, actor, card["channel"], joined=True)
             if "talk_to_agents" not in access.permissions:
                 raise Refused("你在这个频道里没有叫 agent 办事的权限")
-            message = self.history.append(card["channel"], self._actor_key(actor), body, client, card["thread"], None, False)
-            return card, message
+            author = self._actor_key(actor)
+            group = self._may_mention_group(state, actor)
+            with self.history.database(write=True) as conn:
+                message, created = self.history.append_in(conn, card["channel"], author, body, client,
+                                                          card["thread"], None, False)
+                recipients = self.person_mentions.record(conn, state, channel, author, message, created,
+                                                         group_allowed=group)
+        if created:
+            self._notify_post_mentions(channel, author, body, recipients, human=group)
+        return card, message
 
     def answer_choices(self, actor, card_id, picks, others, client):
         """先答的算。答案作为这个人的一条消息发在话题里，返回 (卡片, 消息)；调用方再把它交给 agent。"""
@@ -603,10 +620,18 @@ class TeamChannels:
                                            written if any(written) else None):
                 from src.workflow.members.channel_cards import CardConflict
                 raise CardConflict("choices.answered", "这张选择卡已经有人答过了")
-            message = self.history.append(card["channel"], self._actor_key(actor), "\n".join(lines), client,
-                                          card["thread"], None, False)
+            author = self._actor_key(actor)
+            typed = "\n".join(text for text in written if text)
+            group = bool(person_mentions.GROUP_TOKEN.search(typed)) and self._may_mention_group(state, actor)
+            with self.history.database(write=True) as conn:
+                message, created = self.history.append_in(conn, card["channel"], author, "\n".join(lines), client,
+                                                          card["thread"], None, False)
+                recipients = self.person_mentions.record(conn, state, channel, author, message, created,
+                                                         mention_text=typed, group_allowed=group)
             self.cards.answer_message(card_id, message["id"])
-            return card, message
+        if created:
+            self._notify_post_mentions(channel, author, typed, recipients, human=group)
+        return card, message
 
     def require_owner(self, actor):
         self._require_owner(self.registry.snapshot(), actor)
@@ -650,6 +675,13 @@ class TeamChannels:
                 if archived:
                     state["channel_agent_asks"] = {key: item for key, item in state["channel_agent_asks"].items()
                                                    if item["channel"] != channel_id}
+                    with self.history.database() as conn:
+                        has_requests = person_mentions.exists(conn)
+                    if has_requests:
+                        with self.history.database(write=True) as conn:
+                            person_mentions.cancel_proxy(conn, channel_id)
+        if archived:
+            inbox_events.notify_workspace(self.registry.root)
 
     def delete(self, actor, channel_id, name, *, busy=False, dry_run=False):
         """所有者永久删掉一个频道和它的全部内容（消息、话题、话题上的 Mission、投票卡、已读和静音）。
@@ -672,10 +704,12 @@ class TeamChannels:
                 conn.execute("DELETE FROM messages WHERE channel = ?", (channel_id,))
                 conn.execute("DELETE FROM read_markers WHERE channel = ?", (channel_id,))
                 conn.execute("DELETE FROM channel_mutes WHERE channel = ?", (channel_id,))
+                conn.execute("DELETE FROM person_mention_progress_policies WHERE channel = ?", (channel_id,))
             self.cards.forget_channel(channel_id)
             del state["channels"][channel_id]
             state["channel_agent_asks"] = {key: item for key, item in state["channel_agent_asks"].items()
                                            if item["channel"] != channel_id}
+        inbox_events.notify_workspace(self.registry.root)
 
     def join(self, actor, channel_id, joining):
         with self.registry._change() as state:
@@ -685,6 +719,8 @@ class TeamChannels:
                 self._add_person(state, channel, person, _stamp(datetime.now(timezone.utc)))
             elif access.joined:
                 channel["joined"].pop(person)
+        if not joining:
+            inbox_events.notify_member(self.registry.root, actor.id)
 
     def set_person(self, actor, channel_id, person, joined):
         with self.registry._change() as state:
@@ -694,6 +730,8 @@ class TeamChannels:
                 self._add_person(state, channel, person, _stamp(datetime.now(timezone.utc)))
             else:
                 channel["joined"].pop(person, None)
+        if not joined:
+            inbox_events.notify_member(self.registry.root, self.history.person_id(person))
 
     def roster(self, actor, channel_id, *, agents=None):
         state = self.registry.snapshot()
@@ -751,7 +789,8 @@ class TeamChannels:
             channel["overrides"] = rest + [result]
             return self._describe_override(result)
 
-    def search(self, actor, needle, *, channel_ids=None, after="", before="", oldest=False, limit=20):
+    def search(self, actor, needle, *, channel_ids=None, after="", before="", oldest=False, limit=20,
+               legacy_mentions=False):
         """调用人读得到的团队频道（已加入、未归档）里含这段文字的消息。after/before 是带时区的 ISO 时间。"""
         after, before = (_before(value) if value else "" for value in (after, before))
         with self.registry._locked_state() as state, self.history.database() as conn:
@@ -760,9 +799,11 @@ class TeamChannels:
                         if not channel["archived"] and self._access(state, actor, channel).joined
                         and (channel_ids is None or key in channel_ids)}
             rows = self.history.search(conn, list(readable), needle, after=after, before=before, oldest=oldest,
-                                       limit=limit)
+                                       limit=limit, legacy_mentions=legacy_mentions)
             hits = []
             for row in rows:
+                if legacy_mentions and channel_threads.read(conn, row["thread"] or row["id"]).archived_at:
+                    continue
                 author = row["author"]
                 name = self.owner_name if author == OWNER_KEY else state["members"].get(author, {}).get("name", "")
                 title = None
@@ -774,7 +815,8 @@ class TeamChannels:
                     title = (root["body"].strip().splitlines() or [""])[0][:80] if root is not None else ""
                 hits.append({"message": self.history.message(row, self._actor_key(actor)),
                              "channelName": readable[row["channel"]]["title"], "authorName": name,
-                             "threadTitle": title})
+                             "threadTitle": title, **({"legacyDirect": bool(row["legacy_direct"])}
+                                                       if legacy_mentions else {})})
             return hits
 
     def can_read(self, actor, channel_id):
@@ -856,23 +898,39 @@ class TeamChannels:
         return message
 
     def post_with_receipt(self, actor, channel_id, text, *, client_id=None, thread=None, reply_to=None,
-                          opened=False, media=None, card=None):
+                          opened=False, media=None, card=None, person_request=None):
+        from src.workflow.board.store import Board
+
         with self.registry._locked_state() as state:
             channel, _ = self._find(state, actor, channel_id, archived=False, joined=True, permission="post")
-            author_key = self._actor_key(actor)
-            with self.history.database(write=True) as conn:
+            author = self._actor_key(actor)
+            group_allowed = self._may_mention_group(state, actor)
+            work_ref = person_request.get("workRef") if person_request else None
+            replay = work_ref and client_id and self.history.has_client_message(channel_id, author, client_id)
+            board = Board(self.registry.root)
+            work = board.locked_issues({work_ref}) if work_ref and not replay and board.path.is_file() else nullcontext({})
+            with work as issues, self.history.database(write=True) as conn:
                 message, created = self.history.append_in(
-                    conn, channel_id, author_key, text, client_id, thread, reply_to, opened, media, card)
+                    conn, channel_id, author, text, client_id, thread, reply_to, opened, media, card)
+                recipients = self.person_mentions.record(conn, state, channel, author, message, created,
+                                                         person_request, issues.get(work_ref),
+                                                         group_allowed=group_allowed)
+                if created and self.person_mentions.human_reply(conn, state, actor, message, reply_to):
+                    recipients.add(author)
         if created:
-            self._notify_post_mentions(channel, author_key, text)
+            self._notify_post_mentions(channel, author, text, recipients, human=group_allowed)
         return message, created
 
-    def _notify_post_mentions(self, channel, author_key, text):
-        if "@" not in str(text or ""):
-            return
-        recipients = [person for person in channel["joined"] if person != OWNER_KEY and person != author_key]
+    @staticmethod
+    def _may_mention_group(state, actor):
+        owner, held = MemberRegistry._actor(state, actor)
+        return rules.has(person_mentions.MENTION_EVERYONE, held, MemberRegistry._posts(state), owner=owner)
+
+    def _notify_post_mentions(self, channel, author, text, recipients, *, human):
+        if human and person_mentions.GROUP_TOKEN.search(text):
+            recipients = recipients | (channel["joined"].keys() - {author})
         if recipients:
-            inbox_events.notify_members(self.registry.root, recipients, channel_id=channel["id"])
+            inbox_events.notify_members(self.registry.root, [self.history.person_id(key) for key in recipients])
 
     def voice_receipt(self, actor, channel_id, thread, reply_to, client):
         with self.registry._locked_state() as state:
@@ -976,11 +1034,17 @@ class TeamChannels:
                                            change="context" if self.history.is_range(row) else "title")
                 elif action in ("move", "return"):         # 选段话题：拿出频道 / 放回频道
                     row = (self.history.move_range if action == "move" else self.history.return_range)(conn, row)
+                    person_mentions.relocate_sources(conn, channel["id"])
                 else:
                     channel_threads.apply(conn, channel["id"], thread_id, self._actor_key(actor), action,
                                           _stamp(datetime.now(timezone.utc)))
-                return self.history.thread_summary(conn, channel["id"], row, channel["title"],
-                                                   reader=self._thread_reader(actor, channel), can_manage=True)
+                if action in ("archive", "move", "return"):
+                    person_mentions.cancel_proxy(conn, channel["id"], thread=thread_id)
+                result = self.history.thread_summary(conn, channel["id"], row, channel["title"],
+                                                     reader=self._thread_reader(actor, channel), can_manage=True)
+        if action in ("archive", "unarchive", "move", "return"):
+            inbox_events.notify_workspace(self.registry.root)
+        return result
 
     def create_thread_range(self, actor, channel_id, context_channel_id, first, last, excluded, title):
         if context_channel_id not in (None, channel_id):
@@ -1006,6 +1070,7 @@ class TeamChannels:
                     raise channel_threads.ThreadRangeUnavailable("只有从频道选段建立的话题可以调整选段")
             with self.history.database(write=True) as conn:
                 changed = self.history.change_range(conn, row, selection, _thread_title(title), set_title=set_title)
+                person_mentions.relocate_sources(conn, channel["id"])
                 return self.history.thread_summary(conn, channel["id"], changed, channel["title"],
                                                    reader=self._thread_reader(actor, channel), can_manage=True)
 
@@ -1017,6 +1082,8 @@ class TeamChannels:
                     raise Refused("没有管理这个话题的权限")
             with self.history.database(write=True) as conn:
                 self.history.remove_range(conn, row)
+                person_mentions.cancel_proxy(conn, row["channel"], thread=thread_id)
+        inbox_events.notify_workspace(self.registry.root)
 
     def _thread_reader(self, actor, channel):
         person = self._actor_key(actor)
@@ -1055,8 +1122,7 @@ class TeamChannels:
         with self.registry._locked_state() as state:
             self._find(state, actor, channel_id, archived=False, joined=True)
             self.history.mark_read(channel_id, self._actor_key(actor))
-        if getattr(actor, "is_member", False):
-            inbox_events.notify_member(self.registry.root, actor.id)
+        inbox_events.notify_member(self.registry.root, actor.id)
 
     def set_muted(self, actor, channel_id, muted):
         with self.registry._locked_state() as state:

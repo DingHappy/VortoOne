@@ -56,6 +56,11 @@ def _handle_owners(value: dict[str, Any]) -> dict[str, str]:
     return owners
 
 
+def reserved_person_handle(root: str, handle: str) -> bool:
+    lowered = handle.casefold()
+    return lowered == "owner" or is_member_id(lowered) or lowered in _handle_owners(read_preferences(root))
+
+
 def check_agent_handle(root: str, handle: str) -> None:
     """Use the same reservation as profile writes while the staff registry lock is held."""
     # Legacy staff can already use system names such as "assistant"; the Desktop creator

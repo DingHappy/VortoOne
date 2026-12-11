@@ -41,6 +41,8 @@ export function storedStrings(key: string): string[] {
 
 /** Keep the stored keys stable so existing data survives both upgrades and rollbacks. */
 export const STORAGE_KEYS = {
+  /** Current browser tab's unacknowledged work progress request IDs, scoped to sender and work. */
+  workProgress: "agentes.workProgress",
   theme: "agentes.theme",
   lastOrg: "agentes.lastOrg",
   /** The last page shown in each workspace (JSON, by workspace id): where "Onde você parou" opens (ADR 0108). */

@@ -12,12 +12,13 @@ from datetime import datetime, timedelta, timezone
 from heapq import nlargest
 from pathlib import Path
 
-from src.workflow.members import channel_threads, thread_reads
+from src.workflow.members import channel_threads, person_mentions, thread_reads
 from src.workflow.members.registry import Damaged, Missing
 
 OWNER_KEY = "owner"
 # 频道里 agent 发的消息：作者记成 "agent:<界面上的 agent id>"。人的键（成员 id、owner）不会以它开头。
 AGENT_AUTHOR = "agent:"
+PERSONAL_PROXY_AUTHOR = AGENT_AUTHOR + "personal-proxy:"
 AGENT_REPLY_PREVIEW_LENGTH = 500
 
 
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS messages (
     thread_range TEXT,
     removed INTEGER NOT NULL DEFAULT 0,
     mission_card TEXT,
+    mention_meta TEXT,
     UNIQUE (channel, author, client)
 );
 CREATE INDEX IF NOT EXISTS messages_in_channel ON messages(channel, sequence);
@@ -282,6 +284,11 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN removed INTEGER NOT NULL DEFAULT 0")
     if "mission_card" not in columns:
         conn.execute("ALTER TABLE messages ADD COLUMN mission_card TEXT")
+    if "mention_meta" not in columns:
+        conn.execute("ALTER TABLE messages ADD COLUMN mention_meta TEXT")
+    mentions = {row[1] for row in conn.execute("PRAGMA table_info(person_mention_posts)")}
+    if mentions and "group_allowed" not in mentions:
+        conn.execute("ALTER TABLE person_mention_posts ADD COLUMN group_allowed INTEGER NOT NULL DEFAULT 0")
     steps = {row[1] for row in conn.execute("PRAGMA table_info(mission_steps)")}
     if "launch_ready" not in steps:
         conn.execute("ALTER TABLE mission_steps ADD COLUMN launch_ready INTEGER NOT NULL DEFAULT 0 "
@@ -333,6 +340,8 @@ class ChannelHistory:
         return self.owner_id if key == OWNER_KEY else key
 
     def author(self, key: str) -> dict:
+        if key.startswith(PERSONAL_PROXY_AUTHOR):
+            return {"type": "agent", "id": "personal-proxy:" + self.person_id(key.removeprefix(PERSONAL_PROXY_AUTHOR))}
         if key.startswith(AGENT_AUTHOR):
             return {"type": "agent", "id": key[len(AGENT_AUTHOR):]}
         return {"type": "person", "id": self.person_id(key)}
@@ -343,6 +352,12 @@ class ChannelHistory:
                   "mentionedAgentIds": [], "agentRunId": None,
                   "createdAt": row["created"], "sequence": row["sequence"]}
         meta = {}
+        mention_meta = row["mention_meta"] if "mention_meta" in row.keys() else None
+        if mention_meta:
+            stored = json.loads(mention_meta)
+            field = "personalProxy" if row["author"].startswith(PERSONAL_PROXY_AUTHOR) else "progressQuery"
+            if field in stored:
+                meta[field] = stored[field]
         if row["reply_to"]:
             meta["replyTo"] = row["reply_to"]
         if (context := _context(row)) is not None:
@@ -382,6 +397,8 @@ class ChannelHistory:
     @contextmanager
     def database(self, *, write=False):
         """Callers hold the member registry lock while checking access and writing."""
+        from src.workflow.members import person_mention_proxy
+
         if self.path.is_symlink():
             raise Damaged("频道记录不能是符号链接")
         if not write and not self.path.exists():
@@ -397,7 +414,8 @@ class ChannelHistory:
                 conn.create_function("has_text", 1, lambda text: bool(text.strip()), deterministic=True)
                 if write:
                     conn.execute("PRAGMA foreign_keys = ON")
-                    conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA + "COMMIT;")
+                    conn.executescript("BEGIN;" + _SCHEMA + channel_threads.SCHEMA + thread_reads.SCHEMA
+                                       + person_mentions.SCHEMA + person_mention_proxy.SCHEMA + "COMMIT;")
                     _migrate(conn)
                 yield conn
         except sqlite3.Error as error:
@@ -595,10 +613,12 @@ class ChannelHistory:
                                                 media, mission_card)
             return message
 
-    def append_in(self, conn, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None):
+    def append_in(self, conn, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None,
+                  *, mention_meta=None):
         """Append or read the exact prior message within the caller's transaction."""
         media = check_media(media)
         stored = json.dumps(media, ensure_ascii=False, sort_keys=True) if media else None
+        metadata = json.dumps(mention_meta, ensure_ascii=False, sort_keys=True) if mention_meta else None
         if client is not None:
             existing = conn.execute("SELECT * FROM messages WHERE channel = ? AND author = ? AND client = ?",
                                     (channel, actor, client)).fetchone()
@@ -606,7 +626,8 @@ class ChannelHistory:
                 if not _visible(existing):
                     raise Missing("没有这条消息")
                 if (existing["body"], existing["thread"], existing["reply_to"], existing["opened"],
-                        existing["media"]) != (body, thread, reply_to, int(opened), stored):
+                        existing["media"], existing["mention_meta"]) != (
+                        body, thread, reply_to, int(opened), stored, metadata):
                     raise ValueError("同一条消息的重试内容发生变化")
                 reactions = self.reactions(conn, [existing["id"]]).get(existing["id"])
                 return self.message(existing, actor, reactions=reactions), False
@@ -620,8 +641,9 @@ class ChannelHistory:
         message_id = str(uuid.uuid4())
         conn.execute(
             "INSERT INTO messages(id, channel, author, body, created, client, thread, reply_to, opened, media,"
-            " mission_card) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (message_id, channel, actor, body, now, client, thread, reply_to, int(opened), stored, mission_card))
+            " mission_card, mention_meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (message_id, channel, actor, body, now, client, thread, reply_to, int(opened), stored, mission_card,
+             metadata))
         if thread is not None:
             channel_threads.apply(conn, channel, thread, actor, "reopen", now)
         return self.message(self.find(conn, channel, message_id), actor), True
@@ -662,15 +684,27 @@ class ChannelHistory:
             return [self.message(row, viewer, reactions=reactions.get(row["id"]), conn=conn) for row in rows]
 
     @staticmethod
-    def search(conn, channels, needle, *, after="", before="", oldest=False, limit=20):
+    def search(conn, channels, needle, *, after="", before="", oldest=False, limit=20, legacy_mentions=False):
         """在这几个频道里按子串找消息（不分大小写），默认新的在前。语音没有文字，找不到。"""
         if conn is None or not channels or not needle:
             return []
         marks = ",".join("?" * len(channels))
         escaped = needle.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         ordinary_messages = " AND m.thread_range IS NULL" if _has_ranges(conn) else ""
+        direct = "1"
+        if legacy_mentions:
+            ordinary_messages += _visible_sql(conn)
+            cutoff = person_mentions.cutover(conn)
+            if cutoff is not None:
+                direct = (f"(m.sequence<={cutoff} AND NOT EXISTS "
+                          "(SELECT 1 FROM person_mention_posts mp WHERE mp.message=m.id))")
+                conn.create_function("group_mention", 1, lambda text: bool(person_mentions.GROUP_TOKEN.search(text)))
+                ordinary_messages += (f" AND ({direct} OR (group_mention(m.body) AND EXISTS "
+                                      "(SELECT 1 FROM person_mention_posts mp WHERE mp.message=m.id "
+                                      "AND mp.group_allowed=1)))")
         rows = conn.execute(
-            f"SELECT m.*, p.message IS NOT NULL AS pinned FROM messages m LEFT JOIN pins p ON p.message = m.id "
+            f"SELECT m.*, p.message IS NOT NULL AS pinned, {direct} AS legacy_direct "
+            f"FROM messages m LEFT JOIN pins p ON p.message = m.id "
             f"WHERE m.channel IN ({marks}) AND lower(m.body) LIKE ? ESCAPE '\\' AND m.created >= ? AND m.created < ?"
             f"{ordinary_messages} "
             f"ORDER BY m.sequence {'ASC' if oldest else 'DESC'} LIMIT ?",

@@ -838,6 +838,13 @@ async def confirm_channel_recommendation(org_id: str, channel_id: str, body: _Ch
     return JSONResponse(receipt, headers={"Cache-Control": "no-store"})
 
 
+class _PersonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    personId: str = Field(min_length=1, max_length=120)
+    kind: Literal["help", "decision"]
+    workRef: str | None = Field(default=None, min_length=1, max_length=120)
+
+
 class _Post(BaseModel):
     model_config = ConfigDict(extra="allow")
     body: str = ""
@@ -845,6 +852,7 @@ class _Post(BaseModel):
     threadId: str | None = None
     replyTo: str | None = None
     openThread: bool = False
+    personRequests: list[_PersonRequest] = Field(default_factory=list, max_length=1)
 
 
 def _over_message_limit(length: int, limit: int) -> JSONResponse:
@@ -861,6 +869,8 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
         caller = _who(request, _pkg()._root(org_id))
         if caller is None or caller.id != expected_author:
             return _error(409, "message.account_changed", "登录账号已经更换，请切回原账号再处理待发消息")
+    if body.personRequests and not is_team_channel(channel_id):
+        return _error(400, "invalid", "只有团队频道支持成员请求")
     codex = await _codex_channel(org_id, channel_id, request)
     if isinstance(codex, Response):
         return codex
@@ -918,13 +928,14 @@ async def post_message(org_id: str, channel_id: str, body: _Post, request: Reque
                 return media
         receipt = await _team_call(request, org_id, lambda service, actor: service.post_with_receipt(
             actor, channel_id, text, client_id=client_id, thread=body.threadId or None,
-            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media))
+            reply_to=body.replyTo or None, opened=bool(body.threadId and body.openThread), media=media,
+            person_request=body.personRequests[0].model_dump(exclude_none=True) if body.personRequests else None))
         if not isinstance(receipt, tuple):
             return receipt
         posted, created = receipt
         driving = None
         if posted.get("threadId"):
-            driving = await _note_goal_message(request, org_id, posted, wake=created)
+            driving = await _note_goal_message(request, org_id, posted, wake=created and not body.personRequests)
         if "@" in text:
             await _pkg()._call_channel_agents(request, org_id, channel_id, posted, replayed=not created, skip=driving)
         return posted

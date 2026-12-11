@@ -164,6 +164,10 @@ import type {
   NewAgentSetup,
   NoticePrefs,
   NotificationCount,
+  MentionRequest,
+  MentionRequestDetail,
+  WorkProgressPolicy,
+  WorkProgressResult,
   NotificationPage,
   OpenConsult,
   Organization,
@@ -1033,6 +1037,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         (await request<{ members: RosterMember[] }>(`${org(orgId)}/channels/${enc(channelId)}/roster`)).members,
       board: (orgId, channelId, signal) =>
         request<ChannelBoard>(`${org(orgId)}/channels/${enc(channelId)}/board`, { signal }),
+      askWorkProgress: (orgId, channelId, workRef, input, expectedAuthorId) =>
+        request<WorkProgressResult>(`${org(orgId)}/channels/${enc(channelId)}/work/${enc(workRef)}/progress-query`, {
+          json: input, headers: { "x-vortoone-expected-author-id": expectedAuthorId },
+        }),
+      workProgressPolicy: (orgId, channelId, workRef) =>
+        request<WorkProgressPolicy>(`${org(orgId)}/channels/${enc(channelId)}/work/${enc(workRef)}/progress-policy`),
+      setWorkProgressPolicy: (orgId, channelId, workRef, input, expectedAuthorId) =>
+        request<WorkProgressPolicy>(`${org(orgId)}/channels/${enc(channelId)}/work/${enc(workRef)}/progress-policy`, {
+          method: "PUT", json: input, headers: { "x-vortoone-expected-author-id": expectedAuthorId },
+        }),
       messageAgreement: (orgId, channelId, messageId) =>
         request<ChannelAgreement>(`${org(orgId)}/channels/${enc(channelId)}/consensus?messageId=${enc(messageId)}`),
       decideAgreement: (orgId, channelId, input) =>
@@ -1804,6 +1818,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
           query: { filter: query.filter, cursor: query.cursor, limit: query.limit },
         }),
       count: (orgId) => request<NotificationCount>(`${org(orgId)}/notifications/count`),
+      mentionRequest: (orgId, id, signal) =>
+        request<MentionRequestDetail>(`${org(orgId)}/mention-requests/${enc(id)}`, { signal }),
+      prepareMentionReply: (orgId, id, signal) =>
+        request<{ draft: string }>(`${org(orgId)}/mention-requests/${enc(id)}/draft`, { json: {}, signal }),
+      actOnMentionRequest: (orgId, id, input) =>
+        request<MentionRequest>(`${org(orgId)}/mention-requests/${enc(id)}/actions`, { json: input }),
       waiting: (orgId, channelId) => request<WaitingList>(`${org(orgId)}/waiting`, { query: { channelId } }),
       read: (orgId, id, read) =>
         request<AppNotification>(`${org(orgId)}/notifications/${enc(id)}/read`, { json: { read } }),

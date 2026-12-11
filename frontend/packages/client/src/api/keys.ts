@@ -230,6 +230,12 @@ export const keys = {
   reactions: (orgId: string, messageId: string) => ["org", orgId, "reactions", messageId] as const,
   /** Every notification read (prefix): lists per filter and the badge count. */
   notifications: (orgId: string) => ["org", orgId, "notifications"] as const,
+  mentionRequest: (orgId: string, viewerId: string, id: string) =>
+    ["org", orgId, "notifications", "mentionRequest", viewerId, id] as const,
+  workProgressPolicy: (orgId: string, channelId: string, workRef: string, viewerId: string) =>
+    ["org", orgId, "workProgressPolicy", channelId, workRef, viewerId] as const,
+  focusedNotice: (orgId: string, viewerId: string, id: string) =>
+    ["org", orgId, "notifications", "focus", viewerId, id] as const,
   notificationList: (orgId: string, filter: string) => ["org", orgId, "notifications", "list", filter] as const,
   notificationCount: (orgId: string) => ["org", orgId, "notifications", "count"] as const,
   /** "Esperando você": under the notifications prefix, so whatever refreshes the inbox refreshes it. */

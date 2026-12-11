@@ -87,8 +87,11 @@ const compareDone = (a: AppNotification, b: AppNotification) => (b.doneAt ?? "")
 
 /** The waiting section's order (question, approval), the newest first within a kind. */
 export function sortWaiting(list: AppNotification[]) {
+  const order = (n: AppNotification) => n.request
+    ? (n.request.kind === "decision" ? 2.25 : 2.5)
+    : WAITING_ORDER.indexOf(n.kind);
   return [...list].sort(
-    (a, b) => WAITING_ORDER.indexOf(a.kind) - WAITING_ORDER.indexOf(b.kind) || b.updatedAt.localeCompare(a.updatedAt),
+    (a, b) => order(a) - order(b) || b.updatedAt.localeCompare(a.updatedAt),
   );
 }
 
@@ -354,11 +357,17 @@ export function runFailedGroupOf(n: Pick<AppNotification, "kind" | "latest">) {
 
 /** How I answer from the inbox, if I can (through the endpoints that already exist). */
 export type ReplyTarget =
-  | { kind: "message"; channelId: string; threadId: string | null }
+  | { kind: "message"; channelId: string; threadId: string | null; replyTo?: string }
   | { kind: "issue"; issueId: string }
   | { kind: "question"; questionId: string };
 
 export function replyTarget(n: AppNotification): ReplyTarget | null {
+  if (n.request) {
+    const { channelId, threadId, messageId } = n.request.source;
+    return n.request.allowedActions.includes("reply")
+      ? { kind: "message", channelId, threadId: threadId ?? null, replyTo: messageId }
+      : null;
+  }
   const s = n.source;
   switch (n.kind) {
     case "agent_question":

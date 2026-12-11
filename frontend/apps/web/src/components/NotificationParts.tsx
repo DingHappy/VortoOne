@@ -257,6 +257,9 @@ export function Headline({
   if (n.kind === "team_watch") return <>{teamWatchLine(t, n)}</>;
   switch (n.kind) {
     case "mention":
+      if (n.request?.kind === "help") return t("mentions.request.fromHelp", { name });
+      if (n.request?.kind === "decision") return t("mentions.request.fromDecision", { name });
+      if (n.request?.kind === "progress") return t("mentions.request.fromProgress", { name });
       if (n.source.issueId) return k("mentionComment", { name });
       return n.source.threadId && label ? k("mentionIn", { name, label }) : k("mention", { name });
     case "thread_reply":

@@ -15,9 +15,11 @@ import hashlib
 import uuid
 from datetime import datetime, timezone
 
+from src.agents import identity_groups as rules
+from src.workflow.members import person_mentions
 from src.workflow.members.channel_history import _stamp
 from src.workflow.members.mission_drafts import MissionDrafts, _has_table, setter_of
-from src.workflow.members.registry import Missing, Refused
+from src.workflow.members.registry import MemberRegistry, Missing, Refused
 
 MAX_STEPS = 10
 # setter：设这个目标的成员，能做「决定」成员能做的，还能收尾、取消和改设置；管拍板人只有所有者
@@ -260,11 +262,15 @@ class MissionRuns:
                 receipt = conn.execute("SELECT task_id, delivered FROM mission_reply_receipts WHERE message_id = ?",
                                        (message_id,)).fetchone()
                 return message_id, None, receipt["task_id"] if receipt and receipt["delivered"] else None
+            owner, held = MemberRegistry._actor(state, actor)
+            group_allowed = rules.has(person_mentions.MENTION_EVERYONE, held, MemberRegistry._posts(state), owner=owner)
+            recipients = self.channels.person_mentions.record(
+                conn, state, channel_row, author, message, created, group_allowed=group_allowed)
             task_id = self._claim_next(conn, row, mission_id, "message")
             if client:
                 conn.execute("INSERT INTO mission_reply_receipts (message_id, task_id) VALUES (?, ?)",
                              (message_id, task_id))
-        self.channels._notify_post_mentions(channel_row, author, text)
+        self.channels._notify_post_mentions(channel_row, author, text, recipients, human=group_allowed)
         return message_id, task_id, None
 
     def mark_reply_delivered(self, message_id, task_id):

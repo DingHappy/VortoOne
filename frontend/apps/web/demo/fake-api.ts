@@ -2897,6 +2897,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!channel || !channel.isMember) throw new ApiError(404, "not_found", "Channel not found");
         return { items: [], hasMore: false };
       },
+      askWorkProgress: async () => { throw new ApiError(404, "not_found", "Work not found"); },
+      workProgressPolicy: async () => { throw new ApiError(404, "not_found", "Work not found"); },
+      setWorkProgressPolicy: async () => { throw new ApiError(404, "not_found", "Work not found"); },
       messageTaskCandidates: async () => ({ candidates: [] }),
       messageAgreement: async () => {
         throw new ApiError(501, "unavailable", "Shared decisions are unavailable in this preview");

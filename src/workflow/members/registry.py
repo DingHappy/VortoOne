@@ -631,11 +631,24 @@ class MemberRegistry:
                 channel["overrides"] = [item for item in channel["overrides"]
                                         if item["target"] != {"type": "person", "id": str(member_id)}]
         # 他的收件箱一并删掉（ADR-032）：登记已经保存，删不掉只记日志，下次移出或清理时再删
-        from src.workflow.members import member_inbox, personal_space
+        from src.workflow.members import inbox_events, member_inbox, personal_space
+        from src.workflow.members.channel_history import ChannelHistory
+        from src.workflow.members.person_mentions import exists as has_person_mentions
         try:
             member_inbox.discard(self.root, str(member_id))
         except (OSError, ValueError):
             _LOG.warning("移出成员后没能删掉他的收件箱")
+        try:
+            history = ChannelHistory(self.directory, "")
+            with self._locked_state() as state, history.database() as conn:
+                cleanup = member_id not in state["members"] and has_person_mentions(conn)
+                if cleanup:
+                    with history.database(write=True) as writer:
+                        writer.execute("DELETE FROM person_mentions WHERE recipient=?", (member_id,))
+                        writer.execute("DELETE FROM person_mention_progress_policies WHERE recipient=?", (member_id,))
+        except (Damaged, OSError):
+            _LOG.warning("移出成员后没能删掉他的频道请求")
+        inbox_events.notify_member(self.root, member_id)
         # 个人空间保留 7 天再删（主人 2026-11-30 定），这期间不再给这个 id 建
         try:
             personal_space.schedule_deletion(self.root, str(member_id))

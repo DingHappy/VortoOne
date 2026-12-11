@@ -9,6 +9,7 @@ import type {
 import {
   dropNotification,
   keys,
+  newClientId,
   useAiStatus,
   useApi,
   useApproval,
@@ -80,7 +81,7 @@ import {
   Segmented,
   Spinner,
 } from "@vortoone/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import {
   Fragment,
@@ -101,6 +102,7 @@ import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useNotificationHref, useNotificationOpener } from "@/components/NotificationOpen";
 import { type Dir, Face, Headline, joinerOf, nameOf, SystemFace, sayWords } from "@/components/NotificationParts";
 import { useOrg } from "@/components/org-context";
+import { PersonMentionDetails } from "@/components/PersonMentionDetails";
 import { UsageLimitActions } from "@/components/PeopleUsage";
 import { AllowTalkButton } from "@/components/ReachLines";
 import { RequestCard, RequestChoices, RequestKeys } from "@/components/RequestCard";
@@ -546,6 +548,7 @@ function IssueComments({ n, dir, mine }: { n: AppNotification; dir: Dir; mine: s
 interface RowHandlers {
   onSelect: (n: AppNotification) => void;
   onReply: (n: AppNotification) => void;
+  onUseDraft: (n: AppNotification, text: string) => void;
   onDone: (n: AppNotification) => void;
   onSnooze: (n: AppNotification, choice: SnoozeChoice) => void;
   /** ADR-032: "Don't notify me about this kind" / "Should have told me sooner" (`null` withdraws it). */
@@ -610,11 +613,11 @@ function RowActions({ n, h, busy }: { n: AppNotification; h: RowHandlers; busy: 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a small toolbar of actions
     <div className="nt-acts" role="group" aria-label={t("notifications.actions")}>
-      {replyTarget(n) &&
+      {n.request?.state !== "answered" && replyTarget(n) &&
         act("reply", "reply", t("notifications.reply"), t("notifications.replyTip"), t("notifications.reply"), () =>
           h.onReply(n),
         )}
-      {n.doneAt
+      {n.waiting && n.request ? null : n.doneAt
         ? act(
             "done",
             "undo",
@@ -895,12 +898,17 @@ function Row({
           </>
         ) : (
           <>
-            {(text || lead) && (
+            {(text || lead) && !(n.request && s.open) && (
               <p className={cx("nt-snip", restriction && "nt-snip--whole")}>
                 {lead && <b>{t("notifications.lead", { text: lead })} </b>}
                 {speaker && <b>{t("notifications.speaker", { name: speaker })} </b>}
                 {text && <Snippet text={text} mine={mine} />}
               </p>
+            )}
+            {n.request && (
+              <PersonMentionDetails notice={n} expanded={s.open} busy={s.busy}
+                onToggle={() => h.onToggle(n)} onReply={() => h.onReply(n)} replying={s.replying}
+                onUseDraft={(text) => h.onUseDraft(n, text)} />
             )}
             {steps && (
               <div className="nt-steprow">
@@ -1047,7 +1055,7 @@ function WaitCard({
           />
         }
       />
-      <Button
+      {!n.request && <Button
         variant="ghost"
         size="sm"
         iconOnly
@@ -1059,7 +1067,7 @@ function WaitCard({
           e.stopPropagation();
           h.onDone(n);
         }}
-      />
+      />}
     </span>
   );
   const label = !asked
@@ -1325,7 +1333,9 @@ function WaitRow({
           ? usageLimitLine(t, n)
           : deviceNoticeOf(n)
             ? deviceNoticeLine(t, n)
-            : (widgetNoticeLine(t, n, dir) ?? n.latest.title ?? n.latest.text);
+            : n.request
+              ? n.latest.text
+              : (widgetNoticeLine(t, n, dir) ?? n.latest.title ?? n.latest.text);
   const source = sourceOf(t, n, channelName);
   const when = whenText(t, i18n.language, n.createdAt);
   return (
@@ -1343,7 +1353,7 @@ function WaitRow({
       data-wait=""
       data-burst=""
       aria-label={unread ? t("notifications.unreadItem", { name: label }) : label}
-      onClick={(e) => clickRow(e, n, h, h.onOpen)}
+      onClick={(e) => clickRow(e, n, h, n.request ? h.onToggle : h.onOpen)}
       onAuxClick={(e) => clickRow(e, n, h, h.onOpen)}
       onKeyDown={() => {}}
     >
@@ -1371,7 +1381,23 @@ function WaitRow({
         <p className="rq__lead nt-what">
           <Headline n={n} dir={dir} channelName={channelName} />
         </p>
-        {sub && <p className="nt-wr__sub">{sub}</p>}
+        {sub && !(n.request && s.open) && <p className="nt-wr__sub">{sub}</p>}
+        {n.request && (
+          <PersonMentionDetails notice={n} expanded={s.open} busy={s.busy}
+            onToggle={() => h.onToggle(n)} onReply={() => h.onReply(n)} replying={s.replying}
+            onUseDraft={(text) => h.onUseDraft(n, text)} />
+        )}
+        {n.request && s.replying && (
+          <Composer
+            id={n.id}
+            placeholder={placeholderFor(t, n, dir, channelName)}
+            draft={s.draft}
+            sending={s.sending}
+            onDraft={(text) => h.onDraft(n, text)}
+            onSend={() => h.onSend(n, s.draft)}
+            onCancel={h.onCancel}
+          />
+        )}
         <div className="rq__foot nt-wr__acts">
           {/* A board's notice is decided or resolved right here (ADR 0135). */}
           <WidgetNoticeActions n={n} onOpen={() => h.onOpen(n)} open={false} />
@@ -1445,7 +1471,7 @@ function useArrivals(items: AppNotification[], filter: NotificationFilter, ready
  * Notificações: what waits on me on top, the rest by day, grouped by conversation. `waitingOnly`: "Esperando você"
  * (ADR 0172), the same inbox showing only what waits, each card answered in place as here.
  */
-export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boolean }) {
+export function NotificationsPage({ waitingOnly = false, focusId }: { waitingOnly?: boolean; focusId?: string }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -1453,8 +1479,17 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
   const toast = useToast();
   const qc = useQueryClient();
   const live = useLiveStore();
+  const api = useApi();
   const [filter, setFilter] = useState<NotificationFilter>(waitingOnly ? "waiting" : "all");
   const list = useNotifications(org.id, filter);
+  const focused = useQuery<AppNotification | null>({
+    queryKey: keys.focusedNotice(org.id, me.user.id, focusId ?? ""),
+    queryFn: () => api.notifications.read(org.id, focusId ?? "", true),
+    enabled: Boolean(focusId),
+    staleTime: "static",
+    gcTime: 0,
+    retry: false,
+  });
   const title = waitingOnly ? t("shell.waiting") : t("notifications.title");
   const badge = useNotificationCount(org.id);
   const action = useNotificationAction(org.id);
@@ -1462,14 +1497,25 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
   const [cur, setCur] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState(() => new Set(focusId ? [focusId] : []));
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [replied, setReplied] = useState<Record<string, string>>({});
   const [resolving, setResolving] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
+  const replyReceipts = useRef(new Map<string, { body: string; clientId: string }>());
+  const preparedDrafts = useRef(new Set<string>());
   const later = useLater();
 
-  const items = allItems(list.data);
+  const listed = allItems(list.data);
+  const focusedItem = focused.isSuccess && focused.data?.request ? focused.data : null;
+  const items = filter === "all" && focusedItem && !listed.some((item) => item.id === focusedItem.id)
+    ? [focusedItem, ...listed] : listed;
+  useEffect(() => {
+    if (!focusId || !open.has(focusId)) return;
+    const row = element(focusId);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  }, [focusId, focused.data, list.isPending, open]);
   const counts = list.data?.pages[0]?.counts;
   const { fresh, pulse } = useArrivals(items, filter, list.isSuccess && !list.isPlaceholderData);
   const mine = dir.memberById.get(me.user.id)?.handle ?? null;
@@ -1477,7 +1523,13 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
   // "Concluídas": by when each was marked done, waiting or not.
   const doneView = filter === "done";
   const waiting = doneView ? [] : sortWaiting(items.filter((n) => n.waiting));
-  const rest = doneView ? items : items.filter((n) => !n.waiting);
+  const waitingGroups = [
+    { key: "other", title: null, rows: waiting.filter((n) => !n.request) },
+    { key: "decisions", title: t("mentions.progress.decisions"), rows: waiting.filter((n) => n.request?.kind === "decision") },
+    { key: "people", title: t("mentions.progress.peopleWaiting"), rows: waiting.filter((n) => n.request && n.request.kind !== "decision") },
+  ];
+  const answered = doneView ? [] : items.filter((n) => n.request?.state === "answered");
+  const rest = doneView ? items : items.filter((n) => !n.waiting && n.request?.state !== "answered");
   const days = groupByDay(rest, undefined, doneView ? (n) => n.doneAt ?? n.updatedAt : undefined);
   const unreadTotal = counts?.unread ?? badge.data?.unread ?? 0;
   const waitingTotal = counts?.waiting ?? badge.data?.waiting ?? 0;
@@ -1540,6 +1592,7 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
 
   const done = (n: AppNotification) => {
     if (bulk) return;
+    if (n.request && n.waiting) return;
     if (n.doneAt) {
       leave(n, () => action.mutate({ type: "done", item: n, done: false }));
       toast.show(t("notifications.toast.restored"), "info", {
@@ -1616,6 +1669,14 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
   const cancelReply = () => {
     const id = replying;
     setReplying(null);
+    if (id && preparedDrafts.current.delete(id)) {
+      setDrafts((drafts) => {
+        const next = { ...drafts };
+        delete next[id];
+        return next;
+      });
+      replyReceipts.current.delete(id);
+    }
     if (id) requestAnimationFrame(() => element(id)?.focus({ preventScroll: true }));
   };
 
@@ -1633,13 +1694,21 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
   const send = (n: AppNotification, text: string, choice?: boolean) => {
     const target = replyTarget(n);
     const body = text.trim();
-    if (!target || !body) return;
+    if (!target || !body || sending) return;
+    let clientId: string | undefined;
+    if (n.request) {
+      const reserved = replyReceipts.current.get(n.id);
+      clientId = reserved?.body === body ? reserved.clientId : newClientId();
+      replyReceipts.current.set(n.id, { body, clientId });
+    }
     setSending(n.id);
     reply.mutate(
-      { target, text: body, choice },
+      { target, text: body, choice, clientId },
       {
         onSuccess: (res) => {
           setReplying(null);
+          replyReceipts.current.delete(n.id);
+          preparedDrafts.current.delete(n.id);
           setDrafts((d) => {
             const { [n.id]: _, ...others } = d;
             return others;
@@ -1725,6 +1794,11 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
   const handlers: RowHandlers = {
     onSelect: select,
     onReply: startReply,
+    onUseDraft: (n, text) => {
+      preparedDrafts.current.add(n.id);
+      setDrafts((drafts) => ({ ...drafts, [n.id]: text }));
+      startReply(n);
+    },
     onDone: done,
     onSnooze: snooze,
     onFeedback: feedback,
@@ -1942,18 +2016,32 @@ export function NotificationsPage({ waitingOnly = false }: { waitingOnly?: boole
           <section className="nt-wait" aria-label={t("notifications.wait.title")}>
             {/* The page's own title says it there. */}
             {!waitingOnly && <GroupHeading title={t("notifications.wait.title")} count={waiting.length} />}
-            <div className="nt-wait__cards">
-              {waiting.map((n) => (
-                <WaitCard
-                  key={n.id}
-                  n={n}
-                  s={stateOf(n)}
-                  h={handlers}
-                  dir={dir}
-                  mine={mine}
-                  resolving={resolving === n.id}
-                  channelName={channelName}
-                />
+            {waitingGroups.map(({ key, title, rows }) => rows.length > 0 && (
+              <div key={key} className="nt-wait__cards">
+                {title && <GroupHeading title={title} count={rows.length} />}
+                {rows.map((n) => (
+                  <WaitCard
+                    key={n.id}
+                    n={n}
+                    s={stateOf(n)}
+                    h={handlers}
+                    dir={dir}
+                    mine={mine}
+                    resolving={resolving === n.id}
+                    channelName={channelName}
+                  />
+                ))}
+              </div>
+            ))}
+          </section>
+        )}
+
+        {answered.length > 0 && (
+          <section className="nt-day" aria-label={t("mentions.progress.answered")}>
+            <GroupHeading title={t("mentions.progress.answered")} count={answered.length} />
+            <div className="list-card nt-list">
+              {answered.map((n) => (
+                <Row key={n.id} n={n} s={stateOf(n)} h={handlers} dir={dir} mine={mine} channelName={channelName} />
               ))}
             </div>
           </section>

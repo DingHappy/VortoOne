@@ -1,4 +1,4 @@
-import type { AiStatus, AppNotification, Dashboard } from "@vortoone/client";
+import type { AiStatus, AppNotification, Dashboard, Me } from "@vortoone/client";
 import { cacheNotification, keys, useApi } from "@vortoone/client";
 import {
   homeTarget,
@@ -148,9 +148,21 @@ export function useOpenPushed() {
   return useCallback(
     async (data: PushOpenData, replace: boolean): Promise<void> => {
       const { orgId, notificationId } = data;
+      const viewer = qc.getQueryData<Me | null>(keys.me)?.user.id;
       const n = await api.notifications.read(orgId, notificationId, true).catch(() => null);
+      if (viewer !== qc.getQueryData<Me | null>(keys.me)?.user.id) return;
       if (n) {
         cacheNotification(qc, orgId, n);
+        if (n.request && viewer) {
+          qc.setQueryData(keys.focusedNotice(orgId, viewer, n.id), n);
+          await navigate({
+            to: "/org/$orgId/notifications",
+            params: { orgId },
+            search: { request: n.id },
+            replace,
+          });
+          return;
+        }
         const ai =
           n.kind === "computer_ready"
             ? await qc

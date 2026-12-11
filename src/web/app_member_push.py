@@ -6,30 +6,31 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from src.agents.principal import MEMBER, Principal
+from src.agents.principal import MEMBER, OWNER, Principal
+from src.utils.ids import workspace_owner_id
 
 
-async def candidates(root: str, member_id: str) -> Optional[List[Dict[str, Any]]]:
+async def candidates(root: str, member_id: Optional[str], now: datetime) -> Optional[List[Dict[str, Any]]]:
     from src.web import app_mentions, app_notice_inbox, app_waiting
     from src.workflow.members.registry import Damaged, MemberRegistry, Refused
-    actor = Principal(MEMBER, member_id, root)
+    actor = Principal(MEMBER, member_id, root) if member_id is not None else Principal(OWNER, workspace_owner_id(root), root)
     try:
-        waiting = app_waiting.live_approvals(root, actor)      # 会话侧的内存记录：留在事件循环线程读
+        waiting = app_waiting.live_approvals(root, actor) if actor.is_member else ()
     except (Damaged, OSError, ValueError):
         return None
 
     def read():
-        try:
-            mentions = app_mentions.items(root, actor)
-        except app_mentions.MentionsUnavailable:
-            mentions = []
+        mentions = app_mentions.items(root, actor)
+        if member_id is None:
+            return app_notice_inbox.push_candidates(root, None, mentions=mentions, now=now)
         with MemberRegistry(root).while_member_active(actor):
-            return app_notice_inbox.push_candidates(root, member_id, waiting=waiting, mentions=mentions)
+            return app_notice_inbox.push_candidates(root, member_id, waiting=waiting, mentions=mentions, now=now)
     try:
         return await asyncio.to_thread(read)
-    except (Refused, Damaged, app_notice_inbox.InboxUnavailable, OSError, ValueError):
+    except (Refused, Damaged, app_notice_inbox.InboxUnavailable, app_mentions.MentionsUnavailable, OSError, ValueError):
         return None
 
 

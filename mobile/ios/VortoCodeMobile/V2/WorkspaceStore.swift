@@ -1718,6 +1718,11 @@ final class WorkspaceStore: ObservableObject {
             } else {
                 notifications.insert(notice, at: 0)
             }
+        case .notificationRemoved(let id):
+            if let index = notifications.firstIndex(where: { $0.id == id }) {
+                notifications.remove(at: index)
+                persistCache()
+            }
         case .notificationCounts:
             break
         default:
