@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { keys, type LiveRun, runsInChannel } from "@vortoone/client";
+import { keys, type LiveRun, type Message, runsInChannel } from "@vortoone/client";
 import { channelProjectRows } from "@vortoone/client/lib/channel-project-progress";
+import { progressRows, requestTitle } from "@vortoone/client/lib/channel-run-progress";
+import { ChannelRunRow } from "@/components/ChannelRunProgress";
 import { channelWorkRows } from "@vortoone/client/lib/channel-work-rows";
 import { Icon } from "@vortoone/ui";
 import { Link } from "@tanstack/react-router";
@@ -14,16 +16,19 @@ import "./channel-project-progress.css";
 
 const sameRuns = (a: LiveRun[], b: LiveRun[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 
-export function ChannelProjectProgress({ channel, thread }: { channel: string; thread?: string }) {
+export function ChannelProjectProgress({ channel, thread, messages }: {
+  channel: string; thread?: string; messages?: Message[];
+}) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const { t } = useTranslation();
   const api = useApi();
   const live = useLiveStore();
   const qc = useQueryClient();
-  const runs = useStreams(s => runsInChannel(s, channel).filter(r => !!r.projectWork), sameRuns);
+  const runs = useStreams(s => runsInChannel(s, channel).filter(r => !!r.projectWork || !!r.runProgress), sameRuns);
   const rows = channelProjectRows(runs, channel, thread);
-  const active = rows.length > 0;
+  const observed = progressRows(runs, channel, thread);
+  const active = rows.length > 0 || observed.length > 0;
   const [expanded, setExpanded] = useState(false);
   const board = useQuery({
     queryKey: keys.channelBoard(org.id, channel, me.user.id),
@@ -35,7 +40,11 @@ export function ChannelProjectProgress({ channel, thread }: { channel: string; t
     refetchInterval: query => query.state.status === "success" &&
       query.state.data?.items.some(item => item.deliveryRevision) ? 30_000 : false,
   });
-  const work = channelWorkRows(rows, board.isError ? [] : board.data?.items ?? [], thread);
+  const shown = new Set(observed.map(r => r.projectWork?.issueNumber));
+  const work = [
+    ...observed,
+    ...channelWorkRows(rows, board.isError ? [] : board.data?.items ?? [], thread).filter(r => !shown.has(r.issueNumber)),
+  ];
   // The initial snapshot and mention acknowledgements seed the store. Refresh only
   // while a visible assignment is running. A channel and its side panel share reads.
   useQuery({
@@ -64,6 +73,12 @@ export function ChannelProjectProgress({ channel, thread }: { channel: string; t
     <div className="channel-project-progress small">
       <div aria-live="polite" aria-relevant="additions text">
         {(expanded ? work : work.slice(0, limit)).map(row => {
+          if ("runId" in row) {
+            const source = messages?.find(m => m.id === row.triggerMessageId && m.channelId === channel);
+            const agent = dir.anyAgent(row.agentId);
+            return <ChannelRunRow key={row.runId} run={row} request={requestTitle(source?.body, agent?.handle)}
+              name={agent?.name ?? t("channel.unknownAgent")} />;
+          }
           const review = row.phase === "review";
           const agent = review ? row.assigneeName : dir.anyAgent(row.agentId)?.name;
           const status = review ? t("projectProgress.review", { version: row.revision }) : t(`projectProgress.${row.phase}`);

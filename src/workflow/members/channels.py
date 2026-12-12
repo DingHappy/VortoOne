@@ -515,7 +515,7 @@ class TeamChannels:
             return message["sequence"]
 
     def post_as_agent(self, channel_id, staff_id, agent_id, text, *, thread, client, cards_of=None, mission_card=None,
-                      reply_to=None, authorize=None):
+                      reply_to=None, authorize=None, run_progress=None):
         """agent 交回的话。发之前再核对一次：频道还在、没归档、agent 还在里面；不满足就不发（抛 Missing）。
         client 让同一件事的回答只发一次（重试、重启后补发都落到同一条）。
         authorize(state)：在同一把锁里再做的核对（比如频道呼叫的发起人权限），不通过就抛错不发。"""
@@ -530,7 +530,7 @@ class TeamChannels:
                 raise Refused("频道专员不能使用个人代答身份")
             with self.history.database(write=True) as conn:
                 message, created = self.history.append_in(conn, channel_id, author, text, client, thread, reply_to,
-                                                          False, mission_card=mission_card)
+                                                          False, mission_card=mission_card, run_progress=run_progress)
                 recipients = self.person_mentions.record(conn, state, channel, author, message, created)
             if cards_of is not None:                # 这件事发的投票、选择卡：和回答同时出现，不留空档
                 self.cards.attach(cards_of, message["id"])

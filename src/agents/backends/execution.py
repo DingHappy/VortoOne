@@ -75,14 +75,24 @@ class ExecutionRef:
         return self.backend_id, self.instance_id, self.run_id
 
 
+_ENGINE_TIMINGS = ("engine_started_at", "first_output_at", "engine_finished_at")
+
+
 @dataclass(frozen=True)
 class ExecutionProgress:
     summary: str = ""
     completed_steps: int | None = None
     total_steps: int | None = None
+    # Adapter observations in Unix seconds. An engine handshake alone is not output.
+    engine_started_at: float | None = None
+    first_output_at: float | None = None
+    engine_finished_at: float | None = None
 
     def __post_init__(self) -> None:
         _text(self.summary, "progress summary")
+        for name in _ENGINE_TIMINGS:
+            if (stamp := getattr(self, name)) is not None:
+                _number(stamp, name)
         for name in ("completed_steps", "total_steps"):
             if (value := getattr(self, name)) is not None:
                 _number(value, name, integer=True)
@@ -202,6 +212,9 @@ class ExecutionSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        for name in _ENGINE_TIMINGS:
+            if data["progress"][name] is None:
+                del data["progress"][name]
         data.update(schema_version=self.schema_version, state=self.state.value, features=sorted(self.features))
         return data
 
@@ -262,7 +275,8 @@ class ExecutionSnapshot:
         try:
             return cls(ref=ref(value.get("ref")), state=state, observed_at=value["observed_at"],
                        native_state=native_state,
-                       progress=ExecutionProgress(**fields(value.get("progress", {}), ("summary", "completed_steps", "total_steps"))),
+                       progress=ExecutionProgress(**fields(value.get("progress", {}), (
+                           "summary", "completed_steps", "total_steps", *_ENGINE_TIMINGS))),
                        result=result, error=error, features=frozenset(features))
         except (KeyError, TypeError) as exc:
             raise ValueError("incomplete execution snapshot") from exc

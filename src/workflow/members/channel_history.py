@@ -359,6 +359,10 @@ class ChannelHistory:
             field = "personalProxy" if row["author"].startswith(PERSONAL_PROXY_AUTHOR) else "progressQuery"
             if field in stored:
                 meta[field] = stored[field]
+            if field == "progressQuery" and row["author"].startswith(AGENT_AUTHOR) and "runProgress" in stored:
+                from src.workflow.staff.channel_progress import reply_progress
+                if progress := reply_progress(stored["runProgress"], row["created"]):
+                    meta["runProgress"] = progress
         if row["reply_to"]:
             meta["replyTo"] = row["reply_to"]
         if (context := _context(row)) is not None:
@@ -629,7 +633,7 @@ class ChannelHistory:
             return message
 
     def append_in(self, conn, channel, actor, body, client, thread, reply_to, opened, media=None, mission_card=None,
-                  *, mention_meta=None):
+                  *, mention_meta=None, run_progress=None):
         """Append or read the exact prior message within the caller's transaction."""
         media = check_media(media)
         stored = json.dumps(media, ensure_ascii=False, sort_keys=True) if media else None
@@ -640,9 +644,15 @@ class ChannelHistory:
             if existing is not None:
                 if not _visible(existing):
                     raise Missing("没有这条消息")
+                # The first committed reply owns its timing. A sweep after restart may
+                # no longer have live engine observations for the original attempt.
+                prior = existing["mention_meta"]
+                if prior and actor.startswith(AGENT_AUTHOR) and not actor.startswith(PERSONAL_PROXY_AUTHOR):
+                    identity = json.loads(prior)
+                    identity.pop("runProgress", None)
+                    prior = json.dumps(identity, ensure_ascii=False, sort_keys=True) if identity else None
                 if (existing["body"], existing["thread"], existing["reply_to"], existing["opened"],
-                        existing["media"], existing["mention_meta"]) != (
-                        body, thread, reply_to, int(opened), stored, metadata):
+                        existing["media"], prior) != (body, thread, reply_to, int(opened), stored, metadata):
                     raise ValueError("同一条消息的重试内容发生变化")
                 reactions = self.reactions(conn, [existing["id"]]).get(existing["id"])
                 return self.message(existing, actor, reactions=reactions), False
@@ -653,6 +663,8 @@ class ChannelHistory:
         if reply_to is not None:
             self.find(conn, channel, reply_to)
         now = self._next_stamp(conn, channel)
+        if run_progress and actor.startswith(AGENT_AUTHOR) and not actor.startswith(PERSONAL_PROXY_AUTHOR):
+            metadata = json.dumps({**(mention_meta or {}), "runProgress": run_progress}, sort_keys=True)
         message_id = str(uuid.uuid4())
         conn.execute(
             "INSERT INTO messages(id, channel, author, body, created, client, thread, reply_to, opened, media,"

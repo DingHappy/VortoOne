@@ -2365,7 +2365,20 @@ export interface ChannelProjectWork {
     | "unknown" | "unchanged" | "stopped" | "quota" | "failed";
 }
 
+export interface ChannelRunProgress {
+  phase: "queued" | "preparing" | "waiting" | "running" | "finishing" | "blocked"
+    | "replied" | "failed" | "cancelled" | "interrupted";
+  queuedAt?: string;
+  dispatchedAt?: string;
+  engineStartedAt?: string;
+  firstOutputAt?: string;
+  engineFinishedAt?: string;
+  finishedAt?: string;
+  repliedAt?: string;
+}
+
 export interface ActiveRun {
+  runProgress?: ChannelRunProgress;
   projectWork?: ChannelProjectWork;
   runId: string;
   agentId: string;

@@ -6,6 +6,7 @@ import {
   createChannelRunSnapshots,
   emptyStreams,
   reconcileRuns,
+  mayStartChannelRun,
   shouldRefreshChannelRuns,
 } from "../packages/client/src/realtime/streams";
 
@@ -68,6 +69,26 @@ test("a channel reply without a run ID refreshes one finished agent while anothe
   const missed = { ...a, runId: "entirely-missed-run" };
   const final = older(true) ? reconcileRuns(state, channelId, [missed, b], 140, 110) : state;
   assert.deepEqual(Object.keys(final.runs), [b.runId]);
+});
+
+test("another viewer can discover an unresolved mention and the continuation after a reply", () => {
+  const channelId = "ch_example";
+  const message: Message = {
+    id: "m", channelId, threadId: "topic", author: { type: "person", id: "user" },
+    body: "补充一下，@alex 请加上这一项", mentionedAgentIds: [], agentRunId: null,
+    createdAt: "2026-01-01T00:00:00Z",
+  };
+  const event = { type: "message.created", channelId, messageId: message.id, message } as const;
+  assert.equal(mayStartChannelRun(event), true);
+  assert.equal(mayStartChannelRun({ ...event, channelId: "private" }), false);
+  for (const body of ["下午好", "alex@example.com"]) {
+    assert.equal(mayStartChannelRun({ ...event, message: { ...message, body } }), false);
+  }
+  const reply = { ...message, author: { type: "agent", id: "alex" } as const };
+  assert.equal(mayStartChannelRun({ ...event, message: reply }), false);
+  assert.equal(mayStartChannelRun({ ...event, message: {
+    ...reply, meta: { runProgress: { phase: "replied", repliedAt: message.createdAt } },
+  } }), true);
 });
 
 test("an interrupted refresh and access loss do not consume another channel's run snapshot", () => {

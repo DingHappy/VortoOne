@@ -7,6 +7,7 @@ ledger under a lock and rejects stale rounds, including late worker results.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Callable
 
 from src.gateway.audit import _clip_text
@@ -87,9 +88,13 @@ class CollaborationService:
         # A followup clears task.result. Keep the same bounded saved draft here,
         # rather than silently reducing an 8000-character result to 4000.
         limit = 8000 if kind == "submitted" else 4000
+        # Queue and dispatch often happen in the same second. Preserve their actual order
+        # on the original channel events without changing the timestamp format of other tasks.
+        channel = (state.get("dispatch") or {}).get("channel")
+        created = datetime.now(timezone.utc).isoformat(timespec="microseconds") if channel else _now()
         state["messages"] = (state.get("messages", []) + [{
             "id": f"{task.id}-message-{seq}", "kind": kind, "sender": sender,
-            "round": state["round"], "body": _text(body, limit), "created": _now(),
+            "round": state["round"], "body": _text(body, limit), "created": created,
             **({"truncated": len(body) > limit} if kind == "submitted" else {}),
             **({'output': dict(state['output'])} if kind in {'submitted', 'failed', 'cancelled', 'interrupted'}
                and state.get('output', {}).get('round') == state['round'] else {}),

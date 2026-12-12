@@ -18,6 +18,7 @@ from src.web import app_views as views
 from src.workflow.board.channel_tasks import sync_message_task, task_origin
 from src.workflow.members.channels import MAIN_CHANNEL_AGENT
 from src.workflow.members.channel_request import authored_prose, expectation
+from src.workflow.staff.channel_progress import run_progress
 from src.workflow.tasks.tasks import BackgroundTask, TaskLedger, is_private_channel_draft
 
 MAX_CALLS = 3
@@ -497,12 +498,13 @@ def _answer_codex_work_status(root, service, actor, channel_id, message, thread,
 
 
 def _say(root: str, channel_id: str, staff: str, thread: str, text: str, client: str, *, cards_of=None,
-         reply_to=None, authorize=None, card=None):
+         reply_to=None, authorize=None, card=None, progress=None):
     from src.workflow.members.registry import Damaged, Missing, Refused
     try:
         return app_channels.channels(root).post_as_agent(channel_id, staff, views.member_agent_id(root, staff),
                                                          text[:20000], thread=thread, client=client, cards_of=cards_of,
-                                                         reply_to=reply_to, authorize=authorize, mission_card=card)
+                                                         reply_to=reply_to, authorize=authorize, mission_card=card,
+                                                         run_progress=progress)
     except (Missing, Damaged, Refused, OSError, ValueError):
         log.info("频道里的 agent 回答没有发出", exc_info=True)
         return None
@@ -584,7 +586,8 @@ def _deliver(root, task, dispatch, where):
     # 做完了：这件事发的投票、选择卡跟着回答一起出现；没做完的不发卡片
     message = _say(root, where["id"], str(dispatch["member"]), where["thread"], text, f"{task.id}:{round_number}",
                    cards_of=task.id if task.status == "done" else None, reply_to=reply_to, authorize=authorize,
-                   card=f"spec:delivery:{delivery['id']}" if delivery else None)
+                   card=f"spec:delivery:{delivery['id']}" if delivery else None,
+                   progress=run_progress(task) if dispatch.get("channel_mention_by") else None)
     if delivery and message:
         app_deliveries.attach(root, delivery["id"], message["id"])
         # Only a new, isolated owner run can create a review. Sweep retries an interrupted
@@ -659,11 +662,12 @@ def runs(root: str, channel_id: str) -> List[Dict[str, Any]]:
     rows = []
     for task in TaskLedger(root).active_channel_records(channel_id):
         where = task.collaboration["dispatch"]["channel"]
-        created = views._iso(task.created)
+        progress = run_progress(task)
         rows.append({"runId": task.id, "agentId": views.member_agent_id(root, str(task.collaboration["dispatch"]["member"])),
                      "channelId": channel_id, "threadId": where["thread"], "triggerMessageId": where["message"],
                      "status": "queued" if task.status == "queued" else "running",
-                     "startedAt": None if task.status == "queued" else created, "createdAt": created})
+                     "startedAt": progress.get("dispatchedAt"), "createdAt": views._iso(task.created),
+                     "runProgress": progress})
         if task.collaboration["dispatch"].get("channel_mention_by"):
             from src.web.app_channel_tasks import project_progress
 
