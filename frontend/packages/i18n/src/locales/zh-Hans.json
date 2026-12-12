@@ -1866,6 +1866,10 @@
     "binaryChange": "请在本机核对二进制文件的变化。",
     "modeChanged": "文件权限或类型发生了变化。",
     "pendingReview": "待验收",
+    "textReviewScope": "验收后，频道成员可以查看这一版。系统不会代你对外发布或发送。",
+    "textPrivate": "验收前，只有发起人和工作空间所有者能查看草稿。",
+    "textChangeNote": "希望这一版怎么改？",
+    "textSendBack": "提交修改要求",
     "pendingAdditions": "补充要求待处理",
     "acceptedLocally": "已验收",
     "pendingPush": "等所有者确认交付方式",
@@ -2070,6 +2074,7 @@
     "repliedAt": "回复已发出"
   },
   "projectProgress": {
+    "writing": "正在撰写",
     "yours": "等你验收 v{{version}}",
     "checkRequirements_one": "v{{version}} · {{count}} 项待核对",
     "checkRequirements_other": "v{{version}} · {{count}} 项待核对",

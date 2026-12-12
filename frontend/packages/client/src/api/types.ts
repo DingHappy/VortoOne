@@ -3579,6 +3579,8 @@ export interface ChannelRecommendationDispatch {
 }
 
 export interface ChannelBoardItem {
+  textDelivery?: true;
+  pendingAdditions?: boolean;
   /** Current channel delivery awaiting review, never a previous revision. */
   deliveryRevision?: number;
   reviewHint?: "yours" | "updating" | "changed";
@@ -3653,6 +3655,7 @@ export interface ChannelRequirement {
 }
 
 export interface ChannelMessageTaskDispatch {
+  textDelivery?: true;
   requirementReview?: {
     revision: number;
     items: ChannelRequirement[];

@@ -423,7 +423,7 @@ class Board:
         with self._db(write=True) as conn:
             return self._insert_issue(conn, author, body, audience)
 
-    def create_from_message(self, author, body, source, *, client_id, fingerprint):
+    def create_from_message(self, author, body, source, *, client_id, fingerprint, text_delivery=False):
         """Create the issue and reserve its submission together, including concurrent retries."""
         with self._db() as conn:
             if not conn.in_transaction:
@@ -439,7 +439,8 @@ class Board:
                 return self._row(row), dict(saved)
             audience = {"mode": "people", "userIds": [], "channelId": source["channelId"]}
             issue = self._insert_issue(conn, author, body, audience, source=source)
-            task_id = "task-" + issue["id"][:24] if body["assignee"]["type"] == "agent" else None
+            prefix = "task-report-" if text_delivery else "task-"
+            task_id = prefix + issue["id"][:24] if body["assignee"]["type"] == "agent" else None
             conn.execute("INSERT INTO channel_message_tasks(actor_id, client_id, fingerprint, issue_id, task_id) "
                          "VALUES (?, ?, ?, ?, ?)", (author["id"], client_id, fingerprint, issue["id"], task_id))
             return issue, dict(conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?",
@@ -558,6 +559,63 @@ class Board:
             return conn is not None and conn.execute(
                 "SELECT 1 FROM channel_additions WHERE issue_id = ? AND applied_revision IS NULL AND withdrawn = 0 LIMIT 1",
                 (issue_id,)).fetchone() is not None
+
+    def has_report(self, actor_id, client_id):
+        with self._read_additions() as conn:
+            return conn is not None and conn.execute(
+                "SELECT 1 FROM channel_message_tasks WHERE actor_id = ? AND client_id = ? "
+                "AND task_id GLOB 'task-report-*'", (actor_id, client_id)).fetchone() is not None
+
+    def report_for_addition(self, channel, actor_id, staff, message_id, *, include_withdrawn=False):
+        with self._read_additions() as conn:
+            if conn is None:
+                return None
+            row = conn.execute(
+                "SELECT source_task FROM channel_additions WHERE channel_id = ? AND actor_id = ? "
+                "AND staff = ? AND message_id = ? AND source_task GLOB 'task-report-*' AND (withdrawn = 0 OR ?)",
+                (channel, actor_id, staff, message_id, include_withdrawn)).fetchone()
+            return row[0] if row else None
+
+    def open_reports(self, channel, actor_id, agent_id):
+        """Resolve only the sender's still attached drafts in this channel."""
+        with self._read_additions() as conn:
+            if conn is None:
+                return []
+            rows = conn.execute(
+                "SELECT i.assignee, i.source, j.task_id FROM issues i JOIN channel_message_tasks j "
+                "ON i.id = j.issue_id WHERE i.channel_id = ? AND j.actor_id = ? AND j.follow_dispatch = 1 "
+                "AND j.task_id GLOB 'task-report-*' AND j.state IN ('todo', 'in_progress', 'in_review')",
+                (channel, actor_id))
+            return [(row["task_id"], json.loads(row["source"])) for row in rows
+                    if row["assignee"] and json.loads(row["assignee"]) == {"type": "agent", "id": agent_id}]
+
+    def withdraw_report_addition(self, channel, actor_id, staff, message_id):
+        with self._db(write=True) as conn:
+            return conn.execute(
+                "UPDATE channel_additions SET withdrawn = 1 WHERE channel_id = ? AND actor_id = ? "
+                "AND staff = ? AND message_id = ? AND source_task GLOB 'task-report-*' "
+                "AND withdrawn = 0 AND applied_revision IS NULL", (channel, actor_id, staff, message_id)).rowcount == 1
+
+    def pending_report_tasks(self):
+        with self._read_additions() as conn:
+            if conn is None:
+                return []
+            return [row[0] for row in conn.execute(
+                "SELECT DISTINCT a.source_task FROM channel_additions a JOIN channel_message_tasks j "
+                "ON j.issue_id = a.issue_id AND j.task_id = a.source_task WHERE j.follow_dispatch = 1 "
+                "AND a.source_task GLOB 'task-report-*' AND a.applied_revision IS NULL AND a.withdrawn = 0")]
+
+    def record_report_addition(self, task_id, revision, issue_id, channel, actor_id, staff, row, digest):
+        with self._db(write=True) as conn:
+            saved = conn.execute(
+                "INSERT INTO channel_additions(channel_id, staff, message_id, sequence, digest, actor_id, "
+                "issue_id, source_task, source_round) SELECT ?, ?, ?, ?, ?, actor_id, issue_id, task_id, revision "
+                "FROM channel_message_tasks WHERE task_id = ? AND revision = ? AND issue_id = ? AND actor_id = ? "
+                "AND follow_dispatch = 1 AND state IN ('todo', 'in_progress', 'in_review') "
+                "ON CONFLICT(channel_id, staff, message_id) DO NOTHING",
+                (channel, staff, row["id"], row["sequence"], digest, task_id, revision, issue_id, actor_id))
+            if not saved.rowcount:
+                raise WorkChanged("工作已变化，请刷新后再补充")
 
     def pending_addition_tasks(self):
         with self._read_additions() as conn:
@@ -860,6 +918,12 @@ class Board:
                          (state, revision, issue_id))
             if found["follow_dispatch"]:
                 if revision > found["revision"]:
+                    # A report with pending inputs can only advance through its authorized
+                    # batch. Project their consumption atomically, including after restart.
+                    if task_id.startswith("task-report-"):
+                        conn.execute("UPDATE channel_additions SET applied_revision = ? WHERE source_task = ? "
+                                     "AND issue_id = ? AND source_round = ? AND withdrawn = 0 AND applied_revision IS NULL",
+                                     (revision, task_id, issue_id, revision - 1))
                     criteria = self._issue(conn, issue_id)["criteria"]
                     for item in criteria:
                         item["done"] = False

@@ -33,6 +33,11 @@ export function replyOf(meta: Record<string, unknown> | undefined): ReplyRef | n
   };
 }
 
+/** Local team channels store only the quoted id. Do not fabricate an excerpt for display. */
+export function quotedMessageId(meta: Message["meta"]) {
+  return typeof meta?.replyTo === "string" ? meta.replyTo : replyOf(meta)?.messageId;
+}
+
 /** The optimistic `meta` of a message being sent (the server writes the real one). */
 export function localMeta(quote: Message | null, authorName: string, files: ArtifactRef[]): Record<string, unknown> {
   const meta: Record<string, unknown> = {};

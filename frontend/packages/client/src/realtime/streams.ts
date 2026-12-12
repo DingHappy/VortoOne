@@ -1,7 +1,8 @@
-import type { ActiveRun, BrowserProfileWait, ChannelEvent, Message, RunStatus } from "../api/types";
+import type { ActiveRun, BrowserProfileWait, ChannelEvent, Message, RunStatus, ThreadInfo } from "../api/types";
 import { channelProgress } from "../lib/channel-run-progress";
 import { isMediaAfterReply } from "../lib/media";
 import { NO_AI } from "../lib/no-ai";
+import { quotedMessageId } from "../lib/reply";
 
 /** Failures whose card in the conversation is all there is to say: no AI, or the person at their limit (ADR 0141). */
 const carded = (error: string | undefined) => error === NO_AI || error === "person_limit";
@@ -350,6 +351,31 @@ export function expectReply(
   return { ...state, runs: { ...state.runs, [runId]: run } };
 }
 
+/** A private draft gets a quoted acknowledgement instead of a public run.
+ * Never retire other mentions in that topic, or any actual run. */
+export function settleChannelReply(state: StreamsState, message: Message): StreamsState {
+  if (message.author?.type !== "agent" || !message.author.id || message.agentRunId || message.local ||
+      !message.channelId.startsWith("ch_")) return state;
+  const target = quotedMessageId(message.meta);
+  if (!target) return state;
+  const pending = Object.values(state.runs).find(run => run.provisional && run.channelId === message.channelId &&
+    run.agentId === message.author.id && guessedFrom(run) === target);
+  return pending ? settleProvisional(state, pending.agentId, pending.threadId) : state;
+}
+
+/** In the main timeline a channel reply can be visible only through its topic
+ * preview. It answers that root, never a newer message sent inside the topic. */
+export function settleTopicReplies(state: StreamsState,
+  threads: readonly Pick<ThreadInfo, "channelId" | "id" | "latestAgentReply">[]) {
+  for (const { channelId, id, latestAgentReply } of threads) {
+    if (!latestAgentReply || !channelId.startsWith("ch_")) continue;
+    const run = state.runs[provisionalId(latestAgentReply.authorId, id)];
+    if (run?.provisional && run.channelId === channelId && guessedFrom(run) === id)
+      state = settleProvisional(state, run.agentId, id);
+  }
+  return state;
+}
+
 /** Drops the provisional row of an agent/thread once the server reports on it. */
 function settleProvisional(state: StreamsState, agentId: string, threadId: string): StreamsState {
   const id = provisionalId(agentId, threadId);
@@ -609,7 +635,8 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       const runId = m ? m.agentRunId : event.agentRunId;
       // The sticker or GIF an agent adds after its reply (ADR 0091) ends nothing: its reply already did, and a new
       // "pensando…" stays.
-      if (!runId || postedOnTheWay(state, { agentRunId: runId, meta: m?.meta }) || isMediaAfterReply(m?.meta))
+      if (!runId) return m ? settleChannelReply(state, m) : state;
+      if (postedOnTheWay(state, { agentRunId: runId, meta: m?.meta }) || isMediaAfterReply(m?.meta))
         return state;
       const ended = finish(state, runId);
       const next = m ? ended : { ...ended, landing: { ...state.landing, [runId]: true as const } };

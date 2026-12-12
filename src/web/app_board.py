@@ -96,10 +96,12 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
         return {}
     owner = who.is_owner
     reviewer = who.id == review_actor(job)
-    if (reviewer_only and not (owner and reviewer)) or not can_edit(board.root, who):
+    if (reviewer_only and not (owner and (reviewer or dispatch.get("textDelivery")))) or not can_edit(board.root, who):
         return {}
     issue_id = issue["id"]
     channel_delivery = bool(dispatch.get("channelDeliveryId"))
+    if dispatch.get("pendingAdditions"):
+        return {"pendingAdditions": True}
     if reviewer_only or (channel_delivery and owner and reviewer):
         from src.workflow.board.channel_tasks import channel_delivery_id, submitted_task
 
@@ -108,7 +110,7 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
                                   dispatch["taskId"], dispatch["revision"])
         except WorkChanged:
             return {}
-        if channel_delivery_id(task) != dispatch["channelDeliveryId"] or task.collaboration.get("review") != "pending":
+        if channel_delivery_id(task) != dispatch.get("channelDeliveryId") or task.collaboration.get("review") != "pending":
             return {}
     else:
         task = TaskLedger(board.root).load(dispatch["taskId"], strict_io=True)
@@ -116,7 +118,7 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
     try:
         basis = require_review_basis(board.root, who, task)
     except WorkChanged:
-        if channel_delivery and board.additions_pending(issue_id):
+        if (channel_delivery or dispatch.get("textDelivery")) and board.additions_pending(issue_id):
             options["pendingAdditions"] = True
         else:
             options["basisChanged"] = True
@@ -127,6 +129,9 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
             options["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source") if key in basis}
         options["canAccept"] = owner and (not channel_delivery or reviewer)
         options["canRequestChanges"] = not channel_delivery and reviewer
+        if dispatch.get("textDelivery"):
+            from src.workflow.tasks.collaboration import MAX_ROUNDS
+            options["canRequestChanges"] = reviewer and dispatch.get("revision", MAX_ROUNDS) < MAX_ROUNDS
         if channel_delivery and options["canAccept"]:
             from src.web import app_channels
             from src.workflow.board.requirement_review import review_items
@@ -170,7 +175,8 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
             if source_message is not None:
                 row["source"] = {**source, "threadId": source_message["thread"]}
             job = board.message_task(issue["id"])
-            dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True)
+            dispatch = dispatch_view(board, issue, submission=job, include_result=True, include_history=True,
+                                     report_details=who.is_owner or bool(job and who.id == job["actor_id"]))
             if dispatch is not None:
                 if (dispatch.get("taskId") or "").startswith("task-channel-") and not dispatch.get("channelDeliveryId"):
                     from src.web.app_channel_tasks import project_progress

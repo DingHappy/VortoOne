@@ -1363,6 +1363,9 @@ function ChannelView({
   useEffect(() => {
     if (messages.data) live.seed(messages.data);
   }, [messages.data, live]);
+  useEffect(() => {
+    if (teamChannel && listsThreads && openThreads.data) live.seedTopics(openThreads.data.threads);
+  }, [teamChannel, listsThreads, openThreads.data, live]);
 
   // Older pages, loaded on scroll-up. Kept in the query cache, so they belong to this session: signing
   // out clears them, and they never show to whoever signs in next in the same tab.

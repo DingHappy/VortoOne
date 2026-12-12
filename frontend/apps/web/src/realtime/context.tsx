@@ -83,6 +83,8 @@ import {
   type SocketFactory,
   type StreamsState,
   seedReceipt,
+  settleChannelReply,
+  settleTopicReplies,
   mayStartChannelRun,
   shouldRefreshChannelRuns,
   staleProvisional,
@@ -309,11 +311,17 @@ export function createStreamsStore(
     seed: (messages: Message[], before?: ReceiptsState) => {
       let receipts = state.receipts;
       let memory = state.memory;
+      let streams = state.streams;
       for (const m of messages) {
+        streams = settleChannelReply(streams, m);
         receipts = seedReceipt(receipts, m, before !== undefined && receipts[m.id] === before[m.id]);
         memory = dropMemoryCards(memory, m.channelId, m);
       }
-      set({ ...state, receipts, memory });
+      set({ ...state, receipts, memory, streams });
+    },
+    seedTopics: (topics: ThreadInfo[]) => {
+      const streams = settleTopicReplies(state.streams, topics);
+      if (streams !== state.streams) set({ ...state, streams });
     },
     /** Right after sending: provisional "pensando…" rows and receipts for the agents we mentioned. */
     expect: (channelId: string, messageId: string, agentIds: string[], threadId = messageId) => {

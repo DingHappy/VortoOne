@@ -2024,6 +2024,10 @@ export const en = {
     binaryChange: "Inspect the binary files locally.",
     modeChanged: "File permissions or types changed.",
     pendingReview: "Awaiting review",
+    textReviewScope: "Channel members can read this version once you accept it. Nothing will be published or sent externally.",
+    textPrivate: "Only the requester and workspace owner can read the draft until it’s accepted.",
+    textChangeNote: "What should change in this draft?",
+    textSendBack: "Send feedback",
     pendingAdditions: "Additional requests pending",
     acceptedLocally: "Accepted",
     pendingPush: "Awaiting owner delivery",
@@ -2228,6 +2232,7 @@ export const en = {
     repliedAt: "Reply posted"
   },
   projectProgress: {
+    writing: "Writing the draft",
     yours: "Ready for your review · v{{version}}",
     checkRequirements_one: "v{{version}} · Check {{count}} request",
     checkRequirements_other: "v{{version}} · Check {{count}} requests",

@@ -1,6 +1,19 @@
 import type { ChannelMessageTaskDispatch, ChannelRequirement, DeliveryCard, Issue, Message } from "@vortoone/client";
 import type { ComposerDraftValue } from "@vortoone/client/lib/composer-drafts";
 
+/** The server redacts private content. Keep stale drafts out of another member's view as well. */
+export function canReadTextDraft(author: Issue["createdBy"], userId: string, owner: boolean) {
+  return owner || (author.type === "person" && author.id === userId);
+}
+
+/** A review compares this draft with the request that led to it. Never substitute an older note. */
+export function reportReviewFeedback(run: ChannelMessageTaskDispatch, canReadDraft: boolean) {
+  const { revision } = run;
+  if (!canReadDraft || !run.textDelivery || run.state !== "in_review" || run.pendingAdditions ||
+      !revision || revision < 2) return;
+  return run.history?.find(item => item.revision === revision - 1)?.requestedChanges?.trim() || undefined;
+}
+
 /** Only show references attached to this review. A missing location calls for a human check. */
 export function reviewRequirements(run: ChannelMessageTaskDispatch) {
   const review = run.requirementReview;

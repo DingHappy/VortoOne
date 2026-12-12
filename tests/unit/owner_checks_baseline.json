@@ -20,6 +20,9 @@
  "src/web/app_assistant_trust.py::change": {
   "is_owner": 1
  },
+ "src/web/app_board.py::_view": {
+  "is_owner": 1
+ },
  "src/web/app_board.py::ask_agent": {
   "is_owner": 1
  },
@@ -63,6 +66,9 @@
   "is_owner": 1
  },
  "src/web/app_channel_relays.py::_roster": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_reports.py::_continue.audit": {
   "is_owner": 1
  },
  "src/web/app_channel_tasks.py::_source": {
