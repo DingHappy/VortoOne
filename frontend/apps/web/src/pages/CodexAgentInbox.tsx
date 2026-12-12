@@ -129,7 +129,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
             {data.works.map((work) => <div className="codex-overview__row" key={work.id}>
               <div>{work.number ? <Link to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(work.number) }}>
                 #{work.number} {work.title}</Link> : work.title}
-                <div className="small muted">{work.status}</div>
+                <div className="small muted">{t(`issues.status.${work.status}`, { defaultValue: work.status })}</div>
               </div>
               {canStart && <Button variant="ghost" size="sm" onClick={() => { start.reset(); setOpened(work); }}>
                 {t("personalCodex.overview.start", { agent: agent.name })}
