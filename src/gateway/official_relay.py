@@ -1,0 +1,368 @@
+"""Local owner control and outbound transport for the official invitation relay."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import os
+import re
+import secrets
+import tempfile
+import time
+
+import aiohttp
+
+from src.utils.state_dir import state_dir
+
+ORIGIN = "https://account.vortotech.com"
+INVITE_TTL = 600
+RELAY_LIMIT = 320 * 1024
+_hosts: dict[str, "RelayHome"] = {}
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+
+def _invite_permit(raw: bytes) -> str:
+    return hashlib.sha256(b"connect/permit:" + raw).hexdigest()
+
+
+class RelayHome:
+    """Only the Home holds pairing keys, channel grants and the local account mapping."""
+
+    def __init__(self, root: str):
+        self.root = os.path.realpath(root)
+        self.path = state_dir(self.root) / "mobile-v2" / "official-relay.json"
+        self.origin = ORIGIN
+        self.record = {}
+        self.status, self.error = "off", ""
+        self.task = None
+        self.socket = None
+        self.link_code = ""
+        self.linking_channels = []
+        self.invite = None
+        self.peers: dict[str, dict] = {}
+        self.lock = asyncio.Lock()
+
+    def _save(self, record: dict) -> None:
+        parent = self.path.parent
+        if parent.is_symlink() or parent.parent.is_symlink():
+            raise ValueError("unsafe_storage")
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(record, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, self.path)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temp)
+        self.record = record
+
+    def resume(self) -> None:
+        if self.task is not None or not self.path.exists():
+            return
+        try:
+            if self.path.is_symlink() or self.path.parent.is_symlink() or self.path.parent.parent.is_symlink():
+                raise ValueError
+            data = json.loads(self.path.read_text("utf-8"))
+            if data and (not re.fullmatch(r"[a-f0-9]{32}", data["route"])
+                         or not re.fullmatch(r"[0-9a-f]{64}", data["token"])):
+                raise ValueError
+            self.record = data
+            if data:
+                self.status = "connecting"
+                self.task = asyncio.create_task(self._run())
+        except (OSError, ValueError, TypeError, KeyError):
+            self.status, self.error = "error", "invalid_storage"
+
+    async def halt(self):
+        task, self.task = self.task, None
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self.socket = self.invite = None
+        self.peers.clear()
+        self.link_code = ""
+        self.linking_channels = []
+
+    def view(self, channels: list, url: str = "") -> dict:
+        invite = self.invite
+        if invite and invite["until"] <= time.time():
+            invite = None
+        return {
+            "status": self.status, "enabled": bool((self.record and not self.record.get("disabled")) or self.link_code),
+            "error": self.error, "channels": channels, "channelIds": self.record.get("channels", self.linking_channels),
+            "pending": [{"id": i, "name": p["name"], "code": p["link"].code, "email": p["email"],
+                         "kind": p["kind"]} for i, p in self.peers.items() if p.get("stage") == "pending"],
+            "devices": [{"id": key, "name": d["name"], "email": d["email"], "kind": d["kind"]}
+                        for key, d in self.record.get("devices", {}).items()],
+            "url": url, "inviteExpiresAt": invite["until"] if invite else 0,
+            "loginUrl": f"{self.origin}/connect/link" if self.link_code else "", "linkCode": self.link_code,
+        }
+
+    async def _post(self, op: str, token: str = "", **values):
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=9)) as client:
+            async with client.post(f"{self.origin}/connect/api/{op}", json=values, allow_redirects=False,
+                                   headers=headers, ssl=self._tls()) as response:
+                if op == "disable" and response.status == 403:
+                    return {}
+                if response.status != 200:
+                    raise ValueError("service_unavailable")
+                return await response.json()
+
+    def _tls(self):
+        from src.gateway.computer_connector import _tls_context
+        return _tls_context()
+
+    async def change(self, action: str, channels: list, *, ids: list[str], item: str, kind: str) -> str:
+        from src.gateway.relay_pairing import encode
+        async with self.lock:
+            if action == "stop":
+                await self.halt()
+                token = self.record.get("token")
+                if token:
+                    self._save({"disabled": True, "route": self.record["route"], "token": token})
+                    self.task = asyncio.create_task(self._run())
+                else:
+                    self._save({})
+                self.status, self.error = "off", ""
+            elif action == "start":
+                if (self.record and not self.record.get("disabled")) or self.link_code or not ids or not set(ids) <= {c["id"] for c in channels}:
+                    raise ValueError("unavailable")
+                await self.halt()
+                if self.record.get("disabled"):
+                    await self._post("disable", token=self.record["token"])
+                    self._save({})
+                ticket = await self._post("link")
+                self.status, self.error = "linking", ""
+                self.link_code = ticket["code"]
+                self.linking_channels = ids
+                self.task = asyncio.create_task(self._run(ticket["secret"], list(dict.fromkeys(ids))))
+            elif action == "revoke":
+                devices = dict(self.record.get("devices", {}))
+                if not devices.pop(item, None):
+                    raise ValueError("unknown_device")
+                self._save({**self.record, "devices": devices})
+                for client, peer in list(self.peers.items()):
+                    if peer.get("device") == item:
+                        await self._close(client, "revoked")
+                await self._permits()
+            elif action in {"reject", "approve"}:
+                peer = self.peers.get(item)
+                if not peer or peer.get("stage") != "pending" or peer["deadline"] <= time.monotonic():
+                    raise ValueError("not_pending")
+                if action == "reject":
+                    await self._close(item, "denied")
+                else:
+                    await self._approve(item, peer)
+            elif action == "invite":
+                if self.status != "online" or kind not in {"self", "member"}:
+                    raise ValueError("offline")
+                raw = bytes([0 if kind == "self" else 1]) + secrets.token_bytes(31)
+                until = int(time.time()) + INVITE_TTL
+                if self.invite and until == self.invite["until"]:
+                    until -= 1
+                self.invite = {"secret": raw, "kind": kind, "until": until}
+                await self._permits()
+                return f"{self.origin}/connect/h/{self.record['route']}#invite={encode(raw)}"
+            else:
+                raise ValueError("invalid_action")
+        return ""
+
+    async def _run(self, secret="", channels=None):
+        try:
+            if secret:
+                from src.gateway.relay_pairing import new_key
+                for _ in range(150):
+                    await asyncio.sleep(2)
+                    try:
+                        data = await self._post("poll", secret=secret)
+                    except (aiohttp.ClientError, asyncio.TimeoutError):
+                        continue  # the server preserves the same enrollment receipt during recovery
+                    if data.get("pending"):
+                        continue
+                    if not re.fullmatch("[a-f0-9]{32}", data["route"]) or not re.fullmatch(
+                            "[0-9a-f]{64}", data["token"]):
+                        raise ValueError
+                    self._save({"route": data["route"], "token": data["token"], "private": new_key(),
+                                "channels": channels, "devices": {}})
+                    self.link_code = ""
+                    self.status = "connecting"
+                    break
+                else:
+                    raise ValueError
+            delay = 1
+            while True:
+                try:
+                    if self.record.get("disabled"):
+                        self.status = "off"
+                        await self._post("disable", token=self.record["token"])
+                        self._save({})
+                        self.error = ""
+                        return
+                    async with aiohttp.ClientSession() as client:
+                        url = self.origin.replace("https://", "wss://").replace("http://", "ws://")
+                        async with client.ws_connect(url + "/connect/api/home", ssl=self._tls(), heartbeat=20,
+                                headers={"Authorization": "Bearer " + self.record["token"]},
+                                max_msg_size=RELAY_LIMIT) as ws:
+                            ready = await asyncio.wait_for(ws.receive_json(), timeout=10)
+                            if ready != {"type": "ready", "route": self.record["route"]}:
+                                raise ValueError
+                            self.socket = ws
+                            await self._permits()
+                            self.status, self.error, delay = "online", "", 1
+                            await self._listen(ws)
+                except Exception:
+                    self.error = "disconnect_pending" if self.record.get("disabled") else "unreachable"
+                finally:
+                    self.socket = None
+                    self.peers.clear()
+                    self.status = "off" if not self.record or self.record.get("disabled") else "offline"
+                await asyncio.sleep(delay)
+                delay = min(30, delay * 2)
+        except Exception:
+            self.status, self.error = "error", "link_expired"
+        finally:
+            self.link_code = ""
+
+    async def _listen(self, ws):
+        while not ws.closed:
+            try:
+                frame = await asyncio.wait_for(ws.receive_json(), timeout=5)
+            except asyncio.TimeoutError:
+                frame = None
+            async with self.lock:
+                for key, p in list(self.peers.items()):
+                    if p["deadline"] <= time.monotonic():
+                        await self._close(key, "expired")
+                if self.invite and self.invite["until"] <= time.time():
+                    self.invite = None
+                    await self._permits()
+                if frame:
+                    client = frame["id"]
+                    try:
+                        await self._handle(client, frame)
+                    except Exception:
+                        await self._close(client)
+
+    async def _permits(self):
+        if not self.socket:
+            return
+        hashes = [d["permitHash"] for d in self.record["devices"].values()]
+        if self.invite and self.invite["until"] > time.time():
+            hashes.append(_digest(_invite_permit(self.invite["secret"])))
+        await self.socket.send_json({"type": "permits", "hashes": hashes})
+
+    async def _close(self, client, reason=None):
+        peer = self.peers.pop(client, None)
+        if self.socket:
+            if reason and peer and peer.get("link"):
+                await self._reply(client, peer, {"type": reason})
+            await self.socket.send_json({"type": "close", "id": client})
+
+    async def _reply(self, client, peer, data):
+        packet = peer["link"].seal(data)
+        await self.socket.send_json({"type": "data", "id": client, "payload": packet})
+
+    async def _handle(self, client, frame):
+        from src.gateway.relay_pairing import Link
+        from src.web import relay_channels
+        if frame["type"] == "close":
+            self.peers.pop(client, None)
+            return
+        if frame["type"] == "open":
+            if (type(frame.get("owner")) is not bool or not isinstance(frame.get("subject"), str)
+                    or not isinstance(frame.get("email"), str) or client in self.peers):
+                raise ValueError("invalid_identity")
+            self.peers[client] = {"stage": "hello", "deadline": time.monotonic() + 20,
+                                  "email": frame["email"], "subject": frame["subject"],
+                                  "kind": "self" if frame["owner"] else "member"}
+            return
+        p = self.peers[client]
+        packet = frame["payload"]
+        if p["stage"] == "hello":
+            link = Link(self.record["route"], self.record["private"], packet)
+            p.update(link=link, device=link.device, stage="auth")
+            await self.socket.send_json({"type": "data", "id": client, "payload": link.challenge})
+            return
+        request = p["link"].open(packet)
+        if p["stage"] == "auth":
+            if request.get("op") != "join":
+                raise ValueError
+            device = self.record["devices"].get(p["device"])
+            if device:
+                if device["subject"] != p["subject"] or device["kind"] != p["kind"]:
+                    raise ValueError
+                await self._ready(client, p)
+                return
+            invite = self.invite
+            if (not invite or invite["until"] <= time.time() or invite["kind"] != p["kind"]
+                    or not p["link"].verifies(invite["secret"], request.get("proof", ""))):
+                await self._close(client, "denied")
+                return
+            self.invite = None
+            p.update(stage="pending", deadline=time.monotonic() + 180,
+                     name={"iphone": "iPhone", "ipad": "iPad", "mac": "Mac", "android": "Android",
+                           "windows": "Windows"}.get(request.get("device"), "浏览器"))
+            await self._permits()
+            await self._reply(client, p, {"type": "pairing"})
+            return
+        if p["stage"] != "active":
+            raise ValueError
+        record = self.record["devices"][p["device"]]
+        if record["subject"] != p["subject"] or record["kind"] != p["kind"]:
+            raise ValueError
+        args = {}
+        if p["kind"] == "member":
+            if not record.get("member") or not p["subject"]:
+                raise ValueError
+            args = {"member_id": record["member"], "subject": p["subject"]}
+        try:
+            result = await relay_channels.dispatch(self.root, self.record["channels"], request, **args)
+            response = {"result": result}
+        except ValueError:
+            response = {"error": "unavailable"}
+        await self._reply(client, p, response)
+
+    async def _approve(self, client, p):
+        devices = dict(self.record["devices"])
+        if p["device"] in devices or p["stage"] != "pending":
+            raise ValueError("already_paired")
+        if len(devices) >= 48 or not p["subject"]:
+            raise ValueError("too_many_devices")
+        member = ""
+        if p["kind"] == "member":
+            from src.web.relay_channels import approve_member
+            member = await asyncio.to_thread(approve_member, self.root, p["subject"], p["email"], self.record["channels"])
+            if not member:
+                raise ValueError("invalid_member")
+        permit = secrets.token_hex(32)
+        devices[p["device"]] = {"name": p["name"], "subject": p["subject"], "email": p["email"],
+                                "kind": p["kind"], "member": member, "permitHash": _digest(permit)}
+        self._save({**self.record, "devices": devices})
+        await self._permits()
+        await self._ready(client, p, permit)
+
+    async def _ready(self, client, p, permit=""):
+        p.update(stage="active", deadline=float("inf"))
+        await self._reply(client, p, {"type": "ready", "permit": permit})
+
+
+def home(root: str) -> RelayHome:
+    key = os.path.realpath(root)
+    if key not in _hosts:
+        _hosts[key] = RelayHome(key)
+    return _hosts[key]
+
+
+async def shutdown():
+    for manager in list(_hosts.values()):
+        await manager.halt()
+    _hosts.clear()

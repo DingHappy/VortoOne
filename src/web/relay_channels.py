@@ -1,0 +1,173 @@
+"""Text-only channel operations for paired owner and member devices.
+
+The pairing layer supplies both root and the current grant. Neither can come from the
+remote request. This adapter deliberately has no HTTP, DM, task or agent routing.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import unicodedata
+from uuid import UUID
+
+from src.agents.principal import OWNER, Principal
+from src.memory.write_policy import redact_secret_like
+from src.utils.ids import workspace_owner_id
+from src.web import relay_members
+from src.workflow.members import inbox_events
+from src.workflow.members.channels import TeamChannels, is_team_channel
+from src.workflow.members.registry import Missing, Refused
+
+_FIELDS = {
+    "channels": {"op"},
+    "messages": {"op", "channelId"},
+    "send": {"op", "channelId", "clientId", "text"},
+    "read": {"op", "channelId", "messageId"},
+}
+_LIMIT = 50
+_MAX_TEXT = 2000
+# No URI handlers, signed links, local paths or credential-shaped text in either direction.
+_PRIVATE = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff\\]|://|(?:file|data|vortoone|codex):"
+    r"|(?:^|[^\w])(?:~|\.\.?)?/[\S]|/(?:api|Users|home|private|var|tmp|etc|root)/"
+    r"|(?:token|password|secret|api[_-]?key|ticket|signature|密钥|密码)\s*[:=：]"
+    r"|(?:v2m_|github_pat_|-----BEGIN [A-Z0-9 ]*PRIVATE KEY)",
+    re.IGNORECASE,
+)
+
+
+def _plain(text: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", text)
+    return not _PRIVATE.search(normalized) and not redact_secret_like(normalized)[1]
+
+
+def _owner(root):
+    actor = Principal(OWNER, workspace_owner_id(root), root)
+    return TeamChannels(root, actor.id), actor
+
+
+def _available(channels, actor):
+    return [{"id": row["id"], "name": row["name"]} for row in channels.list(actor)
+            if row["isMember"] and row["canRead"] and is_team_channel(row["id"]) and _plain(row["name"])]
+
+
+def available_channels(root: str) -> list[dict]:
+    """Only joined non-archived team channels, including private ones."""
+    try:
+        return _available(*_owner(root))
+    except Exception:
+        raise ValueError("unavailable") from None
+
+
+def approve_member(root: str, subject: str, email: str, allowed: list[str]) -> str:
+    """Only the local host may grant channel memberships after explicit approval."""
+    if not isinstance(allowed, list) or not all(isinstance(key, str) and is_team_channel(key) for key in allowed):
+        raise ValueError("forbidden")
+    try:
+        channels, owner = _owner(root)
+        selected = [row["id"] for row in _available(channels, owner) if row["id"] in allowed]
+        return relay_members.approve(channels, owner, subject, email, selected)
+    except (Refused, LookupError, ValueError):
+        raise ValueError("forbidden") from None
+    except Exception:
+        raise ValueError("unavailable") from None
+
+
+def _message(row, owner, names):
+    author = row["author"]
+    mine = author["type"] == "person" and author["id"] == owner
+    name = "我" if mine else names.get(author["id"], "成员") if author["type"] == "person" else "Agent"
+    text = row["body"]
+    # Keep a harmless anchor even for media, voice transcripts, work cards and proxy replies.
+    if set(row.get("meta", {})) - {"replyTo"} or not text or not _plain(text):
+        text = "[此消息未同步]"
+    elif len(text) > _MAX_TEXT:
+        text = text[:_MAX_TEXT] + "…[已截断]"
+    return {"id": row["id"], "author": name if _plain(name) else "成员", "text": text,
+            "createdAt": row["createdAt"], "mine": mine}
+
+
+def _messages(channels, actor, channel_id, before):
+    cutoff = channels.anchored_message(actor, channel_id, before)["createdAt"] if before else ""
+    rows = channels.messages(actor, channel_id, before=cutoff, limit=_LIMIT + 1)
+    names = {item["id"]: item["name"] for item in channels.roster(actor, channel_id)}
+    # Count even escaped Unicode plus separators; leave room for the envelope.
+    remaining = 159 * 1024
+    page = []
+    for row in reversed(rows[-_LIMIT:]):
+        message = _message(row, actor.id, names)
+        remaining -= len(json.dumps(message)) + 2
+        if remaining < 0:
+            break
+        page.append(message)
+    return {"messages": page[::-1], "more": len(page) < len(rows)}
+
+
+def _read(channels, actor, channel_id, message_id):
+    # TeamChannels.read marks the newest message, which may have arrived after this page.
+    with channels.registry._locked_state() as state:
+        channels._find(state, actor, channel_id, archived=False, joined=True)
+        with channels.history.database(write=True) as conn:
+            row = channels.history.find(conn, channel_id, message_id)
+            if row["thread"] is not None:
+                raise Missing()
+            conn.execute(
+                "INSERT INTO read_markers(channel, person, created) VALUES (?, ?, ?) "
+                "ON CONFLICT(channel, person) DO UPDATE SET created = max(created, excluded.created)",
+                (channel_id, channels._actor_key(actor), row["created"]),
+            )
+    inbox_events.notify_member(channels.registry.root, actor.id)
+    return {"ok": True}
+
+
+def _dispatch(root, allowed, request, member_id, subject):
+    if member_id != "" or subject != "":
+        with relay_members.verified_member(root, member_id, subject) as actor:
+            return _as_actor(TeamChannels(root, workspace_owner_id(root)), actor, allowed, request)
+    return _as_actor(*_owner(root), allowed, request)
+
+
+def _as_actor(channels, actor, allowed, request):
+    op = request["op"]
+    if op == "channels":
+        return {"channels": [row for row in _available(channels, actor) if row["id"] in allowed]}
+    channel_id = request["channelId"]
+    if not is_team_channel(channel_id) or channel_id not in allowed:
+        raise Refused()
+    if op == "messages":
+        return _messages(channels, actor, channel_id, request.get("before"))
+    if op == "read":
+        return _read(channels, actor, channel_id, request["messageId"])
+    # A top-level human post only. No callbacks to wake a goal, dispatch mentions or run tools.
+    text = request["text"].strip()
+    client = request["clientId"]
+    if (not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", client)
+            or not 0 < len(text) <= _MAX_TEXT or not _plain(text)
+            or "@" in unicodedata.normalize("NFKC", text) or text.startswith("/")):
+        raise ValueError("invalid")
+    message, _ = channels.post_with_receipt(actor, channel_id, text, client_id=f"relay:{client}")
+    return {"message": _message(message, actor.id, {})}
+
+
+async def dispatch(root: str, allowed: list[str], request: dict, *, member_id: str = "", subject: str = "") -> dict:
+    """Recheck channel membership on every operation. Never expose host exceptions."""
+    if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
+        raise ValueError("invalid")
+    op = request.get("op")
+    if op not in _FIELDS or (set(request) != _FIELDS[op] and not (
+            op == "messages" and set(request) == _FIELDS[op] | {"before"})):
+        raise ValueError("invalid")
+    if not isinstance(allowed, list) or not all(isinstance(item, str) for item in allowed):
+        raise ValueError("forbidden")
+    try:
+        for key in ("before", "messageId"):
+            if key in request and str(UUID(request[key])) != request[key]:
+                raise ValueError("invalid")
+        return await asyncio.to_thread(_dispatch, root, frozenset(allowed), dict(request), member_id, subject)
+    except (Missing, Refused):
+        raise ValueError("forbidden") from None
+    except ValueError:
+        raise ValueError("invalid") from None
+    except Exception:
+        raise ValueError("unavailable") from None

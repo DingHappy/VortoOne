@@ -1,0 +1,49 @@
+.official-relay-card {
+  padding: 4px 16px 16px;
+}
+.official-relay {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.official-relay p {
+  margin: 0;
+}
+.official-relay__channels {
+  display: grid;
+  max-height: 200px;
+  overflow-y: auto;
+  gap: 4px;
+}
+.official-relay label,
+.official-relay__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.official-relay label {
+  min-height: 32px;
+  cursor: pointer;
+}
+.official-relay__row > :first-child {
+  margin-right: auto;
+}
+.official-relay__row > input {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.official-relay__code {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  user-select: text;
+}
+.official-relay__device {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.official-relay__device label {
+  margin: 6px 0;
+}
