@@ -31,6 +31,8 @@ from ._common import (
     _local_personal_codex_owner,
     _local_setup,
     _local_setup_enabled,
+    _manager,
+    _member_reauth_refusal,
     _members_call,
     _no_store,
     _origin,
@@ -872,7 +874,7 @@ async def roles(org_id: str, request: Request):
     return await _members_call(lambda: app_members.roles(root, who))
 
 
-@router.post(_ORG + "/roles")
+@router.post(_ORG + "/roles", member=member_auth.ALLOW)
 async def create_role(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -891,14 +893,14 @@ class _PermissionRow(BaseModel):
     roles: List[_PermissionRowHolder] = Field(max_length=MAX_GROUPS)
 
 
-@router.put(_ORG + "/permissions/{row}")
+@router.put(_ORG + "/permissions/{row}", member=member_auth.ALLOW)
 async def set_role_permission_row(org_id: str, row: str, body: _PermissionRow, request: Request,
                                   response: Response):
     root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
+    who = _manager(request, root, "space.manage_posts")
     response.headers["Cache-Control"] = "no-store"
-    if not who.is_owner or not app_staff.owner_proof(request):
-        result = _error(403, "owner_proof_required", "批量改身份组权限需要已认证的所有者会话")
+    if who is None:
+        result = _error(403, "owner_proof_required", "批量改身份组权限需要「管理身份组」权限（所有者要已认证的会话）")
     else:
         result = await _members_call(lambda: app_members.set_role_row(
             root, who, row, body.everyone, [(holder.id, holder.level) for holder in body.roles]), write=True)
@@ -908,7 +910,7 @@ async def set_role_permission_row(org_id: str, row: str, body: _PermissionRow, r
 
 
 # 先于 /roles/{role_id} 登记：否则 "order" 会被当成一个身份组的 id
-@router.put(_ORG + "/roles/order", status_code=204)
+@router.put(_ORG + "/roles/order", status_code=204, member=member_auth.ALLOW)
 async def reorder_roles(org_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -916,7 +918,7 @@ async def reorder_roles(org_id: str, body: Dict[str, Any], request: Request):
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.patch(_ORG + "/roles/{role_id}", status_code=204)
+@router.patch(_ORG + "/roles/{role_id}", status_code=204, member=member_auth.ALLOW)
 async def change_role(org_id: str, role_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -924,7 +926,7 @@ async def change_role(org_id: str, role_id: str, body: Dict[str, Any], request: 
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
 
-@router.delete(_ORG + "/roles/{role_id}", status_code=204)
+@router.delete(_ORG + "/roles/{role_id}", status_code=204, member=member_auth.ALLOW)
 async def delete_role(org_id: str, role_id: str, request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -937,14 +939,14 @@ class _RoleMembersPreview(BaseModel):
     userIds: List[str] = Field(max_length=MAX_MEMBERS)
 
 
-@router.post(_ORG + "/roles/{role_id}/members/preview")
+@router.post(_ORG + "/roles/{role_id}/members/preview", member=member_auth.ALLOW)
 async def preview_role_members(org_id: str, role_id: str, body: _RoleMembersPreview, request: Request,
                                response: Response):
     root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
+    who = _manager(request, root, "space.manage_members")
     response.headers["Cache-Control"] = "no-store"
-    if not who.is_owner or not app_staff.owner_proof(request):
-        result = _error(403, "forbidden", "预查授予身份组需要已认证的所有者连接")
+    if who is None:
+        result = _error(403, "forbidden", "预查授予身份组需要「管理成员」权限（所有者要已认证的连接）")
     else:
         result = await _members_call(lambda: app_members.role_mail_loss(root, who, role_id, body.userIds))
     if isinstance(result, JSONResponse):
@@ -952,7 +954,7 @@ async def preview_role_members(org_id: str, role_id: str, body: _RoleMembersPrev
     return result
 
 
-@router.put(_ORG + "/members/{user_id}/roles")
+@router.put(_ORG + "/members/{user_id}/roles", member=member_auth.ALLOW)
 async def set_member_roles(org_id: str, user_id: str, body: Dict[str, Any], request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
@@ -960,13 +962,13 @@ async def set_member_roles(org_id: str, user_id: str, body: Dict[str, Any], requ
         lambda: {"roleIds": app_members.set_member_roles(root, who, user_id, body.get("roleIds"))}, write=True)
 
 
-@router.get(_ORG + "/members/{user_id}/removal")
+@router.get(_ORG + "/members/{user_id}/removal", member=member_auth.ALLOW)
 async def member_removal_preview(org_id: str, user_id: str, request: Request, response: Response):
     root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
+    who = _manager(request, root, "space.manage_members")
     response.headers["Cache-Control"] = "no-store"
-    if not who.is_owner or not app_staff.owner_proof(request):
-        result = _error(403, "forbidden", "移除成员预览需要已认证的所有者连接")
+    if who is None:
+        result = _error(403, "forbidden", "移除成员预览需要「管理成员」权限（所有者要已认证的连接）")
     else:
         result = await _members_call(lambda: app_members.removal_preview(root, who, user_id))
     if isinstance(result, JSONResponse):
@@ -974,10 +976,12 @@ async def member_removal_preview(org_id: str, user_id: str, request: Request, re
     return result
 
 
-@router.delete(_ORG + "/members/{user_id}", status_code=204)
+@router.delete(_ORG + "/members/{user_id}", status_code=204, member=member_auth.ALLOW)
 async def remove_member(org_id: str, user_id: str, request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
+    if (refused := _member_reauth_refusal(request, root, "移除成员")) is not None:
+        return refused
     result = await _members_call(lambda: app_members.remove_member(root, who, user_id), write=True)
     return result if isinstance(result, JSONResponse) else Response(status_code=204)
 
@@ -1073,6 +1077,19 @@ async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
+
+
+async def _manages_member(root: str, who, member_id: str):
+    """对这位成员能不能动手：所有者，或持有「管理成员」且排在他之前（登记处按先后核对）。"""
+    from src.workflow.members.registry import Damaged, Missing
+    try:
+        if await asyncio.to_thread(MemberRegistry(root).manages, who, member_id):
+            return None
+    except Missing:
+        return _error(404, "not_found", "没有这个成员")
+    except (Damaged, OSError):
+        return _error(409, "unavailable", "成员登记读不出来，需要先修复")
+    return _error(403, "forbidden", "不能管这位成员：他的身份组要排在你之后")
 
 
 _JOIN_REQUESTS = _ORG + "/join-requests"
@@ -1628,27 +1645,31 @@ async def remove_my_phone(org_id: str, device_id: str, request: Request):
     return await _phones_call(lambda: app_member_devices.revoke(root, who, device_id))
 
 
-@router.get(_ORG + "/members/{user_id}/phones")
+@router.get(_ORG + "/members/{user_id}/phones", member=member_auth.ALLOW)
 async def member_phones(org_id: str, user_id: str, request: Request):
     from src.web import app_member_devices
     root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
-    if not who.is_owner or not app_staff.owner_proof(request):
-        return _error(403, "forbidden", "只有所有者能查看成员的手机")
+    who = _manager(request, root, "space.manage_members")
+    if who is None:
+        return _error(403, "forbidden", "查看成员的手机需要「管理成员」权限")
     if not is_member_id(user_id):
         return _error(404, "not_found", "没有这个成员")
+    if (refused := await _manages_member(root, who, user_id)) is not None:
+        return refused
     return await _phones_call(lambda: app_member_devices.member_phones(root, user_id))
 
 
-@router.delete(_ORG + "/members/{user_id}/phones/{device_id}")
+@router.delete(_ORG + "/members/{user_id}/phones/{device_id}", member=member_auth.ALLOW)
 async def revoke_member_phone(org_id: str, user_id: str, device_id: str, request: Request):
     from src.web import app_member_devices
     root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
-    if not who.is_owner or not app_staff.owner_proof(request) or not views.owner_connection():
-        return _error(403, "forbidden", "只有所有者能撤销成员的手机")
+    who = _manager(request, root, "space.manage_members")
+    if who is None or not views.owner_connection():
+        return _error(403, "forbidden", "撤销成员的手机需要「管理成员」权限")
     if not is_member_id(user_id):
         return _error(404, "not_found", "没有这个成员")
+    if (refused := await _manages_member(root, who, user_id)) is not None:
+        return refused
     return await _phones_call(lambda: app_member_devices.revoke_member_phone(root, user_id, device_id))
 
 
