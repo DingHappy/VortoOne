@@ -1,6 +1,6 @@
 {
   "productName": "VortoOne",
-  "version": "0.3.43",
+  "version": "0.3.44",
   "identifier": "com.vorto.vortoone",
   "mainBinaryName": "vortoone",
   "build": {
