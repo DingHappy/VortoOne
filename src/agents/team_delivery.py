@@ -225,8 +225,12 @@ def land_round(repo_root: str, diff: str, delivery: Dict[str, Any], *, child_id:
     """Publish the branch and record its outcome even if the caller is waiting on cancellation."""
     from src.agents import worktree
 
-    branch = branch_name(child_id, delivery["round"])
-    message = delivery_commit_message(child_id, delivery["round"], objective)
+    number = delivery["round"]
+    branch = branch_name(child_id, number)
+    if personal:
+        message = f"个人 Codex 本地交付\n\nVortoOne 开发交付：team({child_id}): 第 {number} 轮"
+    else:
+        message = delivery_commit_message(child_id, number, objective)
     landed = worktree.apply_diff_to_branch(repo_root, branch, diff, message,
                                            **({"run_hooks": False} if personal else {}))
     if not landed.get("ok"):
