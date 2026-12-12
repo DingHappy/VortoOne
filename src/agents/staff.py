@@ -331,13 +331,18 @@ async def _execute_staff(root, task, work, role, member, check, *, shared, appro
                 _note_quota(root, work, task, member['engine'], ENGINE_LABELS.get(member['engine'], member['engine']),
                             record=True)
             supplied = ""
+            channel_session = None
             if codex_session is not None:
                 supplied = await _personal_codex_inputs(root, task, member, check)
+            elif personal_codex and topic_base and 'channel_mention_agent' not in task.collaboration['dispatch']:
+                from src.workflow.staff.codex_channel_sessions import ChannelCodexSession
+                channel_session = ChannelCodexSession(root, task, member, role, execution)
             done = await execute_development(work, task,
                 {**task.collaboration['dispatch'], 'model': member['model']}, member['engine'], project,
                 bool(supplied) or bool(task.collaboration.get('tainted')), record_delivery=record, check=check,
-                execution_ref=execution.ref, on_snapshot=execution.publish,
+                execution_ref=execution.ref, on_snapshot=channel_session.publish if channel_session else execution.publish,
                 execute_backend=partial(run_developer, member['engine'], member['model'],
+                                        **({'channel_session': channel_session} if channel_session else {}),
                                         **({'personal_codex': True, 'codex_session': codex_session,
                                             'reasoning_effort': member.get('reasoning_effort', '')}
                                            if personal_codex else {})),

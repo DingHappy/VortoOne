@@ -4,7 +4,7 @@ import { codexEnterAction, codexTimeline } from "@vortoone/client/lib/codex-sess
 import { errorText } from "@vortoone/client/lib/errors";
 import { isPersonalCodexAttachmentType, PERSONAL_CODEX_ATTACHMENT_BYTES, PERSONAL_CODEX_ATTACHMENT_LIMIT,
   PERSONAL_CODEX_ATTACHMENT_MB } from "@vortoone/client/lib/files";
-import { Button, Dialog, DialogBody, DialogFooter, Select } from "@vortoone/ui";
+import { Button, Dialog, DialogBody, DialogFooter } from "@vortoone/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { PersonalCodexSessionPicker, usePersonalCodexSessions } from "./Personal
 import { CodexWorkSubmission } from "./CodexWorkSubmission";
 import { useCodexCommands } from "./useCodexCommands";
 import { useCodexRuntime } from "./useCodexRuntime";
+import { PersonalCodexModelFields } from "./PersonalCodexModelFields";
 import "./codex-session-panel.css";
 
 type CommandFields = Omit<CodexCommand, "action" | "commandId" | "expectedControlEpoch">;
@@ -315,13 +316,12 @@ function SessionControlPanel({ scope, agent, title, project, archived = false, s
         {modelQuery.isPending && <span role="status">{t("common.loading")}</span>}
         {modelQuery.isError && <span role="alert">{errorText(t, modelQuery.error)}</span>}
         {models && <>
-          <Select aria-label={t("personalCodex.model.label")} value={modelValue}
-            options={[{ value: "", label: t("personalCodex.model.default") }, ...models.models.map(({ id, label }) => ({ value: id, label }))]}
-            onValueChange={(value) => chooseModel(value, "")} />
-          <Select aria-label={t("personalCodex.effort.label")} value={effortValue}
-            options={[{ value: "", label: t("personalCodex.effort.default") },
-              ...(models.models.find(({ id }) => id === modelValue)?.efforts ?? []).map((value) => ({ value, label: value }))]}
-            onValueChange={(value) => chooseModel(modelValue, value)} />
+          <PersonalCodexModelFields
+            compact
+            catalog={models}
+            choice={{ model: modelValue, effort: effortValue }}
+            onChange={({ model, effort }) => chooseModel(model, effort)}
+          />
           <span className="small muted">{t("personalCodex.model.nextTurn")}</span>
         </>}
       </div>}

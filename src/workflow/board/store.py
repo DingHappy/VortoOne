@@ -96,6 +96,21 @@ CREATE TABLE IF NOT EXISTS channel_message_tasks (
     review_actor_id TEXT,
     PRIMARY KEY (actor_id, client_id)
 );
+CREATE TABLE IF NOT EXISTS channel_delivery_reviews (
+    delivery_id TEXT PRIMARY KEY,
+    summary TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    execution_round INTEGER NOT NULL,
+    channel_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    project TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    UNIQUE (execution_id, execution_round),
+    UNIQUE (issue_id, revision)
+);
+CREATE INDEX IF NOT EXISTS channel_review_branch ON channel_delivery_reviews(channel_id, thread_id, project, branch);
 """
 
 
@@ -348,7 +363,8 @@ class Board:
             "ON CONFLICT(id) DO UPDATE SET last_number = max(last_number, excluded.last_number)", (number,))
 
     def _insert_issue(self, conn, author: Dict[str, str], body: Dict[str, Any], audience: Dict[str, Any],
-                      stage: str = "todo", *, source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                      stage: str = "todo", *, source: Optional[Dict[str, Any]] = None,
+                      issue_id: str | None = None) -> Dict[str, Any]:
         title = _text(body.get("title"), MAX_TITLE, "标题", required=True)
         description = _text(body.get("description") or "", MAX_DESCRIPTION, "说明")
         priority = body.get("priority") or "normal"
@@ -359,7 +375,7 @@ class Board:
             "SELECT max(coalesce((SELECT last_number FROM issue_number_counter WHERE id = 1), 0), "
             "coalesce((SELECT max(number) FROM issues), 0)) + 1").fetchone()[0]
         self._keep_issue_number(conn, number)
-        issue_id, now = uuid.uuid4().hex, _now()
+        issue_id, now = issue_id or uuid.uuid4().hex, _now()
         rank = conn.execute("SELECT coalesce(max(board_rank), 0) + 1 FROM issues").fetchone()[0]
         conn.execute(
             "INSERT INTO issues(id, number, title, description, status, column_id, board_rank, priority, project_id,"
@@ -445,6 +461,65 @@ class Board:
             issue = self._issue(conn, issue_id)
             row = conn.execute("SELECT * FROM channel_message_tasks WHERE issue_id = ?", (issue_id,)).fetchone()
             yield conn, issue, dict(row) if row is not None else None
+
+    def read_channel_delivery(self, delivery_id):
+        """Resolve a public delivery only within its original channel audience."""
+        with self._readonly() as conn:
+            if conn is None or not conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'channel_delivery_reviews'").fetchone():
+                return None
+            row = conn.execute(
+                "SELECT d.issue_id, d.revision, d.channel_id, j.task_id, j.follow_dispatch, j.state, "
+                "j.review_actor_id, j.revision AS current_revision, i.number, i.audience "
+                "FROM channel_delivery_reviews d JOIN channel_message_tasks j ON j.issue_id = d.issue_id "
+                "JOIN issues i ON i.id = d.issue_id AND i.channel_id = d.channel_id WHERE d.delivery_id = ?",
+                (delivery_id,)).fetchone()
+            if row and json.loads(row["audience"]) == {"mode": "people", "userIds": [], "channelId": row["channel_id"]}:
+                return dict(row)
+
+    def channel_delivery_history(self, issue_id, revision):
+        with self._readonly() as conn:
+            return [{"revision": row["revision"], "channelDeliveryId": row["delivery_id"], "result": row["summary"],
+                     "requestedChanges": ""} for row in conn.execute(
+                "SELECT revision, delivery_id, summary FROM channel_delivery_reviews "
+                "WHERE issue_id = ? AND revision < ? ORDER BY revision", (issue_id, revision))]
+
+    @contextmanager
+    def channel_delivery_write(self, card, author, body, source):
+        """Follow the exact predecessor branch, never the last issue in a thread.
+
+        Retain delivery IDs after issue deletion so replay cannot recreate deleted work.
+        """
+        with self._db(write=True) as conn:
+            if conn.execute("SELECT 1 FROM channel_delivery_reviews WHERE delivery_id = ?", (card["id"],)).fetchone():
+                yield None
+                return
+            prior = conn.execute(
+                "SELECT d.issue_id, d.delivery_id, d.revision, j.task_id, i.assignee "
+                "FROM channel_delivery_reviews d JOIN channel_message_tasks j "
+                "ON j.issue_id = d.issue_id AND j.revision = d.revision JOIN issues i ON i.id = d.issue_id "
+                "WHERE d.channel_id = ? AND d.thread_id = ? AND d.project = ? AND d.branch = ? "
+                "AND j.follow_dispatch = 1 AND j.state = 'in_review' AND j.review_actor_id = ? AND i.status = 'in_review'",
+                (card["channel"], card["thread"], card["project"], card["continues"], author["id"])).fetchall()
+            if len(prior) == 1 and json.loads(prior[0]["assignee"] or "null") == body["assignee"]:
+                previous = dict(prior[0])
+                issue = self._issue(conn, previous["issue_id"])
+            else:
+                previous = None
+                # A retry after the ledger save must resolve to the same non-executable task.
+                issue_id = uuid.uuid5(uuid.NAMESPACE_URL, "vortoone:delivery:" + card["id"]).hex
+                audience = {"mode": "people", "userIds": [], "channelId": card["channel"]}
+                issue = self._insert_issue(conn, author, body, audience, stage="in_review",
+                                           source=source, issue_id=issue_id)
+            yield conn, issue, previous
+
+    def attach_channel_review(self, conn, card, issue, task_id, revision, actor_id, summary):
+        self.attach_managed_review(conn, issue, task_id, revision, actor_id)
+        conn.execute(
+            "INSERT INTO channel_delivery_reviews(delivery_id, summary, execution_id, execution_round, channel_id, "
+            "thread_id, project, branch, issue_id, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (card["id"], summary, card["task"], card["round"], card["channel"], card["thread"], card["project"],
+             card["branch"], issue["id"], revision))
 
     def attach_managed_review(self, conn, issue, task_id, revision, actor_id):
         """Attach an owner-confirmed public revision without altering who created the issue."""
@@ -542,6 +617,10 @@ class Board:
                         {"channel": channel_id, "actor": actor_id, "kind": actor_kind},
                     )
                     receipts = {row["id"]: dict(row) for row in rows}
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                                "AND name = 'channel_delivery_reviews'").fetchone():
+                    receipts.update({row["execution_id"]: {"channel_delivery": True} for row in conn.execute(
+                        "SELECT execution_id FROM channel_delivery_reviews WHERE channel_id = ?", (channel_id,))})
                 return issues, receipts
         except sqlite3.Error as error:
             raise OSError("频道看板记录不可用") from error

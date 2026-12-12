@@ -132,7 +132,8 @@ def create(root: str, actor: Principal, *, name: Any, handle: Any, title: Any = 
     return handle
 
 
-def create_personal_codex(root: str, actor: Principal, *, name: str, handle: str, project: str) -> str:
+def create_personal_codex(root: str, actor: Principal, *, name: str, handle: str, project: str,
+                          model: str = "", effort: str = "") -> str:
     """Authorize a private Codex agent on the workspace's service host."""
     from src.workflow.members.profile_preferences import check_agent_handle
     from src.workflow.staff.initiators import personal_codex_owner_binding
@@ -164,8 +165,10 @@ def create_personal_codex(root: str, actor: Principal, *, name: str, handle: str
             raise ValueError("这个 handle 已经有 agent 用了（包括删掉的），换一个")
         data['personal_codex_owner'] = personal_codex_owner_binding(root)
         _approve(root, 'role', data, '所有者授权个人 Codex 的岗位与项目')
-        _approve(root, 'member', {'id': handle, 'name': name, 'role': role_id, 'engine': 'codex', 'model': ''},
-                 '所有者创建仅自己可调用的 Codex 智能体')
+        member = {'id': handle, 'name': name, 'role': role_id, 'engine': 'codex', 'model': model}
+        if effort:
+            member['reasoning_effort'] = effort
+        _approve(root, 'member', member, '所有者创建仅自己可调用的 Codex 智能体')
     AgentProfiles(root).create(handle, look={}, setup=None)
     return handle
 

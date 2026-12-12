@@ -402,3 +402,63 @@ async def test_malformed_team_tools_are_refused_before_launch(fixture, monkeypat
     run = await workers.run_personal_codex("fixture only", str(fixture.project), write=False, team_mcp=team_mcp,
                                           **extra)
     assert not run.started and run.failure_code == "invalid_request" and not (fixture.root / "launch").exists()
+
+def _local_catalog(fixture):
+    (fixture.home / "models_cache.json").write_text(json.dumps({"identity": "private", "models": [
+        {"slug": "gpt-6.3-astra", "display_name": "GPT-6.3-Astra", "visibility": "list",
+         "supported_reasoning_levels": [{"effort": level} for level in ("high", "xhigh", "ultra", "unknown")],
+         "default_reasoning_level": "high", "base_instructions": "private"},
+        {"slug": "gpt-hidden", "visibility": "hide"}, {"slug": "gpt/invalid", "visibility": "list"},
+    ]}), encoding="utf-8")
+    (fixture.home / "config.toml").write_text(
+        'model = "gpt-6.3-astra"\nmodel_reasoning_effort = "xhigh"\nservice_tier = "private"\n', encoding="utf-8")
+
+
+@pytest.mark.parametrize("session", [None, _SESSION])
+async def test_visible_personal_model_and_effort_follow_cli_but_do_not_import_user_config(fixture, session):
+    _local_catalog(fixture)
+    assert workers.personal_codex_models() == [
+        {"id": "gpt-6.3-astra", "label": "GPT-6.3-Astra", "efforts": ["high", "xhigh", "ultra"],
+         "defaultEffort": "high"}]
+    assert workers.personal_codex_default() == {"model": "gpt-6.3-astra", "effort": "xhigh"}
+    for override in ("", "high"):
+        run = await workers.run_personal_codex("fixture", str(fixture.project), write=False, persist_session=True,
+                                               resume_session_id=session, reasoning_effort=override)
+        argv = json.loads((fixture.root / "launch").read_text())["argv"]
+        assert run.ok and "--ignore-user-config" in argv
+        assert argv[argv.index("-m") + 1] == run.resolved_model == "gpt-6.3-astra"
+        assert run.resolved_effort == (override or "xhigh")
+        assert f'model_reasoning_effort="{run.resolved_effort}"' in argv
+        assert not any("service_tier" in flag for flag in argv)
+
+
+def test_local_catalog_hides_bundled_models_and_rechecks_local_visibility(fixture):
+    _local_catalog(fixture)
+    (fixture.root / "catalog").write_text(json.dumps({"models": [{"slug": "gpt-hidden", "visibility": "list"}]}))
+    assert workers.personal_codex_models()[0]["id"] == "gpt-6.3-astra"
+    cfg = fixture.home / "config.toml"
+    cfg.write_text('model = "gpt-6.3-astra"\nmodel_provider = "private"\n')
+    assert workers.personal_codex_default() == {}
+    cfg.write_text('model = "gpt-6.3-astra"\nmodel_reasoning_effort = "not-a-level"\n')
+    assert workers.personal_codex_default() == {"model": "gpt-6.3-astra", "effort": ""}
+    cache = fixture.home / "models_cache.json"
+    cache.write_text(json.dumps({"models": [{"slug": "gpt-6.3-astra", "visibility": "hide"}]}))
+    assert workers.personal_codex_models() == [] and not workers.personal_codex_default()
+    cache.write_text("{")
+    assert workers.personal_codex_models()[0]["id"] == "gpt-hidden"
+    cache.unlink()
+    cache.symlink_to(cfg)
+    assert workers.personal_codex_models()[0]["id"] == "gpt-hidden"
+
+
+def test_managed_turn_does_not_inherit_another_models_effort(fixture):
+    from src.workflow.staff.codex_managed import _turn_model
+    from src.workflow.staff.codex_session_control import ControlError
+
+    _local_catalog(fixture)
+    pinned = {"model": "previous", "reasoning_effort": "low"}
+    assert _turn_model(pinned, {"model": "gpt-6.3-astra", "effort": ""}) == ("gpt-6.3-astra", "")
+    assert _turn_model(pinned, {"model": "", "effort": ""}) == ("gpt-6.3-astra", "xhigh")
+    assert _turn_model({"model": "", "reasoning_effort": "high"}, {}) == ("gpt-6.3-astra", "high")
+    with pytest.raises(ControlError):
+        _turn_model({}, {"model": "", "effort": "low"})

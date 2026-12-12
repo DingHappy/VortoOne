@@ -3870,7 +3870,9 @@ export const useDeliveryCard = (orgId: string, channelId: string, id: string | n
     queryKey: keys.deliveryCard(orgId, channelId, id ?? ""),
     queryFn: () => api.artifacts.deliveryCard(orgId, channelId, id ?? ""),
     enabled: Boolean(id && channelId),
-    refetchInterval: 30_000,
+    // The channel reply may arrive just before the board transaction commits.
+    refetchInterval: ({ state }) => state.data?.awaitingReview && !state.data.work && state.dataUpdateCount < 4
+      ? 1_500 : 30_000,
   });
 };
 

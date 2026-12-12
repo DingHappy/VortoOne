@@ -1402,6 +1402,18 @@ async def channel_delivery_card(org_id: str, channel_id: str, card_id: str, requ
                                             app_deliveries.view(root, service, actor, channel_id, card_id)))
 
 
+@router.get(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/codex-session")
+async def channel_codex_receipt(org_id: str, channel_id: str, card_id: str, request: Request):
+    from src.web import app_deliveries
+    from ._common import _local_personal_codex_owner
+
+    root = _pkg()._root(org_id)
+    if not _local_personal_codex_owner(root, request):
+        return _error(403, "forbidden", "只有本机所有者可以查看 Codex 执行详情")
+    return _spec_shown(await _delivery_call(request, org_id, channel_id, card_id, lambda service, actor:
+                                            app_deliveries.codex_session(root, service, actor, channel_id, card_id)))
+
+
 @router.post(_ORG + "/channels/{channel_id}/delivery-cards/{card_id}/publish")
 async def publish_channel_delivery_card(org_id: str, channel_id: str, card_id: str, request: Request):
     from src.web import app_deliveries

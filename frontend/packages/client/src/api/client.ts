@@ -287,6 +287,7 @@ import type {
   Discussion,
   DiscussionPlan,
   DiscussionStart,
+  ChannelCodexReceipt,
   DeliveryCard,
   SpecChange,
   PostMedia,
@@ -1717,6 +1718,7 @@ export interface ApiClient {
     /** 所有者退回：在原话题里说明理由，叫写规格书的 agent 改出下一版。 */
     rejectSpec(orgId: string, channelId: string, id: string, reason: string): Promise<SpecCard>;
     /** 话题里的交付卡。 */
+    channelCodexReceipt(orgId: string, channelId: string, id: string): Promise<ChannelCodexReceipt>;
     deliveryCard(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;
     /** 所有者推送交付分支并开 PR（没有远端的仓库在本地合入）。 */
     publishDelivery(orgId: string, channelId: string, id: string): Promise<DeliveryCard>;

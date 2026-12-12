@@ -455,3 +455,24 @@ async def test_personal_codex_touches_only_the_approved_project_copy(home, local
     merged_task = service.collaboration("sid-owner").get(merged_id)
     assert merged_task.collaboration["delivery"]["files"] == []
     assert len(copies) == 3
+
+def test_personal_codex_creation_checks_catalog_and_preserves_follow_mode(home, local_client, monkeypatch):
+    path = home["base"] + "/personal-codex-agent"
+    models = [{"id": "fixture-model", "label": "Fixture", "efforts": ["high", "xhigh"], "defaultEffort": "high"}]
+    configured = {"model": "fixture-model", "effort": "xhigh"}
+    monkeypatch.setattr(external_workers, "personal_codex_status", lambda: "ready")
+    monkeypatch.setattr(external_workers, "personal_codex_models", lambda: models)
+    monkeypatch.setattr(external_workers, "personal_codex_default", lambda catalog: configured)
+    form = {"name": "Alex", "handle": "alex-model"}
+    assert home["client"].get(path).status_code == 403
+    assert local_client.get(path).json()["cliDefault"] == configured
+    for invalid in ({"model": "not-in-catalog"}, {"model": "fixture-model", "effort": "ultra"}, {"effort": "low"}):
+        assert local_client.post(path, json={**form, **invalid}).status_code == 422
+    response = local_client.post(path, json={**form, **configured})
+    assert response.status_code == 200, response.text
+    endpoint = f"{path}/{response.json()['id']}/model"
+    assert local_client.get(endpoint).json() == {**configured, "models": models, "cliDefault": configured}
+    follow = {"model": "", "effort": "high"}
+    assert local_client.put(endpoint, json=follow).status_code == 200
+    assert local_client.get(endpoint).json() == {**follow, "models": models, "cliDefault": configured}
+    assert local_client.put(endpoint, json={"model": ""}).json()["effort"] == ""

@@ -7,9 +7,25 @@ from contextlib import contextmanager
 from hashlib import sha256
 
 from src.web import app_board, app_channels, app_members
-from src.workflow.board.channel_tasks import is_managed_delivery, launch_message_task, review_actor
+from src.workflow.board.channel_tasks import channel_delivery_id, is_managed_delivery, launch_message_task, review_actor
 from src.workflow.board.store import Board, MAX_DESCRIPTION
 from src.workflow.members.registry import Damaged, Missing, Refused
+
+
+def delivery_work(root: str, card_id: str) -> dict | None:
+    from src.workflow.board.channel_deliveries import delivery_work as lookup
+
+    return lookup(root, card_id)
+
+
+def attach_channel_delivery(root: str, task, card_id: str) -> dict | None:
+    from src.agents.principal import OWNER, Principal
+    from src.web import app_channel_agents, app_views as views
+    from src.workflow.board.channel_deliveries import register_delivery
+
+    return register_delivery(root, task, card_id, actor=Principal(OWNER, views.owner_id(root), root),
+                             service=app_channels.channels(root), agent_id=views.member_agent_id,
+                             mentions=app_channel_agents._MENTION.findall)
 
 
 @contextmanager
@@ -162,6 +178,9 @@ def waiting_reviews(root, actor):
             continue
         if task.collaboration["review"] != "pending":
             continue
+        channel_delivery = channel_delivery_id(task)
+        if channel_delivery and (not actor.is_owner or actor.id != review_actor(job)):
+            continue
         try:
             with _source(root, service, actor, channel, issue["source"]["messageId"]) as (source, _, _, staff):
                 handles = dict(staff)
@@ -170,7 +189,7 @@ def waiting_reviews(root, actor):
         try:
             require_review_basis(root, actor, task)
         except (WorkChanged, Refused):
-            if is_managed_delivery(task) and actor.is_owner and actor.id == review_actor(job):
+            if not channel_delivery and is_managed_delivery(task) and actor.is_owner and actor.id == review_actor(job):
                 if revision < MAX_ROUNDS and not peer_in_progress(peer_for(root, task, revision)):
                     yield (issue, task, source, ["rework"])
             continue
@@ -182,7 +201,11 @@ def waiting_reviews(root, actor):
                 actions.append("check")
             elif not peer_in_progress(peer):
                 actions.append("accept")
-        if is_managed_delivery(task):
+        if channel_delivery:
+            # Only the inbox projection uses the Board revision. Do not alter the stored task.
+            from dataclasses import replace
+            task = replace(task, collaboration={**task.collaboration, "round": revision})
+        elif is_managed_delivery(task):
             if actor.is_owner and actor.id == review_actor(job):
                 if peer is None and set(handles.values()) - {agent}:
                     actions.append("peer")

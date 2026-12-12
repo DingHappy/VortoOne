@@ -63,6 +63,8 @@ def read(root, service, actor, channel_id, *, limit):
                 or dispatch.get("source") != "staff" or not isinstance(dispatch.get("member"), str)
                 or dispatch.get("mission") or not isinstance(task.status, str) or task.status not in _TASK_STATES):
             continue
+        if receipts.get(task.id, {}).get("channel_delivery"):
+            continue  # Revisions of a project delivery are represented by the same review issue.
         if is_private_channel_draft(task):
             if "issueId" in where:
                 continue  # The work is represented exactly once by the linked issue.

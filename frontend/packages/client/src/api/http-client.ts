@@ -213,6 +213,7 @@ import type {
   Verdict,
   Discussion,
   DiscussionPlan,
+  ChannelCodexReceipt,
   DeliveryCard,
   SpecChange,
   Proposal,
@@ -1567,6 +1568,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<SpecCard>(`${org(orgId)}/channels/${enc(channelId)}/spec-cards/${enc(id)}/reject`, {
           json: { reason },
         }),
+      channelCodexReceipt: (orgId, channelId, id) =>
+        request<ChannelCodexReceipt>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}/codex-session`),
       deliveryCard: (orgId, channelId, id) =>
         request<DeliveryCard>(`${org(orgId)}/channels/${enc(channelId)}/delivery-cards/${enc(id)}`),
       publishDelivery: (orgId, channelId, id) =>

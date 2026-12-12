@@ -11,7 +11,7 @@ import uuid
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +67,7 @@ class SessionRunConfig:
     timeout: int = 600
     open_native: Callable | None = None
     native_namespace: str = ""
+    resolve_model: Callable | None = None
 
 
 @dataclass
@@ -757,6 +758,10 @@ class SessionControl:
 
         try:
             self._require(authorize)
+            if config.resolve_model is not None:
+                model, effort = await asyncio.to_thread(config.resolve_model, command)
+                config = replace(config, model=model, effort=effort)
+                self._require(authorize, config)
             await _invoke(config.before_start)
             authorize_write()
             fresh = self.needs_initial_context()
