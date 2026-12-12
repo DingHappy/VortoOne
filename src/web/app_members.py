@@ -432,11 +432,12 @@ def me(root: str, actor: Principal, account: Mapping[str, Any]) -> Dict[str, Any
 
 # ── 加入建议 ──────────────────────────────────────────────────────────────────
 
-def join_suggestions(root: str, actor: Principal) -> List[Dict[str, Any]]:
-    pending = MemberRegistry(root).join_suggestions(actor)
+def join_suggestions(root: str, actor: Principal, *, everyone: bool = False) -> List[Dict[str, Any]]:
+    """everyone：处理申请的人（所有者或有「管理成员」）看全部，带推荐人和期限；否则只看自己提的。"""
+    pending = MemberRegistry(root).join_suggestions(actor, everyone=everyone)
     rows = [{"id": key, "email": item["email"], "note": item["note"] or None, "createdAt": item["created"]}
             for key, item in sorted(pending.items(), key=lambda row: row[1]["created"])]
-    if actor.is_owner:
+    if actor.is_owner or everyone:
         for row in rows:
             item = pending[row["id"]]
             row.update(name=item["email"], verified=False, confirmed=False, suggestedBy=item["suggested_by"],
@@ -521,10 +522,13 @@ def invite(root: str, actor: Principal, body: Mapping[str, Any], origin: str) ->
     return {"invitation": invitation, "url": invitation["url"]}
 
 
-def all_invitations(root: str, actor: Principal, *, owner_proven: bool = False) -> List[Dict[str, Any]]:
-    """没用掉的邀请，过期的也列出来（status=expired），直到登记处下次清理。"""
+def all_invitations(root: str, actor: Principal, *, proven: bool = False) -> List[Dict[str, Any]]:
+    """没用掉的邀请，过期的也列出来（status=expired），直到登记处下次清理。
+
+    proven：所有者出示了主人证明，或是在册成员（成员会话已由入口核对）。能不能换链按登记处的 may_rotate。"""
     from datetime import datetime, timezone
-    state = MemberRegistry(root).snapshot()
+    registry = MemberRegistry(root)
+    state = registry.snapshot()
     if not _may_see_invitations(state, actor):
         raise Refused("没有查看邀请的权限")
     names, moment = _names(root, state), datetime.now(timezone.utc)
@@ -534,8 +538,10 @@ def all_invitations(root: str, actor: Principal, *, owner_proven: bool = False) 
         row = _invitation(invitation_id, item, names)
         row.pop("url", None)
         row["status"] = "pending" if str(item.get("expires") or "") > stamp else "expired"
-        row["canRegenerateLink"] = bool(owner_proven and actor.is_owner and row["status"] == "pending"
-                                        and MemberRegistry.can_rotate_email_invitation(state, invitation_id, moment))
+        row["canRegenerateLink"] = bool(proven and row["status"] == "pending"
+                                        and MemberRegistry.can_rotate_email_invitation(state, invitation_id, moment)
+                                        and registry.may_rotate(state, actor, item,
+                                                                MemberRegistry._invited_groups(state, item)))
         rows.append(row)
     return sorted(rows, key=lambda row: row["createdAt"], reverse=True)
 

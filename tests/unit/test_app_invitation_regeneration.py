@@ -107,20 +107,23 @@ def test_resend_uses_configured_or_lan_origin(home, monkeypatch, host, configure
     assert owner.get(_preview(url.rsplit("/", 1)[1])).status_code == 200
 
 
-def test_only_proven_owner_may_rotate_and_receive_the_capability(home, monkeypatch):
+def test_proven_owner_or_the_inviting_member_may_rotate_and_receive_the_capability(home, monkeypatch):
+    """ADR-039：发出这份邀请、自己还发得了它的成员也能换链；没有「邀请」的成员不能。"""
     from src.web.auth import SESSION_COOKIE
 
     owner, base = home["owner"], home["base"]
     can_invite = _group(home, "招募", ["invite_people"])
     recruiter = _join(home, "recruiter@example.com", roleIds=[can_invite])
+    other_recruiter = _join(home, "other-recruiter@example.com", roleIds=[can_invite])
     member = _join(home, "member@example.com")
     email = "recipient@example.com"
     old = _invite(home, email, by=recruiter)
     invitation = _listed(recruiter, base)[email]
-    assert invitation["canRegenerateLink"] is False and "url" not in invitation
+    assert invitation["canRegenerateLink"] is True and "url" not in invitation
+    assert _listed(other_recruiter, base)[email]["canRegenerateLink"] is False   # 不是他发的，也不管成员
     assert _listed(owner, base)[email]["canRegenerateLink"] is True
     action = _action(base, invitation["id"])
-    assert recruiter.post(action, json={}).status_code == 403
+    assert other_recruiter.post(action, json={}).status_code == 403
     assert member.post(action, json={}).status_code == 403
 
     browser = TestClient(home["app"])
@@ -133,9 +136,26 @@ def test_only_proven_owner_may_rotate_and_receive_the_capability(home, monkeypat
     assert browser.post(action, headers=ORIGIN, json={}).status_code == 200
     assert browser.get(_preview(old)).status_code == 404
 
+    rotated = recruiter.post(action, json={})
+    assert rotated.status_code == 200 and rotated.json()["url"].rsplit("/", 1)[1] != old
+
     monkeypatch.delenv("VORTOONE_API_TOKEN")
     assert _listed(browser, base)[email]["canRegenerateLink"] is False
     assert browser.post(action, headers=ORIGIN, json={}).status_code == 403
+
+
+def test_a_member_cannot_rotate_an_invitation_granting_a_group_above_them(home):
+    """新链接交回给换链的人：带了他授予不了的身份组（这里是管理员）的邀请，他不能换。"""
+    owner, base = home["owner"], home["base"]
+    managers = _group(home, "招募与成员", ["invite_people", "manage_members"])
+    manager = _join(home, "manager@example.com", roleIds=[managers])
+    _invite(home, "new-admin@example.com", roleIds=["admins"])
+    _invite(home, "plain@example.com")
+    rows = _listed(manager, base)
+    assert rows["new-admin@example.com"]["canRegenerateLink"] is False
+    assert rows["plain@example.com"]["canRegenerateLink"] is True       # 持「管理成员」可换别人发的
+    assert manager.post(_action(base, rows["new-admin@example.com"]["id"]), json={}).status_code == 403
+    assert manager.post(_action(base, rows["plain@example.com"]["id"]), json={}).status_code == 200
 
 
 def test_expired_unbound_and_unauthorized_issuer_are_refused(home):

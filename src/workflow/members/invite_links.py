@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from src.agents import identity_groups as rules
 from src.workflow.members.registry import (INVITE_DAYS_DEFAULT, JoinSuggestionConflict, MemberRegistry, Missing,
                                            Refused, login_name)
 
@@ -79,10 +80,31 @@ class InviteLinks:
             del requests[key]                       # 过期没处理的申请：连同密码摘要一起清掉
         return requests
 
-    def _owner(self, state, actor):
-        owner, _ = self.registry._actor(state, actor)
-        if not owner:
-            raise Refused("邀请链接只有所有者能管")
+    def _inviter(self, state, actor):
+        """管邀请链接要有「邀请」（ADR-039）；所有者恒有。"""
+        owner, held = self.registry._actor(state, actor)
+        if not rules.has("space.invite", held, self.registry._posts(state), owner=owner):
+            raise Refused("管邀请链接要有「邀请成员」权限")
+
+    def _reviewer(self, state, actor):
+        if not self.registry.reviews_joins(state, actor):
+            raise Refused("处理加入申请要有「管理成员」权限")
+
+    def _visible(self, state, actor, link) -> bool:
+        """这条链接交不交给他：链接带的身份组他自己发得了才行（链接地址会交回给他）。"""
+        return self.registry.may_issue(state, actor, link.get("groups") or [])
+
+    def _own_link(self, state, actor, link_id: str) -> Dict[str, Any]:
+        """改、关、续一条已有的链接：看得见它，而且是自己开的、所有者或持有「管理成员」。"""
+        self._inviter(state, actor)
+        link = self._links(state).get(link_id)
+        if link is None or link["off"] or not self._visible(state, actor, link):
+            raise Missing("没有这条邀请链接")
+        owner, held = self.registry._actor(state, actor)
+        mine = actor.is_member and link.get("by") == actor.id
+        if not (owner or mine or rules.has("space.manage_members", held, self.registry._posts(state))):
+            raise Refused("不能改别人开的邀请链接")
+        return link
 
     # ── 所有者：开、改、看、关、续 ──
     def _choices(self, state, actor, choices: Mapping[str, Any]) -> Dict[str, Any]:
@@ -128,16 +150,16 @@ class InviteLinks:
 
     def listing(self, actor, origin: str) -> List[Dict[str, Any]]:
         with self.registry._locked_state() as state:
-            self._owner(state, actor)
+            self._inviter(state, actor)
             moment = _iso(_now())
             return [self._view(state, key, link, origin) for key, link in
                     sorted(self._links(state).items(), key=lambda row: row[1]["created"], reverse=True)
-                    if not link["off"] and link["expires"] > moment]
+                    if not link["off"] and link["expires"] > moment and self._visible(state, actor, link)]
 
     def create(self, actor, choices: Mapping[str, Any], origin: str) -> Dict[str, Any]:
         """没有选项（或都是默认）：这个家自己的那条链接，续成 30 天；有选项：另开一条。"""
         with self.registry._change() as state:
-            self._owner(state, actor)
+            self._inviter(state, actor)
             picked = self._choices(state, actor, choices or {})
             links, moment = self._links(state), _now()
             plain = not picked["groups"] and picked["max_uses"] is None and picked["ttl"] == "30d"
@@ -164,10 +186,7 @@ class InviteLinks:
 
     def edit(self, actor, link_id: str, choices: Mapping[str, Any], origin: str) -> Dict[str, Any]:
         with self.registry._change() as state:
-            self._owner(state, actor)
-            link = self._links(state).get(link_id)
-            if link is None or link["off"]:
-                raise Missing("没有这条邀请链接")
+            link = self._own_link(state, actor, link_id)
             picked = self._choices(state, actor, choices or {})
             link.update(groups=picked["groups"], max_uses=picked["max_uses"], ttl=picked["ttl"],
                         expires=self._expiry(_now(), picked["ttl"]),
@@ -177,10 +196,7 @@ class InviteLinks:
     def turn_off(self, actor, link_id: str) -> None:
         """关掉：谁也不能再凭它申请；经它来的、还没处理的申请一起关掉（没有邮件）。"""
         with self.registry._change() as state:
-            self._owner(state, actor)
-            link = self._links(state).get(link_id)
-            if link is None or link["off"]:
-                raise Missing("没有这条邀请链接")
+            link = self._own_link(state, actor, link_id)
             link["off"] = _iso(_now())
             requests = self._requests(state)
             for key in [key for key, item in requests.items() if item["link"] == link_id and item["status"] == "pending"]:
@@ -188,10 +204,7 @@ class InviteLinks:
 
     def renew(self, actor, link_id: str) -> Dict[str, str]:
         with self.registry._change() as state:
-            self._owner(state, actor)
-            link = self._links(state).get(link_id)
-            if link is None or link["off"]:
-                raise Missing("没有这条邀请链接")
+            link = self._own_link(state, actor, link_id)
             link["expires"], link["ttl"] = self._expiry(_now(), "30d"), "30d"
             return {"expiresAt": link["expires"]}
 
@@ -316,14 +329,14 @@ class InviteLinks:
     # ── 所有者的收件箱：和成员的推荐放在一起 ──
     def inbox(self, actor) -> List[Dict[str, Any]]:
         with self.registry._locked_state() as state:
-            self._owner(state, actor)
+            self._reviewer(state, actor)
             links = self._links(state)
             rows = []
             for key, item in sorted(self._requests(state).items(), key=lambda row: row[1]["created"]):
                 if item["status"] != "pending":
                     continue
                 link = links.get(item["link"])
-                if link is None:
+                if link is None or not self._visible(state, actor, link):   # 批不了的不给他看
                     continue
                 open_, full = self._usable(link)
                 if not open_:
@@ -343,7 +356,7 @@ class InviteLinks:
         from src.workflow.members.accounts import MemberAccounts
         accounts = MemberAccounts(self.registry.root)
         with self.registry._change() as state:
-            self._owner(state, actor)
+            self._reviewer(state, actor)
             requests = self._requests(state)
             item = requests.get(request_id)
             if item is not None and item["status"] == "approved" and item["account"]:
@@ -382,8 +395,11 @@ class InviteLinks:
 
     def deny(self, actor, request_id: str) -> None:
         with self.registry._change() as state:
-            self._owner(state, actor)
+            self._reviewer(state, actor)
             item = self._requests(state).get(request_id)
+            link = self._links(state).get(item["link"]) if item is not None else None
+            if link is not None and not self._visible(state, actor, link):
+                raise Refused("这条申请来自你发不了的邀请链接")
             if item is None or item["status"] != "pending":
                 raise JoinSuggestionConflict("join.answered", "申请已处理或过期")
             item.update(status="denied", sealed=None)
