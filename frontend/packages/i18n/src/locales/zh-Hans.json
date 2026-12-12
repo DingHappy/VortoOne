@@ -6353,6 +6353,69 @@
     "title": "工作会话",
     "runtimePicker": "会话服务"
   },
+  "externalCodex": {
+    "localHistory": "本机 Codex 历史",
+    "agentSessions": "Agent 会话",
+    "connect": "连接本机 Codex",
+    "connectDescription": "授权 VortoOne 列出当前本机账号的 Codex 会话。打开一条会话时才读取它的历史。",
+    "disconnect": "断开本机 Codex",
+    "disconnectDescription": "撤销对本机 Codex 历史的访问。请先把正在操作的会话归还给 Codex。",
+    "unavailable": "这台 Mac 上的本机 Codex 历史暂不可用。",
+    "noSessions": "没有找到本机 Codex 会话。",
+    "noProject": "未归属项目",
+    "projectName": "项目名",
+    "filterProjects": "筛选会话",
+    "allProjects": "所有项目",
+    "untitled": "未命名会话",
+    "moreSessions": "更多会话",
+    "earlierHistory": "查看早期原生历史",
+    "refreshHistory": "刷新历史",
+    "liveSession": "返回实时会话",
+    "readOnly": "此处可查看历史。请在原 Codex 客户端继续操作。",
+    "historyUpdated": "{{time}}同步历史",
+    "historyIncomplete": "部分原生历史不可用或已省略。",
+    "historyTruncated": "节选",
+    "noHistory": "这条会话暂无可查看的历史。",
+    "historyKind": { "user": "你", "assistant": "Codex", "command": "命令", "files": "文件" },
+    "sharedMode": "共享操作",
+    "sharedWait": "在已连接的 Codex 客户端开始一轮，即可在这里插话。",
+    "sharedCheckOriginal": "请在原 Codex 客户端核对当前轮次及待处理请求。",
+    "unknownTransition": "该操作尚无确认回执。请先核对回执，再发起其他请求。",
+    "checkTransition": "核对回执",
+    "association": {
+      "title": "关联 Agent 或 Work",
+      "description": "选择一项 Work，或选择 Agent 开一条独立会话，也可以同时选择。原 Codex 历史仅本人可见。",
+      "agent": "Agent",
+      "work": "Work",
+      "noAgent": "无需 Agent",
+      "noWork": "无关联 Work",
+      "noTargets": "暂无符合条件的 Agent 或 Work。",
+      "summary": "给新会话的摘要",
+      "reviewAgent": "请核对下方摘要。它将作为新私人会话的草稿，由你确认发送。",
+      "reviewWork": "这项 Work 将关联到你的私人会话。",
+      "preview": "预览关联",
+      "confirm": "确认关联",
+      "edit": "修改",
+      "openDraft": "打开新会话草稿",
+      "unlink": "移除关联",
+      "unlinkDescription": "移除这条 Codex 会话上的私人关联。",
+      "stale": "关联后，会话来源已变化。"
+    },
+    "action": {
+      "continue": {
+        "label": "在此继续",
+        "description": "请先在原 Codex 客户端释放会话。VortoOne 将重新打开同一线程，以只读权限访问项目。下一条消息由你确认发送。"
+      },
+      "shared": {
+        "label": "加入共享操作",
+        "description": "连接本机受信 Codex 服务。两个客户端都可影响当前轮次，新轮次由原 Codex 客户端发起。"
+      },
+      "return-to-codex": {
+        "label": "归还 Codex",
+        "description": "请先完成或停止当前轮次并核对待发输入。VortoOne 释放连接后，可在原 Codex 客户端继续。"
+      }
+    }
+  },
   "personalOpenCode": {
     "title": "OpenCode 会话",
     "status": {

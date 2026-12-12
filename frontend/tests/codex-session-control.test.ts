@@ -39,6 +39,80 @@ test("private commands and stream use the exact session and the authenticated tr
   assert.deepEqual(batches, [event]);
 });
 
+test("local history and live control share one opaque reference without an Agent", async () => {
+  const external = { orgId: "org", source: "local", ref: "opaque.history_ref" } as const;
+  const requests: { path: URL; method?: string; body?: unknown; auth?: string; cache?: string }[] = [];
+  const api = createHttpApi({
+    headers: () => ({ authorization: "native-owner" }),
+    fetch: async (url, request) => {
+      requests.push({
+        path: new URL(url, "http://localhost"),
+        method: request.method,
+        body: request.body ? JSON.parse(String(request.body)) : undefined,
+        auth: (request.headers as Record<string, string>).authorization,
+        cache: request.cache,
+      });
+      if (url.includes("/events?")) {
+        return new Response('data: {"events":[],"lastSeq":8,"reset":false}\n\n',
+          { headers: { "content-type": "text/event-stream" } });
+      }
+      return Response.json({});
+    },
+  });
+  const { personalCodexExternal: native, agents } = api;
+  await native.status("org");
+  await native.connect("org");
+  await native.sessions("org", { project: "Billing docs", cursor: "list+cursor" });
+  await native.history(external, "history+cursor");
+  await native.transition(external, "continue", { commandId: "continue-id", sourceVersion: "original-version" });
+  await agents.codexRuntime(external);
+  await agents.codexHistory(external, 4);
+  await agents.streamCodexEvents(external, 8, () => {}, new AbortController().signal);
+  const command = { action: "steer", commandId: "steer-id", expectedControlEpoch: 3, expectedTurnId: "running-turn",
+    input: [{ type: "text", text: "Add a focused test" }] } as const;
+  await agents.codexCommand(external, { ...command, input: [...command.input] });
+  await agents.codexCommandReceipt(external, command.commandId);
+  await native.transition(external, "return-to-codex", { commandId: "return-id" });
+
+  const base = "/api/app/organizations/org/personal-codex/external";
+  const session = `/sessions/${external.ref}`;
+  assert.deepEqual(requests.map(({ path, method, auth }) => [path.pathname.slice(base.length), method, auth]), [
+    ["", "GET", "native-owner"], ["/connect", "POST", "native-owner"], ["/sessions", "GET", "native-owner"],
+    [`${session}/history`, "GET", "native-owner"], [`${session}/continue`, "POST", "native-owner"],
+    [`${session}/runtime`, "GET", "native-owner"], [`${session}/control-history`, "GET", "native-owner"],
+    [`${session}/events`, "GET", "native-owner"], [`${session}/commands`, "POST", "native-owner"],
+    [`${session}/commands/steer-id`, "GET", "native-owner"], [`${session}/return-to-codex`, "POST", "native-owner"],
+  ]);
+  assert.ok(requests.every(({ path }) => path.pathname.startsWith(base)));
+  assert.deepEqual(Object.fromEntries(requests[2]!.path.searchParams), { cursor: "list+cursor", project: "Billing docs" });
+  assert.deepEqual(Object.fromEntries(requests[3]!.path.searchParams), { cursor: "history+cursor" });
+  assert.deepEqual(requests[4]?.body, { commandId: "continue-id", sourceVersion: "original-version" });
+  assert.equal(requests[7]?.cache, "no-store");
+  assert.deepEqual(requests[8]?.body, command);
+  assert.deepEqual(requests[10]?.body, { commandId: "return-id" });
+});
+
+test("an external Work-only link sends a private reference and no native transcript or agent", async () => {
+  const external = { orgId: "org", source: "local", ref: "opaque.history_ref" } as const;
+  const link = { commandId: "link-id", sourceVersion: "version", work: {
+    issueId: "issue", channelId: "channel", threadId: "topic", messageId: "message",
+  } };
+  const path = `/api/app/organizations/org/personal-codex/external/sessions/${external.ref}/association`;
+  const api = createHttpApi({ fetch: async (url, request) => {
+    if (request.method === "POST") {
+      assert.equal(url, path);
+      assert.deepEqual(JSON.parse(String(request.body)), link);
+      return Response.json({ association: { work: link.work, linkedAt: "2026-12-11T10:10:00Z" } });
+    }
+    assert.equal(request.method, "DELETE");
+    assert.equal(url, `${path}?commandId=unlink-id`);
+    assert.equal(request.body, undefined);
+    return Response.json({ association: null });
+  } });
+  assert.deepEqual((await api.personalCodexExternal.link(external, link)).association.work, link.work);
+  assert.equal((await api.personalCodexExternal.unlink(external, "unlink-id")).association, null);
+});
+
 test("event replay detects gaps and final items replace temporary output once", () => {
   const itemId = "item";
   const turnId = "turn";

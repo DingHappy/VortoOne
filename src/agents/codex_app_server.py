@@ -211,11 +211,12 @@ def _remember_account(runtime: Path, account: dict, sessions: dict) -> None:
                 raise CodexAppServerError("account_changed")
 
 
-def _app_settings(cwd: Path, runtime: Path, login: Path, write: bool) -> list[str]:
+def _app_settings(cwd: Path, runtime: Path, login: Path, write: bool, *, denied: tuple[Path, ...] = ()) -> list[str]:
     access = {
         ":minimal": "read", str(cwd): "write" if write else "read", str(cwd / ".git"): "read",
         str(runtime): "deny", str(login): "deny",
     }
+    access.update((str(path), "deny") for path in denied)
     files = ",".join(f"{json.dumps(path, ensure_ascii=False)}={json.dumps(mode)}" for path, mode in access.items())
     settings = (
         f"permissions.{_PERSONAL_CODEX_PROFILE}={{filesystem={{{files}}},network={{enabled=false}}}}",
@@ -281,6 +282,7 @@ class CodexAppServer:
         self._next_id = 0
         self._thread: str | None = None
         self._verified_runtime: Path | None = None
+        self._verified_rollout: Path | None = None
         self._closing = False
         self._disconnected = False
         self._instance_id = uuid.uuid4().hex
@@ -460,6 +462,8 @@ class CodexAppServer:
                 raise CodexAppServerError("isolation_failed", uncertain=True)
             if thread.get("canAcceptDirectInput") is False or _dictionary(thread.get("status")).get("type") == "active":
                 raise CodexAppServerError("session_busy", uncertain=True)
+        if self._verified_rollout is not None and (resume_id is None or thread.get("path") != str(self._verified_rollout)):
+            raise CodexAppServerError("session_lost", uncertain=True)
         self._thread = thread_id
         return thread_id
 

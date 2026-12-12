@@ -1,4 +1,4 @@
-import { ApiError, type Agent, type CodexCommand, type CodexCommandAction, type CodexCommandReceipt, type CodexRuntime,
+import { ApiError, type Agent, type CodexCommand, type CodexCommandAction, type CodexCommandReceipt, type CodexControlScope, type CodexRuntime,
   type CodexRuntimeStatus, type CodexSessionScope, type CodexUserInputRequest, newClientId, type PersonalCodexSessionSummary } from "@vortoone/client";
 import { codexEnterAction, codexTimeline } from "@vortoone/client/lib/codex-session-events";
 import { errorText } from "@vortoone/client/lib/errors";
@@ -7,7 +7,7 @@ import { isPersonalCodexAttachmentType, PERSONAL_CODEX_ATTACHMENT_BYTES, PERSONA
 import { Button, Dialog, DialogBody, DialogFooter, Select } from "@vortoone/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { NavToggle } from "@/components/NavDrawer";
@@ -42,13 +42,49 @@ function readAttachments(key: string): Attachment[] {
 }
 
 export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent; session: PersonalCodexSessionSummary; channelId: string }) {
+  const { org } = useOrg();
+  const { query } = usePersonalCodexSessions(agent.id);
+  const scope = useMemo<CodexSessionScope>(
+    () => ({ orgId: org.id, agentId: agent.id, sessionId: session.id }), [org.id, agent.id, session.id],
+  );
+  return <SessionControlPanel scope={scope} title={session.title} agent={agent} archived={session.archived}
+    channelId={channelId} headerActions={<PersonalCodexSessionPicker agentId={agent.id} current={session} sessions={query.data?.sessions ?? []} />} />;
+}
+
+export function ExternalCodexControlPanel({ sessionRef, title, project, shared, paused, headerActions }: {
+  sessionRef: string;
+  title: string;
+  project?: string | null;
+  shared: boolean;
+  paused: boolean;
+  headerActions: ReactNode;
+}) {
+  const { org } = useOrg();
+  const scope = useMemo<CodexControlScope>(
+    () => ({ orgId: org.id, source: "local", ref: sessionRef }), [org.id, sessionRef],
+  );
+  return <SessionControlPanel scope={scope} title={title} project={project} shared={shared} paused={paused} headerActions={headerActions} />;
+}
+
+function SessionControlPanel({ scope, agent, title, project, archived = false, shared = false, paused = false, channelId, headerActions }: {
+  scope: CodexControlScope;
+  agent?: Agent;
+  title: string;
+  project?: string | null;
+  archived?: boolean;
+  shared?: boolean;
+  paused?: boolean;
+  channelId?: string;
+  headerActions: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const api = useApi();
-  const { query } = usePersonalCodexSessions(agent.id);
-  const localKey = [me.user.id, org.id, agent.id, session.id].join(".");
-  const view = useCodexRuntime(org.id, agent.id, session.id, me.user.id);
-  const draftKey = `codex-session:${org.id}:${agent.id}:${session.id}`;
+  const agentScope = "agentId" in scope ? scope : undefined;
+  const scopeKey = "source" in scope ? ["external", scope.ref] : [scope.agentId, scope.sessionId];
+  const localKey = [me.user.id, org.id, ...scopeKey].join(".");
+  const view = useCodexRuntime(scope, me.user.id);
+  const draftKey = ["codex-session", org.id, ...scopeKey].join(":");
   const [draft, setDraft, editor] = useComposerDraft(me.user.id, draftKey);
   const initialDraft = useRef(editor.value);
   const commands = useCodexCommands(view.scope, localKey, view.connected, view.refresh, (draftAt) => {
@@ -63,9 +99,9 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
   const [effort, setEffort] = useState(() => sessionStore.get(`${modelKey}.effort`) ?? undefined);
   const [showModels, setShowModels] = useState(false);
   const modelQuery = useQuery({
-    queryKey: ["org", org.id, "codex-model-choices", me.user.id, agent.id],
-    queryFn: () => api.agents.personalCodexModel(org.id, agent.id),
-    enabled: showModels,
+    queryKey: ["org", org.id, "codex-model-choices", me.user.id, agent?.id],
+    queryFn: () => api.agents.personalCodexModel(org.id, agent?.id ?? ""),
+    enabled: Boolean(agent) && showModels,
     retry: false,
   });
   const models = modelQuery.data;
@@ -102,10 +138,15 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
   const status: CodexRuntimeStatus = view.connected ? runtime?.status ?? "reconciling" :
     view.syncedAt || view.error ? "offline" : "reconciling";
   const turnId = active(runtime);
-  const canWrite = Boolean(runtime?.managed && view.connected && onlineState(runtime) && !session.archived);
+  const canWrite = Boolean(runtime?.managed && view.connected && onlineState(runtime) && !archived && !paused);
+  const canSteer = permits(runtime, "steer");
+  const canInterrupt = permits(runtime, "interrupt");
   const canReviewSubmission = Boolean(canWrite && runtime?.work?.version && !runtime.work.unavailable);
   const dispatch = useMutation({
-    mutationFn: (request: NonNullable<typeof agentRequest.current>) => api.chat.post(org.id, channelId, request, me.user.id),
+    mutationFn: (request: NonNullable<typeof agentRequest.current>) => {
+      if (!channelId) throw new Error(t("personalCodex.sessions.localOnly"));
+      return api.chat.post(org.id, channelId, request, me.user.id);
+    },
     meta: { silent: true },
     onSuccess: (_row, request) => {
       agentRequest.current = undefined;
@@ -125,7 +166,8 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
   const disabled = !canWrite || commands.busy || Boolean(commands.pending) || stop.busy || Boolean(stop.pending) ||
     dispatch.isPending || Boolean(agentRequest.current);
   const stopping = status === "stopping" || (Boolean(turnId) && stop.receipt?.status === "accepted" && stop.receipt.turnId === turnId);
-  const canAttach = permits(runtime, "attachments") && !disabled && status !== "stopping";
+  const supportsAttachments = Boolean(agentScope) && permits(runtime, "attachments");
+  const canAttach = supportsAttachments && !disabled && status !== "stopping";
   const hasInput = Boolean(draft.trim() || attachments.length);
   const queueVersion = runtime?.queueVersion ?? 0;
   const requests = (runtime?.requests ?? []).filter((request) => request.kind === "userInput");
@@ -159,7 +201,7 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
   }
 
   async function attach(files: FileList) {
-    if (!canAttach || uploadRef.adding) return;
+    if (!agentScope || !canAttach || uploadRef.adding) return;
     uploadRef.adding = true;
     setUploading(true);
     setUploadError(undefined);
@@ -173,7 +215,7 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
         } else if (file.size > PERSONAL_CODEX_ATTACHMENT_BYTES) {
           setUploadError(t("files.tooLarge", { name: file.name, max: PERSONAL_CODEX_ATTACHMENT_MB }));
         } else {
-          const artifact = await api.agents.uploadPersonalCodexAttachment(org.id, agent.id, file, session.id);
+          const artifact = await api.agents.uploadPersonalCodexAttachment(org.id, agentScope.agentId, file, agentScope.sessionId);
           next.push({ id: artifact.id, name: file.name });
         }
       }
@@ -193,7 +235,8 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
 
   function send(action: "send" | "enqueue" | "steer") {
     if (!hasInput || uploading || disabled) return;
-    if (action === "send" && status !== "idle" || action === "steer" && (!turnId || status !== "running")) return;
+    if (shared && action !== "steer") return;
+    if (action === "send" && status !== "idle" || action === "steer" && (!canSteer || !turnId || status !== "running")) return;
     if (action === "enqueue" && !["running", "waiting"].includes(status)) return;
     const sent = draft;
     const submitted = editor.value;
@@ -203,7 +246,7 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
       ...(attachments.length && { attachmentIds: attachments.map(({ id }) => id) }),
       ...(action === "steer" && { expectedTurnId: turnId }),
       ...(action === "enqueue" && { expectedQueueVersion: queueVersion }),
-      ...(action !== "steer" && model !== undefined && { model, effort: effortValue }),
+      ...(agent && action !== "steer" && model !== undefined && { model, effort: effortValue }),
     }, () => {
       editor.confirmSend(submitted);
       storeAttachments([]);
@@ -211,7 +254,7 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
   }
 
   function askAgent() {
-    if (!runtime || !canWrite || dispatch.isPending || commands.pending || uploading) return;
+    if (!channelId || !runtime || !canWrite || dispatch.isPending || commands.pending || uploading) return;
     if (agentRequest.current) {
       dispatch.mutate(agentRequest.current);
       return;
@@ -242,25 +285,29 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
     requestAnimationFrame(() => document.getElementById(composeId)?.focus());
   }
 
+  const Container = agentScope ? "main" : "section";
   return (
-    <main className="channel codex-control">
+    <Container className="channel codex-control" aria-label={t("personalCodex.control.managed")}>
       <header className="channel__header codex-control__header">
         <NavToggle />
         <div className="codex-control__identity">
-          <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }}
-            search={{ agentInbox: true }} className="muted small">{agent.name}</Link>
-          <h1>{session.title || t("personalCodex.sessions.original")}</h1>
-          <span className="muted small">Codex{runtime?.project || agent.personalCodexProject ? ` · ${runtime?.project || agent.personalCodexProject}` : ""}
+          {agent ? <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: agent.id }}
+            search={{ agentInbox: true }} className="muted small">{agent.name}</Link> :
+            <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ source: "local" }}
+              className="muted small">{t("externalCodex.localHistory")}</Link>}
+          <h1>{title || t("personalCodex.sessions.original")}</h1>
+          <span className="muted small">Codex{(runtime?.project || agent?.personalCodexProject || project) &&
+            ` · ${runtime?.project || agent?.personalCodexProject || project}`}
             {runtime?.work?.title || runtime?.work?.label ? ` · ${runtime.work.title || runtime.work.label}` : ""}</span>
         </div>
         <div className="codex-control__header-actions">
-          <PersonalCodexSessionPicker agentId={agent.id} current={session} sessions={query.data?.sessions ?? []} />
-          <Button size="sm" variant="ghost" aria-expanded={showModels} onClick={() => setShowModels(!showModels)}>
+          {headerActions}
+          {agent && <Button size="sm" variant="ghost" aria-expanded={showModels} onClick={() => setShowModels(!showModels)}>
             {runtime?.model || t("personalCodex.model.title")}
-          </Button>
-          {runtime?.work?.version && <Button size="sm" variant="ghost" disabled={!canWrite || runtime.work.changed}
+          </Button>}
+          {agentScope && runtime?.work?.version && <Button size="sm" variant="ghost" disabled={!canWrite || runtime.work.changed}
             onClick={() => setShowShare(true)}>{t("personalCodex.control.share")}</Button>}
-          {runtime?.work?.version && <Button size="sm" variant="ghost" disabled={!canReviewSubmission}
+          {agentScope && runtime?.work?.version && <Button size="sm" variant="ghost" disabled={!canReviewSubmission}
             onClick={() => setShowSubmission(true)}>{t("personalCodex.submission.title")}</Button>}
         </div>
       </header>
@@ -280,17 +327,18 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
       </div>}
       <div className="codex-control__bar" role="status">
         <span className="codex-control__state" data-status={status}>{t(`personalCodex.control.status.${status}`)}</span>
-        {runtime && <span className="muted">{t(runtime.controller === "human" ? "personalCodex.control.yours" :
-          "personalCodex.control.agentControls", { agent: agent.name })}</span>}
+        {shared ? <span className="codex-control__state codex-control__state--shared">{t("externalCodex.sharedMode")}</span> :
+          runtime && <span className="muted">{t(runtime.controller === "human" ? "personalCodex.control.yours" :
+            "personalCodex.control.agentControls", { agent: agent?.name })}</span>}
         {!view.connected && lastSync && <span className="small muted">{t("personalCodex.control.synced", { time: lastSync })}</span>}
         <div className="codex-control__actions">
-          {runtime?.controller === "agent" && <Button size="sm" variant="primary" disabled={disabled}
+          {agent && runtime?.controller === "agent" && <Button size="sm" variant="primary" disabled={disabled}
             onClick={() => void run("takeover")}>{t("personalCodex.control.takeover")}</Button>}
-          {runtime?.controller === "human" && permits(runtime, "release") && <Button size="sm" variant="ghost" disabled={disabled}
+          {agent && runtime?.controller === "human" && permits(runtime, "release") && <Button size="sm" variant="ghost" disabled={disabled}
             onClick={() => runtime.pendingRelease ? void run("takeover") : setRelease(true)}>
             {t(runtime.pendingRelease ? "personalCodex.control.cancelRelease" : "personalCodex.control.release", { agent: agent.name })}
           </Button>}
-          {turnId && <Button size="sm" variant="ghost" icon="stop" disabled={!canWrite || stop.busy || Boolean(stop.pending) || stopping}
+          {turnId && <Button size="sm" variant="ghost" icon="stop" disabled={!canWrite || !canInterrupt || stop.busy || Boolean(stop.pending) || stopping}
             onClick={() => { if (runtime) void stop.send({ action: "interrupt", expectedControlEpoch: runtime.controlEpoch, expectedTurnId: turnId }); }}>
             {t(stopping ? "personalCodex.control.status.stopping" : "personalCodex.control.stop")}
           </Button>}
@@ -336,11 +384,11 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
         ))}
       </section>
       <div className="codex-control__footer">
-        {requests.map((request) => <CodexQuestion key={request.requestId} request={request} disabled={disabled} run={run} />)}
-        {runtime?.work?.version && Boolean(runtime.work.requests?.length) && <CodexWorkRequests
-          scope={view.scope} work={runtime.work} disabled={!view.connected || runtime.work.unavailable === true || session.archived}
+        {!shared && requests.map((request) => <CodexQuestion key={request.requestId} request={request} disabled={disabled} run={run} />)}
+        {agentScope && runtime?.work?.version && Boolean(runtime.work.requests?.length) && <CodexWorkRequests
+          scope={agentScope} work={runtime.work} disabled={!view.connected || runtime.work.unavailable === true || archived}
           refresh={view.refresh} add={addToDraft} />}
-        {runtime && (runtime.queue?.length > 0 || runtime.queuePaused) && (
+        {!shared && runtime && (runtime.queue?.length > 0 || runtime.queuePaused) && (
           <CodexQueue runtime={runtime} disabled={disabled} run={run} />
         )}
         {commandFailure != null && <p className="codex-control__feedback" role="alert">
@@ -358,7 +406,7 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
           {stop.canRetry && stop.error != null && <Button variant="ghost" size="sm" disabled={!view.connected || stop.busy}
             onClick={() => void stop.retry()}>{t("common.retry")}</Button>}
         </div>}
-        {dispatch.isSuccess && <p className="small muted codex-control__feedback" role="status">{t("personalCodex.control.sentToAgent", { agent: agent.name })}</p>}
+        {dispatch.isSuccess && agent && <p className="small muted codex-control__feedback" role="status">{t("personalCodex.control.sentToAgent", { agent: agent.name })}</p>}
         {receipt && !receipt.code && <ReceiptLine receipt={receipt} />}
         {commands.pending && <div className="codex-control__receipt" role="status">
           <span>{t("personalCodex.control.pendingReceipt")}</span>
@@ -368,13 +416,14 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
           {commands.canRetry && commands.error != null && <Button variant="ghost" size="sm" disabled={!view.connected || commands.busy}
             onClick={() => void commands.retry()}>{t("common.retry")}</Button>}
         </div>}
-        {session.archived ? <p className="muted">{t("personalCodex.sessions.readOnly")}</p> : <div className="codex-control__compose">
+        {archived || (shared && status !== "running") ? <p className="muted">{t(archived ? "personalCodex.sessions.readOnly" :
+          status === "idle" ? "externalCodex.sharedWait" : "externalCodex.sharedCheckOriginal")}</p> : <div className="codex-control__compose">
           <label className="small" htmlFor={composeId}>{t("personalCodex.control.compose")}</label>
           <textarea id={composeId} value={draft} rows={3} maxLength={20000}
             onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
               const action = codexEnterAction(event.nativeEvent, status);
-              if (action) {
+              if (action && (!shared || action === "steer")) {
                 event.preventDefault();
                 send(action);
               }
@@ -392,32 +441,32 @@ export function CodexSessionPanel({ agent, session, channelId }: { agent: Agent;
               if (event.currentTarget.files?.length) void attach(event.currentTarget.files);
               event.currentTarget.value = "";
             }} />
-            {permits(runtime, "attachments") && <Button size="sm" variant="ghost" disabled={!canAttach || attachments.length >= PERSONAL_CODEX_ATTACHMENT_LIMIT}
+            {supportsAttachments && <Button size="sm" variant="ghost" disabled={!canAttach || attachments.length >= PERSONAL_CODEX_ATTACHMENT_LIMIT}
               loading={uploading} onClick={() => picker.current?.click()}>{t("personalCodex.attachments.add")}</Button>}
-            {(status === "running" || status === "waiting") && <Button size="sm" variant="ghost" disabled={disabled || uploading || !hasInput || status === "waiting"}
+            {(status === "running" || status === "waiting") && <Button size="sm" variant="ghost" disabled={disabled || !canSteer || uploading || !hasInput || status === "waiting"}
               onClick={() => send("steer")} title={t("personalCodex.control.steerShortcut")}>{t("personalCodex.control.steer")}</Button>}
             {agentRequest.current && !dispatch.isPending && <Button size="sm" variant="ghost" disabled={!canWrite}
               onClick={askAgent}>{t("common.retry")}</Button>}
-            {runtime?.controller === "agent" && status === "idle" && <Button size="sm" variant="ghost"
+            {agent && runtime?.controller === "agent" && status === "idle" && <Button size="sm" variant="ghost"
               loading={dispatch.isPending} disabled={disabled || uploading || !hasInput} onClick={askAgent}>
               {t("personalCodex.control.sendToAgent", { agent: agent.name })}
             </Button>}
-            <Button size="sm" variant="primary" icon="arrowUp" disabled={disabled || uploading || !hasInput || status === "stopping"}
+            {!shared && <Button size="sm" variant="primary" icon="arrowUp" disabled={disabled || uploading || !hasInput || status === "stopping"}
               onClick={() => send(submitAction)}>
               {t(submitAction === "enqueue" ? "personalCodex.control.enqueue" : runtime?.controller === "agent" ?
                 "personalCodex.control.sendAsYou" : "personalCodex.control.send")}
-            </Button>
+            </Button>}
           </div>
         </div>}
       </div>
-      {release && runtime && <CodexRelease agent={agent.name} runtime={runtime} lastDiff={lastDiff} close={() => setRelease(false)}
+      {agent && release && runtime && <CodexRelease agent={agent.name} runtime={runtime} lastDiff={lastDiff} close={() => setRelease(false)}
         disabled={disabled || requests.length > 0} run={run} />}
-      {showShare && runtime?.work?.version && <ShareCodexProgress scope={view.scope} work={runtime.work}
+      {agentScope && showShare && runtime?.work?.version && <ShareCodexProgress scope={agentScope} work={runtime.work}
         disabled={!canWrite || runtime.work.changed === true} close={() => setShowShare(false)} />}
-      {showSubmission && <CodexWorkSubmission scope={view.scope} channelId={runtime?.work?.channelId}
+      {agentScope && showSubmission && <CodexWorkSubmission scope={agentScope} channelId={runtime?.work?.channelId}
         workVersion={runtime?.work?.version} disabled={!canReviewSubmission} refresh={view.refresh}
         close={() => setShowSubmission(false)} addToDraft={addToDraft} />}
-    </main>
+    </Container>
   );
 }
 

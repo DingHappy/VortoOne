@@ -1540,6 +1540,96 @@ export interface CodexSessionScope {
   sessionId: string;
 }
 
+export interface ExternalCodexSessionScope {
+  orgId: string;
+  source: "local";
+  ref: string;
+}
+
+export type CodexControlScope = CodexSessionScope | ExternalCodexSessionScope;
+
+export interface ExternalCodexStatus {
+  available: boolean;
+  connected: boolean;
+  reason: string | null;
+  sharedAvailable?: boolean;
+  associationAvailable?: boolean;
+}
+
+export interface ExternalCodexRow {
+  ref: string;
+  title: string;
+  projectLabel: string | null;
+  updatedAt: string | null;
+  source: string;
+  observedAt: string;
+  sourceVersion: string;
+  capabilities: { history: boolean; continue: boolean };
+}
+
+export interface ExternalCodexDirectory {
+  items: ExternalCodexRow[];
+  nextCursor: string | null;
+}
+
+export interface ExternalCodexHistoryItem {
+  id: string;
+  kind: "user" | "assistant" | "command" | "files";
+  text: string;
+  truncated?: boolean;
+}
+
+export type ExternalCodexControlMode = "available" | "controlled" | "shared" | "read-only";
+
+export interface ExternalCodexHistory {
+  session: ExternalCodexRow;
+  items: ExternalCodexHistoryItem[];
+  observedAt: string;
+  nextCursor: string | null;
+  incomplete: boolean;
+  reason: string | null;
+  control: ExternalCodexControlMode;
+}
+
+export type ExternalCodexAction = "continue" | "shared" | "return-to-codex";
+
+export interface ExternalCodexTransition {
+  commandId: string;
+  sourceVersion?: string;
+}
+
+export interface ExternalCodexTransitionReceipt {
+  commandId: string;
+  status: "completed" | "failed" | "unknown";
+  state?: "attached" | "released" | "shared" | "detached" | "failed" | "unknown";
+  code?: string;
+  message?: string;
+}
+
+export interface ExternalCodexWorkLink {
+  issueId: string;
+  channelId: string;
+  threadId?: string | null;
+  messageId?: string;
+}
+
+export interface ExternalCodexAssociation {
+  agentId?: string;
+  sessionId?: string;
+  work?: ExternalCodexWorkLink;
+  summary?: string;
+  stale?: boolean;
+  linkedAt: string;
+}
+
+export interface ExternalCodexAssociationInput {
+  commandId: string;
+  sourceVersion: string;
+  agentId?: string;
+  work?: ExternalCodexWorkLink;
+  summary?: string;
+}
+
 export interface CodexShareProgress {
   commandId: string;
   workVersion: string;

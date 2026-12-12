@@ -1267,6 +1267,9 @@ function presenceOf(state: FakeState, userId: string): Pick<Person, "online" | "
 }
 
 export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
+  const unsupportedNativeCodex = async (): Promise<never> => {
+    throw new ApiError(404, "not_found", "Personal Codex is only available on a workspace host");
+  };
   const log = (method: string, ...args: unknown[]): void => {
     state.calls.push({ method, args });
   };
@@ -2093,6 +2096,17 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           .map((g) => (all ? g : { ...g, agentIds: g.agentIds.filter((id) => ids.has(id)) }))
           .filter((g) => all || g.agentIds.length > 0);
       },
+    },
+    personalCodexExternal: {
+      status: async () => ({ available: false, connected: false, reason: null }),
+      connect: unsupportedNativeCodex,
+      disconnect: unsupportedNativeCodex,
+      sessions: unsupportedNativeCodex,
+      history: unsupportedNativeCodex,
+      transition: unsupportedNativeCodex,
+      association: unsupportedNativeCodex,
+      link: unsupportedNativeCodex,
+      unlink: unsupportedNativeCodex,
     },
     personalOpenCode: {
       status: async () => ({ status: "unsupported" }),

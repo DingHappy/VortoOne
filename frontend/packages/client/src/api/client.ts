@@ -247,6 +247,7 @@ import type {
   PersonalCodexSession,
   PersonalCodexSessionSummary,
   CodexCommand,
+  CodexControlScope,
   CodexAgentOverview,
   CodexCommandReceipt,
   CodexEventBatch,
@@ -254,6 +255,15 @@ import type {
   CodexSessionDirectory,
   CodexSessionHistory,
   CodexSessionScope,
+  ExternalCodexAction,
+  ExternalCodexAssociation,
+  ExternalCodexAssociationInput,
+  ExternalCodexDirectory,
+  ExternalCodexHistory,
+  ExternalCodexSessionScope,
+  ExternalCodexStatus,
+  ExternalCodexTransition,
+  ExternalCodexTransitionReceipt,
   CodexShareProgress,
   CodexWorkSubmissionInput,
   CodexWorkSubmissionPreview,
@@ -412,6 +422,17 @@ export interface OpenedWorkspace {
 }
 
 export interface ApiClient {
+  personalCodexExternal: {
+    status(orgId: string, signal?: AbortSignal): Promise<ExternalCodexStatus>;
+    connect(orgId: string): Promise<ExternalCodexStatus>;
+    disconnect(orgId: string): Promise<ExternalCodexStatus>;
+    sessions(orgId: string, filter?: { cursor?: string; project?: string; signal?: AbortSignal }): Promise<ExternalCodexDirectory>;
+    history(scope: ExternalCodexSessionScope, cursor?: string, signal?: AbortSignal): Promise<ExternalCodexHistory>;
+    transition(scope: ExternalCodexSessionScope, action: ExternalCodexAction, input: ExternalCodexTransition): Promise<ExternalCodexTransitionReceipt>;
+    association(scope: ExternalCodexSessionScope, signal?: AbortSignal): Promise<{ association: ExternalCodexAssociation | null }>;
+    link(scope: ExternalCodexSessionScope, input: ExternalCodexAssociationInput): Promise<{ association: ExternalCodexAssociation }>;
+    unlink(scope: ExternalCodexSessionScope, commandId: string): Promise<{ association: null }>;
+  };
   personalOpenCode: {
     status(orgId: string): Promise<PersonalOpenCodeStatus>;
     sessions(orgId: string): Promise<PersonalOpenCodeSession[]>;
@@ -724,17 +745,17 @@ export interface ApiClient {
       orgId: string, agentId: string, sessionId: string,
       change: { title: string } | { archived: boolean } | { managed: true },
     ): Promise<PersonalCodexSessionSummary>;
-    codexRuntime(scope: CodexSessionScope): Promise<CodexRuntime>;
+    codexRuntime(scope: CodexControlScope): Promise<CodexRuntime>;
     personalCodexAgentOverview(
       orgId: string, agentId: string, question?: { q: string; clientId: string },
     ): Promise<CodexAgentOverview>;
-    codexEvents(scope: CodexSessionScope, after: number): Promise<CodexEventBatch>;
+    codexEvents(scope: CodexControlScope, after: number): Promise<CodexEventBatch>;
     streamCodexEvents(
-      scope: CodexSessionScope, after: number, receive: (batch: CodexEventBatch) => void, signal: AbortSignal,
+      scope: CodexControlScope, after: number, receive: (batch: CodexEventBatch) => void, signal: AbortSignal,
     ): Promise<void>;
-    codexHistory(scope: CodexSessionScope, cursor?: string | number): Promise<CodexSessionHistory>;
-    codexCommand(scope: CodexSessionScope, command: CodexCommand): Promise<CodexCommandReceipt>;
-    codexCommandReceipt(scope: CodexSessionScope, commandId: string): Promise<CodexCommandReceipt>;
+    codexHistory(scope: CodexControlScope, cursor?: string | number): Promise<CodexSessionHistory>;
+    codexCommand(scope: CodexControlScope, command: CodexCommand): Promise<CodexCommandReceipt>;
+    codexCommandReceipt(scope: CodexControlScope, commandId: string): Promise<CodexCommandReceipt>;
     shareCodexProgress(scope: CodexSessionScope, progress: CodexShareProgress): Promise<unknown>;
     codexWorkSubmission(scope: CodexSessionScope): Promise<CodexWorkSubmissionPreview>;
     submitCodexWork(scope: CodexSessionScope, submission: CodexWorkSubmissionInput): Promise<CodexWorkSubmissionReceipt>;

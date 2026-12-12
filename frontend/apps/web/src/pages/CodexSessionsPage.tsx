@@ -15,18 +15,21 @@ import { isLocalCodexOwner, usePersonalCodexSessions } from "@/components/new-ag
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
+import { ExternalCodexSessions } from "./ExternalCodexSessions";
 import { OpenCodeSessionsPanel } from "./OpenCodeSessionsPanel";
 import { SessionTitleDialog } from "./SessionTitleDialog";
 import "./codex-sessions.css";
 
-export function CodexSessionsPage({ agentId, backend, sessionId, create }: {
+export function CodexSessionsPage({ agentId, backend, sessionId, create, source, ref }: {
   agentId?: string;
   backend?: "opencode";
   sessionId?: string;
   create?: true;
+  source?: "local";
+  ref?: string;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const navigate = useNavigate();
   const directory = useDirectory(org.id);
   const agents = directory.agents.filter((agent) => agent.personalCodex);
@@ -34,19 +37,24 @@ export function CodexSessionsPage({ agentId, backend, sessionId, create }: {
   if (!isLocalCodexOwner(org.role)) {
     return <div className="page page--mid"><EmptyState icon="lock">{t("personalCodex.sessions.localOnly")}</EmptyState></div>;
   }
+  const local = source === "local" || (!selected && !directory.loading && !agentId && !create);
+  const toSessions = (search: { backend: "opencode" } | { source: "local" } | { agentId: string }) =>
+    void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId: org.id }, search });
   const runtimePicker = (
     <div className="codex-sessions__providers" role="group" aria-label={t("personalSessions.runtimePicker")}>
-      <Button size="sm" variant={backend ? "ghost" : "default"} aria-pressed={!backend} onClick={() => {
-        if (backend) void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId: org.id }, search: {} });
-      }}>Codex</Button>
-      <Button size="sm" variant={backend ? "default" : "ghost"} aria-pressed={Boolean(backend)} onClick={() => {
-        if (!backend) void navigate({ to: "/org/$orgId/codex-sessions", params: { orgId: org.id },
-          search: { backend: "opencode" } });
-      }}>OpenCode</Button>
+      <Button size="sm" variant={!backend && local ? "default" : "ghost"} aria-pressed={!backend && local}
+        onClick={() => toSessions({ source: "local" })}>{t("externalCodex.localHistory")}</Button>
+      {selected && <Button size="sm" variant={!backend && !local ? "default" : "ghost"} aria-pressed={!backend && !local}
+        onClick={() => toSessions({ agentId: selected.id })}>{t("externalCodex.agentSessions")}</Button>}
+      <Button size="sm" variant={backend ? "default" : "ghost"} aria-pressed={Boolean(backend)}
+        onClick={() => toSessions({ backend: "opencode" })}>OpenCode</Button>
     </div>
   );
   if (backend === "opencode") {
     return <OpenCodeSessionsPanel key={org.id} sessionId={sessionId} runtimePicker={runtimePicker} />;
+  }
+  if (local) {
+    return <ExternalCodexSessions key={`${org.id}:${me.user.id}`} sessionRef={ref} runtimePicker={runtimePicker} />;
   }
   if (directory.loading || !selected) {
     return (

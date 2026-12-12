@@ -184,12 +184,18 @@ import type {
   OpenedDm,
   PersonalCodexSessionSummary,
   CodexCommandReceipt,
+  CodexControlScope,
   CodexAgentOverview,
   CodexEventBatch,
   CodexRuntime,
   CodexSessionDirectory,
   CodexSessionHistory,
   CodexSessionScope,
+  ExternalCodexAssociation,
+  ExternalCodexDirectory,
+  ExternalCodexHistory,
+  ExternalCodexStatus,
+  ExternalCodexTransitionReceipt,
   CodexWorkSubmissionPreview,
   CodexWorkSubmissionReceipt,
   PersonalCodexStatus,
@@ -301,9 +307,12 @@ const org = (orgId: string) => `/api/app/organizations/${enc(orgId)}`;
 const openCode = (orgId: string) => `${org(orgId)}/personal-opencode`;
 const openCodeSession = (orgId: string, sessionId: string) => `${openCode(orgId)}/sessions/${enc(sessionId)}`;
 const codexAgent = (orgId: string, agentId: string) => `${org(orgId)}/personal-codex-agent/${enc(agentId)}`;
+const codexExternal = (orgId: string) => `${org(orgId)}/personal-codex/external`;
 const codexSessionQuery = (sessionId?: string) => sessionId === undefined ? "" : `?sessionId=${enc(sessionId)}`;
 const codexSession = ({ orgId, agentId, sessionId }: CodexSessionScope) =>
   `${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`;
+const codexControl = (scope: CodexControlScope) => "source" in scope
+  ? `${codexExternal(scope.orgId)}/sessions/${enc(scope.ref)}` : codexSession(scope);
 /** The most agents one `POST …/agent-setup` takes (the server's `SETUP_AGENTS_MAX`). */
 const SETUP_AGENTS_PER_CALL = 200;
 
@@ -363,6 +372,23 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
   };
 
   return {
+    personalCodexExternal: {
+      status: (orgId, signal) => request<ExternalCodexStatus>(codexExternal(orgId), { signal }),
+      connect: (orgId) => request<ExternalCodexStatus>(`${codexExternal(orgId)}/connect`, { json: {} }),
+      disconnect: (orgId) => request<ExternalCodexStatus>(`${codexExternal(orgId)}/disconnect`, { json: {} }),
+      sessions: (orgId, { cursor, project, signal } = {}) =>
+        request<ExternalCodexDirectory>(`${codexExternal(orgId)}/sessions`, { query: { cursor, project }, signal }),
+      history: (scope, cursor, signal) =>
+        request<ExternalCodexHistory>(`${codexControl(scope)}/history`, { query: { cursor }, signal }),
+      transition: (scope, action, input) =>
+        request<ExternalCodexTransitionReceipt>(`${codexControl(scope)}/${action}`, { json: input }),
+      association: (scope, signal) =>
+        request<{ association: ExternalCodexAssociation | null }>(`${codexControl(scope)}/association`, { signal }),
+      link: (scope, input) =>
+        request<{ association: ExternalCodexAssociation }>(`${codexControl(scope)}/association`, { json: input }),
+      unlink: (scope, commandId) =>
+        request<{ association: null }>(`${codexControl(scope)}/association`, { method: "DELETE", query: { commandId } }),
+    },
     personalOpenCode: {
       status: (orgId) => request<PersonalOpenCodeStatus>(openCode(orgId)),
       sessions: async (orgId) =>
@@ -798,16 +824,17 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<PersonalCodexSessionSummary>(`${codexAgent(orgId, agentId)}/sessions/${enc(sessionId)}`, {
           method: "PATCH", json: change,
         }),
-      codexRuntime: (scope) => request<CodexRuntime>(`${codexSession(scope)}/runtime`),
+      codexRuntime: (scope) => request<CodexRuntime>(`${codexControl(scope)}/runtime`),
       personalCodexAgentOverview: (orgId, agentId, question) =>
         request<CodexAgentOverview>(`${codexAgent(orgId, agentId)}/overview`, question ? { json: question } : {}),
-      codexEvents: (scope, after) => request<CodexEventBatch>(`${codexSession(scope)}/events`, { query: { after } }),
+      codexEvents: (scope, after) => request<CodexEventBatch>(`${codexControl(scope)}/events`, { query: { after } }),
       streamCodexEvents: (scope, after, receive, signal) =>
-        stream(`${codexSession(scope)}/events?after=${enc(after)}`, receive, signal),
-      codexHistory: (scope, cursor) => request<CodexSessionHistory>(`${codexSession(scope)}/history`, { query: { cursor } }),
-      codexCommand: (scope, command) => request<CodexCommandReceipt>(`${codexSession(scope)}/commands`, { json: command }),
+        stream(`${codexControl(scope)}/events?after=${enc(after)}`, receive, signal),
+      codexHistory: (scope, cursor) =>
+        request<CodexSessionHistory>(`${codexControl(scope)}/${"source" in scope ? "control-history" : "history"}`, { query: { cursor } }),
+      codexCommand: (scope, command) => request<CodexCommandReceipt>(`${codexControl(scope)}/commands`, { json: command }),
       codexCommandReceipt: (scope, commandId) =>
-        request<CodexCommandReceipt>(`${codexSession(scope)}/commands/${enc(commandId)}`),
+        request<CodexCommandReceipt>(`${codexControl(scope)}/commands/${enc(commandId)}`),
       shareCodexProgress: (scope, progress) => request(`${codexSession(scope)}/share`, { json: progress }),
       codexWorkSubmission: (scope) => request<CodexWorkSubmissionPreview>(`${codexSession(scope)}/work-submission`),
       submitCodexWork: (scope, submission) =>

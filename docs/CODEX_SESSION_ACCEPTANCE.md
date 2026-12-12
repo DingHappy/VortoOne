@@ -36,3 +36,33 @@ Work、看板和「等我处理」沿用原有复核入口。退回在当前修�
 - `approvalPolicy=never` 下可答复受支持的用户问题。提权和其它不受支持请求被拒绝，拒绝行为由脚本对端覆盖。[Codex App Server 协议](https://learn.chatgpt.com/docs/app-server)
 - 已绑定线程的旧版 `exec` 会话和外部 Codex 会话使用原入口。当前流程无法可靠确认其原生写入者已释放，因此没有提供原线程接管或自动迁移。
 - 发布前试验使用临时工作区、合成内容和可回收的 Git 仓库。桌面包切换覆盖冻结运行时、实际 Tauri 宿主及隔离数据目录。正式 OTA、公证、安装覆盖及远端部署留给发布流程。
+
+## C6 · 无 Agent 的本机 Codex 历史与接续
+
+在 Mac 上打开「我的会话 → Codex → 本机历史」，确认读取授权，再按项目进入历史。目录与历史按当前本机所有者、Codex 账号和工作区信任范围核验，客户端持有不透明引用。目录和历史不启动模型。切换账号或撤销授权后旧引用失效。
+
+本人在历史页确认「在这里继续」才请求原线程的写入权。用 `VORTOONE_CODEX_SESSION_CONTROL=1` 启用接续，并使用经过隔离检查的只读项目模式。正在被原端持有的线程需要先由原端释放。接上后从空草稿开始，发送一条指令才创建新轮。归还会释放 VortoOne 自己的原生连接，已写入的历史仍在原来源。仅能核实读取范围的配置继续提供历史查看。
+
+要共享正在执行的轮次，使用官方 CLI 启动 App Server 并配置 `VORTOONE_CODEX_EXTERNAL_SOCKET`。配置的 Unix socket 和它解析到的实际 socket 都需要本机所有者的私人目录和权限。共享面板显示原端也有写入权，仅允许针对当前轮次插话、停止。审批由原端处理。应用暂停有未知回执的轮次，断开只退出 VortoOne 的连接。[Codex App Server 官方协议](https://learn.chatgpt.com/docs/app-server)
+
+本人可以为外部会话添加私人 Work 关联。选用已有 Alex 时，要先预览并确认手写摘要，再把摘要带入独立、本人控制的会话草稿。关联及解除不派发模型调用。Work 页面依原权限显示业务内容，外部会话历史和引用始终属于本机本人。
+
+| 验收环境 | 已验证的行为 |
+| --- | --- |
+| macOS arm64，官方 Codex CLI 0.172.0、合成账号、临时历史和回环推理夹具 | 两个原生进程观察同一 Thread ID。原端仍持有写入权时拒绝接续；释放后原线程接回，接续产生零次推理，显式发送一次。归还后原端可恢复同一线程且可见前后历史。历史分页与账号切换均验证，查询期间新增推理为零。 |
+| 实际 Uvicorn 回环 HTTP 与官方 CLI | 无 Agent 时，经过正式 API 路由和本机身份检查完成目录、查看、占用拒绝、同线程接续和归还。转发请求被拒绝，客户端投影没有返回原生 Thread ID。 |
+| 同一官方 App Server 的两个 Unix socket 客户端 | 共享连接支持对同一原生 Turn ID 插话，两边各收到一次终态。已结束的轮次拒绝后续插话。下一轮可停止，断开 VortoOne 后原端仍可读取原线程。 |
+| macOS WKWebView、编译后的 VortoOne Web、实际本机认证和 Work 服务、脚本化原生对端 | 从零 Agent 侧栏进入，确认授权、分页、在原引用下接续、显式发送一次并归还。验证私人 Work 关联及解除，手写摘要带入独立 Alex 草稿。另一名登录成员可正常查看有权访问的 Work，请求私人目录、历史、运行时、事件和关联均被拒绝。 |
+| 独立 arm64 Tauri QA 安装包 | QA 宿主内含 C6 Web 产物和新冻结的后端。严格签名校验及独立启动检查通过，核对新配置、登录交接和 Web 入口，推理调用为零。 |
+| ChatGPT for macOS `26.1209.21633` | 核对本机安装版本。已验证的共享入口是官方 CLI 私有 Unix socket。ChatGPT 桌面应用自身的实时接入、同轮插话与独占控制保持关闭。 |
+
+四项官方 CLI 原生集成用例及前端 202 项测试通过。Web、桌面与运行时类型检查以及 Web 与桌面生产构建通过。完整后端回归 8354 项通过、5 项跳过、3 项失败，与 C1–C5 交接已记录的成员保留期清理及两项所有者推送失败一致。最终专项另验证了断开重连后同一原生轮仍会被未知回执拦住。
+
+可重复运行的原生用例使用 macOS、固定 CLI 和 `zstandard`，服务仅监听回环地址。
+
+```sh
+VORTOONE_TEST_NATIVE_CODEX=1 python -B -m pytest -q -p no:cacheprovider \
+  tests/integration/test_codex_external_catalog_native.py \
+  tests/integration/test_codex_external_handoff.py \
+  tests/integration/test_codex_external_shared_native.py
+```

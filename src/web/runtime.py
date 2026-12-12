@@ -151,7 +151,9 @@ async def runtime_lifespan():
         try:
             yield
         finally:
+            from src.workflow.staff.codex_external_shared import disconnect as disconnect_shared_codex
             from src.workflow.staff.codex_session_control import shutdown
+            await disconnect_shared_codex()
             await shutdown()
             if general:
                 from src.scheduling.staff_runner import set_staff_service

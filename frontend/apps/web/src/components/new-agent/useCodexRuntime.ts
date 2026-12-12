@@ -1,16 +1,15 @@
-import { ApiError, type CodexRuntime, type CodexSessionEvent, type CodexSessionScope, keys } from "@vortoone/client";
+import { ApiError, type CodexRuntime, type CodexSessionEvent, type CodexControlScope, keys } from "@vortoone/client";
 import { contiguousCodexEvents, mergeCodexEvents } from "@vortoone/client/lib/codex-session-events";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "@/api/context";
 
 const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
 
 /** Private stream state belongs to one viewer and Session. Only the directory lives in the shared query client. */
-export function useCodexRuntime(orgId: string, agentId: string, sessionId: string, viewerId: string) {
+export function useCodexRuntime(scope: CodexControlScope, viewerId: string) {
   const api = useApi();
   const cache = useQueryClient();
-  const scope = useMemo<CodexSessionScope>(() => ({ orgId, agentId, sessionId }), [agentId, orgId, sessionId]);
   const [runtime, setRuntime] = useState<CodexRuntime>();
   const [events, setEvents] = useState<CodexSessionEvent[]>([]);
   const [cursor, setCursor] = useState<string | number | null>(null);
@@ -67,7 +66,7 @@ export function useCodexRuntime(orgId: string, agentId: string, sessionId: strin
     };
     refresh.current = readRuntime;
 
-    const directoryKey = keys.codexSessionDirectory(orgId, agentId, viewerId);
+    const directoryKey = "agentId" in scope ? keys.codexSessionDirectory(scope.orgId, scope.agentId, viewerId) : undefined;
     const restart = () => connection?.abort();
     const offline = () => {
       setConnected(false);
@@ -117,7 +116,7 @@ export function useCodexRuntime(orgId: string, agentId: string, sessionId: strin
             if (incoming.some((event) => event.type === "runtime" || event.type === "turn/started" ||
               event.type === "turn/completed" || event.type === "serverRequest/resolved" || event.type === "serverRequest/denied")) {
               void readRuntime();
-              void cache.invalidateQueries({ queryKey: directoryKey });
+              if (directoryKey) void cache.invalidateQueries({ queryKey: directoryKey });
             }
           }, connection.signal);
         } catch (failure) {
@@ -155,7 +154,7 @@ export function useCodexRuntime(orgId: string, agentId: string, sessionId: strin
       window.removeEventListener("offline", offline);
       refresh.current = async () => {};
     };
-  }, [agentId, api, attempt, cache, orgId, scope, viewerId]);
+  }, [api, attempt, cache, scope, viewerId]);
 
   async function loadOlder() {
     if (cursor == null || loadingOlder) return;

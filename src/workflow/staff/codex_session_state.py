@@ -60,8 +60,13 @@ def _encode(value: Any) -> str:
 
 
 @contextmanager
-def _database(session: PersonalCodexSession, *, location: Path | None = None) -> Iterator[sqlite3.Connection]:
-    path = location if location is not None else session.directory / _STORE
+def _database(session: PersonalCodexSession | None, *, location: Path | None = None) -> Iterator[sqlite3.Connection]:
+    if location is not None:
+        path = location
+    elif session is not None:
+        path = session.directory / _STORE
+    else:
+        raise ValueError("Codex database location is required")
     if not path.is_file() or path.is_symlink():
         raise ControlError("legacy_session", "此会话使用原版 Codex", 409)
     database = sqlite3.connect(path, timeout=2)
@@ -73,22 +78,26 @@ def _database(session: PersonalCodexSession, *, location: Path | None = None) ->
         database.close()
 
 
-def initialize(session: PersonalCodexSession, *, controller: str = "agent", allow_agent: bool = True) -> None:
+def initialize(session: PersonalCodexSession, *, controller: str = "agent", allow_agent: bool = True,
+               external: bool = False) -> None:
     """Record an explicit opt-in for a new session; never alter an existing native binding."""
     if not enabled():
         raise ControlError("unavailable", "此工作区的 Codex 实时控制未启用", 503)
-    if controller not in {"agent", "human"} or (controller == "agent" and not allow_agent):
+    if (controller not in {"agent", "human"} or (controller == "agent" and not allow_agent)
+            or external and (controller != "human" or allow_agent)):
         raise ControlError("invalid", "会话控制者无效", 422)
     with session.reserve():
         if session.thread_id() or is_managed(session):
             raise ControlError("session_busy", "此会话已有执行记录，无法改用实时模式")
-        state = {
+        state: dict[str, Any] = {
             "controller": controller, "hold": "manual" if controller == "human" else None,
             "allowAgent": allow_agent, "controlEpoch": 0, "status": "idle", "turnId": None,
             "instanceId": None, "pid": None, "queueVersion": 0, "queuePaused": False, "queue": [],
             "pendingRelease": None, "reason": None, "lastSyncAt": _stamp(), "lastSeq": 0,
             "activeCommandId": None, "terminalTurnId": None, "lastReconcileAt": 0, "hasStartedTurn": False
         }
+        if external:
+            state.update(external=True, externalAttached=False, status="offline")
         fd, initial = tempfile.mkstemp(prefix=f".{_STORE}.", dir=session.directory)
         os.close(fd)
         path = Path(initial)
@@ -165,7 +174,8 @@ def _update(db: sqlite3.Connection, command_id: str, **changes: Any) -> dict:
 
 def _receipt(data: dict) -> dict:
     # Command metadata and text stay within the owner-private queue and history.
-    allowed = ("commandId", "action", "status", "turnId", "code", "message", "controlEpoch", "taskId", "terminalStatus")
+    allowed = ("commandId", "action", "status", "turnId", "code", "message", "controlEpoch", "taskId", "terminalStatus",
+               "state")
     return {key: data[key] for key in allowed if key in data}
 
 

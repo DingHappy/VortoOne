@@ -1,4 +1,4 @@
-import { ApiError, type CodexCommand, type CodexCommandReceipt, type CodexSessionScope, newClientId } from "@vortoone/client";
+import { ApiError, type CodexCommand, type CodexCommandReceipt, type CodexControlScope, newClientId } from "@vortoone/client";
 import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/api/context";
 import { sessionStore } from "@/lib/storage";
@@ -18,7 +18,7 @@ function readPending(key: string): Pending | null {
 }
 
 /** A lost response is checked against its original ID before the composer accepts more input. */
-export function useCodexCommands(scope: CodexSessionScope, localKey: string, connected: boolean,
+export function useCodexCommands(scope: CodexControlScope, localKey: string, connected: boolean,
   refresh: () => Promise<void>, restoreConfirmation: (draftAt: number) => void) {
   const api = useApi();
   const storageKey = `agentes.codex.receipt.${localKey}`;

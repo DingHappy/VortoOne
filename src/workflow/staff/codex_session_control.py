@@ -65,6 +65,8 @@ class SessionRunConfig:
     recover_task: Callable | None = None
     wait_staff_admission_release: bool = False
     timeout: int = 600
+    open_native: Callable | None = None
+    native_namespace: str = ""
 
 
 @dataclass
@@ -171,10 +173,11 @@ class SessionControl:
         self._staff_completion: str | None = None
         self._requests: dict[str, tuple[str | int, dict]] = {}
         self._generation: str | None = None
-        self._configuration: tuple[Path, bool, str] | None = None
+        self._configuration: tuple[Path, bool, str, str] | None = None
         self._messages: asyncio.Queue | None = None
         self._reader: asyncio.Task | None = None
         self._idle: asyncio.Task | None = None
+        self._external_guard: asyncio.Task | None = None
         self._draining: asyncio.Task | None = None
         self._queue_context: dict[str, tuple[Callable, SessionRunConfig]] = {}
         self._release_context: tuple[Callable, SessionRunConfig] | None = None
@@ -224,7 +227,11 @@ class SessionControl:
             state["reason"] = "正在结束 Alex 的本轮任务"
         if status in {"opening", "sending", "collecting"}:
             status = "reconciling"
-        operations = enabled() and not self.session.archived() and status != "reconciling"
+        external = state.get("external", False)
+        connected = external and self._external_connected(state)
+        if external and not connected and status == "idle":
+            status = "offline"
+        operations = enabled() and not self.session.archived() and status != "reconciling" and (not external or connected)
         queue_paused = (status == "reconciling" or state["queuePaused"]
                         or (bool(queue) and queue[0]["commandId"] not in self._queue_context))
         pending = state["pendingRelease"]
@@ -234,6 +241,7 @@ class SessionControl:
             "status": status, "queuePaused": queue_paused, "pendingRelease": pending is not None,
             "releaseCommandIds": pending["commandIds"] if pending else [],
             "managed": True, "currentTurnId": state["turnId"], "queue": queue,
+            **({"externalAttached": connected} if external else {}),
             "requests": [view for _, view in self._requests.values()],
             "capabilities": {
                 "send": operations, "queue": operations, "takeover": operations,
@@ -291,8 +299,12 @@ class SessionControl:
             if row is None:
                 raise ControlError("unknown_command", "没有这个 Codex 操作", 404)
             data = json.loads(row["data"])
-            if self._lease is None and _read(db)["status"] in _UNCERTAIN and data["status"] in {"sending", "accepted"}:
-                data.update(status="unknown", code="reconciling")
+            if self._lease is None and data["status"] in {"sending", "accepted"}:
+                state = _read(db)
+                if state.get("externalOperation") == command_id:
+                    data.update(status="unknown", code="reconciling", state="unknown")
+                elif state["status"] in _UNCERTAIN:
+                    data.update(status="unknown", code="reconciling")
             return _receipt(data)
 
     def _require(self, authorize: Callable | None, config: SessionRunConfig | None = None, *,
@@ -335,6 +347,8 @@ class SessionControl:
             raise ControlError("reconciling", "上次执行尚待核对")
         if self._native is None and (state["status"] in _UNCERTAIN or _process_may_be_alive(state["pid"])):
             raise ControlError("reconciling", "上次执行尚待核对")
+        if state.get("external") and not self._external_connected(state):
+            raise ControlError("external_offline", "请先确认在这里继续原会话")
         if "expectedTurnId" in command and (
                 self._turn is None or self._turn.turn_id != command["expectedTurnId"]
                 or state["status"] not in {"running", "waiting"}):
@@ -668,12 +682,21 @@ class SessionControl:
                 "text": body, "attachments": len(command.get("attachmentIds", [])), "action": action,
             }}, history=True)
 
-    async def _open_native(self, config: SessionRunConfig, authorize: Callable) -> None:
+    async def _launch_native(self, cwd: Path, config: SessionRunConfig,
+                             on_message: Callable, on_disconnect: Callable) -> CodexAppServer:
+        if config.open_native is not None:
+            return await config.open_native(cwd, on_message, on_disconnect)
+        return await CodexAppServer.launch(cwd, runtime_dir=self.session.directory / "native", write=config.write,
+                                           on_message=on_message, on_disconnect=on_disconnect)
+
+    async def _open_native(self, config: SessionRunConfig, authorize: Callable, *, attach: bool = False) -> None:
         cwd = config.cwd if config.cwd is not None else self.session.chat_dir()
         cwd = Path(cwd).resolve(strict=True)
-        desired = (cwd, config.write, config.instructions)
+        desired = (cwd, config.write, config.instructions, config.native_namespace)
         if self._native is not None and self._native.alive and desired == self._configuration:
             return
+        if config.native_namespace and not attach:
+            raise ControlError("external_offline", "请重新确认在原线程继续")
         if self._native is not None:
             await self._close_native(release=False)
         self._reserve()
@@ -685,7 +708,7 @@ class SessionControl:
         generation = uuid.uuid4().hex
         messages: asyncio.Queue = asyncio.Queue(maxsize=2048)
 
-        def on_message(payload: dict) -> None:
+        def on_message(payload: dict | None) -> None:
             if not messages.full():
                 messages.put_nowait(payload)
             else:
@@ -696,10 +719,7 @@ class SessionControl:
         def on_disconnect() -> None:
             on_message(None)
 
-        native = await CodexAppServer.launch(
-            cwd, runtime_dir=self.session.directory / "native", write=config.write,
-            on_message=on_message, on_disconnect=on_disconnect,
-        )
+        native = await self._launch_native(cwd, config, on_message, on_disconnect)
         self._native, self._configuration = native, desired
         self._generation, self._messages = generation, messages
         with _database(self.session) as db:
@@ -1023,7 +1043,8 @@ class SessionControl:
                 return
             with _database(self.session) as db:
                 state = _read(db)
-                if state["status"] not in {"idle", "offline"} or state["queuePaused"] or not state["queue"]:
+                if (state["status"] not in {"idle", "offline"} or state["queuePaused"] or not state["queue"]
+                        or state.get("external") and not self._external_connected(state)):
                     return
                 command = None
                 for cid in state["queue"]:
@@ -1133,9 +1154,12 @@ class SessionControl:
     async def _close_native(self, *, release: bool = True) -> None:
         native = self._native
         reader, self._reader = self._reader, None
+        guard, self._external_guard = self._external_guard, None
         self._thread = self._configuration = self._generation = self._messages = None
         if reader is not None and reader is not asyncio.current_task():
             reader.cancel()
+        if guard is not None and guard is not asyncio.current_task():
+            guard.cancel()
         if native is not None:
             await native.close()
             self._native = None
@@ -1145,6 +1169,10 @@ class SessionControl:
                     state = _read(db)
                     if state["instanceId"] == native.instance_id:
                         state["pid"] = None
+                        if (state.get("externalAttached") and not state.get("externalOperation")
+                                and state["status"] in {"idle", "offline"}):
+                            state.update(externalAttached=False, status="offline", queuePaused=True,
+                                         controlEpoch=state["controlEpoch"] + 1)
                         _put(db, state)
         except (OSError, sqlite3.Error):
             # The private process has already exited. Leave its old PID as
@@ -1162,7 +1190,8 @@ class SessionControl:
     async def _idle_close(self) -> None:
         await asyncio.sleep(60)
         async with self._lock:
-            if self._turn is None and not self._staff_completion and not self._requests:
+            if (self._turn is None and not self._staff_completion and not self._requests
+                    and not (self._configuration and self._configuration[3])):
                 await self._close_native()
 
     async def reconcile(self, *, authorize: Callable, config: SessionRunConfig) -> bool:
@@ -1212,10 +1241,7 @@ class SessionControl:
             return False
         try:
             cwd = config.cwd if config.cwd is not None else self.session.chat_dir()
-            native = await CodexAppServer.launch(
-                cwd, runtime_dir=self.session.directory / "native", write=config.write,
-                on_message=lambda _: None, on_disconnect=lambda: None,
-            )
+            native = await self._launch_native(cwd, config, lambda _: None, lambda: None)
             try:
                 self._require(authorize, config)
                 turn = await native.read_turn(thread, turn_id)
@@ -1275,6 +1301,104 @@ class SessionControl:
             if state["reason"] != message:
                 state["reason"] = message
                 _put(db, state)
+
+    def _external_connected(self, state: dict) -> bool:
+        return bool(state.get("externalAttached") and self._native is not None and self._native.alive
+                    and self._native.instance_id == state["instanceId"] and self._thread)
+
+    async def _guard_external(self, generation: str | None, authorize: Callable, config: SessionRunConfig) -> None:
+        while True:
+            await asyncio.sleep(1)
+            async with self._lock:
+                if self._generation != generation:
+                    return
+                if self._turn is not None:
+                    continue  # The existing turn watcher checks authorization while running.
+                try:
+                    self._require(authorize, config)
+                except (ValueError, OSError):
+                    await self._close_native()
+                    return
+
+    def external_bound(self) -> bool:
+        with _database(self.session) as db:
+            state = _read(db)
+            return bool(state.get("external") and (state.get("externalAttached") or state.get("externalOperation")
+                        or state["status"] in _UNCERTAIN or _process_may_be_alive(state["pid"])))
+
+    async def external_operation(self, action: str, command_id: str, *, source_version: str = "",
+                                 authorize: Callable, config: SessionRunConfig, before_attach: Callable | None = None) -> dict:
+        """Attach to or close the original writer without sending any conversational input."""
+        if action not in {"continue", "return-to-codex"} or not _check_control_id(command_id):
+            raise ControlError("invalid", "Codex 交接操作无效", 422)
+        attaching = action == "continue"
+        command = {"action": action, "commandId": command_id, "sourceVersion": source_version}
+        async with self._lock:
+            self._require(authorize, config if attaching else None, allow_disabled=not attaching)
+            leased = self._reserve()
+            try:
+                with _database(self.session) as db:
+                    state = _read(db)
+                    if not state.get("external"):
+                        raise ControlError("invalid", "该会话没有原端交接范围", 422)
+                    original = _lookup(db, command_id)
+                    if original:
+                        if original["signature"] != _signature(command):
+                            raise ControlError("idempotency_conflict", "这个操作标识已用于不同内容")
+                        data = json.loads(original["data"])
+                        if data["status"] == "sending":
+                            data.update(status="unknown", code="reconciling", state="unknown")
+                        return {**_receipt(data), "state": data.get("state", "unknown")}
+                    if attaching and before_attach is not None:
+                        before_attach()
+                    if self._turn is not None or self._requests or (self._native is None and _process_may_be_alive(state["pid"])):
+                        raise ControlError("session_busy", "请先结束执行并处理当前请求")
+                    if state["status"] in _UNCERTAIN or state.get("externalOperation"):
+                        raise ControlError("reconciling", "上一项原线程交接尚待核对")
+                    _insert(db, command, "sending")
+                    state.update(externalOperation=command_id, queuePaused=True)
+                    _put(db, state)
+                try:
+                    if attaching:
+                        await self._open_native(config, authorize, attach=True)
+                        self._require(authorize, config)
+                    else:
+                        await self._close_native(release=False)
+                    result = self._external_finish(command_id, attached=attaching)
+                    if attaching:
+                        if self._external_guard is not None:
+                            self._external_guard.cancel()
+                        self._external_guard = asyncio.create_task(self._guard_external(self._generation, authorize, config))
+                    return result
+                except (CodexAppServerError, ControlError, OSError, ValueError) as error:
+                    failed = _protocol_error(error) if isinstance(error, CodexAppServerError) else error
+                    code, message = _failure(failed)
+                    uncertain = (isinstance(error, CodexAppServerError) and error.uncertain) or not attaching
+                    await self._close_native(release=False)
+                    return self._external_finish(command_id, attached=False, code=code, message=message,
+                                                 uncertain=uncertain)
+                except asyncio.CancelledError:
+                    await self._close_native(release=False)
+                    self._external_finish(command_id, attached=False, code="native_cancelled",
+                                          message="原端交接已中断，需核对状态", uncertain=True)
+                    raise
+            finally:
+                if self._native is None and (leased or self._lease is not None):
+                    self._drop_lease()
+
+    def _external_finish(self, command_id: str, *, attached: bool, code: str | None = None,
+                         message: str | None = None, uncertain: bool = False) -> dict:
+        status = "unknown" if uncertain else "failed" if code else "completed"
+        connection = "unknown" if uncertain else "failed" if code else "attached" if attached else "released"
+        with _database(self.session) as db:
+            state = _read(db)
+            state.update(externalAttached=attached, externalOperation=None,
+                         status="reconciling" if uncertain else "idle" if attached else "offline",
+                         hold="manual", controlEpoch=state["controlEpoch"] + 1, reason=message)
+            data = _update(db, command_id, status=status, state=connection, code=code, message=message,
+                           controlEpoch=state["controlEpoch"])
+            _put(db, state)
+        return {**_receipt(data), "state": connection}
 
     async def archive_ready(self, archive: Callable | None = None) -> Any:
         async with self._lock:

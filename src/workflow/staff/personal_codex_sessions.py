@@ -80,9 +80,11 @@ class PersonalCodexSessions:
                     sessions.append(self.session(sid).view())
         return sorted(sessions, key=lambda item: (item["archived"], item["createdAt"] or "", item["id"]))
 
-    def create(self, title: str) -> dict:
+    def create(self, title: str, *, session_id: str | None = None) -> dict:
         title = _title(title)
-        session = self._session(str(uuid.uuid4()))
+        session = self._session(codex_session_id(session_id) if session_id else str(uuid.uuid4()))
+        if session.id == DEFAULT_CODEX_SESSION:
+            raise ValueError("个人 Codex 会话标识无效")
         self.default.directory.mkdir(parents=True, mode=0o700, exist_ok=True)
         session.directory.mkdir(parents=True, mode=0o700)
         now = _stamp()

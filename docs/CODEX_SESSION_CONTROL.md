@@ -17,6 +17,8 @@
 
 **阅读顺序。** C6 先读本节、[接入合同](#c6-contract)、[外部状态与交接](#c6-handoff)和[验收](#c6-acceptance)。第 8 节列出交付顺序。前两阶段见[上游 Work 与共享依据 PR #1364](https://github.com/DingHappy/VortoOne/pull/1364)和[团队协作 ADR](AGENT_TEAM_COLLABORATION_ADR.md)。
 
+C6 的本机启用方法、回归命令和各桌面环境的实际验收范围在[验收记录](CODEX_SESSION_ACCEPTANCE.md#c6--无-agent-的本机-codex-历史与接续)。
+
 ### C6 接手所需的现有入口
 
 | 范围 | 入口与现有约束 |
@@ -27,9 +29,9 @@
 | Work 接合点 | 会话下 `GET/POST work-submission` 预览和确认一份明确的交付，经 [`codex_work_submission.py`](../src/workflow/staff/codex_work_submission.py)进入[现有 Work 修订](../src/workflow/board/channel_tasks.py)。核对当前 Work 版本、指定修订和交付 ID，使用命令 ID 去重。共享内容限本人确认的说明和白名单产物字段。退回先回到私人草稿，下一轮由本人明确发起。 |
 | 桌面界面 | [`CodexSessionPanel`](../frontend/apps/web/src/components/new-agent/CodexSessionPanel.tsx) 及其命令和运行时订阅负责控制交互。外部会话接入可沿用组件和状态规则。 |
 
-### C6 第一条失败用例 · 没有 Agent 也能打开昨天的会话
+### C6 首条回归用例 · 没有 Agent 也能打开昨天的会话
 
-建议新增 `tests/unit/test_codex_external_sessions.py::test_local_owner_can_browse_and_resume_without_agent`。用临时本机身份、合成历史和可控制的两个客户端，通过真实路由跑通下表。用前端测试补上从侧栏到详情的点击路径。
+`tests/unit/test_codex_external_sessions.py::test_local_owner_can_browse_and_resume_without_agent` 用临时本机身份、合成历史和可控制的客户端覆盖真实路由。前端测试覆盖侧栏到详情的路径，原生集成用例核对真实 CLI 的历史与写入权。
 
 | 操作 | 必须观察到 |
 | --- | --- |
