@@ -86,6 +86,49 @@ def audience_of(choice: Any, who: Principal, root: str) -> Dict[str, Any]:
     return {"mode": "people", "userIds": list(dict.fromkeys(ids + [who.id])), "channelId": None}
 
 
+def review_options(board: Board, issue, who: Principal, job, dispatch, *, reviewer_only=False):
+    """Apply the same review gates to issue details and the reviewer's channel hint."""
+    from src.workflow.board.channel_tasks import require_review_basis, review_actor
+    from src.workflow.board.store import WorkChanged
+    from src.workflow.tasks.tasks import TaskLedger
+
+    if not job["follow_dispatch"] or dispatch["state"] != "in_review":
+        return {}
+    owner = who.is_owner
+    reviewer = who.id == review_actor(job)
+    if (reviewer_only and not (owner and reviewer)) or not can_edit(board.root, who):
+        return {}
+    issue_id = issue["id"]
+    channel_delivery = bool(dispatch.get("channelDeliveryId"))
+    if reviewer_only:
+        from src.workflow.board.channel_tasks import channel_delivery_id, submitted_task
+
+        task = submitted_task(board.root, issue_id, message_channel(issue), job, dispatch["taskId"], dispatch["revision"])
+        if channel_delivery_id(task) != dispatch["channelDeliveryId"] or task.collaboration.get("review") != "pending":
+            return {}
+    else:
+        task = TaskLedger(board.root).load(dispatch["taskId"], strict_io=True)
+    options = {}
+    try:
+        basis = require_review_basis(board.root, who, task)
+    except WorkChanged:
+        if channel_delivery and board.additions_pending(issue_id):
+            options["pendingAdditions"] = True
+        else:
+            options["basisChanged"] = True
+        if dispatch.get("managedCodex"):
+            options["canRequestChanges"] = owner and reviewer
+    else:
+        if basis:
+            options["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source") if key in basis}
+        options["canAccept"] = owner and (not channel_delivery or reviewer)
+        options["canRequestChanges"] = not channel_delivery and reviewer
+        if dispatch.get("managedCodex"):
+            options["canPeerReview"] = owner and reviewer
+            options["authorAgentId"] = views.member_agent_id(board.root, task.collaboration["dispatch"]["member"])
+    return options
+
+
 def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Optional[Dict[str, Any]] = None,
           issues: Optional[Dict[str, Dict[str, Any]]] = None, detail: bool = False) -> Dict[str, Any]:
     projects = projects if projects is not None else {item["id"]: item for item in board.projects()}
@@ -124,33 +167,7 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
                     progress = project_progress(board.root, execution, channel_id)
                     if progress and progress["issueNumber"] == issue["number"]:
                         dispatch["projectWork"] = progress
-                if job["follow_dispatch"] and dispatch["state"] == "in_review" and can_edit(board.root, who):
-                    from src.workflow.board.channel_tasks import require_review_basis, review_actor
-                    from src.workflow.board.store import WorkChanged
-                    from src.workflow.tasks.tasks import TaskLedger
-
-                    task = TaskLedger(board.root).load(dispatch["taskId"], strict_io=True)
-                    try:
-                        basis = require_review_basis(board.root, who, task)
-                    except WorkChanged:
-                        if dispatch.get("channelDeliveryId") and board.additions_pending(issue["id"]):
-                            dispatch["pendingAdditions"] = True
-                        else:
-                            dispatch["basisChanged"] = True
-                        if dispatch.get("managedCodex"):
-                            dispatch["canRequestChanges"] = who.is_owner and who.id == review_actor(job)
-                    else:
-                        if basis:
-                            dispatch["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source")
-                                                        if key in basis}
-                        channel_delivery = bool(dispatch.get("channelDeliveryId"))
-                        dispatch["canAccept"] = who.is_owner and (not channel_delivery or who.id == review_actor(job))
-                        dispatch["canRequestChanges"] = not channel_delivery and who.id == review_actor(job)
-                        if dispatch.get("managedCodex"):
-                            dispatch["canPeerReview"] = who.is_owner and who.id == review_actor(job)
-                            dispatch["authorAgentId"] = views.member_agent_id(
-                                board.root, task.collaboration["dispatch"]["member"],
-                            )
+                dispatch.update(review_options(board, issue, who, job, dispatch))
                 row["channelDispatch"] = dispatch
     return row
 

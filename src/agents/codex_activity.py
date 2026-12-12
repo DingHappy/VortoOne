@@ -4,6 +4,19 @@ from __future__ import annotations
 import shlex
 
 
+STAGE_MARKER = "【VortoOne进展】"
+
+
+def stage_messages(write: bool) -> dict[str, str]:
+    """Only whole, fixed Codex reports can convey progress. No model prose crosses this boundary."""
+    labels = {
+        "正在核对资料": "checking", "正在排查原因": "investigating", "正在整理方案": "planning",
+    }
+    if write:
+        labels.update({"正在落实要求": "implementing", "已定位原因，正在修复": "fixing", "正在核对改动": "reviewing"})
+    return {STAGE_MARKER + text: code for text, code in labels.items()}
+
+
 def _command_kind(command: object) -> str:
     # Do not inspect output, execute a command, or guess at compound shell programs.
     if not isinstance(command, str) or len(command) > 4096:

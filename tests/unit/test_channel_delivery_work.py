@@ -89,18 +89,57 @@ async def test_channel_delivery_owner_review_is_versioned_and_never_executes_aga
         assert pending["source"]["revision"] == 2 and pending["allowedActions"] == ["accept"]
         [listed] = (await owner.get(f"{team.channel}/board")).json()["items"]
         assert listed["issueId"] == work["issueId"] and listed["state"] == "in_review"
-        assert listed["deliveryRevision"] == 2
+        assert listed["deliveryRevision"] == 2 and listed["reviewHint"] == "yours"
+        [visible] = (await member.get(f"{team.channel}/board")).json()["items"]
+        assert visible["deliveryRevision"] == 2 and "reviewHint" not in visible
         for _ in range(2):
             accepted = await owner.post(f"{url}/review", json={**decision, "taskId": second["taskId"], "revision": 2})
             assert accepted.status_code == 200 and accepted.json()["status"] == "done", accepted.text
         assert app_channel_tasks.delivery_work(team.root, next_card)["accepted"]
-        assert "deliveryRevision" not in (await owner.get(f"{team.channel}/board")).json()["items"][0]
+        [closed] = (await owner.get(f"{team.channel}/board")).json()["items"]
+        assert "deliveryRevision" not in closed and "reviewHint" not in closed
         assert (await owner.get(f"{team.channel}/delivery-cards/{next_card}")).json()["canPublish"]
         assert not (await owner.get(delivery_url)).json()["canPublish"]
         assert not app_channel_tasks.delivery_work(team.root, card)["accepted"]
         assert app_channel_tasks.attach_channel_delivery(team.root, second_run, next_card)["accepted"]
         assert TaskLedger(team.root).load(second_run.id).collaboration["review"] != "accepted"
         assert len(alex.calls) == 2 and len(Board(team.root).issues()) == 1
+
+
+async def test_board_hint_waits_for_supplements_without_exposing_review_details(team, alex, monkeypatch):
+    from src.web import app_channel_agents
+    from tests.unit.test_channel_addition_recovery import _pause_after_delivery
+
+    # Keep the hold through subsequent completion callbacks while reading both viewers' boards.
+    monkeypatch.setattr(app_channel_agents, "resume_additions", lambda *_: True)
+    async with _client(team) as owner, _client(team, team.member) as member:
+        _, _, _, issue = await _pause_after_delivery(team, owner, monkeypatch)
+        detail = f"{team.base}/issues/by-number/{issue['number']}"
+        review = (await owner.get(detail)).json()["channelDispatch"]
+        assert review.get("pendingAdditions") and not review.get("canAccept")
+        [row] = (await owner.get(f"{team.channel}/board")).json()["items"]
+        assert row["deliveryRevision"] == review["revision"] and row["reviewHint"] == "updating"
+        assert "canAccept" not in row and "taskId" not in row and "channelDeliveryId" not in row
+        [other] = (await member.get(f"{team.channel}/board")).json()["items"]
+        assert "reviewHint" not in other
+
+
+async def test_unavailable_review_basis_keeps_channel_board_neutral(team, alex, monkeypatch):
+    async with _client(team) as owner, _client(team, team.member) as member:
+        _, _, card = await _deliver(owner, team, "第一版")
+        await _until(lambda: app_channel_tasks.delivery_work(team.root, card))
+        checked = []
+
+        def unavailable(*args):
+            checked.append(True)
+            raise OSError("private diagnostic")
+
+        monkeypatch.setattr("src.workflow.board.channel_tasks.require_review_basis", unavailable)
+        for client in member, owner:
+            [row] = (await client.get(f"{team.channel}/board")).json()["items"]
+            assert row["deliveryRevision"] == 1 and "reviewHint" not in row
+            assert "private diagnostic" not in str(row)
+        assert checked == [True]  # Only the actual reviewer needs the evidence lookup.
 
 
 async def test_channel_delivery_replay_and_independent_topics(team, alex, monkeypatch):
@@ -148,6 +187,8 @@ async def test_interrupted_channel_review_recovers_once_and_rechecks_authority(t
         decision = {"action": "accept", "revision": 1, "taskId": task_id}
         assert (await owner.post(review, json=decision)).status_code == 409
         assert (await owner.get(detail)).json()["channelDispatch"]["basisChanged"]
+        [listed] = (await owner.get(f"{team.channel}/board")).json()["items"]
+        assert listed["deliveryRevision"] == 1 and listed["reviewHint"] == "changed"
         assert not app_channel_tasks.delivery_work(team.root, card)["accepted"]
 
 

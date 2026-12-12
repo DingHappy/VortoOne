@@ -6,6 +6,7 @@ type Pending = {
   title: string;
   phase: "review";
   revision: number;
+  reviewHint?: ChannelBoardItem["reviewHint"];
   assigneeName?: string;
 };
 
@@ -21,6 +22,8 @@ export function channelWorkRows(live: Running[], board: readonly ChannelBoardIte
     visible.set(row.issueNumber, {
       issueNumber: row.issueNumber, title: row.title, phase: "review",
       revision: row.deliveryRevision, assigneeName: row.assigneeName,
+      ...(row.reviewHint === "yours" || row.reviewHint === "updating" || row.reviewHint === "changed"
+        ? { reviewHint: row.reviewHint } : {}),
     });
   }
   return [...visible.values()];

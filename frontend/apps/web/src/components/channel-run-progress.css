@@ -6,7 +6,7 @@
   color: var(--muted);
 }
 .channel-run--active {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(48%) auto;
   padding: 4px 8px;
 }
 .channel-run--reply {
@@ -44,6 +44,9 @@
 .channel-run__link:hover { color: var(--ink); text-decoration: underline; }
 .channel-run__summary {
   border: none;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font: inherit;
   text-align: start;
   background: transparent;
@@ -56,50 +59,48 @@ button.channel-run__summary:hover { background: var(--sunken); }
   outline: 2px solid var(--agent);
   outline-offset: 1px;
 }
-.channel-run__duration { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
-.channel-run__events {
-  list-style: none;
-  padding: 6px 10px;
-  margin: 0;
-  width: 100%;
-  max-width: 25rem;
+.channel-run__summary q { quotes: "“" "”"; }
+.channel-run__details {
+  grid-column: 1 / -1;
   box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
   background: var(--sunken);
   border-radius: 8px;
-  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
 }
-.channel-run__events li {
+.channel-run__details p {
+  margin: 2px 0 6px;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.channel-run__details p > span { margin-inline-end: 8px; color: var(--muted); }
+.channel-run__details ol { margin: 0; padding: 0; list-style: none; }
+.channel-run__events, .channel-run__events li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.channel-run__events { flex-wrap: wrap; }
+.channel-run__events li { color: var(--ink); padding-block: 2px; }
+.channel-run__events li svg { color: var(--muted); flex-shrink: 0; }
+.channel-run__events [data-activity="active"] { color: var(--agent); }
+.channel-run__details [data-activity="failed"] { color: var(--warn); }
+.channel-run__events + .channel-run__timing { margin-top: 4px; }
+.channel-run__timing { font-variant-numeric: tabular-nums; }
+.channel-run__timing summary { cursor: pointer; width: fit-content; padding-block: 2px; }
+.channel-run__timing summary:hover { color: var(--ink); }
+.channel-run__timing li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: baseline;
   gap: 6px;
   padding: 2px;
-  overflow-wrap: anywhere;
+  max-width: 24rem;
 }
-.channel-run__events [data-activity] > span:first-child { color: var(--ink); }
-.channel-run__events [data-activity="active"] > span:first-child { color: var(--agent); }
-.channel-run__events [data-activity="failed"] > span:first-child { color: var(--warn); }
-.channel-run__offset {
-  white-space: nowrap;
-  min-width: 5em;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.channel-run__events time { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.channel-run--active .channel-run__events { justify-self: end; }
-@container (min-width: 670px) {
-  .channel-run--active .channel-run__events:has(li:nth-child(5)) {
-    display: grid;
-    grid-auto-flow: column;
-    grid-template-rows: repeat(4, auto);
-    column-gap: 24px;
-    max-width: 48rem;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .channel-run--active .channel-run__events:has(li:nth-child(9)) {
-    grid-template-rows: repeat(5, auto);
-  }
-}
+.channel-run__timing time { color: var(--ink); white-space: nowrap; }
+.channel-run__offset { white-space: nowrap; min-width: 5em; text-align: end; }
 .channel-run--active .stop-run-wrap { grid-area: 1 / 4; }
 @container (max-width: 550px) {
   .channel-run--active { grid-template-columns: auto minmax(0, 1fr) auto; }

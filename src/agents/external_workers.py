@@ -48,7 +48,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional, TypedDict
 
-from src.agents.codex_activity import activity as codex_activity
+from src.agents.codex_activity import STAGE_MARKER, activity as codex_activity, stage_messages
 from src.agents.backends.execution import (
     ExecutionActivity, ExecutionFailure, ExecutionProgress, ExecutionRef, ExecutionResult, ExecutionSnapshot,
     ExecutionState, ExecutionUsage, new_run_id, process_instance,
@@ -129,6 +129,7 @@ class WorkerRun:
     engine_finished_at: float | None = None
     activities: tuple[ExecutionActivity, ...] = ()
     report_error_code: str = ""  # More specific display category, independent from retry policy.
+    reported_stage: str = ""
 
     @property
     def execution_report(self) -> ExecutionSnapshot:
@@ -153,7 +154,8 @@ class WorkerRun:
             activities = tuple(step for step in activities if step.state != "active")
         return ExecutionSnapshot(ref, state, self.observed_at, native_state=native,
             progress=ExecutionProgress(latest, engine_started_at=self.engine_started_at,
-                first_output_at=self.first_output_at, engine_finished_at=self.engine_finished_at, activities=activities),
+                first_output_at=self.first_output_at, engine_finished_at=self.engine_finished_at, activities=activities,
+                reported_stage=self.reported_stage if not self.error and not self.cancel_requested else ""),
             result=result, error=error,
             features=frozenset({"result.text", "progress.events", "usage.reported"}))
 
@@ -635,7 +637,8 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
                               cwd: str, *, system: str, publish: Callable[[], None], timeout: Optional[int],
                               on_event: Optional[Callable[[WorkerEvent], Any]],
                               private_diagnostics: bool = False,
-                              durable_codex_session: str | None = None) -> WorkerRun:
+                              durable_codex_session: str | None = None,
+                              channel_stages: dict[str, str] | None = None) -> WorkerRun:
     worker = run.worker
     parse = _PARSERS[worker]
     proc = await asyncio.create_subprocess_exec(
@@ -676,6 +679,7 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
                         run.session_id = run.final_text = ""
                         run.events.clear()
                         run.activities = ()
+                        run.reported_stage = ""
                         run.error = "本机 Codex 返回的会话身份无法确认"
                         run.failure_code = "session_identity"
                         _kill_group(proc)
@@ -687,6 +691,15 @@ async def _run_worker_process(run: WorkerRun, argv: list[str], env: dict[str, st
                 codex_turn_completed = True
                 pending_codex_error = None
             for event in parse(obj):
+                if channel_stages and event.kind == "message" and STAGE_MARKER in event.text:
+                    # Reserved lines (including malformed or mixed ones) cannot be a final answer.
+                    # Keep them outside event logs, first-output timing and callback consumers.
+                    stage = channel_stages.get(event.text)
+                    if stage and run.reported_stage != stage:
+                        run.reported_stage = stage
+                        run.observed_at = time.time()
+                        publish()
+                    continue
                 if private_diagnostics:
                     if event.kind == "error":
                         detail = obj.get("error")
@@ -1178,7 +1191,8 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
                              on_event: Optional[Callable[[WorkerEvent], Any]] = None,
                              persist_session: bool = False,
                              resume_session_id: str | None = None,
-                             team_mcp: tuple | None = None) -> WorkerRun:
+                             team_mcp: tuple | None = None,
+                             channel_stages: bool = False) -> WorkerRun:
     """Run official Codex in a caller-authorized checkout or empty chat directory.
 
     team_mcp：(地址, 令牌, 放行的团队工具)，团队频道里给这一话题的团队工具（ADR-038）。只接
@@ -1281,6 +1295,8 @@ async def run_personal_codex(prompt: str, cwd: str, *, write: bool, system: str 
         return await _run_worker_process(run, argv, env, prompt, str(workdir),
                                          system=system, publish=publish, timeout=timeout, on_event=on_event,
                                          private_diagnostics=True,
+                                         channel_stages=(stage_messages(write) if channel_stages and persist_session
+                                                         and resume_session_id is None else None),
                                          durable_codex_session=(resume_session_id or "") if persist_session else None)
     except OSError:
         return refused("unsupported")

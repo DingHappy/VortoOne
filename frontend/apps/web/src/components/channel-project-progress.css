@@ -6,7 +6,7 @@
   border-bottom: 1px solid var(--line);
   container-type: inline-size;
 }
-.channel-project-progress:has(.channel-run__events) {
+.channel-project-progress:has(.channel-run__details) {
   max-height: min(38vh, 20rem);
 }
 .channel-project-progress__row {
