@@ -301,6 +301,9 @@ export const en = {
     /** Who has something, as a chip: "Only Support and Ana". */
     only: "Only {{names}}",
     notHeld: "You don't have this permission.",
+    /** ADR-039: the server offers this permission but nothing acts on it yet. */
+    notEnforced: "Not in effect yet: the server doesn't go by this permission yet.",
+    partlyEnforced: "Only partly in effect: some places still need the owner.",
     nowAbove: "This role is now above yours. Only someone higher can change it.",
     agentsNote: "Roles are for people. Each agent has its own permissions, on its page.",
     adminHint: "Can do everything but what only the owner does. Give it only to whoever runs the workspace.",

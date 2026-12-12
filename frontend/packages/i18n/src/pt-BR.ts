@@ -297,6 +297,8 @@ export const ptBR = {
     /** Who has something, as a chip: "Só Suporte e Ana". */
     only: "Só {{names}}",
     notHeld: "Você não tem esta permissão.",
+    notEnforced: "Ainda não vale: o servidor ainda não age por esta permissão.",
+    partlyEnforced: "Vale só em parte: alguns lugares ainda exigem o dono.",
     nowAbove: "Este cargo agora está acima do seu. Só quem está mais alto muda.",
     agentsNote: "Cargos valem para pessoas. Cada agente tem as próprias permissões, na página dele.",
     adminHint: "Pode tudo, menos o que é só do dono. Dê só a quem cuida do workspace.",

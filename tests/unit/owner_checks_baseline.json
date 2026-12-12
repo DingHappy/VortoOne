@@ -1,0 +1,1119 @@
+{
+ "src/agents/principal.py::Principal.is_owner": {
+  "owner_compare": 1
+ },
+ "src/agents/principal.py::may_approve": {
+  "is_owner": 1
+ },
+ "src/agents/staff.py::build_staff_member": {
+  "is_owner": 1
+ },
+ "src/agents/tools/desktop.py::build_desktop_tools._handoff": {
+  "is_owner": 1
+ },
+ "src/gateway/roster.py::Assistant.with_dev": {
+  "owner_compare": 1
+ },
+ "src/web/app_assistant_trust.py::_place": {
+  "is_owner": 1
+ },
+ "src/web/app_assistant_trust.py::change": {
+  "is_owner": 1
+ },
+ "src/web/app_board.py::_view": {
+  "is_owner": 3
+ },
+ "src/web/app_board.py::ask_agent": {
+  "is_owner": 1
+ },
+ "src/web/app_board.py::can_edit": {
+  "is_owner": 1
+ },
+ "src/web/app_board.py::can_see": {
+  "is_owner": 1
+ },
+ "src/web/app_board.py::delete": {
+  "is_owner": 1
+ },
+ "src/web/app_calendar.py::listing": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_agents.py::_prompt": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_agents.py::_start": {
+  "is_owner": 2
+ },
+ "src/web/app_channel_agents.py::check_can_call": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_agents.py::mentioned": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_agents.py::start_recommendation": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_dispatch.py::complete": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_relays.py::_consider": {
+  "is_owner": 2
+ },
+ "src/web/app_channel_relays.py::_launch.start": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_relays.py::_roster": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_tasks.py::_source": {
+  "is_owner": 2
+ },
+ "src/web/app_channel_tasks.py::launch.start": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_tasks.py::launch.start.audit": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_tasks.py::review": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_tasks.py::review.audit": {
+  "is_owner": 1
+ },
+ "src/web/app_channel_tasks.py::waiting_reviews": {
+  "is_owner": 4
+ },
+ "src/web/app_covers.py::covering": {
+  "is_owner": 1
+ },
+ "src/web/app_covers.py::covers_for": {
+  "is_owner": 1
+ },
+ "src/web/app_deliveries.py::codex_session": {
+  "is_owner": 1
+ },
+ "src/web/app_deliveries.py::publish": {
+  "is_owner": 1
+ },
+ "src/web/app_deliveries.py::view": {
+  "is_owner": 1
+ },
+ "src/web/app_discussions.py::_channel_agents": {
+  "is_owner": 1
+ },
+ "src/web/app_discussions.py::_may_decide": {
+  "is_owner": 1
+ },
+ "src/web/app_discussions.py::decide": {
+  "is_owner": 1
+ },
+ "src/web/app_discussions.py::start": {
+  "is_owner": 1
+ },
+ "src/web/app_issue_chat.py::IssueChat._person": {
+  "is_owner": 1
+ },
+ "src/web/app_main_channel_agent.py::_allowed": {
+  "is_owner": 1
+ },
+ "src/web/app_main_channel_agent.py::schedule": {
+  "is_owner": 1
+ },
+ "src/web/app_member_assistant.py::draft_mention_reply": {
+  "is_owner": 1
+ },
+ "src/web/app_member_push.py::work_alert_allowed": {
+  "is_owner": 1
+ },
+ "src/web/app_member_realtime.py::_inbox_page": {
+  "is_owner": 1
+ },
+ "src/web/app_member_realtime.py::watch_inbox": {
+  "is_owner": 2
+ },
+ "src/web/app_members.py::_roles_view": {
+  "owner_connection": 1
+ },
+ "src/web/app_members.py::_standing": {
+  "is_owner": 1
+ },
+ "src/web/app_members.py::all_invitations": {
+  "is_owner": 1
+ },
+ "src/web/app_members.py::deletion_plan": {
+  "is_owner": 2
+ },
+ "src/web/app_members.py::directory_agents": {
+  "is_owner": 1,
+  "owner_connection": 1
+ },
+ "src/web/app_members.py::join_suggestions": {
+  "is_owner": 1
+ },
+ "src/web/app_members.py::may": {
+  "is_owner": 1
+ },
+ "src/web/app_members.py::members": {
+  "owner_connection": 1
+ },
+ "src/web/app_members.py::permission_keys": {
+  "is_owner": 1
+ },
+ "src/web/app_members.py::require_agent_screen_level": {
+  "is_owner": 2
+ },
+ "src/web/app_members.py::set_person_status": {
+  "is_owner": 1,
+  "owner_connection": 1
+ },
+ "src/web/app_members.py::team_directory": {
+  "is_owner": 1
+ },
+ "src/web/app_members.py::update_person_profile": {
+  "is_owner": 1
+ },
+ "src/web/app_mentions.py::_person": {
+  "is_owner": 1
+ },
+ "src/web/app_mentions.py::handle_of": {
+  "is_owner": 1
+ },
+ "src/web/app_notice_inbox.py::_snapshot": {
+  "owner_connection": 1
+ },
+ "src/web/app_proposals.py::_row": {
+  "is_owner": 5
+ },
+ "src/web/app_proposals.py::listing": {
+  "is_owner": 1
+ },
+ "src/web/app_review_queue.py::_memory_root": {
+  "is_owner": 1
+ },
+ "src/web/app_specs.py::_pending_change": {
+  "is_owner": 1
+ },
+ "src/web/app_specs.py::approve": {
+  "is_owner": 1
+ },
+ "src/web/app_specs.py::reject": {
+  "is_owner": 1
+ },
+ "src/web/app_specs.py::view": {
+  "is_owner": 1
+ },
+ "src/web/app_specs.py::view_change": {
+  "is_owner": 1
+ },
+ "src/web/app_staff.py::owner_proof": {
+  "owner_compare": 1
+ },
+ "src/web/app_verdicts.py::_pending": {
+  "is_owner": 1
+ },
+ "src/web/app_verdicts.py::view": {
+  "is_owner": 2
+ },
+ "src/web/app_views.py::_artifact": {
+  "owner_connection": 1
+ },
+ "src/web/app_views.py::_routine_run_rows": {
+  "owner_connection": 1
+ },
+ "src/web/app_views.py::_trigger": {
+  "owner_connection": 1
+ },
+ "src/web/app_views.py::agents": {
+  "owner_connection": 1
+ },
+ "src/web/app_views.py::local_approval_allowed": {
+  "proof": 1
+ },
+ "src/web/app_views.py::me": {
+  "owner_connection": 1
+ },
+ "src/web/app_views.py::person": {
+  "owner_connection": 1
+ },
+ "src/web/app_views.py::routines": {
+  "owner_connection": 2
+ },
+ "src/web/app_waiting.py::live_approvals": {
+  "is_owner": 1
+ },
+ "src/web/auth.py::_token_ok": {
+  "owner_compare": 1
+ },
+ "src/web/auth.py::ws_token_ok": {
+  "owner_compare": 1
+ },
+ "src/web/mcp_server.py::_agents": {
+  "is_owner": 1
+ },
+ "src/web/mcp_server.py::_staff_id": {
+  "is_owner": 1
+ },
+ "src/web/mcp_server.py::_status": {
+  "is_owner": 1
+ },
+ "src/web/mcp_server.py::read_conversation": {
+  "is_owner": 1
+ },
+ "src/web/mcp_server.py::send_to_agent": {
+  "is_owner": 1
+ },
+ "src/web/routers/ai_apps.py::_enabled": {
+  "owner_connection": 1
+ },
+ "src/web/routers/ai_apps.py::_sees_all": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/_common.py::_current_profile": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/_common.py::_lifecycle": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/_common.py::_local_personal_codex_owner": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/_common.py::_members_call": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/_common.py::_owner_write": {
+  "is_owner": 1,
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/_common.py::_team_call": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/_common.py::_waiting_for": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/_common.py::_who": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::_agent_proposal_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::_paired_desktop_status": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::_screen_status": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::_team_card_refusal": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::_team_cards_view": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_brain": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_member_action_levels": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_member_action_levels.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_member_policy": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_member_policy.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_update.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::agent_update.update_main": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::assistant_trust": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::create_personal_codex_agent": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::personal_codex_availability": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::set_agent_member_action_level": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::set_agent_member_action_level.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::set_assistant_trust": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/agents.py::set_assistant_trust.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/agents.py::watch_paired_role_desktop": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/approvals.py::_artifact_read": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_artifact_trash_owner": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_decide": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_decide_staff_action": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_decide_staff_proposal": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_may_access_desktop_uploads": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::_message_unavailable": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::answer_message_now": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::approval": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/approvals.py::approvals": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/approvals.py::decide_memory_candidate": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::decide_memory_candidate.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/approvals.py::decide_phone_key_request": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::end_approval_cover": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::end_approval_cover.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/approvals.py::memory_candidates": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/approvals.py::phone_key_requests": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::remove_trusted_phone_key": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::set_agent_skills": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/approvals.py::set_approval_cover": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/auth.py::auth_config": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/auth.py::change_login_email": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/auth.py::device_sign_out": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/auth.py::feedback_inbox": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/auth.py::phone_sign_in": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/auth.py::request_password_reset": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/auth.py::reset_password": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/auth.py::save_onboarding": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/auth.py::sign_in": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/auth.py::sign_up": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/auth.py::submit_feedback": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/auth.py::submit_feedback.save": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::_deliver_voice": {
+  "proof": 2
+ },
+ "src/web/routers/app_api/chat.py::_gif_key_owner": {
+  "is_owner": 1,
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/chat.py::_visible_ids": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::active_runs": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::agent_team_directory": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::cancel_run": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::channel_active_runs": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::channel_messages": {
+  "proof": 2
+ },
+ "src/web/routers/app_api/chat.py::create_team_channel.create": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::delete_team_channel.delete": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::device_wait": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::dms": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::dms.listing": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::id_ref": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::id_ref.resolve": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::open_dm": {
+  "is_owner": 2
+ },
+ "src/web/routers/app_api/chat.py::post_message": {
+  "is_owner": 1,
+  "proof": 5
+ },
+ "src/web/routers/app_api/chat.py::post_message.post": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::send_voice": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::set_agent_lines": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::stop_reason": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::task_manager": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::task_manager_steps": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/chat.py::voice_audio": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/chat.py::waiting_on_me": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_calendar_call": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_connector_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_credential_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_honest_gate": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_mail_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_owner_gate": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_owner_only": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_vault_call": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::_wiki_call": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/knowledge.py::import_wiki_project_docs.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/knowledge.py::mail_providers": {
+  "is_owner": 2
+ },
+ "src/web/routers/app_api/knowledge.py::preview_wiki_github.plan": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/knowledge.py::team_permissions_matrix": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/missions.py::_board": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/missions.py::_mission_request": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/missions.py::_proposal_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/missions.py::ask_about_proposal.ask": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/missions.py::ask_agent_on_issue": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/missions.py::list_issues.listing": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/missions.py::list_mission_drafts": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/missions.py::review_channel_issue": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/realtime.py::app_socket": {
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/realtime.py::app_socket.team_session_valid": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_hook_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_notification_preferences": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_notifications_call": {
+  "is_owner": 2,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_notifications_call.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/resources.py::_patch_team_memory": {
+  "is_owner": 4,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_question_reply": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_question_reply.run": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/resources.py::_routine_takeover": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::_routine_write": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/resources.py::_usage_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::ask_owner": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/resources.py::audit": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::create_routine": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::decide_routine_proposal": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::duplicate_routine": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::import_skill": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::notice_feedback": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::patch_memory": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/resources.py::request_more_usage.ask": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/resources.py::routine_proposal_reviews": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::routine_runs": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/resources.py::run_routine": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::share_memory": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::skill": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::stop_routine": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::team_memories": {
+  "is_owner": 2
+ },
+ "src/web/routers/app_api/resources.py::test_routine_hook": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/resources.py::usage_person.read": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::_avatar_actor": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_change_my_display": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_change_workspace_logo": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_invite_link_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_join_suggestion_call": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_owner_cannot_leave": {
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_patch_settings": {
+  "is_owner": 1,
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/workspace.py::_phone_member": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::_public_join_call": {
+  "owner_connection": 1
+ },
+ "src/web/routers/app_api/workspace.py::_storage_owner": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::_workspace_unread_counts": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::account_deletion_code": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::account_deletion_plan": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::all_invitations": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::antigravity_status": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::connect_antigravity": {
+  "is_owner": 1,
+  "proof": 2
+ },
+ "src/web/routers/app_api/workspace.py::create_harness_agent": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::cross_review_project_branch": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::deepseek_harness_status": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::delete_my_account": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::delete_registered_project": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::device_accounts": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::get_harness_quotas": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::get_project_branch_diff": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::get_remote_access": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::list_harnesses": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::list_project_delivery_branches": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::list_registered_projects": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::me": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::member_phones": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::member_removal_preview": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::members": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::merge_project_delivery_branch": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::overview": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::pi_status": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::preview_role_members": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::register_project": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::replace_member_password": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::resend_invitation": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::reset_main_harness_session": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::restore_my_account": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::revoke_member_phone": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::roles": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::run_harness": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::save_deepseek_harness_credential": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::save_desktop_setup": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::set_person_status": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::set_role_permission_row": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::set_work_area": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::settings": {
+  "is_owner": 1
+ },
+ "src/web/routers/app_api/workspace.py::update_main_harness": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::update_person_profile": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::update_remote_access": {
+  "is_owner": 1,
+  "owner_connection": 1,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::workspace_details": {
+  "is_owner": 2,
+  "proof": 1
+ },
+ "src/web/routers/app_api/workspace.py::workspace_unread": {
+  "is_owner": 1,
+  "proof": 1
+ },
+ "src/web/routers/computers.py::_pairer": {
+  "proof": 1
+ },
+ "src/web/routers/computers.py::download_transfer": {
+  "proof": 1
+ },
+ "src/web/routers/computers.py::has_computer_owner_proof": {
+  "proof": 1
+ },
+ "src/workflow/board/channel_deliveries.py::_owner_project": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_deliveries.py::register_intake": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_tasks.py::managed_delivery_preview": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_tasks.py::review_message_task": {
+  "is_owner": 1
+ },
+ "src/workflow/board/channel_tasks.py::submit_managed_delivery": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channel_consensus.py::board": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channel_consensus.py::decide": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channel_consensus.py::for_message": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channel_relays.py::check_task_access": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channels.py::TeamChannels._actor_key": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channels.py::TeamChannels.check_task_mention": {
+  "is_owner": 1
+ },
+ "src/workflow/members/channels.py::TeamChannels.update": {
+  "is_owner": 1
+ },
+ "src/workflow/members/direct_messages.py::DirectMessages._viewer": {
+  "is_owner": 1
+ },
+ "src/workflow/members/invite_links.py::InviteLinks.create": {
+  "is_owner": 1
+ },
+ "src/workflow/members/mission_drafts.py::MissionDrafts._owner": {
+  "is_owner": 1
+ },
+ "src/workflow/members/mission_drafts.py::MissionDrafts._setter_or_owner": {
+  "is_owner": 1
+ },
+ "src/workflow/members/mission_drafts.py::MissionDrafts.create": {
+  "is_owner": 1
+ },
+ "src/workflow/members/mission_runs.py::MissionCards.waiting": {
+  "is_owner": 1
+ },
+ "src/workflow/members/mission_runs.py::MissionRuns.role_of": {
+  "is_owner": 1
+ },
+ "src/workflow/members/person_mention_proxy.py::ProgressProxy.publish": {
+  "is_owner": 1
+ },
+ "src/workflow/members/profile_preferences.py::save_profile": {
+  "is_owner": 3
+ },
+ "src/workflow/members/registry.py::MemberRegistry._actor": {
+  "is_owner": 1
+ },
+ "src/workflow/members/registry.py::MemberRegistry.act_level_on": {
+  "is_owner": 1
+ },
+ "src/workflow/members/registry.py::MemberRegistry.approve_join_suggestion": {
+  "is_owner": 1
+ },
+ "src/workflow/members/registry.py::MemberRegistry.rotate_email_invitation": {
+  "is_owner": 1
+ },
+ "src/workflow/members/registry.py::MemberRegistry.set_permission_row": {
+  "is_owner": 1
+ },
+ "src/workflow/members/registry.py::MemberRegistry.share_plan": {
+  "is_owner": 1
+ },
+ "src/workflow/members/team_context.py::read_context": {
+  "is_owner": 1
+ },
+ "src/workflow/private_calendar.py::PrivateCalendar.__init__": {
+  "is_owner": 1
+ },
+ "src/workflow/staff/agent_lifecycle.py::_owner_only": {
+  "owner_compare": 1
+ },
+ "src/workflow/staff/codex_managed.py::_work_context": {
+  "is_owner": 1
+ },
+ "src/workflow/staff/codex_work_submission.py::_scope": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::Wiki._change": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::Wiki._detail": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::Wiki._require_destination": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::Wiki._require_folder_owner": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::Wiki.import_notes": {
+  "is_owner": 2
+ },
+ "src/workflow/wiki.py::Wiki.narrow_audience": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::Wiki.purge": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::WikiReader.edits": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::WikiReader.sees": {
+  "is_owner": 1
+ },
+ "src/workflow/wiki.py::_audience": {
+  "is_owner": 1
+ }
+}

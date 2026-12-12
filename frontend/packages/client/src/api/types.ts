@@ -502,6 +502,10 @@ export interface OrgRoles {
   areas: PermissionArea[];
   colors: string[];
   icons: string[];
+  /** Keys the server offers but no route acts on yet (ADR-039): shown as "not in effect yet". Older servers omit it. */
+  notEnforced?: string[];
+  /** Keys only some routes act on (ADR-039). Older servers omit it. */
+  partlyEnforced?: string[];
 }
 
 export interface RoleInput {

@@ -119,6 +119,37 @@ def permission_keys(root: str, actor: Principal) -> List[str]:
     return ["read"] + sorted(_ITEMS[item] for item in items if item in _ITEMS) + list(_COMPUTER_KEYS[:step])
 
 
+# 能授予、但服务端还没有任何接口按它放行的权限项（ADR-039 第 0 步盘点，docs/MULTI_ADMIN_INVENTORY.md）。
+# 界面把它们标成「尚未生效」。哪个接口改成用 may() 问它了，就从这里删掉——tests/unit/test_owner_checks_ratchet.py
+# 会拦下「用 may() 问了、这里还没删」的情况。
+NOT_ENFORCED: frozenset = frozenset({
+    "roles.view_all", "roles.approve", "roles.set_auto_approval",
+    "computers.manage_connections", "computers.manage_credentials",
+    "material.upload", "space.view_usage", "space.view_audit", "space.manage_billing",
+})
+# 只在一部分接口里生效：修改空间设置只用在 Wiki 管理，管理例行工作只在提议例行工作时检查。
+PARTLY_ENFORCED: frozenset = frozenset({"space.edit_settings", "roles.manage_routines"})
+
+
+def may(root: str, actor: Principal, item: str) -> bool:
+    """服务端问「这个人有没有这个权限项」的入口（ADR-039 决定 2）。
+
+    所有者恒有；在册成员按他持有的身份组，由内核 ``identity_groups.has`` 判定；系统回合和不在册的人没有。
+    只回答权限，不核对证明强度：所有者证明、同源、重新验证密码仍由接口自己检查（ADR-039 决定 4）。
+    权限项写错是代码错误，直接抛 ValueError，不悄悄当成没有。"""
+    if item not in rules.PERMISSIONS and item not in rules.OWNER_ONLY:
+        raise ValueError(f"没有这个权限项：{item!r}")
+    if actor.is_owner:
+        return rules.has(item, (), {}, owner=True)
+    if not actor.is_member:
+        return False
+    state = MemberRegistry(root).snapshot()
+    if actor.id not in state["members"]:
+        return False
+    _owner, held, posts = _standing(state, actor)
+    return rules.has(item, held, posts)
+
+
 def roles(root: str, actor: Principal) -> Dict[str, Any]:
     return _roles_view(MemberRegistry(root).snapshot(), actor)
 
@@ -143,7 +174,9 @@ def _roles_view(state: Mapping[str, Any], actor: Principal) -> Dict[str, Any]:
             "channelIds": [], "hiddenChannels": 0,
             "agentIds": [],
         })
-    return {"roles": rows, "areas": AREAS, "colors": COLORS, "icons": ICONS}
+    return {"roles": rows, "areas": AREAS, "colors": COLORS, "icons": ICONS,
+            "notEnforced": sorted(_ITEMS[item] for item in NOT_ENFORCED if item in _ITEMS),
+            "partlyEnforced": sorted(_ITEMS[item] for item in PARTLY_ENFORCED if item in _ITEMS)}
 
 
 def create_role(root: str, actor: Principal, body: Mapping[str, Any]) -> str:
