@@ -13,6 +13,7 @@ import { useOrg } from "@/components/org-context";
 import { RegisterProjectDialog } from "@/components/RegisterProjectDialog";
 import { desktopPlatform } from "@/lib/desktop";
 import { PersonalCodexModelFields } from "./PersonalCodexModelFields";
+import "@/components/ai/model-picker.css";
 import "./personal-codex.css";
 
 export function usePersonalCodexStatus(enabled = true) {

@@ -76,10 +76,9 @@ function FocusList({ data, handle, develop, onStart }: {
           <summary><Icon name="chevronRight" size={14} />{t("codexFocus.related")} · {other.length}</summary>
           {other.map(sessionLink)}
         </details>}
-        {onStart && <Button className="codex-focus__start" variant="ghost" size="sm"
-          aria-label={t("codexFocus.start", { work: work.title })} onClick={() => onStart(work)}>
-          <Icon name="plus" size={14} />{t("personalCodex.sessions.new")}
-        </Button>}
+        {onStart && <Button className="codex-focus__start" variant="ghost" size="sm" icon="plus" iconOnly
+          aria-label={t("codexFocus.start", { work: work.title })} title={t("codexFocus.start", { work: work.title })}
+          onClick={() => onStart(work)} />}
       </li>
     );
   }
@@ -191,7 +190,7 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           </span>
         </div>
         {local && <PersonalCodexModelButton agent={agent} />}
-        <Link to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id }}>
+        <Link className="ac-link small" to="/org/$orgId/codex-sessions" params={{ orgId: org.id }} search={{ agentId: agent.id }}>
           {t("personalCodex.sessions.manage")}
         </Link>
       </header>
@@ -203,16 +202,14 @@ export function CodexAgentInbox({ agent, workId }: { agent: Agent; workId?: stri
           {workId && (!linkedWork || !canStart) && <p className="small muted" role="status">{t("personalCodex.overview.workUnavailable")}</p>}
           <div className="codex-focus">
             <div className="codex-focus__toolbar">
-              <div>
-                <h2>{t("codexFocus.title")}</h2>
-                {local && <p className="small muted">
-                  {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
-                </p>}
-              </div>
+              <h2>{t("codexFocus.title")}</h2>
               <Link className="ac-btn ac-btn--sm ac-btn--primary" to="/org/$orgId/codex-sessions"
                 params={{ orgId: org.id }} search={{ agentId: agent.id, create: true }}>
                 <Icon name="plus" size={16} />{t("personalCodex.sessions.new")}
               </Link>
+              {local && <p className="small muted">
+                {data.project ? t("personalCodex.workspace.delivery") : t("personalCodex.workspace.chatOnly")}
+              </p>}
             </div>
             <FocusList data={data} handle={agent.handle} develop={!!local && !!data.project}
               onStart={canStart ? work => { start.reset(); setOpened(work); } : undefined} />

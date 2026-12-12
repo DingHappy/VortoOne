@@ -27,7 +27,7 @@
   margin-inline-start: auto;
   font-weight: 550;
 }
-.delivery-review__byline [data-pending] { color: var(--agent); }
+.delivery-review__byline [data-pending] { color: var(--warn); }
 .delivery-review__summary [data-check] {
   display: inline-flex;
   align-items: center;

@@ -26,7 +26,10 @@
 }
 
 .codex-focus__toolbar p {
-  margin-block-start: var(--space-1);
+  flex-basis: 100%;
+}
+.codex-focus__toolbar {
+  row-gap: var(--space-1);
 }
 
 .codex-focus__toolbar a {
@@ -175,16 +178,27 @@
 
 @container codex-focus (max-width: 30rem) {
   .codex-focus__link {
+    align-items: baseline;
+  }
+  .codex-focus__title {
+    flex-basis: min(8rem, 55%);
+  }
+}
+
+@media (max-width: 560px) {
+  .codex-focus-page .codex-control__header {
+    height: auto;
+  }
+  .codex-focus-page .personal-codex-model-trigger {
+    order: 1;
     flex-basis: 100%;
+    justify-content: center;
   }
-  .codex-focus__start.ac-btn {
-    margin-inline-start: auto;
+  .codex-focus-page .personal-codex-model-trigger .mp-label__text {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
-  .codex-focus__related {
-    flex-basis: 55%;
-    order: 0;
-  }
-  .codex-focus__related[open] { flex-basis: 100%; }
 }
 
 .codex-focus-page .codex-control__identity {
