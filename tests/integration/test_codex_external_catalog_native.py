@@ -13,6 +13,7 @@ import httpx
 import pytest
 import uvicorn
 
+from src.utils.async_ops import timeout_scope
 from src.gateway.main_conversation import claim_main_chat
 from src.workflow.staff import codex_external_catalog as catalog
 from src.workflow.staff.codex_session_control import shutdown
@@ -42,7 +43,7 @@ async def test_native_catalog_reads_same_thread_and_revokes_switched_account(nat
             turn_id = await original.start_turn(
                 thread_id, [{"type": "text", "text": f"C6_CATALOG_FIXTURE_{index}"}],
             )
-            async with asyncio.timeout(35):
+            async with timeout_scope(35):
                 while True:
                     event = await events.get()
                     if event.get("method") == "turn/completed" and event["params"]["turn"]["id"] == turn_id:
@@ -105,7 +106,7 @@ async def test_native_owner_http_browses_continues_and_returns_without_agent(nat
         server = uvicorn.Server(uvicorn.Config(app, lifespan="off", access_log=False, log_level="critical"))
         service = asyncio.create_task(server.serve(sockets=[listener]))
         try:
-            async with asyncio.timeout(5):
+            async with timeout_scope(5):
                 while not server.started:
                     await asyncio.sleep(0.02)
             origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -121,7 +122,7 @@ async def test_native_owner_http_browses_continues_and_returns_without_agent(nat
                 try:
                     thread = await original.start_thread(model="gpt-5.4")
                     turn = await original.start_turn(thread, [{"type": "text", "text": "C6_HTTP_BEFORE"}])
-                    async with asyncio.timeout(30):
+                    async with timeout_scope(30):
                         while True:
                             item = await events.get()
                             if item.get("method") == "turn/completed" and item["params"]["turn"]["id"] == turn:
@@ -147,7 +148,7 @@ async def test_native_owner_http_browses_continues_and_returns_without_agent(nat
                 command = {"commandId": str(uuid4()), "expectedControlEpoch": runtime["controlEpoch"], "action": "send",
                            "model": "gpt-5.4", "input": [{"type": "text", "text": "C6_HTTP_AFTER"}]}
                 assert (await owner.post(f"{resource}/commands", json=command)).status_code == 202
-                async with asyncio.timeout(35):
+                async with timeout_scope(35):
                     while (await owner.get(f"{resource}/runtime")).json()["status"] != "idle":
                         await asyncio.sleep(0.08)
                 returned = await owner.post(f"{resource}/return-to-codex", json={"commandId": str(uuid4())})

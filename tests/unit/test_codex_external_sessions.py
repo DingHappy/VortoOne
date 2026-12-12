@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import httpx
 
+from src.utils.async_ops import timeout_scope
 from src.gateway.main_conversation import claim_main_chat
 from src.web.server import app
 from src.workflow.staff import codex_external_control as external
@@ -80,7 +81,7 @@ async def test_local_owner_can_browse_and_resume_without_agent(tmp_path, monkeyp
         turn = (await owner.post(f"{path}/commands", json=command)).json()["turnId"]
         assert len(peers[0].writes) == 2
         peers[0].terminal(turn)
-        async with asyncio.timeout(3):
+        async with timeout_scope(3):
             while (await owner.get(f"{path}/runtime")).json()["status"] != "idle":
                 await asyncio.sleep(0.01)
         returned = (await owner.post(f"{path}/return-to-codex", json={"commandId": str(uuid4())})).json()

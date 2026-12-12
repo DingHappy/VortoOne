@@ -16,6 +16,7 @@ from uuid import uuid4
 from websockets import unix_connect
 from websockets.exceptions import WebSocketException
 
+from src.utils.async_ops import timeout_scope
 from src.agents.codex_app_server import _KEY_BLOCK, CodexAppServerError, _dictionary, _id, _remote_error, _select_binary
 from src.utils.state_dir import state_dir
 
@@ -160,7 +161,7 @@ class SharedCodexSession:
             if before_send:
                 before_send()
             await self.socket.send(json.dumps({"id": request_id, "method": method, "params": params}))
-            async with asyncio.timeout(10):
+            async with timeout_scope(10):
                 return await reply
         finally:
             self.pending_rpc.pop(request_id, None)

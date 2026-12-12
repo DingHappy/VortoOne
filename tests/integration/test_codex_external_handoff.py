@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 
+from src.utils.async_ops import timeout_scope
 from src.agents import codex_app_server as app
 from src.agents.external_workers import _env_for, _personal_codex_env
 from src.workflow.staff import codex_external_control as external
@@ -162,7 +163,7 @@ async def test_codex_cli_releases_and_resumes_exact_original_thread(native_fixtu
     try:
         thread_id = await original.start_thread(model="gpt-5.4")
         first_turn = await original.start_turn(thread_id, [{"type": "text", "text": "C6_SYNTHETIC_BEFORE"}])
-        async with asyncio.timeout(35):
+        async with timeout_scope(35):
             while True:
                 event = await events.get()
                 if event.get("method") == "turn/completed" and event["params"]["turn"]["id"] == first_turn:
@@ -193,7 +194,7 @@ async def test_codex_cli_releases_and_resumes_exact_original_thread(native_fixtu
         accepted = await controller.command(command, authorize=authorize, config=config)
         assert accepted["status"] == "accepted"
         assert await controller.command(command, authorize=authorize, config=config) == accepted
-        async with asyncio.timeout(35):
+        async with timeout_scope(35):
             while (await controller.runtime())["status"] != "idle":
                 await asyncio.sleep(0.1)
         assert (await controller.receipt(command["commandId"]))["status"] == "completed"

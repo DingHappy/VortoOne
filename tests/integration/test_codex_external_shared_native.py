@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from websockets import unix_connect
 
+from src.utils.async_ops import timeout_scope
 from src.agents import codex_app_server
 from src.agents.external_workers import _env_for, _personal_codex_env
 from src.workflow.staff import codex_external_shared as shared
@@ -40,13 +41,13 @@ async def test_native_shared_turn_keeps_original_writer_and_broadcasts_once(nati
         def matching(event):
             return event.get("method") == "turn/completed" and event["params"]["turn"]["id"] == turn
 
-        async with asyncio.timeout(20):
+        async with timeout_scope(20):
             while not any(map(matching, events)):
                 events.append(json.loads(await connection.recv()))
         assert sum(map(matching, events)) == 1
 
     try:
-        async with asyncio.timeout(5):
+        async with timeout_scope(5):
             while not endpoint.is_socket():
                 await asyncio.sleep(0.02)
         async with unix_connect(endpoint.resolve(), open_timeout=5) as native:
@@ -57,7 +58,7 @@ async def test_native_shared_turn_keeps_original_writer_and_broadcasts_once(nati
                 nonlocal sequence
                 sequence += 1
                 await native.send(json.dumps({"id": sequence, "method": method, "params": params}))
-                async with asyncio.timeout(15):
+                async with timeout_scope(15):
                     while True:
                         response = json.loads(await native.recv())
                         if response.get("id") == sequence and "method" not in response:
@@ -99,7 +100,7 @@ async def test_native_shared_turn_keeps_original_writer_and_broadcasts_once(nati
             assert await control.command(steer, authorize=authorize) == receipt
             respond.set()
             await completed(native, notifications, first_turn)
-            async with asyncio.timeout(10):
+            async with timeout_scope(10):
                 while control.turn is not None:
                     await asyncio.sleep(0.02)
             assert [event["turnId"] for event in (await control.events())["events"]
@@ -108,7 +109,7 @@ async def test_native_shared_turn_keeps_original_writer_and_broadcasts_once(nati
                 await control.command({**steer, "commandId": str(uuid4())}, authorize=authorize)
 
             second_turn = await start_turn("C6_SYNTHETIC_SHARED_INTERRUPT")
-            async with asyncio.timeout(5):
+            async with timeout_scope(5):
                 while (await control.runtime())["turnId"] != second_turn:
                     await asyncio.sleep(0.02)
             ended = await control.command({"action": "interrupt", "expectedTurnId": second_turn,
