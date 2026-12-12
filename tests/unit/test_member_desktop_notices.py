@@ -1,5 +1,6 @@
 """成员的 Desktop 收到自己收件箱的新条目（ADR-032）：连着的时候推 notification.upserted，只推他自己的。"""
 import json
+import threading
 import time
 
 import pytest
@@ -58,9 +59,21 @@ def test_inbox_record_and_read_all_push_immediately_without_polling(home, monkey
     monkeypatch.setattr(app_member_realtime, "INBOX_POLL_SECONDS", 60.0)
     ana = _join(home)
     org = home["base"].rsplit("/", 1)[1]
+    # WebSocket ready precedes the baseline read. A slow first read would silently
+    # absorb our new notification as history and leave the socket waiting forever.
+    baseline = threading.Event()
+    read_page = app_member_realtime._inbox_page
+
+    async def observe_page(root, actor):
+        page = await read_page(root, actor)
+        if actor.id == ana.member_id and page is not None:
+            baseline.set()
+        return page
+
+    monkeypatch.setattr(app_member_realtime, "_inbox_page", observe_page)
     with ana.websocket_connect(f"/api/ws?orgId={org}", headers=ORIGIN) as socket:
         assert socket.receive_json()["type"] == "ready"
-        time.sleep(0.15)  # 等初始快照建立
+        assert baseline.wait(timeout=5), "收件箱还未读到初始快照"
         started = time.monotonic()
         _record(home, ana.member_id, "instant-1", "🧩 即时推送测试条目。")
         event = _until(socket, "notification.upserted", seconds=2.0)
