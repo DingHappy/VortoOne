@@ -2006,6 +2006,31 @@ export const ptBR = {
     autoContinueHelp: "Depois da entrega de um agente, o canal verifica se há uma próxima etapa. Se houver um agente adequado, ele continua o trabalho e o repasse fica registrado no tópico original.",
   },
   runProgress: {
+    stage: {
+      checking: "Conferindo as fontes",
+      investigating: "Investigando a causa",
+      planning: "Preparando uma proposta",
+      implementing: "Atendendo à solicitação",
+      fixing: "Causa identificada, trabalhando na correção",
+      reviewing: "Revisando as alterações"
+    },
+    intent: {
+      answer: "Analisando a pergunta",
+      result: "Preparando a entrega",
+      open: "Analisando a solicitação",
+      followup: "Atendendo ao complemento"
+    },
+    outcome: {
+      submitted: "Alterações entregues",
+      checked: "Alterações entregues, verificações selecionadas aprovadas"
+    },
+    checkingChanges: "Verificando as alterações",
+    records: "Ver atividade",
+    latest: "Atualização de {{name}}",
+    actions: "Ações recentes",
+    timing: "Detalhes de execução e tempo",
+    request: "Solicitação",
+    additional: "Complemento",
     activity: {
       active: {
         reading: "Lendo arquivos",
@@ -2085,7 +2110,10 @@ export const ptBR = {
     repliedAt: "Resposta publicada"
   },
   projectProgress: {
-    review: "Revisar v{{version}}",
+    yours: "Aguardando sua revisão · v{{version}}",
+    updating: "Complemento pendente",
+    changed: "Confira os requisitos atualizados",
+    review: "v{{version}} enviada",
     more: "Ver todas as {{total}} tarefas",
     less: "Mostrar menos tarefas",
     once: "Só nesta mensagem",

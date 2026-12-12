@@ -178,6 +178,18 @@ def test_codex_activity_is_bounded_and_independent_of_turn_outcome():
     assert all(a.state != "active" for a in run.execution_report.progress.activities)
 
 
+def test_reported_stage_is_optional_and_rejects_arbitrary_text():
+    original = ew.WorkerRun("codex", started=True).execution_report
+    data = original.to_dict()
+    assert "reported_stage" not in data["progress"] and ExecutionSnapshot.from_dict(data) == original
+    data["progress"]["reported_stage"] = "planning"
+    assert ExecutionSnapshot.from_dict(data).to_dict() == data
+    for malformed in (None, True, 0, [], "fixing /private/path", "done"):
+        data["progress"]["reported_stage"] = malformed
+        with pytest.raises(ValueError):
+            ExecutionSnapshot.from_dict(data)
+
+
 def test_activity_snapshot_schema_rejects_unknown_details_and_bad_timestamps():
     run = ew.WorkerRun("codex", started=True)
     ew.fold_event(run, ew.parse_codex_event(CODEX_EVENTS[3])[0])

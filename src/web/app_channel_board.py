@@ -39,6 +39,29 @@ def _links(sources, thread_id=None, message_id=None):
             "messageId": message_id if message_id in sources else None}
 
 
+def _review_hint(board, actor, issue, run):
+    """A transient, viewer-specific label, never a substitute for the actual review action."""
+    import sqlite3
+    from src.utils.state_dir import state_dir
+    from src.workflow.home_identity import HomeIdentityError, IDENTITY_DIRECTORY
+
+    job = issue["_channel_task"]
+    try:
+        # Reading a hint must not initialize a missing workspace identity.
+        if not (state_dir(board.root) / IDENTITY_DIRECTORY / "identity.json").is_file():
+            return None
+        options = app_board.review_options(board, issue, actor, job, run, reviewer_only=True)
+        if not options or board.read_message_task(issue["id"]) != job:
+            return None  # The Board may have advanced while checking the submission.
+    except (Missing, HomeIdentityError, OSError, ValueError, sqlite3.Error):
+        return None
+    if options.get("pendingAdditions"):
+        return "updating"
+    if options.get("basisChanged"):
+        return "changed"
+    return "yours" if options.get("canAccept") else None
+
+
 def read(root, service, actor, channel_id, *, limit):
     people = {(person["type"], person["id"]): person["name"] for person in service.roster(actor, channel_id)}
     staff = {person["id"]: person["name"] for person in StaffRegistry(root).members()}
@@ -106,6 +129,7 @@ def read(root, service, actor, channel_id, *, limit):
         if state is not None:
             items.append(_item(row["id"], row["title"], state, "mission", row["updated"],
                                assignee=staff.get(row["staff_id"]), **_links(sources, row["thread_id"])))
+    reviews = {}
     for issue in issues:
         if issue["status"] in STAGES:
             assignee = issue.get("assignee") or {}
@@ -119,6 +143,8 @@ def read(root, service, actor, channel_id, *, limit):
             if source.get("type") == "message":
                 original = sources.get(source.get("messageId"))
                 links = {"messageId": original["id"], "threadId": original["thread"]} if original is not None else {}
+            if run and job["follow_dispatch"] and state == "in_review" and run.get("channelDeliveryId"):
+                reviews[issue["id"]] = issue, run
             items.append(_item(issue["id"], issue["title"], state, "assignment", issue["updatedAt"],
                                assignee=people.get((assignee.get("type"), assignee.get("id"))),
                                issueId=issue["id"], issueNumber=issue["number"], resultPreview=preview or None,
@@ -131,10 +157,14 @@ def read(root, service, actor, channel_id, *, limit):
 
     from src.workflow.members import channel_consensus
     agreements = channel_consensus.board(service.history, actor, channel_id)
+    items.sort(key=lambda item: (item["state"] in _OPEN_STATES, item["updatedAt"], item["id"]), reverse=True)
+    for item in items[:limit]:
+        if item.get("deliveryRevision") and item["id"] in reviews:
+            if hint := _review_hint(board, actor, *reviews[item["id"]]):
+                item["reviewHint"] = hint
     # Access might have changed while reading the independent stores.
     if not service.can_read(actor, channel_id):
         raise Missing("没有这个频道")
-    items.sort(key=lambda item: (item["state"] in _OPEN_STATES, item["updatedAt"], item["id"]), reverse=True)
     shared = shared_background(root)
     return {"items": items[:limit], "hasMore": len(items) > limit, **agreements,
             **({"context": shared} if shared else {})}

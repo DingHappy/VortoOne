@@ -1952,6 +1952,31 @@
     "review": "核对"
   },
   "runProgress": {
+    "stage": {
+      "checking": "正在核对资料",
+      "investigating": "正在排查原因",
+      "planning": "正在整理方案",
+      "implementing": "正在落实要求",
+      "fixing": "已定位原因，正在修复",
+      "reviewing": "正在核对改动"
+    },
+    "intent": {
+      "answer": "正在分析问题",
+      "result": "正在处理交付要求",
+      "open": "正在梳理需求",
+      "followup": "正在落实补充要求"
+    },
+    "outcome": {
+      "submitted": "已交回改动",
+      "checked": "已交回改动，所选检查通过"
+    },
+    "checkingChanges": "已修改，正在检查",
+    "records": "查看过程",
+    "latest": "{{name}} 的进展说明",
+    "actions": "最近操作",
+    "timing": "执行与耗时明细",
+    "request": "本次要求",
+    "additional": "补充要求",
     "activity": {
       "active": {
         "reading": "正在查看文件",
@@ -2031,7 +2056,10 @@
     "repliedAt": "回复已发出"
   },
   "projectProgress": {
-    "review": "待验收 v{{version}}",
+    "yours": "等你验收 v{{version}}",
+    "updating": "补充要求待处理",
+    "changed": "请核对最新依据",
+    "review": "v{{version}} 已提交",
     "more": "查看全部 {{total}} 项工作",
     "less": "收起工作列表",
     "once": "仅本次",

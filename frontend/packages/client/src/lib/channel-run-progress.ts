@@ -1,5 +1,5 @@
 import {
-  CHANNEL_ACTIVITY_KINDS, CHANNEL_ACTIVITY_STATES, CHANNEL_BLOCKERS,
+  CHANNEL_ACTIVITY_KINDS, CHANNEL_ACTIVITY_STATES, CHANNEL_BLOCKERS, CHANNEL_INTENTS, CHANNEL_REPORTED_STAGES,
   type ChannelProjectWork, type ChannelRunActivity, type ChannelRunProgress,
 } from "../api/types";
 import type { LiveRun } from "../realtime/streams";
@@ -46,11 +46,35 @@ export function channelProgress(value: unknown, finished = false): ChannelRunPro
   }
   const blocker = CHANNEL_BLOCKERS.find(b => b === data.blocker);
   if (blocker) result.blocker = blocker;
+  if (result.phase === "running" && !blocker) {
+    const intent = CHANNEL_INTENTS.find(i => i === data.intent);
+    const reported = CHANNEL_REPORTED_STAGES.find(s => s === data.reportedStage);
+    if (intent) result.intent = intent;
+    if (reported) result.reportedStage = reported;
+  }
+  if (result.phase === "replied" && (data.outcome === "submitted" || data.outcome === "checked")) {
+    result.outcome = data.outcome;
+  }
   if (Array.isArray(data.activities)) {
     const recent = recentActivities(data.activities, result);
     if (recent.length) result.activities = recent;
   }
   return result;
+}
+
+// Keep retries in the diagnostic timeline. The short list shows what actually
+// progressed, with the latest unresolved attempt visible while still running.
+export function workActions(progress: ChannelRunProgress) {
+  const recent = (progress.activities ?? []).filter((action, i, rows) =>
+    action.state !== "failed" || (i === rows.length - 1 && progress.phase !== "replied"));
+  return recent.filter((action, i) =>
+    action.kind !== recent[i + 1]?.kind || action.state !== recent[i + 1]?.state);
+}
+
+export function requestPreview(request?: string) {
+  if (!request) return "";
+  // Use only a complete public sentence. The original message remains one click away.
+  return request.match(/^.{8,80}?[？。！!?](?=\s|[^\x00-\x7F]|$)/u)?.[0] ?? request;
 }
 
 export function milestones(progress: ChannelRunProgress) {
@@ -86,10 +110,27 @@ export function activityLabel({ kind, state }: ChannelRunActivity) {
 
 export function progressLabel(progress: ChannelRunProgress, phase?: ChannelProjectWork["phase"]) {
   if (progress.blocker) return `runProgress.blocker.${progress.blocker}` as const;
+  if (progress.phase === "replied") {
+    return progress.outcome ? `runProgress.outcome.${progress.outcome}` as const : "runProgress.records" as const;
+  }
   if (progress.phase === "running" && (!phase || phase === "working" || phase === "edited")) {
-    // An individual failed command does not mark the entire attempt as blocked.
     const latest = progress.activities?.at(-1);
-    if (latest) return activityLabel(latest);
+    // An observed check is stronger than an older self-report. A failed tool is
+    // still only one attempt and belongs in the activity list.
+    if (latest?.kind === "testing" && latest.state === "active") {
+      return phase === "edited" || progress.activities?.some(a => a.kind === "editing" && a.state === "completed")
+        ? "runProgress.checkingChanges" as const : activityLabel(latest);
+    }
+    if (latest?.kind === "editing" && latest.state === "active") {
+      return progress.reportedStage === "fixing" ? "runProgress.stage.fixing" as const : activityLabel(latest);
+    }
+    if (progress.reportedStage === "reviewing") return "runProgress.stage.reviewing" as const;
+    if (phase === "edited") return "projectProgress.edited" as const;
+    if (latest?.kind === "editing" && latest.state === "completed") return activityLabel(latest);
+    if (progress.reportedStage) return `runProgress.stage.${progress.reportedStage}` as const;
+    if (progress.intent) return `runProgress.intent.${progress.intent}` as const;
+    if (latest && latest.state !== "failed") return activityLabel(latest);
+    if (latest) return "runProgress.running" as const;
   }
   const specific = phase && (["edited", "checking", "waiting", "failed", "quota", "unchanged", "stopped", "unknown"].includes(phase)
     || (phase === "preparing" && progress.phase === "preparing"));

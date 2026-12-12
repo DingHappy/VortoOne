@@ -2114,6 +2114,31 @@ export const en = {
     review: "Review"
   },
   runProgress: {
+    stage: {
+      checking: "Checking sources",
+      investigating: "Investigating the cause",
+      planning: "Preparing a proposal",
+      implementing: "Implementing the request",
+      fixing: "Cause identified, working on a fix",
+      reviewing: "Reviewing the changes"
+    },
+    intent: {
+      answer: "Looking into the question",
+      result: "Working on the requested result",
+      open: "Assessing the request",
+      followup: "Addressing the follow-up"
+    },
+    outcome: {
+      submitted: "Changes submitted",
+      checked: "Changes submitted, selected checks passed"
+    },
+    checkingChanges: "Checking the changes",
+    records: "View activity",
+    latest: "Update from {{name}}",
+    actions: "Recent actions",
+    timing: "Execution and timing details",
+    request: "Request",
+    additional: "Follow-up",
     activity: {
       active: {
         reading: "Reading files",
@@ -2193,7 +2218,10 @@ export const en = {
     repliedAt: "Reply posted"
   },
   projectProgress: {
-    review: "Review v{{version}}",
+    yours: "Ready for your review · v{{version}}",
+    updating: "Follow-up pending",
+    changed: "Check updated requirements",
+    review: "v{{version}} submitted",
     more: "Show all {{total}} tasks",
     less: "Show fewer tasks",
     once: "This message",

@@ -20,9 +20,6 @@
  "src/web/app_assistant_trust.py::change": {
   "is_owner": 1
  },
- "src/web/app_board.py::_view": {
-  "is_owner": 3
- },
  "src/web/app_board.py::ask_agent": {
   "is_owner": 1
  },
@@ -33,6 +30,9 @@
   "is_owner": 1
  },
  "src/web/app_board.py::delete": {
+  "is_owner": 1
+ },
+ "src/web/app_board.py::review_options": {
   "is_owner": 1
  },
  "src/web/app_calendar.py::listing": {

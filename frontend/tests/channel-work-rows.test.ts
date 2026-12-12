@@ -21,6 +21,16 @@ test("rework keeps one row and replaces the previous review immediately", () => 
   assert.deepEqual(channelWorkRows([], [{ ...row, deliveryRevision: undefined }]), []);
 });
 
+test("the current review hint belongs to this board item and disappears during rework", () => {
+  for (const reviewHint of ["yours", "updating", "changed"] as const) {
+    const pending = { ...row, reviewHint };
+    const [item] = channelWorkRows([], [pending]);
+    assert.equal(item?.phase === "review" && item.reviewHint, reviewHint);
+    assert.deepEqual(channelWorkRows([active], [pending]), [active]);
+  }
+  assert.deepEqual(channelWorkRows([], [{ ...row, reviewHint: "unknown" as never }]), channelWorkRows([], [row]));
+});
+
 test("topics show only deliveries for their own root or replies", () => {
   assert.equal(channelWorkRows([], [row], "m").length, 1);
   assert.equal(channelWorkRows([], [{ ...row, threadId: "t" }], "t").length, 1);

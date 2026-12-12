@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CHANNEL_BLOCKERS } from "../packages/client/src/api/types";
 import {
-  channelProgress, elapsedSeconds, milestones, progressLabel, progressPhase, progressRows, requestTitle,
+  channelProgress, elapsedSeconds, milestones, progressLabel, progressPhase, progressRows, requestPreview, requestTitle, workActions,
 } from "../packages/client/src/lib/channel-run-progress";
 import { emptyStreams, reconcileRuns, runsInChannel } from "../packages/client/src/realtime/streams";
 
@@ -79,11 +79,55 @@ test("live activity replaces generic waiting without inventing a first output or
   assert.equal(progressLabel(progress), "runProgress.activity.active.reading");
   assert.equal(progress.firstOutputAt, undefined);
   const tried = channelProgress({ ...value, activities: [{ kind: "testing", state: "failed", at: at(3) }] })!;
-  assert.equal(progressLabel(tried, "edited"), "runProgress.activity.failed.testing");
+  assert.equal(progressLabel(tried, "edited"), "projectProgress.edited");
+  assert.equal(progressLabel(tried), "runProgress.running");
   assert.equal(tried.blocker, undefined);
   assert.equal(tried.phase, "running");
   assert.equal(progressLabel(tried, "checking"), "projectProgress.checking");
   assert.equal(progressLabel({ ...tried, phase: "finishing" }), "runProgress.finishing");
+});
+
+test("the short activity list and headline omit recovered attempts without losing diagnostics", () => {
+  const show = channelProgress({ phase: "running", activities: [
+    { kind: "reading", state: "failed", at: at(1) },
+    { kind: "reading", state: "completed", at: at(2) },
+    { kind: "searching", state: "failed", at: at(3) },
+    { kind: "reading", state: "completed", at: at(4) },
+    { kind: "editing", state: "active", at: at(5) },
+  ] })!;
+  assert.deepEqual(workActions(show).map(a => a.kind), ["reading", "editing"]);
+  assert.equal(milestones(show).filter(r => r.activity?.state === "failed").length, 2);
+  assert.equal(requestPreview("欢迎页为什么没有显示问候语？请先排查原因，再提供建议。"), "欢迎页为什么没有显示问候语？");
+  assert.equal(requestPreview("Change app.txt but only after review"), "Change app.txt but only after review");
+});
+
+test("the headline follows the request and current report, never claims acceptance", () => {
+  const running = { phase: "running", intent: "answer", reportedStage: "investigating",
+    activities: [{ kind: "command", state: "failed", at: at(2) }] };
+  const live = channelProgress(running)!;
+  assert.equal(progressLabel(live), "runProgress.stage.investigating");
+  assert.equal(progressLabel(live, "checking"), "projectProgress.checking");
+  assert.equal(progressLabel(live, "edited"), "projectProgress.edited");
+  const editing = { ...live, activities: [{ kind: "editing" as const, state: "active" as const, at: at(2) }] };
+  assert.equal(progressLabel(editing), "runProgress.activity.active.editing");
+  assert.equal(progressLabel({ ...editing, reportedStage: "fixing" }), "runProgress.stage.fixing");
+  assert.equal(progressLabel({ ...live, reportedStage: "reviewing" }, "edited"), "runProgress.stage.reviewing");
+  assert.equal(progressLabel({ ...live, blocker: "approval" }), "runProgress.blocker.approval");
+  assert.equal(progressLabel({ ...live, reportedStage: undefined }), "runProgress.intent.answer");
+  assert.equal(progressLabel({ ...live, activities: [{kind: "testing", state: "active", at: at(3)}] }, "edited"),
+    "runProgress.checkingChanges");
+  for (const phase of ["queued", "preparing", "blocked", "finishing"]) {
+    assert.equal(channelProgress({ ...running, phase })?.reportedStage, undefined);
+  }
+  const reply = channelProgress({ ...running, phase: "replied", outcome: "checked" }, true)!;
+  assert.equal(reply.intent, undefined);
+  assert.equal(reply.reportedStage, undefined);
+  assert.equal(progressLabel(reply), "runProgress.outcome.checked");
+  assert.equal(progressLabel({ ...reply, blocker: "verification" }), "runProgress.blocker.verification");
+  assert.deepEqual(channelProgress({ phase: "running", intent: "secret", reportedStage: "private", outcome: "checked" }),
+    { phase: "running" });
+  assert.deepEqual(channelProgress({ phase: "failed", outcome: "submitted" }, true), { phase: "failed" });
+  assert.equal(progressLabel({ phase: "replied" }), "runProgress.records");
 });
 
 test("only bounded, typed events from this execution enter the public timeline", () => {
@@ -113,7 +157,7 @@ test("a reply keeps observations in chronological order and never reports a live
   const reply = channelProgress({
     phase: "replied", activities, queuedAt, firstOutputAt: at(2), engineFinishedAt: at(6), repliedAt: at(7),
   }, true)!;
-  assert.equal(progressLabel(reply), "runProgress.replied");
+  assert.equal(progressLabel(reply), "runProgress.records");
   assert.deepEqual(milestones(reply).map(s => [s.activity?.kind ?? s.key, s.seconds]), [
     ["queuedAt", undefined], ["firstOutputAt", 2], ["reading", 2], ["editing", 4], ["engineFinishedAt", 6], ["repliedAt", 7],
   ]);

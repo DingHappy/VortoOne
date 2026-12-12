@@ -67,6 +67,9 @@ elif argv[0] == "exec":
         print(json.dumps({"type": "thread.started", "thread_id": thread}))
     if (runtime / "activities").exists():
         print((runtime / "activities").read_text())
+    if (runtime / "only-messages").exists():
+        print(json.dumps({"type": "turn.completed", "usage": {"output_tokens": 2}}))
+        sys.exit(0)
     print(json.dumps({"type": "item.completed", "item": {"type": "command_execution",
               "command": "fixture-private-command", "aggregated_output": "fixture-sensitive-output", "exit_code": 0}}))
     if (runtime / "quota-error").exists():
@@ -205,6 +208,72 @@ async def test_subscription_launch_uses_scoped_profile_and_stdin(fixture, write)
     assert snapshots[-1].state.value == "finished"
     assert snapshots[-1].result.summary == "Synthetic answer"
     assert not any("fixture-private" in repr(event) or "fixture-sensitive" in repr(event) for event in events)
+
+
+def _messages(fixture, *texts):
+    (fixture.root / "activities").write_text("\n".join(json.dumps({
+        "type": "item.completed", "item": {"type": "agent_message", "text": text}}) for text in texts))
+
+
+@pytest.mark.parametrize("consult", [True, False])
+async def test_channel_reports_are_optional_private_and_never_an_answer(fixture, consult):
+    from src.agents.team_engines import run_cli_developer
+
+    reports, receipts = [], []
+    ref = workers.ExecutionRef("codex", "staff-test", "run", task_id="task-channel-test")
+    session = SimpleNamespace(execution=SimpleNamespace(ref=ref),
+                              remember=lambda thread, **kwargs: receipts.append(thread))
+    _messages(fixture, "【VortoOne进展】正在核对资料", "【VortoOne进展】正在核对资料", "【VortoOne进展】正在排查原因",
+              "【VortoOne进展】正在整理方案", "【VortoOne进展】正在落实要求", "【VortoOne进展】已定位原因，正在修复",
+              "【VortoOne进展】正在核对改动", "【VortoOne进展】未知", "【VortoOne进展】正在核对资料\nfixture-private",
+              "fixture-private【VortoOne进展】正在核对资料")
+    result = await run_cli_developer("codex", "gpt-5.4", "fixture", timeout=30, child_id=ref.task_id,
+        workdir=str(fixture.project), execution_ref=ref, on_snapshot=reports.append,
+        personal_codex=True, channel_session=session, consult=consult)
+    prompt = json.loads((fixture.root / "launch").read_text())["stdin"]
+    assert "【VortoOne进展】正在核对资料" in prompt and ("【VortoOne进展】正在落实要求" in prompt) is not consult
+    assert result.text == "Synthetic answer" and not result.error and receipts == [_SESSION]
+    before_output = [s for s in reports if s.progress.reported_stage and not s.progress.first_output_at]
+    expected = ["checking", "investigating", "planning"]
+    assert [s.progress.reported_stage for s in before_output] == (
+        expected if consult else [*expected, "implementing", "fixing", "reviewing"])
+    assert all(s.result is None for s in before_output)
+    assert reports[-1].result.usage.output_tokens == 6
+    assert "【VortoOne进展】" not in repr(reports) and "fixture-private" not in repr(reports)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_progress_is_reserved_only_for_opted_in_channels(fixture, enabled):
+    (fixture.root / "only-messages").touch()
+    _messages(fixture, "【VortoOne进展】正在核对资料", "【VortoOne进展】正在核对资料\nfixture-private")
+    events = []
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=True,
+        persist_session=True, channel_stages=enabled, on_event=events.append)
+    assert run.ok and run.usage == {"output_tokens": 2}
+    if enabled:
+        assert not run.final_text and run.first_output_at is None
+        assert "fixture-private" not in repr((events, run))
+        assert not any(e.kind == "message" for e in events + run.events)
+    else:
+        assert run.final_text == "【VortoOne进展】正在核对资料\nfixture-private"
+        assert not run.reported_stage
+
+
+async def test_normal_progress_heading_remains_a_valid_answer(fixture):
+    (fixture.root / "only-messages").touch()
+    _messages(fixture, "【进展】已按要求整理表格")
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                            persist_session=True, channel_stages=True)
+    assert run.ok and run.final_text == "【进展】已按要求整理表格" and not run.reported_stage
+
+
+async def test_identity_change_clears_channel_report(fixture):
+    _messages(fixture, "【VortoOne进展】正在整理方案")
+    (fixture.root / "second-thread").touch()
+    run = await workers.run_personal_codex("fixture", str(fixture.project), write=False,
+                                            persist_session=True, channel_stages=True)
+    assert run.failure_code == "session_identity" and not run.reported_stage
+    assert not run.execution_report.progress.reported_stage
 
 
 async def test_private_activities_keep_only_display_categories(fixture):

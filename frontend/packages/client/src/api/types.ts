@@ -2378,7 +2378,13 @@ export interface ChannelRunActivity {
   at: string;
 }
 
+export const CHANNEL_INTENTS = ["answer", "result", "open", "followup"] as const;
+export const CHANNEL_REPORTED_STAGES = ["checking", "investigating", "planning", "implementing", "fixing", "reviewing"] as const;
+
 export interface ChannelRunProgress {
+  intent?: (typeof CHANNEL_INTENTS)[number];
+  reportedStage?: (typeof CHANNEL_REPORTED_STAGES)[number];
+  outcome?: "submitted" | "checked";
   activities?: ChannelRunActivity[];
   blocker?: (typeof CHANNEL_BLOCKERS)[number];
   phase: "queued" | "preparing" | "waiting" | "running" | "finishing" | "blocked"
@@ -3575,6 +3581,7 @@ export interface ChannelRecommendationDispatch {
 export interface ChannelBoardItem {
   /** Current channel delivery awaiting review, never a previous revision. */
   deliveryRevision?: number;
+  reviewHint?: "yours" | "updating" | "changed";
   id: string;
   title: string;
   state: "todo" | "in_progress" | "in_review" | "done" | "failed" | "paused" | "canceled";

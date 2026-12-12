@@ -105,9 +105,12 @@ class ExecutionProgress:
     first_output_at: float | None = None
     engine_finished_at: float | None = None
     activities: tuple[ExecutionActivity, ...] = ()
+    reported_stage: str = ""
 
     def __post_init__(self) -> None:
         _text(self.summary, "progress summary")
+        if self.reported_stage not in ("", "checking", "investigating", "planning", "implementing", "fixing", "reviewing"):
+            raise ValueError("invalid reported stage")
         if not isinstance(self.activities, tuple) or len(self.activities) > 5 or any(
                 not isinstance(step, ExecutionActivity) for step in self.activities):
             raise ValueError("invalid activity list")
@@ -237,6 +240,8 @@ class ExecutionSnapshot:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        if not self.progress.reported_stage:
+            del data["progress"]["reported_stage"]
         if self.progress.activities:
             data["progress"]["activities"] = list(data["progress"]["activities"])
         else:
@@ -302,7 +307,7 @@ class ExecutionSnapshot:
         if unknown_state and not native_state:
             native_state = str(raw_state)
         progress = fields(value.get("progress", {}), (
-            "summary", "completed_steps", "total_steps", *_ENGINE_TIMINGS, "activities"))
+            "summary", "completed_steps", "total_steps", *_ENGINE_TIMINGS, "activities", "reported_stage"))
         activities = progress.pop("activities", [])
         if not isinstance(activities, list) or len(activities) > 5 or any(
                 not isinstance(item, dict) or set(item) != {"kind", "state", "at"} for item in activities):

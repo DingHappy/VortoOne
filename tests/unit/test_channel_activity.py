@@ -72,6 +72,49 @@ def test_only_current_delivery_verification_and_current_waits_are_visible():
     assert "blocker" not in run_progress(task)
 
 
+def test_channel_intent_uses_the_authenticated_assignment_without_copying_the_prompt():
+    task = _task("task-intent", status="running")
+    _report(task, ExecutionState.RUNNING)
+    dispatch = task.collaboration["dispatch"]
+    dispatch.update(channel_mention_by="person", channel_expectation="answer")
+    assert run_progress(task)["intent"] == "answer"
+    dispatch["channel_expectation"] = "private"
+    assert "intent" not in run_progress(task)
+    dispatch["channel"]["continuationOf"] = "private"
+    assert run_progress(task)["intent"] == "followup"
+    assert "private" not in str(run_progress(task))
+    task.status = "queued"
+    assert "intent" not in run_progress(task)
+
+
+def test_reports_never_prove_a_delivery_or_outlive_the_current_run():
+    task = _task("task-stage", status="running")
+    _report(task, ExecutionState.RUNNING)
+    task.collaboration["dispatch"].update(channel_mention_by="person", channel_expectation="result")
+    task.collaboration["execution"]["snapshot"]["progress"]["reported_stage"] = "fixing"
+    current = run_progress(task)
+    assert current["reportedStage"] == "fixing" and "outcome" not in current
+    task.status = "blocked"
+    assert "reportedStage" not in run_progress(task)
+    task.status = "running"
+    task.collaboration["round"] = 2
+    assert "reportedStage" not in run_progress(task)
+    task.status = "done"
+    delivery = dict(round=1, branch="private", head="private", files=["private"], verified=True)
+    task.collaboration["delivery"] = delivery
+    assert "outcome" not in run_progress(task)
+    delivery["round"] = 2
+    assert run_progress(task) == {"phase": "replied", "outcome": "checked"}
+    delivery["verified"] = None
+    assert run_progress(task) == {"phase": "replied", "outcome": "submitted"}
+    delivery["verified"] = False
+    assert run_progress(task)["blocker"] == "verification"
+    delivery["error"] = "failed"
+    assert "outcome" not in run_progress(task)
+    assert reply_progress({"phase": "replied", "outcome": "private", "reportedStage": "fixing"}, "t") == {
+        "phase": "replied", "repliedAt": "t"}
+
+
 def test_damaged_receipt_does_not_render_raw_values_or_running_actions():
     at = "2026-12-12T10:20:00.000000Z"
     stored = {"phase": "replied", "blocker": "secret", "activities": [

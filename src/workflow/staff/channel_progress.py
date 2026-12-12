@@ -66,7 +66,38 @@ _TERMINAL_BLOCKERS = {
 }
 
 
-def _blocker(task, snapshot, approval_pending):
+def _delivery(state):
+    delivery = state.get("delivery")
+    if (isinstance(delivery, dict) and type(delivery.get("round")) is int
+            and delivery["round"] == state.get("round")):
+        return delivery
+    return {}
+
+
+def _work(progress, state, snapshot, delivery):
+    # The original request stays in the channel. An agent report is display-only,
+    # never evidence of a submission, successful check or pending human decision.
+    dispatch = state.get("dispatch") or {}
+    if not isinstance(dispatch, dict) or not dispatch.get("channel_mention_by"):
+        return
+    if progress["phase"] == "running":
+        where = dispatch.get("channel") or {}
+        if not isinstance(where, dict) or where.get("privateDraft"):
+            return
+        intent = dispatch.get("channel_expectation")
+        if where.get("continuationOf"):
+            progress["intent"] = "followup"
+        elif intent in ("answer", "result", "open"):
+            progress["intent"] = intent
+        report = snapshot.get("progress", {}).get("reported_stage")
+        if report in ("checking", "investigating", "planning", "implementing", "fixing", "reviewing"):
+            progress["reportedStage"] = report
+    elif (progress["phase"] == "replied" and delivery.get("branch") and delivery.get("head")
+          and not delivery.get("error") and isinstance(delivery.get("files"), list) and delivery["files"]):
+        progress["outcome"] = "checked" if delivery.get("verified") is True else "submitted"
+
+
+def _blocker(task, snapshot, delivery, approval_pending):
     state = task.collaboration
     if task.status == "blocked":
         quota = state.get("quota")
@@ -80,10 +111,6 @@ def _blocker(task, snapshot, approval_pending):
             return "input"
     if task.status == "interrupted":
         return "interrupted"
-    delivery = state.get("delivery")
-    if (not isinstance(delivery, dict) or type(delivery.get("round")) is not int
-            or delivery["round"] != state.get("round")):
-        delivery = {}
     if task.status == "done" and delivery.get("verified") is False:
         return "verification"
     if task.status != "failed":
@@ -150,12 +177,17 @@ def run_progress(task, *, approval_pending=False):
         times.update(channel_execution_times(observation))
     snapshot = observation["snapshot"] if observation and not observation["stale"] else {}
     progress = {"phase": _phase(task.status, observation), **_times(times)}
-    return _details(progress, snapshot.get("progress", {}).get("activities"), _blocker(task, snapshot, approval_pending))
+    delivery = _delivery(state)
+    _work(progress, state, snapshot, delivery)
+    return _details(progress, snapshot.get("progress", {}).get("activities"),
+                    _blocker(task, snapshot, delivery, approval_pending))
 
 
 def reply_progress(stored, created):
     """Only expose final phases and known timestamps, even from an old or damaged record."""
     if isinstance(stored, dict) and stored.get("phase") in _END.values():
         progress = {"phase": stored["phase"], **_times(stored), "repliedAt": created}
+        if progress["phase"] == "replied" and stored.get("outcome") in ("checked", "submitted"):
+            progress["outcome"] = stored["outcome"]
         return _details(progress, stored.get("activities"), stored.get("blocker"))
     return None
