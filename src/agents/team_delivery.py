@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from src.utils.async_ops import await_thread
 from src.utils.state_dir import state_dir
 
+NO_CHANGES = "成员没有改动任何文件"
 _OUTPUT_TAIL = 1500
 _MAX_FILES_SHOWN = 20
 
@@ -37,14 +38,14 @@ def _git(cwd: Any, *args: str, check: bool = True, stdin: Optional[str] = None) 
 
 
 def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "", *,
-            run_hooks: bool = True, codex_session=None) -> Path:
+            run_hooks: bool = True, codex_session=None, topic_base: str = "", topic_head: str = "") -> Path:
     """Prepare an isolated copy. Private Codex sessions retain theirs for handoff."""
     from src.agents.worktree import checkout_personal_worktree, personal_git, require_personal_git
     from src.utils.state_dir import ensure_state_gitignore
     if not run_hooks:
         require_personal_git(repo_root)
     ensure_state_gitignore(repo_root)
-    baseline = "HEAD"
+    baseline = topic_base or "HEAD"
     if codex_session is not None:
         from src.agents.codex_project_sync import mainline
         _, baseline = mainline(repo_root)
@@ -73,7 +74,17 @@ def prepare(repo_root: str, child_id: str, number: int, previous_branch: str = "
             checkout_personal_worktree(path)
         if previous_branch:
             diff_flags = () if run_hooks else ("--no-ext-diff", "--no-textconv")
-            diff = git(repo_root, "diff", "--binary", *diff_flags, f"{baseline}...{previous_branch}").stdout
+            revisions = (f"{baseline}...{previous_branch}",)
+            if topic_base:
+                # A delivery made by an older version may sit on an unrelated feature branch.
+                # Replay only the pinned delivery commit, never its feature history or a moving ref.
+                if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", topic_head):
+                    raise ValueError("无法核对上一轮交付的提交")
+                parents = git(repo_root, "rev-list", "-1", "--parents", topic_head).stdout.split()
+                if len(parents) != 2 or parents[0] != topic_head:
+                    raise ValueError("无法核对上一轮交付的起点")
+                revisions = (parents[1], topic_head)
+            diff = git(repo_root, "diff", "--binary", *diff_flags, *revisions).stdout
             if diff.strip():
                 if not run_hooks:
                     require_personal_git(path)
@@ -140,14 +151,14 @@ def cleanup(repo_root: str, path: Any, *, personal: bool = False) -> None:
 
 @asynccontextmanager
 async def worktree_copy(repo_root: str, child_id: str, number: int, previous_branch: str, *,
-                        personal: bool, codex_session=None):
+                        personal: bool, codex_session=None, topic_base: str = "", topic_head: str = ""):
     path = None
 
     def create():
         nonlocal path
         # Take ownership even if the caller is cancelled while the thread is creating it.
         path = prepare(repo_root, child_id, number, previous_branch, run_hooks=not personal,
-                       **({"codex_session": codex_session} if codex_session is not None else {}))
+                       codex_session=codex_session, topic_base=topic_base, topic_head=topic_head)
 
     try:
         await await_thread(create)
@@ -209,7 +220,7 @@ def collect_round(repo_root: str, path: Any, *, number: int, run_tests: Any = No
     personal = (not verify) if personal is None else personal
     diff = worktree.collect_diff(path, **({"personal": True} if personal else {}))
     if not diff.strip():
-        return "", {"round": number, "files": [], **({"error": "成员没有改动任何文件"} if verify else {})}
+        return "", {"round": number, "files": [], **({"error": NO_CHANGES} if verify else {})}
     files = list(dict.fromkeys(worktree.diff_paths(diff)))
     delivery: Dict[str, Any] = {"round": number, "files": files}
     if personal:
@@ -276,7 +287,16 @@ def finish_round(repo_root: str, path: Any, *, child_id: str, number: int, objec
 
 def branch_diff(repo_root: str, branch: str, limit: Optional[int] = 12000) -> str:
     """默认保留旧预览；完整文件读取必须成功，不能把读取失败报告成没有改动。"""
-    diff = _git(repo_root, "diff", f"HEAD...{branch}", check=limit is None).stdout
+    revisions = (f"HEAD...{branch}",)
+    if re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", branch) or branch.startswith("vorto/team-"):
+        from src.agents.harness_review import codex_delivery_parent
+
+        ref = f"refs/heads/{branch}" if branch.startswith("vorto/team-") else branch
+        parent = codex_delivery_parent(repo_root, ref)
+        if parent:
+            # Cards retain their exact patch even after main advances or absorbs the delivery.
+            revisions = ("--no-ext-diff", "--no-textconv", parent, ref, "--")
+    diff = _git(repo_root, "diff", *revisions, check=limit is None).stdout
     if limit is None or len(diff) <= limit:
         return diff or "（没有改动）"
     return diff[:limit] + f"\n…（改动太长，只给了前 {limit} 个字符）"
