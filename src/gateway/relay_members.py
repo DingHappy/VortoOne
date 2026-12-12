@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-import secrets
 import threading
 from contextlib import ExitStack, contextmanager, suppress
 
@@ -48,7 +47,7 @@ def _new_member(channels, owner, accounts, subject, address, rollback):
     invitation, token = registry.invite(owner, groups=())
     name = address.split("@", 1)[0][:64]
     try:
-        account_id = accounts.create(address, name, secrets.token_urlsafe(32))
+        account_id = accounts.create_external_only(address, name, _ISSUER, subject)
         rollback.callback(accounts.drop_account, account_id)
         member_id = registry.accept_invitation(token, name, email=address, account=account_id)
     except Exception:
@@ -57,7 +56,6 @@ def _new_member(channels, owner, accounts, subject, address, rollback):
         raise
     rollback.callback(registry.remove_member, owner, member_id)
     accounts.bind_member(account_id, member_id)
-    accounts.bind_external_identity(member_id, _ISSUER, subject)
     return member_id
 
 
@@ -66,7 +64,7 @@ def _undo_join(channels, owner, actor, channel_id):
         channels.set_person(owner, channel_id, actor.id, False)
 
 
-def approve(channels, owner, subject, email, selected):
+def approve(channels, owner, subject, email, selected, *, save_device=None):
     """Called only after the account accepted its invite and the local owner verified the device."""
     if not selected:
         raise Refused()
@@ -98,5 +96,8 @@ def approve(channels, owner, subject, email, selected):
                     joined = True
             if not joined:
                 raise Refused()
+        # Preserve compensation until the device grant also reached durable storage.
+        if save_device is not None:
+            save_device(member_id)
         rollback.pop_all()
         return member_id

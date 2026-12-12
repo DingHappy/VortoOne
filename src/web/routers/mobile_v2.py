@@ -46,7 +46,7 @@ from src.web.mobile_v2_bridge import (
     ROLE_HEADER,
 )
 from src.workflow.home_identity import ensure_home_identity
-from src.workflow.members.accounts import Damaged, Locked, MemberAccounts, WrongCredentials
+from src.workflow.members.accounts import EXTERNAL_ONLY, Damaged, Locked, MemberAccounts, WrongCredentials
 from src.workflow.members.owner_account import OwnerAccount
 from src.workflow.members.registry import MemberRegistry
 
@@ -91,6 +91,15 @@ def _verify_active_member(root: str, member_id: str, account_id: Optional[str]) 
         return False
     if account_id and record.get("account") and record.get("account") != account_id:
         return False
+    # Check handover codes and existing devices as well as newly exchanged assertions.
+    linked_id = record.get("account") or account_id
+    if linked_id:
+        try:
+            account = MemberAccounts(root).get(linked_id)
+        except (Damaged, OSError, ValueError):
+            return False
+        if account and account.get("auth_mode") == EXTERNAL_ONLY:
+            return False
     return True
 
 
@@ -289,9 +298,13 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
 
     if role is None:
         try:
-            found = MemberAccounts(root).find_by_external_identity(verified.issuer, verified.subject)
+            found = MemberAccounts(root).find_by_external_identity(
+                verified.issuer, verified.subject, include_reserved=True
+            )
         except (Damaged, OSError, ValueError):
             found = None
+        if found and found.get("auth_mode") == EXTERNAL_ONLY:
+            return _error(403, "not_member", "当前平台账号尚未加入或绑定到此工作空间")
         if found and _verify_active_member(root, str(found["member"]), str(found["id"])):
             role = "member"
             member_id = str(found["member"])
@@ -351,6 +364,7 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
                 existing_id
                 and existing
                 and existing.get("member")
+                and existing.get("auth_mode") != EXTERNAL_ONLY
                 and existing.get("external_identity") is None
                 and _verify_active_member(root, str(existing["member"]), existing_id)
             ):
@@ -420,6 +434,8 @@ async def exchange_platform_assertion(body: _AssertionExchangeBody):
             existing_acct_id = accounts.account_with_email(effective_email)
             if existing_acct_id is not None:
                 existing_acct = accounts.get(existing_acct_id)
+                if existing_acct and existing_acct.get("auth_mode") == EXTERNAL_ONLY:
+                    return _error(403, "not_member", "当前平台账号尚未加入或绑定到此工作空间")
                 if existing_acct and existing_acct.get("member") and _verify_active_member(
                     root, str(existing_acct["member"]), existing_acct_id
                 ):

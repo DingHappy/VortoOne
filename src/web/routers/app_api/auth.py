@@ -20,6 +20,7 @@ from ._common import (
     _HANDOVERS,
     _NEEDS_OWNER,
     _ORG,
+    _configured_invitation_origin,
     _current_profile,
     _error,
     _invitation_origin,
@@ -76,10 +77,16 @@ async def auth_config():
     from src.workflow.members.person_mentions import creation_enabled
 
     local_feedback = views.owner_connection()
+    # Advertise only whether a shareable HTTPS origin is configured, never the host or route.
+    try:
+        public_invites = bool(await asyncio.to_thread(_configured_invitation_origin))
+    except (OSError, ValueError, RuntimeError):
+        public_invites = False
     # The durable outbox can replay the owner's normal chat requests by client ID.
     return JSONResponse({
         "socialProviders": {"google": False, "github": False}, "signupOpen": False, "firstRun": False,
         "ownerClaim": _claim_waiting(), "passwordReset": _join_codes_on(),
+        "hasPublicInviteOrigin": public_invites,
         "feedback": local_feedback, "feedbackLocal": local_feedback,
         # workspaceBundleImport：agent 导入已删除（2026-12-06）；仍发 False，旧版 Desktop 缺字段会当作打开
         "workspaceS3Storage": False, "workspaceBundleImport": False,
@@ -289,7 +296,10 @@ async def request_password_reset(body: _ResetRequest, request: Request):
         account_id = accounts.account_with_email(body.email)
         if account_id is None:
             return
-        token, _expires = accounts.reset_link(account_id)
+        try:
+            token, _expires = accounts.reset_link(account_id)
+        except LookupError:
+            return  # No local credential, or the account disappeared during the lookup.
         join_codes.CODES.mail(accounts.get(account_id)["email"], "重置你的密码",
                               f"打开这个链接设一个新密码：\n{origin}/reset-password?token={token}\n"
                               "不是你在找回密码的话，忽略这封邮件就好。")

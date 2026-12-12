@@ -403,3 +403,29 @@ async def test_enrollment_uses_same_secret_after_a_lost_poll_reply_and_persists_
         assert "single-enrollment-secret" not in manager.path.read_text()
     finally:
         await manager.halt()
+
+
+async def test_failed_device_save_undoes_new_membership_and_allows_retry(local, monkeypatch):
+    from src.workflow.members.accounts import MemberAccounts
+
+    manager, channels, _, _, _ = local
+    before = channels.registry.snapshot()["members"]
+    old = manager.path.read_bytes()
+    device = Browser(manager)
+    await device.join(await invite(manager, "member"), subject="20", owner=False)
+    assert device.reply()["type"] == "pairing"
+
+    def unavailable(_):
+        raise OSError("simulated write failure")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(manager, "_save", unavailable)
+        with pytest.raises(ValueError):
+            await action(manager, "approve", device.client)
+    assert not manager.record["devices"] and not manager.socket.permits()
+    assert channels.registry.snapshot()["members"] == before
+    assert MemberAccounts(manager.root).account_with_email("account20@example.com") is None
+    assert manager.path.read_bytes() == old
+    await action(manager, "approve", device.client)
+    assert device.reply()["type"] == "ready"
+    assert len(channels.registry.snapshot()["members"]) == len(before) + 1

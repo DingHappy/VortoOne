@@ -337,16 +337,28 @@ class RelayHome:
             raise ValueError("already_paired")
         if len(devices) >= 48 or not p["subject"]:
             raise ValueError("too_many_devices")
-        member = ""
+        permit = secrets.token_hex(32)
+
+        def save_device(member: str):
+            if p["kind"] == "member" and not member:
+                raise ValueError("invalid_member")
+            devices[p["device"]] = {"name": p["name"], "subject": p["subject"], "email": p["email"],
+                                    "kind": p["kind"], "member": member, "permitHash": _digest(permit)}
+            self._save({**self.record, "devices": devices})
+
         if p["kind"] == "member":
             from src.gateway.relay_channels import approve_member
-            member = await asyncio.to_thread(approve_member, self.root, p["subject"], p["email"], self.record["channels"])
-            if not member:
-                raise ValueError("invalid_member")
-        permit = secrets.token_hex(32)
-        devices[p["device"]] = {"name": p["name"], "subject": p["subject"], "email": p["email"],
-                                "kind": p["kind"], "member": member, "permitHash": _digest(permit)}
-        self._save({**self.record, "devices": devices})
+            # Keep the change lock until the worker finishes or rolls back, even if the HTTP client goes away.
+            worker = asyncio.create_task(asyncio.to_thread(
+                approve_member, self.root, p["subject"], p["email"], self.record["channels"], save_device=save_device,
+            ))
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                await worker
+                raise
+        else:
+            save_device("")
         await self._permits()
         await self._ready(client, p, permit)
 

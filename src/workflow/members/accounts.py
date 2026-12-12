@@ -113,6 +113,16 @@ def _matches(sealed: Dict[str, Any], password: str) -> bool:
     return secrets.compare_digest(expected, str(sealed.get("hash") or ""))
 
 
+EXTERNAL_ONLY = "external_only"
+
+
+def _local_password(account: Optional[Dict[str, Any]]) -> Optional[Dict[str, str]]:
+    # Legacy accounts have no mode. Unbinding a relay identity must never enable password access.
+    if not account or account.get("auth_mode") == EXTERNAL_ONLY:
+        return None
+    return account.get("password")
+
+
 class MemberAccounts:
     def __init__(self, root: str):
         self.root = str(root)
@@ -196,6 +206,26 @@ class MemberAccounts:
         account_id, _session = self._register(email, name, password, now=now, activate=False)
         return account_id
 
+    def create_external_only(self, email: str, name: str, issuer: str, subject: str) -> str:
+        """Atomically reserve the relay identity, without a password or local activation session."""
+        address = login_name(email)
+        label = name.strip() if isinstance(name, str) else ""
+        if not 1 <= len(label) <= 64 or any(ord(ch) < 32 or ord(ch) == 127 for ch in label):
+            raise ValueError("名字不能为空，最长 64 个字")
+        issuer, subject = self._clean_external_identity(issuer, subject)
+        with self._change() as state:
+            if self._by_email(state, address) is not None:
+                raise ValueError("这个邮箱已经有账号了")
+            if len(state["accounts"]) >= MAX_ACCOUNTS:
+                raise ValueError("账号数已到上限")
+            self._check_available(state, issuer, subject)
+            account_id = f"a_{uuid.uuid4().hex[:12]}"
+            state["accounts"][account_id] = {
+                "email": address, "name": label, "member": "", "created": _iso(_now()),
+                "auth_mode": EXTERNAL_ONLY, "external_identity": {"issuer": issuer, "subject": subject},
+            }
+            return account_id
+
     def create_with_activation_session(self, email: str, name: str, password: str) -> Tuple[str, str]:
         """Create an invited account and its non-reauthenticated activation session together."""
         return self._register(email, name, password, now=None, activate=True)
@@ -237,7 +267,8 @@ class MemberAccounts:
         with self._change() as state:
             prepared = state["accounts"].get(account_id)
             if prepared is not None:
-                if prepared.get("email") != address or prepared.get("member") != member_id:
+                if (not _local_password(prepared) or prepared.get("email") != address
+                        or prepared.get("member") != member_id):
                     raise ValueError("申请的账号标识与已有账号冲突")
                 return
             if self._by_email(state, address) is not None:
@@ -283,8 +314,11 @@ class MemberAccounts:
             account = self._load()["accounts"].get(str(account_id))
         if account is None:
             return None
-        ext = account.get("external_identity")
+        # Mobile directory and push use the public binding. Relay grants are private to the paired device.
+        relay_only = account.get("auth_mode") == EXTERNAL_ONLY
+        ext = None if relay_only else account.get("external_identity")
         return {
+            **({"auth_mode": EXTERNAL_ONLY} if relay_only else {}),
             "id": str(account_id),
             "email": account["email"],
             "name": account["name"],
@@ -303,6 +337,12 @@ class MemberAccounts:
             account = state["accounts"].get(str(account_id))
             if account is None:
                 raise LookupError("没有这个账号")
+            if account.get("auth_mode") == EXTERNAL_ONLY and account.get("member") not in ("", str(member_id)):
+                raise ValueError("不能替换中继成员")
+            if any(other is not account and other.get("member") == str(member_id)
+                   and EXTERNAL_ONLY in (account.get("auth_mode"), other.get("auth_mode"))
+                   for other in state["accounts"].values()):
+                raise ValueError("成员已关联其他账号")
             account["member"] = str(member_id)
 
     @staticmethod
@@ -314,6 +354,14 @@ class MemberAccounts:
         if not 1 <= len(clean_subject) <= 256 or any(ord(ch) < 32 or ord(ch) == 127 for ch in clean_subject):
             raise ValueError("平台账号标识无效")
         return clean_issuer, clean_subject
+
+    @staticmethod
+    def _check_available(state: Dict[str, Any], issuer: str, subject: str, *, exclude: str = "") -> None:
+        for key, item in state["accounts"].items():
+            ext = item.get("external_identity") or item.get("revoked_external_identity")
+            if (key != exclude and isinstance(ext, dict)
+                    and ext.get("issuer") == issuer and ext.get("subject") == subject):
+                raise ValueError("该平台账号已绑定到其他成员")
 
     def bind_external_identity(self, member_id: str, issuer: str, subject: str) -> Dict[str, Any]:
         """将成员账号绑定到统一平台身份（ADR-036）。同一平台身份在本空间内只能绑定一个成员。"""
@@ -328,15 +376,9 @@ class MemberAccounts:
             )
             if account_id is None:
                 raise LookupError("没有这个成员账号")
-            for other_id, item in state["accounts"].items():
-                ext = item.get("external_identity")
-                if (
-                    other_id != account_id
-                    and isinstance(ext, dict)
-                    and ext.get("issuer") == clean_issuer
-                    and ext.get("subject") == clean_subject
-                ):
-                    raise ValueError("该平台账号已绑定到其他成员")
+            if state["accounts"][account_id].get("auth_mode") == EXTERNAL_ONLY:
+                raise ValueError("中继成员不能重新绑定平台身份")
+            self._check_available(state, clean_issuer, clean_subject, exclude=account_id)
             state["accounts"][account_id]["external_identity"] = {
                 "issuer": clean_issuer,
                 "subject": clean_subject,
@@ -352,7 +394,7 @@ class MemberAccounts:
             }
 
     def unbind_external_identity(self, member_id: str) -> bool:
-        """解除成员账号的统一平台身份绑定（保留本地账号与密码登录）。"""
+        """解除绑定。普通成员保留原密码，中继成员停用且不释放身份给其他人。"""
         target = str(member_id or "").strip()
         if not target:
             return False
@@ -363,11 +405,17 @@ class MemberAccounts:
             )
             if account_id is None:
                 return False
-            existed = state["accounts"][account_id].pop("external_identity", None) is not None
-            return existed
+            account = state["accounts"][account_id]
+            previous = account.pop("external_identity", None)
+            if previous is not None and account.get("auth_mode") == EXTERNAL_ONLY:
+                account["revoked_external_identity"] = previous
+                account.pop("reset", None)
+                self._end_sessions(state, account_id)
+            return previous is not None
 
-    def find_by_external_identity(self, issuer: str, subject: str) -> Optional[Dict[str, Any]]:
-        """按统一平台身份查找已绑定的成员账号（ADR-036）。"""
+    def find_by_external_identity(self, issuer: str, subject: str, *,
+                                  include_reserved: bool = False) -> Optional[Dict[str, Any]]:
+        """按统一平台身份查成员。仅在拒绝其他登录通道时包含已撤销和待绑定的中继身份。"""
         try:
             clean_issuer, clean_subject = self._clean_external_identity(issuer, subject)
         except ValueError:
@@ -375,15 +423,19 @@ class MemberAccounts:
         with _LOCK:
             accounts = self._load()["accounts"]
             for account_id, item in accounts.items():
+                reserved = include_reserved and item.get("auth_mode") == EXTERNAL_ONLY
                 ext = item.get("external_identity")
+                if reserved and not ext:
+                    ext = item.get("revoked_external_identity")
                 if (
                     isinstance(ext, dict)
                     and ext.get("issuer") == clean_issuer
                     and ext.get("subject") == clean_subject
-                    and item.get("member")
+                    and (item.get("member") or reserved)
                 ):
                     return {
                         "id": str(account_id),
+                        **({"auth_mode": EXTERNAL_ONLY} if item.get("auth_mode") == EXTERNAL_ONLY else {}),
                         "email": item["email"],
                         "name": item["name"],
                         "member": str(item["member"]),
@@ -441,15 +493,15 @@ class MemberAccounts:
         with _LOCK:
             state = self._load()
         account_id = self._by_email(state, address)
-        sealed = state["accounts"][account_id]["password"] if account_id else _DECOY
-        if not (_matches(sealed, secret) and account_id):
+        sealed = _local_password(state["accounts"].get(account_id))
+        if not (_matches(sealed or _DECOY, secret) and sealed and account_id):
             self._failed(address, tick)
             _RECENT["count"] += 1
             raise WrongCredentials("邮箱或密码不对")
         with self._change() as state:
             # A reset or replacement can finish while scrypt is running.
             current = state["accounts"].get(account_id)
-            if (current is None or current.get("email") != address or current.get("password") != sealed
+            if (current is None or current.get("email") != address or _local_password(current) != sealed
                     or self._past_due(current, now or _now())):
                 raise WrongCredentials("邮箱或密码不对")
             token = self._issue_session(state, account_id, now or _now(), password_verified=True)
@@ -468,7 +520,7 @@ class MemberAccounts:
     @classmethod
     def _issue_session(cls, state: Dict[str, Any], account_id: str, moment: datetime,
                        *, password_verified: bool = False) -> str:
-        if str(account_id) not in state["accounts"]:
+        if not _local_password(state["accounts"].get(str(account_id))):
             raise LookupError("没有这个账号")
         cls._drop_expired(state, moment)
         mine = sorted((item.get("created") or "", key) for key, item in state["sessions"].items()
@@ -490,7 +542,10 @@ class MemberAccounts:
     @staticmethod
     def _password_generation(account: Dict[str, Any]) -> str:
         # Each changed password has a new salt, even if the person later goes back to an older password.
-        return _digest(account["password"]["hash"])
+        sealed = _local_password(account)
+        if not sealed:
+            raise LookupError("没有这个账号")
+        return _digest(sealed["hash"])
 
     def mint_one_time(self, token: str, account_id: str) -> Tuple[str, int]:
         from src.workflow.members.one_time import PENDING
@@ -549,7 +604,7 @@ class MemberAccounts:
     def _valid_session(cls, state: Dict[str, Any], key: str, moment: datetime) -> Optional[Dict[str, Any]]:
         item = state["sessions"].get(key)
         if (item is None or str(item.get("expires") or "") <= _iso(moment)
-                or item.get("account") not in state["accounts"]
+                or not _local_password(state["accounts"].get(item.get("account")))
                 or cls._past_due(state["accounts"][item["account"]], moment)):    # 注销到期：等着被移出
             return None
         return item
@@ -742,7 +797,7 @@ class MemberAccounts:
         moment = now or _now()
         with self._change() as state:
             account = state["accounts"].get(str(account_id))
-            if account is None:
+            if not _local_password(account):
                 raise LookupError("没有这个账号")
             token, expires = secrets.token_urlsafe(32), _iso(moment + timedelta(hours=RESET_HOURS))
             account["reset"] = {"digest": _digest(token), "expires": expires}
@@ -753,6 +808,8 @@ class MemberAccounts:
         secret, digest, stamp = _password(password), _digest(token), _iso(now or _now())
         with self._change() as state:
             for account_id, account in state["accounts"].items():
+                if not _local_password(account):
+                    continue
                 reset = account.get("reset") or {}
                 if reset.get("digest") and secrets.compare_digest(str(reset["digest"]), digest) \
                         and str(reset.get("expires") or "") > stamp:
