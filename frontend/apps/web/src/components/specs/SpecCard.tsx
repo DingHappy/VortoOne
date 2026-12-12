@@ -363,13 +363,12 @@ function DeliveryReview({ card, message, number }: { card: DeliveryCard; message
   // A channel Codex revision starts with a new @reply in the original thread.
   // Never send from this button, move a draft across topics, or invoke the generic rework API.
   const agent = actions?.channelAgents.find(a => a.id === card.agentId);
-  const reply = actions?.reply;
-  const inTopic = message.threadId === card.threadId && !actions?.openThread;
-  const requestChanges = run.canAccept && inTopic && reply && agent && agent.canTalk !== false && isLocalCodexOwner(org.role) &&
-    message.author.type === "agent" && message.author.id === agent.id ? () => {
-      reply(message);
-      actions.insertMention(agent.handle);
-    } : undefined;
+  const prepare = actions?.prepareReviewReply;
+  const deliveryMessage = run.requirementReview?.deliveryMessageId;
+  const inTopic = message.threadId === card.threadId && !actions?.openThread && (!deliveryMessage || deliveryMessage === message.id);
+  const requestChanges = run.canAccept && inTopic && prepare && agent && agent.canTalk !== false && isLocalCodexOwner(org.role) &&
+    message.author.type === "agent" && message.author.id === agent.id
+    ? (suggestion?: string) => prepare(message, agent.handle, suggestion) : undefined;
   return <ChannelWorkReview key={card.id} issue={issue.data} run={run} inline={{ requestChanges }} />;
 }
 

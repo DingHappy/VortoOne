@@ -31,6 +31,20 @@ test("the current review hint belongs to this board item and disappears during r
   assert.deepEqual(channelWorkRows([], [{ ...row, reviewHint: "unknown" as never }]), channelWorkRows([], [row]));
 });
 
+test("the channel count is only shown for the current viewer's pending decision", () => {
+  const pending = { ...row, reviewHint: "yours" as const, unlocatedRequirements: 2 };
+  const [item] = channelWorkRows([], [pending]);
+  assert.equal(item?.phase === "review" && item.unlocatedRequirements, 2);
+  assert.deepEqual(channelWorkRows([active], [pending]), [active]);
+  for (const reviewHint of ["changed", "updating", undefined] as const) {
+    assert.deepEqual(channelWorkRows([], [{ ...pending, reviewHint }]), channelWorkRows([], [{ ...row, reviewHint }]));
+  }
+  for (const count of [-1, 0, 1.5, Infinity, NaN]) {
+    assert.deepEqual(channelWorkRows([], [{ ...pending, unlocatedRequirements: count }]),
+      channelWorkRows([], [{ ...row, reviewHint: "yours" }]));
+  }
+});
+
 test("topics show only deliveries for their own root or replies", () => {
   assert.equal(channelWorkRows([], [row], "m").length, 1);
   assert.equal(channelWorkRows([], [{ ...row, threadId: "t" }], "t").length, 1);
@@ -49,6 +63,7 @@ test("the channel picker follows a single unambiguous Codex recipient", () => {
   assert.equal(codexMention("@alex", [{ ...alex, personalCodex: false }], []), undefined);
   assert.equal(codexMention("@alex", [alex, { ...alex, id: "ambiguous" }], []), undefined);
 });
+
 test("rework preserves drafts, literal code, addresses and existing mentions", () => {
   const text = "Review @AlEx and `@Alex`, x@Alex, @Alex.Repo\n```js\n@Alex\n```";
   assert.equal(withCodexHandle(text, alex), text.replace("@AlEx", "@alex"));

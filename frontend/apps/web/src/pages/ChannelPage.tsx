@@ -355,7 +355,7 @@ import {
   MissionEphemeral,
   MissionLinkCard,
 } from "@/components/missions/MissionCards";
-import { deliveryMessageText } from "@/components/specs/delivery-review";
+import { deliveryMessageText, reviewReplyText } from "@/components/specs/delivery-review";
 import { SpecCardView, specCardRef } from "@/components/specs/SpecCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
@@ -2560,6 +2560,21 @@ function ChannelView({
       setDraft((d) => addMention(d, handle));
       composer.current?.focus();
     },
+    prepareReviewReply: (message, handle, suggestion) => {
+      if (!thread || message.channelId !== channel.id || message.threadId !== thread.id || !replies) return;
+      // Read the latest draft synchronously, before touching the existing quote or adding a mention.
+      let prepared = false;
+      editor.update((current) => {
+        const text = reviewReplyText({ draft: current, attachments: files.length, quoting: !!quote },
+          handle, draftLimit, suggestion);
+        if (text === null) return current;
+        prepared = true;
+        return { text };
+      });
+      if (prepared) setQuote(message);
+      else toast.show(t("channelMessageTask.draftBusy"));
+      composer.current?.focus();
+    },
     retry: (local) => {
       stick.current = true;
       retry(local);
@@ -2634,6 +2649,9 @@ function ChannelView({
     const now = () => latestActions.current;
     return {
       insertMention: (handle) => now().insertMention(handle),
+      prepareReviewReply: inThread && replies
+        ? (message, handle, suggestion) => now().prepareReviewReply(message, handle, suggestion)
+        : undefined,
       retry: (local) => now().retry(local),
       editUnsent: (local) => now().editUnsent(local),
       discardUnsent: (local) => now().discardUnsent(local),

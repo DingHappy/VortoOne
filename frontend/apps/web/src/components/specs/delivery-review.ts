@@ -1,4 +1,46 @@
-import type { DeliveryCard, Issue, Message } from "@vortoone/client";
+import type { ChannelMessageTaskDispatch, ChannelRequirement, DeliveryCard, Issue, Message } from "@vortoone/client";
+import type { ComposerDraftValue } from "@vortoone/client/lib/composer-drafts";
+
+/** Only show references attached to this review. A missing location calls for a human check. */
+export function reviewRequirements(run: ChannelMessageTaskDispatch) {
+  const review = run.requirementReview;
+  if (!run.channelDeliveryId || !run.taskId || !run.canAccept || run.state !== "in_review" ||
+      run.reviewState !== "pending" || run.pendingAdditions || run.basisChanged ||
+      !run.revision || review?.revision !== run.revision) return null;
+  const count = review.unavailableCount ?? 0;
+  const unavailableCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
+  if (!review.items.length && !unavailableCount) return null;
+  return {
+    unlocated: review.items.filter(item => !item.evidence),
+    located: review.items.filter(item => item.evidence),
+    ...(unavailableCount ? { unavailableCount } : {}),
+    ...(review.deliveryMessageId ? { deliveryMessageId: review.deliveryMessageId } : {}),
+  };
+}
+
+/** Only propose a draft when each numbered request can be quoted verbatim on one line. */
+export function requestChangesDraft(intro: string, items: ChannelRequirement[]) {
+  const missing = items.filter(item => !item.evidence);
+  if (!missing.length || missing.length > 12 ||
+      new Set(items.map(item => item.request)).size !== items.length ||
+      missing.some(({ request }) => !request || request !== request.trim() ||
+        /[@\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(request))) return;
+  const text = [intro, ...missing.map(({ request }, i) => `${i + 1}. ${request}`)].join("\n");
+  // Leave room in the worker's 4,000-character assignment for its handle and instructions.
+  return text.length <= 3500 ? text : undefined;
+}
+
+/** Guard both the message text and the reply target. Never reuse another draft for a review. */
+export function reviewReplyText(
+  composer: { draft: ComposerDraftValue; attachments: number; quoting: boolean },
+  handle: string, limit: number, suggestion?: string,
+) {
+  const { draft, attachments, quoting } = composer;
+  if (draft.text || draft.missionReply || draft.personRequest || quoting || attachments) return null;
+  const mention = `@${handle} `;
+  if (mention.length > limit) return null;
+  return suggestion && (mention.length + suggestion.length <= limit) ? mention + suggestion : mention;
+}
 
 export function openDeliveryLabel({ work, awaitingReview }: DeliveryCard) {
   if (work?.pendingAdditions) return "channelMessageTask.pendingAdditions";

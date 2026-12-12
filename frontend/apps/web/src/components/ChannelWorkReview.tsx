@@ -1,4 +1,5 @@
 import {
+  type ChannelRequirement,
   type ChannelWorkArtifact,
   type ChannelMessageTaskDispatch,
   type ChannelWorkDecision,
@@ -14,6 +15,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { ChannelCodexDelivery } from "@/components/ChannelCodexDelivery";
+import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
+import { requestChangesDraft, reviewRequirements } from "@/components/specs/delivery-review";
 import { useOrg } from "@/components/org-context";
 import "@/pages/issues.css";
 
@@ -43,10 +46,50 @@ function InvitePeer({ source, author, busy, invite }: {
   );
 }
 
+function RequirementReview({ threadId, items, inline }: {
+  threadId: string;
+  inline: boolean;
+  items: NonNullable<ReturnType<typeof reviewRequirements>>;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const row = (item: ChannelRequirement) => (
+    <li key={item.messageId}>
+      <Link className="ac-link" to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId }}
+        search={{ m: item.messageId }}>
+        {t(`channelMessageTask.requirement.${item.kind}`)}
+      </Link>
+      <span>{item.request}</span>
+      {item.evidence && <code dir="ltr">{item.evidence.file}:{item.evidence.line}</code>}
+    </li>
+  );
+  return (
+    <div className="issue-requirements small">
+      {items.unlocated.length > 0 && <div>
+        <strong>{t("channelMessageTask.unlocated", { count: items.unlocated.length })}</strong>
+        <ul>{items.unlocated.map(row)}</ul>
+      </div>}
+      {items.unavailableCount && <strong>
+        {t("channelMessageTask.unavailable", { count: items.unavailableCount })}
+      </strong>}
+      {!inline && isLocalCodexOwner(org.role) && items.deliveryMessageId && (items.unlocated.length > 0 || !!items.unavailableCount) && (
+        <Link className="ac-link" to="/org/$orgId/threads/$threadId" params={{ orgId: org.id, threadId }}
+          search={{ m: items.deliveryMessageId }}>
+          {t("channelMessageTask.requestOnDelivery")}
+        </Link>
+      )}
+      {items.located.length > 0 && <details>
+        <summary>{t("channelMessageTask.located", { count: items.located.length })}</summary>
+        <ul>{items.located.map(row)}</ul>
+      </details>}
+    </div>
+  );
+}
+
 export function ChannelWorkReview({ issue, run, inline }: {
   issue: Issue;
   run: ChannelMessageTaskDispatch;
-  inline?: { requestChanges?: () => void };
+  inline?: { requestChanges?: (suggestion?: string) => void };
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
@@ -78,6 +121,13 @@ export function ChannelWorkReview({ issue, run, inline }: {
   const spec = run.approvedSpec;
   const remaining = issue.criteria.filter((item) => !item.done).length;
   const busy = decision.isPending;
+  const requirements = org.role === "owner" ? reviewRequirements(run) : null;
+  const needsCheck = !!(requirements?.unlocated.length || requirements?.unavailableCount);
+  const requestChanges = () => {
+    const suggestion = requirements && !requirements.unavailableCount && run.requirementReview
+      ? requestChangesDraft(t("channelMessageTask.checkDraft"), run.requirementReview.items) : undefined;
+    inline?.requestChanges?.(suggestion);
+  };
   const canPeerReview = run.canPeerReview ?? (!run.managedCodex && run.canRequestChanges);
   return (
     <div className="issue-channel-review">
@@ -100,6 +150,9 @@ export function ChannelWorkReview({ issue, run, inline }: {
         </Link>
       ) : <p className="small muted">{t("channelMessageTask.approvedSpec", { title: spec.title, version: spec.version })}</p>)}
       {run.result && !run.channelDeliveryId && <p className="issue-channel-result">{run.result}</p>}
+      {requirements && issue.source.type === "message" && (
+        <RequirementReview threadId={issue.source.threadId || issue.source.messageId} items={requirements} inline={!!inline} />
+      )}
       {run.channelDeliveryId && issue.source.type === "message" && (
         <ChannelCodexDelivery source={issue.source} cardId={run.channelDeliveryId}
           agentId={run.authorAgentId ?? (issue.assignee?.type === "agent" ? issue.assignee.id : undefined)}
@@ -122,13 +175,13 @@ export function ChannelWorkReview({ issue, run, inline }: {
           {run.canAccept && remaining > 0 && <p className="small muted">{t("channelMessageTask.unchecked", { remaining })}</p>}
           <div className="issue-channel-review__actions">
             {!form && run.canAccept && (
-              <Button size="sm" variant="primary" disabled={busy || remaining > 0}
+              <Button size="sm" variant={needsCheck ? "default" : "primary"} disabled={busy || remaining > 0}
                 onClick={() => decision.mutate({ ...target, action: "accept" })}>
                 {t("channelMessageTask.accept", { revision })}
               </Button>
             )}
             {!form && run.canAccept && inline?.requestChanges && (
-              <Button size="sm" disabled={busy} onClick={inline.requestChanges}>
+              <Button size="sm" variant={needsCheck ? "primary" : "default"} disabled={busy} onClick={requestChanges}>
                 {t("channelMessageTask.requestInThread")}
               </Button>
             )}

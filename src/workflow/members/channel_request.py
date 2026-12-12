@@ -51,11 +51,30 @@ def message_request(body: str) -> str:
     return _HANDLES.sub("", body.strip()).strip()
 
 
+def review_retry(body: str) -> list[str]:
+    """Numbered composer draft, never an execution or review authorization."""
+    intro, *lines = message_request(body).splitlines() or [""]
+    if intro not in {"请补上以下要求中尚未处理的部分。", "Please add anything still missing from these requests.",
+                     "Por favor, inclua o que ainda faltar nestes pedidos."}:
+        return []
+    if not 1 <= len(lines) <= 12:
+        return []
+    requests = []
+    for i, line in enumerate(lines, 1):
+        prefix = f"{i}. "
+        if not line.startswith(prefix) or not line[len(prefix):].strip():
+            return []
+        requests.append(line[len(prefix):])
+    return requests
+
+
 def expectation(body: str) -> Expectation:
     """Narrow explicit limits first. Keep mixed or underspecified work open."""
     prose = message_request(authored_prose(body))
     if _RESTRICT.search(prose):
         return "answer"
+    if review_retry(prose):
+        return "result"
     first, *rest = re.split(r"[。，,；;\n]|\.\s", prose, maxsplit=1)
     # A later instruction can turn a discussion into an assignment. A question
     # about a possible change, on its own, must never be treated as that change.

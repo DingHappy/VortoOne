@@ -100,10 +100,14 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
         return {}
     issue_id = issue["id"]
     channel_delivery = bool(dispatch.get("channelDeliveryId"))
-    if reviewer_only:
+    if reviewer_only or (channel_delivery and owner and reviewer):
         from src.workflow.board.channel_tasks import channel_delivery_id, submitted_task
 
-        task = submitted_task(board.root, issue_id, message_channel(issue), job, dispatch["taskId"], dispatch["revision"])
+        try:
+            task = submitted_task(board.root, issue_id, message_channel(issue), job,
+                                  dispatch["taskId"], dispatch["revision"])
+        except WorkChanged:
+            return {}
         if channel_delivery_id(task) != dispatch["channelDeliveryId"] or task.collaboration.get("review") != "pending":
             return {}
     else:
@@ -123,6 +127,15 @@ def review_options(board: Board, issue, who: Principal, job, dispatch, *, review
             options["approvedSpec"] = {key: basis[key] for key in ("id", "title", "version", "source") if key in basis}
         options["canAccept"] = owner and (not channel_delivery or reviewer)
         options["canRequestChanges"] = not channel_delivery and reviewer
+        if channel_delivery and options["canAccept"]:
+            from src.web import app_channels
+            from src.workflow.board.requirement_review import review_items
+
+            review = review_items(app_channels.channels(board.root).history, task)
+            if review:
+                if not reviewer_only and board.read_message_task(issue_id) != job:
+                    return {}
+                options["requirementReview"] = review
         if dispatch.get("managedCodex"):
             options["canPeerReview"] = owner and reviewer
             options["authorAgentId"] = views.member_agent_id(board.root, task.collaboration["dispatch"]["member"])

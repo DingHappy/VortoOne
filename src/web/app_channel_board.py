@@ -56,10 +56,14 @@ def _review_hint(board, actor, issue, run):
     except (Missing, HomeIdentityError, OSError, ValueError, sqlite3.Error):
         return None
     if options.get("pendingAdditions"):
-        return "updating"
+        return {"reviewHint": "updating"}
     if options.get("basisChanged"):
-        return "changed"
-    return "yours" if options.get("canAccept") else None
+        return {"reviewHint": "changed"}
+    if options.get("canAccept"):
+        review = options.get("requirementReview", {})
+        missing = review.get("unavailableCount", 0) + sum("evidence" not in row for row in review.get("items", []))
+        return {"reviewHint": "yours", **({"unlocatedRequirements": missing} if missing else {})}
+    return None
 
 
 def read(root, service, actor, channel_id, *, limit):
@@ -161,7 +165,7 @@ def read(root, service, actor, channel_id, *, limit):
     for item in items[:limit]:
         if item.get("deliveryRevision") and item["id"] in reviews:
             if hint := _review_hint(board, actor, *reviews[item["id"]]):
-                item["reviewHint"] = hint
+                item.update(hint)
     # Access might have changed while reading the independent stores.
     if not service.can_read(actor, channel_id):
         raise Missing("没有这个频道")
