@@ -16,7 +16,7 @@ from typing import TypedDict
 from src.agents.external_workers import (
     _env_for,
     _kill_group,
-    _personal_codex_binary,
+    _personal_codex_exec_binary as _personal_codex_binary,
     _personal_codex_env,
     _personal_codex_login,
     codex_home,
