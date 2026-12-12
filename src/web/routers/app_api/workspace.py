@@ -1017,9 +1017,8 @@ async def revoke_invitation(org_id: str, invitation_id: str, request: Request):
 async def all_invitations(org_id: str, request: Request):
     root = _pkg()._root(org_id)
     who = member_auth.principal(request, root)
-    owner_proven = who.is_owner and app_staff.owner_proof(request)
-    return await _members_call(lambda: {"invitations": app_members.all_invitations(root, who,
-                                                                                   owner_proven=owner_proven)})
+    proven = who.is_member or (who.is_owner and app_staff.owner_proof(request))
+    return await _members_call(lambda: {"invitations": app_members.all_invitations(root, who, proven=proven)})
 
 
 @router.post(_ORG + "/invitations/batch", member=member_auth.ALLOW)
@@ -1053,15 +1052,15 @@ async def update_invitation(org_id: str, invitation_id: str, body: Dict[str, Any
     return await _members_call(lambda: app_members.update_invitation(root, who, invitation_id, body), write=True)
 
 
-@router.post(_ORG + "/invitations/{invitation_id}/resend")
+@router.post(_ORG + "/invitations/{invitation_id}/resend", member=member_auth.ALLOW)
 async def resend_invitation(org_id: str, invitation_id: str, body: Dict[str, Any], request: Request,
                             response: Response):
-    """更换有效邮箱邀请的单次链接，由所有者复制转交。"""
+    """更换有效邮箱邀请的单次链接，由操作的人复制转交。要有「邀请」，具体哪份能换由登记处核对。"""
     root = _pkg()._root(org_id)
-    who = member_auth.principal(request, root)
+    who = _manager(request, root, "space.invite")
     response.headers["Cache-Control"] = "no-store"
-    if not who.is_owner or not app_staff.owner_proof(request):
-        result = _error(403, "forbidden", "只有已认证的所有者能更换邮箱邀请链接")
+    if who is None:
+        result = _error(403, "forbidden", "更换邮箱邀请链接要有「邀请成员」权限（所有者要已认证的连接）")
     elif body:
         result = _error(400, "invalid", "换链只接受空 JSON 对象")
     elif not (origin := _shareable_invitation_origin(_invitation_origin(request))):
@@ -1096,14 +1095,16 @@ _JOIN_REQUESTS = _ORG + "/join-requests"
 
 
 async def _join_suggestion_call(org_id: str, request: Request, response: Response, action, *,
-                                owner: bool, write: bool = False, empty: bool = False):
+                                review: bool, write: bool = False, empty: bool = False):
+    """review：处理申请（所有者或「管理成员」，ADR-039）；否则是成员自己提、看、撤回推荐。"""
     from src.workflow.members.registry import JoinSuggestionConflict
 
     root = _pkg()._root(org_id)
-    who = _who(request, root)
+    who = _manager(request, root, "space.manage_members") if review else _who(request, root)
     response.headers["Cache-Control"] = "no-store"
-    if who is None or who.is_owner != owner or (owner and not app_staff.owner_proof(request)):
-        result = _error(403, "forbidden", "此操作需要已认证的所有者" if owner else "此操作需要已加入空间的成员")
+    if who is None or (not review and who.is_owner):
+        result = _error(403, "forbidden", "处理加入申请要有「管理成员」权限（所有者要已认证的连接）" if review
+                        else "此操作需要已加入空间的成员")
     else:
         try:
             result = await _members_call(lambda: action(root, who), write=write)
@@ -1117,23 +1118,23 @@ async def _join_suggestion_call(org_id: str, request: Request, response: Respons
     return result
 
 
-@router.get(_JOIN_REQUESTS)
+@router.get(_JOIN_REQUESTS, member=member_auth.ALLOW)
 async def list_join_suggestions(org_id: str, request: Request, response: Response):
     """所有者的加入申请：成员的推荐，加上凭邀请链接来的申请（主人 2026-11-23 定）。"""
     from src.workflow.members.invite_links import links_for
-    return await _join_suggestion_call(org_id, request, response, owner=True, action=lambda root, who: {
-        "requests": app_members.join_suggestions(root, who) + links_for(root).inbox(who)})
+    return await _join_suggestion_call(org_id, request, response, review=True, action=lambda root, who: {
+        "requests": app_members.join_suggestions(root, who, everyone=True) + links_for(root).inbox(who)})
 
 
 @router.get(_JOIN_REQUESTS + "/mine", member=member_auth.ALLOW)
 async def my_join_suggestions(org_id: str, request: Request, response: Response):
-    return await _join_suggestion_call(org_id, request, response, owner=False, action=lambda root, who: {
+    return await _join_suggestion_call(org_id, request, response, review=False, action=lambda root, who: {
         "suggestions": app_members.join_suggestions(root, who)})
 
 
 @router.post(_JOIN_REQUESTS + "/suggest", member=member_auth.ALLOW)
 async def suggest_join(org_id: str, body: Dict[str, Any], request: Request, response: Response):
-    return await _join_suggestion_call(org_id, request, response, owner=False, write=True,
+    return await _join_suggestion_call(org_id, request, response, review=False, write=True,
                                        action=lambda root, who: app_members.suggest_join(root, who, body))
 
 
@@ -1141,12 +1142,12 @@ async def suggest_join(org_id: str, body: Dict[str, Any], request: Request, resp
 async def cancel_join_suggestion(org_id: str, suggestion_id: str, request: Request, response: Response):
     from src.workflow.members.registry import MemberRegistry
 
-    return await _join_suggestion_call(org_id, request, response, owner=False, write=True, empty=True,
+    return await _join_suggestion_call(org_id, request, response, review=False, write=True, empty=True,
                                        action=lambda root, who: MemberRegistry(root).close_join_suggestion(
                                            who, suggestion_id))
 
 
-@router.post(_JOIN_REQUESTS + "/{suggestion_id}/approve")
+@router.post(_JOIN_REQUESTS + "/{suggestion_id}/approve", member=member_auth.ALLOW)
 async def approve_join_suggestion(org_id: str, suggestion_id: str, body: Dict[str, Any],
                                   request: Request, response: Response):
     from src.workflow.members.invite_links import links_for
@@ -1154,15 +1155,15 @@ async def approve_join_suggestion(org_id: str, suggestion_id: str, body: Dict[st
     if links.is_request(suggestion_id):             # 凭邀请链接来的：按链接给的身份组批准
         if body:
             return _error(400, "invalid", "凭邀请链接的申请按链接给的身份组批准，这里不另选")
-        return await _join_suggestion_call(org_id, request, response, owner=True, write=True,
+        return await _join_suggestion_call(org_id, request, response, review=True, write=True,
                                            action=lambda root, who: links.approve(who, suggestion_id,
                                                                                   _invitation_origin(request)))
-    return await _join_suggestion_call(org_id, request, response, owner=True, write=True,
+    return await _join_suggestion_call(org_id, request, response, review=True, write=True,
                                        action=lambda root, who: app_members.approve_join_suggestion(
                                            root, who, suggestion_id, body, _invitation_origin(request)))
 
 
-@router.post(_JOIN_REQUESTS + "/{suggestion_id}/deny", status_code=204)
+@router.post(_JOIN_REQUESTS + "/{suggestion_id}/deny", status_code=204, member=member_auth.ALLOW)
 async def deny_join_suggestion(org_id: str, suggestion_id: str, body: Dict[str, Any], request: Request,
                                response: Response):
     from src.workflow.members.invite_links import links_for
@@ -1170,9 +1171,9 @@ async def deny_join_suggestion(org_id: str, suggestion_id: str, body: Dict[str, 
     if links.is_request(suggestion_id):
         if set(body) - {"reason"} or (body.get("reason") or "").strip():
             return _error(400, "invalid", "这里发不了文字理由给对方，请清空理由后拒绝")
-        return await _join_suggestion_call(org_id, request, response, owner=True, write=True, empty=True,
+        return await _join_suggestion_call(org_id, request, response, review=True, write=True, empty=True,
                                            action=lambda root, who: links.deny(who, suggestion_id))
-    return await _join_suggestion_call(org_id, request, response, owner=True, write=True, empty=True,
+    return await _join_suggestion_call(org_id, request, response, review=True, write=True, empty=True,
                                        action=lambda root, who: app_members.deny_join_suggestion(
                                            root, who, suggestion_id, body))
 
@@ -1228,9 +1229,9 @@ def _link_error(error):
 async def _invite_link_call(org_id: str, request: Request, action, *, status: int = 200):
     from src.workflow.members.invite_links import LinkError, links_for
     root = _pkg()._root(org_id)
-    who = _who(request, root)
-    if who is None or not who.is_owner or not app_staff.owner_proof(request):
-        return _error(403, "forbidden", "邀请链接只有已认证的所有者能管")
+    who = _manager(request, root, "space.invite")
+    if who is None:
+        return _error(403, "forbidden", "管邀请链接要有「邀请成员」权限（所有者要已认证的连接）")
     try:
         result = await _members_call(lambda: action(links_for(root), who, _invitation_origin(request)), write=True)
     except LinkError as error:
@@ -1241,28 +1242,28 @@ async def _invite_link_call(org_id: str, request: Request, action, *, status: in
     return JSONResponse(result, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_ORG + "/invite-links")
+@router.get(_ORG + "/invite-links", member=member_auth.ALLOW)
 async def invite_links(org_id: str, request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: {"links": links.listing(who, origin)})
 
 
-@router.post(_ORG + "/invite-links")
+@router.post(_ORG + "/invite-links", member=member_auth.ALLOW)
 async def create_invite_link(org_id: str, body: Dict[str, Any], request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: links.create(who, body, origin))
 
 
-@router.patch(_ORG + "/invite-links/{link_id}")
+@router.patch(_ORG + "/invite-links/{link_id}", member=member_auth.ALLOW)
 async def edit_invite_link(org_id: str, link_id: str, body: Dict[str, Any], request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: links.edit(who, link_id, body, origin))
 
 
-@router.delete(_ORG + "/invite-links/{link_id}", status_code=204)
+@router.delete(_ORG + "/invite-links/{link_id}", status_code=204, member=member_auth.ALLOW)
 async def turn_off_invite_link(org_id: str, link_id: str, request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: (
         links.turn_off(who, link_id), Response(status_code=204))[1])
 
 
-@router.post(_ORG + "/invite-links/{link_id}/renew")
+@router.post(_ORG + "/invite-links/{link_id}/renew", member=member_auth.ALLOW)
 async def renew_invite_link(org_id: str, link_id: str, request: Request):
     return await _invite_link_call(org_id, request, lambda links, who, origin: links.renew(who, link_id))
 
