@@ -459,6 +459,12 @@ class StaffService:
             if not re.fullmatch(DELIVERY_ID_PATTERN, str(channel['deliveryId'])):
                 raise ValueError('交付版本标识无效')
             channel_fields.add('deliveryId')
+            if 'continuationOf' in channel:
+                if (not re.fullmatch(r'task-channel-[0-9a-f]{32}', str(channel['continuationOf']))
+                        or not re.fullmatch(r'[0-9a-f]{64}', str(channel.get('additionSet', '')))
+                        or not channel_mention_by or channel_mention_agent or mission or initiator):
+                    raise ValueError('补充要求的来源无效')
+                channel_fields.update(('continuationOf', 'additionSet'))
         if private_draft and 'issueId' in channel:
             value = channel['issueId']
             if not isinstance(value, str) or len(value) != 32 or any(char not in '0123456789abcdef' for char in value):

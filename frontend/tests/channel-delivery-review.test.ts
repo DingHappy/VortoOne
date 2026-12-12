@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeliveryCard, Issue } from "../packages/client/src/api/types";
-import { deliveryMessageText, matchedReview, publishableCard, reviewableCard } from "../apps/web/src/components/specs/delivery-review";
+import { deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard, reviewableCard } from "../apps/web/src/components/specs/delivery-review";
 
 const work = { issueId: "task", issueNumber: 3, revision: 2, current: true, accepted: false, state: "in_review" } as const;
 const card = {
@@ -22,6 +22,22 @@ test("a delivery only shows the controls for its own topic, task and revision", 
   assert.equal(matchedReview(card, "team", { ...issue, channelDispatch: { ...dispatch, revision: 3 } }), null);
   assert.equal(matchedReview(card, "team", { ...issue, channelDispatch: { ...dispatch, state: "done" } }), null);
   assert.equal(matchedReview(card, "team", { ...issue, channelDispatch: { ...dispatch, canAccept: false } })?.canAccept, false);
+});
+
+test("pending requests keep the previous version visible without review or publish actions", () => {
+  const previous = { ...work, current: false };
+  assert.equal(openDeliveryLabel(card), "channelMessageTask.pendingReview");
+  assert.equal(openDeliveryLabel({ ...card, work: previous }), "channelMessageTask.replaced");
+  for (const current of [false, true]) {
+    const pending = { ...work, current, pendingAdditions: true };
+    const delivery = { ...card, work: pending };
+    assert.equal(openDeliveryLabel(delivery), "channelMessageTask.pendingAdditions");
+    assert.equal(reviewableCard(delivery), false);
+    assert.equal(matchedReview(delivery, "team", issue), null);
+    assert.equal(publishableCard({
+      ...delivery, awaitingReview: false, canPublish: true, work: { ...pending, accepted: true },
+    }), false);
+  }
 });
 
 test("a stale or unlinked delivery cannot offer acceptance or publishing", () => {

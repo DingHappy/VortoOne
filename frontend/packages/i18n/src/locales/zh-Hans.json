@@ -1852,6 +1852,7 @@
     "binaryChange": "请在本机核对二进制文件的变化。",
     "modeChanged": "文件权限或类型发生了变化。",
     "pendingReview": "待验收",
+    "pendingAdditions": "补充要求待处理",
     "acceptedLocally": "已验收",
     "pendingPush": "等所有者确认交付方式",
     "pushing": "正在交付",

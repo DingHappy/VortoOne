@@ -21,7 +21,7 @@ import { useChannelActions } from "@/components/channel-actions";
 import { DeliveryAction } from "@/components/DeliveryAction";
 import { ChannelWorkReview } from "@/components/ChannelWorkReview";
 import { isLocalCodexOwner } from "@/components/new-agent/PersonalCodexSessions";
-import { deliveryMessageText, matchedReview, publishableCard, reviewableCard } from "./delivery-review";
+import { deliveryMessageText, matchedReview, openDeliveryLabel, publishableCard, reviewableCard } from "./delivery-review";
 import "./delivery-review.css";
 import { useOrg } from "@/components/org-context";
 import { DiscussionCardView } from "@/components/specs/DiscussionCard";
@@ -390,11 +390,7 @@ function DeliveryBody({ card, message }: { card: DeliveryCard; message: Message 
   const who = card.publishedBy ? (dir.memberById.get(card.publishedBy)?.name ?? (zh ? "所有者" : "the owner")) : "";
   const tests = card.verified === true ? "passedChecks" : card.verified === false ? "failedChecks" : "noChecks";
   const state = {
-    open: work && !work.current ? t("channelMessageTask.replaced")
-      : work?.accepted ? t("channelMessageTask.acceptedLocally")
-      : card.awaitingReview
-        ? (work ? t("channelMessageTask.pendingReview") : t("channelMessageTask.linkingReview"))
-        : t("channelMessageTask.pendingPush"),
+    open: t(openDeliveryLabel(card)),
     publishing: t("channelMessageTask.pushing"),
     published: t(card.mode === "local_merge" ? "channelMessageTask.merged" : "channelMessageTask.pushed"),
     superseded: t("channelMessageTask.replaced"),

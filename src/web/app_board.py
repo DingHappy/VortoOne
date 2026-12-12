@@ -133,7 +133,10 @@ def _view(board: Board, issue: Dict[str, Any], who: Principal, *, projects: Opti
                     try:
                         basis = require_review_basis(board.root, who, task)
                     except WorkChanged:
-                        dispatch["basisChanged"] = True
+                        if dispatch.get("channelDeliveryId") and board.additions_pending(issue["id"]):
+                            dispatch["pendingAdditions"] = True
+                        else:
+                            dispatch["basisChanged"] = True
                         if dispatch.get("managedCodex"):
                             dispatch["canRequestChanges"] = who.is_owner and who.id == review_actor(job)
                     else:

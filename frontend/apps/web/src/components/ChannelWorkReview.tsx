@@ -73,7 +73,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
     },
   });
   const { revision, taskId, peer } = run;
-  const target = taskId && revision && run.state === "in_review" ? { taskId, revision } : null;
+  const target = !run.pendingAdditions && taskId && revision && run.state === "in_review" ? { taskId, revision } : null;
   const reviewing = peer && !["done", "canceled", "failed"].includes(peer.state);
   const spec = run.approvedSpec;
   const remaining = issue.criteria.filter((item) => !item.done).length;
@@ -81,9 +81,10 @@ export function ChannelWorkReview({ issue, run, inline }: {
   const canPeerReview = run.canPeerReview ?? (!run.managedCodex && run.canRequestChanges);
   return (
     <div className="issue-channel-review">
-      {!inline && <p className="small muted">
+      {(!inline || run.pendingAdditions) && <p className="small muted">
         {revision && <>v{revision} · </>}
-        {run.projectWork ? t(`projectProgress.${run.projectWork.phase}`) : t(`channelMessageTask.dispatch.${run.state}`)}
+        {run.pendingAdditions ? t("channelMessageTask.pendingAdditions")
+          : run.projectWork ? t(`projectProgress.${run.projectWork.phase}`) : t(`channelMessageTask.dispatch.${run.state}`)}
       </p>}
       {run.projectWork && issue.source.type === "message" && (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
@@ -91,7 +92,7 @@ export function ChannelWorkReview({ issue, run, inline }: {
           {t("channelMessageTask.returnToThread")}
         </Link>
       )}
-      {run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
+      {!run.pendingAdditions && run.basisChanged && <Alert>{t("channelMessageTask.basisChanged")}</Alert>}
       {spec && (spec.source?.threadId ? (
         <Link className="ac-link small" to="/org/$orgId/threads/$threadId"
           params={{ orgId: org.id, threadId: spec.source.threadId }} search={{ m: spec.source.messageId }}>
@@ -102,7 +103,8 @@ export function ChannelWorkReview({ issue, run, inline }: {
       {run.channelDeliveryId && issue.source.type === "message" && (
         <ChannelCodexDelivery source={issue.source} cardId={run.channelDeliveryId}
           agentId={run.authorAgentId ?? (issue.assignee?.type === "agent" ? issue.assignee.id : undefined)}
-          accepted={run.reviewState === "accepted"} inline={!!inline} summary={run.result} />
+          historical={run.pendingAdditions} accepted={run.reviewState === "accepted"}
+          inline={!!inline} summary={run.result} />
       )}
       {run.artifact && <ReviewArtifact artifact={run.artifact} />}
       {run.reviewState === "rework_requested" && run.requestedChanges && <div className="issue-channel-review__peer">

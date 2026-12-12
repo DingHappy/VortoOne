@@ -2014,6 +2014,7 @@ export const en = {
     binaryChange: "Inspect the binary files locally.",
     modeChanged: "File permissions or types changed.",
     pendingReview: "Awaiting review",
+    pendingAdditions: "Additional requests pending",
     acceptedLocally: "Accepted",
     pendingPush: "Awaiting owner delivery",
     pushing: "Delivering",

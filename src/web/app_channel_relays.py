@@ -189,6 +189,9 @@ async def complete(root, task):
     if app_seat_handover.take_over(root, task):
         return                                  # 额度用完：同角色换席位接着做，或挂起等额度（ADR-038 第 5 步）
     message = await asyncio.to_thread(app_channel_agents.deliver, root, task)
+    if (task.id.startswith("task-channel-") and (task.collaboration or {}).get("delivery")
+            and app_channel_agents.resume_additions(root, task.id)):
+        return
     if message is not None and await _review_delivery(root, message):
         return                                  # 交付已按角色卡交给测试，不再另做自动接续
     if message is not None and task.status == "done" and _relay_mentions(root, task, message):
@@ -242,6 +245,13 @@ async def _review_delivery(root, message) -> bool:
 
 
 async def sweep(root):
+    from src.workflow.board.store import Board
+
+    try:
+        for task_id in Board(root).pending_addition_tasks():
+            app_channel_agents.resume_additions(root, task_id)
+    except (OSError, LookupError, ValueError):
+        _LOG.warning("频道补充要求恢复失败", exc_info=True)
     try:
         store = ChannelRelays(app_channels.channels(root))
         ledger = TaskLedger(root)
