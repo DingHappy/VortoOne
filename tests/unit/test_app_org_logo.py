@@ -61,7 +61,11 @@ def test_owner_changes_logo_for_current_members_only(home, monkeypatch):
     assert member.get("/api/app/me").headers["Cache-Control"] == "no-store"
     assert pending.get("/api/app/me").json()["organizations"] == []
     assert guest.get("/api/app/me").status_code == guest.put(path, json=_upload(_png())).status_code == 401
-    assert member.put(path, json=_upload(_png())).status_code == member.delete(path).status_code == 403
+    # ADR-039：持有「修改空间设置」的成员也能换 Logo；没有的不能
+    plain = _join(home, "plain@example.com")
+    assert plain.put(path, json=_upload(_png())).status_code == plain.delete(path).status_code == 403
+    assert member.put(path, json=_upload(_png())).status_code == 200
+    assert member.put(path, json=_upload(_png()), headers={"Origin": "https://evil.example"}).status_code == 403
     assert owner.put("/api/app/organizations/foreign/logo", json=_upload(_png())).status_code == 404
 
     member_id = member.get("/api/app/me").json()["user"]["id"]

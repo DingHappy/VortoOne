@@ -15807,6 +15807,7 @@ export const ptBR = {
     contextPlaceholderPersonal:
       "Ex.: Sou professor e moro com a minha esposa e nossos dois filhos. Quero ajuda com as contas, a escola das crianças e a minha corrida…",
     contextMissing: "Falta dizer:",
+    contextOwnerOnly: "Só o dono pode mudar isto: todos os agentes leem, inclusive o assistente do próprio dono.",
     contextIdeas: {
       who: "Para quem",
       now: "O que importa agora",
@@ -16000,7 +16001,7 @@ export const ptBR = {
       familyText: "Entram aqui com você, e o workspace continua pessoal.",
       work: "Pessoas com quem você trabalha",
       workText: "Mude antes para um workspace de time: canais, pessoas e cargos aparecem.",
-      workLocked: "Só quem gerencia este workspace pode mudá-lo para time.",
+      workLocked: "Só o dono pode mudar este workspace para time.",
     },
   },
   /** Usage per person (ADR 0141): Orçamento e uso › Pessoas, a person's month, Limites, Seu uso and the at-limit card. */

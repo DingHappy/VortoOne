@@ -158,7 +158,18 @@ def _manager(request: Request, root: str, item: str):
         return None
     if who.is_owner:
         return who if app_staff.owner_proof(request) else None
-    return who if app_members.may(root, who, item) else None
+    return who if _member_may(request, root, who, item) else None
+
+
+def _member_may(request: Request, root: str, who, item: str) -> bool:
+    """成员能不能做这项管理动作：持有权限项，而且不是经手机桥来的（ADR-039 P4：手机上的管理员先只读）。
+
+    手机桥按路径放行、不分方法，像空间本身的路径读写同一个地址；所以只靠「不在桥的白名单里」不够，这里再拦一道。"""
+    if request.headers.get("x-vortoone-mobile-relay"):
+        from src.web.mobile_v2_bridge import resolve_mobile_v2_bridge
+        if resolve_mobile_v2_bridge(request) is not None:
+            return False
+    return app_members.may(root, who, item)
 
 
 ADMIN_REAUTH_MINUTES = 15

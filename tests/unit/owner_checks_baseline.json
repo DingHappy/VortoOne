@@ -453,10 +453,6 @@
  "src/web/routers/app_api/auth.py::device_sign_out": {
   "proof": 1
  },
- "src/web/routers/app_api/auth.py::feedback_inbox": {
-  "is_owner": 1,
-  "proof": 1
- },
  "src/web/routers/app_api/auth.py::phone_sign_in": {
   "owner_connection": 1
  },
@@ -766,7 +762,7 @@
   "proof": 1
  },
  "src/web/routers/app_api/workspace.py::_change_workspace_logo": {
-  "proof": 1
+  "owner_connection": 1
  },
  "src/web/routers/app_api/workspace.py::_join_suggestion_call": {
   "is_owner": 1
@@ -783,10 +779,6 @@
  },
  "src/web/routers/app_api/workspace.py::_public_join_call": {
   "owner_connection": 1
- },
- "src/web/routers/app_api/workspace.py::_storage_owner": {
-  "is_owner": 1,
-  "proof": 1
  },
  "src/web/routers/app_api/workspace.py::_workspace_unread_counts": {
   "is_owner": 1
